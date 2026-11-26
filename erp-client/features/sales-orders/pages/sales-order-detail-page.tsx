@@ -418,7 +418,11 @@ function SalesOrderDetailContent({
             />
 
             <DetailWorkspaceBody
-                summary={<SalesOrderAmountSummary order={order} />}
+                summary={
+                    group === "overview" ? (
+                        <SalesOrderAmountSummary order={order} />
+                    ) : undefined
+                }
                 alerts={
                     <>
                         {order.nature === "physical_service" &&
