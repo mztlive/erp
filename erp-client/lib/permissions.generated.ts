@@ -5649,6 +5649,26 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
             },
             {
                 module: "admin",
+                method: "POST",
+                path: "/admin/purchase-return-orders/{id}/complete",
+                description: "确认采购退货单完成",
+                permission: {
+                    resource: "purchase_return_order",
+                    action: "complete",
+                },
+            },
+            {
+                module: "admin",
+                method: "POST",
+                path: "/admin/purchase-return-orders/{id}/void",
+                description: "作废采购退货单",
+                permission: {
+                    resource: "purchase_return_order",
+                    action: "void",
+                },
+            },
+            {
+                module: "admin",
                 method: "GET",
                 path: "/admin/customer-refunds",
                 description: "查询客户退款列表",
