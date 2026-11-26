@@ -97,6 +97,7 @@ impl ReturnsReadService {
             let page = self.query_dual_scoped_list_rows(&filter, warehouse_duty, actor, executor).await?;
             let mut views = self.assemble_row_views(page.items, executor).await?;
             enrich_sales_return_case_views(&self.db, &mut views, executor).await?;
+            self.mark_sales_order_accessibility(&mut views, actor, executor).await?;
             return Ok(PageView { items: views, total: page.total, page: filter.page, page_size: filter.page_size });
         }
 
@@ -106,7 +107,41 @@ impl ReturnsReadService {
         let mut views = self.assemble_row_views(rows, executor).await?;
         enrich_sales_return_case_views(&self.db, &mut views, executor).await?;
         validate_return_read_scopes(sales_ctx.as_ref(), purchase_scope.as_ref(), executor).await?;
+        self.mark_sales_order_accessibility(&mut views, actor, executor).await?;
         Ok(PageView { items: views, total, page: filter.page, page_size: filter.page_size })
+    }
+
+    // 在独立读取阶段按 `sales_order:detail` 校验当前页关联原销售单的可见性，避免前端向无权范围渲染 403 跳转链接。
+    async fn mark_sales_order_accessibility(
+        &self,
+        views: &mut [SalesReturnCaseView],
+        actor: &AuditActor,
+        executor: &mut dyn Executor,
+    ) -> Result<()> {
+        if views.is_empty()
+            || !self
+                .authorization
+                .has_permission(actor, &sales_order_permissions::DETAIL, executor)
+                .await?
+        {
+            return Ok(());
+        }
+        let so_ids: Vec<String> = views
+            .iter()
+            .map(|view| view.sales_order_id.clone())
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
+        let access = SalesAccess::new(self.db.clone(), self.authorization.clone());
+        let (detail_ctx, detail_scope) =
+            access.resolve(actor, &sales_order_permissions::DETAIL, executor).await?;
+        let visible = self.db.sales_orders().scope_order_versions(&so_ids, &detail_scope, executor).await?;
+        detail_ctx.validate(executor).await?;
+        let allowed: HashSet<String> = visible.into_iter().map(|v| v.id).collect();
+        for view in views {
+            view.can_view_sales_order = allowed.contains(&view.sales_order_id);
+        }
+        Ok(())
     }
 
     async fn query_single_scoped_list_rows(
@@ -223,7 +258,7 @@ impl ReturnsReadService {
                 executor,
             )
             .await?;
-        self.authorize_detail_scope(id, actor, executor).await?;
+        let can_view_sales_order = self.authorize_detail_scope(id, actor, executor).await?;
         let case = self
             .db
             .sales_return_cases()
@@ -236,17 +271,19 @@ impl ReturnsReadService {
             .find_lines_by_cases(&[SalesReturnCaseId::new(case.base.id.clone())], executor)
             .await?;
         let mut views = vec![sales_return_entity_view(case, lines)];
+        views[0].can_view_sales_order = can_view_sales_order;
         enrich_sales_return_case_views(&self.db, &mut views, executor).await?;
         Ok(views.pop().expect("单条详情视图必存在"))
     }
 
     // 在同一快照事务内按独立读取阶段依次核验销售范围、采购范围与仓储职责，避免多凭证互相覆盖读取阶段。
+    // 返回值表示当前账号是否具备原销售单的 `sales_order:detail` 查看资格。
     async fn authorize_detail_scope(
         &self,
         id: &str,
         actor: &AuditActor,
         executor: &mut dyn Executor,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let has_sales = self
             .authorization
             .has_permission(actor, &sales_order_permissions::DETAIL, executor)
@@ -265,7 +302,7 @@ impl ReturnsReadService {
                 repo::exists_authorized(&self.db, id, Some(&sales_scope), None, false, executor).await?;
             sales_ctx.validate(executor).await?;
             if visible {
-                return Ok(());
+                return Ok(true);
             }
         }
         if has_purchase {
@@ -284,12 +321,12 @@ impl ReturnsReadService {
             .await?;
             purchase_scope.validate(executor).await?;
             if visible {
-                return Ok(());
+                return Ok(false);
             }
         } else if warehouse_duty
             && repo::exists_authorized(&self.db, id, None, None, true, executor).await?
         {
-            return Ok(());
+            return Ok(false);
         }
         Err(Error::NotFound("销售退货处理单不存在或无权查看".into()))
     }
@@ -493,6 +530,7 @@ fn sales_return_row_view(row: SalesReturnCaseRow, lines: Vec<SalesReturnLine>) -
         sales_order_id: row.sales_order_id,
         sales_order_no: None,
         customer_name: None,
+        can_view_sales_order: false,
         acceptance_id: row.acceptance_id,
         case_type: row.case_type,
         resolution_mode: row.resolution_mode,
@@ -514,6 +552,7 @@ fn sales_return_entity_view(case: SalesReturnCase, lines: Vec<SalesReturnLine>) 
         sales_order_id: case.sales_order_id.to_string(),
         sales_order_no: None,
         customer_name: None,
+        can_view_sales_order: false,
         acceptance_id: case.acceptance_id.map(|id| id.to_string()),
         case_type: case.case_type,
         resolution_mode: case.resolution_mode,

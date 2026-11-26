@@ -57,6 +57,7 @@ export type BackendSalesReturnCase = {
     sales_order_id: string
     sales_order_no?: string | null
     customer_name?: string | null
+    can_view_sales_order?: boolean
     acceptance_id?: string | null
     case_type: SalesReturnCaseType
     resolution_mode?: SalesReturnResolutionMode
@@ -95,6 +96,7 @@ export type SalesReturnCaseRow = Readonly<{
     salesOrderId: string
     salesOrderNo?: string
     customerName?: string
+    canViewSalesOrder: boolean
     acceptanceId?: string
     caseType: SalesReturnCaseType
     caseTypeLabel: string
@@ -187,6 +189,7 @@ export function projectSalesReturnCase(
         salesOrderId: dto.sales_order_id,
         salesOrderNo: normalizeOptionalText(dto.sales_order_no),
         customerName: normalizeOptionalText(dto.customer_name),
+        canViewSalesOrder: Boolean(dto.can_view_sales_order),
         acceptanceId: dto.acceptance_id ?? undefined,
         caseType: dto.case_type,
         caseTypeLabel:

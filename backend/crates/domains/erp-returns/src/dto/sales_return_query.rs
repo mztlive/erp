@@ -69,6 +69,9 @@ pub struct SalesReturnCaseView {
     /// 客户名称（读取视图补齐，可选）。
     #[serde(default)]
     pub customer_name: Option<String>,
+    /// 当前账号是否具备该原销售单的详情查看范围（供前端决定是否渲染可点击跳转链接）。
+    #[serde(default)]
+    pub can_view_sales_order: bool,
     /// 验收依据。
     pub acceptance_id: Option<String>,
     /// 处理类型。

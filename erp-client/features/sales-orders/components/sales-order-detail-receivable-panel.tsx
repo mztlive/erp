@@ -437,7 +437,10 @@ export function SalesOrderCustomerFinancePanel({
                                         {receipts.data.items.map((row) => (
                                             <TableRow key={row.receiptId}>
                                                 <TableCell>
-                                                    <span className="num font-medium">
+                                                    <span
+                                                        title={row.receiptNo}
+                                                        className="num block max-w-44 truncate font-medium"
+                                                    >
                                                         {row.receiptNo}
                                                     </span>
                                                     <div className="num text-xs text-muted-foreground">
@@ -503,8 +506,11 @@ export function SalesOrderCustomerFinancePanel({
                                                         "—"
                                                     )}
                                                 </TableCell>
-                                                <TableCell data-align="end">
-                                                    <div className="inline-flex items-center justify-end gap-2">
+                                                <TableCell
+                                                    data-align="end"
+                                                    className="whitespace-nowrap"
+                                                >
+                                                    <div className="inline-flex shrink-0 items-center justify-end gap-2 whitespace-nowrap">
                                                         {previewButton(
                                                             "receipt",
                                                             row.receiptId,

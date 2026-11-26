@@ -585,19 +585,29 @@ function SalesReturnCaseItem({
             </span>
         ) : null,
         showOrderLink ? (
-            <Link
-                key="order-link"
-                id={`sales-return-case-${seg}-order-link`}
-                href={`/sales/orders/${encodeURIComponent(row.salesOrderId)}?section=returns`}
-                className="inline-flex items-center gap-0.5 font-medium text-primary underline-offset-2 hover:underline"
-            >
-                <span className="num">
-                    {row.salesOrderNo
-                        ? `原销售单 ${row.salesOrderNo}`
-                        : "查看原销售单"}
+            row.canViewSalesOrder ? (
+                <Link
+                    key="order-link"
+                    id={`sales-return-case-${seg}-order-link`}
+                    href={`/sales/orders/${encodeURIComponent(row.salesOrderId)}?section=returns`}
+                    className="inline-flex items-center gap-0.5 font-medium text-primary underline-offset-2 hover:underline"
+                >
+                    <span className="num">
+                        {row.salesOrderNo
+                            ? `原销售单 ${row.salesOrderNo}`
+                            : "查看原销售单"}
+                    </span>
+                    <ArrowUpRightIcon aria-hidden="true" className="size-3" />
+                </Link>
+            ) : row.salesOrderNo ? (
+                <span
+                    key="order-no"
+                    id={`sales-return-case-${seg}-order-no`}
+                    className="num text-muted-foreground"
+                >
+                    原销售单 {row.salesOrderNo}
                 </span>
-                <ArrowUpRightIcon aria-hidden="true" className="size-3" />
-            </Link>
+            ) : null
         ) : null,
         <span key="discovered" className="num">
             发现于{" "}

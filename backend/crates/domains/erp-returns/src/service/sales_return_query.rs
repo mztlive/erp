@@ -177,6 +177,7 @@ impl ReturnsService {
             sales_order_id: case.sales_order_id.to_string(),
             sales_order_no: None,
             customer_name: None,
+            can_view_sales_order: false,
             acceptance_id: case.acceptance_id.map(|id| id.to_string()),
             case_type: case.case_type,
             resolution_mode: case.resolution_mode,

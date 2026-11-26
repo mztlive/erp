@@ -32,21 +32,17 @@ const SALES_STATUS_ORDER: readonly SalesReturnCaseStatus[] = [
 ]
 
 const SALES_STATUS_OPTIONS: ReadonlyArray<{
-    value: SalesReturnCaseStatus | ""
+    value: SalesReturnCaseStatus
     label: string
-}> = [
-    { value: "", label: "全部状态" },
-    ...SALES_STATUS_ORDER.map((status) => ({
-        value: status,
-        label: SALES_RETURN_STATUS_LABEL[status],
-    })),
-]
+}> = SALES_STATUS_ORDER.map((status) => ({
+    value: status,
+    label: SALES_RETURN_STATUS_LABEL[status],
+}))
 
 const PURCHASE_STATUS_OPTIONS: ReadonlyArray<{
     value: string
     label: string
 }> = [
-    { value: "", label: "全部状态" },
     { value: "pending_execution", label: "待执行出库" },
     { value: "returned", label: "已退货" },
     { value: "completed", label: "已完成" },
@@ -228,10 +224,12 @@ export function ReturnsWorkbenchPage({
                                     <OptionCombobox
                                         id="returns-workbench-sales-status"
                                         aria-label="按售后单状态筛选"
+                                        filterLabel="状态"
+                                        placeholder="全部"
                                         size="sm"
-                                        allowClear={false}
+                                        allowClear
                                         className="w-40"
-                                        value={salesStatus}
+                                        value={salesStatus || null}
                                         options={SALES_STATUS_OPTIONS}
                                         onValueChange={(next) => {
                                             setSalesStatus(
@@ -288,10 +286,12 @@ export function ReturnsWorkbenchPage({
                                     <OptionCombobox
                                         id="returns-workbench-purchase-status"
                                         aria-label="按采购退货状态筛选"
+                                        filterLabel="状态"
+                                        placeholder="全部"
                                         size="sm"
-                                        allowClear={false}
+                                        allowClear
                                         className="w-40"
-                                        value={purchaseStatus}
+                                        value={purchaseStatus || null}
                                         options={PURCHASE_STATUS_OPTIONS}
                                         onValueChange={(next) =>
                                             setPurchaseStatus(next ?? "")
