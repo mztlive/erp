@@ -14,7 +14,7 @@
  */
 
 export type { FulfillmentQueueFilters } from "./queue"
-export { fetchFulfillmentQueue } from "./queue"
+export { fetchFulfillmentOperation, fetchFulfillmentQueue } from "./queue"
 export {
     postFulfillmentOperation,
     resolveUnknownFulfillmentResult,

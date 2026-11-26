@@ -386,16 +386,24 @@ export function workspaceTaskColumns({
                 label: metricLabel,
             },
             cell: ({ row: { original: row } }) => {
-                const metric = row.content.metric
-                const tooltip = row.materialNotice
-                    ? "业务资料"
-                    : `${metric.label}：${metric.detail ?? metric.value}`
+                const metric:
+                    | { label: string; value: string; detail?: string }
+                    | undefined =
+                    row.item.workItemType === "FULFILLMENT_OPERATION"
+                        ? row.presentation.amount
+                        : row.content.metric
+                const tooltip =
+                    !row.materialNotice && metric
+                        ? `${metric.label}：${metric.detail ?? metric.value}`
+                        : "业务资料"
                 return (
                     <div
                         className="num ml-auto max-w-table-column-amount truncate font-medium text-foreground whitespace-nowrap"
                         title={tooltip}
                     >
-                        {row.materialNotice || metric.value === "—" ? (
+                        {row.materialNotice ||
+                        !metric ||
+                        metric.value === "—" ? (
                             <TableEmptyCell />
                         ) : (
                             <WorkspaceMoney

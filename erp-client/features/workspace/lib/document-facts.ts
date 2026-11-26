@@ -2,6 +2,12 @@ import { apiGet } from "@/lib/api"
 import { isApiError } from "@/lib/api/errors"
 import { displayBusinessText, displayName } from "@/lib/display-name"
 import { hasPermission } from "@/lib/permissions"
+import { fetchFulfillmentOperation } from "@/features/fulfillment-operations/api"
+import { lineItemTitle } from "@/features/fulfillment-operations/lib/readable-label"
+import {
+    OPERATION_TYPE_LABEL,
+    type FulfillmentOperationType,
+} from "@/features/fulfillment-operations/types"
 import { fetchPaymentArrangement } from "@/features/purchase-orders/api/payment-arrangement"
 import { fetchPurchaseOrderDetail } from "@/features/purchase-orders/api/purchase-order-queries-api"
 import { fetchRequest } from "@/features/purchase-payment-requests/api"
@@ -21,6 +27,10 @@ import type {
 } from "@/features/supplier-payables/api/mappers"
 import type { WorkspaceWorkItem } from "../types"
 import { normalizeObjectType } from "./object-type"
+import {
+    workspaceFulfillmentDescriptor,
+    type WorkspaceFulfillmentDescriptor,
+} from "./workspace-fulfillment"
 
 export type WorkspaceFactSection = Readonly<{
     label: string
@@ -134,14 +144,41 @@ export type WorkspaceTaskListMaterials =
 
 type WorkspaceTaskListSource = {
     canRead: (permissions: readonly string[]) => boolean
-    load: (item: WorkspaceWorkItem) => Promise<WorkspaceTaskListMaterials>
+    load: (
+        item: WorkspaceWorkItem,
+        permissions: readonly string[],
+    ) => Promise<WorkspaceTaskListMaterials>
 }
+
+const FULFILLMENT_DETAIL_PERMISSIONS: Record<FulfillmentOperationType, string> =
+    {
+        RECEIPT: "purchase_receipt:detail",
+        WAREHOUSE_SHIP: "delivery:detail",
+        SUPPLIER_DIRECT: "delivery:detail",
+        ELECTRONIC: "electronic_delivery:list",
+        SERVICE: "service_fulfillment:list",
+    }
 
 /** 按任务类型选择资料接口及其读取资格。 */
 export function workspaceTaskListSource(
     item: WorkspaceWorkItem,
 ): WorkspaceTaskListSource | undefined {
     const kind = normalizeObjectType(item.businessObjectType)
+    if (item.workItemType === "FULFILLMENT_OPERATION") {
+        const descriptor = workspaceFulfillmentDescriptor(item)
+        return {
+            canRead: (permissions) =>
+                !descriptor ||
+                hasPermission(
+                    permissions,
+                    FULFILLMENT_DETAIL_PERMISSIONS[
+                        descriptor.operationTypes[0]
+                    ],
+                ),
+            load: (item, permissions) =>
+                loadFulfillmentFacts(item, descriptor, permissions),
+        }
+    }
     if (
         item.workItemType === "SALES_INQUIRY_PROCESSING" &&
         kind === "sales_inquiry"
@@ -178,6 +215,79 @@ export function workspaceTaskListSource(
         }
     }
     return undefined
+}
+
+async function loadFulfillmentFacts(
+    item: WorkspaceWorkItem,
+    descriptor: WorkspaceFulfillmentDescriptor | null,
+    permissions: readonly string[],
+): Promise<WorkspaceTaskListMaterials> {
+    if (!descriptor || !item.businessObjectId || !item.subjectVersion)
+        return "reference_mismatch"
+
+    const [operationType] = descriptor.operationTypes
+    let operation
+    try {
+        operation = await fetchFulfillmentOperation(
+            item.businessObjectId,
+            operationType,
+            {
+                sourceVersion: item.subjectVersion,
+                open: item.status === "OPEN",
+                permissions,
+            },
+        )
+    } catch (error) {
+        if (isApiError(error) && error.status === 404) return "unavailable"
+        throw error
+    }
+    if (!operation) return "reference_mismatch"
+
+    const source = operation.source
+    const prefersPurchase =
+        operationType === "RECEIPT" || descriptor.role === "procurement"
+    const supplier = displayName(source.supplierLabel)
+    const customer = displayName(source.customerLabel)
+    const sections: WorkspaceFactSection[] = [
+        { label: "履约方式", value: OPERATION_TYPE_LABEL[operationType] },
+    ]
+    if (source.purchaseNo) {
+        sections.push({
+            label: "来源采购单",
+            value: source.purchaseNo,
+            objectId: source.purchaseOrderId,
+        })
+    }
+    if (source.salesOrderNo) {
+        sections.push({
+            label: "来源销售单",
+            value: source.salesOrderNo,
+            objectId: source.salesOrderId,
+        })
+    }
+    const lines = operation.lines.slice(0, LINE_LIMIT).map((line, index) => ({
+        title: lineItemTitle(line.itemName, index),
+        quantity: line.remainingQuantity,
+        productQuantity: {
+            value: line.remainingQuantity,
+            unit: line.unitCode,
+            unitName: line.unitName,
+            skuId: line.skuId,
+        },
+    }))
+    return {
+        documentNumber: displayBusinessText(
+            operation.summary,
+            operation.operationId,
+        ),
+        counterparty: prefersPurchase
+            ? supplier || customer
+            : customer || supplier,
+        impact: item.impactSummary,
+        sections,
+        lines,
+        moreCount: operation.lines.length - lines.length,
+    }
 }
 
 async function loadPaymentExecutionFacts(

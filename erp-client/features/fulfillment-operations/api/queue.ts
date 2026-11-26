@@ -32,6 +32,7 @@ import {
     hydrateOperationDetail,
     receiptDetailToOperation,
 } from "./hydrate"
+import { enrichOperationDisplay } from "./hydrate-source"
 import {
     decodeFulfillmentQueuePage,
     fulfillmentQueueItemToOperation,
@@ -142,9 +143,30 @@ function matchOperation(
 
 type ResolvedFulfillmentRole = ReturnType<typeof resolveRole>
 
-async function loadExactOperation(
+type FulfillmentOperationReference = Readonly<{
+    sourceVersion: string
+    open: boolean
+    permissions: readonly string[]
+}>
+
+function matchesOperationMaterial(
+    material: { id: string; version: number; status: string },
+    operationId: string,
+    reference?: FulfillmentOperationReference,
+) {
+    if (!reference) return material.status === "DRAFT"
+    return (
+        material.id === operationId &&
+        String(material.version) === reference.sourceVersion &&
+        (!reference.open || material.status === "DRAFT")
+    )
+}
+
+/** 读取指定履约单据，任务列表在补全来源资料前核对任务绑定的版本。 */
+export async function fetchFulfillmentOperation(
     operationId: string,
     operationType: FulfillmentOperationType,
+    reference?: FulfillmentOperationReference,
 ): Promise<FulfillmentOperation | undefined> {
     const encodedId = encodeURIComponent(operationId)
     switch (operationType) {
@@ -152,8 +174,12 @@ async function loadExactOperation(
             const detail = await apiGet<BackendPurchaseReceiptDetail>(
                 `/admin/purchase-receipts/${encodedId}`,
             )
-            return detail.receipt.status === "DRAFT"
-                ? await receiptDetailToOperation(detail)
+            return matchesOperationMaterial(
+                detail.receipt,
+                operationId,
+                reference,
+            )
+                ? receiptDetailToOperation(detail, reference?.permissions)
                 : undefined
         }
         case "WAREHOUSE_SHIP":
@@ -161,25 +187,36 @@ async function loadExactOperation(
             const detail = await apiGet<BackendDeliveryDetail>(
                 `/admin/deliveries/${encodedId}`,
             )
-            return detail.delivery.status === "DRAFT"
-                ? await deliveryDetailToOperation(detail)
+            return detail.delivery.delivery_type === operationType &&
+                matchesOperationMaterial(
+                    detail.delivery,
+                    operationId,
+                    reference,
+                )
+                ? deliveryDetailToOperation(detail, reference?.permissions)
                 : undefined
         }
         case "ELECTRONIC": {
             const delivery = await apiGet<BackendElectronicDelivery>(
                 `/admin/electronic-deliveries/${encodedId}`,
             )
-            return delivery.status === "DRAFT"
-                ? await hydrateOperationDetail(electronicToOperation(delivery))
-                : undefined
+            if (!matchesOperationMaterial(delivery, operationId, reference))
+                return undefined
+            const operation = electronicToOperation(delivery)
+            return reference
+                ? enrichOperationDisplay(operation, reference.permissions)
+                : hydrateOperationDetail(operation)
         }
         case "SERVICE": {
             const fulfillment = await apiGet<BackendServiceFulfillment>(
                 `/admin/service-fulfillments/${encodedId}`,
             )
-            return fulfillment.status === "DRAFT"
-                ? await hydrateOperationDetail(serviceToOperation(fulfillment))
-                : undefined
+            if (!matchesOperationMaterial(fulfillment, operationId, reference))
+                return undefined
+            const operation = serviceToOperation(fulfillment)
+            return reference
+                ? enrichOperationDisplay(operation, reference.permissions)
+                : hydrateOperationDetail(operation)
         }
     }
 }
@@ -227,7 +264,7 @@ async function fetchExactOperationQueue(
     operationType: FulfillmentOperationType,
 ): Promise<FulfillmentQueueView> {
     try {
-        let operation = await loadExactOperation(
+        let operation = await fetchFulfillmentOperation(
             filters.operationId!,
             operationType,
         )

@@ -6,6 +6,7 @@ import { getErrorMessage } from "@/lib/api/errors"
 
 import { apiGet } from "@/lib/api"
 import { displayName } from "@/lib/display-name"
+import { hasPermission } from "@/lib/permissions"
 import { displayText } from "@/features/fulfillment-operations/lib/readable-label"
 import type {
     FulfillmentOperation,
@@ -180,6 +181,7 @@ async function loadWarehouse(warehouseId: string): Promise<string | undefined> {
  */
 export async function enrichOperationDisplay(
     operation: FulfillmentOperation,
+    sourcePermissions?: readonly string[],
 ): Promise<FulfillmentOperation> {
     const loadWarnings: string[] = []
     const optional = async <T>(
@@ -196,16 +198,22 @@ export async function enrichOperationDisplay(
     const salesOrderId = operation.source.salesOrderId.trim()
     const purchaseOrderId = operation.source.purchaseOrderId?.trim() ?? ""
     const warehouseId = operation.source.warehouseId?.trim() ?? ""
+    const canReadSales =
+        !sourcePermissions ||
+        hasPermission(sourcePermissions, "sales_order:detail")
+    const canReadPurchase =
+        !sourcePermissions ||
+        hasPermission(sourcePermissions, "purchase_order:detail")
 
     const [initialSalesOrder, purchaseOrder, warehouseLabel] =
         await Promise.all([
-            salesOrderId
+            salesOrderId && canReadSales
                 ? optional(loadSalesOrder(salesOrderId), "销售单资料")
                 : Promise.resolve(null),
-            purchaseOrderId
+            purchaseOrderId && canReadPurchase
                 ? optional(loadPurchaseOrder(purchaseOrderId), "采购单资料")
                 : Promise.resolve(null),
-            warehouseId
+            warehouseId && !sourcePermissions
                 ? optional(loadWarehouse(warehouseId), "仓库资料")
                 : Promise.resolve(undefined),
         ])
@@ -213,7 +221,7 @@ export async function enrichOperationDisplay(
         salesOrderId || purchaseOrder?.sales_order_id?.trim() || ""
     const salesOrder =
         initialSalesOrder ??
-        (!salesOrderId && linkedSalesOrderId
+        (!salesOrderId && linkedSalesOrderId && canReadSales
             ? await optional(loadSalesOrder(linkedSalesOrderId), "销售单资料")
             : null)
 

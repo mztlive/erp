@@ -161,7 +161,7 @@ export function useWorkspaceListMaterials(items: readonly WorkspaceWorkItem[]) {
                 queryKey: [...scopeKey, key],
                 queryFn: () =>
                     taskSource
-                        ? taskSource.load(item)
+                        ? taskSource.load(item, profile?.permissions ?? [])
                         : fetchWorkspaceDocumentFacts(item),
                 meta: {
                     taskMaterialWorkItemId:

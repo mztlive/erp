@@ -148,18 +148,22 @@ function applyDeliveryDetail(
 /** 把采购收货详情直接投影为 W01 可执行作业。 */
 export async function receiptDetailToOperation(
     detail: BackendPurchaseReceiptDetail,
+    sourcePermissions?: readonly string[],
 ): Promise<FulfillmentOperation> {
     return enrichOperationDisplay(
         applyPurchaseReceiptDetail(receiptToOperation(detail.receipt), detail),
+        sourcePermissions,
     )
 }
 
 /** 把发货详情直接投影为 W01 可执行作业。 */
 export async function deliveryDetailToOperation(
     detail: BackendDeliveryDetail,
+    sourcePermissions?: readonly string[],
 ): Promise<FulfillmentOperation> {
     return enrichOperationDisplay(
         applyDeliveryDetail(deliveryToOperation(detail.delivery), detail),
+        sourcePermissions,
     )
 }
 

@@ -32,7 +32,15 @@ const TASK_POLICIES: Record<string, SummaryPolicy> = {
     },
     PURCHASE_SOURCE_UPDATE: { fields: ["变更类型", "原因", "来源销售单"] },
     FULFILLMENT_OPERATION: {
-        fields: ["批次明细", "发货仓库", "供应商", "最早预计交付日"],
+        fields: [
+            "批次明细",
+            "发货仓库",
+            "供应商",
+            "最早预计交付日",
+            "履约方式",
+            "来源采购单",
+            "来源销售单",
+        ],
         lines: "goods",
         lineFirst: true,
     },

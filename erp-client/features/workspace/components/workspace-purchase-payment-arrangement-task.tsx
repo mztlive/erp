@@ -127,6 +127,7 @@ function PaymentArrangementTaskPane({ item, onTaskCompleted }: Props) {
                 idPrefix={idPrefix}
                 purchaseOrderId={item.businessObjectId}
                 purchaseOrderNo={purchaseOrderNo || undefined}
+                supplierName={supplier || undefined}
                 workItemId={item.workItemId}
                 costMasked={currentOrder?.currentContent.costMasked}
                 identityInHeader={!inspector}
