@@ -41,6 +41,9 @@ export function useAcceptanceMutations({
                 salesOrderKeys.acceptanceRoot(salesOrderId),
                 salesOrderKeys.detail(salesOrderId),
                 queryKeyRoots.workItems,
+                queryKeyRoots.salesReturnCases,
+                queryKeyRoots.fulfillmentOperations,
+                ["document-timeline"] as const,
             ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
         )
 

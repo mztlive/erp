@@ -92,6 +92,7 @@ export type WorkspaceWorkItem = Readonly<{
         documentType?: string
         confirmationScope?: string
         salesReturnCaseId?: string
+        purchaseReturnOrderId?: string
     }
     enteredAtLabel: string
     dueAtLabel: string

@@ -166,7 +166,7 @@ function HistoryEntry({
                         {item.reversalOfAcceptanceId ? "验收冲正" : "验收通过"}
                     </span>
                     {acceptanceNo ? (
-                        <span className="num font-mono font-normal text-muted-foreground">
+                        <span className="num font-normal text-muted-foreground">
                             {acceptanceNo}
                         </span>
                     ) : null}

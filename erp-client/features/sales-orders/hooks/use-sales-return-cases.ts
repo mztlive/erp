@@ -55,6 +55,10 @@ function useInvalidateAfterSalesReturnMutation() {
                 queryKeyRoots.workItems,
                 queryKeyRoots.workspaceHome,
                 queryKeyRoots.purchaseOrders,
+                queryKeyRoots.purchaseReturnOrders,
+                queryKeyRoots.fulfillmentOperations,
+                ["document-timeline"] as const,
+                ["inventory"] as const,
             ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
         )
         if (salesOrderId) {

@@ -316,6 +316,7 @@ export function navItemsFor(
     order: SalesOrderDetailView,
     options: {
         canReadAcceptance?: boolean
+        canReadReturns?: boolean
         canViewExtraCost?: boolean
         canAddExpensePurchase?: boolean
         canSupplementContract?: boolean
@@ -418,7 +419,9 @@ export function navItemsFor(
             id: "returns",
             label: "售后记录",
             hint: "本单退货与调整记录",
-            show: order.nature === "physical_service",
+            show:
+                order.nature === "physical_service" &&
+                options.canReadReturns !== false,
         },
     ]
 }

@@ -41,6 +41,7 @@ import { ExtraCostPanel } from "./sales-order-extra-cost-panel"
 import { SalesOrderProcessPanel } from "./sales-order-process-panel"
 import { SalesReturnCaseCreateDialog } from "./sales-return-case-create-dialog"
 import { SalesReturnCasesSection } from "./sales-return-cases-section"
+import { useSalesReturnCasesQuery } from "../hooks/use-sales-return-cases"
 
 export type SalesOrderVisibleNavItem = {
     id: NavSectionId
@@ -70,8 +71,20 @@ export function SalesOrderDetailSectionTabs({
         extras?: { mode?: "register" },
     ) => void
 }) {
+    const profileQuery = useAccountProfileQuery()
+    const canReadReturns = hasPermission(
+        profileQuery.data?.permissions,
+        "sales_return_case:list",
+    )
     const group = salesOrderSectionGroup(navSection)
     const isCard = order.nature === "card_voucher"
+    const returnCasesQuery = useSalesReturnCasesQuery(
+        { salesOrderId: order.id, page: 1, pageSize: 50 },
+        canReadReturns && !isCard && order.currentRevisionNo != null,
+    )
+    const openReturnCount = (returnCasesQuery.data?.items ?? []).filter(
+        (item) => item.status !== "completed" && item.status !== "voided",
+    ).length
     const purchaseNeedsAttention =
         !isCard &&
         order.currentRevisionNo != null &&
@@ -79,12 +92,17 @@ export function SalesOrderDetailSectionTabs({
         getProcurementAttention(order.related.procurementProgress)
             .needsAttention
 
+    const gatedNav = visibleNav.filter(
+        (nav) => nav.id !== "returns" || canReadReturns,
+    )
+
     const items = SALES_ORDER_SECTION_GROUPS.filter((item) =>
-        visibleNav.some((nav) => salesOrderSectionGroup(nav.id) === item.id),
+        gatedNav.some((nav) => salesOrderSectionGroup(nav.id) === item.id),
     ).map((item) => {
         const warning = item.id === "fulfillment" && purchaseNeedsAttention
         const changing =
             item.id === "versions" && Boolean(order.activeChangeOrder)
+        const hasOpenReturns = item.id === "versions" && openReturnCount > 0
         const arrangementNeedsCheck =
             item.id === "fulfillment" &&
             !isCard &&
@@ -97,11 +115,13 @@ export function SalesOrderDetailSectionTabs({
             ? "异常"
             : changing
               ? "改单中"
-              : arrangementNeedsCheck
-                ? "待核对"
-                : arrangementPending
-                  ? "待补地址"
-                  : undefined
+              : hasOpenReturns
+                ? `售后 ${openReturnCount}`
+                : arrangementNeedsCheck
+                  ? "待核对"
+                  : arrangementPending
+                    ? "待补地址"
+                    : undefined
         const pending = item.id === "fulfillment" && canAccept
         const approving =
             item.id === "timeline" && isSalesOrderApprovalInProgress(order)
@@ -114,7 +134,7 @@ export function SalesOrderDetailSectionTabs({
                       ? "历史版本"
                       : item.label,
             badge: warningLabel ? (
-                <span className="rounded-sm bg-warning-soft px-1.5 py-0.5 text-tiny font-medium text-warning-soft-foreground">
+                <span className="num rounded-sm bg-warning-soft px-1.5 py-0.5 text-tiny font-medium text-warning-soft-foreground">
                     {warningLabel}
                 </span>
             ) : pending || approving ? (
@@ -174,6 +194,10 @@ export function SalesOrderDetailSectionContent({
     onApprovalResult: (result: SalesOrderDetailActionResult) => void
 }) {
     const profileQuery = useAccountProfileQuery()
+    const canReadReturns = hasPermission(
+        profileQuery.data?.permissions,
+        "sales_return_case:list",
+    )
     const canCreateReturnCase = hasPermission(
         profileQuery.data?.permissions,
         "sales_return_case:create",
@@ -184,10 +208,18 @@ export function SalesOrderDetailSectionContent({
 
     const group = salesOrderSectionGroup(navSection)
     const isCard = order.nature === "card_voucher"
+    const returnCasesQuery = useSalesReturnCasesQuery(
+        { salesOrderId: order.id, page: 1, pageSize: 50 },
+        canReadReturns && !isCard && order.currentRevisionNo != null,
+    )
+    const openReturnCount = (returnCasesQuery.data?.items ?? []).filter(
+        (item) => item.status !== "completed" && item.status !== "voided",
+    ).length
     const subitems = visibleNav.filter(
         (item) =>
             salesOrderSectionGroup(item.id) === group &&
-            !(isCard && item.id === "collaboration"),
+            !(isCard && item.id === "collaboration") &&
+            !(item.id === "returns" && !canReadReturns),
     )
     const prefix = toAutomationIdSegment(order.id)
     const pendingAcceptanceCount =
@@ -233,6 +265,10 @@ export function SalesOrderDetailSectionContent({
                               pendingFreightCount > 0 ? (
                                 <span className="rounded-sm bg-warning-soft px-1.5 py-0.5 text-tiny font-medium text-warning-soft-foreground">
                                     运费待补
+                                </span>
+                            ) : item.id === "returns" && openReturnCount > 0 ? (
+                                <span className="num rounded-sm bg-warning-soft px-1.5 py-0.5 text-tiny font-medium text-warning-soft-foreground">
+                                    待处理 {openReturnCount}
                                 </span>
                             ) : undefined,
                     }))}
@@ -376,21 +412,35 @@ export function SalesOrderDetailSectionContent({
             ) : null}
 
             {navSection === "returns" ? (
-                <>
-                    <SalesReturnCasesSection order={order} />
-                    <DetailWorkspaceSection width="form">
-                        <SalesTimeline
-                            key={`returns-${order.id}`}
-                            salesOrderId={order.id}
-                            idPrefix={`sales-returns-timeline-${prefix}`}
-                            fixedCategory="returns"
-                            currentDocument={{
-                                type: "sales_order",
-                                id: order.id,
-                            }}
+                canReadReturns ? (
+                    <>
+                        <SalesReturnCasesSection
+                            order={order}
+                            hasHeaderPrimaryAction={
+                                canAccept || Boolean(order.activeChangeOrder)
+                            }
+                            onNavigateSection={(next) => onSelectSection(next)}
                         />
+                        <DetailWorkspaceSection width="form">
+                            <SalesTimeline
+                                key={`returns-${order.id}`}
+                                salesOrderId={order.id}
+                                idPrefix={`sales-returns-timeline-${prefix}`}
+                                fixedCategory="returns"
+                                currentDocument={{
+                                    type: "sales_order",
+                                    id: order.id,
+                                }}
+                            />
+                        </DetailWorkspaceSection>
+                    </>
+                ) : (
+                    <DetailWorkspaceSection width="form">
+                        <p className="text-xs text-muted-foreground">
+                            当前账号没有查看售后处理记录的权限。
+                        </p>
                     </DetailWorkspaceSection>
-                </>
+                )
             ) : null}
 
             {canCreateReturnCase ? (

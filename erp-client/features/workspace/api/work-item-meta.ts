@@ -108,6 +108,27 @@ export const TYPE_META: Record<string, TypeMeta> = {
         badgeVariant: "orange",
         openActionLabel: "核实供应商收货",
     },
+    SALES_RETURN_WAREHOUSE_INSPECTION: {
+        label: "退货入仓验收",
+        family: "fulfillment",
+        badgeLabel: "退货验收",
+        badgeVariant: "teal",
+        openActionLabel: "执行退货验收",
+    },
+    SALES_RETURN_RESHIP_EXECUTION: {
+        label: "履约异常补发",
+        family: "fulfillment",
+        badgeLabel: "异常补发",
+        badgeVariant: "teal",
+        openActionLabel: "执行补发 / 重做",
+    },
+    PURCHASE_RETURN_OUTBOUND: {
+        label: "采购退货出库",
+        family: "fulfillment",
+        badgeLabel: "退货出库",
+        badgeVariant: "orange",
+        openActionLabel: "执行退货出库",
+    },
     PURCHASE_RETURN_REFUND: {
         label: "退货款处理",
         family: "finance",
@@ -282,6 +303,18 @@ const DOCUMENT_META: Record<string, DocumentMeta> = {
         badgeLabel: "服务履约",
         documentName: "服务履约单",
         badgeVariant: "teal",
+    },
+    sales_return_case: {
+        approvalLabel: "销售售后处理单",
+        badgeLabel: "销售售后",
+        documentName: "销售售后单",
+        badgeVariant: "orange",
+    },
+    purchase_return_order: {
+        approvalLabel: "采购退货单",
+        badgeLabel: "采购退货",
+        documentName: "采购退货单",
+        badgeVariant: "orange",
     },
 }
 

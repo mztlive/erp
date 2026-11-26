@@ -17,8 +17,10 @@ import { WorkspaceProcurementTask } from "./workspace-procurement-task"
 import { WorkspacePurchasePaymentArrangementTask } from "./workspace-purchase-payment-arrangement-task"
 import { WorkspacePurchasePaymentRequestSurface } from "./workspace-purchase-payment-request-surface"
 import { WorkspacePurchaseDirectReturnTask } from "./workspace-purchase-direct-return-task"
+import { WorkspacePurchaseReturnOutboundTask } from "./workspace-purchase-return-outbound-task"
 import { WorkspacePurchaseSourceUpdateTask } from "./workspace-purchase-source-update-task"
 import { WorkspaceReturnFinance } from "./workspace-return-finance"
+import { WorkspaceSalesReturnTask } from "./workspace-sales-return-task"
 import { WorkspaceSettlementTask } from "./workspace-settlement-task"
 import { WorkspaceSupplierInvestigationTask } from "./workspace-supplier-investigation-task"
 import { WorkspaceSupplierPortalTask } from "./workspace-supplier-portal-task"
@@ -340,6 +342,38 @@ function WorkspaceTaskSurfaceContent({
     ) {
         return (
             <WorkspacePurchaseDirectReturnTask
+                key={item.workItemId}
+                item={item}
+                onTaskCompleted={onTaskCompleted}
+            />
+        )
+    }
+
+    if (
+        (item.workItemType === "SALES_RETURN_WAREHOUSE_INSPECTION" ||
+            item.workItemType === "SALES_RETURN_RESHIP_EXECUTION") &&
+        item.businessObjectType === "sales_order"
+    ) {
+        return (
+            <WorkspaceSalesReturnTask
+                key={item.workItemId}
+                item={item}
+                mode={
+                    item.workItemType === "SALES_RETURN_WAREHOUSE_INSPECTION"
+                        ? "warehouse_inspection"
+                        : "reship"
+                }
+                onTaskCompleted={onTaskCompleted}
+            />
+        )
+    }
+
+    if (
+        item.workItemType === "PURCHASE_RETURN_OUTBOUND" &&
+        item.businessObjectType === "purchase_order"
+    ) {
+        return (
+            <WorkspacePurchaseReturnOutboundTask
                 key={item.workItemId}
                 item={item}
                 onTaskCompleted={onTaskCompleted}

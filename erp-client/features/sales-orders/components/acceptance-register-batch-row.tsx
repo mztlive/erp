@@ -1,7 +1,9 @@
 "use client"
 
+import { detailWorkspaceStyles } from "@/components/business"
 import { DeliveryPackingDetails } from "@/features/fulfillment-operations/components/delivery-packing-details"
 import { Button } from "@/components/ui/button"
+import { FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { StatusBadge } from "@/components/ui/status-badge"
 import { toAutomationIdSegment } from "@/lib/automation-id"
@@ -102,7 +104,7 @@ export function AcceptanceRegisterBatchRow({
                         ) : null}
                     </div>
                     <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
-                        <span className="num font-mono">
+                        <span className="num">
                             {visibleFulfillmentLabel(fact)}
                         </span>
                         <span aria-hidden="true">·</span>
@@ -114,9 +116,7 @@ export function AcceptanceRegisterBatchRow({
                             >
                                 <span aria-hidden="true">·</span>
                                 {entry.carrier ? `${entry.carrier} ` : ""}
-                                <span className="num font-mono">
-                                    {entry.trackingNo}
-                                </span>
+                                <span className="num">{entry.trackingNo}</span>
                             </span>
                         ))}
                     </p>
@@ -151,7 +151,7 @@ export function AcceptanceRegisterBatchRow({
                         <div
                             role="radiogroup"
                             aria-label={`${fact.itemSnapshot} 是否纳入本次验收`}
-                            className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-surface-sunken p-1"
+                            className={detailWorkspaceStyles.subTabs}
                         >
                             {(["PASS", SKIP_DECISION] as const).map(
                                 (decision) => {
@@ -167,21 +167,16 @@ export function AcceptanceRegisterBatchRow({
                                             type="button"
                                             role="radio"
                                             aria-checked={selected}
+                                            data-active={
+                                                selected ? "true" : undefined
+                                            }
                                             disabled={!canPost}
                                             onClick={() =>
                                                 handleDecisionClick(decision)
                                             }
                                             className={cn(
-                                                "cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
-                                                selected &&
-                                                    decision === "PASS" &&
-                                                    "bg-card text-primary shadow-xs ring-1 ring-primary/30",
-                                                selected &&
-                                                    decision ===
-                                                        SKIP_DECISION &&
-                                                    "bg-card text-muted-foreground shadow-xs ring-1 ring-border",
-                                                !selected &&
-                                                    "text-muted-foreground hover:bg-card/70 hover:text-foreground",
+                                                detailWorkspaceStyles.subTab,
+                                                "disabled:cursor-not-allowed disabled:opacity-50",
                                             )}
                                         >
                                             {DECISION_LABEL[decision]}
@@ -213,12 +208,12 @@ export function AcceptanceRegisterBatchRow({
 
                 {draft && !singlePiece ? (
                     <div className="flex items-center gap-1.5">
-                        <label
+                        <FieldLabel
                             htmlFor={`${rowPrefix}-qty`}
                             className="text-xs text-muted-foreground"
                         >
                             本次通过
-                        </label>
+                        </FieldLabel>
                         <Input
                             id={`${rowPrefix}-qty`}
                             size="sm"

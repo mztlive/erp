@@ -60,6 +60,26 @@ const POLICIES: Record<string, Policy> = {
         dates: ["验收期限"],
         states: ["验收进度"],
     },
+    PURCHASE_DIRECT_RETURN: {
+        metric: "退货范围",
+        fields: ["退货行数", "退货数量", "售后单号"],
+        status: "待核实收货",
+    },
+    SALES_RETURN_WAREHOUSE_INSPECTION: {
+        metric: "待验退货",
+        fields: ["待验行数", "申请退回", "售后单号"],
+        status: "待仓储验收",
+    },
+    SALES_RETURN_RESHIP_EXECUTION: {
+        metric: "待补发范围",
+        fields: ["待补行数", "待补发数量", "售后单号"],
+        status: "待补发",
+    },
+    PURCHASE_RETURN_OUTBOUND: {
+        metric: "待出库范围",
+        fields: ["退货行数", "退货数量", "退货单号"],
+        status: "待退货出库",
+    },
     SUPPLIER_PAYMENT_EXECUTION: {
         metric: "本次待付金额",
         fields: ["待付金额", "未付金额", "已付金额"],

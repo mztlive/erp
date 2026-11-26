@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import { useQueryClient } from "@tanstack/react-query"
 import { FileTextIcon, PanelRightCloseIcon, XIcon } from "lucide-react"
 
 import {
@@ -15,12 +16,17 @@ import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
 import { useAccountProfileQuery } from "@/features/auth/queries"
+import { fetchCustomerAcceptanceWorkspace } from "@/features/sales-orders/api/acceptance"
 import { AcceptanceWorkspace } from "@/features/sales-orders/components/acceptance-workspace"
 import { SalesReturnCaseCreateDialog } from "@/features/sales-orders/components/sales-return-case-create-dialog"
+import { pendingFactsOf } from "@/features/sales-orders/lib/acceptance-model"
 import type { AcceptanceEligibleFact } from "@/features/sales-orders/lib/acceptance-types"
 import { SalesOrderPaperDocument } from "@/features/sales-orders/components/sales-order-paper-dialog"
 import { SalesOrderPaperPreviewDialog } from "@/features/sales-orders/components/sales-order-paper-preview-dialog"
-import { useSalesOrderDetailQuery } from "@/features/sales-orders/hooks/queries"
+import {
+    salesOrderKeys,
+    useSalesOrderDetailQuery,
+} from "@/features/sales-orders/hooks/queries"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { displayBusinessText } from "@/lib/display-name"
 import { hasPermission } from "@/lib/permissions"
@@ -69,10 +75,12 @@ function AcceptanceTaskPane({
     )
     const customer = (order?.customerName || item.counterpartyName)?.trim()
     const owner = item.ownerUserLabel?.trim()
+    const queryClient = useQueryClient()
     const canRegisterException =
         executionAuthorized &&
         Boolean(order) &&
         hasPermission(profile.data?.permissions, "sales_return_case:create")
+    const [exceptionOpen, setExceptionOpen] = React.useState(false)
     const [exceptionFact, setExceptionFact] =
         React.useState<AcceptanceEligibleFact | null>(null)
     const [railOpen, setRailOpen] = React.useState(false)
@@ -327,7 +335,10 @@ function AcceptanceTaskPane({
                     renderTaskPane={renderPane}
                     onReportException={
                         canRegisterException
-                            ? (fact) => setExceptionFact(fact ?? null)
+                            ? (fact) => {
+                                  setExceptionFact(fact ?? null)
+                                  setExceptionOpen(true)
+                              }
                             : undefined
                     }
                     onPosted={(payload) => {
@@ -351,21 +362,44 @@ function AcceptanceTaskPane({
                     </div>,
                 )
             )}
-            {order && canRegisterException && exceptionFact ? (
+            {order && canRegisterException ? (
                 <SalesReturnCaseCreateDialog
-                    open
+                    open={exceptionOpen}
                     order={order}
                     initialFact={exceptionFact}
                     onOpenChange={(open) => {
+                        setExceptionOpen(open)
                         if (!open) setExceptionFact(null)
                     }}
-                    onCreated={(created) =>
+                    onCreated={async (created) => {
                         toast.add({
                             type: "success",
                             title: "已登记售后处理单",
                             description: created.returnNo,
                         })
-                    }
+                        try {
+                            const refreshed = await queryClient.fetchQuery({
+                                queryKey: salesOrderKeys.acceptance(
+                                    order.id,
+                                    {},
+                                ),
+                                queryFn: () =>
+                                    fetchCustomerAcceptanceWorkspace({
+                                        salesOrderId: order.id,
+                                    }),
+                                staleTime: 0,
+                            })
+                            if (
+                                refreshed &&
+                                pendingFactsOf(refreshed.salesLines).length ===
+                                    0
+                            ) {
+                                onTaskCompleted?.(item.workItemId)
+                            }
+                        } catch {
+                            // 刷新失败时留待用户手动重试，不阻断已成功创建的售后单提示。
+                        }
+                    }}
                 />
             ) : null}
         </div>

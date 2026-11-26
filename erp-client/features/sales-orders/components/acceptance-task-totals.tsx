@@ -271,7 +271,7 @@ export function AcceptanceTaskKpis({
                 },
                 {
                     id: "selected-batches",
-                    label: "本次纳入批次与数量",
+                    label: "本次纳入数量与批次",
                     basis: (
                         <>
                             共{" "}
@@ -280,8 +280,8 @@ export function AcceptanceTaskKpis({
                         </>
                     ),
                     emphasis: "secondary",
-                    value: `${totals.rowCount} 行`,
-                    footnote: `合计 ${totals.registered}`,
+                    value: totals.registered,
+                    footnote: `已选 ${totals.rowCount} / ${totals.totalFactCount} 批`,
                 },
                 {
                     id: "evidence-and-time",

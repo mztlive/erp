@@ -6,6 +6,7 @@ import {
     BusinessFailureState,
     DetailWorkspaceSection,
 } from "@/components/business"
+import { Skeleton } from "@/components/ui/skeleton"
 import { fetchCustomerAcceptanceWorkspace } from "@/features/sales-orders/api/acceptance"
 import type { SalesOrderDetailView } from "@/features/sales-orders/api/sales-orders"
 import { salesOrderKeys } from "@/features/sales-orders/hooks/queries"
@@ -27,9 +28,15 @@ export function AcceptancePanel({ order }: { order: SalesOrderDetailView }) {
     if (query.isPending)
         return (
             <DetailWorkspaceSection width="form">
-                <p role="status" className="text-xs text-muted-foreground">
-                    正在加载验收记录…
-                </p>
+                <div className="space-y-4" aria-busy="true">
+                    <span className="sr-only">正在加载验收记录…</span>
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                        <Skeleton className="h-14 w-full rounded-md" />
+                        <Skeleton className="h-14 w-full rounded-md" />
+                        <Skeleton className="h-14 w-full rounded-md" />
+                    </div>
+                    <Skeleton className="h-32 w-full rounded-md" />
+                </div>
             </DetailWorkspaceSection>
         )
     if (query.isError)

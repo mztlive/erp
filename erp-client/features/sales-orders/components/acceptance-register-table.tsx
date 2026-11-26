@@ -637,7 +637,7 @@ export function AcceptanceRegisterTable({
                                                     ) : null}
                                                 </div>
                                                 <p className="mt-0.5 text-xs text-muted-foreground">
-                                                    <span className="num font-mono">
+                                                    <span className="num">
                                                         {visibleFulfillmentLabel(
                                                             fact,
                                                         )}
@@ -666,7 +666,7 @@ export function AcceptanceRegisterTable({
                                                                 {entry.carrier
                                                                     ? `${entry.carrier} `
                                                                     : ""}
-                                                                <span className="num font-mono">
+                                                                <span className="num">
                                                                     {
                                                                         entry.trackingNo
                                                                     }

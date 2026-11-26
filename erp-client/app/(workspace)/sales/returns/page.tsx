@@ -1,6 +1,6 @@
 import type { Metadata } from "next"
 
-import { ReturnsWorkbench } from "./returns-workbench"
+import { ReturnsWorkbenchPage } from "@/features/sales-returns"
 
 export const metadata: Metadata = {
     title: "售后与异常",
@@ -15,5 +15,5 @@ export default async function SalesReturnsPage({
 }) {
     const params = await searchParams
     const initialTab = params.tab === "purchase" ? "purchase" : "sales"
-    return <ReturnsWorkbench initialTab={initialTab} />
+    return <ReturnsWorkbenchPage initialTab={initialTab} />
 }

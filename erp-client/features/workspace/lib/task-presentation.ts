@@ -46,6 +46,26 @@ const TASK_POLICIES: Record<string, SummaryPolicy> = {
         lineFirst: true,
     },
     CUSTOMER_ACCEPTANCE_REGISTRATION: GOODS,
+    PURCHASE_DIRECT_RETURN: {
+        fields: ["售后单号", "退货路径", "原因", "来源销售单"],
+        lines: "goods",
+        lineFirst: true,
+    },
+    SALES_RETURN_WAREHOUSE_INSPECTION: {
+        fields: ["售后单号", "退货路径", "原因", "原销售单"],
+        lines: "goods",
+        lineFirst: true,
+    },
+    SALES_RETURN_RESHIP_EXECUTION: {
+        fields: ["售后单号", "处置方式", "原因", "原销售单"],
+        lines: "goods",
+        lineFirst: true,
+    },
+    PURCHASE_RETURN_OUTBOUND: {
+        fields: ["退货单号", "退货模式", "来源采购单"],
+        lines: "goods",
+        lineFirst: true,
+    },
     SUPPLIER_PAYMENT_EXECUTION: { fields: ["申请说明", "采购单", "付款条件"] },
     SALES_INVOICE_EXECUTION: {
         fields: ["开票内容", SOURCE_SALES_ORDER_LABEL, "备注"],

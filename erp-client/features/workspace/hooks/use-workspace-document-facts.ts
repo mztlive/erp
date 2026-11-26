@@ -22,12 +22,17 @@ export function useWorkspaceDocumentFacts(item: WorkspaceWorkItem) {
         (item.summarySections && item.summarySections.length > 0) ||
         (item.briefLines && item.briefLines.length > 0),
     )
-    const approval =
+    const skipGenericDocumentFacts =
         item.workItemType === "DOCUMENT_APPROVAL" ||
         item.workItemType === "APPROVAL_INSTANCE" ||
-        item.workItemType === "APPROVAL_REWORK"
+        item.workItemType === "APPROVAL_REWORK" ||
+        item.workItemType === "FULFILLMENT_OPERATION" ||
+        item.workItemType === "SALES_RETURN_WAREHOUSE_INSPECTION" ||
+        item.workItemType === "SALES_RETURN_RESHIP_EXECUTION" ||
+        item.workItemType === "PURCHASE_DIRECT_RETURN" ||
+        item.workItemType === "PURCHASE_RETURN_OUTBOUND"
     const enabled =
-        !approval &&
+        !skipGenericDocumentFacts &&
         shouldLoadDocumentFacts({
             businessObjectType: item.businessObjectType,
             hasSummary,
@@ -57,7 +62,7 @@ export function useWorkspaceDocumentFacts(item: WorkspaceWorkItem) {
               lines: item.briefLines ?? [],
               moreCount: item.briefMoreCount ?? 0,
           }
-        : approval
+        : skipGenericDocumentFacts
           ? null
           : query.isError
             ? null

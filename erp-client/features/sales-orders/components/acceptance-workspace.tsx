@@ -13,6 +13,7 @@ import {
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { LoadingButton } from "@/components/ui/loading-button"
+import { Skeleton } from "@/components/ui/skeleton"
 import { ReasonTextareaField } from "@/components/business/reason-textarea-field"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { FormalCommandKeyLedger } from "@/lib/formal-command"
@@ -370,26 +371,25 @@ export function AcceptanceWorkspace({
         (waitingForTask || workspaceQuery.isPending) &&
         !(pendingPost && view)
     ) {
+        const loadingSkeleton = (
+            <div className="space-y-4" aria-busy="true">
+                <span className="sr-only">正在加载客户验收…</span>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                    <Skeleton className="h-14 w-full rounded-md" />
+                    <Skeleton className="h-14 w-full rounded-md" />
+                    <Skeleton className="h-14 w-full rounded-md" />
+                </div>
+                <Skeleton className="h-36 w-full rounded-md" />
+            </div>
+        )
         if (!inWorkspaceTaskPane) {
             return (
                 <DetailWorkspaceSection width="form">
-                    <div
-                        className="min-h-40 animate-pulse rounded-md bg-muted/50"
-                        aria-busy="true"
-                        aria-label="正在加载客户验收"
-                    />
+                    {loadingSkeleton}
                 </DetailWorkspaceSection>
             )
         }
-        return wrapTask(
-            <div className={insetClassName}>
-                <div
-                    className="min-h-48 animate-pulse rounded-md bg-muted/40"
-                    aria-busy="true"
-                    aria-label="正在加载客户验收"
-                />
-            </div>,
-        )
+        return wrapTask(<div className={insetClassName}>{loadingSkeleton}</div>)
     }
 
     if (workspaceQuery.isError && !(inlineRegister && pendingPost && view)) {

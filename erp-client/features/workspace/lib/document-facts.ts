@@ -11,8 +11,10 @@ import {
 import { listRequests } from "@/features/invoice-requests/api"
 import { fetchPaymentArrangement } from "@/features/purchase-orders/api/payment-arrangement"
 import { fetchPurchaseOrderDetail } from "@/features/purchase-orders/api/purchase-order-queries-api"
+import { fetchPurchaseReturnOrders } from "@/features/purchase-orders/api/purchase-return-orders"
 import { fetchRequest } from "@/features/purchase-payment-requests/api"
 import { fetchInquiry } from "@/features/sales-inquiries/api"
+import { fetchSalesReturnCase } from "@/features/sales-orders/api/sales-return-cases"
 import { salesLineSpecification } from "@/features/sales-orders/lib/sales-line-specification"
 import { compareDecimal, formatCurrencyFixed } from "@/lib/fixed-decimal"
 import type {
@@ -227,6 +229,29 @@ export function workspaceTaskListSource(
             load: loadInvoiceExecutionFacts,
         }
     }
+    if (
+        item.workItemType === "SALES_RETURN_WAREHOUSE_INSPECTION" ||
+        item.workItemType === "SALES_RETURN_RESHIP_EXECUTION" ||
+        item.workItemType === "PURCHASE_DIRECT_RETURN"
+    ) {
+        return {
+            canRead: (permissions) =>
+                hasPermission(permissions, "sales_return_case:list") ||
+                hasPermission(permissions, "sales_return_case:inspect") ||
+                hasPermission(permissions, "sales_return_case:reship") ||
+                item.allowedActions.includes("PROCESS"),
+            load: loadSalesReturnTaskFacts,
+        }
+    }
+    if (item.workItemType === "PURCHASE_RETURN_OUTBOUND") {
+        return {
+            canRead: (permissions) =>
+                hasPermission(permissions, "purchase_return_order:list") ||
+                hasPermission(permissions, "purchase_return_order:outbound") ||
+                item.allowedActions.includes("PROCESS"),
+            load: loadPurchaseReturnOutboundFacts,
+        }
+    }
     return undefined
 }
 
@@ -251,7 +276,17 @@ async function loadFulfillmentFacts(
             },
         )
     } catch (error) {
-        if (isApiError(error) && error.status === 404) return "unavailable"
+        if (isApiError(error)) {
+            if (error.status === 404) return "unavailable"
+            // 采购或仓储用户无原销售单范围时降级为采购单或任务已有元数据，避免整页崩溃。
+            if (error.status === 403) {
+                return buildFulfillmentFallbackFacts(
+                    item,
+                    operationType,
+                    permissions,
+                )
+            }
+        }
         throw error
     }
     if (!operation) return "reference_mismatch"
@@ -300,6 +335,199 @@ async function loadFulfillmentFacts(
         sections,
         lines,
         moreCount: operation.lines.length - lines.length,
+    }
+}
+
+async function buildFulfillmentFallbackFacts(
+    item: WorkspaceWorkItem,
+    operationType: FulfillmentOperationType,
+    permissions: readonly string[],
+): Promise<WorkspaceTaskListMaterials> {
+    const sections: WorkspaceFactSection[] = [
+        { label: "履约方式", value: OPERATION_TYPE_LABEL[operationType] },
+        ...(item.summarySections ?? []),
+    ]
+    let documentNumber = displayBusinessText(
+        item.stableNumber,
+        item.businessObjectId,
+    )
+    let counterparty = emptyToUndefined(item.counterpartyName)
+
+    if (
+        normalizeObjectType(item.businessObjectType) === "purchase_order" &&
+        hasPermission(permissions, "purchase_order:detail")
+    ) {
+        try {
+            const po = await fetchPurchaseOrderDetail(item.businessObjectId)
+            documentNumber =
+                displayBusinessText(po.purchase_no, po.id) ?? documentNumber
+            counterparty =
+                displayName(po.supplier_name, po.supplier_id) ?? counterparty
+            pushSection(sections, "来源采购单", po.purchase_no)
+        } catch {
+            // 回退采购单详情失败时继续使用任务元数据，避免二次报错。
+        }
+    }
+
+    if (!documentNumber && !counterparty && !(item.briefLines?.length ?? 0)) {
+        return "unavailable"
+    }
+    return {
+        documentNumber,
+        counterparty,
+        impact: item.impactSummary,
+        listSummary: item.listSummary,
+        sections,
+        lines: item.briefLines ?? [],
+        moreCount: item.briefMoreCount ?? 0,
+    }
+}
+
+async function loadSalesReturnTaskFacts(
+    item: WorkspaceWorkItem,
+    permissions: readonly string[],
+): Promise<WorkspaceTaskListMaterials> {
+    const caseId = item.routeContext?.salesReturnCaseId?.trim()
+    if (!caseId) return "unavailable"
+    try {
+        const row = await fetchSalesReturnCase(caseId)
+        const sections: WorkspaceFactSection[] = [
+            { label: "售后单号", value: row.returnNo },
+            { label: "退货路径", value: row.returnRouteLabel },
+            { label: "处置方式", value: row.resolutionModeLabel },
+            { label: "原因", value: row.reason },
+        ]
+        pushSection(sections, "原销售单", row.salesOrderNo)
+        pushSection(sections, "来源销售单", row.salesOrderNo)
+        const pendingInspectCount = row.lines.filter(
+            (line) => line.receivedQuantity == null,
+        ).length
+        const pendingReshipCount = row.lines.filter(
+            (line) => compareDecimal(line.remainingReshipQuantity, "0", 6) > 0,
+        ).length
+        sections.push({
+            label: "退货行数",
+            value: `${row.lines.length} 行`,
+            numeric: true,
+        })
+        if (item.workItemType === "SALES_RETURN_WAREHOUSE_INSPECTION") {
+            sections.push({
+                label: "待验行数",
+                value: `${pendingInspectCount} 行`,
+                numeric: true,
+            })
+        } else if (item.workItemType === "SALES_RETURN_RESHIP_EXECUTION") {
+            sections.push({
+                label: "待补行数",
+                value: `${pendingReshipCount} 行`,
+                numeric: true,
+            })
+        }
+        const lines: WorkspaceFactLine[] = row.lines
+            .slice(0, LINE_LIMIT)
+            .map((line, index) => {
+                const title = [line.productName, line.specification]
+                    .filter(Boolean)
+                    .join(" · ")
+                const qty =
+                    item.workItemType === "SALES_RETURN_RESHIP_EXECUTION"
+                        ? line.remainingReshipQuantity
+                        : line.requestedQuantity
+                return {
+                    title: title || `商品明细 ${index + 1}`,
+                    quantity: line.unit ? `${qty} ${line.unit}` : qty,
+                }
+            })
+        return {
+            documentNumber: row.returnNo,
+            counterparty:
+                row.customerName || emptyToUndefined(item.counterpartyName),
+            impact: item.impactSummary,
+            listSummary: joinSummary([
+                row.caseTypeLabel,
+                row.returnRouteLabel,
+                row.salesOrderNo,
+            ]),
+            sections,
+            lines,
+            moreCount: Math.max(0, row.lines.length - lines.length),
+        }
+    } catch (error) {
+        if (
+            isApiError(error) &&
+            (error.status === 403 || error.status === 404)
+        ) {
+            if (
+                item.workItemType === "PURCHASE_DIRECT_RETURN" &&
+                hasPermission(permissions, "purchase_order:detail")
+            ) {
+                try {
+                    const po = await fetchPurchaseOrderDetail(
+                        item.businessObjectId,
+                    )
+                    return {
+                        documentNumber: displayBusinessText(
+                            po.purchase_no,
+                            po.id,
+                        ),
+                        counterparty: displayName(
+                            po.supplier_name,
+                            po.supplier_id,
+                        ),
+                        impact: item.impactSummary,
+                        sections: [],
+                        lines: [],
+                        moreCount: 0,
+                    }
+                } catch {
+                    return "unavailable"
+                }
+            }
+            return "unavailable"
+        }
+        throw error
+    }
+}
+
+async function loadPurchaseReturnOutboundFacts(
+    item: WorkspaceWorkItem,
+): Promise<WorkspaceTaskListMaterials> {
+    const targetId = item.routeContext?.purchaseReturnOrderId?.trim()
+    try {
+        const result = await fetchPurchaseReturnOrders({
+            purchaseOrderId: item.businessObjectId,
+        })
+        const row = targetId
+            ? result.rows.find(
+                  (entry) => entry.purchaseReturnOrderId === targetId,
+              )
+            : result.rows[0]
+        if (!row) return "unavailable"
+        const sections: WorkspaceFactSection[] = [
+            { label: "退货单号", value: row.purchaseReturnNo },
+            { label: "退货模式", value: row.returnModeLabel },
+            {
+                label: "退货行数",
+                value: `${row.lines.length} 行`,
+                numeric: true,
+            },
+        ]
+        return {
+            documentNumber: row.purchaseReturnNo,
+            counterparty: emptyToUndefined(item.counterpartyName),
+            impact: item.impactSummary,
+            listSummary: joinSummary([
+                row.returnModeLabel,
+                `${row.lines.length} 行明细`,
+            ]),
+            sections,
+            lines: [],
+            moreCount: 0,
+        }
+    } catch (error) {
+        if (isApiError(error) && (error.status === 403 || error.status === 404))
+            return "unavailable"
+        throw error
     }
 }
 
@@ -549,9 +777,17 @@ async function loadSalesOrderFacts(
     subjectVersion: string,
     workItemType: string,
 ): Promise<WorkspaceDocumentFacts | null> {
-    const detail = await apiGet<BackendSalesOrderDetail>(
-        `/admin/sales-orders/${encodeURIComponent(salesOrderId)}`,
-    )
+    let detail: BackendSalesOrderDetail
+    try {
+        detail = await apiGet<BackendSalesOrderDetail>(
+            `/admin/sales-orders/${encodeURIComponent(salesOrderId)}`,
+        )
+    } catch (error) {
+        // 无原销售单读取范围（如采购/仓储角色）时优雅返回 null，不让任务工作台报错崩溃。
+        if (isApiError(error) && (error.status === 403 || error.status === 404))
+            return null
+        throw error
+    }
     if (detail.id !== salesOrderId)
         throw new Error("关联销售单不一致，请刷新任务后重试")
     if (workItemType === "CUSTOMER_ACCEPTANCE_REGISTRATION") {

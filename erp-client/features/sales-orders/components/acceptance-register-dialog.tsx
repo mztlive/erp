@@ -7,6 +7,8 @@ import { ArrowRightIcon } from "lucide-react"
 import {
     TaskRiskSummaryBar,
     ValidationSummary,
+    WorkspaceFactGrid,
+    WorkspaceFactItem,
     type ValidationIssue,
 } from "@/components/business"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -318,41 +320,37 @@ export function AcceptanceRegisterDialog({
                             />
                             <StatusBadge label="验收通过" tone="success" />
                         </section>
-                        <dl className="grid grid-cols-1 gap-x-6 gap-y-2.5 rounded-lg border border-border/80 bg-surface-sunken/60 px-4 py-3 text-xs sm:grid-cols-2 sm:items-center">
-                            <div className="flex items-baseline gap-2">
-                                <dt className="shrink-0 text-muted-foreground">
-                                    客户验收时间
-                                </dt>
-                                <dd className="num min-w-0 truncate font-medium text-foreground">
-                                    {formValues.acceptedAt
+                        <WorkspaceFactGrid
+                            columns={2}
+                            ariaLabel="验收核对信息"
+                            className="rounded-lg border border-border/80 bg-surface-sunken/60 px-4 py-3"
+                        >
+                            <WorkspaceFactItem
+                                label="客户验收时间"
+                                numeric
+                                value={
+                                    formValues.acceptedAt
                                         ? formValues.acceptedAt.replace(
                                               "T",
                                               " ",
                                           )
-                                        : "当前时间"}
-                                </dd>
-                            </div>
-                            <div className="flex items-center gap-2">
-                                <dt className="shrink-0 text-muted-foreground">
-                                    签收单凭证
-                                </dt>
-                                <dd className="min-w-0 flex-1">
-                                    <ConfirmEvidencePreview
-                                        file={formValues.evidenceFile}
-                                    />
-                                </dd>
-                            </div>
+                                        : "当前时间"
+                                }
+                            />
+                            <WorkspaceFactItem label="签收单凭证">
+                                <ConfirmEvidencePreview
+                                    file={formValues.evidenceFile}
+                                />
+                            </WorkspaceFactItem>
                             {formValues.comment.trim() ? (
-                                <div className="flex items-baseline gap-2 border-t border-border/60 pt-2 sm:col-span-2">
-                                    <dt className="shrink-0 text-muted-foreground">
-                                        内部备注
-                                    </dt>
-                                    <dd className="min-w-0 break-words text-foreground">
-                                        {formValues.comment.trim()}
-                                    </dd>
-                                </div>
+                                <WorkspaceFactItem
+                                    label="内部备注"
+                                    span="full"
+                                    className="border-t border-border/60 pt-2"
+                                    value={formValues.comment.trim()}
+                                />
                             ) : null}
-                        </dl>
+                        </WorkspaceFactGrid>
                         <AcceptanceConfirmSelection
                             lines={confirmLines}
                             skippedCount={confirmSkippedCount}
@@ -380,8 +378,8 @@ export function AcceptanceRegisterDialog({
                         }}
                     >
                         {scaleMode === "large" ? (
-                            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
-                                <div className="flex min-w-0 flex-1 flex-col gap-3 px-overlay-padding py-3 lg:min-h-0 lg:overflow-hidden">
+                            <div className="@container/acceptance-dialog flex min-h-0 flex-1 flex-col overflow-y-auto @[56rem]/acceptance-dialog:flex-row @[56rem]/acceptance-dialog:overflow-hidden">
+                                <div className="flex min-w-0 flex-1 flex-col gap-3 px-overlay-padding py-3 @[56rem]/acceptance-dialog:min-h-0 @[56rem]/acceptance-dialog:overflow-hidden">
                                     {children}
                                     {!isOwner ? (
                                         <Alert
@@ -438,7 +436,7 @@ export function AcceptanceRegisterDialog({
                                 </div>
                                 <aside
                                     aria-label="单据凭证与验收时间"
-                                    className="w-full shrink-0 border-t border-border/80 bg-surface-sunken/40 px-overlay-padding py-4 lg:w-80 lg:overflow-y-auto lg:border-t-0 lg:border-l"
+                                    className="w-full shrink-0 border-t border-border/80 bg-surface-sunken/40 px-overlay-padding py-4 @[56rem]/acceptance-dialog:w-80 @[56rem]/acceptance-dialog:overflow-y-auto @[56rem]/acceptance-dialog:border-t-0 @[56rem]/acceptance-dialog:border-l"
                                 >
                                     <AcceptanceEvidencePanel
                                         form={form}

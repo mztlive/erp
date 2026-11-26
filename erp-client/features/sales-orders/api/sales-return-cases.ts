@@ -45,6 +45,9 @@ export type BackendSalesReturnLine = {
     warehouse_id?: string | null
     reshipped_quantity?: string
     remaining_reship_quantity?: string
+    product_name?: string | null
+    specification?: string | null
+    unit?: string | null
 }
 
 /** SalesReturnCase 为 NO_APPROVAL：创建/详情 DTO 不得携带审批绑定。 */
@@ -52,6 +55,8 @@ export type BackendSalesReturnCase = {
     id: string
     return_no: string
     sales_order_id: string
+    sales_order_no?: string | null
+    customer_name?: string | null
     acceptance_id?: string | null
     case_type: SalesReturnCaseType
     resolution_mode?: SalesReturnResolutionMode
@@ -78,6 +83,9 @@ export type SalesReturnLineRow = Readonly<{
     warehouseId?: string
     reshippedQuantity: string
     remainingReshipQuantity: string
+    productName?: string
+    specification?: string
+    unit?: string
 }>
 
 /** SalesReturnCase 为 NO_APPROVAL：行投影不得嵌入审批区。 */
@@ -85,6 +93,8 @@ export type SalesReturnCaseRow = Readonly<{
     id: string
     returnNo: string
     salesOrderId: string
+    salesOrderNo?: string
+    customerName?: string
     acceptanceId?: string
     caseType: SalesReturnCaseType
     caseTypeLabel: string
@@ -154,6 +164,17 @@ export function salesReturnStatusTone(status: string): StatusTone {
     }
 }
 
+function normalizeOptionalText(value?: string | null): string | undefined {
+    const trimmed = value?.trim()
+    return trimmed ? trimmed : undefined
+}
+
+function normalizeSpecText(value?: string | null): string | undefined {
+    const trimmed = value?.trim()
+    if (!trimmed || trimmed === "无规格") return undefined
+    return trimmed
+}
+
 export function projectSalesReturnCase(
     dto: BackendSalesReturnCase,
 ): SalesReturnCaseRow {
@@ -164,6 +185,8 @@ export function projectSalesReturnCase(
         id: dto.id,
         returnNo: dto.return_no,
         salesOrderId: dto.sales_order_id,
+        salesOrderNo: normalizeOptionalText(dto.sales_order_no),
+        customerName: normalizeOptionalText(dto.customer_name),
         acceptanceId: dto.acceptance_id ?? undefined,
         caseType: dto.case_type,
         caseTypeLabel:
@@ -177,11 +200,7 @@ export function projectSalesReturnCase(
             SALES_RETURN_ROUTE_LABEL[dto.return_route] ?? dto.return_route,
         evidenceAttachmentIds: dto.evidence_attachment_ids ?? [],
         status,
-        statusLabel:
-            status === "pending_finance" &&
-            dto.return_route === "direct_to_supplier"
-                ? "待改单及款票处理"
-                : (SALES_RETURN_STATUS_LABEL[status] ?? dto.status),
+        statusLabel: SALES_RETURN_STATUS_LABEL[status] ?? dto.status,
         statusTone: salesReturnStatusTone(status),
         version: dto.version,
         createdAt: dto.created_at,
@@ -202,6 +221,9 @@ export function projectSalesReturnCase(
             reshippedQuantity: line.reshipped_quantity ?? "0",
             remainingReshipQuantity:
                 line.remaining_reship_quantity ?? line.requested_quantity,
+            productName: normalizeOptionalText(line.product_name),
+            specification: normalizeSpecText(line.specification),
+            unit: normalizeOptionalText(line.unit),
         })),
     }
 }
@@ -210,6 +232,7 @@ export type SalesReturnCaseListParams = {
     salesOrderId?: string
     status?: SalesReturnCaseStatus | ""
     returnNo?: string
+    scopeVersion?: string
     page?: number
     pageSize?: number
 }
@@ -239,6 +262,7 @@ export async function fetchSalesReturnCases(
             sales_order_id: params.salesOrderId || undefined,
             status: params.status || undefined,
             return_no: params.returnNo?.trim() || undefined,
+            scope_version: params.scopeVersion || undefined,
             page: params.page ?? 1,
             page_size: params.pageSize ?? 50,
             sort_by: "created_at",
@@ -255,6 +279,7 @@ export async function fetchSalesReturnCases(
 
 export type CreateSalesReturnCaseInput = {
     salesOrderId: string
+    acceptanceId?: string
     caseType: SalesReturnCaseType
     resolutionMode: SalesReturnResolutionMode
     returnRoute: SalesReturnRoute
@@ -277,6 +302,7 @@ export async function createSalesReturnCase(
         "/admin/sales-return-cases",
         {
             sales_order_id: input.salesOrderId,
+            acceptance_id: input.acceptanceId || null,
             case_type: input.caseType,
             resolution_mode: input.resolutionMode,
             return_route: input.returnRoute,
@@ -304,6 +330,7 @@ export type ReshipSalesReturnCaseInput = {
     carrier?: string
     trackingNo?: string
     note?: string
+    evidenceAttachmentId?: string
     lines: Array<{
         salesReturnLineId: string
         quantity: string
@@ -322,6 +349,7 @@ export async function reshipSalesReturnCase(
             carrier: input.carrier?.trim() || null,
             tracking_no: input.trackingNo?.trim() || null,
             note: input.note?.trim() || null,
+            evidence_attachment_id: input.evidenceAttachmentId || null,
             lines: input.lines.map((line) => ({
                 sales_return_line_id: line.salesReturnLineId,
                 quantity: line.quantity,

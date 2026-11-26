@@ -4,7 +4,12 @@ import * as React from "react"
 import { useSelector } from "@tanstack/react-form"
 import { CircleAlertIcon } from "lucide-react"
 
-import { TaskRiskSummaryBar, WorkspaceTaskFooter } from "@/components/business"
+import {
+    TaskRiskSummaryBar,
+    WorkspaceFactGrid,
+    WorkspaceFactItem,
+    WorkspaceTaskFooter,
+} from "@/components/business"
 import { Button } from "@/components/ui/button"
 import { LoadingButton } from "@/components/ui/loading-button"
 import { toAutomationIdSegment } from "@/lib/automation-id"
@@ -531,38 +536,34 @@ export function AcceptanceTaskRegister({
                     <h2 className="text-section-title font-semibold">
                         核对本次验收
                     </h2>
-                    <dl className="grid grid-cols-1 gap-x-6 gap-y-2.5 rounded-lg border border-border/80 bg-surface-sunken/60 px-4 py-3 text-xs sm:grid-cols-2 sm:items-center">
-                        <div className="flex items-baseline gap-2">
-                            <dt className="shrink-0 text-muted-foreground">
-                                客户验收时间
-                            </dt>
-                            <dd className="num min-w-0 truncate font-medium text-foreground">
-                                {values.acceptedAt
+                    <WorkspaceFactGrid
+                        columns={2}
+                        ariaLabel="验收核对信息"
+                        className="rounded-lg border border-border/80 bg-surface-sunken/60 px-4 py-3"
+                    >
+                        <WorkspaceFactItem
+                            label="客户验收时间"
+                            numeric
+                            value={
+                                values.acceptedAt
                                     ? values.acceptedAt.replace("T", " ")
-                                    : "当前时间"}
-                            </dd>
-                        </div>
-                        <div className="flex items-center gap-2">
-                            <dt className="shrink-0 text-muted-foreground">
-                                签收单凭证
-                            </dt>
-                            <dd className="min-w-0 flex-1">
-                                <ConfirmEvidencePreview
-                                    file={values.evidenceFile}
-                                />
-                            </dd>
-                        </div>
+                                    : "当前时间"
+                            }
+                        />
+                        <WorkspaceFactItem label="签收单凭证">
+                            <ConfirmEvidencePreview
+                                file={values.evidenceFile}
+                            />
+                        </WorkspaceFactItem>
                         {values.comment.trim() ? (
-                            <div className="flex items-baseline gap-2 border-t border-border/60 pt-2 sm:col-span-2">
-                                <dt className="shrink-0 text-muted-foreground">
-                                    内部备注
-                                </dt>
-                                <dd className="min-w-0 wrap-anywhere text-foreground">
-                                    {values.comment.trim()}
-                                </dd>
-                            </div>
+                            <WorkspaceFactItem
+                                label="内部备注"
+                                span="full"
+                                className="border-t border-border/60 pt-2"
+                                value={values.comment.trim()}
+                            />
                         ) : null}
-                    </dl>
+                    </WorkspaceFactGrid>
                     <AcceptanceConfirmSelection
                         lines={confirmLines}
                         skippedCount={confirmSkippedCount}
