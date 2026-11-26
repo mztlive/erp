@@ -30,7 +30,6 @@ export async function seedPersonDataScopes(token, accounts) {
         resource: business.resource,
         actions,
         grants: [{ actions, terms: [term] }],
-        replace_legacy: false,
         expected_policy_version: view.policy_version,
       } });
       view = await call("GET", path, { token });

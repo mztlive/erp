@@ -14,7 +14,7 @@ function mockApi(t, businesses, initial = []) {
     if (options.method === "PUT") {
       const request = JSON.parse(options.body);
       assert.equal(request.expected_policy_version, version);
-      assert.equal(request.replace_legacy, false);
+      assert.equal("replace_legacy" in request, false);
       writes.push(request);
       items.push(...request.actions.map(action => ({ resource: request.resource, action })));
       version += 1;
