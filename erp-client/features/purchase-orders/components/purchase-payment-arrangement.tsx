@@ -131,6 +131,7 @@ const emptyDraft: DraftFields = {
     deposit: "",
     description: "",
 }
+const emptyFormValues = { ...emptyDraft, files: [] as File[] }
 
 function readDraft(key: string): DraftFields | undefined {
     try {
@@ -302,13 +303,17 @@ function PaymentArrangementSurface({
     const draftKey = profile.data
         ? `erp.purchase-payment-arrangement.v1:${encodeURIComponent(profile.data.userid)}:${encodeURIComponent(purchaseOrderId)}`
         : undefined
-    const [initializedDraft, setInitializedDraft] = useState<string>()
+    // 表单恢复草稿后，后续渲染也使用该草稿作为默认值。
+    const [draftSeed, setDraftSeed] = useState<{
+        identity: string
+        values: typeof emptyFormValues
+    }>()
     const draftIdentity =
         draftKey && candidate
             ? `${draftKey}:${candidate.payable_account_id}`
             : undefined
     const editable = Boolean(
-        canStart && candidate && draftIdentity === initializedDraft,
+        canStart && candidate && draftIdentity === draftSeed?.identity,
     )
 
     async function runSubmission(prepare: () => Promise<IdempotencySlot>) {
@@ -339,7 +344,7 @@ function PaymentArrangementSurface({
 
         ledger.settle("submit", "succeeded")
         setUnknown(undefined)
-        setInitializedDraft(undefined)
+        setDraftSeed(undefined)
         if (draftKey) {
             try {
                 window.localStorage.removeItem(draftKey)
@@ -348,7 +353,7 @@ function PaymentArrangementSurface({
             }
         }
         uploaded.current.clear()
-        form.reset()
+        form.reset(emptyFormValues)
         setShowIssues(false)
         setTouchedFields({})
         toast.add({ title: "付款申请已提交", type: "success" })
@@ -361,7 +366,7 @@ function PaymentArrangementSurface({
     }
 
     const form = useAppForm({
-        defaultValues: { ...emptyDraft, files: [] as File[] },
+        defaultValues: draftSeed?.values ?? emptyFormValues,
         validators: { onSubmit: validation },
         onSubmit: async ({ value }) => {
             if (!editable || !candidate || unknown || unavailable) return
@@ -418,14 +423,14 @@ function PaymentArrangementSurface({
             !candidate ||
             !draftKey ||
             !draftIdentity ||
-            initializedDraft === draftIdentity ||
+            draftSeed?.identity === draftIdentity ||
             busy ||
             unknown
         )
             return
         const defaults = draftDefaults([candidate], purchaseOrderId)
         const group = defaults.groups[0]
-        form.reset({
+        const next = {
             ...emptyDraft,
             amount: defaults.amounts[candidate.payable_account_id] ?? "",
             date: group?.date ?? "",
@@ -433,18 +438,19 @@ function PaymentArrangementSurface({
             description: group?.description ?? "",
             ...readDraft(draftKey),
             files: [],
-        })
+        }
+        form.reset(next)
+        setDraftSeed({ identity: draftIdentity, values: next })
         setTouchedFields({})
         setShowIssues(false)
-        setInitializedDraft(draftIdentity)
     }, [
         busy,
         candidate,
         canStart,
         draftIdentity,
         draftKey,
+        draftSeed?.identity,
         form,
-        initializedDraft,
         purchaseOrderId,
         unknown,
     ])
@@ -461,7 +467,7 @@ function PaymentArrangementSurface({
     const refetchArrangement = query.refetch
     const refetchCandidates = candidates.refetch
     useEffect(() => {
-        if (!editable || !draftKey || busy || unknown) return
+        if (!editable || !draftKey || !draftIdentity || busy || unknown) return
         const syncDraft = (event: StorageEvent) => {
             if (
                 event.key !== draftKey ||
@@ -470,7 +476,9 @@ function PaymentArrangementSurface({
                 return
             const saved = readDraft(draftKey)
             if (saved) {
-                form.reset({ ...saved, files: form.state.values.files })
+                const next = { ...saved, files: form.state.values.files }
+                form.reset(next)
+                setDraftSeed({ identity: draftIdentity, values: next })
                 return
             }
             void refetchArrangement()
@@ -480,6 +488,7 @@ function PaymentArrangementSurface({
         return () => window.removeEventListener("storage", syncDraft)
     }, [
         busy,
+        draftIdentity,
         draftKey,
         editable,
         form,
