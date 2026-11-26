@@ -118,16 +118,16 @@ impl ReturnsProcess {
                         .find_lines_by_cases(std::slice::from_ref(&case_id_typed), executor)
                         .await?;
 
-                    // 幂等重放前先按本次请求行所属仓库/采购单/销售单完成记录级授权，防止越权重放。
-                    let mut replay_check_lines = lines.clone();
-                    let applied_for_auth = apply_reship_inputs(&mut replay_check_lines, &req)?;
+                    // 幂等重放前先只读解析目标明细索引并完成仓库/采购单/销售单记录级授权，
+                    // 不提前调用 `record_reship`，避免全额补发后的幂等重试被误判为超额补发。
+                    let target_indices = resolve_reship_target_indices(&lines, &req)?;
                     authorize_reship_targets(
                         &db,
                         &rbac,
                         &actor,
                         sales_order_authorized,
                         &lines,
-                        &applied_for_auth,
+                        &target_indices,
                         &req,
                         executor,
                     )
@@ -1026,14 +1026,14 @@ async fn authorize_reship_targets(
     actor: &AuditActor,
     sales_order_authorized: bool,
     lines: &[SalesReturnLine],
-    applied: &[(usize, Quantity)],
+    target_indices: &[usize],
     req: &ReshipSalesReturnCaseRequest,
     executor: &mut dyn Executor,
 ) -> Result<()> {
     let mut checked_warehouses: HashSet<String> = HashSet::new();
     let mut checked_pos: HashSet<String> = HashSet::new();
-    for (idx, _) in applied {
-        let line = &lines[*idx];
+    for &idx in target_indices {
+        let line = &lines[idx];
         match parse_fact_type(line.source_fulfillment_fact_type.as_deref())? {
             FulfillmentFactType::Delivery => {
                 let source_delivery = match line.source_delivery_id.as_deref() {
@@ -1242,12 +1242,12 @@ fn ensure_warehouse_inspect_preconditions(case: &SalesReturnCase, expected_versi
     Ok(())
 }
 
-fn apply_reship_inputs(
-    lines: &mut [SalesReturnLine],
+fn resolve_reship_target_indices(
+    lines: &[SalesReturnLine],
     req: &ReshipSalesReturnCaseRequest,
-) -> Result<Vec<(usize, Quantity)>> {
+) -> Result<Vec<usize>> {
     let mut seen: HashSet<&str> = HashSet::new();
-    let mut applied = Vec::with_capacity(req.lines.len());
+    let mut indices = Vec::with_capacity(req.lines.len());
     for input in &req.lines {
         if !seen.insert(input.sales_return_line_id.as_ref()) {
             return Err(Error::ValidationError("一次补发提交中不能重复包含同一条异常明细".to_string()));
@@ -1256,6 +1256,18 @@ fn apply_reship_inputs(
             .iter()
             .position(|line| line.base.id == input.sales_return_line_id.as_ref())
             .ok_or_else(|| Error::NotFound("异常明细行不存在".to_string()))?;
+        indices.push(idx);
+    }
+    Ok(indices)
+}
+
+fn apply_reship_inputs(
+    lines: &mut [SalesReturnLine],
+    req: &ReshipSalesReturnCaseRequest,
+) -> Result<Vec<(usize, Quantity)>> {
+    let indices = resolve_reship_target_indices(lines, req)?;
+    let mut applied = Vec::with_capacity(indices.len());
+    for (idx, input) in indices.into_iter().zip(&req.lines) {
         lines[idx].record_reship(input.quantity)?;
         applied.push((idx, input.quantity));
     }
@@ -1354,7 +1366,7 @@ mod tests {
 
     use super::{
         apply_reship_inputs, build_reship_command_receipt, ensure_completable, ensure_reship_preconditions,
-        ensure_voidable, ensure_warehouse_inspect_preconditions,
+        ensure_voidable, ensure_warehouse_inspect_preconditions, resolve_reship_target_indices,
     };
 
     fn sample_case(resolution_mode: ResolutionMode, return_route: ReturnRoute) -> SalesReturnCase {
@@ -1654,5 +1666,32 @@ mod tests {
         req_diff.lines[0].quantity = Quantity::from_str("2").unwrap();
         let r3 = build_reship_command_receipt("src-1", &req_diff, &actor).unwrap();
         assert_ne!(r1, r3);
+    }
+
+    // 回归检查：全额补发后进行幂等重试时，只读索引解析必须放行（让 `committed_resource_id` 命中回放），
+    // 而真正变更路径 `apply_reship_inputs` 仍会拦截超额补发。
+    #[test]
+    fn resolve_reship_target_indices_allows_idempotent_replay_after_full_reship() {
+        let mut lines = vec![sample_line("srl-1", "2")];
+        let full_req = ReshipSalesReturnCaseRequest {
+            expected_version: 1,
+            warehouse_id: Some(WarehouseId::new("wh-1")),
+            carrier: Some("顺丰".into()),
+            tracking_no: Some("SF001".into()),
+            note: None,
+            evidence_attachment_id: None,
+            lines: vec![ReshipSalesReturnLineInput {
+                sales_return_line_id: SalesReturnLineId::new("srl-1"),
+                quantity: Quantity::from_str("2").unwrap(),
+            }],
+            idempotency_key: "idem-full-reship".into(),
+        };
+        apply_reship_inputs(&mut lines, &full_req).unwrap();
+        assert!(lines[0].is_fully_reshipped());
+
+        // 幂等重放前的只读索引解析成功（不调用 record_reship），随后可进入幂等回执回放。
+        assert_eq!(resolve_reship_target_indices(&lines, &full_req).unwrap(), vec![0]);
+        // 若非幂等重试（新幂等键）进入实际写入，apply_reship_inputs 仍严格拒绝超额补发。
+        assert!(apply_reship_inputs(&mut lines, &full_req).is_err());
     }
 }
