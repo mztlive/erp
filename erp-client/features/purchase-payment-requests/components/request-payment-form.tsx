@@ -14,6 +14,7 @@ import { useAppForm } from "@/components/form"
 import {
     DecisionKpiBar,
     DecisionKpiCell,
+    DetailFormGrid,
     MoneyValue,
     RateValue,
     SensitiveValue,
@@ -586,7 +587,10 @@ function BankRequestPaymentForm({
                 <h2 className="border-t border-border/60 pt-4 text-section-title font-semibold">
                     登记实际付款
                 </h2>
-                <div className="grid items-start gap-4 @[600px]/payment-request:grid-cols-3">
+                <DetailFormGrid
+                    layout="stack"
+                    className="grid items-start gap-4 @[600px]/payment-request:grid-cols-3"
+                >
                     <form.AppField name="amount">
                         {(field) => (
                             <div className="space-y-1">
@@ -595,7 +599,6 @@ function BankRequestPaymentForm({
                                     id={`${id}-amount`}
                                     label="本次实际付款金额"
                                     inputMode="decimal"
-                                    inputClassName="num border-transparent bg-surface-sunken hover:bg-card focus-visible:bg-card"
                                     placeholder="按银行回单填写金额"
                                     required
                                     disabled={locked}
@@ -641,7 +644,7 @@ function BankRequestPaymentForm({
                             />
                         )}
                     </form.AppField>
-                </div>
+                </DetailFormGrid>
                 <form.Field name="receipt">
                     {(field) => (
                         <Field>
