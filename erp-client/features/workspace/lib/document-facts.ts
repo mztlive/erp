@@ -555,11 +555,18 @@ async function loadSalesOrderFacts(
     if (detail.id !== salesOrderId)
         throw new Error("关联销售单不一致，请刷新任务后重试")
     if (workItemType === "CUSTOMER_ACCEPTANCE_REGISTRATION") {
+        if (detail.business_type !== "GOODS_SERVICE")
+            throw new WorkspaceMaterialReferenceMismatch(
+                "关联销售单与验收任务不一致，请刷新任务后重试",
+            )
+        // 验收任务跟随销售单。验收和财务进度会更新单据的锁版本。
         const revision = detail.revisions.find(
             (entry) => entry.id === detail.current_revision_id,
         )
-        if (String(detail.version) !== subjectVersion || !revision)
-            throw new Error("验收任务对应的销售单版本已变化，请刷新任务后重试")
+        if (!revision)
+            throw new WorkspaceMaterialReferenceMismatch(
+                "未找到验收任务对应销售单的生效版本，请刷新任务后重试",
+            )
         return {
             ...salesContentToFacts(detail.business_type, {
                 ...revision,

@@ -1,7 +1,6 @@
 "use client"
 
 import * as React from "react"
-import { useQueryClient } from "@tanstack/react-query"
 import { FileTextIcon, PanelRightCloseIcon, XIcon } from "lucide-react"
 
 import {
@@ -25,7 +24,6 @@ import { displayBusinessText } from "@/lib/display-name"
 import { hasPermission } from "@/lib/permissions"
 import { subscribeWorkspaceHotkeyAction } from "@/lib/workspace-hotkeys"
 
-import { workspaceHomeKeys } from "../hooks/queries"
 import { stripDocumentNumberPrefix } from "../lib/stable-number"
 import {
     workspaceAcceptanceDescriptor,
@@ -48,7 +46,6 @@ function AcceptanceTaskPane({
     item: WorkspaceWorkItem
     onTaskCompleted?: (workItemId: string) => void
 }) {
-    const queryClient = useQueryClient()
     const descriptor = workspaceAcceptanceDescriptor(item)
     const executionAuthorized = item.allowedActions.includes("PROCESS")
     const idPrefix = `workspace-acceptance-${toAutomationIdSegment(item.workItemId)}`
@@ -321,9 +318,6 @@ function AcceptanceTaskPane({
                     referenceOrder={order}
                     renderTaskPane={renderPane}
                     onPosted={(payload) => {
-                        void queryClient.invalidateQueries({
-                            queryKey: workspaceHomeKeys.all,
-                        })
                         if (payload.remainingEligibleCount > 0) return
                         toast.add({
                             title: "客户验收已登记",

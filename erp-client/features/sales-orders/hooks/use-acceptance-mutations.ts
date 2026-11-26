@@ -8,12 +8,12 @@ import {
     reverseCustomerAcceptanceWorkspace,
 } from "@/features/sales-orders/api/acceptance"
 import { salesOrderKeys } from "@/features/sales-orders/hooks/queries"
-import { workItemKeys } from "@/features/work-items/queries"
 import type { FormalResultState } from "@/features/sales-orders/lib/acceptance-model"
+import { queryKeyRoots } from "@/lib/query-key-roots"
 import { resultText } from "@/lib/ui-text"
 
 /**
- * 验收登记 / 冲正与结果反馈。成功后失效验收与销售单详情缓存。
+ * 验收登记 / 冲正与结果反馈。成功后同步刷新工作台任务。
  */
 export function useAcceptanceMutations({
     salesOrderId,
@@ -34,6 +34,22 @@ export function useAcceptanceMutations({
     const queryClient = useQueryClient()
     const [formalResult, setFormalResult] =
         React.useState<FormalResultState | null>(null)
+
+    const refreshAcceptance = () =>
+        Promise.all(
+            [
+                salesOrderKeys.acceptanceRoot(salesOrderId),
+                salesOrderKeys.detail(salesOrderId),
+                queryKeyRoots.workItems,
+            ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+        )
+
+    const refreshWorkspace = async () => {
+        const filters = { queryKey: queryKeyRoots.workspaceHome }
+        // 提交前已发出的队列请求可能返回旧任务状态。
+        await queryClient.cancelQueries(filters)
+        await queryClient.invalidateQueries(filters)
+    }
 
     const postMutation = useMutation({
         meta: { suppressErrorToast: true },
@@ -78,19 +94,13 @@ export function useAcceptanceMutations({
                         },
                     ],
                 })
-                await queryClient.invalidateQueries({
-                    queryKey: salesOrderKeys.acceptanceRoot(salesOrderId),
-                })
-                await queryClient.invalidateQueries({
-                    queryKey: salesOrderKeys.detail(salesOrderId),
-                })
-                await queryClient.invalidateQueries({
-                    queryKey: workItemKeys.all,
-                })
+                await refreshAcceptance()
+                const workspaceRefresh = refreshWorkspace()
                 onPostSucceeded({
                     remainingEligibleCount: result.remainingEligibleCount,
                     acceptanceNo: result.acceptanceNo,
                 })
+                await workspaceRefresh
                 return
             } else if (result.status === "unknown") {
                 setFormalResult({
@@ -114,13 +124,7 @@ export function useAcceptanceMutations({
                     facts: [],
                 })
             }
-            await queryClient.invalidateQueries({
-                queryKey: salesOrderKeys.acceptanceRoot(salesOrderId),
-            })
-            await queryClient.invalidateQueries({
-                queryKey: salesOrderKeys.detail(salesOrderId),
-            })
-            await queryClient.invalidateQueries({ queryKey: workItemKeys.all })
+            await refreshAcceptance()
         },
         onError: () => {
             setFormalResult({
@@ -167,13 +171,8 @@ export function useAcceptanceMutations({
                     facts: [],
                 })
             }
-            await queryClient.invalidateQueries({
-                queryKey: salesOrderKeys.acceptanceRoot(salesOrderId),
-            })
-            await queryClient.invalidateQueries({
-                queryKey: salesOrderKeys.detail(salesOrderId),
-            })
-            await queryClient.invalidateQueries({ queryKey: workItemKeys.all })
+            await refreshAcceptance()
+            if (result.status === "succeeded") await refreshWorkspace()
         },
     })
 

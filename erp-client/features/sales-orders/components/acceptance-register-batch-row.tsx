@@ -190,13 +190,13 @@ export function AcceptanceRegisterBatchRow({
                                 },
                             )}
                         </div>
-                    ) : (
+                    ) : draft ? (
                         <StatusBadge
-                            tone="success"
+                            tone="neutral"
                             appearance="quiet"
-                            label="验收通过"
+                            label="已纳入本次登记"
                         />
-                    )}
+                    ) : null}
                     {onReportException ? (
                         <Button
                             id={`${rowPrefix}-report-exception`}

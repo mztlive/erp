@@ -267,8 +267,8 @@ export function AcceptanceRegisterDialog({
 
     const footerSummaryText =
         skippedCount === 0
-            ? `本次登记 ${selection.selected.size} 批 · 全部验收通过`
-            : `本次登记 ${selection.selected.size} / ${pendingCount} 批 · 暂不登记 ${skippedCount}`
+            ? `本次拟登记 ${selection.selected.size} 批`
+            : `本次拟登记 ${selection.selected.size} / ${pendingCount} 批 · 暂不登记 ${skippedCount}`
 
     return (
         <Dialog
