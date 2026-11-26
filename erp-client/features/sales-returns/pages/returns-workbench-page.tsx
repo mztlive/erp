@@ -55,8 +55,10 @@ const PURCHASE_STATUS_OPTIONS: ReadonlyArray<{
 
 export function ReturnsWorkbenchPage({
     initialTab,
+    initialQuery,
 }: {
     initialTab?: ReturnsWorkbenchTab
+    initialQuery?: string
 }) {
     const profileQuery = useAccountProfileQuery()
     const permissions = profileQuery.data?.permissions
@@ -80,12 +82,16 @@ export function ReturnsWorkbenchPage({
     const [salesStatus, setSalesStatus] = useState<SalesReturnCaseStatus | "">(
         "",
     )
-    const [salesSearch, setSalesSearch] = useState("")
+    const [salesSearch, setSalesSearch] = useState(() =>
+        initialTab !== "purchase" ? (initialQuery ?? "") : "",
+    )
     const [salesPage, setSalesPage] = useState(1)
     const [salesPageSize, setSalesPageSize] = useState(20)
 
     const [purchaseStatus, setPurchaseStatus] = useState<string>("")
-    const [purchaseSearch, setPurchaseSearch] = useState("")
+    const [purchaseSearch, setPurchaseSearch] = useState(() =>
+        initialTab === "purchase" ? (initialQuery ?? "") : "",
+    )
 
     const viewItems = useMemo<ListWorkspaceViewItem[]>(() => {
         const list: ListWorkspaceViewItem[] = []

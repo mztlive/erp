@@ -11,9 +11,16 @@ export default async function SalesReturnsPage({
 }: {
     searchParams: Promise<{
         tab?: string
+        q?: string
     }>
 }) {
     const params = await searchParams
     const initialTab = params.tab === "purchase" ? "purchase" : "sales"
-    return <ReturnsWorkbenchPage initialTab={initialTab} />
+    const initialQuery = params.q?.trim() || undefined
+    return (
+        <ReturnsWorkbenchPage
+            initialTab={initialTab}
+            initialQuery={initialQuery}
+        />
+    )
 }
