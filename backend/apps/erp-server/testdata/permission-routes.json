@@ -1200,6 +1200,30 @@
     ]
   },
   {
+    "method": "GET",
+    "path": "/sales-invoice-requests/{id}/invoices",
+    "handler": "financial_files::invoice_request::invoice_request_invoices",
+    "code": "sales_invoice_request:detail",
+    "group": "开票申请",
+    "group_desc": "开票申请与授权管理",
+    "description": "查看本申请已开发票及文件",
+    "guards": [
+      "sales_invoice_request:detail"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/sales-invoice-requests/{id}/invoices/{invoice_id}/{asset_id}/download",
+    "handler": "financial_files::invoice_request::invoice_request_invoice_download",
+    "code": "sales_invoice_request:detail",
+    "group": "开票申请",
+    "group_desc": "开票申请与授权管理",
+    "description": "下载本申请发票文件",
+    "guards": [
+      "sales_invoice_request:detail"
+    ]
+  },
+  {
     "method": "POST",
     "path": "/authorization-policies/validate",
     "handler": "access_control::policy_bundle::validate",

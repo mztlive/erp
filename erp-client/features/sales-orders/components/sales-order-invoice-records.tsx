@@ -29,7 +29,7 @@ export function SalesOrderInvoiceRecords({
     ) => ReactNode
     previewButton: (id: string, label: string) => ReactNode
 }) {
-    const { query, download } = useSalesInvoiceFiles(salesOrderId)
+    const { query, download, loadPreview } = useSalesInvoiceFiles(salesOrderId)
     const allowed = state.canRead("invoice:list")
     const records =
         allowed && state.invoices.isSuccess ? state.invoices.data.items : []
@@ -47,7 +47,8 @@ export function SalesOrderInvoiceRecords({
         <FinancialFileList
             files={files}
             idPrefix="sales-order-invoice-file"
-            onDownload={(file) => download.mutate(file)}
+            onDownload={(file) => download.mutateAsync(file)}
+            loadPreview={loadPreview}
             pendingAssetId={
                 download.isPending
                     ? download.variables?.file_asset_id

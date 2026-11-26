@@ -41,6 +41,7 @@ import { useAccountProfileQuery } from "@/features/auth/queries"
 import { useCustomerAccountsDetailQuery } from "@/features/customer-receivables/hooks/queries"
 import type { InvoiceRequest } from "@/features/invoice-requests/api"
 import { resolveInvoiceRequestLines } from "@/features/invoice-requests/components/request-details"
+import { InvoiceRequestIssuedInvoices } from "@/features/invoice-requests/components/request-issued-invoices"
 import { useInvoiceRequests } from "@/features/invoice-requests/hooks/queries"
 import {
     canonicalInvoiceDecimal,
@@ -136,6 +137,7 @@ function InvoiceExecutionWorkbench({
     )
     const canReadSalesOrder = hasPermission(permissions, "sales_order:detail")
     const canPostInvoice = hasPermission(permissions, "invoice:post")
+    const canOpenInvoiceDetail = hasPermission(permissions, "invoice:detail")
     const descriptor = workspaceInvoiceDescriptor(item)
     const idPrefix = `workspace-invoice-${toAutomationIdSegment(item.workItemId)}`
     const requestQuery = useInvoiceRequests(
@@ -405,6 +407,20 @@ function InvoiceExecutionWorkbench({
         !requestQuery.isError &&
         (readOnly || identityOk || !canReadReceivable || !canPostInvoice)
     const showRegistration = canRegister || registration.verifying
+    const hasIssuedInvoices = Boolean(
+        taskRequest &&
+        (taskRequest.status === "completed" ||
+            compareDecimal(
+                invoiceAmount(taskRequest.invoiced_amount) ?? "0.00",
+                "0",
+                2,
+            ) > 0),
+    )
+    const showIssuedInvoices = hasIssuedInvoices && canOpenRequest
+    const prioritizeIssuedInvoices = Boolean(
+        taskRequest &&
+        (taskRequest.status === "completed" || item.status === "COMPLETED"),
+    )
     const loading =
         !alertBanner &&
         (requestQuery.isPending || (!readOnly && receivableQuery.isPending)) &&
@@ -584,6 +600,18 @@ function InvoiceExecutionWorkbench({
                                     request={taskRequest}
                                     amount={amount}
                                 />
+                                {showIssuedInvoices &&
+                                prioritizeIssuedInvoices ? (
+                                    <InvoiceRequestIssuedInvoices
+                                        requestId={taskRequest.id}
+                                        enabled={canOpenRequest}
+                                        idPrefix={`${idPrefix}-issued`}
+                                        canOpenInvoiceDetail={
+                                            canOpenInvoiceDetail
+                                        }
+                                        variant="workspace"
+                                    />
+                                ) : null}
                                 <InvoiceCommercialDetails
                                     idPrefix={idPrefix}
                                     request={taskRequest}
@@ -594,6 +622,18 @@ function InvoiceExecutionWorkbench({
                                         salesOrder?.taxRatePercent
                                     }
                                 />
+                                {showIssuedInvoices &&
+                                !prioritizeIssuedInvoices ? (
+                                    <InvoiceRequestIssuedInvoices
+                                        requestId={taskRequest.id}
+                                        enabled={canOpenRequest}
+                                        idPrefix={`${idPrefix}-issued`}
+                                        canOpenInvoiceDetail={
+                                            canOpenInvoiceDetail
+                                        }
+                                        variant="workspace"
+                                    />
+                                ) : null}
                             </>
                         ) : null}
                         {showRegistration ? (

@@ -75,6 +75,7 @@ import {
     invoiceLinesMismatch,
     resolveInvoiceRequestLines,
 } from "./request-details"
+import { InvoiceRequestIssuedInvoices } from "./request-issued-invoices"
 
 export type InvoiceRequestDetailPresentation =
     | "workspace"
@@ -519,6 +520,13 @@ function InvoiceRequestDetailBody({
         request.status === "rejected"
             ? rejectionContextFromApprovalView(facts.approval)
             : undefined
+    const hasIssuedInvoices =
+        request.status === "completed" || progress.isFull || progress.isPartial
+    const prioritizeIssuedInvoices = request.status === "completed"
+    const canOpenInvoiceDetail = hasPermission(
+        profile?.permissions,
+        "invoice:detail",
+    )
 
     const taskIsPrimary = Boolean(
         taskHref && request.status === "approved" && !canEditRequest,
@@ -807,6 +815,15 @@ function InvoiceRequestDetailBody({
                     <div className="border-y border-border/60">{metrics}</div>
                     <ReworkRejectionEcho rejection={rejectionEcho} />
                     <div className="space-y-5">
+                        {hasIssuedInvoices && prioritizeIssuedInvoices ? (
+                            <InvoiceRequestIssuedInvoices
+                                requestId={request.id}
+                                enabled={permissions.canReadDetail}
+                                idPrefix={`invoice-request-dialog-${id}-issued`}
+                                canOpenInvoiceDetail={canOpenInvoiceDetail}
+                                variant="embedded"
+                            />
+                        ) : null}
                         <InvoiceRequestInfoFacts
                             data={request.data}
                             idPrefix={`invoice-request-dialog-${id}`}
@@ -817,6 +834,16 @@ function InvoiceRequestDetailBody({
                             idPrefix={`invoice-request-dialog-${id}-lines`}
                             declaredAmount={facts.amount}
                         />
+                        {hasIssuedInvoices && !prioritizeIssuedInvoices ? (
+                            <InvoiceRequestIssuedInvoices
+                                requestId={request.id}
+                                enabled={permissions.canReadDetail}
+                                idPrefix={`invoice-request-dialog-${id}-issued`}
+                                canOpenInvoiceDetail={canOpenInvoiceDetail}
+                                variant="embedded"
+                                className="border-t border-border/60 pt-5"
+                            />
+                        ) : null}
                     </div>
                     {facts.approval ? (
                         <ApprovalReadonly
@@ -899,7 +926,23 @@ function InvoiceRequestDetailBody({
                     <ReworkRejectionEcho rejection={rejectionEcho} />
                     <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_300px]">
                         <div className="min-w-0 space-y-6">
-                            <div className="space-y-3">
+                            {hasIssuedInvoices && prioritizeIssuedInvoices ? (
+                                <InvoiceRequestIssuedInvoices
+                                    requestId={request.id}
+                                    enabled={permissions.canReadDetail}
+                                    idPrefix={`invoice-request-embedded-${id}-issued`}
+                                    canOpenInvoiceDetail={canOpenInvoiceDetail}
+                                    variant="embedded"
+                                />
+                            ) : null}
+                            <div
+                                className={cn(
+                                    "space-y-3",
+                                    hasIssuedInvoices &&
+                                        prioritizeIssuedInvoices &&
+                                        "border-t border-border/60 pt-5",
+                                )}
+                            >
                                 <h3 className="text-section-title font-semibold tracking-tight text-foreground">
                                     开票资料
                                 </h3>
@@ -932,6 +975,16 @@ function InvoiceRequestDetailBody({
                                     declaredAmount={facts.amount}
                                 />
                             </div>
+                            {hasIssuedInvoices && !prioritizeIssuedInvoices ? (
+                                <InvoiceRequestIssuedInvoices
+                                    requestId={request.id}
+                                    enabled={permissions.canReadDetail}
+                                    idPrefix={`invoice-request-embedded-${id}-issued`}
+                                    canOpenInvoiceDetail={canOpenInvoiceDetail}
+                                    variant="embedded"
+                                    className="border-t border-border/60 pt-5"
+                                />
+                            ) : null}
                         </div>
                         <aside
                             aria-label="办理与审批进度"
@@ -1019,6 +1072,15 @@ function InvoiceRequestDetailBody({
                         />
                     }
                 >
+                    {hasIssuedInvoices && prioritizeIssuedInvoices ? (
+                        <InvoiceRequestIssuedInvoices
+                            requestId={request.id}
+                            enabled={permissions.canReadDetail}
+                            idPrefix="invoice-request-detail-issued"
+                            canOpenInvoiceDetail={canOpenInvoiceDetail}
+                            variant="section"
+                        />
+                    ) : null}
                     <DetailWorkspaceSection title="开票资料" width="form">
                         <InvoiceRequestInfoFacts
                             data={request.data}
@@ -1049,6 +1111,15 @@ function InvoiceRequestDetailBody({
                             declaredAmount={facts.amount}
                         />
                     </DetailWorkspaceSection>
+                    {hasIssuedInvoices && !prioritizeIssuedInvoices ? (
+                        <InvoiceRequestIssuedInvoices
+                            requestId={request.id}
+                            enabled={permissions.canReadDetail}
+                            idPrefix="invoice-request-detail-issued"
+                            canOpenInvoiceDetail={canOpenInvoiceDetail}
+                            variant="section"
+                        />
+                    ) : null}
                 </DetailWorkspaceBody>
             </DetailWorkspacePage>
             {cancelDialog}

@@ -1522,6 +1522,92 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
         ],
     },
     {
+        name: "开票申请",
+        description: "开票申请与授权管理",
+        permissions: [
+            {
+                module: "admin",
+                method: "GET",
+                path: "/admin/sales-invoice-requests/{id}/invoices",
+                description: "查看本申请已开发票及文件",
+                permission: {
+                    resource: "sales_invoice_request",
+                    action: "detail",
+                },
+            },
+            {
+                module: "admin",
+                method: "GET",
+                path: "/admin/sales-invoice-requests/{id}/invoices/{invoice_id}/{asset_id}/download",
+                description: "下载本申请发票文件",
+                permission: {
+                    resource: "sales_invoice_request",
+                    action: "detail",
+                },
+            },
+            {
+                module: "admin",
+                method: "GET",
+                path: "/admin/sales-invoice-requests",
+                description: "查询开票申请列表",
+                permission: {
+                    resource: "sales_invoice_request",
+                    action: "list",
+                },
+            },
+            {
+                module: "admin",
+                method: "POST",
+                path: "/admin/sales-invoice-requests/submit",
+                description: "提交开票申请",
+                permission: {
+                    resource: "sales_invoice_request",
+                    action: "submit",
+                },
+            },
+            {
+                module: "admin",
+                method: "GET",
+                path: "/admin/sales-invoice-requests/amounts/{id}",
+                description: "查询可申请开票额度",
+                permission: {
+                    resource: "sales_invoice_request",
+                    action: "list",
+                },
+            },
+            {
+                module: "admin",
+                method: "GET",
+                path: "/admin/sales-invoice-requests/{id}",
+                description: "查询开票申请详情",
+                permission: {
+                    resource: "sales_invoice_request",
+                    action: "detail",
+                },
+            },
+            {
+                module: "admin",
+                method: "POST",
+                path: "/admin/sales-invoice-requests/{id}/cancel",
+                description: "撤回开票申请",
+                permission: {
+                    resource: "sales_invoice_request",
+                    action: "cancel",
+                },
+            },
+            {
+                module: "admin",
+                method: "PUT",
+                path: "/admin/sales-invoice-requests/{id}",
+                description: "保存可编辑开票申请",
+                permission: {
+                    resource: "sales_invoice_request",
+                    action: "submit",
+                },
+            },
+        ],
+    },
+    {
         name: "授权文件",
         description: "声明式授权配置",
         permissions: [
@@ -5181,72 +5267,6 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
                 permission: {
                     resource: "stock_adjustment",
                     action: "post",
-                },
-            },
-        ],
-    },
-    {
-        name: "开票申请",
-        description: "开票申请与授权管理",
-        permissions: [
-            {
-                module: "admin",
-                method: "GET",
-                path: "/admin/sales-invoice-requests",
-                description: "查询开票申请列表",
-                permission: {
-                    resource: "sales_invoice_request",
-                    action: "list",
-                },
-            },
-            {
-                module: "admin",
-                method: "POST",
-                path: "/admin/sales-invoice-requests/submit",
-                description: "提交开票申请",
-                permission: {
-                    resource: "sales_invoice_request",
-                    action: "submit",
-                },
-            },
-            {
-                module: "admin",
-                method: "GET",
-                path: "/admin/sales-invoice-requests/amounts/{id}",
-                description: "查询可申请开票额度",
-                permission: {
-                    resource: "sales_invoice_request",
-                    action: "list",
-                },
-            },
-            {
-                module: "admin",
-                method: "GET",
-                path: "/admin/sales-invoice-requests/{id}",
-                description: "查询开票申请详情",
-                permission: {
-                    resource: "sales_invoice_request",
-                    action: "detail",
-                },
-            },
-            {
-                module: "admin",
-                method: "POST",
-                path: "/admin/sales-invoice-requests/{id}/cancel",
-                description: "撤回开票申请",
-                permission: {
-                    resource: "sales_invoice_request",
-                    action: "cancel",
-                },
-            },
-            {
-                module: "admin",
-                method: "PUT",
-                path: "/admin/sales-invoice-requests/{id}",
-                description: "保存可编辑开票申请",
-                permission: {
-                    resource: "sales_invoice_request",
-                    action: "submit",
                 },
             },
         ],

@@ -12,6 +12,7 @@ use crate::http::state::HttpState;
 pub fn routes() -> Router<HttpState> {
     invoice_routes()
         .merge(receipt_routes())
+        .merge(invoice_request_routes())
         .route(
             "/work-items/{id}/purchase-payment",
             permission_route(
@@ -91,6 +92,25 @@ fn receipt_routes() -> Router<HttpState> {
             permission_route(
                 get(financial_files::receipt::receipt_draft_file_download),
                 &permissions::receivable::CUSTOMER_RECEIPT_SUBMIT,
+            ),
+        )
+}
+
+// 挂载按开票申请详情权限读取关联发票及下载附件。
+fn invoice_request_routes() -> Router<HttpState> {
+    Router::new()
+        .route(
+            "/sales-invoice-requests/{id}/invoices",
+            permission_route(
+                get(financial_files::invoice_request::invoice_request_invoices),
+                &permissions::receivable::INVOICE_REQUEST_INVOICE_REQUEST_DETAIL,
+            ),
+        )
+        .route(
+            "/sales-invoice-requests/{id}/invoices/{invoice_id}/{asset_id}/download",
+            permission_route(
+                get(financial_files::invoice_request::invoice_request_invoice_download),
+                &permissions::receivable::INVOICE_REQUEST_INVOICE_REQUEST_DETAIL,
             ),
         )
 }

@@ -19,6 +19,7 @@ mod receivable;
 mod receivable_display;
 mod repository;
 mod request;
+mod request_invoices;
 mod rows;
 mod source_authorization;
 mod source_read;
@@ -29,6 +30,7 @@ pub use authorization::{
 };
 pub(crate) use repository::source_access::{SalesSourceFact, SourceQuery};
 pub(crate) use repository::whole_access::WholeAccess;
+pub use request_invoices::{InvoiceRequestIssuedInvoiceView, matching_request_invoice_file};
 pub use rows::{
     FundsCandidate, FundsPersonShare, FundsScopedPage, FundsSummaryView, ScopedCustomerReceiptRow,
     ScopedInvoiceRequestRow, ScopedInvoiceRow, ScopedPayableAccountRow, ScopedPurchaseInvoiceAllocationRow,

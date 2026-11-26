@@ -179,6 +179,7 @@ fn invoice_indexes() -> Vec<IndexModel> {
             .build(),
         named_index("idx_invoices_party_status", doc! { "party_id": 1, "status": 1 }),
         named_index("idx_invoices_original", doc! { "original_invoice_id": 1 }),
+        named_index("idx_invoices_sales_invoice_request", doc! { "sales_invoice_request_id": 1 }),
     ]
 }
 

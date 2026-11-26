@@ -259,7 +259,7 @@ impl BusinessFinanceFiles {
 }
 
 // 处理财务关联文件时，正式发票包含已登记票及已由红票冲销的原票；草稿没有下载资格。
-fn published_invoice(status: InvoiceStatus) -> bool {
+pub(crate) fn published_invoice(status: InvoiceStatus) -> bool {
     matches!(status, InvoiceStatus::Registered | InvoiceStatus::RedInvoiced)
 }
 

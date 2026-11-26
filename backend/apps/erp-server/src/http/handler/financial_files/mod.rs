@@ -1,6 +1,7 @@
 //! 财务文件沿业务单据或正式任务绑定读取。
 pub mod fulfillment_payment;
 pub mod invoice;
+pub mod invoice_request;
 pub mod receipt;
 use std::sync::Arc;
 

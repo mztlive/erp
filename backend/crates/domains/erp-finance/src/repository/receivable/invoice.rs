@@ -191,6 +191,24 @@ pub trait InvoiceRepositoryExt {
         invoice_ids: &[String],
         executor: &mut dyn Executor,
     ) -> Result<Vec<Invoice>>;
+
+    /// 按关联开票申请读取销项蓝票。
+    /// 返回全部未删除且方向为销项的关联发票；返回顺序不承诺。
+    /// 传播数据库查询或游标读取失败。
+    async fn find_by_sales_invoice_request_id(
+        &self,
+        request_id: &str,
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<Invoice>>;
+
+    /// 按原蓝票集合批量读取对应红票。
+    /// 空集合直接返回空结果；返回顺序不承诺。
+    /// 传播数据库查询或游标读取失败。
+    async fn find_by_original_invoice_ids(
+        &self,
+        original_ids: &[String],
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<Invoice>>;
 }
 
 impl InvoiceRepositoryExt for persistence_core::Repository<'_, Invoice> {
@@ -242,6 +260,40 @@ impl InvoiceRepositoryExt for persistence_core::Repository<'_, Invoice> {
         }
 
         self.find_many(doc! { "id": { "$in": invoice_ids } }, executor).await
+    }
+
+    async fn find_by_sales_invoice_request_id(
+        &self,
+        request_id: &str,
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<Invoice>> {
+        self.find_many(
+            doc! {
+                "sales_invoice_request_id": request_id,
+                "invoice_direction": InvoiceDirection::Sales.as_str(),
+            },
+            executor,
+        )
+        .await
+    }
+
+    async fn find_by_original_invoice_ids(
+        &self,
+        original_ids: &[String],
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<Invoice>> {
+        if original_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        self.find_many(
+            doc! {
+                "original_invoice_id": { "$in": original_ids },
+                "invoice_direction": InvoiceDirection::Sales.as_str(),
+            },
+            executor,
+        )
+        .await
     }
 }
 

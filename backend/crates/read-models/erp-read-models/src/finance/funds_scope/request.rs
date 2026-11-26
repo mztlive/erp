@@ -296,20 +296,18 @@ impl FundsAccess {
         Ok((facts, numbers))
     }
 
-    // 读取开票申请时，开票申请详情同一事务内解析、取数与裁剪；版本绑定关联销售单。
-    //
-    // 调用参数：
-    // * `id` - 开票申请主键。
-    //
-    // 详情动作允许的申请行及范围版本。
-    //
-    // 授权、读取或未接线的资源动作失败时返回对应错误；申请不存在、来源销售单缺失、不在销售单集合内或单对象判定不允许时返回 `NotFound`。
-    pub(super) async fn load_request_detail(
+    // 在调用方读取事务内完成开票申请详情授权与来源销售单核验，供详情与已开发票清单共享同一边界。
+    pub(super) async fn authorize_request_detail(
         &self,
         id: &str,
         actor: &AuditActor,
         executor: &mut dyn Executor,
-    ) -> Result<FundsScopedResult<ScopedInvoiceRequestRow>> {
+    ) -> Result<(
+        SalesInvoiceRequest,
+        FundsAuthorization,
+        HashMap<String, LinkedSalesFact>,
+        HashMap<String, String>,
+    )> {
         let (_access, authorization) = self
             .resolve(actor, &receivable_permissions::INVOICE_REQUEST_INVOICE_REQUEST_DETAIL, executor)
             .await?;
@@ -326,13 +324,36 @@ impl FundsAccess {
 
         let order_ids = vec![row.sales_order_id.to_string()];
         let (facts, order_nos) = self.request_sales_context(&order_ids, executor).await?;
-        let fact = facts
-            .get(&row.sales_order_id.to_string())
-            .ok_or_else(|| Error::NotFound("开票申请不存在".into()))?;
+        if !facts.contains_key(&row.sales_order_id.to_string()) {
+            return Err(Error::NotFound("开票申请不存在".into()));
+        }
         let authorized = self.authorized_sales_targets(&authorization, &order_ids, executor).await?;
         if !authorized.contains(&row.sales_order_id.to_string()) {
             return Err(Error::NotFound("开票申请不存在".into()));
         }
+
+        Ok((row, authorization, facts, order_nos))
+    }
+
+    // 读取开票申请时，开票申请详情同一事务内解析、取数与裁剪；版本绑定关联销售单。
+    //
+    // 调用参数：
+    // * `id` - 开票申请主键。
+    //
+    // 详情动作允许的申请行及范围版本。
+    //
+    // 授权、读取或未接线的资源动作失败时返回对应错误；申请不存在、来源销售单缺失、不在销售单集合内或单对象判定不允许时返回 `NotFound`。
+    pub(super) async fn load_request_detail(
+        &self,
+        id: &str,
+        actor: &AuditActor,
+        executor: &mut dyn Executor,
+    ) -> Result<FundsScopedResult<ScopedInvoiceRequestRow>> {
+        let (row, authorization, facts, order_nos) =
+            self.authorize_request_detail(id, actor, executor).await?;
+        let fact = facts
+            .get(&row.sales_order_id.to_string())
+            .ok_or_else(|| Error::NotFound("开票申请不存在".into()))?;
 
         let handlers = self
             .work_item_handlers(&row.work_item_id.clone().into_iter().collect::<Vec<_>>(), executor)

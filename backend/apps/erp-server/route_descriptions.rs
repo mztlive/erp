@@ -31,6 +31,8 @@ pub(crate) const DESCRIPTIONS: &[(&str, &str, &str)] = &[
     ("GET", "/work-items/{id}/purchase-payment", "查看采购履约付款进度"),
     ("GET", "/sales-orders/{id}/invoice-files", "下载本单发票文件"),
     ("GET", "/sales-orders/{id}/invoice-files/{invoice_id}/{asset_id}/download", "下载本单发票文件"),
+    ("GET", "/sales-invoice-requests/{id}/invoices", "查看本申请已开发票及文件"),
+    ("GET", "/sales-invoice-requests/{id}/invoices/{invoice_id}/{asset_id}/download", "下载本申请发票文件"),
     ("GET", "/work-items/{id}/payment-receipts", "下载采购履约付款回单"),
     ("GET", "/work-items/{id}/payment-receipts/{payment_id}/download", "下载采购履约付款回单"),
     ("GET", "/invoices/{id}/files", "查询发票文件"),
