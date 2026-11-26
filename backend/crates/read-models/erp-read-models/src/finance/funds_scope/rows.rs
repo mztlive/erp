@@ -568,12 +568,10 @@ impl FundsAccess {
         let account_keys =
             entry_account.values().map(|id| PayableAccountId::new(id.clone())).collect::<Vec<_>>();
         let accounts = self.db.payable_accounts().find_accounts_by_ids(&account_keys, executor).await?;
-        let account_order = accounts
+        let document_nos = payment_source_document_nos(&self.db, &accounts, executor).await?;
+        let account_info = accounts
             .into_iter()
-            .map(|account| {
-                let order = Some(source_key(account.source_type, &account.source_document_id));
-                (account.base.id.clone(), order)
-            })
+            .map(|account| (account.base.id.clone(), (account.source_type, account.source_document_id)))
             .collect::<HashMap<_, _>>();
 
         let mut links: HashMap<String, Vec<PaymentLink>> = HashMap::new();
@@ -582,11 +580,11 @@ impl FundsAccess {
                 PayableAllocationAction::Apply => item.allocated_amount,
                 PayableAllocationAction::Reverse => zero_amount().checked_sub(item.allocated_amount),
             };
-            let order = entry_account
-                .get(&item.payable_entry_id.to_string())
-                .and_then(|account| account_order.get(account).cloned())
-                .flatten();
-            let view = erp_finance::dto::payable::PaymentAllocationView::from(&item);
+            let account_id = entry_account.get(&item.payable_entry_id.to_string());
+            let order = account_id
+                .and_then(|id| account_info.get(id))
+                .map(|(source_type, doc_id)| source_key(*source_type, doc_id));
+            let view = populate_payment_allocation_view(&item, account_id, &account_info, &document_nos);
             let Some(payment_id) = item.source.supplier_payment_id() else { continue };
             let payment = payment_id.to_string();
             links.entry(payment).or_default().push(PaymentLink { signed, order, view });
@@ -615,6 +613,71 @@ impl FundsAccess {
         }
         Ok(handlers)
     }
+}
+
+// 定位财务来源范围关联时，批量解析应付子账对应的采购单号或结算单号（不回退内部 ID）。
+async fn payment_source_document_nos(
+    db: &mongodb::Database,
+    accounts: &[erp_finance::entity::payable::PayableAccount],
+    executor: &mut dyn Executor,
+) -> Result<HashMap<String, Option<String>>> {
+    use erp_finance::entity::payable::PayableSourceType;
+    use erp_supply::repository::SupplierSettlementExt;
+    use erp_supply::repository::prelude::*;
+    if accounts.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let mut purchase_ids = Vec::new();
+    let mut statement_ids = Vec::new();
+    for account in accounts {
+        match account.source_type {
+            PayableSourceType::PurchaseOrder => purchase_ids.push(account.source_document_id.clone()),
+            PayableSourceType::SupplierSettlement => {
+                statement_ids.push(account.source_document_id.clone());
+            },
+        }
+    }
+    let purchase_map = if purchase_ids.is_empty() {
+        HashMap::new()
+    } else {
+        db.purchase_order().purchase_nos_by_ids(&purchase_ids, executor).await?
+    };
+    let statement_map = if statement_ids.is_empty() {
+        HashMap::new()
+    } else {
+        db.supplier_settlement_statements().statement_nos_by_ids(&statement_ids, executor).await?
+    };
+    Ok(accounts
+        .iter()
+        .map(|account| {
+            let no = match account.source_type {
+                PayableSourceType::PurchaseOrder => purchase_map.get(&account.source_document_id).cloned(),
+                PayableSourceType::SupplierSettlement => {
+                    statement_map.get(&account.source_document_id).cloned()
+                },
+            };
+            (account.base.id.clone(), no)
+        })
+        .collect())
+}
+
+// 装配付款范围分配视图时补齐应付子账、来源类型、来源单据主键与业务单号；无匹配子账时保持为空。
+fn populate_payment_allocation_view(
+    item: &erp_finance::entity::payable::PaymentAllocation,
+    account_id: Option<&String>,
+    account_info: &HashMap<String, (erp_finance::entity::payable::PayableSourceType, String)>,
+    document_nos: &HashMap<String, Option<String>>,
+) -> erp_finance::dto::payable::PaymentAllocationView {
+    let mut view = erp_finance::dto::payable::PaymentAllocationView::from(item);
+    if let Some(account_id) = account_id {
+        view.payable_account_id = Some(account_id.clone());
+        if let Some((source_type, source_document_id)) = account_info.get(account_id) {
+            view.source_type = Some(*source_type);
+            view.source_document_id = Some(source_document_id.clone());
+        }
+        view.source_document_no = document_nos.get(account_id).cloned().flatten();
+    }
+    view
 }
 
 // 定位财务来源范围关联时，工作项读取键去重并去掉空 ID，空结果不会产生批次或数据库读取。
