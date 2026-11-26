@@ -121,8 +121,11 @@ export const slotForSupplierRefundIntent = (
 ): SupplierRefundIdempotencySlot => {
     const fingerprint = supplierRefundIntentFingerprint(scopeId, reason, amount)
     if (current && current.fingerprint === fingerprint) return current
+    const scopePrefix = scopeId.split(":")[0]?.trim().slice(0, 32)
     return {
-        key: `w12-rev-${scopeId}-${crypto.randomUUID()}`,
+        key: scopePrefix
+            ? `w12-rev-${scopePrefix}-${crypto.randomUUID()}`
+            : `w12-rev-${crypto.randomUUID()}`,
         fingerprint,
     }
 }
