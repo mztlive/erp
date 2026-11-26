@@ -46,6 +46,10 @@ export type InvoiceRequest = {
     counterparty_party_id: string
     created_by: string
     created_by_name?: string | null
+    applicant_user_id?: string
+    handler_user_id?: string | null
+    sales_owner_user_id?: string | null
+    permission_limited?: boolean
     created_at: number
     status: RequestStatus
     data: InvoiceRequestData
@@ -180,6 +184,13 @@ export function normalizeInvoiceRequest(row: unknown): InvoiceRequest {
             typeof wire.created_by_name === "string" ||
             wire.created_by_name === null
                 ? wire.created_by_name
+                : undefined,
+        applicant_user_id: optionalText(wire.applicant_user_id) ?? undefined,
+        handler_user_id: optionalText(wire.handler_user_id),
+        sales_owner_user_id: optionalText(wire.sales_owner_user_id),
+        permission_limited:
+            typeof wire.permission_limited === "boolean"
+                ? wire.permission_limited
                 : undefined,
         created_at:
             typeof wire.created_at === "number" && wire.created_at > 0

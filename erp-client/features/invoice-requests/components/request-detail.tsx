@@ -1,19 +1,10 @@
 "use client"
 
 import Link from "next/link"
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import { format } from "date-fns"
-import { ArrowLeftIcon, ExternalLinkIcon } from "lucide-react"
+import { ArrowLeftIcon, ArrowUpRightIcon, ExternalLinkIcon } from "lucide-react"
 
-import { Button } from "@/components/ui/button"
-import {
-    Dialog,
-    DialogBody,
-    DialogContent,
-    DialogHeader,
-    DialogTitle,
-} from "@/components/ui/dialog"
-import { toast } from "@/components/ui/toast"
 import {
     BusinessEmptyState,
     BusinessFailureState,
@@ -27,10 +18,20 @@ import {
     DetailWorkspaceSection,
     DetailWorkspaceSkeleton,
     MoneyValue,
+    RateValue,
     detailWorkspaceStyles,
     type DetailWorkspaceBackLink,
 } from "@/components/business"
+import { Button } from "@/components/ui/button"
+import {
+    Dialog,
+    DialogBody,
+    DialogContent,
+    DialogHeader,
+    DialogTitle,
+} from "@/components/ui/dialog"
 import type { StatusTone } from "@/components/ui/status-badge"
+import { toast } from "@/components/ui/toast"
 import { ApprovalReadonly } from "@/features/approval-workflow/components/approval-readonly"
 import { ApprovalWithdrawDialog } from "@/features/approval-workflow/components/approval-withdraw-dialog"
 import {
@@ -42,21 +43,36 @@ import {
     type DocumentApprovalView,
 } from "@/features/approval-workflow/types"
 import { useAccountProfileQuery } from "@/features/auth/hooks/queries"
+import { personDirectoryLabel } from "@/features/entity-selectors/api/person-directory"
+import { usePersonDirectorySelected } from "@/features/entity-selectors/hooks/person-directory"
 import { isNotFoundError } from "@/lib/api/errors"
-import { subtractFixed } from "@/lib/fixed-decimal"
+import { displayName } from "@/lib/display-name"
+import {
+    clampZeroFixed,
+    compareDecimal,
+    divideFixed,
+    minFixed,
+    multiplyFixed,
+    subtractFixed,
+} from "@/lib/fixed-decimal"
 import { hasPermission } from "@/lib/permissions"
+import { cn } from "@/lib/utils"
 import { buildWorkspaceDetailHref } from "@/lib/workspace-detail-href"
 import { WORKSPACE_QUEUE_ROUTES } from "@/lib/workspace-queue-routes"
 
 import { requestStatusLabels, type InvoiceRequest } from "../api"
 import {
     useInvoiceRequest,
+    useInvoiceRequestAmounts,
     useInvoiceRequestCommands,
     useInvoiceRequestPermissions,
 } from "../hooks/queries"
+import { invoiceLinesTotal } from "../line-amounts"
+import { InvoiceRequestDetailSidebar } from "./request-detail-sidebar"
 import {
     InvoiceRequestInfoFacts,
     InvoiceRequestLinesTable,
+    invoiceLinesMismatch,
     resolveInvoiceRequestLines,
 } from "./request-details"
 
@@ -72,6 +88,14 @@ const requestStatusTones: Record<InvoiceRequest["status"], StatusTone> = {
     in_approval: "warning",
     approved: "info",
     completed: "success",
+}
+
+const remainingGuidance: Record<InvoiceRequest["status"], string> = {
+    draft: "草稿 · 提交审批后占用额度",
+    rejected: "已驳回 · 修改后可重新提交",
+    in_approval: "审批通过后由财务开票",
+    approved: "已批准 · 待财务登记开票",
+    completed: "申请额度已全部开票完成",
 }
 
 function textOrDash(value?: string | null): string {
@@ -92,6 +116,48 @@ function safeRemaining(amount: string, invoiced: string): string {
         return amount
     }
     return subtractFixed(amount, invoiced, { maxScale: 2, outputScale: 2 })
+}
+
+function computeInvoicedProgress(invoiced: string, total: string) {
+    try {
+        if (compareDecimal(total, "0", 2) <= 0) {
+            return { ratio: "0", rate: "0.0", isPartial: false, isFull: false }
+        }
+        const bounded = clampZeroFixed(invoiced, {
+            maxScale: 2,
+            outputScale: 2,
+        })
+        const rawRatio = divideFixed(bounded, total, {
+            numeratorMaxScale: 2,
+            denominatorMaxScale: 2,
+            outputScale: 4,
+        })
+        const ratio = minFixed(rawRatio, "1", {
+            maxScale: 4,
+            outputScale: 4,
+        })
+        const rate = multiplyFixed(ratio, "100", {
+            leftMaxScale: 4,
+            rightMaxScale: 0,
+            outputScale: 1,
+        })
+        const isFull = compareDecimal(ratio, "1", 4) >= 0
+        const isPartial = !isFull && compareDecimal(bounded, "0", 2) > 0
+        return { ratio, rate, isPartial, isFull }
+    } catch {
+        return { ratio: "0", rate: "0.0", isPartial: false, isFull: false }
+    }
+}
+
+function resolvePersonName(
+    inlineName: string | null | undefined,
+    userId: string | null | undefined,
+    directoryMap: ReadonlyMap<string, string>,
+): string | undefined {
+    const direct = displayName(inlineName)
+    if (direct) return direct
+    if (!userId) return undefined
+    return displayName(directoryMap.get(userId))
 }
 
 /** 范围详情没有嵌套 data；缺字段时展示占位，禁止对 undefined 取属性。 */
@@ -131,7 +197,7 @@ function requestFacts(
 
 /**
  * 单据详情呈现批准与执行的独立进度：
- * - `workspace`：独立详情页壳（`DetailWorkspacePage` + 吸顶 `DetailWorkspaceChrome`）；
+ * - `workspace`：独立详情页壳（`DetailWorkspacePage` + 吸顶 `DetailWorkspaceChrome` + 恒定双栏）；
  * - `embedded`（含兼容值 `inline`）：内嵌于客户往来等父页子面板，不重复渲染页壳与吸顶头部；
  * - `dialog`：销售单内紧凑弹窗。
  */
@@ -216,6 +282,54 @@ function InvoiceRequestDetailBody({
     const request = query.data
     const isWorkspace = mode === "workspace"
     const isEmbedded = mode === "embedded"
+
+    const canReadPeople = hasPermission(
+        profile?.permissions,
+        "business_person:list",
+    )
+    const missingPersonIds = useMemo(() => {
+        if (!request) return []
+        const ids = new Set<string>()
+        const applicantId =
+            request.created_by || request.applicant_user_id || ""
+        if (applicantId && !displayName(request.created_by_name)) {
+            ids.add(applicantId)
+        }
+        if (request.handler_user_id) {
+            ids.add(request.handler_user_id)
+        }
+        if (request.sales_owner_user_id) {
+            ids.add(request.sales_owner_user_id)
+        }
+        return [...ids]
+    }, [request])
+
+    const selectedPeople = usePersonDirectorySelected(
+        "business",
+        missingPersonIds,
+        canReadPeople && missingPersonIds.length > 0,
+    )
+    const resolvedPeople = useMemo(() => {
+        const map = new Map<string, string>()
+        if (selectedPeople.isSuccess && selectedPeople.data) {
+            for (const item of selectedPeople.data.items) {
+                const label = item.name.trim() || personDirectoryLabel(item)
+                if (label) map.set(item.id, label)
+            }
+        }
+        return map
+    }, [selectedPeople.data, selectedPeople.isSuccess])
+
+    const canShowAmounts = Boolean(
+        isWorkspace &&
+        permissions.canRead &&
+        request?.receivable_account_id &&
+        !request.permission_limited,
+    )
+    const amountsQuery = useInvoiceRequestAmounts(
+        request?.receivable_account_id,
+        canShowAmounts,
+    )
 
     if (query.isPending) {
         if (isWorkspace) {
@@ -344,17 +458,49 @@ function InvoiceRequestDetailBody({
     }
     const createdAtLabel = formatCreatedAt(request.created_at)
     const lines = resolveInvoiceRequestLines(request.data)
+    const linesTotal = lines.length ? invoiceLinesTotal(lines) : null
+    const hasAmountMismatch = invoiceLinesMismatch(linesTotal, facts.amount)
+    const progress = computeInvoicedProgress(facts.invoiced, facts.amount)
+
+    const applicantName = resolvePersonName(
+        request.created_by_name,
+        facts.applicantId,
+        resolvedPeople,
+    )
+    const handlerName = resolvePersonName(
+        undefined,
+        request.handler_user_id,
+        resolvedPeople,
+    )
+    const salesOwnerName = resolvePersonName(
+        undefined,
+        request.sales_owner_user_id,
+        resolvedPeople,
+    )
 
     const canViewSalesOrder = Boolean(
         permissions.canReadSalesOrder &&
         request.sales_order_id &&
         request.sales_order_id !== currentSalesOrderId,
     )
+    const salesOrderHref = canViewSalesOrder
+        ? `/sales/orders/${encodeURIComponent(request.sales_order_id)}?section=invoice`
+        : undefined
     const canOpenTask = Boolean(
         request.work_item_id &&
         (request.status === "approved" || request.status === "completed") &&
         hasPermission(profile?.permissions, "work_item:detail"),
     )
+    const taskHref =
+        canOpenTask && request.work_item_id
+            ? buildWorkspaceDetailHref(
+                  "tasks",
+                  request.work_item_id,
+                  request.status === "completed"
+                      ? { returnTo: WORKSPACE_QUEUE_ROUTES.history.href }
+                      : undefined,
+              )
+            : undefined
     const canCancelRequest = Boolean(
         facts.applicantId === permissions.userId &&
         request.version > 0 &&
@@ -374,9 +520,13 @@ function InvoiceRequestDetailBody({
             ? rejectionContextFromApprovalView(facts.approval)
             : undefined
 
+    const taskIsPrimary = Boolean(
+        taskHref && request.status === "approved" && !canEditRequest,
+    )
+
     const secondaryActionButtons = (
         <>
-            {canViewSalesOrder ? (
+            {salesOrderHref ? (
                 <Button
                     id="invoice-request-source"
                     variant={isWorkspace || isEmbedded ? "ghost" : "outline"}
@@ -386,11 +536,7 @@ function InvoiceRequestDetailBody({
                             ? detailWorkspaceStyles.quietButton
                             : undefined
                     }
-                    render={
-                        <Link
-                            href={`/sales/orders/${encodeURIComponent(request.sales_order_id)}?section=invoice`}
-                        />
-                    }
+                    render={<Link href={salesOrderHref} />}
                 >
                     查看销售单
                     <ExternalLinkIcon
@@ -399,33 +545,23 @@ function InvoiceRequestDetailBody({
                     />
                 </Button>
             ) : null}
-            {canOpenTask && request.work_item_id ? (
+            {taskHref && !taskIsPrimary ? (
                 <Button
                     id="invoice-request-open-task"
                     variant={isWorkspace || isEmbedded ? "ghost" : "outline"}
                     size="sm"
                     className={
                         isWorkspace || isEmbedded
-                            ? detailWorkspaceStyles.quietButton
+                            ? detailWorkspaceStyles.subtleButton
                             : undefined
                     }
-                    render={
-                        <Link
-                            href={buildWorkspaceDetailHref(
-                                "tasks",
-                                request.work_item_id,
-                                request.status === "completed"
-                                    ? {
-                                          returnTo:
-                                              WORKSPACE_QUEUE_ROUTES.history
-                                                  .href,
-                                      }
-                                    : undefined,
-                            )}
-                        />
-                    }
+                    render={<Link href={taskHref} />}
                 >
                     查看开票任务
+                    <ArrowUpRightIcon
+                        data-icon="inline-end"
+                        aria-hidden="true"
+                    />
                 </Button>
             ) : null}
             {canCancelRequest ? (
@@ -455,21 +591,53 @@ function InvoiceRequestDetailBody({
             id="invoice-request-edit"
             type="button"
             size="sm"
+            className="px-3.5"
             onClick={() => onEdit(request)}
         >
             修改并重新提交
         </Button>
+    ) : taskHref && taskIsPrimary ? (
+        <Button
+            id="invoice-request-open-task"
+            size="sm"
+            className="px-3.5"
+            render={<Link href={taskHref} />}
+        >
+            查看开票任务
+            <ArrowUpRightIcon data-icon="inline-end" aria-hidden="true" />
+        </Button>
     ) : undefined
 
-    const metaItems = [
+    const salesOrderMetaNode = salesOrderHref ? (
+        <span key="order" className="num">
+            销售单{" "}
+            <Link
+                id="invoice-request-meta-sales-order"
+                href={salesOrderHref}
+                className="font-medium text-foreground underline-offset-4 hover:text-primary hover:underline"
+            >
+                {request.sales_order_no || "—"}
+            </Link>
+        </span>
+    ) : (
         <span key="order" className="num">
             销售单 {request.sales_order_no || "—"}
-        </span>,
-        facts.title !== "—" ? facts.title : null,
-        request.created_by_name ? `申请人 ${request.created_by_name}` : null,
+        </span>
+    )
+
+    const metaItems = [
+        salesOrderMetaNode,
+        applicantName ? (
+            <span key="applicant">
+                申请人{" "}
+                <span className="font-medium text-foreground">
+                    {applicantName}
+                </span>
+            </span>
+        ) : null,
         createdAtLabel ? (
             <span key="created-at" className="num">
-                申请时间 {createdAtLabel}
+                申请于 {createdAtLabel}
             </span>
         ) : null,
     ]
@@ -482,16 +650,100 @@ function InvoiceRequestDetailBody({
         >
             <DetailWorkspaceMetricItem
                 emphasis="primary"
-                label="申请金额"
-                value={<MoneyValue value={facts.amount} display="exact" />}
+                label={
+                    <>
+                        <span>申请金额</span>
+                        <span className="text-tiny text-muted-foreground/80">
+                            含税
+                        </span>
+                    </>
+                }
+                value={
+                    <MoneyValue
+                        value={facts.amount}
+                        display="exact"
+                        emphasis="strong"
+                    />
+                }
+                detail={
+                    <>
+                        <span className="num">
+                            {lines.length > 0
+                                ? `共 ${lines.length} 项开票明细`
+                                : "按整单申请金额登记"}
+                        </span>
+                        {hasAmountMismatch ? (
+                            <span className="font-medium text-warning-soft-foreground">
+                                · 明细合计存在差异
+                            </span>
+                        ) : null}
+                    </>
+                }
             />
             <DetailWorkspaceMetricItem
-                label="已开票"
-                value={<MoneyValue value={facts.invoiced} display="exact" />}
+                label={
+                    <>
+                        <span>已开票</span>
+                        <span className="num text-tiny font-medium text-muted-foreground">
+                            <RateValue
+                                value={progress.rate}
+                                precision={1}
+                                className="text-muted-foreground"
+                            />
+                        </span>
+                    </>
+                }
+                value={
+                    <MoneyValue
+                        value={facts.invoiced}
+                        display="exact"
+                        emphasis="strong"
+                    />
+                }
+                detail={
+                    <div className="flex w-full max-w-48 items-center gap-2">
+                        <div
+                            aria-hidden="true"
+                            className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted"
+                        >
+                            <div
+                                className={cn(
+                                    "h-full rounded-full transition-all",
+                                    progress.isFull
+                                        ? "bg-success"
+                                        : "bg-primary",
+                                )}
+                                style={{
+                                    width: `calc(${progress.ratio} * 100%)`,
+                                }}
+                            />
+                        </div>
+                        <span className="shrink-0">
+                            {progress.isFull
+                                ? "已全部开具"
+                                : progress.isPartial
+                                  ? "部分开票"
+                                  : "暂未开票"}
+                        </span>
+                    </div>
+                }
             />
             <DetailWorkspaceMetricItem
                 label="本次尚未开票"
-                value={<MoneyValue value={facts.remaining} display="exact" />}
+                value={
+                    <MoneyValue
+                        value={facts.remaining}
+                        display="exact"
+                        emphasis="strong"
+                        inheritColor={request.status === "completed"}
+                        className={
+                            request.status === "completed"
+                                ? "text-muted-foreground"
+                                : undefined
+                        }
+                    />
+                }
+                detail={remainingGuidance[request.status]}
             />
         </DetailWorkspaceMetrics>
     )
@@ -526,7 +778,9 @@ function InvoiceRequestDetailBody({
                     <div className="space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
                             <h2 className="num break-all text-section-title font-semibold tracking-tight">
-                                {request.request_no || "开票申请"}
+                                {facts.title !== "—"
+                                    ? facts.title
+                                    : request.request_no || "开票申请"}
                             </h2>
                             <BusinessStatusBadge
                                 context="detail"
@@ -536,6 +790,11 @@ function InvoiceRequestDetailBody({
                         </div>
                         <DetailWorkspaceMeta
                             items={[
+                                facts.title !== "—" && request.request_no ? (
+                                    <span key="req-no" className="num">
+                                        申请单号 {request.request_no}
+                                    </span>
+                                ) : null,
                                 request.version > 0 ? (
                                     <span key="version" className="num">
                                         版本 {request.version}
@@ -548,10 +807,15 @@ function InvoiceRequestDetailBody({
                     <div className="border-y border-border/60">{metrics}</div>
                     <ReworkRejectionEcho rejection={rejectionEcho} />
                     <div className="space-y-5">
-                        <InvoiceRequestInfoFacts data={request.data} />
+                        <InvoiceRequestInfoFacts
+                            data={request.data}
+                            idPrefix={`invoice-request-dialog-${id}`}
+                        />
                         <InvoiceRequestLinesTable
                             data={request.data}
                             showHeader
+                            idPrefix={`invoice-request-dialog-${id}-lines`}
+                            declaredAmount={facts.amount}
                         />
                     </div>
                     {facts.approval ? (
@@ -560,8 +824,8 @@ function InvoiceRequestDetailBody({
                             approval={facts.approval}
                         />
                     ) : null}
-                    {canViewSalesOrder ||
-                    canOpenTask ||
+                    {salesOrderHref ||
+                    taskHref ||
                     canCancelRequest ||
                     canEditRequest ? (
                         <div className="flex flex-wrap justify-end gap-2 border-t border-border/60 pt-4">
@@ -597,8 +861,10 @@ function InvoiceRequestDetailBody({
                         <div className="flex flex-wrap items-start justify-between gap-3">
                             <div className="min-w-0 space-y-1">
                                 <div className="flex flex-wrap items-center gap-2">
-                                    <h2 className="num break-all text-section-title font-semibold tracking-tight text-foreground">
-                                        {request.request_no || "开票申请"}
+                                    <h2 className="wrap-anywhere text-section-title font-semibold tracking-tight text-foreground">
+                                        {facts.title !== "—"
+                                            ? facts.title
+                                            : request.request_no || "开票申请"}
                                     </h2>
                                     <BusinessStatusBadge
                                         context="detail"
@@ -608,6 +874,12 @@ function InvoiceRequestDetailBody({
                                 </div>
                                 <DetailWorkspaceMeta
                                     items={[
+                                        facts.title !== "—" &&
+                                        request.request_no ? (
+                                            <span key="req-no" className="num">
+                                                申请单号 {request.request_no}
+                                            </span>
+                                        ) : null,
                                         request.version > 0 ? (
                                             <span key="version" className="num">
                                                 版本 {request.version}
@@ -627,43 +899,70 @@ function InvoiceRequestDetailBody({
                     <ReworkRejectionEcho rejection={rejectionEcho} />
                     <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_300px]">
                         <div className="min-w-0 space-y-6">
-                            <div className="max-w-4xl space-y-3">
+                            <div className="space-y-3">
                                 <h3 className="text-section-title font-semibold tracking-tight text-foreground">
                                     开票资料
                                 </h3>
-                                <InvoiceRequestInfoFacts data={request.data} />
+                                <InvoiceRequestInfoFacts
+                                    data={request.data}
+                                    idPrefix={`invoice-request-embedded-${id}`}
+                                />
                             </div>
                             <div className="space-y-3 border-t border-border/60 pt-5">
-                                <div className="flex items-center gap-2">
-                                    <h3 className="text-section-title font-semibold tracking-tight text-foreground">
-                                        开票明细
-                                    </h3>
-                                    {lines.length ? (
-                                        <span className="num rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-                                            共 {lines.length} 行
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2">
+                                        <h3 className="text-section-title font-semibold tracking-tight text-foreground">
+                                            开票明细
+                                        </h3>
+                                        {lines.length ? (
+                                            <span className="num rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                                                共 {lines.length} 行
+                                            </span>
+                                        ) : null}
+                                    </div>
+                                    {hasAmountMismatch ? (
+                                        <span className="text-xs font-medium text-warning-soft-foreground">
+                                            明细合计与申请金额不一致，请核对
                                         </span>
                                     ) : null}
                                 </div>
-                                <InvoiceRequestLinesTable data={request.data} />
+                                <InvoiceRequestLinesTable
+                                    data={request.data}
+                                    idPrefix={`invoice-request-embedded-${id}-lines`}
+                                    declaredAmount={facts.amount}
+                                />
                             </div>
                         </div>
-                        {facts.approval ? (
-                            <aside
-                                aria-label="审批进度"
-                                className="min-w-0 border-t border-border/60 pt-5 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6"
-                            >
-                                <ApprovalReadonly
-                                    id={`invoice-request-${id}-approval`}
-                                    approval={facts.approval}
-                                />
-                            </aside>
-                        ) : null}
+                        <aside
+                            aria-label="办理与审批进度"
+                            className="min-w-0 border-t border-border/60 pt-5 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-6"
+                        >
+                            <InvoiceRequestDetailSidebar
+                                request={request}
+                                status={status}
+                                approval={facts.approval}
+                                createdAtLabel={createdAtLabel}
+                                applicantName={applicantName}
+                                handlerName={handlerName}
+                                salesOwnerName={salesOwnerName}
+                                salesOrderHref={salesOrderHref}
+                                taskHref={taskHref}
+                                invoicedAmount={facts.invoiced}
+                                showAmounts={false}
+                                amounts={undefined}
+                                amountsLoading={false}
+                                amountsError={false}
+                                onRetryAmounts={() => undefined}
+                            />
+                        </aside>
                     </div>
                 </section>
                 {cancelDialog}
             </>
         )
     }
+
+    const hasInvoiceTitle = facts.title !== "—"
 
     return (
         <>
@@ -675,8 +974,20 @@ function InvoiceRequestDetailBody({
                         visibility: backVisibility,
                         onClick: onBack,
                     }}
-                    title={request.request_no || "开票申请"}
-                    headingProps={{ className: "num" }}
+                    title={
+                        hasInvoiceTitle
+                            ? facts.title
+                            : request.request_no || "开票申请"
+                    }
+                    headingProps={
+                        hasInvoiceTitle ? undefined : { className: "num" }
+                    }
+                    documentNumber={
+                        hasInvoiceTitle && request.request_no
+                            ? request.request_no
+                            : undefined
+                    }
+                    numberLabel="申请单号"
                     version={request.version > 0 ? request.version : undefined}
                     primaryStatus={status}
                     meta={<DetailWorkspaceMeta items={metaItems} />}
@@ -686,18 +997,33 @@ function InvoiceRequestDetailBody({
                 <DetailWorkspaceBody
                     alerts={<ReworkRejectionEcho rejection={rejectionEcho} />}
                     summary={metrics}
-                    sidebarLabel="审批进度"
+                    sidebarTone="subtle"
+                    sidebarLabel="办理与审批进度"
                     sidebar={
-                        facts.approval ? (
-                            <ApprovalReadonly
-                                id={`invoice-request-${id}-approval`}
-                                approval={facts.approval}
-                            />
-                        ) : undefined
+                        <InvoiceRequestDetailSidebar
+                            request={request}
+                            status={status}
+                            approval={facts.approval}
+                            createdAtLabel={createdAtLabel}
+                            applicantName={applicantName}
+                            handlerName={handlerName}
+                            salesOwnerName={salesOwnerName}
+                            salesOrderHref={salesOrderHref}
+                            taskHref={taskHref}
+                            invoicedAmount={facts.invoiced}
+                            showAmounts={canShowAmounts}
+                            amounts={amountsQuery.data}
+                            amountsLoading={amountsQuery.isPending}
+                            amountsError={amountsQuery.isError}
+                            onRetryAmounts={() => void amountsQuery.refetch()}
+                        />
                     }
                 >
                     <DetailWorkspaceSection title="开票资料" width="form">
-                        <InvoiceRequestInfoFacts data={request.data} />
+                        <InvoiceRequestInfoFacts
+                            data={request.data}
+                            idPrefix="invoice-request-detail"
+                        />
                     </DetailWorkspaceSection>
                     <DetailWorkspaceSection
                         title="开票明细"
@@ -709,8 +1035,19 @@ function InvoiceRequestDetailBody({
                                 </span>
                             ) : undefined
                         }
+                        actions={
+                            hasAmountMismatch ? (
+                                <span className="text-xs font-medium text-warning-soft-foreground">
+                                    明细合计与申请金额不一致，请核对
+                                </span>
+                            ) : undefined
+                        }
                     >
-                        <InvoiceRequestLinesTable data={request.data} />
+                        <InvoiceRequestLinesTable
+                            data={request.data}
+                            idPrefix="invoice-request-detail-lines"
+                            declaredAmount={facts.amount}
+                        />
                     </DetailWorkspaceSection>
                 </DetailWorkspaceBody>
             </DetailWorkspacePage>

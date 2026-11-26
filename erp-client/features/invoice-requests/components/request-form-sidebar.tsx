@@ -1,13 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
-import {
-    CheckIcon,
-    CircleAlertIcon,
-    CopyIcon,
-    InfoIcon,
-    RefreshCwIcon,
-} from "lucide-react"
+import { CircleAlertIcon, InfoIcon, RefreshCwIcon } from "lucide-react"
 
 import { MoneyValue } from "@/components/business"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -22,62 +15,13 @@ import {
     invoiceOverAmount,
     invoiceRemainingAfterRequest,
 } from "../line-amounts"
+import { CopyValueButton } from "./copy-value-button"
 
 export type InvoiceArchiveSnapshot = {
     invoiceTitle: string
     taxNumber: string
     sellerName: string
     sellerTaxNumber: string
-}
-
-function CopyValueButton({
-    id,
-    label,
-    value,
-}: {
-    id: string
-    label: string
-    value: string
-}) {
-    const [copied, setCopied] = useState(false)
-
-    useEffect(() => {
-        if (!copied) return
-        const timer = window.setTimeout(() => setCopied(false), 1500)
-        return () => window.clearTimeout(timer)
-    }, [copied])
-
-    if (!value.trim()) return null
-
-    return (
-        <Button
-            id={id}
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            className="size-6 shrink-0 text-muted-foreground hover:text-foreground"
-            aria-label={copied ? `已复制${label}` : `复制${label}`}
-            title={copied ? "已复制" : `复制${label}`}
-            onClick={() => {
-                if (typeof navigator === "undefined" || !navigator.clipboard) {
-                    return
-                }
-                void navigator.clipboard.writeText(value.trim()).then(
-                    () => setCopied(true),
-                    () => setCopied(false),
-                )
-            }}
-        >
-            {copied ? (
-                <CheckIcon
-                    className="size-3 text-success-soft-foreground"
-                    aria-hidden="true"
-                />
-            ) : (
-                <CopyIcon className="size-3" aria-hidden="true" />
-            )}
-        </Button>
-    )
 }
 
 function ArchiveFieldRow({

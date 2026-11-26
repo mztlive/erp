@@ -74,6 +74,17 @@ export function enrichSubmittedInvoiceRequest(
         ),
         created_by: textOr(request.created_by, saved.created_by),
         created_by_name: request.created_by_name ?? saved.created_by_name,
+        applicant_user_id: request.applicant_user_id ?? saved.applicant_user_id,
+        handler_user_id:
+            request.handler_user_id !== undefined
+                ? request.handler_user_id
+                : saved.handler_user_id,
+        sales_owner_user_id:
+            request.sales_owner_user_id !== undefined
+                ? request.sales_owner_user_id
+                : saved.sales_owner_user_id,
+        permission_limited:
+            request.permission_limited ?? saved.permission_limited,
         created_at:
             request.created_at > 0 ? request.created_at : saved.created_at,
         status: statusKnown ? request.status : saved.status,
