@@ -2005,24 +2005,33 @@ function RequestReworkWorkspaceInner({
                         </>
                     }
                 >
-                    <Table className="w-full table-fixed text-body-compact">
-                        <TableHeader className="bg-surface-sunken text-xs text-muted-foreground [&_tr]:border-b-0 [&_th]:bg-surface-sunken [&_th]:hover:bg-surface-sunken [&_th:first-child]:rounded-l-md [&_th:last-child]:rounded-r-md">
+                    <Table
+                        data-density="comfortable"
+                        aria-label="来源采购与申请金额"
+                    >
+                        <TableHeader className="bg-surface-sunken [&_th]:bg-surface-sunken [&_th:first-child]:rounded-l-md [&_th:last-child]:rounded-r-md [&_tr]:border-b-0">
                             <TableRow>
-                                <TableHead
-                                    scope="col"
-                                    className="w-[46%] px-2.5 py-2 text-left font-medium"
-                                >
-                                    采购单 / 履约
+                                <TableHead scope="col" className="min-w-48">
+                                    采购单与履约
                                 </TableHead>
                                 <TableHead
                                     scope="col"
-                                    className="px-2.5 py-2 text-right font-medium"
+                                    data-align="end"
+                                    className="w-36"
+                                >
+                                    采购总额 / 已结
+                                </TableHead>
+                                <TableHead
+                                    scope="col"
+                                    data-align="end"
+                                    className="w-28"
                                 >
                                     可申请余额
                                 </TableHead>
                                 <TableHead
                                     scope="col"
-                                    className="w-40 px-2.5 py-2 text-right font-medium"
+                                    data-align="end"
+                                    className="w-40"
                                 >
                                     本次申请金额
                                 </TableHead>
@@ -2030,7 +2039,8 @@ function RequestReworkWorkspaceInner({
                                     resolvedLines.length > 1 && (
                                         <TableHead
                                             scope="col"
-                                            className="w-12 px-1 py-2 text-right font-medium"
+                                            data-align="end"
+                                            className="w-12"
                                         >
                                             <span className="sr-only">
                                                 移除
@@ -2039,7 +2049,7 @@ function RequestReworkWorkspaceInner({
                                     )}
                             </TableRow>
                         </TableHeader>
-                        <TableBody>
+                        <TableBody className="[&_tr]:border-border/60 [&_tr:last-child]:border-0">
                             {resolvedLines.map((row) => {
                                 const seg = toAutomationIdSegment(
                                     row.entry.payableAccountId,
@@ -2054,8 +2064,8 @@ function RequestReworkWorkspaceInner({
                                 const colSpan =
                                     editingSections.lines &&
                                     resolvedLines.length > 1
-                                        ? 4
-                                        : 3
+                                        ? 5
+                                        : 4
 
                                 return (
                                     <Fragment key={row.entry.payableAccountId}>
@@ -2065,10 +2075,7 @@ function RequestReworkWorkspaceInner({
                                                     "border-b-0",
                                             )}
                                         >
-                                            <TableHead
-                                                scope="row"
-                                                className="px-2.5 py-2.5 text-left font-normal whitespace-normal"
-                                            >
+                                            <TableCell className="whitespace-normal">
                                                 <Button
                                                     id={`${idPrefix}-line-toggle-${seg}`}
                                                     type="button"
@@ -2076,7 +2083,7 @@ function RequestReworkWorkspaceInner({
                                                     size="xs"
                                                     aria-expanded={isOpen}
                                                     disabled={!row.origLine}
-                                                    className="-ml-1.5 h-auto max-w-full justify-start gap-1 px-1.5 py-0.5 text-left font-medium text-foreground"
+                                                    className="-ml-1.5 h-auto max-w-full justify-start gap-1.5 px-1.5 py-0.5 text-left text-body-compact font-medium text-foreground whitespace-normal wrap-anywhere"
                                                     onClick={() =>
                                                         setOpenSourceId(
                                                             isOpen
@@ -2094,11 +2101,11 @@ function RequestReworkWorkspaceInner({
                                                                 "rotate-90",
                                                         )}
                                                     />
-                                                    <span className="num truncate">
+                                                    <span className="num">
                                                         {row.purchaseOrderNo}
                                                     </span>
                                                 </Button>
-                                                <span className="num block pl-5 text-tiny text-muted-foreground">
+                                                <p className="num mt-0.5 pl-5 text-xs text-muted-foreground">
                                                     {row.purchaseVersion != null
                                                         ? `V${row.purchaseVersion}`
                                                         : ""}
@@ -2108,9 +2115,25 @@ function RequestReworkWorkspaceInner({
                                                     {row.paymentTermName
                                                         ? ` · ${row.paymentTermName}`
                                                         : ""}
-                                                </span>
-                                            </TableHead>
-                                            <TableCell className="px-2.5 py-2.5 text-right whitespace-normal">
+                                                </p>
+                                            </TableCell>
+                                            <TableCell
+                                                data-align="end"
+                                                className="whitespace-normal"
+                                            >
+                                                <MoneyValue
+                                                    display="exact"
+                                                    value={row.total}
+                                                />
+                                                <p className="num mt-0.5 text-xs text-muted-foreground">
+                                                    已结{" "}
+                                                    <MoneyValue
+                                                        display="exact"
+                                                        value={row.settled}
+                                                    />
+                                                </p>
+                                            </TableCell>
+                                            <TableCell data-align="end">
                                                 <span
                                                     className={
                                                         row.noBalance
@@ -2127,7 +2150,14 @@ function RequestReworkWorkspaceInner({
                                                     />
                                                 </span>
                                             </TableCell>
-                                            <TableCell className="px-2.5 py-2 text-right">
+                                            <TableCell
+                                                data-align="end"
+                                                className={
+                                                    editingSections.lines
+                                                        ? undefined
+                                                        : "font-semibold"
+                                                }
+                                            >
                                                 {editingSections.lines ? (
                                                     <Input
                                                         id={`${idPrefix}-line-amount-${seg}`}
@@ -2177,7 +2207,7 @@ function RequestReworkWorkspaceInner({
                                             </TableCell>
                                             {editingSections.lines &&
                                                 resolvedLines.length > 1 && (
-                                                    <TableCell className="px-1 py-2 text-right">
+                                                    <TableCell data-align="end">
                                                         <Button
                                                             id={`${idPrefix}-line-remove-${seg}`}
                                                             type="button"
@@ -2207,7 +2237,12 @@ function RequestReworkWorkspaceInner({
                                         </TableRow>
 
                                         {showInlineError && row.amountError && (
-                                            <TableRow className="border-b border-border/60 hover:bg-transparent">
+                                            <TableRow
+                                                className={cn(
+                                                    "hover:bg-transparent",
+                                                    isOpen && "border-b-0",
+                                                )}
+                                            >
                                                 <TableCell
                                                     colSpan={colSpan}
                                                     className="pt-0 pb-2.5"
@@ -2266,77 +2301,74 @@ function RequestReworkWorkspaceInner({
                                         )}
 
                                         {isOpen && row.origLine && (
-                                            <TableRow className="border-b border-border/60 hover:bg-transparent">
+                                            <TableRow className="hover:bg-transparent">
                                                 <TableCell
                                                     colSpan={colSpan}
-                                                    className="px-3 py-2 text-xs whitespace-normal"
+                                                    className="pt-0 pb-3 pl-9 whitespace-normal"
                                                 >
-                                                    <p className="text-muted-foreground">
-                                                        采购总额{" "}
-                                                        <MoneyValue
-                                                            value={row.total}
-                                                            display="exact"
-                                                        />{" "}
-                                                        · 已结算{" "}
-                                                        <MoneyValue
-                                                            value={row.settled}
-                                                            display="exact"
-                                                        />
-                                                    </p>
-                                                    <ul className="mt-1.5 divide-y divide-border/60">
-                                                        {row.origLine.purchase_items.map(
-                                                            (item) => (
-                                                                <li
-                                                                    key={
-                                                                        item.id
-                                                                    }
-                                                                    className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 py-1"
-                                                                >
-                                                                    <span className="wrap-anywhere">
-                                                                        {
-                                                                            item.item_name
+                                                    {row.origLine.purchase_items
+                                                        .length === 0 ? (
+                                                        <p className="text-xs text-muted-foreground">
+                                                            暂无商品明细。
+                                                        </p>
+                                                    ) : (
+                                                        <ul className="divide-y divide-border/50 border-t border-border/50">
+                                                            {row.origLine.purchase_items.map(
+                                                                (item) => (
+                                                                    <li
+                                                                        key={
+                                                                            item.id
                                                                         }
-                                                                        {item.spec && (
-                                                                            <span className="ml-2 text-muted-foreground">
-                                                                                {
-                                                                                    item.spec
+                                                                        className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 py-1.5 text-xs"
+                                                                    >
+                                                                        <span className="text-body-compact wrap-anywhere text-foreground">
+                                                                            {
+                                                                                item.item_name
+                                                                            }
+                                                                            {item.spec && (
+                                                                                <span className="ml-2 text-xs text-muted-foreground">
+                                                                                    {
+                                                                                        item.spec
+                                                                                    }
+                                                                                </span>
+                                                                            )}
+                                                                        </span>
+                                                                        <span className="num inline-flex flex-wrap items-baseline justify-end gap-1 text-right text-muted-foreground">
+                                                                            <QuantityValue
+                                                                                value={
+                                                                                    item.quantity
                                                                                 }
+                                                                                unit={
+                                                                                    item.unit ??
+                                                                                    ""
+                                                                                }
+                                                                            />
+                                                                            <span>
+                                                                                ×
                                                                             </span>
-                                                                        )}
-                                                                    </span>
-                                                                    <span className="num inline-flex items-baseline gap-1 text-right">
-                                                                        <QuantityValue
-                                                                            value={
-                                                                                item.quantity
-                                                                            }
-                                                                            unit={
-                                                                                item.unit ??
-                                                                                ""
-                                                                            }
-                                                                        />
-                                                                        <span>
-                                                                            ×
+                                                                            <MoneyValue
+                                                                                display="exact"
+                                                                                value={
+                                                                                    item.unit_price
+                                                                                }
+                                                                            />
+                                                                            <span>
+                                                                                ·
+                                                                            </span>
+                                                                            <span className="text-body-compact font-medium text-foreground">
+                                                                                <MoneyValue
+                                                                                    display="exact"
+                                                                                    value={
+                                                                                        item.amount
+                                                                                    }
+                                                                                />
+                                                                            </span>
                                                                         </span>
-                                                                        <MoneyValue
-                                                                            display="exact"
-                                                                            value={
-                                                                                item.unit_price
-                                                                            }
-                                                                        />
-                                                                        <span>
-                                                                            ·
-                                                                        </span>
-                                                                        <MoneyValue
-                                                                            display="exact"
-                                                                            value={
-                                                                                item.amount
-                                                                            }
-                                                                        />
-                                                                    </span>
-                                                                </li>
-                                                            ),
-                                                        )}
-                                                    </ul>
+                                                                    </li>
+                                                                ),
+                                                            )}
+                                                        </ul>
+                                                    )}
                                                 </TableCell>
                                             </TableRow>
                                         )}
@@ -2344,21 +2376,37 @@ function RequestReworkWorkspaceInner({
                                 )
                             })}
                         </TableBody>
-                        <TableFooter className="border-0 bg-surface-sunken [&_th]:bg-surface-sunken [&_td:last-child]:rounded-r-md [&_th:first-child]:rounded-l-md">
-                            <TableRow>
-                                <TableHead
-                                    scope="row"
-                                    className="px-2.5 py-2 text-left text-xs font-medium"
-                                >
+                        <TableFooter className="border-t-0 bg-surface-sunken [&_td:first-child]:rounded-l-md [&_td:last-child]:rounded-r-md">
+                            <TableRow className="hover:bg-transparent">
+                                <TableCell className="text-xs font-medium text-muted-foreground">
                                     整单合计
-                                </TableHead>
-                                <TableCell className="px-2.5 py-2 text-right">
+                                </TableCell>
+                                <TableCell
+                                    data-align="end"
+                                    className="whitespace-normal"
+                                >
+                                    <MoneyValue
+                                        display="exact"
+                                        value={liveSourceTotal}
+                                    />
+                                    <p className="num mt-0.5 text-xs font-normal text-muted-foreground">
+                                        已结{" "}
+                                        <MoneyValue
+                                            display="exact"
+                                            value={liveSourceSettled}
+                                        />
+                                    </p>
+                                </TableCell>
+                                <TableCell data-align="end">
                                     <MoneyValue
                                         display="exact"
                                         value={liveAvailableTotal}
                                     />
                                 </TableCell>
-                                <TableCell className="px-2.5 py-2 text-right font-semibold">
+                                <TableCell
+                                    data-align="end"
+                                    className="font-semibold"
+                                >
                                     <MoneyValue
                                         display="exact"
                                         value={liveTotalAmount}

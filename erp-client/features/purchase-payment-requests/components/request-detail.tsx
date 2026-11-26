@@ -12,11 +12,13 @@ import { useStore } from "@tanstack/react-form"
 import { z } from "zod"
 import { useAppForm } from "@/components/form"
 import {
+    APPROVAL_TABLE_DEFAULT_PAGE_SIZE,
+    ApprovalLineFilterBar,
+    ApprovalLinePagination,
     DecisionKpiBar,
     DecisionKpiCell,
     FormalActionConfirmDialog,
     MoneyValue,
-    OptionCombobox,
     QuantityValue,
     RateValue,
     SensitiveValue,
@@ -931,24 +933,31 @@ const reviewMoney = {
     outputScale: 4,
     allowNegative: true,
 } as const
-const reviewPageSize = 20
 
 function buildPaymentReview(request: PaymentRequest, historical = false) {
     const basis = paymentReviewBasis(request, historical)
     const rows = request.lines.map((line) => {
-        const { available } = paymentReviewBasis(
+        const lineBasis = paymentReviewBasis(
             { ...request, lines: [line] },
             !basis.current,
         )
         const amount = basis.current
             ? line.unpaid_amount
             : line.requested_amount
-        const over = compareDecimal(amount, available, 4) > 0
+        const over = compareDecimal(amount, lineBasis.available, 4) > 0
         const prepayment =
             line.prepay_gate ??
             (line.payment_term_code?.startsWith("PREPAY_") ||
                 /^(?:预付|先款|款到)/.test(line.payment_term_name.trim()))
-        return { line, available, amount, over, prepayment }
+        return {
+            line,
+            total: lineBasis.total,
+            paid: lineBasis.paid,
+            available: lineBasis.available,
+            amount,
+            over,
+            prepayment,
+        }
     })
     const risks = []
     if (basis.exceeds) {
@@ -1043,8 +1052,8 @@ export function PaymentRequestTaskReview({
     const { basis, rows, risks } = review
     const [riskOnly, setRiskOnly] = useState(false)
     const [search, setSearch] = useState("")
-    const [page, setPage] = useState(0)
-    const [pageSize, setPageSize] = useState(reviewPageSize)
+    const [page, setPage] = useState(1)
+    const [pageSize, setPageSize] = useState(APPROVAL_TABLE_DEFAULT_PAGE_SIZE)
     const [openSourceId, setOpenSourceId] = useState<string>()
     const [locatedId, setLocatedId] = useState<string>()
     const [historyOpen, setHistoryOpen] = useState(false)
@@ -1114,15 +1123,12 @@ export function PaymentRequestTaskReview({
         ].some((value) => value.toLowerCase().includes(lineSearch)),
     )
     const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize))
-    const resolvedPage = Math.min(page, pageCount - 1)
+    const resolvedPage = Math.min(page, pageCount)
     const visible = filtered.slice(
+        (resolvedPage - 1) * pageSize,
         resolvedPage * pageSize,
-        (resolvedPage + 1) * pageSize,
     )
     const hasActiveFilter = riskOnly || Boolean(lineSearch)
-    const showFilter = rows.length > 8 || riskRows.length > 0 || hasActiveFilter
-    const showPagination =
-        filtered.length > reviewPageSize || pageSize !== reviewPageSize
     const sourceId = `${idPrefix}-sources`
     const hasSevereRisk = risks.some((risk) => risk.severe)
     const historySummary = summarizePaymentReviewHistory(request)
@@ -1176,7 +1182,7 @@ export function PaymentRequestTaskReview({
                 setRiskOnly(true)
             }
             const nextIndex = matchedRisk ? riskRows.indexOf(matchedRisk) : 0
-            setPage(nextIndex >= 0 ? Math.floor(nextIndex / pageSize) : 0)
+            setPage(nextIndex >= 0 ? Math.floor(nextIndex / pageSize) + 1 : 1)
         }
         setLocatedId(focusId)
         if (locateTimerRef.current !== null) {
@@ -1436,11 +1442,7 @@ export function PaymentRequestTaskReview({
                 </WorkspaceFactGrid>
             </WorkspaceFactGroup>
 
-            <WorkspaceFactGroup
-                divider
-                title="申请信息"
-                className="border-b border-border/60 pb-4"
-            >
+            <WorkspaceFactGroup divider title="申请信息">
                 <WorkspaceFactGrid columns={3} ariaLabel="申请信息">
                     <WorkspaceFactItem
                         label="供应商"
@@ -1478,160 +1480,90 @@ export function PaymentRequestTaskReview({
                 </WorkspaceFactGrid>
             </WorkspaceFactGroup>
 
-            <section
+            <WorkspaceFactGroup
                 id={sourceId}
-                tabIndex={-1}
-                aria-label="来源采购与应付依据"
-                className={cn(
-                    "min-w-0 space-y-2.5 scroll-mt-16 rounded-md focus:outline-none focus-visible:outline-2 focus-visible:outline-ring",
-                    locatedId === sourceId &&
-                        "bg-info-soft/30 ring-1 ring-info-border motion-safe:animate-pulse",
-                )}
-            >
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <h2 className="text-section-title font-semibold">
-                        来源采购与应付依据
-                    </h2>
-                    <span className="num text-xs text-muted-foreground">
-                        共 {rows.length} 项
+                divider
+                highlighted={locatedId === sourceId}
+                ariaLabel="来源采购与应付依据"
+                title={
+                    <span className="inline-flex flex-wrap items-baseline gap-2">
+                        <span>来源采购与应付依据</span>
+                        <span className="num text-xs font-normal text-muted-foreground">
+                            共 {rows.length} 项
+                        </span>
                     </span>
-                </div>
-                {showFilter && (
-                    <div className="flex flex-wrap items-center justify-between gap-2.5">
-                        <div className="flex flex-wrap items-center gap-2">
-                            <div
-                                role="group"
-                                aria-label="来源采购筛选"
-                                className={detailWorkspaceStyles.subTabs}
-                            >
-                                <button
-                                    id={`${sourceId}-all`}
-                                    type="button"
-                                    aria-pressed={!riskOnly}
-                                    data-active={!riskOnly ? "true" : undefined}
-                                    className={detailWorkspaceStyles.subTab}
-                                    onClick={() => {
-                                        setRiskOnly(false)
-                                        setPage(0)
-                                    }}
-                                >
-                                    <span>全部</span>
-                                    <span className="num text-xs text-muted-foreground">
-                                        {rows.length}
-                                    </span>
-                                </button>
-                                {(riskRows.length > 0 || riskOnly) && (
-                                    <button
-                                        id={`${sourceId}-risk`}
-                                        type="button"
-                                        aria-pressed={riskOnly}
-                                        data-active={
-                                            riskOnly ? "true" : undefined
-                                        }
-                                        className={detailWorkspaceStyles.subTab}
-                                        onClick={() => {
-                                            setRiskOnly(true)
-                                            setPage(0)
-                                        }}
-                                    >
-                                        <span>仅看风险项</span>
-                                        <span className="num text-xs text-muted-foreground">
-                                            {riskRows.length}
-                                        </span>
-                                    </button>
-                                )}
-                            </div>
-                            {hasActiveFilter ? (
-                                <div
-                                    role="status"
-                                    aria-live="polite"
-                                    className="flex items-center gap-1.5 text-xs text-muted-foreground"
-                                >
-                                    <span className="num">
-                                        命中 {filtered.length} / {rows.length}{" "}
-                                        项
-                                    </span>
-                                    <Button
-                                        id={`${sourceId}-clear-filters`}
-                                        type="button"
-                                        variant="ghost"
-                                        size="xs"
-                                        className={
-                                            detailWorkspaceStyles.quietButton
-                                        }
-                                        onClick={() => {
-                                            setSearch("")
-                                            setRiskOnly(false)
-                                            setPage(0)
-                                        }}
-                                    >
-                                        清除筛选
-                                    </Button>
-                                </div>
-                            ) : null}
-                        </div>
-                        <div className="relative w-full @[560px]/payment-request:w-60">
-                            <SearchIcon
-                                aria-hidden="true"
-                                className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-                            />
-                            <Input
-                                id={`${sourceId}-search`}
-                                size="sm"
-                                value={search}
-                                onChange={(event) => {
-                                    setSearch(event.target.value)
-                                    setPage(0)
-                                }}
-                                placeholder="搜索采购单号、商品或付款条件"
-                                aria-label="搜索来源采购单"
-                                className="pr-8 pl-8"
-                            />
-                            {search ? (
-                                <Button
-                                    id={`${sourceId}-search-clear`}
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon-xs"
-                                    aria-label="清除搜索"
-                                    className="absolute top-1/2 right-0.5 -translate-y-1/2"
-                                    onClick={() => {
-                                        setSearch("")
-                                        setPage(0)
-                                    }}
-                                >
-                                    <XIcon aria-hidden="true" />
-                                </Button>
-                            ) : null}
-                        </div>
-                    </div>
-                )}
-                <Table className="w-full table-fixed text-body-compact">
-                    <TableHeader className="bg-surface-sunken text-xs text-muted-foreground [&_tr]:border-b-0 [&_th]:bg-surface-sunken [&_th]:hover:bg-surface-sunken [&_th:first-child]:rounded-l-md [&_th:last-child]:rounded-r-md">
+                }
+            >
+                <ApprovalLineFilterBar
+                    idPrefix={sourceId}
+                    totalCount={rows.length}
+                    filteredCount={filtered.length}
+                    riskCount={riskRows.length}
+                    hasHighRisk={riskRows.some((row) => row.over)}
+                    riskOnly={riskOnly}
+                    onRiskOnlyChange={(next) => {
+                        setRiskOnly(next)
+                        setPage(1)
+                    }}
+                    search={search}
+                    onSearchChange={(next) => {
+                        setSearch(next)
+                        setPage(1)
+                    }}
+                    onClearFilters={() => {
+                        setSearch("")
+                        setRiskOnly(false)
+                        setPage(1)
+                    }}
+                    searchPlaceholder="搜索采购单号、商品或付款条件"
+                    ariaLabel="来源采购筛选"
+                />
+                <Table
+                    data-density="comfortable"
+                    aria-label="来源采购与应付依据"
+                >
+                    <TableHeader className="bg-surface-sunken [&_th]:bg-surface-sunken [&_th:first-child]:rounded-l-md [&_th:last-child]:rounded-r-md [&_tr]:border-b-0">
                         <TableRow>
-                            <TableHead
-                                scope="col"
-                                className="w-2/5 px-2 py-2 text-left font-medium"
-                            >
-                                采购单 / 履约
+                            <TableHead scope="col" className="min-w-48">
+                                采购单与履约
+                            </TableHead>
+                            <TableHead scope="col" className="w-32">
+                                付款条件
                             </TableHead>
                             <TableHead
                                 scope="col"
-                                className="px-2 py-2 text-right font-medium"
+                                data-align="end"
+                                className="w-36"
                             >
-                                {basis.current ? "申请未付" : "本次申请"}
+                                采购总额 / 已结
                             </TableHead>
                             <TableHead
                                 scope="col"
-                                className="px-2 py-2 text-right font-medium"
+                                data-align="end"
+                                className="w-28"
                             >
                                 可申请余额
                             </TableHead>
+                            <TableHead
+                                scope="col"
+                                data-align="end"
+                                className="w-28"
+                            >
+                                {basis.current ? "申请未付" : "本次申请"}
+                            </TableHead>
                         </TableRow>
                     </TableHeader>
-                    <TableBody>
+                    <TableBody className="[&_tr]:border-border/60 [&_tr:last-child]:border-0">
                         {visible.map(
-                            ({ line, available, amount, over, prepayment }) => {
+                            ({
+                                line,
+                                total,
+                                paid,
+                                available,
+                                amount,
+                                over,
+                                prepayment,
+                            }) => {
                                 const lineId = `${sourceId}-${toAutomationIdSegment(line.payable_account_id)}`
                                 const isOpen =
                                     openSourceId === line.payable_account_id
@@ -1643,23 +1575,19 @@ export function PaymentRequestTaskReview({
                                     <Fragment key={line.payable_account_id}>
                                         <TableRow
                                             className={cn(
-                                                hasRisk
-                                                    ? "border-b-0"
-                                                    : "border-border/60",
+                                                (hasRisk || isOpen) &&
+                                                    "border-b-0",
                                                 isRowLocated &&
-                                                    "bg-info-soft/35 ring-1 ring-inset ring-info-border motion-safe:animate-pulse",
+                                                    "bg-info-soft/25 ring-1 ring-inset ring-info-border motion-safe:animate-pulse",
                                             )}
                                         >
-                                            <TableHead
-                                                scope="row"
-                                                className="bg-transparent px-2 py-2 text-left font-normal whitespace-normal"
-                                            >
+                                            <TableCell className="whitespace-normal">
                                                 <Button
                                                     id={`${lineId}-toggle`}
                                                     type="button"
                                                     variant="ghost"
                                                     size="xs"
-                                                    className="h-auto max-w-full justify-start scroll-mt-16 px-0 text-left whitespace-normal wrap-anywhere data-[located=true]:bg-info-soft/50 data-[located=true]:ring-1 data-[located=true]:ring-info-border"
+                                                    className="-ml-1.5 h-auto max-w-full justify-start gap-1.5 scroll-mt-16 px-1.5 py-0.5 text-left text-body-compact font-medium text-foreground whitespace-normal wrap-anywhere data-[located=true]:bg-info-soft/50 data-[located=true]:ring-1 data-[located=true]:ring-info-border"
                                                     aria-expanded={isOpen}
                                                     aria-controls={lineId}
                                                     data-located={
@@ -1678,7 +1606,7 @@ export function PaymentRequestTaskReview({
                                                     <ChevronRightIcon
                                                         aria-hidden="true"
                                                         className={cn(
-                                                            "transition-transform",
+                                                            "size-3.5 shrink-0 text-muted-foreground transition-transform",
                                                             isOpen &&
                                                                 "rotate-90",
                                                         )}
@@ -1687,34 +1615,66 @@ export function PaymentRequestTaskReview({
                                                         {line.purchase_order_no}
                                                     </span>
                                                 </Button>
-                                                <span className="num block text-tiny text-muted-foreground">
+                                                <p className="num mt-0.5 pl-5 text-xs text-muted-foreground">
                                                     V{line.purchase_version}
-                                                    {line.current_fulfillment &&
-                                                        ` · ${fulfillmentLabel[line.current_fulfillment] ?? "履约待核对"}`}
-                                                </span>
-                                            </TableHead>
-                                            <TableCell className="px-2 py-2 text-right whitespace-normal wrap-anywhere">
+                                                    {line.current_fulfillment
+                                                        ? ` · ${fulfillmentLabel[line.current_fulfillment] ?? "履约待核对"}`
+                                                        : null}
+                                                    {line.purchase_items
+                                                        .length > 0
+                                                        ? ` · ${line.purchase_items.length} 项商品`
+                                                        : null}
+                                                </p>
+                                            </TableCell>
+                                            <TableCell className="whitespace-normal text-foreground/85">
+                                                {line.payment_term_name || "—"}
+                                            </TableCell>
+                                            <TableCell
+                                                data-align="end"
+                                                className="whitespace-normal"
+                                            >
                                                 <MoneyValue
                                                     display="exact"
-                                                    value={amount}
+                                                    value={total}
                                                 />
+                                                <p className="num mt-0.5 text-xs text-muted-foreground">
+                                                    已结{" "}
+                                                    <MoneyValue
+                                                        display="exact"
+                                                        value={paid}
+                                                    />
+                                                </p>
                                             </TableCell>
-                                            <TableCell className="px-2 py-2 text-right whitespace-normal wrap-anywhere">
+                                            <TableCell data-align="end">
                                                 <MoneyValue
                                                     display="exact"
                                                     value={available}
                                                 />
                                             </TableCell>
+                                            <TableCell
+                                                data-align="end"
+                                                className="font-semibold"
+                                            >
+                                                <MoneyValue
+                                                    display="exact"
+                                                    value={amount}
+                                                />
+                                            </TableCell>
                                         </TableRow>
                                         {hasRisk && (
-                                            <TableRow className="border-b border-border/60 hover:bg-transparent">
+                                            <TableRow
+                                                className={cn(
+                                                    "hover:bg-transparent",
+                                                    isOpen && "border-b-0",
+                                                )}
+                                            >
                                                 <TableCell
-                                                    colSpan={3}
-                                                    className="pb-2"
+                                                    colSpan={5}
+                                                    className="pt-0 pb-2.5 whitespace-normal"
                                                 >
                                                     <div
                                                         className={cn(
-                                                            "flex flex-wrap items-center gap-x-3 gap-y-1 rounded-r-md border-l-2 px-2 py-1.5 text-xs",
+                                                            "flex flex-wrap items-center gap-x-3 gap-y-1 rounded-r-md border-l-2 px-2.5 py-1.5 text-xs",
                                                             over
                                                                 ? "border-l-destructive bg-destructive-soft/65 text-destructive-soft-foreground"
                                                                 : "border-l-warning bg-warning-soft/75 text-warning-soft-foreground",
@@ -1751,102 +1711,136 @@ export function PaymentRequestTaskReview({
                                                 </TableCell>
                                             </TableRow>
                                         )}
-                                        <TableRow
-                                            id={lineId}
-                                            hidden={!isOpen}
-                                            className="border-b border-border/60 hover:bg-transparent"
-                                        >
-                                            <TableCell
-                                                colSpan={3}
-                                                className="px-3 py-2 text-xs whitespace-normal"
+                                        {isOpen && (
+                                            <TableRow
+                                                id={lineId}
+                                                className="hover:bg-transparent"
                                             >
-                                                <p className="text-muted-foreground">
-                                                    {line.payment_term_name}
-                                                </p>
-                                                <ul className="divide-y divide-border/60">
-                                                    {line.purchase_items.map(
-                                                        (item) => (
-                                                            <li
-                                                                key={item.id}
-                                                                className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 py-1.5"
-                                                            >
-                                                                <span className="wrap-anywhere">
-                                                                    {
-                                                                        item.item_name
-                                                                    }
-                                                                    {item.spec && (
-                                                                        <span className="ml-2 text-muted-foreground">
+                                                <TableCell
+                                                    colSpan={5}
+                                                    className="pt-0 pb-3 pl-9 whitespace-normal"
+                                                >
+                                                    {line.purchase_items
+                                                        .length === 0 ? (
+                                                        <p className="text-xs text-muted-foreground">
+                                                            暂无商品明细。
+                                                        </p>
+                                                    ) : (
+                                                        <ul className="divide-y divide-border/50 border-t border-border/50">
+                                                            {line.purchase_items.map(
+                                                                (item) => (
+                                                                    <li
+                                                                        key={
+                                                                            item.id
+                                                                        }
+                                                                        className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 py-1.5 text-xs"
+                                                                    >
+                                                                        <span className="text-body-compact wrap-anywhere text-foreground">
                                                                             {
-                                                                                item.spec
+                                                                                item.item_name
                                                                             }
+                                                                            {item.spec && (
+                                                                                <span className="ml-2 text-xs text-muted-foreground">
+                                                                                    {
+                                                                                        item.spec
+                                                                                    }
+                                                                                </span>
+                                                                            )}
                                                                         </span>
-                                                                    )}
-                                                                </span>
-                                                                <span className="num inline-flex flex-wrap items-baseline justify-end gap-1 text-right">
-                                                                    <QuantityValue
-                                                                        value={
-                                                                            item.quantity
-                                                                        }
-                                                                        unit={
-                                                                            item.unit ??
-                                                                            ""
-                                                                        }
-                                                                    />
-                                                                    <span>
-                                                                        ×
-                                                                    </span>
-                                                                    <MoneyValue
-                                                                        display="exact"
-                                                                        value={
-                                                                            item.unit_price
-                                                                        }
-                                                                    />
-                                                                    <span>
-                                                                        ·
-                                                                    </span>
-                                                                    <MoneyValue
-                                                                        display="exact"
-                                                                        value={
-                                                                            item.amount
-                                                                        }
-                                                                    />
-                                                                </span>
-                                                            </li>
-                                                        ),
+                                                                        <span className="num inline-flex flex-wrap items-baseline justify-end gap-1 text-right text-muted-foreground">
+                                                                            <QuantityValue
+                                                                                value={
+                                                                                    item.quantity
+                                                                                }
+                                                                                unit={
+                                                                                    item.unit ??
+                                                                                    ""
+                                                                                }
+                                                                            />
+                                                                            <span>
+                                                                                ×
+                                                                            </span>
+                                                                            <MoneyValue
+                                                                                display="exact"
+                                                                                value={
+                                                                                    item.unit_price
+                                                                                }
+                                                                            />
+                                                                            <span>
+                                                                                ·
+                                                                            </span>
+                                                                            <span className="text-body-compact font-medium text-foreground">
+                                                                                <MoneyValue
+                                                                                    display="exact"
+                                                                                    value={
+                                                                                        item.amount
+                                                                                    }
+                                                                                />
+                                                                            </span>
+                                                                        </span>
+                                                                    </li>
+                                                                ),
+                                                            )}
+                                                        </ul>
                                                     )}
-                                                </ul>
-                                            </TableCell>
-                                        </TableRow>
+                                                </TableCell>
+                                            </TableRow>
+                                        )}
                                     </Fragment>
                                 )
                             },
                         )}
                         {visible.length === 0 && (
-                            <TableRow>
+                            <TableRow className="hover:bg-transparent">
                                 <TableCell
-                                    colSpan={3}
-                                    className="px-2 py-4 text-xs text-muted-foreground"
+                                    colSpan={5}
+                                    className="py-6 text-center text-xs whitespace-normal text-muted-foreground"
                                 >
                                     没有匹配的采购单。
                                 </TableCell>
                             </TableRow>
                         )}
                     </TableBody>
-                    <TableFooter className="border-0 bg-surface-sunken [&_th]:bg-surface-sunken [&_td:last-child]:rounded-r-md [&_th:first-child]:rounded-l-md">
-                        <TableRow>
-                            <TableHead
-                                scope="row"
-                                className="px-2 py-2 text-left text-xs font-medium whitespace-normal"
+                    <TableFooter className="border-t-0 bg-surface-sunken [&_td:first-child]:rounded-l-md [&_td:last-child]:rounded-r-md">
+                        <TableRow className="hover:bg-transparent">
+                            <TableCell
+                                colSpan={2}
+                                className="text-xs font-medium text-muted-foreground whitespace-normal"
                             >
                                 整单合计
                                 {(hasActiveFilter || pageCount > 1) && (
-                                    <span className="num block text-tiny font-normal text-muted-foreground">
+                                    <span className="num ml-1.5 font-normal">
                                         （当前显示 {visible.length}{" "}
                                         项，合计按整单）
                                     </span>
                                 )}
-                            </TableHead>
-                            <TableCell className="px-2 py-2 text-right whitespace-normal wrap-anywhere">
+                            </TableCell>
+                            <TableCell
+                                data-align="end"
+                                className="whitespace-normal"
+                            >
+                                <MoneyValue
+                                    display="exact"
+                                    value={basis.total}
+                                />
+                                <p className="num mt-0.5 text-xs font-normal text-muted-foreground">
+                                    已结{" "}
+                                    <MoneyValue
+                                        display="exact"
+                                        value={basis.paid}
+                                    />
+                                </p>
+                            </TableCell>
+                            <TableCell data-align="end">
+                                <MoneyValue
+                                    display="exact"
+                                    value={basis.available}
+                                />
+                            </TableCell>
+                            <TableCell
+                                data-align="end"
+                                className="font-semibold"
+                            >
                                 <MoneyValue
                                     display="exact"
                                     value={
@@ -1856,69 +1850,22 @@ export function PaymentRequestTaskReview({
                                     }
                                 />
                             </TableCell>
-                            <TableCell className="px-2 py-2 text-right whitespace-normal wrap-anywhere">
-                                <MoneyValue
-                                    display="exact"
-                                    value={basis.available}
-                                />
-                            </TableCell>
                         </TableRow>
                     </TableFooter>
                 </Table>
-                {showPagination && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <div className="flex items-center gap-2 text-muted-foreground">
-                            <span id={`${sourceId}-page-size-label`}>每页</span>
-                            <OptionCombobox
-                                id={`${sourceId}-page-size`}
-                                size="sm"
-                                allowClear={false}
-                                aria-label="每页显示条数"
-                                className="w-24"
-                                value={String(pageSize)}
-                                options={[
-                                    { value: "20", label: "20 项" },
-                                    { value: "50", label: "50 项" },
-                                ]}
-                                getOptionId={(value) =>
-                                    `${sourceId}-page-size-${value}`
-                                }
-                                onValueChange={(next) => {
-                                    if (!next) return
-                                    setPageSize(next === "50" ? 50 : 20)
-                                    setPage(0)
-                                }}
-                            />
-                            <span className="num">
-                                第 {resolvedPage + 1} / {pageCount} 页 · 共{" "}
-                                {filtered.length} 项
-                            </span>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                            <Button
-                                id={`${sourceId}-prev`}
-                                type="button"
-                                variant="outline"
-                                size="xs"
-                                disabled={resolvedPage === 0}
-                                onClick={() => setPage(resolvedPage - 1)}
-                            >
-                                上一页
-                            </Button>
-                            <Button
-                                id={`${sourceId}-next`}
-                                type="button"
-                                variant="outline"
-                                size="xs"
-                                disabled={resolvedPage + 1 === pageCount}
-                                onClick={() => setPage(resolvedPage + 1)}
-                            >
-                                下一页
-                            </Button>
-                        </div>
-                    </div>
-                )}
-            </section>
+                <ApprovalLinePagination
+                    idPrefix={sourceId}
+                    filteredCount={filtered.length}
+                    page={resolvedPage}
+                    pageSize={pageSize}
+                    onPageChange={setPage}
+                    onPageSizeChange={(next) => {
+                        setPageSize(next)
+                        setPage(1)
+                    }}
+                    ariaLabel="来源采购分页"
+                />
+            </WorkspaceFactGroup>
 
             <PaymentEvidenceTable
                 request={request}
@@ -2031,8 +1978,8 @@ function PaymentEvidenceTable({
     } = useRequestDownloadMutation()
     const [selected, setSelected] = useState<string>()
     const [search, setSearch] = useState("")
-    const [page, setPage] = useState(0)
-    const [pageSize, setPageSize] = useState(reviewPageSize)
+    const [page, setPage] = useState(1)
+    const [pageSize, setPageSize] = useState(APPROVAL_TABLE_DEFAULT_PAGE_SIZE)
     const materials = usePaymentMaterialsQuery(
         request.id,
         workItemId,
@@ -2091,23 +2038,27 @@ function PaymentEvidenceTable({
         `${label} ${file.file_name}`.toLowerCase().includes(term),
     )
     const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize))
-    const resolvedPage = Math.min(page, pageCount - 1)
+    const resolvedPage = Math.min(page, pageCount)
     const visible = filtered.slice(
+        (resolvedPage - 1) * pageSize,
         resolvedPage * pageSize,
-        (resolvedPage + 1) * pageSize,
     )
-    const showPagination =
-        filtered.length > reviewPageSize || pageSize !== reviewPageSize
     return (
-        <section
-            aria-label="发票附件与付款回单"
-            className="min-w-0 space-y-2 border-t border-border/60 pt-3"
-        >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-section-title font-semibold">
-                    发票附件与付款回单
-                </h2>
-                {(evidence.length > 8 || Boolean(search)) && (
+        <WorkspaceFactGroup
+            divider
+            ariaLabel="发票附件与付款回单"
+            title={
+                <span className="inline-flex flex-wrap items-baseline gap-2">
+                    <span>发票附件与付款回单</span>
+                    <span className="num text-xs font-normal text-muted-foreground">
+                        {term
+                            ? `命中 ${filtered.length} / ${evidence.length} 份`
+                            : `共 ${evidence.length} 份`}
+                    </span>
+                </span>
+            }
+            actions={
+                evidence.length > 8 || Boolean(search) ? (
                     <div className="relative w-full @[560px]/payment-request:w-56">
                         <SearchIcon
                             aria-hidden="true"
@@ -2119,10 +2070,10 @@ function PaymentEvidenceTable({
                             value={search}
                             placeholder="搜索凭据或付款单号"
                             aria-label="搜索凭据"
-                            className="pr-8 pl-8"
+                            className="pr-8 pl-8 text-xs"
                             onChange={(event) => {
                                 setSearch(event.target.value)
-                                setPage(0)
+                                setPage(1)
                             }}
                         />
                         {search ? (
@@ -2135,33 +2086,30 @@ function PaymentEvidenceTable({
                                 className="absolute top-1/2 right-0.5 -translate-y-1/2"
                                 onClick={() => {
                                     setSearch("")
-                                    setPage(0)
+                                    setPage(1)
                                 }}
                             >
                                 <XIcon aria-hidden="true" />
                             </Button>
                         ) : null}
                     </div>
-                )}
-            </div>
-            <Table className="w-full table-fixed text-body-compact">
-                <TableHeader className="bg-surface-sunken text-xs text-muted-foreground [&_tr]:border-b-0 [&_th]:bg-surface-sunken [&_th]:hover:bg-surface-sunken [&_th:first-child]:rounded-l-md [&_th:last-child]:rounded-r-md">
+                ) : undefined
+            }
+        >
+            <Table data-density="comfortable" aria-label="发票附件与付款回单">
+                <TableHeader className="bg-surface-sunken [&_th]:bg-surface-sunken [&_th:first-child]:rounded-l-md [&_th:last-child]:rounded-r-md [&_tr]:border-b-0">
                     <TableRow>
+                        <TableHead scope="col">凭据</TableHead>
                         <TableHead
                             scope="col"
-                            className="px-2 py-2 text-left font-medium"
-                        >
-                            凭据
-                        </TableHead>
-                        <TableHead
-                            scope="col"
-                            className="w-28 px-2 py-2 text-right font-medium"
+                            data-align="end"
+                            className="w-32"
                         >
                             操作
                         </TableHead>
                     </TableRow>
                 </TableHeader>
-                <TableBody>
+                <TableBody className="[&_tr]:border-border/60 [&_tr:last-child]:border-0">
                     {visible.map(({ file, label }) => {
                         const fileId = `${idPrefix}-${toAutomationIdSegment(file.file_asset_id)}`
                         const previewable = isMaterialPreviewable({
@@ -2169,132 +2117,85 @@ function PaymentEvidenceTable({
                             mimeType: file.content_type,
                         })
                         return (
-                            <TableRow
-                                key={file.file_asset_id}
-                                className="border-b border-border/60"
-                            >
-                                <TableHead
-                                    scope="row"
-                                    className="bg-transparent px-2 py-2 text-left font-normal whitespace-normal"
-                                >
-                                    <span className="block wrap-anywhere">
+                            <TableRow key={file.file_asset_id}>
+                                <TableCell className="whitespace-normal">
+                                    <span className="block font-medium wrap-anywhere text-foreground">
                                         {file.file_name}
                                     </span>
-                                    <span className="num text-tiny text-muted-foreground">
+                                    <span className="num mt-0.5 block text-xs text-muted-foreground">
                                         {label}
                                     </span>
-                                </TableHead>
-                                <TableCell className="px-2 py-2 text-right whitespace-normal wrap-anywhere">
-                                    {previewable && (
+                                </TableCell>
+                                <TableCell data-align="end">
+                                    <div className="inline-flex items-center justify-end gap-1">
+                                        {previewable && (
+                                            <Button
+                                                id={`${fileId}-preview`}
+                                                type="button"
+                                                variant="ghost"
+                                                size="xs"
+                                                className={
+                                                    detailWorkspaceStyles.quietButton
+                                                }
+                                                onClick={() =>
+                                                    (
+                                                        onSelectFile ??
+                                                        setSelected
+                                                    )(file.file_asset_id)
+                                                }
+                                            >
+                                                预览
+                                            </Button>
+                                        )}
                                         <Button
-                                            id={`${fileId}-preview`}
+                                            id={`${fileId}-download`}
                                             type="button"
                                             variant="ghost"
                                             size="xs"
+                                            className={
+                                                detailWorkspaceStyles.quietButton
+                                            }
+                                            disabled={isPending}
                                             onClick={() =>
-                                                (onSelectFile ?? setSelected)(
-                                                    file.file_asset_id,
-                                                )
+                                                void download({
+                                                    requestId: request.id,
+                                                    attachment: file,
+                                                    workItemId,
+                                                    submissionVersion,
+                                                }).catch(() => undefined)
                                             }
                                         >
-                                            预览
+                                            下载
                                         </Button>
-                                    )}
-                                    <Button
-                                        id={`${fileId}-download`}
-                                        type="button"
-                                        variant="ghost"
-                                        size="xs"
-                                        disabled={isPending}
-                                        onClick={() =>
-                                            void download({
-                                                requestId: request.id,
-                                                attachment: file,
-                                                workItemId,
-                                                submissionVersion,
-                                            }).catch(() => undefined)
-                                        }
-                                    >
-                                        下载
-                                    </Button>
+                                    </div>
                                 </TableCell>
                             </TableRow>
                         )
                     })}
                     {!visible.length && (
-                        <TableRow>
+                        <TableRow className="hover:bg-transparent">
                             <TableCell
                                 colSpan={2}
-                                className="px-2 py-3 text-xs text-muted-foreground"
+                                className="py-6 text-center text-xs whitespace-normal text-muted-foreground"
                             >
                                 没有匹配的凭据。
                             </TableCell>
                         </TableRow>
                     )}
                 </TableBody>
-                <TableFooter className="border-0 bg-surface-sunken text-xs [&_td:first-child]:rounded-l-md [&_td:first-child]:rounded-r-md">
-                    <TableRow>
-                        <TableCell colSpan={2} className="num px-2 py-2">
-                            共 {evidence.length} 份凭据
-                            {(term || pageCount > 1) &&
-                                `（当前显示 ${visible.length} 份）`}
-                        </TableCell>
-                    </TableRow>
-                </TableFooter>
             </Table>
-            {showPagination && (
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div className="flex items-center gap-2 text-muted-foreground">
-                        <span id={`${idPrefix}-page-size-label`}>每页</span>
-                        <OptionCombobox
-                            id={`${idPrefix}-page-size`}
-                            size="sm"
-                            allowClear={false}
-                            aria-label="每页显示条数"
-                            className="w-24"
-                            value={String(pageSize)}
-                            options={[
-                                { value: "20", label: "20 项" },
-                                { value: "50", label: "50 项" },
-                            ]}
-                            getOptionId={(value) =>
-                                `${idPrefix}-page-size-${value}`
-                            }
-                            onValueChange={(next) => {
-                                if (!next) return
-                                setPageSize(next === "50" ? 50 : 20)
-                                setPage(0)
-                            }}
-                        />
-                        <span className="num">
-                            第 {resolvedPage + 1} / {pageCount} 页 · 共{" "}
-                            {filtered.length} 份
-                        </span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                        <Button
-                            id={`${idPrefix}-prev`}
-                            type="button"
-                            variant="outline"
-                            size="xs"
-                            disabled={resolvedPage === 0}
-                            onClick={() => setPage(resolvedPage - 1)}
-                        >
-                            上一页
-                        </Button>
-                        <Button
-                            id={`${idPrefix}-next`}
-                            type="button"
-                            variant="outline"
-                            size="xs"
-                            disabled={resolvedPage + 1 === pageCount}
-                            onClick={() => setPage(resolvedPage + 1)}
-                        >
-                            下一页
-                        </Button>
-                    </div>
-                </div>
-            )}
+            <ApprovalLinePagination
+                idPrefix={idPrefix}
+                filteredCount={filtered.length}
+                page={resolvedPage}
+                pageSize={pageSize}
+                onPageChange={setPage}
+                onPageSizeChange={(next) => {
+                    setPageSize(next)
+                    setPage(1)
+                }}
+                ariaLabel="凭据分页"
+            />
             {error && (
                 <p role="alert" className="text-xs text-destructive">
                     {getErrorMessage(error, "凭据下载失败")}
@@ -2313,6 +2214,6 @@ function PaymentEvidenceTable({
                     onActiveFileChange={setSelected}
                 />
             )}
-        </section>
+        </WorkspaceFactGroup>
     )
 }
