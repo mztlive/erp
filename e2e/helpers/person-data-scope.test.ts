@@ -51,7 +51,6 @@ test("追加仓库保留被替换动作的既有分支，已覆盖动作不参�
             { actions: ["list"], terms: [warehouseTerm("previous-warehouse")] },
             { actions: ["list"], terms: [warehouseTerm("new-warehouse")] },
         ],
-        replace_legacy: true,
         expected_policy_version: 11,
     })
     expect(original).toEqual(untouched)

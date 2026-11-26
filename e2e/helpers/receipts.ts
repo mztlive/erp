@@ -2,7 +2,7 @@ import { workPage } from "./workspace-page"
 import { expect, type Page } from "@playwright/test"
 import { fileURLToPath } from "node:url"
 
-import { optionalStepVisible } from "./ui"
+import { chooseOption, optionalStepVisible } from "./ui"
 
 const TIMEOUT = 20_000
 const LONG = 40_000
@@ -149,7 +149,7 @@ export async function registerCustomerReceiptForOrder(
 /** 回款预览标题是「回款单：SK-…」，不是单独的单号 heading。 */
 export async function expectReceiptPreview(page: Page, receiptNo: string): Promise<void> {
     await expect(
-        workPage(page).getByRole("dialog").locator('[data-slot="quick-preview-identity"]').getByText(`回款单：${receiptNo}`, { exact: true }),
+        workPage(page).getByRole("dialog").getByText(`回款单：${receiptNo}`, { exact: true }),
     ).toBeVisible({ timeout: LONG })
 }
 
@@ -160,22 +160,42 @@ export async function expectReceiptPreview(page: Page, receiptNo: string): Promi
 export async function submitCustomerRefundRequest(
     page: Page,
     reason: string,
-): Promise<{ refundId: string; refundNo: string; status: string }> {
-    await expect(
-        workPage(page).getByRole("dialog").getByRole("heading", { name: /客户退款/ }),
-    ).toBeVisible({ timeout: TIMEOUT })
-    const reasonInput = workPage(page)
+    options?: { amount?: string; salesReturnCaseNo?: string },
+): Promise<{ refundId: string; refundNo: string; status: string; salesReturnCaseId?: string | null }> {
+    const dialog = workPage(page).getByRole("dialog").filter({
+        has: workPage(page).getByRole("heading", { name: /客户退款/ }),
+    })
+    await expect(dialog).toBeVisible({ timeout: TIMEOUT })
+    if (options?.amount) {
+        const amountInput = dialog.locator("#customer-receivables-refund-request-amount")
+        await expect(amountInput).toBeVisible({ timeout: TIMEOUT })
+        await amountInput.fill(options.amount)
+    }
+    const reasonInput = dialog
         .locator("#customer-receivables-refund-request-reason")
-        .or(workPage(page).locator("#customer-receivables-refund-reason"))
+        .or(dialog.locator("#customer-receivables-refund-reason"))
         .first()
     await reasonInput.fill(reason)
+    if (options?.salesReturnCaseNo) {
+        // Base UI Combobox 展开时会在嵌套 Dialog 树上触发无障碍隐藏，直接使用元素唯一 ID 定位输入避免被 dialog role 过滤掉。
+        const caseCombo = workPage(page).locator(
+            "#customer-receivables-refund-request-sales-return-case",
+        )
+        await expect(caseCombo).toBeVisible({ timeout: TIMEOUT })
+        await chooseOption(
+            page,
+            caseCombo,
+            new RegExp(options.salesReturnCaseNo.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
+            options.salesReturnCaseNo,
+        )
+    }
     const committed = page.waitForResponse(
         (response) =>
             response.request().method() === "POST" &&
             response.url().includes("/admin/customer-refunds/commit"),
         { timeout: 60_000 },
     )
-    await workPage(page).locator("#customer-receivables-refund-request-submit").click()
+    await dialog.locator("#customer-receivables-refund-request-submit").click()
     const confirm = workPage(page).getByRole("alertdialog", { name: /确认提交退款|提交退款/ })
     // 确认框与提交响应谁先到走哪条；prepareRefundDraft 直接提交时不弹确认框。
     if (await optionalStepVisible(confirm, committed)) {
@@ -193,6 +213,7 @@ export async function submitCustomerRefundRequest(
             refund_no?: string
             refundNo?: string
             status?: string
+            sales_return_case_id?: string | null
         }
     }
     const data = body.data ?? {}
@@ -205,6 +226,7 @@ export async function submitCustomerRefundRequest(
         refundId,
         refundNo,
         status: data.status ?? "",
+        salesReturnCaseId: data.sales_return_case_id ?? null,
     }
 }
 

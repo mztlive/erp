@@ -66,7 +66,6 @@ print(json.dumps([config['database']['db_name'], config['app']['port']]))
       include_descendants: false,
       scope_targets: [salesOrganization],
     }] }],
-    replace_legacy: true,
     expected_policy_version: view.policy_version,
   });
 }

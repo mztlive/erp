@@ -56,8 +56,21 @@ const WORKSPACE_FAMILY_KEYS: Record<string, string> = {
 const WORKSPACE_FAMILY_TYPES: Record<string, string[]> = {
     all: [],
     approval: ["DOCUMENT_APPROVAL", "APPROVAL_REWORK"],
-    procurement: ["SALES_INQUIRY_PROCESSING", "SUPPLIER_PORTAL_REVIEW", "PROCUREMENT_ORDER_CREATION", "PURCHASE_PAYMENT_ARRANGEMENT", "PURCHASE_SOURCE_UPDATE"],
-    fulfillment: ["FULFILLMENT_OPERATION", "CUSTOMER_ACCEPTANCE_REGISTRATION"],
+    procurement: [
+        "SALES_INQUIRY_PROCESSING",
+        "SUPPLIER_PORTAL_REVIEW",
+        "PROCUREMENT_ORDER_CREATION",
+        "PURCHASE_PAYMENT_ARRANGEMENT",
+        "PURCHASE_SOURCE_UPDATE",
+        "PURCHASE_DIRECT_RETURN",
+    ],
+    fulfillment: [
+        "FULFILLMENT_OPERATION",
+        "CUSTOMER_ACCEPTANCE_REGISTRATION",
+        "SALES_RETURN_WAREHOUSE_INSPECTION",
+        "SALES_RETURN_RESHIP_EXECUTION",
+        "PURCHASE_RETURN_OUTBOUND",
+    ],
     finance: ["PURCHASE_RETURN_REFUND", "PURCHASE_RETURN_INVOICE", "SUPPLIER_PAYMENT_EXECUTION", "SALES_INVOICE_EXECUTION", "SUPPLIER_SETTLEMENT_REVIEW"],
     exception: ["IMPORT_BUSINESS_CONFIRMATION", "INTEGRATION_RESULT_UNKNOWN", "BUSINESS_EXCEPTION"],
 }
@@ -592,22 +605,17 @@ export async function openWorkspaceTaskRow(page: Page, id: string): Promise<void
 }
 
 /**
- * 工作台或对象中心审批通过。按钮文案：工作台「同意审批」，其它页「通过」。
+ * 工作台或对象中心审批通过。
+ * - 普通单据点击「通过审批 / 通过 / 同意审批」直接提交 `/admin/approval-decisions`；
+ * - 高危单据弹出单层 `高危单据审批通过核对` alertdialog，旧弹层弹出 `确认通过` dialog。
  */
 export async function approveCurrentDocument(page: Page): Promise<void> {
     const approve = workPage(page)
         .locator('[id$="-approve"]')
         .filter({ hasText: /通过|同意审批/ })
-        .or(workPage(page).getByRole("button", { name: /^(通过|同意审批)$/ }))
+        .or(workPage(page).getByRole("button", { name: /^(通过|通过审批|同意审批)$/ }))
         .first()
     await expect(approve).toBeVisible({ timeout: UI_TIMEOUT })
-    await approve.click()
-    const dialog = workPage(page).getByRole("dialog", { name: "确认通过" })
-    await expect(dialog).toBeVisible({ timeout: UI_TIMEOUT })
-    const confirm = dialog
-        .locator('[id$="-decision-dialog-submit"]')
-        .or(dialog.getByRole("button", { name: "确认通过" }))
-        .first()
     await dismissToasts(page)
     const decided = page.waitForResponse(
         (response) =>
@@ -615,12 +623,28 @@ export async function approveCurrentDocument(page: Page): Promise<void> {
             new URL(response.url()).pathname === "/admin/approval-decisions",
         { timeout: 60_000 },
     )
-    await confirm.click()
+    await approve.click()
+
+    const confirmModal = workPage(page)
+        .getByRole("dialog", { name: "确认通过" })
+        .or(workPage(page).getByRole("alertdialog", { name: "高危单据审批通过核对" }))
+    const modalShown = await optionalStepVisible(confirmModal, decided, UI_TIMEOUT)
+    if (modalShown) {
+        const confirm = confirmModal
+            .locator('[id$="-decision-dialog-submit"], [id$="-high-risk-confirm-confirm"]')
+            .or(confirmModal.getByRole("button", { name: /^(确认通过|确认通过审批)$/ }))
+            .first()
+        await dismissToasts(page)
+        await confirm.click()
+    }
+
     const response = await decided
     const body = await response.text()
     const diagnostics = `审批决定失败（HTTP ${response.status()}）: ${body}`
     expect(response.ok(), diagnostics).toBe(true)
     const result = JSON.parse(body) as { success?: boolean }
     expect(result.success, diagnostics).toBe(true)
-    await expect(dialog).toBeHidden({ timeout: UI_TIMEOUT })
+    if (modalShown) {
+        await expect(confirmModal).toBeHidden({ timeout: UI_TIMEOUT })
+    }
 }

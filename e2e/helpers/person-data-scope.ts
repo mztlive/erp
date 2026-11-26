@@ -27,7 +27,6 @@ export type PersonScopeSave = {
     resource: string
     actions: string[]
     grants: Array<{ actions: string[]; terms: PersonScopeTerm[] }>
-    replace_legacy: true
     expected_policy_version: number
 }
 
@@ -79,7 +78,7 @@ export function appendWarehouseScope(
             scope_targets: [warehouseId],
         }],
     })
-    return { resource, actions, grants, replace_legacy: true, expected_policy_version: view.policy_version }
+    return { resource, actions, grants, expected_policy_version: view.policy_version }
 }
 
 /** 保存空成功结果；范围写入接口允许标准信封 data 为 null。 */
