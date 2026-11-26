@@ -29,9 +29,10 @@ impl SalesOrderService {
         search: SalesOrderSearch,
         scope: &SalesReadScope,
         business_org_unit_ids: Option<Vec<String>>,
+        exception_sales_order_ids: Option<Vec<String>>,
         executor: &mut dyn Executor,
     ) -> Result<(PageView<SalesOrderRow>, Vec<SalesVersion>)> {
-        let filter = list_filter(params, search, business_org_unit_ids)?;
+        let filter = list_filter(params, search, business_org_unit_ids, exception_sales_order_ids)?;
         let page = self.db.sales_orders().search_sales_orders(&filter, scope, executor).await?;
         let versions = self.filtered_versions(&filter, scope, executor).await?;
         Ok((
@@ -56,9 +57,10 @@ impl SalesOrderService {
         search: SalesOrderSearch,
         scope: &SalesReadScope,
         business_org_unit_ids: Option<Vec<String>>,
+        exception_sales_order_ids: Option<Vec<String>>,
         executor: &mut dyn Executor,
     ) -> Result<Vec<SalesVersion>> {
-        let filter = list_filter(params, search, business_org_unit_ids)?;
+        let filter = list_filter(params, search, business_org_unit_ids, exception_sales_order_ids)?;
         self.filtered_versions(&filter, scope, executor).await
     }
 
@@ -82,6 +84,7 @@ fn list_filter(
     params: &SalesOrderListParams,
     search: SalesOrderSearch,
     business_org_unit_ids: Option<Vec<String>>,
+    exception_sales_order_ids: Option<Vec<String>>,
 ) -> Result<SalesOrderFilter> {
     params.validate()?;
     let query = params.normalized()?;
@@ -105,6 +108,7 @@ fn list_filter(
         owner_user_ids: query.owner_user_ids,
         business_org_unit_ids,
         view: SalesOrderListView::from_flags(query.my_todo, query.exception_only)?,
+        exception_sales_order_ids,
         page: query.paging.page,
         page_size: query.paging.page_size,
         sort_by: Some(query.paging.sort_by.to_string()),
@@ -130,13 +134,13 @@ mod tests {
         .unwrap();
         let search = SalesOrderSearch { q: Some("客户".into()), ..Default::default() };
         let orgs = Some(vec!["org-1".into(), "org-child".into()]);
-        let first = list_filter(&params, search.clone(), orgs.clone()).unwrap();
+        let first = list_filter(&params, search.clone(), orgs.clone(), None).unwrap();
 
         params.page = Some(2);
         params.page_size = Some(50);
         params.sort_by = Some("order_no".into());
         params.sort_dir = Some("asc".into());
-        let next = list_filter(&params, search, orgs.clone()).unwrap();
+        let next = list_filter(&params, search, orgs.clone(), None).unwrap();
         assert_eq!(first.to_doc(), next.to_doc());
         assert_eq!(next.page, 2);
         assert_eq!(next.page_size, 50);
@@ -163,7 +167,7 @@ mod tests {
         ] {
             let params = serde_json::from_value(value).unwrap();
             assert!(matches!(
-                list_filter(&params, SalesOrderSearch::default(), None),
+                list_filter(&params, SalesOrderSearch::default(), None, None),
                 Err(Error::ValidationError(_))
             ));
         }

@@ -79,6 +79,14 @@ pub const PURCHASE_RETURN_PURCHASE_RETURN_ORDER_CREATE: Permission =
 pub const PURCHASE_RETURN_PURCHASE_RETURN_ORDER_OUTBOUND: Permission =
     Permission::new(resources::PURCHASE_RETURN_ORDER, "outbound");
 
+/// 确认采购退货单完成。
+pub const PURCHASE_RETURN_PURCHASE_RETURN_ORDER_COMPLETE: Permission =
+    Permission::new(resources::PURCHASE_RETURN_ORDER, "complete");
+
+/// 作废采购退货单。
+pub const PURCHASE_RETURN_PURCHASE_RETURN_ORDER_VOID: Permission =
+    Permission::new(resources::PURCHASE_RETURN_ORDER, "void");
+
 /// 建立采购退货单。
 pub const PURCHASE_RETURN_PURCHASE_DIRECT_RETURN_CONFIRM: Permission =
     PURCHASE_RETURN_PURCHASE_RETURN_ORDER_CREATE;
@@ -281,6 +289,22 @@ pub const ENTRIES: &[(&str, PermissionDef)] = &[
             permission: &PURCHASE_RETURN_PURCHASE_RETURN_ORDER_OUTBOUND,
             group: groups::RETURNS,
             description: "执行采购退货出库",
+        },
+    ),
+    (
+        "PURCHASE_RETURN_PURCHASE_RETURN_ORDER_COMPLETE",
+        PermissionDef {
+            permission: &PURCHASE_RETURN_PURCHASE_RETURN_ORDER_COMPLETE,
+            group: groups::RETURNS,
+            description: "确认采购退货单完成",
+        },
+    ),
+    (
+        "PURCHASE_RETURN_PURCHASE_RETURN_ORDER_VOID",
+        PermissionDef {
+            permission: &PURCHASE_RETURN_PURCHASE_RETURN_ORDER_VOID,
+            group: groups::RETURNS,
+            description: "作废采购退货单",
         },
     ),
     (

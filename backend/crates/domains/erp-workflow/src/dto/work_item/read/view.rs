@@ -19,9 +19,12 @@ pub struct WorkItemRouteContext {
     /// 单据审批的 DocumentType 稳定代码。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub document_type: Option<String>,
-    /// 当前采购直退任务绑定的售后处理单。
+    /// 当前采购直退或销售退货任务绑定的售后处理单。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sales_return_case_id: Option<String>,
+    /// 当前采购退货出库任务绑定的采购退货单。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub purchase_return_order_id: Option<String>,
 }
 
 /// 人工任务队列安全投影。
@@ -114,14 +117,35 @@ impl WorkItemView {
     pub(crate) fn from_fields(fields: WorkItemFields, queue_context_id: String) -> Result<Self> {
         let WorkItemFields { inner, .. } = fields;
         let mut route = handler_route(inner.work_item_type, &inner.business_object_type, &inner.owner_role)?;
-        if inner.work_item_type == WorkItemType::PurchaseDirectReturn {
+        if matches!(
+            inner.work_item_type,
+            WorkItemType::PurchaseDirectReturn
+                | WorkItemType::SalesReturnWarehouseInspection
+                | WorkItemType::SalesReturnReshipExecution
+        ) {
             let case = inner
                 .links
                 .iter()
                 .find(|link| link.object_type() == "sales_return_case")
-                .ok_or_else(|| Error::ValidationError("直退任务缺少售后处理单".into()))?;
+                .ok_or_else(|| Error::ValidationError("售后退换货任务缺少售后处理单".into()))?;
             route.route_context = Some(WorkItemRouteContext {
                 sales_return_case_id: Some(case.object_id().to_owned()),
+                ..Default::default()
+            });
+        } else if inner.work_item_type == WorkItemType::PurchaseReturnOutbound {
+            let po_return = inner
+                .links
+                .iter()
+                .find(|link| link.object_type() == "purchase_return_order")
+                .ok_or_else(|| Error::ValidationError("采购退货出库任务缺少采购退货单".into()))?;
+            let sales_return_case_id = inner
+                .links
+                .iter()
+                .find(|link| link.object_type() == "sales_return_case")
+                .map(|link| link.object_id().to_owned());
+            route.route_context = Some(WorkItemRouteContext {
+                purchase_return_order_id: Some(po_return.object_id().to_owned()),
+                sales_return_case_id,
                 ..Default::default()
             });
         }
@@ -162,7 +186,13 @@ impl WorkItemView {
             reason_label: reason_label(inner.reason_code.as_deref(), inner.work_item_type),
             reason_code: inner.reason_code,
             impact_summary: usable_impact_summary(
-                if inner.work_item_type == WorkItemType::PurchaseDirectReturn {
+                if matches!(
+                    inner.work_item_type,
+                    WorkItemType::PurchaseDirectReturn
+                        | WorkItemType::SalesReturnWarehouseInspection
+                        | WorkItemType::SalesReturnReshipExecution
+                        | WorkItemType::PurchaseReturnOutbound
+                ) {
                     inner.impact_summary.as_deref()
                 } else {
                     None
@@ -337,6 +367,27 @@ const FIXED_TASK_ROUTES: &[FixedRoute] = &[
         "purchase_direct_return",
         "W08",
         "客户直退任务业务对象未注册",
+    ),
+    (
+        WorkItemType::SalesReturnWarehouseInspection,
+        &["sales_order"],
+        "sales_return_warehouse_inspection",
+        "W01",
+        "退货入仓验收任务业务对象未注册",
+    ),
+    (
+        WorkItemType::SalesReturnReshipExecution,
+        &["sales_order"],
+        "sales_return_reship_execution",
+        "W01",
+        "履约异常补发任务业务对象未注册",
+    ),
+    (
+        WorkItemType::PurchaseReturnOutbound,
+        &["purchase_order"],
+        "purchase_return_outbound",
+        "W08",
+        "采购退货出库任务业务对象未注册",
     ),
     (
         WorkItemType::PurchaseReturnRefund,

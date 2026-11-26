@@ -76,7 +76,10 @@ pub(super) fn audit_event(
     include_details: bool,
 ) -> Option<TimelineEvent> {
     let event = log.structured_event?;
-    if !include_details && is_detail(&event.action_code) {
+    if !include_details
+        && is_detail(&event.action_code)
+        && !matches!(event.action_code.as_str(), "sales_return_case.create" | "purchase_return_order.create")
+    {
         return None;
     }
     // 工作流动作另有完整的追加式记录，避免显示同一审批的审计包装。

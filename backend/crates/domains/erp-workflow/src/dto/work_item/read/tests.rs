@@ -346,3 +346,100 @@ fn rework_list_and_detail_expose_the_same_bound_instance() {
     let view = WorkItemView::from_fields(item.into(), "queue".into()).unwrap();
     assert!(view.approval_process_instance_id.is_none());
 }
+
+#[test]
+fn return_execution_work_items_expose_contract_wire_types_handlers_and_route_context() {
+    use erp_core::ids::WorkItemId;
+
+    use crate::entity::work_item::{AssignmentSource, WorkItem, WorkItemData};
+
+    assert_eq!(WorkItemType::SalesReturnWarehouseInspection.as_str(), "SALES_RETURN_WAREHOUSE_INSPECTION");
+    assert_eq!(WorkItemType::SalesReturnReshipExecution.as_str(), "SALES_RETURN_RESHIP_EXECUTION");
+    assert_eq!(WorkItemType::PurchaseReturnOutbound.as_str(), "PURCHASE_RETURN_OUTBOUND");
+
+    for (item_type, obj_type, expected_handler, expected_ws, expected_family) in [
+        (
+            WorkItemType::SalesReturnWarehouseInspection,
+            "sales_order",
+            "sales_return_warehouse_inspection",
+            "W01",
+            WorkItemFamily::Fulfillment,
+        ),
+        (
+            WorkItemType::SalesReturnReshipExecution,
+            "sales_order",
+            "sales_return_reship_execution",
+            "W01",
+            WorkItemFamily::Fulfillment,
+        ),
+        (
+            WorkItemType::PurchaseReturnOutbound,
+            "purchase_order",
+            "purchase_return_outbound",
+            "W08",
+            WorkItemFamily::Fulfillment,
+        ),
+    ] {
+        assert!(WORK_ITEM_TYPES.contains(&item_type));
+        assert_eq!(family_of(item_type), expected_family);
+        let route = handler_route(item_type, obj_type, "role-warehouse").unwrap();
+        assert_eq!(route.handler_key, expected_handler);
+        assert_eq!(route.destination_workspace_id, expected_ws);
+        assert!(handler_route(item_type, "wrong_object", "role-warehouse").is_err());
+    }
+
+    let inspect_item = WorkItem::new_with_responsibility_key(
+        WorkItemId::new("wi-ret-1"),
+        WorkItemData {
+            work_item_type: WorkItemType::SalesReturnWarehouseInspection,
+            business_object_type: "sales_order".into(),
+            business_object_id: "so-1".into(),
+            subject_version: "1".into(),
+            owner_role: "warehouse_handler".into(),
+            owner_organization_id: "org-1".into(),
+            owner_user_id: "wh-1".into(),
+            assignment_source: AssignmentSource::SystemRule,
+            priority: WorkItemPriority::High,
+            due_at: None,
+            reason_code: None,
+            impact_summary: None,
+        },
+        "sales_return_warehouse_inspection:src-1",
+    )
+    .unwrap()
+    .with_link("sales_return_case", "src-1")
+    .unwrap();
+    let inspect_view = WorkItemView::from_fields(inspect_item.into(), "queue".into()).unwrap();
+    assert_eq!(
+        inspect_view.route_context.as_ref().and_then(|ctx| ctx.sales_return_case_id.as_deref()),
+        Some("src-1")
+    );
+
+    let outbound_item = WorkItem::new_with_responsibility_key(
+        WorkItemId::new("wi-ret-2"),
+        WorkItemData {
+            work_item_type: WorkItemType::PurchaseReturnOutbound,
+            business_object_type: "purchase_order".into(),
+            business_object_id: "po-1".into(),
+            subject_version: "1".into(),
+            owner_role: "warehouse_handler".into(),
+            owner_organization_id: "org-1".into(),
+            owner_user_id: "wh-1".into(),
+            assignment_source: AssignmentSource::SystemRule,
+            priority: WorkItemPriority::High,
+            due_at: None,
+            reason_code: None,
+            impact_summary: None,
+        },
+        "purchase_return_outbound:pro-1",
+    )
+    .unwrap()
+    .with_link("purchase_return_order", "pro-1")
+    .unwrap()
+    .with_link("sales_return_case", "src-1")
+    .unwrap();
+    let outbound_view = WorkItemView::from_fields(outbound_item.into(), "queue".into()).unwrap();
+    let ctx = outbound_view.route_context.as_ref().unwrap();
+    assert_eq!(ctx.purchase_return_order_id.as_deref(), Some("pro-1"));
+    assert_eq!(ctx.sales_return_case_id.as_deref(), Some("src-1"));
+}

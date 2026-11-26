@@ -402,6 +402,35 @@ impl NormalizedWorkItemData {
             return Err(Error::from("客户直退任务必须绑定原采购单和售后处理单"));
         }
 
+        if self.work_item_type == WorkItemType::SalesReturnWarehouseInspection
+            && (self.business_object_type != "sales_order"
+                || !responsibility_key.is_some_and(|key| {
+                    key.strip_prefix("sales_return_warehouse_inspection:")
+                        .is_some_and(|case_id| !case_id.is_empty())
+                }))
+        {
+            return Err(Error::from("退货入仓验收任务必须绑定原销售单和售后处理单"));
+        }
+
+        if self.work_item_type == WorkItemType::SalesReturnReshipExecution
+            && (self.business_object_type != "sales_order"
+                || !responsibility_key.is_some_and(|key| {
+                    key.strip_prefix("sales_return_reship_execution:")
+                        .is_some_and(|case_id| !case_id.is_empty())
+                }))
+        {
+            return Err(Error::from("履约异常补发任务必须绑定原销售单和售后处理单"));
+        }
+
+        if self.work_item_type == WorkItemType::PurchaseReturnOutbound
+            && (self.business_object_type != "purchase_order"
+                || !responsibility_key.is_some_and(|key| {
+                    key.strip_prefix("purchase_return_outbound:").is_some_and(|order_id| !order_id.is_empty())
+                }))
+        {
+            return Err(Error::from("采购退货出库任务必须绑定原采购单和采购退货单"));
+        }
+
         if self.work_item_type == WorkItemType::PurchaseSourceUpdate
             && (self.business_object_type != "purchase_order"
                 || responsibility_key

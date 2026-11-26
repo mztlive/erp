@@ -305,12 +305,27 @@ impl SalesReturnCase {
         all_warehouse_inspected: bool,
         all_reshipped: bool,
     ) -> SalesReturnCaseStatus {
+        self.derive_next_status_with_receipt(all_warehouse_inspected, all_warehouse_inspected, all_reshipped)
+    }
+
+    /// 根据处置方式、退回路线、仓储验收是否足额收货及补发进度推导目标状态。
+    ///
+    /// 当退回公司仓发生少收（`!all_warehouse_fully_received`）时，即使补发已全部完成，
+    /// 也不得静默自动结案，保持 `Processing` 等待业务核对差异后人工结案。
+    pub fn derive_next_status_with_receipt(
+        &self,
+        all_warehouse_inspected: bool,
+        all_warehouse_fully_received: bool,
+        all_reshipped: bool,
+    ) -> SalesReturnCaseStatus {
         if self.return_route == ReturnRoute::CompanyWarehouse && !all_warehouse_inspected {
             return SalesReturnCaseStatus::PendingWarehouseAcceptance;
         }
         match self.resolution_mode {
             ResolutionMode::Reship => {
-                if all_reshipped {
+                if all_reshipped
+                    && (self.return_route != ReturnRoute::CompanyWarehouse || all_warehouse_fully_received)
+                {
                     SalesReturnCaseStatus::Completed
                 } else {
                     SalesReturnCaseStatus::Processing
@@ -440,6 +455,15 @@ mod tests {
         );
         assert_eq!(reship_with_warehouse.derive_next_status(true, false), SalesReturnCaseStatus::Processing);
         assert_eq!(reship_with_warehouse.derive_next_status(true, true), SalesReturnCaseStatus::Completed);
+        // 仓储少收（all_warehouse_fully_received = false）时，即使补发全部完成也不得自动结案。
+        assert_eq!(
+            reship_with_warehouse.derive_next_status_with_receipt(true, false, true),
+            SalesReturnCaseStatus::Processing
+        );
+        assert_eq!(
+            reship_with_warehouse.derive_next_status_with_receipt(true, true, true),
+            SalesReturnCaseStatus::Completed
+        );
     }
 
     #[test]

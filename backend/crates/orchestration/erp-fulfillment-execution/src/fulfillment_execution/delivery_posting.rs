@@ -11,11 +11,14 @@ use erp_core::common::time::Instant;
 use erp_core::ids::DeliveryId;
 use erp_fulfillment::dto::{DeliveryView, PostDeliveryRequest};
 use erp_fulfillment::entity::fulfillment::{Delivery, DeliveryLine, DeliveryType, DeliveryUpdate};
+use erp_fulfillment::repository::FulfillmentExt;
 use erp_fulfillment::service::FulfillmentService;
 use erp_fulfillment::service::delivery_posting::supplier_purchase_source;
 use erp_identity::AuthorizationService;
 use erp_inventory::service::fulfillment::delivery::{WarehouseShipmentLine, post_warehouse_ship_line};
+use erp_procurement::entity::purchase_order::{ProgressStatus, PurchaseLineType};
 use erp_procurement::repository::PurchaseOrderExt;
+use erp_procurement::repository::prelude::*;
 use mongodb::Database;
 use persistence_core::{Executor, Transactional};
 use validator::Validate;
@@ -201,6 +204,9 @@ impl PostingSteps for DeliveryPosting<'_> {
                         .persist_posted_delivery(&mut self.delivery, self.occurred_at, executor)
                         .await?;
                 }
+                if self.delivery.delivery_type == DeliveryType::SupplierDirect {
+                    self.sync_direct_purchase_progress(executor).await?;
+                }
             },
             PostingStep::Task => {
                 complete_fulfillment_task(
@@ -307,6 +313,100 @@ impl DeliveryPosting<'_> {
             .ok_or_else(|| Error::NotFound("来源采购单不存在".to_string()))?;
         ensure_po_fulfillable(&po)?;
         Ok(())
+    }
+
+    // 供应商直发过账后，按原采购单当前生效商品行与累计非补发直发数量更新采购履约进度（None → Partial / Completed）。
+    async fn sync_direct_purchase_progress(&self, executor: &mut dyn Executor) -> Result<()> {
+        let Some(po_id) = self.delivery.purchase_order_id.as_ref() else {
+            return Ok(());
+        };
+        let Some(mut po) = self.db.purchase_orders().find_by_id(po_id.as_ref(), executor).await? else {
+            return Ok(());
+        };
+        let Some(rev_id) = po.stable.current_revision_id.as_deref() else {
+            return Ok(());
+        };
+        let rev_lines = self
+            .db
+            .purchase_order_revision_lines()
+            .find_lines_by_revision_ids(&[erp_core::ids::PurchaseOrderRevisionId::new(rev_id)], executor)
+            .await?;
+        let mut required_by_sales_line = std::collections::HashMap::new();
+        for line in &rev_lines {
+            if line.line_type == PurchaseLineType::ItemService
+                && let (Some(so_line_id), Some(qty)) = (&line.sales_order_line_id, line.quantity)
+                && qty.to_decimal().is_sign_positive()
+                && !qty.to_decimal().is_zero()
+            {
+                *required_by_sales_line.entry(so_line_id.to_string()).or_default() += qty.to_decimal();
+            }
+        }
+        if required_by_sales_line.is_empty() {
+            return Ok(());
+        }
+        let shipped_by_sales_line =
+            self.load_direct_shipped_by_sales_line(po_id.as_ref(), executor).await?;
+        let all_done = required_by_sales_line.iter().all(|(so_line_id, req_qty)| {
+            shipped_by_sales_line
+                .get(so_line_id)
+                .map(|q| q.to_decimal())
+                .unwrap_or_default()
+                >= *req_qty
+        });
+        let any_shipped = required_by_sales_line.keys().any(|so_line_id| {
+            shipped_by_sales_line
+                .get(so_line_id)
+                .is_some_and(|q| q.to_decimal().is_sign_positive() && !q.to_decimal().is_zero())
+        });
+        let progress = if all_done {
+            ProgressStatus::Completed
+        } else if any_shipped {
+            ProgressStatus::Partial
+        } else {
+            ProgressStatus::None
+        };
+        if po.fulfillment_progress != progress {
+            po.set_fulfillment_progress(progress, self.actor.id().to_string());
+            self.db.purchase_orders().update(&mut po, executor).await?;
+        }
+        Ok(())
+    }
+
+    async fn load_direct_shipped_by_sales_line(
+        &self,
+        po_id: &str,
+        executor: &mut dyn Executor,
+    ) -> Result<std::collections::HashMap<String, erp_core::money::Quantity>> {
+        let deliveries = self
+            .db
+            .fulfillment()
+            .list_acceptance_eligible_deliveries(&self.delivery.sales_order_id, executor)
+            .await?;
+        let direct_ids: Vec<DeliveryId> = deliveries
+            .into_iter()
+            .filter(|d| {
+                d.reship_return_case_id.is_none()
+                    && d.purchase_order_id.as_ref().map(AsRef::as_ref) == Some(po_id)
+            })
+            .map(|d| DeliveryId::new(d.base.id))
+            .collect();
+        let shipped_lines =
+            self.db.fulfillment().delivery_lines_by_delivery_ids(&direct_ids, executor).await?;
+        let mut shipped_by_sales_line: std::collections::HashMap<String, erp_core::money::Quantity> =
+            std::collections::HashMap::new();
+        for line in shipped_lines {
+            let key = line.sales_order_line_id.to_string();
+            let next = shipped_by_sales_line
+                .get(&key)
+                .map(|q| q.to_decimal())
+                .unwrap_or_default()
+                + line.quantity.to_decimal();
+            shipped_by_sales_line.insert(
+                key,
+                erp_core::money::Quantity::try_from(next).map_err(Error::Logic)?,
+            );
+        }
+        Ok(shipped_by_sales_line)
     }
 }
 

@@ -9,7 +9,7 @@ use erp_procurement::entity::purchase_order::{PurchaseOrder, ReturnSettlementDec
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_procurement::repository::purchase_source_update::find_open_for_purchase;
 use erp_read_models::purchase_center::direct_return::{DirectReturnPlan, direct_return_plan};
-use erp_returns::repository::direct_return::confirmed_direct_returns;
+use erp_returns::repository::direct_return::{confirmed_direct_returns, returned_warehouse_returns};
 use erp_sales::repository::SalesOrderExt;
 use erp_workflow::WorkItemExt;
 use erp_workflow::entity::work_item::{
@@ -38,7 +38,9 @@ pub async fn sync_return_finance(
     let Some(order) = db.purchase_orders().find_by_id(purchase_id, executor).await? else {
         return Ok(());
     };
-    if confirmed_direct_returns(db, purchase_id, executor).await?.is_empty() {
+    if confirmed_direct_returns(db, purchase_id, executor).await?.is_empty()
+        && returned_warehouse_returns(db, purchase_id, executor).await?.is_empty()
+    {
         return Ok(());
     }
 

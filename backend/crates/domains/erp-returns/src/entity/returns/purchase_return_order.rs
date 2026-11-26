@@ -249,6 +249,67 @@ impl PurchaseReturnOrder {
         self.stable.touch(updated_by);
         Ok(())
     }
+
+    /// 校验采购退货单可手动确认结案（仅限公司仓退供应商、已出库退货且乐观锁版本一致）。
+    pub fn ensure_completable(&self, expected_version: u64) -> Result<()> {
+        if self.return_mode == ReturnMode::DirectToSupplier {
+            return Err(Error::from("客户直退供应商单须待关联采购变更单生效后自动结案，不能手动确认完成"));
+        }
+        if self.stable.status().is_terminal() {
+            return Err(Error::from("已完成或作废的采购退货单不可重复结案"));
+        }
+        if self.stable.status() != PurchaseReturnStatus::Returned {
+            return Err(Error::from("采购退货单尚未完成退货出库或供应商收货确认，不能结案"));
+        }
+        if self.base.version != expected_version {
+            return Err(Error::from("采购退货单版本已变化，请刷新后重试"));
+        }
+        Ok(())
+    }
+
+    /// 校验采购退货单可作废（仅限公司仓退供应商、草稿或待执行且尚未退货出库、无直退凭据）。
+    pub fn ensure_voidable(&self, expected_version: u64) -> Result<()> {
+        if self.return_mode == ReturnMode::DirectToSupplier || self.direct_return.is_some() {
+            return Err(Error::from("客户直退供应商单不能手动作废"));
+        }
+        if self.stable.status().is_terminal() {
+            return Err(Error::from("已完成或作废的采购退货单不可作废"));
+        }
+        if !matches!(
+            self.stable.status(),
+            PurchaseReturnStatus::Draft | PurchaseReturnStatus::PendingExecution
+        ) {
+            return Err(Error::from("已退货出库的采购退货单不能作废"));
+        }
+        if self.base.version != expected_version {
+            return Err(Error::from("采购退货单版本已变化，请刷新后重试"));
+        }
+        Ok(())
+    }
+
+    /// 标记采购退货单已完成。
+    pub fn mark_completed(&mut self, updated_by: impl Into<String>) -> Result<()> {
+        if self.stable.status() != PurchaseReturnStatus::Returned {
+            return Err(Error::from("只有已退货状态的采购退货单可标记完成"));
+        }
+        self.stable.status = PurchaseReturnStatus::Completed;
+        self.stable.touch(updated_by);
+        Ok(())
+    }
+
+    /// 标记采购退货单已作废。
+    pub fn mark_voided(&mut self, updated_by: impl Into<String>) -> Result<()> {
+        if !matches!(
+            self.stable.status(),
+            PurchaseReturnStatus::Draft | PurchaseReturnStatus::PendingExecution
+        ) || self.direct_return.is_some()
+        {
+            return Err(Error::from("当前采购退货单状态不允许作废"));
+        }
+        self.stable.status = PurchaseReturnStatus::Voided;
+        self.stable.touch(updated_by);
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -337,5 +398,64 @@ mod tests {
         assert_eq!(PurchaseReturnStatus::Returned.label(), "已退货");
         assert!(PurchaseReturnStatus::Voided.is_terminal());
         assert!(!PurchaseReturnStatus::Draft.is_terminal());
+    }
+
+    #[test]
+    fn complete_and_void_guards_and_transitions_for_purchase_return_order() {
+        let mut order = PurchaseReturnOrder::new(PurchaseReturnOrderId::new("pro-1"), data(), "buyer").unwrap();
+        // Draft / PendingExecution 可作废但不可直接完结。
+        assert!(order.ensure_completable(order.base.version).is_err());
+        assert!(order.ensure_voidable(order.base.version).is_ok());
+        assert!(order.ensure_voidable(order.base.version + 1).is_err());
+
+        order
+            .update(
+                PurchaseReturnOrderUpdate {
+                    status: Some(PurchaseReturnStatus::PendingExecution),
+                    ..Default::default()
+                },
+                "buyer",
+            )
+            .unwrap();
+        assert!(order.ensure_voidable(order.base.version).is_ok());
+
+        let mut voided = order.clone();
+        voided.mark_voided("buyer").unwrap();
+        assert_eq!(voided.stable.status(), PurchaseReturnStatus::Voided);
+        assert!(voided.ensure_voidable(voided.base.version).is_err());
+
+        // Returned 不可作废，必须经 complete 完结。
+        order
+            .update(
+                PurchaseReturnOrderUpdate {
+                    status: Some(PurchaseReturnStatus::Returned),
+                    ..Default::default()
+                },
+                "warehouse",
+            )
+            .unwrap();
+        assert!(order.ensure_voidable(order.base.version).is_err());
+        assert!(order.ensure_completable(order.base.version).is_ok());
+        assert!(order.ensure_completable(order.base.version + 1).is_err());
+
+        order.mark_completed("buyer").unwrap();
+        assert_eq!(order.stable.status(), PurchaseReturnStatus::Completed);
+        assert!(order.ensure_completable(order.base.version).is_err());
+
+        // DirectToSupplier 模式禁止手动完结和作废（必须随采购改单自动结案）。
+        let mut direct = PurchaseReturnOrder::new(
+            PurchaseReturnOrderId::new("pro-direct"),
+            PurchaseReturnOrderData { return_mode: ReturnMode::DirectToSupplier, ..data() },
+            "buyer",
+        )
+        .unwrap();
+        assert!(direct.ensure_voidable(direct.base.version).is_err());
+        direct
+            .update(
+                PurchaseReturnOrderUpdate { status: Some(PurchaseReturnStatus::Returned), ..Default::default() },
+                "buyer",
+            )
+            .unwrap();
+        assert!(direct.ensure_completable(direct.base.version).is_err());
     }
 }

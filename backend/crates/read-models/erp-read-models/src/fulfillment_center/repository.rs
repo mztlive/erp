@@ -157,6 +157,8 @@ pub async fn load_customer_acceptance_progress(
         .await?;
 
     let exception_released_by_fact = load_exception_released_by_fact(db, sales_order_id, session).await?;
+    let post_acceptance_returned =
+        load_sales_return_quantity_by_fact(db, sales_order_id, true, session).await?;
     let lines = build_line_eligibilities(&EligibilityGroupSources {
         revision_lines: &revision_lines,
         goods_service_lines: &goods_service_lines,
@@ -169,8 +171,31 @@ pub async fn load_customer_acceptance_progress(
         service_allocations: &service_allocations,
         exception_released_by_fact: &exception_released_by_fact,
     })?;
-    let Some(progress) = AcceptanceProgress::derive(&lines) else {
+    let Some(mut progress) = AcceptanceProgress::derive(&lines) else {
         return Ok(None);
     };
+    if !post_acceptance_returned.is_empty() {
+        let mut all_fulfilled = true;
+        let mut any_effective = false;
+        for line in &lines {
+            let returned_for_line: rust_decimal::Decimal = line
+                .facts
+                .iter()
+                .filter_map(|fact| post_acceptance_returned.get(&fact.fulfillment_line_id))
+                .map(|q| q.to_decimal())
+                .sum();
+            let effective_accepted = (line.net_accepted_quantity.to_decimal() - returned_for_line)
+                .max(rust_decimal::Decimal::ZERO);
+            all_fulfilled &= effective_accepted >= line.required_quantity.to_decimal();
+            any_effective |= !effective_accepted.is_zero();
+        }
+        progress.progress = if all_fulfilled {
+            AcceptanceFulfillmentProgress::Completed
+        } else if any_effective {
+            AcceptanceFulfillmentProgress::PartiallyFulfilled
+        } else {
+            AcceptanceFulfillmentProgress::NotStarted
+        };
+    }
     Ok(Some(progress))
 }

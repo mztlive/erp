@@ -126,6 +126,23 @@ pub trait SalesReturnCaseRepositoryExt {
         sales_order_id: &SalesOrderId,
         executor: &mut dyn Executor,
     ) -> Result<Vec<SalesReturnCase>>;
+
+    /// 按退货处理单业务单号精确查询未删除的销售售后/履约异常处理单。
+    async fn find_by_return_no(
+        &self,
+        return_no: &str,
+        executor: &mut dyn Executor,
+    ) -> Result<Option<SalesReturnCase>>;
+
+    /// 按主键集合批量查询未删除的销售退货/异常处理单。
+    async fn find_by_ids(
+        &self,
+        ids: &[String],
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<SalesReturnCase>>;
+
+    /// 返回当前存在未完结（非 Completed / 非 Voided）销售退货或异常处理单的销售单主键列表（去重）。
+    async fn list_open_sales_order_ids(&self, executor: &mut dyn Executor) -> Result<Vec<String>>;
 }
 
 impl SalesReturnCaseRepositoryExt for Repository<'_, SalesReturnCase> {
@@ -162,6 +179,53 @@ impl SalesReturnCaseRepositoryExt for Repository<'_, SalesReturnCase> {
             executor,
         )
         .await
+    }
+
+    async fn find_by_return_no(
+        &self,
+        return_no: &str,
+        executor: &mut dyn Executor,
+    ) -> Result<Option<SalesReturnCase>> {
+        self.find_one_by_field("return_no", return_no, executor).await
+    }
+
+    async fn find_by_ids(
+        &self,
+        ids: &[String],
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<SalesReturnCase>> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.find_many(
+            doc! {
+                "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
+                "id": { "$in": ids },
+            },
+            executor,
+        )
+        .await
+    }
+
+    async fn list_open_sales_order_ids(&self, executor: &mut dyn Executor) -> Result<Vec<String>> {
+        let rows = self
+            .find_many(
+                doc! {
+                    "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
+                    "status": {
+                        "$nin": [
+                            SalesReturnCaseStatus::Completed.as_str(),
+                            SalesReturnCaseStatus::Voided.as_str(),
+                        ]
+                    },
+                },
+                executor,
+            )
+            .await?;
+        let mut ids: Vec<String> = rows.into_iter().map(|c| c.sales_order_id.to_string()).collect();
+        ids.sort();
+        ids.dedup();
+        Ok(ids)
     }
 }
 

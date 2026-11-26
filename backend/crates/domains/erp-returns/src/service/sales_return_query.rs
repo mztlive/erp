@@ -154,6 +154,9 @@ impl ReturnsService {
                 SalesReturnLineView {
                     id: line.base.id,
                     sales_order_line_id: line.sales_order_line_id.to_string(),
+                    product_name: None,
+                    specification: None,
+                    unit: None,
                     source_fulfillment_fact_type: line.source_fulfillment_fact_type,
                     source_fulfillment_line_id: line.source_fulfillment_line_id,
                     source_delivery_id: line.source_delivery_id,
@@ -172,6 +175,8 @@ impl ReturnsService {
             id: case.base.id,
             return_no: case.return_no,
             sales_order_id: case.sales_order_id.to_string(),
+            sales_order_no: None,
+            customer_name: None,
             acceptance_id: case.acceptance_id.map(|id| id.to_string()),
             case_type: case.case_type,
             resolution_mode: case.resolution_mode,

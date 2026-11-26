@@ -139,6 +139,8 @@ pub struct SalesOrderFilter {
     pub business_org_unit_ids: Option<Vec<String>>,
     /// 列表视图（互斥，构造期只允许一种）。
     pub view: SalesOrderListView,
+    /// 当 `view == ExceptionOnly` 时，除审批驳回外一并纳入的「存在进行中履约异常/售后退货单」销售单 ID 集合。
+    pub exception_sales_order_ids: Option<Vec<String>>,
     /// 页码（1 起）。
     pub page: u64,
     /// 单页条数。
@@ -170,6 +172,7 @@ impl Default for SalesOrderFilter {
             owner_user_ids: None,
             business_org_unit_ids: None,
             view: SalesOrderListView::All,
+            exception_sales_order_ids: None,
             page: 1,
             page_size: 20,
             sort_by: None,
@@ -304,7 +307,21 @@ impl QueryFilter for SalesOrderFilter {
                 );
             },
             SalesOrderListView::ExceptionOnly => {
-                filter.insert("review_status", ReviewStatus::Rejected.as_str());
+                if let Some(ids) = &self.exception_sales_order_ids
+                    && !ids.is_empty()
+                {
+                    Self::intersect(
+                        &mut filter,
+                        doc! {
+                            "$or": [
+                                { "review_status": ReviewStatus::Rejected.as_str() },
+                                { "id": { "$in": ids } },
+                            ]
+                        },
+                    );
+                } else {
+                    filter.insert("review_status", ReviewStatus::Rejected.as_str());
+                }
             },
         }
 
@@ -752,6 +769,7 @@ mod tests {
             created_to: Some(1_800_000_000),
             created_by: Some("user-1".to_string()),
             view: SalesOrderListView::All,
+            exception_sales_order_ids: None,
             page: 1,
             page_size: 20,
             sort_by: None,
@@ -802,6 +820,7 @@ mod tests {
             created_to: None,
             created_by: None,
             view: SalesOrderListView::All,
+            exception_sales_order_ids: None,
             page: 1,
             page_size: 20,
             sort_by: None,
@@ -837,6 +856,7 @@ mod tests {
             created_to: None,
             created_by: None,
             view: SalesOrderListView::All,
+            exception_sales_order_ids: None,
             page: 1,
             page_size: 20,
             sort_by: None,
@@ -892,6 +912,7 @@ mod keyword_regression_tests {
             created_to: None,
             created_by: None,
             view: SalesOrderListView::All,
+            exception_sales_order_ids: None,
             page: 1,
             page_size: 20,
             sort_by: None,
@@ -943,5 +964,39 @@ mod keyword_regression_tests {
                 .get_bool("$exists")
                 .unwrap()
         );
+    }
+
+    #[test]
+    fn exception_only_view_includes_open_return_case_sales_order_ids() {
+        let with_returns = SalesOrderFilter {
+            view: SalesOrderListView::ExceptionOnly,
+            exception_sales_order_ids: Some(vec!["so-ret-1".into(), "so-ret-2".into()]),
+            ..Default::default()
+        }
+        .to_doc();
+        let and_clauses = with_returns
+            .get_array("$and")
+            .expect("ExceptionOnly 含未完结售后单时必须通过 $and 交集挂载 $or");
+        let or_clauses = and_clauses[0]
+            .as_document()
+            .unwrap()
+            .get_array("$or")
+            .expect("ExceptionOnly $and 子句必须包含 $or");
+        assert_eq!(or_clauses.len(), 2);
+        assert_eq!(
+            or_clauses[0].as_document().unwrap().get_str("review_status").unwrap(),
+            ReviewStatus::Rejected.as_str()
+        );
+        let id_in = or_clauses[1].as_document().unwrap().get_document("id").unwrap().get_array("$in").unwrap();
+        assert_eq!(id_in.len(), 2);
+
+        let without_returns = SalesOrderFilter {
+            view: SalesOrderListView::ExceptionOnly,
+            exception_sales_order_ids: Some(Vec::new()),
+            ..Default::default()
+        }
+        .to_doc();
+        assert_eq!(without_returns.get_str("review_status").unwrap(), ReviewStatus::Rejected.as_str());
+        assert!(!without_returns.contains_key("$or"));
     }
 }

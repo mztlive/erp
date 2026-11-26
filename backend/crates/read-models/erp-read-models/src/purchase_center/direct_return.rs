@@ -1,6 +1,7 @@
 //! 来源销售已减量且已直发时的退回办理上下文。
 use std::collections::HashMap;
 
+use erp_core::ids::PurchaseReturnOrderId;
 use erp_core::money::{Amount, Quantity, line_amounts};
 use erp_finance::repository::PayableExt;
 use erp_finance::repository::prelude::*;
@@ -11,7 +12,11 @@ use erp_procurement::entity::purchase_order::{
 };
 use erp_procurement::repository::purchase_source_update::find_open_for_purchase;
 use erp_returns::entity::returns::{PurchaseReturnStatus, SupplierRefundStatus, SupplierSettlementMethod};
-use erp_returns::repository::direct_return::{confirmed_direct_returns, purchase_settlements};
+use erp_returns::repository::ReturnsExt;
+use erp_returns::repository::direct_return::{
+    confirmed_direct_returns, purchase_settlements, returned_warehouse_returns,
+};
+use erp_returns::repository::prelude::*;
 use erp_workflow::WorkItemExt;
 use erp_workflow::entity::work_item::WorkItemType;
 use erp_workflow::repository::work_item::WorkItemRepositoryExt;
@@ -145,7 +150,8 @@ pub async fn direct_return_plan(
         *shipped.entry(id).or_default() += qty.to_decimal();
     }
 
-    let returns = confirmed_direct_returns(db, &order.base.id, executor).await?;
+    let mut returns = confirmed_direct_returns(db, &order.base.id, executor).await?;
+    let warehouse_returns = returned_warehouse_returns(db, &order.base.id, executor).await?;
     let mut returned: HashMap<String, Decimal> = HashMap::new();
     for record in &returns {
         if let Some(evidence) = &record.direct_return {
@@ -153,6 +159,28 @@ pub async fn direct_return_plan(
                 *returned.entry(id.clone()).or_default() += qty.to_decimal();
             }
         }
+    }
+    if !warehouse_returns.is_empty() {
+        let all_po_lines = super::change_bounds::all_revision_lines(
+            db,
+            &erp_core::ids::PurchaseOrderId::new(&order.base.id),
+            executor,
+        )
+        .await?;
+        let sales_line_by_po_rev: HashMap<&str, String> = all_po_lines
+            .iter()
+            .filter_map(|line| {
+                line.sales_order_line_id.as_ref().map(|so_line| (line.base.id.as_str(), so_line.to_string()))
+            })
+            .collect();
+        let wh_ids: Vec<PurchaseReturnOrderId> =
+            warehouse_returns.iter().map(|r| PurchaseReturnOrderId::new(r.base.id.clone())).collect();
+        for wh_line in db.purchase_return_lines().find_lines_by_orders(&wh_ids, executor).await? {
+            if let Some(so_line_id) = sales_line_by_po_rev.get(wh_line.purchase_order_revision_line_id.as_ref()) {
+                *returned.entry(so_line_id.clone()).or_default() += wh_line.return_quantity.to_decimal();
+            }
+        }
+        returns.extend(warehouse_returns);
     }
 
     let mut lines = Vec::new();

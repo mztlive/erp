@@ -132,6 +132,20 @@ fn purchase_return_routes() -> Router<HttpState> {
                 &permissions::returns::PURCHASE_RETURN_PURCHASE_RETURN_ORDER_OUTBOUND,
             ),
         )
+        .route(
+            "/purchase-return-orders/{id}/complete",
+            permission_route(
+                post(returns::purchase_return::purchase_return_order_complete),
+                &permissions::returns::PURCHASE_RETURN_PURCHASE_RETURN_ORDER_COMPLETE,
+            ),
+        )
+        .route(
+            "/purchase-return-orders/{id}/void",
+            permission_route(
+                post(returns::purchase_return::purchase_return_order_void),
+                &permissions::returns::PURCHASE_RETURN_PURCHASE_RETURN_ORDER_VOID,
+            ),
+        )
 }
 
 // 为父路由挂载客户退款查询、创建与确认路由。

@@ -254,6 +254,9 @@ const REGISTERED_ACTIONS: &[AuditAction] = &[
     action("supplier_credit.use", "purchase_payment_request", "使用供应商留抵"),
     action("purchase_return_finance.sync", "purchase_order", "同步退货财务交接"),
     action("purchase_return_order.create", "purchase_return_order", "创建采购退货单"),
+    action("purchase_return_order.outbound", "purchase_return_order", "执行采购退货出库"),
+    action("purchase_return_order.complete", "purchase_return_order", "确认采购退货单完成"),
+    action("purchase_return_order.void", "purchase_return_order", "作废采购退货单"),
     action("receipt_reversal.cancel_approval", "receipt_reversal", "撤回审批收款冲正单"),
     action("receipt_reversal.create", "receipt_reversal", "创建收款冲正单"),
     action("receipt_reversal.post", "receipt_reversal", "过账收款冲正单"),
@@ -313,6 +316,10 @@ const REGISTERED_ACTIONS: &[AuditAction] = &[
     action("sales_order.submit", "sales_order_submission", "提交销售单"),
     action("sales_order.void", "sales_order", "作废销售单"),
     action("sales_return_case.create", "sales_return_case", "创建销售退货单"),
+    action("sales_return_case.reship", "sales_return_case", "执行履约异常补发或重做"),
+    action("sales_return_case.warehouse_inspect", "sales_return_case", "执行销售退货入仓验收"),
+    action("sales_return_case.complete", "sales_return_case", "确认销售退货或异常处理完成"),
+    action("sales_return_case.void", "sales_return_case", "作废销售退货或异常处理单"),
     action("sales_selection_booklet.set_access_password", "sales_selection_booklet", "维护选品册访问密码"),
     action("sales_selection_booklet.update_prices", "sales_selection_booklet", "调整选品册客户售价"),
     action("service_fulfillment.confirm", "service_fulfillment", "确认服务履约"),
@@ -725,5 +732,24 @@ mod tests {
             registered_action("service_fulfillment.confirm", "service_fulfillment").unwrap().label,
             "确认服务履约"
         );
+    }
+
+    #[test]
+    fn return_workflow_audit_actions_are_registered_with_expected_resources() {
+        for (code, resource) in [
+            ("sales_return_case.reship", "sales_return_case"),
+            ("sales_return_case.warehouse_inspect", "sales_return_case"),
+            ("sales_return_case.complete", "sales_return_case"),
+            ("sales_return_case.void", "sales_return_case"),
+            ("purchase_return_order.outbound", "purchase_return_order"),
+            ("purchase_return_order.complete", "purchase_return_order"),
+            ("purchase_return_order.void", "purchase_return_order"),
+        ] {
+            let log = finance_actor().resource_log(code, resource, "ret-1".into()).unwrap();
+            let prepared = crate::prepare_business_log(&log).unwrap();
+            assert_eq!(prepared.action, code);
+            assert_eq!(prepared.resource_type, resource);
+            assert!(registered_action(code, "wrong_resource").is_err());
+        }
     }
 }

@@ -3,12 +3,12 @@
 use application_core::{AuditActor, PageView};
 use axum::Extension;
 use axum::extract::{Path, State};
+use erp_read_models::returns_center::ReturnsReadService;
 use erp_returns::dto::{
     CompleteSalesReturnCaseRequest, CreateSalesReturnCaseRequest, ReshipSalesReturnCaseRequest,
     SalesReturnCaseListParams, SalesReturnCaseView, VoidSalesReturnCaseRequest,
     WarehouseInspectSalesReturnRequest,
 };
-use erp_returns::service::sales_return_query::SalesReturnQueryService;
 use erp_reverse_flow::reverse_flow::ReturnsProcess;
 
 use crate::http::errors::Result;
@@ -17,27 +17,27 @@ use crate::http::response::ApiResponse;
 use crate::http::state::HttpState;
 use crate::wiring::local_reverse_flow_ports;
 
-/// 按请求条件查询销售退货/拒收处理单列表。
+/// 按请求条件查询销售退货/拒收处理单列表（带销售单范围隔离及展示字段补齐）。
 pub async fn sales_return_case_list(
     State(state): State<HttpState>,
     Extension(actor): Extension<AuditActor>,
     Query(params): Query<SalesReturnCaseListParams>,
 ) -> Result<PageView<SalesReturnCaseView>> {
-    let page = SalesReturnQueryService::new(state.application().db(), state.application().authorization())
-        .sales_return_case_list(&actor, &params)
+    let page = ReturnsReadService::new(state.application().db(), state.application().authorization())
+        .sales_return_case_list(&params, &actor)
         .await?;
 
     Ok(ApiResponse::ok_with_data(page))
 }
 
-/// 查询销售退货/拒收处理单详情（处理单 + 明细行）。
+/// 查询销售退货/拒收处理单详情（处理单 + 明细行，带销售单范围隔离及展示字段补齐）。
 /// 返回完整处理单视图。
 pub async fn sales_return_case_detail(
     State(state): State<HttpState>,
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> Result<SalesReturnCaseView> {
-    let view = SalesReturnQueryService::new(state.application().db(), state.application().authorization())
+    let view = ReturnsReadService::new(state.application().db(), state.application().authorization())
         .sales_return_case_detail(&id, &actor)
         .await?;
 

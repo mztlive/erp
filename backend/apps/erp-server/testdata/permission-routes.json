@@ -6326,6 +6326,54 @@
   },
   {
     "method": "POST",
+    "path": "/sales-return-cases/{id}/reship",
+    "handler": "returns::sales_return::sales_return_case_reship",
+    "code": "sales_return_case:reship",
+    "group": "退货退款",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "description": "执行履约异常补发或重做",
+    "guards": [
+      "sales_return_case:reship"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/sales-return-cases/{id}/warehouse-inspect",
+    "handler": "returns::sales_return::sales_return_case_warehouse_inspect",
+    "code": "sales_return_case:inspect",
+    "group": "退货退款",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "description": "执行销售退货入仓验收",
+    "guards": [
+      "sales_return_case:inspect"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/sales-return-cases/{id}/complete",
+    "handler": "returns::sales_return::sales_return_case_complete",
+    "code": "sales_return_case:complete",
+    "group": "退货退款",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "description": "确认销售退货或异常处理完成",
+    "guards": [
+      "sales_return_case:complete"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/sales-return-cases/{id}/void",
+    "handler": "returns::sales_return::sales_return_case_void",
+    "code": "sales_return_case:void",
+    "group": "退货退款",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "description": "作废销售退货或异常处理单",
+    "guards": [
+      "sales_return_case:void"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/purchase-orders/{id}/return-finance/sync",
     "handler": "returns::purchase_return::purchase_return_finance_sync",
     "code": "purchase_return_order:create",
@@ -6340,6 +6388,18 @@
     "method": "POST",
     "path": "/purchase-orders/{id}/direct-returns",
     "handler": "returns::purchase_return::purchase_direct_return_confirm",
+    "code": "purchase_return_order:create",
+    "group": "退货退款",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "description": "建立采购退货单",
+    "guards": [
+      "purchase_return_order:create"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/purchase-direct-return-tasks/{id}/confirm",
+    "handler": "returns::purchase_return::sales_direct_return_confirm",
     "code": "purchase_return_order:create",
     "group": "退货退款",
     "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
@@ -6382,6 +6442,42 @@
     "description": "查询采购退货单详情",
     "guards": [
       "purchase_return_order:detail"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/purchase-return-orders/{id}/outbound",
+    "handler": "returns::purchase_return::purchase_return_order_outbound",
+    "code": "purchase_return_order:outbound",
+    "group": "退货退款",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "description": "执行采购退货出库",
+    "guards": [
+      "purchase_return_order:outbound"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/purchase-return-orders/{id}/complete",
+    "handler": "returns::purchase_return::purchase_return_order_complete",
+    "code": "purchase_return_order:complete",
+    "group": "退货退款",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "description": "确认采购退货单完成",
+    "guards": [
+      "purchase_return_order:complete"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/purchase-return-orders/{id}/void",
+    "handler": "returns::purchase_return::purchase_return_order_void",
+    "code": "purchase_return_order:void",
+    "group": "退货退款",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "description": "作废采购退货单",
+    "guards": [
+      "purchase_return_order:void"
     ]
   },
   {

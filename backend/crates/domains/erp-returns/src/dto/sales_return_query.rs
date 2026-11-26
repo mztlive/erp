@@ -23,6 +23,15 @@ pub struct SalesReturnLineView {
     pub id: String,
     /// 原销售明细。
     pub sales_order_line_id: String,
+    /// 商品名称（读取视图补齐，可选）。
+    #[serde(default)]
+    pub product_name: Option<String>,
+    /// 规格说明（读取视图补齐，可选）。
+    #[serde(default)]
+    pub specification: Option<String>,
+    /// 计量单位（读取视图补齐，可选）。
+    #[serde(default)]
+    pub unit: Option<String>,
     /// 来源履约事实类型（可选）。
     pub source_fulfillment_fact_type: Option<String>,
     /// 来源履约事实行主键（可选）。
@@ -54,6 +63,12 @@ pub struct SalesReturnCaseView {
     pub return_no: String,
     /// 原销售单。
     pub sales_order_id: String,
+    /// 原销售单号（读取视图补齐，可选）。
+    #[serde(default)]
+    pub sales_order_no: Option<String>,
+    /// 客户名称（读取视图补齐，可选）。
+    #[serde(default)]
+    pub customer_name: Option<String>,
     /// 验收依据。
     pub acceptance_id: Option<String>,
     /// 处理类型。
@@ -81,6 +96,10 @@ pub struct SalesReturnCaseView {
 /// 销售退货/拒收处理单列表查询参数。
 #[derive(Debug, Clone, Default, Serialize, Deserialize, Validate)]
 pub struct SalesReturnCaseListParams {
+    /// 跨页范围版本（可选）。
+    #[serde(default)]
+    #[validate(length(min = 1, max = 256, message = "无法继续查看销售退货处理单列表，请从第一页刷新后再翻页"))]
+    pub scope_version: Option<String>,
     /// 退货处理号模糊筛选。
     pub return_no: Option<String>,
     /// 原销售单筛选。

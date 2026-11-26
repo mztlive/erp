@@ -214,7 +214,6 @@ impl FinancePosition {
                 resource,
                 "customer_receipt"
                     | "supplier_payment"
-                    | "sales_return_case"
                     | "customer_refund"
                     | "supplier_refund"
                     | "receipt_reversal"

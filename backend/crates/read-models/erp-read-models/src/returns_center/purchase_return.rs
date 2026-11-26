@@ -184,6 +184,7 @@ impl ReturnsReadService {
                             .await?;
                         views.push(purchase_return_row_view(row, lines));
                     }
+                    enrich_purchase_return_order_views(&db, &mut views, executor).await?;
 
                     scope.validate(executor).await?;
                     Ok(PurchaseReturnListView {
@@ -361,7 +362,10 @@ fn purchase_return_row_view(
         id: row.id,
         purchase_return_no: row.purchase_return_no,
         purchase_order_id: row.purchase_order_id,
+        purchase_order_no: None,
+        supplier_name: None,
         sales_return_case_id: row.sales_return_case_id,
+        sales_return_no: None,
         return_mode: row.return_mode,
         status: row.stable.status(),
         version: row.version,
@@ -421,17 +425,74 @@ async fn purchase_return_order_with_lines(
 ) -> Result<PurchaseReturnOrderView> {
     let lines =
         db.purchase_return_lines().find_lines_by_orders(&[order.base.id.clone().into()], executor).await?;
-    Ok(PurchaseReturnOrderView {
+    let mut views = vec![PurchaseReturnOrderView {
         id: order.base.id.clone(),
         purchase_return_no: order.purchase_return_no,
         purchase_order_id: order.purchase_order_id.to_string(),
+        purchase_order_no: None,
+        supplier_name: None,
         sales_return_case_id: order.sales_return_case_id.map(|id| id.to_string()),
+        sales_return_no: None,
         return_mode: order.return_mode,
         status: order.stable.status(),
         version: order.base.version,
         created_at: order.base.created_at,
         lines: purchase_return_line_views(lines),
-    })
+    }];
+    enrich_purchase_return_order_views(db, &mut views, executor).await?;
+    Ok(views.pop().expect("单条采购退货视图必存在"))
+}
+
+/// 批量为采购退货单视图补齐采购单号、供应商名称与关联销售售后单号（零 N+1）。
+pub async fn enrich_purchase_return_order_views(
+    db: &Database,
+    views: &mut [PurchaseReturnOrderView],
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    use std::collections::{HashMap, HashSet};
+
+    use erp_procurement::repository::prelude::PurchaseOrderRepositoryExt;
+
+    if views.is_empty() {
+        return Ok(());
+    }
+    let po_ids: Vec<String> =
+        views.iter().map(|v| v.purchase_order_id.clone()).collect::<HashSet<_>>().into_iter().collect();
+    let pos = db.purchase_orders().find_by_ids(&po_ids, executor).await?;
+    let mut po_info: HashMap<String, (String, String)> = HashMap::with_capacity(pos.len());
+    let mut supplier_ids: Vec<erp_core::ids::SupplierAccountId> = Vec::with_capacity(pos.len());
+    for po in pos {
+        supplier_ids.push(po.supplier_id.clone());
+        po_info.insert(po.base.id, (po.purchase_no, po.supplier_id.to_string()));
+    }
+    supplier_ids.sort_by(|a, b| a.as_ref().cmp(b.as_ref()));
+    supplier_ids.dedup();
+    let supplier_names = crate::purchase_center::repository::supplier_names::current_legal_names_by_account_ids(
+        db,
+        &supplier_ids,
+        executor,
+    )
+    .await?;
+    let case_ids: Vec<String> =
+        views.iter().filter_map(|v| v.sales_return_case_id.clone()).collect::<HashSet<_>>().into_iter().collect();
+    let case_no_by_id: HashMap<String, String> = db
+        .sales_return_cases()
+        .find_by_ids(&case_ids, executor)
+        .await?
+        .into_iter()
+        .map(|case| (case.base.id, case.return_no))
+        .collect();
+
+    for view in views {
+        if let Some((po_no, supplier_id)) = po_info.get(&view.purchase_order_id) {
+            view.purchase_order_no = Some(po_no.clone());
+            view.supplier_name = supplier_names.get(supplier_id).cloned();
+        }
+        if let Some(case_id) = &view.sales_return_case_id {
+            view.sales_return_no = case_no_by_id.get(case_id).cloned();
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

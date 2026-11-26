@@ -81,8 +81,17 @@ pub struct PurchaseReturnOrderView {
     pub purchase_return_no: String,
     /// 原采购单。
     pub purchase_order_id: String,
+    /// 原采购单号（读取视图补齐，可选）。
+    #[serde(default)]
+    pub purchase_order_no: Option<String>,
+    /// 供应商名称（读取视图补齐，可选）。
+    #[serde(default)]
+    pub supplier_name: Option<String>,
     /// 客户侧依据。
     pub sales_return_case_id: Option<String>,
+    /// 关联销售退货/异常处理单号（读取视图补齐，可选）。
+    #[serde(default)]
+    pub sales_return_no: Option<String>,
     /// 退货模式。
     pub return_mode: ReturnMode,
     /// 退货单状态。

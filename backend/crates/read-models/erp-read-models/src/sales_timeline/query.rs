@@ -80,7 +80,26 @@ pub(super) fn href(document: &super::TimelineDocument) -> Option<String> {
     let path = match document.kind {
         SalesOrder | VoucherSalesOrder => format!("/sales/orders/{id}"),
         SalesChangeOrder => format!("/sales/orders/{}?section=versions", document.sales_order_id.as_deref()?),
+        SalesReturnCase => match document.sales_order_id.as_deref() {
+            Some(so_id) => format!("/sales/orders/{so_id}?section=returns"),
+            None => "/sales/returns".to_string(),
+        },
         PurchaseOrder => format!("/procurement/orders/{id}"),
+        PurchaseChangeOrder => format!(
+            "/procurement/orders/{}?section=changes&changeOrderId={id}",
+            document.purchase_order_id.as_deref()?
+        ),
+        PurchaseReturnOrder => format!(
+            "/procurement/orders/{}?section=returns",
+            document.purchase_order_id.as_deref()?
+        ),
+        PurchaseReceipt => format!(
+            "/procurement/orders/{}?section=fulfillment",
+            document.purchase_order_id.as_deref()?
+        ),
+        Delivery | ElectronicDelivery | ServiceFulfillment | CustomerAcceptance => {
+            format!("/sales/orders/{}?section=fulfillment", document.sales_order_id.as_deref()?)
+        },
         PurchasePaymentRequest => format!("/procurement/payment-requests/{id}"),
         SalesInvoiceRequest => format!("/finance/customer-accounts/invoice-requests?requestId={id}"),
         CustomerReceipt => customer_href(id, "receipt", "receipt"),

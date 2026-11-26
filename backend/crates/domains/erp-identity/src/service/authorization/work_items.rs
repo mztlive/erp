@@ -88,6 +88,34 @@ static TASK_REQUIREMENTS: &[TaskRequirements] = &[
         ],
     ),
     (
+        "SALES_RETURN_WAREHOUSE_INSPECTION",
+        "sales_order",
+        returns::SALES_RETURN_SALES_RETURN_CASE_DETAIL,
+        &[
+            returns::SALES_RETURN_SALES_RETURN_CASE_DETAIL,
+            returns::SALES_RETURN_SALES_RETURN_CASE_INSPECT,
+        ],
+    ),
+    (
+        "SALES_RETURN_RESHIP_EXECUTION",
+        "sales_order",
+        returns::SALES_RETURN_SALES_RETURN_CASE_DETAIL,
+        &[
+            returns::SALES_RETURN_SALES_RETURN_CASE_DETAIL,
+            returns::SALES_RETURN_SALES_RETURN_CASE_RESHIP,
+        ],
+    ),
+    (
+        "PURCHASE_RETURN_OUTBOUND",
+        "purchase_order",
+        purchase_order::DETAIL,
+        &[
+            purchase_order::DETAIL,
+            returns::PURCHASE_RETURN_PURCHASE_RETURN_ORDER_DETAIL,
+            returns::PURCHASE_RETURN_PURCHASE_RETURN_ORDER_OUTBOUND,
+        ],
+    ),
+    (
         "PURCHASE_RETURN_INVOICE",
         "purchase_order",
         purchase_order::DETAIL,

@@ -29,6 +29,44 @@ pub async fn confirmed_direct_returns(
         .await?)
 }
 
+/// 读取单张采购已完成仓库退货出库（已退货或已完成）的公司仓退供应商记录。
+pub async fn returned_warehouse_returns(
+    db: &Database,
+    purchase_id: &str,
+    executor: &mut dyn Executor,
+) -> Result<Vec<PurchaseReturnOrder>> {
+    Ok(db
+        .purchase_return_orders()
+        .find_many(
+            doc! {
+                "purchase_order_id": purchase_id,
+                "return_mode": "company_warehouse_to_supplier",
+                "status": { "$in": ["returned", "completed"] },
+            },
+            executor,
+        )
+        .await?)
+}
+
+/// 读取单张采购全部未作废的公司仓退供应商记录（含草稿/待执行/已退货/已完成），用于创建退货单上限校验。
+pub async fn active_warehouse_returns(
+    db: &Database,
+    purchase_id: &str,
+    executor: &mut dyn Executor,
+) -> Result<Vec<PurchaseReturnOrder>> {
+    Ok(db
+        .purchase_return_orders()
+        .find_many(
+            doc! {
+                "purchase_order_id": purchase_id,
+                "return_mode": "company_warehouse_to_supplier",
+                "status": { "$ne": "voided" },
+            },
+            executor,
+        )
+        .await?)
+}
+
 /// 按全局唯一退货号读取原提交，供同载荷重放核对。
 /// 原退货记录或空。
 /// `number` 为原命令派生的退货号；`executor` 为同一事务执行器。

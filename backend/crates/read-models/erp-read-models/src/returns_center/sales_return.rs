@@ -1,0 +1,415 @@
+//! 销售退货/履约异常处理单的跨域授权查询、展示字段补齐与仓储责任解析。
+use std::collections::{HashMap, HashSet};
+
+use application_core::{
+    AuditActor, PageView, SortDir, normalize_sort, normalized_text, page_or_default, page_size_or_default,
+};
+use erp_core::ids::{CustomerAccountId, SalesOrderId, SalesOrderRevisionId, SalesReturnCaseId};
+use erp_customer::CustomerExt;
+use erp_customer::repository::prelude::*;
+use erp_identity::AccessTarget;
+use erp_party::PartyExt;
+use erp_permissions::{returns, sales_order as sales_order_permissions};
+use erp_returns::dto::{SalesReturnCaseListParams, SalesReturnCaseView, SalesReturnLineView};
+use erp_returns::entity::returns::{ResolutionMode, ReturnRoute, SalesReturnCase, SalesReturnLine};
+use erp_returns::repository::ReturnsExt;
+use erp_returns::repository::prelude::*;
+use erp_returns::repository::returns::{SalesReturnCaseFilter, SalesReturnCaseRow};
+use erp_sales::repository::SalesOrderExt;
+use erp_sales::repository::prelude::*;
+use erp_warehouse::repository::prelude::*;
+use erp_warehouse::{WarehouseExt, WarehouseFulfillmentOperation};
+use mongodb::Database;
+use persistence_core::{Executor, Transactional};
+use validator::Validate;
+
+use super::ReturnsReadService;
+use super::repository::sales_return as repo;
+use crate::sales_center::access::SalesAccess;
+use crate::{Error, Result};
+
+const SALES_RETURN_SORT_FIELDS: &[&str] = &["discovered_at", "created_at"];
+
+impl ReturnsReadService {
+    /// 按当前账号的销售单范围（或仓储退换货职责范围）分页查询销售退货/履约异常处理单，
+    /// 并批量补齐销售单号、客户名称、商品名称、规格与计量单位。
+    pub async fn sales_return_case_list(
+        &self,
+        params: &SalesReturnCaseListParams,
+        actor: &AuditActor,
+    ) -> Result<PageView<SalesReturnCaseView>> {
+        let this = self.clone();
+        let params = params.clone();
+        let actor = actor.clone();
+        self.db
+            .client()
+            .clone()
+            .with_transaction(move |executor| {
+                Box::pin(async move { this.sales_return_case_list_snapshot(&params, &actor, executor).await })
+            })
+            .await
+    }
+
+    /// 按当前账号的销售单范围（或仓储退换货职责范围）读取销售退货/履约异常处理单详情，
+    /// 并补齐销售单号、客户名称与逐行商品信息。
+    pub async fn sales_return_case_detail(
+        &self,
+        id: &str,
+        actor: &AuditActor,
+    ) -> Result<SalesReturnCaseView> {
+        let this = self.clone();
+        let id = id.to_owned();
+        let actor = actor.clone();
+        self.db
+            .client()
+            .clone()
+            .with_transaction(move |executor| {
+                Box::pin(async move { this.sales_return_case_detail_snapshot(&id, &actor, executor).await })
+            })
+            .await
+    }
+
+    async fn sales_return_case_list_snapshot(
+        &self,
+        params: &SalesReturnCaseListParams,
+        actor: &AuditActor,
+        executor: &mut dyn Executor,
+    ) -> Result<PageView<SalesReturnCaseView>> {
+        self.authorization
+            .require(actor, &returns::SALES_RETURN_SALES_RETURN_CASE_LIST, AccessTarget::Operation, executor)
+            .await?;
+        params.validate()?;
+        let filter = build_sales_return_filter(params)?;
+        let (rows, total, context) = self.query_scoped_list_rows(&filter, actor, executor).await?;
+        let mut views = self.assemble_row_views(rows, executor).await?;
+        enrich_sales_return_case_views(&self.db, &mut views, executor).await?;
+        if let Some(context) = context {
+            context.validate(executor).await?;
+        }
+        Ok(PageView { items: views, total, page: filter.page, page_size: filter.page_size })
+    }
+
+    async fn query_scoped_list_rows(
+        &self,
+        filter: &SalesReturnCaseFilter,
+        actor: &AuditActor,
+        executor: &mut dyn Executor,
+    ) -> Result<(Vec<SalesReturnCaseRow>, i64, Option<crate::sales_center::access::SalesReadContext>)> {
+        let has_sales_list =
+            self.authorization.has_permission(actor, &sales_order_permissions::LIST, executor).await?;
+        if has_sales_list {
+            let access = SalesAccess::new(self.db.clone(), self.authorization.clone());
+            let (context, scope) = access.resolve(actor, &sales_order_permissions::LIST, executor).await?;
+            let page = repo::search_by_sales_scope(&self.db, filter, &scope, executor).await?;
+            return Ok((page.items, page.total, Some(context)));
+        }
+        if self.has_warehouse_return_duty(actor, executor).await? {
+            let page = repo::search_warehouse_actionable(&self.db, filter, executor).await?;
+            return Ok((page.items, page.total, None));
+        }
+        Ok((Vec::new(), 0, None))
+    }
+
+    async fn assemble_row_views(
+        &self,
+        rows: Vec<SalesReturnCaseRow>,
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<SalesReturnCaseView>> {
+        let case_ids: Vec<SalesReturnCaseId> =
+            rows.iter().map(|row| SalesReturnCaseId::new(row.id.clone())).collect();
+        let all_lines = self.db.sales_return_lines().find_lines_by_cases(&case_ids, executor).await?;
+        let mut lines_by_case: HashMap<String, Vec<SalesReturnLine>> = HashMap::new();
+        for line in all_lines {
+            lines_by_case.entry(line.sales_return_case_id.to_string()).or_default().push(line);
+        }
+        Ok(rows
+            .into_iter()
+            .map(|row| {
+                let lines = lines_by_case.remove(&row.id).unwrap_or_default();
+                sales_return_row_view(row, lines)
+            })
+            .collect())
+    }
+
+    async fn sales_return_case_detail_snapshot(
+        &self,
+        id: &str,
+        actor: &AuditActor,
+        executor: &mut dyn Executor,
+    ) -> Result<SalesReturnCaseView> {
+        self.authorization
+            .require(
+                actor,
+                &returns::SALES_RETURN_SALES_RETURN_CASE_DETAIL,
+                AccessTarget::Operation,
+                executor,
+            )
+            .await?;
+        let context = self.authorize_detail_scope(id, actor, executor).await?;
+        let case = self
+            .db
+            .sales_return_cases()
+            .find_by_id(id, executor)
+            .await?
+            .ok_or_else(|| Error::NotFound("销售退货处理单不存在或无权查看".into()))?;
+        if context.is_none() && !is_warehouse_actionable_case(&case) {
+            return Err(Error::NotFound("销售退货处理单不存在或无权查看".into()));
+        }
+        let lines = self
+            .db
+            .sales_return_lines()
+            .find_lines_by_cases(&[SalesReturnCaseId::new(case.base.id.clone())], executor)
+            .await?;
+        let mut views = vec![sales_return_entity_view(case, lines)];
+        enrich_sales_return_case_views(&self.db, &mut views, executor).await?;
+        if let Some(context) = context {
+            context.validate(executor).await?;
+        }
+        Ok(views.pop().expect("单条详情视图必存在"))
+    }
+
+    async fn authorize_detail_scope(
+        &self,
+        id: &str,
+        actor: &AuditActor,
+        executor: &mut dyn Executor,
+    ) -> Result<Option<crate::sales_center::access::SalesReadContext>> {
+        let has_sales_detail =
+            self.authorization.has_permission(actor, &sales_order_permissions::DETAIL, executor).await?;
+        if has_sales_detail {
+            let access = SalesAccess::new(self.db.clone(), self.authorization.clone());
+            let (context, scope) = access.resolve(actor, &sales_order_permissions::DETAIL, executor).await?;
+            if !repo::exists_in_sales_scope(&self.db, id, &scope, executor).await? {
+                return Err(Error::NotFound("销售退货处理单不存在或无权查看".into()));
+            }
+            return Ok(Some(context));
+        }
+        if self.has_warehouse_return_duty(actor, executor).await? {
+            return Ok(None);
+        }
+        Err(Error::NotFound("销售退货处理单不存在或无权查看".into()))
+    }
+
+    async fn has_warehouse_return_duty(
+        &self,
+        actor: &AuditActor,
+        executor: &mut dyn Executor,
+    ) -> Result<bool> {
+        let inspect = self
+            .authorization
+            .has_permission(actor, &returns::SALES_RETURN_SALES_RETURN_CASE_INSPECT, executor)
+            .await?;
+        if inspect {
+            return Ok(true);
+        }
+        Ok(self
+            .authorization
+            .has_permission(actor, &returns::SALES_RETURN_SALES_RETURN_CASE_RESHIP, executor)
+            .await?)
+    }
+}
+
+/// 批量为销售退货/异常处理单视图补齐销售单号、客户名称及逐行商品名称、规格与单位（零 N+1）。
+pub async fn enrich_sales_return_case_views(
+    db: &Database,
+    views: &mut [SalesReturnCaseView],
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    if views.is_empty() {
+        return Ok(());
+    }
+    let so_ids: Vec<SalesOrderId> = views
+        .iter()
+        .map(|view| view.sales_order_id.clone())
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .map(SalesOrderId::new)
+        .collect();
+    let orders = db.sales_orders().find_orders_by_ids(&so_ids, executor).await?;
+    let mut order_by_id: HashMap<String, (String, String)> = HashMap::with_capacity(orders.len());
+    let mut customer_ids: Vec<CustomerAccountId> = Vec::with_capacity(orders.len());
+    let mut revision_ids: Vec<SalesOrderRevisionId> = Vec::new();
+    for order in orders {
+        customer_ids.push(order.customer_id.clone());
+        if let Some(rev) = order.stable.current_revision_id.clone() {
+            revision_ids.push(SalesOrderRevisionId::new(rev));
+        }
+        order_by_id.insert(order.base.id, (order.order_no, order.customer_id.to_string()));
+    }
+    let customer_names = load_customer_names_direct(db, &customer_ids, executor).await?;
+    let line_meta = load_revision_line_meta(db, &revision_ids, executor).await?;
+    apply_enriched_fields(views, &order_by_id, &customer_names, &line_meta);
+    Ok(())
+}
+
+type LineMeta = (String, Option<String>, Option<String>);
+
+async fn load_revision_line_meta(
+    db: &Database,
+    revision_ids: &[SalesOrderRevisionId],
+    executor: &mut dyn Executor,
+) -> Result<HashMap<String, LineMeta>> {
+    let mut meta: HashMap<String, LineMeta> = HashMap::new();
+    for rev_id in revision_ids {
+        let rev_lines = db.sales_order_revision_lines().list_lines_by_revision(rev_id, executor).await?;
+        for rev_line in rev_lines {
+            meta.insert(
+                rev_line.sales_order_line_id.to_string(),
+                (rev_line.item_name_snapshot, rev_line.spec_snapshot, rev_line.unit_snapshot),
+            );
+        }
+    }
+    Ok(meta)
+}
+
+fn apply_enriched_fields(
+    views: &mut [SalesReturnCaseView],
+    order_by_id: &HashMap<String, (String, String)>,
+    customer_names: &HashMap<String, String>,
+    line_meta: &HashMap<String, LineMeta>,
+) {
+    for view in views {
+        if let Some((order_no, customer_id)) = order_by_id.get(&view.sales_order_id) {
+            view.sales_order_no = Some(order_no.clone());
+            view.customer_name = customer_names.get(customer_id).cloned();
+        }
+        for line in &mut view.lines {
+            if let Some((name, spec, unit)) = line_meta.get(&line.sales_order_line_id) {
+                line.product_name = Some(name.clone());
+                line.specification = spec.clone();
+                line.unit = unit.clone();
+            }
+        }
+    }
+}
+
+/// 解析仓库退货入仓验收 / 补发 / 采购退货出库任务的责任人（`owner_user_id`, `warehouse_id`）。
+pub async fn resolve_warehouse_handler(
+    db: &Database,
+    warehouse_id: Option<&str>,
+    inbound: bool,
+    executor: &mut dyn Executor,
+) -> Result<Option<(String, String)>> {
+    let op = if inbound {
+        WarehouseFulfillmentOperation::Receipt
+    } else {
+        WarehouseFulfillmentOperation::WarehouseShip
+    };
+    if let Some(wh_id) = warehouse_id.map(str::trim).filter(|id| !id.is_empty()) {
+        if let Some(wh) = db.warehouses().find_by_id(wh_id, executor).await?
+            && let Ok(handler) = wh.fulfillment_handler(op)
+        {
+            return Ok(Some((handler.to_string(), wh.base.id)));
+        }
+        return Ok(None);
+    }
+    for wh in db.warehouses().list_active(executor).await? {
+        if let Ok(handler) = wh.fulfillment_handler(op) {
+            return Ok(Some((handler.to_string(), wh.base.id)));
+        }
+    }
+    Ok(None)
+}
+
+async fn load_customer_names_direct(
+    db: &Database,
+    customer_ids: &[CustomerAccountId],
+    executor: &mut dyn Executor,
+) -> Result<HashMap<String, String>> {
+    if customer_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let unique: Vec<CustomerAccountId> = customer_ids.iter().cloned().collect::<HashSet<_>>().into_iter().collect();
+    let customers = db.customer_accounts().find_accounts_by_ids(&unique, executor).await?;
+    let party_ids: Vec<erp_core::ids::PartyId> = customers.iter().map(|c| c.party_id.clone()).collect();
+    let name_by_party = db.party().current_legal_names_by_party_ids(&party_ids, executor).await?;
+    Ok(customers
+        .into_iter()
+        .filter_map(|c| name_by_party.get(c.party_id.as_ref()).cloned().map(|name| (c.base.id, name)))
+        .collect())
+}
+
+fn is_warehouse_actionable_case(case: &SalesReturnCase) -> bool {
+    case.return_route == ReturnRoute::CompanyWarehouse || case.resolution_mode == ResolutionMode::Reship
+}
+
+fn build_sales_return_filter(params: &SalesReturnCaseListParams) -> Result<SalesReturnCaseFilter> {
+    let (sort_by, sort_dir) = normalize_sort(&params.sort_by, &params.sort_dir, SALES_RETURN_SORT_FIELDS)?;
+    Ok(SalesReturnCaseFilter {
+        return_no: normalized_text(params.return_no.as_deref()),
+        sales_order_id: params.sales_order_id.clone(),
+        status: params.status,
+        page: page_or_default(params.page),
+        page_size: page_size_or_default(params.page_size),
+        sort_by: Some(sort_by.to_string()),
+        sort_ascending: matches!(sort_dir, SortDir::Asc),
+    })
+}
+
+fn map_return_lines(lines: Vec<SalesReturnLine>) -> Vec<SalesReturnLineView> {
+    lines
+        .into_iter()
+        .map(|line| {
+            let remaining_reship_quantity = line.remaining_reship_quantity();
+            SalesReturnLineView {
+                id: line.base.id,
+                sales_order_line_id: line.sales_order_line_id.to_string(),
+                product_name: None,
+                specification: None,
+                unit: None,
+                source_fulfillment_fact_type: line.source_fulfillment_fact_type,
+                source_fulfillment_line_id: line.source_fulfillment_line_id,
+                source_delivery_id: line.source_delivery_id,
+                requested_quantity: line.requested_quantity,
+                received_quantity: line.received_quantity,
+                quality_result: line.quality_result.map(|r| r.as_str().to_string()),
+                restockable_quantity: line.restockable_quantity,
+                warehouse_id: line.warehouse_id.map(|id| id.to_string()),
+                reshipped_quantity: line.reshipped_quantity,
+                remaining_reship_quantity,
+            }
+        })
+        .collect()
+}
+
+fn sales_return_row_view(row: SalesReturnCaseRow, lines: Vec<SalesReturnLine>) -> SalesReturnCaseView {
+    SalesReturnCaseView {
+        id: row.id,
+        return_no: row.return_no,
+        sales_order_id: row.sales_order_id,
+        sales_order_no: None,
+        customer_name: None,
+        acceptance_id: row.acceptance_id,
+        case_type: row.case_type,
+        resolution_mode: row.resolution_mode,
+        reason: row.reason,
+        discovered_at: erp_core::common::time::Instant::from_unix_secs(row.discovered_at as i64),
+        return_route: row.return_route,
+        evidence_attachment_ids: row.evidence_attachment_ids,
+        status: row.stable.status(),
+        version: row.version,
+        created_at: row.created_at,
+        lines: map_return_lines(lines),
+    }
+}
+
+fn sales_return_entity_view(case: SalesReturnCase, lines: Vec<SalesReturnLine>) -> SalesReturnCaseView {
+    SalesReturnCaseView {
+        id: case.base.id,
+        return_no: case.return_no,
+        sales_order_id: case.sales_order_id.to_string(),
+        sales_order_no: None,
+        customer_name: None,
+        acceptance_id: case.acceptance_id.map(|id| id.to_string()),
+        case_type: case.case_type,
+        resolution_mode: case.resolution_mode,
+        reason: case.reason,
+        discovered_at: case.discovered_at,
+        return_route: case.return_route,
+        evidence_attachment_ids: case.evidence_attachment_ids.into_iter().map(|id| id.to_string()).collect(),
+        status: case.stable.status(),
+        version: case.base.version,
+        created_at: case.base.created_at,
+        lines: map_return_lines(lines),
+    }
+}

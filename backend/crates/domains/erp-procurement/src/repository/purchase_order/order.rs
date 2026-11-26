@@ -301,6 +301,9 @@ pub trait PurchaseOrderRepositoryExt {
     ///
     /// 沿用调用方传入的执行器。
     async fn has_unsettled_business_org(&self, org: &str, executor: &mut dyn Executor) -> Result<bool>;
+
+    /// 按主键集合批量查询未删除采购单。
+    async fn find_by_ids(&self, ids: &[String], executor: &mut dyn Executor) -> Result<Vec<PurchaseOrder>>;
 }
 
 impl PurchaseOrderRepositoryExt for persistence_core::Repository<'_, PurchaseOrder> {
@@ -367,6 +370,20 @@ impl PurchaseOrderRepositoryExt for persistence_core::Repository<'_, PurchaseOrd
     async fn has_unsettled_business_org(&self, org: &str, executor: &mut dyn Executor) -> Result<bool> {
         self.exists(
             mongodb::bson::doc! { "business_org_unit_id": org, "status": { "$nin": ["COMPLETED", "VOIDED"] } },
+            executor,
+        )
+        .await
+    }
+
+    async fn find_by_ids(&self, ids: &[String], executor: &mut dyn Executor) -> Result<Vec<PurchaseOrder>> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.find_many(
+            doc! {
+                "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
+                "id": { "$in": ids },
+            },
             executor,
         )
         .await

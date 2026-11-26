@@ -146,6 +146,9 @@ pub trait WarehouseRepositoryExt {
         filter: &WarehouseFilter,
         executor: &mut dyn Executor,
     ) -> Result<PageResult<WarehouseRow>>;
+
+    /// 列出全部处于启用状态（`Active`）且未软删除的仓库。
+    async fn list_active(&self, executor: &mut dyn Executor) -> Result<Vec<Warehouse>>;
 }
 
 impl WarehouseRepositoryExt for Repository<'_, Warehouse> {
@@ -162,6 +165,17 @@ impl WarehouseRepositoryExt for Repository<'_, Warehouse> {
             filter.skip(),
             filter.limit(),
             warehouse_projection(),
+            executor,
+        )
+        .await
+    }
+
+    async fn list_active(&self, executor: &mut dyn Executor) -> Result<Vec<Warehouse>> {
+        self.find_many(
+            doc! {
+                "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
+                "status": EnableStatus::Active.as_str(),
+            },
             executor,
         )
         .await

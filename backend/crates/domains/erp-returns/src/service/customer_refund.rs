@@ -79,7 +79,7 @@ impl ReturnsService {
             CustomerRefundId::new(next_id()),
             CustomerRefundData {
                 refund_no: return_command_no(CUSTOMER_REFUND_COMMAND_PREFIX, actor_id, &req.idempotency_key),
-                sales_return_case_id: None,
+                sales_return_case_id: req.sales_return_case_id.clone(),
                 customer_id,
                 original_receipt_id: Some(source_fact_id),
                 original_receivable_entry_id: None,
@@ -250,6 +250,7 @@ mod tests {
             amount: None,
             reason: "退款".into(),
             idempotency_key: " key-1 ".into(),
+            sales_return_case_id: None,
         };
 
         let refund = ReturnsService::prepare_committed_customer_refund(&request, &fact, "actor-1").unwrap();
@@ -272,6 +273,7 @@ mod tests {
             amount: Some(amount("0")),
             reason: "退款".into(),
             idempotency_key: "key-1".into(),
+            sales_return_case_id: None,
         };
         assert!(
             matches!(ReturnsService::prepare_committed_customer_refund(&request,&fact,"actor-1"),Err(Error::BusinessLogicError(message)) if message=="原回款未关联经营客户，不能退款")

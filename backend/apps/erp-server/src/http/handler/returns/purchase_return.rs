@@ -8,7 +8,8 @@ use erp_procurement::entity::purchase_order::ReturnSettlementDecision;
 use erp_read_models::returns_center::dto::{PurchaseReturnOrderListParams, PurchaseReturnOrderView};
 use erp_read_models::returns_center::{PurchaseReturnListView, ReturnsReadService};
 use erp_returns::dto::{
-    ConfirmSalesDirectReturnRequest, CreatePurchaseReturnOrderRequest, OutboundPurchaseReturnOrderRequest,
+    CompletePurchaseReturnOrderRequest, ConfirmSalesDirectReturnRequest, CreatePurchaseReturnOrderRequest,
+    OutboundPurchaseReturnOrderRequest, VoidPurchaseReturnOrderRequest,
 };
 use erp_returns::entity::returns::DirectReturnRequest;
 use erp_reverse_flow::reverse_flow::ReturnsProcess;
@@ -79,7 +80,7 @@ pub async fn purchase_return_order_create(
     Ok(ApiResponse::ok_with_data(view))
 }
 
-/// 仓储执行公司仓采购退货出库，扣减仓库可用库存并写入采购退货出库流水。
+/// 仓储执行公司仓采购退货出库，扣减仓库可用库存并写入采购退货出库流水、成本冲减及财务联动。
 pub async fn purchase_return_order_outbound(
     State(state): State<HttpState>,
     Extension(actor): Extension<AuditActor>,
@@ -88,9 +89,51 @@ pub async fn purchase_return_order_outbound(
 ) -> Result<PurchaseReturnOrderView> {
     let view = ReturnsProcess::new(
         state.application().db(),
-        local_reverse_flow_ports(state.application().db(), state.application().authorization()),
+        reverse_flow_ports(
+            state.application().db(),
+            state.application().rbac(),
+            state.application().authorization(),
+        ),
     )
     .outbound_purchase_return_order(&id, req, &actor)
+    .await?;
+
+    Ok(ApiResponse::ok_with_data(view))
+}
+
+/// 确认采购退货单结案。
+pub async fn purchase_return_order_complete(
+    State(state): State<HttpState>,
+    Extension(actor): Extension<AuditActor>,
+    Path(id): Path<String>,
+    Json(req): Json<CompletePurchaseReturnOrderRequest>,
+) -> Result<PurchaseReturnOrderView> {
+    let view = ReturnsProcess::new(
+        state.application().db(),
+        reverse_flow_ports(
+            state.application().db(),
+            state.application().rbac(),
+            state.application().authorization(),
+        ),
+    )
+    .complete_purchase_return_order(&id, req, &actor)
+    .await?;
+
+    Ok(ApiResponse::ok_with_data(view))
+}
+
+/// 作废尚未出库的采购退货单并关闭其待办任务。
+pub async fn purchase_return_order_void(
+    State(state): State<HttpState>,
+    Extension(actor): Extension<AuditActor>,
+    Path(id): Path<String>,
+    Json(req): Json<VoidPurchaseReturnOrderRequest>,
+) -> Result<PurchaseReturnOrderView> {
+    let view = ReturnsProcess::new(
+        state.application().db(),
+        local_reverse_flow_ports(state.application().db(), state.application().authorization()),
+    )
+    .void_purchase_return_order(&id, req, &actor)
     .await?;
 
     Ok(ApiResponse::ok_with_data(view))

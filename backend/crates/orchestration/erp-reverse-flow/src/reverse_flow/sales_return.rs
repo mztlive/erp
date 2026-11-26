@@ -200,7 +200,7 @@ async fn persist_created_sales_return_case(
                         executor,
                     )
                     .await?;
-                validate_sales_return_case_sources(&db, &case, &lines, &actor, executor).await?;
+                let order = validate_sales_return_case_sources(&db, &case, &lines, &actor, executor).await?;
 
                 let mut creation = MongoCreation {
                     db: &db,
@@ -212,9 +212,11 @@ async fn persist_created_sales_return_case(
                 };
                 persist_creation(&mut creation, executor).await?;
                 super::sales_return_direct::assign(&db, &case, &lines, executor).await?;
+                super::return_tasks::assign_sales_return_tasks(&db, &order, &case, &lines, executor).await?;
 
                 sync_sales_order_acceptance_after_return_change(
                     &db,
+                    &rbac,
                     &case.sales_order_id,
                     actor.id(),
                     false,
@@ -230,9 +232,16 @@ async fn persist_created_sales_return_case(
                         executor,
                     )
                     .await?;
-                Ok(ReturnsService::new(db.clone())
+                let mut view = ReturnsService::new(db.clone())
                     .load_sales_return_case_view(&case.base.id, executor)
-                    .await?)
+                    .await?;
+                erp_read_models::returns_center::enrich_sales_return_case_views(
+                    &db,
+                    std::slice::from_mut(&mut view),
+                    executor,
+                )
+                .await?;
+                Ok(view)
             })
         })
         .await
@@ -245,7 +254,7 @@ async fn validate_sales_return_case_sources(
     lines: &[SalesReturnLine],
     actor: &AuditActor,
     executor: &mut dyn Executor,
-) -> Result<()> {
+) -> Result<erp_sales::entity::sales_order::SalesOrder> {
     let mut order = db
         .sales_orders()
         .find_by_id(case.sales_order_id.as_ref(), executor)
@@ -276,6 +285,11 @@ async fn validate_sales_return_case_sources(
     {
         return Err(Error::ValidationError("已验收商品退货须选择退货 / 减量和实物退回路线".into()));
     }
+    if case.case_type == CaseType::Shortage && case.return_route != ReturnRoute::NoPhysicalReturn {
+        return Err(Error::ValidationError(
+            "短少未实际发出实物，不能选择退公司仓或直退供应商，请选择「不发生实物退回」".into(),
+        ));
+    }
     let already_requested =
         load_sales_return_quantity_by_fact(db, &case.sales_order_id, after_acceptance, executor).await?;
     let zero = Quantity::from_str("0").expect("字面量 0 必然合法");
@@ -287,6 +301,16 @@ async fn validate_sales_return_case_sources(
             .as_deref()
             .ok_or_else(|| Error::ValidationError("请选择实际发生拒收、短少或退货的原交付批次".into()))?;
         let fact_type = parse_fact_type(line.source_fulfillment_fact_type.as_deref())?;
+        if case.return_route == ReturnRoute::CompanyWarehouse
+            && matches!(
+                fact_type,
+                FulfillmentFactType::ElectronicDelivery | FulfillmentFactType::ServiceFulfillment
+            )
+        {
+            return Err(Error::ValidationError(
+                "电子交付或线下服务没有实物商品，不能选择「退公司仓」".into(),
+            ));
+        }
         match (case.case_type, fact_type) {
             (CaseType::Return | CaseType::Reject, FulfillmentFactType::Delivery)
             | (CaseType::ServiceFailed, FulfillmentFactType::ServiceFulfillment)
@@ -325,7 +349,7 @@ async fn validate_sales_return_case_sources(
             Quantity::try_from(in_request.to_decimal() + line.requested_quantity.to_decimal())?,
         );
     }
-    Ok(())
+    Ok(order)
 }
 
 fn validate_case_quantity(

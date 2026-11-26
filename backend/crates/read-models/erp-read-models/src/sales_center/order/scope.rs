@@ -116,8 +116,15 @@ impl SalesListRead for SalesOrderReadService {
 
         let org_ids = requested_business_org_units(&access, params, executor).await?;
         let search = self.keyword_search(params.q.as_deref(), executor).await?;
+        let exception_sales_order_ids = if params.exception_only {
+            use erp_returns::repository::ReturnsExt;
+            use erp_returns::repository::prelude::SalesReturnCaseRepositoryExt;
+            Some(self.db.sales_return_cases().list_open_sales_order_ids(executor).await?)
+        } else {
+            None
+        };
         let (page, versions) = SalesOrderService::new(self.db.clone())
-            .list_rows(params, search, &scope, org_ids, executor)
+            .list_rows(params, search, &scope, org_ids, exception_sales_order_ids, executor)
             .await?;
 
         let scope_version = list_scope_version(&context.scope_version, &versions);

@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 pub use crate::entity::work_item::WorkItemAllowedAction;
 use crate::entity::work_item::WorkItemType;
 
-pub const WORK_ITEM_TYPES: [WorkItemType; 18] = [
+pub const WORK_ITEM_TYPES: [WorkItemType; 21] = [
     WorkItemType::SalesInquiryProcessing,
     WorkItemType::DocumentApproval,
     WorkItemType::ApprovalRework,
@@ -11,6 +11,9 @@ pub const WORK_ITEM_TYPES: [WorkItemType; 18] = [
     WorkItemType::PurchaseSourceUpdate,
     WorkItemType::PurchasePaymentArrangement,
     WorkItemType::PurchaseDirectReturn,
+    WorkItemType::SalesReturnWarehouseInspection,
+    WorkItemType::SalesReturnReshipExecution,
+    WorkItemType::PurchaseReturnOutbound,
     WorkItemType::PurchaseReturnRefund,
     WorkItemType::PurchaseReturnInvoice,
     WorkItemType::FulfillmentOperation,
@@ -117,9 +120,11 @@ pub fn family_of(work_item_type: WorkItemType) -> WorkItemFamily {
         | WorkItemType::PurchaseSourceUpdate
         | WorkItemType::PurchasePaymentArrangement
         | WorkItemType::SupplierPortalReview => WorkItemFamily::Procurement,
-        WorkItemType::FulfillmentOperation | WorkItemType::CustomerAcceptanceRegistration => {
-            WorkItemFamily::Fulfillment
-        },
+        WorkItemType::FulfillmentOperation
+        | WorkItemType::CustomerAcceptanceRegistration
+        | WorkItemType::SalesReturnWarehouseInspection
+        | WorkItemType::SalesReturnReshipExecution
+        | WorkItemType::PurchaseReturnOutbound => WorkItemFamily::Fulfillment,
         WorkItemType::DocumentApproval
         | WorkItemType::ApprovalRework
         | WorkItemType::OwnershipMigrationSalesConfirmation => WorkItemFamily::Approval,

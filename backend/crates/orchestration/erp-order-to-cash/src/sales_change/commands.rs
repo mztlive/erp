@@ -11,6 +11,8 @@ use erp_audit::AuditActorLogs;
 use erp_audit::execution::persist_log;
 use erp_core::common::time::Instant;
 use erp_core::ids::BusinessDocumentId;
+use erp_finance::repository::ReceivableExt;
+use erp_finance::repository::prelude::*;
 use erp_identity::{AccessTarget, AuthorizationService};
 use erp_permissions::{sales_order, sales_review};
 use erp_read_models::sales_center::review::{SalesChangeOrderDetailView, SalesChangeReadService};
@@ -359,6 +361,26 @@ impl SalesChangeProcess {
             .prepare_submission(change_order, actor, executor)
             .await?;
         let submission = sales_write.submission();
+        // 提前核对应收已核销回款与已开票金额，避免多轮审批后在最终生效阶段才失败。
+        if let Some(account) = self
+            .db
+            .receivable_accounts()
+            .find_primary_by_sales_order(&sales_order.base.id.clone().into(), executor)
+            .await?
+        {
+            if submission.gross_amount < account.settled_total {
+                return Err(Error::BusinessLogicError(format!(
+                    "变更后含税总额（¥{}）低于已收款核销总额（¥{}），请先完成客户退款或回款冲正后再提交销售变更",
+                    submission.gross_amount, account.settled_total
+                )));
+            }
+            if submission.gross_amount < account.invoiced_total {
+                return Err(Error::BusinessLogicError(format!(
+                    "变更后含税总额（¥{}）低于已开票总额（¥{}），请先开具销项红字发票后再提交销售变更",
+                    submission.gross_amount, account.invoiced_total
+                )));
+            }
+        }
         let now = Instant::now();
         let snapshot = build_sales_change_snapshot(
             sales_write.change(),

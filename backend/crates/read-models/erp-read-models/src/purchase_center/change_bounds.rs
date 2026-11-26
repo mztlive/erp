@@ -3,9 +3,12 @@
 //! 净履约数量 = 跨版本累计合格入库 + 本采购供应商直发已发货 + 已确认且未失败的
 //! 电子交付和服务履约 − 已核实客户直退。可填上限由销售当前覆盖与本采购受影响原因确定。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use erp_core::ids::{PurchaseOrderId, PurchaseOrderRevisionId, SalesOrderId, SalesOrderLineId};
+use erp_core::ids::{
+    PurchaseOrderId, PurchaseOrderRevisionId, PurchaseReturnOrderId, SalesOrderId, SalesOrderLineId,
+    SalesReturnCaseId,
+};
 use erp_core::money::Quantity;
 use erp_fulfillment::entity::fulfillment::electronic_delivery::FulfillmentResult;
 use erp_fulfillment::repository::FulfillmentExt;
@@ -15,8 +18,10 @@ use erp_procurement::entity::purchase_order::{
 };
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_procurement::repository::prelude::*;
-use erp_returns::entity::returns::net_fulfilled;
-use erp_returns::repository::direct_return::confirmed_direct_returns;
+use erp_returns::entity::returns::{CaseType, ResolutionMode, ReturnRoute, net_fulfilled};
+use erp_returns::repository::ReturnsExt;
+use erp_returns::repository::direct_return::{confirmed_direct_returns, returned_warehouse_returns};
+use erp_returns::repository::prelude::*;
 use erp_sales::repository::SalesOrderExt;
 use mongodb::Database;
 use persistence_core::Executor;
@@ -101,36 +106,113 @@ pub async fn load_purchase_fulfilled_quantities(
 
     let stable_ids = stable_line_ids(&all_lines);
     rows.extend(shipped_rows(db, order, executor).await?);
-    rows.extend(
-        db.fulfillment()
-            .list_confirmed_electronic_deliveries(&stable_ids, executor)
-            .await?
-            .into_iter()
-            .filter(|row| row.purchase_order_id == order_id && row.result != FulfillmentResult::Failure)
-            .map(|row| (row.sales_order_line_id.to_string(), row.quantity)),
-    );
-    rows.extend(
-        db.fulfillment()
-            .list_confirmed_service_fulfillments(&stable_ids, executor)
-            .await?
-            .into_iter()
-            .filter(|row| row.purchase_order_id == order_id && row.result != FulfillmentResult::Failure)
-            .map(|row| (row.sales_order_line_id.to_string(), row.quantity)),
-    );
+    let electronic_records = db
+        .fulfillment()
+        .list_confirmed_electronic_deliveries(&stable_ids, executor)
+        .await?
+        .into_iter()
+        .filter(|row| {
+            row.purchase_order_id == order_id
+                && row.result != FulfillmentResult::Failure
+                && row.fact.reason_code.as_deref() != Some("RESHIP")
+        })
+        .collect::<Vec<_>>();
+    rows.extend(electronic_records.iter().map(|row| (row.sales_order_line_id.to_string(), row.quantity)));
+    let service_records = db
+        .fulfillment()
+        .list_confirmed_service_fulfillments(&stable_ids, executor)
+        .await?
+        .into_iter()
+        .filter(|row| {
+            row.purchase_order_id == order_id
+                && row.result != FulfillmentResult::Failure
+                && row.fact.reason_code.as_deref() != Some("RESHIP")
+        })
+        .collect::<Vec<_>>();
+    rows.extend(service_records.iter().map(|row| (row.sales_order_line_id.to_string(), row.quantity)));
 
     let mut totals = sum_by_line(rows)?;
+    // 1) 扣除已核实客户直退供应商数量
     for returned in confirmed_direct_returns(db, &order.base.id, executor).await? {
         if let Some(evidence) = returned.direct_return {
             for (line, quantity) in evidence.returned_lines {
-                let gross = totals
-                    .get(&line)
-                    .copied()
-                    .unwrap_or(Quantity::try_from(Decimal::ZERO).map_err(Error::Logic)?);
-                totals.insert(line, net_fulfilled(gross, quantity).map_err(Error::Logic)?);
+                deduct_net_fulfilled(&mut totals, &line, quantity)?;
+            }
+        }
+    }
+    // 2) 扣除已完成公司仓退供应商出库的采购退货数量
+    let warehouse_returns = returned_warehouse_returns(db, &order.base.id, executor).await?;
+    if !warehouse_returns.is_empty() {
+        let sales_line_by_po_rev: HashMap<&str, String> = all_lines
+            .iter()
+            .filter_map(|line| {
+                line.sales_order_line_id.as_ref().map(|so_line| (line.base.id.as_str(), so_line.to_string()))
+            })
+            .collect();
+        let wh_return_ids: Vec<PurchaseReturnOrderId> =
+            warehouse_returns.into_iter().map(|row| PurchaseReturnOrderId::new(row.base.id)).collect();
+        let wh_return_lines =
+            db.purchase_return_lines().find_lines_by_orders(&wh_return_ids, executor).await?;
+        for return_line in wh_return_lines {
+            if let Some(so_line_id) = sales_line_by_po_rev.get(return_line.purchase_order_revision_line_id.as_ref()) {
+                deduct_net_fulfilled(&mut totals, so_line_id, return_line.return_quantity)?;
+            }
+        }
+    }
+    // 3) 扣除与本采购单关联的「短少 + 退货减量 + 无实物退回」确认短发数量，使采购改单减量不被原发货量锁死
+    let shortage_cases: Vec<SalesReturnCaseId> = db
+        .sales_return_cases()
+        .find_active_by_sales_order(&order.sales_order_id, executor)
+        .await?
+        .into_iter()
+        .filter(|case| {
+            case.case_type == CaseType::Shortage
+                && case.resolution_mode == ResolutionMode::ReturnRefund
+                && case.return_route == ReturnRoute::NoPhysicalReturn
+        })
+        .map(|case| SalesReturnCaseId::new(case.base.id))
+        .collect();
+    if !shortage_cases.is_empty() {
+        let direct_delivery_ids: HashSet<String> = db
+            .fulfillment()
+            .list_acceptance_eligible_deliveries(&SalesOrderId::new(order.sales_order_id.as_ref()), executor)
+            .await?
+            .into_iter()
+            .filter(|row| {
+                row.reship_return_case_id.is_none()
+                    && row.purchase_order_id.as_ref().map(AsRef::as_ref) == Some(order.base.id.as_str())
+            })
+            .map(|row| row.base.id)
+            .collect();
+        let electronic_ids: HashSet<&str> =
+            electronic_records.iter().map(|row| row.base.id.as_str()).collect();
+        let service_ids: HashSet<&str> = service_records.iter().map(|row| row.base.id.as_str()).collect();
+        let shortage_lines = db.sales_return_lines().find_lines_by_cases(&shortage_cases, executor).await?;
+        for line in shortage_lines {
+            let belongs_to_order = match line.source_fulfillment_fact_type.as_deref() {
+                Some("ELECTRONIC_DELIVERY") => {
+                    line.source_fulfillment_line_id.as_deref().is_some_and(|id| electronic_ids.contains(id))
+                },
+                Some("SERVICE_FULFILLMENT") => {
+                    line.source_fulfillment_line_id.as_deref().is_some_and(|id| service_ids.contains(id))
+                },
+                _ => line.source_delivery_id.as_deref().is_some_and(|id| direct_delivery_ids.contains(id)),
+            };
+            if belongs_to_order {
+                deduct_net_fulfilled(&mut totals, line.sales_order_line_id.as_ref(), line.requested_quantity)?;
             }
         }
     }
     Ok(totals)
+}
+
+fn deduct_net_fulfilled(totals: &mut HashMap<String, Quantity>, line: &str, quantity: Quantity) -> Result<()> {
+    let gross = totals
+        .get(line)
+        .copied()
+        .unwrap_or(Quantity::try_from(Decimal::ZERO).map_err(Error::Logic)?);
+    totals.insert(line.to_string(), net_fulfilled(gross, quantity).map_err(Error::Logic)?);
+    Ok(())
 }
 
 // 处理采购变更数量边界的版本事实时，本采购全部版本的版本行，供已授权的改单和详情数量跨版本归集。
@@ -163,7 +245,10 @@ pub async fn shipped_rows(
         .list_acceptance_eligible_deliveries(&SalesOrderId::new(order.sales_order_id.as_ref()), executor)
         .await?
         .into_iter()
-        .filter(|row| row.purchase_order_id.as_ref().map(AsRef::as_ref) == Some(order.base.id.as_str()))
+        .filter(|row| {
+            row.reship_return_case_id.is_none()
+                && row.purchase_order_id.as_ref().map(AsRef::as_ref) == Some(order.base.id.as_str())
+        })
         .map(|row| row.base.id.into())
         .collect::<Vec<_>>();
     if deliveries.is_empty() {

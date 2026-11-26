@@ -5888,6 +5888,38 @@
     },
     {
       "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/purchase_return.rs",
+      "function": "complete_purchase_return_order",
+      "policy": "Audited",
+      "stage": "Transaction",
+      "boundaries": [
+        ".resource_log",
+        "persist_log"
+      ],
+      "call_counts": {
+        ".resource_log": 1,
+        "persist_log": 1
+      },
+      "location_count": 1,
+      "reason": "用例 complete_purchase_return_order 在单事务内构造并持久化 purchase_return_order.complete 审计事件，与业务状态变更共用同一 Executor。"
+    },
+    {
+      "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/purchase_return.rs",
+      "function": "outbound_purchase_return_order",
+      "policy": "Audited",
+      "stage": "Transaction",
+      "boundaries": [
+        ".resource_log",
+        "persist_log"
+      ],
+      "call_counts": {
+        ".resource_log": 1,
+        "persist_log": 1
+      },
+      "location_count": 1,
+      "reason": "用例 outbound_purchase_return_order 在单事务内构造并持久化 purchase_return_order.outbound 审计事件，与出库库存、成本冲减及状态变更共用同一 Executor。"
+    },
+    {
+      "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/purchase_return.rs",
       "function": "persist_created_purchase_return_order",
       "policy": "Audited",
       "stage": "Transaction",
@@ -5899,6 +5931,22 @@
       },
       "location_count": 1,
       "reason": "用例 persist_created_purchase_return_order 在自身事务或已声明 run_audited 边界通过 .resource_log 构造/委托审计；事务内业务和审计沿原 Executor 执行，原命令重放由拥有领域控制，不在此登记推断真实回滚或并发结果。"
+    },
+    {
+      "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/purchase_return.rs",
+      "function": "void_purchase_return_order",
+      "policy": "Audited",
+      "stage": "Transaction",
+      "boundaries": [
+        ".resource_log",
+        "persist_log"
+      ],
+      "call_counts": {
+        ".resource_log": 1,
+        "persist_log": 1
+      },
+      "location_count": 1,
+      "reason": "用例 void_purchase_return_order 在单事务内构造并持久化 purchase_return_order.void 审计事件，与业务作废及待办关闭共用同一 Executor。"
     },
     {
       "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/receipt_reversal.rs",
@@ -5973,6 +6021,86 @@
       },
       "location_count": 1,
       "reason": "用例 persist_created_sales_return_case 在自身事务或已声明 run_audited 边界通过 .resource_log 构造/委托审计；事务内业务和审计沿原 Executor 执行，原命令重放由拥有领域控制，不在此登记推断真实回滚或并发结果。"
+    },
+    {
+      "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/sales_return_direct.rs",
+      "function": "confirm",
+      "policy": "Audited",
+      "stage": "Transaction",
+      "boundaries": [
+        ".resource_log",
+        "persist_log"
+      ],
+      "call_counts": {
+        ".resource_log": 1,
+        "persist_log": 1
+      },
+      "location_count": 1,
+      "reason": "用例 confirm 在单事务内构造并持久化 purchase_return_order.direct_return_confirm 审计事件，与直退单创建、成本冲减及财务同步共用同一 Executor。"
+    },
+    {
+      "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/sales_return_execution.rs",
+      "function": "complete_sales_return_case",
+      "policy": "Audited",
+      "stage": "Transaction",
+      "boundaries": [
+        ".resource_log",
+        "persist_log"
+      ],
+      "call_counts": {
+        ".resource_log": 1,
+        "persist_log": 1
+      },
+      "location_count": 1,
+      "reason": "用例 complete_sales_return_case 在单事务内构造并持久化 sales_return_case.complete 审计事件，与结案状态更新共用同一 Executor。"
+    },
+    {
+      "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/sales_return_execution.rs",
+      "function": "reship_sales_return_case",
+      "policy": "Audited",
+      "stage": "Transaction",
+      "boundaries": [
+        ".resource_log",
+        "persist_log"
+      ],
+      "call_counts": {
+        ".resource_log": 1,
+        "persist_log": 1
+      },
+      "location_count": 1,
+      "reason": "用例 reship_sales_return_case 在单事务内构造并持久化 sales_return_case.reship 审计事件，与补发单据、库存扣减、成本记账及幂等回执共用同一 Executor。"
+    },
+    {
+      "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/sales_return_execution.rs",
+      "function": "void_sales_return_case",
+      "policy": "Audited",
+      "stage": "Transaction",
+      "boundaries": [
+        ".resource_log",
+        "persist_log"
+      ],
+      "call_counts": {
+        ".resource_log": 1,
+        "persist_log": 1
+      },
+      "location_count": 1,
+      "reason": "用例 void_sales_return_case 在单事务内构造并持久化 sales_return_case.void 审计事件，与处理单作废、待办关闭及验收资格恢复共用同一 Executor。"
+    },
+    {
+      "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/sales_return_execution.rs",
+      "function": "warehouse_inspect_sales_return_case",
+      "policy": "Audited",
+      "stage": "Transaction",
+      "boundaries": [
+        ".resource_log",
+        "persist_log"
+      ],
+      "call_counts": {
+        ".resource_log": 1,
+        "persist_log": 1
+      },
+      "location_count": 1,
+      "reason": "用例 warehouse_inspect_sales_return_case 在单事务内构造并持久化 sales_return_case.warehouse_inspect 审计事件，与退货入仓、库存回增、成本冲减及状态流转共用同一 Executor。"
     },
     {
       "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/start_approval/customer_refund.rs",

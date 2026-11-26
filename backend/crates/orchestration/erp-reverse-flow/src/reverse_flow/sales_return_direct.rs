@@ -7,7 +7,8 @@ use erp_audit::AuditActorLogs;
 use erp_audit::execution::persist_log;
 use erp_core::common::time::Instant;
 use erp_core::ids::{PurchaseReturnLineId, PurchaseReturnOrderId, SalesReturnCaseId, WorkItemId};
-use erp_core::money::Quantity;
+use erp_core::money::{Quantity, Rate};
+use erp_finance::entity::cost::CostStage;
 use erp_fulfillment::entity::fulfillment::{DeliveryType, FulfillmentFactType};
 use erp_fulfillment::repository::FulfillmentExt;
 use erp_identity::AccessTarget;
@@ -22,6 +23,7 @@ use erp_returns::entity::returns::{
     DirectReturnEvidence, DirectReturnLine, DirectReturnRequest, PurchaseReturnLine, PurchaseReturnLineData,
     PurchaseReturnOrder, PurchaseReturnOrderData, PurchaseReturnStatus, ResolutionMode, ReturnMode,
     ReturnRoute, SalesReturnCase, SalesReturnCaseStatus, SalesReturnCaseUpdate, SalesReturnLine,
+    SalesReturnLineUpdate,
 };
 use erp_returns::repository::ReturnsExt;
 use erp_returns::repository::direct_return::{confirmed_direct_returns, direct_return_command};
@@ -200,7 +202,7 @@ async fn confirm(
                 && case.base.version.to_string() == task.subject_version
         })
         .ok_or_else(|| Error::ConflictError("原售后处理单已变更，请刷新后核对".into()))?;
-    let lines = db.sales_return_lines().find_lines_by_cases(std::slice::from_ref(&case_id), executor).await?;
+    let mut lines = db.sales_return_lines().find_lines_by_cases(std::slice::from_ref(&case_id), executor).await?;
     if source_purchase_id(db, &case, &lines, executor).await? != purchase_id {
         return Err(Error::ConflictError("售后处理单与原采购单不匹配".into()));
     }
@@ -247,17 +249,43 @@ async fn confirm(
         actor.id(),
     )?;
     order.stable.status = PurchaseReturnStatus::Returned;
+    let now = Instant::now();
     for line in &request.lines {
-        let line = PurchaseReturnLine::new(
+        let po_line_id = line.purchase_line_id.clone();
+        let return_line = PurchaseReturnLine::new(
             PurchaseReturnLineId::new(next_id()),
             PurchaseReturnLineData {
                 purchase_return_order_id: order.base.id.clone().into(),
-                purchase_order_revision_line_id: line.purchase_line_id.clone().into(),
+                purchase_order_revision_line_id: po_line_id.clone().into(),
                 return_quantity: line.quantity,
                 warehouse_id: None,
             },
         )?;
-        db.purchase_return_lines().create(&line, executor).await?;
+        db.purchase_return_lines().create(&return_line, executor).await?;
+        if let Some(po_rev_line) = db.purchase_order_revision_lines().find_by_id(&po_line_id, executor).await?
+            && let Some(unit_cost) = po_rev_line.unit_cost_gross
+        {
+            let rate = po_rev_line
+                .input_tax_rate
+                .unwrap_or_else(|| Rate::from_str("0").expect("零税率合法"));
+            super::return_cost::record_return_or_reship_cost(
+                db,
+                CostStage::Reduction,
+                Some(purchase.supplier_id.clone()),
+                &case.sales_order_id,
+                po_rev_line.sales_order_line_id.as_ref(),
+                unit_cost,
+                line.quantity,
+                rate,
+                now,
+                "sales_return_direct",
+                &order.base.id,
+                &return_line.base.id,
+                Some(format!("客户直退供应商成本冲减（{}）", case.return_no)),
+                executor,
+            )
+            .await?;
+        }
     }
     order.direct_return = Some(DirectReturnEvidence {
         request,
@@ -267,12 +295,23 @@ async fn confirm(
     register_created_purchase_return_document(db, rbac, &order, actor, executor).await?;
     db.purchase_return_orders().create(&order, executor).await?;
 
+    // 同步在销售退货明细回写供应商实收数量，保持明细数量视图一致。
+    for sline in &mut lines {
+        if sline.received_quantity.is_none() {
+            sline.update(SalesReturnLineUpdate {
+                received_quantity: Some(sline.requested_quantity),
+                ..Default::default()
+            })?;
+            db.sales_return_lines().update(sline, executor).await?;
+        }
+    }
+
     case.update(
         SalesReturnCaseUpdate { status: Some(SalesReturnCaseStatus::PendingFinance), ..Default::default() },
         actor.id(),
     )?;
     db.sales_return_cases().update(&mut case, executor).await?;
-    task.complete_by_domain_command(actor.id(), Instant::now())?;
+    task.complete_by_domain_command(actor.id(), now)?;
     db.work_items().update(&mut task, executor).await?;
 
     sync_return_finance(db, rbac.finance_responsibility.as_ref(), &purchase_id, executor).await?;
@@ -342,42 +381,95 @@ async fn receipt_lines(
     executor: &mut dyn Executor,
 ) -> Result<ReceiptLines> {
     let revision = purchase.revision_id_for_change()?;
-    let purchase_lines =
+    let mut purchase_lines =
         db.purchase_order_revision_lines().find_lines_by_revision_ids(&[revision], executor).await?;
+    purchase_lines.sort_by(|a, b| (a.line_no, &a.base.id).cmp(&(b.line_no, &b.base.id)));
     let zero = Quantity::from_str("0")?.to_decimal();
     let mut available = HashMap::new();
     for (line, quantity) in shipped_rows(db, purchase, executor).await? {
         *available.entry(line).or_insert(zero) += quantity.to_decimal();
     }
+    let mut already_returned_by_po_line = HashMap::new();
     for order in confirmed_direct_returns(db, &purchase.base.id, executor).await? {
         if let Some(evidence) = order.direct_return {
             for (line, quantity) in evidence.returned_lines {
                 *available.entry(line).or_insert(zero) -= quantity.to_decimal();
             }
+            for line in evidence.request.lines {
+                *already_returned_by_po_line.entry(line.purchase_line_id).or_insert(zero) +=
+                    line.quantity.to_decimal();
+            }
         }
-    }
-    let mut quantities = BTreeMap::new();
-    for line in lines {
-        *quantities.entry(line.sales_order_line_id.to_string()).or_insert(zero) +=
-            line.requested_quantity.to_decimal();
     }
 
-    let mut returned = Vec::with_capacity(quantities.len());
-    let mut items = Vec::with_capacity(quantities.len());
-    for (sales_line, total) in quantities {
-        if total > available.get(&sales_line).copied().unwrap_or_default() {
+    // 优先通过发货行的 `purchase_line_sales_allocation_id` 精确定位拆行采购明细；无精确分配时按销售行汇总并确定性分配到候选采购行。
+    let mut direct_po_allocations = BTreeMap::new();
+    let mut unallocated_by_sales_line = BTreeMap::new();
+    let mut total_by_sales_line = BTreeMap::new();
+    let po_line_ids: std::collections::HashSet<&str> =
+        purchase_lines.iter().map(|line| line.base.id.as_str()).collect();
+    for line in lines {
+        let sales_line = line.sales_order_line_id.to_string();
+        let qty = line.requested_quantity.to_decimal();
+        *total_by_sales_line.entry(sales_line.clone()).or_insert(zero) += qty;
+
+        let mut matched_po_line: Option<String> = None;
+        if let Some(fact_id) = line.source_fulfillment_line_id.as_deref()
+            && let Some(dline) = db.delivery_lines().find_by_id(fact_id, executor).await?
+            && let Some(alloc_id) = dline.purchase_line_sales_allocation_id.as_ref()
+            && let Some(alloc) =
+                db.purchase_line_sales_allocations().find_by_id(alloc_id.as_ref(), executor).await?
+            && po_line_ids.contains(alloc.purchase_order_revision_line_id.as_ref())
+        {
+            matched_po_line = Some(alloc.purchase_order_revision_line_id.to_string());
+        }
+        if let Some(po_line_id) = matched_po_line {
+            *direct_po_allocations.entry(po_line_id).or_insert(zero) += qty;
+        } else {
+            *unallocated_by_sales_line.entry(sales_line).or_insert(zero) += qty;
+        }
+    }
+
+    let mut returned = Vec::with_capacity(total_by_sales_line.len());
+    for (sales_line, total) in &total_by_sales_line {
+        if *total > available.get(sales_line).copied().unwrap_or_default() {
             return Err(Error::ConflictError("申请退回量超过原采购已发货且尚未退回的数量".into()));
         }
-        let mut candidates = purchase_lines
+        returned.push((sales_line.clone(), Quantity::try_from(*total)?));
+    }
+
+    for (sales_line, mut remaining) in unallocated_by_sales_line {
+        let candidates: Vec<_> = purchase_lines
             .iter()
-            .filter(|line| line.sales_order_line_id.as_ref().is_some_and(|id| id.as_ref() == sales_line));
-        let purchase_line = candidates
-            .next()
-            .filter(|_| candidates.next().is_none())
-            .ok_or_else(|| Error::ConflictError("无法定位唯一的当前采购明细，请核对原采购单".into()))?;
-        let quantity = Quantity::try_from(total)?;
-        items.push(DirectReturnLine { purchase_line_id: purchase_line.base.id.clone(), quantity });
-        returned.push((sales_line, quantity));
+            .filter(|line| line.sales_order_line_id.as_ref().is_some_and(|id| id.as_ref() == sales_line))
+            .collect();
+        if candidates.is_empty() {
+            return Err(Error::ConflictError("无法定位对应的当前采购明细，请核对原采购单".into()));
+        }
+        for candidate in &candidates {
+            if remaining <= zero {
+                break;
+            }
+            let cap = candidate.quantity.map(|q| q.to_decimal()).unwrap_or(zero)
+                - already_returned_by_po_line.get(&candidate.base.id).copied().unwrap_or(zero)
+                - direct_po_allocations.get(&candidate.base.id).copied().unwrap_or(zero);
+            if cap > zero {
+                let take = remaining.min(cap);
+                *direct_po_allocations.entry(candidate.base.id.clone()).or_insert(zero) += take;
+                remaining -= take;
+            }
+        }
+        if remaining > zero {
+            // 若原采购行版本变更后单行余量不足，兜底落到首条同销售行采购明细（总额已受 available 守恒约束）。
+            *direct_po_allocations.entry(candidates[0].base.id.clone()).or_insert(zero) += remaining;
+        }
+    }
+
+    let mut items = Vec::with_capacity(direct_po_allocations.len());
+    for (purchase_line_id, qty) in direct_po_allocations {
+        if qty > zero {
+            items.push(DirectReturnLine { purchase_line_id, quantity: Quantity::try_from(qty)? });
+        }
     }
     Ok((returned, items))
 }

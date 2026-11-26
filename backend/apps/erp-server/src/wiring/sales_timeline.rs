@@ -75,9 +75,7 @@ impl TimelineAccess {
                     .await
             },
             ReadPolicy::PaymentRequest => self.payment_request(actor, &document.id, executor).await,
-            ReadPolicy::SalesReturn => {
-                Ok(self.db.sales_return_cases().find_by_id(&document.id, executor).await?.is_some())
-            },
+            ReadPolicy::SalesReturn => self.sales_return(actor, &document.id, executor).await,
             ReadPolicy::PurchaseReturn => self.purchase_return(actor, &document.id, executor).await,
             ReadPolicy::Fulfillment => self.fulfillment(actor, document, executor).await,
             ReadPolicy::ApprovalSource => {
@@ -87,6 +85,21 @@ impl TimelineAccess {
                     .map_err(Into::into)
             },
         }
+    }
+
+    async fn sales_return(
+        &self,
+        actor: &AuditActor,
+        id: &str,
+        executor: &mut dyn Executor,
+    ) -> Result<bool> {
+        let Some(case) = self.db.sales_return_cases().find_by_id(id, executor).await? else {
+            return Ok(false);
+        };
+        SalesAccess::new(self.db.clone(), self.authorization.clone())
+            .require_object(actor, &sales_order::DETAIL, case.sales_order_id.as_ref(), executor)
+            .await?;
+        Ok(true)
     }
 
     async fn purchase_return(

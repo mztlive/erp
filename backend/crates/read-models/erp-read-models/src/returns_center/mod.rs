@@ -5,9 +5,11 @@ mod customer_refund_list;
 pub mod dto;
 mod payment_reversal;
 mod purchase_return;
-pub use purchase_return::PurchaseReturnListView;
+pub use purchase_return::{PurchaseReturnListView, enrich_purchase_return_order_views};
 mod receipt_reversal;
 mod repository;
+pub mod sales_return;
+pub use sales_return::{enrich_sales_return_case_views, resolve_warehouse_handler};
 mod supplier_refund;
 use std::sync::Arc;
 

@@ -167,6 +167,14 @@ pub trait SalesChangeOrderRepositoryExt {
         base_revision_id: &crate::entity::sales_order::SalesOrderRevisionId,
         executor: &mut dyn Executor,
     ) -> Result<bool>;
+
+    /// 检查指定销售单在给定时间点（含）之后是否已有已生效（`Effective`）的销售变更单。
+    async fn has_effective_updated_since(
+        &self,
+        sales_order_id: &SalesOrderId,
+        since_ts: u64,
+        executor: &mut dyn Executor,
+    ) -> Result<bool>;
 }
 
 impl SalesChangeOrderRepositoryExt for Repository<'_, SalesChangeOrder> {
@@ -279,6 +287,25 @@ impl SalesChangeOrderRepositoryExt for Repository<'_, SalesChangeOrder> {
             .find_in_progress_by_order_and_base(sales_order_id, base_revision_id, executor)
             .await?
             .is_some())
+    }
+
+    async fn has_effective_updated_since(
+        &self,
+        sales_order_id: &SalesOrderId,
+        since_ts: u64,
+        executor: &mut dyn Executor,
+    ) -> Result<bool> {
+        let rows = self
+            .find_many(
+                doc! {
+                    "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
+                    "sales_order_id": sales_order_id.to_string(),
+                    "status": SalesChangeOrderStatus::Effective.as_str(),
+                },
+                executor,
+            )
+            .await?;
+        Ok(rows.into_iter().any(|change| change.base.updated_at >= since_ts))
     }
 }
 

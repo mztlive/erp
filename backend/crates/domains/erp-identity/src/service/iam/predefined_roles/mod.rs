@@ -592,4 +592,87 @@ mod tests {
             }
         }
     }
+
+    // 回归检查：退货/售后/采购退货权限已登记范围目录，且各岗位权限边界符合最小授权（出纳/财务不可写退货单）。
+    #[test]
+    fn return_permissions_enforce_role_separation_and_scope_catalog() {
+        use crate::entity::access_control::scope_spec;
+
+        for code in [
+            "sales_return_case:reship",
+            "sales_return_case:inspect",
+            "sales_return_case:complete",
+            "sales_return_case:void",
+            "purchase_return_order:outbound",
+            "purchase_return_order:complete",
+            "purchase_return_order:void",
+        ] {
+            let perm = Permission::parse(code).unwrap();
+            assert!(scope_spec::kind(&perm).is_ok(), "{code} 必须登记在 scope_spec 目录");
+        }
+
+        let catalog = builtin_role_templates().unwrap();
+        let perms_of = |role_id: &str| {
+            let tpl = catalog.iter().find(|r| r.id == role_id).unwrap();
+            PermissionSet::new(tpl.permissions.clone())
+        };
+
+        for finance_role in ["role-finance", "role-cashier"] {
+            let perms = perms_of(finance_role);
+            for allowed in [
+                "sales_return_case:list",
+                "sales_return_case:detail",
+                "purchase_return_order:list",
+                "purchase_return_order:detail",
+            ] {
+                assert!(
+                    perms.covers_one(&Permission::parse(allowed).unwrap()),
+                    "{finance_role} 应保留只读 {allowed}"
+                );
+            }
+            for forbidden in [
+                "sales_return_case:create",
+                "sales_return_case:reship",
+                "sales_return_case:inspect",
+                "sales_return_case:complete",
+                "sales_return_case:void",
+                "purchase_return_order:create",
+                "purchase_return_order:outbound",
+                "purchase_return_order:complete",
+                "purchase_return_order:void",
+            ] {
+                assert!(
+                    !perms.covers_one(&Permission::parse(forbidden).unwrap()),
+                    "{finance_role} 不得拥有写权限 {forbidden}"
+                );
+            }
+        }
+
+        let procurement = perms_of("role-procurement");
+        for code in [
+            "sales_return_case:list",
+            "sales_return_case:detail",
+            "sales_return_case:reship",
+            "purchase_return_order:list",
+            "purchase_return_order:detail",
+            "purchase_return_order:create",
+            "purchase_return_order:complete",
+            "purchase_return_order:void",
+        ] {
+            assert!(procurement.covers_one(&Permission::parse(code).unwrap()), "role-procurement 缺少 {code}");
+        }
+
+        let warehouse = perms_of("role-warehouse");
+        for code in [
+            "sales_return_case:list",
+            "sales_return_case:detail",
+            "sales_return_case:inspect",
+            "sales_return_case:reship",
+            "purchase_return_order:list",
+            "purchase_return_order:detail",
+            "purchase_return_order:outbound",
+        ] {
+            assert!(warehouse.covers_one(&Permission::parse(code).unwrap()), "role-warehouse 缺少 {code}");
+        }
+    }
 }

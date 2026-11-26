@@ -5,10 +5,14 @@ use application_core::AuditActor;
 use erp_audit::AuditActorLogs;
 use erp_audit::execution::persist_log;
 use erp_core::common::time::Instant;
-use erp_core::ids::{PurchaseReturnLineId, PurchaseReturnOrderId, SalesReturnCaseId, SalesReturnLineId};
-use erp_core::money::Quantity;
+use erp_core::ids::{
+    DeliveryId, PurchaseReturnLineId, PurchaseReturnOrderId, SalesReturnCaseId, SalesReturnLineId,
+};
+use erp_core::money::{Quantity, Rate};
+use erp_finance::entity::cost::CostStage;
 use erp_finance::repository::PayableExt;
 use erp_finance::repository::prelude::*;
+use erp_fulfillment::repository::FulfillmentExt;
 use erp_identity::AccessTarget;
 use erp_permissions::internal;
 use erp_procure_to_pay::procure_to_pay::return_finance::sync_return_finance;
@@ -142,7 +146,7 @@ impl ReturnsProcess {
                         executor,
                     )
                     .await?;
-                    persist(&db, &return_order, &sales_case, &plan, &req, &actor, executor).await?;
+                    persist(&db, &order, &return_order, &sales_case, &plan, &req, &actor, executor).await?;
 
                     sync_return_finance(&db, rbac.finance_responsibility.as_ref(), &id, executor).await?;
                     Ok(return_order.base.id)
@@ -276,6 +280,7 @@ fn build_heads(
 
 async fn persist(
     db: &Database,
+    purchase_order: &PurchaseOrder,
     order: &PurchaseReturnOrder,
     case: &SalesReturnCase,
     plan: &DirectReturnPlan,
@@ -286,20 +291,47 @@ async fn persist(
     db.sales_return_cases().create(case, executor).await?;
     db.purchase_return_orders().create(order, executor).await?;
 
+    // 解析该采购单的非补发供应商直发发货行，填充 SalesReturnLine 来源事实字段，防止重复退货绕过批次数量守卫。
+    let direct_delivery_ids: Vec<DeliveryId> = db
+        .fulfillment()
+        .list_acceptance_eligible_deliveries(&case.sales_order_id, executor)
+        .await?
+        .into_iter()
+        .filter(|d| {
+            d.reship_return_case_id.is_none()
+                && d.purchase_order_id.as_ref().map(AsRef::as_ref) == Some(purchase_order.base.id.as_str())
+        })
+        .map(|d| DeliveryId::new(d.base.id))
+        .collect();
+    let delivery_lines =
+        db.fulfillment().delivery_lines_by_delivery_ids(&direct_delivery_ids, executor).await?;
+    let now = Instant::now();
+
     for requested in &req.lines {
         let option = plan
             .lines
             .iter()
             .find(|l| l.purchase_line_id == requested.purchase_line_id)
             .ok_or_else(|| Error::ValidationError("退货行不属于当前采购".into()))?;
+        let matching_delivery_line = delivery_lines
+            .iter()
+            .find(|dl| dl.sales_order_line_id.as_ref() == option.sales_line_id);
+        let (fact_type, fact_line_id, delivery_id) = match matching_delivery_line {
+            Some(dl) => (
+                Some("DELIVERY".to_string()),
+                Some(dl.base.id.clone()),
+                Some(dl.delivery_id.to_string()),
+            ),
+            None => (None, None, None),
+        };
         let sales_line = SalesReturnLine::new(
             SalesReturnLineId::new(next_id()),
             SalesReturnLineData {
                 sales_return_case_id: case.base.id.clone().into(),
                 sales_order_line_id: option.sales_line_id.clone().into(),
-                source_fulfillment_fact_type: None,
-                source_fulfillment_line_id: None,
-                source_delivery_id: None,
+                source_fulfillment_fact_type: fact_type,
+                source_fulfillment_line_id: fact_line_id,
+                source_delivery_id: delivery_id,
                 requested_quantity: requested.quantity,
                 received_quantity: Some(requested.quantity),
                 quality_result: None,
@@ -319,6 +351,32 @@ async fn persist(
         )?;
         db.sales_return_lines().create(&sales_line, executor).await?;
         db.purchase_return_lines().create(&purchase_line, executor).await?;
+
+        if let Some(po_rev_line) =
+            db.purchase_order_revision_lines().find_by_id(&requested.purchase_line_id, executor).await?
+            && let Some(unit_cost) = po_rev_line.unit_cost_gross
+        {
+            let rate = po_rev_line
+                .input_tax_rate
+                .unwrap_or_else(|| Rate::from_str("0").expect("零税率合法"));
+            super::return_cost::record_return_or_reship_cost(
+                db,
+                CostStage::Reduction,
+                Some(purchase_order.supplier_id.clone()),
+                &case.sales_order_id,
+                po_rev_line.sales_order_line_id.as_ref(),
+                unit_cost,
+                requested.quantity,
+                rate,
+                now,
+                "purchase_direct_return",
+                &order.base.id,
+                &purchase_line.base.id,
+                Some(format!("采购直退成本冲减（{}）", order.purchase_return_no)),
+                executor,
+            )
+            .await?;
+        }
     }
 
     let audit = actor.clone().resource_log(

@@ -1,27 +1,43 @@
-//! PurchaseReturnOrder 无审批登记、业务创建、仓库退货出库与审计的原子流程。
-use std::collections::HashSet;
+//! PurchaseReturnOrder 无审批登记、业务创建、仓库退货出库、结案、作废与审计的原子流程。
+use std::collections::{HashMap, HashSet};
+use std::str::FromStr;
 
 use application_core::AuditActor;
 use erp_audit::AuditActorLogs;
 use erp_audit::execution::persist_log;
 use erp_core::common::time::Instant;
-use erp_core::ids::PurchaseReturnOrderId;
+use erp_core::ids::{PurchaseOrderId, PurchaseReturnOrderId, SalesReturnCaseId};
+use erp_core::money::Rate;
+use erp_finance::entity::cost::CostStage;
+use erp_fulfillment::repository::FulfillmentExt;
 use erp_identity::AccessTarget;
 use erp_inventory::service::returns::{PurchaseReturnOutLine, post_purchase_return_out_line};
-use erp_permissions::{internal, returns};
+use erp_permissions::{internal, purchase_order, returns};
+use erp_procure_to_pay::procure_to_pay::return_finance::sync_return_finance;
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_procurement::repository::prelude::*;
-use erp_read_models::returns_center::ReturnsReadService;
+use erp_procurement::repository::purchase_source_update::find_open_for_purchase;
 use erp_read_models::returns_center::dto::{PurchaseReturnLineView, PurchaseReturnOrderView};
-use erp_returns::dto::{CreatePurchaseReturnOrderRequest, OutboundPurchaseReturnOrderRequest};
-use erp_returns::entity::returns::{PurchaseReturnLine, PurchaseReturnOrder};
+use erp_read_models::returns_center::{ReturnsReadService, enrich_purchase_return_order_views};
+use erp_returns::dto::{
+    CompletePurchaseReturnOrderRequest, CreatePurchaseReturnOrderRequest, OutboundPurchaseReturnOrderRequest,
+    VoidPurchaseReturnOrderRequest,
+};
+use erp_returns::entity::returns::{
+    PurchaseReturnLine, PurchaseReturnOrder, ReturnMode, SalesReturnCaseStatus,
+};
 use erp_returns::repository::ReturnsExt;
+use erp_returns::repository::direct_return::active_warehouse_returns;
 use erp_returns::repository::prelude::*;
 use erp_returns::service::purchase_return::{
     build_purchase_return_order_and_lines, persist_purchase_return_order_with_lines,
 };
+use erp_sales::repository::SalesOrderExt;
+use erp_workflow::WorkItemExt;
 use erp_workflow::entity::document_registry::business_document::ApprovalDefinitionBinding;
 use erp_workflow::entity::document_registry::{BusinessDocument, DocumentType};
+use erp_workflow::entity::work_item::WorkItemType;
+use erp_workflow::repository::prelude::*;
 use erp_workflow::service::approval::binding::{
     BindPublishedDefinitionCommand, BindingDecision, binding_decision,
 };
@@ -33,41 +49,39 @@ use persistence_core::{Executor, Transactional};
 use validator::Validate;
 
 use super::ReturnsProcess;
+use super::return_cost::record_return_or_reship_cost;
+use super::return_tasks::{
+    assign_purchase_return_outbound_task, close_voided_purchase_return_outbound_tasks,
+    complete_purchase_return_outbound_tasks,
+};
 use crate::{Error, Result, ReverseFlowPorts};
 
 impl ReturnsProcess {
     /// 建立采购退货单与全部明细行（跨集合事务写入）。
     ///
-    /// 同一事务校验来源采购单与生效版本明细归属、注册 `BusinessDocument`（`NO_APPROVAL`）并写入退货单与全部明细。
-    /// 公司仓退供应商模式自动进入 `PendingExecution` 等待仓库执行出库。
+    /// 同一事务解析 `sales_return_no` / `sales_return_case_id` 并校验归属、阻断无入库直发单走公司仓退货、
+    /// 校验累计退货上限、推进来源销售并发守卫、注册 `BusinessDocument`（`NO_APPROVAL`）、写入退货单与全部明细并派发仓储出库待办。
     pub async fn create_purchase_return_order(
         &self,
         req: CreatePurchaseReturnOrderRequest,
         actor: &AuditActor,
     ) -> Result<PurchaseReturnOrderView> {
         req.validate()?;
-        let (_, order, lines) = build_purchase_return_order_and_lines(req, actor.id())?;
         let process = self.clone();
         let actor = actor.clone();
         self.db
             .client()
             .with_transaction(move |executor| {
                 Box::pin(async move {
-                    persist_created_purchase_return_order(
-                        &process.db,
-                        &process.rbac,
-                        order,
-                        lines,
-                        actor,
-                        executor,
-                    )
-                    .await
+                    persist_created_purchase_return_order(&process.db, &process.rbac, req, actor, executor)
+                        .await
                 })
             })
             .await
     }
 
-    /// 仓储执行公司仓采购退货出库：逐行校验并扣减仓库可用库存、写 `PurchaseReturnOut` 流水，并将单据推进至 `Returned`。
+    /// 仓储执行公司仓采购退货出库：校验采购与仓库范围、逐行扣减仓库可用库存、写 `PurchaseReturnOut` 流水与成本冲减、
+    /// 完成出库待办并同步退货财务任务，将单据推进至 `Returned`。
     pub async fn outbound_purchase_return_order(
         &self,
         id: &str,
@@ -97,9 +111,23 @@ impl ReturnsProcess {
                         .find_by_id(&order_id, executor)
                         .await?
                         .ok_or_else(|| Error::NotFound("采购退货单不存在".to_string()))?;
+                    rbac.identity
+                        .require(
+                            &actor,
+                            &purchase_order::DETAIL,
+                            AccessTarget::record(order.purchase_order_id.as_ref())?,
+                            executor,
+                        )
+                        .await?;
                     order
                         .ensure_outbound_executable(req.expected_version)
                         .map_err(|err| Error::ConflictError(err.to_string()))?;
+
+                    let po = db
+                        .purchase_orders()
+                        .find_by_id(order.purchase_order_id.as_ref(), executor)
+                        .await?
+                        .ok_or_else(|| Error::NotFound("原采购单不存在".to_string()))?;
 
                     let order_id_typed = PurchaseReturnOrderId::new(order.base.id.clone());
                     let lines = db
@@ -108,6 +136,24 @@ impl ReturnsProcess {
                         .await?;
                     if lines.is_empty() {
                         return Err(Error::ValidationError("采购退货单缺少明细行，无法执行出库".to_string()));
+                    }
+
+                    // 校验每一处出库仓库的数据范围
+                    let mut checked_warehouses: HashSet<String> = HashSet::new();
+                    for line in &lines {
+                        let warehouse_id = line.warehouse_id.as_ref().ok_or_else(|| {
+                            Error::ValidationError("公司仓采购退货明细缺少出库仓库".to_string())
+                        })?;
+                        if checked_warehouses.insert(warehouse_id.to_string()) {
+                            rbac.identity
+                                .require(
+                                    &actor,
+                                    &internal::INVENTORY_BALANCE_DETAIL_WAREHOUSES,
+                                    AccessTarget::record(warehouse_id.as_ref())?,
+                                    executor,
+                                )
+                                .await?;
+                        }
                     }
 
                     let now = Instant::now();
@@ -139,10 +185,41 @@ impl ReturnsProcess {
                             actor.id(),
                         )
                         .await?;
+
+                        if let Some(unit_cost) = po_rev_line.unit_cost_gross {
+                            let rate = po_rev_line
+                                .input_tax_rate
+                                .unwrap_or_else(|| Rate::from_str("0").expect("零税率合法"));
+                            record_return_or_reship_cost(
+                                &db,
+                                CostStage::Reduction,
+                                Some(po.supplier_id.clone()),
+                                &po.sales_order_id,
+                                po_rev_line.sales_order_line_id.as_ref(),
+                                unit_cost,
+                                line.return_quantity,
+                                rate,
+                                now,
+                                "purchase_return_out",
+                                &order.base.id,
+                                &line.base.id,
+                                Some(format!("公司仓采购退货出库成本冲减（{}）", order.purchase_return_no)),
+                                executor,
+                            )
+                            .await?;
+                        }
                     }
 
                     order.mark_returned(actor.id())?;
                     db.purchase_return_orders().update(&mut order, executor).await?;
+                    complete_purchase_return_outbound_tasks(&db, &order.base.id, actor.id(), executor).await?;
+                    sync_return_finance(
+                        &db,
+                        rbac.finance_responsibility.as_ref(),
+                        order.purchase_order_id.as_ref(),
+                        executor,
+                    )
+                    .await?;
 
                     let audit = actor.clone().resource_log(
                         "purchase_return_order.outbound",
@@ -151,31 +228,198 @@ impl ReturnsProcess {
                     )?;
                     persist_log(&db, &audit, executor).await?;
 
-                    Ok(PurchaseReturnOrderView {
-                        id: order.base.id,
-                        purchase_return_no: order.purchase_return_no,
-                        purchase_order_id: order.purchase_order_id.to_string(),
-                        sales_return_case_id: order.sales_return_case_id.map(|id| id.to_string()),
-                        return_mode: order.return_mode,
-                        status: order.stable.status(),
-                        version: order.base.version,
-                        created_at: order.base.created_at,
-                        lines: lines
-                            .into_iter()
-                            .map(|line| PurchaseReturnLineView {
-                                id: line.base.id,
-                                purchase_order_revision_line_id: line
-                                    .purchase_order_revision_line_id
-                                    .to_string(),
-                                return_quantity: line.return_quantity,
-                                warehouse_id: line.warehouse_id.map(|w| w.to_string()),
-                            })
-                            .collect(),
-                    })
+                    build_enriched_purchase_return_view(&db, order, lines, executor).await
                 })
             })
             .await
     }
+
+    /// 确认采购退货单结案（直退单需通过采购变更单生效自动结案；公司仓退货单需已完成出库且无未完结退货款票任务）。
+    pub async fn complete_purchase_return_order(
+        &self,
+        id: &str,
+        req: CompletePurchaseReturnOrderRequest,
+        actor: &AuditActor,
+    ) -> Result<PurchaseReturnOrderView> {
+        req.validate()?;
+        let db = self.db.clone();
+        let rbac = self.rbac.clone();
+        let order_id = id.to_string();
+        let actor = actor.clone();
+        let client = db.client().clone();
+        client
+            .with_transaction(move |executor| {
+                Box::pin(async move {
+                    rbac.identity
+                        .require(
+                            &actor,
+                            &returns::PURCHASE_RETURN_PURCHASE_RETURN_ORDER_COMPLETE,
+                            AccessTarget::Operation,
+                            executor,
+                        )
+                        .await?;
+
+                    let mut order = db
+                        .purchase_return_orders()
+                        .find_by_id(&order_id, executor)
+                        .await?
+                        .ok_or_else(|| Error::NotFound("采购退货单不存在".to_string()))?;
+                    rbac.identity
+                        .require(
+                            &actor,
+                            &purchase_order::DETAIL,
+                            AccessTarget::record(order.purchase_order_id.as_ref())?,
+                            executor,
+                        )
+                        .await?;
+                    if order.return_mode == ReturnMode::DirectToSupplier {
+                        return Err(Error::BusinessLogicError(
+                            "客户直退供应商单须待关联采购变更单生效后自动结案，不能手动确认完成".into(),
+                        ));
+                    }
+                    order
+                        .ensure_completable(req.expected_version)
+                        .map_err(|err| Error::ConflictError(err.to_string()))?;
+
+                    if find_open_for_purchase(&db, order.purchase_order_id.as_ref(), executor)
+                        .await?
+                        .is_some()
+                    {
+                        return Err(Error::BusinessLogicError(
+                            "关联采购单尚有未完成的采购依据更新，请待采购变更生效后自动结案".into(),
+                        ));
+                    }
+                    let open_finance = db
+                        .work_items()
+                        .list_active_by_object("purchase_order", order.purchase_order_id.as_ref(), executor)
+                        .await?
+                        .into_iter()
+                        .any(|task| {
+                            matches!(
+                                task.work_item_type,
+                                WorkItemType::PurchaseReturnRefund | WorkItemType::PurchaseReturnInvoice
+                            )
+                        });
+                    if open_finance {
+                        return Err(Error::BusinessLogicError(
+                            "关联采购单尚有未完成的退货退款或红票待办，不能手动结案".into(),
+                        ));
+                    }
+
+                    order.mark_completed(actor.id())?;
+                    db.purchase_return_orders().update(&mut order, executor).await?;
+
+                    let audit = actor.clone().resource_log(
+                        "purchase_return_order.complete",
+                        "purchase_return_order",
+                        order.base.id.clone(),
+                    )?;
+                    persist_log(&db, &audit, executor).await?;
+
+                    let lines = db
+                        .purchase_return_lines()
+                        .find_lines_by_orders(&[PurchaseReturnOrderId::new(order.base.id.clone())], executor)
+                        .await?;
+                    build_enriched_purchase_return_view(&db, order, lines, executor).await
+                })
+            })
+            .await
+    }
+
+    /// 作废尚未出库且无直退凭据的采购退货单，并关闭关联的仓储退货出库待办。
+    pub async fn void_purchase_return_order(
+        &self,
+        id: &str,
+        req: VoidPurchaseReturnOrderRequest,
+        actor: &AuditActor,
+    ) -> Result<PurchaseReturnOrderView> {
+        req.validate()?;
+        let db = self.db.clone();
+        let rbac = self.rbac.clone();
+        let order_id = id.to_string();
+        let actor = actor.clone();
+        let client = db.client().clone();
+        client
+            .with_transaction(move |executor| {
+                Box::pin(async move {
+                    rbac.identity
+                        .require(
+                            &actor,
+                            &returns::PURCHASE_RETURN_PURCHASE_RETURN_ORDER_VOID,
+                            AccessTarget::Operation,
+                            executor,
+                        )
+                        .await?;
+
+                    let mut order = db
+                        .purchase_return_orders()
+                        .find_by_id(&order_id, executor)
+                        .await?
+                        .ok_or_else(|| Error::NotFound("采购退货单不存在".to_string()))?;
+                    rbac.identity
+                        .require(
+                            &actor,
+                            &purchase_order::DETAIL,
+                            AccessTarget::record(order.purchase_order_id.as_ref())?,
+                            executor,
+                        )
+                        .await?;
+                    order
+                        .ensure_voidable(req.expected_version)
+                        .map_err(|err| Error::ConflictError(err.to_string()))?;
+
+                    order.mark_voided(actor.id())?;
+                    db.purchase_return_orders().update(&mut order, executor).await?;
+                    close_voided_purchase_return_outbound_tasks(&db, &order.base.id, &actor, executor).await?;
+
+                    let audit = actor.clone().resource_log(
+                        "purchase_return_order.void",
+                        "purchase_return_order",
+                        order.base.id.clone(),
+                    )?;
+                    persist_log(&db, &audit, executor).await?;
+
+                    let lines = db
+                        .purchase_return_lines()
+                        .find_lines_by_orders(&[PurchaseReturnOrderId::new(order.base.id.clone())], executor)
+                        .await?;
+                    build_enriched_purchase_return_view(&db, order, lines, executor).await
+                })
+            })
+            .await
+    }
+}
+
+async fn build_enriched_purchase_return_view(
+    db: &Database,
+    order: PurchaseReturnOrder,
+    lines: Vec<PurchaseReturnLine>,
+    executor: &mut dyn Executor,
+) -> Result<PurchaseReturnOrderView> {
+    let mut views = vec![PurchaseReturnOrderView {
+        id: order.base.id,
+        purchase_return_no: order.purchase_return_no,
+        purchase_order_id: order.purchase_order_id.to_string(),
+        purchase_order_no: None,
+        supplier_name: None,
+        sales_return_case_id: order.sales_return_case_id.map(|id| id.to_string()),
+        sales_return_no: None,
+        return_mode: order.return_mode,
+        status: order.stable.status(),
+        version: order.base.version,
+        created_at: order.base.created_at,
+        lines: lines
+            .into_iter()
+            .map(|line| PurchaseReturnLineView {
+                id: line.base.id,
+                purchase_order_revision_line_id: line.purchase_order_revision_line_id.to_string(),
+                return_quantity: line.return_quantity,
+                warehouse_id: line.warehouse_id.map(|w| w.to_string()),
+            })
+            .collect(),
+    }];
+    enrich_purchase_return_order_views(db, &mut views, executor).await?;
+    Ok(views.pop().expect("单条采购退货视图必存在"))
 }
 
 // 采购退货创建必须跳过绑定：政策只能是 `NO_APPROVAL`。返回 `SkipNoApproval`。政策缺失或误登记为必须审批时返回部署不变量错误。
@@ -295,12 +539,11 @@ pub(super) async fn register_created_purchase_return_document(
     persist_unbound_purchase_return_document(db, rbac, document, &bind_command, actor, executor).await
 }
 
-// 在创建事务内校验采购来源、写入退货单和全部明细并登记无绑定单据。
+// 在创建事务内校验采购来源、关联销售退货单、仓库入库上限、推进并发守卫、写入退货单与明细并派发仓储出库待办。
 async fn persist_created_purchase_return_order(
     db: &Database,
     rbac: &ReverseFlowPorts,
-    order: PurchaseReturnOrder,
-    lines: Vec<PurchaseReturnLine>,
+    mut req: CreatePurchaseReturnOrderRequest,
     actor: AuditActor,
     executor: &mut dyn Executor,
 ) -> Result<PurchaseReturnOrderView> {
@@ -308,16 +551,52 @@ async fn persist_created_purchase_return_order(
         .require(
             &actor,
             &internal::PURCHASE_RETURN_SOURCE,
-            AccessTarget::record(order.purchase_order_id.as_ref())?,
+            AccessTarget::record(req.purchase_order_id.as_ref())?,
             executor,
         )
         .await?;
 
-    let po = db
+    let mut po = db
         .purchase_orders()
-        .find_by_id(order.purchase_order_id.as_ref(), executor)
+        .find_by_id(req.purchase_order_id.as_ref(), executor)
         .await?
         .ok_or_else(|| Error::NotFound("原采购单不存在".to_string()))?;
+
+    // 解析并校验关联的销售退货/异常处理单（支持传 sales_return_case_id 和/或 sales_return_no）。
+    let normalized_no = req
+        .sales_return_no
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
+    if let Some(return_no) = normalized_no {
+        let case_by_no = db
+            .sales_return_cases()
+            .find_by_return_no(&return_no, executor)
+            .await?
+            .ok_or_else(|| Error::NotFound(format!("未找到编号为「{return_no}」的销售售后处理单")))?;
+        if let Some(explicit_id) = req.sales_return_case_id.as_ref()
+            && explicit_id.as_ref() != case_by_no.base.id
+        {
+            return Err(Error::ValidationError("销售售后处理单主键与单号不一致，请核对".to_string()));
+        }
+        req.sales_return_case_id = Some(SalesReturnCaseId::new(case_by_no.base.id));
+    }
+    if let Some(case_id) = req.sales_return_case_id.as_ref() {
+        let case = db
+            .sales_return_cases()
+            .find_by_id(case_id.as_ref(), executor)
+            .await?
+            .ok_or_else(|| Error::NotFound("关联的销售售后处理单不存在".to_string()))?;
+        if case.sales_order_id != po.sales_order_id {
+            return Err(Error::ValidationError("关联的销售售后处理单不属于本采购单对应的销售单".to_string()));
+        }
+        if case.stable.status() == SalesReturnCaseStatus::Voided {
+            return Err(Error::BusinessLogicError("关联的销售售后处理单已作废，不能关联采购退货单".to_string()));
+        }
+    }
+
+    let (_, order, lines) = build_purchase_return_order_and_lines(req, actor.id())?;
     let rev_id = po
         .stable
         .current_revision_id
@@ -332,6 +611,87 @@ async fn persist_created_purchase_return_order(
         }
     }
 
+    // 公司仓退供应商模式：阻断无仓收入库的供应商直发采购单，并按「跨版本合格入库 - 既往未作废公司仓退货」校验逐行上限。
+    if order.return_mode == ReturnMode::CompanyWarehouseToSupplier {
+        let zero = erp_core::money::Quantity::from_str("0")?.to_decimal();
+        let po_id_typed = PurchaseOrderId::new(po.base.id.clone());
+        let received_by_po_line = db
+            .fulfillment()
+            .qualified_received_totals_by_purchase_revision_line(&po_id_typed, executor)
+            .await?;
+        if received_by_po_line.is_empty()
+            || received_by_po_line.values().all(|qty| qty.to_decimal() <= zero)
+        {
+            return Err(Error::BusinessLogicError(
+                "该采购单尚无仓库合格入库记录（例如供应商直发单），不能创建公司仓退供应商单".to_string(),
+            ));
+        }
+
+        // 同时按稳定销售行汇总跨版本合格入库，兼容采购改单后新版本行 ID 变化的情况。
+        let all_revisions = db.purchase_order().list_revisions_by_order(&po_id_typed, executor).await?;
+        let all_rev_ids: Vec<_> = all_revisions
+            .into_iter()
+            .map(|r| erp_core::ids::PurchaseOrderRevisionId::new(r.base.id))
+            .collect();
+        let all_po_lines =
+            db.purchase_order_revision_lines().find_lines_by_revision_ids(&all_rev_ids, executor).await?;
+        let sales_line_of_po_line: HashMap<String, String> = all_po_lines
+            .iter()
+            .filter_map(|l| l.sales_order_line_id.as_ref().map(|so| (l.base.id.clone(), so.to_string())))
+            .collect();
+        let mut received_by_key = HashMap::new();
+        for (po_line_id, qty) in &received_by_po_line {
+            let key = sales_line_of_po_line
+                .get(po_line_id.as_ref())
+                .cloned()
+                .unwrap_or_else(|| po_line_id.to_string());
+            *received_by_key.entry(key).or_insert(zero) += qty.to_decimal();
+        }
+
+        let prior_orders = active_warehouse_returns(db, &po.base.id, executor).await?;
+        let prior_ids: Vec<PurchaseReturnOrderId> =
+            prior_orders.into_iter().map(|o| PurchaseReturnOrderId::new(o.base.id)).collect();
+        let prior_lines = db.purchase_return_lines().find_lines_by_orders(&prior_ids, executor).await?;
+        let mut prior_by_key = HashMap::new();
+        for pl in prior_lines {
+            let key = sales_line_of_po_line
+                .get(pl.purchase_order_revision_line_id.as_ref())
+                .cloned()
+                .unwrap_or_else(|| pl.purchase_order_revision_line_id.to_string());
+            *prior_by_key.entry(key).or_insert(zero) += pl.return_quantity.to_decimal();
+        }
+
+        let mut requested_by_key = HashMap::new();
+        for line in &lines {
+            let key = sales_line_of_po_line
+                .get(line.purchase_order_revision_line_id.as_ref())
+                .cloned()
+                .unwrap_or_else(|| line.purchase_order_revision_line_id.to_string());
+            let total_req = *requested_by_key
+                .entry(key.clone())
+                .and_modify(|v| *v += line.return_quantity.to_decimal())
+                .or_insert_with(|| line.return_quantity.to_decimal());
+            let max_allowed = received_by_key.get(&key).copied().unwrap_or(zero)
+                - prior_by_key.get(&key).copied().unwrap_or(zero);
+            if total_req > max_allowed {
+                return Err(Error::ValidationError(format!(
+                    "采购退货数量（{total_req}）超过当前可退仓库合格入库余量（{}）",
+                    max_allowed.max(zero)
+                )));
+            }
+        }
+    }
+
+    // 推进来源销售单守卫并对采购单执行 CAS 更新，防止并发超退。
+    let mut sales = db
+        .sales_orders()
+        .find_by_id(po.sales_order_id.as_ref(), executor)
+        .await?
+        .ok_or_else(|| Error::NotFound("来源销售单不存在".to_string()))?;
+    sales.advance_procurement_guard(actor.id())?;
+    db.sales_orders().update(&mut sales, executor).await?;
+    db.purchase_orders().update(&mut po, executor).await?;
+
     let audit = actor.clone().resource_log(
         "purchase_return_order.create",
         "purchase_return_order",
@@ -339,6 +699,7 @@ async fn persist_created_purchase_return_order(
     )?;
     let mut creation = MongoCreation { db, rbac, order: &order, lines: &lines, actor: &actor, audit: &audit };
     persist_creation(&mut creation, executor).await?;
+    assign_purchase_return_outbound_task(db, &po, &order, &lines, executor).await?;
 
     Ok(ReturnsReadService::new(db.clone(), rbac.identity.clone())
         .purchase_return_created_result(&order.base.id, order.purchase_order_id.as_ref(), &actor, executor)
@@ -536,14 +897,11 @@ mod creation_authorization_tests {
             "lines": [{"purchase_order_revision_line_id": "line", "return_quantity": "1", "warehouse_id": "wh-1"}]
         }))
         .unwrap();
-        let (_, order, lines) = build_purchase_return_order_and_lines(request, actor.id()).unwrap();
-
         denied(
             persist_created_purchase_return_order(
                 &process.db,
                 &process.rbac,
-                order,
-                lines,
+                request,
                 actor,
                 &mut SnapshotExecutor::default(),
             )

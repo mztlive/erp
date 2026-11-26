@@ -345,3 +345,65 @@ fn readable_fulfillment_keeps_result_and_quantity_but_hidden_task_is_sanitized()
     assert!(timeline.items[0].href.is_none());
     assert_eq!(timeline.items[1].details, root.details);
 }
+
+#[test]
+fn return_and_fulfillment_documents_produce_clickable_hrefs_and_default_return_create_events() {
+    use std::collections::BTreeMap;
+
+    use erp_audit::AuditActorLogs;
+
+    let mut docs = BTreeMap::new();
+    let cases = [
+        (DocumentType::SalesReturnCase, "src-1", Some("so-1"), None, "/sales/orders/so-1?section=returns"),
+        (
+            DocumentType::PurchaseReturnOrder,
+            "pro-1",
+            Some("so-1"),
+            Some("po-1"),
+            "/procurement/orders/po-1?section=returns",
+        ),
+        (
+            DocumentType::PurchaseChangeOrder,
+            "pco-1",
+            Some("so-1"),
+            Some("po-1"),
+            "/procurement/orders/po-1?section=changes&changeOrderId=pco-1",
+        ),
+        (
+            DocumentType::PurchaseReceipt,
+            "pr-1",
+            Some("so-1"),
+            Some("po-1"),
+            "/procurement/orders/po-1?section=fulfillment",
+        ),
+        (DocumentType::Delivery, "del-1", Some("so-1"), None, "/sales/orders/so-1?section=fulfillment"),
+        (
+            DocumentType::CustomerAcceptance,
+            "ca-1",
+            Some("so-1"),
+            None,
+            "/sales/orders/so-1?section=fulfillment",
+        ),
+    ];
+    for (kind, id, so, po, expected_href) in cases {
+        let mut doc = TimelineDocument::new(kind, id.into());
+        doc.sales_order_id = so.map(Into::into);
+        doc.purchase_order_id = po.map(Into::into);
+        doc.number = "DOC-1".into();
+        assert_eq!(query::href(&doc).as_deref(), Some(expected_href), "{kind:?}");
+        docs.insert(id.to_string(), doc);
+    }
+
+    let actor = AuditActor::new("actor-1".into(), "sales".into(), AccountKind::Admin);
+    for (action_code, resource_type, resource_id) in [
+        ("sales_return_case.create", "sales_return_case", "src-1"),
+        ("purchase_return_order.create", "purchase_return_order", "pro-1"),
+    ] {
+        let raw = actor.clone().resource_log(action_code, resource_type, resource_id.into()).unwrap();
+        let prepared = erp_audit::prepare_business_log(&raw).unwrap();
+        let ev = history::audit_event(prepared, &docs, false)
+            .expect("默认销售时间线（include_details=false）必须保留退货建单事件");
+        assert_eq!(ev.document_number, "DOC-1");
+        assert!(query::href(docs.get(resource_id).unwrap()).is_some());
+    }
+}

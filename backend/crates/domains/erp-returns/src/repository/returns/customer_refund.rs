@@ -133,6 +133,13 @@ pub trait CustomerRefundRepositoryExt {
         entry_ids: &[ReceivableEntryId],
         executor: &mut dyn Executor,
     ) -> Result<Vec<CustomerRefund>>;
+
+    /// 检查指定销售退货处理单是否已有已过账的关联客户退款单。
+    async fn has_posted_for_sales_return_case(
+        &self,
+        sales_return_case_id: &str,
+        executor: &mut dyn Executor,
+    ) -> Result<bool>;
 }
 
 impl CustomerRefundRepositoryExt for Repository<'_, CustomerRefund> {
@@ -163,6 +170,24 @@ impl CustomerRefundRepositoryExt for Repository<'_, CustomerRefund> {
     ) -> Result<Vec<CustomerRefund>> {
         let filter = customer_refund_originals_filter(receipt_ids, entry_ids);
         self.find_many(filter, executor).await
+    }
+
+    async fn has_posted_for_sales_return_case(
+        &self,
+        sales_return_case_id: &str,
+        executor: &mut dyn Executor,
+    ) -> Result<bool> {
+        let rows = self
+            .find_many(
+                doc! {
+                    "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
+                    "sales_return_case_id": sales_return_case_id,
+                    "status": CustomerRefundStatus::Posted.as_str(),
+                },
+                executor,
+            )
+            .await?;
+        Ok(!rows.is_empty())
     }
 }
 

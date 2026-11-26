@@ -239,6 +239,11 @@ impl SalesReturnLine {
         self.received_quantity.is_some()
     }
 
+    /// 判断本行仓储退货验收是否已全额收到退回商品（实退数量 >= 申请数量）。
+    pub fn is_warehouse_fully_received(&self) -> bool {
+        self.received_quantity.is_some_and(|qty| qty >= self.requested_quantity)
+    }
+
     /// 判断本行是否已经全额完成补发/重做。
     pub fn is_fully_reshipped(&self) -> bool {
         self.reshipped_quantity >= self.requested_quantity

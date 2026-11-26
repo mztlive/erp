@@ -3,7 +3,9 @@
 use application_core::{CommandReceipt, StructuredCommandReceipt, StructuredReceiptMatch};
 use entity_core::BaseModel;
 use entity_macros::Entity;
-use erp_core::ids::{CustomerRefundId, PaymentReversalId, ReceiptReversalId, SupplierRefundId};
+use erp_core::ids::{
+    CustomerRefundId, PaymentReversalId, ReceiptReversalId, SalesReturnCaseId, SupplierRefundId,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::{Error, Result};
@@ -20,6 +22,8 @@ pub enum ReturnsCommandResult {
     ReceiptReversal(ReceiptReversalId),
     /// PaymentReversal 结果引用。
     PaymentReversal(PaymentReversalId),
+    /// SalesReturnCase 结果引用（补发/重做等幂等执行）。
+    SalesReturnCase(SalesReturnCaseId),
 }
 impl ReturnsCommandResult {
     // 返回正式结果对象 ID。
@@ -29,6 +33,7 @@ impl ReturnsCommandResult {
             Self::SupplierRefund(id) => id.as_ref(),
             Self::ReceiptReversal(id) => id.as_ref(),
             Self::PaymentReversal(id) => id.as_ref(),
+            Self::SalesReturnCase(id) => id.as_ref(),
         }
     }
 }
@@ -78,6 +83,7 @@ impl ReturnsCommandReceipt {
                     | "supplier_refund.submit"
                     | "receipt_reversal.submit"
                     | "payment_reversal.submit"
+                    | "sales_return_case.reship"
             ) && self.command.scope_id.as_deref() != Some(self.result.id()))
             || result_for_command(
                 &self.command.action,
@@ -127,6 +133,9 @@ fn result_for_command(action: &str, resource_type: &str, id: String) -> Result<R
         },
         ("payment_reversal.submit", "payment_reversal") => {
             Ok(ReturnsCommandResult::PaymentReversal(PaymentReversalId::new(id)))
+        },
+        ("sales_return_case.reship", "sales_return_case") => {
+            Ok(ReturnsCommandResult::SalesReturnCase(SalesReturnCaseId::new(id)))
         },
         _ => Err(corrupted()),
     }
@@ -201,5 +210,25 @@ mod tests {
             ReturnsCommandReceipt::resource(&command, "result".to_string(), "audit".to_string()).unwrap();
         receipt.result = ReturnsCommandResult::PaymentReversal(PaymentReversalId::new("result"));
         assert!(matches!(receipt.resource_id(&command), Err(Error::Internal(_))));
+    }
+
+    #[test]
+    fn reship_command_receipt_roundtrips_for_sales_return_case() {
+        let command = CommandReceipt::from_resource_parts(
+            "src-reship-",
+            "actor",
+            "sales_return_case.reship",
+            "sales_return_case",
+            "src-1",
+            "reship-key-1",
+            ["2".to_string(), "srl-1:1".to_string()],
+        )
+        .unwrap();
+        let receipt = ReturnsCommandReceipt::resource(&command, "src-1".to_string(), "audit-1".to_string()).unwrap();
+        assert_eq!(receipt.resource_id(&command).unwrap(), "src-1");
+        // 目标主键不匹配时必须拒绝构造（防止串单回放）。
+        assert!(ReturnsCommandReceipt::resource(&command, "src-other".to_string(), "audit-1".to_string()).is_err());
+        let encoded = serde_json::to_string(&receipt).unwrap();
+        assert_eq!(serde_json::from_str::<ReturnsCommandReceipt>(&encoded).unwrap(), receipt);
     }
 }

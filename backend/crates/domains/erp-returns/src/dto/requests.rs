@@ -171,6 +171,28 @@ pub struct OutboundPurchaseReturnOrderRequest {
     pub note: Option<String>,
 }
 
+/// 确认公司仓采购退货单完成的请求。
+#[derive(Debug, Clone, Serialize, Deserialize, Validate)]
+pub struct CompletePurchaseReturnOrderRequest {
+    /// 期望的采购退货单乐观锁版本。
+    #[validate(range(min = 1, message = "采购退货单版本无效，请刷新后重试"))]
+    pub expected_version: u64,
+    /// 结案备注（可选）。
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+/// 作废尚未出库的采购退货单请求。
+#[derive(Debug, Clone, Serialize, Deserialize, Validate)]
+pub struct VoidPurchaseReturnOrderRequest {
+    /// 期望的采购退货单乐观锁版本。
+    #[validate(range(min = 1, message = "采购退货单版本无效，请刷新后重试"))]
+    pub expected_version: u64,
+    /// 作废原因。
+    #[validate(custom(function = "non_blank", message = "作废原因不能为空"))]
+    pub reason: String,
+}
+
 // ---------------------------------------------------------------------------
 
 /// 采购退货单创建请求（W09 退货入口：退货单 + 明细行原子可见）。
@@ -181,9 +203,12 @@ pub struct CreatePurchaseReturnOrderRequest {
     pub purchase_return_no: Option<String>,
     /// 原采购单。
     pub purchase_order_id: PurchaseOrderId,
-    /// 客户侧依据（销售退货/拒收处理单，可空）。
+    /// 客户侧依据（销售退货/拒收处理单主键，可空）。
     #[serde(default)]
     pub sales_return_case_id: Option<SalesReturnCaseId>,
+    /// 客户侧依据（销售退货/拒收处理单号，可空；与 `sales_return_case_id` 二选一或同时传入且需一致）。
+    #[serde(default)]
+    pub sales_return_no: Option<String>,
     /// 退货模式。
     pub return_mode: ReturnMode,
     /// 退货明细行（1–200 行）。
@@ -225,7 +250,24 @@ pub struct CommitReturnFactRequest {
 }
 
 /// 客户退款一次提交命令。
-pub type CommitCustomerRefundRequest = CommitReturnFactRequest;
+#[derive(Debug, Clone, Serialize, Deserialize, Validate)]
+#[serde(deny_unknown_fields)]
+pub struct CommitCustomerRefundRequest {
+    /// 原回款主键。
+    #[validate(custom(function = "non_blank", message = "原资金事实不能为空"))]
+    pub source_fact_id: String,
+    /// 本次金额；为空时使用原回款全额。
+    pub amount: Option<Amount>,
+    /// 原因说明。
+    #[validate(custom(function = "non_blank", message = "原因说明不能为空"))]
+    pub reason: String,
+    /// 业务请求幂等键。
+    #[validate(length(min = 1, max = 128, message = "本次操作缺少提交标识，请刷新页面后重新操作"))]
+    pub idempotency_key: String,
+    /// 关联的销售退货/履约异常处理单（可选）。
+    #[serde(default)]
+    pub sales_return_case_id: Option<SalesReturnCaseId>,
+}
 
 /// 供应商退款一次提交命令。
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]

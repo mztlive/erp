@@ -17,6 +17,12 @@ pub enum WorkItemType {
     PurchasePaymentArrangement,
     /// 按售后处理单核实供应商收到客户直退的商品。
     PurchaseDirectReturn,
+    /// 退公司仓销售退货处理单的仓储入仓验收。
+    SalesReturnWarehouseInspection,
+    /// 履约异常处理单的补发或重做执行。
+    SalesReturnReshipExecution,
+    /// 公司仓采购退货单的仓储出库执行。
+    PurchaseReturnOutbound,
     /// 采购直退后的供应商退款办理。
     PurchaseReturnRefund,
     /// 采购直退后的进项红票办理。
@@ -175,6 +181,21 @@ const WORK_ITEM_BRIEF_RELATIONS: &[WorkItemBriefRelation] = &[
     },
     WorkItemBriefRelation {
         work_item_type: WorkItemType::PurchaseDirectReturn,
+        business_object_type: "purchase_order",
+        object_kind: WorkItemBriefObjectKind::PurchaseOrder,
+    },
+    WorkItemBriefRelation {
+        work_item_type: WorkItemType::SalesReturnWarehouseInspection,
+        business_object_type: "sales_order",
+        object_kind: WorkItemBriefObjectKind::SalesOrder,
+    },
+    WorkItemBriefRelation {
+        work_item_type: WorkItemType::SalesReturnReshipExecution,
+        business_object_type: "sales_order",
+        object_kind: WorkItemBriefObjectKind::SalesOrder,
+    },
+    WorkItemBriefRelation {
+        work_item_type: WorkItemType::PurchaseReturnOutbound,
         business_object_type: "purchase_order",
         object_kind: WorkItemBriefObjectKind::PurchaseOrder,
     },
@@ -410,6 +431,9 @@ impl WorkItemType {
             Self::PurchaseSourceUpdate => "采购依据更新",
             Self::PurchasePaymentArrangement => "采购付款待安排",
             Self::PurchaseDirectReturn => "客户直退确认",
+            Self::SalesReturnWarehouseInspection => "退货入仓验收",
+            Self::SalesReturnReshipExecution => "履约异常补发",
+            Self::PurchaseReturnOutbound => "采购退货出库",
             Self::PurchaseReturnRefund => "退货款处理",
             Self::PurchaseReturnInvoice => "退货进项红票",
             Self::FulfillmentOperation => "履约处理",
@@ -444,6 +468,9 @@ impl WorkItemType {
             Self::PurchaseSourceUpdate => "PURCHASE_SOURCE_UPDATE",
             Self::PurchasePaymentArrangement => "PURCHASE_PAYMENT_ARRANGEMENT",
             Self::PurchaseDirectReturn => "PURCHASE_DIRECT_RETURN",
+            Self::SalesReturnWarehouseInspection => "SALES_RETURN_WAREHOUSE_INSPECTION",
+            Self::SalesReturnReshipExecution => "SALES_RETURN_RESHIP_EXECUTION",
+            Self::PurchaseReturnOutbound => "PURCHASE_RETURN_OUTBOUND",
             Self::PurchaseReturnRefund => "PURCHASE_RETURN_REFUND",
             Self::PurchaseReturnInvoice => "PURCHASE_RETURN_INVOICE",
             Self::FulfillmentOperation => "FULFILLMENT_OPERATION",
@@ -497,7 +524,11 @@ impl WorkItemType {
             | Self::PurchaseSourceUpdate
             | Self::PurchasePaymentArrangement
             | Self::SupplierPortalReview => WorkItemAssignmentSeparationPolicy::RoleAndParticipation,
-            Self::FulfillmentOperation | Self::CustomerAcceptanceRegistration => {
+            Self::FulfillmentOperation
+            | Self::CustomerAcceptanceRegistration
+            | Self::SalesReturnWarehouseInspection
+            | Self::SalesReturnReshipExecution
+            | Self::PurchaseReturnOutbound => {
                 WorkItemAssignmentSeparationPolicy::RoleAndParticipation
             },
             Self::SupplierPaymentExecution

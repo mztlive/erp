@@ -1,4 +1,6 @@
 //! PurchaseReturnOrder 的本域构造与头、全部明细持久化。
+use std::collections::HashSet;
+
 use erp_core::ids::{PurchaseReturnLineId, PurchaseReturnOrderId};
 use id_generator::next_id;
 use mongodb::Database;
@@ -42,8 +44,12 @@ pub fn build_purchase_return_order_and_lines(
         order.mark_pending_execution(created_by)?;
     }
 
+    let mut seen_po_lines: HashSet<String> = HashSet::with_capacity(req.lines.len());
     let mut lines = Vec::with_capacity(req.lines.len());
     for line_req in req.lines {
+        if !seen_po_lines.insert(line_req.purchase_order_revision_line_id.to_string()) {
+            return Err(Error::ValidationError("同一采购明细不能在单张采购退货单中重复出现".to_string()));
+        }
         if req.return_mode == ReturnMode::CompanyWarehouseToSupplier && line_req.warehouse_id.is_none() {
             return Err(Error::ValidationError("公司仓退供应商时每条明细必须指定出库仓库".to_string()));
         }
@@ -90,6 +96,7 @@ mod tests {
             purchase_return_no: None,
             purchase_order_id: PurchaseOrderId::new("purchase-order"),
             sales_return_case_id: None,
+            sales_return_no: None,
             return_mode: ReturnMode::CompanyWarehouseToSupplier,
             lines: vec![
                 CreatePurchaseReturnLineRequest {
