@@ -11,14 +11,7 @@ import {
 import { usePurchaseOrdersListFilters } from "@/features/purchase-orders/hooks/use-purchase-orders-list-filters"
 import { useSearchHotkey } from "@/lib/use-search-hotkey"
 import { downloadTransfer } from "@/lib/data-transfer"
-import { getErrorMessage } from "@/lib/api/errors"
-
-export type PurchaseOrdersActionResult = {
-    status: "succeeded" | "failed" | "unknown"
-    title: string
-    description: string
-    reference?: string
-}
+import { reportOperationProblem } from "@/lib/system-feedback"
 
 /**
  * 采购单列表页控制器：URL 状态、查询接线、筛选状态模型（Applied/Draft/UI）、
@@ -50,9 +43,6 @@ export function usePurchaseOrdersListController() {
         [listQuery.data],
     )
     const total = listQuery.data?.total ?? 0
-
-    const [actionResult, setActionResult] =
-        React.useState<PurchaseOrdersActionResult | null>(null)
 
     const pagination = React.useMemo<PaginationState>(
         () => ({
@@ -89,18 +79,8 @@ export function usePurchaseOrdersListController() {
         try {
             const result = await exportQuery.mutateAsync()
             downloadTransfer(result)
-            setActionResult({
-                status: "succeeded",
-                title: "导出已生成",
-                description: "已下载当前筛选结果，可在后台任务页再次下载。",
-                reference: result.jobId,
-            })
         } catch (error) {
-            setActionResult({
-                status: "failed",
-                title: "导出失败",
-                description: getErrorMessage(error, "请查看原任务后重试"),
-            })
+            reportOperationProblem(error, { title: "导出失败" })
         }
     }, [exportQuery])
 
@@ -127,9 +107,6 @@ export function usePurchaseOrdersListController() {
         listReturnHref,
         statusFilter,
         salesOrderFromUrl,
-        // 交互状态
-        actionResult,
-        setActionResult,
         // 动作
         exportCsv,
         openCreatePage,

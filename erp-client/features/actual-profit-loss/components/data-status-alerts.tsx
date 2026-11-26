@@ -1,22 +1,14 @@
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { Button } from "@/components/ui/button"
 import { formatDateTime } from "@/lib/datetime"
 import { SystemFeedback } from "@/components/business/system-feedback"
-import type {
-    ProfitLossExport,
-    ProfitLossView,
-} from "@/features/actual-profit-loss/types"
+import type { ProfitLossView } from "@/features/actual-profit-loss/types"
 
 export function DataStatusAlerts({
     data,
     refreshFailed,
-    exportJob,
-    onCloseExportJob,
 }: {
     data: ProfitLossView
     refreshFailed: string | null
-    exportJob: ProfitLossExport | null
-    onCloseExportJob: () => void
 }) {
     return (
         <>
@@ -52,26 +44,6 @@ export function DataStatusAlerts({
                     <AlertTitle>来源纠错已登记</AlertTitle>
                     <AlertDescription>
                         {data.correctionPendingNotice}
-                    </AlertDescription>
-                </Alert>
-            ) : null}
-
-            {exportJob ? (
-                <Alert>
-                    <AlertTitle>导出完成</AlertTitle>
-                    <AlertDescription>
-                        已导出全部匹配结果 {exportJob.rowCount} 行，生成于{" "}
-                        {formatDateTime(exportJob.generatedAt, "full")}。
-                        导出使用生成时的最新数据与权限，可能与刷新前的页面结果不同。
-                        <Button
-                            id="actual-profit-loss-export-close"
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            onClick={onCloseExportJob}
-                        >
-                            关闭
-                        </Button>
                     </AlertDescription>
                 </Alert>
             ) : null}

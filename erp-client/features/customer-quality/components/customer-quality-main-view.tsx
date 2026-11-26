@@ -17,7 +17,6 @@ import {
 import type {
     BusinessTag,
     BusinessTypeFilter,
-    CustomerQualityExportJob,
     CustomerQualityPeriodPolicy,
     CustomerQualityRow,
     CustomerQualityView,
@@ -29,7 +28,6 @@ import { DualQualitySection } from "./dual-quality-section"
 import { CustomerQualityCharts } from "./customer-quality-charts"
 import { CustomerQualityCoveragePanels } from "./customer-quality-coverage-panels"
 import { CustomerQualityDetailTable } from "./customer-quality-detail-table"
-import { CustomerQualityExportProgress } from "./customer-quality-export-progress"
 import { CustomerQualityMetricStrip } from "./customer-quality-metric-strip"
 import { CustomerQualityPageAlerts } from "./customer-quality-page-alerts"
 import { CustomerQualityPageHeader } from "./customer-quality-page-header"
@@ -47,7 +45,6 @@ export function CustomerQualityMainView({
     onRefresh,
     exportPending,
     onExport,
-    exportJob,
     resolvedFrom,
     resolvedTo,
     periodInvalid,
@@ -85,7 +82,6 @@ export function CustomerQualityMainView({
     onRefresh: () => void
     exportPending: boolean
     onExport: () => void
-    exportJob: CustomerQualityExportJob | null
     resolvedFrom?: string
     resolvedTo?: string
     periodInvalid: boolean
@@ -148,10 +144,6 @@ export function CustomerQualityMainView({
                     refreshError={refreshError}
                     freshness={data.freshness}
                 />
-            ) : null}
-
-            {exportJob ? (
-                <CustomerQualityExportProgress job={exportJob} />
             ) : null}
 
             <BusinessTagDialog

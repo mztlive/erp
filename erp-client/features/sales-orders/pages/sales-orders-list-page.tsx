@@ -16,7 +16,6 @@ import { getErrorMessage } from "@/lib/api/errors"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { downloadSalesOrderContractPdf } from "@/features/sales-orders/api/sales-orders"
 import { SalesOrdersListFilterBar } from "@/features/sales-orders/components/sales-orders-list-filter-bar"
-import { SalesOrdersListExportResult } from "@/features/sales-orders/components/sales-orders-list-header"
 import { SalesOrdersListTable } from "@/features/sales-orders/components/sales-orders-list-table"
 import type { SalesOrderSummaryFilter } from "@/features/sales-orders/lib/filter-orders"
 import { useSalesOrdersListChips } from "@/features/sales-orders/hooks/use-sales-orders-list-chips"
@@ -83,10 +82,7 @@ export function SalesOrdersListPage() {
     )
     const total = ordersQuery.data?.total ?? 0
 
-    const { exportJob, exportCsv, isExporting } = useSalesOrdersListExport(
-        query,
-        total,
-    )
+    const { exportCsv, isExporting } = useSalesOrdersListExport(query, total)
     const chips = useSalesOrdersListChips(url, items, removeFilter, canList)
 
     const [downloadingContractId, setDownloadingContractId] = React.useState<
@@ -231,11 +227,6 @@ export function SalesOrdersListPage() {
                         kind="permission"
                         title="暂无查看销售单的权限"
                     />
-                ) : undefined
-            }
-            notices={
-                canList && exportJob ? (
-                    <SalesOrdersListExportResult exportJob={exportJob} />
                 ) : undefined
             }
             resultsLabel={

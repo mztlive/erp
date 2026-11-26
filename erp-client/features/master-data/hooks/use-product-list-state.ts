@@ -185,8 +185,7 @@ export function useProductListState(
     )
     const listQuery = useMasterDataListQuery(listQueryInput)
     const productFilterOptionsQuery = useProductFilterOptionsQuery(true)
-    const { exportMeta, exportPending, handleExport } =
-        useMasterDataListExport()
+    const { exportPending, handleExport } = useMasterDataListExport()
     const productListingMutation = useProductListingMutation()
     const batchProductListingMutation = useBatchProductListingMutation()
     const canUpdateProductListing = hasPermission(permissions, "product:update")
@@ -645,7 +644,6 @@ export function useProductListState(
         filters,
         listQuery,
         productFilterOptionsQuery,
-        exportMeta,
         exportPending,
         productListingMutation,
         batchProductListingMutation,

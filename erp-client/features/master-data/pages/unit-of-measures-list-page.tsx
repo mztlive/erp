@@ -52,7 +52,6 @@ export function UnitOfMeasuresListPage() {
                     onChangeLifecycle={filters.changeLifecycle}
                 />
             }
-            exportMeta={state.exportMeta}
             actions={[
                 {
                     ...masterDataExportAction({

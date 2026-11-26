@@ -604,11 +604,6 @@ export function CustomerReceivablesWorkspace({
                     if (!exportData) return
                     const fileName = `客户往来-${VIEW_LABEL[exportData.view]}-${new Date().toISOString().slice(0, 10)}.csv`
                     downloadCsv(fileName, buildAccountsCsv(exportData))
-                    setLastResult({
-                        status: "succeeded",
-                        title: "导出已完成",
-                        description: `已按当前筛选生成 CSV 文件 ${fileName}，并开始下载。`,
-                    })
                 }}
                 onRegisterInvoice={() =>
                     router.push(`${INVOICE_REQUESTS_HREF}?create=1`)

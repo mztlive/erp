@@ -75,20 +75,15 @@ export function CaliberQueryBody({
 }) {
     const exportMutation = useDualQualityExportMutation(caliber)
     const [exportError, setExportError] = React.useState<string | null>(null)
-    const [exportDone, setExportDone] = React.useState<string | null>(null)
     const data = viewQuery.data
     const emptyReason = toDualEmptyReason(data?.emptyReason)
 
     async function handleExport() {
         if (!data) return
         setExportError(null)
-        setExportDone(null)
         try {
             const file = await exportMutation.mutateAsync(exportInput)
             downloadQualityCsv(file.csvContent, file.fileName)
-            setExportDone(
-                `已导出 ${file.rowCount} 行（${file.fileName}，${file.generatedAt} 生成）。`,
-            )
         } catch (error) {
             setExportError(getErrorMessage(error, "导出失败，请重试。"))
         }
@@ -199,11 +194,6 @@ export function CaliberQueryBody({
                 {exportError ? (
                     <span className="min-w-0 break-all text-body-compact text-destructive">
                         {exportError}
-                    </span>
-                ) : null}
-                {exportDone ? (
-                    <span className="min-w-0 break-all text-body-compact text-muted-foreground">
-                        {exportDone}
                     </span>
                 ) : null}
             </div>

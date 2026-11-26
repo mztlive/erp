@@ -45,8 +45,7 @@ export function useSupplierListState(
         owner_user_ids: filters.ownerUserIds || undefined,
         capability_owner_user_ids: filters.capabilityOwnerUserIds || undefined,
     })
-    const { exportMeta, exportPending, handleExport } =
-        useMasterDataListExport()
+    const { exportPending, handleExport } = useMasterDataListExport()
 
     const rows = React.useMemo(
         () => listQuery.data?.rows ?? [],
@@ -155,7 +154,6 @@ export function useSupplierListState(
     return {
         filters,
         listQuery,
-        exportMeta,
         exportPending,
         canCreate,
         canReadDetail,

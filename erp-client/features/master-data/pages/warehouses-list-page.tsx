@@ -106,7 +106,6 @@ export function WarehousesListPage() {
                     onChangeLifecycle={filters.changeLifecycle}
                 />
             }
-            exportMeta={state.exportMeta}
             actions={[
                 {
                     ...masterDataExportAction({

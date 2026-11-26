@@ -2,17 +2,12 @@
 
 import { useAccountProfileQuery } from "@/features/auth/queries"
 import { hasPermission } from "@/lib/permissions"
-import { useQuery } from "@tanstack/react-query"
-import { selectedObjectDirectory } from "@/lib/object-directory"
 
 import * as React from "react"
 import { usePathname, useRouter, useSearchParams } from "@/lib/navigation"
 import type { PaginationState, SortingState } from "@tanstack/react-table"
 
-import {
-    contractMetricLabel,
-    type ContractMetricFilter,
-} from "@/features/contracts/lib/filter-contracts"
+import type { ContractMetricFilter } from "@/features/contracts/lib/filter-contracts"
 import { useContractsQuery } from "./queries"
 import {
     contractsUrlCodec,
@@ -261,27 +256,6 @@ export function useContractsList() {
         customerName && customerName !== customerId
             ? customerName
             : "已指定客户"
-    const selectedSettlement = useQuery({
-        queryKey: [
-            "party-selector",
-            "directory-label",
-            settlementPartyId ?? "",
-        ],
-        queryFn: () =>
-            selectedObjectDirectory(
-                "settlement-parties",
-                settlementPartyId ?? "",
-            ),
-        enabled: canReadList && Boolean(settlementPartyId),
-        staleTime: 0,
-    })
-    const selectedSettlementPartyLabel =
-        selectedSettlement.isError || selectedSettlement.isFetching
-            ? "不可用"
-            : (selectedSettlement.data?.items.find(
-                  (item) => item.id === settlementPartyId,
-              )?.name ?? "未知")
-
     const appliedChips: ContractAppliedChip[] = []
     if (customerId)
         appliedChips.push({
@@ -294,34 +268,6 @@ export function useContractsList() {
             label: `组织：已选 ${orgUnitIds.split(",").length} 个${includeDescendants ? "（含下级）" : ""}`,
         })
     }
-
-    const filterSnapshotLabel = React.useMemo(() => {
-        const parts = [
-            `指标=${contractMetricLabel(metric)}`,
-            (q ?? "").trim() ? `搜索=${(q ?? "").trim()}` : "搜索=空",
-            customerId ? `客户=${lockedCustomerLabel}` : null,
-            settlementPartyId
-                ? `结算主体=${selectedSettlementPartyLabel}`
-                : null,
-            ownerUserIds
-                ? `当前跟进负责人：已选 ${ownerUserIds.split(",").length} 人`
-                : null,
-            orgUnitIds
-                ? `组织：已选 ${orgUnitIds.split(",").length} 个${includeDescendants ? "（含下级）" : ""}`
-                : null,
-        ].filter(Boolean)
-        return parts.join(" · ")
-    }, [
-        customerId,
-        includeDescendants,
-        lockedCustomerLabel,
-        metric,
-        orgUnitIds,
-        ownerUserIds,
-        q,
-        selectedSettlementPartyLabel,
-        settlementPartyId,
-    ])
 
     const handlePaginationChange = React.useCallback(
         (next: PaginationState) => {
@@ -378,7 +324,6 @@ export function useContractsList() {
         pagination,
         pageRows,
         appliedChips,
-        filterSnapshotLabel,
         isFiltered,
         applyFilters,
         resetMoreFilters,

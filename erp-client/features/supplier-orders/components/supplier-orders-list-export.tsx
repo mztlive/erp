@@ -1,62 +1,9 @@
 "use client"
 
-import {
-    BackgroundJobProgress,
-    BatchImpactPreview,
-    FormalActionResult,
-} from "@/components/business"
+import { BatchImpactPreview } from "@/components/business"
 import { Button } from "@/components/ui/button"
 import { LoadingButton } from "@/components/ui/loading-button"
 import { getErrorMessage } from "@/lib/api/errors"
-import { formatDateTime } from "@/lib/datetime"
-import type { ExportJobResult } from "@/features/supplier-orders/types"
-
-export function SupplierOrdersListExportResult({
-    result,
-}: {
-    result: ExportJobResult
-}) {
-    return (
-        <div className="space-y-2">
-            <FormalActionResult
-                status="succeeded"
-                title="导出已完成"
-                description={result.maskDisclaimer}
-                facts={[
-                    {
-                        label: "行数",
-                        value: String(result.rowCount),
-                    },
-                    {
-                        label: "权限规则",
-                        value: "已固定，下载时重新校验",
-                    },
-                    {
-                        label: "文件",
-                        value: result.downloadLabel,
-                    },
-                    {
-                        label: "到期",
-                        value: formatDateTime(
-                            result.expiresAt,
-                            "monthDayIntl",
-                            "passthrough",
-                        ),
-                    },
-                ]}
-            />
-            <BackgroundJobProgress
-                mode="all-or-nothing"
-                status="succeeded"
-                label="导出作业"
-                description="筛选快照 · 字段打码 · 结果 7 天内可下载"
-                total={result.rowCount}
-                completed={result.rowCount}
-                succeeded={result.rowCount}
-            />
-        </div>
-    )
-}
 
 export type SupplierOrdersListExportPreviewProps = {
     total: number

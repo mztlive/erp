@@ -4,7 +4,7 @@ import * as React from "react"
 import { useRouter } from "@/lib/navigation"
 import { CircleHelpIcon, DownloadIcon, PackageSearchIcon } from "lucide-react"
 
-import { BackgroundJobProgress, PageScaffold } from "@/components/business"
+import { PageScaffold } from "@/components/business"
 import { Button } from "@/components/ui/button"
 import { LoadingButton } from "@/components/ui/loading-button"
 import { toast } from "@/components/ui/toast"
@@ -37,7 +37,6 @@ import { useSellableGallerySelection } from "@/features/master-data/hooks/use-se
 import { useSellableListColumns } from "@/features/master-data/hooks/use-sellable-list-columns"
 import { useSellableListState } from "@/features/master-data/hooks/use-sellable-list-state"
 import { masterDataCopy } from "@/features/master-data/lib/copy"
-import { resourceLabel } from "@/features/master-data/lib/data"
 import type { SellableListLayout } from "@/features/master-data/lib/sellable-list-layout"
 import { BookCreateDialog } from "@/features/sales-selection/components/book-create-dialog"
 import { launchNavDelivery } from "@/lib/nav-delivery"
@@ -75,7 +74,6 @@ export function SellableItemsListPage() {
     const listLoadFailed = state.list.isError
     const exportsSelection = isGallery || selection.selectedCount > 0
     const exportPending = excelExport.pending
-    const exportMeta = excelExport.exportMeta
     const listActionsBlocked = listLoadFailed || state.list.isPlaceholderData
     const exportDisabled =
         listActionsBlocked ||
@@ -135,13 +133,11 @@ export function SellableItemsListPage() {
                     skuIds: [...selection.selectedIds],
                 },
                 selectedIds: selection.selectedIds,
-                filterSnapshotLabel: state.filterSnapshotLabel,
-                fileLabel: resourceLabel("sellable-items"),
             })
             .then((ok) => {
                 if (ok) setExportConfirmOpen(false)
             })
-    }, [excelExport, filters, selection.selectedIds, state])
+    }, [excelExport, filters, selection.selectedIds])
 
     const isPrimaryExport =
         hasSelection && !canLaunchSelection && !filters.hasPendingChanges
@@ -174,8 +170,6 @@ export function SellableItemsListPage() {
                 else
                     void excelExport.handleExcelExport({
                         query: state.exportQuery,
-                        filterSnapshotLabel: state.filterSnapshotLabel,
-                        fileLabel: resourceLabel("sellable-items"),
                     })
             }}
         >
@@ -286,25 +280,6 @@ export function SellableItemsListPage() {
                 {!hasSelection ? exportButton : null}
                 {!hasSelection ? launchButton : null}
             </ListWorkspaceHeader>
-
-            {canExport && exportMeta ? (
-                <BackgroundJobProgress
-                    mode="all-or-nothing"
-                    status="succeeded"
-                    total={exportMeta.rowCount}
-                    completed={exportMeta.rowCount}
-                    succeeded={exportMeta.rowCount}
-                    label={masterDataCopy.exportDone}
-                    description={
-                        <>
-                            已导出 {exportMeta.rowCount}{" "}
-                            件商品，文件含主图、客户选品及配送地址填写页。
-                            发送客户前请自行处理内部信息。任务号{" "}
-                            <span className="num">{exportMeta.jobId}</span>。
-                        </>
-                    }
-                />
-            ) : null}
 
             <h2
                 id="master-data-sellable-items-results"

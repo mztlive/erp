@@ -75,7 +75,6 @@ export function BrandsListPage() {
                     onChangeLifecycle={state.filters.changeLifecycle}
                 />
             }
-            exportMeta={state.exportMeta}
             actions={[
                 {
                     id: IMPORT_ACTION_ID,

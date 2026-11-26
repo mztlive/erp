@@ -15,16 +15,6 @@ export const useSalesOrdersListExport = (
                 salesOrderExportQuery(query),
             )
             downloadTransfer(result)
-            return {
-                jobId: result.jobId,
-                rowCount:
-                    typeof result.metadata?.row_count === "number"
-                        ? result.metadata.row_count
-                        : 0,
-                downloadLabel: result.file_name,
-                exportedAt: new Date().toISOString(),
-                fileName: result.file_name,
-            }
         },
         onError: (error) =>
             toast.add({
@@ -34,7 +24,6 @@ export const useSalesOrdersListExport = (
             }),
     })
     return {
-        exportJob: mutation.data ?? null,
         exportCsv: () => {
             if (total > 0) mutation.mutate()
         },

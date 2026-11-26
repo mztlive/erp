@@ -7,7 +7,6 @@ import { DownloadIcon, FileUpIcon, HistoryIcon } from "lucide-react"
 
 import { BusinessFailureState } from "@/components/business"
 import { ListWorkspacePage } from "@/components/business/list-workspace"
-import { ContractListResults } from "@/features/contracts/components/contract-list-results"
 import { ContractPaperDialog } from "@/features/contracts/components/contract-paper-dialog"
 import { ContractPreviewSheet } from "@/features/contracts/components/contract-preview-sheet"
 import { ContractUploadDialog } from "@/features/contracts/components/contract-upload-dialog"
@@ -53,7 +52,6 @@ export function ContractsListPage() {
     const actions = useContractListActions({
         query: list.url,
         filteredCount: list.total,
-        filterSnapshotLabel: list.filterSnapshotLabel,
     })
     const columns = useContractListColumns(canReadDetail)
 
@@ -112,15 +110,6 @@ export function ContractsListPage() {
                         onClick: picker.selectFile,
                     },
                 ]}
-                alerts={
-                    list.canReadList &&
-                    (actions.actionResult || actions.exportJob) ? (
-                        <ContractListResults
-                            actionResult={actions.actionResult}
-                            exportJob={actions.exportJob}
-                        />
-                    ) : null
-                }
             >
                 {account.isError && !account.data ? (
                     <BusinessFailureState

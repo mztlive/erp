@@ -13,6 +13,7 @@ import {
     useAdjustmentDetailQuery,
     useBalanceDetailQuery,
     useInventoryListQuery,
+    useStartInventoryExportMutation,
 } from "@/features/inventory/hooks/queries"
 import {
     MOVEMENT_TYPE_LABEL,
@@ -26,13 +27,11 @@ import { AdjustmentDetailSheet } from "./components/adjustment-detail-sheet"
 import { AdjustmentDialog } from "./components/adjustment-dialog"
 import { AdjustmentEditDialog } from "./components/adjustment-edit-dialog"
 import { AdjustmentResultBanner } from "./components/adjustment-result-banner"
-import { ExportJobProgress } from "./components/export-job-progress"
 import { InventoryLedgerLoading } from "./components/ledger-gate-states"
 import { LedgerHeader } from "./components/ledger-header"
 import { LedgerMetricStrip } from "./components/ledger-metric-strip"
 import { LedgerTableFrame } from "./components/ledger-table-frame"
 import { useAdjustmentWorkflow } from "./hooks/use-adjustment-workflow"
-import { useInventoryExportJob } from "./hooks/use-inventory-export-job"
 import { useInventoryLedgerPagination } from "./hooks/use-inventory-ledger-pagination"
 import { useInventoryLedgerUrlState } from "./hooks/use-inventory-ledger-url-state"
 import { useLedgerFilterActions } from "./hooks/use-ledger-filter-actions"
@@ -234,8 +233,7 @@ export function InventoryLedgerPage() {
         adjustmentDetailQuery.data?.approval?.instance,
     )
 
-    const { exportJob, startExport, closeExport, isExporting } =
-        useInventoryExportJob()
+    const exportMutation = useStartInventoryExportMutation()
 
     const handleFocusRestore = React.useCallback((balanceId: string) => {
         lastFocusedRow.current = { view: "balance", id: balanceId }
@@ -406,17 +404,13 @@ export function InventoryLedgerPage() {
                 }
                 denied={denied}
                 total={data?.total ?? 0}
-                isExporting={isExporting}
+                isExporting={exportMutation.isPending}
                 onRefresh={() => {
                     void listQuery.refetch()
                     if (previewBalanceId) void detailQuery.refetch()
                 }}
                 onExport={() => {
-                    startExport({
-                        total: data?.total ?? 0,
-                        filterSummary: data?.filterSummary ?? "",
-                        query: { ...query, scopeVersion: undefined },
-                    })
+                    exportMutation.mutate({ ...query, scopeVersion: undefined })
                 }}
             />
 
@@ -429,10 +423,6 @@ export function InventoryLedgerPage() {
                     isResolving={adjustment.isResolving}
                     onResolve={() => void adjustment.resolveLastUnknown()}
                 />
-            ) : null}
-
-            {canUseLedger && canExport && exportJob ? (
-                <ExportJobProgress job={exportJob} onClose={closeExport} />
             ) : null}
 
             {visibleData && !listLoadFailed ? (

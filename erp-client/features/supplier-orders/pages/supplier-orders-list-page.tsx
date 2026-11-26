@@ -8,10 +8,7 @@ import { FormalActionResult, ListWorkspacePage } from "@/components/business"
 import { useAccountProfileQuery } from "@/features/auth/queries"
 import { hasPermission } from "@/lib/permissions"
 import { Button } from "@/components/ui/button"
-import {
-    SupplierOrdersListExportPreview,
-    SupplierOrdersListExportResult,
-} from "@/features/supplier-orders/components/supplier-orders-list-export"
+import { SupplierOrdersListExportPreview } from "@/features/supplier-orders/components/supplier-orders-list-export"
 import { SupplierOrdersListMetricStrip } from "@/features/supplier-orders/components/supplier-orders-list-metric-strip"
 import { SupplierOrdersListPreviewSheet } from "@/features/supplier-orders/components/supplier-orders-list-preview-sheet"
 import { SupplierOrdersListReturnBanner } from "@/features/supplier-orders/components/supplier-orders-list-return-banner"
@@ -120,7 +117,6 @@ export function SupplierOrdersListPage() {
 
     const {
         exportPreviewOpen,
-        exportResult,
         pendingExport,
         exportMutation,
         openExportPreview,
@@ -248,9 +244,6 @@ export function SupplierOrdersListPage() {
                                 </Button>
                             }
                         />
-                    ) : null}
-                    {canExport && exportResult ? (
-                        <SupplierOrdersListExportResult result={exportResult} />
                     ) : null}
                     {canExport && exportPreviewOpen ? (
                         <SupplierOrdersListExportPreview

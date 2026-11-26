@@ -1,5 +1,4 @@
 import { runDataTransfer, downloadTransfer } from "@/lib/data-transfer"
-import type { InventoryExportJob } from "./dto"
 import { inventoryListRequestQuery } from "./list"
 import { backendMovementTypeFilter } from "./display"
 import {
@@ -40,32 +39,10 @@ function exportQuery(query: InventoryQuery) {
         ...sort,
     }
 }
-export async function exportInventoryWithScope(query: InventoryQuery) {
+export async function startInventoryExport(query: InventoryQuery) {
     const result = await runDataTransfer(
         `inventory_${query.view}`,
         exportQuery(query),
     )
     downloadTransfer(result)
-    return result
-}
-export async function startInventoryExport(input: {
-    total: number
-    filterSummary: string
-    query?: InventoryQuery
-}): Promise<InventoryExportJob> {
-    if (!input.query) throw new Error("导出筛选缺失，请刷新后重试")
-    const result = await exportInventoryWithScope(input.query)
-    const total =
-        typeof result.metadata?.row_count === "number"
-            ? result.metadata.row_count
-            : input.total
-    return {
-        jobId: result.jobId,
-        status: "succeeded",
-        total,
-        completed: total,
-        filterSummary: input.filterSummary,
-        createdAt: new Date().toISOString(),
-        downloadLabel: result.file_name,
-    }
 }

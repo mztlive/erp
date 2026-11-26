@@ -230,11 +230,6 @@ function SupplierQuoteExportContent({
                         retryLabel="刷新预览"
                     />
                 )}
-                {download.isSuccess && (
-                    <p role="status" className="text-body-compact">
-                        已生成 {download.data} 张供应商报价表并开始下载 ZIP。
-                    </p>
-                )}
             </DialogBody>
             <DialogFooter className="sm:items-center">
                 <Button

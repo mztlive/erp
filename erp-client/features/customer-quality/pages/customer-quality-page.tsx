@@ -7,8 +7,9 @@ import { useSearchParams } from "next/navigation"
 import { BusinessFailureState, ListWorkspacePage } from "@/components/business"
 import { getErrorMessage } from "@/lib/api/errors"
 import { Button } from "@/components/ui/button"
+import { toast } from "@/components/ui/toast"
 
-import type { BusinessTag, CustomerQualityExportJob } from "../types"
+import type { BusinessTag } from "../types"
 import {
     useCustomerQualityQuery,
     useRefreshCustomerQualityMutation,
@@ -71,8 +72,6 @@ export function CustomerQualityPage() {
     const refreshMutation = useRefreshCustomerQualityMutation()
 
     const [tagDialog, setTagDialog] = React.useState<BusinessTag | null>(null)
-    const [exportJob, setExportJob] =
-        React.useState<CustomerQualityExportJob | null>(null)
     const [refreshError, setRefreshError] = React.useState<string | null>(null)
 
     async function handleRefresh() {
@@ -173,16 +172,28 @@ export function CustomerQualityPage() {
         />
     )
 
-    async function handleExport() {
+    function handleExport() {
         if (!data || !period.analysisQuery) return
-        const job = await exportMutation.mutateAsync({
-            query: period.analysisQuery,
-            filterSummary: data.filterSummary,
-            projectionWatermark: data.freshness.sourceWatermark,
-            permissionVersion: data.scope.permissionVersion,
-            rowCount: data.customers.filteredTotal,
-        })
-        setExportJob(job)
+        exportMutation.mutate(
+            {
+                query: period.analysisQuery,
+                filterSummary: data.filterSummary,
+                projectionWatermark: data.freshness.sourceWatermark,
+                permissionVersion: data.scope.permissionVersion,
+                rowCount: data.customers.filteredTotal,
+            },
+            {
+                onSuccess: (job) => {
+                    if (job.status === "failed") {
+                        toast.add({
+                            title: "导出失败",
+                            description: "请重新查询后重试",
+                            type: "error",
+                        })
+                    }
+                },
+            },
+        )
     }
 
     // 视图查询失败且无缓存时保留筛选区与期间条，失败态只替换结果内容
@@ -300,10 +311,7 @@ export function CustomerQualityPage() {
                 void handleRefresh()
             }}
             exportPending={exportMutation.isPending}
-            onExport={() => {
-                void handleExport()
-            }}
-            exportJob={exportJob}
+            onExport={handleExport}
             resolvedFrom={period.resolvedFrom}
             resolvedTo={period.resolvedTo}
             periodInvalid={period.periodInvalid}

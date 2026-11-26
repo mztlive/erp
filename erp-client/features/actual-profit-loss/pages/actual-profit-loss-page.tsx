@@ -159,8 +159,6 @@ export function ActualProfitLossPage() {
                             <DataStatusAlerts
                                 data={page.data}
                                 refreshFailed={page.refreshFailed}
-                                exportJob={page.exportJob}
-                                onCloseExportJob={() => page.setExportJob(null)}
                             />
                             <CoverageAlert data={page.data} />
                             <ProfitLossMetrics data={page.data} />

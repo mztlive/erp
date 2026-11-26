@@ -43,46 +43,6 @@ export function buildDictionaryFilterSnapshotLabel(input: {
     ].join(" · ")
 }
 
-export function buildSellableFilterSnapshotLabel(input: {
-    q: string
-    productKind?: ProductKind
-    productPriceKind?: PriceFilterKind
-    productSalesPriceMin?: string
-    productSalesPriceMax?: string
-    selectedCategoryLabel?: string
-    selectedBrandLabel?: string
-    selectedSupplierLabel?: string
-    supplyPresetLabel?: string
-    /** 配送地区条件，例：「广东省 · 全部可送」。 */
-    deliveryLabel?: string
-}): string {
-    return [
-        `分类=${resourceLabel("sellable-items")}`,
-        ...(input.productKind
-            ? [`商品类型=${PRODUCT_KIND_LABELS[input.productKind]}`]
-            : []),
-        ...(input.selectedCategoryLabel
-            ? [`商品分类=${input.selectedCategoryLabel}`]
-            : []),
-        ...(input.selectedBrandLabel
-            ? [`品牌=${input.selectedBrandLabel}`]
-            : []),
-        ...(input.selectedSupplierLabel
-            ? [`供应商=${input.selectedSupplierLabel}`]
-            : []),
-        ...(input.deliveryLabel ? [`配送地区=${input.deliveryLabel}`] : []),
-        ...(input.supplyPresetLabel
-            ? [`快捷视图=${input.supplyPresetLabel}`]
-            : []),
-        ...(input.productSalesPriceMin || input.productSalesPriceMax
-            ? [
-                  `${PRICE_FILTER_LABELS[input.productPriceKind ?? "dropship"]}=${input.productSalesPriceMin ? `¥${input.productSalesPriceMin}` : "不限"}–${input.productSalesPriceMax ? `¥${input.productSalesPriceMax}` : "不限"}`,
-              ]
-            : []),
-        input.q.trim() ? `搜索=${input.q.trim()}` : "搜索=空",
-    ].join(" · ")
-}
-
 export function buildProductFilterSnapshotLabel(input: {
     q: string
     lifecycleStatus: "enabled" | "disabled" | "all"

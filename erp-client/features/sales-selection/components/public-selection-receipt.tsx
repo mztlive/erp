@@ -173,14 +173,6 @@ export function PublicSelectionReceipt({
                             </AlertDescription>
                         </Alert>
                     )}
-                    {download.isSuccess && (
-                        <p
-                            role="status"
-                            className="text-center text-xs text-muted-foreground"
-                        >
-                            Excel 清单已生成，请在下载记录中查看。
-                        </p>
-                    )}
                     <p className="text-center text-xs text-muted-foreground">
                         如需调整，请联系销售
                     </p>

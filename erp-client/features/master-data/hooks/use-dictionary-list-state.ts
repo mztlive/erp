@@ -53,8 +53,7 @@ export function useDictionaryListState({
         lifecycleStatus: filters.lifecycleStatus,
         revisionTiming: filters.revisionTiming,
     })
-    const { exportMeta, exportPending, handleExport } =
-        useMasterDataListExport()
+    const { exportPending, handleExport } = useMasterDataListExport()
     const [createOpen, setCreateOpen] = React.useState(false)
     const [reviseTarget, setReviseTarget] =
         React.useState<MasterDataListItem | null>(null)
@@ -128,7 +127,6 @@ export function useDictionaryListState({
     return {
         filters,
         listQuery,
-        exportMeta,
         exportPending,
         createOpen,
         setCreateOpen,

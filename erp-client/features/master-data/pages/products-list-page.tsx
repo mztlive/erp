@@ -198,7 +198,6 @@ export function ProductsListPage() {
                     </Alert>
                 ) : null
             }
-            exportMeta={state.exportMeta}
             actions={[
                 {
                     id: IMPORT_ACTION_ID,

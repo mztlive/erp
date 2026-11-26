@@ -80,7 +80,6 @@ export function useDownloadSupplierQuotes(request: SupplierQuoteRequest) {
                 origin,
             )
             downloadTransfer(result)
-            return groups.length
         },
         meta: { suppressErrorToast: true },
     })

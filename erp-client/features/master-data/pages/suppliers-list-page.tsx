@@ -93,7 +93,6 @@ export function SuppliersListPage() {
                     />
                 ) : undefined
             }
-            exportMeta={state.exportMeta}
             actions={[
                 {
                     id: "master-data-suppliers-list-import-template",

@@ -3,12 +3,10 @@
 import * as React from "react"
 import { DownloadIcon, PlusIcon } from "lucide-react"
 
-import { FormalActionResult } from "@/components/business"
 import {
     ListDataTable,
     ListWorkspacePage,
 } from "@/components/business/list-workspace"
-import { Button } from "@/components/ui/button"
 import { useAccountProfileQuery } from "@/features/auth/queries"
 import { ExpensePurchaseStartDialog } from "@/features/purchase-orders/components/expense-purchase-start-dialog"
 import { usePurchaseOrdersListController } from "@/features/purchase-orders/hooks/use-purchase-orders-list-controller"
@@ -114,31 +112,6 @@ export function PurchaseOrdersListPage() {
                     onClick: ctrl.openCreatePage,
                 },
             ]}
-            alerts={
-                ctrl.actionResult ? (
-                    <FormalActionResult
-                        status={
-                            ctrl.actionResult.status === "failed"
-                                ? "rejected"
-                                : ctrl.actionResult.status
-                        }
-                        title={ctrl.actionResult.title}
-                        description={ctrl.actionResult.description}
-                        reference={ctrl.actionResult.reference}
-                        actions={
-                            <Button
-                                id={`${PREFIX}-result-close`}
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => ctrl.setActionResult(null)}
-                            >
-                                关闭
-                            </Button>
-                        }
-                    />
-                ) : null
-            }
             surface={{
                 ariaLabel: "采购单列表",
                 tableClassName: TABLE_CLASS,

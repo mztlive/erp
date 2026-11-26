@@ -21,7 +21,6 @@ import { useProfitLossUrlState } from "@/features/actual-profit-loss/hooks/use-p
 import { mapFreshnessState } from "@/features/actual-profit-loss/lib/url-state"
 import type {
     CostEntryDetail,
-    ProfitLossExport,
     ProfitLossRow,
 } from "@/features/actual-profit-loss/types"
 
@@ -72,9 +71,6 @@ export function useActualProfitLossPage() {
     const [selectedCostEntryId, setSelectedCostEntryId] = React.useState<
         string | null
     >(null)
-    const [exportJob, setExportJob] = React.useState<ProfitLossExport | null>(
-        null,
-    )
     const [refreshFailed, setRefreshFailed] = React.useState<string | null>(
         null,
     )
@@ -110,7 +106,6 @@ export function useActualProfitLossPage() {
         }
         setCostDetailRow(null)
         setSelectedCostEntryId(null)
-        setExportJob(null)
         queryClient.removeQueries({
             queryKey: ["actual-profit-loss"],
             type: "inactive",
@@ -246,8 +241,6 @@ export function useActualProfitLossPage() {
             const job = await exportMutation.mutateAsync({
                 query: { ...urlState.query, scopeVersion: data.scopeVersion },
             })
-            setExportJob(job)
-
             downloadBlob(
                 new Blob(["\uFEFF", job.csvContent], {
                     type: "text/csv;charset=utf-8",
@@ -276,8 +269,6 @@ export function useActualProfitLossPage() {
         setCostDetailRow,
         selectedCostEntryId,
         setSelectedCostEntryId,
-        exportJob,
-        setExportJob,
         refreshFailed,
         refreshing,
         handleRefresh,

@@ -6,27 +6,23 @@ import { useSupplierOrderExportMutation } from "@/features/supplier-orders/hooks
 import type {
     ExportCommand,
     SupplierOrderListQuery,
-    ExportJobResult,
 } from "@/features/supplier-orders/types"
 
 /**
  * 列表导出流程：
- * - 预览开关 + 待执行命令（失败可按原快照重试）+ 成功结果展示；
+ * - 预览开关与待执行命令（失败可按原快照重试）。
  * - 提交走 useSupplierOrderExportMutation（成功后失效列表缓存）。
  */
 export function useSupplierOrdersExport() {
     const [exportPreviewOpen, setExportPreviewOpen] = React.useState(false)
     const [pendingExport, setPendingExport] =
         React.useState<ExportCommand | null>(null)
-    const [exportResult, setExportResult] =
-        React.useState<ExportJobResult | null>(null)
 
     const exportMutation = useSupplierOrderExportMutation()
 
     const runExport = React.useCallback(
         async (command: ExportCommand) => {
-            const result = await exportMutation.mutateAsync(command)
-            setExportResult(result)
+            await exportMutation.mutateAsync(command)
             setPendingExport(null)
             setExportPreviewOpen(false)
         },
@@ -69,7 +65,6 @@ export function useSupplierOrdersExport() {
 
     return {
         exportPreviewOpen,
-        exportResult,
         pendingExport,
         exportMutation,
         openExportPreview,

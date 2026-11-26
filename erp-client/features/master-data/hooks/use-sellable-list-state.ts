@@ -7,10 +7,7 @@ import { PRICE_FILTER_LABELS } from "@/lib/price-filter"
 import { useSellableListFilters } from "@/features/master-data/hooks/use-sellable-list-filters"
 import { useProductFilterOptionsQuery } from "@/features/master-data/hooks/queries"
 import { useSellableListData } from "@/features/master-data/hooks/use-sellable-list-data"
-import {
-    buildSellableFilterSnapshotLabel,
-    buildSellableTableDescription,
-} from "@/features/master-data/lib/master-data-list-summaries"
+import { buildSellableTableDescription } from "@/features/master-data/lib/master-data-list-summaries"
 import {
     directoryBrandLabel,
     directoryCategoryLabel,
@@ -147,29 +144,6 @@ export function useSellableListState(
         selectedCategoryLabel,
     ])
 
-    const filterSnapshotLabel = React.useMemo(
-        () =>
-            buildSellableFilterSnapshotLabel({
-                q: filters.q,
-                productKind: filters.productKind,
-                productPriceKind: filters.productPriceKind,
-                productSalesPriceMin: filters.productSalesPriceMin,
-                productSalesPriceMax: filters.productSalesPriceMax,
-                deliveryLabel,
-                selectedCategoryLabel,
-                selectedBrandLabel,
-            }),
-        [
-            deliveryLabel,
-            filters.productKind,
-            filters.productSalesPriceMax,
-            filters.productPriceKind,
-            filters.productSalesPriceMin,
-            filters.q,
-            selectedBrandLabel,
-            selectedCategoryLabel,
-        ],
-    )
     const sellableTableDescription = React.useMemo(
         () =>
             buildSellableTableDescription({
@@ -210,7 +184,6 @@ export function useSellableListState(
         rows,
         previewRow,
         appliedChips,
-        filterSnapshotLabel,
         sellableTableDescription,
     }
 }

@@ -136,7 +136,6 @@ export const masterDataCopy = {
     permissionWriteOpen: "维护：可新建与更新",
     permissionWriteWarehouse: "维护：仓库暂不可改",
     permissionExport: (ok: boolean) => (ok ? "导出：允许" : "导出：无权限"),
-    exportDone: "导出已完成",
     previewIdentity: "基本信息",
     previewKeyFacts: "关键信息",
     previewSensitive: "敏感信息（已打码，可查看完整信息）",

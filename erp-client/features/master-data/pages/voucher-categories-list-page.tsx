@@ -53,7 +53,6 @@ export function VoucherCategoriesListPage() {
                     onChangeLifecycle={filters.changeLifecycle}
                 />
             }
-            exportMeta={state.exportMeta}
             actions={[
                 {
                     ...masterDataExportAction({

@@ -2,7 +2,6 @@
 
 import * as React from "react"
 
-import { BackgroundJobProgress } from "@/components/business"
 import {
     ListWorkspacePage,
     type ListWorkspacePageAction,
@@ -12,8 +11,6 @@ import { useAccountProfileQuery } from "@/features/auth/queries"
 import { masterDataListPermission } from "@/features/master-data/lib/data"
 import type { MasterDataResource } from "@/features/master-data/types"
 import { hasPermission } from "@/lib/permissions"
-import { masterDataCopy } from "@/features/master-data/lib/copy"
-import type { ListExportMeta } from "@/features/master-data/hooks/use-master-data-list-export"
 
 export function ListPageFrame({
     eyebrow = "基础资料",
@@ -22,7 +19,6 @@ export function ListPageFrame({
     description,
     views,
     alerts,
-    exportMeta,
     actions,
     resultsLabel,
     resultsHeadingRef,
@@ -36,7 +32,6 @@ export function ListPageFrame({
     description?: React.ReactNode
     views?: React.ReactNode
     alerts?: React.ReactNode
-    exportMeta?: ListExportMeta | null
     actions: readonly ListWorkspacePageAction[]
     resultsLabel: string
     resultsHeadingRef: React.RefObject<HTMLHeadingElement | null>
@@ -63,25 +58,6 @@ export function ListPageFrame({
             views={views}
             actions={visibleActions}
             alerts={alerts}
-            notices={
-                canExport && exportMeta ? (
-                    <BackgroundJobProgress
-                        mode="all-or-nothing"
-                        status="succeeded"
-                        total={exportMeta.rowCount}
-                        completed={exportMeta.rowCount}
-                        succeeded={exportMeta.rowCount}
-                        label={masterDataCopy.exportDone}
-                        description={
-                            <>
-                                按当前筛选导出 {exportMeta.rowCount} 条。任务号{" "}
-                                <span className="num">{exportMeta.jobId}</span>
-                                。不含无权限查看的敏感信息。
-                            </>
-                        }
-                    />
-                ) : null
-            }
             resultsLabel={resultsLabel}
             resultsHeadingRef={resultsHeadingRef}
             loading={loading}

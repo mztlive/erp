@@ -174,15 +174,6 @@ export type UploadContractPdfResult = {
     reference: string
 }
 
-export type ContractExportJob = {
-    jobId: string
-    status: "queued" | "running" | "succeeded" | "failed"
-    rowCount: number
-    filterSnapshotLabel: string
-    createdAt: string
-    downloadLabel: string
-}
-
 /** 负责人只显示姓名；归属语义（当前/历史参与人）不进入用户可见文案。 */
 export function contractOwnerLabel(label: string): string {
     return label.split(" · ")[0] || label

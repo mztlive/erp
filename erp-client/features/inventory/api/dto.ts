@@ -140,14 +140,3 @@ export type BackendBackgroundJob = {
     result_file_asset_id?: string | null
     created_at: number
 }
-
-/** 导出任务视图（保留签名供页面消费）。 */
-export type InventoryExportJob = {
-    jobId: string
-    status: "queued" | "running" | "succeeded" | "failed"
-    total: number
-    completed: number
-    filterSummary: string
-    createdAt: string
-    downloadLabel?: string
-}
