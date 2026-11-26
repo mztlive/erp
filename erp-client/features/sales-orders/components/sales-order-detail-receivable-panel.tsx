@@ -1,6 +1,8 @@
 "use client"
 
 import type { ReactNode } from "react"
+import Link from "next/link"
+import { ArrowUpRightIcon } from "lucide-react"
 
 import {
     BusinessFailureState,
@@ -14,6 +16,7 @@ import {
     detailWorkspaceStyles,
 } from "@/components/business"
 import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
 import { StatusBadge } from "@/components/ui/status-badge"
 import {
     Table,
@@ -28,6 +31,7 @@ import {
     ReceiptDetailBody,
     ReceivableDetailBody,
 } from "@/features/customer-receivables/components/detail-bodies"
+import { customerDocumentHref } from "@/features/customer-receivables/lib/source-documents"
 import { InvoiceRequestPanel } from "@/features/invoice-requests/components/request-panel"
 import type { SalesOrderDetailView } from "@/features/sales-orders/api/sales-orders"
 import { useSalesOrderReceivable } from "@/features/sales-orders/hooks/use-sales-order-receivable"
@@ -131,6 +135,24 @@ export function SalesOrderCustomerFinancePanel({
         canRead("customer_receipt:list") && !receipts.error
             ? receipts.data?.total
             : undefined
+    const returnToPath = `/sales/orders/${encodeURIComponent(order.id)}?section=${section}`
+    const customerAccountsHref = (
+        view: "receivable" | "receipt" | "sales_invoice",
+    ) =>
+        `/finance/customer-accounts?${new URLSearchParams({
+            view,
+            salesOrderId: order.id,
+            returnTo: returnToPath,
+        })}`
+    const financeDocumentHref = (
+        kind: "receivable" | "receipt" | "invoice",
+        id: string,
+    ) =>
+        `${customerDocumentHref(kind, id)}&${new URLSearchParams({
+            returnTo: returnToPath,
+        })}`
+    const canRefundCustomer = canRead("customer_refund:create")
+    const canRedInvoice = canRead("invoice:red_issue")
     return (
         <>
             {section !== "invoice" ? (
@@ -177,35 +199,62 @@ export function SalesOrderCustomerFinancePanel({
             ) : null}
 
             {section === "invoice" ? (
-                <InvoiceRequestPanel
-                    salesSummary={{
-                        invoiced: summaryAmount(
-                            total("invoicedTotal") ?? order.invoicedAmount,
-                        ),
-                        uninvoiced: summaryAmount(
-                            total("openInvoiceableTotal"),
-                        ),
-                    }}
-                    invoiceRecords={
-                        <SalesOrderInvoiceRecords
-                            salesOrderId={order.id}
-                            state={state}
-                            rowAmount={rowAmount}
-                            previewButton={(id, label) =>
-                                previewButton("invoice", id, label)
-                            }
-                        />
-                    }
-                    salesOrderId={order.id}
-                    accountId={
-                        readableAccounts?.length === 1
-                            ? readableAccounts[0]?.accountId
-                            : undefined
-                    }
-                    accountIds={readableAccounts?.map(
-                        (account) => account.accountId,
-                    )}
-                />
+                <>
+                    {canRead("invoice:list") ? (
+                        <div className="flex flex-wrap items-center justify-end gap-2">
+                            <Button
+                                id="sales-order-invoice-open-customer-accounts"
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                render={
+                                    <Link
+                                        href={customerAccountsHref(
+                                            "sales_invoice",
+                                        )}
+                                    />
+                                }
+                            >
+                                {canRedInvoice
+                                    ? "前往客户往来办理红字发票 / 核销"
+                                    : "前往客户往来查看发票"}
+                                <ArrowUpRightIcon
+                                    data-icon="inline-end"
+                                    aria-hidden="true"
+                                />
+                            </Button>
+                        </div>
+                    ) : null}
+                    <InvoiceRequestPanel
+                        salesSummary={{
+                            invoiced: summaryAmount(
+                                total("invoicedTotal") ?? order.invoicedAmount,
+                            ),
+                            uninvoiced: summaryAmount(
+                                total("openInvoiceableTotal"),
+                            ),
+                        }}
+                        invoiceRecords={
+                            <SalesOrderInvoiceRecords
+                                salesOrderId={order.id}
+                                state={state}
+                                rowAmount={rowAmount}
+                                previewButton={(id, label) =>
+                                    previewButton("invoice", id, label)
+                                }
+                            />
+                        }
+                        salesOrderId={order.id}
+                        accountId={
+                            readableAccounts?.length === 1
+                                ? readableAccounts[0]?.accountId
+                                : undefined
+                        }
+                        accountIds={readableAccounts?.map(
+                            (account) => account.accountId,
+                        )}
+                    />
+                </>
             ) : null}
 
             {section === "receivable" && canRead("receivable_account:list") ? (
@@ -218,6 +267,25 @@ export function SalesOrderCustomerFinancePanel({
                                 {readableAccounts.length}
                             </span>
                         ) : null
+                    }
+                    actions={
+                        <Button
+                            id="sales-order-receivable-open-customer-accounts"
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            render={
+                                <Link
+                                    href={customerAccountsHref("receivable")}
+                                />
+                            }
+                        >
+                            前往客户往来办理
+                            <ArrowUpRightIcon
+                                data-icon="inline-end"
+                                aria-hidden="true"
+                            />
+                        </Button>
                     }
                 >
                     <ReadState
@@ -298,6 +366,25 @@ export function SalesOrderCustomerFinancePanel({
                                 {receiptTotalCount}
                             </span>
                         ) : null
+                    }
+                    actions={
+                        <Button
+                            id="sales-order-receipt-open-customer-accounts"
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            render={
+                                <Link href={customerAccountsHref("receipt")} />
+                            }
+                        >
+                            {canRefundCustomer
+                                ? "前往客户往来办理退款 / 核销"
+                                : "前往客户往来"}
+                            <ArrowUpRightIcon
+                                data-icon="inline-end"
+                                aria-hidden="true"
+                            />
+                        </Button>
                     }
                 >
                     <ReadState
@@ -413,11 +500,35 @@ export function SalesOrderCustomerFinancePanel({
                                                     )}
                                                 </TableCell>
                                                 <TableCell data-align="end">
-                                                    {previewButton(
-                                                        "receipt",
-                                                        row.receiptId,
-                                                        row.receiptNo,
-                                                    )}
+                                                    <div className="inline-flex items-center justify-end gap-2">
+                                                        {previewButton(
+                                                            "receipt",
+                                                            row.receiptId,
+                                                            row.receiptNo,
+                                                        )}
+                                                        {row.status ===
+                                                            "posted" &&
+                                                        canRefundCustomer ? (
+                                                            <Button
+                                                                id={`sales-order-receipt-${toAutomationIdSegment(row.receiptId)}-refund`}
+                                                                size="sm"
+                                                                variant="ghost"
+                                                                className={
+                                                                    detailWorkspaceStyles.inlineLinkButton
+                                                                }
+                                                                render={
+                                                                    <Link
+                                                                        href={financeDocumentHref(
+                                                                            "receipt",
+                                                                            row.receiptId,
+                                                                        )}
+                                                                    />
+                                                                }
+                                                            >
+                                                                办理退款
+                                                            </Button>
+                                                        ) : null}
+                                                    </div>
                                                 </TableCell>
                                             </TableRow>
                                         ))}
@@ -453,26 +564,94 @@ export function SalesOrderCustomerFinancePanel({
                 }
                 size={isReceivablePreview ? "preview" : "detail"}
                 footer={
-                    <Button
-                        id="sales-order-finance-preview-footer-close"
-                        variant="outline"
-                        onClick={() => state.setPreview(null)}
-                    >
-                        关闭
-                    </Button>
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                        <Button
+                            id="sales-order-finance-preview-footer-close"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => state.setPreview(null)}
+                        >
+                            关闭
+                        </Button>
+                        {detail.data?.receipt?.status === "posted" &&
+                        canRefundCustomer ? (
+                            <Button
+                                id="sales-order-finance-preview-footer-refund"
+                                size="sm"
+                                render={
+                                    <Link
+                                        href={financeDocumentHref(
+                                            "receipt",
+                                            detail.data.receipt.receiptId,
+                                        )}
+                                    />
+                                }
+                            >
+                                前往发起退款
+                                <ArrowUpRightIcon
+                                    data-icon="inline-end"
+                                    aria-hidden="true"
+                                />
+                            </Button>
+                        ) : detail.data?.invoice?.invoiceKind === "blue" &&
+                          detail.data.invoice.status === "registered" &&
+                          canRedInvoice ? (
+                            <Button
+                                id="sales-order-finance-preview-footer-red-invoice"
+                                size="sm"
+                                render={
+                                    <Link
+                                        href={financeDocumentHref(
+                                            "invoice",
+                                            detail.data.invoice.invoiceId,
+                                        )}
+                                    />
+                                }
+                            >
+                                前往发起红字发票
+                                <ArrowUpRightIcon
+                                    data-icon="inline-end"
+                                    aria-hidden="true"
+                                />
+                            </Button>
+                        ) : previewAccount &&
+                          canRead("receivable_account:list") ? (
+                            <Button
+                                id="sales-order-finance-preview-footer-open-account"
+                                size="sm"
+                                variant="outline"
+                                render={
+                                    <Link
+                                        href={financeDocumentHref(
+                                            "receivable",
+                                            previewAccount.accountId,
+                                        )}
+                                    />
+                                }
+                            >
+                                在客户往来中打开
+                                <ArrowUpRightIcon
+                                    data-icon="inline-end"
+                                    aria-hidden="true"
+                                />
+                            </Button>
+                        ) : null}
+                    </div>
                 }
             >
                 {detail.isPending ? (
-                    <p
+                    <div
                         role="status"
+                        aria-label="正在加载票款详情"
                         className={
                             isReceivablePreview
-                                ? undefined
-                                : "px-sheet-inline py-5"
+                                ? "space-y-3"
+                                : "space-y-3 px-sheet-inline py-5"
                         }
                     >
-                        正在加载记录…
-                    </p>
+                        <Skeleton className="h-16 w-full" />
+                        <Skeleton className="h-24 w-full" />
+                    </div>
                 ) : detail.isError ? (
                     <BusinessFailureState
                         title="票款详情加载失败"
@@ -517,9 +696,10 @@ function ReadState({
 }) {
     if (pending)
         return (
-            <p role="status" className="text-xs text-muted-foreground">
-                正在加载…
-            </p>
+            <div role="status" aria-label="正在加载记录" className="space-y-2">
+                <Skeleton className="h-8 w-full" />
+                <Skeleton className="h-8 w-3/4" />
+            </div>
         )
     if (error)
         return (

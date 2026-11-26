@@ -91,7 +91,7 @@ export function PurchaseChangeDraftFields({
                 >
                     <h3
                         id={`${id}-terms-title`}
-                        className="font-heading text-section-title font-semibold tracking-tight text-foreground"
+                        className="text-body-compact font-semibold text-foreground"
                     >
                         商业条款
                     </h3>
@@ -130,7 +130,7 @@ export function PurchaseChangeDraftFields({
                 >
                     <h3
                         id={`${id}-explain-title`}
-                        className="font-heading text-section-title font-semibold tracking-tight text-foreground"
+                        className="text-body-compact font-semibold text-foreground"
                     >
                         变更说明
                     </h3>

@@ -287,6 +287,31 @@ export function useResolvePostUnknownMutation() {
     })
 }
 
+async function invalidateCustomerReverseLinkedCaches(
+    queryClient: ReturnType<typeof useQueryClient>,
+) {
+    await Promise.all([
+        queryClient.invalidateQueries({
+            queryKey: customerReceivableKeys.all,
+        }),
+        queryClient.invalidateQueries({
+            queryKey: queryKeyRoots.salesOrders,
+        }),
+        queryClient.invalidateQueries({
+            queryKey: queryKeyRoots.salesReturnCases,
+        }),
+        queryClient.invalidateQueries({
+            queryKey: queryKeyRoots.workItems,
+        }),
+        queryClient.invalidateQueries({
+            queryKey: queryKeyRoots.workspaceHome,
+        }),
+        queryClient.invalidateQueries({
+            queryKey: ["document-timeline"],
+        }),
+    ])
+}
+
 /**
  * 提交客户退款审批。成功后刷新退款详情与审批单据缓存。
  */
@@ -296,9 +321,7 @@ export function useSubmitCustomerRefundMutation() {
         mutationFn: submitCustomerRefund,
         onSuccess: async (result) => {
             if (result.status === "succeeded") {
-                await queryClient.invalidateQueries({
-                    queryKey: customerReceivableKeys.all,
-                })
+                await invalidateCustomerReverseLinkedCaches(queryClient)
                 await queryClient.invalidateQueries({
                     queryKey: approvalKeys.document(
                         CUSTOMER_REFUND_DOCUMENT_TYPE,
@@ -319,9 +342,7 @@ export function useSubmitReceiptReversalMutation() {
         mutationFn: submitReceiptReversal,
         onSuccess: async (result) => {
             if (result.status === "succeeded") {
-                await queryClient.invalidateQueries({
-                    queryKey: customerReceivableKeys.all,
-                })
+                await invalidateCustomerReverseLinkedCaches(queryClient)
                 await queryClient.invalidateQueries({
                     queryKey: approvalKeys.document(
                         RECEIPT_REVERSAL_DOCUMENT_TYPE,
@@ -342,9 +363,7 @@ export function useReverseFactMutation() {
         mutationFn: reverseFact,
         onSuccess: async (result, variables) => {
             if (result.status === "succeeded") {
-                await queryClient.invalidateQueries({
-                    queryKey: customerReceivableKeys.all,
-                })
+                await invalidateCustomerReverseLinkedCaches(queryClient)
                 if (!result.approval) return
                 const documentType =
                     variables.kind === "refund"

@@ -55,7 +55,11 @@ export async function fetchBalanceDetail(
                     m.sourceDocumentType === "PURCHASE_RECEIPT" ||
                     m.sourceDocumentType === "WAREHOUSE_DISPATCH"
                         ? "W09"
-                        : undefined,
+                        : m.sourceDocumentType === "SALES_RETURN_CASE"
+                          ? "W05"
+                          : m.sourceDocumentType === "PURCHASE_RETURN_ORDER"
+                            ? "W08"
+                            : undefined,
             })
         }
         const pendingAdjustments = detail.pending_adjustments.map((a) =>

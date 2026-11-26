@@ -57,8 +57,14 @@ export function useReverseFlow(args: {
     setReverseReason: React.Dispatch<React.SetStateAction<string>>
     reverseAmount: string
     setReverseAmount: React.Dispatch<React.SetStateAction<string>>
+    reverseSalesReturnCaseId: string
+    setReverseSalesReturnCaseId: React.Dispatch<React.SetStateAction<string>>
     confirmReverse: () => Promise<void>
-    prepareRefundDraft: (reason: string) => Promise<void>
+    prepareRefundDraft: (
+        reason: string,
+        amount?: string,
+        salesReturnCaseId?: string,
+    ) => Promise<void>
     confirmRefundSubmit: (resubmissionReason?: string) => Promise<void>
     beginRefundSubmit: (row: CustomerRefundRow) => void
     refundDraft: CustomerRefundRow | null
@@ -99,12 +105,15 @@ export function useReverseFlow(args: {
         React.useState<ReverseRequest | null>(null)
     const [reverseReason, setReverseReason] = React.useState("")
     const [reverseAmount, setReverseAmount] = React.useState("")
+    const [reverseSalesReturnCaseId, setReverseSalesReturnCaseId] =
+        React.useState("")
     const [refundDraft, setRefundDraft] =
         React.useState<CustomerRefundRow | null>(null)
     const [pendingRefund, setPendingRefund] = React.useState<{
         sourceFactId: string
         amount?: string
         reason: string
+        salesReturnCaseId?: string
     } | null>(null)
     const [refundSubmitOpen, setRefundSubmitOpen] = React.useState(false)
     const [refundSubmitUnknown, setRefundSubmitUnknown] = React.useState(false)
@@ -132,37 +141,63 @@ export function useReverseFlow(args: {
      *
      * @param scopeId 原回款 ID 或已有退款单 ID。
      * @param reason 退款原因。
+     * @param amount 本次退款金额。
+     * @param salesReturnCaseId 关联销售售后单 ID（选填）。
      */
     function bindRefundSlot(
         scopeId: string,
         reason: string,
+        amount?: string,
+        salesReturnCaseId?: string,
     ): CustomerRefundIdempotencySlot {
         const current = refundSlotRef.current
-        const next = slotForCustomerRefundIntent(current, scopeId, reason)
+        const next = slotForCustomerRefundIntent(
+            current,
+            scopeId,
+            reason,
+            amount,
+            salesReturnCaseId,
+        )
         refundSlotRef.current = next
         return next
     }
 
     /**
-     * 从原因表单提交退款，保持同一意图的重试标识。
+     * 从原因与金额表单提交退款，保持同一意图的重试标识。
      *
      * @param reason 非空退款原因。
+     * @param amount 本次退款金额（支持部分退款）。
+     * @param salesReturnCaseId 关联销售售后单 ID（选填）。
      */
-    async function prepareRefundDraft(reason: string) {
+    async function prepareRefundDraft(
+        reason: string,
+        amount?: string,
+        salesReturnCaseId?: string,
+    ) {
         if (refundSubmitUnknown) {
             throw new Error("请先核对上一笔退款提交结果，再开始新的办理。")
         }
         if (!reverseConfirm || reverseConfirm.kind !== "refund") return
-        const slot = bindRefundSlot(reverseConfirm.sourceFactId, reason)
+        const resolvedAmount = amount?.trim() || reverseConfirm.amount
+        const resolvedCaseId = salesReturnCaseId?.trim() || undefined
+        const slot = bindRefundSlot(
+            reverseConfirm.sourceFactId,
+            reason,
+            resolvedAmount,
+            resolvedCaseId,
+        )
         const intent = {
             sourceFactId: reverseConfirm.sourceFactId,
-            amount: reverseConfirm.amount,
+            amount: resolvedAmount,
             reason,
+            salesReturnCaseId: resolvedCaseId,
         }
         setPendingRefund(intent)
         refundSlotRef.current = slot
         setRefundDraft(null)
         setReverseReason(reason)
+        if (resolvedAmount) setReverseAmount(resolvedAmount)
+        setReverseSalesReturnCaseId(resolvedCaseId ?? "")
         await confirmRefundSubmit(undefined, intent)
     }
 
@@ -187,7 +222,12 @@ export function useReverseFlow(args: {
             setRefundSubmitOpen(true)
             return
         }
-        const slot = bindRefundSlot(row.refundId, row.reasonText)
+        const slot = bindRefundSlot(
+            row.refundId,
+            row.reasonText,
+            row.amount,
+            row.salesReturnCaseId,
+        )
         refundSlotRef.current = {
             ...slot,
             refundId: row.refundId,
@@ -416,6 +456,7 @@ export function useReverseFlow(args: {
             setRefundSubmitOpen(false)
             setReverseReason("")
             setReverseAmount("")
+            setReverseSalesReturnCaseId("")
             setReverseConfirm(null)
             openRefundPreview(committed.reverseFactId)
             onChanged?.()
@@ -472,6 +513,7 @@ export function useReverseFlow(args: {
         setRefundSubmitOpen(false)
         setReverseReason("")
         setReverseAmount("")
+        setReverseSalesReturnCaseId("")
         openRefundPreview(res.refund.refundId)
         onChanged?.()
     }
@@ -479,7 +521,11 @@ export function useReverseFlow(args: {
     async function confirmReverse() {
         if (!reverseConfirm) return
         if (reverseConfirm.kind === "refund") {
-            await prepareRefundDraft(reverseReason || "纠错")
+            await prepareRefundDraft(
+                reverseReason || "纠错",
+                reverseAmount || reverseConfirm.amount,
+                reverseSalesReturnCaseId || undefined,
+            )
             return
         }
         if (reverseConfirm.kind === "receipt_reverse") {
@@ -541,6 +587,8 @@ export function useReverseFlow(args: {
         setReverseReason,
         reverseAmount,
         setReverseAmount,
+        reverseSalesReturnCaseId,
+        setReverseSalesReturnCaseId,
         confirmReverse,
         prepareRefundDraft,
         confirmRefundSubmit,

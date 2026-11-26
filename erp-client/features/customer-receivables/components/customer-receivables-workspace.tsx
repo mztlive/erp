@@ -725,9 +725,13 @@ export function CustomerReceivablesWorkspace({
                         setActionError(permissions.reason)
                         return
                     }
-                    if (request.kind === "red_invoice") {
+                    if (
+                        request.kind === "red_invoice" ||
+                        request.kind === "refund"
+                    ) {
                         reverseFlow.setReverseAmount(request.amount ?? "")
                     }
+                    reverseFlow.setReverseSalesReturnCaseId("")
                     reverseFlow.setReverseConfirm(request)
                 }}
                 onRequestRefundSubmit={() => {
@@ -766,19 +770,25 @@ export function CustomerReceivablesWorkspace({
                 }
                 reverseReason={reverseFlow.reverseReason}
                 reverseAmount={reverseFlow.reverseAmount}
+                reverseSalesReturnCaseId={reverseFlow.reverseSalesReturnCaseId}
                 reversePending={reverseFlow.reverseMutation.isPending}
                 onReverseOpenChange={(open) => {
                     if (!open) {
                         reverseFlow.setReverseConfirm(null)
                         reverseFlow.setReverseReason("")
+                        reverseFlow.setReverseSalesReturnCaseId("")
                     }
                 }}
                 onReverseReasonChange={reverseFlow.setReverseReason}
                 onReverseAmountChange={reverseFlow.setReverseAmount}
+                onReverseSalesReturnCaseIdChange={
+                    reverseFlow.setReverseSalesReturnCaseId
+                }
                 onCancelReverse={() => {
                     reverseFlow.setReverseConfirm(null)
                     reverseFlow.setReverseReason("")
                     reverseFlow.setReverseAmount("")
+                    reverseFlow.setReverseSalesReturnCaseId("")
                 }}
                 onConfirmReverse={() => {
                     const kind = reverseFlow.reverseConfirm?.kind
@@ -795,13 +805,17 @@ export function CustomerReceivablesWorkspace({
                 pending={reverseFlow.refundSubmitPending}
                 sourceLabel={reverseFlow.reverseConfirm?.label}
                 amount={reverseFlow.reverseConfirm?.amount}
+                customerId={reverseFlow.reverseConfirm?.customerId}
+                salesOrderId={urlState.salesOrderId}
                 onOpenChange={(open) => {
                     if (!open) {
                         reverseFlow.setReverseConfirm(null)
                         reverseFlow.setReverseReason("")
+                        reverseFlow.setReverseAmount("")
+                        reverseFlow.setReverseSalesReturnCaseId("")
                     }
                 }}
-                onSubmit={(reason) => {
+                onSubmit={(reason, amount, salesReturnCaseId) => {
                     if (
                         !permissions.canRefund ||
                         !permissions.canSubmitRefund
@@ -809,7 +823,11 @@ export function CustomerReceivablesWorkspace({
                         setActionError(permissions.reason)
                         throw new Error(permissions.reason)
                     }
-                    return reverseFlow.prepareRefundDraft(reason)
+                    return reverseFlow.prepareRefundDraft(
+                        reason,
+                        amount,
+                        salesReturnCaseId,
+                    )
                 }}
             />
 

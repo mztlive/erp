@@ -325,6 +325,8 @@ export const VIEW_LABEL: Record<InventoryView, string> = {
 export const MOVEMENT_TYPE_LABEL: Record<string, string> = {
     PURCHASE_RECEIPT: "采购入库",
     WAREHOUSE_DISPATCH: "仓库发出",
+    SALES_RETURN_IN: "销售退货入库",
+    PURCHASE_RETURN_OUT: "采购退货出库",
     RESERVATION_ESTABLISH: "建立预占",
     RESERVATION_CONSUME: "消耗预占",
     STOCK_ADJUSTMENT: "库存调整",

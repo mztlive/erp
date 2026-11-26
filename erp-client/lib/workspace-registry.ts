@@ -597,6 +597,13 @@ export const WORKSPACE_NAV_GROUPS: readonly WorkspaceNavGroup[] =
                 },
                 {
                     routeId: "W08",
+                    href: "/sales/returns?tab=purchase",
+                    label: "采购退货",
+                    icon: RotateCcwIcon,
+                    requiredPermissions: ["purchase_return_order:list"],
+                },
+                {
+                    routeId: "W08",
                     href: "/procurement/inquiries",
                     label: "采购询价",
                     icon: PackageSearchIcon,

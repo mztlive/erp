@@ -91,31 +91,50 @@ export type CustomerRefundIdempotencySlot = Readonly<{
 /**
  * 计算客户退款草稿意图指纹。
  *
- * 来源单据或原因变化即视为新意图，不得复用上一张退款单的键。
+ * 来源单据、原因、金额或关联售后单变化即视为新意图，不得复用上一张退款单的键。
  *
  * @param scopeId 原回款 ID 或已有退款单 ID。
  * @param reason 退款原因。
+ * @param amount 本次退款金额。
+ * @param salesReturnCaseId 关联销售售后单 ID（选填）。
  */
 export const customerRefundIntentFingerprint = (
     scopeId: string,
     reason: string,
-): string => `${scopeId}:${reason.trim()}`
+    amount?: string,
+    salesReturnCaseId?: string,
+): string =>
+    JSON.stringify([
+        scopeId,
+        reason.trim(),
+        amount?.trim() || null,
+        salesReturnCaseId?.trim() || null,
+    ])
 
 /**
  * 按当前意图复用或轮换退款幂等键。
  *
- * 同一来源且同一原因的重试保持原键；换单或改原因必须换新键。
+ * 同一来源、金额、原因及关联售后单的重试保持原键；任一变化必须换新键。
  *
  * @param current 当前槽位。
  * @param scopeId 原回款 ID 或已有退款单 ID。
  * @param reason 退款原因。
+ * @param amount 本次退款金额。
+ * @param salesReturnCaseId 关联销售售后单 ID（选填）。
  */
 export const slotForCustomerRefundIntent = (
     current: CustomerRefundIdempotencySlot | null,
     scopeId: string,
     reason: string,
+    amount?: string,
+    salesReturnCaseId?: string,
 ): CustomerRefundIdempotencySlot => {
-    const fingerprint = customerRefundIntentFingerprint(scopeId, reason)
+    const fingerprint = customerRefundIntentFingerprint(
+        scopeId,
+        reason,
+        amount,
+        salesReturnCaseId,
+    )
     if (current && current.fingerprint === fingerprint) return current
     return {
         key: `w11-rev-${scopeId}-${crypto.randomUUID()}`,

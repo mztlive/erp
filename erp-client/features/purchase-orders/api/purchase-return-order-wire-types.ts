@@ -16,7 +16,10 @@ export type BackendPurchaseReturnOrder = {
     id: string
     purchase_return_no: string
     purchase_order_id: string
+    purchase_order_no?: string | null
+    supplier_name?: string | null
     sales_return_case_id?: string | null
+    sales_return_no?: string | null
     return_mode: string
     status: string
     version: number

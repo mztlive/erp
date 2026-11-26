@@ -45,6 +45,10 @@ export function frontendMovementType(backend: string): string {
             return "PURCHASE_RECEIPT"
         case "WAREHOUSE_SHIP_OUT":
             return "WAREHOUSE_DISPATCH"
+        case "SALES_RETURN_IN":
+            return "SALES_RETURN_IN"
+        case "PURCHASE_RETURN_OUT":
+            return "PURCHASE_RETURN_OUT"
         case "INITIAL":
             return "OPENING_IMPORT"
         case "STOCK_GAIN":
@@ -67,6 +71,10 @@ export function backendMovementTypeFilter(
             return "PURCHASE_RECEIPT_IN"
         case "WAREHOUSE_DISPATCH":
             return "WAREHOUSE_SHIP_OUT"
+        case "SALES_RETURN_IN":
+            return "SALES_RETURN_IN"
+        case "PURCHASE_RETURN_OUT":
+            return "PURCHASE_RETURN_OUT"
         case "OPENING_IMPORT":
             return "INITIAL"
         case "STOCK_ADJUSTMENT":

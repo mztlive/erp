@@ -1,5 +1,6 @@
 "use client"
 
+import Link from "next/link"
 import { CustomerSourceDocuments } from "./customer-source-documents"
 import { ReceiptFiles } from "./receipt-files"
 import { ReceiptPendingAllocations } from "./receipt-pending-allocations"
@@ -266,6 +267,17 @@ export function CustomerRefundDetailBody({
                     退款时间：
                     {formatDateTime(row.occurredAt, "full", "passthrough")}
                 </PreviewNote>
+                {row.salesReturnCaseId ? (
+                    <p className="text-xs text-muted-foreground">
+                        已关联销售售后退货闭环 ·{" "}
+                        <Link
+                            href="/sales/returns?tab=sales"
+                            className="text-primary underline-offset-2 hover:underline"
+                        >
+                            前往售后与异常查看
+                        </Link>
+                    </p>
+                ) : null}
             </PreviewSection>
             {!row.originalReceiptId ? (
                 <CustomerSourceDocuments

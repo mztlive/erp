@@ -82,6 +82,18 @@ const invalidatePurchaseOrderApprovalCaches = async (
             queryKey: queryKeyRoots.workspaceHome,
         }),
         queryClient.invalidateQueries({ queryKey: queryKeyRoots.salesOrders }),
+        queryClient.invalidateQueries({
+            queryKey: queryKeyRoots.salesReturnCases,
+        }),
+        queryClient.invalidateQueries({
+            queryKey: queryKeyRoots.purchaseReturnOrders,
+        }),
+        queryClient.invalidateQueries({
+            queryKey: queryKeyRoots.supplierPayables,
+        }),
+        queryClient.invalidateQueries({
+            queryKey: ["document-timeline"],
+        }),
     ])
 }
 
@@ -450,6 +462,21 @@ export function useSyncReturnFinanceMutation() {
                     queryKey: purchaseOrderKeys.all,
                 }),
                 queryClient.invalidateQueries({ queryKey: workItemKeys.all }),
+                queryClient.invalidateQueries({
+                    queryKey: queryKeyRoots.salesOrders,
+                }),
+                queryClient.invalidateQueries({
+                    queryKey: queryKeyRoots.salesReturnCases,
+                }),
+                queryClient.invalidateQueries({
+                    queryKey: queryKeyRoots.purchaseReturnOrders,
+                }),
+                queryClient.invalidateQueries({
+                    queryKey: queryKeyRoots.supplierPayables,
+                }),
+                queryClient.invalidateQueries({
+                    queryKey: ["document-timeline"],
+                }),
             ])
         },
     })

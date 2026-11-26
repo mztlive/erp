@@ -317,7 +317,10 @@ export type PurchaseReturnOrderRow = Readonly<{
     purchaseReturnOrderId: string
     purchaseReturnNo: string
     purchaseOrderId: string
+    purchaseOrderNo?: string
+    supplierName?: string
     salesReturnCaseId?: string
+    salesReturnNo?: string
     returnMode: string
     returnModeLabel: string
     status: string

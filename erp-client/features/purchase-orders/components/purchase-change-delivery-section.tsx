@@ -100,6 +100,7 @@ export function PurchaseChangeLineDeliveryBand({
                                     errors.length > 0 &&
                                     (field.state.meta.isTouched ||
                                         field.state.meta.isDirty)
+                                const errorId = `${prefix}-expected-date-error`
                                 return (
                                     <div className="flex flex-wrap items-center gap-2">
                                         <DatePicker
@@ -124,11 +125,14 @@ export function PurchaseChangeLineDeliveryBand({
                                                 dueDateLate ||
                                                 undefined
                                             }
+                                            aria-describedby={
+                                                isInvalid ? errorId : undefined
+                                            }
                                             className={cn(
                                                 "num w-36",
                                                 dateChanged &&
                                                     !dueDateLate &&
-                                                    "border-warning-border! bg-warning-soft/30!",
+                                                    "border-warning-border bg-warning-soft/30 ring-1 ring-warning-border/60",
                                             )}
                                         />
                                         <span
@@ -146,7 +150,7 @@ export function PurchaseChangeLineDeliveryBand({
                                                 id={`${prefix}-align-due-date`}
                                                 type="button"
                                                 variant="ghost"
-                                                size="xs"
+                                                size="sm"
                                                 disabled={disabled}
                                                 className={
                                                     detailWorkspaceStyles.inlineLinkButton
@@ -167,7 +171,10 @@ export function PurchaseChangeLineDeliveryBand({
                                             </span>
                                         ) : null}
                                         {isInvalid ? (
-                                            <FieldError errors={errors} />
+                                            <FieldError
+                                                id={errorId}
+                                                errors={errors}
+                                            />
                                         ) : null}
                                     </div>
                                 )
@@ -403,7 +410,7 @@ function DeliveryAllocationHeaderSummary({
                     id={`${id}-align-single`}
                     type="button"
                     variant="ghost"
-                    size="xs"
+                    size="sm"
                     className={detailWorkspaceStyles.inlineLinkButton}
                     onClick={() =>
                         onAlignSingle(

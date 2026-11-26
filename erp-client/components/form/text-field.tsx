@@ -61,7 +61,11 @@ export function TextField({
 }: TextFieldProps) {
     const { field, isInvalid, errors, resolvedId, descriptionId, errorId } =
         useFieldA11y<string>(description, id)
-    const isNumericInput = money || type === "number"
+    const isNumericInput =
+        money ||
+        type === "number" ||
+        inputMode === "decimal" ||
+        inputMode === "numeric"
     const moneyHintId = `${resolvedId}-money-hint`
     const moneyHint = money ? describeMoney(field.state.value)?.readout : null
     const describedBy = [

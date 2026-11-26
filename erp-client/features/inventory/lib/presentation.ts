@@ -48,6 +48,8 @@ function ledgerDateRangeError(from: string, to: string): string | null {
 const MOVEMENT_TYPE_OPTIONS = [
     { value: "PURCHASE_RECEIPT", label: "采购入库" },
     { value: "WAREHOUSE_DISPATCH", label: "仓库发出" },
+    { value: "SALES_RETURN_IN", label: "销售退货入库" },
+    { value: "PURCHASE_RETURN_OUT", label: "采购退货出库" },
     { value: "RESERVATION_ESTABLISH", label: "建立预占" },
     { value: "RESERVATION_CONSUME", label: "消耗预占" },
     { value: "STOCK_ADJUSTMENT", label: "库存调整" },

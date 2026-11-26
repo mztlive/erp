@@ -39,6 +39,7 @@ export type ReverseRequest = Readonly<{
     sourceFactId: string
     label: string
     amount?: string
+    customerId?: string
 }>
 
 type AllocationTarget = Readonly<{
@@ -343,6 +344,9 @@ export function CustomerAccountDetailPreview({
                                         sourceFactId: data.receipt!.receiptId,
                                         label: `${data.receipt!.receiptNo} · ${data.receipt!.counterpartyPartyName}`,
                                         amount: data.receipt!.amount,
+                                        customerId:
+                                            data.receipt!.customerId ||
+                                            undefined,
                                     })
                                 }
                             >

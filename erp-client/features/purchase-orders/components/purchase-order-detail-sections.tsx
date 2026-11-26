@@ -34,6 +34,7 @@ export function PurchaseOrderDetailSectionTabs({
     onSelectSection: (next: PurchaseOrderDetailSectionId) => void
 }) {
     const approvalPending = isPurchaseOrderApprovalInProgress(order)
+    const pendingDirectReturns = order.pendingDirectReturnNumbers?.length ?? 0
     const items = PURCHASE_ORDER_DETAIL_NAV.filter(
         (item) => item.id !== "returns" || canViewReturns,
     ).map((item) => ({
@@ -42,6 +43,10 @@ export function PurchaseOrderDetailSectionTabs({
             item.id === "approval" && approvalPending ? (
                 <span className="rounded-sm bg-info-soft px-1.5 py-0.5 text-tiny font-medium text-info-soft-foreground">
                     进行中
+                </span>
+            ) : item.id === "returns" && pendingDirectReturns > 0 ? (
+                <span className="num rounded-sm bg-warning-soft px-1.5 py-0.5 text-tiny font-medium text-warning-soft-foreground">
+                    待核实 {pendingDirectReturns}
                 </span>
             ) : undefined,
     }))

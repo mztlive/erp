@@ -1,11 +1,12 @@
 import { RequiredMark } from "@/components/ui/required-mark"
 import { PlusIcon } from "lucide-react"
 
-import { MoneyValue } from "@/components/business"
+import { DetailFormGrid, MoneyValue } from "@/components/business"
 import { Button } from "@/components/ui/button"
 import { LoadingButton } from "@/components/ui/loading-button"
 import {
     Dialog,
+    DialogBody,
     DialogContent,
     DialogDescription,
     DialogFooter,
@@ -13,12 +14,14 @@ import {
     DialogTitle,
 } from "@/components/ui/dialog"
 import { MoneyInput } from "@/components/form/money-input"
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import type { ReverseRequest } from "@/features/customer-receivables/components/customer-account-detail-preview"
 import { ReceivableCounterpartySearchCombobox } from "@/features/customer-receivables/components/receivable-counterparty-search-combobox"
 import type { AllocationMode } from "@/features/customer-receivables/types"
-import { compareDecimal } from "@/lib/fixed-decimal"
+import { compareDecimal, parseDecimal } from "@/lib/fixed-decimal"
 
 type ReceivableActionDialogsProps = Readonly<{
     partyPickerOpen: boolean
@@ -31,10 +34,12 @@ type ReceivableActionDialogsProps = Readonly<{
     reverseRequest: ReverseRequest | null
     reverseReason: string
     reverseAmount: string
+    reverseSalesReturnCaseId?: string
     reversePending: boolean
     onReverseOpenChange: (open: boolean) => void
     onReverseReasonChange: (reason: string) => void
     onReverseAmountChange: (amount: string) => void
+    onReverseSalesReturnCaseIdChange?: (caseId: string) => void
     onCancelReverse: () => void
     onConfirmReverse: () => void
 }>
@@ -50,21 +55,32 @@ export function ReceivableActionDialogs({
     reverseRequest,
     reverseReason,
     reverseAmount,
+    reverseSalesReturnCaseId,
     reversePending,
     onReverseOpenChange,
     onReverseReasonChange,
     onReverseAmountChange,
+    onReverseSalesReturnCaseIdChange,
     onCancelReverse,
     onConfirmReverse,
 }: ReceivableActionDialogsProps) {
-    const redInvoiceAmountValid =
-        reverseRequest?.kind !== "red_invoice" ||
-        (compareDecimal(reverseAmount || "0", "0", 2) > 0 &&
-            compareDecimal(
-                reverseAmount || "0",
-                reverseRequest.amount ?? "0",
-                2,
-            ) <= 0)
+    const editableAmount =
+        reverseRequest?.kind === "red_invoice" ||
+        reverseRequest?.kind === "refund"
+    const reverseAmountValid = (() => {
+        if (!editableAmount) return true
+        const raw = (reverseAmount || "").trim()
+        if (!raw || !reverseRequest?.amount) return false
+        try {
+            parseDecimal(raw, { maxScale: 2 })
+            return (
+                compareDecimal(raw, "0", 2) > 0 &&
+                compareDecimal(raw, reverseRequest.amount, 2) <= 0
+            )
+        } catch {
+            return false
+        }
+    })()
 
     return (
         <>
@@ -76,6 +92,7 @@ export function ReceivableActionDialogs({
                 }}
             >
                 <DialogContent
+                    scroll="body"
                     closeButtonId="customer-receivables-party-picker-dialog-close"
                     showCloseButton={!createPending}
                 >
@@ -89,26 +106,31 @@ export function ReceivableActionDialogs({
                             创建后不可更换结算主体；经营客户与结算主体可能不同。
                         </DialogDescription>
                     </DialogHeader>
-                    <div className="space-y-2">
-                        <Label htmlFor="customer-receivables-party-picker-input">
-                            往来主体
-                        </Label>
-                        <ReceivableCounterpartySearchCombobox
-                            id="customer-receivables-party-picker-input"
-                            value={selectedPartyId || undefined}
-                            onValueChange={(partyId) =>
-                                onSelectedPartyIdChange(partyId ?? "")
-                            }
-                            purpose="form"
-                            className="w-full"
-                            aria-label="往来主体"
-                            placeholder="请选择往来主体"
-                        />
-                    </div>
+                    <DialogBody>
+                        <DetailFormGrid layout="stack">
+                            <div className="space-y-2">
+                                <Label htmlFor="customer-receivables-party-picker-input">
+                                    往来主体
+                                </Label>
+                                <ReceivableCounterpartySearchCombobox
+                                    id="customer-receivables-party-picker-input"
+                                    value={selectedPartyId || undefined}
+                                    onValueChange={(partyId) =>
+                                        onSelectedPartyIdChange(partyId ?? "")
+                                    }
+                                    purpose="form"
+                                    className="w-full"
+                                    aria-label="往来主体"
+                                    placeholder="请选择往来主体"
+                                />
+                            </div>
+                        </DetailFormGrid>
+                    </DialogBody>
                     <DialogFooter>
                         <Button
                             id="customer-receivables-party-picker-cancel"
                             type="button"
+                            size="sm"
                             variant="outline"
                             disabled={createPending}
                             onClick={() => onPartyPickerOpenChange(false)}
@@ -118,6 +140,7 @@ export function ReceivableActionDialogs({
                         <LoadingButton
                             id="customer-receivables-party-picker-confirm"
                             type="button"
+                            size="sm"
                             loading={createPending}
                             disabled={!selectedPartyId || createPending}
                             onClick={() =>
@@ -148,6 +171,7 @@ export function ReceivableActionDialogs({
                 }}
             >
                 <DialogContent
+                    scroll="body"
                     closeButtonId="customer-receivables-reverse-dialog-close"
                     showCloseButton={!reversePending}
                 >
@@ -164,71 +188,99 @@ export function ReceivableActionDialogs({
                             {reverseRequest?.kind === "receipt_reverse"
                                 ? "冲正用于撤销本次回款记录。"
                                 : reverseRequest?.kind === "refund"
-                                  ? "退款用于向客户退回资金。"
+                                  ? "退款用于向客户退回资金，支持部分退款。"
                                   : "红票用于冲减原发票的核销金额。"}
                         </DialogDescription>
                     </DialogHeader>
-                    <div className="space-y-3">
-                        {reverseRequest?.kind === "red_invoice" ? (
-                            <div className="space-y-1.5">
-                                <Label htmlFor="customer-receivables-reverse-amount">
-                                    红票金额
+                    <DialogBody>
+                        <DetailFormGrid layout="stack">
+                            {editableAmount ? (
+                                <Field>
+                                    <FieldLabel htmlFor="customer-receivables-reverse-amount">
+                                        {reverseRequest?.kind === "refund"
+                                            ? "退款金额"
+                                            : "红票金额"}
+                                        <RequiredMark />
+                                    </FieldLabel>
+                                    <MoneyInput
+                                        id="customer-receivables-reverse-amount"
+                                        className="num"
+                                        inputMode="decimal"
+                                        disabled={reversePending}
+                                        value={reverseAmount}
+                                        onChange={(event) =>
+                                            onReverseAmountChange(
+                                                event.target.value,
+                                            )
+                                        }
+                                        placeholder={`不超过 ${reverseRequest?.amount ?? ""}`}
+                                    />
+                                    <FieldDescription>
+                                        {reverseRequest?.kind === "refund"
+                                            ? "默认按可退金额上限填入；可输入部分退款金额（最多两位小数）。"
+                                            : "默认按原票有效净已分配全额；可输入部分金额。"}
+                                    </FieldDescription>
+                                </Field>
+                            ) : (
+                                <p className="rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+                                    按原单全额处理
+                                    {reverseRequest?.amount ? (
+                                        <>
+                                            （
+                                            <MoneyValue
+                                                value={reverseRequest.amount}
+                                            />
+                                            ）
+                                        </>
+                                    ) : (
+                                        ""
+                                    )}
+                                    。
+                                </p>
+                            )}
+                            {reverseRequest?.kind === "refund" &&
+                            onReverseSalesReturnCaseIdChange ? (
+                                <Field>
+                                    <FieldLabel htmlFor="customer-receivables-reverse-sales-return-case">
+                                        关联销售售后单（选填）
+                                    </FieldLabel>
+                                    <Input
+                                        id="customer-receivables-reverse-sales-return-case"
+                                        disabled={reversePending}
+                                        value={reverseSalesReturnCaseId ?? ""}
+                                        onChange={(event) =>
+                                            onReverseSalesReturnCaseIdChange(
+                                                event.target.value,
+                                            )
+                                        }
+                                        placeholder="如由售后退货引发，可关联对应售后单"
+                                    />
+                                </Field>
+                            ) : null}
+                            <Field>
+                                <FieldLabel htmlFor="customer-receivables-reverse-reason">
+                                    原因说明
                                     <RequiredMark />
-                                </Label>
-                                <MoneyInput
-                                    id="customer-receivables-reverse-amount"
-                                    className="num"
-                                    inputMode="decimal"
+                                </FieldLabel>
+                                <Textarea
+                                    id="customer-receivables-reverse-reason"
                                     disabled={reversePending}
-                                    value={reverseAmount}
+                                    value={reverseReason}
                                     onChange={(event) =>
-                                        onReverseAmountChange(
+                                        onReverseReasonChange(
                                             event.target.value,
                                         )
                                     }
-                                    placeholder={`不超过 ${reverseRequest.amount ?? ""}`}
+                                    placeholder="业务依据与说明"
                                 />
-                                <p className="text-xs text-muted-foreground">
-                                    默认按原票有效净已分配全额；可输入部分金额。
-                                </p>
-                            </div>
-                        ) : (
-                            <p className="rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
-                                按原单全额处理
-                                {reverseRequest?.amount ? (
-                                    <>
-                                        （
-                                        <MoneyValue
-                                            value={reverseRequest.amount}
-                                        />
-                                        ）
-                                    </>
-                                ) : (
-                                    ""
-                                )}
-                                。
-                            </p>
-                        )}
-                        <div className="space-y-1.5">
-                            <Label htmlFor="customer-receivables-reverse-reason">
-                                原因说明
-                                <RequiredMark />
-                            </Label>
-                            <Textarea
-                                id="customer-receivables-reverse-reason"
-                                disabled={reversePending}
-                                value={reverseReason}
-                                onChange={(event) =>
-                                    onReverseReasonChange(event.target.value)
-                                }
-                                placeholder="业务依据与说明"
-                            />
-                        </div>
-                    </div>
+                            </Field>
+                        </DetailFormGrid>
+                    </DialogBody>
                     <DialogFooter>
                         <Button
                             id="customer-receivables-reverse-cancel"
                             type="button"
+                            size="sm"
                             variant="outline"
                             disabled={reversePending}
                             onClick={onCancelReverse}
@@ -238,11 +290,12 @@ export function ReceivableActionDialogs({
                         <LoadingButton
                             id="customer-receivables-reverse-confirm"
                             type="button"
+                            size="sm"
                             loading={reversePending}
                             disabled={
                                 reversePending ||
                                 !reverseReason.trim() ||
-                                !redInvoiceAmountValid
+                                !reverseAmountValid
                             }
                             onClick={onConfirmReverse}
                         >

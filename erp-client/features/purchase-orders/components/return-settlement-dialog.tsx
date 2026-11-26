@@ -1,30 +1,35 @@
 "use client"
+
 import { useRef, useState } from "react"
+import { CircleAlertIcon, TriangleAlertIcon } from "lucide-react"
 import { z } from "zod"
+
+import { DetailFormGrid } from "@/components/business"
+import { MoneyValue } from "@/components/business/values"
 import { useAppForm } from "@/components/form"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
     Dialog,
     DialogBody,
     DialogContent,
-    DialogHeader,
-    DialogTitle,
     DialogDescription,
     DialogFooter,
+    DialogHeader,
+    DialogTitle,
 } from "@/components/ui/dialog"
-import { MoneyValue } from "@/components/business/values"
-import {
-    compareDecimal,
-    clampZeroFixed,
-    subtractFixed,
-} from "@/lib/fixed-decimal"
 import { getErrorMessage } from "@/lib/api"
 import { commandFailureDisposition } from "@/lib/api/command-recovery"
-import { useSyncReturnFinanceMutation } from "../hooks/queries"
+import {
+    clampZeroFixed,
+    compareDecimal,
+    subtractFixed,
+} from "@/lib/fixed-decimal"
 import type {
     DirectReturnPlan,
     ReturnSettlementDecision,
 } from "../direct-return-types"
+import { useSyncReturnFinanceMutation } from "../hooks/queries"
 
 export function ReturnSettlementDialog({
     purchaseOrderId,
@@ -118,6 +123,7 @@ export function ReturnSettlementDialog({
                     </DialogDescription>
                 </DialogHeader>
                 <form
+                    id="return-settlement-form"
                     onSubmit={(event) => {
                         event.preventDefault()
                         void form.handleSubmit()
@@ -130,80 +136,93 @@ export function ReturnSettlementDialog({
                             {compareDecimal(total, "0", 2) === 0 &&
                                 "，仅需交接进项红票处理。"}
                         </p>
-                        {compareDecimal(total, "0", 2) > 0 && (
+                        <DetailFormGrid layout="stack">
+                            {compareDecimal(total, "0", 2) > 0 && (
+                                <form.AppField
+                                    name="method"
+                                    children={(field) => (
+                                        <field.SelectField
+                                            id="return-settlement-method"
+                                            label="处理方式"
+                                            required
+                                            allowClear={false}
+                                            disabled={
+                                                mutation.isPending || unknown
+                                            }
+                                            options={[
+                                                {
+                                                    value: "refund",
+                                                    label: "供应商退款",
+                                                },
+                                                {
+                                                    value: "credit",
+                                                    label: "留抵下次采购",
+                                                },
+                                                {
+                                                    value: "split",
+                                                    label: "部分退款、部分留抵",
+                                                },
+                                            ]}
+                                        />
+                                    )}
+                                />
+                            )}
+                            <form.Subscribe
+                                selector={(state) => state.values.method}
+                                children={(method) =>
+                                    method === "split" ? (
+                                        <form.AppField
+                                            name="refund"
+                                            children={(field) => (
+                                                <field.TextField
+                                                    id="return-settlement-refund"
+                                                    money
+                                                    label="供应商应退现金"
+                                                    required
+                                                    inputMode="decimal"
+                                                    disabled={
+                                                        mutation.isPending ||
+                                                        unknown
+                                                    }
+                                                    description="剩余金额转为留抵"
+                                                />
+                                            )}
+                                        />
+                                    ) : null
+                                }
+                            />
                             <form.AppField
-                                name="method"
+                                name="confirmation"
                                 children={(field) => (
-                                    <field.SelectField
-                                        id="return-settlement-method"
-                                        label="处理方式"
+                                    <field.TextareaField
+                                        id="return-settlement-confirmation"
+                                        label="供应商确认依据"
                                         required
-                                        allowClear={false}
                                         disabled={mutation.isPending || unknown}
-                                        options={[
-                                            {
-                                                value: "refund",
-                                                label: "供应商退款",
-                                            },
-                                            {
-                                                value: "credit",
-                                                label: "留抵下次采购",
-                                            },
-                                            {
-                                                value: "split",
-                                                label: "部分退款、部分留抵",
-                                            },
-                                        ]}
+                                        placeholder="填写确认人、确认日期，以及退款或留抵的约定"
                                     />
                                 )}
                             />
-                        )}
-                        <form.Subscribe
-                            selector={(state) => state.values.method}
-                            children={(method) =>
-                                method === "split" ? (
-                                    <form.AppField
-                                        name="refund"
-                                        children={(field) => (
-                                            <field.TextField
-                                                id="return-settlement-refund"
-                                                label="供应商应退现金"
-                                                inputMode="decimal"
-                                                disabled={
-                                                    mutation.isPending ||
-                                                    unknown
-                                                }
-                                                description="剩余金额转为留抵"
-                                            />
-                                        )}
-                                    />
-                                ) : null
-                            }
-                        />
-                        <form.AppField
-                            name="confirmation"
-                            children={(field) => (
-                                <field.TextareaField
-                                    id="return-settlement-confirmation"
-                                    label="供应商确认依据"
-                                    required
-                                    disabled={mutation.isPending || unknown}
-                                    placeholder="填写确认人、确认日期，以及退款或留抵的约定"
-                                />
-                            )}
-                        />
-                        {error && (
-                            <p
-                                role="alert"
-                                className="text-body-compact text-destructive"
-                            >
-                                {error}
-                            </p>
-                        )}
+                        </DetailFormGrid>
+                        {error ? (
+                            <Alert variant="destructive" role="alert">
+                                <TriangleAlertIcon aria-hidden="true" />
+                                <AlertDescription>{error}</AlertDescription>
+                            </Alert>
+                        ) : null}
+                        {unknown ? (
+                            <Alert variant="warning">
+                                <CircleAlertIcon aria-hidden="true" />
+                                <AlertDescription>
+                                    交接结果尚未确认，请保持内容不变，点击“核对交接结果”。
+                                </AlertDescription>
+                            </Alert>
+                        ) : null}
                     </DialogBody>
                     <DialogFooter>
                         <Button
                             id="return-settlement-cancel"
+                            size="sm"
                             variant="outline"
                             type="button"
                             disabled={mutation.isPending || unknown}
@@ -214,6 +233,7 @@ export function ReturnSettlementDialog({
                         <form.AppForm>
                             <form.SubmitButton
                                 id="return-settlement-submit"
+                                size="sm"
                                 loading={mutation.isPending}
                                 label={
                                     unknown ? "核对交接结果" : "提交并交给财务"

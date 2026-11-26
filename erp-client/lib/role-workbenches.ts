@@ -17,6 +17,11 @@ export const ROLE_WORKBENCHES = [
                 href: "/sales/inquiries",
                 permission: "sales_inquiry:list",
             },
+            {
+                label: "售后与异常",
+                href: "/sales/returns",
+                permission: "sales_return_case:list",
+            },
         ],
     },
     {
@@ -30,6 +35,16 @@ export const ROLE_WORKBENCHES = [
                 label: "收货与发货",
                 href: "/workspace/tasks?family=fulfillment&type=FULFILLMENT_OPERATION",
                 permission: "work_item:list",
+            },
+            {
+                label: "退货入仓与补发",
+                href: "/sales/returns",
+                permission: "sales_return_case:list",
+            },
+            {
+                label: "采购退货出库",
+                href: "/sales/returns?tab=purchase",
+                permission: "purchase_return_order:list",
             },
             {
                 label: "库存台账",
@@ -69,6 +84,11 @@ export const ROLE_WORKBENCHES = [
                 label: "采购订单",
                 href: "/procurement/orders",
                 permission: "purchase_order:list",
+            },
+            {
+                label: "采购退货",
+                href: "/sales/returns?tab=purchase",
+                permission: "purchase_return_order:list",
             },
         ],
     },

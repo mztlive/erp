@@ -3,6 +3,7 @@
 import * as React from "react"
 
 import {
+    DetailInlineTable,
     DetailWorkspaceDirtyBadge,
     MoneyValue,
     detailWorkspaceStyles,
@@ -18,6 +19,14 @@ import {
 } from "@/components/ui/input-group"
 import { RequiredMark } from "@/components/ui/required-mark"
 import { StatusBadge, type StatusTone } from "@/components/ui/status-badge"
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from "@/components/ui/table"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import {
     compactFixed,
@@ -57,9 +66,6 @@ const DIFF_BADGE: Record<
     changed: { label: "已修改", tone: "warning" },
     removed: { label: "已移除", tone: "neutral" },
 }
-
-const LINE_GRID =
-    "grid items-start gap-x-3 gap-y-2.5 sm:grid-cols-2 @3xl/lines:grid-cols-[minmax(0,1fr)_6.25rem_7.75rem_5.5rem_6.75rem_3.5rem]"
 
 const SOFT_INPUT_GROUP_CLASS =
     "border-border/95 bg-muted/26 hover:border-primary/42 hover:bg-muted/42 has-[[data-slot=input-group-control]:focus-visible]:border-primary has-[[data-slot=input-group-control]:focus-visible]:bg-card"
@@ -220,7 +226,7 @@ export function PurchaseChangeLineItems({
                             <div className="flex flex-wrap items-center gap-2">
                                 <h3
                                     id={`${id}-lines-title`}
-                                    className="font-heading text-section-title font-semibold tracking-tight text-foreground"
+                                    className="text-body-compact font-semibold text-foreground"
                                 >
                                     {hasItemLine
                                         ? "采购明细与交付"
@@ -242,57 +248,75 @@ export function PurchaseChangeLineItems({
                             </p>
                         </div>
 
-                        <div className="min-w-0 border-y border-border/75">
-                            <div
-                                aria-hidden="true"
-                                className={cn(
-                                    LINE_GRID,
-                                    "hidden border-b border-border/75 bg-table-header px-3 py-2 text-xs font-medium text-foreground/65 @3xl/lines:grid",
-                                )}
-                            >
-                                <span>商品 / 规格</span>
-                                <span className="text-right">
-                                    数量
-                                    <RequiredMark />
-                                </span>
-                                <span className="text-right">
-                                    {hasFeeLine && !hasItemLine
-                                        ? "含税费用金额"
-                                        : hasFeeLine
-                                          ? "含税单价 / 费用"
-                                          : "含税采购单价"}
-                                    <RequiredMark />
-                                </span>
-                                <span className="text-right">
-                                    进项税率
-                                    <RequiredMark />
-                                </span>
-                                <span className="text-right">含税小计</span>
-                                <span className="text-right">操作</span>
-                            </div>
-
-                            <div className="divide-y divide-grid/80">
-                                {values.map((value, index) => (
-                                    <PurchaseChangeLineRow
-                                        key={value.lineKey}
-                                        form={form}
-                                        id={id}
-                                        value={value}
-                                        index={index}
-                                        totalCount={values.length}
-                                        diff={diffs[index]}
-                                        draft={draft}
-                                        unitNames={unitNames}
-                                        options={options}
-                                        disabled={disabled}
-                                        occurredExpenseIds={occurredExpenseIds}
-                                        isDeliveryAnchor={
-                                            index === deliveryAnchorIndex
-                                        }
-                                    />
-                                ))}
-                            </div>
-                        </div>
+                        <DetailInlineTable frame="scroll">
+                            <Table>
+                                <TableHeader>
+                                    <TableRow>
+                                        <TableHead>商品 / 规格</TableHead>
+                                        <TableHead
+                                            data-align="end"
+                                            className="w-28"
+                                        >
+                                            数量
+                                            <RequiredMark />
+                                        </TableHead>
+                                        <TableHead
+                                            data-align="end"
+                                            className="w-32"
+                                        >
+                                            {hasFeeLine && !hasItemLine
+                                                ? "含税费用金额"
+                                                : hasFeeLine
+                                                  ? "含税单价 / 费用"
+                                                  : "含税采购单价"}
+                                            <RequiredMark />
+                                        </TableHead>
+                                        <TableHead
+                                            data-align="end"
+                                            className="w-24"
+                                        >
+                                            进项税率
+                                            <RequiredMark />
+                                        </TableHead>
+                                        <TableHead
+                                            data-align="end"
+                                            className="w-28"
+                                        >
+                                            含税小计
+                                        </TableHead>
+                                        <TableHead
+                                            data-align="end"
+                                            className="w-16"
+                                        >
+                                            操作
+                                        </TableHead>
+                                    </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                    {values.map((value, index) => (
+                                        <PurchaseChangeLineRow
+                                            key={value.lineKey}
+                                            form={form}
+                                            id={id}
+                                            value={value}
+                                            index={index}
+                                            totalCount={values.length}
+                                            diff={diffs[index]}
+                                            draft={draft}
+                                            unitNames={unitNames}
+                                            options={options}
+                                            disabled={disabled}
+                                            occurredExpenseIds={
+                                                occurredExpenseIds
+                                            }
+                                            isDeliveryAnchor={
+                                                index === deliveryAnchorIndex
+                                            }
+                                        />
+                                    ))}
+                                </TableBody>
+                            </Table>
+                        </DetailInlineTable>
                     </section>
                 )
             }}
@@ -382,15 +406,19 @@ function PurchaseChangeLineRow({
         }
     }
 
+    const metaParts = [line.specification?.trim(), unit].filter(Boolean)
+    const hasSubBand = Boolean((item && !removed) || gap)
+
     return (
-        <article
-            className={cn(
-                "min-w-0 px-3 py-3 transition-colors",
-                removed && "bg-muted/25",
-            )}
-        >
-            <div className={LINE_GRID}>
-                <div className="min-w-0 space-y-1 sm:col-span-2 @3xl/lines:col-span-1 @3xl/lines:pt-0.5">
+        <>
+            <TableRow
+                className={cn(
+                    "align-top hover:bg-transparent",
+                    removed && "bg-muted/25",
+                    hasSubBand && "border-b-0",
+                )}
+            >
+                <TableCell className="min-w-48 space-y-1 py-3 whitespace-normal">
                     <div className="flex flex-wrap items-center gap-1.5">
                         {totalCount > 1 ? (
                             <span className="num text-xs text-muted-foreground">
@@ -427,10 +455,9 @@ function PurchaseChangeLineRow({
                         ) : null}
                     </div>
 
-                    {item ? (
+                    {item && metaParts.length > 0 ? (
                         <p className="text-xs text-muted-foreground">
-                            {line.specification?.trim() || "无规格"} ·{" "}
-                            {unit || "—"}
+                            {metaParts.join(" · ")}
                         </p>
                     ) : null}
 
@@ -466,7 +493,7 @@ function PurchaseChangeLineRow({
                                     id={`${prefix}-use-sales-target`}
                                     type="button"
                                     variant="ghost"
-                                    size="xs"
+                                    size="sm"
                                     disabled={disabled}
                                     className={
                                         detailWorkspaceStyles.inlineLinkButton
@@ -478,71 +505,78 @@ function PurchaseChangeLineRow({
                             ) : null}
                         </div>
                     ) : null}
-                </div>
+                </TableCell>
 
-                {item ? (
-                    <CompactNumericField
-                        form={form}
-                        name={`lines[${index}].quantity`}
-                        id={`${prefix}-quantity`}
-                        label="采购数量"
-                        suffix={unit || undefined}
-                        disabled={disabled}
-                        previousValue={diff.previous.quantity}
-                        forceShowError={Boolean(bound?.quantityAffected)}
-                    />
-                ) : (
-                    <div className="hidden h-control items-center justify-end text-xs text-muted-foreground @3xl/lines:flex">
-                        —
-                    </div>
-                )}
+                <TableCell data-align="end" className="py-3 align-top">
+                    {item ? (
+                        <CompactNumericField
+                            form={form}
+                            name={`lines[${index}].quantity`}
+                            id={`${prefix}-quantity`}
+                            label="采购数量"
+                            suffix={unit || undefined}
+                            disabled={disabled}
+                            previousValue={diff.previous.quantity}
+                            forceShowError={Boolean(bound?.quantityAffected)}
+                        />
+                    ) : (
+                        <div className="flex h-control items-center justify-end text-xs text-muted-foreground">
+                            —
+                        </div>
+                    )}
+                </TableCell>
 
                 {removed ? (
                     <>
-                        <RemovedCell label="含税采购单价" />
-                        <RemovedCell label="进项税率" />
+                        <TableCell data-align="end" className="py-3 align-top">
+                            <RemovedCell label="含税采购单价" />
+                        </TableCell>
+                        <TableCell data-align="end" className="py-3 align-top">
+                            <RemovedCell label="进项税率" />
+                        </TableCell>
                     </>
                 ) : (
                     <>
-                        {item ? (
-                            <CompactNumericField
+                        <TableCell data-align="end" className="py-3 align-top">
+                            {item ? (
+                                <CompactNumericField
+                                    form={form}
+                                    name={`lines[${index}].unitCostGross`}
+                                    id={`${prefix}-unit-cost`}
+                                    label="含税采购单价"
+                                    prefix="¥"
+                                    money
+                                    disabled={disabled}
+                                    previousValue={diff.previous.unitCostGross}
+                                />
+                            ) : (
+                                <CompactNumericField
+                                    form={form}
+                                    name={`lines[${index}].grossAmount`}
+                                    id={`${prefix}-logistics-gross`}
+                                    label="含税费用金额"
+                                    prefix="¥"
+                                    money
+                                    disabled={disabled}
+                                    previousValue={diff.previous.grossAmount}
+                                />
+                            )}
+                        </TableCell>
+                        <TableCell data-align="end" className="py-3 align-top">
+                            <TaxRatePercentField
                                 form={form}
-                                name={`lines[${index}].unitCostGross`}
-                                id={`${prefix}-unit-cost`}
-                                label="含税采购单价"
-                                prefix="¥"
-                                money
+                                name={`lines[${index}].inputTaxRate`}
+                                id={`${prefix}-tax-rate`}
                                 disabled={disabled}
-                                previousValue={diff.previous.unitCostGross}
+                                previousValue={diff.previous.inputTaxRate}
                             />
-                        ) : (
-                            <CompactNumericField
-                                form={form}
-                                name={`lines[${index}].grossAmount`}
-                                id={`${prefix}-logistics-gross`}
-                                label="含税费用金额"
-                                prefix="¥"
-                                money
-                                disabled={disabled}
-                                previousValue={diff.previous.grossAmount}
-                            />
-                        )}
-                        <TaxRatePercentField
-                            form={form}
-                            name={`lines[${index}].inputTaxRate`}
-                            id={`${prefix}-tax-rate`}
-                            disabled={disabled}
-                            previousValue={diff.previous.inputTaxRate}
-                        />
+                        </TableCell>
                     </>
                 )}
 
-                <div className="flex items-center justify-between gap-2 @3xl/lines:block @3xl/lines:text-right">
-                    <span className="text-xs text-muted-foreground @3xl/lines:sr-only">
-                        含税小计
-                    </span>
-                    <div className="space-y-0.5 @3xl/lines:text-right">
-                        <div className="flex items-center justify-end @3xl/lines:h-control">
+                <TableCell data-align="end" className="py-3 align-top">
+                    <div className="space-y-0.5 text-right">
+                        <div className="flex h-control items-center justify-end">
                             {removed ? (
                                 <span className="num text-muted-foreground">
                                     —
@@ -567,78 +601,97 @@ function PurchaseChangeLineRow({
                             </p>
                         ) : null}
                     </div>
-                </div>
+                </TableCell>
 
-                <div className="flex justify-end sm:col-span-2 @3xl/lines:col-span-1">
-                    {!item ? null : removed ? (
-                        <Button
-                            id={`${prefix}-restore`}
-                            type="button"
-                            variant="outline"
-                            className="h-control px-2.5"
-                            disabled={disabled}
-                            onClick={() =>
-                                form.setFieldValue(
-                                    `lines[${index}].quantity`,
-                                    compactFixed(
-                                        base?.quantity && base.quantity !== "0"
-                                            ? base.quantity
-                                            : "1",
-                                    ),
-                                )
-                            }
-                        >
-                            恢复
-                        </Button>
-                    ) : (
-                        <Button
-                            id={`${prefix}-remove`}
-                            type="button"
-                            variant="ghost"
-                            className={cn(
-                                "h-control px-2",
-                                detailWorkspaceStyles.quietDangerButton,
-                            )}
-                            disabled={disabled}
-                            onClick={() =>
-                                form.setFieldValue(
-                                    `lines[${index}].quantity`,
-                                    "0",
-                                )
-                            }
-                        >
-                            移除
-                        </Button>
+                <TableCell data-align="end" className="py-3 align-top">
+                    <div className="flex justify-end">
+                        {!item ? null : removed ? (
+                            <Button
+                                id={`${prefix}-restore`}
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="h-control px-2.5"
+                                disabled={disabled}
+                                onClick={() =>
+                                    form.setFieldValue(
+                                        `lines[${index}].quantity`,
+                                        compactFixed(
+                                            base?.quantity &&
+                                                base.quantity !== "0"
+                                                ? base.quantity
+                                                : "1",
+                                        ),
+                                    )
+                                }
+                            >
+                                恢复
+                            </Button>
+                        ) : (
+                            <Button
+                                id={`${prefix}-remove`}
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                className={cn(
+                                    "h-control px-2",
+                                    detailWorkspaceStyles.quietDangerButton,
+                                )}
+                                disabled={disabled}
+                                onClick={() =>
+                                    form.setFieldValue(
+                                        `lines[${index}].quantity`,
+                                        "0",
+                                    )
+                                }
+                            >
+                                移除
+                            </Button>
+                        )}
+                    </div>
+                </TableCell>
+            </TableRow>
+
+            {hasSubBand ? (
+                <TableRow
+                    className={cn(
+                        "hover:bg-transparent",
+                        removed && "bg-muted/25",
                     )}
-                </div>
-            </div>
-
-            {item && !removed ? (
-                <PurchaseChangeLineDeliveryBand
-                    form={form}
-                    id={id}
-                    line={value}
-                    base={base}
-                    index={index}
-                    option={option}
-                    unit={unit}
-                    disabled={disabled}
-                    isDeliveryAnchor={isDeliveryAnchor}
-                />
-            ) : null}
-
-            {gap ? (
-                <p
-                    role="status"
-                    aria-live="polite"
-                    className="num mt-2.5 border-l-2 border-l-warning bg-warning-soft/45 px-3 py-1.5 text-xs text-warning-soft-foreground"
                 >
-                    改后销售还差 {gap}
-                    {unit ? ` ${unit}` : ""}
-                    ，生效后回到供给分配，由采购负责人重新安排供应
-                </p>
+                    <TableCell
+                        colSpan={6}
+                        className="pt-0 pb-3 whitespace-normal"
+                    >
+                        {item && !removed ? (
+                            <PurchaseChangeLineDeliveryBand
+                                form={form}
+                                id={id}
+                                line={value}
+                                base={base}
+                                index={index}
+                                option={option}
+                                unit={unit}
+                                disabled={disabled}
+                                isDeliveryAnchor={isDeliveryAnchor}
+                            />
+                        ) : null}
+
+                        {gap ? (
+                            <p
+                                role="status"
+                                aria-live="polite"
+                                className="num mt-2.5 border-l-2 border-l-warning bg-warning-soft/45 px-3 py-1.5 text-xs text-warning-soft-foreground"
+                            >
+                                改后销售还差 {gap}
+                                {unit ? ` ${unit}` : ""}
+                                ，生效后回到供给分配，由采购负责人重新安排供应
+                            </p>
+                        ) : null}
+                    </TableCell>
+                </TableRow>
             ) : null}
-        </article>
+        </>
     )
 }
 

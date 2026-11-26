@@ -199,9 +199,26 @@ export function mapMovement(
             ? "PURCHASE_RECEIPT"
             : mt === "WAREHOUSE_DISPATCH"
               ? "WAREHOUSE_DISPATCH"
-              : mt === "OPENING_IMPORT"
-                ? "OPENING_IMPORT"
-                : "STOCK_ADJUSTMENT"
+              : mt === "SALES_RETURN_IN"
+                ? "SALES_RETURN_CASE"
+                : mt === "PURCHASE_RETURN_OUT"
+                  ? "PURCHASE_RETURN_ORDER"
+                  : mt === "OPENING_IMPORT"
+                    ? "OPENING_IMPORT"
+                    : "STOCK_ADJUSTMENT"
+    const sourceHref =
+        sourceDocType === "PURCHASE_RECEIPT" ||
+        sourceDocType === "WAREHOUSE_DISPATCH"
+            ? fulfillmentTasksHref(m.source_document_id)
+            : sourceDocType === "SALES_RETURN_CASE"
+              ? m.source_document_no
+                  ? `/sales/returns?tab=sales&q=${encodeURIComponent(m.source_document_no)}`
+                  : "/sales/returns?tab=sales"
+              : sourceDocType === "PURCHASE_RETURN_ORDER"
+                ? m.source_document_no
+                    ? `/sales/returns?tab=purchase&q=${encodeURIComponent(m.source_document_no)}`
+                    : "/sales/returns?tab=purchase"
+                : undefined
     return {
         movementId: m.id,
         balanceId: `${m.warehouse_id}:${m.sku_id}`,
@@ -224,11 +241,7 @@ export function mapMovement(
         sourceDocumentType: sourceDocType,
         sourceDocumentId: m.source_document_id,
         sourceDocumentNo: m.source_document_no ?? m.source_document_id,
-        sourceHref:
-            sourceDocType === "PURCHASE_RECEIPT" ||
-            sourceDocType === "WAREHOUSE_DISPATCH"
-                ? fulfillmentTasksHref(m.source_document_id)
-                : undefined,
+        sourceHref,
     }
 }
 

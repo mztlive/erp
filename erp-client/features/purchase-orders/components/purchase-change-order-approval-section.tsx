@@ -181,7 +181,7 @@ export function PurchaseChangeOrderApprovalSection({
             {coverage}
             {readonlyApproval ? (
                 <ChangeOrderPendingCard
-                    id={`purchase-change-${changeOrder.id}`}
+                    id={`purchase-change-${toAutomationIdSegment(changeOrder.id)}`}
                     changeOrder={{
                         ...changeOrder,
                         baseRevisionNo: baseRevisionNo ?? 0,

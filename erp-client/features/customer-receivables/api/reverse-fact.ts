@@ -127,6 +127,8 @@ export async function reverseFact(
                         source_fact_id: commandInput.sourceFactId,
                         amount: commandInput.amount,
                         reason: commandInput.reason,
+                        sales_return_case_id:
+                            commandInput.salesReturnCaseId?.trim() || undefined,
                         idempotency_key: commandInput.idempotencyKey,
                     },
                 ),

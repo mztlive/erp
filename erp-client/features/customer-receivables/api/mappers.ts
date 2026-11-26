@@ -273,6 +273,7 @@ export function projectCustomerRefund(
         refundId: refund.id,
         refundNo: refund.refund_no,
         customerId: refund.customer_id,
+        salesReturnCaseId: refund.sales_return_case_id ?? undefined,
         originalReceiptId: refund.original_receipt_id ?? undefined,
         originalReceivableEntryId:
             refund.original_receivable_entry_id ?? undefined,

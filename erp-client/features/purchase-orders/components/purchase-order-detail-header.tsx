@@ -42,6 +42,7 @@ import {
     PURCHASE_TYPE_LABEL,
     type PurchaseOrderCenterView,
 } from "@/features/purchase-orders/types"
+import { toAutomationIdSegment } from "@/lib/automation-id"
 import { formatDateTime } from "@/lib/datetime"
 import { useRouter, useSearchParams } from "@/lib/navigation"
 import { hasPermission } from "@/lib/permissions"
@@ -264,7 +265,7 @@ export function PurchaseOrderDetailHeader({
                                 </Button>
                             ) : null}
                             <LoadingButton
-                                id={`procurement-orders-detail-edit-save-${order.identity.purchaseOrderId}`}
+                                id={`procurement-orders-detail-edit-save-${toAutomationIdSegment(order.identity.purchaseOrderId)}`}
                                 loading={savePending}
                                 type="button"
                                 variant="ghost"
@@ -439,7 +440,7 @@ export function PurchaseOrderDetailHeader({
                 primaryAction={
                     isEditing ? (
                         <Button
-                            id={`procurement-orders-detail-edit-submit-${order.identity.purchaseOrderId}`}
+                            id={`procurement-orders-detail-edit-submit-${toAutomationIdSegment(order.identity.purchaseOrderId)}`}
                             type="button"
                             size="sm"
                             className="px-3.5"

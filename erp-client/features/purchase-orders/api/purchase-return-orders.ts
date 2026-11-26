@@ -28,7 +28,10 @@ export function projectPurchaseReturnOrder(
         purchaseReturnOrderId: row.id,
         purchaseReturnNo: row.purchase_return_no,
         purchaseOrderId: row.purchase_order_id,
+        purchaseOrderNo: row.purchase_order_no ?? undefined,
+        supplierName: row.supplier_name ?? undefined,
         salesReturnCaseId: row.sales_return_case_id ?? undefined,
+        salesReturnNo: row.sales_return_no ?? undefined,
         returnMode: row.return_mode,
         returnModeLabel: purchaseReturnModeLabel(row.return_mode),
         status: row.status,
@@ -51,11 +54,15 @@ export type PurchaseReturnOrderListQuery = {
     status?: string
     purchaseReturnNo?: string
     scopeVersion?: string
+    page?: number
+    pageSize?: number
 }
 
 export type PurchaseReturnOrderListResult = {
     rows: PurchaseReturnOrderRow[]
     total: number
+    page: number
+    pageSize: number
     emptyReason?: string | null
     scopeVersion?: string
     policyVersion?: number
@@ -70,13 +77,15 @@ export type PurchaseReturnOrderListResult = {
 export async function fetchPurchaseReturnOrders(
     params: PurchaseReturnOrderListQuery,
 ): Promise<PurchaseReturnOrderListResult> {
+    const pageNo = params.page ?? 1
+    const pageSize = params.pageSize ?? PURCHASE_RETURN_ORDER_MAX_PAGE_SIZE
     const query: Record<string, string | number | undefined> = {
         purchase_order_id: params.purchaseOrderId || undefined,
         status: params.status || undefined,
         purchase_return_no: params.purchaseReturnNo || undefined,
         scope_version: params.scopeVersion,
-        page: 1,
-        page_size: PURCHASE_RETURN_ORDER_MAX_PAGE_SIZE,
+        page: pageNo,
+        page_size: pageSize,
         sort_by: "created_at",
         sort_dir: "desc",
     }
@@ -87,6 +96,8 @@ export async function fetchPurchaseReturnOrders(
     return {
         rows: (page.items ?? []).map(projectPurchaseReturnOrder),
         total: page.total ?? (page.items ?? []).length,
+        page: page.page ?? pageNo,
+        pageSize: page.page_size ?? pageSize,
         emptyReason: page.empty_reason,
         scopeVersion: page.scope_version,
         policyVersion: page.policy_version,
@@ -98,6 +109,7 @@ export async function fetchPurchaseReturnOrders(
 export type CreatePurchaseReturnOrderInput = {
     purchaseOrderId: string
     salesReturnCaseId?: string
+    salesReturnNo?: string
     returnMode: "company_warehouse_to_supplier" | "direct_to_supplier"
     lines: Array<{
         purchaseOrderRevisionLineId: string
@@ -115,6 +127,7 @@ export async function createPurchaseReturnOrder(
         {
             purchase_order_id: input.purchaseOrderId,
             sales_return_case_id: input.salesReturnCaseId || undefined,
+            sales_return_no: input.salesReturnNo || undefined,
             return_mode: input.returnMode,
             lines: input.lines.map((line) => ({
                 purchase_order_revision_line_id:
@@ -142,6 +155,46 @@ export async function outboundPurchaseReturnOrder(
         {
             expected_version: input.expectedVersion,
             note: input.note || undefined,
+        },
+    )
+    return projectPurchaseReturnOrder(dto)
+}
+
+export type CompletePurchaseReturnOrderInput = {
+    id: string
+    expectedVersion: number
+    note?: string
+}
+
+/** 完成已退货的采购退货单，收口公司仓退供应商闭环。 */
+export async function completePurchaseReturnOrder(
+    input: CompletePurchaseReturnOrderInput,
+): Promise<PurchaseReturnOrderRow> {
+    const dto = await apiPost<BackendPurchaseReturnOrder>(
+        `/admin/purchase-return-orders/${encodeURIComponent(input.id)}/complete`,
+        {
+            expected_version: input.expectedVersion,
+            note: input.note || undefined,
+        },
+    )
+    return projectPurchaseReturnOrder(dto)
+}
+
+export type VoidPurchaseReturnOrderInput = {
+    id: string
+    expectedVersion: number
+    reason: string
+}
+
+/** 作废尚未出库完成的采购退货单。 */
+export async function voidPurchaseReturnOrder(
+    input: VoidPurchaseReturnOrderInput,
+): Promise<PurchaseReturnOrderRow> {
+    const dto = await apiPost<BackendPurchaseReturnOrder>(
+        `/admin/purchase-return-orders/${encodeURIComponent(input.id)}/void`,
+        {
+            expected_version: input.expectedVersion,
+            reason: input.reason,
         },
     )
     return projectPurchaseReturnOrder(dto)

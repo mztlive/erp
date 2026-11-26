@@ -156,6 +156,7 @@ export type CustomerRefundRow = Readonly<{
     refundId: string
     refundNo: string
     customerId: string
+    salesReturnCaseId?: string
     originalReceiptId?: string
     originalReceivableEntryId?: string
     reasonText: string
@@ -423,6 +424,7 @@ export type ReverseFactInput = {
     sourceFactId: string
     amount?: string
     reason: string
+    salesReturnCaseId?: string
     idempotencyKey: string
 }
 

@@ -17,6 +17,7 @@ import type {
     PurchaseOrderCenterView,
     PurchaseSourceUpdateView,
 } from "@/features/purchase-orders/types"
+import { toAutomationIdSegment } from "@/lib/automation-id"
 import { hasPermission } from "@/lib/permissions"
 import { purchaseSourceUpdateText } from "@/lib/ui-text"
 
@@ -266,7 +267,7 @@ export function MaintainSourceButton({
           : update.recordVersion == null
             ? "采购依据已更新，请刷新后重试。"
             : undefined
-    const reasonId = `procurement-orders-detail-maintain-reason-${purchaseOrderId}`
+    const reasonId = `procurement-orders-detail-maintain-reason-${toAutomationIdSegment(purchaseOrderId)}`
 
     const handleConfirm = async () => {
         if (!reasonValid || update.recordVersion == null) {

@@ -84,12 +84,15 @@ const invalidateApprovalCaches = async (
         ...[
             "sales-orders",
             "sales-change-orders",
+            "sales-return-cases",
             "purchase-orders",
             "purchase-change-orders",
+            "purchase-return-orders",
             "purchase-payment-requests",
             "customer-receivables",
             "supplier-payables",
             "stock-adjustments",
+            "document-timeline",
         ].map((root) =>
             queryClient.invalidateQueries({
                 queryKey: [root],

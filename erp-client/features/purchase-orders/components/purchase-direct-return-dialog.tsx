@@ -1,26 +1,32 @@
 "use client"
-import { useProductUnitNames } from "@/hooks/use-product-unit-names"
+
 import { useRef, useState } from "react"
+import { CircleAlertIcon, TriangleAlertIcon } from "lucide-react"
 import { z } from "zod"
+import { useProductUnitNames } from "@/hooks/use-product-unit-names"
+
+import { DetailFormGrid } from "@/components/business"
 import { useAppForm } from "@/components/form"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
     Dialog,
+    DialogBody,
     DialogContent,
     DialogDescription,
+    DialogFooter,
     DialogHeader,
     DialogTitle,
-    DialogFooter,
 } from "@/components/ui/dialog"
-import { useConfirmDirectReturnMutation } from "../hooks/queries"
-import type {
-    DirectReturnRequest,
-    DirectReturnPlan,
-} from "../direct-return-types"
-import { compactFixed, compareDecimal, parseDecimal } from "@/lib/fixed-decimal"
-import { getErrorMessage } from "@/lib/api/errors"
 import { commandFailureDisposition } from "@/lib/api/command-recovery"
+import { getErrorMessage } from "@/lib/api/errors"
 import { toAutomationIdSegment } from "@/lib/automation-id"
+import { compactFixed, compareDecimal, parseDecimal } from "@/lib/fixed-decimal"
+import type {
+    DirectReturnPlan,
+    DirectReturnRequest,
+} from "../direct-return-types"
+import { useConfirmDirectReturnMutation } from "../hooks/queries"
 
 export function PurchaseDirectReturnDialog({
     purchaseOrderId,
@@ -140,6 +146,7 @@ export function PurchaseDirectReturnDialog({
         >
             <DialogContent
                 size="lg"
+                scroll="body"
                 closeButtonId="purchase-direct-return-close"
                 showCloseButton={!pending && !unknown}
             >
@@ -151,99 +158,108 @@ export function PurchaseDirectReturnDialog({
                     </DialogDescription>
                 </DialogHeader>
                 <form
-                    className="space-y-5"
+                    id="purchase-direct-return-form"
+                    className="flex min-h-0 flex-1 flex-col overflow-hidden"
                     onSubmit={(event) => {
                         event.preventDefault()
                         void form.handleSubmit()
                     }}
                 >
-                    <div className="divide-y">
-                        {eligible.map((line, index) => (
-                            <div
-                                key={line.purchase_line_id}
-                                className="grid gap-3 py-4 sm:grid-cols-[1fr_10rem] sm:items-start"
-                            >
-                                <div>
-                                    <p className="text-body-compact font-medium">
-                                        {line.item_name}
-                                    </p>
-                                    <p className="mt-1 text-xs text-muted-foreground">
-                                        已登记退回{" "}
-                                        {compactFixed(line.returned_quantity)} ·
-                                        还需退回{" "}
-                                        {compactFixed(line.required_return)}{" "}
-                                        {unitName(line)}
-                                    </p>
-                                </div>
-                                <form.AppField
-                                    name={`quantities[${index}].quantity`}
-                                    children={(field) => (
-                                        <field.TextField
-                                            id={`purchase-direct-return-quantity-${toAutomationIdSegment(line.purchase_line_id)}`}
-                                            label="本次供应商实际收到"
-                                            required
-                                            inputMode="decimal"
-                                            disabled={pending || unknown}
-                                            description={`最多 ${compactFixed(line.max_direct_return)} ${unitName(line)}`}
-                                        />
-                                    )}
-                                />
-                            </div>
-                        ))}
-                    </div>
-                    <form.AppField
-                        name="receipt"
-                        children={(field) => (
-                            <field.TextareaField
-                                id="purchase-direct-return-receipt"
-                                label="供应商收货凭据或核实说明"
-                                required
-                                disabled={pending || unknown}
-                                placeholder="例如：物流单号、供应商签收日期、确认人和接收结果"
-                            />
-                        )}
-                    />
-                    <form.AppField
-                        name="reason"
-                        children={(field) => (
-                            <field.TextareaField
-                                id="purchase-direct-return-reason"
-                                label="退货原因"
-                                required
-                                disabled={pending || unknown}
-                            />
-                        )}
-                    />
-                    <form.Subscribe
-                        selector={(state) => state.errors}
-                        children={(errors) =>
-                            errors.length ? (
-                                <p
-                                    role="alert"
-                                    className="text-body-compact text-destructive"
+                    <DialogBody className="space-y-4">
+                        <div className="divide-y divide-border/60 border-y border-border/60">
+                            {eligible.map((line, index) => (
+                                <div
+                                    key={line.purchase_line_id}
+                                    className="grid gap-3 py-3 sm:grid-cols-[1fr_11rem] sm:items-start"
                                 >
-                                    请核对实际退回数量、原因及收货凭据后提交。
-                                </p>
-                            ) : null
-                        }
-                    />
-                    {error ? (
-                        <p
-                            role="alert"
-                            className="text-body-compact text-destructive"
-                        >
-                            {error}
-                        </p>
-                    ) : null}
-                    {unknown ? (
-                        <p className="text-xs text-muted-foreground">
-                            登记结果尚未确认，请保持内容不变，点击“核对登记结果”。
-                        </p>
-                    ) : null}
+                                    <div>
+                                        <p className="text-body-compact font-medium">
+                                            {line.item_name}
+                                        </p>
+                                        <p className="num mt-1 text-xs text-muted-foreground">
+                                            已登记退回{" "}
+                                            {compactFixed(
+                                                line.returned_quantity,
+                                            )}{" "}
+                                            · 还需退回{" "}
+                                            {compactFixed(line.required_return)}{" "}
+                                            {unitName(line)}
+                                        </p>
+                                    </div>
+                                    <form.AppField
+                                        name={`quantities[${index}].quantity`}
+                                        children={(field) => (
+                                            <field.TextField
+                                                id={`purchase-direct-return-quantity-${toAutomationIdSegment(line.purchase_line_id)}`}
+                                                label="本次供应商实际收到"
+                                                required
+                                                inputMode="decimal"
+                                                disabled={pending || unknown}
+                                                description={`最多 ${compactFixed(line.max_direct_return)} ${unitName(line)}`}
+                                            />
+                                        )}
+                                    />
+                                </div>
+                            ))}
+                        </div>
+                        <DetailFormGrid layout="stack">
+                            <form.AppField
+                                name="receipt"
+                                children={(field) => (
+                                    <field.TextareaField
+                                        id="purchase-direct-return-receipt"
+                                        label="供应商收货凭据或核实说明"
+                                        required
+                                        disabled={pending || unknown}
+                                        placeholder="例如：物流单号、供应商签收日期、确认人和接收结果"
+                                    />
+                                )}
+                            />
+                            <form.AppField
+                                name="reason"
+                                children={(field) => (
+                                    <field.TextareaField
+                                        id="purchase-direct-return-reason"
+                                        label="退货原因"
+                                        required
+                                        disabled={pending || unknown}
+                                    />
+                                )}
+                            />
+                        </DetailFormGrid>
+                        <form.Subscribe
+                            selector={(state) => state.errors}
+                            children={(errors) =>
+                                errors.length ? (
+                                    <Alert variant="destructive" role="alert">
+                                        <TriangleAlertIcon aria-hidden="true" />
+                                        <AlertDescription>
+                                            请核对实际退回数量、原因及收货凭据后提交。
+                                        </AlertDescription>
+                                    </Alert>
+                                ) : null
+                            }
+                        />
+                        {error ? (
+                            <Alert variant="destructive" role="alert">
+                                <TriangleAlertIcon aria-hidden="true" />
+                                <AlertDescription>{error}</AlertDescription>
+                            </Alert>
+                        ) : null}
+                        {unknown ? (
+                            <Alert variant="warning">
+                                <CircleAlertIcon aria-hidden="true" />
+                                <AlertDescription>
+                                    登记结果尚未确认，请保持内容不变，点击“核对登记结果”。
+                                </AlertDescription>
+                            </Alert>
+                        ) : null}
+                    </DialogBody>
                     <DialogFooter>
                         <Button
                             id="purchase-direct-return-cancel"
                             type="button"
+                            size="sm"
                             variant="outline"
                             disabled={pending || unknown}
                             onClick={onClose}
@@ -253,6 +269,7 @@ export function PurchaseDirectReturnDialog({
                         <form.AppForm>
                             <form.SubmitButton
                                 id="purchase-direct-return-submit"
+                                size="sm"
                                 loading={pending}
                                 label={
                                     unknown

@@ -355,16 +355,17 @@ export function PurchaseSourceUpdateWorkspace({
                         onViewChange={setLinesView}
                     />
                     {needsUpdate && showReturnAction ? (
-                        <div className="border-t border-border/60 pt-4 [&>section]:rounded-none [&>section]:border-0 [&>section]:p-0">
+                        <div className="border-t border-border/60 pt-4">
                             <PurchaseSourceReturnPanel
                                 order={order}
+                                embedded
                                 showAction={false}
                                 disabled={query.isError || recovering}
                             />
                         </div>
                     ) : null}
                     {activeChange ? (
-                        <div className="border-t border-border/60 pt-4 [&>div>section]:rounded-none [&>div>section]:border-0 [&>div>section]:bg-transparent [&>div>section]:p-0!">
+                        <div className="border-t border-border/60 pt-4">
                             <PurchaseChangeOrderApprovalSection
                                 readonlyApproval
                                 purchaseOrderId={purchaseOrderId}
