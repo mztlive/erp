@@ -320,7 +320,7 @@ export function FulfillmentTaskWorkSurface({
     )
 
     return (
-        <div className="min-w-0 space-y-3 bg-card py-3">
+        <div className="flex min-h-full min-w-0 flex-1 flex-col gap-4 bg-card py-4">
             <FulfillmentRiskStrip
                 id={
                     firstIssue && !resultUnknown
@@ -335,109 +335,125 @@ export function FulfillmentTaskWorkSurface({
                 onLocate={() => focusIssue()}
                 onLocateIssue={focusIssue}
             />
-            <FulfillmentTaskKpis
-                task={task}
-                operation={operation}
-                pending={quantities.pending}
-                progress={quantities.progress}
-                quantities={quantities}
-                addressProgress={addressProgress}
-            />
-            <FulfillmentSourceContext
-                operation={operation}
-                currentUrl={currentUrl}
-                customerInTitle
-                task={task}
-            />
-            <h3
-                id={`${task.id}-detail-heading`}
-                tabIndex={-1}
-                ref={headingRef}
-                className="sr-only"
-            >
-                {OPERATION_ACTION_LABEL[operation.operationType]}
-            </h3>
-            <div
-                id={`${task.id}-detail`}
-                tabIndex={-1}
-                className="space-y-3 outline-none"
-            >
-                {canExecute ? (
-                    addressPacking &&
-                    (draft.type === "WAREHOUSE_SHIP" ||
-                        draft.type === "SUPPLIER_DIRECT") &&
-                    draft.packing &&
-                    draft.addressSnapshot ? (
-                        <FulfillmentPackingTable
-                            id={tableId}
-                            ref={packingTableRef}
-                            operation={operation}
-                            draft={draft}
-                            packing={draft.packing}
-                            source={draft.addressSnapshot}
-                            quantities={quantities}
-                            disabled={editingDisabled}
-                            issues={fieldIssues}
-                            canUndo={undoStack.length > 0}
-                            onUndo={handleUndo}
-                            inspectorMode={task.inspectorMode}
-                            fullPageHref={task.fullPageHref}
-                            onChange={handleDraftChange}
-                        />
-                    ) : isDelivery ? (
-                        <FulfillmentDraftForm
-                            deliveryRef={deliveryRef}
-                            operation={operation}
-                            draft={draft}
-                            onChange={handleDraftChange}
-                            disabled={editingDisabled}
-                            embeddedInTask
-                            inspectorMode={task.inspectorMode}
-                            fullPageHref={task.fullPageHref}
-                        />
-                    ) : (
-                        <section
-                            aria-label={
-                                draft.type === "RECEIPT"
-                                    ? "入库表单"
-                                    : draft.type === "ELECTRONIC"
-                                      ? "电子交付表单"
-                                      : "线下服务表单"
-                            }
-                            className="space-y-4"
-                        >
-                            <FulfillmentBatchTable
+            <div className="grid min-w-0 flex-1 grid-cols-1 gap-y-5 @[1020px]/fulfillment-task:grid-cols-[minmax(0,1fr)_21rem] @[1020px]/fulfillment-task:gap-x-0 @[1280px]/fulfillment-task:grid-cols-[minmax(0,1fr)_23rem]">
+                <div
+                    id={`${task.id}-detail`}
+                    tabIndex={-1}
+                    className="flex min-w-0 flex-col gap-3 outline-none @[1020px]/fulfillment-task:pr-6"
+                >
+                    <h3
+                        id={`${task.id}-detail-heading`}
+                        tabIndex={-1}
+                        ref={headingRef}
+                        className="sr-only"
+                    >
+                        {OPERATION_ACTION_LABEL[operation.operationType]}
+                    </h3>
+                    {canExecute ? (
+                        addressPacking &&
+                        (draft.type === "WAREHOUSE_SHIP" ||
+                            draft.type === "SUPPLIER_DIRECT") &&
+                        draft.packing &&
+                        draft.addressSnapshot ? (
+                            <FulfillmentPackingTable
                                 id={tableId}
-                                ref={table}
+                                ref={packingTableRef}
                                 operation={operation}
                                 draft={draft}
+                                packing={draft.packing}
+                                source={draft.addressSnapshot}
                                 quantities={quantities}
                                 disabled={editingDisabled}
                                 issues={fieldIssues}
                                 canUndo={undoStack.length > 0}
                                 onUndo={handleUndo}
+                                inspectorMode={task.inspectorMode}
+                                fullPageHref={task.fullPageHref}
                                 onChange={handleDraftChange}
                             />
-                            <FulfillmentTaskFields
+                        ) : isDelivery ? (
+                            <FulfillmentDraftForm
+                                deliveryRef={deliveryRef}
                                 operation={operation}
                                 draft={draft}
                                 onChange={handleDraftChange}
                                 disabled={editingDisabled}
+                                embeddedInTask
+                                inspectorMode={task.inspectorMode}
+                                fullPageHref={task.fullPageHref}
                             />
-                        </section>
-                    )
-                ) : (
-                    <FulfillmentDraftReadOnly
-                        operation={operation}
-                        draft={operation.draft}
-                    />
-                )}
+                        ) : (
+                            <section
+                                aria-label={
+                                    draft.type === "RECEIPT"
+                                        ? "入库表单"
+                                        : draft.type === "ELECTRONIC"
+                                          ? "电子交付表单"
+                                          : "线下服务表单"
+                                }
+                                className="space-y-4"
+                            >
+                                <FulfillmentBatchTable
+                                    id={tableId}
+                                    ref={table}
+                                    operation={operation}
+                                    draft={draft}
+                                    quantities={quantities}
+                                    disabled={editingDisabled}
+                                    issues={fieldIssues}
+                                    canUndo={undoStack.length > 0}
+                                    onUndo={handleUndo}
+                                    onChange={handleDraftChange}
+                                />
+                                <FulfillmentTaskFields
+                                    operation={operation}
+                                    draft={draft}
+                                    onChange={handleDraftChange}
+                                    disabled={editingDisabled}
+                                />
+                            </section>
+                        )
+                    ) : (
+                        <FulfillmentDraftReadOnly
+                            operation={operation}
+                            draft={operation.draft}
+                        />
+                    )}
+                    {saveMessage ? (
+                        <p
+                            role="status"
+                            className="text-xs text-muted-foreground"
+                        >
+                            {saveMessage}
+                        </p>
+                    ) : null}
+                </div>
+
+                <aside
+                    aria-label="履约概览与来源单据"
+                    className="min-w-0 border-t border-border/60 pt-4 @[1020px]/fulfillment-task:border-t-0 @[1020px]/fulfillment-task:border-l @[1020px]/fulfillment-task:pt-0 @[1020px]/fulfillment-task:pl-6"
+                >
+                    <div className="space-y-4 @[1020px]/fulfillment-task:sticky @[1020px]/fulfillment-task:top-4">
+                        <FulfillmentTaskKpis
+                            task={task}
+                            operation={operation}
+                            pending={quantities.pending}
+                            progress={quantities.progress}
+                            quantities={quantities}
+                            addressProgress={addressProgress}
+                            pendingAddresses={pendingAddresses}
+                            sidebar
+                        />
+                        <FulfillmentSourceContext
+                            operation={operation}
+                            currentUrl={currentUrl}
+                            customerInTitle
+                            task={task}
+                            sidebar
+                        />
+                    </div>
+                </aside>
             </div>
-            {saveMessage ? (
-                <p role="status" className="text-xs text-muted-foreground">
-                    {saveMessage}
-                </p>
-            ) : null}
             <WorkspaceTaskFooter
                 summary={summary}
                 fallback={

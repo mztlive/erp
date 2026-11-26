@@ -51,7 +51,7 @@ const QUALITY_LABELS: Readonly<Record<string, string>> = {
     待检: "待检",
 }
 const inlineInputClassName =
-    "num min-w-0 border-0 bg-surface-sunken px-2 text-right shadow-none hover:bg-card focus-visible:bg-card"
+    "num min-w-0 border-input/85 bg-surface-control px-2 text-right shadow-none hover:border-primary/55 focus-visible:border-primary"
 
 function isQuantityAtLimit(quantity: string, limit?: string): boolean {
     if (!limit) return false
@@ -914,7 +914,7 @@ function ReceiptQualityCell({
                     aria-label={`${itemName} 质量结果`}
                     aria-invalid={messagesByTarget.has(ids.result) || undefined}
                     aria-describedby={issueId}
-                    inputClassName="border-0 bg-surface-sunken hover:bg-card"
+                    inputClassName="border-input/85 bg-surface-control shadow-none hover:border-primary/55"
                     onValueChange={(value) => {
                         const nextResult = value ?? ""
                         if (nextResult === "合格") {

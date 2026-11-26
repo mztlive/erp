@@ -1,11 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import {
-    ArrowUpRightIcon,
-    FileTextIcon,
-    PanelRightCloseIcon,
-} from "lucide-react"
+import { ArrowUpRightIcon } from "lucide-react"
 import {
     BusinessStatusBadge,
     DecisionKpiBar,
@@ -13,6 +9,7 @@ import {
     MoneyValue,
     TaskRiskSummaryBar,
     WorkspaceFactGrid,
+    WorkspaceFactGroup,
     WorkspaceFactItem,
     type DecisionKpiItem,
     type SourceRouteCategory,
@@ -219,6 +216,8 @@ export function FulfillmentTaskKpis({
     progress,
     quantities,
     addressProgress,
+    pendingAddresses = 0,
+    sidebar = false,
 }: {
     task: FulfillmentTaskContext
     operation: FulfillmentOperation
@@ -226,13 +225,38 @@ export function FulfillmentTaskKpis({
     progress: string
     quantities?: ReturnType<typeof fulfillmentBatchQuantities>
     addressProgress?: { ready: number; total: number }
+    pendingAddresses?: number
+    sidebar?: boolean
 }) {
     const showGateKpi =
         operation.gate.state !== "NOT_APPLICABLE" ||
         operation.gate.requiredAmount != null
     const gate = GATE_STATUS[operation.gate.state]
 
-    const items: Array<DecisionKpiItem | null> = [
+    const readinessFootnote =
+        addressProgress && addressProgress.total > 0
+            ? pendingAddresses > 0
+                ? {
+                      text: `待补地址 ${pendingAddresses} · 物流就绪 ${addressProgress.ready}/${addressProgress.total}`,
+                      tone: "warning" as const,
+                  }
+                : addressProgress.ready === addressProgress.total
+                  ? {
+                        text: `物流已就绪 ${addressProgress.ready}/${addressProgress.total}`,
+                        tone: "success" as const,
+                    }
+                  : {
+                        text: `物流就绪 ${addressProgress.ready}/${addressProgress.total}`,
+                        tone: "muted" as const,
+                    }
+            : operation.lines.length > 1
+              ? {
+                    text: `共 ${operation.lines.length} 项商品`,
+                    tone: "muted" as const,
+                }
+              : undefined
+
+    const rawItems: Array<DecisionKpiItem | null> = [
         {
             id: "pending",
             label: "本次待履约量",
@@ -244,30 +268,26 @@ export function FulfillmentTaskKpis({
             formulaTooltipId: `${task.id}-quantity-help`,
             formulaTooltipLabel: "待履约量统计口径",
             footnote: quantities
-                ? `本次登记 ${quantities.total} · 剩余 ${quantities.remaining}`
+                ? `本次登记 ${quantities.total} · 预计余 ${quantities.remaining}`
                 : undefined,
         },
         {
             id: "progress",
-            label: "履约完成进度",
+            label: "已履约进度",
             basis: "各明细均摊",
             emphasis: "secondary",
             value: progress === "—" ? progress : `${progress}%`,
             formulaTooltip:
-                "按各明细 (应履约量 − 剩余待履约量) ÷ 应履约量 分别计算后取均值，避免跨单位直接相加。",
+                "按服务端已提交记录计算各明细 (应履约量 − 剩余待履约量) ÷ 应履约量 后取均值；本次草稿提交后更新。",
             formulaTooltipId: `${task.id}-progress-help`,
-            formulaTooltipLabel: "履约完成进度计算口径",
-            footnote:
-                addressProgress && addressProgress.total > 0
-                    ? `地址就绪 ${addressProgress.ready}/${addressProgress.total}`
-                    : operation.lines.length > 1
-                      ? `共 ${operation.lines.length} 项商品`
-                      : undefined,
+            formulaTooltipLabel: "已履约进度计算口径",
+            footnote: readinessFootnote?.text,
+            footnoteTone: readinessFootnote?.tone,
             extra:
                 progress !== "—" ? (
                     <div
                         aria-hidden="true"
-                        className="h-1.5 overflow-hidden rounded-full bg-border"
+                        className="h-1.5 max-w-52 overflow-hidden rounded-full bg-border"
                     >
                         <div
                             className="h-full rounded-full bg-success"
@@ -337,11 +357,29 @@ export function FulfillmentTaskKpis({
             : null,
     ]
 
+    const visibleItems = rawItems.filter((item): item is DecisionKpiItem =>
+        Boolean(item),
+    )
+    const items = visibleItems.map((item, index) =>
+        sidebar && visibleItems.length === 3 && index === 2
+            ? {
+                  ...item,
+                  className:
+                      "@[260px]/decision-kpi:col-span-2 @[720px]/decision-kpi:col-span-1",
+              }
+            : item,
+    )
+
     return (
         <DecisionKpiBar
             idPrefix={task.id}
             ariaLabel="本次履约核心指标"
             items={items}
+            gridClassName={
+                sidebar
+                    ? "gap-x-4 gap-y-3 px-3.5 py-3 @[260px]/decision-kpi:grid-cols-2"
+                    : undefined
+            }
         />
     )
 }
@@ -355,11 +393,11 @@ export function FulfillmentBatchSummary({
 }) {
     const remainingLabel =
         operation.operationType === "RECEIPT"
-            ? "剩余待收"
+            ? "预计剩余待收"
             : operation.operationType === "WAREHOUSE_SHIP" ||
                 operation.operationType === "SUPPLIER_DIRECT"
-              ? "剩余待发"
-              : "剩余待履约"
+              ? "预计剩余待发"
+              : "预计剩余"
     return (
         <dl
             className="flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-1 text-xs"
@@ -387,11 +425,13 @@ export function FulfillmentSourceContext({
     currentUrl,
     customerInTitle = false,
     task,
+    sidebar = false,
 }: {
     operation: FulfillmentOperation
     currentUrl: string
     customerInTitle?: boolean
     task?: FulfillmentTaskContext
+    sidebar?: boolean
 }) {
     const profile = useAccountProfileQuery()
     const canViewPurchase = hasPermission(
@@ -442,9 +482,21 @@ export function FulfillmentSourceContext({
         const deadlineValue = task.commitment?.value || operation.dueLabel
 
         return (
-            <div className="space-y-3 border-b border-border/60 pb-3">
-                <section aria-label="履约核心信息">
-                    <WorkspaceFactGrid columns={3}>
+            <div
+                className={
+                    sidebar
+                        ? "space-y-4"
+                        : "space-y-3 border-b border-border/60 pb-3"
+                }
+            >
+                <WorkspaceFactGroup
+                    title={sidebar ? "履约概览" : undefined}
+                    ariaLabel="履约核心信息"
+                >
+                    <WorkspaceFactGrid
+                        columns={2}
+                        className="gap-x-4 gap-y-3 @[260px]/facts:grid-cols-2 @[640px]/facts:grid-cols-4"
+                    >
                         <WorkspaceFactItem label="履约方式">
                             <FulfillmentRouteBadge
                                 route={routeForOperation(
@@ -457,21 +509,6 @@ export function FulfillmentSourceContext({
                                 }
                             />
                         </WorkspaceFactItem>
-                        {showSupplier ? (
-                            <WorkspaceFactItem
-                                label="履约供应商"
-                                value={supplier}
-                            />
-                        ) : null}
-                        {showWarehouse ? (
-                            <WorkspaceFactItem
-                                label="履约仓库"
-                                value={warehouse}
-                            />
-                        ) : null}
-                        {customer ? (
-                            <WorkspaceFactItem label="客户" value={customer} />
-                        ) : null}
                         {deadlineValue ? (
                             <WorkspaceFactItem
                                 label={deadlineLabel}
@@ -482,6 +519,26 @@ export function FulfillmentSourceContext({
                                         ? "destructive"
                                         : "default"
                                 }
+                            />
+                        ) : null}
+                        {showSupplier ? (
+                            <WorkspaceFactItem
+                                label="履约供应商"
+                                value={supplier}
+                                className="@[260px]/facts:col-span-2 @[640px]/facts:col-span-1"
+                            />
+                        ) : null}
+                        {customer ? (
+                            <WorkspaceFactItem
+                                label="客户"
+                                value={customer}
+                                className="@[260px]/facts:col-span-2 @[640px]/facts:col-span-1"
+                            />
+                        ) : null}
+                        {showWarehouse ? (
+                            <WorkspaceFactItem
+                                label="履约仓库"
+                                value={warehouse}
                             />
                         ) : null}
                         {owner ? (
@@ -499,140 +556,95 @@ export function FulfillmentSourceContext({
                             </WorkspaceFactItem>
                         ) : null}
                     </WorkspaceFactGrid>
-                </section>
+                </WorkspaceFactGroup>
 
                 {salesOrderNo || purchaseNo ? (
-                    <section
-                        aria-label="来源单据"
-                        className="divide-y divide-border/50 border-t border-border/60 pt-2"
+                    <WorkspaceFactGroup
+                        title="来源单据"
+                        divider
+                        ariaLabel="来源单据"
                     >
-                        {salesOrderNo ? (
-                            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 py-1.5 first:pt-0 last:pb-0">
-                                <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-                                    <span className="text-xs font-medium text-muted-foreground">
-                                        来源销售单
-                                    </span>
-                                    <span
-                                        id={`${task.id}-source-${toAutomationIdSegment("销售单")}`}
-                                        className="num text-body-compact font-medium text-foreground select-all"
-                                    >
-                                        {salesOrderNo}
-                                    </span>
-                                </div>
-                                <div className="flex shrink-0 flex-wrap items-center gap-1">
-                                    {task.onOpenReference &&
-                                    task.referenceLabel === "对照销售单" ? (
-                                        <Button
-                                            id={`${task.id}-source-compare-sales`}
-                                            type="button"
-                                            variant={
-                                                task.referenceOpen
-                                                    ? "secondary"
-                                                    : "ghost"
-                                            }
-                                            size="xs"
-                                            onClick={task.onOpenReference}
+                        <div className="@container/source-docs">
+                            <ul className="divide-y divide-border/60 @[640px]/source-docs:grid @[640px]/source-docs:grid-cols-2 @[640px]/source-docs:gap-x-6 @[640px]/source-docs:divide-y-0">
+                                {salesOrderNo ? (
+                                    <li className="min-w-0 space-y-1 py-2.5 first:pt-0 last:pb-0 @[640px]/source-docs:py-0">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="text-xs font-medium text-muted-foreground">
+                                                来源销售单
+                                            </span>
+                                            {salesHref ? (
+                                                <Button
+                                                    id={`${task.id}-source-open-sales`}
+                                                    variant="ghost"
+                                                    size="xs"
+                                                    className="-mr-1.5 h-6 text-xs text-muted-foreground hover:text-foreground"
+                                                    render={
+                                                        <Link
+                                                            href={salesHref}
+                                                        />
+                                                    }
+                                                >
+                                                    查看详情
+                                                    <ArrowUpRightIcon
+                                                        aria-hidden="true"
+                                                        data-icon="inline-end"
+                                                    />
+                                                </Button>
+                                            ) : null}
+                                        </div>
+                                        <p
+                                            id={`${task.id}-source-${toAutomationIdSegment("销售单")}`}
+                                            className="num break-all text-body-compact font-medium text-foreground select-all"
                                         >
-                                            {task.referenceOpen ? (
-                                                <PanelRightCloseIcon
-                                                    aria-hidden="true"
-                                                    data-icon="inline-start"
-                                                />
-                                            ) : (
-                                                <FileTextIcon
-                                                    aria-hidden="true"
-                                                    data-icon="inline-start"
-                                                />
-                                            )}
-                                            {task.referenceOpen
-                                                ? "收起对照"
-                                                : "对照销售单"}
-                                        </Button>
-                                    ) : null}
-                                    {salesHref ? (
-                                        <Button
-                                            id={`${task.id}-source-open-sales`}
-                                            variant="ghost"
-                                            size="xs"
-                                            render={<Link href={salesHref} />}
+                                            {salesOrderNo}
+                                        </p>
+                                    </li>
+                                ) : null}
+                                {purchaseNo ? (
+                                    <li className="min-w-0 space-y-1 py-2.5 first:pt-0 last:pb-0 @[640px]/source-docs:py-0">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="text-xs font-medium text-muted-foreground">
+                                                来源采购单
+                                            </span>
+                                            {purchaseHref ? (
+                                                <Button
+                                                    id={`${task.id}-source-open-purchase`}
+                                                    variant="ghost"
+                                                    size="xs"
+                                                    className="-mr-1.5 h-6 text-xs text-muted-foreground hover:text-foreground"
+                                                    render={
+                                                        <Link
+                                                            href={purchaseHref}
+                                                        />
+                                                    }
+                                                >
+                                                    查看详情
+                                                    <ArrowUpRightIcon
+                                                        aria-hidden="true"
+                                                        data-icon="inline-end"
+                                                    />
+                                                </Button>
+                                            ) : null}
+                                        </div>
+                                        <p
+                                            id={`${task.id}-source-${toAutomationIdSegment("采购单")}`}
+                                            className="num break-all text-body-compact font-medium text-foreground select-all"
                                         >
-                                            查看详情
-                                            <ArrowUpRightIcon
-                                                aria-hidden="true"
-                                                data-icon="inline-end"
+                                            {purchaseNo}
+                                        </p>
+                                        <div className="-ml-1.5 flex flex-wrap items-center gap-1 pt-0.5 empty:hidden">
+                                            <FulfillmentPaymentLink
+                                                operation={operation}
+                                                id="fulfillment-operations-gate-view-payment"
+                                                size="xs"
+                                                className="h-6 text-xs text-muted-foreground hover:text-foreground"
                                             />
-                                        </Button>
-                                    ) : null}
-                                </div>
-                            </div>
-                        ) : null}
-                        {purchaseNo ? (
-                            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 py-1.5 first:pt-0 last:pb-0">
-                                <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-                                    <span className="text-xs font-medium text-muted-foreground">
-                                        来源采购单
-                                    </span>
-                                    <span
-                                        id={`${task.id}-source-${toAutomationIdSegment("采购单")}`}
-                                        className="num text-body-compact font-medium text-foreground select-all"
-                                    >
-                                        {purchaseNo}
-                                    </span>
-                                </div>
-                                <div className="flex shrink-0 flex-wrap items-center gap-1">
-                                    <FulfillmentPaymentLink
-                                        operation={operation}
-                                        id="fulfillment-operations-gate-view-payment"
-                                    />
-                                    {task.onOpenReference &&
-                                    task.referenceLabel === "对照采购单" ? (
-                                        <Button
-                                            id={`${task.id}-source-compare-purchase`}
-                                            type="button"
-                                            variant={
-                                                task.referenceOpen
-                                                    ? "secondary"
-                                                    : "ghost"
-                                            }
-                                            size="xs"
-                                            onClick={task.onOpenReference}
-                                        >
-                                            {task.referenceOpen ? (
-                                                <PanelRightCloseIcon
-                                                    aria-hidden="true"
-                                                    data-icon="inline-start"
-                                                />
-                                            ) : (
-                                                <FileTextIcon
-                                                    aria-hidden="true"
-                                                    data-icon="inline-start"
-                                                />
-                                            )}
-                                            {task.referenceOpen
-                                                ? "收起对照"
-                                                : "对照采购单"}
-                                        </Button>
-                                    ) : null}
-                                    {purchaseHref ? (
-                                        <Button
-                                            id={`${task.id}-source-open-purchase`}
-                                            variant="ghost"
-                                            size="xs"
-                                            render={
-                                                <Link href={purchaseHref} />
-                                            }
-                                        >
-                                            查看详情
-                                            <ArrowUpRightIcon
-                                                aria-hidden="true"
-                                                data-icon="inline-end"
-                                            />
-                                        </Button>
-                                    ) : null}
-                                </div>
-                            </div>
-                        ) : null}
-                    </section>
+                                        </div>
+                                    </li>
+                                ) : null}
+                            </ul>
+                        </div>
+                    </WorkspaceFactGroup>
                 ) : null}
             </div>
         )

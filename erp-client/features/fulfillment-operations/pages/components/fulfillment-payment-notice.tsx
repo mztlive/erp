@@ -115,9 +115,13 @@ export function FulfillmentPaymentNotice({
 export function FulfillmentPaymentLink({
     operation,
     id = "fulfillment-operations-gate-view-payment",
+    size = "sm",
+    className,
 }: {
     operation: FulfillmentOperation
     id?: string
+    size?: "xs" | "sm"
+    className?: string
 }) {
     const profile = useAccountProfileQuery()
     const purchaseOrderId = operation.source.purchaseOrderId
@@ -130,7 +134,8 @@ export function FulfillmentPaymentLink({
         <Button
             id={id}
             variant="ghost"
-            size="sm"
+            size={size}
+            className={className}
             render={
                 <Link
                     href={`/procurement/orders/${encodeURIComponent(purchaseOrderId)}?section=payable`}

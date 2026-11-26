@@ -83,7 +83,7 @@ type ShippingDraft = Extract<
 
 const PAGE_SIZE = 20
 const inlineInputClassName =
-    "num min-w-0 border-0 bg-surface-sunken px-2 text-right shadow-none hover:bg-card focus-visible:bg-card"
+    "num min-w-0 border-input/85 bg-surface-control px-2 text-right shadow-none hover:border-primary/55 focus-visible:border-primary"
 
 export type FulfillmentPackingTableHandle = {
     reveal: (targetId?: string) => string | undefined
@@ -888,7 +888,7 @@ export function FulfillmentPackingTable({
                                 </div>
                             ) : null}
 
-                            <div className="flex flex-col gap-1.5 @[640px]/packing-table:flex-row @[640px]/packing-table:items-center">
+                            <div className="flex max-w-md flex-col gap-1.5 @[640px]/packing-table:flex-row @[640px]/packing-table:items-center">
                                 <OptionCombobox
                                     id={`${prefix}-carrier`}
                                     size="sm"
@@ -898,7 +898,7 @@ export function FulfillmentPackingTable({
                                     placeholder="物流公司"
                                     aria-label={`包裹${parcelNo}物流公司`}
                                     aria-invalid={carrierInvalid}
-                                    inputClassName="border-0 bg-surface-sunken hover:bg-card focus-within:bg-card"
+                                    inputClassName="border-input/85 bg-surface-control shadow-none hover:border-primary/55"
                                     className="w-full @[640px]/packing-table:w-36 @[640px]/packing-table:shrink-0"
                                     onValueChange={(value) => {
                                         const nextCarrier = value ?? ""
@@ -923,7 +923,7 @@ export function FulfillmentPackingTable({
                                     placeholder="输入物流单号"
                                     disabled={disabled}
                                     value={parcel.tracking_no}
-                                    className="num min-w-0 flex-1 border-0 bg-surface-sunken shadow-none hover:bg-card focus-visible:bg-card"
+                                    className="num min-w-0 flex-1 border-input/85 bg-surface-control shadow-none hover:border-primary/55 focus-visible:border-primary"
                                     onChange={(event) =>
                                         commitPackagePatch(
                                             destination.key,
@@ -1291,10 +1291,10 @@ export function FulfillmentPackingTable({
 
             <div
                 className={cn(
-                    "flex min-h-10 min-w-0 flex-wrap items-center justify-between gap-2 rounded-md border px-2 py-1 transition-colors",
+                    "flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-md border transition-colors",
                     checkedCount > 0
-                        ? "border-info-border/70 bg-info-soft/50"
-                        : "border-transparent px-0",
+                        ? "min-h-9 border-info-border/70 bg-info-soft/50 px-2 py-1"
+                        : "min-h-8 border-transparent px-0 py-0",
                 )}
             >
                 {checkedCount > 0 ? (
@@ -1594,14 +1594,14 @@ export function FulfillmentPackingTable({
                 )}
             </div>
 
-            <Table className="table-fixed [&_td]:px-2.5 [&_th]:bg-surface-sunken [&_th]:px-2.5 [&_th:first-child]:rounded-l-md [&_th:last-child]:rounded-r-md">
+            <Table className="table-fixed [&_td]:px-2.5 [&_td]:py-3 [&_th]:bg-surface-sunken [&_th]:px-2.5 [&_th:first-child]:rounded-l-md [&_th:last-child]:rounded-r-md">
                 <colgroup>
                     {showCheckboxes ? <col className="w-9" /> : null}
                     <col />
-                    <col className="w-36 @[760px]/packing-table:w-44" />
-                    <col className="w-[40%] @[960px]/packing-table:w-[44%]" />
+                    <col className="w-36 @[760px]/packing-table:w-40" />
+                    <col className="w-[42%] @[900px]/packing-table:w-[40%]" />
                     {!inspectorMode ? (
-                        <col className="w-24 @[760px]/packing-table:w-28" />
+                        <col className="w-20 @[760px]/packing-table:w-24" />
                     ) : null}
                 </colgroup>
                 <TableHeader className="bg-transparent [&_tr]:border-0">
