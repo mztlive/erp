@@ -68,7 +68,7 @@ const POLICIES: Record<string, Policy> = {
     },
     SALES_INVOICE_EXECUTION: {
         metric: "待开票金额",
-        fields: ["待开票金额"],
+        fields: ["待开票金额", "已开票金额"],
         status: "待开票",
         dates: ["开票期限"],
     },

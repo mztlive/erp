@@ -61,7 +61,6 @@ import {
     minFixed,
     multiplyFixed,
     normalizeFixed,
-    subtractFixed,
 } from "@/lib/fixed-decimal"
 import { hasPermission } from "@/lib/permissions"
 import { isResourceAuthorizationPending } from "@/lib/resource-authorization"
@@ -69,7 +68,10 @@ import { cn } from "@/lib/utils"
 import { subscribeWorkspaceHotkeyAction } from "@/lib/workspace-hotkeys"
 import { sourceSalesOrderHref } from "../lib/source-sales-order"
 import { stripDocumentNumberPrefix } from "../lib/stable-number"
-import { workspaceInvoiceDescriptor } from "../lib/workspace-invoice"
+import {
+    remainingApprovedInvoiceAmount,
+    workspaceInvoiceDescriptor,
+} from "../lib/workspace-invoice"
 import type { WorkspaceWorkItem } from "../types"
 import {
     useWorkspaceInvoiceRegistration,
@@ -92,14 +94,6 @@ function invoiceAmount(value: string): string | null {
     } catch {
         return null
     }
-}
-
-function remainingApproved(amount: string, invoiced: string): string | null {
-    const approved = invoiceAmount(amount)
-    const registered = invoiceAmount(invoiced)
-    return approved !== null && registered !== null
-        ? subtractFixed(approved, registered, currencyScale)
-        : null
 }
 
 function registeredRatio(approved: string, registered: string): string | null {
@@ -242,7 +236,7 @@ function InvoiceExecutionWorkbench({
         !item.allowedActions.includes("PROCESS") ||
         taskRequest?.status === "completed"
     const amount = taskRequest
-        ? remainingApproved(
+        ? remainingApprovedInvoiceAmount(
               taskRequest.data.amount,
               taskRequest.invoiced_amount,
           )

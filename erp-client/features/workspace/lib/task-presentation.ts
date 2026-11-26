@@ -1,6 +1,7 @@
 import { displayName } from "@/lib/display-name"
 import { workspaceTypeLabel } from "../api/work-item-meta"
 import type { WorkspaceWorkItem } from "../types"
+import { SOURCE_SALES_ORDER_LABEL } from "./source-sales-order"
 import { stripDocumentNumberPrefix } from "./stable-number"
 import { isBlockedWorkItem } from "./work-item"
 
@@ -46,7 +47,9 @@ const TASK_POLICIES: Record<string, SummaryPolicy> = {
     },
     CUSTOMER_ACCEPTANCE_REGISTRATION: GOODS,
     SUPPLIER_PAYMENT_EXECUTION: { fields: ["申请说明", "采购单", "付款条件"] },
-    SALES_INVOICE_EXECUTION: INVOICE,
+    SALES_INVOICE_EXECUTION: {
+        fields: ["开票内容", SOURCE_SALES_ORDER_LABEL, "备注"],
+    },
     PURCHASE_RETURN_REFUND: {
         fields: ["退款状态", "退款原因", "退货单", "处理说明"],
     },
@@ -108,7 +111,7 @@ const DOCUMENT_POLICIES: Record<string, SummaryPolicy> = {
 }
 
 const TASK_AMOUNTS: Record<string, readonly string[]> = {
-    SALES_INVOICE_EXECUTION: ["待开票金额"],
+    SALES_INVOICE_EXECUTION: ["待开票金额", "已开票金额"],
     PURCHASE_RETURN_REFUND: ["待退款金额", "退款金额"],
     PURCHASE_RETURN_INVOICE: ["待红冲金额", "红票金额"],
 }

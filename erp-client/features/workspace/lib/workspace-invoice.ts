@@ -1,4 +1,5 @@
 import { runDataTransfer } from "@/lib/data-transfer"
+import { normalizeFixed, subtractFixed } from "@/lib/fixed-decimal"
 import type { TodayWorkspaceQuery, WorkspaceWorkItem } from "../types"
 
 const INVOICE_EXECUTION_TYPE = "SALES_INVOICE_EXECUTION"
@@ -90,6 +91,22 @@ export function workspaceInvoiceDescriptor(
     }
 
     return { receivableAccountId }
+}
+
+export function remainingApprovedInvoiceAmount(
+    amount: string,
+    invoiced: string,
+): string | null {
+    const currencyScale = { maxScale: 2, outputScale: 2 }
+    try {
+        return subtractFixed(
+            normalizeFixed(amount, currencyScale),
+            normalizeFixed(invoiced, currencyScale),
+            currencyScale,
+        )
+    } catch {
+        return null
+    }
 }
 
 /** 只在本次正式开票覆盖提交前全部待开票金额时离开当前任务。 */

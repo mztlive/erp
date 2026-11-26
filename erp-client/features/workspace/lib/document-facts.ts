@@ -8,6 +8,7 @@ import {
     OPERATION_TYPE_LABEL,
     type FulfillmentOperationType,
 } from "@/features/fulfillment-operations/types"
+import { listRequests } from "@/features/invoice-requests/api"
 import { fetchPaymentArrangement } from "@/features/purchase-orders/api/payment-arrangement"
 import { fetchPurchaseOrderDetail } from "@/features/purchase-orders/api/purchase-order-queries-api"
 import { fetchRequest } from "@/features/purchase-payment-requests/api"
@@ -27,10 +28,15 @@ import type {
 } from "@/features/supplier-payables/api/mappers"
 import type { WorkspaceWorkItem } from "../types"
 import { normalizeObjectType } from "./object-type"
+import { SOURCE_SALES_ORDER_LABEL } from "./source-sales-order"
 import {
     workspaceFulfillmentDescriptor,
     type WorkspaceFulfillmentDescriptor,
 } from "./workspace-fulfillment"
+import {
+    remainingApprovedInvoiceAmount,
+    workspaceInvoiceDescriptor,
+} from "./workspace-invoice"
 
 export type WorkspaceFactSection = Readonly<{
     label: string
@@ -214,6 +220,13 @@ export function workspaceTaskListSource(
             load: loadPaymentExecutionFacts,
         }
     }
+    if (item.workItemType === "SALES_INVOICE_EXECUTION") {
+        return {
+            canRead: (permissions) =>
+                hasPermission(permissions, "sales_invoice_request:list"),
+            load: loadInvoiceExecutionFacts,
+        }
+    }
     return undefined
 }
 
@@ -338,6 +351,72 @@ async function loadPaymentExecutionFacts(
     return {
         documentNumber: displayBusinessText(request.request_no, request.id),
         counterparty: displayName(request.supplier_name, request.supplier_id),
+        impact: item.impactSummary,
+        sections,
+        lines: [],
+        moreCount: 0,
+    }
+}
+
+async function loadInvoiceExecutionFacts(
+    item: WorkspaceWorkItem,
+): Promise<WorkspaceTaskListMaterials> {
+    const descriptor = workspaceInvoiceDescriptor(item)
+    if (!descriptor || !item.workItemId || !item.subjectVersion)
+        return "reference_mismatch"
+
+    const page = await listRequests({
+        work_item_id: item.workItemId,
+        receivable_account_id: descriptor.receivableAccountId,
+        page_size: 2,
+    })
+    const [request] = page.items
+    if (!request) return "unavailable"
+
+    const open = item.status === "OPEN"
+    if (
+        page.items.length !== 1 ||
+        !request.id ||
+        request.work_item_id !== item.workItemId ||
+        request.receivable_account_id !== descriptor.receivableAccountId ||
+        (request.status !== "approved" &&
+            (open || request.status !== "completed"))
+    ) {
+        return "reference_mismatch"
+    }
+
+    const salesOrderNo = displayBusinessText(
+        request.sales_order_no,
+        request.sales_order_id,
+    )
+    const sections: WorkspaceFactSection[] = []
+    pushSection(
+        sections,
+        "开票内容",
+        request.data.invoice_content || request.data.lines?.[0]?.content,
+    )
+    pushSection(sections, SOURCE_SALES_ORDER_LABEL, salesOrderNo)
+    pushSection(sections, "备注", request.data.reason)
+    const remaining = remainingApprovedInvoiceAmount(
+        request.data.amount,
+        request.invoiced_amount,
+    )
+    if (remaining !== null && compareDecimal(remaining, "0", 2) >= 0) {
+        sections.push({
+            label: open ? "待开票金额" : "已开票金额",
+            value: formatYuan(open ? remaining : request.invoiced_amount),
+            numeric: true,
+        })
+    }
+
+    return {
+        documentNumber:
+            displayBusinessText(request.request_no, request.id) ?? salesOrderNo,
+        counterparty: displayName(
+            request.data.invoice_title,
+            request.customer_id,
+            request.counterparty_party_id,
+        ),
         impact: item.impactSummary,
         sections,
         lines: [],
