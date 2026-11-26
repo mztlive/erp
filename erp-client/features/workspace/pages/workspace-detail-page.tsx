@@ -48,6 +48,19 @@ import {
 
 const AUTO_NEXT_STORAGE_KEY = "erp.workspace.autoNext"
 const APPROVAL_QUEUE_BACK_LABEL = "返回审批队列"
+const ACTION_HOTKEY_WORK_ITEM_TYPES = new Set([
+    "FULFILLMENT_OPERATION",
+    "CUSTOMER_ACCEPTANCE_REGISTRATION",
+    "PROCUREMENT_ORDER_CREATION",
+    "SALES_INQUIRY_PROCESSING",
+    "SUPPLIER_PAYMENT_EXECUTION",
+    "SALES_INVOICE_EXECUTION",
+    "PURCHASE_PAYMENT_ARRANGEMENT",
+    "PURCHASE_SOURCE_UPDATE",
+    "PURCHASE_RETURN_REFUND",
+    "PURCHASE_RETURN_INVOICE",
+    "SUPPLIER_SETTLEMENT_REVIEW",
+])
 
 function readStoredAutoNext(param: string | null): boolean {
     if (param === "1") return true
@@ -245,7 +258,13 @@ function WorkspaceDetailContent({
             ) : null}
             <WorkspaceHotkeyCheatSheetButton
                 id="workspace-detail-hotkeys"
-                scope="detail"
+                scope={
+                    !approval &&
+                    item &&
+                    ACTION_HOTKEY_WORK_ITEM_TYPES.has(item.workItemType)
+                        ? "action-detail"
+                        : "detail"
+                }
             />
         </div>
     )

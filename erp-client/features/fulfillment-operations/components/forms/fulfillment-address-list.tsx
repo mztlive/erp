@@ -65,15 +65,17 @@ export function FulfillmentAddressList({
     return (
         <aside
             aria-label="收货地址导航"
-            className="flex min-h-0 min-w-0 flex-col lg:h-full"
+            className="flex min-h-0 min-w-0 flex-col @[760px]/packing:h-full"
         >
             <div className="shrink-0 space-y-3 pb-3">
                 <div className="flex items-center justify-between gap-2 text-body-compact">
                     <span className="font-medium">
                         收货地址 ·{" "}
-                        <span className="text-muted-foreground">{total}</span>
+                        <span className="num text-muted-foreground">
+                            {total}
+                        </span>
                     </span>
-                    <span className="text-xs text-muted-foreground">
+                    <span className="num text-xs text-muted-foreground">
                         已填 {completed}/{total}
                     </span>
                 </div>
@@ -108,7 +110,7 @@ export function FulfillmentAddressList({
             </div>
             <div
                 ref={listRef}
-                className="relative max-h-52 min-h-0 overflow-y-auto overscroll-contain lg:max-h-none lg:flex-1"
+                className="relative max-h-52 min-h-0 overflow-y-auto overscroll-contain @[760px]/packing:max-h-none @[760px]/packing:flex-1"
             >
                 {destinations.map((destination) => {
                     const status = states.get(destination.key)!

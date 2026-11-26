@@ -2,30 +2,28 @@
 
 import * as React from "react"
 import { flushSync } from "react-dom"
-import { EllipsisIcon } from "lucide-react"
 import {
     WorkspaceTaskFooter,
     type ValidationIssue,
 } from "@/components/business"
 import { Button } from "@/components/ui/button"
-import {
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuItem,
-    DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import { LoadingButton } from "@/components/ui/loading-button"
-import { cn } from "@/lib/utils"
+import { compareDecimal } from "@/lib/fixed-decimal"
 import {
     FulfillmentDraftForm,
     FulfillmentDraftReadOnly,
 } from "../../components/forms/fulfillment-draft-form"
-import { OPERATION_ACTION_LABEL } from "../../types"
+import { packingIssues } from "../../lib/delivery-packing"
+import { OPERATION_ACTION_LABEL, type FulfillmentDraft } from "../../types"
 import { useFulfillmentFieldLocation } from "../hooks/use-fulfillment-field-location"
 import {
     FulfillmentBatchTable,
     type FulfillmentBatchTableHandle,
 } from "./fulfillment-batch-table"
+import {
+    FulfillmentPackingTable,
+    type FulfillmentPackingTableHandle,
+} from "./fulfillment-packing-table"
 import { FulfillmentTaskFields } from "./fulfillment-task-fields"
 import {
     FulfillmentBatchSummary,
@@ -55,15 +53,15 @@ export function FulfillmentTaskWorkSurface({
     headingRef,
     resultUnknown,
     recovery,
-    shortcutsOpen,
     onDraftChange,
     onDiscard,
     onSave,
     onConfirm,
 }: FulfillmentWorkSurfaceProps & { taskContext: FulfillmentTaskContext }) {
     const table = React.useRef<FulfillmentBatchTableHandle>(null)
+    const packingTableRef = React.useRef<FulfillmentPackingTableHandle>(null)
     const { deliveryRef, locateIssue } = useFulfillmentFieldLocation()
-    const [logisticsOpen, setLogisticsOpen] = React.useState(false)
+    const [undoStack, setUndoStack] = React.useState<FulfillmentDraft[]>([])
     const highlight = React.useRef<{ timer: number; element: HTMLElement }>(
         null,
     )
@@ -79,7 +77,6 @@ export function FulfillmentTaskWorkSurface({
     const firstIssue =
         fieldIssues.find((issue) => issue.targetId) ?? fieldIssues[0]
     const editingDisabled = formalPending || resultUnknown
-    const detailsId = `${task.id}-logistics`
     const tableId = `${task.id}-lines`
     const destinations = isDelivery
         ? (draft.addressSnapshot?.destinations ?? [])
@@ -87,6 +84,59 @@ export function FulfillmentTaskWorkSurface({
     const pendingAddresses = destinations.filter(
         (destination) => destination.pending_address,
     ).length
+    const addressProgress = React.useMemo(() => {
+        if (!addressPacking || !draft.packing || !draft.addressSnapshot) {
+            return undefined
+        }
+        const packing = draft.packing
+        const source = draft.addressSnapshot
+        let ready = 0
+        for (const destination of source.destinations) {
+            if (destination.pending_address) continue
+            const dispatch = packing.dispatch.filter(
+                (row) => row.destination_key === destination.key,
+            )
+            const packages = packing.packages.filter(
+                (row) => row.destination_key === destination.key,
+            )
+            let skipped = false
+            try {
+                skipped =
+                    packages.length === 0 &&
+                    Boolean(dispatch[0]?.items.length) &&
+                    dispatch[0].items.every(
+                        (item) => compareDecimal(item.quantity, "0", 6) === 0,
+                    )
+            } catch {
+                skipped = false
+            }
+            const duplicateTracking = packages.some(
+                (parcel) =>
+                    parcel.carrier.trim() &&
+                    parcel.tracking_no.trim() &&
+                    packing.packages.some(
+                        (other) =>
+                            other.id !== parcel.id &&
+                            other.carrier.trim() === parcel.carrier.trim() &&
+                            other.tracking_no.trim() ===
+                                parcel.tracking_no.trim(),
+                    ),
+            )
+            if (
+                skipped ||
+                (!duplicateTracking &&
+                    packingIssues({ ...packing, dispatch, packages }, source)
+                        .length === 0)
+            ) {
+                ready += 1
+            }
+        }
+        return { ready, total: source.destinations.length }
+    }, [addressPacking, draft])
+
+    React.useEffect(() => {
+        if (!dirty) setUndoStack([])
+    }, [dirty])
 
     React.useEffect(
         () => () => {
@@ -95,12 +145,34 @@ export function FulfillmentTaskWorkSurface({
         [],
     )
 
+    const handleDraftChange = React.useCallback(
+        (next: FulfillmentDraft) => {
+            setUndoStack((current) => [...current.slice(-19), draft])
+            onDraftChange(next)
+        },
+        [draft, onDraftChange],
+    )
+
+    const handleUndo = React.useCallback(() => {
+        setUndoStack((current) => {
+            if (!current.length) return current
+            const previous = current[current.length - 1]
+            onDraftChange(previous)
+            return current.slice(0, -1)
+        })
+    }, [onDraftChange])
+
+    const handleDiscardClick = React.useCallback(() => {
+        setUndoStack([])
+        onDiscard()
+    }, [onDiscard])
+
     function focusIssue(issue?: ValidationIssue) {
         let targetId: string | undefined
         flushSync(() => {
-            targetId = table.current?.reveal(issue?.targetId)
-            if (!targetId && isDelivery && issue?.targetId)
-                setLogisticsOpen(true)
+            targetId =
+                packingTableRef.current?.reveal(issue?.targetId) ??
+                table.current?.reveal(issue?.targetId)
         })
 
         const showTarget = () => {
@@ -118,8 +190,9 @@ export function FulfillmentTaskWorkSurface({
             )
             const focusTarget =
                 control ?? (node.matches(":disabled") ? element : node)
-            if (targetId || !node.contains(document.activeElement))
+            if (targetId || !node.contains(document.activeElement)) {
                 focusTarget.focus({ preventScroll: true })
+            }
 
             const classes = [
                 "bg-info-soft/50",
@@ -142,14 +215,13 @@ export function FulfillmentTaskWorkSurface({
             }
         }
 
-        if (!targetId && issue?.targetId && isDelivery) {
-            // 定位包裹字段前，先由物流表单展开对应地址或包裹。
+        if (!targetId && issue?.targetId && isDelivery && !addressPacking) {
             locateIssue(issue)
             requestAnimationFrame(() =>
                 requestAnimationFrame(() => requestAnimationFrame(showTarget)),
             )
         } else {
-            showTarget()
+            requestAnimationFrame(showTarget)
         }
     }
 
@@ -196,34 +268,20 @@ export function FulfillmentTaskWorkSurface({
                     </Button>
                 ) : null}
                 {dirty ? (
-                    <DropdownMenu>
-                        <DropdownMenuTrigger
-                            id={`${task.id}-more`}
-                            render={
-                                <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon-sm"
-                                    aria-label="更多操作"
-                                    disabled={editingDisabled || savePending}
-                                />
-                            }
-                        >
-                            <EllipsisIcon aria-hidden="true" />
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                            <DropdownMenuItem
-                                id={`${task.id}-discard`}
-                                onClick={onDiscard}
-                            >
-                                放弃修改
-                            </DropdownMenuItem>
-                        </DropdownMenuContent>
-                    </DropdownMenu>
+                    <Button
+                        id="fulfillment-operations-work-surface-discard"
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={editingDisabled || savePending}
+                        onClick={handleDiscardClick}
+                    >
+                        放弃修改
+                    </Button>
                 ) : null}
                 {supportsSave && draft.type !== "RECEIPT" ? (
                     <LoadingButton
-                        id={`${task.id}-save`}
+                        id="fulfillment-operations-work-surface-save"
                         type="button"
                         variant="outline"
                         size="sm"
@@ -235,7 +293,7 @@ export function FulfillmentTaskWorkSurface({
                     </LoadingButton>
                 ) : null}
                 <LoadingButton
-                    id={`${task.id}-confirm`}
+                    id="fulfillment-operations-work-surface-confirm"
                     type="button"
                     variant="default"
                     size="sm"
@@ -264,17 +322,26 @@ export function FulfillmentTaskWorkSurface({
     return (
         <div className="min-w-0 space-y-3 bg-card py-3">
             <FulfillmentRiskStrip
+                id={
+                    firstIssue && !resultUnknown
+                        ? `${task.id}-first-issue`
+                        : undefined
+                }
                 task={task}
                 operation={operation}
                 actionError={actionError}
                 pendingAddresses={pendingAddresses}
+                validationIssues={validationIssues}
                 onLocate={() => focusIssue()}
+                onLocateIssue={focusIssue}
             />
             <FulfillmentTaskKpis
                 task={task}
                 operation={operation}
                 pending={quantities.pending}
                 progress={quantities.progress}
+                quantities={quantities}
+                addressProgress={addressProgress}
             />
             <FulfillmentSourceContext
                 operation={operation}
@@ -296,96 +363,79 @@ export function FulfillmentTaskWorkSurface({
                 className="space-y-3 outline-none"
             >
                 {canExecute ? (
-                    <>
-                        <FulfillmentBatchTable
+                    addressPacking &&
+                    (draft.type === "WAREHOUSE_SHIP" ||
+                        draft.type === "SUPPLIER_DIRECT") &&
+                    draft.packing &&
+                    draft.addressSnapshot ? (
+                        <FulfillmentPackingTable
                             id={tableId}
-                            ref={table}
+                            ref={packingTableRef}
                             operation={operation}
                             draft={draft}
+                            packing={draft.packing}
+                            source={draft.addressSnapshot}
                             quantities={quantities}
                             disabled={editingDisabled}
                             issues={fieldIssues}
-                            onChange={onDraftChange}
+                            canUndo={undoStack.length > 0}
+                            onUndo={handleUndo}
+                            inspectorMode={task.inspectorMode}
+                            fullPageHref={task.fullPageHref}
+                            onChange={handleDraftChange}
                         />
-                        {isDelivery ? (
-                            <div
-                                className={cn(
-                                    "min-w-0",
-                                    addressPacking &&
-                                        "space-y-2 border-t border-border/60 pt-2",
-                                )}
-                            >
-                                {addressPacking ? (
-                                    <Button
-                                        id={`${detailsId}-toggle`}
-                                        type="button"
-                                        size="sm"
-                                        variant="outline"
-                                        aria-expanded={logisticsOpen}
-                                        aria-controls={detailsId}
-                                        onClick={() =>
-                                            setLogisticsOpen(!logisticsOpen)
-                                        }
-                                    >
-                                        {logisticsOpen
-                                            ? "收起收货地址与物流"
-                                            : `填写收货地址与物流（${destinations.length} 个地址）`}
-                                    </Button>
-                                ) : null}
-                                <div
-                                    id={detailsId}
-                                    hidden={addressPacking && !logisticsOpen}
-                                    className="min-w-0"
-                                >
-                                    <FulfillmentDraftForm
-                                        deliveryRef={deliveryRef}
-                                        operation={operation}
-                                        draft={draft}
-                                        onChange={onDraftChange}
-                                        disabled={editingDisabled}
-                                    />
-                                </div>
-                            </div>
-                        ) : (
+                    ) : isDelivery ? (
+                        <FulfillmentDraftForm
+                            deliveryRef={deliveryRef}
+                            operation={operation}
+                            draft={draft}
+                            onChange={handleDraftChange}
+                            disabled={editingDisabled}
+                            embeddedInTask
+                            inspectorMode={task.inspectorMode}
+                            fullPageHref={task.fullPageHref}
+                        />
+                    ) : (
+                        <section
+                            aria-label={
+                                draft.type === "RECEIPT"
+                                    ? "入库表单"
+                                    : draft.type === "ELECTRONIC"
+                                      ? "电子交付表单"
+                                      : "线下服务表单"
+                            }
+                            className="space-y-4"
+                        >
+                            <FulfillmentBatchTable
+                                id={tableId}
+                                ref={table}
+                                operation={operation}
+                                draft={draft}
+                                quantities={quantities}
+                                disabled={editingDisabled}
+                                issues={fieldIssues}
+                                canUndo={undoStack.length > 0}
+                                onUndo={handleUndo}
+                                onChange={handleDraftChange}
+                            />
                             <FulfillmentTaskFields
                                 operation={operation}
                                 draft={draft}
-                                onChange={onDraftChange}
+                                onChange={handleDraftChange}
                                 disabled={editingDisabled}
                             />
-                        )}
-                        {firstIssue && !resultUnknown ? (
-                            <p
-                                id={`${task.id}-first-issue`}
-                                className="wrap-anywhere text-xs text-muted-foreground"
-                            >
-                                <span className="font-medium">
-                                    {firstIssue.label}
-                                </span>{" "}
-                                · {firstIssue.message}
-                            </p>
-                        ) : null}
-                    </>
+                        </section>
+                    )
                 ) : (
-                    <div className="[&>section>ul]:rounded-none [&>section>ul]:border-0 [&>section>ul>li]:px-0 [&>section>section]:rounded-none [&>section>section]:border-0 [&>section>section]:border-t [&>section>section]:border-border/60 [&>section>section]:px-0">
-                        <FulfillmentDraftReadOnly
-                            operation={operation}
-                            draft={operation.draft}
-                        />
-                    </div>
+                    <FulfillmentDraftReadOnly
+                        operation={operation}
+                        draft={operation.draft}
+                    />
                 )}
             </div>
             {saveMessage ? (
                 <p role="status" className="text-xs text-muted-foreground">
                     {saveMessage}
-                </p>
-            ) : null}
-            {shortcutsOpen && canExecute ? (
-                <p className="text-xs text-muted-foreground">
-                    Ctrl/⌘ + Enter 确认
-                    {supportsSave && draft.type !== "RECEIPT"
-                        ? " · Ctrl/⌘ + S 保存草稿"
-                        : ""}
                 </p>
             ) : null}
             <WorkspaceTaskFooter

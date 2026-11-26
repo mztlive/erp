@@ -9,7 +9,12 @@ import type {
     FulfillmentOperation,
 } from "@/features/fulfillment-operations/types"
 
-import { QuantityValue } from "@/components/business"
+import {
+    QuantityValue,
+    WorkspaceFactGrid,
+    WorkspaceFactGroup,
+    WorkspaceFactItem,
+} from "@/components/business"
 import {
     RESULT_LABEL,
     SERVICE_RESULT_LABEL,
@@ -101,12 +106,18 @@ export function FulfillmentDraftForm({
     onChange,
     disabled,
     deliveryRef,
+    embeddedInTask,
+    inspectorMode,
+    fullPageHref,
 }: {
     operation: FulfillmentOperation
     draft: FulfillmentDraft
     onChange: (d: FulfillmentDraft) => void
     disabled?: boolean
     deliveryRef?: Ref<FulfillmentDeliveryFormHandle>
+    embeddedInTask?: boolean
+    inspectorMode?: boolean
+    fullPageHref?: string
 }) {
     switch (draft.type) {
         case "RECEIPT":
@@ -126,6 +137,9 @@ export function FulfillmentDraftForm({
                     draft={draft}
                     onChange={onChange}
                     disabled={disabled}
+                    embeddedInTask={embeddedInTask}
+                    inspectorMode={inspectorMode}
+                    fullPageHref={fullPageHref}
                 />
             )
         case "SUPPLIER_DIRECT":
@@ -136,6 +150,9 @@ export function FulfillmentDraftForm({
                     draft={draft}
                     onChange={onChange}
                     disabled={disabled}
+                    embeddedInTask={embeddedInTask}
+                    inspectorMode={inspectorMode}
+                    fullPageHref={fullPageHref}
                 />
             )
         case "ELECTRONIC":
@@ -174,127 +191,206 @@ export function FulfillmentDraftReadOnly({
     return (
         <section
             aria-label="履约明细"
-            className="flex flex-col gap-3 text-body-compact"
+            className="flex flex-col gap-4 text-body-compact"
         >
-            <ul className="divide-y rounded-lg border">
-                {operation.lines.map((line) => {
-                    const receipt =
-                        draft.type === "RECEIPT"
-                            ? draft.lines.find(
-                                  (item) =>
-                                      item.purchaseRevisionLineId ===
-                                      line.purchaseRevisionLineId,
-                              )
-                            : undefined
-                    const saved =
-                        draft.type !== "RECEIPT"
-                            ? draft.lines.find(
-                                  (item) =>
-                                      item.salesOrderLineId ===
-                                      line.salesOrderLineId,
-                              )
-                            : undefined
-                    return (
-                        <li
-                            key={line.lineId}
-                            className="flex flex-col gap-1 px-4 py-3"
-                        >
-                            <span className="font-medium">{line.itemName}</span>
-                            <span className="text-muted-foreground">
-                                待处理{" "}
-                                <QuantityValue
-                                    value={line.remainingQuantity}
-                                    unit={line.unitName}
-                                />
-                            </span>
-                            {receipt && (
-                                <span>
-                                    实收{" "}
-                                    <QuantityValue
-                                        value={receipt.receivedQuantity}
-                                        unit={line.unitName}
-                                    />{" "}
-                                    · 合格{" "}
-                                    <QuantityValue
-                                        value={receipt.qualifiedQuantity}
-                                        unit={line.unitName}
-                                    />{" "}
-                                    · 不合格{" "}
-                                    <QuantityValue
-                                        value={receipt.rejectedQuantity}
-                                        unit={line.unitName}
-                                    />
-                                </span>
-                            )}
-                            {saved && (
-                                <span>
-                                    已填数量{" "}
-                                    <QuantityValue
-                                        value={saved.quantity}
-                                        unit={line.unitName}
-                                    />
-                                </span>
-                            )}
-                            {receipt?.evidenceNote && (
-                                <span>{receipt.evidenceNote}</span>
-                            )}
-                            {saved &&
+            <WorkspaceFactGroup title="履约明细">
+                <ul className="divide-y divide-border/60">
+                    {operation.lines.map((line) => {
+                        const receipt =
+                            draft.type === "RECEIPT"
+                                ? draft.lines.find(
+                                      (item) =>
+                                          item.purchaseRevisionLineId ===
+                                          line.purchaseRevisionLineId,
+                                  )
+                                : undefined
+                        const saved =
+                            draft.type !== "RECEIPT"
+                                ? draft.lines.find(
+                                      (item) =>
+                                          item.salesOrderLineId ===
+                                          line.salesOrderLineId,
+                                  )
+                                : undefined
+                        return (
+                            <li
+                                key={line.lineId}
+                                className="flex flex-col gap-1 py-2.5 first:pt-0 last:pb-0"
+                            >
+                                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                    <span className="font-medium text-foreground">
+                                        {line.itemName}
+                                    </span>
+                                    <span className="num text-xs text-muted-foreground">
+                                        待处理{" "}
+                                        <QuantityValue
+                                            value={line.remainingQuantity}
+                                            unit={line.unitName}
+                                        />
+                                    </span>
+                                </div>
+                                {receipt ? (
+                                    <p className="num text-xs text-muted-foreground">
+                                        实收{" "}
+                                        <QuantityValue
+                                            value={receipt.receivedQuantity}
+                                            unit={line.unitName}
+                                        />{" "}
+                                        · 合格{" "}
+                                        <QuantityValue
+                                            value={receipt.qualifiedQuantity}
+                                            unit={line.unitName}
+                                        />{" "}
+                                        · 不合格{" "}
+                                        <QuantityValue
+                                            value={receipt.rejectedQuantity}
+                                            unit={line.unitName}
+                                        />
+                                    </p>
+                                ) : null}
+                                {saved ? (
+                                    <p className="num text-xs text-muted-foreground">
+                                        已填数量{" "}
+                                        <QuantityValue
+                                            value={saved.quantity}
+                                            unit={line.unitName}
+                                        />
+                                    </p>
+                                ) : null}
+                                {receipt?.evidenceNote ? (
+                                    <p className="text-xs text-muted-foreground">
+                                        {receipt.evidenceNote}
+                                    </p>
+                                ) : null}
+                                {saved &&
                                 "evidenceNote" in saved &&
                                 typeof saved.evidenceNote === "string" &&
-                                saved.evidenceNote && (
-                                    <span>{saved.evidenceNote}</span>
-                                )}
-                        </li>
-                    )
-                })}
-            </ul>
-            {draft.type === "ELECTRONIC" && (
-                <p>
-                    接收方：{draft.recipientMasked || "—"} · 交付结果：
-                    {RESULT_LABEL[draft.result]}
-                </p>
-            )}
-            {draft.type === "SERVICE" && (
-                <p>
-                    服务地点：{draft.serviceLocation || "—"} · 服务结果：
-                    {draft.result ? SERVICE_RESULT_LABEL[draft.result] : "—"}
-                    {draft.completionNote ? ` · ${draft.completionNote}` : ""}
-                </p>
-            )}
-            {note && <p>{note}</p>}
-            {delivery?.addressSnapshot?.destinations.map((destination) => (
-                <section
-                    key={destination.key}
-                    className="flex flex-col gap-1 rounded-lg border p-3"
-                >
-                    <p>
-                        {destination.recipient} · {destination.phone}
-                    </p>
-                    <p>{destination.address}</p>
-                    {delivery.packing?.packages
-                        .filter(
-                            (parcel) =>
-                                parcel.destination_key === destination.key,
+                                saved.evidenceNote ? (
+                                    <p className="text-xs text-muted-foreground">
+                                        {saved.evidenceNote}
+                                    </p>
+                                ) : null}
+                            </li>
                         )
-                        .map((parcel) => (
-                            <p key={parcel.id}>
-                                {parcel.carrier} ·{" "}
-                                <span className="num">
-                                    {parcel.tracking_no}
-                                </span>
-                            </p>
-                        ))}
-                </section>
-            ))}
-            {!delivery?.packing?.packages.length &&
-                delivery?.trackingEntries?.map((entry) => (
-                    <p
-                        key={`${entry.salesOrderLineId}:${entry.carrier}:${entry.trackingNo}`}
-                    >
-                        {entry.carrier || "物流单号"} ·{" "}
-                        <span className="num">{entry.trackingNo}</span>
+                    })}
+                </ul>
+            </WorkspaceFactGroup>
+            {draft.type === "ELECTRONIC" ? (
+                <WorkspaceFactGroup title="电子交付信息" divider>
+                    <WorkspaceFactGrid columns={3}>
+                        <WorkspaceFactItem
+                            label="接收方"
+                            value={draft.recipientMasked || "—"}
+                        />
+                        <WorkspaceFactItem
+                            label="交付结果"
+                            value={RESULT_LABEL[draft.result]}
+                        />
+                        {note ? (
+                            <WorkspaceFactItem
+                                label="凭证说明"
+                                value={note}
+                                span="full"
+                            />
+                        ) : null}
+                    </WorkspaceFactGrid>
+                </WorkspaceFactGroup>
+            ) : null}
+            {draft.type === "SERVICE" ? (
+                <WorkspaceFactGroup title="服务完成信息" divider>
+                    <WorkspaceFactGrid columns={3}>
+                        <WorkspaceFactItem
+                            label="服务地点"
+                            value={draft.serviceLocation || "—"}
+                        />
+                        <WorkspaceFactItem
+                            label="服务结果"
+                            value={
+                                draft.result
+                                    ? SERVICE_RESULT_LABEL[draft.result]
+                                    : "—"
+                            }
+                        />
+                        {draft.completionNote ? (
+                            <WorkspaceFactItem
+                                label="完成说明"
+                                value={draft.completionNote}
+                                span="full"
+                            />
+                        ) : null}
+                    </WorkspaceFactGrid>
+                </WorkspaceFactGroup>
+            ) : null}
+            {draft.type !== "ELECTRONIC" && draft.type !== "SERVICE" && note ? (
+                <WorkspaceFactGroup title="补充说明" divider>
+                    <p className="text-body-compact whitespace-pre-wrap text-foreground">
+                        {note}
                     </p>
-                ))}
+                </WorkspaceFactGroup>
+            ) : null}
+            {delivery?.addressSnapshot?.destinations.map((destination) => {
+                const parcels =
+                    delivery.packing?.packages.filter(
+                        (parcel) => parcel.destination_key === destination.key,
+                    ) ?? []
+                return (
+                    <WorkspaceFactGroup
+                        key={destination.key}
+                        title={
+                            destination.recipient
+                                ? `收货地址 · ${destination.recipient}`
+                                : "收货地址"
+                        }
+                        divider
+                    >
+                        <WorkspaceFactGrid columns={3}>
+                            <WorkspaceFactItem
+                                label="收件人"
+                                value={destination.recipient || "—"}
+                            />
+                            <WorkspaceFactItem
+                                label="联系电话"
+                                value={destination.phone || "—"}
+                                numeric
+                                selectable
+                            />
+                            <WorkspaceFactItem
+                                label="收货地址"
+                                value={destination.address || "—"}
+                                span="full"
+                            />
+                            {parcels.length > 0 ? (
+                                <WorkspaceFactItem label="物流包裹" span="full">
+                                    <ul className="space-y-1">
+                                        {parcels.map((parcel) => (
+                                            <li key={parcel.id} className="num">
+                                                {parcel.carrier || "物流"} ·{" "}
+                                                {parcel.tracking_no || "—"}
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </WorkspaceFactItem>
+                            ) : null}
+                        </WorkspaceFactGrid>
+                    </WorkspaceFactGroup>
+                )
+            })}
+            {!delivery?.packing?.packages.length &&
+            delivery?.trackingEntries?.length ? (
+                <WorkspaceFactGroup title="已登记物流" divider>
+                    <ul className="space-y-1">
+                        {delivery.trackingEntries.map((entry) => (
+                            <li
+                                key={`${entry.salesOrderLineId}:${entry.carrier}:${entry.trackingNo}`}
+                                className="num text-body-compact"
+                            >
+                                {entry.carrier || "物流单号"} ·{" "}
+                                {entry.trackingNo}
+                            </li>
+                        ))}
+                    </ul>
+                </WorkspaceFactGroup>
+            ) : null}
         </section>
     )
 }

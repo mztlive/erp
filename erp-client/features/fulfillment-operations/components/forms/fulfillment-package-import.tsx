@@ -34,6 +34,8 @@ import { downloadBlob } from "@/lib/download-blob"
 type ImportProps = PackingImportContext & {
     unit: (id: string) => string
     disabled?: boolean
+    size?: "sm" | "xs"
+    variant?: "outline" | "ghost"
     onApply: (packing: DeliveryPacking) => void
 }
 
@@ -44,12 +46,12 @@ export function FulfillmentPackageImport(props: ImportProps) {
             <Button
                 id="fulfillment-packing-import-open"
                 type="button"
-                variant="outline"
-                size="sm"
+                variant={props.variant ?? "outline"}
+                size={props.size ?? "sm"}
                 disabled={props.disabled}
                 onClick={() => setOpen(true)}
             >
-                <UploadIcon />
+                <UploadIcon aria-hidden="true" />
                 Excel 批量覆盖包裹
             </Button>
             {open && (
@@ -152,7 +154,7 @@ function PackageImportDialog({
                             disabled={busy || props.disabled}
                             onClick={() => void download()}
                         >
-                            <DownloadIcon />
+                            <DownloadIcon aria-hidden="true" />
                             下载当前任务模板
                         </Button>
                         <p className="text-xs text-muted-foreground">

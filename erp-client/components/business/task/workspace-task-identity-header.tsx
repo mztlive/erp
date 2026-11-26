@@ -214,6 +214,8 @@ export type WorkspaceTaskIdentityHeaderProps = Readonly<{
     leadingActions?: ReactNode
     /** 完整办理页且未挂载右侧上下文轨时显示的时间线入口插槽。 */
     timelineAction?: ReactNode
+    /** 当业务页头已提供专用右轨切换按钮时，隐藏末尾默认 `[◧]` 开关。 */
+    hideRailToggle?: boolean
     /** 完全自定义右侧动作区；未传时默认渲染 `WorkspaceTaskHeaderActions`。 */
     actions?: ReactNode
     children?: ReactNode
@@ -230,6 +232,7 @@ export function WorkspaceTaskIdentityHeader({
     compact = false,
     leadingActions,
     timelineAction,
+    hideRailToggle = false,
     actions,
     children,
 }: WorkspaceTaskIdentityHeaderProps) {
@@ -262,6 +265,7 @@ export function WorkspaceTaskIdentityHeader({
             <WorkspaceTaskHeaderActions
                 item={item}
                 timelineAction={timelineAction}
+                hideRailToggle={hideRailToggle}
             >
                 {leadingActions}
                 {children}

@@ -36,6 +36,8 @@ type DeliveryDraft = Extract<
 export type FulfillmentDeliveryFormHandle = {
     /** 清除筛选、展开对应编辑区，再将焦点交给原校验目标。 */
     locate: (targetId: string) => boolean
+    /** 定位并聚焦到指定收货地址的物流录入区域。 */
+    focusAddress?: (addressKey: string) => void
 }
 
 type DeliveryFormProps = {
@@ -44,6 +46,9 @@ type DeliveryFormProps = {
     onChange: (draft: FulfillmentDraft) => void
     disabled?: boolean
     compact?: boolean
+    embeddedInTask?: boolean
+    inspectorMode?: boolean
+    fullPageHref?: string
     ref?: Ref<FulfillmentDeliveryFormHandle>
 }
 
@@ -197,7 +202,7 @@ function DeliveryForm({
 
     return (
         <div
-            className="min-w-0 space-y-4"
+            className="@container/delivery-form min-w-0 space-y-4"
             aria-label={
                 draft.type === "WAREHOUSE_SHIP"
                     ? "公司仓发表单"
@@ -244,7 +249,7 @@ function DeliveryForm({
                             placeholder="搜索商品名称 / SKU"
                             value={search}
                             onChange={(event) => setSearch(event.target.value)}
-                            className="w-full sm:w-64"
+                            className="w-full @[480px]/delivery-form:w-64"
                         />
                         <Label
                             htmlFor={`${prefix}-only-missing`}
@@ -304,7 +309,7 @@ function DeliveryForm({
                         </div>
                     </TableToolbar>
                     <div id={`${prefix}-batch-editor`} hidden={!batchOpen}>
-                        <div className="space-y-3 rounded-lg border border-border bg-muted/20 p-3">
+                        <div className="space-y-3 rounded-lg border border-border bg-surface-sunken p-3">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                                 <p className="text-body-compact font-medium">
                                     {selectedIds.length

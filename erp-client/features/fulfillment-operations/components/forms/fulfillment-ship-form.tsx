@@ -11,6 +11,9 @@ export function FulfillmentShipForm(props: {
     onChange: (draft: FulfillmentDraft) => void
     ref?: Ref<FulfillmentDeliveryFormHandle>
     disabled?: boolean
+    embeddedInTask?: boolean
+    inspectorMode?: boolean
+    fullPageHref?: string
 }) {
     return <FulfillmentDeliveryForm {...props} />
 }

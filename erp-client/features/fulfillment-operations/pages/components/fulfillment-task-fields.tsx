@@ -54,7 +54,7 @@ export function FulfillmentTaskFields({
     if (draft.type === "RECEIPT") {
         return (
             <section
-                className="space-y-2 border-t border-border/60 pt-3"
+                className="max-w-4xl space-y-2 border-t border-border/60 pt-3"
                 aria-label="入库登记信息"
             >
                 <div className="grid gap-3 @[480px]/fulfillment-task:grid-cols-2">
@@ -84,8 +84,8 @@ export function FulfillmentTaskFields({
         const prefix = "fulfillment-operations-electronic-form"
         return (
             <section
-                className="space-y-3 border-t border-border/60 pt-3"
-                aria-label="电子交付表单"
+                className="max-w-4xl space-y-3 border-t border-border/60 pt-3"
+                aria-label="电子交付登记信息"
             >
                 <p className="text-xs text-muted-foreground">
                     填写接收人或交付渠道并上传交付凭证，请勿填写卡号卡密。确认后通过冲正更正。
@@ -172,8 +172,8 @@ export function FulfillmentTaskFields({
 
     return (
         <section
-            className="space-y-3 border-t border-border/60 pt-3"
-            aria-label="服务登记"
+            className="max-w-4xl space-y-3 border-t border-border/60 pt-3"
+            aria-label="服务登记信息"
         >
             <div className="grid gap-3 @[480px]/fulfillment-task:grid-cols-2">
                 <div className="min-w-0 space-y-1.5">

@@ -397,6 +397,8 @@ export type WorkspaceTaskHeaderActionsProps = Readonly<{
     contextHelp?: ReactNode
     contextLabel?: string
     contextVariant?: "ghost" | "outline"
+    /** 当业务页头已提供专用右轨切换按钮时，隐藏末尾默认 `[◧]` 开关以避免重复。 */
+    hideRailToggle?: boolean
     className?: string
 }>
 
@@ -409,6 +411,7 @@ export function WorkspaceTaskHeaderActions({
     contextVariant,
     timelineAction,
     contextHelp,
+    hideRailToggle = false,
     children,
     className,
 }: WorkspaceTaskHeaderActionsProps) {
@@ -449,7 +452,7 @@ export function WorkspaceTaskHeaderActions({
                     variant={contextVariant}
                 />
             ) : null}
-            <UnifiedTaskWorkbenchRailToggle />
+            {!hideRailToggle ? <UnifiedTaskWorkbenchRailToggle /> : null}
         </div>
     )
 }
@@ -457,6 +460,7 @@ export function WorkspaceTaskHeaderActions({
 export type WorkspaceHotkeyCheatSheetScope =
     | "queue"
     | "detail"
+    | "action-detail"
     | "copies-queue"
     | "copies-detail"
 
@@ -473,6 +477,32 @@ type HotkeyGroup = Readonly<{
 function hotkeyGroupsForScope(
     scope: WorkspaceHotkeyCheatSheetScope,
 ): readonly HotkeyGroup[] {
+    if (scope === "action-detail") {
+        return [
+            {
+                heading: "队列步进",
+                items: [
+                    { keys: ["J", "↓"], label: "切换下一项" },
+                    { keys: ["K", "↑"], label: "切换上一项" },
+                ],
+            },
+            {
+                heading: "作业与对照",
+                items: [
+                    { keys: ["Ctrl/⌘", "S"], label: "保存草稿" },
+                    { keys: ["Ctrl/⌘", "Enter"], label: "确认提交" },
+                    { keys: ["]"], label: "折叠 / 展开右侧对照栏" },
+                ],
+            },
+            {
+                heading: "全局与帮助",
+                items: [
+                    { keys: ["⌘K"], label: "快速跳转页签、任务与菜单" },
+                    { keys: ["?"], label: "打开或关闭快捷键说明" },
+                ],
+            },
+        ]
+    }
     if (scope === "detail") {
         return [
             {

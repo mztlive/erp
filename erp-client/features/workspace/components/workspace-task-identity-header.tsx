@@ -35,6 +35,7 @@ export function WorkspaceTaskIdentityHeader({
     actions,
     leadingActions,
     timelineAction,
+    hideRailToggle = false,
     children,
     ...props
 }: WorkspaceTaskIdentityHeaderProps) {
@@ -45,6 +46,7 @@ export function WorkspaceTaskIdentityHeader({
             <WorkspaceTaskHeaderActions
                 item={item}
                 timelineAction={timelineAction}
+                hideRailToggle={hideRailToggle}
             >
                 <WorkspaceTaskResponsibilityActions item={item} />
                 {leadingActions}
@@ -56,6 +58,7 @@ export function WorkspaceTaskIdentityHeader({
         <BaseWorkspaceTaskIdentityHeader
             {...props}
             item={item}
+            hideRailToggle={hideRailToggle}
             actions={resolvedActions}
         />
     )

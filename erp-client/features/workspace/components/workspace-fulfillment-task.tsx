@@ -50,6 +50,25 @@ type WorkspaceFulfillmentTaskProps = Readonly<{
     onTaskCompleted: (workItemId: string) => void
 }>
 
+const NON_NUMBER_LABELS = new Set([
+    "未登记",
+    "单号待补全",
+    "业务单号待补全",
+    "履约处理",
+    "待处理",
+])
+
+function looksLikeOrderNumber(
+    value: string | undefined,
+    excluded: readonly (string | undefined)[],
+): value is string {
+    if (!value) return false
+    const trimmed = value.trim()
+    if (!trimmed || NON_NUMBER_LABELS.has(trimmed)) return false
+    if (excluded.some((entry) => entry?.trim() === trimmed)) return false
+    return /\d/.test(trimmed)
+}
+
 /** W01 履约作业面：任务身份锁定一个强类型收货或发货操作。 */
 export function WorkspaceFulfillmentTask({
     item,
@@ -175,22 +194,35 @@ export function WorkspaceFulfillmentTask({
     }, [hasTarget, inspectorMode, item.workItemId, showRail])
 
     const typeLabel = operationType ? OPERATION_TYPE_LABEL[operationType] : ""
-    const title =
+    const title = typeLabel || fulfillmentTaskTitle(item)
+    const customerName =
         displayName(operation?.source.customerLabel) ||
-        displayName(item.counterpartyName) ||
-        typeLabel ||
-        fulfillmentTaskTitle(item)
+        displayName(item.counterpartyName)
     const stableNo = displayText(
         stripDocumentNumberPrefix(item.stableNumber),
         item.businessObjectId,
     )
     const batchNo = displayText(field("履约批次")?.value, item.businessObjectId)
+    const excludedTokens = [
+        title,
+        customerName,
+        typeLabel,
+        item.workItemTypeLabel,
+    ]
     const numbers = [
-        ...new Set([
-            batchNo !== "未登记" && batchNo ? batchNo : stableNo,
-            prefersPurchase ? purchaseNo || salesNo : salesNo || purchaseNo,
-        ]),
-    ].filter((value) => value && value !== title && value !== typeLabel)
+        ...new Set(
+            [
+                looksLikeOrderNumber(batchNo, excludedTokens)
+                    ? batchNo
+                    : looksLikeOrderNumber(stableNo, excludedTokens)
+                      ? stableNo
+                      : undefined,
+                prefersPurchase ? purchaseNo || salesNo : salesNo || purchaseNo,
+            ].filter((value): value is string =>
+                looksLikeOrderNumber(value, excludedTokens),
+            ),
+        ),
+    ]
     const blockers = item.actionBlockers
         .filter(({ action }) => action === "PROCESS" || action === "POST")
         .map(({ message }) => message)
@@ -205,6 +237,21 @@ export function WorkspaceFulfillmentTask({
               ? field("来源销售单金额")
               : undefined)
     const toggleActive = railOpen || inlineOpen
+    const openReference = React.useCallback(() => {
+        if (toggleActive) {
+            setReference(null)
+            return
+        }
+        const inSheet = Boolean(
+            surfaceRef.current?.closest(
+                '[data-business-component="task-action-sheet"]',
+            ),
+        )
+        setReference({
+            workItemId: item.workItemId,
+            mode: showRail ? "rail" : inSheet ? "inline" : "dialog",
+        })
+    }, [item.workItemId, showRail, toggleActive])
 
     return (
         <div ref={surfaceRef} className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -251,10 +298,13 @@ export function WorkspaceFulfillmentTask({
                         item={item}
                         compact={!fullPage}
                         title={title}
+                        hideRailToggle={Boolean(target && showRail)}
                         subtitle={
                             <DetailWorkspaceMeta
                                 items={[
-                                    typeLabel !== title && typeLabel,
+                                    customerName && customerName !== title
+                                        ? customerName
+                                        : null,
                                     ...numbers.map((number, index) => (
                                         <span
                                             key={number}
@@ -291,25 +341,7 @@ export function WorkspaceFulfillmentTask({
                                         ? undefined
                                         : "dialog"
                                 }
-                                onClick={(event) => {
-                                    if (toggleActive) {
-                                        setReference(null)
-                                        return
-                                    }
-                                    const inSheet = Boolean(
-                                        event.currentTarget.closest(
-                                            '[data-business-component="task-action-sheet"]',
-                                        ),
-                                    )
-                                    setReference({
-                                        workItemId: item.workItemId,
-                                        mode: showRail
-                                            ? "rail"
-                                            : inSheet
-                                              ? "inline"
-                                              : "dialog",
-                                    })
-                                }}
+                                onClick={openReference}
                             >
                                 {toggleActive ? (
                                     <PanelRightCloseIcon
@@ -399,6 +431,20 @@ export function WorkspaceFulfillmentTask({
                                 headerNumbers: numbers,
                                 paymentStatus: fulfillmentPaymentStatus(item),
                                 amount,
+                                onOpenReference: target
+                                    ? openReference
+                                    : undefined,
+                                referenceLabel: target
+                                    ? target.kind === "purchase_order"
+                                        ? "对照采购单"
+                                        : "对照销售单"
+                                    : undefined,
+                                referenceOpen: toggleActive,
+                                inspectorMode,
+                                fullPageHref: buildWorkspaceDetailHref(
+                                    "tasks",
+                                    item.workItemId,
+                                ),
                             }}
                             onBack={() => undefined}
                         />

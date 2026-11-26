@@ -1,7 +1,13 @@
 "use client"
 
 import { useImperativeHandle, useState, type Ref } from "react"
-import { ChevronLeftIcon, ChevronRightIcon, SearchIcon } from "lucide-react"
+import {
+    ChevronLeftIcon,
+    ChevronRightIcon,
+    SearchIcon,
+    TriangleAlertIcon,
+    Undo2Icon,
+} from "lucide-react"
 import { OptionCombobox, type ValidationIssue } from "@/components/business"
 import { Button } from "@/components/ui/button"
 import { NativeCheckbox } from "@/components/ui/checkbox"
@@ -17,8 +23,8 @@ import {
 } from "@/components/ui/table"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { QUALITY_RESULT_OPTIONS } from "@/lib/business-options"
+import { compareDecimal } from "@/lib/fixed-decimal"
 import { cn } from "@/lib/utils"
-import { changeDispatch } from "../../lib/packing-allocation"
 import { lineItemTitle } from "../../lib/readable-label"
 import { withDerivedQualified } from "../../lib/validation"
 import type {
@@ -27,6 +33,7 @@ import type {
     FulfillmentSourceLine,
     ReceiptDraftLine,
 } from "../../types"
+import { isPendingEntryIssue } from "./fulfillment-task-overview"
 import {
     positiveQuantity,
     type fulfillmentBatchQuantities,
@@ -45,6 +52,15 @@ const QUALITY_LABELS: Readonly<Record<string, string>> = {
 }
 const inlineInputClassName =
     "num min-w-0 border-0 bg-surface-sunken px-2 text-right shadow-none hover:bg-card focus-visible:bg-card"
+
+function isQuantityAtLimit(quantity: string, limit?: string): boolean {
+    if (!limit) return false
+    try {
+        return compareDecimal(quantity, limit, 6) >= 0
+    } catch {
+        return false
+    }
+}
 
 type BatchRow = {
     id: string
@@ -66,7 +82,6 @@ type BatchRow = {
 function batchRows(
     operation: FulfillmentOperation,
     draft: FulfillmentDraft,
-    prefix: string,
 ): BatchRow[] {
     function item(source: FulfillmentSourceLine | undefined, index: number) {
         return {
@@ -98,46 +113,7 @@ function batchRows(
     }
 
     if (draft.type === "WAREHOUSE_SHIP" || draft.type === "SUPPLIER_DIRECT") {
-        const packing = draft.packing
-        if (!packing || !draft.addressSnapshot) return []
-        return draft.addressSnapshot.destinations.flatMap((destination) => {
-            const items =
-                packing.dispatch.find(
-                    (row) => row.destination_key === destination.key,
-                )?.items ?? []
-            return items.map((line, index) => {
-                const source = operation.lines.find(
-                    (entry) => entry.lineId === line.delivery_line_id,
-                )
-                const suffix = `${toAutomationIdSegment(destination.key)}-${toAutomationIdSegment(line.delivery_line_id)}-quantity`
-                const limit = destination.items.find(
-                    (entry) => entry.delivery_line_id === line.delivery_line_id,
-                )?.quantity
-                const editable = !destination.pending_address && limit != null
-                return {
-                    ...item(source, index),
-                    id: `${prefix}-${suffix}`,
-                    targetId: `fulfillment-packing-${suffix}`,
-                    quantity: line.quantity,
-                    limit,
-                    addressKey: destination.key,
-                    pendingAddress: destination.pending_address,
-                    address: destination.pending_address
-                        ? "待补收货地址"
-                        : [destination.recipient, destination.address]
-                              .filter(Boolean)
-                              .join(" · "),
-                    allocation: editable
-                        ? {
-                              destination: destination.key,
-                              line: line.delivery_line_id,
-                              limit,
-                          }
-                        : undefined,
-                    editableKind: editable ? "dispatch" : "readonly",
-                }
-            })
-        })
+        return []
     }
 
     const kind = draft.type === "ELECTRONIC" ? "electronic" : "service"
@@ -184,6 +160,8 @@ export function FulfillmentBatchTable({
     quantities,
     disabled,
     issues,
+    canUndo = false,
+    onUndo,
     onChange,
     ref,
 }: {
@@ -193,6 +171,8 @@ export function FulfillmentBatchTable({
     quantities?: ReturnType<typeof fulfillmentBatchQuantities>
     disabled: boolean
     issues: readonly ValidationIssue[]
+    canUndo?: boolean
+    onUndo?: () => void
     onChange: (draft: FulfillmentDraft) => void
     ref: Ref<FulfillmentBatchTableHandle>
 }) {
@@ -200,56 +180,46 @@ export function FulfillmentBatchTable({
     const [query, setQuery] = useState("")
     const [onlyIssues, setOnlyIssues] = useState(false)
     const [page, setPage] = useState(0)
-    const rows = batchRows(operation, draft, id)
+    const rows = batchRows(operation, draft)
     const search = query.trim().toLocaleLowerCase()
-    const messagesByTarget = new Map<string, string[]>()
-    for (const { targetId, message } of issues) {
-        if (!targetId) continue
-        const list = messagesByTarget.get(targetId) ?? []
-        list.push(message)
-        messagesByTarget.set(targetId, list)
-    }
-    const problems = (row: BatchRow) =>
-        rowTargets(row).flatMap((target) => messagesByTarget.get(target) ?? [])
-    const addressIssues = new Set<string>()
-    if (
-        (draft.type === "WAREHOUSE_SHIP" || draft.type === "SUPPLIER_DIRECT") &&
-        draft.addressSnapshot &&
-        draft.packing
-    ) {
-        const targets = [
-            ...draft.addressSnapshot.destinations.map(({ key }) => ({
-                key,
-                prefix: `fulfillment-packing-address-${toAutomationIdSegment(key)}-`,
-            })),
-            ...draft.packing.packages.map(({ id: pkgId, destination_key }) => ({
-                key: destination_key,
-                prefix: `fulfillment-packing-package-${toAutomationIdSegment(pkgId)}-`,
-            })),
-        ]
-        for (const { targetId } of issues) {
-            const address = targets.find(({ prefix }) =>
-                targetId?.startsWith(prefix),
-            )
-            if (address) addressIssues.add(address.key)
+    const allMessagesByTarget = new Map<string, string[]>()
+    const alertMessagesByTarget = new Map<string, string[]>()
+    for (const issue of issues) {
+        if (!issue.targetId) continue
+        const allList = allMessagesByTarget.get(issue.targetId) ?? []
+        allList.push(issue.message)
+        allMessagesByTarget.set(issue.targetId, allList)
+        if (!isPendingEntryIssue(issue)) {
+            const alertList = alertMessagesByTarget.get(issue.targetId) ?? []
+            alertList.push(issue.message)
+            alertMessagesByTarget.set(issue.targetId, alertList)
         }
     }
+    const allProblems = (row: BatchRow) =>
+        rowTargets(row).flatMap(
+            (target) => allMessagesByTarget.get(target) ?? [],
+        )
+    const alertProblems = (row: BatchRow) =>
+        rowTargets(row).flatMap(
+            (target) => alertMessagesByTarget.get(target) ?? [],
+        )
 
-    const rowHasIssue = (row: BatchRow) =>
-        problems(row).length > 0 ||
-        Boolean(row.pendingAddress) ||
-        Boolean(row.addressKey && addressIssues.has(row.addressKey))
-    const issueRowCount = rows.filter(rowHasIssue).length
-    const showFilters =
+    const rowHasAnyIssue = (row: BatchRow) => allProblems(row).length > 0
+    const rowHasAlertIssue = (row: BatchRow) => alertProblems(row).length > 0
+    const issueRowCount = rows.filter(rowHasAlertIssue).length
+    const showCheckboxes = rows.length > 1
+    const showFilterTabs =
         rows.length > FILTER_THRESHOLD ||
-        issueRowCount > 0 ||
         onlyIssues ||
-        Boolean(search)
+        Boolean(search) ||
+        (rows.length > 1 && issueRowCount > 0 && issueRowCount < rows.length)
+    const showSearch = rows.length > FILTER_THRESHOLD || Boolean(search)
+    const showFilters = showFilterTabs || showSearch
 
     const filtered = showFilters
         ? rows.filter(
               (row) =>
-                  (!onlyIssues || rowHasIssue(row)) &&
+                  (!onlyIssues || rowHasAlertIssue(row)) &&
                   `${row.name} ${row.sku} ${row.address ?? ""}`
                       .toLocaleLowerCase()
                       .includes(search),
@@ -262,8 +232,6 @@ export function FulfillmentBatchTable({
         (currentPage + 1) * PAGE_SIZE,
     )
     const receipt = draft.type === "RECEIPT"
-    const isDispatch =
-        draft.type === "WAREHOUSE_SHIP" || draft.type === "SUPPLIER_DIRECT"
     const quantityLabel = receipt
         ? "本次到货"
         : draft.type === "SERVICE"
@@ -283,7 +251,7 @@ export function FulfillmentBatchTable({
         reveal(targetId) {
             const index = targetId
                 ? rows.findIndex((row) => rowTargets(row).includes(targetId))
-                : Math.max(0, rows.findIndex(rowHasIssue))
+                : Math.max(0, rows.findIndex(rowHasAnyIssue))
             const row = rows[index]
             if (!row) return undefined
             setQuery("")
@@ -308,21 +276,6 @@ export function FulfillmentBatchTable({
         values: Array<{ row: BatchRow; quantity: string }>,
     ) {
         if (!values.length) return
-        if (isDispatch && draft.packing) {
-            let packing = draft.packing
-            for (const { row, quantity } of values) {
-                if (row.allocation) {
-                    packing = changeDispatch(
-                        packing,
-                        row.allocation.destination,
-                        row.allocation.line,
-                        quantity,
-                    )
-                }
-            }
-            onChange({ ...draft, packing })
-            return
-        }
         if (draft.type === "RECEIPT") {
             const byIndex = new Map<number, string>()
             for (const { row, quantity } of values) {
@@ -373,7 +326,8 @@ export function FulfillmentBatchTable({
         targetRows.flatMap((row) =>
             row.editableKind !== "readonly" &&
             row.limit &&
-            positiveQuantity(row.limit)
+            positiveQuantity(row.limit) &&
+            !isQuantityAtLimit(row.quantity, row.limit)
                 ? [{ row, quantity: row.limit }]
                 : [],
         )
@@ -384,14 +338,17 @@ export function FulfillmentBatchTable({
         )
 
     const fillableAll = fillableRows(rows)
-    const checkedRows = rows.filter((row) => checked.has(row.id))
+    const checkedRows = showCheckboxes
+        ? rows.filter((row) => checked.has(row.id))
+        : []
     const checkedCount = checkedRows.length
-    const visibleCheckedCount = visible.filter((row) =>
-        checked.has(row.id),
-    ).length
+    const visibleCheckedCount = showCheckboxes
+        ? visible.filter((row) => checked.has(row.id)).length
+        : 0
     const isFiltered = filtered.length < rows.length
     const showPagination = filtered.length > PAGE_SIZE && pageCount > 1
-    const colSpan = receipt ? 4 : 3
+    const showFooter = rows.length > 1 || isFiltered || showPagination
+    const colSpan = (showCheckboxes ? 1 : 0) + 2 + (receipt ? 1 : 0)
 
     if (!rows.length) return null
 
@@ -440,6 +397,46 @@ export function FulfillmentBatchTable({
                             </Button>
                         </div>
                         <div className="flex flex-wrap items-center gap-1">
+                            {receipt ? (
+                                <Button
+                                    id={`${id}-pass-checked`}
+                                    type="button"
+                                    size="xs"
+                                    variant="secondary"
+                                    disabled={disabled}
+                                    onClick={() => {
+                                        const selectedIndices = new Set(
+                                            checkedRows
+                                                .map((row) => row.lineIndex)
+                                                .filter(
+                                                    (index): index is number =>
+                                                        index !== undefined,
+                                                ),
+                                        )
+                                        if (
+                                            draft.type !== "RECEIPT" ||
+                                            !selectedIndices.size
+                                        ) {
+                                            return
+                                        }
+                                        const lines = draft.lines.map(
+                                            (line, index) =>
+                                                selectedIndices.has(index)
+                                                    ? {
+                                                          ...line,
+                                                          qualityResult: "合格",
+                                                          qualifiedQuantity:
+                                                              line.receivedQuantity,
+                                                          rejectedQuantity: "0",
+                                                      }
+                                                    : line,
+                                        )
+                                        onChange({ ...draft, lines })
+                                    }}
+                                >
+                                    批量设为合格
+                                </Button>
+                            ) : null}
                             <Button
                                 id={`${id}-fill-checked`}
                                 type="button"
@@ -477,13 +474,13 @@ export function FulfillmentBatchTable({
                         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                             <h3 className="text-body-compact font-semibold">
                                 履约明细
-                                {!showFilters ? (
+                                {rows.length > 1 && !showFilterTabs ? (
                                     <span className="num ml-1.5 text-xs font-normal text-muted-foreground">
                                         {rows.length} 行
                                     </span>
                                 ) : null}
                             </h3>
-                            {showFilters ? (
+                            {showFilterTabs ? (
                                 <>
                                     <Button
                                         id={`${id}-filter-all`}
@@ -525,29 +522,44 @@ export function FulfillmentBatchTable({
                                             </span>
                                         </Button>
                                     ) : null}
-                                    <div className="relative min-w-28 flex-[1_1_9rem]">
-                                        <SearchIcon
-                                            aria-hidden="true"
-                                            className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground"
-                                        />
-                                        <Input
-                                            id={`${id}-search`}
-                                            type="search"
-                                            size="sm"
-                                            aria-label="搜索商品、编码或收货地址"
-                                            placeholder="搜索履约明细"
-                                            className="pl-7"
-                                            value={query}
-                                            onChange={(event) => {
-                                                setQuery(event.target.value)
-                                                setPage(0)
-                                            }}
-                                        />
-                                    </div>
                                 </>
+                            ) : null}
+                            {showSearch ? (
+                                <div className="relative min-w-28 flex-[1_1_9rem]">
+                                    <SearchIcon
+                                        aria-hidden="true"
+                                        className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground"
+                                    />
+                                    <Input
+                                        id={`${id}-search`}
+                                        type="search"
+                                        size="sm"
+                                        aria-label="搜索商品、编码或收货地址"
+                                        placeholder="搜索履约明细"
+                                        className="pl-7"
+                                        value={query}
+                                        onChange={(event) => {
+                                            setQuery(event.target.value)
+                                            setPage(0)
+                                        }}
+                                    />
+                                </div>
                             ) : null}
                         </div>
                         <div className="flex flex-wrap items-center gap-1">
+                            {canUndo && onUndo ? (
+                                <Button
+                                    id={`${id}-undo`}
+                                    type="button"
+                                    size="xs"
+                                    variant="ghost"
+                                    disabled={disabled}
+                                    onClick={onUndo}
+                                >
+                                    <Undo2Icon aria-hidden="true" />
+                                    撤销
+                                </Button>
+                            ) : null}
                             {fillableAll.length > 0 ? (
                                 <Button
                                     id={`${id}-fill-all`}
@@ -567,31 +579,33 @@ export function FulfillmentBatchTable({
 
             <Table className="table-fixed [&_td]:px-2 [&_th]:bg-surface-sunken [&_th]:px-2 [&_th:first-child]:rounded-l-md [&_th:last-child]:rounded-r-md">
                 <colgroup>
-                    <col className="w-9" />
+                    {showCheckboxes ? <col className="w-9" /> : null}
                     <col />
                     <col className={receipt ? "w-[28%]" : "w-[38%]"} />
                     {receipt ? <col className="w-[34%]" /> : null}
                 </colgroup>
                 <TableHeader className="bg-transparent [&_tr]:border-0">
                     <TableRow className="border-0 hover:bg-transparent">
-                        <TableHead>
-                            <NativeCheckbox
-                                id={`${id}-check-visible`}
-                                aria-label="勾选当前页履约明细"
-                                checked={
-                                    visible.length > 0 &&
-                                    visibleCheckedCount === visible.length
-                                }
-                                indeterminate={
-                                    visibleCheckedCount > 0 &&
-                                    visibleCheckedCount < visible.length
-                                }
-                                disabled={disabled || visible.length === 0}
-                                onCheckedChange={(value) =>
-                                    setCheckedRows(visible, value)
-                                }
-                            />
-                        </TableHead>
+                        {showCheckboxes ? (
+                            <TableHead>
+                                <NativeCheckbox
+                                    id={`${id}-check-visible`}
+                                    aria-label="勾选当前页履约明细"
+                                    checked={
+                                        visible.length > 0 &&
+                                        visibleCheckedCount === visible.length
+                                    }
+                                    indeterminate={
+                                        visibleCheckedCount > 0 &&
+                                        visibleCheckedCount < visible.length
+                                    }
+                                    disabled={disabled || visible.length === 0}
+                                    onCheckedChange={(value) =>
+                                        setCheckedRows(visible, value)
+                                    }
+                                />
+                            </TableHead>
+                        ) : null}
                         <TableHead>商品／项目</TableHead>
                         <TableHead className="whitespace-normal">
                             {quantityLabel} / {remainingHeaderLabel}
@@ -600,35 +614,42 @@ export function FulfillmentBatchTable({
                     </TableRow>
                 </TableHeader>
                 <TableBody>
-                    {visible.map((row) => {
-                        const messages = problems(row)
+                    {visible.flatMap((row) => {
+                        const rowAlerts = [...new Set(alertProblems(row))]
                         const fill =
                             row.editableKind !== "readonly" &&
                             row.limit &&
-                            positiveQuantity(row.limit)
+                            positiveQuantity(row.limit) &&
+                            !isQuantityAtLimit(row.quantity, row.limit)
                                 ? { row, quantity: row.limit }
                                 : null
                         const isZeroQuantity = !positiveQuantity(row.quantity)
-                        return (
+
+                        const mainRow = (
                             <TableRow
                                 key={row.id}
                                 tabIndex={-1}
                                 data-state={
                                     checked.has(row.id) ? "selected" : undefined
                                 }
-                                className={cn(isZeroQuantity && "opacity-60")}
+                                className={cn(
+                                    isZeroQuantity && "opacity-60",
+                                    rowAlerts.length > 0 && "border-b-0",
+                                )}
                             >
-                                <TableCell className="align-top">
-                                    <NativeCheckbox
-                                        id={`${row.id}-check`}
-                                        aria-label={`勾选 ${row.name} 批量处理`}
-                                        checked={checked.has(row.id)}
-                                        disabled={disabled}
-                                        onCheckedChange={(value) =>
-                                            setCheckedRows([row], value)
-                                        }
-                                    />
-                                </TableCell>
+                                {showCheckboxes ? (
+                                    <TableCell className="align-top">
+                                        <NativeCheckbox
+                                            id={`${row.id}-check`}
+                                            aria-label={`勾选 ${row.name} 批量处理`}
+                                            checked={checked.has(row.id)}
+                                            disabled={disabled}
+                                            onCheckedChange={(value) =>
+                                                setCheckedRows([row], value)
+                                            }
+                                        />
+                                    </TableCell>
+                                ) : null}
                                 <TableCell className="align-top whitespace-normal">
                                     <p className="wrap-anywhere font-medium">
                                         {row.name}
@@ -640,14 +661,6 @@ export function FulfillmentBatchTable({
                                                 .join(" · ")}
                                         </p>
                                     ) : null}
-                                    {messages.length > 0 ? (
-                                        <p
-                                            id={`${row.id}-issues`}
-                                            className="mt-1 wrap-anywhere text-xs text-destructive"
-                                        >
-                                            {[...new Set(messages)].join("；")}
-                                        </p>
-                                    ) : null}
                                 </TableCell>
                                 <TableCell className="align-top whitespace-normal">
                                     <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
@@ -657,12 +670,12 @@ export function FulfillmentBatchTable({
                                                 size="sm"
                                                 aria-label={`${row.name}${row.address ? ` · ${row.address}` : ""} · ${quantityLabel}`}
                                                 aria-invalid={
-                                                    messagesByTarget.has(
+                                                    alertMessagesByTarget.has(
                                                         row.targetId,
                                                     ) || undefined
                                                 }
                                                 aria-describedby={
-                                                    messages.length
+                                                    rowAlerts.length
                                                         ? `${row.id}-issues`
                                                         : undefined
                                                 }
@@ -673,6 +686,9 @@ export function FulfillmentBatchTable({
                                                     inlineInputClassName,
                                                     "w-16 max-w-full",
                                                 )}
+                                                onFocus={(event) =>
+                                                    event.currentTarget.select()
+                                                }
                                                 onChange={(event) =>
                                                     applyQuantities([
                                                         {
@@ -721,9 +737,9 @@ export function FulfillmentBatchTable({
                                         line={row.receipt}
                                         itemName={row.name}
                                         disabled={disabled}
-                                        messagesByTarget={messagesByTarget}
+                                        messagesByTarget={alertMessagesByTarget}
                                         issueId={
-                                            messages.length
+                                            rowAlerts.length
                                                 ? `${row.id}-issues`
                                                 : undefined
                                         }
@@ -738,6 +754,36 @@ export function FulfillmentBatchTable({
                                 ) : null}
                             </TableRow>
                         )
+
+                        if (rowAlerts.length === 0) {
+                            return [mainRow]
+                        }
+
+                        return [
+                            mainRow,
+                            <TableRow
+                                key={`${row.id}-risk`}
+                                className="hover:bg-transparent"
+                            >
+                                <TableCell
+                                    colSpan={colSpan}
+                                    className="pt-0 pb-2 whitespace-normal"
+                                >
+                                    <div
+                                        id={`${row.id}-issues`}
+                                        className="flex items-start gap-1.5 rounded-r-md border-l-2 border-l-destructive bg-destructive-soft/50 px-2.5 py-1.5 text-xs text-destructive-soft-foreground"
+                                    >
+                                        <TriangleAlertIcon
+                                            aria-hidden="true"
+                                            className="mt-0.5 size-3.5 shrink-0"
+                                        />
+                                        <span className="wrap-anywhere">
+                                            {rowAlerts.join("；")}
+                                        </span>
+                                    </div>
+                                </TableCell>
+                            </TableRow>,
+                        ]
                     })}
                     {!visible.length ? (
                         <TableRow>
@@ -750,72 +796,74 @@ export function FulfillmentBatchTable({
                         </TableRow>
                     ) : null}
                 </TableBody>
-                <TableFooter className="border-0 bg-transparent">
-                    <TableRow className="border-0 hover:bg-transparent">
-                        <TableCell
-                            colSpan={colSpan}
-                            className="rounded-md bg-surface-sunken whitespace-normal"
-                        >
-                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                                    <span>
-                                        整单合计 ·{" "}
-                                        <span className="num">
-                                            {quantities
-                                                ? `本次 ${quantities.lineCount} 行 · 总数量 ${quantities.total}`
-                                                : `共 ${rows.length} 行`}
-                                        </span>
-                                    </span>
-                                    {isFiltered ? (
-                                        <span className="text-tiny text-muted-foreground">
-                                            （当前显示{" "}
+                {showFooter ? (
+                    <TableFooter className="border-0 bg-transparent">
+                        <TableRow className="border-0 hover:bg-transparent">
+                            <TableCell
+                                colSpan={colSpan}
+                                className="rounded-md bg-surface-sunken whitespace-normal"
+                            >
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                                        <span>
+                                            整单合计 ·{" "}
                                             <span className="num">
-                                                {filtered.length} /{" "}
-                                                {rows.length}
-                                            </span>{" "}
-                                            项，合计按整单）
+                                                {quantities
+                                                    ? `本次 ${quantities.lineCount} 行 · 总数量 ${quantities.total}`
+                                                    : `共 ${rows.length} 行`}
+                                            </span>
                                         </span>
+                                        {isFiltered ? (
+                                            <span className="text-tiny text-muted-foreground">
+                                                （当前显示{" "}
+                                                <span className="num">
+                                                    {filtered.length} /{" "}
+                                                    {rows.length}
+                                                </span>{" "}
+                                                项，合计按整单）
+                                            </span>
+                                        ) : null}
+                                    </div>
+                                    {showPagination ? (
+                                        <div className="flex items-center gap-1">
+                                            <Button
+                                                id={`${id}-previous`}
+                                                type="button"
+                                                size="icon-xs"
+                                                variant="ghost"
+                                                aria-label="上一页"
+                                                disabled={currentPage === 0}
+                                                onClick={() =>
+                                                    setPage(currentPage - 1)
+                                                }
+                                            >
+                                                <ChevronLeftIcon aria-hidden="true" />
+                                            </Button>
+                                            <span className="num">
+                                                {currentPage + 1} / {pageCount}
+                                            </span>
+                                            <Button
+                                                id={`${id}-next`}
+                                                type="button"
+                                                size="icon-xs"
+                                                variant="ghost"
+                                                aria-label="下一页"
+                                                disabled={
+                                                    currentPage + 1 >= pageCount
+                                                }
+                                                onClick={() =>
+                                                    setPage(currentPage + 1)
+                                                }
+                                            >
+                                                <ChevronRightIcon aria-hidden="true" />
+                                            </Button>
+                                        </div>
                                     ) : null}
                                 </div>
-                                {showPagination ? (
-                                    <div className="flex items-center gap-1">
-                                        <Button
-                                            id={`${id}-previous`}
-                                            type="button"
-                                            size="icon-xs"
-                                            variant="ghost"
-                                            aria-label="上一页"
-                                            disabled={currentPage === 0}
-                                            onClick={() =>
-                                                setPage(currentPage - 1)
-                                            }
-                                        >
-                                            <ChevronLeftIcon aria-hidden="true" />
-                                        </Button>
-                                        <span className="num">
-                                            {currentPage + 1} / {pageCount}
-                                        </span>
-                                        <Button
-                                            id={`${id}-next`}
-                                            type="button"
-                                            size="icon-xs"
-                                            variant="ghost"
-                                            aria-label="下一页"
-                                            disabled={
-                                                currentPage + 1 >= pageCount
-                                            }
-                                            onClick={() =>
-                                                setPage(currentPage + 1)
-                                            }
-                                        >
-                                            <ChevronRightIcon aria-hidden="true" />
-                                        </Button>
-                                    </div>
-                                ) : null}
-                            </div>
-                        </TableCell>
-                    </TableRow>
-                </TableFooter>
+                            </TableCell>
+                        </TableRow>
+                    </TableFooter>
+                ) : null}
             </Table>
         </section>
     )
@@ -839,64 +887,22 @@ function ReceiptQualityCell({
         deriveQualified?: boolean,
     ) => void
 }) {
+    const [expanded, setExpanded] = useState(false)
     const ids = receiptFieldIds(line)
     const normalizedResult =
         QUALITY_LABELS[line.qualityResult] ?? line.qualityResult
+    const hasQtyError =
+        messagesByTarget.has(ids.qualified) ||
+        messagesByTarget.has(ids.rejected)
+    const isCleanPassed =
+        normalizedResult === "合格" &&
+        (line.rejectedQuantity === "0" || line.rejectedQuantity === "") &&
+        line.qualifiedQuantity === line.receivedQuantity &&
+        !hasQtyError
 
     return (
         <TableCell className="align-top whitespace-normal">
             <div className="space-y-1.5">
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <label
-                        htmlFor={ids.qualified}
-                        className="inline-flex items-center gap-1 text-tiny text-muted-foreground"
-                    >
-                        <span>合格</span>
-                        <Input
-                            id={ids.qualified}
-                            size="sm"
-                            aria-label={`${itemName} 合格数量`}
-                            aria-invalid={
-                                messagesByTarget.has(ids.qualified) || undefined
-                            }
-                            aria-describedby={issueId}
-                            inputMode="decimal"
-                            disabled={disabled}
-                            value={line.qualifiedQuantity}
-                            className={cn(inlineInputClassName, "w-14")}
-                            onChange={(event) =>
-                                onUpdate({
-                                    qualifiedQuantity: event.target.value,
-                                })
-                            }
-                        />
-                    </label>
-                    <label
-                        htmlFor={ids.rejected}
-                        className="inline-flex items-center gap-1 text-tiny text-muted-foreground"
-                    >
-                        <span>不合格</span>
-                        <Input
-                            id={ids.rejected}
-                            size="sm"
-                            aria-label={`${itemName} 不合格数量`}
-                            aria-invalid={
-                                messagesByTarget.has(ids.rejected) || undefined
-                            }
-                            aria-describedby={issueId}
-                            inputMode="decimal"
-                            disabled={disabled}
-                            value={line.rejectedQuantity}
-                            className={cn(inlineInputClassName, "w-14")}
-                            onChange={(event) =>
-                                onUpdate(
-                                    { rejectedQuantity: event.target.value },
-                                    true,
-                                )
-                            }
-                        />
-                    </label>
-                </div>
                 <OptionCombobox
                     id={ids.result}
                     size="sm"
@@ -909,10 +915,109 @@ function ReceiptQualityCell({
                     aria-invalid={messagesByTarget.has(ids.result) || undefined}
                     aria-describedby={issueId}
                     inputClassName="border-0 bg-surface-sunken hover:bg-card"
-                    onValueChange={(value) =>
-                        onUpdate({ qualityResult: value ?? "" })
-                    }
+                    onValueChange={(value) => {
+                        const nextResult = value ?? ""
+                        if (nextResult === "合格") {
+                            setExpanded(false)
+                            onUpdate({
+                                qualityResult: nextResult,
+                                qualifiedQuantity: line.receivedQuantity,
+                                rejectedQuantity: "0",
+                            })
+                        } else if (nextResult === "不合格") {
+                            setExpanded(true)
+                            onUpdate({
+                                qualityResult: nextResult,
+                                qualifiedQuantity: "0",
+                                rejectedQuantity: line.receivedQuantity,
+                            })
+                        } else {
+                            setExpanded(true)
+                            onUpdate({ qualityResult: nextResult })
+                        }
+                    }}
                 />
+                {isCleanPassed && !expanded ? (
+                    <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                        <span className="num">
+                            合格 {line.qualifiedQuantity} · 不合格 0
+                        </span>
+                        <Button
+                            id={`${ids.result}-edit-qty`}
+                            type="button"
+                            size="xs"
+                            variant="ghost"
+                            className="h-auto px-1 text-xs"
+                            disabled={disabled}
+                            onClick={() => setExpanded(true)}
+                        >
+                            改数
+                        </Button>
+                    </div>
+                ) : (
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <label
+                            htmlFor={ids.qualified}
+                            className="inline-flex items-center gap-1 text-tiny text-muted-foreground"
+                        >
+                            <span>合格</span>
+                            <Input
+                                id={ids.qualified}
+                                size="sm"
+                                aria-label={`${itemName} 合格数量`}
+                                aria-invalid={
+                                    messagesByTarget.has(ids.qualified) ||
+                                    undefined
+                                }
+                                aria-describedby={issueId}
+                                inputMode="decimal"
+                                disabled={disabled}
+                                value={line.qualifiedQuantity}
+                                className={cn(inlineInputClassName, "w-14")}
+                                onFocus={(event) =>
+                                    event.currentTarget.select()
+                                }
+                                onChange={(event) =>
+                                    onUpdate({
+                                        qualifiedQuantity: event.target.value,
+                                    })
+                                }
+                            />
+                        </label>
+                        <label
+                            htmlFor={ids.rejected}
+                            className="inline-flex items-center gap-1 text-tiny text-muted-foreground"
+                        >
+                            <span>不合格</span>
+                            <Input
+                                id={ids.rejected}
+                                size="sm"
+                                aria-label={`${itemName} 不合格数量`}
+                                aria-invalid={
+                                    messagesByTarget.has(ids.rejected) ||
+                                    undefined
+                                }
+                                aria-describedby={issueId}
+                                inputMode="decimal"
+                                disabled={disabled}
+                                value={line.rejectedQuantity}
+                                className={cn(inlineInputClassName, "w-14")}
+                                onFocus={(event) =>
+                                    event.currentTarget.select()
+                                }
+                                onChange={(event) =>
+                                    onUpdate(
+                                        {
+                                            rejectedQuantity:
+                                                event.target.value,
+                                        },
+                                        true,
+                                    )
+                                }
+                            />
+                        </label>
+                    </div>
+                )}
                 {line.evidenceNote ? (
                     <p className="wrap-anywhere text-xs text-muted-foreground">
                         {line.evidenceNote}
