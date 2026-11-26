@@ -5,21 +5,36 @@ import type { TodayWorkspaceQuery, WorkspaceWorkItem } from "../types"
 const INVOICE_EXECUTION_TYPE = "SALES_INVOICE_EXECUTION"
 const INVOICE_EXECUTION_CATEGORY = `task:${INVOICE_EXECUTION_TYPE}`
 
-export function invoiceExecutionExportQuery(query: TodayWorkspaceQuery) {
-    const scope =
-        query.view === "inbox"
-            ? "mine"
-            : query.view === "history"
-              ? "history"
-              : undefined
-    if (
-        !scope ||
-        query.filters?.item_types?.length !== 1 ||
-        query.filters.item_types[0] !== INVOICE_EXECUTION_CATEGORY
-    ) {
-        return undefined
-    }
+export type InvoiceExecutionExportQuery = {
+    scope: "mine" | "managed" | "history"
+    work_item_type: typeof INVOICE_EXECUTION_TYPE
+    family?: TodayWorkspaceQuery["family"]
+    due?: TodayWorkspaceQuery["due"]
+    filters: string
+    q?: string
+    handler_user_ids?: string
+    sales_order_ids?: string
+    purchase_order_ids?: string
+    counterparty_ids?: string
+    sort: TodayWorkspaceQuery["sort"]
+    timezone: string
+    work_item_ids?: string[]
+}
 
+function invoiceExecutionScope(
+    view: TodayWorkspaceQuery["view"],
+): InvoiceExecutionExportQuery["scope"] | undefined {
+    if (view === "inbox") return "mine"
+    if (view === "managed") return "managed"
+    if (view === "history") return "history"
+    return undefined
+}
+
+function buildInvoiceExecutionExportQuery(
+    query: TodayWorkspaceQuery,
+    scope: InvoiceExecutionExportQuery["scope"],
+    workItemIds?: readonly string[],
+): InvoiceExecutionExportQuery {
     return {
         scope,
         work_item_type: INVOICE_EXECUTION_TYPE,
@@ -27,7 +42,8 @@ export function invoiceExecutionExportQuery(query: TodayWorkspaceQuery) {
         due: query.due,
         filters: JSON.stringify({
             ...query.filters,
-            blocked: query.blocked || query.filters.blocked,
+            item_types: [INVOICE_EXECUTION_CATEGORY],
+            blocked: query.blocked || query.filters?.blocked,
             include_options: undefined,
             option_query: undefined,
         }),
@@ -35,13 +51,40 @@ export function invoiceExecutionExportQuery(query: TodayWorkspaceQuery) {
         handler_user_ids: query.handlerUserIds,
         sales_order_ids: query.salesOrderIds,
         purchase_order_ids: query.purchaseOrderIds,
+        counterparty_ids: query.counterpartyIds,
         sort: query.sort,
         timezone: query.timezone,
+        work_item_ids: workItemIds?.length ? [...workItemIds] : undefined,
     }
 }
 
+export function invoiceExecutionExportQuery(
+    query: TodayWorkspaceQuery,
+): InvoiceExecutionExportQuery | undefined {
+    const scope = invoiceExecutionScope(query.view)
+    if (
+        !scope ||
+        query.filters?.item_types?.length !== 1 ||
+        query.filters.item_types[0] !== INVOICE_EXECUTION_CATEGORY
+    ) {
+        return undefined
+    }
+    return buildInvoiceExecutionExportQuery(query, scope)
+}
+
+export function selectedInvoiceExecutionExportQuery(
+    query: TodayWorkspaceQuery,
+    workItemIds: readonly string[],
+): InvoiceExecutionExportQuery | undefined {
+    const scope = invoiceExecutionScope(query.view)
+    if (!scope || workItemIds.length === 0) {
+        return undefined
+    }
+    return buildInvoiceExecutionExportQuery(query, scope, workItemIds)
+}
+
 export function exportWorkspaceInvoiceTasksExcel(
-    query: NonNullable<ReturnType<typeof invoiceExecutionExportQuery>>,
+    query: InvoiceExecutionExportQuery,
 ) {
     return runDataTransfer("workbench_invoice_execution_excel", query)
 }

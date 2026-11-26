@@ -27,6 +27,7 @@ pub enum TransferKind {
     InvoiceRequests,
     InvoiceRequestsExcel,
     WorkbenchInvoiceExecutionExcel,
+    WorkbenchPaymentExecutionExcel,
     ProfitLoss,
     CustomerQualityCurrent,
     CustomerQualityHistory,
@@ -57,6 +58,7 @@ impl TransferKind {
             Self::InvoiceRequests => "开票申请导出",
             Self::InvoiceRequestsExcel => "开票申请 Excel 导出",
             Self::WorkbenchInvoiceExecutionExcel => "工作台开票任务 Excel 导出",
+            Self::WorkbenchPaymentExecutionExcel => "工作台付款任务 Excel 导出",
             Self::ProfitLoss => "经营盈亏导出",
             Self::CustomerQualityCurrent => "客户质量当前口径导出",
             Self::CustomerQualityHistory => "客户质量历史口径导出",
@@ -81,7 +83,8 @@ impl TransferKind {
         )
     }
     pub(super) fn allows_shared_result(self) -> bool {
-        self.is_export() && self != Self::WorkbenchInvoiceExecutionExcel
+        self.is_export()
+            && !matches!(self, Self::WorkbenchInvoiceExecutionExcel | Self::WorkbenchPaymentExecutionExcel)
     }
 }
 

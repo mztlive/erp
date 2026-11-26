@@ -9,6 +9,7 @@ use persistence_core::{Executor, NoTransaction};
 use crate::wiring::{customer_access, funds_access};
 mod error;
 mod invoice;
+mod payment;
 use erp_read_models::customer_quality::CustomerQualityReadModel;
 use erp_read_models::finance::actual_profit_loss::{ActualProfitLossReadModel, ProfitLossAccess};
 use erp_read_models::purchase_center::PurchaseOrderReadService;
@@ -26,7 +27,7 @@ fn input<T: DeserializeOwned>(value: &Value) -> Result<T> {
     serde_json::from_value({
         let mut value = value.clone();
         if let Some(map) = value.as_object_mut() {
-            for key in ["source", "resource", "_filters"] {
+            for key in ["source", "resource", "_filters", "work_item_ids"] {
                 map.remove(key);
             }
         }
@@ -60,9 +61,28 @@ impl TransferReader for Reads {
         &self,
         work_item_id: &str,
         receivable_account_id: &str,
+        reveal: bool,
         actor: &AuditActor,
     ) -> erp_data_import::Result<Option<Value>> {
-        invoice::linked_request(&self.0, work_item_id, receivable_account_id, actor).await.map_err(Into::into)
+        invoice::linked_request(&self.0, work_item_id, receivable_account_id, reveal, actor)
+            .await
+            .map_err(Into::into)
+    }
+    async fn invoice_request_enrichment(
+        &self,
+        request_id: &str,
+        reveal: bool,
+        actor: &AuditActor,
+    ) -> erp_data_import::Result<Option<Value>> {
+        invoice::request_enrichment(&self.0, request_id, reveal, actor).await.map_err(Into::into)
+    }
+    async fn payment_task_detail(
+        &self,
+        task: &Value,
+        reveal: bool,
+        actor: &AuditActor,
+    ) -> erp_data_import::Result<Value> {
+        payment::task_detail(&self.0, task, reveal, actor).await.map_err(Into::into)
     }
     async fn report(
         &self,
@@ -115,6 +135,7 @@ impl Reads {
             ),
             InvoiceRequestsExcel => invoice::request_page(state, query, actor).await,
             WorkbenchInvoiceExecutionExcel => invoice::task_page(state, query, actor).await,
+            WorkbenchPaymentExecutionExcel => payment::task_page(state, query, actor).await,
             Receivables | SupplierPayables => funds(state, kind, query, actor).await,
             SupplierQuoteArchive | SupplierQuotePreview | ProductPoolExcel => {
                 Err(Error::ValidationError("此任务必须沿原功能授权快照读取".into()))

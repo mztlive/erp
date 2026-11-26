@@ -26,6 +26,7 @@ export type TransferKind =
     | "invoice_requests"
     | "invoice_requests_excel"
     | "workbench_invoice_execution_excel"
+    | "workbench_payment_execution_excel"
     | "profit_loss"
     | "customer_quality_current"
     | "customer_quality_history"

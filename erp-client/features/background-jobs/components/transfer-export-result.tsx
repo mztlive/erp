@@ -114,6 +114,12 @@ const destinations: Partial<Record<TransferKind, ExportDestination>> = {
         label: "打开工作台任务",
         format: "Excel 工作簿",
     },
+    workbench_payment_execution_excel: {
+        permission: "work_item:list",
+        href: "/workspace/tasks",
+        label: "打开工作台任务",
+        format: "Excel 工作簿",
+    },
     profit_loss: {
         permission: "cost_entry:list",
         href: "/analytics/profit-loss",

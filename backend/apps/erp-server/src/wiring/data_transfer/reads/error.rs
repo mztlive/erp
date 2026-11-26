@@ -219,6 +219,29 @@ impl From<validator::ValidationErrors> for ReadError {
 
 from_domain!(erp_read_models, Rbac, Coded);
 
+impl From<erp_finance_posting::Error> for ReadError {
+    fn from(error: erp_finance_posting::Error) -> Self {
+        match error {
+            erp_finance_posting::Error::Internal(payload) => Self::Internal(payload),
+            erp_finance_posting::Error::NotFound(payload) => Self::NotFound(payload),
+            erp_finance_posting::Error::ValidationError(payload) => Self::ValidationError(payload),
+            erp_finance_posting::Error::InvalidInput(payload) => Self::InvalidInput(payload),
+            erp_finance_posting::Error::BusinessLogicError(payload) => Self::BusinessLogicError(payload),
+            erp_finance_posting::Error::ConflictError(payload) => Self::ConflictError(payload),
+            erp_finance_posting::Error::ReceiptDuplicate(payload) => Self::ReceiptDuplicate(payload),
+            erp_finance_posting::Error::TransientTransaction(payload) => Self::TransientTransaction(payload),
+            erp_finance_posting::Error::Forbidden(payload) => Self::Forbidden(payload),
+            erp_finance_posting::Error::Unauthenticated(payload) => Self::Unauthenticated(payload),
+            erp_finance_posting::Error::Logic(payload) => Self::Logic(payload),
+            erp_finance_posting::Error::Rbac(payload) => Self::Rbac(payload),
+            erp_finance_posting::Error::OutcomeUnknown(payload) => Self::OutcomeUnknown(payload),
+            erp_finance_posting::Error::CommittedResultUnavailable(payload) => Self::ConflictError(payload),
+            erp_finance_posting::Error::RepositoryError(payload) => Self::RepositoryError(payload),
+            erp_finance_posting::Error::Coded(payload) => Self::Coded(payload),
+        }
+    }
+}
+
 impl From<ReadError> for erp_data_import::Error {
     fn from(error: ReadError) -> Self {
         match error {

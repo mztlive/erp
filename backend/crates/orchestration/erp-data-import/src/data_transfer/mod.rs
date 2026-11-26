@@ -10,6 +10,7 @@ mod imports;
 mod invoice_export;
 mod master;
 mod outcome;
+mod payment_export;
 mod portal;
 mod quote_import;
 mod quotes;

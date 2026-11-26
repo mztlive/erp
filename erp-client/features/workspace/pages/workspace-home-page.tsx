@@ -30,6 +30,10 @@ import {
     useWorkspaceHotkeys,
 } from "@/hooks/use-workspace-hotkeys"
 import { deriveWorkItemsFreshness } from "../lib/freshness"
+import {
+    canExportPaymentTasks,
+    paymentExecutionExportQuery,
+} from "../api/payment-export"
 import { usePaymentExport } from "../hooks/use-payment-export"
 import {
     exportWorkspaceInvoiceTasksExcel,
@@ -69,6 +73,7 @@ export function WorkspaceHomeView({
 }) {
     const paymentExport = usePaymentExport()
     const invoiceExport = useScopeExcelExport(exportWorkspaceInvoiceTasksExcel)
+    const paymentExportQuery = paymentExecutionExportQuery(home.queryInput)
     const invoiceExportQuery = invoiceExecutionExportQuery(home.queryInput)
     const [layoutMode, setLayoutMode] = useWorkspaceQueueLayout("table")
     const [activeInspectorId, setActiveInspectorId] = useState<string | null>(
@@ -160,17 +165,7 @@ export function WorkspaceHomeView({
         "approval_instance:read",
     )
     const canListWorkItems = hasPermission(permissions, "work_item:list")
-    const canExportPayments = [
-        "work_item:list",
-        "purchase_payment_request:detail",
-        "purchase_payment_request:pay",
-        "party_bank_account:reveal",
-    ].every((permission) => hasPermission(permissions, permission))
-    const paymentQueue =
-        home.urlState.view === "inbox" &&
-        home.urlState.filters?.item_types?.length === 1 &&
-        home.urlState.filters.item_types[0] ===
-            "task:SUPPLIER_PAYMENT_EXECUTION"
+    const canExportPayments = canExportPaymentTasks(permissions)
     const freshness = home.view
         ? deriveWorkItemsFreshness(home.view.freshness, {
               refreshing: home.refreshing,
@@ -268,29 +263,31 @@ export function WorkspaceHomeView({
                             ) : null}
                         </span>
                     )}
-                    {paymentQueue && canExportPayments && (
-                        <Button
+                    {paymentExportQuery && canExportPayments && (
+                        <LoadingButton
                             id="workspace-payment-export"
                             type="button"
                             variant="ghost"
                             className={listWorkspaceStyles.quietButton}
+                            loading={paymentExport.isPending}
                             disabled={
-                                paymentExport.isPending ||
                                 home.refreshing ||
                                 home.dashboardQuery.isError ||
                                 !home.view?.total
                             }
-                            onClick={() => paymentExport.mutate(home.urlState)}
-                            title="导出当前筛选下的全部待付款记录"
+                            onClick={() =>
+                                paymentExport.mutate(paymentExportQuery)
+                            }
+                            title="导出当前筛选下的全部待执行采购付款任务（含收款账号、留抵及采购明细）"
                         >
                             <DownloadIcon
                                 data-icon="inline-start"
                                 aria-hidden="true"
                             />
                             {paymentExport.isPending
-                                ? "正在导出…"
-                                : "导出 Excel"}
-                        </Button>
+                                ? excelExportText.pending
+                                : excelExportText.action}
+                        </LoadingButton>
                     )}
                     {invoiceExportQuery && canListWorkItems && (
                         <LoadingButton
@@ -307,7 +304,7 @@ export function WorkspaceHomeView({
                             onClick={() =>
                                 invoiceExport.mutate(invoiceExportQuery)
                             }
-                            title="导出当前筛选下的全部开票执行记录"
+                            title="导出当前筛选下的全部开票任务（含开票抬头、税点、双方开票资料及明细）"
                         >
                             <DownloadIcon
                                 data-icon="inline-start"
@@ -352,6 +349,9 @@ export function WorkspaceHomeView({
                 onActiveInspectorIdChange={setActiveInspectorId}
                 selectedIds={selectedIds}
                 onSelectedIdsChange={setSelectedIds}
+                exportingExternal={
+                    paymentExport.isPending || invoiceExport.isPending
+                }
             />
         </ListWorkspacePage>
     )

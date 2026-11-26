@@ -6,7 +6,7 @@ use application_core::AuditActor;
 use async_trait::async_trait;
 use erp_core::AccountKind;
 use erp_identity::{AccessTarget, AuthorizationService};
-use erp_permissions::{Permission, internal, work_item};
+use erp_permissions::{Permission, internal, payable, purchase_payment_request, work_item};
 use erp_supplier_catalog::supplier_portal::SupplierPortalProcess;
 use erp_supplier_catalog::supply_governance::SupplierOfferingProcess;
 use mongodb::Database;
@@ -46,14 +46,27 @@ pub trait TransferReader: Send + Sync {
         actor: &AuditActor,
         executor: &mut dyn Executor,
     ) -> Result<Value>;
-    /// 沿独立的申请详情权限查询与 `work_item_id` 精确绑定的开票申请。
+    /// 沿独立的申请详情权限查询与 `work_item_id` 精确绑定的开票申请及其开票所需资料。
     /// 未找到可读取的详情时返回空，不公开绑定是否存在。
+    /// `reveal` 为 `true` 时执行实际生成所需的敏感字段解密与审计；为 `false` 时仅复验资格与版本指纹。
     async fn linked_invoice_request(
         &self,
         work_item_id: &str,
         receivable_account_id: &str,
+        reveal: bool,
         actor: &AuditActor,
     ) -> Result<Option<Value>>;
+    /// 沿原开票申请详情权限补齐单笔开票申请的开票要素与双方档案。
+    /// `reveal` 为 `true` 时执行受控敏感字段解密与审计；为 `false` 时仅复验资格与版本指纹。
+    async fn invoice_request_enrichment(
+        &self,
+        request_id: &str,
+        reveal: bool,
+        actor: &AuditActor,
+    ) -> Result<Option<Value>>;
+    /// 沿付款任务专用资格读取单笔待执行采购付款的完整付款资料（含收款账号、留抵及我方付款账户）。
+    /// `reveal` 为 `true` 时执行受审计的完整收款账号揭示；为 `false` 时仅复验任务与账户版本。
+    async fn payment_task_detail(&self, task: &Value, reveal: bool, actor: &AuditActor) -> Result<Value>;
     /// 读取原报表的完整 CSV。
     ///
     /// 固定报表类型、条件与认证人。
@@ -205,6 +218,30 @@ impl BusinessTransfers {
         }
         Err(Error::ValidationError("导出超过十万行，请缩小范围".into()))
     }
+
+    pub(super) async fn collect_workbench_tasks(
+        &self,
+        kind: TransferKind,
+        input: &Value,
+        actor: &AuditActor,
+        limit: u64,
+    ) -> Result<(Vec<Value>, Value, u64)> {
+        let selected_ids = parse_work_item_ids(input)?;
+        let (rows, scope) = self.collect_export(kind, input, actor, limit).await?;
+        let queue_total = rows.len() as u64;
+        let Some(selected_ids) = selected_ids else {
+            return Ok((rows, scope, queue_total));
+        };
+        let wanted: HashSet<&str> = selected_ids.iter().map(String::as_str).collect();
+        let filtered: Vec<Value> =
+            rows.into_iter().filter(|row| row["id"].as_str().is_some_and(|id| wanted.contains(id))).collect();
+        if filtered.len() != wanted.len() {
+            return Err(Error::ConflictError(
+                "所选任务中有部分已变化或不在当前可导出范围内，请刷新列表后重新选择".into(),
+            ));
+        }
+        Ok((filtered, scope, queue_total))
+    }
     // 商品池及报价页的附加资格与实际业务读取使用同一快照。
     //
     // kind、query 为固定业务分页，actor 为当前身份。
@@ -251,7 +288,9 @@ impl BusinessTransfers {
                 let actual = last.get(key).filter(|value| !value.is_null());
                 let version_required = matches!(
                     kind,
-                    TransferKind::InvoiceRequestsExcel | TransferKind::WorkbenchInvoiceExecutionExcel
+                    TransferKind::InvoiceRequestsExcel
+                        | TransferKind::WorkbenchInvoiceExecutionExcel
+                        | TransferKind::WorkbenchPaymentExecutionExcel
                 );
                 (version_required || actual.is_some()) && expected != actual
             })
@@ -314,6 +353,49 @@ fn bind_scope(query: &mut Value, response: &Value) -> Result<()> {
     Ok(())
 }
 
+const MAX_SELECTED_WORK_ITEMS: usize = 500;
+
+pub(super) fn parse_work_item_ids(input: &Value) -> Result<Option<Vec<String>>> {
+    let Some(raw) = input.get("work_item_ids").filter(|value| !value.is_null()) else {
+        return Ok(None);
+    };
+    let items = raw.as_array().ok_or_else(|| Error::ValidationError("所选任务清单格式无效".into()))?;
+    if items.is_empty() {
+        return Err(Error::ValidationError("请至少勾选一条待导出任务".into()));
+    }
+    if items.len() > MAX_SELECTED_WORK_ITEMS {
+        return Err(Error::ValidationError(format!("单次勾选导出不得超过 {MAX_SELECTED_WORK_ITEMS} 条任务")));
+    }
+    let mut seen = HashSet::with_capacity(items.len());
+    let mut normalized = Vec::with_capacity(items.len());
+    for item in items {
+        let id = item
+            .as_str()
+            .map(str::trim)
+            .filter(|id| !id.is_empty() && id.len() <= 128 && !id.chars().any(char::is_control))
+            .ok_or_else(|| Error::ValidationError("所选任务编号无效".into()))?;
+        if seen.insert(id.to_owned()) {
+            normalized.push(id.to_owned());
+        }
+    }
+    Ok(Some(normalized))
+}
+
+fn normalize_workbench_input(kind: TransferKind, input: &mut Value) -> Result<()> {
+    reset_workbench_page(input)?;
+    if kind == TransferKind::WorkbenchPaymentExecutionExcel
+        && input.get("scope").and_then(Value::as_str) != Some("mine")
+    {
+        return Err(Error::ValidationError("请在待我处理的采购付款任务队列导出".into()));
+    }
+    if let Some(ids) = parse_work_item_ids(input)? {
+        input["work_item_ids"] = json!(ids);
+    } else if let Some(query) = input.as_object_mut() {
+        query.remove("work_item_ids");
+    }
+    Ok(())
+}
+
 fn reset_workbench_page(input: &mut Value) -> Result<()> {
     // 原页面版本可能包含其他任务类型；导出从独立的队列快照开始。
     let query = input.as_object_mut().ok_or_else(|| Error::ValidationError("任务查询条件格式无效".into()))?;
@@ -364,8 +446,11 @@ impl TransferHandler for BusinessTransfers {
 
     async fn prepare(&self, kind: TransferKind, mut input: Value, actor: &AuditActor) -> Result<Value> {
         self.access(kind, &input, actor).await?;
-        if kind == TransferKind::WorkbenchInvoiceExecutionExcel {
-            reset_workbench_page(&mut input)?;
+        if matches!(
+            kind,
+            TransferKind::WorkbenchInvoiceExecutionExcel | TransferKind::WorkbenchPaymentExecutionExcel
+        ) {
+            normalize_workbench_input(kind, &mut input)?;
         }
         if !kind.is_export() {
             return self.prepare_import(kind, input, actor).await;
@@ -380,6 +465,9 @@ impl TransferHandler for BusinessTransfers {
             if first["empty_reason"] == "no_scope" {
                 return Err(Error::Forbidden("当前无可导出范围".into()));
             }
+            if kind == TransferKind::WorkbenchPaymentExecutionExcel && first["total"].as_u64() == Some(0) {
+                return Err(Error::ValidationError("当前筛选没有可导出的待付款任务".into()));
+            }
             bind_scope(&mut input, &first)?;
         }
         Ok(input)
@@ -393,6 +481,7 @@ impl TransferHandler for BusinessTransfers {
             TransferKind::InvoiceRequestsExcel | TransferKind::WorkbenchInvoiceExecutionExcel => {
                 self.invoice_workbook(kind, input, actor).await
             },
+            TransferKind::WorkbenchPaymentExecutionExcel => self.payment_workbook(input, actor).await,
             kind if !kind.is_export() => self.import(kind, input, actor).await,
             _ => self.csv(kind, input, actor).await,
         }
@@ -414,7 +503,10 @@ impl TransferHandler for BusinessTransfers {
                 self.workbook_authorization(kind, input, actor).await?
             },
             TransferKind::InvoiceRequestsExcel | TransferKind::WorkbenchInvoiceExecutionExcel => {
-                self.invoice_export_source(kind, input, actor).await?.authorization()?
+                self.invoice_export_source(kind, input, actor, false).await?.authorization()?
+            },
+            TransferKind::WorkbenchPaymentExecutionExcel => {
+                self.payment_export_source(input, actor, false).await?.authorization()?
             },
             _ => self.csv(kind, input, actor).await?.authorization,
         };
@@ -438,6 +530,19 @@ async fn function_access(
     if kind == TransferKind::WorkbenchInvoiceExecutionExcel {
         let access = authorization.query(actor, &work_item::LIST, executor).await?;
         authorization.validate(&access, executor).await?;
+        return Ok(());
+    }
+    if kind == TransferKind::WorkbenchPaymentExecutionExcel {
+        let access = authorization.query(actor, &work_item::LIST, executor).await?;
+        authorization.validate(&access, executor).await?;
+        authorization
+            .require(actor, &payable::PAYMENT_RECIPIENT_REVEAL, AccessTarget::Operation, executor)
+            .await?;
+        for permission in [&work_item::DETAIL, &purchase_payment_request::PAYMENTS_PAY] {
+            if !authorization.has_permission(actor, permission, executor).await? {
+                return Err(Error::Forbidden("当前账号无权批量导出待执行采购付款".into()));
+            }
+        }
         return Ok(());
     }
     let permission = transfer_permission(kind, input)?;
@@ -500,6 +605,9 @@ fn transfer_permission(kind: TransferKind, input: &Value) -> Result<Permission> 
         InvoiceRequests | InvoiceRequestsExcel => internal::DATA_TRANSFER_INVOICE_REQUESTS,
         WorkbenchInvoiceExecutionExcel => {
             return Err(Error::ValidationError("工作台导出使用待办列表权限".into()));
+        },
+        WorkbenchPaymentExecutionExcel => {
+            return Err(Error::ValidationError("工作台付款导出使用付款任务权限".into()));
         },
         ProfitLoss => internal::DATA_TRANSFER_PROFIT_LOSS,
         CustomerQualityCurrent | CustomerQualityHistory => internal::DATA_TRANSFER_CUSTOMER_QUALITY,
@@ -575,8 +683,27 @@ mod tests {
             Ok(json!({"items":[],"total":0}))
         }
 
-        async fn linked_invoice_request(&self, _: &str, _: &str, _: &AuditActor) -> Result<Option<Value>> {
+        async fn linked_invoice_request(
+            &self,
+            _: &str,
+            _: &str,
+            _: bool,
+            _: &AuditActor,
+        ) -> Result<Option<Value>> {
             panic!("此查询不读取开票申请")
+        }
+
+        async fn invoice_request_enrichment(
+            &self,
+            _: &str,
+            _: bool,
+            _: &AuditActor,
+        ) -> Result<Option<Value>> {
+            panic!("此查询不读取开票补充资料")
+        }
+
+        async fn payment_task_detail(&self, _: &Value, _: bool, _: &AuditActor) -> Result<Value> {
+            panic!("此查询不读取付款任务详情")
         }
 
         async fn report(&self, _: TransferKind, _: &Value, _: &AuditActor) -> Result<Value> {
@@ -677,6 +804,36 @@ mod tests {
         );
         assert_eq!(serde_json::to_value(TransferKind::InvoiceRequests).unwrap(), "invoice_requests");
         assert!(!TransferKind::WorkbenchInvoiceExecutionExcel.allows_shared_result());
+        assert!(!TransferKind::WorkbenchPaymentExecutionExcel.allows_shared_result());
+        assert!(TransferKind::WorkbenchPaymentExecutionExcel.is_export());
+    }
+
+    #[test]
+    fn workbench_selection_ids_are_normalized_deduplicated_and_bounded() {
+        assert_eq!(parse_work_item_ids(&json!({})).unwrap(), None);
+        assert_eq!(parse_work_item_ids(&json!({"work_item_ids": null})).unwrap(), None);
+        assert_eq!(
+            parse_work_item_ids(&json!({"work_item_ids": [" wi-1 ", "wi-2", "wi-1"]})).unwrap(),
+            Some(vec!["wi-1".into(), "wi-2".into()])
+        );
+        for invalid in [
+            json!({"work_item_ids": []}),
+            json!({"work_item_ids": "wi-1"}),
+            json!({"work_item_ids": [""]}),
+            json!({"work_item_ids": ["bad\nid"]}),
+            json!({"work_item_ids": (0..501).map(|i| format!("wi-{i}")).collect::<Vec<_>>()}),
+        ] {
+            assert!(parse_work_item_ids(&invalid).is_err());
+        }
+
+        let mut payment = json!({"scope": "history", "work_item_ids": ["wi-1"]});
+        assert!(
+            normalize_workbench_input(TransferKind::WorkbenchPaymentExecutionExcel, &mut payment).is_err()
+        );
+        let mut payment_mine =
+            json!({"scope": "mine", "work_item_ids": [" wi-1 ", "wi-1"], "scope_version": "old"});
+        normalize_workbench_input(TransferKind::WorkbenchPaymentExecutionExcel, &mut payment_mine).unwrap();
+        assert_eq!(payment_mine, json!({"scope": "mine", "work_item_ids": ["wi-1"]}));
     }
 
     #[test]

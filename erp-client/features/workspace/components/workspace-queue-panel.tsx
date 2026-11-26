@@ -2,7 +2,12 @@
 
 import { useCallback, useMemo, useState } from "react"
 import Link from "next/link"
-import { ArrowRightLeftIcon, CircleOffIcon, MailIcon } from "lucide-react"
+import {
+    ArrowRightLeftIcon,
+    CircleOffIcon,
+    DownloadIcon,
+    MailIcon,
+} from "lucide-react"
 
 import {
     BusinessEmptyState,
@@ -23,10 +28,22 @@ import {
     type WorkspaceQueueLayoutMode,
 } from "@/components/business/workspace-split-queue"
 import { Button } from "@/components/ui/button"
+import { LoadingButton } from "@/components/ui/loading-button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { StatusBadge } from "@/components/ui/status-badge"
 import { hasPermission } from "@/lib/permissions"
+import { excelExportText } from "@/lib/ui-text"
+import { useScopeExcelExport } from "@/lib/use-scope-list-export"
 import { workspaceHost } from "@/lib/workspace-tabs"
+import {
+    canExportPaymentTasks,
+    selectedPaymentExecutionExportQuery,
+} from "../api/payment-export"
+import { usePaymentExport } from "../hooks/use-payment-export"
+import {
+    exportWorkspaceInvoiceTasksExcel,
+    selectedInvoiceExecutionExportQuery,
+} from "../lib/workspace-invoice"
 import { workspaceQueueSubjects } from "../hooks/queries"
 import type { useWorkspaceHome } from "../hooks/use-workspace-home"
 import { useWorkspaceListMaterials } from "../hooks/use-workspace-list-materials"
@@ -53,6 +70,7 @@ export function WorkspaceQueuePanel({
     onActiveInspectorIdChange,
     selectedIds,
     onSelectedIdsChange,
+    exportingExternal = false,
 }: {
     home: ReturnType<typeof useWorkspaceHome>
     onSelectTask: (item: WorkspaceWorkItem) => void
@@ -61,6 +79,7 @@ export function WorkspaceQueuePanel({
     onActiveInspectorIdChange?: (next: string | null) => void
     selectedIds?: string[]
     onSelectedIdsChange?: (next: string[]) => void
+    exportingExternal?: boolean
 }) {
     const { view, accountProfileQuery, dashboardQuery, refresh } = home
     if (accountProfileQuery.isError || (dashboardQuery.isError && !view))
@@ -130,6 +149,7 @@ export function WorkspaceQueuePanel({
             onControlledInspectorIdChange={onActiveInspectorIdChange}
             controlledSelectedIds={selectedIds}
             onControlledSelectedIdsChange={onSelectedIdsChange}
+            exportingExternal={exportingExternal}
         />
     )
 }
@@ -149,6 +169,7 @@ function WorkspaceQueueContent({
     onControlledInspectorIdChange,
     controlledSelectedIds,
     onControlledSelectedIdsChange,
+    exportingExternal = false,
 }: {
     home: ReturnType<typeof useWorkspaceHome>
     view: TodayWorkspaceView
@@ -158,6 +179,7 @@ function WorkspaceQueueContent({
     onControlledInspectorIdChange?: (next: string | null) => void
     controlledSelectedIds?: string[]
     onControlledSelectedIdsChange?: (next: string[]) => void
+    exportingExternal?: boolean
 }) {
     const {
         dashboardQuery,
@@ -239,34 +261,72 @@ function WorkspaceQueueContent({
         "reassign" | "close" | null
     >(null)
 
+    const paymentExport = usePaymentExport()
+    const invoiceExport = useScopeExcelExport(exportWorkspaceInvoiceTasksExcel)
+    const permissions = home.accountProfileQuery.data?.permissions
+    const canListWorkItems = hasPermission(permissions, "work_item:list")
+    const canExportPayments = canExportPaymentTasks(permissions)
+
     const scrollKey = buildWorkspaceSearchParams(urlState)
 
-    const allowBatch = !started && !history
+    const allowResponsibilityBatch = !started && !history
+    const canExportInvoiceItem = useCallback(
+        (item: WorkspaceWorkItem) =>
+            !started &&
+            canListWorkItems &&
+            item.workItemType === "SALES_INVOICE_EXECUTION",
+        [canListWorkItems, started],
+    )
+    const canExportPaymentItem = useCallback(
+        (item: WorkspaceWorkItem) =>
+            urlState.view === "inbox" &&
+            canExportPayments &&
+            item.status === "OPEN" &&
+            item.workItemType === "SUPPLIER_PAYMENT_EXECUTION",
+        [canExportPayments, urlState.view],
+    )
+    const canSelectTask = useCallback(
+        (item: WorkspaceWorkItem) =>
+            (allowResponsibilityBatch && canBatchOperateTask(item)) ||
+            canExportInvoiceItem(item) ||
+            canExportPaymentItem(item),
+        [allowResponsibilityBatch, canExportInvoiceItem, canExportPaymentItem],
+    )
+
     const operableItems = useMemo(
-        () => (allowBatch ? view.items.filter(canBatchOperateTask) : []),
-        [allowBatch, view.items],
+        () => view.items.filter(canSelectTask),
+        [canSelectTask, view.items],
     )
     const anyReassignable = useMemo(
         () =>
-            allowBatch &&
+            allowResponsibilityBatch &&
             view.items.some(
                 (item) =>
                     item.status === "OPEN" &&
                     item.allowedActions.includes("REASSIGN"),
             ),
-        [allowBatch, view.items],
+        [allowResponsibilityBatch, view.items],
     )
     const anyClosable = useMemo(
         () =>
-            allowBatch &&
+            allowResponsibilityBatch &&
             view.items.some(
                 (item) =>
                     item.status === "OPEN" &&
                     item.allowedActions.includes("CLOSE"),
             ),
-        [allowBatch, view.items],
+        [allowResponsibilityBatch, view.items],
     )
-    const enableBatchSelection = anyReassignable || anyClosable
+    const anyExportableInvoice = useMemo(
+        () => view.items.some(canExportInvoiceItem),
+        [canExportInvoiceItem, view.items],
+    )
+    const anyExportablePayment = useMemo(
+        () => view.items.some(canExportPaymentItem),
+        [canExportPaymentItem, view.items],
+    )
+    const anyExportable = anyExportableInvoice || anyExportablePayment
+    const enableBatchSelection = anyReassignable || anyClosable || anyExportable
 
     const visibleSelectedIds = useMemo(() => {
         if (!enableBatchSelection || rawSelectedIds.length === 0) return []
@@ -281,6 +341,7 @@ function WorkspaceQueueContent({
     }, [materialItems, visibleSelectedIds])
 
     const allSelectedCanReassign =
+        allowResponsibilityBatch &&
         visibleSelectedItems.length > 0 &&
         visibleSelectedItems.every(
             (item) =>
@@ -288,11 +349,49 @@ function WorkspaceQueueContent({
                 item.allowedActions.includes("REASSIGN"),
         )
     const allSelectedCanClose =
+        allowResponsibilityBatch &&
         visibleSelectedItems.length > 0 &&
         visibleSelectedItems.every(
             (item) =>
                 item.status === "OPEN" && item.allowedActions.includes("CLOSE"),
         )
+    const allSelectedExportInvoice =
+        visibleSelectedItems.length > 0 &&
+        visibleSelectedItems.every(canExportInvoiceItem)
+    const allSelectedExportPayment =
+        visibleSelectedItems.length > 0 &&
+        visibleSelectedItems.every(canExportPaymentItem)
+    const selectedExportKind = allSelectedExportInvoice
+        ? "invoice"
+        : allSelectedExportPayment
+          ? "payment"
+          : null
+    const batchExportPending =
+        exportingExternal || invoiceExport.isPending || paymentExport.isPending
+
+    const handleBatchExport = useCallback(() => {
+        if (selectedExportKind === "invoice") {
+            const query = selectedInvoiceExecutionExportQuery(
+                home.queryInput,
+                visibleSelectedIds,
+            )
+            if (query) invoiceExport.mutate(query)
+            return
+        }
+        if (selectedExportKind === "payment") {
+            const query = selectedPaymentExecutionExportQuery(
+                home.queryInput,
+                visibleSelectedIds,
+            )
+            if (query) paymentExport.mutate(query)
+        }
+    }, [
+        home.queryInput,
+        invoiceExport,
+        paymentExport,
+        selectedExportKind,
+        visibleSelectedIds,
+    ])
 
     const responsibilityTargets = useMemo<WorkItemResponsibilityTarget[]>(
         () =>
@@ -360,6 +459,9 @@ function WorkspaceQueueContent({
     const selectionSummaryExtra = useMemo(() => {
         if (visibleSelectedItems.length === 0) return undefined
         const hints: string[] = []
+        if (anyExportable && !selectedExportKind) {
+            hints.push("批量导出请仅勾选同类型开票或付款任务")
+        }
         if (anyReassignable && !allSelectedCanReassign) {
             hints.push("含不可转交项")
         }
@@ -371,7 +473,9 @@ function WorkspaceQueueContent({
         allSelectedCanClose,
         allSelectedCanReassign,
         anyClosable,
+        anyExportable,
         anyReassignable,
+        selectedExportKind,
         visibleSelectedItems.length,
     ])
 
@@ -393,6 +497,50 @@ function WorkspaceQueueContent({
             onClear={() => setRawSelectedIds([])}
             actions={(display) => (
                 <>
+                    {anyExportable ? (
+                        <LoadingButton
+                            id="workspace-task-batch-export"
+                            type="button"
+                            size="sm"
+                            variant={
+                                anyReassignable || anyClosable
+                                    ? "outline"
+                                    : "default"
+                            }
+                            loading={batchExportPending}
+                            disabled={
+                                !display.selectedCount ||
+                                !selectedExportKind ||
+                                refreshing ||
+                                dashboardQuery.isError
+                            }
+                            title={
+                                !selectedExportKind &&
+                                visibleSelectedIds.length > 0
+                                    ? "请仅勾选同类型的可导出开票或付款任务"
+                                    : selectedExportKind === "payment"
+                                      ? "导出所选待付款任务（含收款账号、留抵及采购明细）"
+                                      : "导出所选开票任务（含开票抬头、税点、双方开票资料及明细）"
+                            }
+                            onClick={handleBatchExport}
+                        >
+                            <DownloadIcon
+                                data-icon="inline-start"
+                                aria-hidden="true"
+                            />
+                            {batchExportPending
+                                ? excelExportText.pending
+                                : selectedExportKind === "payment"
+                                  ? display.selectedCount > 1
+                                      ? "批量导出付款 Excel"
+                                      : "导出付款 Excel"
+                                  : selectedExportKind === "invoice"
+                                    ? display.selectedCount > 1
+                                        ? "批量导出开票 Excel"
+                                        : "导出开票 Excel"
+                                    : "批量导出 Excel"}
+                        </LoadingButton>
+                    ) : null}
                     {anyReassignable ? (
                         <Button
                             id="workspace-task-batch-reassign"
@@ -585,6 +733,7 @@ function WorkspaceQueueContent({
                                 hasActiveFilters={hasActiveFilter}
                                 onClearFilters={clearFilters}
                                 enableBatchSelection={enableBatchSelection}
+                                canSelectTask={canSelectTask}
                                 selectedIds={visibleSelectedIds}
                                 onSelectedIdsChange={setRawSelectedIds}
                             />
@@ -625,6 +774,7 @@ function WorkspaceQueueContent({
                                 hasActiveFilters={hasActiveFilter}
                                 onClearFilters={clearFilters}
                                 enableBatchSelection={enableBatchSelection}
+                                canSelectTask={canSelectTask}
                                 selectedIds={visibleSelectedIds}
                                 onSelectedIdsChange={setRawSelectedIds}
                             />

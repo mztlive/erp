@@ -139,8 +139,10 @@ export type WorkspaceTaskListProps = Readonly<{
     noScope: boolean
     hasActiveFilters: boolean
     onClearFilters: () => void
-    /** 启用多选复选框（仅待我处理 / 范围内待办且存在可转交或可关闭项时开启）。 */
+    /** 启用多选复选框（存在可转交、可关闭或可批量导出的任务时开启）。 */
     enableBatchSelection?: boolean
+    /** 自定义行级勾选判定；缺省仅允许开放且可转交/可关闭任务。 */
+    canSelectTask?: (item: WorkspaceWorkItem) => boolean
     selectedIds?: readonly string[]
     onSelectedIdsChange?: (ids: string[]) => void
 }>
@@ -170,6 +172,7 @@ export function WorkspaceTaskList({
     hasActiveFilters,
     onClearFilters,
     enableBatchSelection = false,
+    canSelectTask = canBatchOperateTask,
     selectedIds = [],
     onSelectedIdsChange,
 }: WorkspaceTaskListProps) {
@@ -254,7 +257,7 @@ export function WorkspaceTaskList({
                 scrollable
                 enableRowSelection={
                     enableBatchSelection
-                        ? (row) => canBatchOperateTask(row.original.item)
+                        ? (row) => canSelectTask(row.original.item)
                         : false
                 }
                 rowSelection={enableBatchSelection ? rowSelection : undefined}
@@ -388,6 +391,7 @@ export function WorkspaceTaskSplitList({
     hasActiveFilters,
     onClearFilters,
     enableBatchSelection = false,
+    canSelectTask = canBatchOperateTask,
     selectedIds = [],
     onSelectedIdsChange,
 }: Omit<WorkspaceTaskListProps, "selectedTypes">) {
@@ -415,7 +419,7 @@ export function WorkspaceTaskSplitList({
                 onSelect={(row) => (onInspect ?? onSelect)(row.item)}
                 onOpenFullPage={(row) => onSelect(row.item)}
                 enableSelection={enableBatchSelection}
-                canSelectItem={(row) => canBatchOperateTask(row.item)}
+                canSelectItem={(row) => canSelectTask(row.item)}
                 selectedIds={selectedIds}
                 onSelectedIdsChange={onSelectedIdsChange}
                 loading={loading}
