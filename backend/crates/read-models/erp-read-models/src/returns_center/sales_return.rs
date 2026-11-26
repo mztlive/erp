@@ -83,17 +83,38 @@ impl ReturnsReadService {
             .await?;
         params.validate()?;
         let filter = build_sales_return_filter(params)?;
-        let (rows, total, sales_ctx, purchase_scope) =
-            self.query_scoped_list_rows(&filter, actor, executor).await?;
+        let has_sales = self
+            .authorization
+            .has_permission(actor, &sales_order_permissions::LIST, executor)
+            .await?;
+        let has_purchase = self
+            .authorization
+            .has_permission(actor, &purchase_order_permissions::LIST, executor)
+            .await?;
+        let warehouse_duty = self.has_warehouse_return_duty(actor, executor).await?;
+
+        if has_sales && has_purchase {
+            let page = self.query_dual_scoped_list_rows(&filter, warehouse_duty, actor, executor).await?;
+            let mut views = self.assemble_row_views(page.items, executor).await?;
+            enrich_sales_return_case_views(&self.db, &mut views, executor).await?;
+            return Ok(PageView { items: views, total: page.total, page: filter.page, page_size: filter.page_size });
+        }
+
+        let (rows, total, sales_ctx, purchase_scope) = self
+            .query_single_scoped_list_rows(&filter, has_sales, has_purchase, warehouse_duty, actor, executor)
+            .await?;
         let mut views = self.assemble_row_views(rows, executor).await?;
         enrich_sales_return_case_views(&self.db, &mut views, executor).await?;
         validate_return_read_scopes(sales_ctx.as_ref(), purchase_scope.as_ref(), executor).await?;
         Ok(PageView { items: views, total, page: filter.page, page_size: filter.page_size })
     }
 
-    async fn query_scoped_list_rows(
+    async fn query_single_scoped_list_rows(
         &self,
         filter: &SalesReturnCaseFilter,
+        has_sales: bool,
+        has_purchase: bool,
+        warehouse_duty: bool,
         actor: &AuditActor,
         executor: &mut dyn Executor,
     ) -> Result<(
@@ -102,21 +123,13 @@ impl ReturnsReadService {
         Option<crate::sales_center::access::SalesReadContext>,
         Option<PurchaseReadScope>,
     )> {
-        let sales_resolved = if self
-            .authorization
-            .has_permission(actor, &sales_order_permissions::LIST, executor)
-            .await?
-        {
+        let sales_resolved = if has_sales {
             let access = SalesAccess::new(self.db.clone(), self.authorization.clone());
             Some(access.resolve(actor, &sales_order_permissions::LIST, executor).await?)
         } else {
             None
         };
-        let purchase_scope = if self
-            .authorization
-            .has_permission(actor, &purchase_order_permissions::LIST, executor)
-            .await?
-        {
+        let purchase_scope = if has_purchase {
             let (_, scope) = self
                 .purchase_access()
                 .resolve(actor, &purchase_order_permissions::LIST, executor)
@@ -125,7 +138,6 @@ impl ReturnsReadService {
         } else {
             None
         };
-        let warehouse_duty = self.has_warehouse_return_duty(actor, executor).await?;
         let page = repo::search_authorized(
             &self.db,
             filter,
@@ -136,6 +148,44 @@ impl ReturnsReadService {
         )
         .await?;
         Ok((page.items, page.total, sales_resolved.map(|(ctx, _)| ctx), purchase_scope))
+    }
+
+    // 同一快照事务中分两阶段解析销售与采购范围，避免两次 `AuthorizationService::query` 推进读取阶段后使前序凭证失效。
+    async fn query_dual_scoped_list_rows(
+        &self,
+        filter: &SalesReturnCaseFilter,
+        warehouse_duty: bool,
+        actor: &AuditActor,
+        executor: &mut dyn Executor,
+    ) -> Result<persistence_core::PageResult<SalesReturnCaseRow>> {
+        let mut union_ids: HashSet<String> = HashSet::new();
+        {
+            let access = SalesAccess::new(self.db.clone(), self.authorization.clone());
+            let (sales_ctx, sales_scope) =
+                access.resolve(actor, &sales_order_permissions::LIST, executor).await?;
+            let ids = repo::authorized_ids(&self.db, filter, Some(&sales_scope), None, false, executor).await?;
+            sales_ctx.validate(executor).await?;
+            union_ids.extend(ids);
+        }
+        {
+            let (_, purchase_scope) = self
+                .purchase_access()
+                .resolve(actor, &purchase_order_permissions::LIST, executor)
+                .await?;
+            let ids = repo::authorized_ids(
+                &self.db,
+                filter,
+                None,
+                Some(&purchase_scope),
+                warehouse_duty,
+                executor,
+            )
+            .await?;
+            purchase_scope.validate(executor).await?;
+            union_ids.extend(ids);
+        }
+        let ids: Vec<String> = union_ids.into_iter().collect();
+        repo::search_by_ids(&self.db, &ids, filter, executor).await
     }
 
     async fn assemble_row_views(
@@ -173,7 +223,7 @@ impl ReturnsReadService {
                 executor,
             )
             .await?;
-        let (sales_ctx, purchase_scope) = self.authorize_detail_scope(id, actor, executor).await?;
+        self.authorize_detail_scope(id, actor, executor).await?;
         let case = self
             .db
             .sales_return_cases()
@@ -187,53 +237,61 @@ impl ReturnsReadService {
             .await?;
         let mut views = vec![sales_return_entity_view(case, lines)];
         enrich_sales_return_case_views(&self.db, &mut views, executor).await?;
-        validate_return_read_scopes(sales_ctx.as_ref(), purchase_scope.as_ref(), executor).await?;
         Ok(views.pop().expect("单条详情视图必存在"))
     }
 
+    // 在同一快照事务内按独立读取阶段依次核验销售范围、采购范围与仓储职责，避免多凭证互相覆盖读取阶段。
     async fn authorize_detail_scope(
         &self,
         id: &str,
         actor: &AuditActor,
         executor: &mut dyn Executor,
-    ) -> Result<(Option<crate::sales_center::access::SalesReadContext>, Option<PurchaseReadScope>)> {
-        let sales_resolved = if self
+    ) -> Result<()> {
+        let has_sales = self
             .authorization
             .has_permission(actor, &sales_order_permissions::DETAIL, executor)
-            .await?
-        {
-            let access = SalesAccess::new(self.db.clone(), self.authorization.clone());
-            Some(access.resolve(actor, &sales_order_permissions::DETAIL, executor).await?)
-        } else {
-            None
-        };
-        let purchase_scope = if self
+            .await?;
+        let has_purchase = self
             .authorization
             .has_permission(actor, &purchase_order_permissions::DETAIL, executor)
-            .await?
-        {
-            let (_, scope) = self
+            .await?;
+        let warehouse_duty = self.has_warehouse_return_duty(actor, executor).await?;
+
+        if has_sales {
+            let access = SalesAccess::new(self.db.clone(), self.authorization.clone());
+            let (sales_ctx, sales_scope) =
+                access.resolve(actor, &sales_order_permissions::DETAIL, executor).await?;
+            let visible =
+                repo::exists_authorized(&self.db, id, Some(&sales_scope), None, false, executor).await?;
+            sales_ctx.validate(executor).await?;
+            if visible {
+                return Ok(());
+            }
+        }
+        if has_purchase {
+            let (_, purchase_scope) = self
                 .purchase_access()
                 .resolve(actor, &purchase_order_permissions::DETAIL, executor)
                 .await?;
-            Some(scope)
-        } else {
-            None
-        };
-        let warehouse_duty = self.has_warehouse_return_duty(actor, executor).await?;
-        let visible = repo::exists_authorized(
-            &self.db,
-            id,
-            sales_resolved.as_ref().map(|(_, s)| s),
-            purchase_scope.as_ref(),
-            warehouse_duty,
-            executor,
-        )
-        .await?;
-        if !visible {
-            return Err(Error::NotFound("销售退货处理单不存在或无权查看".into()));
+            let visible = repo::exists_authorized(
+                &self.db,
+                id,
+                None,
+                Some(&purchase_scope),
+                warehouse_duty,
+                executor,
+            )
+            .await?;
+            purchase_scope.validate(executor).await?;
+            if visible {
+                return Ok(());
+            }
+        } else if warehouse_duty
+            && repo::exists_authorized(&self.db, id, None, None, true, executor).await?
+        {
+            return Ok(());
         }
-        Ok((sales_resolved.map(|(ctx, _)| ctx), purchase_scope))
+        Err(Error::NotFound("销售退货处理单不存在或无权查看".into()))
     }
 
     async fn has_warehouse_return_duty(

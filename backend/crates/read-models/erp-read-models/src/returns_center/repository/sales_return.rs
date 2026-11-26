@@ -16,11 +16,11 @@ use crate::{Error, Result};
 
 #[derive(Deserialize)]
 struct CaseIdentity {
-    #[allow(dead_code)]
     id: String,
 }
 
 /// 按来源销售单范围、来源采购单范围与仓储退换货职责的并集分页查询销售退货/异常处理单。
+/// 调用方须确保单次调用仅携带一个活跃编译凭证（`sales_scope` 与 `purchase_scope` 不可在同一读取阶段同时传入）。
 pub(in crate::returns_center) async fn search_authorized(
     db: &Database,
     filter: &SalesReturnCaseFilter,
@@ -38,6 +38,55 @@ pub(in crate::returns_center) async fn search_authorized(
     let total = aggregate::count(&collection, doc! {}, prefix, executor).await?;
     ensure_scopes_current(sales_scope, purchase_scope, executor)?;
     Ok(PageResult { items, total: i64::try_from(total).unwrap_or(i64::MAX) })
+}
+
+/// 收集当前单一读取阶段内满足业务筛选且在授权范围内的销售退货处理单 ID 列表，
+/// 供同时持有销售与采购范围的调用方在同一快照事务中分阶段求并集。
+pub(in crate::returns_center) async fn authorized_ids(
+    db: &Database,
+    filter: &SalesReturnCaseFilter,
+    sales_scope: Option<&SalesReadScope>,
+    purchase_scope: Option<&PurchaseReadScope>,
+    warehouse_duty: bool,
+    executor: &mut dyn Executor,
+) -> Result<Vec<String>> {
+    ensure_scopes_current(sales_scope, purchase_scope, executor)?;
+    let Some(mut pipeline) =
+        build_authorized_prefix(filter.to_doc(), sales_scope, purchase_scope, warehouse_duty)
+    else {
+        return Ok(Vec::new());
+    };
+    pipeline.push(doc! { "$project": { "_id": 0, "id": 1 } });
+    let rows = aggregate::rows::<CaseIdentity>(
+        &db.collection::<CaseIdentity>(Database::SALES_RETURN_CASES),
+        pipeline,
+        executor,
+    )
+    .await?;
+    ensure_scopes_current(sales_scope, purchase_scope, executor)?;
+    Ok(rows.into_iter().map(|row| row.id).collect())
+}
+
+/// 按已分阶段校验并去重后的授权 ID 集合执行排序与分页投影。
+pub(in crate::returns_center) async fn search_by_ids(
+    db: &Database,
+    ids: &[String],
+    filter: &SalesReturnCaseFilter,
+    executor: &mut dyn Executor,
+) -> Result<PageResult<SalesReturnCaseRow>> {
+    if ids.is_empty() {
+        return Ok(PageResult { items: Vec::new(), total: 0 });
+    }
+    let total = i64::try_from(ids.len()).unwrap_or(i64::MAX);
+    let prefix = vec![doc! {
+        "$match": {
+            "id": { "$in": ids },
+            "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
+        }
+    }];
+    let collection = db.collection::<SalesReturnCaseRow>(Database::SALES_RETURN_CASES);
+    let items = aggregate::rows(&collection, page_pipeline(prefix, filter)?, executor).await?;
+    Ok(PageResult { items, total })
 }
 
 /// 核验指定销售退货/异常处理单是否在调用方来源销售单范围、来源采购单范围或仓储职责范围内。
