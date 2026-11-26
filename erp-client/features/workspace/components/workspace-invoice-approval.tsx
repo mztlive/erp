@@ -7,7 +7,13 @@ import {
     type ReactNode,
     type RefObject,
 } from "react"
-import { FileTextIcon, PaperclipIcon, RefreshCwIcon } from "lucide-react"
+import {
+    Columns2Icon,
+    CopyIcon,
+    FileCheck2Icon,
+    FileTextIcon,
+    MessageSquareTextIcon,
+} from "lucide-react"
 
 import {
     BusinessFailureState,
@@ -24,41 +30,53 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
+import { StatusBadge, type StatusTone } from "@/components/ui/status-badge"
+import { toast } from "@/components/ui/toast"
 import { ApprovalMaterialFiles } from "@/features/approval-workflow/components/approval-material-files"
-import { displayUnixSeconds } from "@/features/approval-workflow/display"
 import { useApprovalMaterials } from "@/features/approval-workflow/hooks/use-approval-materials"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { displayName } from "@/lib/display-name"
 import { cn } from "@/lib/utils"
-import type { InvoiceApprovalReview } from "../api/invoice-review"
 import { useInvoiceApprovalReview } from "../hooks/use-invoice-review"
 import type { WorkspaceWorkItem } from "../types"
 import type { WorkspacePaperTarget } from "./workspace-document-paper-dialog"
-import {
-    InvoiceHistoryEvidence,
-    InvoiceReceiptEvidence,
-    InvoiceRequestEvidence,
-    InvoiceSourceEvidence,
-} from "./workspace-invoice-approval-evidence"
+import { InvoiceRequestEvidence } from "./workspace-invoice-approval-evidence"
 import { InvoiceApprovalKpis } from "./workspace-invoice-approval-kpis"
 import {
     invoiceApprovalResubmission,
     invoiceApprovalRisks,
     invoiceApprovalSubmission,
     invoiceSourceNumber,
+    normalizeInvoiceMoneyLabel,
+    resolveInvoiceSalesRevision,
+    summarizeInvoiceApprovalFinance,
 } from "./workspace-invoice-approval-model"
+import {
+    InvoiceFinanceRail,
+    InvoiceSalesBasisRail,
+    type InvoiceRailFocusRequest,
+} from "./workspace-invoice-approval-rails"
 
 export { buildInvoiceDynamicRejectPhrases } from "./workspace-invoice-approval-model"
 
-type EvidenceTabId = "source-sales" | "receipts" | "invoices"
-type RiskTarget = "source-warnings" | "quota-evidence" | "materials"
+export type InvoiceApprovalRiskTarget =
+    | "source-warnings"
+    | "quota-evidence"
+    | "materials"
 
 export interface WorkspaceInvoiceApprovalHandle {
-    locateRisk: (target: RiskTarget) => void
+    locateRisk: (target: InvoiceApprovalRiskTarget) => void
     refresh: () => void
 }
 
 const pulseDuration = 2200
+
+function salesStatusTone(status?: string): StatusTone {
+    const normalized = status?.trim()
+    if (normalized === "已生效") return "success"
+    if (normalized === "已作废" || normalized === "已取消") return "void"
+    return "neutral"
+}
 
 export function WorkspaceInvoiceApproval({
     instanceId,
@@ -69,6 +87,9 @@ export function WorkspaceInvoiceApproval({
     hideEmbeddedMaterials = false,
     hideTopBanners = false,
     onOpenMaterials,
+    onOpenSalesBasis,
+    onOpenFinanceRail,
+    onLocateRisk,
     approvalHandleRef,
 }: {
     instanceId: string
@@ -79,66 +100,76 @@ export function WorkspaceInvoiceApproval({
     hideEmbeddedMaterials?: boolean
     hideTopBanners?: boolean
     onOpenMaterials?: () => void
+    onOpenSalesBasis?: () => void
+    onOpenFinanceRail?: () => void
+    onLocateRisk?: (target: InvoiceApprovalRiskTarget) => void
     approvalHandleRef?: RefObject<WorkspaceInvoiceApprovalHandle | null>
 }) {
     const review = useInvoiceApprovalReview(instanceId)
     const materials = useApprovalMaterials(instanceId, true, item)
     const prefix = `workspace-invoice-approval-${toAutomationIdSegment(instanceId)}`
-    const [activeTab, setActiveTab] = useState<EvidenceTabId>("source-sales")
-    const [jump, setJump] = useState<{
-        target: RiskTarget
-        sequence: number
-    } | null>(null)
+    const [inlineFocus, setInlineFocus] =
+        useState<InvoiceRailFocusRequest | null>(null)
+    const [materialsPulse, setMaterialsPulse] = useState<number>()
 
     useEffect(() => {
-        if (!jump) return
+        if (materialsPulse == null) return
         const reducedMotion = window.matchMedia?.(
             "(prefers-reduced-motion: reduce)",
         ).matches
         const frame = window.requestAnimationFrame(() => {
-            const target = document.getElementById(`${prefix}-${jump.target}`)
+            const target = document.getElementById(`${prefix}-materials`)
             target?.focus({ preventScroll: true })
             target?.scrollIntoView({
                 behavior: reducedMotion ? "instant" : "smooth",
                 block: "center",
             })
         })
-        const timer = window.setTimeout(() => setJump(null), pulseDuration)
+        const timer = window.setTimeout(
+            () => setMaterialsPulse(undefined),
+            pulseDuration,
+        )
         return () => {
             window.cancelAnimationFrame(frame)
             window.clearTimeout(timer)
         }
-    }, [jump, prefix])
+    }, [materialsPulse, prefix])
 
-    const locateRisk = (target: RiskTarget) => {
-        if (target === "quota-evidence") {
-            setActiveTab("invoices")
-        } else if (target === "source-warnings") {
-            setActiveTab("source-sales")
+    const locateRisk = (target: InvoiceApprovalRiskTarget) => {
+        if (onLocateRisk) {
+            onLocateRisk(target)
+            return
         }
-        setJump((previous) => ({
+        if (target === "materials") {
+            if (onOpenMaterials) {
+                onOpenMaterials()
+                return
+            }
+            setMaterialsPulse((prev) => (prev ?? 0) + 1)
+            return
+        }
+        setInlineFocus((prev) => ({
             target,
-            sequence: (previous?.sequence ?? 0) + 1,
+            seq: (prev?.seq ?? 0) + 1,
         }))
     }
+
     const submission = invoiceApprovalSubmission(
         materials.data,
         item,
         review.data,
     )
     const resubmission = invoiceApprovalResubmission(materials.data, item)
-    const { shortage, quotaWarnings, sourceWarnings } = invoiceApprovalRisks(
-        review.data,
-    )
+    const { shortage, sourceWarnings } = invoiceApprovalRisks(review.data)
+    const finance = summarizeInvoiceApprovalFinance(review.data)
+
     const submittedSales = materials.data?.display.source_sales ?? []
     const currentBasis = materials.data?.current_sales_basis
-    const showCurrent = Boolean(
+    const versionChanged = Boolean(
         currentBasis &&
-        (!submittedSales.length ||
-            submittedSales.some(
-                (source) =>
-                    source.revision_id !== currentBasis.source.revision_id,
-            )),
+        submittedSales.some(
+            (source) => source.revision_id !== currentBasis.source.revision_id,
+        ),
     )
     const isSubmittedSource = submittedSales.length > 0
     const linkedSources = isSubmittedSource
@@ -148,7 +179,7 @@ export function WorkspaceInvoiceApproval({
           : []
     const submittedFiles = materials.data?.attachments
     const currentFiles =
-        currentBasis && (showCurrent || !submittedFiles?.length)
+        currentBasis && (versionChanged || !submittedFiles?.length)
             ? currentBasis
             : undefined
     const attachmentCount = new Set([
@@ -158,22 +189,7 @@ export function WorkspaceInvoiceApproval({
                 ?.attachments ?? []
         ).map((file) => file.file_asset_id),
     ]).size
-    const evidenceTabs: { id: EvidenceTabId; label: string }[] = [
-        { id: "source-sales", label: "来源销售单" },
-        {
-            id: "receipts",
-            label: review.data
-                ? `关联回款（${review.data.records.receipt_count}）`
-                : "关联回款",
-        },
-        {
-            id: "invoices",
-            label: review.data
-                ? `开票记录（${review.data.records.invoice_count}）`
-                : "开票记录",
-        },
-    ]
-    const readAt = review.data && displayUnixSeconds(review.data.read_at)
+
     const decimalTaxPoint =
         submission.taxPoint && /^\d+(?:\.\d+)?%$/.test(submission.taxPoint)
             ? submission.taxPoint.slice(0, -1)
@@ -189,33 +205,37 @@ export function WorkspaceInvoiceApproval({
             materialsView: view,
             sourceRevisionId: revisionId,
         })
+
     const refresh = () => {
         void review.refetch()
         void materials.refetch()
     }
+
     useImperativeHandle(approvalHandleRef, () => ({
         locateRisk,
         refresh,
     }))
-    const openEmbeddedMaterials =
-        !hideEmbeddedMaterials && attachmentCount > 0
-            ? () => locateRisk("materials")
-            : undefined
-    const openMaterialsAction = onOpenMaterials ?? openEmbeddedMaterials
-    const isFetching = review.isFetching || materials.isFetching
 
-    const activeTabSegment = toAutomationIdSegment(activeTab)
+    const handleOpenFinance = () => {
+        if (onOpenFinanceRail) {
+            onOpenFinanceRail()
+            return
+        }
+        locateRisk("quota-evidence")
+    }
+
+    const salesOwnerName = displayName(review.data?.sales_owner)
 
     return (
         <div
             data-slot="workspace-invoice-approval"
-            className="@container/invoice-approval flex min-w-0 flex-col gap-3 pt-3"
+            className="@container/invoice-approval flex min-w-0 flex-col gap-4 pt-3 pb-4"
         >
             {!hideTopBanners && resubmission ? (
                 <WorkspaceApprovalResubmissionBanner {...resubmission} />
             ) : null}
 
-            {!hideTopBanners && (shortage || sourceWarnings.length) ? (
+            {!hideTopBanners && (shortage || sourceWarnings.length > 0) ? (
                 <TaskRiskSummaryBar
                     dataSlot="invoice-approval-risk-strip"
                     severity={shortage ? "destructive" : "warning"}
@@ -232,7 +252,7 @@ export function WorkspaceInvoiceApproval({
                                     />
                                 </span>
                             ) : null}
-                            {shortage && sourceWarnings.length ? (
+                            {shortage && sourceWarnings.length > 0 ? (
                                 <span
                                     aria-hidden="true"
                                     className="mx-1.5 opacity-60"
@@ -240,7 +260,7 @@ export function WorkspaceInvoiceApproval({
                                     ·
                                 </span>
                             ) : null}
-                            {sourceWarnings.length ? (
+                            {sourceWarnings.length > 0 ? (
                                 <span>需核对 {sourceWarnings.length} 项</span>
                             ) : null}
                         </>
@@ -254,7 +274,7 @@ export function WorkspaceInvoiceApproval({
                                   onClick: () => locateRisk("quota-evidence"),
                               }
                             : null,
-                        sourceWarnings.length
+                        sourceWarnings.length > 0
                             ? {
                                   id: "locate-warnings",
                                   buttonId: `${prefix}-locate-warnings`,
@@ -271,7 +291,9 @@ export function WorkspaceInvoiceApproval({
                 submission={submission}
                 review={review.data}
                 shortage={shortage}
+                onOpenFinanceRail={review.data ? handleOpenFinance : undefined}
             />
+
             {review.isPending ? (
                 <Loading>正在读取开票额度与回款…</Loading>
             ) : review.isError ? (
@@ -284,74 +306,22 @@ export function WorkspaceInvoiceApproval({
             ) : null}
 
             <WorkspaceFactGroup
-                title="开票申请与票税要素"
-                ariaLabel="开票申请信息"
-                className={cn(
-                    "pt-1",
-                    linkedSources.length === 0 &&
-                        "border-b border-border/60 pb-3.5",
-                )}
-                actions={
-                    <>
-                        {readAt ? (
-                            <time
-                                className="num text-tiny text-muted-foreground"
-                                dateTime={readAt.dateTime}
-                            >
-                                核对于 {readAt.label}
-                            </time>
-                        ) : null}
-                        <Button
-                            id={`${prefix}-refresh`}
-                            type="button"
-                            size="xs"
-                            variant="ghost"
-                            className={cn(
-                                detailWorkspaceStyles.inlineLinkButton,
-                                "h-control-xs px-1.5 text-xs",
-                            )}
-                            disabled={isFetching}
-                            onClick={refresh}
-                        >
-                            <RefreshCwIcon
-                                aria-hidden="true"
-                                className={cn(
-                                    isFetching && "motion-safe:animate-spin",
-                                )}
-                            />
-                            刷新票款
-                        </Button>
-                        {openMaterialsAction ? (
-                            <Button
-                                id={`${prefix}-open-materials`}
-                                type="button"
-                                size="xs"
-                                variant="ghost"
-                                className={cn(
-                                    detailWorkspaceStyles.inlineLinkButton,
-                                    "num h-control-xs px-1.5 text-xs",
-                                )}
-                                onClick={openMaterialsAction}
-                            >
-                                <PaperclipIcon aria-hidden="true" />
-                                凭证（{attachmentCount}）
-                            </Button>
-                        ) : null}
-                    </>
-                }
+                title="开票抬头与税务要素"
+                ariaLabel="开票抬头与税务要素"
             >
-                <WorkspaceFactGrid columns={3} ariaLabel="开票申请信息">
+                <WorkspaceFactGrid columns={3} ariaLabel="开票抬头与税务要素">
                     <WorkspaceFactItem
                         label="购方抬头"
                         value={submission.buyerTitle}
                         selectable={Boolean(submission.buyerTitle)}
                     />
-                    <WorkspaceFactItem
-                        label="购方税号"
-                        value={submission.buyerTaxNumber}
-                        numeric
-                        selectable={Boolean(submission.buyerTaxNumber)}
-                    />
+                    <WorkspaceFactItem label="购方税号" numeric>
+                        <CopyableTaxNumber
+                            id={`${prefix}-copy-buyer-tax-number`}
+                            label="购方税号"
+                            value={submission.buyerTaxNumber}
+                        />
+                    </WorkspaceFactItem>
                     <WorkspaceFactItem
                         label="开票类型"
                         value={submission.invoiceType}
@@ -359,13 +329,15 @@ export function WorkspaceInvoiceApproval({
                     <WorkspaceFactItem
                         label="销方主体"
                         value={submission.sellerName}
+                        selectable={Boolean(submission.sellerName)}
                     />
-                    <WorkspaceFactItem
-                        label="销方税号"
-                        value={submission.sellerTaxNumber}
-                        numeric
-                        selectable={Boolean(submission.sellerTaxNumber)}
-                    />
+                    <WorkspaceFactItem label="销方税号" numeric>
+                        <CopyableTaxNumber
+                            id={`${prefix}-copy-seller-tax-number`}
+                            label="销方税号"
+                            value={submission.sellerTaxNumber}
+                        />
+                    </WorkspaceFactItem>
                     <WorkspaceFactItem label="约定税点" numeric>
                         {submission.taxPoint ? (
                             decimalTaxPoint === null ? (
@@ -379,13 +351,31 @@ export function WorkspaceInvoiceApproval({
                             )
                         ) : null}
                     </WorkspaceFactItem>
-                    <WorkspaceFactItem
-                        label="开票时点"
-                        value={submission.invoiceTiming}
-                    />
+                </WorkspaceFactGrid>
+            </WorkspaceFactGroup>
+
+            <WorkspaceFactGroup
+                divider
+                title="申请与合同口径"
+                ariaLabel="申请与合同口径"
+            >
+                <WorkspaceFactGrid columns={3} ariaLabel="申请与合同口径">
                     <WorkspaceFactItem
                         label="付款条件"
                         value={submission.paymentTerm}
+                    />
+                    <WorkspaceFactItem
+                        label="开票时点"
+                        value={
+                            submission.invoiceTimingMissing
+                                ? "未单独记录（请核对合同约定）"
+                                : submission.invoiceTiming
+                        }
+                        tone={
+                            submission.invoiceTimingMissing
+                                ? "muted"
+                                : "default"
+                        }
                     />
                     <WorkspaceFactItem
                         label="申请人"
@@ -402,405 +392,423 @@ export function WorkspaceInvoiceApproval({
             </WorkspaceFactGroup>
 
             {linkedSources.length > 0 ? (
-                <section
-                    aria-label="来源销售单"
-                    className="space-y-2 border-y border-border/60 py-3"
+                <WorkspaceFactGroup
+                    divider
+                    ariaLabel="来源销售单"
+                    title={
+                        <span className="inline-flex flex-wrap items-baseline gap-2">
+                            <span>来源销售单</span>
+                            {linkedSources.length > 1 ? (
+                                <span className="num text-xs font-normal text-muted-foreground">
+                                    共 {linkedSources.length} 笔
+                                </span>
+                            ) : null}
+                        </span>
+                    }
                 >
-                    <div className="flex items-center justify-between gap-2">
-                        <h3 className="text-xs font-medium text-muted-foreground">
-                            来源销售单
-                        </h3>
-                        {linkedSources.length > 1 ? (
-                            <span className="num text-xs text-muted-foreground">
-                                共 {linkedSources.length} 笔
-                            </span>
-                        ) : null}
-                    </div>
                     <ul className="divide-y divide-border/50 text-body-compact font-normal">
                         {linkedSources.map((source, index) => {
-                            const customerName = displayName(
-                                source.source.customer,
+                            const revision = resolveInvoiceSalesRevision(
+                                materials.data,
+                                source.revision_id,
                             )
-                            const sourceAmount = source.source.amount_label
+                            const customerName =
+                                displayName(revision?.customer_name) ??
+                                displayName(source.source.customer)
+                            const sourceGross =
+                                revision?.gross_amount ??
+                                normalizeInvoiceMoneyLabel(
+                                    source.source.amount_label,
+                                )
+                            const sourceFields = new Map(
+                                source.source.extra_sections.map(
+                                    ({ label, value }) => [label, value.trim()],
+                                ),
+                            )
+                            const rawContract =
+                                revision?.contract_no?.trim() ||
+                                sourceFields.get("合同编号")
+                            const contractNo =
+                                rawContract &&
+                                !["无", "未关联合同", "无合同", "—"].includes(
+                                    rawContract,
+                                )
+                                    ? rawContract
+                                    : undefined
+                            const projectName = displayName(
+                                revision?.project_name,
+                            )
+                            const businessRemark =
+                                revision?.business_remark?.trim() ||
+                                sourceFields.get("业务说明") ||
+                                undefined
+                            const revSeg = toAutomationIdSegment(
+                                source.revision_id,
+                            )
+
                             return (
                                 <li
                                     key={source.revision_id}
-                                    className="flex flex-col gap-2 py-2 first:pt-0 last:pb-0 @[640px]/invoice-approval:flex-row @[640px]/invoice-approval:items-start @[640px]/invoice-approval:justify-between @[640px]/invoice-approval:gap-4"
+                                    className="space-y-2 py-2.5 first:pt-0 last:pb-0"
                                 >
-                                    <div className="min-w-0 flex-1 space-y-0.5">
-                                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                                            <span className="num select-all text-body-compact font-semibold text-foreground">
-                                                {invoiceSourceNumber(source)}
-                                            </span>
-                                            <span className="num text-xs text-muted-foreground">
-                                                V{source.revision_no}
-                                            </span>
-                                            {customerName ? (
-                                                <>
-                                                    <span
-                                                        aria-hidden="true"
-                                                        className="text-xs text-muted-foreground/60"
-                                                    >
-                                                        ·
+                                    <div className="flex flex-col gap-2 @[640px]/invoice-approval:flex-row @[640px]/invoice-approval:items-start @[640px]/invoice-approval:justify-between @[640px]/invoice-approval:gap-4">
+                                        <div className="min-w-0 flex-1 space-y-1">
+                                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                                <span className="num select-all text-body-compact font-semibold text-foreground">
+                                                    {invoiceSourceNumber(
+                                                        source,
+                                                    )}
+                                                </span>
+                                                <span className="num text-xs text-muted-foreground">
+                                                    V{source.revision_no}
+                                                </span>
+                                                {customerName ? (
+                                                    <>
+                                                        <span
+                                                            aria-hidden="true"
+                                                            className="text-xs text-muted-foreground/60"
+                                                        >
+                                                            ·
+                                                        </span>
+                                                        <span className="text-body-compact font-medium text-foreground">
+                                                            {customerName}
+                                                        </span>
+                                                    </>
+                                                ) : null}
+                                                {contractNo ? (
+                                                    <span className="num inline-flex items-center gap-1 text-xs text-muted-foreground">
+                                                        <FileCheck2Icon
+                                                            aria-hidden="true"
+                                                            className="size-3 shrink-0"
+                                                        />
+                                                        {contractNo}
                                                     </span>
-                                                    <span className="text-body-compact font-medium text-foreground">
-                                                        {customerName}
+                                                ) : (
+                                                    <Badge variant="neutral">
+                                                        无合同
+                                                    </Badge>
+                                                )}
+                                                {index === 0 &&
+                                                review.data?.sales_status ? (
+                                                    <StatusBadge
+                                                        tone={salesStatusTone(
+                                                            review.data
+                                                                .sales_status,
+                                                        )}
+                                                        label={
+                                                            review.data
+                                                                .sales_status
+                                                        }
+                                                    />
+                                                ) : null}
+                                                {index === 0 &&
+                                                review.data
+                                                    ?.fulfillment_status ? (
+                                                    <StatusBadge
+                                                        tone="neutral"
+                                                        label={
+                                                            review.data
+                                                                .fulfillment_status
+                                                        }
+                                                    />
+                                                ) : null}
+                                                {!isSubmittedSource ? (
+                                                    <Badge variant="neutral">
+                                                        当前生效版本
+                                                    </Badge>
+                                                ) : versionChanged ? (
+                                                    <StatusBadge
+                                                        tone="warning"
+                                                        label="版本已变更"
+                                                    />
+                                                ) : null}
+                                            </div>
+
+                                            <div className="num flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+                                                {sourceGross ? (
+                                                    <span>
+                                                        销售含税{" "}
+                                                        <MoneyValue
+                                                            value={sourceGross}
+                                                            display="exact"
+                                                        />
                                                     </span>
-                                                </>
-                                            ) : null}
-                                            {!isSubmittedSource ? (
-                                                <Badge variant="neutral">
-                                                    当前生效版本
-                                                </Badge>
-                                            ) : null}
+                                                ) : null}
+                                                {index === 0 && review.data ? (
+                                                    <>
+                                                        {sourceGross ? (
+                                                            <span aria-hidden="true">
+                                                                ·
+                                                            </span>
+                                                        ) : null}
+                                                        <span
+                                                            className={cn(
+                                                                finance.isUncollected &&
+                                                                    "font-medium text-warning-soft-foreground",
+                                                            )}
+                                                        >
+                                                            本笔未回款{" "}
+                                                            <MoneyValue
+                                                                value={
+                                                                    review.data
+                                                                        .open_total
+                                                                }
+                                                                display="exact"
+                                                                inheritColor
+                                                            />
+                                                        </span>
+                                                    </>
+                                                ) : null}
+                                                {index === 0 &&
+                                                salesOwnerName ? (
+                                                    <>
+                                                        <span aria-hidden="true">
+                                                            ·
+                                                        </span>
+                                                        <span>
+                                                            负责销售{" "}
+                                                            {salesOwnerName}
+                                                        </span>
+                                                    </>
+                                                ) : null}
+                                                {projectName ? (
+                                                    <>
+                                                        <span aria-hidden="true">
+                                                            ·
+                                                        </span>
+                                                        <span>
+                                                            项目 {projectName}
+                                                        </span>
+                                                    </>
+                                                ) : null}
+                                            </div>
                                         </div>
-                                        {sourceAmount ? (
-                                            <p className="num text-xs text-muted-foreground">
-                                                含税总额 {sourceAmount}
+
+                                        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                                            {onOpenSalesBasis ? (
+                                                <Button
+                                                    id={`${prefix}-source-compare-${revSeg}`}
+                                                    type="button"
+                                                    size="xs"
+                                                    variant="ghost"
+                                                    className={
+                                                        detailWorkspaceStyles.inlineLinkButton
+                                                    }
+                                                    onClick={onOpenSalesBasis}
+                                                >
+                                                    <Columns2Icon aria-hidden="true" />
+                                                    对照销售单
+                                                </Button>
+                                            ) : null}
+                                            <Button
+                                                id={
+                                                    index === 0
+                                                        ? `${prefix}-primary-source-preview-${revSeg}`
+                                                        : `${prefix}-source-preview-${revSeg}`
+                                                }
+                                                type="button"
+                                                size="xs"
+                                                variant="ghost"
+                                                className={
+                                                    detailWorkspaceStyles.subtleButton
+                                                }
+                                                onClick={() =>
+                                                    preview(
+                                                        isSubmittedSource
+                                                            ? "source-sales"
+                                                            : "current-source-sales",
+                                                        source.revision_id,
+                                                    )
+                                                }
+                                            >
+                                                <FileTextIcon aria-hidden="true" />
+                                                预览销售单
+                                            </Button>
+                                        </div>
+                                    </div>
+
+                                    {businessRemark ? (
+                                        <div className="flex items-start gap-2 rounded-r-md border-l-2 border-info bg-info-soft/30 px-2.5 py-1.5 text-xs">
+                                            <MessageSquareTextIcon
+                                                aria-hidden="true"
+                                                className="mt-0.5 size-3.5 shrink-0 text-info-soft-foreground"
+                                            />
+                                            <p className="min-w-0 whitespace-pre-wrap wrap-anywhere text-foreground/90">
+                                                <span className="font-medium text-info-soft-foreground">
+                                                    销售备注：
+                                                </span>
+                                                {businessRemark}
                                             </p>
-                                        ) : null}
-                                    </div>
-                                    <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                                        <Button
-                                            id={
-                                                index === 0
-                                                    ? `${prefix}-primary-source-preview-${toAutomationIdSegment(source.revision_id)}`
-                                                    : `${prefix}-source-preview-${toAutomationIdSegment(source.revision_id)}`
-                                            }
-                                            type="button"
-                                            size="xs"
-                                            variant="ghost"
-                                            className={
-                                                detailWorkspaceStyles.subtleButton
-                                            }
-                                            onClick={() =>
-                                                preview(
-                                                    isSubmittedSource
-                                                        ? "source-sales"
-                                                        : "current-source-sales",
-                                                    source.revision_id,
-                                                )
-                                            }
-                                        >
-                                            <FileTextIcon aria-hidden="true" />
-                                            预览销售单
-                                        </Button>
-                                    </div>
+                                        </div>
+                                    ) : null}
                                 </li>
                             )
                         })}
                     </ul>
-                </section>
+                </WorkspaceFactGroup>
             ) : null}
 
-            <section aria-label="开票核对依据" className="min-w-0 space-y-3">
-                <h2 className="sr-only">开票核对依据</h2>
-                <nav
-                    aria-label="开票核对依据切换"
-                    className="flex flex-wrap gap-x-5 border-b border-border/60"
-                >
-                    {evidenceTabs.map(({ id, label }) => {
-                        const tabSegment = toAutomationIdSegment(id)
-                        return (
-                            <button
-                                key={id}
-                                id={`${prefix}-tab-${tabSegment}`}
-                                type="button"
-                                aria-pressed={activeTab === id}
-                                aria-controls={
-                                    activeTab === id
-                                        ? `${prefix}-panel-${tabSegment}`
-                                        : undefined
-                                }
-                                data-active={activeTab === id || undefined}
-                                className={cn(detailWorkspaceStyles.tab, "num")}
-                                onClick={() => {
-                                    setActiveTab(id)
-                                    setJump(null)
-                                }}
-                            >
-                                {label}
-                            </button>
-                        )
-                    })}
-                </nav>
-                <div
-                    id={`${prefix}-panel-${activeTabSegment}`}
-                    role="region"
-                    aria-labelledby={`${prefix}-tab-${activeTabSegment}`}
-                    className="min-w-0 space-y-4"
-                >
-                    {activeTab === "source-sales" ? (
-                        <>
-                            {sourceWarnings.length ? (
-                                <RiskEvidence
-                                    id={`${prefix}-source-warnings`}
-                                    title="销售依据与票税资料异常"
-                                    pulse={
-                                        jump?.target === "source-warnings"
-                                            ? jump.sequence
-                                            : undefined
-                                    }
-                                >
-                                    <WarningList warnings={sourceWarnings} />
-                                </RiskEvidence>
-                            ) : null}
-                            {materials.isPending ? (
-                                <Loading>正在读取开票资料与销售依据…</Loading>
-                            ) : materials.isError ? (
-                                <BusinessFailureState
-                                    id={`${prefix}-materials-retry`}
-                                    title="开票资料与销售依据读取失败"
-                                    error={materials.error}
-                                    onRetry={() => void materials.refetch()}
-                                />
-                            ) : materials.data ? (
-                                <>
-                                    <InvoiceRequestEvidence
-                                        prefix={prefix}
-                                        submission={submission}
-                                    />
-                                    {submittedSales.map((source) => (
-                                        <InvoiceSourceEvidence
-                                            key={source.revision_id}
-                                            prefix={prefix}
-                                            source={source}
-                                            frozen
-                                            onOpen={() =>
-                                                preview(
-                                                    "source-sales",
-                                                    source.revision_id,
-                                                )
-                                            }
-                                        />
-                                    ))}
-                                    {showCurrent && currentBasis ? (
-                                        <InvoiceSourceEvidence
-                                            prefix={prefix}
-                                            source={currentBasis.source}
-                                            frozen={false}
-                                            onOpen={() =>
-                                                preview(
-                                                    "current-source-sales",
-                                                    currentBasis.source
-                                                        .revision_id,
-                                                )
-                                            }
-                                        />
-                                    ) : null}
-                                    {(!submittedSales.length ||
-                                        materials.data
-                                            .current_sales_basis_error) &&
-                                    !currentBasis ? (
-                                        <p
-                                            role="status"
-                                            className="text-xs text-muted-foreground"
-                                        >
-                                            {materials.data
-                                                .current_sales_basis_error ??
-                                                "销售依据暂不可读取，请刷新后重试。"}
-                                        </p>
-                                    ) : null}
-                                </>
-                            ) : null}
-                        </>
-                    ) : review.data ? (
-                        activeTab === "receipts" ? (
-                            <InvoiceReceiptEvidence
-                                prefix={prefix}
-                                review={review.data}
-                            />
-                        ) : (
-                            <InvoiceHistoryEvidence
-                                prefix={prefix}
-                                review={review.data}
-                                quotaEvidence={
-                                    <QuotaEvidence
-                                        id={`${prefix}-quota-evidence`}
-                                        review={review.data}
-                                        shortage={shortage}
-                                        warnings={quotaWarnings}
-                                        pulse={
-                                            jump?.target === "quota-evidence"
-                                                ? jump.sequence
-                                                : undefined
-                                        }
-                                    />
-                                }
-                            />
-                        )
-                    ) : null}
-                </div>
-            </section>
+            {materials.isPending && !materials.data ? (
+                <Loading>正在读取本次申请明细…</Loading>
+            ) : materials.isError && !materials.data ? (
+                <BusinessFailureState
+                    id={`${prefix}-materials-retry`}
+                    title="开票资料与销售依据读取失败"
+                    error={materials.error}
+                    onRetry={() => void materials.refetch()}
+                />
+            ) : (
+                <InvoiceRequestEvidence
+                    prefix={prefix}
+                    submission={submission}
+                />
+            )}
 
             {!hideEmbeddedMaterials ? (
-                <DetailWorkspaceSection
-                    id={`${prefix}-materials`}
-                    tabIndex={-1}
-                    divider
-                    title="合同与提交凭证"
-                    subtitle={
-                        attachmentCount > 0 ? (
-                            <span className="num">
-                                共 {attachmentCount} 个文件
-                            </span>
-                        ) : undefined
-                    }
-                    ariaLabel="合同与提交凭证"
-                    className={cn(
-                        "scroll-mt-16 rounded-md pt-4 pb-5 transition-colors",
-                        jump?.target === "materials" &&
-                            "bg-info-soft/25 ring-1 ring-info-border motion-safe:animate-pulse",
-                    )}
-                >
-                    {submittedFiles?.length ? (
-                        <ApprovalMaterialFiles
+                <>
+                    <DetailWorkspaceSection
+                        divider
+                        title="来源销售依据"
+                        ariaLabel="来源销售依据"
+                        className="py-4"
+                    >
+                        <InvoiceSalesBasisRail
                             instanceId={instanceId}
-                            attachments={submittedFiles}
-                            idPrefix={`${prefix}-submitted-file`}
-                            onSelectFile={onSelectFile}
-                            activeFileId={activeFileId}
+                            idPrefix={`${prefix}-inline-sales`}
+                            materials={materials.data}
+                            materialsLoading={materials.isPending}
+                            materialsError={materials.error}
+                            review={review.data}
+                            onRetryMaterials={() => void materials.refetch()}
+                            onPreview={onPreview}
+                            focusTarget={inlineFocus}
                         />
-                    ) : null}
-                    {currentFiles ? (
-                        <>
-                            <p className="num text-xs text-muted-foreground">
-                                来源销售单 · V{currentFiles.source.revision_no}{" "}
-                                · 当前生效版本
-                            </p>
+                    </DetailWorkspaceSection>
+
+                    <DetailWorkspaceSection
+                        divider
+                        title="票款与额度占用"
+                        ariaLabel="票款与额度占用"
+                        className="py-4"
+                    >
+                        <InvoiceFinanceRail
+                            idPrefix={`${prefix}-inline-finance`}
+                            review={review.data}
+                            loading={review.isPending}
+                            fetching={review.isFetching || materials.isFetching}
+                            error={review.error}
+                            onRefresh={refresh}
+                            focusTarget={inlineFocus}
+                        />
+                    </DetailWorkspaceSection>
+
+                    <DetailWorkspaceSection
+                        id={`${prefix}-materials`}
+                        tabIndex={-1}
+                        divider
+                        title="合同与提交凭证"
+                        subtitle={
+                            attachmentCount > 0 ? (
+                                <span className="num">
+                                    共 {attachmentCount} 个文件
+                                </span>
+                            ) : undefined
+                        }
+                        ariaLabel="合同与提交凭证"
+                        className={cn(
+                            "scroll-mt-16 rounded-md pt-4 pb-5 transition-colors",
+                            materialsPulse != null &&
+                                "bg-info-soft/25 ring-1 ring-info-border motion-safe:animate-pulse",
+                        )}
+                    >
+                        {submittedFiles?.length ? (
                             <ApprovalMaterialFiles
                                 instanceId={instanceId}
-                                attachments={currentFiles.attachments}
-                                sourceRevisionId={
-                                    currentFiles.source.revision_id
-                                }
-                                idPrefix={`${prefix}-current-file`}
+                                attachments={submittedFiles}
+                                idPrefix={`${prefix}-submitted-file`}
                                 onSelectFile={onSelectFile}
                                 activeFileId={activeFileId}
-                                emptyMessage={
-                                    currentFiles.unavailable_reason ??
-                                    "此销售版本未关联可读取的合同或凭证，请联系销售核对归档资料。"
-                                }
                             />
-                        </>
-                    ) : !submittedFiles?.length ? (
-                        <p className="text-xs text-muted-foreground">
-                            {materials.isPending
-                                ? "正在读取合同与凭证…"
-                                : materials.isError
-                                  ? "合同与凭证读取失败。"
-                                  : "暂无提交附件或销售合同凭证。"}
-                        </p>
-                    ) : null}
-                </DetailWorkspaceSection>
+                        ) : null}
+                        {currentFiles ? (
+                            <>
+                                <p className="num text-xs text-muted-foreground">
+                                    来源销售单 · V
+                                    {currentFiles.source.revision_no} ·
+                                    当前生效版本
+                                </p>
+                                <ApprovalMaterialFiles
+                                    instanceId={instanceId}
+                                    attachments={currentFiles.attachments}
+                                    sourceRevisionId={
+                                        currentFiles.source.revision_id
+                                    }
+                                    idPrefix={`${prefix}-current-file`}
+                                    onSelectFile={onSelectFile}
+                                    activeFileId={activeFileId}
+                                    emptyMessage={
+                                        currentFiles.unavailable_reason ??
+                                        "此销售版本未关联可读取的合同或凭证，请联系销售核对归档资料。"
+                                    }
+                                />
+                            </>
+                        ) : !submittedFiles?.length ? (
+                            <p className="text-xs text-muted-foreground">
+                                {materials.isPending
+                                    ? "正在读取合同与凭证…"
+                                    : materials.isError
+                                      ? "合同与凭证读取失败。"
+                                      : "暂无提交附件或销售合同凭证。"}
+                            </p>
+                        ) : null}
+                    </DetailWorkspaceSection>
+                </>
             ) : null}
         </div>
     )
 }
 
-function RiskEvidence({
+function CopyableTaxNumber({
     id,
-    title,
-    pulse,
-    children,
+    label,
+    value,
 }: {
     id: string
-    title: string
-    pulse?: number
-    children: ReactNode
+    label: string
+    value?: string
 }) {
+    if (!value) return null
     return (
-        <section
-            id={id}
-            tabIndex={-1}
-            aria-label={title}
-            className={cn(
-                "relative scroll-mt-16 space-y-1.5 rounded-md outline-none transition-colors",
-                pulse != null &&
-                    "-mx-2 bg-info-soft/25 px-2 py-1.5 ring-1 ring-info-border",
-            )}
-        >
-            {pulse != null ? (
-                <div
-                    key={pulse}
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 rounded-md bg-info-soft/25 motion-safe:animate-pulse"
-                />
-            ) : null}
-            <h3 className="text-body-compact font-semibold">{title}</h3>
-            {children}
-        </section>
-    )
-}
-
-function QuotaEvidence({
-    id,
-    review,
-    shortage,
-    warnings,
-    pulse,
-}: {
-    id: string
-    review: InvoiceApprovalReview
-    shortage?: string
-    warnings: readonly string[]
-    pulse?: number
-}) {
-    const { amounts } = review
-    return (
-        <RiskEvidence id={id} title="开票额度说明" pulse={pulse}>
-            <WorkspaceFactGrid columns={3} ariaLabel="开票额度说明">
-                <WorkspaceFactItem label="可开票总额" numeric>
-                    <MoneyValue
-                        value={review.invoiceable_total}
-                        display="exact"
-                    />
-                </WorkspaceFactItem>
-                <WorkspaceFactItem label="已开票净额" numeric>
-                    <MoneyValue value={review.invoiced_total} display="exact" />
-                </WorkspaceFactItem>
-                <WorkspaceFactItem label="其他审批中占用" numeric>
-                    <MoneyValue value={amounts.other_pending} display="exact" />
-                </WorkspaceFactItem>
-                <WorkspaceFactItem label="其他已批准待开票" numeric>
-                    <MoneyValue
-                        value={amounts.other_approved}
-                        display="exact"
-                    />
-                </WorkspaceFactItem>
-                <WorkspaceFactItem label="本次有效占用" numeric>
-                    <MoneyValue
-                        value={amounts.current_reserved}
-                        display="exact"
-                    />
-                </WorkspaceFactItem>
-                <WorkspaceFactItem
-                    label={shortage ? "超额" : "扣除本次后可再申请"}
-                    numeric
-                    tone={shortage ? "destructive" : "default"}
-                >
-                    <MoneyValue
-                        value={shortage ?? amounts.available}
-                        display="exact"
-                        inheritColor={Boolean(shortage)}
-                    />
-                </WorkspaceFactItem>
-            </WorkspaceFactGrid>
-            <p className="text-xs text-muted-foreground">
-                可开票总额扣除已开票净额及全部有效占用后，余额为正时可继续申请，余额为负时计为超额。已批准申请按未开票金额占用。
-            </p>
-            {warnings.length ? <WarningList warnings={warnings} /> : null}
-        </RiskEvidence>
-    )
-}
-
-function WarningList({ warnings }: { warnings: readonly string[] }) {
-    return (
-        <ul className="list-disc space-y-0.5 pl-5 text-xs wrap-anywhere text-warning-soft-foreground">
-            {warnings.map((warning) => (
-                <li key={warning}>{warning}</li>
-            ))}
-        </ul>
+        <span className="inline-flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+            <span className="num min-w-0 select-all wrap-anywhere">
+                {value}
+            </span>
+            <Button
+                id={id}
+                type="button"
+                variant="ghost"
+                size="xs"
+                aria-label={`复制${label}`}
+                className="h-5 px-1.5 text-tiny font-normal text-muted-foreground hover:text-foreground"
+                onClick={async () => {
+                    try {
+                        await navigator.clipboard.writeText(value)
+                        toast.add({
+                            title: `已复制${label}`,
+                            type: "success",
+                        })
+                    } catch {
+                        toast.add({
+                            title: `复制失败，请选中${label}手动复制`,
+                            type: "error",
+                        })
+                    }
+                }}
+            >
+                <CopyIcon aria-hidden="true" className="size-3" />
+                复制
+            </Button>
+        </span>
     )
 }
 

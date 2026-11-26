@@ -549,10 +549,16 @@ export function AcceptanceRegisterDialog({
                                 </div>
 
                                 {clientIssues.length > 0 &&
-                                batchIssues.length > 0 ? (
+                                visibleBatchIssues.some(
+                                    (issue) => !issue.factId,
+                                ) ? (
                                     <ValidationSummary
-                                        issues={clientIssues}
-                                        title={`提交前请处理 ${clientIssues.length} 项`}
+                                        issues={clientIssues.filter(
+                                            (issue) =>
+                                                issue.targetId ===
+                                                "acceptance-register-list",
+                                        )}
+                                        title="提交前请先处理以下问题"
                                     />
                                 ) : null}
 

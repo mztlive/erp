@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use application_core::{AuditActor, CommandReceipt};
 use erp_core::Error as CoreError;
-use erp_core::ids::CustomerAcceptanceId;
+use erp_core::ids::{CustomerAcceptanceId, SalesOrderId, SalesOrderRevisionId};
 use erp_fulfillment::dto::CommitCustomerAcceptanceRequest;
 use erp_fulfillment::entity::fulfillment::{CustomerAcceptance, CustomerAcceptanceLine};
 use erp_fulfillment::service::FulfillmentService;
@@ -13,6 +13,7 @@ use erp_read_models::fulfillment_center::FulfillmentReadService;
 use erp_read_models::fulfillment_center::dto::CommitCustomerAcceptanceView;
 use erp_read_models::sales_center::access::SalesAccess;
 use erp_sales::repository::SalesOrderExt;
+use erp_sales::repository::prelude::*;
 use id_generator::next_id;
 use mongodb::Database;
 use persistence_core::{Executor, Transactional};
@@ -196,6 +197,13 @@ impl PreparedAcceptanceCommit {
         if order.base.version != self.req.expected_sales_order_version {
             return Err(Error::ConflictError("销售单已变化，请刷新后重新核对履约记录".to_string()));
         }
+        ensure_zero_pass_lines_belong_to_sales_order(
+            &self.db,
+            &self.req.sales_order_id,
+            &self.final_lines,
+            executor,
+        )
+        .await?;
 
         self.persist(existing, executor).await
     }
@@ -322,6 +330,37 @@ impl CustomerAcceptanceDocument<'_> {
         }
         Ok(())
     }
+}
+
+/// 校验 0 通过的纯异常验收行归属当前销售单有效明细（有通过数量的行已由履约事实分配校验归属）。
+pub(super) async fn ensure_zero_pass_lines_belong_to_sales_order(
+    db: &Database,
+    sales_order_id: &SalesOrderId,
+    lines: &[CustomerAcceptanceLine],
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    if !lines.iter().any(|line| !line.has_positive_accepted()) {
+        return Ok(());
+    }
+    let order = db
+        .sales_orders()
+        .find_by_id(sales_order_id.as_ref(), executor)
+        .await?
+        .ok_or_else(|| Error::NotFound("销售单不存在".to_string()))?;
+    let revision_id = order
+        .stable
+        .current_revision_id
+        .ok_or_else(|| Error::ValidationError("销售单没有生效版本，无法登记客户验收".to_string()))?;
+    let revision_lines = db
+        .sales_order_revision_lines()
+        .list_lines_by_revision(&SalesOrderRevisionId::new(revision_id), executor)
+        .await?;
+    for line in lines.iter().filter(|line| !line.has_positive_accepted()) {
+        if !revision_lines.iter().any(|rev_line| rev_line.sales_order_line_id == line.sales_order_line_id) {
+            return Err(Error::ValidationError("验收明细不属于当前销售单".to_string()));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

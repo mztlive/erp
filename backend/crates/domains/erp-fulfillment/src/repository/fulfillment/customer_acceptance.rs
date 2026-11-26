@@ -90,6 +90,13 @@ pub trait CustomerAcceptanceRepositoryExt {
         executor: &mut dyn Executor,
     ) -> Result<Option<CustomerAcceptance>>;
 
+    /// 查询是否存在把当前验收单登记为反向单的原验收单，用于防止反向单被二次冲正。
+    async fn find_by_reversal_of_acceptance_id(
+        &self,
+        reversal_acceptance_id: &str,
+        executor: &mut dyn Executor,
+    ) -> Result<Option<CustomerAcceptance>>;
+
     /// 分页检索客户验收单列表（投影查询）。
     /// 只返回 [`CustomerAcceptanceRow`] 所需的列表字段，不加载整文档；排序字段走白名单映射（`accepted_at`/`created_at`）。
     /// 返回当前页投影行与满足筛选条件的总数。
@@ -109,6 +116,14 @@ impl CustomerAcceptanceRepositoryExt for persistence_core::Repository<'_, Custom
         executor: &mut dyn Executor,
     ) -> Result<Option<CustomerAcceptance>> {
         self.find_one_by_field("acceptance_no", acceptance_no, executor).await
+    }
+
+    async fn find_by_reversal_of_acceptance_id(
+        &self,
+        reversal_acceptance_id: &str,
+        executor: &mut dyn Executor,
+    ) -> Result<Option<CustomerAcceptance>> {
+        self.find_one_by_field("reversal_of_acceptance_id", reversal_acceptance_id, executor).await
     }
 
     #[tracing::instrument(

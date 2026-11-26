@@ -606,14 +606,9 @@ export function AcceptanceRegisterTable({
                                 const singlePiece = isSinglePiece(
                                     fact.eligibleQuantity,
                                 )
-                                const fullException = Boolean(
+                                const hasZeroPassed = Boolean(
                                     exception &&
-                                    ![...selection.selected.values()].some(
-                                        (entry) =>
-                                            entry.fact.salesOrderLineId ===
-                                                fact.salesOrderLineId &&
-                                            isPositiveQty(passQuantity(entry)),
-                                    ),
+                                    !isPositiveQty(passQuantity(exception)),
                                 )
                                 const rowIssues = issuesByFact.get(factId)
                                 const hasSubRow = Boolean(
@@ -908,11 +903,7 @@ export function AcceptanceRegisterTable({
                                                             : "border-l-warning",
                                                     )}
                                                 >
-                                                    {exception &&
-                                                    !(
-                                                        singlePiece &&
-                                                        fullException
-                                                    ) ? (
+                                                    {exception ? (
                                                         <div className="space-y-1.5">
                                                             <div
                                                                 className={cn(
@@ -997,83 +988,32 @@ export function AcceptanceRegisterTable({
                                                                     }
                                                                 />
                                                             </div>
-                                                            {!fullException ? (
-                                                                <p className="text-tiny text-warning-soft-foreground">
-                                                                    {
-                                                                        FACT_ONLY_NOTICE
-                                                                    }
-                                                                </p>
-                                                            ) : null}
-                                                        </div>
-                                                    ) : null}
-
-                                                    {fullException ? (
-                                                        <div
-                                                            role="alert"
-                                                            className={cn(
-                                                                "flex flex-wrap items-center justify-between gap-2 text-xs text-warning-soft-foreground",
-                                                                !singlePiece &&
-                                                                    "mt-2 border-t border-warning-border/60 pt-2",
-                                                            )}
-                                                        >
-                                                            <p className="min-w-0 flex-1">
-                                                                {singlePiece
-                                                                    ? "单件商品全额异常暂不能登记验收，请暂不登记本批后另建退货或拒收处理单。"
-                                                                    : "本明细当前通过数量为 0，请调小异常数量或暂不登记本批后另建异常处理单。"}
+                                                            <p className="text-tiny text-warning-soft-foreground">
+                                                                {hasZeroPassed
+                                                                    ? `本次通过 0（不扣减待验余量）。${FACT_ONLY_NOTICE}`
+                                                                    : FACT_ONLY_NOTICE}
                                                             </p>
-                                                            <Button
-                                                                id={`${prefix}-skip`}
-                                                                type="button"
-                                                                variant="outline"
-                                                                size="xs"
-                                                                disabled={
-                                                                    !canPost
-                                                                }
-                                                                onClick={() =>
-                                                                    selection.skipFact(
-                                                                        factId,
-                                                                    )
-                                                                }
-                                                            >
-                                                                暂不登记本批
-                                                            </Button>
                                                         </div>
                                                     ) : null}
 
-                                                    {rowIssues?.some(
-                                                        (issue) =>
-                                                            !(
-                                                                fullException &&
-                                                                issue.field ===
-                                                                    "line"
-                                                            ),
-                                                    ) ? (
+                                                    {rowIssues?.length ? (
                                                         <ul
                                                             role="alert"
                                                             className="mt-1.5 space-y-0.5 text-xs text-destructive"
                                                         >
-                                                            {rowIssues
-                                                                .filter(
-                                                                    (issue) =>
-                                                                        !(
-                                                                            fullException &&
-                                                                            issue.field ===
-                                                                                "line"
-                                                                        ),
-                                                                )
-                                                                .map(
-                                                                    (issue) => (
-                                                                        <li
-                                                                            key={
-                                                                                issue.id
-                                                                            }
-                                                                        >
-                                                                            {
-                                                                                issue.message
-                                                                            }
-                                                                        </li>
-                                                                    ),
-                                                                )}
+                                                            {rowIssues.map(
+                                                                (issue) => (
+                                                                    <li
+                                                                        key={
+                                                                            issue.id
+                                                                        }
+                                                                    >
+                                                                        {
+                                                                            issue.message
+                                                                        }
+                                                                    </li>
+                                                                ),
+                                                            )}
                                                         </ul>
                                                     ) : null}
                                                 </TableCell>

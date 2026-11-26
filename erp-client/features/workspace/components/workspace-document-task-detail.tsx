@@ -112,9 +112,19 @@ import {
 import { WorkspaceFulfillmentProcessAction } from "./workspace-fulfillment-task"
 import {
     WorkspaceInvoiceApproval,
+    type InvoiceApprovalRiskTarget,
     type WorkspaceInvoiceApprovalHandle,
 } from "./workspace-invoice-approval"
-import { buildInvoiceDynamicRejectPhrases } from "./workspace-invoice-approval-model"
+import {
+    buildInvoiceDynamicRejectPhrases,
+    invoiceApprovalRisks,
+    summarizeInvoiceApprovalFinance,
+} from "./workspace-invoice-approval-model"
+import {
+    InvoiceFinanceRail,
+    InvoiceSalesBasisRail,
+    type InvoiceRailFocusRequest,
+} from "./workspace-invoice-approval-rails"
 import { WorkspaceMoney } from "./workspace-money"
 import {
     WorkspacePurchaseApproval,
@@ -279,6 +289,8 @@ export function WorkspaceDocumentTaskDetail({
     >(undefined)
     const [sourceComparisonTarget, setSourceComparisonTarget] =
         useState<PurchaseSourceComparisonTarget>()
+    const [invoiceRailFocus, setInvoiceRailFocus] =
+        useState<InvoiceRailFocusRequest | null>(null)
     const [reworkAbandonOpen, setReworkAbandonOpen] = useState(false)
     const [reworkInlineEditOpen, setReworkInlineEditOpen] = useState(false)
     const purchaseApprovalHandleRef =
@@ -332,14 +344,25 @@ export function WorkspaceDocumentTaskDetail({
         setPaper(null)
         setActiveMaterialFileId(undefined)
         setSourceComparisonTarget(undefined)
+        setInvoiceRailFocus(null)
         setReworkAbandonOpen(false)
         setReworkInlineEditOpen(false)
-        setRailTab((current) =>
-            current === "source-sales" &&
-            item.businessObjectType !== "purchase_order"
-                ? "trail"
-                : current,
-        )
+        setRailTab((current) => {
+            if (
+                current === "source-sales" &&
+                item.businessObjectType !== "purchase_order" &&
+                item.businessObjectType !== "sales_invoice_request"
+            ) {
+                return "trail"
+            }
+            if (
+                current === "payment-records" &&
+                item.businessObjectType !== "sales_invoice_request"
+            ) {
+                return "trail"
+            }
+            return current
+        })
     }, [item.businessObjectType, item.workItemId])
 
     const documentFacts = useWorkspaceDocumentFacts(item)
@@ -540,6 +563,56 @@ export function WorkspaceDocumentTaskDetail({
             tab?.scrollIntoView({ block: "start", inline: "nearest" })
         })
     }
+
+    const handleOpenInvoiceSalesBasis = () => {
+        setRailTab("source-sales")
+        setRailCollapsed(false)
+        window.requestAnimationFrame(() => {
+            const tab = document.getElementById(
+                `${railIdPrefix}-tab-source-sales`,
+            )
+            tab?.focus({ preventScroll: true })
+            tab?.scrollIntoView({ block: "start", inline: "nearest" })
+        })
+    }
+
+    const handleOpenInvoiceFinanceRail = () => {
+        setRailTab("payment-records")
+        setRailCollapsed(false)
+        window.requestAnimationFrame(() => {
+            const tab = document.getElementById(
+                `${railIdPrefix}-tab-payment-records`,
+            )
+            tab?.focus({ preventScroll: true })
+            tab?.scrollIntoView({ block: "start", inline: "nearest" })
+        })
+    }
+
+    const handleLocateInvoiceRisk = (target: InvoiceApprovalRiskTarget) => {
+        if (!showDecisionRail) {
+            invoiceApprovalHandleRef.current?.locateRisk(target)
+            return
+        }
+        if (target === "materials") {
+            handleOpenMaterials()
+            return
+        }
+        setRailTab(
+            target === "quota-evidence" ? "payment-records" : "source-sales",
+        )
+        setRailCollapsed(false)
+        setInvoiceRailFocus((previous) => ({
+            target,
+            seq: (previous?.seq ?? 0) + 1,
+        }))
+    }
+
+    const invoiceRisks = invoiceApproval
+        ? invoiceApprovalRisks(invoiceReviewQuery.data)
+        : undefined
+    const invoiceFinanceSummary = invoiceApproval
+        ? summarizeInvoiceApprovalFinance(invoiceReviewQuery.data)
+        : undefined
 
     const routeStepperEnabled = Boolean(
         approvalDocument &&
@@ -981,8 +1054,7 @@ export function WorkspaceDocumentTaskDetail({
                   if (invoiceApproval) void invoiceReviewQuery.refetch()
                   rejectionInfo.onRetry()
               },
-              onLocateInvoiceRisk: (target) =>
-                  invoiceApprovalHandleRef.current?.locateRisk(target),
+              onLocateInvoiceRisk: (target) => handleLocateInvoiceRisk(target),
               onFilterPurchaseRisks: () =>
                   purchaseApprovalHandleRef.current?.filterToRisks(),
               onFilterSalesRisks: () =>
@@ -1179,6 +1251,7 @@ export function WorkspaceDocumentTaskDetail({
             ) &&
             !purchaseApproval &&
             !salesApproval &&
+            !invoiceApproval &&
             (approvalDocument || currentPaperKind) ? (
                 <IconActionButton
                     id={`workspace-task-detail-read-${toAutomationIdSegment(item.workItemId)}`}
@@ -1308,6 +1381,80 @@ export function WorkspaceDocumentTaskDetail({
                                                         purchaseLineId,
                                                     ),
                                             }
+                                          : undefined
+                                  }
+                                  sourceComparisonContent={
+                                      invoiceApproval && instanceId ? (
+                                          <InvoiceSalesBasisRail
+                                              instanceId={instanceId}
+                                              idPrefix={`${railIdPrefix}-invoice-sales`}
+                                              materials={submission}
+                                              materialsLoading={
+                                                  materials.isPending
+                                              }
+                                              materialsError={materials.error}
+                                              review={invoiceReviewQuery.data}
+                                              onRetryMaterials={() =>
+                                                  void materials.refetch()
+                                              }
+                                              onPreview={setPaper}
+                                              focusTarget={invoiceRailFocus}
+                                          />
+                                      ) : undefined
+                                  }
+                                  trailLabel={
+                                      invoiceApproval ? "审批" : undefined
+                                  }
+                                  materialsLabel={
+                                      invoiceApproval ? "附件" : undefined
+                                  }
+                                  timelineLabel={
+                                      invoiceApproval ? "动态" : undefined
+                                  }
+                                  sourceComparisonLabel={
+                                      invoiceApproval ? "销售单" : undefined
+                                  }
+                                  sourceComparisonAttentionCount={
+                                      invoiceApproval
+                                          ? (invoiceRisks?.sourceWarnings
+                                                .length ?? 0)
+                                          : undefined
+                                  }
+                                  paymentRecordsContent={
+                                      invoiceApproval && instanceId ? (
+                                          <InvoiceFinanceRail
+                                              idPrefix={`${railIdPrefix}-invoice-finance`}
+                                              review={invoiceReviewQuery.data}
+                                              loading={
+                                                  invoiceReviewQuery.isPending
+                                              }
+                                              fetching={
+                                                  invoiceReviewQuery.isFetching ||
+                                                  materials.isFetching
+                                              }
+                                              error={invoiceReviewQuery.error}
+                                              onRefresh={() => {
+                                                  void invoiceReviewQuery.refetch()
+                                                  void materials.refetch()
+                                              }}
+                                              focusTarget={invoiceRailFocus}
+                                          />
+                                      ) : undefined
+                                  }
+                                  paymentRecordsLabel={
+                                      invoiceApproval ? "票款" : undefined
+                                  }
+                                  paymentRecordsCount={
+                                      invoiceApproval
+                                          ? (invoiceFinanceSummary?.totalRecordCount ??
+                                            0)
+                                          : undefined
+                                  }
+                                  paymentRecordsTone={
+                                      invoiceApproval
+                                          ? invoiceFinanceSummary?.hasShortage
+                                              ? "destructive"
+                                              : "muted"
                                           : undefined
                                   }
                                   isRework={rework}
@@ -1726,6 +1873,21 @@ export function WorkspaceDocumentTaskDetail({
                         }
                         onOpenMaterials={
                             showDecisionRail ? handleOpenMaterials : undefined
+                        }
+                        onOpenSalesBasis={
+                            showDecisionRail
+                                ? handleOpenInvoiceSalesBasis
+                                : undefined
+                        }
+                        onOpenFinanceRail={
+                            showDecisionRail
+                                ? handleOpenInvoiceFinanceRail
+                                : undefined
+                        }
+                        onLocateRisk={
+                            showDecisionRail
+                                ? handleLocateInvoiceRisk
+                                : undefined
                         }
                         activeFileId={activeMaterialFileId}
                         hideEmbeddedMaterials={showDecisionRail}

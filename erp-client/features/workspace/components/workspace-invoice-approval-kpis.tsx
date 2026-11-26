@@ -203,19 +203,33 @@ export function InvoiceApprovalKpis({
                             inheritColor
                         />
                     ),
+                    valueMeta:
+                        review && finance.receivedRate != null ? (
+                            <span
+                                className={cn(
+                                    "num text-xs font-medium",
+                                    finance.isUncollected
+                                        ? "text-warning-soft-foreground"
+                                        : "text-success-soft-foreground",
+                                )}
+                            >
+                                <RateValue
+                                    value={finance.receivedRate}
+                                    precision={1}
+                                    className="text-current"
+                                />
+                            </span>
+                        ) : undefined,
                     extra:
-                        finance.receivedRatio != null ? (
+                        review &&
+                        finance.receivedRatio != null &&
+                        !finance.isUncollected ? (
                             <div
                                 aria-hidden="true"
                                 className="h-1.5 overflow-hidden rounded-full bg-muted"
                             >
                                 <div
-                                    className={cn(
-                                        "h-full rounded-full transition-all",
-                                        finance.isUncollected
-                                            ? "bg-warning"
-                                            : "bg-success",
-                                    )}
+                                    className="h-full rounded-full bg-success transition-all"
                                     style={{
                                         width: `calc(${finance.receivedRatio} * 100%)`,
                                     }}
@@ -225,24 +239,7 @@ export function InvoiceApprovalKpis({
                     footnote: review ? (
                         <>
                             <span>
-                                <span
-                                    className={cn(
-                                        finance.isUncollected &&
-                                            "font-medium text-warning-soft-foreground",
-                                    )}
-                                >
-                                    回款{" "}
-                                    {finance.receivedRate != null ? (
-                                        <RateValue
-                                            value={finance.receivedRate}
-                                            precision={1}
-                                            className="text-current"
-                                        />
-                                    ) : (
-                                        "—"
-                                    )}
-                                </span>
-                                {" · "}已开票{" "}
+                                已开票{" "}
                                 <MoneyValue
                                     value={review.invoiced_total}
                                     display="exact"

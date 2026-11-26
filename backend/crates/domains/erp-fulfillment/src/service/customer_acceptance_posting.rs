@@ -19,7 +19,7 @@ use crate::entity::fulfillment::{
     CustomerAcceptance, CustomerAcceptanceData, CustomerAcceptanceLine, CustomerAcceptanceLineBatch,
     CustomerAcceptanceLineData, CustomerAcceptanceLineSpec, CustomerAcceptanceUpdate, FulfillmentFactType,
 };
-use crate::repository::FulfillmentExt;
+use crate::repository::{CustomerAcceptanceRepositoryExt, FulfillmentExt};
 use crate::{Error, Result};
 impl super::FulfillmentService {
     /// 先校验工作台任务 ID 与期望任务版本是否同时提供或同时省略，避免把只携带一项的请求当作无任务登记。
@@ -208,6 +208,15 @@ impl super::FulfillmentService {
         original
             .ensure_reversible(req.expected_version)
             .map_err(|error| Error::ConflictError(error.to_string()))?;
+        if original.acceptance_no.starts_with("REV-")
+            || db
+                .customer_acceptances()
+                .find_by_reversal_of_acceptance_id(&original.base.id, session)
+                .await?
+                .is_some()
+        {
+            return Err(Error::ConflictError("反向验收单不能再次冲正".to_string()));
+        }
 
         let original_lines = db
             .fulfillment()
@@ -217,8 +226,7 @@ impl super::FulfillmentService {
             original_lines.iter().map(|line| line.base.id.clone().into()).collect();
         let original_allocations =
             db.fulfillment().allocations_by_acceptance_lines(&original_line_ids, session).await?;
-        AcceptanceFulfillmentAllocation::ensure_reversible_source(&original_allocations)
-            .map_err(|error| Error::ConflictError(error.to_string()))?;
+        ensure_reversible_lines_and_allocations(&original_lines, &original_allocations)?;
 
         let reverse_acceptance = CustomerAcceptance::new(
             CustomerAcceptanceId::new(next_id()),
@@ -350,8 +358,27 @@ async fn write_matched_line_allocations<'a>(
     Ok(())
 }
 
-// 先要求当前验收行至少一条分配且分配数量守恒，再沿原事务逐条校验归属并写入。
-// 空分配、数量不守恒或任一分配校验与写入失败时停止。
+// 校验待冲正原单的行与分配资格：
+// - 存在正数通过数量或存在履约分配时，沿用原分配守卫（须至少一条 APPLY 且不得包含 REVERSE）；
+// - 全部为 0 通过的纯短少/拒收异常行且无分配时，允许按原单镜像冲正。
+fn ensure_reversible_lines_and_allocations(
+    original_lines: &[CustomerAcceptanceLine],
+    original_allocations: &[AcceptanceFulfillmentAllocation],
+) -> Result<()> {
+    let has_positive_accepted = original_lines.iter().any(CustomerAcceptanceLine::has_positive_accepted);
+    if has_positive_accepted || !original_allocations.is_empty() {
+        return AcceptanceFulfillmentAllocation::ensure_reversible_source(original_allocations)
+            .map_err(|error| Error::ConflictError(error.to_string()));
+    }
+    if original_lines.is_empty() || !original_lines.iter().all(CustomerAcceptanceLine::has_exception) {
+        return Err(Error::ConflictError("原验收单没有可冲正的内容，无法冲正".to_string()));
+    }
+    Ok(())
+}
+
+// 先按行校验通过/异常合法性与履约分配守恒：
+// - 有正数通过数量时，要求至少一条分配且分配合计等于通过数量；
+// - 0 通过的纯短少/拒收异常行允许空分配，不得携带非空分配。
 async fn write_single_line_allocations(
     db: &Database,
     session: &mut dyn persistence_core::Executor,
@@ -359,8 +386,12 @@ async fn write_single_line_allocations(
     allocations: &[AcceptanceAllocationInput],
     sales_order_id: &SalesOrderId,
 ) -> Result<()> {
+    line.ensure_has_outcome().map_err(|error| Error::ValidationError(error.to_string()))?;
     if allocations.is_empty() {
-        return Err(Error::ValidationError("验收行缺少履约分配".to_string()));
+        if line.has_positive_accepted() {
+            return Err(Error::ValidationError("验收行缺少履约分配".to_string()));
+        }
+        return Ok(());
     }
     line.ensure_allocation_conserved(allocations.iter().map(|allocation| allocation.allocated_quantity))
         .map_err(|error| Error::ValidationError(error.to_string()))?;
@@ -618,5 +649,50 @@ mod tests {
         )
         .expect_err("已冲正记录不得作为草稿登记");
         assert!(error.to_string().contains("草稿"));
+    }
+
+    // 验证纯异常单（0 通过 + 短少/拒收 + 空分配）允许冲正，而空行或有通过却缺分配仍被拒绝。
+    #[test]
+    fn reversible_source_allows_zero_pass_exception_lines_without_allocations() {
+        use std::str::FromStr;
+
+        use erp_core::ids::{CustomerAcceptanceLineId, SalesOrderLineId};
+        use erp_core::money::Quantity;
+
+        use super::ensure_reversible_lines_and_allocations;
+        use crate::entity::fulfillment::{CustomerAcceptanceLine, CustomerAcceptanceLineData};
+
+        let zero_pass_short = CustomerAcceptanceLine::new(
+            CustomerAcceptanceLineId::new("line-short"),
+            CustomerAcceptanceLineData {
+                customer_acceptance_id: CustomerAcceptanceId::new("acceptance-1"),
+                line_no: 1,
+                sales_order_line_id: SalesOrderLineId::new("so-line-1"),
+                accepted_quantity: Quantity::from_str("0").unwrap(),
+                short_quantity: Quantity::from_str("1").unwrap(),
+                rejected_quantity: Quantity::from_str("0").unwrap(),
+                reason: Some("整箱少发".to_string()),
+                evidence_attachment_id: None,
+            },
+        )
+        .unwrap();
+        assert!(ensure_reversible_lines_and_allocations(&[zero_pass_short], &[]).is_ok());
+
+        let positive_pass = CustomerAcceptanceLine::new(
+            CustomerAcceptanceLineId::new("line-pass"),
+            CustomerAcceptanceLineData {
+                customer_acceptance_id: CustomerAcceptanceId::new("acceptance-1"),
+                line_no: 1,
+                sales_order_line_id: SalesOrderLineId::new("so-line-1"),
+                accepted_quantity: Quantity::from_str("1").unwrap(),
+                short_quantity: Quantity::from_str("0").unwrap(),
+                rejected_quantity: Quantity::from_str("0").unwrap(),
+                reason: None,
+                evidence_attachment_id: None,
+            },
+        )
+        .unwrap();
+        assert!(ensure_reversible_lines_and_allocations(&[positive_pass], &[]).is_err());
+        assert!(ensure_reversible_lines_and_allocations(&[], &[]).is_err());
     }
 }

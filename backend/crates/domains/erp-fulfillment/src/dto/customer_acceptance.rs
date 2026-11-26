@@ -108,8 +108,8 @@ pub struct CommitCustomerAcceptanceRequest {
 pub struct PostAcceptanceLineInput {
     /// 验收明细。
     pub sales_order_line_id: SalesOrderLineId,
-    /// 对履约事实的分配。
-    #[validate(length(min = 1, max = 200, message = "分配行数必须在1-200之间"))]
+    /// 对履约事实的分配（通过数量为 0 的纯异常行允许为空）。
+    #[validate(length(max = 200, message = "分配行数不能超过200"))]
     pub allocations: Vec<AcceptanceAllocationInput>,
 }
 

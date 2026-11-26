@@ -393,6 +393,12 @@ impl CustomerAcceptanceLine {
         {
             return Err(Error::from("验收行结果数量不得为负"));
         }
+        if data.accepted_quantity.to_decimal() == rust_decimal::Decimal::ZERO
+            && data.short_quantity.to_decimal() == rust_decimal::Decimal::ZERO
+            && data.rejected_quantity.to_decimal() == rust_decimal::Decimal::ZERO
+        {
+            return Err(Error::from("验收行通过、短少和拒收数量不能同时为 0"));
+        }
 
         Ok(Self {
             base: BaseModel::new(id.to_string()),
@@ -405,6 +411,25 @@ impl CustomerAcceptanceLine {
             reason,
             evidence_attachment_id: data.evidence_attachment_id,
         })
+    }
+
+    /// 是否存在正数通过数量；有通过数量时必须携带履约分配。
+    pub fn has_positive_accepted(&self) -> bool {
+        self.accepted_quantity.to_decimal() > rust_decimal::Decimal::ZERO
+    }
+
+    /// 是否存在短少或拒收异常数量。
+    pub fn has_exception(&self) -> bool {
+        self.short_quantity.to_decimal() > rust_decimal::Decimal::ZERO
+            || self.rejected_quantity.to_decimal() > rust_decimal::Decimal::ZERO
+    }
+
+    /// 校验验收行至少存在一项正数结果数量（通过、短少或拒收）。
+    pub fn ensure_has_outcome(&self) -> Result<()> {
+        if !self.has_positive_accepted() && !self.has_exception() {
+            return Err(Error::from("验收行通过、短少和拒收数量不能同时为 0"));
+        }
+        Ok(())
     }
 
     /// 校验履约分配合计等于本行通过数量。
@@ -426,23 +451,28 @@ impl CustomerAcceptanceLine {
         }
         Ok(())
     }
-    /// 校验过账分配与草稿验收行一一对应且每行携带分配（§8.2 第 5 条「锁定验收行」）。
+    /// 校验过账分配与草稿验收行一一对应：有通过数量的行必须携带分配，纯异常行（0 通过）不得携带分配（§8.2 第 5 条「锁定验收行」）。
     /// 纯规则：只比较销售明细归属与每行分配条数，不触 I/O；DTO 形态由 Service 投影为 `(销售明细, 分配条数)` 对后传入，本方法不依赖 DTO 类型。
     /// 一致返回 `Ok(())`。
     /// `lines` 为草稿验收行；`inputs` 为（销售明细，分配条数）对。
-    /// 行数不一致、某行缺失或某行分配为空时返回错误。
+    /// 行数不一致、某行缺失、有通过数量的行分配为空，或纯异常行错误携带分配时返回错误。
     pub fn ensure_post_inputs_match(lines: &[Self], inputs: &[(SalesOrderLineId, usize)]) -> Result<()> {
         if lines.len() != inputs.len() {
             return Err(Error::from("过账分配与验收行数量不一致"));
         }
         for line in lines {
+            line.ensure_has_outcome()?;
             let count = inputs
                 .iter()
                 .find(|(sales_order_line_id, _)| *sales_order_line_id == line.sales_order_line_id)
                 .map(|(_, count)| *count)
                 .ok_or_else(|| Error::from("过账分配缺少验收行"))?;
-            if count == 0 {
-                return Err(Error::from("验收行缺少履约分配"));
+            if line.has_positive_accepted() {
+                if count == 0 {
+                    return Err(Error::from("验收行缺少履约分配"));
+                }
+            } else if count > 0 {
+                return Err(Error::from("无通过数量的异常验收行不能包含履约分配"));
             }
         }
         Ok(())
@@ -640,6 +670,14 @@ pub(crate) mod tests {
             CustomerAcceptanceLineData { short_quantity: Quantity::from_str("-1").unwrap(), ..line_data() };
         assert!(CustomerAcceptanceLine::new(CustomerAcceptanceLineId::new("cl-2"), negative).is_err());
 
+        let zero_line = CustomerAcceptanceLineData {
+            accepted_quantity: Quantity::from_str("0").unwrap(),
+            short_quantity: Quantity::from_str("0").unwrap(),
+            rejected_quantity: Quantity::from_str("0").unwrap(),
+            ..line_data()
+        };
+        assert!(CustomerAcceptanceLine::new(CustomerAcceptanceLineId::new("cl-zero"), zero_line).is_err());
+
         let zero_line_no = CustomerAcceptanceLineData { line_no: 0, ..line_data() };
         assert!(CustomerAcceptanceLine::new(CustomerAcceptanceLineId::new("cl-3"), zero_line_no).is_err());
 
@@ -647,7 +685,7 @@ pub(crate) mod tests {
         assert!(CustomerAcceptanceLine::new(CustomerAcceptanceLineId::new("cl-4"), overlong_reason).is_err());
     }
 
-    // 验证过账行匹配纯规则：行数/缺行/空分配失败，正确投影通过。
+    // 验证过账行匹配纯规则：有通过数量须有分配；0 通过的纯短少/拒收行允许空分配且禁止非空分配。
     #[test]
     fn post_inputs_match_covers_count_missing_and_empty() {
         use std::str::FromStr;
@@ -657,15 +695,15 @@ pub(crate) mod tests {
 
         use crate::entity::fulfillment::{CustomerAcceptanceLine, CustomerAcceptanceLineData};
 
-        fn line(id: &str, sales_line: &str) -> CustomerAcceptanceLine {
+        fn line(id: &str, sales_line: &str, accepted: &str, short: &str) -> CustomerAcceptanceLine {
             CustomerAcceptanceLine::new(
                 CustomerAcceptanceLineId::new(id),
                 CustomerAcceptanceLineData {
                     customer_acceptance_id: crate::entity::fulfillment::CustomerAcceptanceId::new("a-1"),
                     line_no: 1,
                     sales_order_line_id: SalesOrderLineId::new(sales_line),
-                    accepted_quantity: Quantity::from_str("2").unwrap(),
-                    short_quantity: Quantity::from_str("0").unwrap(),
+                    accepted_quantity: Quantity::from_str(accepted).unwrap(),
+                    short_quantity: Quantity::from_str(short).unwrap(),
                     rejected_quantity: Quantity::from_str("0").unwrap(),
                     reason: None,
                     evidence_attachment_id: None,
@@ -674,7 +712,7 @@ pub(crate) mod tests {
             .unwrap()
         }
 
-        let lines = vec![line("l-1", "so-1")];
+        let lines = vec![line("l-1", "so-1", "2", "0")];
         assert!(
             CustomerAcceptanceLine::ensure_post_inputs_match(&lines, &[(SalesOrderLineId::new("so-1"), 1)])
                 .is_ok()
@@ -688,5 +726,22 @@ pub(crate) mod tests {
             CustomerAcceptanceLine::ensure_post_inputs_match(&lines, &[(SalesOrderLineId::new("so-1"), 0)])
                 .is_err()
         );
+
+        let full_short = vec![line("l-2", "so-2", "0", "1")];
+        assert!(
+            CustomerAcceptanceLine::ensure_post_inputs_match(
+                &full_short,
+                &[(SalesOrderLineId::new("so-2"), 0)],
+            )
+            .is_ok()
+        );
+        assert!(
+            CustomerAcceptanceLine::ensure_post_inputs_match(
+                &full_short,
+                &[(SalesOrderLineId::new("so-2"), 1)],
+            )
+            .is_err()
+        );
+        assert!(full_short[0].ensure_allocation_conserved(std::iter::empty()).is_ok());
     }
 }

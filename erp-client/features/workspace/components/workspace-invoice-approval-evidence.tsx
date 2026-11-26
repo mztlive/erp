@@ -1,19 +1,14 @@
 "use client"
 
-import { useState, type ReactNode } from "react"
-import { FileTextIcon } from "lucide-react"
+import { useState } from "react"
 
 import {
     APPROVAL_TABLE_DEFAULT_PAGE_SIZE,
     ApprovalLineFilterBar,
     ApprovalLinePagination,
     MoneyValue,
-    WorkspaceFactGrid,
-    WorkspaceFactItem,
-    detailWorkspaceStyles,
+    WorkspaceFactGroup,
 } from "@/components/business"
-import { Button } from "@/components/ui/button"
-import { StatusBadge } from "@/components/ui/status-badge"
 import {
     Table,
     TableBody,
@@ -24,60 +19,46 @@ import {
     TableRow,
 } from "@/components/ui/table"
 import {
-    displayDateString,
-    displayUnixDate,
-} from "@/features/approval-workflow/display"
-import {
     canonicalInvoiceDecimal,
     INVOICE_QUANTITY_SCALE,
     INVOICE_UNIT_PRICE_SCALE,
     invoiceLineAmount,
     isPositiveInvoiceDecimal,
 } from "@/features/invoice-requests/line-amounts"
-import { toAutomationIdSegment } from "@/lib/automation-id"
-import { displayName } from "@/lib/display-name"
-import { formatFixedDisplay } from "@/lib/fixed-decimal"
-import { cn } from "@/lib/utils"
-import type { InvoiceApprovalReview } from "../api/invoice-review"
-import {
-    invoiceApprovalQuota,
-    invoiceSourceNumber,
-    type InvoiceSource,
-    type invoiceApprovalSubmission,
-} from "./workspace-invoice-approval-model"
+import { compareDecimal, formatFixedDisplay } from "@/lib/fixed-decimal"
+import type { invoiceApprovalSubmission } from "./workspace-invoice-approval-model"
 
-type EvidenceColumn = { label: string; numeric?: boolean }
-type EvidenceRow = {
-    key: string
-    cells: ReactNode[]
-    search: string
-    current?: boolean
+function detailDecimal(value: string, maxScale: number) {
+    return isPositiveInvoiceDecimal(value, maxScale)
+        ? formatFixedDisplay(canonicalInvoiceDecimal(value), { maxScale })
+        : "—"
 }
 
-const amountColumn = { label: "本笔净分配", numeric: true }
-
-function EvidenceTable({
-    id,
-    title,
-    columns,
-    rows,
-    totalCount = rows.length,
-    total,
-    totalLabel = "全部记录合计",
-    emptyMessage = "暂无已登记记录",
+/**
+ * 本次开票申请明细表：
+ * - 常驻左侧主画布底部（不再藏入「来源销售单」内嵌 Tab）；
+ * - 显式约束数字列宽，把主宽度让给「开票内容」，消除等分挤压断行；
+ * - 遵循设计系统阈值显隐筛选条（>8 行）与分页条（>20 行），筛选态维持整单合计口径。
+ */
+export function InvoiceRequestEvidence({
+    prefix,
+    submission,
 }: {
-    id: string
-    title: string
-    columns: readonly EvidenceColumn[]
-    rows: readonly EvidenceRow[]
-    totalCount?: number
-    total?: ReactNode
-    totalLabel?: string
-    emptyMessage?: string
+    prefix: string
+    submission: ReturnType<typeof invoiceApprovalSubmission>
 }) {
+    const id = `${prefix}-request-lines`
     const [search, setSearch] = useState("")
     const [page, setPage] = useState(1)
     const [pageSize, setPageSize] = useState(APPROVAL_TABLE_DEFAULT_PAGE_SIZE)
+
+    const rows = submission.lines.map((line, index) => ({
+        key: `${index}:${line.content}`,
+        line,
+        amount: invoiceLineAmount(line),
+        search: [line.content, line.quantity, line.unit_price].join(" "),
+    }))
+
     const query = search.trim().toLocaleLowerCase()
     const filtered = query
         ? rows.filter((row) => row.search.toLocaleLowerCase().includes(query))
@@ -90,7 +71,17 @@ function EvidenceTable({
         (currentPage - 1) * pageSize,
         currentPage * pageSize,
     )
-    const truncated = totalCount > rows.length
+
+    const hasAmountMismatch = (() => {
+        if (!submission.amount || !submission.lineTotal) return false
+        try {
+            return (
+                compareDecimal(submission.amount, submission.lineTotal, 2) !== 0
+            )
+        } catch {
+            return false
+        }
+    })()
 
     const updateSearch = (value: string) => {
         setSearch(value)
@@ -98,16 +89,27 @@ function EvidenceTable({
     }
 
     return (
-        <section aria-label={title} className="min-w-0 space-y-2">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h3 className="text-body-compact font-semibold">{title}</h3>
-                {truncated ? (
-                    <p className="num text-xs text-muted-foreground">
-                        展示 {rows.length} / {totalCount} 项
-                        {query ? "，仅筛选已展示记录" : ""}
-                    </p>
-                ) : null}
-            </div>
+        <WorkspaceFactGroup
+            divider
+            ariaLabel="本次申请明细"
+            title={
+                <span className="inline-flex flex-wrap items-baseline gap-2">
+                    <span>本次申请明细</span>
+                    {rows.length > 0 ? (
+                        <span className="num text-xs font-normal text-muted-foreground">
+                            共 {rows.length} 项
+                        </span>
+                    ) : null}
+                </span>
+            }
+            actions={
+                hasAmountMismatch ? (
+                    <span className="text-xs font-medium text-warning-soft-foreground">
+                        明细合计与申请金额不一致，请核对
+                    </span>
+                ) : undefined
+            }
+        >
             <ApprovalLineFilterBar
                 idPrefix={id}
                 totalCount={rows.length}
@@ -119,93 +121,127 @@ function EvidenceTable({
                 search={search}
                 onSearchChange={updateSearch}
                 onClearFilters={() => updateSearch("")}
-                searchPlaceholder="搜索明细"
-                ariaLabel={`${title}筛选`}
+                searchPlaceholder="搜索开票内容"
+                ariaLabel="本次申请明细筛选"
             />
-            {rows.length ? (
-                <Table
-                    aria-label={title}
-                    className="table-fixed border-separate border-spacing-0 [&_:is(th,td)]:px-2 [&_:is(th,td)]:whitespace-normal [&_:is(th,td)]:wrap-anywhere"
-                >
+            {rows.length > 0 ? (
+                <Table data-density="comfortable" aria-label="本次申请明细">
                     <TableHeader className="bg-surface-sunken [&_th]:bg-surface-sunken [&_th:first-child]:rounded-l-md [&_th:last-child]:rounded-r-md [&_tr]:border-b-0">
                         <TableRow>
-                            {columns.map(({ label, numeric }) => (
-                                <TableHead
-                                    key={label}
-                                    scope="col"
-                                    data-align={numeric ? "end" : undefined}
-                                >
-                                    {label}
-                                </TableHead>
-                            ))}
+                            <TableHead scope="col" className="min-w-52">
+                                开票内容
+                            </TableHead>
+                            <TableHead
+                                scope="col"
+                                data-align="end"
+                                className="w-24"
+                            >
+                                数量
+                            </TableHead>
+                            <TableHead
+                                scope="col"
+                                data-align="end"
+                                className="w-32"
+                            >
+                                含税单价
+                            </TableHead>
+                            <TableHead
+                                scope="col"
+                                data-align="end"
+                                className="w-32"
+                            >
+                                行金额
+                            </TableHead>
                         </TableRow>
                     </TableHeader>
-                    <TableBody className="[&_tr:not(:last-child)>td]:border-b [&_tr:not(:last-child)>td]:border-border/60">
-                        {visible.map((row) => (
-                            <TableRow
-                                key={row.key}
-                                className={
-                                    row.current ? "bg-info-soft/30" : undefined
-                                }
-                            >
-                                {row.cells.map((value, index) => (
-                                    <TableCell
-                                        key={columns[index].label}
-                                        data-align={
-                                            columns[index].numeric
-                                                ? "end"
-                                                : undefined
-                                        }
-                                        className={
-                                            index === 0
-                                                ? "font-medium"
-                                                : undefined
-                                        }
-                                    >
-                                        {value}
-                                    </TableCell>
-                                ))}
+                    <TableBody className="[&_tr]:border-border/60 [&_tr:last-child]:border-0">
+                        {visible.map(({ key, line, amount }) => (
+                            <TableRow key={key}>
+                                <TableCell className="font-medium whitespace-pre-wrap wrap-anywhere text-foreground">
+                                    {line.content.trim() || "—"}
+                                </TableCell>
+                                <TableCell
+                                    data-align="end"
+                                    className="num text-foreground/85"
+                                >
+                                    {detailDecimal(
+                                        line.quantity,
+                                        INVOICE_QUANTITY_SCALE,
+                                    )}
+                                </TableCell>
+                                <TableCell
+                                    data-align="end"
+                                    className="num text-foreground/85"
+                                >
+                                    {isPositiveInvoiceDecimal(
+                                        line.unit_price,
+                                        INVOICE_UNIT_PRICE_SCALE,
+                                    ) ? (
+                                        <MoneyValue
+                                            value={canonicalInvoiceDecimal(
+                                                line.unit_price,
+                                            )}
+                                            display="exact"
+                                        />
+                                    ) : (
+                                        "—"
+                                    )}
+                                </TableCell>
+                                <TableCell
+                                    data-align="end"
+                                    className="num font-semibold text-foreground"
+                                >
+                                    <MoneyValue
+                                        value={amount}
+                                        display="exact"
+                                    />
+                                </TableCell>
                             </TableRow>
                         ))}
-                        {!visible.length ? (
+                        {visible.length === 0 ? (
                             <TableRow>
                                 <TableCell
-                                    colSpan={columns.length}
+                                    colSpan={4}
                                     className="text-xs text-muted-foreground"
                                 >
-                                    未找到匹配记录
+                                    未找到匹配的开票明细
                                 </TableCell>
                             </TableRow>
                         ) : null}
                     </TableBody>
-                    {total != null ? (
+                    {submission.lineTotal != null ? (
                         <TableFooter className="border-t-0 bg-surface-sunken [&_td:first-child]:rounded-l-md [&_td:last-child]:rounded-r-md">
                             <TableRow className="border-0 hover:bg-transparent">
-                                <TableCell
-                                    colSpan={columns.length - 1}
-                                    className="text-xs"
-                                >
-                                    {totalLabel}
-                                    {query ||
-                                    visible.length < rows.length ||
-                                    truncated ? (
+                                <TableCell colSpan={3} className="text-xs">
+                                    申请明细合计
+                                    {query || visible.length < rows.length ? (
                                         <span className="num ml-1.5 text-tiny font-normal text-muted-foreground">
                                             （当前显示 {visible.length}{" "}
                                             项，合计按整单）
                                         </span>
                                     ) : null}
                                 </TableCell>
-                                <TableCell data-align="end">{total}</TableCell>
+                                <TableCell
+                                    data-align="end"
+                                    className="num font-semibold text-foreground"
+                                >
+                                    <MoneyValue
+                                        value={submission.lineTotal}
+                                        display="exact"
+                                    />
+                                </TableCell>
                             </TableRow>
                         </TableFooter>
                     ) : null}
                 </Table>
             ) : (
-                <p className="text-xs text-muted-foreground">{emptyMessage}</p>
+                <div className="rounded-lg bg-surface-sunken/70 px-4 py-4 text-center text-xs text-muted-foreground">
+                    本次开票申请未记录明细行
+                </div>
             )}
             <ApprovalLinePagination
                 idPrefix={id}
-                ariaLabel={`${title}分页`}
+                ariaLabel="本次申请明细分页"
                 filteredCount={filtered.length}
                 page={currentPage}
                 pageSize={pageSize}
@@ -215,349 +251,6 @@ function EvidenceTable({
                     setPage(1)
                 }}
             />
-        </section>
-    )
-}
-
-function EvidenceAmount({ value }: { value?: string | null }) {
-    return (
-        <MoneyValue
-            value={value}
-            display="exact"
-            className="[&_[data-slot=money-value-number]]:whitespace-normal [&_[data-slot=money-value-number]]:wrap-anywhere"
-        />
-    )
-}
-
-function detailDecimal(value: string, maxScale: number) {
-    return isPositiveInvoiceDecimal(value, maxScale)
-        ? formatFixedDisplay(canonicalInvoiceDecimal(value), { maxScale })
-        : "—"
-}
-
-export function InvoiceRequestEvidence({
-    prefix,
-    submission,
-}: {
-    prefix: string
-    submission: ReturnType<typeof invoiceApprovalSubmission>
-}) {
-    return (
-        <EvidenceTable
-            id={`${prefix}-request-lines`}
-            title="本次申请明细"
-            columns={[
-                { label: "开票内容" },
-                { label: "数量", numeric: true },
-                { label: "含税单价", numeric: true },
-                { label: "行金额", numeric: true },
-            ]}
-            rows={submission.lines.map((line, index) => ({
-                key: `${index}:${line.content}`,
-                search: [line.content, line.quantity, line.unit_price].join(
-                    " ",
-                ),
-                cells: [
-                    <span key="content" className="whitespace-pre-wrap">
-                        {line.content.trim() || "—"}
-                    </span>,
-                    <span key="quantity" className="num">
-                        {detailDecimal(line.quantity, INVOICE_QUANTITY_SCALE)}
-                    </span>,
-                    isPositiveInvoiceDecimal(
-                        line.unit_price,
-                        INVOICE_UNIT_PRICE_SCALE,
-                    ) ? (
-                        <EvidenceAmount
-                            key="unit-price"
-                            value={canonicalInvoiceDecimal(line.unit_price)}
-                        />
-                    ) : (
-                        <span key="unit-price" className="num">
-                            —
-                        </span>
-                    ),
-                    <EvidenceAmount
-                        key="amount"
-                        value={invoiceLineAmount(line)}
-                    />,
-                ],
-            }))}
-            total={
-                submission.lineTotal != null ? (
-                    <EvidenceAmount value={submission.lineTotal} />
-                ) : undefined
-            }
-            totalLabel="申请明细合计"
-            emptyMessage="未记录开票明细"
-        />
-    )
-}
-
-export function InvoiceSourceEvidence({
-    prefix,
-    source,
-    frozen,
-    onOpen,
-}: {
-    prefix: string
-    source: InvoiceSource
-    frozen: boolean
-    onOpen: () => void
-}) {
-    const id = `${prefix}-${frozen ? "submitted" : "current"}-sales-${toAutomationIdSegment(source.revision_id)}`
-    const lines = source.source.lines
-
-    return (
-        <section
-            className="min-w-0 space-y-2.5"
-            aria-label={frozen ? "提交时销售依据" : "当前销售依据"}
-        >
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                <Button
-                    id={`${id}-preview`}
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    className={cn(
-                        detailWorkspaceStyles.inlineLinkButton,
-                        "h-auto max-w-full text-left whitespace-normal wrap-anywhere",
-                    )}
-                    onClick={onOpen}
-                >
-                    <FileTextIcon aria-hidden="true" />
-                    <span>
-                        预览销售单{" "}
-                        <span className="num">
-                            {invoiceSourceNumber(source)} · V
-                            {source.revision_no}
-                        </span>
-                    </span>
-                </Button>
-                <StatusBadge
-                    tone={frozen ? "neutral" : "info"}
-                    label={frozen ? "提交时版本" : "当前生效版本"}
-                />
-            </div>
-            <WorkspaceFactGrid
-                columns={3}
-                ariaLabel={frozen ? "提交时销售单信息" : "当前销售单信息"}
-            >
-                {displayName(source.source.customer) ? (
-                    <WorkspaceFactItem
-                        label="销售客户"
-                        value={displayName(source.source.customer)}
-                    />
-                ) : null}
-                {source.source.extra_sections
-                    .filter((field) => field.value.trim() !== "")
-                    .map((field, index) => {
-                        const isLong =
-                            field.value.length > 30 ||
-                            field.value.includes("\n") ||
-                            /(?:说明|原因|备注|事由|地址)/.test(field.label)
-                        return (
-                            <WorkspaceFactItem
-                                key={`${field.label}:${index}`}
-                                label={field.label}
-                                value={field.value}
-                                numeric={field.numeric}
-                                selectable={field.numeric}
-                                span={isLong ? "full" : 1}
-                            />
-                        )
-                    })}
-            </WorkspaceFactGrid>
-            <EvidenceTable
-                id={`${id}-lines`}
-                title="销售单明细"
-                columns={[
-                    { label: "商品或服务" },
-                    { label: "数量", numeric: true },
-                    { label: "金额与交期", numeric: true },
-                ]}
-                rows={lines.map((line, index) => ({
-                    key: `${index}:${line.title}`,
-                    search: [line.title, line.quantity, line.due_label].join(
-                        " ",
-                    ),
-                    cells: [
-                        line.title,
-                        <span key="quantity" className="num">
-                            {line.quantity ?? "—"}
-                        </span>,
-                        <span key="due" className="num">
-                            {line.due_label ?? "—"}
-                        </span>,
-                    ],
-                }))}
-                totalCount={lines.length + source.source.more_count}
-                total={
-                    source.source.amount_label ? (
-                        <span className="num font-semibold">
-                            {source.source.amount_label}
-                        </span>
-                    ) : undefined
-                }
-                totalLabel="销售整单含税"
-                emptyMessage="未记录销售明细"
-            />
-        </section>
-    )
-}
-
-export function InvoiceReceiptEvidence({
-    prefix,
-    review,
-}: {
-    prefix: string
-    review: InvoiceApprovalReview
-}) {
-    return (
-        <>
-            <WorkspaceFactGrid columns={3} ariaLabel="销售与回款概览">
-                <WorkspaceFactItem label="本笔未回款" numeric>
-                    <EvidenceAmount value={review.open_total} />
-                </WorkspaceFactItem>
-                {review.sales_status ? (
-                    <WorkspaceFactItem
-                        label="销售状态"
-                        value={review.sales_status}
-                    />
-                ) : null}
-                {review.fulfillment_status ? (
-                    <WorkspaceFactItem
-                        label="履约进度"
-                        value={review.fulfillment_status}
-                    />
-                ) : null}
-                {displayName(review.sales_owner) ? (
-                    <WorkspaceFactItem
-                        label="负责销售"
-                        value={displayName(review.sales_owner)}
-                    />
-                ) : null}
-            </WorkspaceFactGrid>
-            <p className="text-xs text-muted-foreground">
-                回款按本笔应收核销金额统计。开票时点请核对合同约定。
-            </p>
-            <EvidenceTable
-                id={`${prefix}-receipts-table`}
-                title="相关回款记录"
-                columns={[
-                    { label: "回款单号" },
-                    { label: "状态" },
-                    { label: "日期" },
-                    amountColumn,
-                ]}
-                rows={recordRows(review.records.receipts)}
-                totalCount={review.records.receipt_count}
-                total={<EvidenceAmount value={review.settled_total} />}
-                totalLabel="本笔已核销回款"
-            />
-        </>
-    )
-}
-
-function recordRows(
-    records: InvoiceApprovalReview["records"]["receipts"],
-): EvidenceRow[] {
-    return records.map((row, index) => ({
-        key: `${row.number}:${row.date}:${index}`,
-        search: [row.number, row.status, row.date, row.amount].join(" "),
-        cells: [
-            <span key="number" className="num">
-                {row.number}
-            </span>,
-            row.status,
-            <span key="date" className="num">
-                {displayDateString(row.date)}
-            </span>,
-            <EvidenceAmount key="amount" value={row.amount} />,
-        ],
-    }))
-}
-
-export function InvoiceHistoryEvidence({
-    prefix,
-    review,
-    quotaEvidence,
-}: {
-    prefix: string
-    review: InvoiceApprovalReview
-    quotaEvidence: ReactNode
-}) {
-    return (
-        <>
-            {quotaEvidence}
-            <EvidenceTable
-                id={`${prefix}-reservations-table`}
-                title="占用额度的开票申请"
-                columns={[
-                    { label: "申请单号" },
-                    { label: "状态" },
-                    { label: "日期" },
-                    { label: "申请额", numeric: true },
-                    { label: "已开额", numeric: true },
-                ]}
-                rows={review.requests.map((row) => {
-                    const date = displayUnixDate(row.created_at)
-                    return {
-                        key: row.request_no,
-                        current: row.is_current,
-                        search: [
-                            row.request_no,
-                            row.status,
-                            date,
-                            row.amount,
-                            row.invoiced_amount,
-                            row.is_current ? "本次申请" : "",
-                        ].join(" "),
-                        cells: [
-                            <span
-                                key="number"
-                                className="flex flex-wrap items-center gap-1"
-                            >
-                                <span className="num">{row.request_no}</span>
-                                {row.is_current ? (
-                                    <StatusBadge tone="info" label="本次申请" />
-                                ) : null}
-                            </span>,
-                            row.status,
-                            <span key="date" className="num">
-                                {date}
-                            </span>,
-                            <EvidenceAmount key="amount" value={row.amount} />,
-                            <EvidenceAmount
-                                key="invoiced"
-                                value={row.invoiced_amount}
-                            />,
-                        ],
-                    }
-                })}
-                totalCount={review.request_count}
-                total={
-                    <EvidenceAmount
-                        value={invoiceApprovalQuota(review).reserved}
-                    />
-                }
-                totalLabel="有效占用合计（尚未开票部分）"
-                emptyMessage="暂无占用额度的开票申请"
-            />
-            <EvidenceTable
-                id={`${prefix}-invoices-table`}
-                title="已开发票记录"
-                columns={[
-                    { label: "发票单号 / 编号" },
-                    { label: "状态" },
-                    { label: "日期" },
-                    amountColumn,
-                ]}
-                rows={recordRows(review.records.invoices)}
-                totalCount={review.records.invoice_count}
-                total={<EvidenceAmount value={review.invoiced_total} />}
-                totalLabel="本笔已开票净额"
-            />
-        </>
+        </WorkspaceFactGroup>
     )
 }

@@ -75,15 +75,7 @@ export function AcceptanceRegisterBatchRow({
         ? draft.result
         : SKIP_DECISION
     const passed = draft ? passQuantity(draft) : "0"
-    const fullException = Boolean(
-        draft &&
-        draft.result !== "PASS" &&
-        ![...selection.selected.values()].some(
-            (entry) =>
-                entry.fact.salesOrderLineId === fact.salesOrderLineId &&
-                isPositiveQty(passQuantity(entry)),
-        ),
-    )
+    const hasZeroPassed = !isPositiveQty(passed)
     const showExceptionNotice = Boolean(draft && hasFilledException(draft))
     const isSevere =
         draft?.result === "REJECT" || draft?.result === "SERVICE_FAIL"
@@ -276,149 +268,91 @@ export function AcceptanceRegisterBatchRow({
                             : "border-l-warning bg-warning-soft/45",
                     )}
                 >
-                    {!(singlePiece && fullException) ? (
-                        <>
-                            <div
-                                className={cn(
-                                    "grid min-w-0 gap-2.5",
-                                    !singlePiece &&
-                                        "sm:grid-cols-[7.5rem_minmax(0,1fr)]",
-                                )}
-                            >
-                                {!singlePiece ? (
-                                    <Field className="min-w-0 gap-1">
-                                        <FieldLabel
-                                            htmlFor={`${rowPrefix}-exception-qty`}
-                                        >
-                                            {exceptionQuantityLabel(
-                                                draft.result,
-                                            )}
-                                            <RequiredMark />
-                                        </FieldLabel>
-                                        <Input
-                                            id={`${rowPrefix}-exception-qty`}
-                                            size="sm"
-                                            className="num text-right"
-                                            inputMode="decimal"
-                                            value={draft.exceptionQty}
-                                            disabled={!canPost}
-                                            aria-invalid={
-                                                hasFieldIssue("exc") ||
-                                                undefined
-                                            }
-                                            onChange={(event) =>
-                                                selection.updateDraft(
-                                                    fact.fulfillmentLineId,
-                                                    {
-                                                        exceptionQty:
-                                                            event.target.value,
-                                                    },
-                                                )
-                                            }
-                                        />
-                                    </Field>
-                                ) : null}
-                                <ReasonTextareaField
-                                    id={`${rowPrefix}-reason`}
-                                    mode="utf8-bytes"
-                                    max={ACCEPTANCE_REASON_MAX_BYTES}
-                                    label="客户反馈"
-                                    rows={2}
-                                    required
+                    <div
+                        className={cn(
+                            "grid min-w-0 gap-2.5",
+                            !singlePiece &&
+                                "sm:grid-cols-[7.5rem_minmax(0,1fr)]",
+                        )}
+                    >
+                        {!singlePiece ? (
+                            <Field className="min-w-0 gap-1">
+                                <FieldLabel
+                                    htmlFor={`${rowPrefix}-exception-qty`}
+                                >
+                                    {exceptionQuantityLabel(draft.result)}
+                                    <RequiredMark />
+                                </FieldLabel>
+                                <Input
+                                    id={`${rowPrefix}-exception-qty`}
+                                    size="sm"
+                                    className="num text-right"
+                                    inputMode="decimal"
+                                    value={draft.exceptionQty}
                                     disabled={!canPost}
-                                    invalid={hasFieldIssue("reason")}
-                                    value={draft.reason}
-                                    placeholder={
-                                        draft.result === "SERVICE_FAIL"
-                                            ? "说明服务不通过情况（必填）"
-                                            : "说明短少或拒收情况（必填）"
+                                    aria-invalid={
+                                        hasFieldIssue("exc") || undefined
                                     }
-                                    onChange={(reason) =>
+                                    onChange={(event) =>
                                         selection.updateDraft(
                                             fact.fulfillmentLineId,
-                                            { reason },
+                                            {
+                                                exceptionQty:
+                                                    event.target.value,
+                                            },
                                         )
                                     }
                                 />
-                            </div>
-                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                                <span
-                                    className="num font-medium text-foreground"
-                                    role="status"
-                                >
-                                    通过 {qtyWithUnit(passed, fact.unitName)} ·{" "}
-                                    {
-                                        EXCEPTION_QUANTITY_UNIT_LABEL[
-                                            draft.result
-                                        ]
-                                    }{" "}
-                                    {qtyWithUnit(
-                                        draft.exceptionQty,
-                                        fact.unitName,
-                                    )}
-                                </span>
-                                {showExceptionNotice && !fullException ? (
-                                    <span className="text-warning-soft-foreground">
-                                        {FACT_ONLY_NOTICE}
-                                    </span>
-                                ) : null}
-                            </div>
-                        </>
-                    ) : null}
-
-                    {fullException ? (
-                        <div
-                            role="alert"
-                            className={cn(
-                                "space-y-1.5",
-                                !singlePiece &&
-                                    "border-t border-warning-border/60 pt-2",
-                            )}
+                            </Field>
+                        ) : null}
+                        <ReasonTextareaField
+                            id={`${rowPrefix}-reason`}
+                            mode="utf8-bytes"
+                            max={ACCEPTANCE_REASON_MAX_BYTES}
+                            label="客户反馈"
+                            rows={2}
+                            required
+                            disabled={!canPost}
+                            invalid={hasFieldIssue("reason")}
+                            value={draft.reason}
+                            placeholder={
+                                draft.result === "SERVICE_FAIL"
+                                    ? "说明服务不通过情况（必填）"
+                                    : "说明短少或拒收情况（必填）"
+                            }
+                            onChange={(reason) =>
+                                selection.updateDraft(fact.fulfillmentLineId, {
+                                    reason,
+                                })
+                            }
+                        />
+                    </div>
+                    <div className="space-y-1 text-xs">
+                        <p
+                            className="num font-medium text-foreground"
+                            role="status"
                         >
-                            <p className="text-xs font-semibold text-warning-soft-foreground">
-                                本明细当前通过数量为 0，暂不能登记验收
+                            {hasZeroPassed
+                                ? `${EXCEPTION_QUANTITY_UNIT_LABEL[draft.result]} ${qtyWithUnit(draft.exceptionQty, fact.unitName)} · 本次通过 0（不扣减待验余量）`
+                                : `通过 ${qtyWithUnit(passed, fact.unitName)} · ${EXCEPTION_QUANTITY_UNIT_LABEL[draft.result]} ${qtyWithUnit(draft.exceptionQty, fact.unitName)}`}
+                        </p>
+                        {showExceptionNotice ? (
+                            <p className="text-warning-soft-foreground">
+                                {FACT_ONLY_NOTICE}
                             </p>
-                            <p className="text-xs text-warning-soft-foreground">
-                                {singlePiece
-                                    ? "单件商品若全部短少、拒收或服务不通过，当前页面不支持登记 0 通过验收，请另开退货或拒收处理单。"
-                                    : "请调小异常数量（保留部分通过数量）；若整单明细全额异常，请暂不登记对应批次并另开异常处理单。"}
-                            </p>
-                            {allowSkip ? (
-                                <Button
-                                    id={`${rowPrefix}-skip`}
-                                    type="button"
-                                    variant="outline"
-                                    size="xs"
-                                    disabled={!canPost}
-                                    onClick={() =>
-                                        selection.skipFact(
-                                            fact.fulfillmentLineId,
-                                        )
-                                    }
-                                >
-                                    暂不登记本批
-                                </Button>
-                            ) : null}
-                        </div>
-                    ) : null}
+                        ) : null}
+                    </div>
                 </div>
             ) : null}
 
-            {issues?.some(
-                (issue) => !(fullException && issue.field === "line"),
-            ) ? (
+            {issues?.length ? (
                 <ul
                     role="alert"
                     className="mt-2 space-y-0.5 text-xs text-destructive"
                 >
-                    {issues
-                        .filter(
-                            (issue) =>
-                                !(fullException && issue.field === "line"),
-                        )
-                        .map((issue) => (
-                            <li key={issue.id}>{issue.message}</li>
-                        ))}
+                    {issues.map((issue) => (
+                        <li key={issue.id}>{issue.message}</li>
+                    ))}
                 </ul>
             ) : null}
         </article>

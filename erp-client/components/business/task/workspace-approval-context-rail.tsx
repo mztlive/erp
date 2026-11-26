@@ -100,6 +100,11 @@ export function WorkspaceApprovalContextRail({
     const hasPaymentRecordsTab = Boolean(paymentRecordsContent)
     const hasSourceSalesTab = Boolean(sourceComparisonContent)
     const hasTimelineTab = Boolean(timelineContent)
+    const tabCount =
+        2 +
+        (hasPaymentRecordsTab ? 1 : 0) +
+        (hasSourceSalesTab ? 1 : 0) +
+        (hasTimelineTab ? 1 : 0)
     const rawTab = activeTab ?? internalTab
     const currentTab: ApprovalContextRailTab =
         rawTab === "timeline" && !hasTimelineTab
@@ -142,7 +147,10 @@ export function WorkspaceApprovalContextRail({
                     <TabsList
                         variant="line"
                         aria-label={ariaLabel}
-                        className="w-full gap-3.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                        className={cn(
+                            "w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+                            tabCount >= 5 ? "gap-2.5" : "gap-3.5",
+                        )}
                     >
                         <TabsTrigger
                             id={`${resolvedPrefix}-tab-trail`}

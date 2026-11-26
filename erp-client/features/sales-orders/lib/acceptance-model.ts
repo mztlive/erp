@@ -360,7 +360,11 @@ export function collectValidationIssues(
 
     const lines = buildDraftLines(selected)
     for (const line of lines) {
-        if (!isPositiveQty(line.acceptedQuantity)) {
+        const hasOutcome =
+            isPositiveQty(line.acceptedQuantity) ||
+            isPositiveQty(line.shortQuantity) ||
+            isPositiveQty(line.rejectedQuantity)
+        if (!hasOutcome) {
             const sample = [...selected.values()].find(
                 (draft) =>
                     draft.fact.salesOrderLineId === line.salesOrderLineId,
@@ -369,7 +373,7 @@ export function collectValidationIssues(
             issues.push({
                 id: `line-pass-${line.salesOrderLineId}`,
                 label: name,
-                message: `${name}没有通过数量，暂不能登记验收。请核对本明细各批数量，或取消勾选「纳入本次验收」后单独处理异常。`,
+                message: `${name}的通过、短少和拒收数量不能同时为 0。`,
                 targetId: "acceptance-register-list",
             })
         }
@@ -732,12 +736,6 @@ export function collectBatchRegisterIssues(
         }
     }
 
-    const zeroPassLines = new Set(
-        buildDraftLines(validDrafts)
-            .filter((line) => !isPositiveQty(line.acceptedQuantity))
-            .map((line) => line.salesOrderLineId),
-    )
-
     for (const issue of collectValidationIssues(validDrafts)) {
         if (issue.id === "no-source" && selected.size > 0) continue
         const fieldMatch = issue.targetId?.match(
@@ -745,16 +743,6 @@ export function collectBatchRegisterIssues(
         )
         if (fieldMatch) {
             const [, field, factId] = fieldMatch
-            const draft = selected.get(factId)
-            // 单件全额异常时原因输入框已隐藏，避免额外报告“原因必填”造成死循环提示。
-            if (
-                field === "reason" &&
-                draft &&
-                isSinglePiece(draft.fact.eligibleQuantity) &&
-                zeroPassLines.has(draft.fact.salesOrderLineId)
-            ) {
-                continue
-            }
             issues.push({
                 id: issue.id,
                 factId,

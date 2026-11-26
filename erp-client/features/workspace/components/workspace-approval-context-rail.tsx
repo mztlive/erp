@@ -24,6 +24,10 @@ export type WorkspaceApprovalContextRailProps = Readonly<{
     /** 单据动态查询目标（传入后启用平级「单据全动态」页签）。 */
     timelineTarget?: TimelineTarget
     currentDocument?: { type: string; id: string }
+    /** 右栏「审批记录」「附件对照」「单据全动态」自定义短签。 */
+    trailLabel?: string
+    materialsLabel?: string
+    timelineLabel?: string
     /** 右栏「附件对照」可预览的认证附件列表。 */
     materialFiles?: readonly MaterialFileItem[]
     materialsLoading?: boolean
@@ -62,6 +66,9 @@ export function WorkspaceApprovalContextRail({
     instanceId,
     timelineTarget,
     currentDocument,
+    trailLabel,
+    materialsLabel,
+    timelineLabel,
     materialFiles = [],
     materialsLoading = false,
     paymentRecordsContent,
@@ -113,6 +120,9 @@ export function WorkspaceApprovalContextRail({
         <SharedWorkspaceApprovalContextRail
             instanceId={instanceId}
             idPrefix={resolvedPrefix}
+            trailLabel={trailLabel}
+            materialsLabel={materialsLabel}
+            timelineLabel={timelineLabel}
             materialFiles={materialFiles}
             materialsLoading={materialsLoading}
             paymentRecordsContent={paymentRecordsContent}
