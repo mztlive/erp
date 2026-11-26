@@ -76,11 +76,7 @@ export function useAcceptanceForm({
                 const targetId =
                     issue.factId && issue.field === "qty"
                         ? `sales-orders-acceptance-batch-${segment}-qty`
-                        : issue.factId && issue.field === "exc"
-                          ? `sales-orders-acceptance-batch-${segment}-exception-qty`
-                          : issue.factId && issue.field === "reason"
-                            ? `sales-orders-acceptance-batch-${segment}-reason`
-                            : "acceptance-register-list"
+                        : "acceptance-register-list"
                 return {
                     id: issue.id,
                     label: issue.label,

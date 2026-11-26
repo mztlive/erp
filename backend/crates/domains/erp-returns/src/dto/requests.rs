@@ -2,48 +2,164 @@
 use application_core::non_blank;
 use erp_core::common::time::Instant;
 use erp_core::ids::{
-    CustomerAcceptanceId, CustomerAccountId, CustomerReceiptId, PayableEntryId, PurchaseOrderId,
+    CustomerAcceptanceId, CustomerAccountId, CustomerReceiptId, FileAssetId, PayableEntryId, PurchaseOrderId,
     PurchaseOrderRevisionLineId, PurchaseReturnOrderId, ReceivableEntryId, SalesOrderId, SalesOrderLineId,
-    SalesReturnCaseId, SupplierAccountId, SupplierPaymentId, WarehouseId,
+    SalesReturnCaseId, SalesReturnLineId, SupplierAccountId, SupplierPaymentId, WarehouseId,
 };
 use erp_core::money::{Amount, Quantity};
 use serde::{Deserialize, Serialize};
 use validator::Validate;
 
-use crate::entity::returns::{CaseType, ReturnMode, ReturnRoute};
+use crate::entity::returns::{CaseType, QualityResult, ResolutionMode, ReturnMode, ReturnRoute};
 // ---------------------------------------------------------------------------
 
-/// 销售退货/拒收处理单创建请求（W05 退货入口：处理单 + 明细行原子可见）。
+/// 销售退货/履约异常处理单创建请求（处理单 + 全部明细行原子可见）。
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
 pub struct CreateSalesReturnCaseRequest {
-    /// 退货/拒收处理号（唯一，幂等键）。
-    #[validate(custom(function = "non_blank", message = "退货处理号不能为空"))]
-    pub return_no: String,
+    /// 退货/异常处理号（可选；留空时由服务端自动生成）。
+    #[serde(default)]
+    pub return_no: Option<String>,
     /// 原销售单。
     pub sales_order_id: SalesOrderId,
-    /// 验收依据（拒收等场景存在）。
+    /// 验收依据（可选）。
+    #[serde(default)]
     pub acceptance_id: Option<CustomerAcceptanceId>,
-    /// 处理类型。
+    /// 异常/处理类型（短少、拒收、退货、服务不通过）。
     pub case_type: CaseType,
-    /// 原因。
+    /// 处置方式（补发/重做 或 退货/减量）。
+    #[serde(default)]
+    pub resolution_mode: ResolutionMode,
+    /// 原因说明。
     #[validate(custom(function = "non_blank", message = "原因不能为空"))]
     pub reason: String,
     /// 发现时间（秒级时间戳）。
     pub discovered_at: Instant,
-    /// 退货路线。
+    /// 退货路线（退公司仓、直退供应商、不发生实物退回）。
     pub return_route: ReturnRoute,
-    /// 退货明细行。
-    #[validate(length(min = 1, message = "至少提供一条退货明细"))]
+    /// 异常凭证附件（物流截图、破损照、沟通记录等，可选，最多 10 份）。
+    #[serde(default)]
+    pub evidence_attachment_ids: Vec<FileAssetId>,
+    /// 异常/退货明细行（1–200 行）。
+    #[validate(length(min = 1, max = 200, message = "明细行数必须在1-200之间"))]
     pub lines: Vec<CreateSalesReturnLineRequest>,
 }
 
-/// 销售退货明细创建请求行。
+/// 销售退货/异常明细创建请求行。
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
 pub struct CreateSalesReturnLineRequest {
     /// 原销售明细。
     pub sales_order_line_id: SalesOrderLineId,
-    /// 申请退回数量。
+    /// 来源履约事实类型（`DELIVERY` / `ELECTRONIC_DELIVERY` / `SERVICE_FULFILLMENT`；可选）。
+    #[serde(default)]
+    pub source_fulfillment_fact_type: Option<String>,
+    /// 来源履约事实行主键（可选）。
+    #[serde(default)]
+    pub source_fulfillment_line_id: Option<String>,
+    /// 来源发货单主键（可选）。
+    #[serde(default)]
+    pub source_delivery_id: Option<String>,
+    /// 申请退回或补发数量。
     pub requested_quantity: Quantity,
+}
+
+/// 执行履约异常补发/重做的单行输入。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReshipSalesReturnLineInput {
+    /// 异常明细行主键。
+    pub sales_return_line_id: SalesReturnLineId,
+    /// 本次补发/重做数量（正数，累计不超过申请数量）。
+    pub quantity: Quantity,
+}
+
+/// 对履约异常处理单执行一次补发/重做的命令请求。
+#[derive(Debug, Clone, Serialize, Deserialize, Validate)]
+pub struct ReshipSalesReturnCaseRequest {
+    /// 期望的处理单乐观锁版本。
+    #[validate(range(min = 1, message = "处理单版本无效，请刷新后重试"))]
+    pub expected_version: u64,
+    /// 仓发补发时的出库仓库（代发/电子/服务补发留空）。
+    #[serde(default)]
+    pub warehouse_id: Option<WarehouseId>,
+    /// 物理补发物流公司（可选）。
+    #[serde(default)]
+    pub carrier: Option<String>,
+    /// 物理补发物流单号（物理补发时建议填写）。
+    #[serde(default)]
+    pub tracking_no: Option<String>,
+    /// 补发/重做说明（可选）。
+    #[serde(default)]
+    pub note: Option<String>,
+    /// 电子交付或服务重做凭证（可选）。
+    #[serde(default)]
+    pub evidence_attachment_id: Option<FileAssetId>,
+    /// 本次补发/重做明细（1–200 行）。
+    #[validate(length(min = 1, max = 200, message = "补发明细必须在1-200之间"))]
+    pub lines: Vec<ReshipSalesReturnLineInput>,
+    /// 幂等提交标识。
+    #[validate(custom(function = "non_blank", message = "提交标识不能为空"))]
+    pub idempotency_key: String,
+}
+
+/// 仓储退货入仓验收的单行输入。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WarehouseInspectSalesReturnLineInput {
+    /// 异常/退货明细行主键。
+    pub sales_return_line_id: SalesReturnLineId,
+    /// 实际收到退回数量（0..=申请数量）。
+    pub received_quantity: Quantity,
+    /// 质检结果（合格 / 不合格）。
+    pub quality_result: QualityResult,
+    /// 可重新入库数量（仅合格时 > 0 且 <= 实退数量）。
+    pub restockable_quantity: Quantity,
+}
+
+/// 仓储对「退公司仓」销售退货单执行验收并入库的命令请求。
+#[derive(Debug, Clone, Serialize, Deserialize, Validate)]
+pub struct WarehouseInspectSalesReturnRequest {
+    /// 期望的处理单乐观锁版本。
+    #[validate(range(min = 1, message = "处理单版本无效，请刷新后重试"))]
+    pub expected_version: u64,
+    /// 退入公司仓库。
+    pub warehouse_id: WarehouseId,
+    /// 逐行验收结果（1–200 行）。
+    #[validate(length(min = 1, max = 200, message = "验收明细必须在1-200之间"))]
+    pub lines: Vec<WarehouseInspectSalesReturnLineInput>,
+    /// 仓储验收说明（可选）。
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+/// 销售确认退货/异常处理完成的请求。
+#[derive(Debug, Clone, Serialize, Deserialize, Validate)]
+pub struct CompleteSalesReturnCaseRequest {
+    /// 期望的处理单乐观锁版本。
+    #[validate(range(min = 1, message = "处理单版本无效，请刷新后重试"))]
+    pub expected_version: u64,
+    /// 结案备注（可选）。
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+/// 作废尚未执行的退货/异常处理单请求。
+#[derive(Debug, Clone, Serialize, Deserialize, Validate)]
+pub struct VoidSalesReturnCaseRequest {
+    /// 期望的处理单乐观锁版本。
+    #[validate(range(min = 1, message = "处理单版本无效，请刷新后重试"))]
+    pub expected_version: u64,
+    /// 作废原因。
+    #[validate(custom(function = "non_blank", message = "作废原因不能为空"))]
+    pub reason: String,
+}
+
+/// 仓储执行公司仓采购退货出库的请求。
+#[derive(Debug, Clone, Serialize, Deserialize, Validate)]
+pub struct OutboundPurchaseReturnOrderRequest {
+    /// 期望的采购退货单乐观锁版本。
+    #[validate(range(min = 1, message = "采购退货单版本无效，请刷新后重试"))]
+    pub expected_version: u64,
+    /// 出库备注（可选）。
+    #[serde(default)]
+    pub note: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -51,17 +167,18 @@ pub struct CreateSalesReturnLineRequest {
 /// 采购退货单创建请求（W09 退货入口：退货单 + 明细行原子可见）。
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
 pub struct CreatePurchaseReturnOrderRequest {
-    /// 采购退货单号（唯一，幂等键）。
-    #[validate(custom(function = "non_blank", message = "采购退货单号不能为空"))]
-    pub purchase_return_no: String,
+    /// 采购退货单号（可选；留空时由服务端自动生成）。
+    #[serde(default)]
+    pub purchase_return_no: Option<String>,
     /// 原采购单。
     pub purchase_order_id: PurchaseOrderId,
     /// 客户侧依据（销售退货/拒收处理单，可空）。
+    #[serde(default)]
     pub sales_return_case_id: Option<SalesReturnCaseId>,
     /// 退货模式。
     pub return_mode: ReturnMode,
-    /// 退货明细行。
-    #[validate(length(min = 1, message = "至少提供一条退货明细"))]
+    /// 退货明细行（1–200 行）。
+    #[validate(length(min = 1, max = 200, message = "明细行数必须在1-200之间"))]
     pub lines: Vec<CreatePurchaseReturnLineRequest>,
 }
 

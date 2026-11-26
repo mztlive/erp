@@ -75,6 +75,10 @@ pub const PURCHASE_RETURN_PURCHASE_RETURN_ORDER_DETAIL: Permission =
 pub const PURCHASE_RETURN_PURCHASE_RETURN_ORDER_CREATE: Permission =
     Permission::new(resources::PURCHASE_RETURN_ORDER, "create");
 
+/// 执行采购退货出库。
+pub const PURCHASE_RETURN_PURCHASE_RETURN_ORDER_OUTBOUND: Permission =
+    Permission::new(resources::PURCHASE_RETURN_ORDER, "outbound");
+
 /// 建立采购退货单。
 pub const PURCHASE_RETURN_PURCHASE_DIRECT_RETURN_CONFIRM: Permission =
     PURCHASE_RETURN_PURCHASE_RETURN_ORDER_CREATE;
@@ -117,6 +121,22 @@ pub const SALES_RETURN_SALES_RETURN_CASE_DETAIL: Permission =
 /// 建立销售退货处理单。
 pub const SALES_RETURN_SALES_RETURN_CASE_CREATE: Permission =
     Permission::new(resources::SALES_RETURN_CASE, "create");
+
+/// 执行履约异常补发或重做。
+pub const SALES_RETURN_SALES_RETURN_CASE_RESHIP: Permission =
+    Permission::new(resources::SALES_RETURN_CASE, "reship");
+
+/// 执行销售退货入仓验收。
+pub const SALES_RETURN_SALES_RETURN_CASE_INSPECT: Permission =
+    Permission::new(resources::SALES_RETURN_CASE, "inspect");
+
+/// 确认销售退货或异常处理完成。
+pub const SALES_RETURN_SALES_RETURN_CASE_COMPLETE: Permission =
+    Permission::new(resources::SALES_RETURN_CASE, "complete");
+
+/// 作废销售退货或异常处理单。
+pub const SALES_RETURN_SALES_RETURN_CASE_VOID: Permission =
+    Permission::new(resources::SALES_RETURN_CASE, "void");
 
 /// 查询供应商退款详情。
 pub const SUPPLIER_REFUND_SUPPLIER_REFUND_DETAIL: Permission =
@@ -256,6 +276,14 @@ pub const ENTRIES: &[(&str, PermissionDef)] = &[
         },
     ),
     (
+        "PURCHASE_RETURN_PURCHASE_RETURN_ORDER_OUTBOUND",
+        PermissionDef {
+            permission: &PURCHASE_RETURN_PURCHASE_RETURN_ORDER_OUTBOUND,
+            group: groups::RETURNS,
+            description: "执行采购退货出库",
+        },
+    ),
+    (
         "RECEIPT_REVERSAL_RECEIPT_REVERSAL_DETAIL",
         PermissionDef {
             permission: &RECEIPT_REVERSAL_RECEIPT_REVERSAL_DETAIL,
@@ -317,6 +345,38 @@ pub const ENTRIES: &[(&str, PermissionDef)] = &[
             permission: &SALES_RETURN_SALES_RETURN_CASE_CREATE,
             group: groups::RETURNS,
             description: "建立销售退货处理单",
+        },
+    ),
+    (
+        "SALES_RETURN_SALES_RETURN_CASE_RESHIP",
+        PermissionDef {
+            permission: &SALES_RETURN_SALES_RETURN_CASE_RESHIP,
+            group: groups::RETURNS,
+            description: "执行履约异常补发或重做",
+        },
+    ),
+    (
+        "SALES_RETURN_SALES_RETURN_CASE_INSPECT",
+        PermissionDef {
+            permission: &SALES_RETURN_SALES_RETURN_CASE_INSPECT,
+            group: groups::RETURNS,
+            description: "执行销售退货入仓验收",
+        },
+    ),
+    (
+        "SALES_RETURN_SALES_RETURN_CASE_COMPLETE",
+        PermissionDef {
+            permission: &SALES_RETURN_SALES_RETURN_CASE_COMPLETE,
+            group: groups::RETURNS,
+            description: "确认销售退货或异常处理完成",
+        },
+    ),
+    (
+        "SALES_RETURN_SALES_RETURN_CASE_VOID",
+        PermissionDef {
+            permission: &SALES_RETURN_SALES_RETURN_CASE_VOID,
+            group: groups::RETURNS,
+            description: "作废销售退货或异常处理单",
         },
     ),
     (

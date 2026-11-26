@@ -4,7 +4,7 @@ use std::sync::Mutex;
 use erp_core::AccountKind;
 use erp_core::common::time::Instant;
 use erp_core::ids::{CustomerAcceptanceId, SalesOrderId};
-use erp_fulfillment::entity::fulfillment::{AcceptanceResult, CustomerAcceptanceData};
+use erp_fulfillment::entity::fulfillment::CustomerAcceptanceData;
 use erp_identity::Error as IdentityError;
 use erp_identity::testing::unbound_authorization;
 use mongodb::error::Error as MongoError;
@@ -73,7 +73,7 @@ fn actor() -> AuditActor {
 fn request() -> CommitCustomerAcceptanceRequest {
     serde_json::from_value(json!({
         "sales_order_id":"sales", "expected_sales_order_version":1,
-        "accepted_at":1700000000, "result":"PASSED", "lines":[],
+        "accepted_at":1700000000, "lines":[],
         "idempotency_key":"key", "work_item_id":"task", "expected_task_version":1,
     }))
     .unwrap()
@@ -88,7 +88,6 @@ fn acceptance(id: &str) -> CustomerAcceptance {
             acceptance_no: format!("CA-{id}"),
             sales_order_id: SalesOrderId::new("sales"),
             accepted_at: Instant::from_unix_secs(1700000000),
-            result: AcceptanceResult::Passed,
             evidence_attachment_id: None,
         },
     )

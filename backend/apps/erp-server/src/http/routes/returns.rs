@@ -50,6 +50,34 @@ fn sales_return_routes() -> Router<HttpState> {
                 &permissions::returns::SALES_RETURN_SALES_RETURN_CASE_DETAIL,
             ),
         )
+        .route(
+            "/sales-return-cases/{id}/reship",
+            permission_route(
+                post(returns::sales_return::sales_return_case_reship),
+                &permissions::returns::SALES_RETURN_SALES_RETURN_CASE_RESHIP,
+            ),
+        )
+        .route(
+            "/sales-return-cases/{id}/warehouse-inspect",
+            permission_route(
+                post(returns::sales_return::sales_return_case_warehouse_inspect),
+                &permissions::returns::SALES_RETURN_SALES_RETURN_CASE_INSPECT,
+            ),
+        )
+        .route(
+            "/sales-return-cases/{id}/complete",
+            permission_route(
+                post(returns::sales_return::sales_return_case_complete),
+                &permissions::returns::SALES_RETURN_SALES_RETURN_CASE_COMPLETE,
+            ),
+        )
+        .route(
+            "/sales-return-cases/{id}/void",
+            permission_route(
+                post(returns::sales_return::sales_return_case_void),
+                &permissions::returns::SALES_RETURN_SALES_RETURN_CASE_VOID,
+            ),
+        )
 }
 
 // 为父路由挂载采购退货查询与确认路由。
@@ -88,6 +116,13 @@ fn purchase_return_routes() -> Router<HttpState> {
             permission_route(
                 get(returns::purchase_return::purchase_return_order_detail),
                 &permissions::returns::PURCHASE_RETURN_PURCHASE_RETURN_ORDER_DETAIL,
+            ),
+        )
+        .route(
+            "/purchase-return-orders/{id}/outbound",
+            permission_route(
+                post(returns::purchase_return::purchase_return_order_outbound),
+                &permissions::returns::PURCHASE_RETURN_PURCHASE_RETURN_ORDER_OUTBOUND,
             ),
         )
 }

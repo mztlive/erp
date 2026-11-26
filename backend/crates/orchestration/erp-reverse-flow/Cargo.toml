@@ -15,7 +15,9 @@ erp-audit = { workspace = true }
 erp-core = { workspace = true }
 erp-customer = { workspace = true }
 erp-finance = { workspace = true }
+erp-fulfillment = { workspace = true }
 erp-identity = { workspace = true }
+erp-inventory = { workspace = true }
 erp-procure-to-pay = { workspace = true }
 erp-procurement = { workspace = true }
 erp-read-models = { workspace = true }

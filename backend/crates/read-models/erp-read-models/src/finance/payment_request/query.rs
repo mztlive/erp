@@ -299,18 +299,18 @@ impl PurchasePaymentRequestReadService {
         request: &PurchasePaymentRequest,
         executor: &mut dyn Executor,
     ) -> Result<(Vec<PartyBankAccountView>, Vec<PaymentRequestDepositAccountCandidate>)> {
-        let bank_accounts = match self.db.supplier_accounts().find_by_id(&request.supplier_id, executor).await?
-        {
-            Some(supplier) => self
-                .db
-                .party_bank_accounts()
-                .list_current_on(&supplier.party_id, BusinessDate::today(), executor)
-                .await?
-                .into_iter()
-                .map(PartyBankAccountView::from)
-                .collect(),
-            None => Vec::new(),
-        };
+        let bank_accounts =
+            match self.db.supplier_accounts().find_by_id(&request.supplier_id, executor).await? {
+                Some(supplier) => self
+                    .db
+                    .party_bank_accounts()
+                    .list_current_on(&supplier.party_id, BusinessDate::today(), executor)
+                    .await?
+                    .into_iter()
+                    .map(PartyBankAccountView::from)
+                    .collect(),
+                None => Vec::new(),
+            };
         let deposit_accounts =
             eligible_accounts(&self.db, &request.payer_party_id, &request.supplier_id, executor)
                 .await?

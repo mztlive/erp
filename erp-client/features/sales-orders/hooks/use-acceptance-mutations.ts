@@ -9,10 +9,6 @@ import {
 } from "@/features/sales-orders/api/acceptance"
 import { salesOrderKeys } from "@/features/sales-orders/hooks/queries"
 import { workItemKeys } from "@/features/work-items/queries"
-import {
-    OVERALL_RESULT_LABEL,
-    type AcceptanceOverallResult,
-} from "@/features/sales-orders/lib/acceptance-types"
 import type { FormalResultState } from "@/features/sales-orders/lib/acceptance-model"
 import { resultText } from "@/lib/ui-text"
 
@@ -23,14 +19,12 @@ export function useAcceptanceMutations({
     salesOrderId,
     unitNames,
     idempotencyKey,
-    submittedOverallRef,
     onPostSucceeded,
     onReverseSucceeded,
 }: {
     salesOrderId: string
     unitNames: ReadonlyMap<string, string>
     idempotencyKey: string
-    submittedOverallRef: React.RefObject<AcceptanceOverallResult>
     onPostSucceeded: (payload: {
         remainingEligibleCount: number
         acceptanceNo: string
@@ -46,7 +40,6 @@ export function useAcceptanceMutations({
         mutationFn: postCustomerAcceptanceWorkspace,
         onSuccess: async (result) => {
             if (result.status === "succeeded") {
-                const overall = submittedOverallRef.current
                 const quantities = result.remainingEligibleByUnit.flatMap(
                     ({ unitCode, quantity }) => {
                         const name = unitNames.get(unitCode.trim())
@@ -63,22 +56,17 @@ export function useAcceptanceMutations({
                         : quantityLabel
                           ? `本单还有 ${quantityLabel} 待验。`
                           : `本单还有 ${result.remainingEligibleCount} 批待验。`
-                const exceptionHint =
-                    overall === "PASS"
-                        ? remaining
-                        : `${remaining} ${result.factOnlyNotice}`
                 setFormalResult({
                     kind: "post",
                     status: "succeeded",
                     title: "客户验收已登记",
-                    description: exceptionHint,
+                    description: remaining,
                     reference: result.acceptanceNo,
                     remainingEligibleCount: result.remainingEligibleCount,
-                    hasException: overall !== "PASS",
                     facts: [
                         {
-                            label: "本次结果",
-                            value: OVERALL_RESULT_LABEL[overall],
+                            label: "验收结论",
+                            value: "验收通过",
                         },
                         {
                             label: "待验",

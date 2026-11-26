@@ -5,12 +5,11 @@ import { flushSync } from "react-dom"
 import { ChevronLeftIcon, ChevronRightIcon, SearchIcon } from "lucide-react"
 
 import { DeliveryPackingDetails } from "@/features/fulfillment-operations/components/delivery-packing-details"
-import { OptionCombobox, ReasonTextareaField } from "@/components/business"
+import { OptionCombobox } from "@/components/business"
 import { Button } from "@/components/ui/button"
 import { NativeCheckbox } from "@/components/ui/checkbox"
-import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { RequiredMark } from "@/components/ui/required-mark"
+import { StatusBadge } from "@/components/ui/status-badge"
 import {
     Table,
     TableBody,
@@ -24,44 +23,34 @@ import { compareDecimal } from "@/lib/fixed-decimal"
 import { cn } from "@/lib/utils"
 import type { AcceptanceSelectionApi } from "@/features/sales-orders/hooks/use-acceptance-selection"
 import {
-    ACCEPTANCE_REASON_MAX_BYTES,
-    batchDecisionsForFact,
     buildDeliveryFilterOptions,
     compareQty,
     defaultBatchDraft,
-    exceptionQuantityLabel,
     formatOccurredAt,
     isPositiveQty,
     isSinglePiece,
     matchesFactSearch,
-    passQuantity,
     qtyWithUnit,
     visibleFulfillmentLabel,
     type AcceptanceBatchIssue,
 } from "@/features/sales-orders/lib/acceptance-model"
-import {
-    BATCH_DECISION_LABEL,
-    FACT_ONLY_NOTICE,
-    SKIP_DECISION,
-    type AcceptanceBatchDecision,
-    type AcceptanceEligibleFact,
-} from "@/features/sales-orders/lib/acceptance-types"
+import type { AcceptanceEligibleFact } from "@/features/sales-orders/lib/acceptance-types"
 
 const PAGE_SIZE = 20
 const SEARCH_THRESHOLD = 6
 
-type StatusFilter = "all" | "included" | "exception" | "skipped" | "issues"
+type StatusFilter = "all" | "included" | "skipped" | "issues"
 
 export type TableLocateRequest = {
     nonce: number
     factId: string
-    field?: "qty" | "exc" | "reason" | "line"
+    field?: "qty" | "line"
 }
 
 const QTY_INPUT_CLASS =
     "num min-w-0 border-0 bg-surface-sunken px-2 text-right shadow-none hover:bg-card focus-visible:bg-card"
 
-/** 中大单（4~100+ 批）紧凑验收表格：支持按交付单筛选、搜索、原地变形批量条、异常行内展开与跨页定位。 */
+/** 中大单（4~100+ 批）正向客户验收表格：支持按交付单筛选、搜索、批量纳入与跨页定位。 */
 export function AcceptanceRegisterTable({
     facts,
     selection,
@@ -70,6 +59,7 @@ export function AcceptanceRegisterTable({
     pulsedFactId,
     locateRequest,
     onLocateDone,
+    onReportException,
     idPrefix = "sales-orders-acceptance",
     listId = "acceptance-register-list",
     fillHeight = false,
@@ -83,13 +73,11 @@ export function AcceptanceRegisterTable({
     pulsedFactId: string | null
     locateRequest: TableLocateRequest | null
     onLocateDone: (factId: string) => void
+    onReportException?: (fact: AcceptanceEligibleFact) => void
     idPrefix?: string
     listId?: string
-    /** 大单双栏弹窗模式时表格容器填满父容器高度并独立滚动。 */
     fillHeight?: boolean
-    /** 工作台内联任务页由外层主画布滚动，不额外套内部限高滚动框。 */
     unboundedHeight?: boolean
-    /** 可选表尾补充口径（例如任务页的整单数量汇总）。 */
     footerExtra?: ReactNode
 }) {
     const [checked, setChecked] = useState<Set<string>>(() => new Set())
@@ -107,18 +95,12 @@ export function AcceptanceRegisterTable({
 
     const counts = useMemo(() => {
         let included = 0
-        let exception = 0
         for (const fact of facts) {
-            const draft = selection.selected.get(fact.fulfillmentLineId)
-            if (draft) {
-                included += 1
-                if (draft.result !== "PASS") exception += 1
-            }
+            if (selection.selected.has(fact.fulfillmentLineId)) included += 1
         }
         return {
             all: facts.length,
             included,
-            exception,
             skipped: facts.length - included,
             issues: issuesByFact.size,
         }
@@ -128,15 +110,9 @@ export function AcceptanceRegisterTable({
         () =>
             facts.filter((fact) => {
                 const id = fact.fulfillmentLineId
-                const draft = selection.selected.get(id)
-                if (statusFilter === "included" && !draft) return false
-                if (
-                    statusFilter === "exception" &&
-                    (!draft || draft.result === "PASS")
-                ) {
-                    return false
-                }
-                if (statusFilter === "skipped" && draft) return false
+                const included = selection.selected.has(id)
+                if (statusFilter === "included" && !included) return false
+                if (statusFilter === "skipped" && included) return false
                 if (statusFilter === "issues" && !issuesByFact.has(id)) {
                     return false
                 }
@@ -173,7 +149,6 @@ export function AcceptanceRegisterTable({
         [currentPage, matching],
     )
 
-    // 跨页精准定位到校验失败或指定批次的输入控件。
     useEffect(() => {
         if (!locateRequest) return
         const { factId, field } = locateRequest
@@ -203,11 +178,7 @@ export function AcceptanceRegisterTable({
         const targetId =
             field === "qty"
                 ? `${idPrefix}-batch-${segment}-qty`
-                : field === "exc"
-                  ? `${idPrefix}-batch-${segment}-exception-qty`
-                  : field === "reason"
-                    ? `${idPrefix}-batch-${segment}-reason`
-                    : `${idPrefix}-batch-${segment}`
+                : `${idPrefix}-batch-${segment}`
         const element =
             document.getElementById(targetId) ??
             document.getElementById(`${idPrefix}-batch-${segment}`)
@@ -310,7 +281,6 @@ export function AcceptanceRegisterTable({
                 fillHeight && "min-h-0 flex-1",
             )}
         >
-            {/* 顶部工具栏：默认态与批量操作态单行原地切换，避免跳动 */}
             <div
                 className={cn(
                     "flex shrink-0 flex-col gap-2 rounded-lg border px-2.5 py-2 transition-colors",
@@ -357,7 +327,7 @@ export function AcceptanceRegisterTable({
                                 disabled={!canPost}
                                 onClick={() => setRowsAsPass(checkedFacts)}
                             >
-                                设为全部通过
+                                纳入本次验收
                             </Button>
                             <Button
                                 id={`${idPrefix}-bulk-fill`}
@@ -393,11 +363,6 @@ export function AcceptanceRegisterTable({
                                             "本次纳入",
                                             counts.included,
                                         ],
-                                        [
-                                            "exception",
-                                            "有异常",
-                                            counts.exception,
-                                        ],
                                         ["skipped", "暂不登记", counts.skipped],
                                         ["issues", "待完善", counts.issues],
                                     ] as const
@@ -421,10 +386,6 @@ export function AcceptanceRegisterTable({
                                                     count > 0 &&
                                                     statusFilter !== key &&
                                                     "text-destructive hover:text-destructive",
-                                                key === "exception" &&
-                                                    count > 0 &&
-                                                    statusFilter !== key &&
-                                                    "text-warning-soft-foreground",
                                             )}
                                             onClick={() => {
                                                 setStatusFilter(key)
@@ -458,7 +419,7 @@ export function AcceptanceRegisterTable({
                                     disabled={!canPost}
                                     onClick={() => setRowsAsPass(facts)}
                                 >
-                                    全量通过
+                                    全量纳入
                                 </Button>
                                 <Button
                                     id={`${idPrefix}-clear-all`}
@@ -525,7 +486,6 @@ export function AcceptanceRegisterTable({
                 )}
             </div>
 
-            {/* 紧凑表格主体 */}
             <div
                 className={cn(
                     "min-w-0 overflow-hidden rounded-lg border border-border/80 bg-card",
@@ -546,8 +506,8 @@ export function AcceptanceRegisterTable({
                         <colgroup>
                             <col className="w-9" />
                             <col />
-                            <col className="w-40" />
-                            <col className="w-32" />
+                            <col className="w-44" />
+                            <col className="w-36" />
                         </colgroup>
                         <TableHeader className="sticky top-0 z-10 bg-surface-sunken [&_tr]:border-b [&_tr]:border-border/80">
                             <TableRow className="hover:bg-transparent">
@@ -576,8 +536,10 @@ export function AcceptanceRegisterTable({
                                 <TableHead className="px-2">
                                     商品 / 交付批次
                                 </TableHead>
-                                <TableHead className="px-2">本次数量</TableHead>
-                                <TableHead className="px-2">验收结果</TableHead>
+                                <TableHead className="px-2">
+                                    本次通过数量
+                                </TableHead>
+                                <TableHead className="px-2">操作</TableHead>
                             </TableRow>
                         </TableHeader>
                         <TableBody>
@@ -597,26 +559,10 @@ export function AcceptanceRegisterTable({
                                 const segment = toAutomationIdSegment(factId)
                                 const prefix = `${idPrefix}-batch-${segment}`
                                 const draft = selection.selected.get(factId)
-                                const decision: AcceptanceBatchDecision =
-                                    draft?.result ?? SKIP_DECISION
-                                const exception =
-                                    draft && draft.result !== "PASS"
-                                        ? draft
-                                        : undefined
                                 const singlePiece = isSinglePiece(
                                     fact.eligibleQuantity,
                                 )
-                                const hasZeroPassed = Boolean(
-                                    exception &&
-                                    !isPositiveQty(passQuantity(exception)),
-                                )
                                 const rowIssues = issuesByFact.get(factId)
-                                const hasSubRow = Boolean(
-                                    exception || rowIssues?.length,
-                                )
-                                const isSevere =
-                                    exception?.result === "REJECT" ||
-                                    exception?.result === "SERVICE_FAIL"
                                 const isPulsed = pulsedFactId === factId
                                 const trackingEntries = (
                                     fact.trackingEntries ?? []
@@ -625,14 +571,11 @@ export function AcceptanceRegisterTable({
                                         entry.salesOrderLineId ===
                                         fact.salesOrderLineId,
                                 )
-                                const hasIssueField = (
-                                    field: "qty" | "exc" | "reason",
-                                ) =>
-                                    Boolean(
-                                        rowIssues?.some(
-                                            (issue) => issue.field === field,
-                                        ),
-                                    )
+                                const hasQtyIssue = Boolean(
+                                    rowIssues?.some(
+                                        (issue) => issue.field === "qty",
+                                    ),
+                                )
                                 const showFillBtn =
                                     !singlePiece &&
                                     (!draft ||
@@ -640,6 +583,9 @@ export function AcceptanceRegisterTable({
                                             draft.qty,
                                             fact.eligibleQuantity,
                                         ) !== 0)
+                                const hasReleased = isPositiveQty(
+                                    fact.exceptionReleasedQuantity,
+                                )
 
                                 return (
                                     <Fragment key={factId}>
@@ -652,7 +598,8 @@ export function AcceptanceRegisterTable({
                                                     : undefined
                                             }
                                             className={cn(
-                                                hasSubRow && "border-b-0",
+                                                rowIssues?.length &&
+                                                    "border-b-0",
                                                 !draft && "opacity-60",
                                                 isPulsed &&
                                                     "bg-info-soft/60 ring-1 ring-primary/50 ring-inset",
@@ -682,6 +629,12 @@ export function AcceptanceRegisterTable({
                                                     <span className="text-body-compact font-medium text-foreground">
                                                         {fact.itemSnapshot}
                                                     </span>
+                                                    {fact.isReship ? (
+                                                        <StatusBadge
+                                                            tone="info"
+                                                            label="补发"
+                                                        />
+                                                    ) : null}
                                                 </div>
                                                 <p className="mt-0.5 text-xs text-muted-foreground">
                                                     <span className="num font-mono">
@@ -695,6 +648,15 @@ export function AcceptanceRegisterTable({
                                                             fact.occurredAt,
                                                         )}
                                                     </span>
+                                                    {hasReleased ? (
+                                                        <span>
+                                                            {" · "}已转售后{" "}
+                                                            {qtyWithUnit(
+                                                                fact.exceptionReleasedQuantity,
+                                                                fact.unitName,
+                                                            )}
+                                                        </span>
+                                                    ) : null}
                                                     {trackingEntries.map(
                                                         (entry) => (
                                                             <span
@@ -736,35 +698,16 @@ export function AcceptanceRegisterTable({
                                                                   )
                                                                 : `0 / ${qtyWithUnit(fact.eligibleQuantity, fact.unitName)}`}
                                                         </span>
-                                                        {!draft ? (
-                                                            <Button
-                                                                id={`${prefix}-fill`}
-                                                                type="button"
-                                                                variant="ghost"
-                                                                size="xs"
-                                                                disabled={
-                                                                    !canPost
-                                                                }
-                                                                onClick={() =>
-                                                                    setRowsAsPass(
-                                                                        [fact],
-                                                                    )
-                                                                }
-                                                            >
-                                                                纳入
-                                                            </Button>
-                                                        ) : null}
                                                     </div>
                                                 ) : (
                                                     <div className="flex flex-wrap items-center gap-1">
                                                         <Input
                                                             id={`${prefix}-qty`}
                                                             size="sm"
-                                                            aria-label={`${fact.itemSnapshot} 本次验收数量`}
+                                                            aria-label={`${fact.itemSnapshot} 本次通过数量`}
                                                             aria-invalid={
-                                                                hasIssueField(
-                                                                    "qty",
-                                                                ) || undefined
+                                                                hasQtyIssue ||
+                                                                undefined
                                                             }
                                                             inputMode="decimal"
                                                             className={cn(
@@ -835,187 +778,77 @@ export function AcceptanceRegisterTable({
                                                 )}
                                             </TableCell>
                                             <TableCell className="px-2 py-2 align-top">
-                                                <OptionCombobox
-                                                    id={`${prefix}-result`}
-                                                    size="sm"
-                                                    allowClear={false}
-                                                    disabled={!canPost}
-                                                    aria-label={`${fact.itemSnapshot} 验收结果`}
-                                                    value={decision}
-                                                    options={batchDecisionsForFact(
-                                                        fact,
-                                                    ).map((opt) => ({
-                                                        value: opt,
-                                                        label: BATCH_DECISION_LABEL[
-                                                            opt
-                                                        ],
-                                                    }))}
-                                                    inputClassName={cn(
-                                                        "w-full min-w-0 border-0 shadow-none",
-                                                        decision === "PASS" &&
-                                                            "bg-surface-sunken hover:bg-card",
-                                                        decision === "SHORT" &&
-                                                            "bg-warning-soft text-warning-soft-foreground",
-                                                        (decision ===
-                                                            "REJECT" ||
-                                                            decision ===
-                                                                "SERVICE_FAIL") &&
-                                                            "bg-destructive-soft text-destructive-soft-foreground",
-                                                        decision ===
-                                                            SKIP_DECISION &&
-                                                            "bg-surface-sunken text-muted-foreground",
-                                                    )}
-                                                    onValueChange={(value) => {
-                                                        const next =
-                                                            value as AcceptanceBatchDecision | null
-                                                        if (
-                                                            next ===
-                                                            SKIP_DECISION
-                                                        ) {
-                                                            selection.skipFact(
-                                                                factId,
-                                                            )
-                                                        } else if (next) {
-                                                            selection.selectResult(
-                                                                fact,
-                                                                next,
-                                                            )
+                                                <div className="flex flex-wrap items-center gap-1">
+                                                    <Button
+                                                        id={`${prefix}-toggle`}
+                                                        type="button"
+                                                        size="xs"
+                                                        variant={
+                                                            draft
+                                                                ? "outline"
+                                                                : "secondary"
                                                         }
-                                                    }}
-                                                />
+                                                        disabled={!canPost}
+                                                        onClick={() => {
+                                                            if (draft) {
+                                                                selection.skipFact(
+                                                                    factId,
+                                                                )
+                                                            } else {
+                                                                selection.includeFact(
+                                                                    fact,
+                                                                )
+                                                            }
+                                                        }}
+                                                    >
+                                                        {draft
+                                                            ? "暂不登记"
+                                                            : "纳入验收"}
+                                                    </Button>
+                                                    {onReportException ? (
+                                                        <Button
+                                                            id={`${prefix}-report-exception`}
+                                                            type="button"
+                                                            size="xs"
+                                                            variant="ghost"
+                                                            className="text-muted-foreground hover:text-warning-soft-foreground"
+                                                            onClick={() =>
+                                                                onReportException(
+                                                                    fact,
+                                                                )
+                                                            }
+                                                        >
+                                                            登记异常
+                                                        </Button>
+                                                    ) : null}
+                                                </div>
                                             </TableCell>
                                         </TableRow>
 
-                                        {hasSubRow ? (
-                                            <TableRow
-                                                className={cn(
-                                                    isSevere
-                                                        ? "bg-destructive-soft/35"
-                                                        : "bg-warning-soft/35",
-                                                )}
-                                            >
+                                        {rowIssues?.length ? (
+                                            <TableRow className="bg-destructive-soft/35">
                                                 <TableCell
                                                     colSpan={4}
-                                                    className={cn(
-                                                        "border-l-2 px-3 py-2.5 whitespace-normal",
-                                                        isSevere
-                                                            ? "border-l-destructive"
-                                                            : "border-l-warning",
-                                                    )}
+                                                    className="border-l-2 border-l-destructive px-3 py-2 whitespace-normal"
                                                 >
-                                                    {exception ? (
-                                                        <div className="space-y-1.5">
-                                                            <div
-                                                                className={cn(
-                                                                    "grid min-w-0 gap-2.5",
-                                                                    !singlePiece &&
-                                                                        "sm:grid-cols-[7rem_minmax(0,1fr)]",
-                                                                )}
-                                                            >
-                                                                {!singlePiece ? (
-                                                                    <Field className="min-w-0 gap-1">
-                                                                        <FieldLabel
-                                                                            htmlFor={`${prefix}-exception-qty`}
-                                                                        >
-                                                                            {exceptionQuantityLabel(
-                                                                                exception.result,
-                                                                            )}
-                                                                            <RequiredMark />
-                                                                        </FieldLabel>
-                                                                        <Input
-                                                                            id={`${prefix}-exception-qty`}
-                                                                            size="sm"
-                                                                            inputMode="decimal"
-                                                                            className={
-                                                                                QTY_INPUT_CLASS
-                                                                            }
-                                                                            disabled={
-                                                                                !canPost
-                                                                            }
-                                                                            aria-invalid={
-                                                                                hasIssueField(
-                                                                                    "exc",
-                                                                                ) ||
-                                                                                undefined
-                                                                            }
-                                                                            value={
-                                                                                exception.exceptionQty
-                                                                            }
-                                                                            onChange={(
-                                                                                event,
-                                                                            ) =>
-                                                                                selection.updateDraft(
-                                                                                    factId,
-                                                                                    {
-                                                                                        exceptionQty:
-                                                                                            event
-                                                                                                .target
-                                                                                                .value,
-                                                                                    },
-                                                                                )
-                                                                            }
-                                                                        />
-                                                                    </Field>
-                                                                ) : null}
-                                                                <ReasonTextareaField
-                                                                    id={`${prefix}-reason`}
-                                                                    mode="utf8-bytes"
-                                                                    max={
-                                                                        ACCEPTANCE_REASON_MAX_BYTES
+                                                    <ul
+                                                        role="alert"
+                                                        className="space-y-0.5 text-xs text-destructive"
+                                                    >
+                                                        {rowIssues.map(
+                                                            (issue) => (
+                                                                <li
+                                                                    key={
+                                                                        issue.id
                                                                     }
-                                                                    label="客户反馈"
-                                                                    rows={1}
-                                                                    required
-                                                                    disabled={
-                                                                        !canPost
+                                                                >
+                                                                    {
+                                                                        issue.message
                                                                     }
-                                                                    invalid={hasIssueField(
-                                                                        "reason",
-                                                                    )}
-                                                                    value={
-                                                                        exception.reason
-                                                                    }
-                                                                    placeholder="说明短少、拒收或服务不通过情况"
-                                                                    onChange={(
-                                                                        reason,
-                                                                    ) =>
-                                                                        selection.updateDraft(
-                                                                            factId,
-                                                                            {
-                                                                                reason,
-                                                                            },
-                                                                        )
-                                                                    }
-                                                                />
-                                                            </div>
-                                                            <p className="text-tiny text-warning-soft-foreground">
-                                                                {hasZeroPassed
-                                                                    ? `本次通过 0（不扣减待验余量）。${FACT_ONLY_NOTICE}`
-                                                                    : FACT_ONLY_NOTICE}
-                                                            </p>
-                                                        </div>
-                                                    ) : null}
-
-                                                    {rowIssues?.length ? (
-                                                        <ul
-                                                            role="alert"
-                                                            className="mt-1.5 space-y-0.5 text-xs text-destructive"
-                                                        >
-                                                            {rowIssues.map(
-                                                                (issue) => (
-                                                                    <li
-                                                                        key={
-                                                                            issue.id
-                                                                        }
-                                                                    >
-                                                                        {
-                                                                            issue.message
-                                                                        }
-                                                                    </li>
-                                                                ),
-                                                            )}
-                                                        </ul>
-                                                    ) : null}
+                                                                </li>
+                                                            ),
+                                                        )}
+                                                    </ul>
                                                 </TableCell>
                                             </TableRow>
                                         ) : null}
@@ -1026,7 +859,6 @@ export function AcceptanceRegisterTable({
                     </Table>
                 </div>
 
-                {/* 表尾：整单汇总口径 + 分页控制 */}
                 <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border/80 bg-surface-sunken/60 px-3 py-2 text-xs text-muted-foreground">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                         <span>
@@ -1036,14 +868,6 @@ export function AcceptanceRegisterTable({
                             </span>{" "}
                             批
                         </span>
-                        {counts.exception > 0 ? (
-                            <span className="text-warning-soft-foreground">
-                                · 异常{" "}
-                                <span className="num font-medium">
-                                    {counts.exception}
-                                </span>
-                            </span>
-                        ) : null}
                         {isFiltered ? (
                             <span>
                                 （当前筛选{" "}

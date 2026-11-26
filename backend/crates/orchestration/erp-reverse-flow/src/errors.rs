@@ -101,8 +101,28 @@ from_domain!(erp_customer);
 from_domain!(erp_supplier);
 from_domain!(erp_audit);
 from_domain!(erp_finance);
+from_domain!(erp_inventory);
 from_domain!(erp_returns);
 from_domain!(erp_procurement);
+
+impl From<erp_fulfillment::Error> for Error {
+    fn from(error: erp_fulfillment::Error) -> Self {
+        match error {
+            erp_fulfillment::Error::Internal(payload) => Self::Internal(payload),
+            erp_fulfillment::Error::NotFound(payload) => Self::NotFound(payload),
+            erp_fulfillment::Error::ValidationError(payload) => Self::ValidationError(payload),
+            erp_fulfillment::Error::InvalidInput(payload) => Self::InvalidInput(payload),
+            erp_fulfillment::Error::BusinessLogicError(payload) => Self::BusinessLogicError(payload),
+            erp_fulfillment::Error::ConflictError(payload) => Self::ConflictError(payload),
+            erp_fulfillment::Error::TransientTransaction(payload) => Self::TransientTransaction(payload),
+            erp_fulfillment::Error::Forbidden(payload) => Self::Forbidden(payload),
+            erp_fulfillment::Error::Unauthenticated(payload) => Self::Unauthenticated(payload),
+            erp_fulfillment::Error::Logic(payload) => Self::Logic(payload),
+            erp_fulfillment::Error::OutcomeUnknown(payload) => Self::OutcomeUnknown(payload),
+            erp_fulfillment::Error::RepositoryError(payload) => Self::RepositoryError(payload),
+        }
+    }
+}
 
 impl From<erp_sales::Error> for Error {
     // 逆向编排调用销售领域时保留原错误语义；选品专用变体沿用冲突、业务或内部错误分类。

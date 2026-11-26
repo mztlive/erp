@@ -1,32 +1,36 @@
-//! PurchaseReturnOrder 的本域构造与头、首行持久化。
+//! PurchaseReturnOrder 的本域构造与头、全部明细持久化。
 use erp_core::ids::{PurchaseReturnLineId, PurchaseReturnOrderId};
 use id_generator::next_id;
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::Result;
 use crate::dto::CreatePurchaseReturnOrderRequest;
 use crate::entity::returns::{
-    PurchaseReturnLine, PurchaseReturnLineData, PurchaseReturnOrder, PurchaseReturnOrderData,
+    PurchaseReturnLine, PurchaseReturnLineData, PurchaseReturnOrder, PurchaseReturnOrderData, ReturnMode,
 };
 use crate::repository::ReturnsExt;
+use crate::{Error, Result};
 
-/// 由已校验请求构造采购退货单及首条明细，保留原 ID 分配顺序。
-/// 返回退货单主键、退货单头和首条明细。
-/// `req` 为创建请求，调用方应已通过 `Validate`。
-/// 采购退货单号为空或超长，或首行退货数量非正时返回 `Logic`。
-///
-/// # Panics
-/// `req.lines` 为空时读取首行会越界。`Validate` 要求至少一条明细，本函数不再检查。
-pub fn build_purchase_return_order_and_line(
+/// 由已校验请求构造采购退货单及全部明细；公司仓退供应商自动进入 `PendingExecution` 且要求每行指定仓库。
+pub fn build_purchase_return_order_and_lines(
     req: CreatePurchaseReturnOrderRequest,
     created_by: &str,
-) -> Result<(PurchaseReturnOrderId, PurchaseReturnOrder, PurchaseReturnLine)> {
+) -> Result<(PurchaseReturnOrderId, PurchaseReturnOrder, Vec<PurchaseReturnLine>)> {
+    if req.lines.is_empty() {
+        return Err(Error::ValidationError("至少提供一条退货明细".to_string()));
+    }
     let order_id = PurchaseReturnOrderId::new(next_id());
-    let order = PurchaseReturnOrder::new(
+    let purchase_return_no = req
+        .purchase_return_no
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned)
+        .unwrap_or_else(|| format!("PR-{}", next_id()));
+    let mut order = PurchaseReturnOrder::new(
         order_id.clone(),
         PurchaseReturnOrderData {
-            purchase_return_no: req.purchase_return_no,
+            purchase_return_no,
             purchase_order_id: req.purchase_order_id,
             sales_return_case_id: req.sales_return_case_id,
             return_mode: req.return_mode,
@@ -34,30 +38,37 @@ pub fn build_purchase_return_order_and_line(
         created_by,
     )?;
 
-    let line = PurchaseReturnLine::new(
-        PurchaseReturnLineId::new(next_id()),
-        PurchaseReturnLineData {
-            purchase_return_order_id: order_id.clone(),
-            purchase_order_revision_line_id: req.lines[0].purchase_order_revision_line_id.clone(),
-            return_quantity: req.lines[0].return_quantity,
-            warehouse_id: req.lines[0].warehouse_id.clone(),
-        },
-    )?;
-    Ok((order_id, order, line))
+    if req.return_mode == ReturnMode::CompanyWarehouseToSupplier {
+        order.mark_pending_execution(created_by)?;
+    }
+
+    let mut lines = Vec::with_capacity(req.lines.len());
+    for line_req in req.lines {
+        if req.return_mode == ReturnMode::CompanyWarehouseToSupplier && line_req.warehouse_id.is_none() {
+            return Err(Error::ValidationError("公司仓退供应商时每条明细必须指定出库仓库".to_string()));
+        }
+        let line = PurchaseReturnLine::new(
+            PurchaseReturnLineId::new(next_id()),
+            PurchaseReturnLineData {
+                purchase_return_order_id: order_id.clone(),
+                purchase_order_revision_line_id: line_req.purchase_order_revision_line_id,
+                return_quantity: line_req.return_quantity,
+                warehouse_id: line_req.warehouse_id,
+            },
+        )?;
+        lines.push(line);
+    }
+    Ok((order_id, order, lines))
 }
 
-/// 在调用方 Executor 上依次写入退货头与首条明细。
-/// 头和明细都写入成功时无返回值。
-/// `order` 为待写入的退货单头；`line` 为待写入的首条明细。
-/// `executor` 为调用方执行器；事务由外层根持有。
-/// 头或明细写入失败时返回原仓储错误。
-pub async fn persist_purchase_return_order_with_line(
+/// 在调用方 Executor 上依次写入退货头与全部明细。
+pub async fn persist_purchase_return_order_with_lines(
     db: &Database,
     order: &PurchaseReturnOrder,
-    line: &PurchaseReturnLine,
+    lines: &[PurchaseReturnLine],
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    db.returns().create_purchase_return_with_line(order, line, executor).await?;
+    db.returns().create_purchase_return_with_lines(order, lines, executor).await?;
     Ok(())
 }
 
@@ -69,36 +80,36 @@ mod tests {
     use erp_core::money::Quantity;
     use validator::Validate;
 
-    use super::build_purchase_return_order_and_line;
+    use super::build_purchase_return_order_and_lines;
     use crate::dto::{CreatePurchaseReturnLineRequest, CreatePurchaseReturnOrderRequest};
-    use crate::entity::returns::ReturnMode;
+    use crate::entity::returns::{PurchaseReturnStatus, ReturnMode};
 
     #[test]
-    fn creation_keeps_only_the_first_requested_purchase_return_line() {
+    fn creation_builds_all_lines_and_requires_warehouse_for_company_warehouse_mode() {
         let req = CreatePurchaseReturnOrderRequest {
-            purchase_return_no: "PR-1".into(),
+            purchase_return_no: None,
             purchase_order_id: PurchaseOrderId::new("purchase-order"),
             sales_return_case_id: None,
             return_mode: ReturnMode::CompanyWarehouseToSupplier,
             lines: vec![
                 CreatePurchaseReturnLineRequest {
-                    purchase_order_revision_line_id: PurchaseOrderRevisionLineId::new("first-line"),
+                    purchase_order_revision_line_id: PurchaseOrderRevisionLineId::new("line-1"),
                     return_quantity: Quantity::from_str("2").unwrap(),
                     warehouse_id: Some(WarehouseId::new("warehouse")),
                 },
                 CreatePurchaseReturnLineRequest {
-                    purchase_order_revision_line_id: PurchaseOrderRevisionLineId::new("ignored-second-line"),
-                    return_quantity: Quantity::from_str("0").unwrap(),
-                    warehouse_id: None,
+                    purchase_order_revision_line_id: PurchaseOrderRevisionLineId::new("line-2"),
+                    return_quantity: Quantity::from_str("3").unwrap(),
+                    warehouse_id: Some(WarehouseId::new("warehouse")),
                 },
             ],
         };
         req.validate().unwrap();
-        let (id, order, line) = build_purchase_return_order_and_line(req, "actor").unwrap();
+        let (id, order, lines) = build_purchase_return_order_and_lines(req, "actor").unwrap();
         assert_eq!(id.as_ref(), order.base.id);
-        assert_eq!(line.purchase_return_order_id, id);
-        assert_eq!(line.purchase_order_revision_line_id.as_ref(), "first-line");
-        assert_eq!(line.return_quantity, Quantity::from_str("2").unwrap());
-        assert_eq!(line.warehouse_id.as_ref().map(|id| id.as_ref()), Some("warehouse"));
+        assert!(order.purchase_return_no.starts_with("PR-"));
+        assert_eq!(order.stable.status(), PurchaseReturnStatus::PendingExecution);
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[1].return_quantity, Quantity::from_str("3").unwrap());
     }
 }

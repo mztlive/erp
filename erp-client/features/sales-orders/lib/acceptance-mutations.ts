@@ -13,12 +13,9 @@ import type {
     ReverseAcceptanceInput,
     ReverseAcceptanceResult,
 } from "@/features/sales-orders/lib/acceptance-types"
-import { FACT_ONLY_NOTICE } from "@/features/sales-orders/lib/acceptance-types"
 import { compactFixed, compareDecimal, sumFixed } from "@/lib/fixed-decimal"
 import { displayBusinessText } from "@/lib/display-name"
 import {
-    mapOverallResult,
-    mapOverallResultToBackend,
     mapFactTypeToBackend,
     type BackendAcceptanceDetail,
     type BackendAcceptanceHeader,
@@ -56,12 +53,9 @@ export async function postCustomerAcceptanceWorkspace(
                 ? Math.floor(Date.parse(input.acceptedAt) / 1000) ||
                   Math.floor(Date.now() / 1000)
                 : Math.floor(Date.now() / 1000),
-            result: mapOverallResultToBackend(input.lines),
             lines: input.lines.map((line) => ({
                 sales_order_line_id: line.salesOrderLineId,
                 accepted_quantity: line.acceptedQuantity || "0",
-                short_quantity: line.shortQuantity || "0",
-                rejected_quantity: line.rejectedQuantity || "0",
                 reason: line.reason || null,
                 allocations: line.allocations.map((allocation) => ({
                     fulfillment_line_id: allocation.fulfillmentLineId,
@@ -75,7 +69,6 @@ export async function postCustomerAcceptanceWorkspace(
         })
 
         const header = posted.acceptance
-        const overall = mapOverallResult(header.result)
         const remainingFacts = posted.remaining_eligibility.sales_lines
             .flatMap((group) =>
                 group.fulfillment_facts.map((fact) => ({
@@ -109,8 +102,6 @@ export async function postCustomerAcceptanceWorkspace(
                     ),
                 }),
             ),
-            overallResult: overall,
-            factOnlyNotice: FACT_ONLY_NOTICE,
         }
     } catch (err) {
         const apiErr = err as ApiError

@@ -54,7 +54,7 @@ pub fn next_action_hint(work_item_type: WorkItemType) -> String {
         },
         WorkItemType::FulfillmentOperation => "核对来源、数量和履约信息后，提交本次确认。",
         WorkItemType::CustomerAcceptanceRegistration => {
-            "核对客户签收、短少或拒收结果后，登记并提交客户验收。"
+            "核对客户签收数量并上传签收单凭证后，登记并提交客户验收。"
         },
         WorkItemType::PurchaseReturnRefund => "退货款待处理",
         WorkItemType::PurchaseReturnInvoice => "退货进项红票待登记",
@@ -372,7 +372,7 @@ mod tests {
         );
         assert_eq!(
             next_action_hint(WorkItemType::CustomerAcceptanceRegistration),
-            "核对客户签收、短少或拒收结果后，登记并提交客户验收。"
+            "核对客户签收数量并上传签收单凭证后，登记并提交客户验收。"
         );
         assert_eq!(
             next_action_hint(WorkItemType::SalesInvoiceExecution),

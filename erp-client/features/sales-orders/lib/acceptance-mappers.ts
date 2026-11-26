@@ -6,13 +6,10 @@
 import type {
     AcceptanceEligibleFact,
     AcceptanceHistoryItem,
-    AcceptanceOverallResult,
     AcceptanceSalesLineGroup,
     AcceptanceStatus,
     FulfillmentFactType,
-    SaveAcceptanceDraftInput,
 } from "@/features/sales-orders/lib/acceptance-types"
-import { FACT_ONLY_NOTICE } from "@/features/sales-orders/lib/acceptance-types"
 import { displayBusinessText } from "@/lib/display-name"
 import { compareDecimal } from "@/lib/fixed-decimal"
 
@@ -32,7 +29,10 @@ export type BackendEligibleFact = {
     occurred_at: number
     net_successful_quantity: string
     net_accepted_allocated_quantity: string
+    exception_released_quantity?: string
     eligible_quantity: string
+    is_reship?: boolean
+    reship_return_case_id?: string | null
     tracking_entries?: Array<{
         sales_order_line_id: string
         tracking_no: string
@@ -55,7 +55,6 @@ export type BackendAcceptanceHeader = {
     acceptance_no: string
     sales_order_id: string
     accepted_at: number
-    result: string
     status: string
     evidence_attachment_id?: string | null
     reversal_of_acceptance_id?: string | null
@@ -76,8 +75,6 @@ export type BackendAcceptanceDetail = {
         line_no: number
         sales_order_line_id: string
         accepted_quantity: string
-        short_quantity: string
-        rejected_quantity: string
         reason?: string | null
     }>
     allocations: Array<{
@@ -130,35 +127,6 @@ export function mapFactTypeToBackend(type: FulfillmentFactType): string {
     }
 }
 
-export function mapOverallResult(code: string): AcceptanceOverallResult {
-    switch (code) {
-        case "SHORTAGE":
-            return "SHORT"
-        case "REJECTED":
-            return "REJECT"
-        case "SERVICE_FAILED":
-            return "SERVICE_FAIL"
-        case "PASSED":
-        default:
-            return "PASS"
-    }
-}
-
-export function mapOverallResultToBackend(
-    lines: SaveAcceptanceDraftInput["lines"],
-): string {
-    if (lines.some((l) => l.serviceFail)) return "SERVICE_FAILED"
-    if (
-        lines.some((line) => compareDecimal(line.rejectedQuantity, "0", 6) > 0)
-    ) {
-        return "REJECTED"
-    }
-    if (lines.some((line) => compareDecimal(line.shortQuantity, "0", 6) > 0)) {
-        return "SHORTAGE"
-    }
-    return "PASSED"
-}
-
 export function mapEligibleFact(
     f: BackendEligibleFact,
 ): AcceptanceEligibleFact {
@@ -179,7 +147,10 @@ export function mapEligibleFact(
         occurredAt: formatInstant(f.occurred_at),
         netSuccessfulQuantity: f.net_successful_quantity,
         netAcceptedAllocatedQuantity: f.net_accepted_allocated_quantity,
+        exceptionReleasedQuantity: f.exception_released_quantity ?? "0",
         eligibleQuantity: f.eligible_quantity,
+        isReship: Boolean(f.is_reship),
+        reshipReturnCaseId: f.reship_return_case_id ?? undefined,
         trackingEntries: (f.tracking_entries ?? [])
             .filter(
                 (entry) => entry.sales_order_line_id === f.sales_order_line_id,
@@ -228,13 +199,11 @@ export function mapHistoryItem(
         status,
         acceptedAt: formatInstant(h.accepted_at),
         postedAt: formatInstant(h.created_at),
-        overallResult: mapOverallResult(h.result),
         evidenceAttachmentId: h.evidence_attachment_id ?? undefined,
         lines: [],
         recordedBy: "",
         version: h.version,
         reversedByAcceptanceId: h.reversal_of_acceptance_id ?? undefined,
-        factOnlyNotice: FACT_ONLY_NOTICE,
     }
 }
 

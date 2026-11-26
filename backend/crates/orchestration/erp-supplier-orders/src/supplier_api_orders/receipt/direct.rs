@@ -145,9 +145,8 @@ mod tests {
     };
     use erp_core::money::Amount;
     use erp_fulfillment::entity::fulfillment::{
-        AcceptanceResult, AllocationAction, CustomerAcceptance, CustomerAcceptanceData,
-        CustomerAcceptanceLine, CustomerAcceptanceLineData, Delivery, DeliveryData, DeliveryLineData,
-        FulfillmentFactType,
+        AllocationAction, CustomerAcceptance, CustomerAcceptanceData, CustomerAcceptanceLine,
+        CustomerAcceptanceLineData, Delivery, DeliveryData, DeliveryLineData, FulfillmentFactType,
     };
     use erp_procurement::entity::purchase_order::PurchaseLineSalesAllocation;
     use erp_supply::order_tracking::TrackingSourceLine;
@@ -210,7 +209,6 @@ mod tests {
                 acceptance_no: "QS-1".into(),
                 sales_order_id: SalesOrderId::new("sale"),
                 accepted_at: Instant::now(),
-                result: AcceptanceResult::Passed,
                 evidence_attachment_id: Some(FileAssetId::new("evidence")),
             },
         )
@@ -223,8 +221,6 @@ mod tests {
                 line_no: 1,
                 sales_order_line_id: SalesOrderLineId::new("sales-line"),
                 accepted_quantity: qty("2"),
-                short_quantity: qty("0"),
-                rejected_quantity: qty("0"),
                 reason: None,
                 evidence_attachment_id: None,
             },
@@ -302,16 +298,14 @@ mod tests {
     }
 
     #[test]
-    fn later_actual_acceptance_can_complete_shortage_and_reverse_removes_receipt_coverage() {
+    fn later_actual_acceptance_can_complete_partial_signoff_and_reverse_removes_receipt_coverage() {
         let (execution, tracking, mut facts) = facts();
         facts.allocations[0].allocated_quantity = qty("1");
         facts.acceptance_lines[0].accepted_quantity = qty("1");
-        facts.acceptance_lines[0].short_quantity = qty("1");
         assert_eq!(facts.quantities(&execution, &tracking).unwrap()["item"], qty("1"));
 
         let mut later = facts.acceptance_lines[0].clone();
         later.base.id = "later-line".into();
-        later.short_quantity = qty("0");
         facts.acceptance_lines.push(later);
         let mut later = facts.allocations[0].clone();
         later.base.id = "later-accepted".into();

@@ -5,9 +5,7 @@ use serde::{Deserialize, Serialize};
 use validator::Validate;
 
 use super::non_blank;
-use crate::entity::fulfillment::{
-    AcceptanceResult, AllocationAction, CustomerAcceptanceState, FulfillmentFactType,
-};
+use crate::entity::fulfillment::{AllocationAction, CustomerAcceptanceState, FulfillmentFactType};
 
 /// 验收履约分配输入（验收行对履约事实的分配）。
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -25,12 +23,8 @@ pub struct AcceptanceAllocationInput {
 pub struct AcceptanceLineInput {
     /// 验收明细。
     pub sales_order_line_id: SalesOrderLineId,
-    /// 通过数量。
+    /// 通过数量（必须大于 0）。
     pub accepted_quantity: Quantity,
-    /// 短少数量。
-    pub short_quantity: Quantity,
-    /// 拒收数量。
-    pub rejected_quantity: Quantity,
     /// 依据说明。
     pub reason: Option<String>,
     /// 对履约事实的分配（过账时按行守恒校验）。
@@ -47,14 +41,12 @@ pub struct CreateCustomerAcceptanceRequest {
     pub sales_order_id: SalesOrderId,
     /// 验收时间（秒级时间戳）。
     pub accepted_at: i64,
-    /// 验收结果。
-    pub result: AcceptanceResult,
     /// 验收行（1–200 行）。
     #[validate(length(min = 1, max = 200, message = "验收行数必须在1-200之间"))]
     pub lines: Vec<AcceptanceLineInput>,
 }
 
-/// 客户验收过账请求（携带逐行分配；通过/短少/拒收数量以草稿行为准）。
+/// 客户验收过账请求（携带逐行分配；通过数量以草稿行为准）。
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
 pub struct PostCustomerAcceptanceRequest {
     /// 签收单图片/PDF 凭证；过账时必须具备。
@@ -93,8 +85,6 @@ pub struct CommitCustomerAcceptanceRequest {
     pub expected_sales_order_version: u64,
     /// 验收时间（秒级时间戳）。
     pub accepted_at: i64,
-    /// 验收结果。
-    pub result: AcceptanceResult,
     /// 最终验收行及其履约事实分配。
     #[validate(length(min = 1, max = 200, message = "验收行数必须在1-200之间"))]
     pub lines: Vec<AcceptanceLineInput>,
@@ -108,8 +98,8 @@ pub struct CommitCustomerAcceptanceRequest {
 pub struct PostAcceptanceLineInput {
     /// 验收明细。
     pub sales_order_line_id: SalesOrderLineId,
-    /// 对履约事实的分配（通过数量为 0 的纯异常行允许为空）。
-    #[validate(length(max = 200, message = "分配行数不能超过200"))]
+    /// 对履约事实的分配（每行至少一条，合计等于通过数量）。
+    #[validate(length(min = 1, max = 200, message = "分配行数必须在1-200之间"))]
     pub allocations: Vec<AcceptanceAllocationInput>,
 }
 
@@ -140,8 +130,6 @@ pub struct CustomerAcceptanceView {
     pub sales_order_id: String,
     /// 验收时间（秒级时间戳）。
     pub accepted_at: i64,
-    /// 验收结果。
-    pub result: AcceptanceResult,
     /// 当前状态。
     pub status: CustomerAcceptanceState,
     /// 误录验收的反向事实。
@@ -163,10 +151,6 @@ pub struct CustomerAcceptanceLineView {
     pub sales_order_line_id: String,
     /// 通过数量。
     pub accepted_quantity: Quantity,
-    /// 短少数量。
-    pub short_quantity: Quantity,
-    /// 拒收数量。
-    pub rejected_quantity: Quantity,
     /// 依据说明。
     pub reason: Option<String>,
 }

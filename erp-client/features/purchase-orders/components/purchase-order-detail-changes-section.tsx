@@ -91,6 +91,7 @@ export function PurchaseOrderDetailChangesSection({
 
             <PurchaseReturnOrderRelatedSection
                 purchaseOrderId={order.identity.purchaseOrderId}
+                order={order}
             />
         </>
     )

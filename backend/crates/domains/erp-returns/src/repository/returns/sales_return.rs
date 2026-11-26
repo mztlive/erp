@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use super::search::{search_projected, sort_doc};
 use crate::entity::returns::{
-    CaseType, ReturnRoute, SalesReturnCase, SalesReturnCaseStatus, SalesReturnLine,
+    CaseType, ResolutionMode, ReturnRoute, SalesReturnCase, SalesReturnCaseStatus, SalesReturnLine,
 };
 
 /// 销售退货处理单列表投影行（列表接口只取必要字段，禁止返回整文档）。
@@ -30,12 +30,18 @@ pub struct SalesReturnCaseRow {
     pub acceptance_id: Option<String>,
     /// 处理类型。
     pub case_type: CaseType,
+    /// 处置方式。
+    #[serde(default)]
+    pub resolution_mode: ResolutionMode,
     /// 原因。
     pub reason: String,
     /// 发现时间（秒级时间戳）。
     pub discovered_at: u64,
     /// 退货路线。
     pub return_route: ReturnRoute,
+    /// 异常凭证附件。
+    #[serde(default)]
+    pub evidence_attachment_ids: Vec<String>,
     /// 乐观锁版本。
     pub version: u64,
     /// 创建时间（秒级时间戳）。
@@ -113,6 +119,13 @@ pub trait SalesReturnCaseRepositoryExt {
         filter: &SalesReturnCaseFilter,
         executor: &mut dyn Executor,
     ) -> Result<PageResult<SalesReturnCaseRow>>;
+
+    /// 查询某销售单下全部未作废的履约异常/销售退货处理单，用于验收资格扣除异常释放量。
+    async fn find_active_by_sales_order(
+        &self,
+        sales_order_id: &SalesOrderId,
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<SalesReturnCase>>;
 }
 
 impl SalesReturnCaseRepositoryExt for Repository<'_, SalesReturnCase> {
@@ -130,6 +143,22 @@ impl SalesReturnCaseRepositoryExt for Repository<'_, SalesReturnCase> {
                 filter.sort_ascending,
                 &["discovered_at", "return_no", "created_at"],
             ),
+            executor,
+        )
+        .await
+    }
+
+    async fn find_active_by_sales_order(
+        &self,
+        sales_order_id: &SalesOrderId,
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<SalesReturnCase>> {
+        self.find_many(
+            doc! {
+                "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
+                "sales_order_id": sales_order_id.to_string(),
+                "status": { "$ne": SalesReturnCaseStatus::Voided.as_str() },
+            },
             executor,
         )
         .await
@@ -176,9 +205,11 @@ fn sales_return_case_projection() -> Document {
         "sales_order_id": 1,
         "acceptance_id": 1,
         "case_type": 1,
+        "resolution_mode": 1,
         "reason": 1,
         "discovered_at": 1,
         "return_route": 1,
+        "evidence_attachment_ids": 1,
         "version": 1,
         "created_at": 1,
     }

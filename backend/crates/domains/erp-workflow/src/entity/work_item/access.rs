@@ -98,14 +98,18 @@ mod tests {
         let mut manager = TaskAccess::new("manager".into());
         manager.managed_task_ids.insert("rework-1".into());
         manager.executable_task_ids.insert("rework-1".into());
-        assert!(!manager.actions(rework_policy(WorkItemStatus::Open), "rework-1", "manager", true).contains(
-            &WorkItemAllowedAction::AbandonRework
-        ));
+        assert!(
+            !manager
+                .actions(rework_policy(WorkItemStatus::Open), "rework-1", "manager", true)
+                .contains(&WorkItemAllowedAction::AbandonRework)
+        );
 
         let mut owner = TaskAccess::new("submitter".into());
         owner.executable_task_ids.insert("rework-1".into());
-        assert!(!owner.actions(rework_policy(WorkItemStatus::Closed), "rework-1", "submitter", false).contains(
-            &WorkItemAllowedAction::AbandonRework
-        ));
+        assert!(
+            !owner
+                .actions(rework_policy(WorkItemStatus::Closed), "rework-1", "submitter", false)
+                .contains(&WorkItemAllowedAction::AbandonRework)
+        );
     }
 }

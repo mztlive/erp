@@ -38,12 +38,18 @@ pub struct EligibleFulfillmentFactView {
     pub net_successful_quantity: Quantity,
     /// 已净验收分配数量（APPLY − REVERSE）。
     pub net_accepted_allocated_quantity: Quantity,
+    /// 本批次已由非作废异常/退货处理单释放的数量。
+    pub exception_released_quantity: Quantity,
     /// 本次最多可验收数量（守恒）。
     pub eligible_quantity: Quantity,
     /// 仅属于本销售明细的物流条目，逐条保留承运方。
     pub tracking_entries: Vec<DeliveryTrackingEntry>,
     /// 发货详情入口；其他履约事实为空。
     pub delivery_id: Option<String>,
+    /// 是否为售后补发/重做批次。
+    pub is_reship: bool,
+    /// 若为补发/重做批次，指向来源销售异常/退货处理单 ID。
+    pub reship_return_case_id: Option<String>,
 }
 
 /// 验收销售明细分组视图（W06 销售行 + 可验收事实）。

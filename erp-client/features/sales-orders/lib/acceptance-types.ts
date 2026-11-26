@@ -6,12 +6,6 @@ export type FulfillmentFactType =
     | "ELECTRONIC"
     | "SERVICE"
 
-export type AcceptanceOverallResult =
-    | "PASS"
-    | "SHORT"
-    | "REJECT"
-    | "SERVICE_FAIL"
-
 export type AcceptanceStatus = "DRAFT" | "POSTED" | "REVERSED"
 
 type AllocationDirection = "APPLY" | "REVERSE"
@@ -31,8 +25,14 @@ export type AcceptanceEligibleFact = {
     netSuccessfulQuantity: string
     /** 服务端 APPLY − REVERSE 净分配 */
     netAcceptedAllocatedQuantity: string
+    /** 服务端已由未作废异常/退货单释放的数量 */
+    exceptionReleasedQuantity: string
     /** 服务端守恒：本次最多可验收 */
     eligibleQuantity: string
+    /** 是否为售后补发/重做批次 */
+    isReship: boolean
+    /** 若为补发批次，指向来源异常/退货处理单 */
+    reshipReturnCaseId?: string
     trackingEntries?: Array<{
         salesOrderLineId: string
         trackingNo: string
@@ -56,8 +56,6 @@ type AcceptanceLineRecord = {
     unitCode: string
     unitName?: string
     acceptedQuantity: string
-    shortQuantity: string
-    rejectedQuantity: string
     reason?: string
     allocations: AcceptanceAllocationRecord[]
 }
@@ -68,7 +66,6 @@ export type AcceptanceHistoryItem = {
     status: Extract<AcceptanceStatus, "POSTED" | "REVERSED">
     acceptedAt: string
     postedAt: string
-    overallResult: AcceptanceOverallResult
     evidenceAttachmentId?: string
     lines: AcceptanceLineRecord[]
     recordedBy: string
@@ -76,18 +73,12 @@ export type AcceptanceHistoryItem = {
     comment?: string
     reversalOfAcceptanceId?: string
     reversedByAcceptanceId?: string
-    /** 结果区文案：仅记录验收记录，不暗示库存/票款 */
-    factOnlyNotice: string
 }
 
 export type AcceptanceDraftLine = {
     salesOrderLineId: string
     acceptedQuantity: string
-    shortQuantity: string
-    rejectedQuantity: string
     reason: string
-    /** 服务不通过：写入草稿与提交 payload，草稿恢复时原样还原。 */
-    serviceFail?: boolean
     allocations: Array<{
         fulfillmentLineId: string
         fulfillmentFactType: FulfillmentFactType
@@ -181,8 +172,6 @@ export type PostAcceptanceResult =
           acceptanceId: string
           remainingEligibleCount: number
           remainingEligibleByUnit: Array<{ unitCode: string; quantity: string }>
-          overallResult: AcceptanceOverallResult
-          factOnlyNotice: string
       }
     | {
           status: "unknown"
@@ -228,26 +217,6 @@ export const FULFILLMENT_TYPE_LABEL: Record<FulfillmentFactType, string> = {
     SERVICE: "服务履约",
 }
 
-export const OVERALL_RESULT_LABEL: Record<AcceptanceOverallResult, string> = {
-    PASS: "通过",
-    SHORT: "短少",
-    REJECT: "拒收",
-    SERVICE_FAIL: "服务不通过",
-}
-
 export const SKIP_DECISION = "SKIP" as const
 
-export type AcceptanceBatchDecision =
-    | typeof SKIP_DECISION
-    | AcceptanceOverallResult
-
-export const BATCH_DECISION_LABEL: Record<AcceptanceBatchDecision, string> = {
-    SKIP: "本次不验",
-    PASS: "通过",
-    SHORT: "短少",
-    REJECT: "拒收",
-    SERVICE_FAIL: "服务不通过",
-}
-
-export const FACT_ONLY_NOTICE =
-    "短少、拒收或服务不通过只记客户结果，不会自动退货、退款或改应收。请另开退货或拒收处理单。"
+export type AcceptanceBatchDecision = "PASS" | typeof SKIP_DECISION

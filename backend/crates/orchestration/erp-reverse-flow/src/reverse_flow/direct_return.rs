@@ -1,9 +1,12 @@
 //! 已生效销售减量的客户直退登记：原发货保留，数量凭据与双向退货单原子追加。
+use std::str::FromStr;
+
 use application_core::AuditActor;
 use erp_audit::AuditActorLogs;
 use erp_audit::execution::persist_log;
 use erp_core::common::time::Instant;
 use erp_core::ids::{PurchaseReturnLineId, PurchaseReturnOrderId, SalesReturnCaseId, SalesReturnLineId};
+use erp_core::money::Quantity;
 use erp_finance::repository::PayableExt;
 use erp_finance::repository::prelude::*;
 use erp_identity::AccessTarget;
@@ -15,9 +18,9 @@ use erp_procurement::repository::purchase_source_update::{find_open_for_purchase
 use erp_read_models::purchase_center::direct_return::{DirectReturnPlan, direct_return_plan};
 use erp_returns::entity::returns::{
     CaseType, DirectReturnEvidence, DirectReturnRequest, PurchaseReturnLine, PurchaseReturnLineData,
-    PurchaseReturnOrder, PurchaseReturnOrderData, PurchaseReturnStatus, ReturnMode, ReturnRoute,
-    SalesReturnCase, SalesReturnCaseData, SalesReturnCaseStatus, SalesReturnLine, SalesReturnLineData,
-    SupplierRefundStatus,
+    PurchaseReturnOrder, PurchaseReturnOrderData, PurchaseReturnStatus, ResolutionMode, ReturnMode,
+    ReturnRoute, SalesReturnCase, SalesReturnCaseData, SalesReturnCaseStatus, SalesReturnLine,
+    SalesReturnLineData, SupplierRefundStatus,
 };
 use erp_returns::repository::ReturnsExt;
 use erp_returns::repository::direct_return::{direct_return_command, purchase_settlements};
@@ -219,9 +222,11 @@ fn build_heads(
             sales_order_id: order.sales_order_id.clone(),
             acceptance_id: None,
             case_type: CaseType::Return,
+            resolution_mode: ResolutionMode::ReturnRefund,
             reason: req.reason.clone(),
             discovered_at: Instant::now(),
             return_route: ReturnRoute::DirectToSupplier,
+            evidence_attachment_ids: Vec::new(),
         },
         actor.id(),
     )?;
@@ -282,10 +287,15 @@ async fn persist(
             SalesReturnLineData {
                 sales_return_case_id: case.base.id.clone().into(),
                 sales_order_line_id: option.sales_line_id.clone().into(),
+                source_fulfillment_fact_type: None,
+                source_fulfillment_line_id: None,
+                source_delivery_id: None,
                 requested_quantity: requested.quantity,
                 received_quantity: Some(requested.quantity),
                 quality_result: None,
                 restockable_quantity: None,
+                warehouse_id: None,
+                reshipped_quantity: Quantity::from_str("0").expect("字面量 0 必然合法"),
             },
         )?;
         let purchase_line = PurchaseReturnLine::new(

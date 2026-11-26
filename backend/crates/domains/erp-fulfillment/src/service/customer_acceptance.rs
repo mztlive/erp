@@ -53,7 +53,6 @@ impl From<CustomerAcceptance> for CustomerAcceptanceView {
             acceptance_no: acceptance.acceptance_no,
             sales_order_id: acceptance.sales_order_id.to_string(),
             accepted_at: acceptance.accepted_at.unix_secs(),
-            result: acceptance.result,
             evidence_attachment_id: acceptance.evidence_attachment_id.map(|id| id.to_string()),
             status: acceptance.status,
             reversal_of_acceptance_id: acceptance.reversal_of_acceptance_id.map(|id| id.to_string()),
@@ -71,8 +70,6 @@ impl From<CustomerAcceptanceLine> for CustomerAcceptanceLineView {
             line_no: line.line_no,
             sales_order_line_id: line.sales_order_line_id.to_string(),
             accepted_quantity: line.accepted_quantity,
-            short_quantity: line.short_quantity,
-            rejected_quantity: line.rejected_quantity,
             reason: line.reason,
         }
     }
@@ -108,7 +105,6 @@ pub fn prepare_customer_acceptance_draft(
             acceptance_no,
             sales_order_id: req.sales_order_id,
             accepted_at: erp_core::common::time::Instant::from_unix_secs(req.accepted_at),
-            result: req.result,
             evidence_attachment_id: req.evidence_attachment_id,
         },
     )?;
@@ -133,8 +129,6 @@ mod tests {
             &[AcceptanceLineInput {
                 sales_order_line_id: SalesOrderLineId::new("so-line-1"),
                 accepted_quantity: Quantity::from_str("9").unwrap(),
-                short_quantity: Quantity::from_str("1").unwrap(),
-                rejected_quantity: Quantity::from_str("0").unwrap(),
                 reason: None,
                 allocations: vec![],
             }],

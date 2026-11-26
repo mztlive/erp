@@ -209,6 +209,46 @@ impl PurchaseReturnOrder {
     pub fn is_completed(&self) -> bool {
         self.stable.status() == PurchaseReturnStatus::Completed
     }
+
+    /// 校验采购退货单可执行公司仓退货出库。
+    pub fn ensure_outbound_executable(&self, expected_version: u64) -> Result<()> {
+        if self.return_mode != ReturnMode::CompanyWarehouseToSupplier {
+            return Err(Error::from("只有公司仓退供应商的采购退货单需要执行仓库出库"));
+        }
+        if !matches!(
+            self.stable.status(),
+            PurchaseReturnStatus::Draft | PurchaseReturnStatus::PendingExecution
+        ) {
+            return Err(Error::from("当前采购退货单状态不允许执行出库"));
+        }
+        if self.base.version != expected_version {
+            return Err(Error::from("采购退货单版本已变化，请刷新后重试"));
+        }
+        Ok(())
+    }
+
+    /// 标记采购退货单待仓库执行出库。
+    pub fn mark_pending_execution(&mut self, updated_by: impl Into<String>) -> Result<()> {
+        if self.stable.status() != PurchaseReturnStatus::Draft {
+            return Err(Error::from("只有草稿状态的采购退货单可进入待执行"));
+        }
+        self.stable.status = PurchaseReturnStatus::PendingExecution;
+        self.stable.touch(updated_by);
+        Ok(())
+    }
+
+    /// 仓库出库后标记采购退货单为已退货。
+    pub fn mark_returned(&mut self, updated_by: impl Into<String>) -> Result<()> {
+        if !matches!(
+            self.stable.status(),
+            PurchaseReturnStatus::Draft | PurchaseReturnStatus::PendingExecution
+        ) {
+            return Err(Error::from("当前采购退货单状态不允许标记已退货"));
+        }
+        self.stable.status = PurchaseReturnStatus::Returned;
+        self.stable.touch(updated_by);
+        Ok(())
+    }
 }
 
 #[cfg(test)]

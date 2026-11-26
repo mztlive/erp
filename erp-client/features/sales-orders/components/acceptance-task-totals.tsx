@@ -66,12 +66,7 @@ export function buildAcceptanceTaskTotals(
         const quantity = validQuantity(draft.qty, fact.eligibleQuantity)
             ? draft.qty
             : "0"
-        const passed =
-            quantity !== "0" &&
-            (draft.result === "PASS" ||
-                validQuantity(draft.exceptionQty, quantity))
-                ? passQuantity(draft)
-                : "0"
+        const passed = quantity !== "0" ? passQuantity(draft) : "0"
         return [{ fact, quantity, passed }]
     })
     const passedById = new Map(

@@ -3,12 +3,22 @@
 use application_core::AuditActor;
 use async_trait::async_trait;
 use erp_audit::execution::persist_log;
-use erp_core::ids::ReceivableAccountId;
+use erp_core::common::time::Instant;
+use erp_core::ids::{ReceivableAccountId, SalesOrderId};
 use erp_finance::service::receivable::sales_change::{
     SalesChangeReceivableInput, SalesChangeReceivableWrite, prepare_sales_change_receivable,
 };
 use erp_finance_posting::finance_posting::receivable::{SalesInvoiceTaskChange, sync_sales_invoice_task};
+use erp_read_models::fulfillment_center::repository::{
+    AcceptanceFulfillmentProgress, load_customer_acceptance_progress,
+};
+use erp_read_models::sales_money_progress::SalesMoneyProgressReader;
+use erp_sales::entity::sales_order::FulfillmentProgress;
+use erp_sales::service::sales_order::progress::update_sales_order_money_progress;
 use erp_sales::service::sales_review::EffectiveChangeWrite;
+use erp_workflow::WorkItemExt;
+use erp_workflow::entity::work_item::WorkItemType;
+use erp_workflow::repository::prelude::*;
 use mongodb::Database;
 use persistence_core::Executor;
 
@@ -27,16 +37,19 @@ trait SalesChangePostingPort: Send {
     async fn change(&mut self, executor: &mut dyn Executor) -> Result<()>;
     // 新版本生效后撤回受影响的审批中采购，并同步采购依据更新与供给分配任务。
     async fn procurement(&mut self, executor: &mut dyn Executor) -> Result<()>;
-    // 成功审计只在销售、应收、状态及采购联动全部成功后写入。
+    // 新版本数量变化后重算履约验收进度，全部满足时自动关闭开放的客户验收待办。
+    async fn acceptance(&mut self, executor: &mut dyn Executor) -> Result<()>;
+    // 成功审计只在销售、应收、状态、采购及验收联动全部成功后写入。
     async fn audit(&mut self, executor: &mut dyn Executor) -> Result<()>;
 }
 
-// 依次写入销售修订、应收差额及工作项、变更状态、采购联动与审计；任何失败原样传播。
+// 依次写入销售修订、应收差额及工作项、变更状态、采购联动、验收进度收敛与审计；任何失败原样传播。
 async fn post(port: &mut impl SalesChangePostingPort, executor: &mut dyn Executor) -> Result<()> {
     port.revision(executor).await?;
     port.receivable_and_tasks(executor).await?;
     port.change(executor).await?;
     port.procurement(executor).await?;
+    port.acceptance(executor).await?;
     port.audit(executor).await
 }
 
@@ -69,10 +82,53 @@ impl SalesChangePostingPort for DatabasePosting<'_> {
             .sync_procurement(self.db, self.services, self.actor, executor)
             .await
     }
+    async fn acceptance(&mut self, executor: &mut dyn Executor) -> Result<()> {
+        let sales_order_id = SalesOrderId::new(self.write.sales_order_id());
+        sync_acceptance_after_sales_change(self.db, &sales_order_id, self.actor.id(), executor).await
+    }
     async fn audit(&mut self, executor: &mut dyn Executor) -> Result<()> {
         persist_log(self.db, self.audit, executor).await?;
         Ok(())
     }
+}
+
+// 销售改单生效后重算实物及服务销售单的验收履约进度；若无剩余待验量，自动完成开放的客户验收待办。
+async fn sync_acceptance_after_sales_change(
+    db: &Database,
+    sales_order_id: &SalesOrderId,
+    actor_id: &str,
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    let Some(progress) = load_customer_acceptance_progress(db, executor, sales_order_id).await? else {
+        return Ok(());
+    };
+    let fulfillment = match progress.progress {
+        AcceptanceFulfillmentProgress::NotStarted => FulfillmentProgress::NotStarted,
+        AcceptanceFulfillmentProgress::PartiallyFulfilled => FulfillmentProgress::PartiallyFulfilled,
+        AcceptanceFulfillmentProgress::Completed => FulfillmentProgress::Completed,
+    };
+    update_sales_order_money_progress(
+        db,
+        &SalesMoneyProgressReader::new(db.clone()),
+        executor,
+        sales_order_id,
+        actor_id.to_string(),
+        Some(fulfillment),
+    )
+    .await?;
+
+    if !progress.has_remaining_eligible {
+        let active =
+            db.work_items().list_active_by_object("sales_order", sales_order_id.as_ref(), executor).await?;
+        for mut task in active
+            .into_iter()
+            .filter(|item| item.work_item_type == WorkItemType::CustomerAcceptanceRegistration)
+        {
+            task.complete_by_domain_command(actor_id, Instant::now())?;
+            db.work_items().update(&mut task, executor).await?;
+        }
+    }
+    Ok(())
 }
 
 // 使用传入 Executor 执行真实销售变更写入路径。
@@ -183,12 +239,15 @@ mod tests {
         async fn procurement(&mut self, executor: &mut dyn Executor) -> Result<()> {
             self.record("procurement", executor)
         }
+        async fn acceptance(&mut self, executor: &mut dyn Executor) -> Result<()> {
+            self.record("acceptance", executor)
+        }
         async fn audit(&mut self, executor: &mut dyn Executor) -> Result<()> {
             self.record("audit", executor)
         }
     }
 
-    // 采购联动在新版本与变更状态写入之后、审计之前，与其他写入共用同一执行器。
+    // 采购与验收联动在新版本与变更状态写入之后、审计之前，与其他写入共用同一执行器。
     #[tokio::test]
     async fn formal_revision_finance_tasks_change_procurement_and_audit_share_executor_in_order() {
         let mut port = RecordingPosting::default();
@@ -196,14 +255,17 @@ mod tests {
         let expected = &mut executor as *mut TestExecutor as usize;
 
         post(&mut port, &mut executor).await.unwrap();
-        assert_eq!(port.events, ["revision", "receivable_and_tasks", "change", "procurement", "audit"]);
-        assert_eq!(port.executors, vec![expected; 5]);
+        assert_eq!(
+            port.events,
+            ["revision", "receivable_and_tasks", "change", "procurement", "acceptance", "audit"]
+        );
+        assert_eq!(port.executors, vec![expected; 6]);
     }
 
-    // 任一步失败（含采购撤回 CAS 冲突）即停止后续写入，销售变更不生效。
+    // 任一步失败（含采购撤回 CAS 冲突或验收进度刷新失败）即停止后续写入，销售变更不生效。
     #[tokio::test]
     async fn every_failure_keeps_error_category_and_stops_later_writes() {
-        let steps = ["revision", "receivable_and_tasks", "change", "procurement", "audit"];
+        let steps = ["revision", "receivable_and_tasks", "change", "procurement", "acceptance", "audit"];
         for (index, failed_step) in steps.iter().enumerate() {
             let mut port = RecordingPosting { fail: Some(*failed_step), ..Default::default() };
             let error = post(&mut port, &mut TestExecutor::default()).await.unwrap_err();

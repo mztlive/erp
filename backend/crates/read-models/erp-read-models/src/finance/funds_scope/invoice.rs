@@ -458,8 +458,7 @@ impl FundsAccess {
             return Err(Error::NotFound("发票不存在".into()));
         }
 
-        let mut data =
-            Self::cut_invoice_row(&row, sales, purchase, &sales_matched, &purchase_matched, whole);
+        let mut data = Self::cut_invoice_row(&row, sales, purchase, &sales_matched, &purchase_matched, whole);
         if let Some(party_id) = data.party_id.as_ref() {
             let names = self.party_legal_names(std::slice::from_ref(party_id), executor).await?;
             data.party_name = names.get(party_id).cloned();

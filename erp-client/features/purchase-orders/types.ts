@@ -305,6 +305,13 @@ export type PurchaseChangeCoverageEffect = Readonly<{
     excessQuantity: string
 }>
 
+export type PurchaseReturnLineRow = Readonly<{
+    id: string
+    purchaseOrderRevisionLineId: string
+    returnQuantity: string
+    warehouseId?: string
+}>
+
 /** PurchaseReturnOrder 为 NO_APPROVAL：行投影不得携带审批区。 */
 export type PurchaseReturnOrderRow = Readonly<{
     purchaseReturnOrderId: string
@@ -319,6 +326,7 @@ export type PurchaseReturnOrderRow = Readonly<{
     version: number
     createdAt: string
     allowedActions: readonly string[]
+    lines: readonly PurchaseReturnLineRow[]
 }>
 
 type WorkflowActionView = Readonly<{

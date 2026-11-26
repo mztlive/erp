@@ -3,7 +3,11 @@
 use application_core::{AuditActor, PageView};
 use axum::Extension;
 use axum::extract::{Path, State};
-use erp_returns::dto::{CreateSalesReturnCaseRequest, SalesReturnCaseListParams, SalesReturnCaseView};
+use erp_returns::dto::{
+    CompleteSalesReturnCaseRequest, CreateSalesReturnCaseRequest, ReshipSalesReturnCaseRequest,
+    SalesReturnCaseListParams, SalesReturnCaseView, VoidSalesReturnCaseRequest,
+    WarehouseInspectSalesReturnRequest,
+};
 use erp_returns::service::sales_return_query::SalesReturnQueryService;
 use erp_reverse_flow::reverse_flow::ReturnsProcess;
 
@@ -52,6 +56,74 @@ pub async fn sales_return_case_create(
         local_reverse_flow_ports(state.application().db(), state.application().authorization()),
     )
     .create_sales_return_case(req, &actor)
+    .await?;
+
+    Ok(ApiResponse::ok_with_data(view))
+}
+
+/// 对「补发/重做」模式处理单执行一次补发或重做，并唤醒销售客户验收待办。
+pub async fn sales_return_case_reship(
+    State(state): State<HttpState>,
+    Extension(actor): Extension<AuditActor>,
+    Path(id): Path<String>,
+    Json(req): Json<ReshipSalesReturnCaseRequest>,
+) -> Result<SalesReturnCaseView> {
+    let view = ReturnsProcess::new(
+        state.application().db(),
+        local_reverse_flow_ports(state.application().db(), state.application().authorization()),
+    )
+    .reship_sales_return_case(&id, req, &actor)
+    .await?;
+
+    Ok(ApiResponse::ok_with_data(view))
+}
+
+/// 仓储对「退公司仓」销售退货处理单执行质检验收并按合格可重新入库数量写退回入库流水。
+pub async fn sales_return_case_warehouse_inspect(
+    State(state): State<HttpState>,
+    Extension(actor): Extension<AuditActor>,
+    Path(id): Path<String>,
+    Json(req): Json<WarehouseInspectSalesReturnRequest>,
+) -> Result<SalesReturnCaseView> {
+    let view = ReturnsProcess::new(
+        state.application().db(),
+        local_reverse_flow_ports(state.application().db(), state.application().authorization()),
+    )
+    .warehouse_inspect_sales_return_case(&id, req, &actor)
+    .await?;
+
+    Ok(ApiResponse::ok_with_data(view))
+}
+
+/// 确认销售异常/退货处理单结案。
+pub async fn sales_return_case_complete(
+    State(state): State<HttpState>,
+    Extension(actor): Extension<AuditActor>,
+    Path(id): Path<String>,
+    Json(req): Json<CompleteSalesReturnCaseRequest>,
+) -> Result<SalesReturnCaseView> {
+    let view = ReturnsProcess::new(
+        state.application().db(),
+        local_reverse_flow_ports(state.application().db(), state.application().authorization()),
+    )
+    .complete_sales_return_case(&id, req, &actor)
+    .await?;
+
+    Ok(ApiResponse::ok_with_data(view))
+}
+
+/// 作废尚未执行的销售异常/退货处理单并释放原履约批次可验收数量。
+pub async fn sales_return_case_void(
+    State(state): State<HttpState>,
+    Extension(actor): Extension<AuditActor>,
+    Path(id): Path<String>,
+    Json(req): Json<VoidSalesReturnCaseRequest>,
+) -> Result<SalesReturnCaseView> {
+    let view = ReturnsProcess::new(
+        state.application().db(),
+        local_reverse_flow_ports(state.application().db(), state.application().authorization()),
+    )
+    .void_sales_return_case(&id, req, &actor)
     .await?;
 
     Ok(ApiResponse::ok_with_data(view))

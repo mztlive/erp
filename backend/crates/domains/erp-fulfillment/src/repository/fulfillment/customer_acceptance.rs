@@ -7,7 +7,7 @@ use persistence_core::{Executor, PageResult, Pagination, QueryFilter, Result};
 use serde::{Deserialize, Serialize};
 
 use super::sort_doc;
-use crate::entity::fulfillment::{AcceptanceResult, CustomerAcceptance, CustomerAcceptanceState};
+use crate::entity::fulfillment::{CustomerAcceptance, CustomerAcceptanceState};
 
 /// 客户验收单排序白名单（查询与测试共用）。
 const CUSTOMER_ACCEPTANCE_SORT_FIELDS: &[&str] = &["accepted_at", "created_at"];
@@ -26,8 +26,6 @@ pub struct CustomerAcceptanceRow {
     pub sales_order_id: SalesOrderId,
     /// 验收时间。
     pub accepted_at: Instant,
-    /// 验收结果。
-    pub result: AcceptanceResult,
     /// 当前状态。
     pub status: CustomerAcceptanceState,
     /// 误录验收的反向事实。
@@ -165,7 +163,6 @@ impl CustomerAcceptanceRow {
             "sales_order_id": 1,
             "accepted_at": 1,
             "evidence_attachment_id": 1,
-            "result": 1,
             "status": 1,
             "reversal_of_acceptance_id": 1,
             "version": 1,
@@ -192,7 +189,6 @@ mod tests {
                 "sales_order_id",
                 "accepted_at",
                 "evidence_attachment_id",
-                "result",
                 "status",
                 "reversal_of_acceptance_id",
                 "version",

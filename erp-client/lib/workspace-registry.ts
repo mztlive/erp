@@ -26,6 +26,7 @@ import {
     PiggyBankIcon,
     PlugIcon,
     ReceiptIcon,
+    RotateCcwIcon,
     RulerIcon,
     ScaleIcon,
     ScrollTextIcon,
@@ -557,6 +558,16 @@ export const WORKSPACE_NAV_GROUPS: readonly WorkspaceNavGroup[] =
                     routeId: "W05",
                     label: "销售单",
                     icon: ShoppingCartIcon,
+                },
+                {
+                    routeId: "W05",
+                    href: "/sales/returns",
+                    label: "售后与异常",
+                    icon: RotateCcwIcon,
+                    requiredPermissions: [
+                        "sales_return_case:list",
+                        "purchase_return_order:list",
+                    ],
                 },
                 {
                     routeId: "W05",

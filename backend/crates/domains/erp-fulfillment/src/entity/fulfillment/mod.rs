@@ -47,8 +47,8 @@ pub use acceptance_fulfillment_allocation::{
     FulfillmentFactType,
 };
 pub use customer_acceptance::{
-    AcceptanceResult, CustomerAcceptance, CustomerAcceptanceData, CustomerAcceptanceLine,
-    CustomerAcceptanceLineData, CustomerAcceptanceState, CustomerAcceptanceUpdate,
+    CustomerAcceptance, CustomerAcceptanceData, CustomerAcceptanceLine, CustomerAcceptanceLineData,
+    CustomerAcceptanceState, CustomerAcceptanceUpdate,
 };
 pub use customer_acceptance_line_batch::{
     ACCEPTANCE_LINE_BATCH_MAX, CustomerAcceptanceLineBatch, CustomerAcceptanceLineSpec,

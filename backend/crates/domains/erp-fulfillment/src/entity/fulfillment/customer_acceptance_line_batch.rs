@@ -16,12 +16,8 @@ pub struct CustomerAcceptanceLineSpec {
     pub line_id: CustomerAcceptanceLineId,
     /// 验收明细。
     pub sales_order_line_id: SalesOrderLineId,
-    /// 通过数量。
+    /// 通过数量（必须大于 0）。
     pub accepted_quantity: Quantity,
-    /// 短少数量。
-    pub short_quantity: Quantity,
-    /// 拒收数量。
-    pub rejected_quantity: Quantity,
     /// 依据说明。
     pub reason: Option<String>,
 }
@@ -59,8 +55,6 @@ impl CustomerAcceptanceLineBatch {
                     line_no,
                     sales_order_line_id: spec.sales_order_line_id,
                     accepted_quantity: spec.accepted_quantity,
-                    short_quantity: spec.short_quantity,
-                    rejected_quantity: spec.rejected_quantity,
                     reason: spec.reason,
                     evidence_attachment_id: None,
                 },
@@ -81,9 +75,7 @@ mod tests {
             line_id: CustomerAcceptanceLineId::new(id),
             sales_order_line_id: SalesOrderLineId::new("so-line-1"),
             accepted_quantity: Quantity::from_str("9").unwrap(),
-            short_quantity: Quantity::from_str("1").unwrap(),
-            rejected_quantity: Quantity::from_str("0").unwrap(),
-            reason: Some("短少".to_string()),
+            reason: Some("首批签收".to_string()),
         }
     }
 
@@ -111,19 +103,21 @@ mod tests {
         assert_eq!(lines[199].base.id, "line-200");
     }
 
-    // 验证数量约束由实体直接覆盖：负数量失败。
+    // 验证数量约束由实体直接覆盖：非正数量失败。
     #[test]
     fn quantity_violations_fail() {
-        assert!(
-            CustomerAcceptanceLineBatch::build(
-                CustomerAcceptanceId::new("a-1"),
-                vec![CustomerAcceptanceLineSpec {
-                    accepted_quantity: Quantity::from_str("-1").unwrap(),
-                    ..spec("l-1")
-                }],
-            )
-            .is_err()
-        );
+        for invalid in ["-1", "0"] {
+            assert!(
+                CustomerAcceptanceLineBatch::build(
+                    CustomerAcceptanceId::new("a-1"),
+                    vec![CustomerAcceptanceLineSpec {
+                        accepted_quantity: Quantity::from_str(invalid).unwrap(),
+                        ..spec("l-1")
+                    }],
+                )
+                .is_err()
+            );
+        }
     }
 
     // 验证原因超长失败。

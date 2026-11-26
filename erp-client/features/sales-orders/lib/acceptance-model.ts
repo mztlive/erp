@@ -6,14 +6,11 @@
 import type { ValidationIssue } from "@/components/business"
 import {
     FULFILLMENT_TYPE_LABEL,
-    type AcceptanceBatchDecision,
     type AcceptanceDraftLine,
     type AcceptanceEligibleFact,
-    type AcceptanceOverallResult,
     type AcceptanceSalesLineGroup,
 } from "@/features/sales-orders/lib/acceptance-types"
 import {
-    clampZeroFixed,
     compactFixed,
     compareDecimal,
     normalizeFixed,
@@ -21,7 +18,6 @@ import {
     subtractFixed,
     sumFixed,
 } from "@/lib/fixed-decimal"
-import { utf8ByteLength } from "@/lib/validation/reason-length"
 
 const QUANTITY_SCALE = 6
 export const ACCEPTANCE_REASON_MAX_BYTES = 512
@@ -35,7 +31,6 @@ export type FormalResultState =
           reference?: string
           facts: Array<{ label: string; value: string }>
           remainingEligibleCount?: number
-          hasException?: boolean
       }
     | {
           kind: "reverse"
@@ -78,9 +73,6 @@ export type AcceptanceOrderProgress = {
 export type AcceptanceBatchDraft = {
     fact: AcceptanceEligibleFact
     qty: string
-    result: AcceptanceOverallResult
-    exceptionQty: string
-    reason: string
 }
 
 export type AcceptanceBatchSelection = Map<string, AcceptanceBatchDraft>
@@ -158,46 +150,11 @@ export function formatOccurredAt(iso: string): string {
 }
 
 export function passQuantity(draft: AcceptanceBatchDraft): string {
-    if (draft.result === "PASS") return formatQty(draft.qty)
-    const remaining = subtractFixed(draft.qty, draft.exceptionQty, {
-        maxScale: QUANTITY_SCALE,
-        outputScale: QUANTITY_SCALE,
-    })
-    return compactFixed(
-        clampZeroFixed(remaining, {
-            maxScale: QUANTITY_SCALE,
-            outputScale: QUANTITY_SCALE,
-        }),
-    )
-}
-
-export function exceptionQuantity(draft: AcceptanceBatchDraft): string {
-    if (draft.result === "PASS") return "0"
-    return formatQty(draft.exceptionQty)
+    return formatQty(draft.qty)
 }
 
 export function isSinglePiece(quantity: string): boolean {
     return isPositiveQty(quantity) && compareQty(quantity, "1") <= 0
-}
-
-export function hasFilledException(draft: AcceptanceBatchDraft): boolean {
-    return draft.result !== "PASS" && isPositiveQty(draft.exceptionQty)
-}
-
-export function applyResultChange(
-    draft: AcceptanceBatchDraft,
-    result: AcceptanceOverallResult,
-): AcceptanceBatchDraft {
-    if (result === "PASS") {
-        return { ...draft, result, exceptionQty: "0", reason: "" }
-    }
-    return {
-        ...draft,
-        result,
-        exceptionQty: isPositiveQty(draft.exceptionQty)
-            ? draft.exceptionQty
-            : formatQty(draft.qty),
-    }
 }
 
 export function defaultBatchDraft(
@@ -206,9 +163,6 @@ export function defaultBatchDraft(
     return {
         fact,
         qty: fact.eligibleQuantity,
-        result: "PASS",
-        exceptionQty: "0",
-        reason: "",
     }
 }
 
@@ -222,23 +176,6 @@ export function pendingAsPassSelection(
     return next
 }
 
-export function deriveOverall(
-    drafts: Iterable<AcceptanceBatchDraft>,
-): AcceptanceOverallResult {
-    let hasReject = false
-    let hasShort = false
-    let hasServiceFail = false
-    for (const draft of drafts) {
-        if (draft.result === "SERVICE_FAIL") hasServiceFail = true
-        if (draft.result === "REJECT") hasReject = true
-        if (draft.result === "SHORT") hasShort = true
-    }
-    if (hasServiceFail) return "SERVICE_FAIL"
-    if (hasReject) return "REJECT"
-    if (hasShort) return "SHORT"
-    return "PASS"
-}
-
 export function buildDraftLines(
     selected: AcceptanceBatchSelection,
 ): AcceptanceDraftLine[] {
@@ -246,40 +183,24 @@ export function buildDraftLines(
         string,
         {
             accepted: string[]
-            short: string[]
-            rejected: string[]
-            serviceFail: boolean
-            reasons: string[]
             allocations: AcceptanceDraftLine["allocations"]
         }
     >()
 
     for (const draft of selected.values()) {
+        const passed = passQuantity(draft)
+        if (!isPositiveQty(passed)) continue
         const lineId = draft.fact.salesOrderLineId
         const current = bySalesLine.get(lineId) ?? {
             accepted: [],
-            short: [],
-            rejected: [],
-            serviceFail: false,
-            reasons: [],
             allocations: [],
         }
-        const passed = passQuantity(draft)
-        const exception = exceptionQuantity(draft)
         current.accepted.push(passed)
-        if (draft.result === "SHORT") current.short.push(exception)
-        if (draft.result === "REJECT" || draft.result === "SERVICE_FAIL") {
-            current.rejected.push(exception)
-        }
-        if (draft.result === "SERVICE_FAIL") current.serviceFail = true
-        if (draft.reason.trim()) current.reasons.push(draft.reason.trim())
-        if (isPositiveQty(passed)) {
-            current.allocations.push({
-                fulfillmentLineId: draft.fact.fulfillmentLineId,
-                fulfillmentFactType: draft.fact.fulfillmentFactType,
-                allocatedQuantity: passed,
-            })
-        }
+        current.allocations.push({
+            fulfillmentLineId: draft.fact.fulfillmentLineId,
+            fulfillmentFactType: draft.fact.fulfillmentFactType,
+            allocatedQuantity: passed,
+        })
         bySalesLine.set(lineId, current)
     }
 
@@ -288,10 +209,7 @@ export function buildDraftLines(
         lines.push({
             salesOrderLineId,
             acceptedQuantity: sumQty(line.accepted),
-            shortQuantity: sumQty(line.short),
-            rejectedQuantity: sumQty(line.rejected),
-            reason: line.reasons.join("；"),
-            serviceFail: line.serviceFail,
+            reason: "",
             allocations: line.allocations,
         })
     }
@@ -318,7 +236,7 @@ export function collectValidationIssues(
             issues.push({
                 id: `qty-zero-${factId}`,
                 label: draft.fact.fulfillmentNo,
-                message: "本次数量必须大于 0",
+                message: "本次验收通过数量必须大于 0",
                 targetId: `batch-qty-${factId}`,
             })
         }
@@ -328,53 +246,6 @@ export function collectValidationIssues(
                 label: draft.fact.fulfillmentNo,
                 message: `不能超过待验 ${qtyWithUnit(draft.fact.eligibleQuantity, draft.fact.unitName)}`,
                 targetId: `batch-qty-${factId}`,
-            })
-        }
-        if (draft.result !== "PASS") {
-            if (!isPositiveQty(draft.exceptionQty)) {
-                issues.push({
-                    id: `exc-zero-${factId}`,
-                    label: draft.fact.fulfillmentNo,
-                    message: "请填写短少或拒收数量",
-                    targetId: `batch-exc-${factId}`,
-                })
-            }
-            if (compareQty(draft.exceptionQty, draft.qty) > 0) {
-                issues.push({
-                    id: `exc-cap-${factId}`,
-                    label: draft.fact.fulfillmentNo,
-                    message: "短少或拒收不能超过本次数量",
-                    targetId: `batch-exc-${factId}`,
-                })
-            }
-            if (!draft.reason.trim()) {
-                issues.push({
-                    id: `reason-${factId}`,
-                    label: draft.fact.fulfillmentNo,
-                    message: "短少、拒收或服务不通过时原因必填",
-                    targetId: `batch-reason-${factId}`,
-                })
-            }
-        }
-    }
-
-    const lines = buildDraftLines(selected)
-    for (const line of lines) {
-        const hasOutcome =
-            isPositiveQty(line.acceptedQuantity) ||
-            isPositiveQty(line.shortQuantity) ||
-            isPositiveQty(line.rejectedQuantity)
-        if (!hasOutcome) {
-            const sample = [...selected.values()].find(
-                (draft) =>
-                    draft.fact.salesOrderLineId === line.salesOrderLineId,
-            )
-            const name = sample?.fact.itemSnapshot ?? "本批"
-            issues.push({
-                id: `line-pass-${line.salesOrderLineId}`,
-                label: name,
-                message: `${name}的通过、短少和拒收数量不能同时为 0。`,
-                targetId: "acceptance-register-list",
             })
         }
     }
@@ -421,7 +292,7 @@ function stuckForLine(input: {
         }
     }
     if (compareQty(accepted, required) < 0) {
-        return { kind: "exception", label: "已交付未全部通过" }
+        return { kind: "exception", label: "售后处理中" }
     }
     return { kind: "done", label: "已完成" }
 }
@@ -512,76 +383,10 @@ export function pendingFactsOf(
     )
 }
 
-/** 服务明细只能通过或不通过；商品明细可短少或拒收。 */
-export function resultDecisionsForFact(
-    fact: AcceptanceEligibleFact,
-): AcceptanceOverallResult[] {
-    if (fact.fulfillmentFactType === "SERVICE") {
-        return ["PASS", "SERVICE_FAIL"]
-    }
-    return ["PASS", "SHORT", "REJECT"]
-}
-
-/** 每批可选结果，含本次不验。 */
-export function batchDecisionsForFact(
-    fact: AcceptanceEligibleFact,
-): AcceptanceBatchDecision[] {
-    return ["SKIP", ...resultDecisionsForFact(fact)]
-}
-
 export function registerableSalesLines(
     salesLines: readonly AcceptanceSalesLineGroup[],
 ): AcceptanceSalesLineGroup[] {
     return salesLines.filter((line) => pendingFactsOf([line]).length > 0)
-}
-
-export function lineAcceptanceHint(
-    facts: readonly AcceptanceEligibleFact[],
-): string {
-    const pending = facts.filter((fact) => isPositiveQty(fact.eligibleQuantity))
-    if (pending.length === 0) return ""
-    const allService = pending.every(
-        (fact) => fact.fulfillmentFactType === "SERVICE",
-    )
-    const allGoods = pending.every(
-        (fact) => fact.fulfillmentFactType !== "SERVICE",
-    )
-    if (allService) return "服务明细只能记通过或不通过。"
-    if (allGoods) return "商品明细可记通过、短少或拒收。"
-    return "本行含商品与服务，按每批选择结果。"
-}
-
-export function summarizeLineDecisions(
-    facts: readonly AcceptanceEligibleFact[],
-    selected: AcceptanceBatchSelection,
-): string {
-    const pending = facts.filter((fact) => isPositiveQty(fact.eligibleQuantity))
-    if (pending.length === 0) return "无待验"
-    let skip = 0
-    let pass = 0
-    let exception = 0
-    for (const fact of pending) {
-        const draft = selected.get(fact.fulfillmentLineId)
-        if (!draft) skip += 1
-        else if (draft.result === "PASS") pass += 1
-        else exception += 1
-    }
-    if (skip === pending.length) return "暂不登记"
-    if (pass === pending.length) return "拟全部通过"
-    if (exception === pending.length) return "拟登记异常"
-    const parts: string[] = []
-    if (pass > 0) parts.push(`拟通过 ${pass}`)
-    if (exception > 0) parts.push(`拟异常 ${exception}`)
-    if (skip > 0) parts.push(`暂不登记 ${skip}`)
-    return parts.join(" · ")
-}
-
-export function exceptionQuantityLabel(
-    result: AcceptanceOverallResult,
-): string {
-    if (result === "SHORT") return "短少数量"
-    if (result === "SERVICE_FAIL") return "不通过数量"
-    return "拒收数量"
 }
 
 export type AcceptanceConfirmLine = {
@@ -589,8 +394,8 @@ export type AcceptanceConfirmLine = {
     itemLabel: string
     fulfillmentLabel: string
     resultText: string
-    resultTone: "success" | "warning" | "destructive"
-    reason?: string
+    resultTone: "success"
+    isReship?: boolean
 }
 
 const OPAQUE_ID =
@@ -619,8 +424,7 @@ export function visibleAcceptanceNo(value: string | null | undefined): string {
 }
 
 /**
- * 确认层回显：每个已勾选批次拆成品名、交付方式和结果。
- * 内部单号不上屏；不验批次不在 selected 里，不会出现。
+ * 确认层回显：每个已勾选批次拆成品名、交付方式和本次通过数量。
  */
 export function acceptanceConfirmLines(
     selected: AcceptanceBatchSelection,
@@ -635,17 +439,14 @@ export function acceptanceConfirmLines(
                 "zh",
             )
         })
-        .map((draft) => {
-            const reason = draft.reason.trim()
-            return {
-                fulfillmentLineId: draft.fact.fulfillmentLineId,
-                itemLabel: draft.fact.itemSnapshot,
-                fulfillmentLabel: visibleFulfillmentLabel(draft.fact),
-                resultText: acceptanceConfirmResultText(draft),
-                resultTone: acceptanceConfirmResultTone(draft.result),
-                reason: reason || undefined,
-            }
-        })
+        .map((draft) => ({
+            fulfillmentLineId: draft.fact.fulfillmentLineId,
+            itemLabel: draft.fact.itemSnapshot,
+            fulfillmentLabel: visibleFulfillmentLabel(draft.fact),
+            resultText: `通过 ${qtyWithUnit(passQuantity(draft), draft.fact.unitName)}`,
+            resultTone: "success",
+            isReship: draft.fact.isReship,
+        }))
 }
 
 export function visibleFulfillmentLabel(fact: AcceptanceEligibleFact): string {
@@ -661,42 +462,15 @@ export function visibleFulfillmentLabel(fact: AcceptanceEligibleFact): string {
     return `${type} ${documentNo}`
 }
 
-function acceptanceConfirmResultTone(
-    result: AcceptanceOverallResult,
-): AcceptanceConfirmLine["resultTone"] {
-    if (result === "PASS") return "success"
-    if (result === "SHORT") return "warning"
-    return "destructive"
-}
-
-function acceptanceConfirmResultText(draft: AcceptanceBatchDraft): string {
-    const unit = draft.fact.unitName
-    if (draft.result === "PASS") {
-        return `通过 ${qtyWithUnit(passQuantity(draft), unit)}`
-    }
-    const exceptionWord =
-        draft.result === "SHORT"
-            ? "短少"
-            : draft.result === "SERVICE_FAIL"
-              ? "不通过"
-              : "拒收"
-    const exception = qtyWithUnit(exceptionQuantity(draft), unit)
-    const passed = passQuantity(draft)
-    if (!isPositiveQty(passed)) {
-        return `${exceptionWord} ${exception}`
-    }
-    return `${exceptionWord} ${exception}、通过 ${qtyWithUnit(passed, unit)}`
-}
-
 export type AcceptanceBatchIssue = {
     id: string
     factId?: string
-    field?: "qty" | "exc" | "reason" | "line"
+    field?: "qty" | "line"
     label: string
     message: string
 }
 
-/** 面向登记表单的完整批次校验（含小数合法性、数量守恒、异常原因 512 字节上限）。 */
+/** 面向登记表单的完整批次校验（小数合法性、正数与剩余额度上限）。 */
 export function collectBatchRegisterIssues(
     selected: AcceptanceBatchSelection,
 ): AcceptanceBatchIssue[] {
@@ -713,54 +487,29 @@ export function collectBatchRegisterIssues(
     const validDrafts: AcceptanceBatchSelection = new Map(selected)
     for (const [factId, draft] of selected) {
         const label = draft.fact.itemSnapshot || draft.fact.fulfillmentNo
-        const fields =
-            draft.result === "PASS"
-                ? ([["qty", draft.qty]] as const)
-                : ([
-                      ["qty", draft.qty],
-                      ["exc", draft.exceptionQty],
-                  ] as const)
-        for (const [field, rawValue] of fields) {
-            try {
-                parseDecimal(rawValue, { maxScale: QUANTITY_SCALE })
-            } catch {
-                validDrafts.delete(factId)
-                issues.push({
-                    id: `syntax-${field}-${factId}`,
-                    factId,
-                    field,
-                    label,
-                    message: `${field === "qty" ? "本次数量" : exceptionQuantityLabel(draft.result)}请填写最多 6 位小数的非负数`,
-                })
-            }
+        try {
+            parseDecimal(draft.qty, { maxScale: QUANTITY_SCALE })
+        } catch {
+            validDrafts.delete(factId)
+            issues.push({
+                id: `syntax-qty-${factId}`,
+                factId,
+                field: "qty",
+                label,
+                message: "本次验收数量请填写最多 6 位小数的正数",
+            })
         }
     }
 
     for (const issue of collectValidationIssues(validDrafts)) {
         if (issue.id === "no-source" && selected.size > 0) continue
-        const fieldMatch = issue.targetId?.match(
-            /^batch-(qty|exc|reason)-(.+)$/,
-        )
+        const fieldMatch = issue.targetId?.match(/^batch-(qty)-(.+)$/)
         if (fieldMatch) {
             const [, field, factId] = fieldMatch
             issues.push({
                 id: issue.id,
                 factId,
-                field: field as "qty" | "exc" | "reason",
-                label: issue.label,
-                message: issue.message,
-            })
-            continue
-        }
-        if (issue.id.startsWith("line-pass-")) {
-            const lineId = issue.id.slice("line-pass-".length)
-            const sample = [...selected.values()].find(
-                (entry) => entry.fact.salesOrderLineId === lineId,
-            )
-            issues.push({
-                id: issue.id,
-                factId: sample?.fact.fulfillmentLineId,
-                field: "line",
+                field: field as "qty",
                 label: issue.label,
                 message: issue.message,
             })
@@ -770,22 +519,6 @@ export function collectBatchRegisterIssues(
             id: issue.id,
             label: issue.label,
             message: issue.message,
-        })
-    }
-
-    for (const line of buildDraftLines(validDrafts)) {
-        if (utf8ByteLength(line.reason) <= ACCEPTANCE_REASON_MAX_BYTES) continue
-        const sample = [...selected.values()].find(
-            (entry) =>
-                entry.fact.salesOrderLineId === line.salesOrderLineId &&
-                entry.reason.trim(),
-        )
-        issues.push({
-            id: `reason-bytes-${line.salesOrderLineId}`,
-            factId: sample?.fact.fulfillmentLineId,
-            field: "reason",
-            label: sample?.fact.itemSnapshot ?? "客户反馈",
-            message: `同一商品明细的异常原因合计不能超过 ${ACCEPTANCE_REASON_MAX_BYTES} 字节`,
         })
     }
 
@@ -801,8 +534,6 @@ export function isSelectionModifiedFromDefault(
     for (const fact of pendingFacts) {
         const draft = selected.get(fact.fulfillmentLineId)
         if (!draft) return true
-        if (draft.result !== "PASS") return true
-        if (draft.reason.trim().length > 0) return true
         if (compareQty(draft.qty, fact.eligibleQuantity) !== 0) return true
     }
     return false

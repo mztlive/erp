@@ -1,15 +1,25 @@
 //! SalesReturnCase 无审批登记、业务创建与审计的原子流程。
+use std::collections::{HashMap, HashSet};
+use std::str::FromStr;
+
 use application_core::AuditActor;
 use erp_audit::AuditActorLogs;
 use erp_audit::execution::persist_log;
+use erp_core::ids::SalesOrderId;
+use erp_core::money::Quantity;
+use erp_fulfillment::entity::fulfillment::{AcceptanceFulfillmentAllocation, FulfillmentFactType};
+use erp_fulfillment::repository::FulfillmentExt;
 use erp_identity::AccessTarget;
 use erp_permissions::returns;
+use erp_read_models::fulfillment_center::repository::load_exception_released_by_fact;
 use erp_returns::dto::{CreateSalesReturnCaseRequest, SalesReturnCaseView};
-use erp_returns::entity::returns::{SalesReturnCase, SalesReturnLine};
+use erp_returns::entity::returns::{ResolutionMode, SalesReturnCase, SalesReturnLine};
 use erp_returns::service::ReturnsService;
 use erp_returns::service::sales_return::{
-    build_sales_return_case_and_line, persist_sales_return_case_with_line,
+    build_sales_return_case_and_lines, persist_sales_return_case_with_lines,
 };
+use erp_sales::repository::SalesOrderExt;
+use erp_sales::repository::prelude::*;
 use erp_workflow::entity::document_registry::business_document::ApprovalDefinitionBinding;
 use erp_workflow::entity::document_registry::{BusinessDocument, DocumentType};
 use erp_workflow::service::approval::binding::{
@@ -23,26 +33,22 @@ use persistence_core::{Executor, Transactional};
 use validator::Validate;
 
 use super::ReturnsProcess;
+use super::sales_return_execution::sync_sales_order_acceptance_after_return_change;
 use crate::{Error, Result, ReverseFlowPorts};
 
 impl ReturnsProcess {
-    /// 建立销售退货/拒收处理单与明细行（跨集合事务写入）。
+    /// 建立销售异常/退货处理单与全部明细行（跨集合事务写入）。
     ///
-    /// 同一事务注册 `BusinessDocument` 并调用统一绑定端口。销售退货为 `NO_APPROVAL`：返回空绑定，不查询已发布定义，不启动审批实例，不创建审批任务。本期不新建正式化命令。
-    ///
-    /// `return_no` 全局唯一（唯一索引）构成幂等去重；同事务写入处理单与明细行（`ReturnsRepository::create_sales_return_with_line`）。
-    ///
-    /// 返回新建处理单视图。`ValidationError`：请求体校验失败。`ConflictError`：退货处理号重复。
-    ///
-    /// `RepositoryError`：数据库写入失败。
+    /// 同一事务校验来源销售明细与来源履约事实数量上限、注册 `BusinessDocument`（`NO_APPROVAL`）、写入处理单与全部明细，
+    /// 并同步刷新销售单验收进度与客户验收待办（当原批次可验收额度被异常单全部释放时自动收敛任务）。
     pub async fn create_sales_return_case(
         &self,
         req: CreateSalesReturnCaseRequest,
         actor: &AuditActor,
     ) -> Result<SalesReturnCaseView> {
         req.validate()?;
-        let (case, line) = build_sales_return_case_and_line(req, actor.id())?;
-        persist_created_sales_return_case(&self.db, &self.rbac, case, line, actor.clone()).await
+        let (case, lines) = build_sales_return_case_and_lines(req, actor.id())?;
+        persist_created_sales_return_case(&self.db, &self.rbac, case, lines, actor.clone()).await
     }
 }
 
@@ -160,12 +166,12 @@ pub(super) async fn register_created_sales_return_document(
     persist_unbound_sales_return_document(db, rbac, document, &bind_command, actor, executor).await
 }
 
-// 在创建事务内写入销售退货草稿并登记无绑定单据。绑定、注册或处理单写入失败时返回错误，调用方必须视作整体回滚。
+// 在创建事务内校验销售单与来源履约事实、写入处理单和全部明细并同步验收待办。
 async fn persist_created_sales_return_case(
     db: &Database,
     rbac: &ReverseFlowPorts,
     case: SalesReturnCase,
-    line: SalesReturnLine,
+    lines: Vec<SalesReturnLine>,
     actor: AuditActor,
 ) -> Result<SalesReturnCaseView> {
     let audit =
@@ -186,15 +192,26 @@ async fn persist_created_sales_return_case(
                     )
                     .await?;
 
+                validate_sales_return_case_sources(&db, &case, &lines, executor).await?;
+
                 let mut creation = MongoCreation {
                     db: &db,
                     rbac: &rbac,
                     case: &case,
-                    line: &line,
+                    lines: &lines,
                     actor: &actor,
                     audit: &audit,
                 };
                 persist_creation(&mut creation, executor).await?;
+
+                sync_sales_order_acceptance_after_return_change(
+                    &db,
+                    &case.sales_order_id,
+                    actor.id(),
+                    false,
+                    executor,
+                )
+                .await?;
 
                 rbac.identity
                     .require(
@@ -210,6 +227,137 @@ async fn persist_created_sales_return_case(
             })
         })
         .await
+}
+
+// 校验退货/异常处理单关联的销售单、销售明细及可选来源履约事实数量上限。
+async fn validate_sales_return_case_sources(
+    db: &Database,
+    case: &SalesReturnCase,
+    lines: &[SalesReturnLine],
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    let order = db
+        .sales_orders()
+        .find_by_id(case.sales_order_id.as_ref(), executor)
+        .await?
+        .ok_or_else(|| Error::NotFound("原销售单不存在".to_string()))?;
+    let revision_id =
+        order.stable.current_revision_id.clone().ok_or_else(|| {
+            Error::ValidationError("原销售单没有生效版本，无法登记履约异常或退货".to_string())
+        })?;
+    let revision_lines =
+        db.sales_order_revision_lines().list_lines_by_revision(&revision_id.into(), executor).await?;
+    let valid_sales_lines: HashSet<&str> =
+        revision_lines.iter().map(|line| line.sales_order_line_id.as_ref()).collect();
+
+    for line in lines {
+        if !valid_sales_lines.contains(line.sales_order_line_id.as_ref()) {
+            return Err(Error::ValidationError("异常或退货明细不属于当前销售单生效版本".to_string()));
+        }
+    }
+
+    let existing_released = load_exception_released_by_fact(db, &case.sales_order_id, executor).await?;
+    let zero = Quantity::from_str("0").expect("字面量 0 必然合法");
+    let mut batch_requested_by_fact: HashMap<String, Quantity> = HashMap::new();
+
+    for line in lines {
+        let Some(fact_id) =
+            line.source_fulfillment_line_id.as_deref().map(str::trim).filter(|id| !id.is_empty())
+        else {
+            continue;
+        };
+        let fact_type = parse_fact_type(line.source_fulfillment_fact_type.as_deref())?;
+        let net_successful = load_source_fact_quantity(
+            db,
+            fact_type,
+            fact_id,
+            &case.sales_order_id,
+            &line.sales_order_line_id,
+            executor,
+        )
+        .await?;
+
+        let allocations = db
+            .fulfillment()
+            .allocations_by_fulfillment_fact(fact_type, &[fact_id.to_string()], executor)
+            .await?;
+        let net_accepted = AcceptanceFulfillmentAllocation::net_quantity_for_fact(&allocations, fact_id)?;
+        let already_released = existing_released.get(fact_id).copied().unwrap_or(zero);
+        let in_request = batch_requested_by_fact.get(fact_id).copied().unwrap_or(zero);
+        let proposed_total =
+            already_released.to_decimal() + in_request.to_decimal() + line.requested_quantity.to_decimal();
+
+        let cap = match case.resolution_mode {
+            ResolutionMode::Reship => net_successful.to_decimal() - net_accepted.to_decimal(),
+            ResolutionMode::ReturnRefund => net_successful.to_decimal(),
+        };
+        if proposed_total > cap {
+            return Err(Error::ValidationError(
+                "异常/退货申请数量超过该履约批次的剩余可处理数量".to_string(),
+            ));
+        }
+        batch_requested_by_fact.insert(
+            fact_id.to_string(),
+            Quantity::try_from(in_request.to_decimal() + line.requested_quantity.to_decimal())?,
+        );
+    }
+    Ok(())
+}
+
+pub(super) fn parse_fact_type(raw: Option<&str>) -> Result<FulfillmentFactType> {
+    match raw.map(str::trim).unwrap_or("DELIVERY") {
+        "DELIVERY" | "delivery" => Ok(FulfillmentFactType::Delivery),
+        "ELECTRONIC_DELIVERY" | "electronic_delivery" => Ok(FulfillmentFactType::ElectronicDelivery),
+        "SERVICE_FULFILLMENT" | "service_fulfillment" => Ok(FulfillmentFactType::ServiceFulfillment),
+        other => Err(Error::ValidationError(format!("不支持的来源履约事实类型：{other}"))),
+    }
+}
+
+async fn load_source_fact_quantity(
+    db: &Database,
+    fact_type: FulfillmentFactType,
+    fact_id: &str,
+    sales_order_id: &SalesOrderId,
+    sales_order_line_id: &erp_core::ids::SalesOrderLineId,
+    executor: &mut dyn Executor,
+) -> Result<Quantity> {
+    match fact_type {
+        FulfillmentFactType::Delivery => {
+            let line = db
+                .delivery_lines()
+                .find_by_id(fact_id, executor)
+                .await?
+                .ok_or_else(|| Error::ValidationError("来源发货事实不存在".to_string()))?;
+            let delivery = db
+                .deliveries()
+                .find_by_id(line.delivery_id.as_ref(), executor)
+                .await?
+                .ok_or_else(|| Error::ValidationError("来源发货单不存在".to_string()))?;
+            delivery
+                .acceptance_quantity(&line, sales_order_id, sales_order_line_id)
+                .map_err(|error| Error::ValidationError(error.to_string()))
+        },
+        FulfillmentFactType::ElectronicDelivery => {
+            let record = db
+                .electronic_deliveries()
+                .find_by_id(fact_id, executor)
+                .await?
+                .ok_or_else(|| Error::ValidationError("来源电子交付事实不存在".to_string()))?;
+            record
+                .acceptance_quantity(sales_order_line_id)
+                .map_err(|error| Error::ValidationError(error.to_string()))
+        },
+        FulfillmentFactType::ServiceFulfillment => {
+            let record = db
+                .service_fulfillments()
+                .find_by_id(fact_id, executor)
+                .await?
+                .ok_or_else(|| Error::ValidationError("来源服务履约事实不存在".to_string()))?;
+            record
+                .acceptance_quantity(sales_order_line_id)
+                .map_err(|error| Error::ValidationError(error.to_string()))
+        },
+    }
 }
 
 /// 无审批创建的既有写入边界；每一步复用调用方 Executor，首错停止。
@@ -230,7 +378,7 @@ struct MongoCreation<'a> {
     db: &'a Database,
     rbac: &'a ReverseFlowPorts,
     case: &'a SalesReturnCase,
-    line: &'a SalesReturnLine,
+    lines: &'a [SalesReturnLine],
     actor: &'a AuditActor,
     audit: &'a erp_audit::AuditLog,
 }
@@ -241,7 +389,7 @@ impl CreationSteps for MongoCreation<'_> {
         register_created_sales_return_document(self.db, self.rbac, self.case, self.actor, executor).await
     }
     async fn persist_return(&mut self, executor: &mut dyn Executor) -> Result<()> {
-        persist_sales_return_case_with_line(self.db, self.case, self.line, executor).await?;
+        persist_sales_return_case_with_lines(self.db, self.case, self.lines, executor).await?;
         Ok(())
     }
     async fn audit(&mut self, executor: &mut dyn Executor) -> Result<()> {
@@ -256,7 +404,7 @@ mod sales_return_case_no_approval_tests {
     use bpm::ids::ApprovalProcessDefinitionId;
     use erp_core::common::time::Instant;
     use erp_core::ids::{SalesOrderId, SalesReturnCaseId};
-    use erp_returns::entity::returns::{CaseType, ReturnRoute, SalesReturnCaseData};
+    use erp_returns::entity::returns::{CaseType, ResolutionMode, ReturnRoute, SalesReturnCaseData};
     use erp_workflow::service::approval::binding::binding_from_published;
     use erp_workflow::service::document_registry::new_registered_document;
 
@@ -275,9 +423,11 @@ mod sales_return_case_no_approval_tests {
                 sales_order_id: SalesOrderId::new("so-1"),
                 acceptance_id: None,
                 case_type: CaseType::Return,
+                resolution_mode: ResolutionMode::ReturnRefund,
                 reason: "破损".into(),
                 discovered_at: Instant::from_unix_secs(1_700_000_000),
                 return_route: ReturnRoute::CompanyWarehouse,
+                evidence_attachment_ids: Vec::new(),
             },
             "admin-1",
         )

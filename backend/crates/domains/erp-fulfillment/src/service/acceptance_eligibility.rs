@@ -38,7 +38,15 @@ pub struct EligibilitySources<'a> {
 /// 既有净验收超过成功履约数量，或数量汇总溢出/超出统一精度时返回错误（禁止静默回退为零）。
 /// 事实/分配入参由数据模型 §6.7 固定为三类来源，字段不可压缩。
 pub fn build_line_eligibilities(sources: &EligibilitySources<'_>) -> Result<Vec<AcceptanceLineEligibility>> {
-    let mut facts_by_line = group_facts_by_line(sources)?;
+    build_line_eligibilities_with_exceptions(sources, &HashMap::new())
+}
+
+/// 构建销售行验收资格投影，并在逐条履约事实时扣除已生效异常/退货单锁定的释放量（key 为 `fulfillment_line_id`）。
+pub fn build_line_eligibilities_with_exceptions(
+    sources: &EligibilitySources<'_>,
+    exception_released_by_fact: &HashMap<String, Quantity>,
+) -> Result<Vec<AcceptanceLineEligibility>> {
+    let mut facts_by_line = group_facts_by_line(sources, exception_released_by_fact)?;
     let line_inputs = group_revision_quantities(sources);
 
     let mut lines = Vec::with_capacity(line_inputs.len());
@@ -49,16 +57,14 @@ pub fn build_line_eligibilities(sources: &EligibilitySources<'_>) -> Result<Vec<
     Ok(lines)
 }
 
-// 按销售稳定明细组织三类履约事实（发货/电子/服务）。
-// 返回按销售稳定明细索引的事实集合。
-// `sources` 为版本行、履约集合与分配。
-// 分配汇总溢出/超出统一精度时返回错误（禁止静默回退为零）。
 fn group_facts_by_line(
     sources: &EligibilitySources<'_>,
+    exception_released_by_fact: &HashMap<String, Quantity>,
 ) -> Result<HashMap<String, Vec<AcceptanceFactEligibility>>> {
     let delivery_allocations = AcceptanceAllocationIndex::new(sources.delivery_allocations);
     let electronic_allocations = AcceptanceAllocationIndex::new(sources.electronic_allocations);
     let service_allocations = AcceptanceAllocationIndex::new(sources.service_allocations);
+    let zero = Quantity::from_str("0").expect("字面量 0 必然合法");
 
     let mut facts_by_line: HashMap<String, Vec<AcceptanceFactEligibility>> = HashMap::new();
     for revision_line in sources.revision_lines {
@@ -67,7 +73,8 @@ fn group_facts_by_line(
 
     for line in sources.delivery_lines {
         if let Some(facts) = facts_by_line.get_mut(line.sales_order_line_id.as_ref()) {
-            facts.push(delivery_allocations.fact(&line.base.id, line.quantity)?);
+            let released = exception_released_by_fact.get(&line.base.id).copied().unwrap_or(zero);
+            facts.push(delivery_allocations.fact_with_exception(&line.base.id, line.quantity, released)?);
         }
     }
 
@@ -77,13 +84,23 @@ fn group_facts_by_line(
             continue;
         }
         if let Some(facts) = facts_by_line.get_mut(record.sales_order_line_id.as_ref()) {
-            facts.push(electronic_allocations.fact(&record.base.id, record.quantity)?);
+            let released = exception_released_by_fact.get(&record.base.id).copied().unwrap_or(zero);
+            facts.push(electronic_allocations.fact_with_exception(
+                &record.base.id,
+                record.quantity,
+                released,
+            )?);
         }
     }
 
     for record in sources.service {
         if let Some(facts) = facts_by_line.get_mut(record.sales_order_line_id.as_ref()) {
-            facts.push(service_allocations.fact(&record.base.id, record.quantity)?);
+            let released = exception_released_by_fact.get(&record.base.id).copied().unwrap_or(zero);
+            facts.push(service_allocations.fact_with_exception(
+                &record.base.id,
+                record.quantity,
+                released,
+            )?);
         }
     }
     Ok(facts_by_line)

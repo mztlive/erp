@@ -9,7 +9,7 @@ use entity_core::BaseModel;
 use entity_macros::Entity;
 use erp_core::common::stable::StableBase;
 use erp_core::common::time::Instant;
-use erp_core::ids::{CustomerAcceptanceId, SalesOrderId, SalesReturnCaseId};
+use erp_core::ids::{CustomerAcceptanceId, FileAssetId, SalesOrderId, SalesReturnCaseId};
 use erp_core::validation::normalize_required_text;
 use erp_core::{Error, Result};
 use serde::{Deserialize, Serialize};
@@ -18,6 +18,37 @@ use serde::{Deserialize, Serialize};
 const RETURN_NO_MAX_LEN: usize = 64;
 /// 原因最大长度。
 const REASON_MAX_LEN: usize = 512;
+/// 异常凭证最大附件数。
+const MAX_EVIDENCE_ATTACHMENTS: usize = 10;
+
+/// 履约异常/退货处置方式（区分「退货/减量」与「补发/重做」）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ResolutionMode {
+    /// 退货/减量（退公司仓、直退供应商或无实物退回并走改单/退款）。
+    #[default]
+    ReturnRefund,
+    /// 补发/重做（不改销售单，由采购或仓储补发/重做后客户重新验收）。
+    Reship,
+}
+
+impl ResolutionMode {
+    /// 返回当前取值的中文名称，供业务界面展示，不作为持久化代码。
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::ReturnRefund => "退货/减量",
+            Self::Reship => "补发/重做",
+        }
+    }
+
+    /// 返回当前取值的稳定代码，供持久化与查询匹配使用。
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::ReturnRefund => "return_refund",
+            Self::Reship => "reship",
+        }
+    }
+}
 
 /// 退货/拒收处理类型（数据模型 §6.11：退货、拒收、短少、服务不通过）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -150,16 +181,22 @@ pub struct SalesReturnCaseData {
     pub return_no: String,
     /// 原销售单。
     pub sales_order_id: SalesOrderId,
-    /// 验收依据（拒收等场景存在）。
+    /// 验收依据（可选；正向验收后退货时可关联）。
     pub acceptance_id: Option<CustomerAcceptanceId>,
     /// 处理类型。
     pub case_type: CaseType,
+    /// 处置方式（补发/重做 或 退货/减量）。
+    #[serde(default)]
+    pub resolution_mode: ResolutionMode,
     /// 原因。
     pub reason: String,
     /// 发现时间。
     pub discovered_at: Instant,
     /// 退货路线。
     pub return_route: ReturnRoute,
+    /// 异常凭证附件（物流截图、破损照、客户沟通记录等，可选，最多 10 份）。
+    #[serde(default)]
+    pub evidence_attachment_ids: Vec<FileAssetId>,
 }
 
 /// 销售退货/拒收处理单更新数据（终态不可编辑）。
@@ -176,11 +213,6 @@ pub struct SalesReturnCaseUpdate {
 }
 
 /// 销售退货/拒收处理单实体（处理单主表类，数据模型 §6.11）。
-///
-/// `return_no` 唯一；累计有效退回数量不得超过已履约数量、处理完成必须校验适用
-/// 的库存/采购/资金/发票子任务均已结束是跨实体约束，由 P3 事务校验（§8.3）。
-/// `StableBase` 是 P0 冻结基元且未派生 `PartialEq`，因此本实体手工实现
-/// `PartialEq`/`Eq`（全字段语义相等）。
 #[derive(Debug, Serialize, Deserialize, Clone, Entity)]
 pub struct SalesReturnCase {
     #[serde(flatten)]
@@ -195,12 +227,18 @@ pub struct SalesReturnCase {
     pub acceptance_id: Option<CustomerAcceptanceId>,
     /// 处理类型。
     pub case_type: CaseType,
+    /// 处置方式。
+    #[serde(default)]
+    pub resolution_mode: ResolutionMode,
     /// 原因。
     pub reason: String,
     /// 发现时间。
     pub discovered_at: Instant,
     /// 退货路线。
     pub return_route: ReturnRoute,
+    /// 异常凭证附件。
+    #[serde(default)]
+    pub evidence_attachment_ids: Vec<FileAssetId>,
 }
 
 impl PartialEq for SalesReturnCase {
@@ -215,20 +253,18 @@ impl PartialEq for SalesReturnCase {
             && self.sales_order_id == other.sales_order_id
             && self.acceptance_id == other.acceptance_id
             && self.case_type == other.case_type
+            && self.resolution_mode == other.resolution_mode
             && self.reason == other.reason
             && self.discovered_at == other.discovered_at
             && self.return_route == other.return_route
+            && self.evidence_attachment_ids == other.evidence_attachment_ids
     }
 }
 
 impl Eq for SalesReturnCase {}
 
 impl SalesReturnCase {
-    /// 创建销售退货/拒收处理单。
-    /// 完成退货处理号与原因的 trim/非空/长度校验。
-    /// 返回新建的处理单实体（状态为草稿）。
-    /// `id` 为实体主键（`erp_core::ids::SalesReturnCaseId`）；`created_by` 为创建人（账号或系统身份）。
-    /// 当退货处理号或原因为空/超长时返回错误。
+    /// 创建销售退货/拒收/履约异常处理单。
     pub fn new(
         id: SalesReturnCaseId,
         data: SalesReturnCaseData,
@@ -241,6 +277,12 @@ impl SalesReturnCase {
             "退货处理号过长",
         )?;
         let reason = normalize_required_text(data.reason, "原因不能为空", REASON_MAX_LEN, "原因过长")?;
+        if data.evidence_attachment_ids.len() > MAX_EVIDENCE_ATTACHMENTS {
+            return Err(Error::from("异常凭证附件不能超过 10 份"));
+        }
+        if data.evidence_attachment_ids.iter().any(|id| id.as_ref().trim().is_empty()) {
+            return Err(Error::from("异常凭证附件标识不能为空"));
+        }
 
         Ok(Self {
             base: BaseModel::new(id.to_string()),
@@ -249,16 +291,67 @@ impl SalesReturnCase {
             sales_order_id: data.sales_order_id,
             acceptance_id: data.acceptance_id,
             case_type: data.case_type,
+            resolution_mode: data.resolution_mode,
             reason,
             discovered_at: data.discovered_at,
             return_route: data.return_route,
+            evidence_attachment_ids: data.evidence_attachment_ids,
         })
     }
 
+    /// 根据处置方式、退回路线与当前执行进度推导目标状态。
+    pub fn derive_next_status(
+        &self,
+        all_warehouse_inspected: bool,
+        all_reshipped: bool,
+    ) -> SalesReturnCaseStatus {
+        if self.return_route == ReturnRoute::CompanyWarehouse && !all_warehouse_inspected {
+            return SalesReturnCaseStatus::PendingWarehouseAcceptance;
+        }
+        match self.resolution_mode {
+            ResolutionMode::Reship => {
+                if all_reshipped {
+                    SalesReturnCaseStatus::Completed
+                } else {
+                    SalesReturnCaseStatus::Processing
+                }
+            },
+            ResolutionMode::ReturnRefund => SalesReturnCaseStatus::PendingProcurement,
+        }
+    }
+
+    /// 校验乐观锁版本一致且非终态。
+    pub fn ensure_mutable_version(&self, expected_version: u64) -> Result<()> {
+        if self.stable.status().is_terminal() {
+            return Err(Error::from("已完成或作废的处理单不可继续操作"));
+        }
+        if self.base.version != expected_version {
+            return Err(Error::from("处理单版本已变化，请刷新后重试"));
+        }
+        Ok(())
+    }
+
+    /// 标记处理单已完成。
+    pub fn mark_completed(&mut self, updated_by: impl Into<String>) -> Result<()> {
+        if self.stable.status().is_terminal() {
+            return Err(Error::from("已完成或作废的处理单不可重复结案"));
+        }
+        self.stable.status = SalesReturnCaseStatus::Completed;
+        self.stable.touch(updated_by);
+        Ok(())
+    }
+
+    /// 标记处理单已作废。
+    pub fn mark_voided(&mut self, updated_by: impl Into<String>) -> Result<()> {
+        if self.stable.status().is_terminal() {
+            return Err(Error::from("已完成或作废的处理单不可作废"));
+        }
+        self.stable.status = SalesReturnCaseStatus::Voided;
+        self.stable.touch(updated_by);
+        Ok(())
+    }
+
     /// 更新退货/拒收处理单。
-    /// 复用 `new` 的校验规则；已完成与作废是终态（§6.11），终态不可编辑；原销售单与处理类型是固定字段不允许修改。
-    /// `updated_by` 为本次更新执行人。
-    /// 当状态为终态或原因为空/超长时返回错误。
     pub fn update(&mut self, update: SalesReturnCaseUpdate, updated_by: impl Into<String>) -> Result<()> {
         if self.stable.status().is_terminal() {
             return Err(Error::from("已完成或作废的处理单不可编辑"));
@@ -282,7 +375,6 @@ impl SalesReturnCase {
     }
 
     /// 判断处理单是否已完成。
-    /// 状态为 `Completed` 时返回 `true`。
     pub fn is_completed(&self) -> bool {
         self.stable.status() == SalesReturnCaseStatus::Completed
     }
@@ -298,9 +390,11 @@ mod tests {
             sales_order_id: SalesOrderId::new("so-1"),
             acceptance_id: Some(CustomerAcceptanceId::new("ac-1")),
             case_type: CaseType::Return,
+            resolution_mode: ResolutionMode::ReturnRefund,
             reason: " 商品破损 ".to_string(),
             discovered_at: Instant::from_unix_secs(1_700_000_000),
             return_route: ReturnRoute::CompanyWarehouse,
+            evidence_attachment_ids: Vec::new(),
         }
     }
 
@@ -311,7 +405,41 @@ mod tests {
         assert_eq!(case.return_no, "SR-2026-001");
         assert_eq!(case.reason, "商品破损");
         assert_eq!(case.stable.status(), SalesReturnCaseStatus::Draft);
+        assert_eq!(case.resolution_mode, ResolutionMode::ReturnRefund);
         assert!(!case.is_completed());
+    }
+
+    #[test]
+    fn derive_next_status_covers_reship_and_warehouse_return_flows() {
+        let reship_no_return = SalesReturnCase::new(
+            SalesReturnCaseId::new("src-r1"),
+            SalesReturnCaseData {
+                resolution_mode: ResolutionMode::Reship,
+                return_route: ReturnRoute::NoPhysicalReturn,
+                ..data()
+            },
+            "sales",
+        )
+        .unwrap();
+        assert_eq!(reship_no_return.derive_next_status(false, false), SalesReturnCaseStatus::Processing);
+        assert_eq!(reship_no_return.derive_next_status(false, true), SalesReturnCaseStatus::Completed);
+
+        let reship_with_warehouse = SalesReturnCase::new(
+            SalesReturnCaseId::new("src-r2"),
+            SalesReturnCaseData {
+                resolution_mode: ResolutionMode::Reship,
+                return_route: ReturnRoute::CompanyWarehouse,
+                ..data()
+            },
+            "sales",
+        )
+        .unwrap();
+        assert_eq!(
+            reship_with_warehouse.derive_next_status(false, false),
+            SalesReturnCaseStatus::PendingWarehouseAcceptance
+        );
+        assert_eq!(reship_with_warehouse.derive_next_status(true, false), SalesReturnCaseStatus::Processing);
+        assert_eq!(reship_with_warehouse.derive_next_status(true, true), SalesReturnCaseStatus::Completed);
     }
 
     #[test]
@@ -360,6 +488,7 @@ mod tests {
     #[test]
     fn enums_serialize_with_stable_codes_and_labels() {
         assert_eq!(serde_json::to_string(&CaseType::Shortage).unwrap(), "\"shortage\"");
+        assert_eq!(serde_json::to_string(&ResolutionMode::Reship).unwrap(), "\"reship\"");
         assert_eq!(serde_json::to_string(&ReturnRoute::NoPhysicalReturn).unwrap(), "\"no_physical_return\"");
         assert_eq!(
             serde_json::to_string(&SalesReturnCaseStatus::PendingFinance).unwrap(),
@@ -367,6 +496,7 @@ mod tests {
         );
 
         assert_eq!(CaseType::ServiceFailed.label(), "服务不通过");
+        assert_eq!(ResolutionMode::Reship.label(), "补发/重做");
         assert_eq!(ReturnRoute::CompanyWarehouse.label(), "退公司仓");
         assert_eq!(SalesReturnCaseStatus::Voided.label(), "作废");
         assert!(SalesReturnCaseStatus::Completed.is_terminal());

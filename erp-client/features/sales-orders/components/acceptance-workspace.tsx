@@ -26,8 +26,8 @@ import { useAccountProfileQuery } from "@/features/auth/queries"
 import { useProductUnitNames } from "@/hooks/use-product-unit-names"
 import { fetchCustomerAcceptanceWorkspace } from "@/features/sales-orders/api/acceptance"
 import {
+    type AcceptanceEligibleFact,
     type AcceptanceHistoryItem,
-    type AcceptanceOverallResult,
     type CustomerAcceptanceWorkspaceView,
     type PostAcceptanceInput,
 } from "@/features/sales-orders/lib/acceptance-types"
@@ -77,6 +77,7 @@ export function AcceptanceWorkspace({
     referenceOrder,
     renderTaskPane,
     onPosted,
+    onReportException,
 }: {
     id?: string
     idPrefix?: string
@@ -95,6 +96,7 @@ export function AcceptanceWorkspace({
         remainingEligibleCount: number
         acceptanceNo: string
     }) => void
+    onReportException?: (fact?: AcceptanceEligibleFact) => void
 }) {
     const {
         workItemId: urlWorkItemId,
@@ -142,7 +144,6 @@ export function AcceptanceWorkspace({
     const [reverseReason, setReverseReason] = React.useState("")
     const reverseIdempotencyKeyRef = React.useRef("")
     const resultRef = React.useRef<HTMLDivElement>(null)
-    const submittedOverallRef = React.useRef<AcceptanceOverallResult>("PASS")
     const pendingPostLinesRef = React.useRef(selection.selected)
     const postSlot = `register:${workItemId ?? salesOrderId}`
     const postingRef = React.useRef(false)
@@ -231,7 +232,6 @@ export function AcceptanceWorkspace({
             salesOrderId,
             unitNames: names,
             idempotencyKey: pendingPost?.idempotencyKey ?? "",
-            submittedOverallRef,
             onPostSucceeded: (payload) => {
                 ledger.settle(postSlot, "succeeded")
                 pendingEvidenceRef.current = null
@@ -240,7 +240,6 @@ export function AcceptanceWorkspace({
                 inlinePrefillKey.current = undefined
                 selection.reset()
                 form.reset()
-                submittedOverallRef.current = "PASS"
                 setReviewing(false)
                 setDialogStep("edit")
                 setRegisterMode(false, {
@@ -497,23 +496,33 @@ export function AcceptanceWorkspace({
         setRegisterMode(true)
     }
     const registerButton = (
-        <Button
-            id="sales-orders-acceptance-register-open"
-            type="button"
-            size="sm"
-            className={!inWorkspaceTaskPane ? "px-3.5" : undefined}
-            disabled={!canPost}
-            onClick={openRegister}
-        >
-            登记客户验收
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+            {onReportException ? (
+                <Button
+                    id="sales-orders-acceptance-report-exception"
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => onReportException()}
+                >
+                    登记履约异常 / 售后
+                </Button>
+            ) : null}
+            <Button
+                id="sales-orders-acceptance-register-open"
+                type="button"
+                size="sm"
+                className={!inWorkspaceTaskPane ? "px-3.5" : undefined}
+                disabled={!canPost}
+                onClick={openRegister}
+            >
+                登记客户验收
+            </Button>
+        </div>
     )
     const confirmSelected = pendingPost
         ? pendingPostLinesRef.current
         : selection.selected
-    const confirmOverallPreview = pendingPost
-        ? submittedOverallRef.current
-        : selection.overallPreview
 
     const handleConfirmAcceptance = async () => {
         if (postingRef.current) return
@@ -546,7 +555,6 @@ export function AcceptanceWorkspace({
         if (!existing) {
             pendingEvidenceRef.current = values.evidenceFile
             pendingViewRef.current = view
-            submittedOverallRef.current = selection.overallPreview
         }
 
         postingRef.current = true
@@ -720,6 +728,11 @@ export function AcceptanceWorkspace({
                     result={formalResult}
                     onConfirm={handleConfirmAcceptance}
                     onBack={() => setReviewing(false)}
+                    onReportException={
+                        onReportException
+                            ? (fact) => onReportException(fact)
+                            : undefined
+                    }
                     relatedSection={
                         historyId
                             ? { id: historyId, label: "验收记录" }
@@ -971,7 +984,6 @@ export function AcceptanceWorkspace({
                     salesLines={view.salesLines}
                     selection={selection}
                     confirmSelected={confirmSelected}
-                    overallPreview={confirmOverallPreview}
                     canPost={canPost && !pendingPost}
                     ownerLabel={ownerLabel}
                     isOwner={isOwner}
@@ -980,6 +992,14 @@ export function AcceptanceWorkspace({
                     pendingCount={pendingCount}
                     postPending={postMutation.isPending}
                     onConfirmAcceptance={handleConfirmAcceptance}
+                    onReportException={
+                        onReportException
+                            ? (fact) => {
+                                  closeRegister()
+                                  onReportException(fact)
+                              }
+                            : undefined
+                    }
                     onOpenChange={(open) => {
                         if (open) setRegisterMode(true)
                         else requestCloseRegister()
@@ -1008,7 +1028,6 @@ export function AcceptanceWorkspace({
                     confirmOpen={false}
                     onConfirmOpenChange={setReviewing}
                     selected={confirmSelected}
-                    overallPreview={confirmOverallPreview}
                     onConfirmAcceptance={handleConfirmAcceptance}
                     reverseTarget={reverseTarget}
                     onReverseOpenChange={(open) => {

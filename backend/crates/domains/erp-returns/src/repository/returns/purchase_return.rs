@@ -117,6 +117,13 @@ pub trait PurchaseReturnOrderRepositoryExt {
         filter: &PurchaseReturnOrderFilter,
         executor: &mut dyn Executor,
     ) -> Result<Vec<PurchaseReturnVersion>>;
+
+    /// 查询关联指定销售退货处理单的全部未删除采购退货单。
+    async fn find_by_sales_return_case(
+        &self,
+        case_id: &erp_core::ids::SalesReturnCaseId,
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<PurchaseReturnOrder>>;
 }
 
 impl PurchaseReturnOrderRepositoryExt for Repository<'_, PurchaseReturnOrder> {
@@ -148,6 +155,21 @@ impl PurchaseReturnOrderRepositoryExt for Repository<'_, PurchaseReturnOrder> {
                 .sort(doc! { "id": 1 })
                 .limit(10001)
                 .build(),
+            executor,
+        )
+        .await
+    }
+
+    async fn find_by_sales_return_case(
+        &self,
+        case_id: &erp_core::ids::SalesReturnCaseId,
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<PurchaseReturnOrder>> {
+        self.find_many(
+            doc! {
+                "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
+                "sales_return_case_id": case_id.to_string(),
+            },
             executor,
         )
         .await

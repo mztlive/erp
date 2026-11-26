@@ -13,13 +13,11 @@ use persistence_core::{Executor, Transactional};
 use validator::Validate;
 
 use super::CustomerAcceptanceProcess;
-use super::commit::ensure_zero_pass_lines_belong_to_sales_order;
 use super::completion::{CompletionKind, complete_acceptance};
 use super::evidence::ensure_evidence;
 use super::task::prepare_customer_acceptance_task_command;
 use crate::Result;
 use crate::workflow::FulfillmentWorkflow;
-use erp_fulfillment::repository::FulfillmentExt;
 impl CustomerAcceptanceProcess {
     /// 过账客户验收（草稿 → 已过账；§8.2 第 5 条跨集合事务）。
     ///
@@ -89,23 +87,19 @@ impl AcceptancePosting {
         )
         .await?;
 
-        let draft_lines = self
-            .db
-            .fulfillment()
-            .acceptance_lines_by_acceptance_ids(std::slice::from_ref(&self.acceptance_id), executor)
+        let exception_released =
+            erp_read_models::fulfillment_center::repository::load_exception_released_by_fact(
+                &self.db,
+                &acceptance.sales_order_id,
+                executor,
+            )
             .await?;
-        ensure_zero_pass_lines_belong_to_sales_order(
-            &self.db,
-            &acceptance.sales_order_id,
-            &draft_lines,
-            executor,
-        )
-        .await?;
 
         FulfillmentService::persist_customer_acceptance_post(
             &self.db,
             &mut acceptance,
             &self.request,
+            &exception_released,
             executor,
         )
         .await?;

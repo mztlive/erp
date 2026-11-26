@@ -43,6 +43,23 @@ impl AcceptanceFactEligibility {
         Self::from_net_quantity(fulfillment_line_id, net_successful_quantity, net_accepted_quantity)
     }
 
+    /// 计算一条履约事实在扣除异常释放量（补发替换或退货锁定）后的验收资格。
+    pub fn from_fact_with_exception(
+        fulfillment_line_id: &str,
+        net_successful_quantity: Quantity,
+        exception_released_quantity: Quantity,
+        allocations: &[AcceptanceFulfillmentAllocation],
+    ) -> Result<Self> {
+        let net_accepted_quantity =
+            AcceptanceFulfillmentAllocation::net_quantity_for_fact(allocations, fulfillment_line_id)?;
+        Self::from_net_quantity_with_exception(
+            fulfillment_line_id,
+            net_successful_quantity,
+            net_accepted_quantity,
+            exception_released_quantity,
+        )
+    }
+
     // 逐事实汇总后，以净成功履约量扣除净验收量构造资格投影；保留余量校验及其领域错误。
     fn from_net_quantity(
         fulfillment_line_id: &str,
@@ -53,6 +70,27 @@ impl AcceptanceFactEligibility {
             net_successful_quantity,
             net_accepted_quantity,
         )?;
+        Ok(Self {
+            fulfillment_line_id: fulfillment_line_id.to_string(),
+            net_accepted_quantity,
+            eligible_quantity,
+        })
+    }
+
+    // 在满足 `net_accepted <= net_successful` 前提下，进一步扣除本批次已被异常/退货单释放的数量（下限为 0，兼容签收后退货）。
+    fn from_net_quantity_with_exception(
+        fulfillment_line_id: &str,
+        net_successful_quantity: Quantity,
+        net_accepted_quantity: Quantity,
+        exception_released_quantity: Quantity,
+    ) -> Result<Self> {
+        let base_eligible = AcceptanceFulfillmentAllocation::eligible_quantity(
+            net_successful_quantity,
+            net_accepted_quantity,
+        )?;
+        let remaining =
+            (base_eligible.to_decimal() - exception_released_quantity.to_decimal()).max(Decimal::ZERO);
+        let eligible_quantity = Quantity::try_from(remaining)?;
         Ok(Self {
             fulfillment_line_id: fulfillment_line_id.to_string(),
             net_accepted_quantity,
@@ -77,6 +115,7 @@ impl<'a> AcceptanceAllocationIndex<'a> {
     }
 
     // 处理当前履约事实时只汇总对应组并保留组内顺序；负净量、超额或数量精度非法时传播原错误。
+    #[cfg(test)]
     pub(crate) fn fact(
         &self,
         fulfillment_line_id: &str,
@@ -85,6 +124,23 @@ impl<'a> AcceptanceAllocationIndex<'a> {
         let allocations = self.allocations.get(fulfillment_line_id).into_iter().flatten().copied();
         let net = AcceptanceFulfillmentAllocation::net_quantity(allocations)?;
         AcceptanceFactEligibility::from_net_quantity(fulfillment_line_id, net_successful_quantity, net)
+    }
+
+    // 扣除本批次已释放异常数量后的事实资格投影。
+    pub(crate) fn fact_with_exception(
+        &self,
+        fulfillment_line_id: &str,
+        net_successful_quantity: Quantity,
+        exception_released_quantity: Quantity,
+    ) -> Result<AcceptanceFactEligibility> {
+        let allocations = self.allocations.get(fulfillment_line_id).into_iter().flatten().copied();
+        let net = AcceptanceFulfillmentAllocation::net_quantity(allocations)?;
+        AcceptanceFactEligibility::from_net_quantity_with_exception(
+            fulfillment_line_id,
+            net_successful_quantity,
+            net,
+            exception_released_quantity,
+        )
     }
 }
 
@@ -160,6 +216,19 @@ impl AcceptanceLineEligibility {
     pub fn has_remaining_eligible(&self) -> bool {
         self.remaining_eligible_quantity.to_decimal() != Decimal::ZERO
     }
+
+    /// 计算销售行按当前有效应履约数量扣除净已验收数量后仍需验收的上限（不小于 0）。
+    pub fn remaining_need_quantity(&self) -> Quantity {
+        let need = (self.required_quantity.to_decimal() - self.net_accepted_quantity.to_decimal())
+            .max(Decimal::ZERO);
+        Quantity::try_from(need).unwrap_or(self.required_quantity)
+    }
+
+    /// 将单条履约事实的可验收数量收敛到销售行当前仍需验收的上限内，防止改单减量或归零后仍提示超额待验。
+    pub fn capped_fact_eligible(&self, fact: &AcceptanceFactEligibility) -> Quantity {
+        let capped = fact.eligible_quantity.to_decimal().min(self.remaining_need_quantity().to_decimal());
+        Quantity::try_from(capped).unwrap_or(fact.eligible_quantity)
+    }
 }
 
 /// 销售单验收进度派生投影（数据模型 §4.3.1：客户验收通过即履约完成）。
@@ -188,7 +257,7 @@ impl AcceptanceProgress {
         for line in lines {
             all_fulfilled &= line.is_fully_fulfilled();
             any_accepted |= line.has_acceptance();
-            has_remaining_eligible |= line.has_remaining_eligible();
+            has_remaining_eligible |= !line.is_fully_fulfilled() && line.has_remaining_eligible();
         }
 
         let progress = if all_fulfilled {
@@ -467,6 +536,47 @@ mod tests {
     #[test]
     fn progress_derive_returns_none_for_empty_lines() {
         assert!(AcceptanceProgress::derive(&[]).is_none());
+    }
+
+    // 验证销售改单减量或归零后，单事实待验被行仍需验收量收敛，且已满足行的剩余待验标记清零。
+    #[test]
+    fn reduced_required_quantity_caps_fact_eligible_and_clears_remaining_flag() {
+        let zeroed_after_ship = AcceptanceLineEligibility::from_facts(
+            "sol-zero".to_string(),
+            Quantity::from_str("0").unwrap(),
+            vec![AcceptanceFactEligibility {
+                fulfillment_line_id: "dl-1".to_string(),
+                net_accepted_quantity: Quantity::from_str("0").unwrap(),
+                eligible_quantity: Quantity::from_str("1").unwrap(),
+            }],
+        )
+        .unwrap();
+        assert_eq!(
+            zeroed_after_ship.capped_fact_eligible(&zeroed_after_ship.facts[0]),
+            Quantity::from_str("0").unwrap()
+        );
+        let derived = AcceptanceProgress::derive(std::slice::from_ref(&zeroed_after_ship)).unwrap();
+        assert_eq!(derived.progress, FulfillmentProgress::Completed);
+        assert!(!derived.has_remaining_eligible);
+
+        let partial_reduced = AcceptanceLineEligibility::from_facts(
+            "sol-partial".to_string(),
+            Quantity::from_str("7").unwrap(),
+            vec![AcceptanceFactEligibility {
+                fulfillment_line_id: "dl-2".to_string(),
+                net_accepted_quantity: Quantity::from_str("5").unwrap(),
+                eligible_quantity: Quantity::from_str("5").unwrap(),
+            }],
+        )
+        .unwrap();
+        assert_eq!(partial_reduced.remaining_need_quantity(), Quantity::from_str("2").unwrap());
+        assert_eq!(
+            partial_reduced.capped_fact_eligible(&partial_reduced.facts[0]),
+            Quantity::from_str("2").unwrap()
+        );
+        let derived = AcceptanceProgress::derive(std::slice::from_ref(&partial_reduced)).unwrap();
+        assert_eq!(derived.progress, FulfillmentProgress::PartiallyFulfilled);
+        assert!(derived.has_remaining_eligible);
     }
 
     // 构造指定净验收与应履约数量的行级投影。

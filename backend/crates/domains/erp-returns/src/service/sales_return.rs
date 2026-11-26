@@ -1,67 +1,86 @@
-//! SalesReturnCase 的本域构造与头、首行持久化。
+//! SalesReturnCase 的本域构造与头、全部明细持久化。
+use std::str::FromStr;
+
 use erp_core::ids::{SalesReturnCaseId, SalesReturnLineId};
+use erp_core::money::Quantity;
 use id_generator::next_id;
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::Result;
 use crate::dto::CreateSalesReturnCaseRequest;
-use crate::entity::returns::{SalesReturnCase, SalesReturnCaseData, SalesReturnLine, SalesReturnLineData};
+use crate::entity::returns::{
+    SalesReturnCase, SalesReturnCaseData, SalesReturnCaseUpdate, SalesReturnLine, SalesReturnLineData,
+};
 use crate::repository::ReturnsExt;
+use crate::{Error, Result};
 
-/// 由创建请求构造处理单与首条明细。
-/// 明细验收字段在创建时为空；累计有效退回数量由后续验收事务校验。
-/// 返回草稿处理单与对应明细。
-/// `req` 为已通过 `Validate` 的创建请求。
-/// 处理号或原因为空、超长，或申请数量非正时返回 `Logic`。
-///
-/// # Panics
-/// `req.lines` 为空时读取首行会越界。`Validate` 要求至少一条明细，本函数不再检查。
-pub fn build_sales_return_case_and_line(
+/// 由创建请求构造处理单与全部明细，并按处置方式与退回路线推导出初始执行态。
+pub fn build_sales_return_case_and_lines(
     req: CreateSalesReturnCaseRequest,
     created_by: &str,
-) -> Result<(SalesReturnCase, SalesReturnLine)> {
+) -> Result<(SalesReturnCase, Vec<SalesReturnLine>)> {
+    if req.lines.is_empty() {
+        return Err(Error::ValidationError("至少提供一条异常或退货明细".to_string()));
+    }
     let case_id = SalesReturnCaseId::new(next_id());
-    let case = SalesReturnCase::new(
+    let return_no = req
+        .return_no
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned)
+        .unwrap_or_else(|| format!("SR-{}", next_id()));
+    let mut case = SalesReturnCase::new(
         case_id.clone(),
         SalesReturnCaseData {
-            return_no: req.return_no,
+            return_no,
             sales_order_id: req.sales_order_id,
             acceptance_id: req.acceptance_id,
             case_type: req.case_type,
+            resolution_mode: req.resolution_mode,
             reason: req.reason,
             discovered_at: req.discovered_at,
             return_route: req.return_route,
+            evidence_attachment_ids: req.evidence_attachment_ids,
         },
         created_by,
     )?;
 
-    let line = SalesReturnLine::new(
-        SalesReturnLineId::new(next_id()),
-        SalesReturnLineData {
-            sales_return_case_id: case_id,
-            sales_order_line_id: req.lines[0].sales_order_line_id.clone(),
-            requested_quantity: req.lines[0].requested_quantity,
-            received_quantity: None,
-            quality_result: None,
-            restockable_quantity: None,
-        },
-    )?;
-    Ok((case, line))
+    let initial_status = case.derive_next_status(false, false);
+    case.update(SalesReturnCaseUpdate { status: Some(initial_status), ..Default::default() }, created_by)?;
+
+    let zero = Quantity::from_str("0").expect("字面量 0 必然合法");
+    let mut lines = Vec::with_capacity(req.lines.len());
+    for line_req in req.lines {
+        let line = SalesReturnLine::new(
+            SalesReturnLineId::new(next_id()),
+            SalesReturnLineData {
+                sales_return_case_id: case_id.clone(),
+                sales_order_line_id: line_req.sales_order_line_id,
+                source_fulfillment_fact_type: line_req.source_fulfillment_fact_type,
+                source_fulfillment_line_id: line_req.source_fulfillment_line_id,
+                source_delivery_id: line_req.source_delivery_id,
+                requested_quantity: line_req.requested_quantity,
+                received_quantity: None,
+                quality_result: None,
+                restockable_quantity: None,
+                warehouse_id: None,
+                reshipped_quantity: zero,
+            },
+        )?;
+        lines.push(line);
+    }
+    Ok((case, lines))
 }
 
-/// 在调用方 Executor 上依次写入退货头与首条明细。
-/// 头和明细都写入成功时无返回值。
-/// `case` 为待写入的处理单头；`line` 为待写入的首条明细。
-/// `executor` 为调用方执行器；事务由外层根持有。
-/// 头或明细写入失败时返回原仓储错误。
-pub async fn persist_sales_return_case_with_line(
+/// 在调用方 Executor 上依次写入处理单头与全部明细。
+pub async fn persist_sales_return_case_with_lines(
     db: &Database,
     case: &SalesReturnCase,
-    line: &SalesReturnLine,
+    lines: &[SalesReturnLine],
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    db.returns().create_sales_return_with_line(case, line, executor).await?;
+    db.returns().create_sales_return_with_lines(case, lines, executor).await?;
     Ok(())
 }
 
@@ -74,38 +93,46 @@ mod tests {
     use erp_core::money::Quantity;
     use validator::Validate;
 
-    use super::build_sales_return_case_and_line;
+    use super::build_sales_return_case_and_lines;
     use crate::dto::{CreateSalesReturnCaseRequest, CreateSalesReturnLineRequest};
-    use crate::entity::returns::{CaseType, ReturnRoute};
+    use crate::entity::returns::{CaseType, ResolutionMode, ReturnRoute, SalesReturnCaseStatus};
 
     #[test]
-    fn creation_keeps_only_the_first_requested_sales_return_line() {
+    fn creation_builds_all_lines_and_derives_initial_status() {
         let req = CreateSalesReturnCaseRequest {
-            return_no: "SR-1".into(),
+            return_no: None,
             sales_order_id: SalesOrderId::new("sales-order"),
             acceptance_id: None,
-            case_type: CaseType::Return,
-            reason: "破损".into(),
+            case_type: CaseType::Shortage,
+            resolution_mode: ResolutionMode::Reship,
+            reason: "短少补发".into(),
             discovered_at: Instant::from_unix_secs(100),
-            return_route: ReturnRoute::CompanyWarehouse,
+            return_route: ReturnRoute::NoPhysicalReturn,
+            evidence_attachment_ids: vec![],
             lines: vec![
                 CreateSalesReturnLineRequest {
-                    sales_order_line_id: SalesOrderLineId::new("first-line"),
+                    sales_order_line_id: SalesOrderLineId::new("line-1"),
+                    source_fulfillment_fact_type: Some("DELIVERY".into()),
+                    source_fulfillment_line_id: Some("dl-1".into()),
+                    source_delivery_id: Some("del-1".into()),
                     requested_quantity: Quantity::from_str("2").unwrap(),
                 },
                 CreateSalesReturnLineRequest {
-                    sales_order_line_id: SalesOrderLineId::new("ignored-second-line"),
-                    requested_quantity: Quantity::from_str("0").unwrap(),
+                    sales_order_line_id: SalesOrderLineId::new("line-2"),
+                    source_fulfillment_fact_type: None,
+                    source_fulfillment_line_id: None,
+                    source_delivery_id: None,
+                    requested_quantity: Quantity::from_str("1").unwrap(),
                 },
             ],
         };
         req.validate().unwrap();
-        let (case, line) = build_sales_return_case_and_line(req, "actor").unwrap();
-        assert_eq!(line.sales_return_case_id.as_ref(), case.base.id);
-        assert_eq!(line.sales_order_line_id.as_ref(), "first-line");
-        assert_eq!(line.requested_quantity, Quantity::from_str("2").unwrap());
-        assert!(line.received_quantity.is_none());
-        assert!(line.quality_result.is_none());
-        assert!(line.restockable_quantity.is_none());
+        let (case, lines) = build_sales_return_case_and_lines(req, "actor").unwrap();
+        assert!(case.return_no.starts_with("SR-"));
+        assert_eq!(case.stable.status(), SalesReturnCaseStatus::Processing);
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0].sales_return_case_id.as_ref(), case.base.id);
+        assert_eq!(lines[0].source_fulfillment_line_id.as_deref(), Some("dl-1"));
+        assert_eq!(lines[1].requested_quantity, Quantity::from_str("1").unwrap());
     }
 }

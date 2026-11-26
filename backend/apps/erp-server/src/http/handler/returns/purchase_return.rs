@@ -7,7 +7,7 @@ use erp_procurement::PurchaseDataScope;
 use erp_procurement::entity::purchase_order::ReturnSettlementDecision;
 use erp_read_models::returns_center::dto::{PurchaseReturnOrderListParams, PurchaseReturnOrderView};
 use erp_read_models::returns_center::{PurchaseReturnListView, ReturnsReadService};
-use erp_returns::dto::CreatePurchaseReturnOrderRequest;
+use erp_returns::dto::{CreatePurchaseReturnOrderRequest, OutboundPurchaseReturnOrderRequest};
 use erp_returns::entity::returns::DirectReturnRequest;
 use erp_reverse_flow::reverse_flow::ReturnsProcess;
 
@@ -72,6 +72,23 @@ pub async fn purchase_return_order_create(
         local_reverse_flow_ports(state.application().db(), state.application().authorization()),
     )
     .create_purchase_return_order(req, &actor)
+    .await?;
+
+    Ok(ApiResponse::ok_with_data(view))
+}
+
+/// 仓储执行公司仓采购退货出库，扣减仓库可用库存并写入采购退货出库流水。
+pub async fn purchase_return_order_outbound(
+    State(state): State<HttpState>,
+    Extension(actor): Extension<AuditActor>,
+    Path(id): Path<String>,
+    Json(req): Json<OutboundPurchaseReturnOrderRequest>,
+) -> Result<PurchaseReturnOrderView> {
+    let view = ReturnsProcess::new(
+        state.application().db(),
+        local_reverse_flow_ports(state.application().db(), state.application().authorization()),
+    )
+    .outbound_purchase_return_order(&id, req, &actor)
     .await?;
 
     Ok(ApiResponse::ok_with_data(view))

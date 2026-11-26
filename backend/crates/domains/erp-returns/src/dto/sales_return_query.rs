@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use validator::Validate;
 
 use crate::Result;
-use crate::entity::returns::{CaseType, ReturnRoute, SalesReturnCaseStatus};
+use crate::entity::returns::{CaseType, ResolutionMode, ReturnRoute, SalesReturnCaseStatus};
 const SALES_RETURN_CASE_SORT_FIELDS: &[&str] = &["discovered_at", "created_at"];
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct SalesReturnPageParams {
@@ -16,14 +16,20 @@ pub(crate) struct SalesReturnPageParams {
     pub sort_by: &'static str,
     pub sort_dir: SortDir,
 }
-/// 销售退货明细响应视图。
+/// 销售退货/异常明细响应视图。
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct SalesReturnLineView {
     /// 实体主键。
     pub id: String,
     /// 原销售明细。
     pub sales_order_line_id: String,
-    /// 申请退回数量。
+    /// 来源履约事实类型（可选）。
+    pub source_fulfillment_fact_type: Option<String>,
+    /// 来源履约事实行主键（可选）。
+    pub source_fulfillment_line_id: Option<String>,
+    /// 来源发货单主键（可选）。
+    pub source_delivery_id: Option<String>,
+    /// 申请异常/退回/补发数量。
     pub requested_quantity: Quantity,
     /// 实际退回数量。
     pub received_quantity: Option<Quantity>,
@@ -31,14 +37,20 @@ pub struct SalesReturnLineView {
     pub quality_result: Option<String>,
     /// 可重新入库数量。
     pub restockable_quantity: Option<Quantity>,
+    /// 退入仓库（退公司仓验收后填写）。
+    pub warehouse_id: Option<String>,
+    /// 累计已补发/重做数量。
+    pub reshipped_quantity: Quantity,
+    /// 剩余待补发/重做数量。
+    pub remaining_reship_quantity: Quantity,
 }
 
-/// 销售退货/拒收处理单响应视图。
+/// 销售退货/履约异常处理单响应视图。
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct SalesReturnCaseView {
     /// 实体主键。
     pub id: String,
-    /// 退货/拒收处理号。
+    /// 退货/异常处理号。
     pub return_no: String,
     /// 原销售单。
     pub sales_order_id: String,
@@ -46,19 +58,23 @@ pub struct SalesReturnCaseView {
     pub acceptance_id: Option<String>,
     /// 处理类型。
     pub case_type: CaseType,
+    /// 处置方式（补发/重做 或 退货/减量）。
+    pub resolution_mode: ResolutionMode,
     /// 原因。
     pub reason: String,
     /// 发现时间（秒级时间戳）。
     pub discovered_at: Instant,
     /// 退货路线。
     pub return_route: ReturnRoute,
+    /// 异常凭证附件列表。
+    pub evidence_attachment_ids: Vec<String>,
     /// 处理单状态。
     pub status: SalesReturnCaseStatus,
     /// 乐观锁版本。
     pub version: u64,
     /// 创建时间（秒级时间戳）。
     pub created_at: u64,
-    /// 退货明细行。
+    /// 异常/退货明细行。
     pub lines: Vec<SalesReturnLineView>,
 }
 

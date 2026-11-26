@@ -20,7 +20,6 @@ export function AcceptanceFormalResult({
 
     const succeeded =
         formalResult.status === "succeeded" && formalResult.kind === "post"
-    const exceptionCta = succeeded && formalResult.hasException
 
     return (
         <div ref={resultRef} tabIndex={-1} className="outline-none">
@@ -52,15 +51,13 @@ export function AcceptanceFormalResult({
                             id="sales-orders-acceptance-formal-dismiss"
                             type="button"
                             size="sm"
-                            variant={exceptionCta ? "outline" : "secondary"}
+                            variant="secondary"
                             onClick={onDismiss}
                         >
-                            {exceptionCta
-                                ? "先看本单进度"
-                                : succeeded &&
-                                    formalResult.remainingEligibleCount === 0
-                                  ? "查看本单进度"
-                                  : "继续看本单进度"}
+                            {succeeded &&
+                            formalResult.remainingEligibleCount === 0
+                                ? "查看本单进度"
+                                : "继续看本单进度"}
                         </Button>
                     )
                 }

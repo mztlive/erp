@@ -20,4 +20,6 @@ export const queryKeyRoots = {
     customerReceivables: ["customer-receivables"] as const,
     supplierPayables: ["supplier-payables"] as const,
     fulfillmentOperations: ["fulfillment-operations"] as const,
+    salesReturnCases: ["sales-return-cases"] as const,
+    purchaseReturnOrders: ["purchase-return-orders"] as const,
 }

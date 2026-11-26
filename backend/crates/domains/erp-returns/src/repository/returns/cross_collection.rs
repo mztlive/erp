@@ -39,29 +39,44 @@ impl<'a> ReturnsRepository<'a> {
         line: &SalesReturnLine,
         executor: &mut dyn Executor,
     ) -> Result<()> {
+        self.create_sales_return_with_lines(case_entity, std::slice::from_ref(line), executor).await
+    }
+
+    /// 建立销售退货/异常处理单及其全部明细（跨集合多步骤写入，须处于调用方事务内）。
+    pub async fn create_sales_return_with_lines(
+        &self,
+        case_entity: &SalesReturnCase,
+        lines: &[SalesReturnLine],
+        executor: &mut dyn Executor,
+    ) -> Result<()> {
         mongo_ops::insert_one(
             &self.db.collection::<SalesReturnCase>(<mongodb::Database as ReturnsExt>::SALES_RETURN_CASES),
             case_entity,
             executor,
         )
         .await?;
-        mongo_ops::insert_one(&self.db.collection::<SalesReturnLine>(SALES_RETURN_LINES), line, executor)
-            .await?;
+        let line_collection = self.db.collection::<SalesReturnLine>(SALES_RETURN_LINES);
+        for line in lines {
+            mongo_ops::insert_one(&line_collection, line, executor).await?;
+        }
         Ok(())
     }
 
-    /// 建立采购退货单与其明细（跨集合多步骤写入）。
-    /// 依次写入 `purchase_return_orders` 与 `purchase_return_lines`，保证「退货单 + 明细」原子可见（数据模型 §6.11）。
-    /// **必须收到事务执行器**：本方法不构成原子边界，传入 `NoTransaction` 时两笔写入各自自动提交，第二笔失败会留下只有退货单没有明细的半成品；
-    /// Service 必须通过 `persistence_core::Transactional::with_transaction` 传入事务会话。
-    /// 两笔写入都成功时无返回值。
-    /// `order` 为待写入的采购退货单；`line` 为待写入的明细。
-    /// 沿用调用方当前事务的执行器 `executor`。
-    /// 当唯一索引冲突（透出 [`persistence_core::Error::DuplicateKey`]，由 Service 映射为冲突语义）或 MongoDB 写入失败时返回错误。
+    /// 建立采购退货单与其单条明细（跨集合多步骤写入）。
     pub async fn create_purchase_return_with_line(
         &self,
         order: &PurchaseReturnOrder,
         line: &PurchaseReturnLine,
+        executor: &mut dyn Executor,
+    ) -> Result<()> {
+        self.create_purchase_return_with_lines(order, std::slice::from_ref(line), executor).await
+    }
+
+    /// 建立采购退货单与其全部明细（跨集合多步骤写入，须处于调用方事务内）。
+    pub async fn create_purchase_return_with_lines(
+        &self,
+        order: &PurchaseReturnOrder,
+        lines: &[PurchaseReturnLine],
         executor: &mut dyn Executor,
     ) -> Result<()> {
         mongo_ops::insert_one(
@@ -72,12 +87,10 @@ impl<'a> ReturnsRepository<'a> {
             executor,
         )
         .await?;
-        mongo_ops::insert_one(
-            &self.db.collection::<PurchaseReturnLine>(PURCHASE_RETURN_LINES),
-            line,
-            executor,
-        )
-        .await?;
+        let line_collection = self.db.collection::<PurchaseReturnLine>(PURCHASE_RETURN_LINES);
+        for line in lines {
+            mongo_ops::insert_one(&line_collection, line, executor).await?;
+        }
         Ok(())
     }
 }

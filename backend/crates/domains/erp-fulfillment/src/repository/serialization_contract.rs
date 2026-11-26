@@ -88,12 +88,11 @@ mod customer_acceptance {
     use crate::entity::fulfillment::customer_acceptance::tests::data;
     use crate::entity::fulfillment::*;
 
-    // 验证结果枚举稳定代码；实体 BSON 往返。
+    // 验证状态枚举稳定代码；实体 BSON 往返。
     #[test]
     fn serde_shapes_and_bson_roundtrip() {
-        assert_eq!(serde_json::to_string(&AcceptanceResult::ServiceFailed).unwrap(), "\"SERVICE_FAILED\"");
         assert_eq!(serde_json::to_string(&CustomerAcceptanceState::Posted).unwrap(), "\"POSTED\"");
-        assert_eq!(AcceptanceResult::Shortage.label(), "短少");
+        assert_eq!(CustomerAcceptanceState::Reversed.label(), "已冲正");
 
         let mut acceptance = CustomerAcceptance::new(CustomerAcceptanceId::new("a8"), data()).unwrap();
         acceptance.mark_posted().unwrap();

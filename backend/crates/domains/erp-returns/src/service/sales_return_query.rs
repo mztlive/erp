@@ -149,13 +149,22 @@ impl ReturnsService {
             .find_lines_by_cases(&[case.base.id.clone().into()], executor)
             .await?
             .into_iter()
-            .map(|line| SalesReturnLineView {
-                id: line.base.id,
-                sales_order_line_id: line.sales_order_line_id.to_string(),
-                requested_quantity: line.requested_quantity,
-                received_quantity: line.received_quantity,
-                quality_result: line.quality_result.map(|result| result.as_str().to_string()),
-                restockable_quantity: line.restockable_quantity,
+            .map(|line| {
+                let remaining_reship_quantity = line.remaining_reship_quantity();
+                SalesReturnLineView {
+                    id: line.base.id,
+                    sales_order_line_id: line.sales_order_line_id.to_string(),
+                    source_fulfillment_fact_type: line.source_fulfillment_fact_type,
+                    source_fulfillment_line_id: line.source_fulfillment_line_id,
+                    source_delivery_id: line.source_delivery_id,
+                    requested_quantity: line.requested_quantity,
+                    received_quantity: line.received_quantity,
+                    quality_result: line.quality_result.map(|result| result.as_str().to_string()),
+                    restockable_quantity: line.restockable_quantity,
+                    warehouse_id: line.warehouse_id.map(|id| id.to_string()),
+                    reshipped_quantity: line.reshipped_quantity,
+                    remaining_reship_quantity,
+                }
             })
             .collect();
 
@@ -165,9 +174,15 @@ impl ReturnsService {
             sales_order_id: case.sales_order_id.to_string(),
             acceptance_id: case.acceptance_id.map(|id| id.to_string()),
             case_type: case.case_type,
+            resolution_mode: case.resolution_mode,
             reason: case.reason,
             discovered_at: case.discovered_at,
             return_route: case.return_route,
+            evidence_attachment_ids: case
+                .evidence_attachment_ids
+                .into_iter()
+                .map(|id| id.to_string())
+                .collect(),
             status: case.stable.status(),
             version: case.base.version,
             created_at: case.base.created_at,

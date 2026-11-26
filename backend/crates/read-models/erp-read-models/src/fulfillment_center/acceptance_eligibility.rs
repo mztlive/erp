@@ -1,6 +1,8 @@
 use std::collections::HashMap;
+use std::str::FromStr;
 
 use erp_core::ids::{DeliveryId, SalesOrderId, SalesOrderLineId, SalesOrderRevisionLineId};
+use erp_core::money::Quantity;
 use erp_fulfillment::entity::fulfillment::{
     AcceptanceFactEligibility, AcceptanceFulfillmentAllocation, AcceptanceLineEligibility, Delivery,
     DeliveryLine, DeliveryTrackingEntry, ElectronicDelivery, FulfillmentFactType, ServiceFulfillment,
@@ -12,6 +14,7 @@ use persistence_core::{Executor, NoTransaction};
 
 use super::FulfillmentReadService;
 use super::dto::{AcceptanceEligibilityView, AcceptanceSalesLineGroupView, EligibleFulfillmentFactView};
+use super::repository::load_exception_released_by_fact;
 use crate::{Error, Result};
 
 impl FulfillmentReadService {
@@ -135,6 +138,7 @@ impl FulfillmentReadService {
             .await?;
 
         let history = self.db.fulfillment().list_customer_acceptance_history(&so_id, executor).await?;
+        let exception_released_by_fact = load_exception_released_by_fact(&self.db, &so_id, executor).await?;
 
         let sources = EligibilityGroupSources {
             revision_lines: &revision_lines,
@@ -146,6 +150,7 @@ impl FulfillmentReadService {
             delivery_allocations: &delivery_allocations,
             electronic_allocations: &electronic_allocations,
             service_allocations: &service_allocations,
+            exception_released_by_fact: &exception_released_by_fact,
         };
         let lines = build_line_eligibilities(&sources)?;
         let groups = build_eligibility_views(&sources, &lines);
@@ -203,6 +208,8 @@ pub(crate) struct EligibilityGroupSources<'a> {
     pub(crate) electronic_allocations: &'a [AcceptanceFulfillmentAllocation],
     /// 服务履约事实的验收分配。
     pub(crate) service_allocations: &'a [AcceptanceFulfillmentAllocation],
+    /// 按履约事实行 ID 聚合的未作废异常/退货释放量。
+    pub(crate) exception_released_by_fact: &'a HashMap<String, Quantity>,
 }
 
 // 生成客户验收工作台视图时，将外域销售实体明确映射为履约消费的最小事实，复用唯一数量规则。
@@ -234,16 +241,19 @@ pub(crate) fn build_line_eligibilities(
             quantity: line.quantity,
         })
         .collect::<Vec<_>>();
-    Ok(acceptance_eligibility::build_line_eligibilities(&EligibilitySources {
-        revision_lines: &revision_lines,
-        goods_service_lines: &goods_service_lines,
-        delivery_lines: sources.delivery_lines,
-        electronic: sources.electronic,
-        service: sources.service,
-        delivery_allocations: sources.delivery_allocations,
-        electronic_allocations: sources.electronic_allocations,
-        service_allocations: sources.service_allocations,
-    })?)
+    Ok(acceptance_eligibility::build_line_eligibilities_with_exceptions(
+        &EligibilitySources {
+            revision_lines: &revision_lines,
+            goods_service_lines: &goods_service_lines,
+            delivery_lines: sources.delivery_lines,
+            electronic: sources.electronic,
+            service: sources.service,
+            delivery_allocations: sources.delivery_allocations,
+            electronic_allocations: sources.electronic_allocations,
+            service_allocations: sources.service_allocations,
+        },
+        sources.exception_released_by_fact,
+    )?)
 }
 
 // 生成客户验收工作台视图时，把销售行资格投影映射为验收工作台分组视图。
@@ -288,7 +298,7 @@ fn build_eligibility_views(
                 if let Some(delivery_line) =
                     sources.delivery_lines.iter().find(|row| row.base.id == fact.fulfillment_line_id)
                 {
-                    Some(delivery_fact_view(sources, delivery_line, fact, &meta))
+                    Some(delivery_fact_view(sources, line, delivery_line, fact, &meta))
                 } else {
                     non_delivery_fact_view(sources, line, fact, &meta)
                 }
@@ -311,11 +321,17 @@ fn build_eligibility_views(
 // 生成客户验收工作台视图时，保持事实行身份；同商品发往不同地址时只附上该行包裹。
 fn delivery_fact_view(
     sources: &EligibilityGroupSources<'_>,
+    acceptance_line: &AcceptanceLineEligibility,
     line: &DeliveryLine,
     fact: &AcceptanceFactEligibility,
     meta: &(u32, String, Option<String>),
 ) -> EligibleFulfillmentFactView {
     let delivery = sources.deliveries.iter().find(|row| row.base.id == line.delivery_id.as_ref());
+    let zero = Quantity::from_str("0").expect("字面量 0 必然合法");
+    let exception_released_quantity =
+        sources.exception_released_by_fact.get(&fact.fulfillment_line_id).copied().unwrap_or(zero);
+    let reship_return_case_id =
+        delivery.and_then(|row| row.reship_return_case_id.as_ref()).map(ToString::to_string);
     EligibleFulfillmentFactView {
         fulfillment_line_id: fact.fulfillment_line_id.clone(),
         fulfillment_fact_type: FulfillmentFactType::Delivery,
@@ -328,9 +344,12 @@ fn delivery_fact_view(
         occurred_at: delivery.and_then(|row| row.shipped_at).map(|time| time.unix_secs()).unwrap_or_default(),
         net_successful_quantity: line.quantity,
         net_accepted_allocated_quantity: fact.net_accepted_quantity,
-        eligible_quantity: fact.eligible_quantity,
+        exception_released_quantity,
+        eligible_quantity: acceptance_line.capped_fact_eligible(fact),
         tracking_entries: exact_delivery_tracking(delivery, line),
         delivery_id: Some(line.delivery_id.to_string()),
+        is_reship: reship_return_case_id.is_some(),
+        reship_return_case_id,
     }
 }
 
@@ -341,23 +360,32 @@ fn non_delivery_fact_view(
     fact: &AcceptanceFactEligibility,
     meta: &(u32, String, Option<String>),
 ) -> Option<EligibleFulfillmentFactView> {
-    let (kind, number, time, quantity) =
+    let (kind, number, time, quantity, is_reship, reship_return_case_id) =
         if let Some(record) = sources.electronic.iter().find(|row| row.base.id == fact.fulfillment_line_id) {
+            let is_reship = record.fact.reason_code.as_deref() == Some("RESHIP");
             (
                 FulfillmentFactType::ElectronicDelivery,
                 &record.fulfillment_no,
                 record.fact.occurred_at,
                 record.quantity,
+                is_reship,
+                is_reship.then(|| record.fact.source_reference.clone()).flatten(),
             )
         } else {
             let record = sources.service.iter().find(|row| row.base.id == fact.fulfillment_line_id)?;
+            let is_reship = record.fact.reason_code.as_deref() == Some("RESHIP");
             (
                 FulfillmentFactType::ServiceFulfillment,
                 &record.fulfillment_no,
                 record.fact.occurred_at,
                 record.quantity,
+                is_reship,
+                is_reship.then(|| record.fact.source_reference.clone()).flatten(),
             )
         };
+    let zero = Quantity::from_str("0").expect("字面量 0 必然合法");
+    let exception_released_quantity =
+        sources.exception_released_by_fact.get(&fact.fulfillment_line_id).copied().unwrap_or(zero);
     Some(EligibleFulfillmentFactView {
         fulfillment_line_id: fact.fulfillment_line_id.clone(),
         fulfillment_fact_type: kind,
@@ -370,9 +398,12 @@ fn non_delivery_fact_view(
         occurred_at: time.unix_secs(),
         net_successful_quantity: quantity,
         net_accepted_allocated_quantity: fact.net_accepted_quantity,
-        eligible_quantity: fact.eligible_quantity,
+        exception_released_quantity,
+        eligible_quantity: line.capped_fact_eligible(fact),
         tracking_entries: Vec::new(),
         delivery_id: None,
+        is_reship,
+        reship_return_case_id,
     })
 }
 
@@ -415,6 +446,7 @@ fn delivery_tracking_entries(
 
 #[cfg(test)]
 mod acceptance_eligibility_rule_source_tests {
+    use std::collections::HashMap;
     use std::str::FromStr;
 
     use erp_core::common::source::SourceType;
@@ -689,6 +721,7 @@ mod acceptance_eligibility_rule_source_tests {
             vec![apply_allocation(FulfillmentFactType::ElectronicDelivery, "ed-1", "0.5")];
         let service_allocations =
             vec![apply_allocation(FulfillmentFactType::ServiceFulfillment, "sf-1", "1.5")];
+        let empty_exceptions = HashMap::new();
         let sources = EligibilityGroupSources {
             revision_lines: &revision_lines,
             goods_service_lines: &goods_service_lines,
@@ -699,6 +732,7 @@ mod acceptance_eligibility_rule_source_tests {
             delivery_allocations: &delivery_allocations,
             electronic_allocations: &electronic_allocations,
             service_allocations: &service_allocations,
+            exception_released_by_fact: &empty_exceptions,
         };
 
         let lines = build_line_eligibilities(&sources).unwrap();
@@ -837,6 +871,7 @@ mod acceptance_eligibility_rule_source_tests {
             .collect();
         assert!(service.is_empty());
 
+        let empty_exceptions = HashMap::new();
         let sources = EligibilityGroupSources {
             revision_lines: &revision_lines,
             goods_service_lines: &goods_service_lines,
@@ -847,6 +882,7 @@ mod acceptance_eligibility_rule_source_tests {
             delivery_allocations: &delivery_allocations,
             electronic_allocations: &[],
             service_allocations: &[],
+            exception_released_by_fact: &empty_exceptions,
         };
         let lines = build_line_eligibilities(&sources).unwrap();
         assert_eq!(lines[0].facts.len(), 1);
@@ -866,13 +902,14 @@ mod acceptance_eligibility_rule_source_tests {
             delivery_allocations: &delivery_allocations,
             electronic_allocations: &[],
             service_allocations: &[],
+            exception_released_by_fact: &empty_exceptions,
         };
         let lines_without_failed = build_line_eligibilities(&sources_without_failed).unwrap();
         assert_eq!(lines, lines_without_failed);
         assert_eq!(AcceptanceProgress::derive(&lines_without_failed), Some(progress));
 
-        // 未筛选（修复前行为）：失败记录被当作可验收事实，全部验收后
-        // has_remaining_eligible 仍为真，验收任务保持开放。
+        // 未筛选时失败记录会污染行级原始事实与剩余额度；但进度派生在已满足应履约数量后
+        // 仍收敛 `has_remaining_eligible` 为 false，避免已验收完或已改单归零的订单卡死待办。
         let raw_service = vec![failed_service];
         let raw_sources = EligibilityGroupSources {
             revision_lines: &revision_lines,
@@ -884,12 +921,14 @@ mod acceptance_eligibility_rule_source_tests {
             delivery_allocations: &delivery_allocations,
             electronic_allocations: &[],
             service_allocations: &[],
+            exception_released_by_fact: &empty_exceptions,
         };
         let raw_lines = build_line_eligibilities(&raw_sources).unwrap();
         assert_eq!(raw_lines[0].facts.len(), 2);
+        assert!(raw_lines[0].has_remaining_eligible());
         let raw_progress = AcceptanceProgress::derive(&raw_lines).unwrap();
         assert_eq!(raw_progress.progress, FulfillmentProgress::Completed);
-        assert!(raw_progress.has_remaining_eligible);
+        assert!(!raw_progress.has_remaining_eligible);
     }
 
     // 验证客户验收工作台：净验收超过成功履约数量时错误向上传递，禁止静默回退为零。
@@ -900,6 +939,7 @@ mod acceptance_eligibility_rule_source_tests {
         let deliveries = vec![delivery("dlv-1", "DLV-2026-001")];
         let delivery_lines = vec![delivery_line("dl-1", "dlv-1", 1, "so-line-1", "5")];
         let over_accepted = vec![apply_allocation(FulfillmentFactType::Delivery, "dl-1", "6")];
+        let empty_exceptions = HashMap::new();
         let sources = EligibilityGroupSources {
             revision_lines: &revision_lines,
             goods_service_lines: &goods_service_lines,
@@ -910,6 +950,7 @@ mod acceptance_eligibility_rule_source_tests {
             delivery_allocations: &over_accepted,
             electronic_allocations: &[],
             service_allocations: &[],
+            exception_released_by_fact: &empty_exceptions,
         };
 
         let error =
@@ -926,6 +967,7 @@ mod acceptance_eligibility_rule_source_tests {
         let goods_service_lines = vec![goods_line("rl-1", "2", "箱")];
         let deliveries = vec![delivery("dlv-1", "DLV-2026-001")];
         let delivery_lines = vec![delivery_line("dl-1", "dlv-1", 1, "so-line-1", "2")];
+        let empty_exceptions = HashMap::new();
 
         let fully_accepted = vec![apply_allocation(FulfillmentFactType::Delivery, "dl-1", "2")];
         let sources = EligibilityGroupSources {
@@ -938,6 +980,7 @@ mod acceptance_eligibility_rule_source_tests {
             delivery_allocations: &fully_accepted,
             electronic_allocations: &[],
             service_allocations: &[],
+            exception_released_by_fact: &empty_exceptions,
         };
         let progress = AcceptanceProgress::derive(&build_line_eligibilities(&sources).unwrap()).unwrap();
         assert_eq!(progress.progress, FulfillmentProgress::Completed);
@@ -954,6 +997,7 @@ mod acceptance_eligibility_rule_source_tests {
             delivery_allocations: &partial,
             electronic_allocations: &[],
             service_allocations: &[],
+            exception_released_by_fact: &empty_exceptions,
         };
         let progress = AcceptanceProgress::derive(&build_line_eligibilities(&sources).unwrap()).unwrap();
         assert_eq!(progress.progress, FulfillmentProgress::PartiallyFulfilled);
@@ -969,9 +1013,37 @@ mod acceptance_eligibility_rule_source_tests {
             delivery_allocations: &[],
             electronic_allocations: &[],
             service_allocations: &[],
+            exception_released_by_fact: &empty_exceptions,
         };
         let progress = AcceptanceProgress::derive(&build_line_eligibilities(&sources).unwrap()).unwrap();
         assert_eq!(progress.progress, FulfillmentProgress::NotStarted);
         assert!(progress.has_remaining_eligible);
+
+        // 原批次异常释放 1 盒 + 已验收 1 盒 => 该批次无剩余可验收，直至补发新批次后重新产生可验收额度。
+        let mut released = HashMap::new();
+        released.insert("dl-1".to_string(), Quantity::from_str("1").unwrap());
+        let sources = EligibilityGroupSources {
+            revision_lines: &revision_lines,
+            goods_service_lines: &goods_service_lines,
+            deliveries: &deliveries,
+            delivery_lines: &delivery_lines,
+            electronic: &[],
+            service: &[],
+            delivery_allocations: &partial,
+            electronic_allocations: &[],
+            service_allocations: &[],
+            exception_released_by_fact: &released,
+        };
+        let lines = build_line_eligibilities(&sources).unwrap();
+        let views = build_eligibility_views(&sources, &lines);
+        assert_eq!(
+            views[0].fulfillment_facts[0].exception_released_quantity,
+            Quantity::from_str("1").unwrap()
+        );
+        assert_eq!(views[0].fulfillment_facts[0].eligible_quantity, Quantity::from_str("0").unwrap());
+        assert!(!views[0].fulfillment_facts[0].is_reship);
+        let progress = AcceptanceProgress::derive(&lines).unwrap();
+        assert_eq!(progress.progress, FulfillmentProgress::PartiallyFulfilled);
+        assert!(!progress.has_remaining_eligible);
     }
 }

@@ -141,7 +141,7 @@ mod customer_acceptance_no_approval_tests {
     use bpm::ids::ApprovalProcessDefinitionId;
     use erp_core::common::time::Instant;
     use erp_core::ids::{CustomerAcceptanceId, SalesOrderId};
-    use erp_fulfillment::entity::fulfillment::{AcceptanceResult, CustomerAcceptanceData};
+    use erp_fulfillment::entity::fulfillment::CustomerAcceptanceData;
     use erp_workflow::service::approval::binding::binding_from_published;
     use erp_workflow::service::document_registry::new_registered_document;
 
@@ -159,7 +159,6 @@ mod customer_acceptance_no_approval_tests {
                 acceptance_no: "CA-1".into(),
                 sales_order_id: SalesOrderId::new("so-1"),
                 accepted_at: Instant::from_unix_secs(1_700_000_000),
-                result: AcceptanceResult::Passed,
                 evidence_attachment_id: None,
             },
         )

@@ -166,10 +166,8 @@ async fn hydrate_reservations(
     );
     let mut request_nos = HashMap::new();
     if !request_ids.is_empty() {
-        let requests = db
-            .purchase_payment_requests()
-            .find_many(doc! {"id": {"$in": &request_ids}}, executor)
-            .await?;
+        let requests =
+            db.purchase_payment_requests().find_many(doc! {"id": {"$in": &request_ids}}, executor).await?;
         for request in requests {
             let no = request.request_no.trim();
             if !no.is_empty() {

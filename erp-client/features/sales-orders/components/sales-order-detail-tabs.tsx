@@ -1,14 +1,19 @@
 "use client"
 
+import { useState } from "react"
+
 import {
     DetailWorkspaceSection,
     DetailWorkspaceSubTabs,
     DetailWorkspaceTabs,
 } from "@/components/business"
+import { useAccountProfileQuery } from "@/features/auth/queries"
 import type { SalesArrangementState } from "@/features/delivery-arrangements/hooks/use-sales-arrangement"
 import { SalesTimeline } from "@/features/document-timeline/components/sales-timeline"
 import { toAutomationIdSegment } from "@/lib/automation-id"
+import { hasPermission } from "@/lib/permissions"
 import type { SalesOrderDetailView } from "../api/sales-orders"
+import type { AcceptanceEligibleFact } from "../lib/acceptance-types"
 import { getProcurementAttention } from "../lib/procurement-attention"
 import {
     isSalesOrderApprovalInProgress,
@@ -34,6 +39,8 @@ import { SalesOrderCustomerFinancePanel } from "./sales-order-detail-receivable-
 import { SalesOrderDocumentsPanel } from "./sales-order-documents-panel"
 import { ExtraCostPanel } from "./sales-order-extra-cost-panel"
 import { SalesOrderProcessPanel } from "./sales-order-process-panel"
+import { SalesReturnCaseCreateDialog } from "./sales-return-case-create-dialog"
+import { SalesReturnCasesSection } from "./sales-return-cases-section"
 
 export type SalesOrderVisibleNavItem = {
     id: NavSectionId
@@ -166,6 +173,15 @@ export function SalesOrderDetailSectionContent({
     ) => void
     onApprovalResult: (result: SalesOrderDetailActionResult) => void
 }) {
+    const profileQuery = useAccountProfileQuery()
+    const canCreateReturnCase = hasPermission(
+        profileQuery.data?.permissions,
+        "sales_return_case:create",
+    )
+    const [exceptionDialogOpen, setExceptionDialogOpen] = useState(false)
+    const [exceptionInitialFact, setExceptionInitialFact] =
+        useState<AcceptanceEligibleFact | null>(null)
+
     const group = salesOrderSectionGroup(navSection)
     const isCard = order.nature === "card_voucher"
     const subitems = visibleNav.filter(
@@ -302,6 +318,14 @@ export function SalesOrderDetailSectionContent({
                             salesOrderId={order.id}
                             ownerUserId={order.ownerUserId}
                             ownerName={order.ownerName}
+                            onReportException={
+                                canCreateReturnCase
+                                    ? (fact) => {
+                                          setExceptionInitialFact(fact ?? null)
+                                          setExceptionDialogOpen(true)
+                                      }
+                                    : undefined
+                            }
                             onPosted={({
                                 acceptanceNo,
                                 remainingEligibleCount,
@@ -352,15 +376,41 @@ export function SalesOrderDetailSectionContent({
             ) : null}
 
             {navSection === "returns" ? (
-                <DetailWorkspaceSection width="form">
-                    <SalesTimeline
-                        key={`returns-${order.id}`}
-                        salesOrderId={order.id}
-                        idPrefix={`sales-returns-timeline-${prefix}`}
-                        fixedCategory="returns"
-                        currentDocument={{ type: "sales_order", id: order.id }}
-                    />
-                </DetailWorkspaceSection>
+                <>
+                    <SalesReturnCasesSection order={order} />
+                    <DetailWorkspaceSection width="form">
+                        <SalesTimeline
+                            key={`returns-${order.id}`}
+                            salesOrderId={order.id}
+                            idPrefix={`sales-returns-timeline-${prefix}`}
+                            fixedCategory="returns"
+                            currentDocument={{
+                                type: "sales_order",
+                                id: order.id,
+                            }}
+                        />
+                    </DetailWorkspaceSection>
+                </>
+            ) : null}
+
+            {canCreateReturnCase ? (
+                <SalesReturnCaseCreateDialog
+                    open={exceptionDialogOpen}
+                    onOpenChange={(next) => {
+                        setExceptionDialogOpen(next)
+                        if (!next) setExceptionInitialFact(null)
+                    }}
+                    order={order}
+                    initialFact={exceptionInitialFact}
+                    onCreated={(created) => {
+                        onApprovalResult({
+                            status: "succeeded",
+                            title: "已登记履约异常 / 售后处理单",
+                            description: `已生成处理单 ${created.returnNo}（${created.resolutionModeLabel}），可在「变更与售后 → 售后记录」中跟进补发、退货入库或结案。`,
+                            reference: created.returnNo,
+                        })
+                    }}
+                />
             ) : null}
         </>
     )

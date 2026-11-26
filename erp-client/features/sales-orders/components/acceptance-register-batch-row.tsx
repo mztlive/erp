@@ -1,52 +1,33 @@
 "use client"
 
 import { DeliveryPackingDetails } from "@/features/fulfillment-operations/components/delivery-packing-details"
-import { ReasonTextareaField } from "@/components/business/reason-textarea-field"
 import { Button } from "@/components/ui/button"
-import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { RequiredMark } from "@/components/ui/required-mark"
+import { StatusBadge } from "@/components/ui/status-badge"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { cn } from "@/lib/utils"
 import type { AcceptanceSelectionApi } from "@/features/sales-orders/hooks/use-acceptance-selection"
 import {
-    ACCEPTANCE_REASON_MAX_BYTES,
     compareQty,
-    exceptionQuantityLabel,
     formatOccurredAt,
-    hasFilledException,
     isPositiveQty,
     isSinglePiece,
-    passQuantity,
     qtyWithUnit,
-    resultDecisionsForFact,
     visibleFulfillmentLabel,
     type AcceptanceBatchIssue,
 } from "@/features/sales-orders/lib/acceptance-model"
 import {
-    FACT_ONLY_NOTICE,
     SKIP_DECISION,
     type AcceptanceBatchDecision,
     type AcceptanceEligibleFact,
-    type AcceptanceOverallResult,
 } from "@/features/sales-orders/lib/acceptance-types"
 
 const DECISION_LABEL: Record<AcceptanceBatchDecision, string> = {
-    PASS: "全部通过",
-    SHORT: "有短少",
-    REJECT: "有拒收",
-    SERVICE_FAIL: "服务不通过",
+    PASS: "登记验收",
     SKIP: "暂不登记",
 }
 
-const EXCEPTION_QUANTITY_UNIT_LABEL: Record<AcceptanceOverallResult, string> = {
-    PASS: "通过",
-    SHORT: "短少",
-    REJECT: "拒收",
-    SERVICE_FAIL: "不通过",
-}
-
-/** 小单（1~3 批）紧凑验收批次卡片：合并是否纳入与结果切换，异常字段按需展开。 */
+/** 小单（1~3 批）正向客户验收批次卡片；短少、拒收或服务不通过走独立履约异常处理单。 */
 export function AcceptanceRegisterBatchRow({
     fact,
     selection,
@@ -56,6 +37,7 @@ export function AcceptanceRegisterBatchRow({
     showLineNo = false,
     issues,
     pulsed = false,
+    onReportException,
 }: {
     fact: AcceptanceEligibleFact
     selection: AcceptanceSelectionApi
@@ -65,38 +47,31 @@ export function AcceptanceRegisterBatchRow({
     showLineNo?: boolean
     issues?: readonly AcceptanceBatchIssue[]
     pulsed?: boolean
+    onReportException?: (fact: AcceptanceEligibleFact) => void
 }) {
     const draft = selection.selected.get(fact.fulfillmentLineId)
     const singlePiece = isSinglePiece(fact.eligibleQuantity)
-    const decisions: AcceptanceBatchDecision[] = allowSkip
-        ? [...resultDecisionsForFact(fact), SKIP_DECISION]
-        : resultDecisionsForFact(fact)
     const activeDecision: AcceptanceBatchDecision = draft
-        ? draft.result
+        ? "PASS"
         : SKIP_DECISION
-    const passed = draft ? passQuantity(draft) : "0"
-    const hasZeroPassed = !isPositiveQty(passed)
-    const showExceptionNotice = Boolean(draft && hasFilledException(draft))
-    const isSevere =
-        draft?.result === "REJECT" || draft?.result === "SERVICE_FAIL"
     const trackingEntries = (fact.trackingEntries ?? []).filter(
         (entry) => entry.salesOrderLineId === fact.salesOrderLineId,
     )
     const segmentId = toAutomationIdSegment(fact.fulfillmentLineId)
     const rowPrefix = `${idPrefix}-batch-${segmentId}`
-    const hasFieldIssue = (field: "qty" | "exc" | "reason") =>
-        Boolean(issues?.some((issue) => issue.field === field))
+    const hasQtyIssue = Boolean(issues?.some((issue) => issue.field === "qty"))
     const canFillFull =
         Boolean(draft) &&
         !singlePiece &&
         compareQty(draft?.qty ?? "0", fact.eligibleQuantity) !== 0
+    const hasReleased = isPositiveQty(fact.exceptionReleasedQuantity)
 
     const handleDecisionClick = (decision: AcceptanceBatchDecision) => {
         if (!canPost) return
         if (decision === SKIP_DECISION) {
             selection.skipFact(fact.fulfillmentLineId)
         } else {
-            selection.selectResult(fact, decision)
+            selection.includeFact(fact)
         }
     }
 
@@ -122,6 +97,9 @@ export function AcceptanceRegisterBatchRow({
                         <h3 className="text-body-compact font-semibold text-foreground wrap-anywhere">
                             {fact.itemSnapshot}
                         </h3>
+                        {fact.isReship ? (
+                            <StatusBadge tone="info" label="补发" />
+                        ) : null}
                     </div>
                     <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
                         <span className="num font-mono">
@@ -147,6 +125,15 @@ export function AcceptanceRegisterBatchRow({
                     <span className="num text-xs font-medium text-foreground">
                         待验 {qtyWithUnit(fact.eligibleQuantity, fact.unitName)}
                     </span>
+                    {hasReleased ? (
+                        <p className="num text-tiny text-muted-foreground">
+                            已转售后{" "}
+                            {qtyWithUnit(
+                                fact.exceptionReleasedQuantity,
+                                fact.unitName,
+                            )}
+                        </p>
+                    ) : null}
                 </div>
             </div>
 
@@ -159,49 +146,69 @@ export function AcceptanceRegisterBatchRow({
             ) : null}
 
             <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2.5">
-                <div
-                    role="radiogroup"
-                    aria-label={`${fact.itemSnapshot} 本批验收结果`}
-                    className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-surface-sunken p-1"
-                >
-                    {decisions.map((decision) => {
-                        const selected = activeDecision === decision
-                        const controlId =
-                            decision === SKIP_DECISION
-                                ? `${rowPrefix}-skip-option`
-                                : `${rowPrefix}-result-${toAutomationIdSegment(decision)}`
-                        return (
-                            <button
-                                key={decision}
-                                id={controlId}
-                                type="button"
-                                role="radio"
-                                aria-checked={selected}
-                                disabled={!canPost}
-                                onClick={() => handleDecisionClick(decision)}
-                                className={cn(
-                                    "cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
-                                    selected &&
-                                        decision === "PASS" &&
-                                        "bg-card text-primary shadow-xs ring-1 ring-primary/30",
-                                    selected &&
-                                        decision === "SHORT" &&
-                                        "bg-warning-soft text-warning-soft-foreground shadow-xs ring-1 ring-warning-border",
-                                    selected &&
-                                        (decision === "REJECT" ||
-                                            decision === "SERVICE_FAIL") &&
-                                        "bg-destructive-soft text-destructive-soft-foreground shadow-xs ring-1 ring-destructive-border",
-                                    selected &&
-                                        decision === SKIP_DECISION &&
-                                        "bg-card text-muted-foreground shadow-xs ring-1 ring-border",
-                                    !selected &&
-                                        "text-muted-foreground hover:bg-card/70 hover:text-foreground",
-                                )}
-                            >
-                                {DECISION_LABEL[decision]}
-                            </button>
-                        )
-                    })}
+                <div className="flex flex-wrap items-center gap-2">
+                    {allowSkip ? (
+                        <div
+                            role="radiogroup"
+                            aria-label={`${fact.itemSnapshot} 是否纳入本次验收`}
+                            className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-surface-sunken p-1"
+                        >
+                            {(["PASS", SKIP_DECISION] as const).map(
+                                (decision) => {
+                                    const selected = activeDecision === decision
+                                    const controlId =
+                                        decision === SKIP_DECISION
+                                            ? `${rowPrefix}-skip-option`
+                                            : `${rowPrefix}-result-pass`
+                                    return (
+                                        <button
+                                            key={decision}
+                                            id={controlId}
+                                            type="button"
+                                            role="radio"
+                                            aria-checked={selected}
+                                            disabled={!canPost}
+                                            onClick={() =>
+                                                handleDecisionClick(decision)
+                                            }
+                                            className={cn(
+                                                "cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
+                                                selected &&
+                                                    decision === "PASS" &&
+                                                    "bg-card text-primary shadow-xs ring-1 ring-primary/30",
+                                                selected &&
+                                                    decision ===
+                                                        SKIP_DECISION &&
+                                                    "bg-card text-muted-foreground shadow-xs ring-1 ring-border",
+                                                !selected &&
+                                                    "text-muted-foreground hover:bg-card/70 hover:text-foreground",
+                                            )}
+                                        >
+                                            {DECISION_LABEL[decision]}
+                                        </button>
+                                    )
+                                },
+                            )}
+                        </div>
+                    ) : (
+                        <StatusBadge
+                            tone="success"
+                            appearance="quiet"
+                            label="验收通过"
+                        />
+                    )}
+                    {onReportException ? (
+                        <Button
+                            id={`${rowPrefix}-report-exception`}
+                            type="button"
+                            variant="ghost"
+                            size="xs"
+                            className="text-muted-foreground hover:text-warning-soft-foreground"
+                            onClick={() => onReportException(fact)}
+                        >
+                            短少/拒收？登记履约异常
+                        </Button>
+                    ) : null}
                 </div>
 
                 {draft && !singlePiece ? (
@@ -210,7 +217,7 @@ export function AcceptanceRegisterBatchRow({
                             htmlFor={`${rowPrefix}-qty`}
                             className="text-xs text-muted-foreground"
                         >
-                            本次验收
+                            本次通过
                         </label>
                         <Input
                             id={`${rowPrefix}-qty`}
@@ -219,7 +226,7 @@ export function AcceptanceRegisterBatchRow({
                             inputMode="decimal"
                             value={draft.qty}
                             disabled={!canPost}
-                            aria-invalid={hasFieldIssue("qty") || undefined}
+                            aria-invalid={hasQtyIssue || undefined}
                             onChange={(event) =>
                                 selection.updateDraft(fact.fulfillmentLineId, {
                                     qty: event.target.value,
@@ -257,92 +264,6 @@ export function AcceptanceRegisterBatchRow({
                 <p className="mt-2 text-xs text-muted-foreground" role="status">
                     本批暂不登记，提交后仍保留待验状态。
                 </p>
-            ) : null}
-
-            {draft && draft.result !== "PASS" ? (
-                <div
-                    className={cn(
-                        "mt-3 space-y-2.5 rounded-r-md border-l-2 px-3 py-2.5",
-                        isSevere
-                            ? "border-l-destructive bg-destructive-soft/40"
-                            : "border-l-warning bg-warning-soft/45",
-                    )}
-                >
-                    <div
-                        className={cn(
-                            "grid min-w-0 gap-2.5",
-                            !singlePiece &&
-                                "sm:grid-cols-[7.5rem_minmax(0,1fr)]",
-                        )}
-                    >
-                        {!singlePiece ? (
-                            <Field className="min-w-0 gap-1">
-                                <FieldLabel
-                                    htmlFor={`${rowPrefix}-exception-qty`}
-                                >
-                                    {exceptionQuantityLabel(draft.result)}
-                                    <RequiredMark />
-                                </FieldLabel>
-                                <Input
-                                    id={`${rowPrefix}-exception-qty`}
-                                    size="sm"
-                                    className="num text-right"
-                                    inputMode="decimal"
-                                    value={draft.exceptionQty}
-                                    disabled={!canPost}
-                                    aria-invalid={
-                                        hasFieldIssue("exc") || undefined
-                                    }
-                                    onChange={(event) =>
-                                        selection.updateDraft(
-                                            fact.fulfillmentLineId,
-                                            {
-                                                exceptionQty:
-                                                    event.target.value,
-                                            },
-                                        )
-                                    }
-                                />
-                            </Field>
-                        ) : null}
-                        <ReasonTextareaField
-                            id={`${rowPrefix}-reason`}
-                            mode="utf8-bytes"
-                            max={ACCEPTANCE_REASON_MAX_BYTES}
-                            label="客户反馈"
-                            rows={2}
-                            required
-                            disabled={!canPost}
-                            invalid={hasFieldIssue("reason")}
-                            value={draft.reason}
-                            placeholder={
-                                draft.result === "SERVICE_FAIL"
-                                    ? "说明服务不通过情况（必填）"
-                                    : "说明短少或拒收情况（必填）"
-                            }
-                            onChange={(reason) =>
-                                selection.updateDraft(fact.fulfillmentLineId, {
-                                    reason,
-                                })
-                            }
-                        />
-                    </div>
-                    <div className="space-y-1 text-xs">
-                        <p
-                            className="num font-medium text-foreground"
-                            role="status"
-                        >
-                            {hasZeroPassed
-                                ? `${EXCEPTION_QUANTITY_UNIT_LABEL[draft.result]} ${qtyWithUnit(draft.exceptionQty, fact.unitName)} · 本次通过 0（不扣减待验余量）`
-                                : `通过 ${qtyWithUnit(passed, fact.unitName)} · ${EXCEPTION_QUANTITY_UNIT_LABEL[draft.result]} ${qtyWithUnit(draft.exceptionQty, fact.unitName)}`}
-                        </p>
-                        {showExceptionNotice ? (
-                            <p className="text-warning-soft-foreground">
-                                {FACT_ONLY_NOTICE}
-                            </p>
-                        ) : null}
-                    </div>
-                </div>
             ) : null}
 
             {issues?.length ? (

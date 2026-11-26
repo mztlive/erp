@@ -44,10 +44,9 @@ import {
     type AcceptanceBatchIssue,
     type AcceptanceBatchSelection,
 } from "@/features/sales-orders/lib/acceptance-model"
-import {
-    OVERALL_RESULT_LABEL,
-    type AcceptanceOverallResult,
-    type AcceptanceSalesLineGroup,
+import type {
+    AcceptanceEligibleFact,
+    AcceptanceSalesLineGroup,
 } from "@/features/sales-orders/lib/acceptance-types"
 
 const COMPACT_BATCH_LIMIT = 3
@@ -61,7 +60,6 @@ export function AcceptanceRegisterDialog({
     salesLines,
     selection,
     confirmSelected,
-    overallPreview,
     canPost,
     ownerLabel,
     isOwner,
@@ -70,6 +68,7 @@ export function AcceptanceRegisterDialog({
     pendingCount,
     postPending,
     onConfirmAcceptance,
+    onReportException,
     onOpenChange,
     children,
 }: {
@@ -80,7 +79,6 @@ export function AcceptanceRegisterDialog({
     salesLines: AcceptanceSalesLineGroup[]
     selection: AcceptanceSelectionApi
     confirmSelected: AcceptanceBatchSelection
-    overallPreview: AcceptanceOverallResult
     canPost: boolean
     ownerLabel: string
     isOwner: boolean
@@ -89,6 +87,7 @@ export function AcceptanceRegisterDialog({
     pendingCount: number
     postPending: boolean
     onConfirmAcceptance: () => Promise<void>
+    onReportException?: (fact: AcceptanceEligibleFact) => void
     onOpenChange: (open: boolean) => void
     children?: ReactNode
 }) {
@@ -137,28 +136,17 @@ export function AcceptanceRegisterDialog({
     useEffect(() => () => clearTimeout(pulseTimerRef.current), [])
 
     const busy = postPending || submittingConfirm
-    const passCount = [...selection.selected.values()].filter(
-        (draft) => draft.result === "PASS",
-    ).length
-    const exceptionCount = selection.selected.size - passCount
     const skippedCount = Math.max(0, pendingCount - selection.selected.size)
     const confirmLines = useMemo(
         () => acceptanceConfirmLines(confirmSelected),
         [confirmSelected],
     )
     const confirmSkippedCount = Math.max(0, pendingCount - confirmLines.length)
-    const overallTone =
-        overallPreview === "PASS"
-            ? "success"
-            : overallPreview === "SHORT"
-              ? "warning"
-              : "destructive"
 
     const batchIssues = useMemo(
         () => collectBatchRegisterIssues(selection.selected),
         [selection.selected],
     )
-    /** 硬错误（格式/超限/超字节）立即提示；必填项待点击提交后再标红，避免刚切异常就报错。 */
     const visibleBatchIssues = useMemo(
         () =>
             hasAttemptedSubmit
@@ -166,9 +154,7 @@ export function AcceptanceRegisterDialog({
                 : batchIssues.filter(
                       (issue) =>
                           issue.id.startsWith("syntax-") ||
-                          issue.id.startsWith("qty-cap-") ||
-                          issue.id.startsWith("exc-cap-") ||
-                          issue.id.startsWith("reason-bytes-"),
+                          issue.id.startsWith("qty-cap-"),
                   ),
         [batchIssues, hasAttemptedSubmit],
     )
@@ -219,11 +205,7 @@ export function AcceptanceRegisterDialog({
             const targetId =
                 issue.field === "qty"
                     ? `sales-orders-acceptance-batch-${segment}-qty`
-                    : issue.field === "exc"
-                      ? `sales-orders-acceptance-batch-${segment}-exception-qty`
-                      : issue.field === "reason"
-                        ? `sales-orders-acceptance-batch-${segment}-reason`
-                        : `sales-orders-acceptance-batch-${segment}`
+                    : `sales-orders-acceptance-batch-${segment}`
             const element =
                 document.getElementById(targetId) ??
                 document.getElementById(
@@ -280,20 +262,13 @@ export function AcceptanceRegisterDialog({
 
     const editDescription =
         pendingCount <= 1
-            ? "核对批次结果并上传签收单凭证后即可提交。"
-            : `共 ${pendingCount.toLocaleString("zh-CN")} 批待验，默认全部通过；可按需调整数量、标记异常或暂不登记。`
+            ? "核对客户签收通过数量并上传签收单凭证后提交；若发生短少或拒收，请登记履约异常处理单。"
+            : `共 ${pendingCount.toLocaleString("zh-CN")} 批待验，默认全量登记验收；可按需调整本次通过数量或暂不登记。`
 
     const footerSummaryText =
-        exceptionCount === 0 && skippedCount === 0
-            ? `本次登记 ${selection.selected.size} 批 · 全部通过`
-            : [
-                  `本次登记 ${selection.selected.size} / ${pendingCount} 批`,
-                  passCount > 0 ? `通过 ${passCount}` : null,
-                  exceptionCount > 0 ? `异常 ${exceptionCount}` : null,
-                  skippedCount > 0 ? `暂不登记 ${skippedCount}` : null,
-              ]
-                  .filter(Boolean)
-                  .join(" · ")
+        skippedCount === 0
+            ? `本次登记 ${selection.selected.size} 批 · 全部验收通过`
+            : `本次登记 ${selection.selected.size} / ${pendingCount} 批 · 暂不登记 ${skippedCount}`
 
     return (
         <Dialog
@@ -341,10 +316,7 @@ export function AcceptanceRegisterDialog({
                                 aria-label="变更为"
                                 className="size-4 text-muted-foreground"
                             />
-                            <StatusBadge
-                                label={OVERALL_RESULT_LABEL[overallPreview]}
-                                tone={overallTone}
-                            />
+                            <StatusBadge label="验收通过" tone="success" />
                         </section>
                         <dl className="grid grid-cols-1 gap-x-6 gap-y-2.5 rounded-lg border border-border/80 bg-surface-sunken/60 px-4 py-3 text-xs sm:grid-cols-2 sm:items-center">
                             <div className="flex items-baseline gap-2">
@@ -452,6 +424,7 @@ export function AcceptanceRegisterDialog({
                                         pulsedFactId={pulsedFactId}
                                         locateRequest={locateRequest}
                                         onLocateDone={triggerPulse}
+                                        onReportException={onReportException}
                                         fillHeight
                                     />
                                     {postBlockerMessage ? (
@@ -477,8 +450,6 @@ export function AcceptanceRegisterDialog({
                                             totalCount: pendingCount,
                                             includedCount:
                                                 selection.selected.size,
-                                            passCount,
-                                            exceptionCount,
                                             skippedCount,
                                         }}
                                     />
@@ -523,6 +494,9 @@ export function AcceptanceRegisterDialog({
                                                     pulsedFactId ===
                                                     fact.fulfillmentLineId
                                                 }
+                                                onReportException={
+                                                    onReportException
+                                                }
                                             />
                                         ))}
                                     </section>
@@ -535,6 +509,7 @@ export function AcceptanceRegisterDialog({
                                         pulsedFactId={pulsedFactId}
                                         locateRequest={locateRequest}
                                         onLocateDone={triggerPulse}
+                                        onReportException={onReportException}
                                     />
                                 )}
 

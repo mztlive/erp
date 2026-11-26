@@ -216,8 +216,32 @@ impl AcceptanceFulfillmentAllocation {
         fulfillment_line_id: &str,
         applying_quantity: Quantity,
     ) -> Result<()> {
+        let zero = Quantity::try_from(Decimal::ZERO)?;
+        Self::ensure_apply_within_available_quantity(
+            successful_quantity,
+            zero,
+            existing,
+            fulfillment_line_id,
+            applying_quantity,
+        )
+    }
+
+    /// 校验追加应用分配不会超过履约事实扣除异常释放量后的可验收数量。
+    /// `exception_released_quantity` 为关联异常/退货处理单锁定的非作废申请数量之和。
+    pub fn ensure_apply_within_available_quantity(
+        successful_quantity: Quantity,
+        exception_released_quantity: Quantity,
+        existing: &[AcceptanceFulfillmentAllocation],
+        fulfillment_line_id: &str,
+        applying_quantity: Quantity,
+    ) -> Result<()> {
         let net = Self::net_quantity_for_fact(existing, fulfillment_line_id)?;
-        if net.to_decimal() + applying_quantity.to_decimal() > successful_quantity.to_decimal() {
+        let available =
+            (successful_quantity.to_decimal() - exception_released_quantity.to_decimal()).max(Decimal::ZERO);
+        if net.to_decimal() + applying_quantity.to_decimal() > available {
+            if exception_released_quantity.to_decimal() > Decimal::ZERO {
+                return Err(Error::from("履约事实的可验收数量不足（部分数量已登记异常/退货或已验收）"));
+            }
             return Err(Error::from("履约事实的净验收数量超过其净成功履约数量"));
         }
         Ok(())

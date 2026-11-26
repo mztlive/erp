@@ -1,5 +1,8 @@
-import { apiGet } from "@/lib/api"
-import type { BackendPurchaseReturnOrderPage } from "@/features/purchase-orders/api/purchase-return-order-wire-types"
+import { apiGet, apiPost } from "@/lib/api"
+import type {
+    BackendPurchaseReturnOrder,
+    BackendPurchaseReturnOrderPage,
+} from "@/features/purchase-orders/api/purchase-return-order-wire-types"
 import {
     purchaseReturnModeLabel,
     purchaseReturnOrderStatusLabel,
@@ -18,7 +21,7 @@ const PURCHASE_RETURN_ORDER_MAX_PAGE_SIZE = 100
  * @param dto 采购退货 HTTP 载荷。
  */
 export function projectPurchaseReturnOrder(
-    dto: BackendPurchaseReturnOrderPage["items"][number],
+    dto: BackendPurchaseReturnOrder,
 ): PurchaseReturnOrderRow {
     const row = stripPurchaseReturnApprovalField(dto)
     return {
@@ -34,11 +37,25 @@ export function projectPurchaseReturnOrder(
         version: row.version,
         createdAt: secsToIso(row.created_at),
         allowedActions: ["VIEW_DETAIL"],
+        lines: (row.lines ?? []).map((line) => ({
+            id: line.id,
+            purchaseOrderRevisionLineId: line.purchase_order_revision_line_id,
+            returnQuantity: line.return_quantity,
+            warehouseId: line.warehouse_id ?? undefined,
+        })),
     }
+}
+
+export type PurchaseReturnOrderListQuery = {
+    purchaseOrderId?: string
+    status?: string
+    purchaseReturnNo?: string
+    scopeVersion?: string
 }
 
 export type PurchaseReturnOrderListResult = {
     rows: PurchaseReturnOrderRow[]
+    total: number
     emptyReason?: string | null
     scopeVersion?: string
     policyVersion?: number
@@ -47,33 +64,85 @@ export type PurchaseReturnOrderListResult = {
 }
 
 /**
- * 按原采购单读取关联采购退货。PurchaseReturnOrder 为 NO_APPROVAL，
- * 列表投影不含审批绑定。
- *
- * @param purchaseOrderId 原采购单 ID。
- * @param scopeVersion 跨页必须回传的范围版本。
+ * 查询采购退货单列表（可按原采购单、状态或单号筛选）。
+ * PurchaseReturnOrder 为 NO_APPROVAL，列表投影不含审批绑定。
  */
 export async function fetchPurchaseReturnOrders(
-    purchaseOrderId: string,
-    scopeVersion?: string,
+    params: PurchaseReturnOrderListQuery,
 ): Promise<PurchaseReturnOrderListResult> {
+    const query: Record<string, string | number | undefined> = {
+        purchase_order_id: params.purchaseOrderId || undefined,
+        status: params.status || undefined,
+        purchase_return_no: params.purchaseReturnNo || undefined,
+        scope_version: params.scopeVersion,
+        page: 1,
+        page_size: PURCHASE_RETURN_ORDER_MAX_PAGE_SIZE,
+        sort_by: "created_at",
+        sort_dir: "desc",
+    }
     const page = await apiGet<BackendPurchaseReturnOrderPage>(
         "/admin/purchase-return-orders",
-        {
-            purchase_order_id: purchaseOrderId,
-            scope_version: scopeVersion,
-            page: 1,
-            page_size: PURCHASE_RETURN_ORDER_MAX_PAGE_SIZE,
-            sort_by: "created_at",
-            sort_dir: "desc",
-        },
+        query,
     )
     return {
         rows: (page.items ?? []).map(projectPurchaseReturnOrder),
+        total: page.total ?? (page.items ?? []).length,
         emptyReason: page.empty_reason,
         scopeVersion: page.scope_version,
         policyVersion: page.policy_version,
         organizationVersion: page.organization_version,
         scopeSummary: page.scope_summary,
     }
+}
+
+export type CreatePurchaseReturnOrderInput = {
+    purchaseOrderId: string
+    salesReturnCaseId?: string
+    returnMode: "company_warehouse_to_supplier" | "direct_to_supplier"
+    lines: Array<{
+        purchaseOrderRevisionLineId: string
+        returnQuantity: string
+        warehouseId?: string
+    }>
+}
+
+/** 创建采购退货单（公司仓退供应商模式创建后自动进入待执行出库）。 */
+export async function createPurchaseReturnOrder(
+    input: CreatePurchaseReturnOrderInput,
+): Promise<PurchaseReturnOrderRow> {
+    const dto = await apiPost<BackendPurchaseReturnOrder>(
+        "/admin/purchase-return-orders",
+        {
+            purchase_order_id: input.purchaseOrderId,
+            sales_return_case_id: input.salesReturnCaseId || undefined,
+            return_mode: input.returnMode,
+            lines: input.lines.map((line) => ({
+                purchase_order_revision_line_id:
+                    line.purchaseOrderRevisionLineId,
+                return_quantity: line.returnQuantity,
+                warehouse_id: line.warehouseId || undefined,
+            })),
+        },
+    )
+    return projectPurchaseReturnOrder(dto)
+}
+
+export type OutboundPurchaseReturnOrderInput = {
+    id: string
+    expectedVersion: number
+    note?: string
+}
+
+/** 仓储执行公司仓采购退货出库，扣减仓库可用库存并写入采购退货出库流水。 */
+export async function outboundPurchaseReturnOrder(
+    input: OutboundPurchaseReturnOrderInput,
+): Promise<PurchaseReturnOrderRow> {
+    const dto = await apiPost<BackendPurchaseReturnOrder>(
+        `/admin/purchase-return-orders/${encodeURIComponent(input.id)}/outbound`,
+        {
+            expected_version: input.expectedVersion,
+            note: input.note || undefined,
+        },
+    )
+    return projectPurchaseReturnOrder(dto)
 }

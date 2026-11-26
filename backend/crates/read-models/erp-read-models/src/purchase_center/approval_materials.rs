@@ -3,8 +3,8 @@
 use erp_core::ids::{PurchaseOrderId, PurchaseOrderSubmissionId, SalesOrderRevisionLineId};
 use erp_finance::dto::extra_cost::{SalesExtraCostListView, SalesExtraCostView};
 use erp_procurement::entity::purchase_order::{
-    FulfillmentResponsibility, PurchaseDeliveryAllocation, PurchaseLineType,
-    PurchaseOrderSubmissionLine, PurchaseType,
+    FulfillmentResponsibility, PurchaseDeliveryAllocation, PurchaseLineType, PurchaseOrderSubmissionLine,
+    PurchaseType,
 };
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_procurement::repository::prelude::*;
@@ -84,9 +84,7 @@ pub(crate) async fn purchase_fulfillment(
     let target_warehouse_name = if responsibility == FulfillmentResponsibility::Warehouse {
         match order.as_ref().and_then(|item| item.target_warehouse_id.as_ref()) {
             Some(warehouse_id) => {
-                if let Some(warehouse) =
-                    db.warehouses().find_by_id(warehouse_id.as_ref(), executor).await?
-                {
+                if let Some(warehouse) = db.warehouses().find_by_id(warehouse_id.as_ref(), executor).await? {
                     match warehouse.stable.current_revision_id {
                         Some(revision_id) => db
                             .warehouse_revisions()
@@ -98,7 +96,7 @@ pub(crate) async fn purchase_fulfillment(
                 } else {
                     None
                 }
-            }
+            },
             None => None,
         }
     } else {

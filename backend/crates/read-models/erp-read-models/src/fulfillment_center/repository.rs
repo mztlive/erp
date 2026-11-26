@@ -1,9 +1,17 @@
 //! 验收根流程使用的跨域履约进度事实读取，贯穿调用方 Executor。
 mod acceptance;
 pub(crate) use acceptance::{acceptance_identity, acceptance_list};
-use erp_core::ids::SalesOrderId;
-use erp_fulfillment::entity::fulfillment::{AcceptanceProgress, FulfillmentFactType, ServiceFulfillment};
+use std::collections::HashMap;
+use std::str::FromStr;
+
+use erp_core::ids::{SalesOrderId, SalesReturnCaseId};
+use erp_core::money::Quantity;
+pub use erp_fulfillment::entity::facts::AcceptanceFulfillmentProgress;
+pub use erp_fulfillment::entity::fulfillment::AcceptanceProgress;
+use erp_fulfillment::entity::fulfillment::{FulfillmentFactType, ServiceFulfillment};
 use erp_fulfillment::repository::FulfillmentExt;
+use erp_returns::repository::ReturnsExt;
+use erp_returns::repository::prelude::*;
 use erp_sales::entity::sales_order::BusinessType;
 use erp_sales::repository::SalesOrderExt;
 use erp_sales::repository::prelude::*;
@@ -11,6 +19,33 @@ use mongodb::Database;
 
 use super::acceptance_eligibility::{EligibilityGroupSources, build_line_eligibilities, so_line_ids};
 use crate::{Error, Result};
+
+/// 汇总某销售单下全部未作废异常/退货处理单按 `source_fulfillment_line_id` 释放的数量。
+pub async fn load_exception_released_by_fact(
+    db: &Database,
+    sales_order_id: &SalesOrderId,
+    executor: &mut dyn persistence_core::Executor,
+) -> Result<HashMap<String, Quantity>> {
+    let cases = db.sales_return_cases().find_active_by_sales_order(sales_order_id, executor).await?;
+    if cases.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let case_ids: Vec<SalesReturnCaseId> = cases.into_iter().map(|case| case.base.id.into()).collect();
+    let lines = db.sales_return_lines().find_lines_by_cases(&case_ids, executor).await?;
+    let zero = Quantity::from_str("0").expect("字面量 0 必然合法");
+    let mut totals: HashMap<String, Quantity> = HashMap::new();
+    for line in lines {
+        let Some(fact_id) =
+            line.source_fulfillment_line_id.as_deref().map(str::trim).filter(|id| !id.is_empty())
+        else {
+            continue;
+        };
+        let current = totals.get(fact_id).copied().unwrap_or(zero);
+        let next = Quantity::try_from(current.to_decimal() + line.requested_quantity.to_decimal())?;
+        totals.insert(fact_id.to_string(), next);
+    }
+    Ok(totals)
+}
 
 /// 读取客户验收时，验收过账/冲正后读取履约进度投影（§4.3.1：实物与服务「客户验收通过即履约完成」）。
 ///
@@ -103,6 +138,7 @@ pub async fn load_customer_acceptance_progress(
         )
         .await?;
 
+    let exception_released_by_fact = load_exception_released_by_fact(db, sales_order_id, session).await?;
     let lines = build_line_eligibilities(&EligibilityGroupSources {
         revision_lines: &revision_lines,
         goods_service_lines: &goods_service_lines,
@@ -113,6 +149,7 @@ pub async fn load_customer_acceptance_progress(
         delivery_allocations: &delivery_allocations,
         electronic_allocations: &electronic_allocations,
         service_allocations: &service_allocations,
+        exception_released_by_fact: &exception_released_by_fact,
     })?;
     let Some(progress) = AcceptanceProgress::derive(&lines) else {
         return Ok(None);

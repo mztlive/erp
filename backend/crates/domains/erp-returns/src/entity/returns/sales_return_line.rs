@@ -3,12 +3,19 @@
 //! 合同 §4.3 签署为 `NO_APPROVAL`：明细只保留验收数量与质量结果，不得新增
 //! 审批绑定字段、审批任务或审批状态机。
 
+use std::str::FromStr;
+
 use entity_core::BaseModel;
 use entity_macros::Entity;
-use erp_core::ids::{SalesOrderLineId, SalesReturnCaseId, SalesReturnLineId};
+use erp_core::ids::{SalesOrderLineId, SalesReturnCaseId, SalesReturnLineId, WarehouseId};
 use erp_core::money::Quantity;
 use erp_core::{Error, Result};
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
+
+fn zero_quantity() -> Quantity {
+    Quantity::from_str("0").expect("字面量 0 必然合法")
+}
 
 /// 退回验收结果（数据模型 §6.11：退回验收；未验收时为空）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,21 +45,36 @@ impl QualityResult {
     }
 }
 
-/// 销售退货明细创建数据。
+/// 销售退货/异常明细创建数据。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SalesReturnLineData {
     /// 退货/拒收处理单。
     pub sales_return_case_id: SalesReturnCaseId,
     /// 原销售明细。
     pub sales_order_line_id: SalesOrderLineId,
-    /// 申请退回数量。
+    /// 来源履约事实类型（`DELIVERY` / `ELECTRONIC_DELIVERY` / `SERVICE_FULFILLMENT`；可选）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_fulfillment_fact_type: Option<String>,
+    /// 来源履约事实行主键（发货行 / 电子交付 / 服务履约 ID；可选）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_fulfillment_line_id: Option<String>,
+    /// 来源发货单主键（物理发货事实时记录；可选）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_delivery_id: Option<String>,
+    /// 申请异常/退回/补发数量。
     pub requested_quantity: Quantity,
-    /// 实际退回数量（验收后填写）。
+    /// 实际退回数量（仓储验收后填写）。
     pub received_quantity: Option<Quantity>,
     /// 退回验收结果。
     pub quality_result: Option<QualityResult>,
     /// 可重新入库数量。
     pub restockable_quantity: Option<Quantity>,
+    /// 退入仓库（退公司仓验收后填写）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warehouse_id: Option<WarehouseId>,
+    /// 累计已补发/重做数量。
+    #[serde(default = "zero_quantity")]
+    pub reshipped_quantity: Quantity,
 }
 
 /// 销售退货明细更新数据（验收信息随处理进度补充）。
@@ -66,12 +88,7 @@ pub struct SalesReturnLineUpdate {
     pub restockable_quantity: Option<Quantity>,
 }
 
-/// 销售退货明细实体（行项，数据模型 §6.11）。
-///
-/// 累计有效退回数量不得超过已履约数量是跨明细约束，由 P3 验收/退货事务校验；
-/// 实体层保证申请数量为正、实际退回不超过申请数量、可重新入库数量不超过实际
-/// 退回数量，且验收不合格时不得重新入库（退仓后仅仓储确认可重新入库数量形成
-/// 库存增加，§6.11）。
+/// 销售退货/履约异常明细实体（行项，数据模型 §6.11）。
 #[derive(Debug, Serialize, Deserialize, Clone, Entity, PartialEq, Eq)]
 pub struct SalesReturnLine {
     #[serde(flatten)]
@@ -80,7 +97,16 @@ pub struct SalesReturnLine {
     pub sales_return_case_id: SalesReturnCaseId,
     /// 原销售明细。
     pub sales_order_line_id: SalesOrderLineId,
-    /// 申请退回数量。
+    /// 来源履约事实类型（`DELIVERY` / `ELECTRONIC_DELIVERY` / `SERVICE_FULFILLMENT`）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_fulfillment_fact_type: Option<String>,
+    /// 来源履约事实行主键。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_fulfillment_line_id: Option<String>,
+    /// 来源发货单主键。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_delivery_id: Option<String>,
+    /// 申请异常/退回/补发数量。
     pub requested_quantity: Quantity,
     /// 实际退回数量。
     pub received_quantity: Option<Quantity>,
@@ -88,19 +114,29 @@ pub struct SalesReturnLine {
     pub quality_result: Option<QualityResult>,
     /// 可重新入库数量。
     pub restockable_quantity: Option<Quantity>,
+    /// 退入仓库。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warehouse_id: Option<WarehouseId>,
+    /// 累计已补发/重做数量。
+    #[serde(default = "zero_quantity")]
+    pub reshipped_quantity: Quantity,
 }
 
 impl SalesReturnLine {
-    /// 创建销售退货明细。
-    /// 完成申请数量正数校验与「验收信息」一致性校验：实际退回数量不得超过申请数量；可重新入库数量不得超过实际退回数量且必须验收合格。
-    /// 返回新建的明细实体。
-    /// `id` 为实体主键（`erp_core::ids::SalesReturnLineId`）。
-    /// 当申请数量非正或验收信息不一致时返回错误。
+    /// 创建销售退货/异常明细。
     pub fn new(id: SalesReturnLineId, data: SalesReturnLineData) -> Result<Self> {
         if data.requested_quantity.to_decimal().is_sign_negative()
             || data.requested_quantity.to_decimal().is_zero()
         {
             return Err(Error::from("申请退回数量必须为正数"));
+        }
+        if data.reshipped_quantity.to_decimal().is_sign_negative()
+            || data.reshipped_quantity > data.requested_quantity
+        {
+            return Err(Error::from("已补发数量不得为负或超过申请数量"));
+        }
+        if data.source_fulfillment_fact_type.is_some() != data.source_fulfillment_line_id.is_some() {
+            return Err(Error::from("来源履约事实类型与明细标识必须同时提供"));
         }
         validate_receiving(
             data.received_quantity,
@@ -113,16 +149,74 @@ impl SalesReturnLine {
             base: BaseModel::new(id.to_string()),
             sales_return_case_id: data.sales_return_case_id,
             sales_order_line_id: data.sales_order_line_id,
+            source_fulfillment_fact_type: data.source_fulfillment_fact_type,
+            source_fulfillment_line_id: data.source_fulfillment_line_id,
+            source_delivery_id: data.source_delivery_id,
             requested_quantity: data.requested_quantity,
             received_quantity: data.received_quantity,
             quality_result: data.quality_result,
             restockable_quantity: data.restockable_quantity,
+            warehouse_id: data.warehouse_id,
+            reshipped_quantity: data.reshipped_quantity,
         })
+    }
+
+    /// 剩余可补发/重做数量。
+    pub fn remaining_reship_quantity(&self) -> Quantity {
+        let remaining =
+            (self.requested_quantity.to_decimal() - self.reshipped_quantity.to_decimal()).max(Decimal::ZERO);
+        Quantity::try_from(remaining).unwrap_or_else(|_| zero_quantity())
+    }
+
+    /// 登记一次补发/重做数量，累加后不得超过申请数量。
+    pub fn record_reship(&mut self, quantity: Quantity) -> Result<()> {
+        if quantity.to_decimal() <= Decimal::ZERO {
+            return Err(Error::from("补发数量必须大于 0"));
+        }
+        let next = self
+            .reshipped_quantity
+            .to_decimal()
+            .checked_add(quantity.to_decimal())
+            .ok_or_else(|| Error::from("补发数量累计溢出"))?;
+        if next > self.requested_quantity.to_decimal() {
+            return Err(Error::from("累计补发数量不能超过异常申请数量"));
+        }
+        self.reshipped_quantity = Quantity::try_from(next)?;
+        Ok(())
+    }
+
+    /// 登记仓储退货入仓验收结果；每条明细仅允许验收一次。
+    pub fn record_warehouse_inspection(
+        &mut self,
+        warehouse_id: WarehouseId,
+        received_quantity: Quantity,
+        quality_result: QualityResult,
+        restockable_quantity: Quantity,
+    ) -> Result<()> {
+        if self.received_quantity.is_some() {
+            return Err(Error::from("该退货明细已完成仓储验收，请勿重复验收"));
+        }
+        if restockable_quantity.to_decimal().is_sign_negative() {
+            return Err(Error::from("可重新入库数量不得为负"));
+        }
+        if quality_result == QualityResult::Unqualified && restockable_quantity.to_decimal() > Decimal::ZERO {
+            return Err(Error::from("仅验收合格的商品可以重新入库"));
+        }
+        validate_receiving(
+            Some(received_quantity),
+            Some(quality_result),
+            Some(restockable_quantity),
+            self.requested_quantity,
+        )?;
+        self.warehouse_id = Some(warehouse_id);
+        self.received_quantity = Some(received_quantity);
+        self.quality_result = Some(quality_result);
+        self.restockable_quantity = Some(restockable_quantity);
+        Ok(())
     }
 
     /// 更新退货明细的验收信息。
     /// 复用 `new` 的验收一致性校验；申请数量与原销售明细是固定字段。
-    /// 当验收信息不一致时返回错误。
     pub fn update(&mut self, update: SalesReturnLineUpdate) -> Result<()> {
         let received = update.received_quantity.or(self.received_quantity);
         let quality = update.quality_result.or(self.quality_result);
@@ -136,9 +230,18 @@ impl SalesReturnLine {
     }
 
     /// 判断验收是否合格。
-    /// 验收结果为合格时返回 `true`。
     pub fn is_qualified(&self) -> bool {
         self.quality_result == Some(QualityResult::Qualified)
+    }
+
+    /// 判断本行是否已经完成仓储退货验收。
+    pub fn is_warehouse_inspected(&self) -> bool {
+        self.received_quantity.is_some()
+    }
+
+    /// 判断本行是否已经全额完成补发/重做。
+    pub fn is_fully_reshipped(&self) -> bool {
+        self.reshipped_quantity >= self.requested_quantity
     }
 }
 
@@ -164,10 +267,13 @@ fn validate_receiving(
     }
 
     if let (Some(restockable), Some(received)) = (restockable, received) {
+        if restockable.to_decimal().is_sign_negative() {
+            return Err(Error::from("可重新入库数量不得为负"));
+        }
         if restockable > received {
             return Err(Error::from("可重新入库数量不得超过实际退回数量"));
         }
-        if quality != Some(QualityResult::Qualified) {
+        if restockable.to_decimal() > Decimal::ZERO && quality != Some(QualityResult::Qualified) {
             return Err(Error::from("仅验收合格的商品可以重新入库"));
         }
     }
@@ -188,10 +294,15 @@ mod tests {
         SalesReturnLineData {
             sales_return_case_id: SalesReturnCaseId::new("src-1"),
             sales_order_line_id: SalesOrderLineId::new("so-1-l1"),
+            source_fulfillment_fact_type: None,
+            source_fulfillment_line_id: None,
+            source_delivery_id: None,
             requested_quantity: qty("10.000000"),
             received_quantity: None,
             quality_result: None,
             restockable_quantity: None,
+            warehouse_id: None,
+            reshipped_quantity: zero_quantity(),
         }
     }
 

@@ -5520,6 +5520,46 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
             {
                 module: "admin",
                 method: "POST",
+                path: "/admin/sales-return-cases/{id}/reship",
+                description: "执行履约异常补发或重做",
+                permission: {
+                    resource: "sales_return_case",
+                    action: "reship",
+                },
+            },
+            {
+                module: "admin",
+                method: "POST",
+                path: "/admin/sales-return-cases/{id}/warehouse-inspect",
+                description: "执行销售退货入仓验收",
+                permission: {
+                    resource: "sales_return_case",
+                    action: "inspect",
+                },
+            },
+            {
+                module: "admin",
+                method: "POST",
+                path: "/admin/sales-return-cases/{id}/complete",
+                description: "确认销售退货或异常处理完成",
+                permission: {
+                    resource: "sales_return_case",
+                    action: "complete",
+                },
+            },
+            {
+                module: "admin",
+                method: "POST",
+                path: "/admin/sales-return-cases/{id}/void",
+                description: "作废销售退货或异常处理单",
+                permission: {
+                    resource: "sales_return_case",
+                    action: "void",
+                },
+            },
+            {
+                module: "admin",
+                method: "POST",
                 path: "/admin/purchase-orders/{id}/return-finance/sync",
                 description: "建立采购退货单",
                 permission: {
@@ -5565,6 +5605,16 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
                 permission: {
                     resource: "purchase_return_order",
                     action: "detail",
+                },
+            },
+            {
+                module: "admin",
+                method: "POST",
+                path: "/admin/purchase-return-orders/{id}/outbound",
+                description: "执行采购退货出库",
+                permission: {
+                    resource: "purchase_return_order",
+                    action: "outbound",
                 },
             },
             {

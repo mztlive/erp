@@ -4,10 +4,11 @@
 //! 或审批状态机。
 //!
 //! 状态机按 §7.5：草稿 → 已过账 → 已冲正（`POSTED` 后不可编辑，误录时新增
-//! 反向验收及反向分配，不覆盖原行）。非卡券明细只有累计净有效验收通过数量
-//! 达到当前有效履约数量时才算履约完成；短少、拒收和服务不通过只记录结果，
-//! 不直接改库存、应收或采购。Service 负责加载履约事实与分配，本实体负责草稿/
-//! 过账/冲正资格、表头行归属及分配数量守恒。
+//! 反向验收及反向分配，不覆盖原行）。客户验收单只记录正向签收通过事实：
+//! 每行通过数量必须大于 0 且必须携带守恒的履约分配；短少、拒收与服务不通过
+//! 统一通过独立履约异常/销售退货处理单处理。非卡券明细累计净有效验收通过数量
+//! 达到当前有效履约数量时算履约完成。Service 负责加载履约事实与分配，本实体负责
+//! 草稿/过账/冲正资格、表头行归属及分配数量守恒。
 
 use entity_core::BaseModel;
 use entity_macros::Entity;
@@ -75,42 +76,6 @@ impl DocumentState for CustomerAcceptanceState {
     }
 }
 
-/// 验收结果（数据模型 §6.7：通过、短少、拒收、服务不通过）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum AcceptanceResult {
-    /// 通过。
-    Passed,
-    /// 短少。
-    Shortage,
-    /// 拒收。
-    Rejected,
-    /// 服务不通过。
-    ServiceFailed,
-}
-
-impl AcceptanceResult {
-    /// 返回客户验收结果的中文名称，供业务界面展示，不作为持久化代码。
-    pub fn label(&self) -> &'static str {
-        match self {
-            Self::Passed => "通过",
-            Self::Shortage => "短少",
-            Self::Rejected => "拒收",
-            Self::ServiceFailed => "服务不通过",
-        }
-    }
-
-    /// 返回客户验收结果的稳定代码，供持久化与查询匹配使用。
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            Self::Passed => "PASSED",
-            Self::Shortage => "SHORTAGE",
-            Self::Rejected => "REJECTED",
-            Self::ServiceFailed => "SERVICE_FAILED",
-        }
-    }
-}
-
 /// 客户验收单创建数据。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct CustomerAcceptanceData {
@@ -120,8 +85,6 @@ pub struct CustomerAcceptanceData {
     pub sales_order_id: SalesOrderId,
     /// 验收时间。
     pub accepted_at: Instant,
-    /// 验收结果。
-    pub result: AcceptanceResult,
     /// 签收单凭证；历史记录可为空，新签收过账时必填。
     #[serde(default)]
     pub evidence_attachment_id: Option<FileAssetId>,
@@ -132,8 +95,6 @@ pub struct CustomerAcceptanceData {
 pub struct CustomerAcceptanceUpdate {
     /// 验收时间；`None` 表示不修改。
     pub accepted_at: Option<Instant>,
-    /// 验收结果；`None` 表示不修改。
-    pub result: Option<AcceptanceResult>,
     /// 签收单凭证；`None` 表示不修改。
     pub evidence_attachment_id: Option<FileAssetId>,
 }
@@ -152,8 +113,6 @@ pub struct CustomerAcceptance {
     pub sales_order_id: SalesOrderId,
     /// 验收时间。
     pub accepted_at: Instant,
-    /// 验收结果。
-    pub result: AcceptanceResult,
     /// 签收单凭证；历史记录可为空，新签收过账时必填。
     #[serde(default)]
     pub evidence_attachment_id: Option<FileAssetId>,
@@ -181,7 +140,6 @@ impl CustomerAcceptance {
             acceptance_no,
             sales_order_id: data.sales_order_id,
             accepted_at: data.accepted_at,
-            result: data.result,
             evidence_attachment_id: data.evidence_attachment_id,
             status: CustomerAcceptanceState::Draft,
             reversal_of_acceptance_id: None,
@@ -201,9 +159,6 @@ impl CustomerAcceptance {
         }
         if let Some(accepted_at) = update.accepted_at {
             self.accepted_at = accepted_at;
-        }
-        if let Some(result) = update.result {
-            self.result = result;
         }
         Ok(())
     }
@@ -337,12 +292,8 @@ pub struct CustomerAcceptanceLineData {
     pub line_no: u32,
     /// 验收明细。
     pub sales_order_line_id: SalesOrderLineId,
-    /// 通过数量。
+    /// 通过数量（必须大于 0）。
     pub accepted_quantity: Quantity,
-    /// 短少数量。
-    pub short_quantity: Quantity,
-    /// 拒收数量。
-    pub rejected_quantity: Quantity,
     /// 依据说明。
     pub reason: Option<String>,
     /// 业务凭证。
@@ -351,9 +302,8 @@ pub struct CustomerAcceptanceLineData {
 
 /// 客户验收行实体（数据模型 §6.7 行）。
 ///
-/// 三个结果数量均不得为负；短少、拒收和服务不通过只记录结果，不直接改库存、
-/// 应收或采购。Service 加载分配后，由本实体校验分配合计等于通过数量，并校验
-/// 履约事实销售明细与验收行一致。
+/// 客户验收只记录正向签收通过数量（必须大于 0）；Service 加载分配后，由本实体
+/// 校验分配合计等于通过数量，并校验履约事实销售明细与验收行一致。
 #[derive(Debug, Serialize, Deserialize, Clone, Entity, PartialEq, Eq)]
 pub struct CustomerAcceptanceLine {
     #[serde(flatten)]
@@ -364,12 +314,8 @@ pub struct CustomerAcceptanceLine {
     pub line_no: u32,
     /// 验收明细。
     pub sales_order_line_id: SalesOrderLineId,
-    /// 通过数量。
+    /// 通过数量（正数）。
     pub accepted_quantity: Quantity,
-    /// 短少数量。
-    pub short_quantity: Quantity,
-    /// 拒收数量。
-    pub rejected_quantity: Quantity,
     /// 依据说明。
     pub reason: Option<String>,
     /// 业务凭证。
@@ -378,26 +324,17 @@ pub struct CustomerAcceptanceLine {
 
 impl CustomerAcceptanceLine {
     /// 创建客户验收行。
-    /// 完成行号、依据说明规范化与数量非负校验。行级约束 `(customer_acceptance_id, line_no)` 唯一由唯一索引保证；验收单已过账后行不可再变更由 P3 按表头状态把关（§6.7）。
+    /// 完成行号、依据说明规范化与通过数量正数校验。行级约束 `(customer_acceptance_id, line_no)` 唯一由唯一索引保证；验收单已过账后行不可再变更由 P3 按表头状态把关（§6.7）。
     /// 返回新建的验收行实体。
     /// `id` 为实体主键（`erp_core::ids::CustomerAcceptanceLineId`）。
-    /// 行号小于 1、结果数量为负或依据说明超长时返回错误。
+    /// 行号小于 1、通过数量非正或依据说明超长时返回错误。
     pub fn new(id: CustomerAcceptanceLineId, data: CustomerAcceptanceLineData) -> Result<Self> {
         let reason = normalize_optional_text(data.reason, "依据说明", REASON_MAX_LEN)?;
         if data.line_no < 1 {
             return Err(Error::from("行号必须从 1 开始"));
         }
-        if data.accepted_quantity.to_decimal() < rust_decimal::Decimal::ZERO
-            || data.short_quantity.to_decimal() < rust_decimal::Decimal::ZERO
-            || data.rejected_quantity.to_decimal() < rust_decimal::Decimal::ZERO
-        {
-            return Err(Error::from("验收行结果数量不得为负"));
-        }
-        if data.accepted_quantity.to_decimal() == rust_decimal::Decimal::ZERO
-            && data.short_quantity.to_decimal() == rust_decimal::Decimal::ZERO
-            && data.rejected_quantity.to_decimal() == rust_decimal::Decimal::ZERO
-        {
-            return Err(Error::from("验收行通过、短少和拒收数量不能同时为 0"));
+        if data.accepted_quantity.to_decimal() <= rust_decimal::Decimal::ZERO {
+            return Err(Error::from("验收通过数量必须大于 0"));
         }
 
         Ok(Self {
@@ -406,30 +343,9 @@ impl CustomerAcceptanceLine {
             line_no: data.line_no,
             sales_order_line_id: data.sales_order_line_id,
             accepted_quantity: data.accepted_quantity,
-            short_quantity: data.short_quantity,
-            rejected_quantity: data.rejected_quantity,
             reason,
             evidence_attachment_id: data.evidence_attachment_id,
         })
-    }
-
-    /// 是否存在正数通过数量；有通过数量时必须携带履约分配。
-    pub fn has_positive_accepted(&self) -> bool {
-        self.accepted_quantity.to_decimal() > rust_decimal::Decimal::ZERO
-    }
-
-    /// 是否存在短少或拒收异常数量。
-    pub fn has_exception(&self) -> bool {
-        self.short_quantity.to_decimal() > rust_decimal::Decimal::ZERO
-            || self.rejected_quantity.to_decimal() > rust_decimal::Decimal::ZERO
-    }
-
-    /// 校验验收行至少存在一项正数结果数量（通过、短少或拒收）。
-    pub fn ensure_has_outcome(&self) -> Result<()> {
-        if !self.has_positive_accepted() && !self.has_exception() {
-            return Err(Error::from("验收行通过、短少和拒收数量不能同时为 0"));
-        }
-        Ok(())
     }
 
     /// 校验履约分配合计等于本行通过数量。
@@ -451,28 +367,27 @@ impl CustomerAcceptanceLine {
         }
         Ok(())
     }
-    /// 校验过账分配与草稿验收行一一对应：有通过数量的行必须携带分配，纯异常行（0 通过）不得携带分配（§8.2 第 5 条「锁定验收行」）。
+
+    /// 校验过账分配与草稿验收行一一对应：每行必须携带至少一条履约分配（§8.2 第 5 条「锁定验收行」）。
     /// 纯规则：只比较销售明细归属与每行分配条数，不触 I/O；DTO 形态由 Service 投影为 `(销售明细, 分配条数)` 对后传入，本方法不依赖 DTO 类型。
     /// 一致返回 `Ok(())`。
     /// `lines` 为草稿验收行；`inputs` 为（销售明细，分配条数）对。
-    /// 行数不一致、某行缺失、有通过数量的行分配为空，或纯异常行错误携带分配时返回错误。
+    /// 行数不一致、某行缺失或任一行分配为空时返回错误。
     pub fn ensure_post_inputs_match(lines: &[Self], inputs: &[(SalesOrderLineId, usize)]) -> Result<()> {
         if lines.len() != inputs.len() {
             return Err(Error::from("过账分配与验收行数量不一致"));
         }
         for line in lines {
-            line.ensure_has_outcome()?;
+            if line.accepted_quantity.to_decimal() <= rust_decimal::Decimal::ZERO {
+                return Err(Error::from("验收通过数量必须大于 0"));
+            }
             let count = inputs
                 .iter()
                 .find(|(sales_order_line_id, _)| *sales_order_line_id == line.sales_order_line_id)
                 .map(|(_, count)| *count)
                 .ok_or_else(|| Error::from("过账分配缺少验收行"))?;
-            if line.has_positive_accepted() {
-                if count == 0 {
-                    return Err(Error::from("验收行缺少履约分配"));
-                }
-            } else if count > 0 {
-                return Err(Error::from("无通过数量的异常验收行不能包含履约分配"));
+            if count == 0 {
+                return Err(Error::from("验收行缺少履约分配"));
             }
         }
         Ok(())
@@ -492,7 +407,6 @@ pub(crate) mod tests {
             acceptance_no: " CA-2026-001 ".to_string(),
             sales_order_id: SalesOrderId::new("so-1"),
             accepted_at: Instant::from_unix_secs(1_700_000_000),
-            result: AcceptanceResult::Passed,
             evidence_attachment_id: None,
         }
     }
@@ -529,7 +443,6 @@ pub(crate) mod tests {
                 .update(CustomerAcceptanceUpdate {
                     accepted_at: Some(Instant::now()),
                     evidence_attachment_id: Some(FileAssetId::new("  ")),
-                    ..Default::default()
                 })
                 .is_err()
         );
@@ -542,9 +455,7 @@ pub(crate) mod tests {
             line_no: 1,
             sales_order_line_id: SalesOrderLineId::new("so-line-1"),
             accepted_quantity: Quantity::from_str("9").unwrap(),
-            short_quantity: Quantity::from_str("1").unwrap(),
-            rejected_quantity: Quantity::from_str("0").unwrap(),
-            reason: Some(" 部分短少 ".to_string()),
+            reason: Some(" 首批签收 ".to_string()),
             evidence_attachment_id: None,
         }
     }
@@ -587,12 +498,12 @@ pub(crate) mod tests {
         assert!(
             acceptance
                 .update(CustomerAcceptanceUpdate {
-                    result: Some(AcceptanceResult::Shortage),
+                    accepted_at: Some(Instant::from_unix_secs(1_700_000_100)),
                     ..Default::default()
                 })
                 .is_ok()
         );
-        assert_eq!(acceptance.result, AcceptanceResult::Shortage);
+        assert_eq!(acceptance.accepted_at, Instant::from_unix_secs(1_700_000_100));
 
         acceptance.mark_posted().unwrap();
         // from == to 幂等迁移恒合法（state.rs 契约）；POSTED 不可编辑由 update 把关。
@@ -622,7 +533,7 @@ pub(crate) mod tests {
     #[test]
     fn line_new_succeeds() {
         let line = CustomerAcceptanceLine::new(CustomerAcceptanceLineId::new("cl-1"), line_data()).unwrap();
-        assert_eq!(line.reason.as_deref(), Some("部分短少"));
+        assert_eq!(line.reason.as_deref(), Some("首批签收"));
         assert_eq!(line.accepted_quantity, Quantity::from_str("9").unwrap());
     }
 
@@ -666,16 +577,14 @@ pub(crate) mod tests {
 
     #[test]
     fn line_rejects_quantity_violations() {
-        let negative =
-            CustomerAcceptanceLineData { short_quantity: Quantity::from_str("-1").unwrap(), ..line_data() };
-        assert!(CustomerAcceptanceLine::new(CustomerAcceptanceLineId::new("cl-2"), negative).is_err());
-
-        let zero_line = CustomerAcceptanceLineData {
-            accepted_quantity: Quantity::from_str("0").unwrap(),
-            short_quantity: Quantity::from_str("0").unwrap(),
-            rejected_quantity: Quantity::from_str("0").unwrap(),
+        let negative = CustomerAcceptanceLineData {
+            accepted_quantity: Quantity::from_str("-1").unwrap(),
             ..line_data()
         };
+        assert!(CustomerAcceptanceLine::new(CustomerAcceptanceLineId::new("cl-2"), negative).is_err());
+
+        let zero_line =
+            CustomerAcceptanceLineData { accepted_quantity: Quantity::from_str("0").unwrap(), ..line_data() };
         assert!(CustomerAcceptanceLine::new(CustomerAcceptanceLineId::new("cl-zero"), zero_line).is_err());
 
         let zero_line_no = CustomerAcceptanceLineData { line_no: 0, ..line_data() };
@@ -685,7 +594,7 @@ pub(crate) mod tests {
         assert!(CustomerAcceptanceLine::new(CustomerAcceptanceLineId::new("cl-4"), overlong_reason).is_err());
     }
 
-    // 验证过账行匹配纯规则：有通过数量须有分配；0 通过的纯短少/拒收行允许空分配且禁止非空分配。
+    // 验证过账行匹配纯规则：每条验收行必须携带至少一条履约分配。
     #[test]
     fn post_inputs_match_covers_count_missing_and_empty() {
         use std::str::FromStr;
@@ -695,7 +604,7 @@ pub(crate) mod tests {
 
         use crate::entity::fulfillment::{CustomerAcceptanceLine, CustomerAcceptanceLineData};
 
-        fn line(id: &str, sales_line: &str, accepted: &str, short: &str) -> CustomerAcceptanceLine {
+        fn line(id: &str, sales_line: &str, accepted: &str) -> CustomerAcceptanceLine {
             CustomerAcceptanceLine::new(
                 CustomerAcceptanceLineId::new(id),
                 CustomerAcceptanceLineData {
@@ -703,8 +612,6 @@ pub(crate) mod tests {
                     line_no: 1,
                     sales_order_line_id: SalesOrderLineId::new(sales_line),
                     accepted_quantity: Quantity::from_str(accepted).unwrap(),
-                    short_quantity: Quantity::from_str(short).unwrap(),
-                    rejected_quantity: Quantity::from_str("0").unwrap(),
                     reason: None,
                     evidence_attachment_id: None,
                 },
@@ -712,7 +619,7 @@ pub(crate) mod tests {
             .unwrap()
         }
 
-        let lines = vec![line("l-1", "so-1", "2", "0")];
+        let lines = vec![line("l-1", "so-1", "2")];
         assert!(
             CustomerAcceptanceLine::ensure_post_inputs_match(&lines, &[(SalesOrderLineId::new("so-1"), 1)])
                 .is_ok()
@@ -726,22 +633,5 @@ pub(crate) mod tests {
             CustomerAcceptanceLine::ensure_post_inputs_match(&lines, &[(SalesOrderLineId::new("so-1"), 0)])
                 .is_err()
         );
-
-        let full_short = vec![line("l-2", "so-2", "0", "1")];
-        assert!(
-            CustomerAcceptanceLine::ensure_post_inputs_match(
-                &full_short,
-                &[(SalesOrderLineId::new("so-2"), 0)],
-            )
-            .is_ok()
-        );
-        assert!(
-            CustomerAcceptanceLine::ensure_post_inputs_match(
-                &full_short,
-                &[(SalesOrderLineId::new("so-2"), 1)],
-            )
-            .is_err()
-        );
-        assert!(full_short[0].ensure_allocation_conserved(std::iter::empty()).is_ok());
     }
 }

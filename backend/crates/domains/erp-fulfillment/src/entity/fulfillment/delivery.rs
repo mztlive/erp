@@ -20,7 +20,7 @@ use erp_core::common::state::{DocumentState, ensure_transition};
 use erp_core::common::time::Instant;
 use erp_core::ids::{
     DeliveryId, DeliveryLineId, PurchaseLineSalesAllocationId, PurchaseOrderId, SalesOrderId,
-    SalesOrderLineId, StockReservationId, WarehouseId,
+    SalesOrderLineId, SalesReturnCaseId, SalesReturnLineId, StockReservationId, WarehouseId,
 };
 use erp_core::money::Quantity;
 use erp_core::validation::{normalize_optional_text, normalize_required_text};
@@ -194,6 +194,9 @@ pub struct Delivery {
     pub address_snapshot_encrypted: Option<String>,
     /// 履约地址带密钥 HMAC 查询指纹。
     pub address_snapshot_fingerprint: Option<String>,
+    /// 补发来源销售异常/退货处理单；普通发货为空。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reship_return_case_id: Option<SalesReturnCaseId>,
 }
 
 impl fmt::Debug for Delivery {
@@ -232,6 +235,7 @@ impl PartialEq for Delivery {
             && self.shipped_at == other.shipped_at
             && self.address_snapshot_encrypted == other.address_snapshot_encrypted
             && self.address_snapshot_fingerprint == other.address_snapshot_fingerprint
+            && self.reship_return_case_id == other.reship_return_case_id
     }
 }
 
@@ -290,7 +294,24 @@ impl Delivery {
             shipped_at: None,
             address_snapshot_encrypted,
             address_snapshot_fingerprint,
+            reship_return_case_id: None,
         })
+    }
+
+    /// 创建关联销售异常/退货处理单的补发发货单（初始草稿）。
+    pub fn new_reship(
+        id: DeliveryId,
+        data: DeliveryData,
+        reship_return_case_id: SalesReturnCaseId,
+    ) -> Result<Self> {
+        let mut delivery = Self::new(id, data)?;
+        delivery.reship_return_case_id = Some(reship_return_case_id);
+        Ok(delivery)
+    }
+
+    /// 判断本发货单是否为售后补发单。
+    pub fn is_reship(&self) -> bool {
+        self.reship_return_case_id.is_some()
     }
 
     /// 返回单据注册与无审批绑定重验使用的组织上下文。
@@ -469,15 +490,13 @@ pub struct DeliveryLine {
     pub stock_reservation_id: Option<StockReservationId>,
     /// 供应商直发的采购到销售分配。
     pub purchase_line_sales_allocation_id: Option<PurchaseLineSalesAllocationId>,
+    /// 补发来源异常明细行；普通发货为空。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reship_return_line_id: Option<SalesReturnLineId>,
 }
 
 impl DeliveryLine {
     /// 创建发货行。
-    /// 完成行号与数量校验，并按发货类型校验行级归属（仓发/直发与表头一致，见 [`DeliveryLineData`]）。行不可独立于表头状态变更，已发货事实不因销售或采购变更被删除（§6.7），
-    /// 行变更由 P3 按表头状态把关。
-    /// 返回新建的发货行实体。
-    /// `id` 为实体主键（`erp_core::ids::DeliveryLineId`）；`delivery_type` 为所属发货单的发货类型（决定行级归属校验）。
-    /// 行号小于 1、发货数量非正，或行级归属与发货类型不一致时返回错误。
     pub fn new(id: DeliveryLineId, data: DeliveryLineData, delivery_type: DeliveryType) -> Result<Self> {
         if data.line_no < 1 {
             return Err(Error::from("行号必须从 1 开始"));
@@ -513,6 +532,45 @@ impl DeliveryLine {
             quantity: data.quantity,
             stock_reservation_id: data.stock_reservation_id,
             purchase_line_sales_allocation_id: data.purchase_line_sales_allocation_id,
+            reship_return_line_id: None,
+        })
+    }
+
+    /// 创建补发发货行：仓发补发直接扣减目标仓可用库存，不要求预置原销售预占。
+    pub fn new_reship(
+        id: DeliveryLineId,
+        data: DeliveryLineData,
+        delivery_type: DeliveryType,
+        reship_return_line_id: SalesReturnLineId,
+    ) -> Result<Self> {
+        if data.line_no < 1 {
+            return Err(Error::from("行号必须从 1 开始"));
+        }
+        if data.quantity.to_decimal() <= rust_decimal::Decimal::ZERO {
+            return Err(Error::from("发货数量必须为正数"));
+        }
+        match delivery_type {
+            DeliveryType::WarehouseShip => {
+                if data.purchase_line_sales_allocation_id.is_some() {
+                    return Err(Error::from("仓发补发行不得携带采购到销售分配"));
+                }
+            },
+            DeliveryType::SupplierDirect => {
+                if data.stock_reservation_id.is_some() {
+                    return Err(Error::from("供应商直发补发行不得携带库存预占"));
+                }
+            },
+        }
+
+        Ok(Self {
+            base: BaseModel::new(id.to_string()),
+            delivery_id: data.delivery_id,
+            line_no: data.line_no,
+            sales_order_line_id: data.sales_order_line_id,
+            quantity: data.quantity,
+            stock_reservation_id: data.stock_reservation_id,
+            purchase_line_sales_allocation_id: data.purchase_line_sales_allocation_id,
+            reship_return_line_id: Some(reship_return_line_id),
         })
     }
 }

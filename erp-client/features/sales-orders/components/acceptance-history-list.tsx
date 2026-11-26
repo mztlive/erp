@@ -10,7 +10,6 @@ import {
     DownloadIcon,
     type LucideIcon,
     RotateCcwIcon,
-    TriangleAlertIcon,
     UserRoundIcon,
 } from "lucide-react"
 
@@ -39,11 +38,7 @@ import {
     qtyWithUnit,
     visibleAcceptanceNo,
 } from "@/features/sales-orders/lib/acceptance-model"
-import {
-    FACT_ONLY_NOTICE,
-    OVERALL_RESULT_LABEL,
-    type AcceptanceHistoryItem,
-} from "@/features/sales-orders/lib/acceptance-types"
+import type { AcceptanceHistoryItem } from "@/features/sales-orders/lib/acceptance-types"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { cn } from "@/lib/utils"
 
@@ -152,11 +147,6 @@ function HistoryEntry({
     const acceptanceNo = visibleAcceptanceNo(item.acceptanceNo)
     const relatedOriginalNo = visibleAcceptanceNo(relatedOriginal?.acceptanceNo)
     const relatedReversalNo = visibleAcceptanceNo(relatedReversal?.acceptanceNo)
-    const showFactNotice =
-        (item.overallResult === "SHORT" ||
-            item.overallResult === "REJECT" ||
-            item.overallResult === "SERVICE_FAIL") &&
-        !item.reversalOfAcceptanceId
     const canReverseThis =
         item.status === "POSTED" && !item.reversalOfAcceptanceId && canReverse
     const showReversedBy =
@@ -172,7 +162,9 @@ function HistoryEntry({
             </TimelineMarker>
             <TimelineHeader className="items-center justify-between">
                 <TimelineTitle className="flex min-w-0 flex-wrap items-center gap-2">
-                    <span>{OVERALL_RESULT_LABEL[item.overallResult]}</span>
+                    <span>
+                        {item.reversalOfAcceptanceId ? "验收冲正" : "验收通过"}
+                    </span>
                     {acceptanceNo ? (
                         <span className="num font-mono font-normal text-muted-foreground">
                             {acceptanceNo}
@@ -239,12 +231,6 @@ function HistoryEntry({
                     </ul>
                 ) : null}
 
-                {showFactNotice ? (
-                    <p className="text-xs text-warning-soft-foreground">
-                        {FACT_ONLY_NOTICE}
-                    </p>
-                ) : null}
-
                 {hasActions ? (
                     <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                         {item.evidenceAttachmentId ? (
@@ -299,8 +285,6 @@ function HistoryLineRow({
     line: AcceptanceHistoryItem["lines"][number]
 }) {
     const hasPass = isPositiveQty(line.acceptedQuantity)
-    const hasShort = isPositiveQty(line.shortQuantity)
-    const hasReject = isPositiveQty(line.rejectedQuantity)
     return (
         <li className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-1.5 text-body-compact">
             <span className="min-w-0 text-foreground">
@@ -313,16 +297,6 @@ function HistoryLineRow({
                 {hasPass ? (
                     <span className="font-medium text-success-soft-foreground">
                         通过 {qtyWithUnit(line.acceptedQuantity, line.unitName)}
-                    </span>
-                ) : null}
-                {hasShort ? (
-                    <span className="font-medium text-warning-soft-foreground">
-                        短少 {qtyWithUnit(line.shortQuantity, line.unitName)}
-                    </span>
-                ) : null}
-                {hasReject ? (
-                    <span className="font-medium text-destructive">
-                        拒收 {qtyWithUnit(line.rejectedQuantity, line.unitName)}
                     </span>
                 ) : null}
             </span>
@@ -351,9 +325,7 @@ function historyStatusLabel(item: AcceptanceHistoryItem) {
 function historyTone(item: AcceptanceHistoryItem): StatusTone {
     if (item.status === "REVERSED") return "void"
     if (item.reversalOfAcceptanceId) return "warning"
-    if (item.overallResult === "PASS") return "success"
-    if (item.overallResult === "SHORT") return "warning"
-    return "destructive"
+    return "success"
 }
 
 function historyMarkerIcon(
@@ -363,6 +335,5 @@ function historyMarkerIcon(
     if (item.reversalOfAcceptanceId) return RotateCcwIcon
     if (tone === "success") return CircleCheckIcon
     if (tone === "warning") return CircleAlertIcon
-    if (tone === "destructive") return TriangleAlertIcon
     return BanIcon
 }

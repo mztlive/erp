@@ -23,10 +23,7 @@ import {
     type AcceptanceOrderProgress,
     type FormalResultState,
 } from "../lib/acceptance-model"
-import {
-    FACT_ONLY_NOTICE,
-    type AcceptanceEligibleFact,
-} from "../lib/acceptance-types"
+import type { AcceptanceEligibleFact } from "../lib/acceptance-types"
 import { AcceptanceConfirmSelection } from "./acceptance-dialogs"
 import {
     AcceptanceEvidencePanel,
@@ -57,7 +54,7 @@ type TaskValidationIssue = {
     target: string
     message: string
     factId?: string
-    field?: "qty" | "exc" | "reason" | "line"
+    field?: "qty" | "line"
     hard?: boolean
 }
 
@@ -78,6 +75,7 @@ export function AcceptanceTaskRegister({
     result,
     onConfirm,
     onBack,
+    onReportException,
     relatedSection,
 }: {
     idPrefix: string
@@ -96,6 +94,7 @@ export function AcceptanceTaskRegister({
     result: FormalResultState | null
     onConfirm: () => Promise<void>
     onBack: () => void
+    onReportException?: (fact: AcceptanceEligibleFact) => void
     relatedSection?: { id: string; label: string }
 }) {
     const [hasAttemptedSubmit, setHasAttemptedSubmit] = React.useState(false)
@@ -163,18 +162,12 @@ export function AcceptanceTaskRegister({
             const target =
                 issue.factId && issue.field === "qty"
                     ? `${idPrefix}-batch-${segment}-qty`
-                    : issue.factId && issue.field === "exc"
-                      ? `${idPrefix}-batch-${segment}-exception-qty`
-                      : issue.factId && issue.field === "reason"
-                        ? `${idPrefix}-batch-${segment}-reason`
-                        : issue.factId
-                          ? `${idPrefix}-batch-${segment}`
-                          : tableId
+                    : issue.factId
+                      ? `${idPrefix}-batch-${segment}`
+                      : tableId
             const hard =
                 issue.id.startsWith("syntax-") ||
-                issue.id.startsWith("qty-cap-") ||
-                issue.id.startsWith("exc-cap-") ||
-                issue.id.startsWith("reason-bytes-")
+                issue.id.startsWith("qty-cap-")
             return {
                 id: issue.id,
                 target,
@@ -570,11 +563,6 @@ export function AcceptanceTaskRegister({
                             </div>
                         ) : null}
                     </dl>
-                    {selection.hasExceptionResult ? (
-                        <p className="text-xs text-warning-soft-foreground">
-                            {FACT_ONLY_NOTICE}
-                        </p>
-                    ) : null}
                     <AcceptanceConfirmSelection
                         lines={confirmLines}
                         skippedCount={confirmSkippedCount}
@@ -616,6 +604,7 @@ export function AcceptanceTaskRegister({
                                     pulsed={
                                         pulsedFactId === fact.fulfillmentLineId
                                     }
+                                    onReportException={onReportException}
                                 />
                             ))}
                         </section>
@@ -633,6 +622,7 @@ export function AcceptanceTaskRegister({
                                     factId,
                                 )
                             }
+                            onReportException={onReportException}
                             idPrefix={idPrefix}
                             listId={tableId}
                             unboundedHeight

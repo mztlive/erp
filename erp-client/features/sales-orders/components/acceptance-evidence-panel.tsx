@@ -77,8 +77,6 @@ export function ConfirmEvidencePreview({ file }: { file: File | null }) {
 type AcceptanceEvidencePanelSummary = {
     totalCount: number
     includedCount: number
-    passCount: number
-    exceptionCount: number
     skippedCount: number
 }
 
@@ -311,31 +309,18 @@ export function AcceptanceEvidencePanel({
                                 批
                             </span>
                         </div>
-                        <dl className="mt-2 grid grid-cols-3 gap-1.5 border-t border-border/60 pt-2 text-center">
+                        <dl className="mt-2 grid grid-cols-2 gap-1.5 border-t border-border/60 pt-2 text-center">
                             <div className="rounded-md bg-surface-sunken px-1.5 py-1">
                                 <dt className="text-tiny text-muted-foreground">
-                                    通过
+                                    本次验收
                                 </dt>
                                 <dd className="num text-xs font-semibold text-foreground">
-                                    {summary.passCount}
-                                </dd>
-                            </div>
-                            <div
-                                className={cn(
-                                    "rounded-md px-1.5 py-1",
-                                    summary.exceptionCount > 0
-                                        ? "bg-warning-soft text-warning-soft-foreground"
-                                        : "bg-surface-sunken",
-                                )}
-                            >
-                                <dt className="text-tiny opacity-80">异常</dt>
-                                <dd className="num text-xs font-semibold">
-                                    {summary.exceptionCount}
+                                    {summary.includedCount}
                                 </dd>
                             </div>
                             <div className="rounded-md bg-surface-sunken px-1.5 py-1">
                                 <dt className="text-tiny text-muted-foreground">
-                                    不登记
+                                    暂不登记
                                 </dt>
                                 <dd className="num text-xs font-semibold text-muted-foreground">
                                     {summary.skippedCount}
