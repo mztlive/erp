@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { useStore } from "@tanstack/react-form"
 import { useQuery } from "@tanstack/react-query"
@@ -399,8 +399,12 @@ function CreatePurchaseReturnOrderDialog({
         },
     })
 
+    const wasOpenRef = useRef(false)
+
     useEffect(() => {
-        if (!open) return
+        const justOpened = open && !wasOpenRef.current
+        wasOpenRef.current = open
+        if (!justOpened) return
         form.reset({
             warehouseId: order.header.targetWarehouseId ?? "",
             salesReturnCaseId: "",

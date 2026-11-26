@@ -28,20 +28,9 @@ export function usePurchaseReturnOrdersQuery(
     purchaseOrderId: string,
     enabled: boolean,
 ) {
-    const client = useQueryClient()
-    const firstKey = purchaseReturnOrderKeys.list({ purchaseOrderId })
-    const baseline =
-        client.getQueryData<
-            Awaited<ReturnType<typeof fetchPurchaseReturnOrders>>
-        >(firstKey)
-    const scopeVersion = baseline?.scopeVersion
     return useQuery({
-        queryKey: purchaseReturnOrderKeys.list({
-            purchaseOrderId,
-            scopeVersion,
-        }),
-        queryFn: () =>
-            fetchPurchaseReturnOrders({ purchaseOrderId, scopeVersion }),
+        queryKey: purchaseReturnOrderKeys.list({ purchaseOrderId }),
+        queryFn: () => fetchPurchaseReturnOrders({ purchaseOrderId }),
         enabled: enabled && purchaseOrderId.length > 0,
         select: (result) => result.rows,
     })
@@ -103,8 +92,8 @@ export function useCreatePurchaseReturnOrderMutation() {
     const invalidate = useInvalidateAfterPurchaseReturnMutation()
     return useMutation({
         mutationFn: createPurchaseReturnOrder,
-        onSuccess: async () => {
-            await invalidate()
+        onSuccess: () => {
+            void invalidate()
         },
     })
 }
@@ -113,8 +102,8 @@ export function useOutboundPurchaseReturnOrderMutation() {
     const invalidate = useInvalidateAfterPurchaseReturnMutation()
     return useMutation({
         mutationFn: outboundPurchaseReturnOrder,
-        onSuccess: async () => {
-            await invalidate()
+        onSuccess: () => {
+            void invalidate()
         },
     })
 }
@@ -123,8 +112,8 @@ export function useCompletePurchaseReturnOrderMutation() {
     const invalidate = useInvalidateAfterPurchaseReturnMutation()
     return useMutation({
         mutationFn: completePurchaseReturnOrder,
-        onSuccess: async () => {
-            await invalidate()
+        onSuccess: () => {
+            void invalidate()
         },
     })
 }
@@ -133,8 +122,8 @@ export function useVoidPurchaseReturnOrderMutation() {
     const invalidate = useInvalidateAfterPurchaseReturnMutation()
     return useMutation({
         mutationFn: voidPurchaseReturnOrder,
-        onSuccess: async () => {
-            await invalidate()
+        onSuccess: () => {
+            void invalidate()
         },
     })
 }
