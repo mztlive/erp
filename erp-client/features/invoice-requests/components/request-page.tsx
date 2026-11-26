@@ -342,7 +342,6 @@ export function InvoiceRequestsPage() {
                     presentation="workspace"
                     workspaceChrome={{
                         title: CREATE_LABEL,
-                        statusLabel: "新建",
                         back: {
                             id: "invoice-request-form-back",
                             label: "返回开票申请",

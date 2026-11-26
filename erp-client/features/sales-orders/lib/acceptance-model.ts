@@ -17,11 +17,14 @@ import {
     compactFixed,
     compareDecimal,
     normalizeFixed,
+    parseDecimal,
     subtractFixed,
     sumFixed,
 } from "@/lib/fixed-decimal"
+import { utf8ByteLength } from "@/lib/validation/reason-length"
 
 const QUANTITY_SCALE = 6
+export const ACCEPTANCE_REASON_MAX_BYTES = 512
 
 export type FormalResultState =
     | {
@@ -641,7 +644,7 @@ export function acceptanceConfirmLines(
         })
 }
 
-function visibleFulfillmentLabel(fact: AcceptanceEligibleFact): string {
+export function visibleFulfillmentLabel(fact: AcceptanceEligibleFact): string {
     const type = FULFILLMENT_TYPE_LABEL[fact.fulfillmentFactType]
     const documentNo = fact.fulfillmentNo.trim()
     if (
@@ -679,4 +682,187 @@ function acceptanceConfirmResultText(draft: AcceptanceBatchDraft): string {
         return `${exceptionWord} ${exception}`
     }
     return `${exceptionWord} ${exception}、通过 ${qtyWithUnit(passed, unit)}`
+}
+
+export type AcceptanceBatchIssue = {
+    id: string
+    factId?: string
+    field?: "qty" | "exc" | "reason" | "line"
+    label: string
+    message: string
+}
+
+/** 面向登记表单的完整批次校验（含小数合法性、数量守恒、异常原因 512 字节上限）。 */
+export function collectBatchRegisterIssues(
+    selected: AcceptanceBatchSelection,
+): AcceptanceBatchIssue[] {
+    const issues: AcceptanceBatchIssue[] = []
+    if (selected.size === 0) {
+        issues.push({
+            id: "no-source",
+            label: "交付批次",
+            message: "请至少保留一条待验收的交付记录",
+        })
+        return issues
+    }
+
+    const validDrafts: AcceptanceBatchSelection = new Map(selected)
+    for (const [factId, draft] of selected) {
+        const label = draft.fact.itemSnapshot || draft.fact.fulfillmentNo
+        const fields =
+            draft.result === "PASS"
+                ? ([["qty", draft.qty]] as const)
+                : ([
+                      ["qty", draft.qty],
+                      ["exc", draft.exceptionQty],
+                  ] as const)
+        for (const [field, rawValue] of fields) {
+            try {
+                parseDecimal(rawValue, { maxScale: QUANTITY_SCALE })
+            } catch {
+                validDrafts.delete(factId)
+                issues.push({
+                    id: `syntax-${field}-${factId}`,
+                    factId,
+                    field,
+                    label,
+                    message: `${field === "qty" ? "本次数量" : exceptionQuantityLabel(draft.result)}请填写最多 6 位小数的非负数`,
+                })
+            }
+        }
+    }
+
+    const zeroPassLines = new Set(
+        buildDraftLines(validDrafts)
+            .filter((line) => !isPositiveQty(line.acceptedQuantity))
+            .map((line) => line.salesOrderLineId),
+    )
+
+    for (const issue of collectValidationIssues(validDrafts)) {
+        if (issue.id === "no-source" && selected.size > 0) continue
+        const fieldMatch = issue.targetId?.match(
+            /^batch-(qty|exc|reason)-(.+)$/,
+        )
+        if (fieldMatch) {
+            const [, field, factId] = fieldMatch
+            const draft = selected.get(factId)
+            // 单件全额异常时原因输入框已隐藏，避免额外报告“原因必填”造成死循环提示。
+            if (
+                field === "reason" &&
+                draft &&
+                isSinglePiece(draft.fact.eligibleQuantity) &&
+                zeroPassLines.has(draft.fact.salesOrderLineId)
+            ) {
+                continue
+            }
+            issues.push({
+                id: issue.id,
+                factId,
+                field: field as "qty" | "exc" | "reason",
+                label: issue.label,
+                message: issue.message,
+            })
+            continue
+        }
+        if (issue.id.startsWith("line-pass-")) {
+            const lineId = issue.id.slice("line-pass-".length)
+            const sample = [...selected.values()].find(
+                (entry) => entry.fact.salesOrderLineId === lineId,
+            )
+            issues.push({
+                id: issue.id,
+                factId: sample?.fact.fulfillmentLineId,
+                field: "line",
+                label: issue.label,
+                message: issue.message,
+            })
+            continue
+        }
+        issues.push({
+            id: issue.id,
+            label: issue.label,
+            message: issue.message,
+        })
+    }
+
+    for (const line of buildDraftLines(validDrafts)) {
+        if (utf8ByteLength(line.reason) <= ACCEPTANCE_REASON_MAX_BYTES) continue
+        const sample = [...selected.values()].find(
+            (entry) =>
+                entry.fact.salesOrderLineId === line.salesOrderLineId &&
+                entry.reason.trim(),
+        )
+        issues.push({
+            id: `reason-bytes-${line.salesOrderLineId}`,
+            factId: sample?.fact.fulfillmentLineId,
+            field: "reason",
+            label: sample?.fact.itemSnapshot ?? "客户反馈",
+            message: `同一商品明细的异常原因合计不能超过 ${ACCEPTANCE_REASON_MAX_BYTES} 字节`,
+        })
+    }
+
+    return issues
+}
+
+/** 检测用户是否对默认“全部纳入且全部通过”的预填批次做过任何修改。 */
+export function isSelectionModifiedFromDefault(
+    selected: AcceptanceBatchSelection,
+    pendingFacts: readonly AcceptanceEligibleFact[],
+): boolean {
+    if (selected.size !== pendingFacts.length) return true
+    for (const fact of pendingFacts) {
+        const draft = selected.get(fact.fulfillmentLineId)
+        if (!draft) return true
+        if (draft.result !== "PASS") return true
+        if (draft.reason.trim().length > 0) return true
+        if (compareQty(draft.qty, fact.eligibleQuantity) !== 0) return true
+    }
+    return false
+}
+
+export type DeliveryFilterOption = {
+    value: string
+    label: string
+    count: number
+}
+
+/** 按交付单号聚合待验批次，用于大单按车/按单快速筛选。 */
+export function buildDeliveryFilterOptions(
+    facts: readonly AcceptanceEligibleFact[],
+): DeliveryFilterOption[] {
+    const groups = new Map<string, { labelPrefix: string; count: number }>()
+    for (const fact of facts) {
+        const key = fact.fulfillmentNo.trim()
+        if (!key) continue
+        const existing = groups.get(key)
+        if (existing) {
+            existing.count += 1
+        } else {
+            groups.set(key, {
+                labelPrefix: visibleFulfillmentLabel(fact),
+                count: 1,
+            })
+        }
+    }
+    return [...groups.entries()].map(([value, entry]) => ({
+        value,
+        label: `${entry.labelPrefix}（${entry.count} 批）`,
+        count: entry.count,
+    }))
+}
+
+/** 匹配商品名称、交付单号、履约方式或物流快递单号。 */
+export function matchesFactSearch(
+    fact: AcceptanceEligibleFact,
+    query: string,
+): boolean {
+    const keyword = query.trim().toLocaleLowerCase()
+    if (!keyword) return true
+    const tracking = (fact.trackingEntries ?? [])
+        .filter((entry) => entry.salesOrderLineId === fact.salesOrderLineId)
+        .map((entry) => `${entry.carrier ?? ""} ${entry.trackingNo}`)
+        .join(" ")
+    const haystack =
+        `${fact.itemSnapshot} ${fact.fulfillmentNo} ${FULFILLMENT_TYPE_LABEL[fact.fulfillmentFactType]} ${tracking}`.toLocaleLowerCase()
+    return haystack.includes(keyword)
 }

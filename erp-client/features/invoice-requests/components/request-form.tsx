@@ -29,7 +29,7 @@ import {
     type DetailWorkspaceBackLink,
 } from "@/components/business"
 import { useWorkspaceDirtyState } from "@/lib/workspace-form-guard"
-import { useAppForm, withForm } from "@/components/form"
+import { ReadOnlyField, useAppForm, withForm } from "@/components/form"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
@@ -59,6 +59,12 @@ import {
     TableRow,
 } from "@/components/ui/table"
 import {
+    Tooltip,
+    TooltipContent,
+    TooltipProvider,
+    TooltipTrigger,
+} from "@/components/ui/tooltip"
+import {
     ReworkRejectionEcho,
     rejectionContextFromApprovalView,
     type ReworkRejectionContext,
@@ -76,6 +82,7 @@ import { getErrorCode, getErrorMessage } from "@/lib/api/errors"
 import { formatCurrencyFixed } from "@/lib/fixed-decimal"
 import { classifyFormalCommandError } from "@/lib/formal-command"
 import { describeMoney } from "@/lib/money-display"
+import { cn } from "@/lib/utils"
 
 import {
     requestStatusLabels,
@@ -450,9 +457,10 @@ export function InvoiceRequestForm({
         linesTotal,
         amounts.data?.available_amount,
     )
-    const canImportSalesLines = Boolean(
-        permissions.canReadSalesOrder && selectedOrder,
-    )
+    const showImportAction = Boolean(permissions.canReadSalesOrder)
+    const canImportSalesLines = Boolean(showImportAction && selectedOrder)
+    const singleMatchedAccount =
+        accounts.data?.items.length === 1 ? accounts.data.items[0] : undefined
     const hasMeaningfulExistingLines = formLines.some(
         (line) => !isBlankLine(line),
     )
@@ -857,6 +865,32 @@ export function InvoiceRequestForm({
                         )}
                     </form.AppField>
                 </div>
+            ) : showOrderSelector && !accountId && !existing ? (
+                <ReadOnlyField
+                    id="invoice-request-account-readonly"
+                    className="sm:col-span-6"
+                    label="开票结算主体"
+                    value={
+                        singleMatchedAccount
+                            ? (singleMatchedAccount.counterparty_party_name ??
+                              singleMatchedAccount.customer_name)
+                            : ""
+                    }
+                    emptyText={
+                        !selectedOrder
+                            ? "选定销售单后自动匹配"
+                            : accounts.isFetching
+                              ? "正在匹配结算主体…"
+                              : "暂无可开票结算主体"
+                    }
+                    locked
+                    lockedLabel={singleMatchedAccount ? "自动匹配" : ""}
+                    title={
+                        singleMatchedAccount
+                            ? "该销售单仅有一笔可开票应收，已自动匹配"
+                            : "选择已生效的销售单后，将自动匹配对应的应收结算主体"
+                    }
+                />
             ) : null}
 
             {showOrderSelector &&
@@ -887,6 +921,8 @@ export function InvoiceRequestForm({
                             placeholder="请输入本次开票背景、合同节点或财务开票注意事项"
                             rows={3}
                             maxLength={1000}
+                            counterMode="chars"
+                            textareaClassName="min-h-24"
                             required
                         />
                     )}
@@ -1062,6 +1098,9 @@ export function InvoiceRequestForm({
             />
         )
 
+        const chromeStatusLabel =
+            workspaceChrome?.statusLabel ?? (existing ? "修改中" : undefined)
+
         return (
             <>
                 <form
@@ -1079,12 +1118,14 @@ export function InvoiceRequestForm({
                             workspaceChrome?.title ??
                             (existing ? "修改开票申请" : "新建开票申请")
                         }
-                        primaryStatus={{
-                            label:
-                                workspaceChrome?.statusLabel ??
-                                (existing ? "修改中" : "新建"),
-                            tone: "neutral",
-                        }}
+                        primaryStatus={
+                            chromeStatusLabel
+                                ? {
+                                      label: chromeStatusLabel,
+                                      tone: "neutral",
+                                  }
+                                : undefined
+                        }
                         titleExtra={
                             isDirty ? <DetailWorkspaceDirtyBadge /> : undefined
                         }
@@ -1094,6 +1135,7 @@ export function InvoiceRequestForm({
                     <DetailWorkspaceBody
                         alerts={alertsNode}
                         sidebarLabel="开票额度与档案"
+                        sidebarTone="subtle"
                         sidebar={
                             <InvoiceRequestFormSidebar
                                 hasOrder={Boolean(selectedOrder)}
@@ -1113,6 +1155,7 @@ export function InvoiceRequestForm({
                             <DetailWorkspaceSection
                                 title="关联业务单据"
                                 width="form"
+                                className="py-5 first:pt-5"
                             >
                                 {sourceFields}
                             </DetailWorkspaceSection>
@@ -1122,6 +1165,7 @@ export function InvoiceRequestForm({
                             form={form}
                             locked={locked}
                             presentation="workspace"
+                            showImportAction={showImportAction}
                             canImportSalesLines={canImportSalesLines}
                             onOpenImport={() => setImportOpen(true)}
                             createRowKey={createRowKey}
@@ -1133,7 +1177,11 @@ export function InvoiceRequestForm({
                             }
                         />
 
-                        <DetailWorkspaceSection title="申请说明" width="form">
+                        <DetailWorkspaceSection
+                            title="申请说明"
+                            width="form"
+                            className="py-5 last:pb-8"
+                        >
                             {reasonFields}
                         </DetailWorkspaceSection>
                     </DetailWorkspaceBody>
@@ -1185,6 +1233,7 @@ export function InvoiceRequestForm({
                 form={form}
                 locked={locked}
                 presentation={presentation}
+                showImportAction={showImportAction}
                 canImportSalesLines={canImportSalesLines}
                 onOpenImport={() => setImportOpen(true)}
                 createRowKey={createRowKey}
@@ -1377,6 +1426,7 @@ const InvoiceLinesSection = withForm({
     props: {
         locked: false,
         presentation: "inline" as "workspace" | "inline" | "dialog",
+        showImportAction: false,
         canImportSalesLines: false,
         onOpenImport: () => {},
         createRowKey: (() => "item-0") as () => string,
@@ -1387,6 +1437,7 @@ const InvoiceLinesSection = withForm({
         form,
         locked,
         presentation,
+        showImportAction,
         canImportSalesLines,
         onOpenImport,
         createRowKey,
@@ -1430,44 +1481,44 @@ const InvoiceLinesSection = withForm({
                         </div>
                     )
 
-                    const actions = (
-                        <>
-                            {canImportSalesLines ? (
-                                <Button
-                                    id="invoice-request-import-sales-lines"
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    className={
-                                        detailWorkspaceStyles.subtleButton
-                                    }
-                                    disabled={locked}
-                                    onClick={onOpenImport}
-                                >
-                                    <FileDownIcon
-                                        data-icon="inline-start"
-                                        aria-hidden="true"
-                                    />
-                                    从销售单带入
-                                </Button>
-                            ) : null}
-                            <Button
-                                id="invoice-request-add-line"
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                className={detailWorkspaceStyles.subtleButton}
-                                disabled={locked || atLimit}
-                                onClick={addRow}
-                            >
-                                <PlusIcon
-                                    data-icon="inline-start"
-                                    aria-hidden="true"
-                                />
-                                添加明细
-                            </Button>
-                        </>
+                    const importButton = (
+                        <Button
+                            id="invoice-request-import-sales-lines"
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className={detailWorkspaceStyles.subtleButton}
+                            disabled={locked || !canImportSalesLines}
+                            onClick={onOpenImport}
+                        >
+                            <FileDownIcon
+                                data-icon="inline-start"
+                                aria-hidden="true"
+                            />
+                            从销售单带入
+                        </Button>
                     )
+
+                    const actions = showImportAction ? (
+                        canImportSalesLines ? (
+                            importButton
+                        ) : (
+                            <TooltipProvider>
+                                <Tooltip>
+                                    <TooltipTrigger
+                                        render={
+                                            <span className="inline-flex" />
+                                        }
+                                    >
+                                        {importButton}
+                                    </TooltipTrigger>
+                                    <TooltipContent>
+                                        选择销售单后可一键带入商品明细
+                                    </TooltipContent>
+                                </Tooltip>
+                            </TooltipProvider>
+                        )
+                    ) : undefined
 
                     const tableBody = (
                         <fieldset
@@ -1494,7 +1545,10 @@ const InvoiceLinesSection = withForm({
                                 </FieldDescription>
                             ) : null}
 
-                            <DetailInlineTable className="overflow-x-auto">
+                            <DetailInlineTable
+                                inputStyle="bordered"
+                                className="overflow-x-auto"
+                            >
                                 <Table className="min-w-[600px]">
                                     <TableHeader>
                                         <TableRow>
@@ -1506,12 +1560,16 @@ const InvoiceLinesSection = withForm({
                                                 <RequiredMark />
                                             </TableHead>
                                             <TableHead className="w-28 text-right">
-                                                数量
-                                                <RequiredMark />
+                                                <span className="inline-block pr-2.5">
+                                                    数量
+                                                    <RequiredMark />
+                                                </span>
                                             </TableHead>
-                                            <TableHead className="w-36 text-right">
-                                                含税单价（元）
-                                                <RequiredMark />
+                                            <TableHead className="w-40 text-right">
+                                                <span className="inline-block pr-2.5">
+                                                    含税单价（元）
+                                                    <RequiredMark />
+                                                </span>
                                             </TableHead>
                                             <TableHead className="w-32 text-right">
                                                 行金额
@@ -1527,15 +1585,20 @@ const InvoiceLinesSection = withForm({
                                         {array.state.value.map(
                                             (line, index) => {
                                                 const prefix = `invoice-request-line-${line.rowKey}`
+                                                const onlyRow =
+                                                    array.state.value.length <=
+                                                    1
                                                 return (
                                                     <TableRow
                                                         key={line.rowKey}
-                                                        className="align-top"
+                                                        className="align-top hover:bg-transparent"
                                                     >
-                                                        <TableCell className="num pt-3 text-muted-foreground">
-                                                            {index + 1}
+                                                        <TableCell className="py-2">
+                                                            <div className="num flex h-control items-center text-muted-foreground">
+                                                                {index + 1}
+                                                            </div>
                                                         </TableCell>
-                                                        <TableCell className="min-w-52">
+                                                        <TableCell className="min-w-52 py-2">
                                                             <form.AppField
                                                                 name={`lines[${index}].content`}
                                                             >
@@ -1548,14 +1611,14 @@ const InvoiceLinesSection = withForm({
                                                                         maxLength={
                                                                             INVOICE_CONTENT_LIMIT
                                                                         }
-                                                                        textareaClassName="min-h-control py-1.5"
+                                                                        textareaClassName="min-h-control py-1"
                                                                         placeholder="如：货物名称、规格或服务项目"
                                                                         required
                                                                     />
                                                                 )}
                                                             </form.AppField>
                                                         </TableCell>
-                                                        <TableCell>
+                                                        <TableCell className="py-2">
                                                             <form.AppField
                                                                 name={`lines[${index}].quantity`}
                                                             >
@@ -1572,103 +1635,113 @@ const InvoiceLinesSection = withForm({
                                                                 )}
                                                             </form.AppField>
                                                         </TableCell>
-                                                        <TableCell>
+                                                        <TableCell className="py-2">
                                                             <form.AppField
                                                                 name={`lines[${index}].unit_price`}
                                                             >
                                                                 {(field) => (
-                                                                    <field.TextField
+                                                                    <field.MoneyField
                                                                         id={`${prefix}-unit-price`}
                                                                         label="含税单价（元）"
                                                                         hideLabel
-                                                                        inputMode="decimal"
-                                                                        inputClassName="num text-right"
+                                                                        showPrefix
+                                                                        showReadout={
+                                                                            false
+                                                                        }
+                                                                        align="end"
                                                                         placeholder="0.00"
                                                                         required
                                                                     />
                                                                 )}
                                                             </form.AppField>
                                                         </TableCell>
-                                                        <TableCell className="pt-3 text-right">
-                                                            <form.Subscribe
-                                                                selector={(
-                                                                    state,
-                                                                ) => {
-                                                                    const value =
-                                                                        state
-                                                                            .values
-                                                                            .lines[
-                                                                            index
-                                                                        ]
-                                                                    return value
-                                                                        ? invoiceLineAmount(
-                                                                              value,
-                                                                          )
-                                                                        : null
-                                                                }}
-                                                            >
-                                                                {(
-                                                                    lineAmount,
-                                                                ) =>
-                                                                    lineAmount ===
-                                                                    null ? (
-                                                                        <span className="num text-muted-foreground">
-                                                                            —
-                                                                        </span>
-                                                                    ) : (
-                                                                        <MoneyValue
-                                                                            value={
-                                                                                lineAmount
-                                                                            }
-                                                                            display="exact"
-                                                                        />
-                                                                    )
-                                                                }
-                                                            </form.Subscribe>
+                                                        <TableCell className="py-2 text-right">
+                                                            <div className="flex h-control items-center justify-end">
+                                                                <form.Subscribe
+                                                                    selector={(
+                                                                        state,
+                                                                    ) => {
+                                                                        const value =
+                                                                            state
+                                                                                .values
+                                                                                .lines[
+                                                                                index
+                                                                            ]
+                                                                        return value
+                                                                            ? invoiceLineAmount(
+                                                                                  value,
+                                                                              )
+                                                                            : null
+                                                                    }}
+                                                                >
+                                                                    {(
+                                                                        lineAmount,
+                                                                    ) =>
+                                                                        lineAmount ===
+                                                                        null ? (
+                                                                            <span className="num text-muted-foreground">
+                                                                                —
+                                                                            </span>
+                                                                        ) : (
+                                                                            <MoneyValue
+                                                                                value={
+                                                                                    lineAmount
+                                                                                }
+                                                                                display="exact"
+                                                                            />
+                                                                        )
+                                                                    }
+                                                                </form.Subscribe>
+                                                            </div>
                                                         </TableCell>
-                                                        <TableCell className="pt-2 text-right">
-                                                            <Button
-                                                                id={`${prefix}-remove`}
-                                                                type="button"
-                                                                size="icon-sm"
-                                                                variant="ghost"
-                                                                className="text-muted-foreground hover:bg-destructive-soft/75 hover:text-destructive-soft-foreground"
-                                                                aria-label={`删除第 ${index + 1} 行`}
-                                                                disabled={
-                                                                    locked ||
-                                                                    array.state
-                                                                        .value
-                                                                        .length <=
-                                                                        1
-                                                                }
-                                                                onClick={() =>
-                                                                    void array.removeValue(
-                                                                        index,
-                                                                    )
-                                                                }
-                                                            >
-                                                                <Trash2Icon
-                                                                    className="size-3.5"
-                                                                    aria-hidden="true"
-                                                                />
-                                                            </Button>
+                                                        <TableCell className="py-2 text-right">
+                                                            <div className="flex h-control items-center justify-end">
+                                                                <Button
+                                                                    id={`${prefix}-remove`}
+                                                                    type="button"
+                                                                    size="icon-sm"
+                                                                    variant="ghost"
+                                                                    className={cn(
+                                                                        "text-muted-foreground hover:bg-destructive-soft/75 hover:text-destructive-soft-foreground",
+                                                                        onlyRow &&
+                                                                            "opacity-35",
+                                                                    )}
+                                                                    aria-label={`删除第 ${index + 1} 行`}
+                                                                    disabled={
+                                                                        locked ||
+                                                                        onlyRow
+                                                                    }
+                                                                    onClick={() =>
+                                                                        void array.removeValue(
+                                                                            index,
+                                                                        )
+                                                                    }
+                                                                >
+                                                                    <Trash2Icon
+                                                                        className="size-3.5"
+                                                                        aria-hidden="true"
+                                                                    />
+                                                                </Button>
+                                                            </div>
                                                         </TableCell>
                                                     </TableRow>
                                                 )
                                             },
                                         )}
-                                        {!atLimit ? (
-                                            <TableRow className="border-b-0 hover:bg-transparent">
-                                                <TableCell
-                                                    colSpan={6}
-                                                    className="py-1.5"
-                                                >
+                                    </TableBody>
+                                    <TableFooter className="border-t border-border/70 bg-transparent">
+                                        <TableRow className="hover:bg-transparent">
+                                            <TableCell
+                                                colSpan={2}
+                                                className="py-2.5"
+                                            >
+                                                {!atLimit ? (
                                                     <Button
-                                                        id="invoice-request-add-line-bottom"
+                                                        id="invoice-request-add-line"
                                                         type="button"
                                                         variant="ghost"
-                                                        size="xs"
-                                                        className="text-muted-foreground hover:text-foreground"
+                                                        size="sm"
+                                                        className="h-control-sm px-2 text-body-compact font-normal text-muted-foreground hover:bg-sidebar-accent/70 hover:text-primary"
                                                         disabled={locked}
                                                         onClick={addRow}
                                                     >
@@ -1678,13 +1751,20 @@ const InvoiceLinesSection = withForm({
                                                         />
                                                         添加明细行
                                                     </Button>
-                                                </TableCell>
-                                            </TableRow>
-                                        ) : null}
-                                    </TableBody>
-                                    <TableFooter>
-                                        <TableRow>
-                                            <TableCell colSpan={4}>
+                                                ) : (
+                                                    <span className="text-xs font-normal text-muted-foreground">
+                                                        已达上限（
+                                                        {
+                                                            INVOICE_REQUEST_LINE_LIMIT
+                                                        }{" "}
+                                                        行）
+                                                    </span>
+                                                )}
+                                            </TableCell>
+                                            <TableCell
+                                                colSpan={2}
+                                                className="py-2.5 text-right"
+                                            >
                                                 <form.Subscribe
                                                     selector={(state) =>
                                                         invoiceLinesTotal(
@@ -1699,10 +1779,7 @@ const InvoiceLinesSection = withForm({
                                                               )?.readout
                                                             : null
                                                         return (
-                                                            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-                                                                <span className="font-medium text-foreground">
-                                                                    明细合计（本次申请金额）
-                                                                </span>
+                                                            <div className="flex flex-wrap items-baseline justify-end gap-x-2.5 gap-y-0.5">
                                                                 {readout ? (
                                                                     <span className="text-xs font-normal text-muted-foreground">
                                                                         {
@@ -1710,12 +1787,23 @@ const InvoiceLinesSection = withForm({
                                                                         }
                                                                     </span>
                                                                 ) : null}
+                                                                <span className="text-xs font-medium text-muted-foreground">
+                                                                    共{" "}
+                                                                    {
+                                                                        array
+                                                                            .state
+                                                                            .value
+                                                                            .length
+                                                                    }{" "}
+                                                                    行 ·
+                                                                    明细合计
+                                                                </span>
                                                             </div>
                                                         )
                                                     }}
                                                 </form.Subscribe>
                                             </TableCell>
-                                            <TableCell className="text-right font-semibold">
+                                            <TableCell className="py-2.5 text-right font-semibold">
                                                 <form.Subscribe
                                                     selector={(state) =>
                                                         invoiceLinesTotal(
@@ -1758,7 +1846,7 @@ const InvoiceLinesSection = withForm({
                                                     }}
                                                 </form.Subscribe>
                                             </TableCell>
-                                            <TableCell />
+                                            <TableCell className="py-2.5" />
                                         </TableRow>
                                     </TableFooter>
                                 </Table>
@@ -1772,6 +1860,7 @@ const InvoiceLinesSection = withForm({
                                 title="开票明细"
                                 headingId="invoice-request-lines-heading"
                                 width="full"
+                                className="py-5"
                                 badge={badge}
                                 actions={actions}
                             >
@@ -1795,9 +1884,11 @@ const InvoiceLinesSection = withForm({
                                     </h3>
                                     {badge}
                                 </div>
-                                <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                                    {actions}
-                                </div>
+                                {actions ? (
+                                    <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                                        {actions}
+                                    </div>
+                                ) : null}
                             </div>
                             {tableBody}
                         </section>

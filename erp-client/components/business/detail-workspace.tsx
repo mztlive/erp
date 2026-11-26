@@ -575,6 +575,7 @@ export function DetailWorkspaceBody({
     alerts,
     sidebar,
     sidebarLabel,
+    sidebarTone = "plain",
     saveDockOpen = false,
     children,
     className,
@@ -583,6 +584,8 @@ export function DetailWorkspaceBody({
     alerts?: React.ReactNode
     sidebar?: React.ReactNode
     sidebarLabel?: string
+    /** 右侧栏表面色调：`"plain"` 保持纯白；`"subtle"` 使用极轻灰底参考轨区分“左写右读”。 */
+    sidebarTone?: "plain" | "subtle"
     saveDockOpen?: boolean
     children: React.ReactNode
     className?: string
@@ -608,7 +611,7 @@ export function DetailWorkspaceBody({
             {sidebar != null ? (
                 <div
                     data-slot="detail-workspace-split"
-                    className="grid items-start gap-x-6 gap-y-0 @[960px]/workspace:grid-cols-[minmax(0,1fr)_280px] @[1120px]/workspace:grid-cols-[minmax(0,1fr)_320px] @[1480px]/workspace:grid-cols-[minmax(0,1fr)_360px]"
+                    className="grid items-start gap-x-6 gap-y-0 @[960px]/workspace:flex-1 @[960px]/workspace:grid-cols-[minmax(0,1fr)_280px] @[960px]/workspace:grid-rows-[minmax(0,1fr)] @[1120px]/workspace:grid-cols-[minmax(0,1fr)_320px] @[1480px]/workspace:grid-cols-[minmax(0,1fr)_360px]"
                 >
                     <div className="min-w-0">
                         {alerts ? (
@@ -623,7 +626,12 @@ export function DetailWorkspaceBody({
                     </div>
                     <aside
                         aria-label={sidebarLabel}
-                        className="min-w-0 border-t border-border/60 py-5 @[960px]/workspace:self-stretch @[960px]/workspace:border-t-0 @[960px]/workspace:border-l @[960px]/workspace:border-border/60 @[960px]/workspace:pl-6"
+                        data-sidebar-tone={sidebarTone}
+                        className={cn(
+                            "min-w-0 border-t border-border/60 py-5 @[960px]/workspace:self-stretch @[960px]/workspace:border-t-0 @[960px]/workspace:border-l @[960px]/workspace:border-border/60 @[960px]/workspace:pl-6",
+                            sidebarTone === "subtle" &&
+                                "-mx-(--scaffold-px) bg-muted/20 px-(--scaffold-px) @[960px]/workspace:mx-0 @[960px]/workspace:-mr-(--scaffold-px) @[960px]/workspace:pl-6 @[960px]/workspace:pr-(--scaffold-px)",
+                        )}
                     >
                         {sidebar}
                     </aside>
@@ -1320,17 +1328,24 @@ export type DetailInlineTableProps = React.ComponentProps<"div"> & {
      * - `none`：不加外层上下细线（适配已有边界的嵌套子表）。
      */
     frame?: "inline" | "scroll" | "none"
+    /**
+     * 行内编辑控件静止态样式：
+     * - `borderless`（默认）：无框柔底（适配高密度多行 SKU 表）；
+     * - `bordered`：轻描边浅柔底（适配以空白录入为主的单据明细表单，避免空态灰块误像禁用）。
+     */
+    inputStyle?: "borderless" | "bordered"
     /** 保留首尾列左右内边距（对应 `data-inset-cells`），默认首尾列外沿贴齐容器。 */
     insetCells?: boolean
 }
 
 /**
  * 详情工作面自包含无框内联编辑表容器：
- * 内聚纯白表头、无四周边框、单元格内静止无框柔底输入与聚焦亮蓝光环样式，
+ * 内聚纯白表头、无四周边框、单元格内柔底输入与聚焦亮蓝光环样式，
  * 脱离 `.erp-detail-workspace-page`（如置于弹窗或抽屉内）仍保持一致手感。
  */
 export function DetailInlineTable({
     frame = "inline",
+    inputStyle = "borderless",
     insetCells = false,
     className,
     ...props
@@ -1342,7 +1357,9 @@ export function DetailInlineTable({
             className={cn(
                 frame === "inline" && styles.inlineTableWrapper,
                 frame === "scroll" && styles.dataTableWrapper,
-                styles.inlineTableSurface,
+                inputStyle === "bordered"
+                    ? styles.inlineTableBorderedSurface
+                    : styles.inlineTableSurface,
                 className,
             )}
             {...props}

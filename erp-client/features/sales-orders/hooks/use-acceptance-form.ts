@@ -6,15 +6,23 @@ import { z } from "zod"
 
 import { useAppForm } from "@/components/form"
 import type { ValidationIssue } from "@/components/business"
+import { toAutomationIdSegment } from "@/lib/automation-id"
+import { utf8ByteLength } from "@/lib/validation/reason-length"
 import {
-    collectValidationIssues,
+    ACCEPTANCE_REASON_MAX_BYTES,
+    collectBatchRegisterIssues,
     todayLocalDateTimeInput,
     type AcceptanceBatchSelection,
 } from "@/features/sales-orders/lib/acceptance-model"
 
 const draftHeaderSchema = z.object({
     acceptedAt: z.string().min(1, "请填写客户验收时间"),
-    comment: z.string(),
+    comment: z
+        .string()
+        .refine(
+            (value) => utf8ByteLength(value) <= ACCEPTANCE_REASON_MAX_BYTES,
+            `内部备注不能超过 ${ACCEPTANCE_REASON_MAX_BYTES} 字节`,
+        ),
     evidenceFile: z
         .custom<File | null>()
         .refine((file) => file != null, "请上传签收单凭证（图片或 PDF）")
@@ -60,9 +68,28 @@ export function useAcceptanceForm({
         },
         validators: { onChange: draftHeaderSchema },
         onSubmit: async () => {
-            const issues = collectValidationIssues(selectedRef.current)
-            setClientIssues(issues)
-            if (issues.length > 0) return
+            const batchIssues = collectBatchRegisterIssues(selectedRef.current)
+            const mapped: ValidationIssue[] = batchIssues.map((issue) => {
+                const segment = issue.factId
+                    ? toAutomationIdSegment(issue.factId)
+                    : ""
+                const targetId =
+                    issue.factId && issue.field === "qty"
+                        ? `sales-orders-acceptance-batch-${segment}-qty`
+                        : issue.factId && issue.field === "exc"
+                          ? `sales-orders-acceptance-batch-${segment}-exception-qty`
+                          : issue.factId && issue.field === "reason"
+                            ? `sales-orders-acceptance-batch-${segment}-reason`
+                            : "acceptance-register-list"
+                return {
+                    id: issue.id,
+                    label: issue.label,
+                    message: issue.message,
+                    targetId,
+                }
+            })
+            setClientIssues(mapped)
+            if (mapped.length > 0) return
             onValidSubmitRef.current()
         },
     })

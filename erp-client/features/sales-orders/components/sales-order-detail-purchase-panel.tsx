@@ -4,6 +4,7 @@ import { ArrowRightIcon, TriangleAlertIcon } from "lucide-react"
 
 import { detailWorkspaceStyles } from "@/components/business"
 import { Button } from "@/components/ui/button"
+import type { SalesArrangementState } from "@/features/delivery-arrangements/hooks/use-sales-arrangement"
 import type { SalesOrderDetailView } from "@/features/sales-orders/api/sales-orders"
 import { useSalesOrderDetailPermissions } from "@/features/sales-orders/hooks/use-sales-order-detail-permissions"
 import { hasPermission } from "@/lib/permissions"
@@ -12,10 +13,11 @@ import {
     type DeliveryProgressQuery,
 } from "./sales-order-delivery-overview"
 
-/** 销售单交付分区：聚焦商品明细、交付与验收进度；运费待补引导至「附加费用」统一处理。 */
+/** 销售单交付分区：聚焦商品明细、收货安排、交付与验收进度；运费待补引导至「附加费用」统一处理。 */
 export function PurchasePanel({
     order,
     deliveryQuery,
+    arrangement,
     canReadDelivery,
     canAccept,
     onStartAcceptance,
@@ -23,6 +25,7 @@ export function PurchasePanel({
 }: {
     order: SalesOrderDetailView
     deliveryQuery: DeliveryProgressQuery
+    arrangement?: SalesArrangementState
     canReadDelivery: boolean
     canAccept?: boolean
     onStartAcceptance?: () => void
@@ -34,6 +37,10 @@ export function PurchasePanel({
         order.nature === "physical_service" &&
         order.currentRevisionNo != null &&
         hasPermission(permissions.granted, "purchase_order:create")
+    const canEditArrangement = hasPermission(
+        permissions.granted,
+        "sales_order:update",
+    )
 
     return (
         <SalesOrderDeliveryOverview
@@ -42,6 +49,8 @@ export function PurchasePanel({
             canRead={canReadDelivery && order.currentRevisionNo != null}
             canAccept={canAccept}
             onStartAcceptance={onStartAcceptance}
+            arrangement={arrangement}
+            canEditArrangement={canEditArrangement}
             notice={
                 canAddExpense && freightFollowUps.length > 0 ? (
                     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border border-warning-border bg-warning-soft/75 px-3.5 py-2.5 text-body-compact text-warning-soft-foreground">

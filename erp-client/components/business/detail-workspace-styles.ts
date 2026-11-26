@@ -24,8 +24,8 @@ export const detailWorkspaceStyles = {
         "data-active:bg-transparent data-active:font-medium data-active:text-primary data-active:shadow-none",
         "after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:rounded-full after:bg-primary after:opacity-0 data-active:after:opacity-100",
     ].join(" "),
-    body: "min-w-0 flex-1",
-    section: "min-w-0 py-6 first:pt-5 last:pb-10",
+    body: "flex min-w-0 flex-1 flex-col",
+    section: "min-w-0 shrink-0 py-6 first:pt-5 last:pb-10",
     sectionHeader:
         "flex flex-wrap items-center justify-between gap-x-4 gap-y-2",
     sectionTitle:
@@ -34,7 +34,7 @@ export const detailWorkspaceStyles = {
     inlineTableWrapper: "w-full max-w-full border-y border-border/70",
     dataTableWrapper:
         "w-full max-w-full overflow-x-auto border-y border-border/70",
-    summaryBar: "border-b border-border/60 bg-card",
+    summaryBar: "shrink-0 border-b border-border/60 bg-card",
     subTabs:
         "inline-flex max-w-full flex-wrap items-center gap-0.5 rounded-lg bg-muted/55 p-0.5",
     subTab: [
@@ -74,6 +74,27 @@ export const detailWorkspaceStyles = {
         "[&_[data-slot=table-body]_:is([data-slot=input],[data-slot=textarea],[data-slot=input-group],[data-slot=popover-trigger]:has(>[data-slot=date-picker-value])):not(:disabled):not([data-disabled]):not([aria-invalid=true]):not(:has([aria-invalid=true])):not(:has(>input:disabled)):not(:has(>textarea:disabled)):not([data-slot=input-group-control])]:bg-muted/52",
         "[&_[data-slot=table-body]_:is([data-slot=input],[data-slot=textarea],[data-slot=input-group],[data-slot=popover-trigger]:has(>[data-slot=date-picker-value])):not(:disabled):not([data-disabled]):not([aria-invalid=true]):not(:has([aria-invalid=true])):not(:has(>input:disabled)):not(:has(>textarea:disabled)):not([data-slot=input-group-control]):hover]:bg-muted/85",
         "[&_[data-slot=table-body]_:is([data-slot=input]:focus-visible,[data-slot=textarea]:focus-visible,[data-slot=input-group]:focus-within,[data-slot=popover-trigger]:has(>[data-slot=date-picker-value]):focus-visible,[data-slot=popover-trigger]:has(>[data-slot=date-picker-value])[aria-expanded=true]):not([aria-invalid=true]):not(:has([aria-invalid=true])):not([data-slot=input-group-control])]:border-primary/65",
+        "[&_[data-slot=table-body]_:is([data-slot=input]:focus-visible,[data-slot=textarea]:focus-visible,[data-slot=input-group]:focus-within,[data-slot=popover-trigger]:has(>[data-slot=date-picker-value]):focus-visible,[data-slot=popover-trigger]:has(>[data-slot=date-picker-value])[aria-expanded=true]):not([aria-invalid=true]):not(:has([aria-invalid=true])):not([data-slot=input-group-control])]:bg-card",
+        "[&_[data-slot=table-body]_:is([data-slot=input]:focus-visible,[data-slot=textarea]:focus-visible,[data-slot=input-group]:focus-within,[data-slot=popover-trigger]:has(>[data-slot=date-picker-value]):focus-visible,[data-slot=popover-trigger]:has(>[data-slot=date-picker-value])[aria-expanded=true]):not([aria-invalid=true]):not(:has([aria-invalid=true])):not([data-slot=input-group-control])]:ring-3",
+        "[&_[data-slot=table-body]_:is([data-slot=input]:focus-visible,[data-slot=textarea]:focus-visible,[data-slot=input-group]:focus-within,[data-slot=popover-trigger]:has(>[data-slot=date-picker-value]):focus-visible,[data-slot=popover-trigger]:has(>[data-slot=date-picker-value])[aria-expanded=true]):not([aria-invalid=true]):not(:has([aria-invalid=true])):not([data-slot=input-group-control])]:ring-ring",
+        "[&_[data-slot=table-body]_:is([data-slot=input],[data-slot=textarea]):not([data-slot=input-group-control]):disabled]:border-transparent",
+        "[&_[data-slot=table-body]_:is([data-slot=input],[data-slot=textarea]):not([data-slot=input-group-control]):disabled]:bg-transparent",
+    ].join(" "),
+    inlineTableBorderedSurface: [
+        "[--table-header:var(--card)]",
+        "[&_[data-slot=editable-line-item-table]>.erp-raised-surface]:border-0",
+        "[&_[data-slot=editable-line-item-table]>.erp-raised-surface]:bg-transparent",
+        "[&_[data-slot=table-header]_tr]:border-b-border/80",
+        "[&_[data-slot=table-head]:hover]:bg-transparent",
+        "[&_[data-slot=table-head]:hover]:text-foreground/65",
+        "[&_[data-slot=table-body]_[data-slot=table-row]]:border-b-grid/75",
+        "[&:not([data-inset-cells])_:is([data-slot=table-head],[data-slot=table-cell]):first-child]:ps-0",
+        "[&:not([data-inset-cells])_:is([data-slot=table-head],[data-slot=table-cell]):last-child]:pe-0",
+        "[&_[data-slot=table-body]_:is([data-slot=input],[data-slot=textarea],[data-slot=input-group],[data-slot=popover-trigger]:has(>[data-slot=date-picker-value])):not(:disabled):not([data-disabled]):not([aria-invalid=true]):not(:has([aria-invalid=true])):not(:has(>input:disabled)):not(:has(>textarea:disabled)):not([data-slot=input-group-control])]:border-border/75",
+        "[&_[data-slot=table-body]_:is([data-slot=input],[data-slot=textarea],[data-slot=input-group],[data-slot=popover-trigger]:has(>[data-slot=date-picker-value])):not(:disabled):not([data-disabled]):not([aria-invalid=true]):not(:has([aria-invalid=true])):not(:has(>input:disabled)):not(:has(>textarea:disabled)):not([data-slot=input-group-control])]:bg-muted/24",
+        "[&_[data-slot=table-body]_:is([data-slot=input],[data-slot=textarea],[data-slot=input-group],[data-slot=popover-trigger]:has(>[data-slot=date-picker-value])):not(:disabled):not([data-disabled]):not([aria-invalid=true]):not(:has([aria-invalid=true])):not(:has(>input:disabled)):not(:has(>textarea:disabled)):not([data-slot=input-group-control]):hover]:border-primary/42",
+        "[&_[data-slot=table-body]_:is([data-slot=input],[data-slot=textarea],[data-slot=input-group],[data-slot=popover-trigger]:has(>[data-slot=date-picker-value])):not(:disabled):not([data-disabled]):not([aria-invalid=true]):not(:has([aria-invalid=true])):not(:has(>input:disabled)):not(:has(>textarea:disabled)):not([data-slot=input-group-control]):hover]:bg-muted/40",
+        "[&_[data-slot=table-body]_:is([data-slot=input]:focus-visible,[data-slot=textarea]:focus-visible,[data-slot=input-group]:focus-within,[data-slot=popover-trigger]:has(>[data-slot=date-picker-value]):focus-visible,[data-slot=popover-trigger]:has(>[data-slot=date-picker-value])[aria-expanded=true]):not([aria-invalid=true]):not(:has([aria-invalid=true])):not([data-slot=input-group-control])]:border-primary",
         "[&_[data-slot=table-body]_:is([data-slot=input]:focus-visible,[data-slot=textarea]:focus-visible,[data-slot=input-group]:focus-within,[data-slot=popover-trigger]:has(>[data-slot=date-picker-value]):focus-visible,[data-slot=popover-trigger]:has(>[data-slot=date-picker-value])[aria-expanded=true]):not([aria-invalid=true]):not(:has([aria-invalid=true])):not([data-slot=input-group-control])]:bg-card",
         "[&_[data-slot=table-body]_:is([data-slot=input]:focus-visible,[data-slot=textarea]:focus-visible,[data-slot=input-group]:focus-within,[data-slot=popover-trigger]:has(>[data-slot=date-picker-value]):focus-visible,[data-slot=popover-trigger]:has(>[data-slot=date-picker-value])[aria-expanded=true]):not([aria-invalid=true]):not(:has([aria-invalid=true])):not([data-slot=input-group-control])]:ring-3",
         "[&_[data-slot=table-body]_:is([data-slot=input]:focus-visible,[data-slot=textarea]:focus-visible,[data-slot=input-group]:focus-within,[data-slot=popover-trigger]:has(>[data-slot=date-picker-value]):focus-visible,[data-slot=popover-trigger]:has(>[data-slot=date-picker-value])[aria-expanded=true]):not([aria-invalid=true]):not(:has([aria-invalid=true])):not([data-slot=input-group-control])]:ring-ring",

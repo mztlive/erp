@@ -1,6 +1,6 @@
 "use client"
 
-import type { ReactNode } from "react"
+import { type ReactNode, useState } from "react"
 import { ArrowUpRightIcon } from "lucide-react"
 
 import {
@@ -22,6 +22,18 @@ import {
     TableHeader,
     TableRow,
 } from "@/components/ui/table"
+import { ArrangementDialog } from "@/features/delivery-arrangements/components/arrangement-button"
+import {
+    ArrangementDeliveryBanner,
+    ArrangementDeliveryHeaderActions,
+    ArrangementLineInlineSummary,
+} from "@/features/delivery-arrangements/components/arrangement-delivery-ui"
+import {
+    ArrangementDetailSheet,
+    type ArrangementDetailViewMode,
+} from "@/features/delivery-arrangements/components/arrangement-detail-sheet"
+import type { SalesArrangementState } from "@/features/delivery-arrangements/hooks/use-sales-arrangement"
+import { toAutomationIdSegment } from "@/lib/automation-id"
 import {
     clampZeroFixed,
     compactFixed,
@@ -55,6 +67,8 @@ export function SalesOrderDeliveryOverview({
     canRead,
     canAccept,
     onStartAcceptance,
+    arrangement,
+    canEditArrangement = false,
     notice,
     actions,
     footer,
@@ -64,10 +78,19 @@ export function SalesOrderDeliveryOverview({
     canRead: boolean
     canAccept?: boolean
     onStartAcceptance?: () => void
+    arrangement?: SalesArrangementState
+    canEditArrangement?: boolean
     notice?: ReactNode
     actions?: ReactNode
     footer?: ReactNode
 }) {
+    const [sheetState, setSheetState] = useState<{
+        open: boolean
+        view: ArrangementDetailViewMode
+        lineId: string | null
+    }>({ open: false, view: "product", lineId: null })
+    const [editOpen, setEditOpen] = useState(false)
+
     const effective = order.currentRevisionNo != null
     const orderProgress =
         canRead && effective && !query.isError ? query.data : undefined
@@ -81,6 +104,22 @@ export function SalesOrderDeliveryOverview({
         ]),
     )
     const pendingFactCount = orderProgress?.pendingFactCount ?? 0
+    const arrangementEditable = Boolean(
+        canEditArrangement &&
+        arrangement?.enabled &&
+        arrangement.data &&
+        !arrangement.data.blocked_reason,
+    )
+    const orderSeg = toAutomationIdSegment(order.id)
+    const openArrangementSheet = (
+        view: ArrangementDetailViewMode,
+        lineId: string | null = null,
+    ) => {
+        setSheetState({ open: true, view, lineId })
+    }
+    const hasHeaderActions = Boolean(
+        actions || (canAccept && onStartAcceptance) || arrangement?.enabled,
+    )
 
     return (
         <>
@@ -102,31 +141,42 @@ export function SalesOrderDeliveryOverview({
                 }
                 subtitle="已交付按实际发货或已完成服务统计；货到后请及时办理客户验收。"
                 actions={
-                    canAccept && onStartAcceptance ? (
+                    hasHeaderActions ? (
                         <>
                             {actions}
-                            <Button
-                                id="sales-order-delivery-go-acceptance"
-                                type="button"
-                                size="sm"
-                                className="px-3.5"
-                                onClick={onStartAcceptance}
-                            >
-                                去登记验收
-                                {pendingFactCount > 0 ? (
-                                    <span className="num">
-                                        （{pendingFactCount} 批）
-                                    </span>
-                                ) : null}
-                                <ArrowUpRightIcon
-                                    aria-hidden="true"
-                                    data-icon="inline-end"
+                            {arrangement?.enabled ? (
+                                <ArrangementDeliveryHeaderActions
+                                    salesOrderId={order.id}
+                                    arrangement={arrangement}
+                                    canEdit={canEditArrangement}
+                                    onRequestEdit={() => setEditOpen(true)}
+                                    onOpenAllAddresses={(view) =>
+                                        openArrangementSheet(view, null)
+                                    }
                                 />
-                            </Button>
+                            ) : null}
+                            {canAccept && onStartAcceptance ? (
+                                <Button
+                                    id="sales-order-delivery-go-acceptance"
+                                    type="button"
+                                    size="sm"
+                                    className="px-3.5"
+                                    onClick={onStartAcceptance}
+                                >
+                                    去登记验收
+                                    {pendingFactCount > 0 ? (
+                                        <span className="num">
+                                            （{pendingFactCount} 批）
+                                        </span>
+                                    ) : null}
+                                    <ArrowUpRightIcon
+                                        aria-hidden="true"
+                                        data-icon="inline-end"
+                                    />
+                                </Button>
+                            ) : null}
                         </>
-                    ) : (
-                        actions
-                    )
+                    ) : undefined
                 }
             >
                 {notice}
@@ -135,6 +185,14 @@ export function SalesOrderDeliveryOverview({
                     query={query}
                     canRead={canRead}
                 />
+                {arrangement?.enabled ? (
+                    <ArrangementDeliveryBanner
+                        salesOrderId={order.id}
+                        arrangement={arrangement}
+                        canEdit={canEditArrangement}
+                        onRequestEdit={() => setEditOpen(true)}
+                    />
+                ) : null}
                 <DetailInlineTable frame="scroll">
                     <Table data-density="comfortable" className="min-w-[46rem]">
                         <TableHeader>
@@ -202,9 +260,54 @@ export function SalesOrderDeliveryOverview({
                                                     ) : null}
                                                 </p>
                                             ) : null}
-                                            <SalesOrderDeliverySummary
-                                                line={line}
-                                            />
+                                            {arrangement?.enabled ? (
+                                                arrangement.query.isPending ? (
+                                                    <span className="mt-1 inline-block text-xs text-muted-foreground">
+                                                        正在读取收货地址…
+                                                    </span>
+                                                ) : arrangement.query
+                                                      .isError ? (
+                                                    <span className="mt-1 inline-block text-xs text-muted-foreground">
+                                                        收货安排暂不可用
+                                                    </span>
+                                                ) : arrangement.summary &&
+                                                  arrangement.lineMap.has(
+                                                      line.id,
+                                                  ) ? (
+                                                    <ArrangementLineInlineSummary
+                                                        salesOrderId={order.id}
+                                                        line={arrangement.lineMap.get(
+                                                            line.id,
+                                                        )!}
+                                                        unifiedDestination={
+                                                            arrangement.summary
+                                                                .unifiedDestination
+                                                        }
+                                                        editable={
+                                                            arrangementEditable
+                                                        }
+                                                        onInspectLine={(
+                                                            lineId,
+                                                        ) =>
+                                                            openArrangementSheet(
+                                                                "product",
+                                                                lineId,
+                                                            )
+                                                        }
+                                                        onRequestEdit={() =>
+                                                            setEditOpen(true)
+                                                        }
+                                                    />
+                                                ) : (
+                                                    <SalesOrderDeliverySummary
+                                                        line={line}
+                                                    />
+                                                )
+                                            ) : (
+                                                <SalesOrderDeliverySummary
+                                                    line={line}
+                                                />
+                                            )}
                                             {hasProcurementExcess &&
                                             procurementLine ? (
                                                 <p className="num mt-1 text-xs text-warning-soft-foreground">
@@ -327,6 +430,33 @@ export function SalesOrderDeliveryOverview({
                 </div>
                 {footer}
             </DetailWorkspaceSection>
+
+            {arrangement?.enabled && arrangement.data && arrangement.summary ? (
+                <ArrangementDetailSheet
+                    open={sheetState.open}
+                    onOpenChange={(open) =>
+                        setSheetState((current) => ({ ...current, open }))
+                    }
+                    salesOrderId={order.id}
+                    data={arrangement.data}
+                    summary={arrangement.summary}
+                    initialView={sheetState.view}
+                    initialLineId={sheetState.lineId}
+                    canEdit={canEditArrangement}
+                    onRequestEdit={() => setEditOpen(true)}
+                />
+            ) : null}
+
+            {canEditArrangement && arrangement?.enabled ? (
+                <ArrangementDialog
+                    scope="sales-orders"
+                    objectId={order.id}
+                    open={editOpen}
+                    onOpenChange={setEditOpen}
+                    idPrefix={`sales-arrangement-inline-${orderSeg}`}
+                    unitLabels={arrangement.unitLabels}
+                />
+            ) : null}
         </>
     )
 }

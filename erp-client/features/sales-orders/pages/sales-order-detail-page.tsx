@@ -17,6 +17,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { toast } from "@/components/ui/toast"
 import { useAccountProfileQuery } from "@/features/auth/queries"
+import { useSalesArrangement } from "@/features/delivery-arrangements/hooks/use-sales-arrangement"
 import { SalesChangeOrderApprovalSection } from "@/features/sales-orders/components/sales-change-order-approval-section"
 import { SalesChangeOrderEditDialog } from "@/features/sales-orders/components/sales-change-order-edit-dialog"
 import {
@@ -99,6 +100,35 @@ function SalesOrderDetailContent({
         ),
         query.data?.lineItems,
     )
+    const arrangementEnabled = Boolean(
+        query.data &&
+        query.data.currentRevisionNo != null &&
+        query.data.nature === "physical_service" &&
+        query.data.primaryStatus.code !== "closed" &&
+        query.data.primaryStatus.code !== "voided",
+    )
+    const arrangementLineMeta = React.useMemo(
+        () =>
+            Object.fromEntries(
+                (query.data?.lineItems ?? []).map((line) => [
+                    line.id,
+                    {
+                        unit: line.unit || undefined,
+                        unitName: line.unitName,
+                        sku:
+                            line.sku && line.sku !== "无规格"
+                                ? line.sku
+                                : undefined,
+                    },
+                ]),
+            ),
+        [query.data?.lineItems],
+    )
+    const arrangement = useSalesArrangement({
+        salesOrderId,
+        enabled: arrangementEnabled,
+        lineMeta: arrangementLineMeta,
+    })
     const canOperateAcceptance =
         !account.isError &&
         Boolean(
@@ -381,6 +411,7 @@ function SalesOrderDetailContent({
                         navSection={derived.navSection}
                         visibleNav={derived.visibleNav}
                         canAccept={derived.canAccept}
+                        arrangement={arrangement}
                         onSelectSection={selectSection}
                     />
                 }
@@ -483,6 +514,7 @@ function SalesOrderDetailContent({
                     group === "timeline" ? undefined : (
                         <SalesOrderDetailSidebar
                             order={order}
+                            arrangement={arrangement}
                             onSelectSection={selectSection}
                         />
                     )
@@ -502,6 +534,7 @@ function SalesOrderDetailContent({
                     canViewExtraCost={canViewExtraCost}
                     canAddExpensePurchase={canAddExpensePurchase}
                     deliveryQuery={deliveryQuery}
+                    arrangement={arrangement}
                     onSelectSection={selectSection}
                     onApprovalResult={handleActionResult}
                 />

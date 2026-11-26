@@ -16,11 +16,10 @@ import {
     TableHeader,
     TableRow,
 } from "@/components/ui/table"
-import { ArrangementSummary } from "@/features/delivery-arrangements/components/arrangement-summary"
+import { ArrangementOverviewFieldValue } from "@/features/delivery-arrangements/components/arrangement-delivery-ui"
+import type { SalesArrangementState } from "@/features/delivery-arrangements/hooks/use-sales-arrangement"
 import type { SalesOrderDetailView } from "@/features/sales-orders/api/sales-orders"
-import { useSalesOrderDetailPermissions } from "@/features/sales-orders/hooks/use-sales-order-detail-permissions"
 import { paymentTermLabel, welfareScenarioLabel } from "@/lib/business-options"
-import { hasPermission } from "@/lib/permissions"
 import { cn } from "@/lib/utils"
 import { SalesOrderDeliverySummary } from "./sales-order-delivery-summary"
 import { SalesOrderInquirySource } from "./sales-order-inquiry-source"
@@ -124,37 +123,19 @@ function CardLineItemsTable({ order }: { order: SalesOrderDetailView }) {
     )
 }
 
-/** 概览保留交易约定；实物服务明细统一在交付分区查看，卡券保留专用明细。 */
+/** 概览保留交易约定与轻量收货摘要；实物服务明细及收货安排操作统一在交付分区处理，卡券保留专用明细。 */
 export function OverviewPanel({
     order,
+    arrangement,
+    onOpenFulfillment,
     related,
 }: {
     order: SalesOrderDetailView
+    arrangement?: SalesArrangementState
+    onOpenFulfillment?: () => void
     related?: React.ReactNode
 }) {
     const isCard = order.nature === "card_voucher"
-    const permissions = useSalesOrderDetailPermissions()
-    const canEditArrangement = hasPermission(
-        permissions.granted,
-        "sales_order:update",
-    )
-    const arrangementLineMeta = React.useMemo(
-        () =>
-            Object.fromEntries(
-                order.lineItems.map((line) => [
-                    line.id,
-                    {
-                        unit: line.unit || undefined,
-                        unitName: line.unitName,
-                        sku:
-                            line.sku && line.sku !== "无规格"
-                                ? line.sku
-                                : undefined,
-                    },
-                ]),
-            ),
-        [order.lineItems],
-    )
     return (
         <>
             {isCard ? (
@@ -252,6 +233,18 @@ export function OverviewPanel({
                         value={order.fulfillmentDeadline || "—"}
                         numeric
                     />
+                    {!isCard && arrangement?.enabled ? (
+                        <OverviewField
+                            label="收货安排"
+                            value={
+                                <ArrangementOverviewFieldValue
+                                    salesOrderId={order.id}
+                                    arrangement={arrangement}
+                                    onOpenFulfillment={onOpenFulfillment}
+                                />
+                            }
+                        />
+                    ) : null}
                     {isCard ? (
                         <OverviewField
                             label="应收到期日"
@@ -294,17 +287,6 @@ export function OverviewPanel({
                     ) : null}
                 </dl>
             </DetailWorkspaceSection>
-
-            {order.currentRevisionNo &&
-            !isCard &&
-            order.primaryStatus.code !== "closed" &&
-            order.primaryStatus.code !== "voided" ? (
-                <ArrangementSummary
-                    salesOrderId={order.id}
-                    canEdit={canEditArrangement}
-                    lineMeta={arrangementLineMeta}
-                />
-            ) : null}
 
             {related}
         </>

@@ -14,7 +14,6 @@ import {
     PopoverTrigger,
 } from "@/components/ui/popover"
 import { PermissionGuard } from "@/features/auth/components/permission-guard"
-import { ArrangementButton } from "@/features/delivery-arrangements/components/arrangement-button"
 import type { SalesOrderDetailView } from "@/features/sales-orders/api/sales-orders"
 import { SalesOrderCancelApprovalButton } from "@/features/sales-orders/components/sales-order-cancel-approval-button"
 import {
@@ -94,41 +93,16 @@ export function SalesOrderDetailSecondaryActions({
     onApprovalResult?: (result: SalesOrderDetailActionResult) => void
 }) {
     const permissions = useSalesOrderDetailPermissions()
-    const isTerminal =
-        order.primaryStatus.code === "closed" ||
-        order.primaryStatus.code === "voided"
-    const showArrangement =
-        Boolean(order.currentRevisionNo) &&
-        order.nature !== "card_voucher" &&
-        !isTerminal &&
-        hasPermission(permissions.granted, "sales_order:update")
-
     const showWithdraw =
         salesOrderAllowsWithdrawApproval(order) &&
         hasPermission(permissions.granted, "sales_order:cancel_approval")
     const showHandover = canShowSalesOrderHandover(order, permissions.granted)
     const moreActionCount = (showWithdraw ? 1 : 0) + (showHandover ? 1 : 0)
 
-    if (!showArrangement && moreActionCount === 0) return null
-
-    const unitLabels = Object.fromEntries(
-        order.lineItems.flatMap((line) =>
-            line.unitName ? [[line.id, line.unitName] as const] : [],
-        ),
-    )
+    if (moreActionCount === 0) return null
 
     return (
         <div className="flex flex-wrap items-center gap-1.5">
-            {showArrangement ? (
-                <ArrangementButton
-                    scope="sales-orders"
-                    objectId={order.id}
-                    label="收货安排"
-                    variant="ghost"
-                    className={detailWorkspaceStyles.subtleButton}
-                    unitLabels={unitLabels}
-                />
-            ) : null}
             {moreActionCount > 0 ? (
                 <Popover>
                     <PopoverTrigger

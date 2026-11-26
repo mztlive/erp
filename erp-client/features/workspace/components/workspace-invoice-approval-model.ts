@@ -13,6 +13,7 @@ import {
     divideFixed,
     minFixed,
     multiplyFixed,
+    normalizeFixed,
     sumFixed,
 } from "@/lib/fixed-decimal"
 import type { InvoiceApprovalReview } from "../api/invoice-review"
@@ -24,9 +25,99 @@ export type InvoiceSource = NonNullable<
 
 const invoiceMoneyScale = { maxScale: 2, outputScale: 2 }
 
+const EMPTY_CONTRACT_LABELS = new Set(["无", "未关联合同", "无合同", "—"])
+const MISSING_TIMING_PREFIX = "未单独记录"
+
 function negateDecimal(value: string): string {
     const trimmed = value.trim()
     return trimmed.startsWith("-") ? trimmed.slice(1) : `-${trimmed}`
+}
+
+/** 将「¥420」「420 元」或纯小数安全归一化为两位小数固定精度字符串。 */
+export function normalizeInvoiceMoneyLabel(
+    value: string | null | undefined,
+): string | undefined {
+    if (!value) return undefined
+    const match =
+        /^(-?)[¥￥]?(-?)(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?:\s*元)?$/.exec(
+            value.trim(),
+        )
+    if (!match || (match[1] && match[2])) return undefined
+    try {
+        const decimal = `${match[1] || match[2]}${match[3].replaceAll(",", "")}${match[4] ?? ""}`
+        return normalizeFixed(decimal, {
+            ...invoiceMoneyScale,
+            allowNegative: true,
+        })
+    } catch {
+        return undefined
+    }
+}
+
+export function resolveInvoiceSalesRevision(
+    materials: ApprovalMaterials | undefined,
+    revisionId: string | undefined,
+) {
+    if (!materials || !revisionId) return undefined
+    const matched = materials.source_sales_orders?.find(
+        ({ revision }) => revision.id === revisionId,
+    )?.revision
+    if (matched) return matched
+    if (materials.current_sales_basis?.source.revision_id === revisionId) {
+        return materials.current_sales_basis.sales_order.revision
+    }
+    return undefined
+}
+
+export function summarizeInvoiceApprovalFinance(
+    review?: InvoiceApprovalReview,
+) {
+    if (!review) {
+        return {
+            totalRecordCount: 0,
+            hasShortage: false,
+            isUncollected: false,
+            receivedRatio: undefined as string | undefined,
+            receivedRate: undefined as string | undefined,
+            invoicedRatio: undefined as string | undefined,
+            invoicedRate: undefined as string | undefined,
+        }
+    }
+    let hasShortage = false
+    let isUncollected = false
+    try {
+        hasShortage = compareDecimal(review.amounts.shortage, "0", 2) > 0
+        isUncollected =
+            compareDecimal(review.gross_total, "0", 2) > 0 &&
+            compareDecimal(review.settled_total, "0", 2) <= 0
+    } catch {
+        hasShortage = false
+        isUncollected = false
+    }
+    return {
+        totalRecordCount:
+            review.request_count +
+            review.records.receipt_count +
+            review.records.invoice_count,
+        hasShortage,
+        isUncollected,
+        receivedRatio: invoiceProgressPercent(
+            review.settled_total,
+            review.gross_total,
+        ),
+        receivedRate: invoiceProgressRate(
+            review.settled_total,
+            review.gross_total,
+        ),
+        invoicedRatio: invoiceProgressPercent(
+            review.invoiced_total,
+            review.invoiceable_total,
+        ),
+        invoicedRate: invoiceProgressRate(
+            review.invoiced_total,
+            review.invoiceable_total,
+        ),
+    }
 }
 
 export function invoiceApprovalRisks(review?: InvoiceApprovalReview) {
@@ -196,6 +287,28 @@ export function invoiceApprovalSubmission(
         salesFields.get("开票要求") ??
         salesRevision?.invoice_type
 
+    const rawContract =
+        salesRevision?.contract_no?.trim() ||
+        salesFields.get("合同编号")?.trim()
+    const contractNo =
+        rawContract && !EMPTY_CONTRACT_LABELS.has(rawContract)
+            ? rawContract
+            : undefined
+    const rawTiming = salesFields.get("开票时点")?.trim()
+    const invoiceTimingMissing =
+        !rawTiming || rawTiming.startsWith(MISSING_TIMING_PREFIX)
+    const businessRemark =
+        salesRevision?.business_remark?.trim() ||
+        salesFields.get("业务说明")?.trim() ||
+        undefined
+    const salesGrossTotal =
+        salesRevision?.gross_amount ??
+        normalizeInvoiceMoneyLabel(sales?.source.amount_label)
+    const accountSeqLabel = review?.account_label
+        ? (review.account_label.split("·").pop()?.trim() ??
+          review.account_label)
+        : undefined
+
     return {
         amount,
         lineTotal,
@@ -218,8 +331,14 @@ export function invoiceApprovalSubmission(
                 : undefined
             return formatted && formatted !== "—" ? formatted : undefined
         })(),
-        invoiceTiming: salesFields.get("开票时点"),
+        invoiceTiming: rawTiming,
+        invoiceTimingMissing,
+        contractNo,
+        projectName: displayName(salesRevision?.project_name),
+        businessRemark,
+        salesGrossTotal,
         accountLabel: review?.account_label,
+        accountSeqLabel,
     }
 }
 

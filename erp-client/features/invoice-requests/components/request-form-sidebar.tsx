@@ -2,11 +2,10 @@
 
 import { useEffect, useState } from "react"
 import {
-    Building2Icon,
     CheckIcon,
     CircleAlertIcon,
     CopyIcon,
-    FileTextIcon,
+    InfoIcon,
     RefreshCwIcon,
 } from "lucide-react"
 
@@ -86,12 +85,14 @@ function ArchiveFieldRow({
     copyId,
     label,
     value,
+    emptyText = "未维护",
     numeric = false,
 }: {
     id: string
     copyId: string
     label: string
     value: string
+    emptyText?: string
     numeric?: boolean
 }) {
     const trimmed = value.trim()
@@ -102,12 +103,14 @@ function ArchiveFieldRow({
                 <span
                     id={id}
                     className={cn(
-                        "min-w-0 break-all text-body-compact font-medium",
+                        "min-w-0 break-all text-body-compact",
                         numeric && "num",
-                        trimmed ? "text-foreground" : "text-muted-foreground",
+                        trimmed
+                            ? "font-medium text-foreground"
+                            : "font-normal text-muted-foreground",
                     )}
                 >
-                    {trimmed || "未维护"}
+                    {trimmed || emptyText}
                 </span>
                 <CopyValueButton id={copyId} label={label} value={trimmed} />
             </dd>
@@ -194,8 +197,29 @@ export function InvoiceRequestFormSidebar({
     )
     const totalReadout = linesTotal ? describeMoney(linesTotal)?.readout : null
 
+    const hasArchiveContext = Boolean(amounts || hasArchiveValues)
+    const archiveEmptyText = hasArchiveContext ? "未维护" : "—"
+    const waitingGuide =
+        !isError && !isLoading && !amounts
+            ? !hasOrder
+                ? "请先在左侧选择已生效的销售单，系统将自动核对额度并带入开票档案。"
+                : !hasAccount
+                  ? "请在左侧选择本次开票对应的结算主体，以核对可用额度与开票档案。"
+                  : "尚未获取到本单可申请额度。"
+            : null
+
     return (
-        <div className="space-y-6 xl:sticky xl:top-20">
+        <div className="space-y-5 @[960px]/workspace:sticky @[960px]/workspace:top-20">
+            {waitingGuide ? (
+                <div className="flex items-start gap-2 rounded-md border border-border/60 bg-card/85 px-3 py-2 text-xs text-muted-foreground">
+                    <InfoIcon
+                        className="mt-0.5 size-3.5 shrink-0 text-primary/75"
+                        aria-hidden="true"
+                    />
+                    <p>{waitingGuide}</p>
+                </div>
+            ) : null}
+
             {/* 区块 1：本单开票额度 */}
             <section aria-label="本单开票额度" className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
@@ -234,20 +258,6 @@ export function InvoiceRequestFormSidebar({
                             <div className="h-5 animate-pulse rounded bg-muted" />
                         </div>
                     </div>
-                ) : !amounts ? (
-                    <div className="flex items-start gap-2.5 py-2 text-xs text-muted-foreground">
-                        <FileTextIcon
-                            className="mt-0.5 size-4 shrink-0 text-muted-foreground/70"
-                            aria-hidden="true"
-                        />
-                        <p>
-                            {!hasOrder
-                                ? "选择已生效的销售单后，此处自动核对本单可申请额度与开票档案。"
-                                : !hasAccount
-                                  ? "请在左侧选择本次开票对应的结算主体，以核对可用额度。"
-                                  : "尚未获取到本单可申请额度。"}
-                        </p>
-                    </div>
                 ) : (
                     <div className="space-y-3">
                         <div>
@@ -255,26 +265,34 @@ export function InvoiceRequestFormSidebar({
                                 本单可申请
                             </div>
                             <div className="mt-1">
-                                <MoneyValue
-                                    value={amounts.available_amount}
-                                    size="section"
-                                    display="exact"
-                                />
+                                {amounts ? (
+                                    <MoneyValue
+                                        value={amounts.available_amount}
+                                        size="section"
+                                        display="exact"
+                                    />
+                                ) : (
+                                    <span className="num text-value-section font-semibold text-muted-foreground/60">
+                                        —
+                                    </span>
+                                )}
                             </div>
                         </div>
 
                         <dl className="divide-y divide-border/50 border-y border-border/60">
                             <QuotaLedgerRow
                                 label="已开票"
-                                value={amounts.invoiced_amount}
+                                value={amounts?.invoiced_amount ?? null}
                             />
                             <QuotaLedgerRow
                                 label="审批中占用"
-                                value={amounts.pending_amount}
+                                value={amounts?.pending_amount ?? null}
                             />
                             <QuotaLedgerRow
                                 label="已批待开票"
-                                value={amounts.approved_remaining_amount}
+                                value={
+                                    amounts?.approved_remaining_amount ?? null
+                                }
                             />
                         </dl>
 
@@ -307,7 +325,13 @@ export function InvoiceRequestFormSidebar({
                                 label={
                                     exceeds ? "超出可申请额度" : "提交后剩余"
                                 }
-                                value={exceeds ? overAmount : remaining}
+                                value={
+                                    amounts
+                                        ? exceeds
+                                            ? overAmount
+                                            : remaining
+                                        : null
+                                }
                                 emphasis="strong"
                                 destructive={exceeds}
                             />
@@ -319,7 +343,7 @@ export function InvoiceRequestFormSidebar({
             {/* 区块 2：开票档案（自动带入） */}
             <section
                 aria-label="开票档案"
-                className="space-y-4 border-t border-border/60 pt-5"
+                className="space-y-3.5 border-t border-border/60 pt-5"
             >
                 <div className="flex items-baseline justify-between gap-2">
                     <h2 className="text-section-title font-semibold tracking-tight text-foreground">
@@ -330,61 +354,53 @@ export function InvoiceRequestFormSidebar({
                     </span>
                 </div>
 
-                {!amounts && !hasArchiveValues ? (
-                    <div className="flex items-start gap-2.5 py-1 text-xs text-muted-foreground">
-                        <Building2Icon
-                            className="mt-0.5 size-4 shrink-0 text-muted-foreground/70"
-                            aria-hidden="true"
-                        />
-                        <p>
-                            选定销售单及结算主体后，自动带入购方与销方开票抬头及纳税人识别号。
-                        </p>
+                <div className="space-y-3.5">
+                    <div className="space-y-2">
+                        <h3 className="text-xs font-medium text-muted-foreground">
+                            购方信息
+                        </h3>
+                        <dl className="space-y-2">
+                            <ArchiveFieldRow
+                                id="invoice-request-title"
+                                copyId="invoice-request-copy-title"
+                                label="开票抬头"
+                                value={archive.invoiceTitle}
+                                emptyText={archiveEmptyText}
+                            />
+                            <ArchiveFieldRow
+                                id="invoice-request-tax-number"
+                                copyId="invoice-request-copy-tax-number"
+                                label="纳税人识别号"
+                                value={archive.taxNumber}
+                                emptyText={archiveEmptyText}
+                                numeric
+                            />
+                        </dl>
                     </div>
-                ) : (
-                    <div className="space-y-4">
-                        <div className="space-y-2.5">
-                            <h3 className="text-xs font-medium text-muted-foreground">
-                                购方信息
-                            </h3>
-                            <dl className="space-y-2.5">
-                                <ArchiveFieldRow
-                                    id="invoice-request-title"
-                                    copyId="invoice-request-copy-title"
-                                    label="开票抬头"
-                                    value={archive.invoiceTitle}
-                                />
-                                <ArchiveFieldRow
-                                    id="invoice-request-tax-number"
-                                    copyId="invoice-request-copy-tax-number"
-                                    label="纳税人识别号"
-                                    value={archive.taxNumber}
-                                    numeric
-                                />
-                            </dl>
-                        </div>
 
-                        <div className="space-y-2.5 border-t border-border/50 pt-4">
-                            <h3 className="text-xs font-medium text-muted-foreground">
-                                销方信息
-                            </h3>
-                            <dl className="space-y-2.5">
-                                <ArchiveFieldRow
-                                    id="invoice-request-seller-name"
-                                    copyId="invoice-request-copy-seller-name"
-                                    label="开票主体名称"
-                                    value={archive.sellerName}
-                                />
-                                <ArchiveFieldRow
-                                    id="invoice-request-seller-tax-number"
-                                    copyId="invoice-request-copy-seller-tax-number"
-                                    label="主体纳税人识别号"
-                                    value={archive.sellerTaxNumber}
-                                    numeric
-                                />
-                            </dl>
-                        </div>
+                    <div className="space-y-2 border-t border-border/50 pt-3.5">
+                        <h3 className="text-xs font-medium text-muted-foreground">
+                            销方信息
+                        </h3>
+                        <dl className="space-y-2">
+                            <ArchiveFieldRow
+                                id="invoice-request-seller-name"
+                                copyId="invoice-request-copy-seller-name"
+                                label="开票主体名称"
+                                value={archive.sellerName}
+                                emptyText={archiveEmptyText}
+                            />
+                            <ArchiveFieldRow
+                                id="invoice-request-seller-tax-number"
+                                copyId="invoice-request-copy-seller-tax-number"
+                                label="主体纳税人识别号"
+                                value={archive.sellerTaxNumber}
+                                emptyText={archiveEmptyText}
+                                numeric
+                            />
+                        </dl>
                     </div>
-                )}
+                </div>
             </section>
         </div>
     )

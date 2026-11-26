@@ -6,8 +6,7 @@ import { cn } from "@/lib/utils"
 import type { InvoiceApprovalReview } from "../api/invoice-review"
 import {
     invoiceApprovalQuota,
-    invoiceProgressPercent,
-    invoiceProgressRate,
+    summarizeInvoiceApprovalFinance,
     type invoiceApprovalSubmission,
 } from "./workspace-invoice-approval-model"
 
@@ -16,13 +15,16 @@ export function InvoiceApprovalKpis({
     submission,
     review,
     shortage,
+    onOpenFinanceRail,
 }: {
     prefix: string
     submission: ReturnType<typeof invoiceApprovalSubmission>
     review?: InvoiceApprovalReview
     shortage?: string
+    onOpenFinanceRail?: () => void
 }) {
     const quota = review && invoiceApprovalQuota(review)
+    const finance = summarizeInvoiceApprovalFinance(review)
     const availablePositive = (() => {
         if (!review || shortage) return false
         try {
@@ -31,6 +33,13 @@ export function InvoiceApprovalKpis({
             return false
         }
     })()
+
+    const amountFootnoteParts = [
+        submission.lines.length > 0
+            ? `共 ${submission.lines.length} 项明细`
+            : null,
+        submission.accountSeqLabel || null,
+    ].filter((part): part is string => Boolean(part))
 
     return (
         <DecisionKpiBar
@@ -71,9 +80,8 @@ export function InvoiceApprovalKpis({
                         />
                     ),
                     footnote:
-                        submission.accountLabel || submission.lines.length > 0
-                            ? (submission.accountLabel ??
-                              `共 ${submission.lines.length} 项申请明细`)
+                        amountFootnoteParts.length > 0
+                            ? amountFootnoteParts.join(" · ")
                             : undefined,
                 },
                 {
@@ -81,6 +89,7 @@ export function InvoiceApprovalKpis({
                     label: "可开票额度",
                     basis: "扣除其他占用后",
                     emphasis: "secondary",
+                    tone: shortage ? "destructive" : "default",
                     formulaTooltipId: `${prefix}-quota-formula`,
                     formulaTooltip: (
                         <div className="num space-y-0.5">
@@ -124,31 +133,42 @@ export function InvoiceApprovalKpis({
                             inheritColor
                         />
                     ),
-                    extra: review ? (
-                        <p
-                            className={cn(
-                                "num flex flex-wrap items-baseline gap-1 text-xs font-medium",
-                                shortage
-                                    ? "text-destructive-soft-foreground"
-                                    : availablePositive
-                                      ? "text-success-soft-foreground"
-                                      : "text-muted-foreground",
-                            )}
-                        >
-                            <span>{shortage ? "超额" : "余量"}</span>
-                            <MoneyValue
-                                value={shortage ?? review.amounts.available}
-                                display="exact"
-                                inheritColor
-                            />
-                        </p>
+                    footnoteTone: shortage
+                        ? "destructive"
+                        : availablePositive
+                          ? "success"
+                          : "muted",
+                    footnote: review ? (
+                        <>
+                            <span>
+                                {shortage ? "超额 " : "扣除本次后余量 "}
+                                <MoneyValue
+                                    value={shortage ?? review.amounts.available}
+                                    display="exact"
+                                    inheritColor
+                                />
+                            </span>
+                            {onOpenFinanceRail ? (
+                                <button
+                                    id={`${prefix}-kpi-open-quota`}
+                                    type="button"
+                                    className="cursor-pointer font-medium text-primary underline-offset-2 hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-ring"
+                                    onClick={onOpenFinanceRail}
+                                >
+                                    额度与占用
+                                    {review.request_count > 0
+                                        ? ` (${review.request_count})`
+                                        : ""}
+                                </button>
+                            ) : null}
+                        </>
                     ) : undefined,
                 },
                 {
                     id: "progress",
-                    label: "票款进度",
-                    basis: "本笔应收",
-                    emphasis: "terms",
+                    label: "本笔已回款",
+                    basis: "回款 / 开票进度",
+                    emphasis: "secondary",
                     formulaTooltipId: `${prefix}-progress-formula`,
                     formulaTooltip: (
                         <div className="num space-y-0.5">
@@ -168,24 +188,89 @@ export function InvoiceApprovalKpis({
                                         label="可开票总额"
                                         value={review.invoiceable_total}
                                     />
+                                    <FormulaAmount
+                                        label="已开票净额"
+                                        value={review.invoiced_total}
+                                    />
                                 </>
                             ) : null}
                         </div>
                     ),
                     value: (
-                        <div className="w-full space-y-1.5">
-                            <ProgressAmount
-                                label="已回款"
-                                amount={review?.settled_total}
-                                total={review?.gross_total}
-                            />
-                            <ProgressAmount
-                                label="已开票"
-                                amount={review?.invoiced_total}
-                                total={review?.invoiceable_total}
-                            />
-                        </div>
+                        <MoneyValue
+                            value={review?.settled_total}
+                            display="exact"
+                            inheritColor
+                        />
                     ),
+                    extra:
+                        finance.receivedRatio != null ? (
+                            <div
+                                aria-hidden="true"
+                                className="h-1.5 overflow-hidden rounded-full bg-muted"
+                            >
+                                <div
+                                    className={cn(
+                                        "h-full rounded-full transition-all",
+                                        finance.isUncollected
+                                            ? "bg-warning"
+                                            : "bg-success",
+                                    )}
+                                    style={{
+                                        width: `calc(${finance.receivedRatio} * 100%)`,
+                                    }}
+                                />
+                            </div>
+                        ) : undefined,
+                    footnote: review ? (
+                        <>
+                            <span>
+                                <span
+                                    className={cn(
+                                        finance.isUncollected &&
+                                            "font-medium text-warning-soft-foreground",
+                                    )}
+                                >
+                                    回款{" "}
+                                    {finance.receivedRate != null ? (
+                                        <RateValue
+                                            value={finance.receivedRate}
+                                            precision={1}
+                                            className="text-current"
+                                        />
+                                    ) : (
+                                        "—"
+                                    )}
+                                </span>
+                                {" · "}已开票{" "}
+                                <MoneyValue
+                                    value={review.invoiced_total}
+                                    display="exact"
+                                />
+                                {finance.invoicedRate != null ? (
+                                    <>
+                                        {" ("}
+                                        <RateValue
+                                            value={finance.invoicedRate}
+                                            precision={1}
+                                            className="text-muted-foreground"
+                                        />
+                                        {")"}
+                                    </>
+                                ) : null}
+                            </span>
+                            {onOpenFinanceRail ? (
+                                <button
+                                    id={`${prefix}-kpi-open-finance`}
+                                    type="button"
+                                    className="cursor-pointer font-medium text-primary underline-offset-2 hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-ring"
+                                    onClick={onOpenFinanceRail}
+                                >
+                                    票款记录
+                                </button>
+                            ) : null}
+                        </>
+                    ) : undefined,
                 },
             ]}
         />
@@ -203,58 +288,5 @@ function FormulaAmount({
         <p>
             {label} <MoneyValue value={value} display="exact" inheritColor />
         </p>
-    )
-}
-
-function ProgressAmount({
-    label,
-    amount,
-    total,
-}: {
-    label: string
-    amount?: string
-    total?: string
-}) {
-    const ratio =
-        amount != null && total != null
-            ? invoiceProgressPercent(amount, total)
-            : undefined
-    const rate =
-        amount != null && total != null
-            ? invoiceProgressRate(amount, total)
-            : undefined
-
-    return (
-        <div className="min-w-0 space-y-1">
-            <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-                <span className="text-tiny font-normal text-muted-foreground">
-                    {label}
-                </span>
-                <span className="inline-flex max-w-full flex-wrap items-baseline justify-end gap-x-1.5 font-semibold tracking-tight">
-                    <MoneyValue value={amount} display="exact" inheritColor />
-                    {rate != null ? (
-                        <RateValue
-                            value={rate}
-                            precision={1}
-                            className="text-tiny font-normal text-muted-foreground"
-                        />
-                    ) : null}
-                </span>
-            </div>
-            {ratio != null ? (
-                <div
-                    aria-hidden="true"
-                    className="h-1.5 overflow-hidden rounded-full bg-muted"
-                >
-                    <div
-                        className={cn(
-                            "h-full rounded-full",
-                            label === "已回款" ? "bg-success" : "bg-info",
-                        )}
-                        style={{ width: `calc(${ratio} * 100%)` }}
-                    />
-                </div>
-            ) : null}
-        </div>
     )
 }

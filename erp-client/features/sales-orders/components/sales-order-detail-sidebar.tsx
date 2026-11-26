@@ -10,6 +10,7 @@ import {
 
 import { MoneyValue } from "@/components/business"
 import { StatusBadge } from "@/components/ui/status-badge"
+import type { SalesArrangementState } from "@/features/delivery-arrangements/hooks/use-sales-arrangement"
 import type { SalesOrderDetailView } from "../api/sales-orders"
 import { getProcurementAttention } from "../lib/procurement-attention"
 import type { NavSectionId } from "../lib/sales-order-detail-model"
@@ -21,9 +22,11 @@ import { remainingReceivableAmount } from "../lib/sales-order-receivable"
  */
 export function SalesOrderDetailSidebar({
     order,
+    arrangement,
     onSelectSection,
 }: {
     order: SalesOrderDetailView
+    arrangement?: SalesArrangementState
     onSelectSection: (section: NavSectionId) => void
 }) {
     const progress = order.related.procurementProgress
@@ -71,6 +74,18 @@ export function SalesOrderDetailSidebar({
                                   "以卡券履约期限为准"
                                 : progress.label}
                         </p>
+                        {effective &&
+                        order.nature === "physical_service" &&
+                        arrangement?.needsAttention ? (
+                            <p className="num mt-1 text-xs font-medium text-warning-soft-foreground">
+                                {arrangement.sourceChanged
+                                    ? "销售内容已更新，收货安排待核对"
+                                    : arrangement.summary?.overallStatus ===
+                                        "unset"
+                                      ? `待补收货地址（共 ${arrangement.summary.totalLines} 项）`
+                                      : `待补 ${arrangement.summary?.pendingLineCount ?? 0} 项收货地址`}
+                            </p>
+                        ) : null}
                     </FollowUp>
                     <FollowUp
                         id="sales-order-follow-up-receivable"

@@ -5,6 +5,7 @@ import {
     DetailWorkspaceSubTabs,
     DetailWorkspaceTabs,
 } from "@/components/business"
+import type { SalesArrangementState } from "@/features/delivery-arrangements/hooks/use-sales-arrangement"
 import { SalesTimeline } from "@/features/document-timeline/components/sales-timeline"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import type { SalesOrderDetailView } from "../api/sales-orders"
@@ -48,6 +49,7 @@ export function SalesOrderDetailSectionTabs({
     navSection,
     visibleNav,
     canAccept,
+    arrangement,
     onSelectSection,
 }: {
     order: SalesOrderDetailView
@@ -55,6 +57,7 @@ export function SalesOrderDetailSectionTabs({
     navSection: NavSectionId
     visibleNav: SalesOrderVisibleNavItem[]
     canAccept: boolean
+    arrangement?: SalesArrangementState
     onSelectSection: (
         next: NavSectionId | WorkSectionId,
         extras?: { mode?: "register" },
@@ -75,6 +78,23 @@ export function SalesOrderDetailSectionTabs({
         const warning = item.id === "fulfillment" && purchaseNeedsAttention
         const changing =
             item.id === "versions" && Boolean(order.activeChangeOrder)
+        const arrangementNeedsCheck =
+            item.id === "fulfillment" &&
+            !isCard &&
+            Boolean(arrangement?.sourceChanged)
+        const arrangementPending =
+            item.id === "fulfillment" &&
+            !isCard &&
+            Boolean(arrangement?.hasPending)
+        const warningLabel = warning
+            ? "异常"
+            : changing
+              ? "改单中"
+              : arrangementNeedsCheck
+                ? "待核对"
+                : arrangementPending
+                  ? "待补地址"
+                  : undefined
         const pending = item.id === "fulfillment" && canAccept
         const approving =
             item.id === "timeline" && isSalesOrderApprovalInProgress(order)
@@ -86,16 +106,15 @@ export function SalesOrderDetailSectionTabs({
                     : isCard && item.id === "versions"
                       ? "历史版本"
                       : item.label,
-            badge:
-                warning || changing ? (
-                    <span className="rounded-sm bg-warning-soft px-1.5 py-0.5 text-tiny font-medium text-warning-soft-foreground">
-                        {warning ? "异常" : "改单中"}
-                    </span>
-                ) : pending || approving ? (
-                    <span className="rounded-sm bg-info-soft px-1.5 py-0.5 text-tiny font-medium text-info-soft-foreground">
-                        {pending ? "待验收" : "审批中"}
-                    </span>
-                ) : undefined,
+            badge: warningLabel ? (
+                <span className="rounded-sm bg-warning-soft px-1.5 py-0.5 text-tiny font-medium text-warning-soft-foreground">
+                    {warningLabel}
+                </span>
+            ) : pending || approving ? (
+                <span className="rounded-sm bg-info-soft px-1.5 py-0.5 text-tiny font-medium text-info-soft-foreground">
+                    {pending ? "待验收" : "审批中"}
+                </span>
+            ) : undefined,
         }
     })
 
@@ -126,6 +145,7 @@ export function SalesOrderDetailSectionContent({
     canViewExtraCost,
     canAddExpensePurchase,
     deliveryQuery,
+    arrangement,
     onSelectSection,
     onApprovalResult,
 }: {
@@ -139,6 +159,7 @@ export function SalesOrderDetailSectionContent({
     canViewExtraCost: boolean
     canAddExpensePurchase: boolean
     deliveryQuery: DeliveryProgressQuery
+    arrangement?: SalesArrangementState
     onSelectSection: (
         next: NavSectionId | WorkSectionId,
         extras?: { mode?: "register" },
@@ -205,6 +226,8 @@ export function SalesOrderDetailSectionContent({
             {navSection === "overview" ? (
                 <OverviewPanel
                     order={order}
+                    arrangement={arrangement}
+                    onOpenFulfillment={() => onSelectSection("fulfillment")}
                     related={
                         <DetailWorkspaceSection width="form">
                             <SalesTimeline
@@ -243,6 +266,7 @@ export function SalesOrderDetailSectionContent({
                     <PurchasePanel
                         order={order}
                         deliveryQuery={deliveryQuery}
+                        arrangement={arrangement}
                         canReadDelivery={canReadDelivery}
                         canAccept={canAccept}
                         onStartAcceptance={() =>

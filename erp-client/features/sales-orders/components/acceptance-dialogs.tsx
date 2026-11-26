@@ -111,41 +111,135 @@ export function AcceptanceDialogs({
     )
 }
 
+const CONFIRM_COLLAPSE_THRESHOLD = 6
+
+function ConfirmLineItem({ line }: { line: AcceptanceConfirmLine }) {
+    const isException = line.resultTone !== "success"
+    return (
+        <li
+            className={
+                isException
+                    ? "flex items-start justify-between gap-3 border-l-2 border-l-warning bg-warning-soft/30 px-4 py-2.5"
+                    : "flex items-start justify-between gap-3 px-4 py-2.5"
+            }
+        >
+            <div className="min-w-0 space-y-0.5 wrap-anywhere">
+                <p className="text-body-compact font-medium text-foreground">
+                    {line.itemLabel}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                    {line.fulfillmentLabel}
+                </p>
+                {line.reason ? (
+                    <p className="text-xs text-warning-soft-foreground">
+                        客户反馈：{line.reason}
+                    </p>
+                ) : null}
+            </div>
+            <StatusBadge
+                className="shrink-0"
+                tone={line.resultTone}
+                label={line.resultText}
+            />
+        </li>
+    )
+}
+
 export function AcceptanceConfirmSelection({
     lines,
+    skippedCount = 0,
 }: {
     lines: readonly AcceptanceConfirmLine[]
+    skippedCount?: number
 }) {
-    return (
-        <ul
-            aria-label="本次验收批次"
-            className="max-h-[min(24rem,50dvh)] divide-y divide-border overflow-y-auto rounded-lg border border-border"
-        >
-            {lines.map((line) => (
-                <li
-                    key={line.fulfillmentLineId}
-                    className="flex items-start justify-between gap-3 px-4 py-3"
+    const exceptions = lines.filter((line) => line.resultTone !== "success")
+    const passed = lines.filter((line) => line.resultTone === "success")
+    const ordered = [...exceptions, ...passed]
+
+    if (lines.length <= CONFIRM_COLLAPSE_THRESHOLD) {
+        return (
+            <div className="space-y-2">
+                <ul
+                    aria-label="本次验收批次"
+                    className="max-h-[min(24rem,50dvh)] divide-y divide-border overflow-y-auto rounded-lg border border-border"
                 >
-                    <div className="min-w-0 space-y-0.5 wrap-anywhere">
-                        <p className="font-medium text-foreground">
-                            {line.itemLabel}
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                            {line.fulfillmentLabel}
-                        </p>
-                        {line.reason ? (
-                            <p className="text-xs text-muted-foreground">
-                                {line.reason}
-                            </p>
-                        ) : null}
-                    </div>
-                    <StatusBadge
-                        className="shrink-0"
-                        tone={line.resultTone}
-                        label={line.resultText}
-                    />
-                </li>
-            ))}
-        </ul>
+                    {ordered.map((line) => (
+                        <ConfirmLineItem
+                            key={line.fulfillmentLineId}
+                            line={line}
+                        />
+                    ))}
+                </ul>
+                {skippedCount > 0 ? (
+                    <p className="text-xs text-muted-foreground">
+                        另有{" "}
+                        <span className="num font-medium text-foreground">
+                            {skippedCount}
+                        </span>{" "}
+                        个待验批次本次暂不登记，提交后仍保留待验状态。
+                    </p>
+                ) : null}
+            </div>
+        )
+    }
+
+    return (
+        <div className="space-y-3">
+            {exceptions.length > 0 ? (
+                <section aria-label="异常验收批次" className="space-y-1.5">
+                    <p className="text-xs font-medium text-warning-soft-foreground">
+                        异常批次（
+                        <span className="num">{exceptions.length}</span>{" "}
+                        批，请重点核对）
+                    </p>
+                    <ul className="max-h-[min(16rem,36dvh)] divide-y divide-border overflow-y-auto rounded-lg border border-warning-border">
+                        {exceptions.map((line) => (
+                            <ConfirmLineItem
+                                key={line.fulfillmentLineId}
+                                line={line}
+                            />
+                        ))}
+                    </ul>
+                </section>
+            ) : null}
+
+            {passed.length > 0 ? (
+                <details
+                    open={exceptions.length === 0 && passed.length <= 10}
+                    className="rounded-lg border border-border"
+                >
+                    <summary className="flex cursor-pointer items-center justify-between gap-2 px-4 py-2.5 text-xs font-medium text-foreground select-none hover:bg-muted/40">
+                        <span>
+                            全部通过的批次（
+                            <span className="num">{passed.length}</span> 批）
+                        </span>
+                        <span className="font-normal text-muted-foreground">
+                            展开 / 收起明细
+                        </span>
+                    </summary>
+                    <ul
+                        aria-label="本次验收批次"
+                        className="max-h-[min(18rem,40dvh)] divide-y divide-border overflow-y-auto border-t border-border"
+                    >
+                        {passed.map((line) => (
+                            <ConfirmLineItem
+                                key={line.fulfillmentLineId}
+                                line={line}
+                            />
+                        ))}
+                    </ul>
+                </details>
+            ) : null}
+
+            {skippedCount > 0 ? (
+                <p className="text-xs text-muted-foreground">
+                    另有{" "}
+                    <span className="num font-medium text-foreground">
+                        {skippedCount}
+                    </span>{" "}
+                    个待验批次本次暂不登记，提交后仍保留待验状态。
+                </p>
+            ) : null}
+        </div>
     )
 }

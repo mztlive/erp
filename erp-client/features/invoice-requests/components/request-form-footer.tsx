@@ -1,9 +1,12 @@
 "use client"
 
+import { CheckCircle2Icon, CircleAlertIcon, InfoIcon } from "lucide-react"
+
 import { MoneyValue } from "@/components/business"
 import { Button } from "@/components/ui/button"
 import { LoadingButton } from "@/components/ui/loading-button"
 import { formatCurrencyFixed } from "@/lib/fixed-decimal"
+import { cn } from "@/lib/utils"
 
 import {
     invoiceExceedsAvailable,
@@ -54,31 +57,37 @@ export function InvoiceRequestFormFooter({
     const overAmount = invoiceOverAmount(linesTotal, availableAmount)
     const remaining = invoiceRemainingAfterRequest(linesTotal, availableAmount)
 
+    const hasQuota = availableAmount != null
+    const showReadyState =
+        !isErrorStatus && !exceeds && canSubmit && Boolean(linesTotal)
+
     return (
         <aside
+            data-slot="sticky-total-bar"
             aria-label="本次开票申请核对"
-            className="sticky bottom-0 z-20 mt-auto -mx-(--scaffold-px) border-t border-border/70 bg-card/95 px-(--scaffold-px) py-3 backdrop-blur-xs"
+            className="sticky bottom-0 z-20 mt-auto border-t border-border/75 bg-card/95 py-3 backdrop-blur-xs"
         >
             <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5">
                 <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-1.5">
-                    <div className="flex items-baseline gap-2">
-                        <span className="text-xs text-muted-foreground">
-                            可申请
-                        </span>
-                        {availableAmount != null ? (
+                    {hasQuota ? (
+                        <div className="flex items-baseline gap-2">
+                            <span className="text-xs text-muted-foreground">
+                                可申请
+                            </span>
                             <MoneyValue
                                 value={availableAmount}
                                 display="exact"
                                 size="compact"
                             />
-                        ) : (
-                            <span className="num text-value-compact font-semibold text-muted-foreground">
-                                —
-                            </span>
-                        )}
-                    </div>
+                        </div>
+                    ) : null}
 
-                    <div className="flex items-baseline gap-2 border-l border-border/70 pl-5">
+                    <div
+                        className={cn(
+                            "flex items-baseline gap-2",
+                            hasQuota && "border-l border-border/70 pl-5",
+                        )}
+                    >
                         <span className="text-xs text-muted-foreground">
                             本次申请
                         </span>
@@ -106,7 +115,7 @@ export function InvoiceRequestFormFooter({
                         </span>
                     </div>
 
-                    {availableAmount != null ? (
+                    {hasQuota ? (
                         <div className="flex items-baseline gap-2 border-l border-border/70 pl-5">
                             <span className="text-xs text-muted-foreground">
                                 {exceeds ? "超出额度" : "提交后剩余"}
@@ -135,13 +144,32 @@ export function InvoiceRequestFormFooter({
                     {statusMessage ? (
                         <span
                             role="status"
-                            className={
+                            className={cn(
+                                "inline-flex items-center gap-1.5 border-l border-border/70 pl-5 text-xs",
                                 isErrorStatus || exceeds
-                                    ? "border-l border-border/70 pl-5 text-xs text-destructive"
-                                    : "border-l border-border/70 pl-5 text-xs text-muted-foreground"
-                            }
+                                    ? "text-destructive"
+                                    : showReadyState
+                                      ? "text-foreground/80"
+                                      : "text-muted-foreground",
+                            )}
                         >
-                            {statusMessage}
+                            {isErrorStatus || exceeds ? (
+                                <CircleAlertIcon
+                                    className="size-3.5 shrink-0"
+                                    aria-hidden="true"
+                                />
+                            ) : showReadyState ? (
+                                <CheckCircle2Icon
+                                    className="size-3.5 shrink-0 text-success-soft-foreground"
+                                    aria-hidden="true"
+                                />
+                            ) : (
+                                <InfoIcon
+                                    className="size-3.5 shrink-0 text-muted-foreground/80"
+                                    aria-hidden="true"
+                                />
+                            )}
+                            <span>{statusMessage}</span>
                         </span>
                     ) : null}
                 </div>
