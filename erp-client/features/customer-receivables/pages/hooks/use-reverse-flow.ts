@@ -57,8 +57,6 @@ export function useReverseFlow(args: {
     setReverseReason: React.Dispatch<React.SetStateAction<string>>
     reverseAmount: string
     setReverseAmount: React.Dispatch<React.SetStateAction<string>>
-    reverseSalesReturnCaseId: string
-    setReverseSalesReturnCaseId: React.Dispatch<React.SetStateAction<string>>
     confirmReverse: () => Promise<void>
     prepareRefundDraft: (
         reason: string,
@@ -105,8 +103,6 @@ export function useReverseFlow(args: {
         React.useState<ReverseRequest | null>(null)
     const [reverseReason, setReverseReason] = React.useState("")
     const [reverseAmount, setReverseAmount] = React.useState("")
-    const [reverseSalesReturnCaseId, setReverseSalesReturnCaseId] =
-        React.useState("")
     const [refundDraft, setRefundDraft] =
         React.useState<CustomerRefundRow | null>(null)
     const [pendingRefund, setPendingRefund] = React.useState<{
@@ -197,7 +193,6 @@ export function useReverseFlow(args: {
         setRefundDraft(null)
         setReverseReason(reason)
         if (resolvedAmount) setReverseAmount(resolvedAmount)
-        setReverseSalesReturnCaseId(resolvedCaseId ?? "")
         await confirmRefundSubmit(undefined, intent)
     }
 
@@ -456,7 +451,6 @@ export function useReverseFlow(args: {
             setRefundSubmitOpen(false)
             setReverseReason("")
             setReverseAmount("")
-            setReverseSalesReturnCaseId("")
             setReverseConfirm(null)
             openRefundPreview(committed.reverseFactId)
             onChanged?.()
@@ -513,7 +507,6 @@ export function useReverseFlow(args: {
         setRefundSubmitOpen(false)
         setReverseReason("")
         setReverseAmount("")
-        setReverseSalesReturnCaseId("")
         openRefundPreview(res.refund.refundId)
         onChanged?.()
     }
@@ -524,7 +517,6 @@ export function useReverseFlow(args: {
             await prepareRefundDraft(
                 reverseReason || "纠错",
                 reverseAmount || reverseConfirm.amount,
-                reverseSalesReturnCaseId || undefined,
             )
             return
         }
@@ -587,8 +579,6 @@ export function useReverseFlow(args: {
         setReverseReason,
         reverseAmount,
         setReverseAmount,
-        reverseSalesReturnCaseId,
-        setReverseSalesReturnCaseId,
         confirmReverse,
         prepareRefundDraft,
         confirmRefundSubmit,

@@ -13,7 +13,6 @@ import {
     BusinessStatusBadge,
     DetailFormGrid,
     DetailInlineTable,
-    DetailWorkspaceSection,
     FormalActionConfirmDialog,
     OptionCombobox,
     ReasonTextareaField,
@@ -118,11 +117,17 @@ function canExecuteOutbound(row: PurchaseReturnOrderRow): boolean {
 }
 
 function canCompleteReturn(row: PurchaseReturnOrderRow): boolean {
-    return row.status === "returned"
+    return (
+        row.returnMode === "company_warehouse_to_supplier" &&
+        row.status === "returned"
+    )
 }
 
 function canVoidReturn(row: PurchaseReturnOrderRow): boolean {
-    return row.status === "draft" || row.status === "pending_execution"
+    return (
+        row.returnMode === "company_warehouse_to_supplier" &&
+        (row.status === "draft" || row.status === "pending_execution")
+    )
 }
 
 function isPositiveDecimal(value?: string | null): boolean {
@@ -1552,26 +1557,22 @@ export function PurchaseReturnOrdersQueueSection({
 
     if (profileQuery.isPending) {
         return (
-            <DetailWorkspaceSection width="full" title="采购退货出库队列">
-                <div
-                    role="status"
-                    aria-label="正在加载采购退货权限与队列"
-                    className="space-y-2 py-2"
-                >
-                    <Skeleton className="h-10 w-full" />
-                    <Skeleton className="h-10 w-4/5" />
-                </div>
-            </DetailWorkspaceSection>
+            <div
+                role="status"
+                aria-label="正在加载采购退货权限与队列"
+                className="space-y-2 py-2"
+            >
+                <Skeleton className="h-10 w-full" />
+                <Skeleton className="h-10 w-4/5" />
+            </div>
         )
     }
 
     if (!canList) {
         return (
-            <DetailWorkspaceSection width="full" title="采购退货出库队列">
-                <p className="text-xs text-muted-foreground">
-                    当前账号没有查看采购退货单的权限。
-                </p>
-            </DetailWorkspaceSection>
+            <p className="py-4 text-xs text-muted-foreground">
+                当前账号没有查看采购退货单的权限。
+            </p>
         )
     }
 
@@ -1580,18 +1581,7 @@ export function PurchaseReturnOrdersQueueSection({
     const totalPages = Math.max(1, Math.ceil(total / pageSize))
 
     return (
-        <DetailWorkspaceSection
-            width="full"
-            title="采购退货出库队列"
-            badge={
-                total > 0 ? (
-                    <span className="num rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
-                        共 {total} 单
-                    </span>
-                ) : undefined
-            }
-            subtitle="集中查看待执行的公司仓退供应商单；仓储确认出库后实时扣减仓库可用库存并登记退货出库流水。"
-        >
+        <div className="space-y-3">
             {query.isPending ? (
                 <div
                     role="status"
@@ -1633,7 +1623,7 @@ export function PurchaseReturnOrdersQueueSection({
                         onVoid={setVoidTarget}
                     />
                     {total > pageSize || currentPage > 1 ? (
-                        <div className="mt-3 flex flex-wrap items-center justify-end gap-2 text-xs text-muted-foreground">
+                        <div className="flex flex-wrap items-center justify-end gap-2 text-xs text-muted-foreground">
                             <span className="num">共 {total} 单</span>
                             <Button
                                 id="purchase-return-queue-previous"
@@ -1700,6 +1690,6 @@ export function PurchaseReturnOrdersQueueSection({
                     })
                 }
             />
-        </DetailWorkspaceSection>
+        </div>
     )
 }

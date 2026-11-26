@@ -15,7 +15,6 @@ import {
 } from "@/components/ui/dialog"
 import { MoneyInput } from "@/components/form/money-input"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import type { ReverseRequest } from "@/features/customer-receivables/components/customer-account-detail-preview"
@@ -34,12 +33,10 @@ type ReceivableActionDialogsProps = Readonly<{
     reverseRequest: ReverseRequest | null
     reverseReason: string
     reverseAmount: string
-    reverseSalesReturnCaseId?: string
     reversePending: boolean
     onReverseOpenChange: (open: boolean) => void
     onReverseReasonChange: (reason: string) => void
     onReverseAmountChange: (amount: string) => void
-    onReverseSalesReturnCaseIdChange?: (caseId: string) => void
     onCancelReverse: () => void
     onConfirmReverse: () => void
 }>
@@ -55,12 +52,10 @@ export function ReceivableActionDialogs({
     reverseRequest,
     reverseReason,
     reverseAmount,
-    reverseSalesReturnCaseId,
     reversePending,
     onReverseOpenChange,
     onReverseReasonChange,
     onReverseAmountChange,
-    onReverseSalesReturnCaseIdChange,
     onCancelReverse,
     onConfirmReverse,
 }: ReceivableActionDialogsProps) {
@@ -238,25 +233,6 @@ export function ReceivableActionDialogs({
                                     。
                                 </p>
                             )}
-                            {reverseRequest?.kind === "refund" &&
-                            onReverseSalesReturnCaseIdChange ? (
-                                <Field>
-                                    <FieldLabel htmlFor="customer-receivables-reverse-sales-return-case">
-                                        关联销售售后单（选填）
-                                    </FieldLabel>
-                                    <Input
-                                        id="customer-receivables-reverse-sales-return-case"
-                                        disabled={reversePending}
-                                        value={reverseSalesReturnCaseId ?? ""}
-                                        onChange={(event) =>
-                                            onReverseSalesReturnCaseIdChange(
-                                                event.target.value,
-                                            )
-                                        }
-                                        placeholder="如由售后退货引发，可关联对应售后单"
-                                    />
-                                </Field>
-                            ) : null}
                             <Field>
                                 <FieldLabel htmlFor="customer-receivables-reverse-reason">
                                     原因说明

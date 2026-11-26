@@ -731,7 +731,6 @@ export function CustomerReceivablesWorkspace({
                     ) {
                         reverseFlow.setReverseAmount(request.amount ?? "")
                     }
-                    reverseFlow.setReverseSalesReturnCaseId("")
                     reverseFlow.setReverseConfirm(request)
                 }}
                 onRequestRefundSubmit={() => {
@@ -770,25 +769,19 @@ export function CustomerReceivablesWorkspace({
                 }
                 reverseReason={reverseFlow.reverseReason}
                 reverseAmount={reverseFlow.reverseAmount}
-                reverseSalesReturnCaseId={reverseFlow.reverseSalesReturnCaseId}
                 reversePending={reverseFlow.reverseMutation.isPending}
                 onReverseOpenChange={(open) => {
                     if (!open) {
                         reverseFlow.setReverseConfirm(null)
                         reverseFlow.setReverseReason("")
-                        reverseFlow.setReverseSalesReturnCaseId("")
                     }
                 }}
                 onReverseReasonChange={reverseFlow.setReverseReason}
                 onReverseAmountChange={reverseFlow.setReverseAmount}
-                onReverseSalesReturnCaseIdChange={
-                    reverseFlow.setReverseSalesReturnCaseId
-                }
                 onCancelReverse={() => {
                     reverseFlow.setReverseConfirm(null)
                     reverseFlow.setReverseReason("")
                     reverseFlow.setReverseAmount("")
-                    reverseFlow.setReverseSalesReturnCaseId("")
                 }}
                 onConfirmReverse={() => {
                     const kind = reverseFlow.reverseConfirm?.kind
@@ -812,7 +805,6 @@ export function CustomerReceivablesWorkspace({
                         reverseFlow.setReverseConfirm(null)
                         reverseFlow.setReverseReason("")
                         reverseFlow.setReverseAmount("")
-                        reverseFlow.setReverseSalesReturnCaseId("")
                     }
                 }}
                 onSubmit={(reason, amount, salesReturnCaseId) => {

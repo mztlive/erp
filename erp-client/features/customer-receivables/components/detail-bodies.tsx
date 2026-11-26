@@ -14,6 +14,7 @@ import {
 } from "@/components/business/financial-preview"
 import type { ApprovalCommandView } from "@/features/approval-workflow/types"
 import { ApprovalReadonly } from "@/features/approval-workflow/components/approval-readonly"
+import { useAccountProfileQuery } from "@/features/auth/queries"
 import { CustomerReceiptApprovalArea } from "@/features/customer-receivables/components/customer-receipt-approval-area"
 import { CustomerRefundApprovalArea } from "@/features/customer-receivables/components/customer-refund-approval-area"
 import { ReceiptReversalApprovalArea } from "@/features/customer-receivables/components/receipt-reversal-approval-area"
@@ -28,7 +29,9 @@ import type {
     ReceivableAccountRow,
     SalesInvoiceRow,
 } from "@/features/customer-receivables/types"
+import { toAutomationIdSegment } from "@/lib/automation-id"
 import { formatDateTime } from "@/lib/datetime"
+import { hasPermission } from "@/lib/permissions"
 
 const bodyClassName =
     "min-h-0 flex-1 space-y-6 overflow-auto px-sheet-inline py-5 text-body-compact"
@@ -257,6 +260,11 @@ export function CustomerRefundDetailBody({
     workItemAllowedActions?: readonly string[]
     onDecisionApplied?: (view: ApprovalCommandView) => void
 }) {
+    const profileQuery = useAccountProfileQuery()
+    const canViewSalesReturns = hasPermission(
+        profileQuery.data?.permissions,
+        "sales_return_case:list",
+    )
     const posted = row.status === "posted" || row.status === "reversed"
     return (
         <div className={className}>
@@ -269,13 +277,19 @@ export function CustomerRefundDetailBody({
                 </PreviewNote>
                 {row.salesReturnCaseId ? (
                     <p className="text-xs text-muted-foreground">
-                        已关联销售售后退货闭环 ·{" "}
-                        <Link
-                            href="/sales/returns?tab=sales"
-                            className="text-primary underline-offset-2 hover:underline"
-                        >
-                            前往售后与异常查看
-                        </Link>
+                        已关联销售售后退货闭环
+                        {canViewSalesReturns ? (
+                            <>
+                                {" · "}
+                                <Link
+                                    id={`customer-refund-detail-return-link-${toAutomationIdSegment(row.refundId)}`}
+                                    href="/sales/returns?tab=sales"
+                                    className="text-primary underline-offset-2 hover:underline"
+                                >
+                                    前往售后与异常查看
+                                </Link>
+                            </>
+                        ) : null}
                     </p>
                 ) : null}
             </PreviewSection>

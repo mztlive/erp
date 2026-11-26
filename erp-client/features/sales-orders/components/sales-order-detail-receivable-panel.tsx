@@ -151,8 +151,12 @@ export function SalesOrderCustomerFinancePanel({
         `${customerDocumentHref(kind, id)}&${new URLSearchParams({
             returnTo: returnToPath,
         })}`
-    const canRefundCustomer = canRead("customer_refund:create")
-    const canRedInvoice = canRead("invoice:red_issue")
+    const canRefundCustomer =
+        canRead("customer_refund:create") &&
+        canRead("customer_refund:submit") &&
+        canRead("customer_receipt:list")
+    const canRedInvoice =
+        canRead("invoice:red_issue") && canRead("invoice:list")
     return (
         <>
             {section !== "invoice" ? (
