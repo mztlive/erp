@@ -9,7 +9,12 @@ import {
     useState,
 } from "react"
 import { createPortal } from "react-dom"
-import { PanelRightCloseIcon, PaperclipIcon, XIcon } from "lucide-react"
+import {
+    FileTextIcon,
+    PanelRightCloseIcon,
+    PaperclipIcon,
+    XIcon,
+} from "lucide-react"
 import {
     ApprovalRouteStepper,
     DetailWorkspaceMeta,
@@ -33,7 +38,15 @@ import {
     type TimelineTarget,
 } from "@/features/document-timeline/types"
 import { fetchMaterialPreview } from "@/features/purchase-payment-requests/api"
+import {
+    PaymentSourceDocumentsRail,
+    type PaymentSourceRailFocus,
+} from "@/features/purchase-payment-requests/components/payment-source-documents-rail"
 import { PurchasePaymentRequestTask } from "@/features/purchase-payment-requests/components/purchase-payment-request-task"
+import {
+    PaymentSourcePaperDialog,
+    type PaymentSourcePaperTarget,
+} from "@/features/purchase-payment-requests/components/request-materials"
 import { RequestReviewHistory } from "@/features/purchase-payment-requests/components/request-review-history"
 import {
     usePaymentMaterialsQuery,
@@ -45,7 +58,11 @@ import {
     paymentReviewBasis,
     summarizePaymentReviewHistory,
 } from "@/features/purchase-payment-requests/lib/review"
-import type { PaymentRequest } from "@/features/purchase-payment-requests/types"
+import { buildPaymentSourceComparisonModel } from "@/features/purchase-payment-requests/lib/source-comparison"
+import type {
+    PaymentRequest,
+    PaymentSourceInspectTarget,
+} from "@/features/purchase-payment-requests/types"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { compareDecimal, formatCurrencyFixed } from "@/lib/fixed-decimal"
 import { cn } from "@/lib/utils"
@@ -119,10 +136,19 @@ function PaymentRequestSurface({
     const rootRef = useRef<HTMLDivElement>(null)
     const [wide, setWide] = useState(false)
     const showDecisionRail = canUseDecisionRail
-    const [railTab, setRailTab] = useState<ApprovalContextRailTab>("trail")
+    const [railTab, setRailTab] =
+        useState<ApprovalContextRailTab>("source-sales")
     const [railCollapsed, setRailCollapsedState] = useState(false)
     const [referenceOpen, setReferenceOpen] = useState(false)
     const [activeFileId, setActiveFileId] = useState<string>()
+    const [sourceFocus, setSourceFocus] =
+        useState<PaymentSourceRailFocus | null>(null)
+    const [locatePayableRequest, setLocatePayableRequest] = useState<{
+        payableAccountId: string
+        seq: number
+    } | null>(null)
+    const [paperTarget, setPaperTarget] =
+        useState<PaymentSourcePaperTarget | null>(null)
     const [abandonOpen, setAbandonOpen] = useState(false)
     const rejectionInfo = useWorkspaceRejectionInfo(item)
     const bodyHostRef = useRef<HTMLDivElement | null>(null)
@@ -347,6 +373,38 @@ function PaymentRequestSurface({
             : paymentHistorySummary.activeOtherRequestCount > 0
               ? "warning"
               : "muted"
+    const sourceComparisonModel = useMemo(
+        () =>
+            resolvedRequest
+                ? buildPaymentSourceComparisonModel(
+                      resolvedRequest,
+                      materialsQuery.data,
+                  )
+                : undefined,
+        [materialsQuery.data, resolvedRequest],
+    )
+    const sourceDocCount =
+        (sourceComparisonModel?.summary.purchaseCount ?? 0) +
+        (sourceComparisonModel?.summary.salesCount ?? 0)
+    const inspectSource = useCallback(
+        (target: PaymentSourceInspectTarget) => {
+            setSourceFocus((previous) => ({
+                mode: target.mode,
+                purchaseOrderId: target.purchaseOrderId,
+                salesRevisionId: target.salesRevisionId,
+                seq: (previous?.seq ?? 0) + 1,
+            }))
+            setRailTab("source-sales")
+            setRailCollapsed(false)
+        },
+        [setRailCollapsed],
+    )
+    const locatePurchase = useCallback((payableAccountId: string) => {
+        setLocatePayableRequest((previous) => ({
+            payableAccountId,
+            seq: (previous?.seq ?? 0) + 1,
+        }))
+    }, [])
     const openPaymentRecords = useCallback(() => {
         setRailTab("payment-records")
         setRailCollapsed(false)
@@ -385,6 +443,32 @@ function PaymentRequestSurface({
                 ),
             ]}
         />
+    )
+    const sourcesActive =
+        showDecisionRail && !railCollapsed && railTab === "source-sales"
+    const sourceDocumentsShortcut = showDecisionRail && (
+        <Button
+            id={`${id}-source-documents`}
+            type="button"
+            variant="ghost"
+            size="xs"
+            aria-pressed={sourcesActive}
+            className={cn(
+                detailWorkspaceStyles.quietButton,
+                sourcesActive && "bg-muted/80 text-foreground",
+            )}
+            onClick={() => {
+                setRailCollapsed(!railCollapsed && railTab === "source-sales")
+                setRailTab("source-sales")
+            }}
+        >
+            <FileTextIcon aria-hidden="true" />
+            <span className="num">
+                {sourceDocCount > 0
+                    ? `采销单据 (${sourceDocCount})`
+                    : "采销单据"}
+            </span>
+        </Button>
     )
     const attachmentsActive = showDecisionRail
         ? !railCollapsed && railTab === "materials"
@@ -482,6 +566,8 @@ function PaymentRequestSurface({
             onOpenPaymentRecords={
                 showPaymentRecordsTab ? openPaymentRecords : undefined
             }
+            onInspectSource={showDecisionRail ? inspectSource : undefined}
+            locatePayableRequest={locatePayableRequest}
             activeFileId={activeFileId}
             hideEmbeddedMaterials={showDecisionRail}
             hasExternalPrimaryAction={Boolean(
@@ -543,10 +629,14 @@ function PaymentRequestSurface({
                               maxWidthPercent: 52,
                               storageKey: "erp.workspace.approvalRailWidth",
                               preferredMinWidthPercent:
-                                  railTab === "materials" ? 42 : undefined,
+                                  railTab === "materials"
+                                      ? 42
+                                      : railTab === "source-sales"
+                                        ? 40
+                                        : undefined,
                               collapsed: railCollapsed,
                               onCollapsedChange: setRailCollapsed,
-                              label: "审批进度、附件对照与付款占用",
+                              label: "采销单据、审批进度、附件对照与付款占用",
                               content: (
                                   <WorkspaceApprovalContextRail
                                       instanceId={instanceId}
@@ -557,6 +647,31 @@ function PaymentRequestSurface({
                                       }}
                                       materialFiles={files}
                                       materialsLoading={materialsLoading}
+                                      sourceComparisonContent={
+                                          <PaymentSourceDocumentsRail
+                                              model={sourceComparisonModel}
+                                              loading={
+                                                  (isApprovalInstance
+                                                      ? submissionQuery.isPending
+                                                      : requestQuery.isPending) ||
+                                                  materialsLoading
+                                              }
+                                              idPrefix={`${railId}-sources`}
+                                              focusTarget={sourceFocus}
+                                              onOpenPaper={setPaperTarget}
+                                              onSelectFile={selectFile}
+                                              onLocatePurchase={locatePurchase}
+                                          />
+                                      }
+                                      sourceComparisonLabel="采销单据"
+                                      sourceComparisonAttentionCount={
+                                          sourceComparisonModel?.summary
+                                              .attentionCount ?? 0
+                                      }
+                                      sourceComparisonHasSevereAttention={Boolean(
+                                          sourceComparisonModel?.summary
+                                              .hasSevereAttention,
+                                      )}
                                       paymentRecordsContent={
                                           showPaymentRecordsTab ? (
                                               <RequestReviewHistory
@@ -678,6 +793,7 @@ function PaymentRequestSurface({
                                         item={item}
                                         onCompleted={onTaskCompleted}
                                     />
+                                    {sourceDocumentsShortcut}
                                     {attachmentShortcut}
                                     {showExecutionRail && timelineTarget && (
                                         <TaskTimeline
@@ -701,6 +817,7 @@ function PaymentRequestSurface({
                             title={title}
                             subtitle={meta}
                         >
+                            {sourceDocumentsShortcut}
                             {attachmentShortcut}
                         </WorkspaceTaskIdentityHeader>
                     )
@@ -773,6 +890,14 @@ function PaymentRequestSurface({
                     emptyMessage="暂无可对照的付款附件。"
                 />
             )}
+            <PaymentSourcePaperDialog
+                target={paperTarget}
+                payer={resolvedRequest?.our_company_name ?? ""}
+                idPrefix={`${id}-source`}
+                onOpenChange={(open) => {
+                    if (!open) setPaperTarget(null)
+                }}
+            />
         </div>
     )
 }

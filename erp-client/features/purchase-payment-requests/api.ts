@@ -31,8 +31,10 @@ import type {
     RequestMaterials,
     RequestPaymentRecord,
     RequestStatus,
+    SalesFinancialSummary,
     SalesSnapshot,
     PurchaseSnapshot,
+    PurchaseSnapshotItem,
 } from "./types"
 
 const ROOT = "/admin/purchase-payment-requests"
@@ -82,23 +84,47 @@ type CandidateDto = {
     bank_accounts: BankAccount[]
     deposit_accounts?: DepositAccountOption[]
 }
+type PurchasePreviewLineDto = {
+    line_id: string
+    line_no?: number
+    line_type?: string
+    product_name?: string | null
+    specification?: string | null
+    quantity?: string | null
+    base_unit_code?: string | null
+    unit_cost_gross?: string | null
+    input_tax_rate?: string | null
+    gross_amount: string
+    net_amount?: string
+    tax_amount?: string
+    expected_delivery_date?: string | null
+    sales_order_line_id?: string | null
+    sales_order_revision_line_id?: string | null
+    allocated_quantity?: string | null
+    expense?: {
+        category?: string | null
+        description?: string | null
+    } | null
+}
 type PurchasePreviewDto = {
     purchase_order_id: string
     purchase_no: string
     revision_id: string
     revision_no: number
     supplier_name: string
+    purchase_type?: string
+    fulfillment_responsibility?: string
     payment_term_snapshot: PaymentTerms
     totals: { gross: string; net: string; tax: string }
-    lines: {
-        line_id: string
-        product_name?: string | null
-        specification?: string | null
-        quantity?: string | null
-        base_unit_code?: string | null
-        unit_cost_gross?: string | null
-        gross_amount: string
-    }[]
+    lines: PurchasePreviewLineDto[]
+}
+type RequestLineSalesSourceDto = {
+    sales_order_id: string
+    sales_revision_id: string
+    customer_id?: string
+    payer_party_id?: string
+    payer_party_name?: string
+    preview?: Partial<SalesSnapshot>
 }
 type RequestLineDto = {
     payable_account_id: string
@@ -114,6 +140,7 @@ type RequestLineDto = {
     payment_terms: PaymentTerms
     source_snapshot: {
         purchase_preview: PurchasePreviewDto
+        sales_sources?: RequestLineSalesSourceDto[]
         allowed_attachment_ids: string[]
     }
 }
@@ -135,6 +162,11 @@ type RequestDto = {
         bank_name: string
         masked_account_number: string
     } | null
+    payee_bank_meta?: {
+        bank_account_id: string
+        bank_branch_name?: string | null
+        bank_routing_number?: string | null
+    } | null
     deposit_account?: PaymentDepositAccount | null
     data: {
         supplier_id: string
@@ -152,6 +184,7 @@ type RequestDto = {
     allowed_actions?: string[]
     purchase_previews?: PurchasePreviewDto[]
     sales_previews?: SalesSnapshot[]
+    sales_summaries?: SalesFinancialSummary[]
     attachments?: RequestAttachment[]
     credit_uses?: PaymentRequest["credit_uses"]
     payments?: RequestPaymentRecord[]
@@ -164,10 +197,83 @@ type RequestDto = {
         current_gross_total: string
         current_settled_total: string
         current_reserved_total: string
+        current_invoiceable_total?: string
+        current_invoiced_total?: string
+        current_open_invoiceable_total?: string
         receiving_progress: string
         source_changed: boolean
         payable_entries: { id: string; open_total: string }[]
     }[]
+}
+
+const EXPENSE_CATEGORY_LABELS: Record<string, string> = {
+    logistics: "物流",
+    LOGISTICS: "物流",
+    printing: "印刷",
+    PRINTING: "印刷",
+    packaging: "包装",
+    PACKAGING: "包装",
+    other: "费用",
+    OTHER: "费用",
+}
+
+function mapPurchasePreviewItem(
+    line: PurchasePreviewLineDto,
+): PurchaseSnapshotItem {
+    const expenseCategory = line.expense?.category?.trim() || null
+    const expenseDescription = line.expense?.description?.trim() || null
+    const expenseLabel = expenseDescription
+        ? expenseCategory && EXPENSE_CATEGORY_LABELS[expenseCategory]
+            ? `${EXPENSE_CATEGORY_LABELS[expenseCategory]}：${expenseDescription}`
+            : expenseDescription
+        : null
+    return {
+        id: line.line_id,
+        line_no: line.line_no,
+        line_type: line.line_type,
+        item_name:
+            line.product_name ||
+            expenseLabel ||
+            (line.line_type === "LOGISTICS_FEE" ||
+            line.line_type === "logistics_fee"
+                ? "物流费用"
+                : "费用"),
+        spec: line.specification ?? undefined,
+        quantity: line.quantity ?? "1",
+        unit: line.base_unit_code ?? undefined,
+        unit_price: line.unit_cost_gross ?? line.gross_amount,
+        input_tax_rate: line.input_tax_rate ?? null,
+        net_amount: line.net_amount,
+        tax_amount: line.tax_amount,
+        amount: line.gross_amount,
+        expected_delivery_date: line.expected_delivery_date ?? null,
+        sales_order_line_id: line.sales_order_line_id ?? null,
+        sales_order_revision_line_id: line.sales_order_revision_line_id ?? null,
+        allocated_quantity: line.allocated_quantity ?? null,
+        expense_category: expenseCategory,
+        expense_description: expenseDescription,
+    }
+}
+
+function mapPurchasePreviewEntry(
+    preview: PurchasePreviewDto,
+    payerPartyName: string,
+): RequestMaterials["purchases"][number] {
+    return {
+        purchase_order_id: preview.purchase_order_id,
+        purchase_order_no: preview.purchase_no,
+        version: preview.revision_no,
+        snapshot: {
+            supplier_name: preview.supplier_name,
+            our_company_name: payerPartyName,
+            payment_term_name: termLabel(preview.payment_term_snapshot),
+            purchase_type: preview.purchase_type,
+            fulfillment_responsibility: preview.fulfillment_responsibility,
+            total_amount: preview.totals.gross,
+            totals: preview.totals,
+            items: preview.lines.map(mapPurchasePreviewItem),
+        } satisfies PurchaseSnapshot,
+    }
 }
 
 function recipient(account: BankAccount): PaymentRecipient {
@@ -248,6 +354,19 @@ function mapRequest(dto: RequestDto): PaymentRequest {
                       version: dto.payee_account?.version ?? 0,
                       account_name: dto.payee_account?.account_name ?? "未记录",
                       bank_name: dto.payee_account?.bank_name ?? "未记录",
+                      bank_branch_name:
+                          dto.payee_bank_meta &&
+                          dto.payee_bank_meta.bank_account_id ===
+                              dto.payee_account?.account_id
+                              ? (dto.payee_bank_meta.bank_branch_name ?? null)
+                              : null,
+                      bank_routing_number:
+                          dto.payee_bank_meta &&
+                          dto.payee_bank_meta.bank_account_id ===
+                              dto.payee_account?.account_id
+                              ? (dto.payee_bank_meta.bank_routing_number ??
+                                null)
+                              : null,
                       account_number_masked:
                           dto.payee_account?.masked_account_number ?? "未记录",
                   },
@@ -270,6 +389,11 @@ function mapRequest(dto: RequestDto): PaymentRequest {
         allowed_actions: dto.allowed_actions ?? [],
         payments: dto.payments ?? [],
         review_lines: dto.review_lines,
+        purchase_previews: (dto.purchase_previews ?? []).map((preview) =>
+            mapPurchasePreviewEntry(preview, dto.payer_party_name),
+        ),
+        sales_previews: dto.sales_previews ?? [],
+        sales_summaries: dto.sales_summaries,
         supplier_bank_accounts: dto.supplier_bank_accounts?.map(recipient),
         supplier_deposit_accounts: dto.supplier_deposit_accounts,
         credit_uses: dto.credit_uses ?? [],
@@ -281,24 +405,46 @@ function mapRequest(dto: RequestDto): PaymentRequest {
             const current = dto.current_lines?.find(
                 (item) => item.purchase_order_id === line.purchase_order_id,
             )
+            const salesSources = (line.source_snapshot.sales_sources ?? []).map(
+                (source) => {
+                    const matchedSales = (dto.sales_previews ?? []).find(
+                        (sales) =>
+                            sales.sales_order_id === source.sales_order_id &&
+                            sales.revision_id === source.sales_revision_id,
+                    )
+                    return {
+                        sales_order_id: source.sales_order_id,
+                        sales_revision_id: source.sales_revision_id,
+                        sales_order_no:
+                            matchedSales?.sales_order_no ??
+                            source.preview?.sales_order_no,
+                        revision_no:
+                            matchedSales?.revision_no ??
+                            source.preview?.revision_no,
+                        customer_name:
+                            matchedSales?.customer_name ??
+                            source.preview?.customer_name,
+                        payer_party_id: source.payer_party_id,
+                        payer_party_name: source.payer_party_name,
+                    }
+                },
+            )
             return {
                 payable_account_id: line.payable_account_id,
                 purchase_order_id: line.purchase_order_id,
                 purchase_order_no: preview.purchase_no,
                 purchase_version: preview.revision_no,
-                purchase_items: preview.lines.map((item) => ({
-                    id: item.line_id,
-                    item_name: item.product_name || "费用",
-                    spec: item.specification ?? undefined,
-                    quantity: item.quantity ?? "1",
-                    unit: item.base_unit_code ?? undefined,
-                    unit_price: item.unit_cost_gross ?? item.gross_amount,
-                    amount: item.gross_amount,
-                })),
+                purchase_type: preview.purchase_type,
+                fulfillment_responsibility: preview.fulfillment_responsibility,
+                purchase_totals: preview.totals,
+                purchase_items: preview.lines.map(mapPurchasePreviewItem),
+                sales_sources: salesSources,
                 supplier_id: dto.supplier_id,
                 supplier_name: dto.supplier_name || preview.supplier_name,
                 our_company_id: dto.payer_party_id,
                 our_company_name: dto.payer_party_name,
+                payment_term_code: line.payment_terms.payment_term_code,
+                prepay_gate: line.payment_terms.prepay_gate,
                 payment_term_name: termLabel(line.payment_terms),
                 total_amount: line.gross_total,
                 open_amount: line.open_total,
@@ -324,6 +470,10 @@ function mapRequest(dto: RequestDto): PaymentRequest {
                 current_total_amount: current?.current_gross_total,
                 current_settled_amount: current?.current_settled_total,
                 current_reserved_amount: current?.current_reserved_total,
+                current_invoiceable_total: current?.current_invoiceable_total,
+                current_invoiced_total: current?.current_invoiced_total,
+                current_open_invoiceable_total:
+                    current?.current_open_invoiceable_total,
                 current_fulfillment: current?.receiving_progress,
             }
         }),
@@ -430,26 +580,9 @@ export async function fetchMaterials(
             : await readRequestDto(id, workItemId)
     return {
         sales: dto.sales_previews ?? [],
-        purchases: (dto.purchase_previews ?? []).map((preview) => ({
-            purchase_order_id: preview.purchase_order_id,
-            purchase_order_no: preview.purchase_no,
-            version: preview.revision_no,
-            snapshot: {
-                supplier_name: preview.supplier_name,
-                our_company_name: dto.payer_party_name,
-                payment_term_name: termLabel(preview.payment_term_snapshot),
-                total_amount: preview.totals.gross,
-                items: preview.lines.map((line) => ({
-                    id: line.line_id,
-                    item_name: line.product_name || "物流费用",
-                    spec: line.specification ?? undefined,
-                    quantity: line.quantity ?? "1",
-                    unit: line.base_unit_code ?? undefined,
-                    unit_price: line.unit_cost_gross ?? line.gross_amount,
-                    amount: line.gross_amount,
-                })),
-            } satisfies PurchaseSnapshot,
-        })),
+        purchases: (dto.purchase_previews ?? []).map((preview) =>
+            mapPurchasePreviewEntry(preview, dto.payer_party_name),
+        ),
     }
 }
 export async function commitPayment(

@@ -103,6 +103,8 @@ impl PurchasePaymentRequestReadService {
 
         let mut view = self.view(request, allowed_actions, executor).await?;
         view.review_lines = Some(self.review_lines(&view.request, executor).await?);
+        view.sales_summaries = Some(self.sales_summaries(&view.request, executor).await?);
+        view.payee_bank_meta = self.payee_bank_meta(&view.request, executor).await?;
         let (bank_accounts, deposit_accounts) =
             self.supplier_funding_accounts(&view.request, executor).await?;
         view.supplier_bank_accounts = Some(bank_accounts);
@@ -141,6 +143,8 @@ impl PurchasePaymentRequestReadService {
 
                     let mut view = this.view(request, Vec::new(), executor).await?;
                     view.review_lines = Some(this.review_lines(&view.request, executor).await?);
+                    view.sales_summaries = Some(this.sales_summaries(&view.request, executor).await?);
+                    view.payee_bank_meta = this.payee_bank_meta(&view.request, executor).await?;
                     if expected.work_item_type == WorkItemType::SupplierPaymentExecution
                         && expected.allowed_actions.contains(&WorkItemAllowedAction::Process)
                         && view.current_lines.iter().all(|line| !line.source_changed)
@@ -282,6 +286,8 @@ impl PurchasePaymentRequestReadService {
             payments,
             credit_uses,
             review_lines: None,
+            sales_summaries: None,
+            payee_bank_meta: None,
             supplier_bank_accounts: None,
             supplier_deposit_accounts: None,
         })
@@ -349,6 +355,9 @@ impl PurchasePaymentRequestReadService {
                 current_available_total: account
                     .open_total
                     .checked_sub(account.payment_request_reserved_total),
+                current_invoiceable_total: account.invoiceable_total,
+                current_invoiced_total: account.invoiced_total,
+                current_open_invoiceable_total: account.open_invoiceable_total,
                 source_changed: bank_changed
                     || self.source_changed(request, line, &order, &account, executor).await?,
             });

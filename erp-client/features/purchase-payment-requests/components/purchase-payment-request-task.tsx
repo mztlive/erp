@@ -10,6 +10,7 @@ import {
 } from "../hooks/queries"
 import type {
     PaymentRequest,
+    PaymentSourceInspectTarget,
     PaymentTaskContext,
     PaymentRejectionNoticeInfo,
 } from "../types"
@@ -22,6 +23,8 @@ type PaymentRequestTaskProps = {
     onTaskCompleted?: () => void
     onSelectFile?: (fileId: string) => void
     onOpenPaymentRecords?: () => void
+    onInspectSource?: (target: PaymentSourceInspectTarget) => void
+    locatePayableRequest?: { payableAccountId: string; seq: number } | null
     activeFileId?: string
     hideEmbeddedMaterials?: boolean
     hasExternalPrimaryAction?: boolean
@@ -54,6 +57,8 @@ function CurrentPaymentTask({
     onTaskCompleted,
     onSelectFile,
     onOpenPaymentRecords,
+    onInspectSource,
+    locatePayableRequest,
     activeFileId,
     hideEmbeddedMaterials,
     hasExternalPrimaryAction,
@@ -119,6 +124,8 @@ function CurrentPaymentTask({
             task={item}
             onSelectFile={onSelectFile}
             onOpenPaymentRecords={onOpenPaymentRecords}
+            onInspectSource={onInspectSource}
+            locatePayableRequest={locatePayableRequest}
             activeFileId={activeFileId}
             hideEmbeddedMaterials={hideEmbeddedMaterials}
             hasExternalPrimaryAction={hasExternalPrimaryAction}
@@ -145,6 +152,8 @@ function CurrentPaymentTask({
 function PaymentSubmissionTask({
     item,
     onSelectFile,
+    onInspectSource,
+    locatePayableRequest,
     activeFileId,
     hideEmbeddedMaterials,
     approvalRoundNo,
@@ -202,6 +211,8 @@ function PaymentSubmissionTask({
             resubmission={renderResubmission?.(request)}
             submissionVersion={version}
             onSelectFile={onSelectFile}
+            onInspectSource={onInspectSource}
+            locatePayableRequest={locatePayableRequest}
             activeFileId={activeFileId}
             hideEmbeddedMaterials={hideEmbeddedMaterials}
             account={

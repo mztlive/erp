@@ -26,8 +26,33 @@ pub struct PaymentRequestCurrentLine {
     pub current_open_total: Amount,
     pub current_reserved_total: Amount,
     pub current_available_total: Amount,
+    pub current_invoiceable_total: Amount,
+    pub current_invoiced_total: Amount,
+    pub current_open_invoiceable_total: Amount,
     pub source_changed: bool,
     pub payable_entries: Vec<PaymentRequestPayableEntryView>,
+}
+
+/// 关联销售单的实时应收回款、销项开票与销售付款条件摘要；仅沿本申请精确销售来源聚合。
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct PaymentRequestSalesSummaryView {
+    pub sales_order_id: String,
+    pub sales_revision_id: String,
+    pub payment_term_code: Option<String>,
+    pub payment_term_name: Option<String>,
+    pub has_receivable_accounts: bool,
+    pub receivable_gross_total: Amount,
+    pub received_total: Amount,
+    pub receivable_open_total: Amount,
+    pub sales_invoiced_total: Amount,
+}
+
+/// 冻结收款账户的非敏感开户行补充信息（支行与联行号），不含账号密文或明文。
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct PaymentRequestPayeeBankMeta {
+    pub bank_account_id: String,
+    pub bank_branch_name: Option<String>,
+    pub bank_routing_number: Option<String>,
 }
 
 /// 当前来源账户的增加分录及有效可核销余额。
@@ -58,6 +83,12 @@ pub struct PurchasePaymentRequestView {
     /// 仅详情与当前任务返回采购范围内的记录，列表不额外展开。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub review_lines: Option<Vec<PaymentRequestReviewLine>>,
+    /// 仅详情与当前任务返回关联销售单的实时回款、开票与销售付款条件摘要，列表不额外展开。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sales_summaries: Option<Vec<PaymentRequestSalesSummaryView>>,
+    /// 仅详情与当前任务返回冻结收款账户的支行与联行号（非敏感字段）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub payee_bank_meta: Option<PaymentRequestPayeeBankMeta>,
     /// 仅详情返回该供应商当前生效的脱敏收款银行账户（含最新联行号与版本），不依赖来源采购单是否仍有可申请余额。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub supplier_bank_accounts: Option<Vec<PartyBankAccountView>>,

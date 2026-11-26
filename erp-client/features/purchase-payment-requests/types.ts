@@ -58,8 +58,34 @@ export type PaymentCandidate = {
     deposit_accounts?: DepositAccountOption[]
 }
 
+export type SalesSourceLink = {
+    sales_order_id: string
+    sales_revision_id: string
+    sales_order_no?: string
+    revision_no?: number
+    customer_name?: string
+    payer_party_id?: string
+    payer_party_name?: string
+}
+
+export type SalesFinancialSummary = {
+    sales_order_id: string
+    sales_revision_id: string
+    payment_term_code?: string | null
+    payment_term_name?: string | null
+    has_receivable_accounts: boolean
+    receivable_gross_total: string
+    received_total: string
+    receivable_open_total: string
+    sales_invoiced_total: string
+}
+
 export type RequestLine = PaymentCandidate & {
     purchase_items: PurchaseSnapshot["items"]
+    purchase_type?: string
+    fulfillment_responsibility?: string
+    purchase_totals?: { gross: string; net: string; tax: string }
+    sales_sources?: SalesSourceLink[]
     requested_amount: string
     paid_amount: string
     closed_amount: string
@@ -68,6 +94,9 @@ export type RequestLine = PaymentCandidate & {
     current_total_amount?: string
     current_settled_amount?: string
     current_reserved_amount?: string
+    current_invoiceable_total?: string
+    current_invoiced_total?: string
+    current_open_invoiceable_total?: string
     current_fulfillment?: string
     source_paid_amount: string
     source_changed?: boolean
@@ -116,6 +145,12 @@ export type PaymentRequest = {
     }[]
     payments: RequestPaymentRecord[]
     review_lines?: PaymentReviewLine[]
+    /** 详情与任务上下文直接附带的冻结采购单预览。 */
+    purchase_previews?: RequestMaterials["purchases"]
+    /** 详情与任务上下文直接附带的冻结销售单预览。 */
+    sales_previews?: SalesSnapshot[]
+    /** 关联销售单的实时客户回款、销项开票与销售付款条件汇总。 */
+    sales_summaries?: SalesFinancialSummary[]
     /** 详情接口实时返回的该供应商生效脱敏收款账户（含最新联行号与版本），不依赖来源采购单余额。 */
     supplier_bank_accounts?: PaymentRecipient[]
     /** 详情接口实时返回的同主体同供应商生效预存款账户候选。 */
@@ -199,13 +234,16 @@ export type RequestMaterials = {
 export type SalesSnapshot = {
     sales_order_id: string
     sales_order_no: string
+    status?: string
     revision_id: string
     revision_no: number
     customer_name: string
+    sales_owner_name?: string | null
     contract_no?: string | null
     totals: { gross: string; net: string; tax: string }
     lines: {
         sales_order_revision_line_id: string
+        sales_order_line_id?: string
         line_no: number
         item_name: string
         specification?: string | null
@@ -214,22 +252,45 @@ export type SalesSnapshot = {
         unit_price_gross: string
         gross_amount: string
     }[]
-    materials: RequestAttachment[]
+    materials: (RequestAttachment & { kind?: string })[]
+    materials_unavailable?: boolean
+}
+export type PurchaseSnapshotItem = {
+    id: string
+    line_no?: number
+    line_type?: string
+    item_name: string
+    spec?: string
+    quantity: string
+    unit?: string
+    unit_price: string
+    input_tax_rate?: string | null
+    net_amount?: string
+    tax_amount?: string
+    amount: string
+    expected_delivery_date?: string | null
+    sales_order_line_id?: string | null
+    sales_order_revision_line_id?: string | null
+    allocated_quantity?: string | null
+    expense_category?: string | null
+    expense_description?: string | null
 }
 export type PurchaseSnapshot = {
     supplier_name: string
     our_company_name: string
     payment_term_name: string
+    purchase_type?: string
+    fulfillment_responsibility?: string
     total_amount: string
-    items: {
-        id: string
-        item_name: string
-        spec?: string
-        quantity: string
-        unit?: string
-        unit_price: string
-        amount: string
-    }[]
+    totals?: { gross: string; net: string; tax: string }
+    items: PurchaseSnapshotItem[]
+}
+
+export type PaymentSourceInspectTarget = {
+    mode: "compare" | "purchase" | "sales"
+    purchaseOrderId?: string
+    salesRevisionId?: string
+    openPaper?: boolean
 }
 
 export type PaymentTaskContext = {

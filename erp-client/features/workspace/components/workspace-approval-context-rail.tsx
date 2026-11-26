@@ -37,6 +37,11 @@ export type WorkspaceApprovalContextRailProps = Readonly<{
         ComponentProps<typeof WorkspacePurchaseSourceComparison>,
         "idPrefix"
     >
+    /** 自定义来源单据/采销单据页签内容（如付款申请审批页的采销单据双屏对照）。 */
+    sourceComparisonContent?: ReactNode
+    sourceComparisonLabel?: string
+    sourceComparisonAttentionCount?: number
+    sourceComparisonHasSevereAttention?: boolean
     /** 需要滚动定位并高亮的审批执行 ID。 */
     highlightedExecutionId?: string | null
     /** 兼容保留字段；退回重办提示现由左侧单据顶部横幅承载。 */
@@ -64,6 +69,10 @@ export function WorkspaceApprovalContextRail({
     paymentRecordsCount,
     paymentRecordsTone,
     sourceComparison,
+    sourceComparisonContent,
+    sourceComparisonLabel,
+    sourceComparisonAttentionCount,
+    sourceComparisonHasSevereAttention,
     highlightedExecutionId,
     activeTab,
     onActiveTabChange,
@@ -127,19 +136,24 @@ export function WorkspaceApprovalContextRail({
                 />
             }
             sourceComparisonContent={
-                sourceComparison ? (
+                sourceComparisonContent ??
+                (sourceComparison ? (
                     <WorkspacePurchaseSourceComparison
                         key={instanceId}
                         idPrefix={resolvedPrefix}
                         precomputedModel={sourceComparisonModel}
                         {...sourceComparison}
                     />
-                ) : undefined
+                ) : undefined)
             }
+            sourceComparisonLabel={sourceComparisonLabel}
             sourceComparisonAttentionCount={
-                sourceComparisonModel?.totalAttentionCount ?? 0
+                sourceComparisonAttentionCount ??
+                sourceComparisonModel?.totalAttentionCount ??
+                0
             }
             sourceComparisonHasSevereAttention={Boolean(
+                sourceComparisonHasSevereAttention ??
                 sourceComparisonModel?.hasSevereAttention,
             )}
             timelineContent={

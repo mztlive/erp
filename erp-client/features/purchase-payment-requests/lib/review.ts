@@ -95,6 +95,31 @@ export const fulfillmentLabel: Record<string, string> = {
     COMPLETE: "已完成履约",
 }
 
+const UNFULFILLED_PROGRESS = new Set(["NONE", "PENDING", "NOT_STARTED"])
+
+export function isUnfulfilledProgress(progress?: string | null): boolean {
+    return Boolean(progress && UNFULFILLED_PROGRESS.has(progress.toUpperCase()))
+}
+
+export function isPrepayPaymentLine(
+    line: Pick<
+        RequestLine,
+        "prepay_gate" | "payment_term_code" | "payment_term_name"
+    >,
+): boolean {
+    if (line.prepay_gate) return true
+    if (line.payment_term_code?.toUpperCase().startsWith("PREPAY_")) return true
+    return /^(?:预付|先款|款到)/.test(line.payment_term_name.trim())
+}
+
+export function earliestDueDate(
+    dueDates?: readonly string[] | null,
+): string | null {
+    if (!dueDates?.length) return null
+    const sorted = [...dueDates].filter((item) => item.trim().length > 0).sort()
+    return sorted[0] ?? null
+}
+
 const occupyingRequestStatuses = new Set([
     "in_approval",
     "approved",

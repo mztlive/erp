@@ -26,6 +26,7 @@ import {
     DialogHeader,
     DialogTitle,
 } from "@/components/ui/dialog"
+import { PrinterIcon } from "lucide-react"
 import { getErrorMessage } from "@/lib/api"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { fetchMaterialPreview } from "../api"
@@ -33,16 +34,32 @@ import {
     usePaymentMaterialsQuery,
     useRequestDownloadMutation,
 } from "../hooks/queries"
+import {
+    formatInputTaxRate,
+    fulfillmentResponsibilityLabel,
+    purchaseTypeLabel,
+    safeRatePercent,
+} from "../lib/source-comparison"
 import type { PaymentRequest, PurchaseSnapshot, SalesSnapshot } from "../types"
 
-type Preview =
+export type PaymentSourcePaperTarget =
     | {
           kind: "purchase"
           number: string
           version: number
           snapshot: PurchaseSnapshot
+          fulfillment?: string | null
+          invoicedTotal?: string | null
+          invoiceableTotal?: string | null
       }
-    | { kind: "sales"; snapshot: SalesSnapshot }
+    | {
+          kind: "sales"
+          snapshot: SalesSnapshot
+          paymentTermName?: string | null
+          receivedTotal?: string | null
+          receivableGrossTotal?: string | null
+          salesInvoicedTotal?: string | null
+      }
 
 /** 预览只读取申请提交时冻结的版本，不补读当前业务单。 */
 export function RequestMaterials({
@@ -75,7 +92,9 @@ export function RequestMaterials({
         submissionVersion,
     )
     const download = useRequestDownloadMutation()
-    const [preview, setPreview] = useState<Preview | null>(null)
+    const [preview, setPreview] = useState<PaymentSourcePaperTarget | null>(
+        null,
+    )
     const [dialogFileId, setDialogFileId] = useState<string | null>(null)
 
     const files = useMemo(
@@ -259,125 +278,14 @@ export function RequestMaterials({
                     idPrefix={`${idPrefix}-file-preview`}
                 />
             ) : null}
-            <Dialog
-                open={Boolean(preview)}
+            <PaymentSourcePaperDialog
+                target={preview}
+                payer={request.our_company_name}
+                idPrefix={idPrefix}
                 onOpenChange={(open) => {
                     if (!open) setPreview(null)
                 }}
-            >
-                <DialogContent
-                    size="2xl"
-                    scroll="body"
-                    closeButtonId={`${idPrefix}-paper-close`}
-                    className="bg-card"
-                >
-                    <DialogHeader className="border-border/60 bg-card py-3 text-left print:hidden">
-                        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-                            <div className="min-w-0 flex-1 space-y-1">
-                                <div className="flex flex-wrap items-center gap-2">
-                                    <DialogTitle className="min-w-0 truncate">
-                                        {preview?.kind === "purchase"
-                                            ? "采购单完整预览"
-                                            : "销售单完整预览"}
-                                    </DialogTitle>
-                                    {preview ? (
-                                        <Badge
-                                            variant="neutral"
-                                            className="num"
-                                        >
-                                            V
-                                            {preview.kind === "purchase"
-                                                ? preview.version
-                                                : preview.snapshot.revision_no}
-                                        </Badge>
-                                    ) : null}
-                                </div>
-                                <DialogDescription className="sr-only">
-                                    付款申请提交时的完整单据，按 Esc
-                                    或点击空白处关闭。
-                                </DialogDescription>
-                                {preview ? (
-                                    <DetailWorkspaceMeta
-                                        items={
-                                            preview.kind === "purchase"
-                                                ? [
-                                                      <span
-                                                          key="no"
-                                                          className="num"
-                                                      >
-                                                          {preview.number}
-                                                      </span>,
-                                                      preview.snapshot
-                                                          .supplier_name,
-                                                      preview.snapshot
-                                                          .payment_term_name,
-                                                  ]
-                                                : [
-                                                      <span
-                                                          key="no"
-                                                          className="num"
-                                                      >
-                                                          {
-                                                              preview.snapshot
-                                                                  .sales_order_no
-                                                          }
-                                                      </span>,
-                                                      preview.snapshot
-                                                          .customer_name,
-                                                      preview.snapshot
-                                                          .contract_no ??
-                                                          "无合同",
-                                                  ]
-                                        }
-                                    />
-                                ) : null}
-                            </div>
-                            {preview ? (
-                                <div className="shrink-0 text-left sm:text-right">
-                                    <div className="text-xs text-muted-foreground">
-                                        {preview.kind === "purchase"
-                                            ? "采购含税总额"
-                                            : "销售含税总额"}
-                                    </div>
-                                    <MoneyValue
-                                        size="compact"
-                                        display="exact"
-                                        value={
-                                            preview.kind === "purchase"
-                                                ? preview.snapshot.total_amount
-                                                : preview.snapshot.totals.gross
-                                        }
-                                    />
-                                </div>
-                            ) : null}
-                        </div>
-                    </DialogHeader>
-                    <DialogBody className="bg-card px-5 py-4">
-                        {preview?.kind === "purchase" ? (
-                            <PurchasePaper preview={preview} />
-                        ) : preview ? (
-                            <SalesPaper
-                                sales={preview.snapshot}
-                                payer={request.our_company_name}
-                            />
-                        ) : null}
-                    </DialogBody>
-                    <DialogFooter className="items-center border-border/60 bg-card py-2.5 sm:justify-between print:hidden">
-                        <p className="text-xs text-muted-foreground">
-                            付款申请提交时冻结的单据版本
-                        </p>
-                        <Button
-                            id={`${idPrefix}-paper-footer-close`}
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setPreview(null)}
-                        >
-                            关闭
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
+            />
         </>
     )
     return detailWorkspace ? (
@@ -404,13 +312,224 @@ export function RequestMaterials({
     )
 }
 
-function PurchasePaper({
+export function PaymentSourcePaperDialog({
+    target,
+    payer,
+    idPrefix = "ppr",
+    onOpenChange,
+}: {
+    target: PaymentSourcePaperTarget | null
+    payer: string
+    idPrefix?: string
+    onOpenChange: (open: boolean) => void
+}) {
+    return (
+        <Dialog open={Boolean(target)} onOpenChange={onOpenChange}>
+            <DialogContent
+                size="2xl"
+                scroll="body"
+                closeButtonId={`${idPrefix}-paper-close`}
+                className="bg-card"
+            >
+                <DialogHeader className="border-border/60 bg-card py-3 text-left print:hidden">
+                    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                        <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                                <DialogTitle className="min-w-0 truncate">
+                                    {target?.kind === "purchase"
+                                        ? "采购单完整预览"
+                                        : "销售单完整预览"}
+                                </DialogTitle>
+                                {target ? (
+                                    <Badge variant="neutral" className="num">
+                                        V
+                                        {target.kind === "purchase"
+                                            ? target.version
+                                            : target.snapshot.revision_no}
+                                    </Badge>
+                                ) : null}
+                            </div>
+                            <DialogDescription className="sr-only">
+                                付款申请提交时冻结的完整单据，按 Esc
+                                或点击空白处关闭。
+                            </DialogDescription>
+                            {target ? (
+                                <DetailWorkspaceMeta
+                                    items={
+                                        target.kind === "purchase"
+                                            ? [
+                                                  <span
+                                                      key="no"
+                                                      className="num select-all"
+                                                  >
+                                                      {target.number}
+                                                  </span>,
+                                                  target.snapshot.supplier_name,
+                                                  target.snapshot
+                                                      .payment_term_name,
+                                              ]
+                                            : [
+                                                  <span
+                                                      key="no"
+                                                      className="num select-all"
+                                                  >
+                                                      {
+                                                          target.snapshot
+                                                              .sales_order_no
+                                                      }
+                                                  </span>,
+                                                  target.snapshot.customer_name,
+                                                  target.snapshot.contract_no ??
+                                                      "无合同",
+                                              ]
+                                    }
+                                />
+                            ) : null}
+                        </div>
+                        {target ? (
+                            <div className="shrink-0 text-left sm:text-right">
+                                <div className="text-xs text-muted-foreground">
+                                    {target.kind === "purchase"
+                                        ? "采购含税总额"
+                                        : "销售含税总额"}
+                                </div>
+                                <MoneyValue
+                                    size="compact"
+                                    display="exact"
+                                    value={
+                                        target.kind === "purchase"
+                                            ? target.snapshot.total_amount
+                                            : target.snapshot.totals.gross
+                                    }
+                                />
+                            </div>
+                        ) : null}
+                    </div>
+                </DialogHeader>
+                <DialogBody className="bg-card px-5 py-4">
+                    {target?.kind === "purchase" ? (
+                        <PurchasePaper preview={target} />
+                    ) : target ? (
+                        <SalesPaper
+                            sales={target.snapshot}
+                            payer={payer}
+                            paymentTermName={target.paymentTermName}
+                            receivedTotal={target.receivedTotal}
+                            receivableGrossTotal={target.receivableGrossTotal}
+                            salesInvoicedTotal={target.salesInvoicedTotal}
+                        />
+                    ) : null}
+                </DialogBody>
+                <DialogFooter className="items-center border-border/60 bg-card py-2.5 sm:justify-between print:hidden">
+                    <p className="text-xs text-muted-foreground">
+                        付款申请提交时冻结的单据版本
+                    </p>
+                    <div className="flex items-center gap-2">
+                        <Button
+                            id={`${idPrefix}-paper-print`}
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className={detailWorkspaceStyles.quietButton}
+                            onClick={() => window.print()}
+                        >
+                            <PrinterIcon
+                                data-icon="inline-start"
+                                aria-hidden="true"
+                            />
+                            打印
+                        </Button>
+                        <Button
+                            id={`${idPrefix}-paper-footer-close`}
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => onOpenChange(false)}
+                        >
+                            关闭
+                        </Button>
+                    </div>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
+    )
+}
+
+export function PurchasePaper({
     preview,
 }: {
-    preview: Extract<Preview, { kind: "purchase" }>
+    preview: Extract<PaymentSourcePaperTarget, { kind: "purchase" }>
 }) {
     const snapshot = preview.snapshot
     const { names } = useProductUnitNames([], snapshot.items.length > 0)
+    const hasTaxRate = snapshot.items.some((item) =>
+        Boolean(item.input_tax_rate),
+    )
+    const pType = purchaseTypeLabel(snapshot.purchase_type)
+    const responsibility = fulfillmentResponsibilityLabel(
+        snapshot.fulfillment_responsibility,
+    )
+    const invoiceRate =
+        preview.invoicedTotal != null && preview.invoiceableTotal != null
+            ? safeRatePercent(preview.invoicedTotal, preview.invoiceableTotal)
+            : null
+    const metadata = [
+        {
+            id: "payment",
+            label: "付款条件",
+            value: snapshot.payment_term_name,
+        },
+        ...(pType
+            ? [
+                  {
+                      id: "type",
+                      label: "采购类型",
+                      value: responsibility
+                          ? `${pType} · ${responsibility}`
+                          : pType,
+                  },
+              ]
+            : []),
+        ...(preview.fulfillment
+            ? [
+                  {
+                      id: "fulfillment",
+                      label: "当前履约",
+                      value: preview.fulfillment,
+                  },
+              ]
+            : []),
+        ...(preview.invoicedTotal != null && preview.invoiceableTotal != null
+            ? [
+                  {
+                      id: "invoice",
+                      label: "进项收票",
+                      value: (
+                          <span className="num">
+                              <MoneyValue
+                                  display="exact"
+                                  value={preview.invoicedTotal}
+                              />{" "}
+                              /{" "}
+                              <MoneyValue
+                                  display="exact"
+                                  value={preview.invoiceableTotal}
+                              />
+                              {invoiceRate ? `（${invoiceRate}%）` : ""}
+                          </span>
+                      ),
+                      numeric: true,
+                  },
+              ]
+            : []),
+        {
+            id: "lines",
+            label: "明细行数",
+            value: `${snapshot.items.length} 项`,
+            numeric: true,
+        },
+    ]
+
     return (
         <PaperDocument
             frame="borderless"
@@ -431,19 +550,7 @@ function PurchasePaper({
                     name: snapshot.supplier_name,
                 },
             ]}
-            metadata={[
-                {
-                    id: "payment",
-                    label: "付款条件",
-                    value: snapshot.payment_term_name,
-                },
-                {
-                    id: "lines",
-                    label: "明细行数",
-                    value: `${snapshot.items.length} 项`,
-                    numeric: true,
-                },
-            ]}
+            metadata={metadata}
             rows={snapshot.items}
             getRowId={(row) => row.id}
             columns={[
@@ -455,11 +562,18 @@ function PurchasePaper({
                             <div className="font-medium text-foreground">
                                 {row.item_name}
                             </div>
-                            {row.spec && (
+                            {row.spec || row.expected_delivery_date ? (
                                 <p className="mt-0.5 text-xs text-muted-foreground">
-                                    {row.spec}
+                                    {[
+                                        row.spec,
+                                        row.expected_delivery_date
+                                            ? `交期 ${row.expected_delivery_date}`
+                                            : null,
+                                    ]
+                                        .filter(Boolean)
+                                        .join(" · ")}
                                 </p>
-                            )}
+                            ) : null}
                         </div>
                     ),
                 },
@@ -471,10 +585,32 @@ function PurchasePaper({
                     cell: (row) => (
                         <QuantityValue
                             value={row.quantity}
-                            unit={names.get(row.unit?.trim() ?? "")}
+                            unit={
+                                names.get(row.unit?.trim() ?? "") ??
+                                row.unit ??
+                                ""
+                            }
                         />
                     ),
                 },
+                ...(hasTaxRate
+                    ? [
+                          {
+                              id: "taxRate",
+                              header: "进项税率",
+                              align: "end" as const,
+                              numeric: true,
+                              cell: (
+                                  row: PurchaseSnapshot["items"][number],
+                              ) => (
+                                  <span className="num text-muted-foreground">
+                                      {formatInputTaxRate(row.input_tax_rate) ??
+                                          "—"}
+                                  </span>
+                              ),
+                          },
+                      ]
+                    : []),
                 {
                     id: "cost",
                     header: "采购含税单价",
@@ -495,6 +631,30 @@ function PurchasePaper({
                 },
             ]}
             totals={[
+                ...(snapshot.totals
+                    ? [
+                          {
+                              id: "net",
+                              label: "不含税金额",
+                              value: (
+                                  <MoneyValue
+                                      display="exact"
+                                      value={snapshot.totals.net}
+                                  />
+                              ),
+                          },
+                          {
+                              id: "tax",
+                              label: "进项税额",
+                              value: (
+                                  <MoneyValue
+                                      display="exact"
+                                      value={snapshot.totals.tax}
+                                  />
+                              ),
+                          },
+                      ]
+                    : []),
                 {
                     id: "gross",
                     label: "采购含税总额",
@@ -511,8 +671,26 @@ function PurchasePaper({
     )
 }
 
-function SalesPaper({ sales, payer }: { sales: SalesSnapshot; payer: string }) {
+export function SalesPaper({
+    sales,
+    payer,
+    paymentTermName,
+    receivedTotal,
+    receivableGrossTotal,
+    salesInvoicedTotal,
+}: {
+    sales: SalesSnapshot
+    payer: string
+    paymentTermName?: string | null
+    receivedTotal?: string | null
+    receivableGrossTotal?: string | null
+    salesInvoicedTotal?: string | null
+}) {
     const { names } = useProductUnitNames([], sales.lines.length > 0)
+    const receivedRate =
+        receivedTotal != null && receivableGrossTotal != null
+            ? safeRatePercent(receivedTotal, receivableGrossTotal)
+            : null
     return (
         <PaperDocument
             frame="borderless"
@@ -529,9 +707,67 @@ function SalesPaper({ sales, payer }: { sales: SalesSnapshot; payer: string }) {
                 {
                     id: "contract",
                     label: "合同",
-                    value: sales.contract_no ?? "—",
-                    numeric: true,
+                    value: sales.contract_no ?? "无合同",
+                    numeric: Boolean(sales.contract_no),
                 },
+                ...(sales.sales_owner_name
+                    ? [
+                          {
+                              id: "owner",
+                              label: "销售负责人",
+                              value: sales.sales_owner_name,
+                          },
+                      ]
+                    : []),
+                ...(paymentTermName
+                    ? [
+                          {
+                              id: "term",
+                              label: "客户付款条件",
+                              value: paymentTermName,
+                          },
+                      ]
+                    : []),
+                ...(receivedTotal != null && receivableGrossTotal != null
+                    ? [
+                          {
+                              id: "received",
+                              label: "客户已回款",
+                              value: (
+                                  <span className="num">
+                                      <MoneyValue
+                                          display="exact"
+                                          value={receivedTotal}
+                                      />{" "}
+                                      /{" "}
+                                      <MoneyValue
+                                          display="exact"
+                                          value={receivableGrossTotal}
+                                      />
+                                      {receivedRate
+                                          ? `（${receivedRate}%）`
+                                          : ""}
+                                  </span>
+                              ),
+                              numeric: true,
+                          },
+                      ]
+                    : []),
+                ...(salesInvoicedTotal != null
+                    ? [
+                          {
+                              id: "sales-invoiced",
+                              label: "销项已开票",
+                              value: (
+                                  <MoneyValue
+                                      display="exact"
+                                      value={salesInvoicedTotal}
+                                  />
+                              ),
+                              numeric: true,
+                          },
+                      ]
+                    : []),
                 {
                     id: "lines",
                     label: "明细行数",
@@ -572,7 +808,11 @@ function SalesPaper({ sales, payer }: { sales: SalesSnapshot; payer: string }) {
                     cell: (row) => (
                         <QuantityValue
                             value={row.quantity}
-                            unit={names.get(row.unit?.trim() ?? "")}
+                            unit={
+                                names.get(row.unit?.trim() ?? "") ??
+                                row.unit ??
+                                ""
+                            }
                         />
                     ),
                 },

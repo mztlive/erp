@@ -36,7 +36,9 @@ import {
     type MaterialFileItem,
 } from "@/components/business/unified-material-viewer"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { StatusBadge } from "@/components/ui/status-badge"
 import { toast } from "@/components/ui/toast"
 import { useResubmissionReason } from "@/features/approval-workflow/hooks/use-resubmission-reason"
 import { ApprovalActionBar } from "@/features/approval-workflow/components/approval-action-bar"
@@ -48,6 +50,7 @@ import {
     type ApprovalCommandView,
 } from "@/features/approval-workflow/types"
 import { useAccountProfileQuery } from "@/features/auth/queries"
+import { useProductUnitNames } from "@/hooks/use-product-unit-names"
 import { getErrorMessage } from "@/lib/api"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import {
@@ -69,7 +72,14 @@ import {
     TableHeader,
     TableRow,
 } from "@/components/ui/table"
-import { ChevronRightIcon, SearchIcon, XIcon } from "lucide-react"
+import {
+    ChevronRightIcon,
+    FileCheck2Icon,
+    FileTextIcon,
+    Maximize2Icon,
+    SearchIcon,
+    XIcon,
+} from "lucide-react"
 import { cn } from "@/lib/utils"
 import { isCommandOutcomeUnknown } from "@/lib/formal-command"
 import { hasPermission } from "@/lib/permissions"
@@ -86,15 +96,27 @@ import {
     paymentReviewBasis,
     summarizePaymentReviewHistory,
 } from "../lib/review"
+import {
+    buildPaymentSourceComparisonModel,
+    formatInputTaxRate,
+    salesStatusLabel,
+    type PaymentPurchaseSourceEntry,
+    type PaymentSalesSourceEntry,
+} from "../lib/source-comparison"
 import type {
     PaymentRejectionNoticeInfo,
     PaymentRequest,
+    PaymentSourceInspectTarget,
     PaymentTaskContext,
     RequestCommand,
     RevealedPaymentRecipient,
 } from "../types"
 import { RequestDraftDialog } from "./request-draft-dialog"
-import { RequestMaterials } from "./request-materials"
+import {
+    PaymentSourcePaperDialog,
+    RequestMaterials,
+    type PaymentSourcePaperTarget,
+} from "./request-materials"
 import { RequestReviewHistory } from "./request-review-history"
 import { RequestSubmissionHistory } from "./request-submission-history"
 import { RequestPaymentExecution } from "./request-payment-execution"
@@ -120,6 +142,8 @@ export function RequestDetail({
     renderChrome,
     onSelectFile,
     onOpenPaymentRecords,
+    onInspectSource,
+    locatePayableRequest,
     activeFileId,
     hideEmbeddedMaterials = false,
     hasExternalPrimaryAction = false,
@@ -138,6 +162,8 @@ export function RequestDetail({
     renderChrome?: RequestDetailChrome
     onSelectFile?: (fileId: string) => void
     onOpenPaymentRecords?: () => void
+    onInspectSource?: (target: PaymentSourceInspectTarget) => void
+    locatePayableRequest?: { payableAccountId: string; seq: number } | null
     activeFileId?: string
     hideEmbeddedMaterials?: boolean
     hasExternalPrimaryAction?: boolean
@@ -433,6 +459,8 @@ export function RequestDetail({
             workItemId={scopedWorkItemId}
             onSelectFile={onSelectFile}
             onOpenPaymentRecords={onOpenPaymentRecords}
+            onInspectSource={onInspectSource}
+            locatePayableRequest={locatePayableRequest}
             activeFileId={activeFileId}
             hideEmbeddedMaterials={hideEmbeddedMaterials}
         />
@@ -476,10 +504,12 @@ export function RequestDetail({
                             "OPEN_DOCUMENT",
                             "VIEW",
                         ]}
-                        highRisk={review.risks.length > 0}
-                        highRiskReasons={review.risks.map(
-                            (risk) => risk.reason,
+                        highRisk={review.risks.some(
+                            (risk) => risk.confirmOnApprove,
                         )}
+                        highRiskReasons={review.risks
+                            .filter((risk) => risk.confirmOnApprove)
+                            .map((risk) => risk.reason)}
                         dynamicRejectPhrases={review.risks.map(
                             (risk) => risk.rejectPhrase,
                         )}
@@ -934,8 +964,22 @@ const reviewMoney = {
     allowNegative: true,
 } as const
 
+type PaymentReviewRisk = {
+    id: string
+    label: string
+    reason: string
+    rejectPhrase: string
+    target: "sources" | "sales" | "account" | "amount"
+    severe?: boolean
+    confirmOnApprove?: boolean
+}
+
 function buildPaymentReview(request: PaymentRequest, historical = false) {
     const basis = paymentReviewBasis(request, historical)
+    const sourceModel = buildPaymentSourceComparisonModel(request)
+    const purchaseByAccount = new Map(
+        sourceModel.purchases.map((entry) => [entry.payableAccountId, entry]),
+    )
     const rows = request.lines.map((line) => {
         const lineBasis = paymentReviewBasis(
             { ...request, lines: [line] },
@@ -945,21 +989,30 @@ function buildPaymentReview(request: PaymentRequest, historical = false) {
             ? line.unpaid_amount
             : line.requested_amount
         const over = compareDecimal(amount, lineBasis.available, 4) > 0
+        const sourceEntry = purchaseByAccount.get(line.payable_account_id)
         const prepayment =
-            line.prepay_gate ??
-            (line.payment_term_code?.startsWith("PREPAY_") ||
-                /^(?:预付|先款|款到)/.test(line.payment_term_name.trim()))
+            sourceEntry?.prepayment ??
+            Boolean(
+                line.prepay_gate ??
+                (line.payment_term_code?.startsWith("PREPAY_") ||
+                    /^(?:预付|先款|款到)/.test(line.payment_term_name.trim())),
+            )
         return {
             line,
+            sourceEntry,
             total: lineBasis.total,
             paid: lineBasis.paid,
             available: lineBasis.available,
             amount,
             over,
             prepayment,
+            unfulfilledNonPrepay: Boolean(sourceEntry?.unfulfilledNonPrepay),
+            earlyBeforeDueDate: Boolean(sourceEntry?.earlyBeforeDueDate),
+            uninvoiced: Boolean(sourceEntry?.uninvoiced),
+            invertedLineCount: sourceEntry?.invertedLineCount ?? 0,
         }
     })
-    const risks = []
+    const risks: PaymentReviewRisk[] = []
     if (basis.exceeds) {
         risks.push({
             id: "over",
@@ -968,15 +1021,7 @@ function buildPaymentReview(request: PaymentRequest, historical = false) {
             rejectPhrase: "申请金额超过采购单可申请余额，请调整后重新提交。",
             target: "sources",
             severe: true,
-        })
-    }
-    if (rows.some((row) => row.prepayment)) {
-        risks.push({
-            id: "prepayment",
-            label: "先款门禁",
-            reason: "部分采购单约定先行付款，请核对预付金额与履约依据。",
-            rejectPhrase: "请补充预付比例、付款节点及履约依据后重新提交。",
-            target: "sources",
+            confirmOnApprove: true,
         })
     }
     if (
@@ -993,6 +1038,79 @@ function buildPaymentReview(request: PaymentRequest, historical = false) {
             rejectPhrase: "请补齐并核实供应商收款账户后重新提交。",
             target: "account",
             severe: true,
+            confirmOnApprove: true,
+        })
+    }
+    if (sourceModel.summary.invertedLineCount > 0) {
+        risks.push({
+            id: "margin",
+            label: `采销单价倒挂 (${sourceModel.summary.invertedLineCount})`,
+            reason: "部分采购商品含税单价高于对应销售成交单价，请核对采销毛利与定价依据。",
+            rejectPhrase:
+                "采购单价高于销售成交单价，请核实采购价格与毛利依据后重新提交。",
+            target: "sources",
+            severe: true,
+            confirmOnApprove: true,
+        })
+    }
+    if (rows.some((row) => row.unfulfilledNonPrepay)) {
+        risks.push({
+            id: "unfulfilled",
+            label: "未履约提前请款",
+            reason: "部分非先款条件的采购单尚未履约即发起付款申请，请核对提前付款依据。",
+            rejectPhrase:
+                "采购单约定非先款条件且尚未履约，请待履约验收或补充说明后再申请。",
+            target: "sources",
+        })
+    }
+    if (rows.some((row) => row.prepayment)) {
+        risks.push({
+            id: "prepayment",
+            label: "先款门禁",
+            reason: "部分采购单约定先行付款，请核对预付金额与履约依据。",
+            rejectPhrase: "请补充预付比例、付款节点及履约依据后重新提交。",
+            target: "sources",
+            confirmOnApprove: true,
+        })
+    }
+    if (rows.some((row) => row.earlyBeforeDueDate)) {
+        risks.push({
+            id: "early-due",
+            label: "早于应付到期日",
+            reason: "希望付款日早于部分采购单的应付到期日，请核对是否需要提前付款。",
+            rejectPhrase:
+                "希望付款日早于约定到期日，请核对付款时间后重新提交。",
+            target: "sources",
+        })
+    }
+    if (sourceModel.summary.uncollectedSalesCount > 0) {
+        risks.push({
+            id: "uncollected",
+            label: "客户尚未回款",
+            reason: "关联销售单客户尚未回款，本次付款可能产生资金垫资。",
+            rejectPhrase:
+                "关联销售单客户尚未回款，请核实回款进度与垫资安排后再申请。",
+            target: "sales",
+        })
+    }
+    if (sourceModel.summary.uninvoicedPurchaseCount > 0) {
+        risks.push({
+            id: "uninvoiced",
+            label: "尚未收票",
+            reason: "部分采购单尚未登记进项发票，请核对收票安排或发票附件。",
+            rejectPhrase:
+                "尚未收到供应商进项发票，请补充发票或说明收票时间后重新提交。",
+            target: "sources",
+        })
+    }
+    if (sourceModel.summary.noContractSalesCount > 0) {
+        risks.push({
+            id: "no-contract",
+            label: "销售无合同",
+            reason: "关联销售单缺少正式合同编号，请核对销售凭证附件。",
+            rejectPhrase:
+                "关联销售单缺少正式合同依据，请补充合同或凭证附件后重新提交。",
+            target: "sales",
         })
     }
     if (compareDecimal(request.total_amount, "100000", 4) >= 0) {
@@ -1002,6 +1120,7 @@ function buildPaymentReview(request: PaymentRequest, historical = false) {
             reason: "本次申请达到大额复核阈值（≥ ¥100,000.00）。",
             rejectPhrase: "请补充大额付款依据及金额拆分说明。",
             target: "amount",
+            confirmOnApprove: true,
         })
     }
     if (rows.some(({ line }) => line.source_changed)) {
@@ -1011,9 +1130,10 @@ function buildPaymentReview(request: PaymentRequest, historical = false) {
             reason: "采购或收款依据已发生变化，请逐项核对。",
             rejectPhrase: "付款依据已变化，请按最新采购及收款资料重新提交。",
             target: "sources",
+            confirmOnApprove: true,
         })
     }
-    return { basis, rows, risks }
+    return { basis, sourceModel, rows, risks }
 }
 
 const LOCATE_HIGHLIGHT_MS = 2200
@@ -1031,6 +1151,8 @@ export function PaymentRequestTaskReview({
     workItemId,
     onSelectFile,
     onOpenPaymentRecords,
+    onInspectSource,
+    locatePayableRequest,
     activeFileId,
     hideEmbeddedMaterials = false,
 }: {
@@ -1046,20 +1168,28 @@ export function PaymentRequestTaskReview({
     workItemId?: string
     onSelectFile?: (fileId: string) => void
     onOpenPaymentRecords?: () => void
+    onInspectSource?: (target: PaymentSourceInspectTarget) => void
+    locatePayableRequest?: { payableAccountId: string; seq: number } | null
     activeFileId?: string
     hideEmbeddedMaterials?: boolean
 }) {
-    const { basis, rows, risks } = review
+    const { basis, sourceModel, rows, risks } = review
     const [riskOnly, setRiskOnly] = useState(false)
     const [search, setSearch] = useState("")
     const [page, setPage] = useState(1)
     const [pageSize, setPageSize] = useState(APPROVAL_TABLE_DEFAULT_PAGE_SIZE)
     const [openSourceId, setOpenSourceId] = useState<string>()
     const [locatedId, setLocatedId] = useState<string>()
+    const [paperTarget, setPaperTarget] =
+        useState<PaymentSourcePaperTarget | null>(null)
     const [historyOpen, setHistoryOpen] = useState(false)
     const [paymentHistoryOpen, setPaymentHistoryOpen] = useState(false)
     const locateTimerRef = useRef<number | null>(null)
     const scrollFrameRef = useRef<number | null>(null)
+    const { names: unitNames } = useProductUnitNames(
+        [],
+        rows.some((row) => row.line.purchase_items.length > 0),
+    )
 
     useEffect(() => {
         return () => {
@@ -1111,16 +1241,35 @@ export function PaymentRequestTaskReview({
               )
             : "0"
     const riskRows = rows.filter(
-        ({ over, prepayment, line }) =>
-            over || prepayment || line.source_changed,
+        ({
+            over,
+            prepayment,
+            unfulfilledNonPrepay,
+            earlyBeforeDueDate,
+            uninvoiced,
+            invertedLineCount,
+            line,
+        }) =>
+            over ||
+            prepayment ||
+            unfulfilledNonPrepay ||
+            earlyBeforeDueDate ||
+            uninvoiced ||
+            invertedLineCount > 0 ||
+            line.source_changed,
     )
     const lineSearch = search.trim().toLowerCase()
-    const filtered = (riskOnly ? riskRows : rows).filter(({ line }) =>
-        [
-            line.purchase_order_no,
-            line.payment_term_name,
-            ...line.purchase_items.map((item) => item.item_name),
-        ].some((value) => value.toLowerCase().includes(lineSearch)),
+    const filtered = (riskOnly ? riskRows : rows).filter(
+        ({ line, sourceEntry }) =>
+            [
+                line.purchase_order_no,
+                line.payment_term_name,
+                ...line.purchase_items.map((item) => item.item_name),
+                ...(sourceEntry?.linkedSales.flatMap((s) => [
+                    s.salesOrderNo,
+                    s.customerName,
+                ]) ?? []),
+            ].some((value) => value.toLowerCase().includes(lineSearch)),
     )
     const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize))
     const resolvedPage = Math.min(page, pageCount)
@@ -1130,60 +1279,66 @@ export function PaymentRequestTaskReview({
     )
     const hasActiveFilter = riskOnly || Boolean(lineSearch)
     const sourceId = `${idPrefix}-sources`
+    const salesSectionId = `${idPrefix}-sales`
     const hasSevereRisk = risks.some((risk) => risk.severe)
     const historySummary = summarizePaymentReviewHistory(request)
-    const riskActions = [
-        ...(riskRows.length > 0
-            ? [
-                  {
-                      id: "risk-all",
-                      buttonId: `${idPrefix}-risk-all`,
-                      label: "仅看风险项",
-                      count: riskRows.length,
-                      onClick: () => focusTarget("sources"),
-                  },
-              ]
-            : []),
-        ...(basis.exceeds && submissionVersion == null && onOpenPaymentRecords
-            ? [
-                  {
-                      id: "payment-records",
-                      buttonId: `${idPrefix}-risk-payment-records`,
-                      label: "查看付款与占用",
-                      count:
-                          historySummary.totalCount > 0
-                              ? historySummary.totalCount
-                              : undefined,
-                      onClick: onOpenPaymentRecords,
-                  },
-              ]
-            : []),
-    ]
 
-    const focusTarget = (target: string, kind?: string) => {
-        const matchedRisk =
-            target === "sources"
-                ? (riskRows.find(
-                      ({ over, prepayment, line }) =>
-                          (kind === "over" && over) ||
-                          (kind === "prepayment" && prepayment) ||
-                          (kind === "source" && line.source_changed),
-                  ) ?? riskRows[0])
-                : undefined
-        const focusId =
-            target === "sources"
-                ? matchedRisk
-                    ? `${sourceId}-${toAutomationIdSegment(matchedRisk.line.payable_account_id)}-toggle`
-                    : sourceId
-                : `${idPrefix}-${target}`
-        if (target === "sources") {
-            setSearch("")
-            if (riskRows.length > 0) {
-                setRiskOnly(true)
-            }
-            const nextIndex = matchedRisk ? riskRows.indexOf(matchedRisk) : 0
-            setPage(nextIndex >= 0 ? Math.floor(nextIndex / pageSize) + 1 : 1)
+    const openPurchasePaper = (entry: PaymentPurchaseSourceEntry) => {
+        setPaperTarget({
+            kind: "purchase",
+            number: entry.purchaseOrderNo,
+            version: entry.version,
+            snapshot: entry.snapshot,
+            fulfillment: entry.line.current_fulfillment
+                ? (fulfillmentLabel[entry.line.current_fulfillment] ??
+                  entry.line.current_fulfillment)
+                : null,
+            invoicedTotal: entry.invoicedTotal,
+            invoiceableTotal: entry.invoiceableTotal,
+        })
+    }
+
+    const openSalesPaper = (entry: PaymentSalesSourceEntry) => {
+        setPaperTarget({
+            kind: "sales",
+            snapshot: entry.snapshot,
+            paymentTermName: entry.paymentTermName,
+            receivedTotal: entry.receivedTotal,
+            receivableGrossTotal: entry.receivableGrossTotal,
+            salesInvoicedTotal: entry.salesInvoicedTotal,
+        })
+    }
+
+    const inspectPurchase = (
+        entry: PaymentPurchaseSourceEntry,
+        openPaper = false,
+    ) => {
+        if (openPaper || !onInspectSource) {
+            openPurchasePaper(entry)
+            return
         }
+        onInspectSource({
+            mode: "purchase",
+            purchaseOrderId: entry.purchaseOrderId,
+        })
+    }
+
+    const inspectSales = (
+        entry: PaymentSalesSourceEntry,
+        mode: "sales" | "compare" = "sales",
+        openPaper = false,
+    ) => {
+        if (openPaper || !onInspectSource) {
+            openSalesPaper(entry)
+            return
+        }
+        onInspectSource({
+            mode,
+            salesRevisionId: entry.revisionId,
+        })
+    }
+
+    const scrollAndPulse = (focusId: string) => {
         setLocatedId(focusId)
         if (locateTimerRef.current !== null) {
             window.clearTimeout(locateTimerRef.current)
@@ -1213,6 +1368,111 @@ export function PaymentRequestTaskReview({
         })
     }
 
+    useEffect(() => {
+        if (!locatePayableRequest) return
+        const targetIndex = rows.findIndex(
+            (row) =>
+                row.line.payable_account_id ===
+                locatePayableRequest.payableAccountId,
+        )
+        if (targetIndex < 0) return
+        setSearch("")
+        setRiskOnly(false)
+        setPage(Math.floor(targetIndex / pageSize) + 1)
+        setOpenSourceId(locatePayableRequest.payableAccountId)
+        scrollAndPulse(
+            `${sourceId}-${toAutomationIdSegment(locatePayableRequest.payableAccountId)}-toggle`,
+        )
+    }, [locatePayableRequest, pageSize, rows, sourceId])
+
+    const focusTarget = (target: string, kind?: string) => {
+        const matchedRisk =
+            target === "sources"
+                ? (riskRows.find(
+                      ({
+                          over,
+                          prepayment,
+                          unfulfilledNonPrepay,
+                          earlyBeforeDueDate,
+                          uninvoiced,
+                          invertedLineCount,
+                          line,
+                      }) =>
+                          (kind === "over" && over) ||
+                          (kind === "prepayment" && prepayment) ||
+                          (kind === "unfulfilled" && unfulfilledNonPrepay) ||
+                          (kind === "early-due" && earlyBeforeDueDate) ||
+                          (kind === "uninvoiced" && uninvoiced) ||
+                          (kind === "margin" && invertedLineCount > 0) ||
+                          (kind === "source" && line.source_changed),
+                  ) ?? riskRows[0])
+                : undefined
+        const focusId =
+            target === "sources"
+                ? matchedRisk
+                    ? `${sourceId}-${toAutomationIdSegment(matchedRisk.line.payable_account_id)}-toggle`
+                    : sourceId
+                : target === "sales"
+                  ? salesSectionId
+                  : `${idPrefix}-${target}`
+        if (target === "sources") {
+            setSearch("")
+            if (riskRows.length > 0) {
+                setRiskOnly(true)
+            }
+            const nextIndex = matchedRisk ? riskRows.indexOf(matchedRisk) : 0
+            setPage(nextIndex >= 0 ? Math.floor(nextIndex / pageSize) + 1 : 1)
+        }
+        scrollAndPulse(focusId)
+    }
+
+    const riskActions = [
+        ...(riskRows.length > 0
+            ? [
+                  {
+                      id: "risk-all",
+                      buttonId: `${idPrefix}-risk-all`,
+                      label: "仅看风险项",
+                      count: riskRows.length,
+                      onClick: () => focusTarget("sources"),
+                  },
+              ]
+            : []),
+        ...(onInspectSource &&
+        (sourceModel.purchases.length > 0 || sourceModel.sales.length > 0)
+            ? [
+                  {
+                      id: "source-compare",
+                      buttonId: `${idPrefix}-risk-source-compare`,
+                      label: "采销对照",
+                      onClick: () => onInspectSource({ mode: "compare" }),
+                  },
+              ]
+            : []),
+        ...(basis.exceeds && submissionVersion == null && onOpenPaymentRecords
+            ? [
+                  {
+                      id: "payment-records",
+                      buttonId: `${idPrefix}-risk-payment-records`,
+                      label: "查看付款与占用",
+                      count:
+                          historySummary.totalCount > 0
+                              ? historySummary.totalCount
+                              : undefined,
+                      onClick: onOpenPaymentRecords,
+                  },
+              ]
+            : []),
+    ]
+
+    const routingNumber =
+        revealedRecipient?.bank_routing_number?.trim() ||
+        request.payment_recipient?.bank_routing_number?.trim() ||
+        ""
+    const showFinanceProgressKpi = Boolean(
+        sourceModel.sales.length > 0 || sourceModel.summary.hasInvoiceData,
+    )
+
     return (
         <div className="min-w-0 space-y-4 bg-card pb-4 pt-3">
             {Math.max(approvalRoundNo ?? 0, request.submission_version) >= 2
@@ -1234,7 +1494,10 @@ export function PaymentRequestTaskReview({
                 />
             )}
 
-            <DecisionKpiBar columns={3} ariaLabel="付款申请关键指标">
+            <DecisionKpiBar
+                columns={showFinanceProgressKpi ? 4 : 3}
+                ariaLabel="付款申请关键指标"
+            >
                 <DecisionKpiCell
                     id={`${idPrefix}-amount`}
                     label="本次申请付款金额"
@@ -1254,6 +1517,16 @@ export function PaymentRequestTaskReview({
                         <>
                             含税 · <span className="num">{rows.length}</span>{" "}
                             张采购单
+                            {sourceModel.sales.length > 0 ? (
+                                <>
+                                    {" "}
+                                    ·{" "}
+                                    <span className="num">
+                                        {sourceModel.sales.length}
+                                    </span>{" "}
+                                    张销售单
+                                </>
+                            ) : null}
                         </>
                     }
                     className={cn(
@@ -1329,7 +1602,7 @@ export function PaymentRequestTaskReview({
                     label="本申请剩余待付"
                     basis="申请 − 已结"
                     emphasis="secondary"
-                    fillThreeColMidRow
+                    fillThreeColMidRow={!showFinanceProgressKpi}
                     value={
                         <MoneyValue
                             value={request.unpaid_amount}
@@ -1361,6 +1634,123 @@ export function PaymentRequestTaskReview({
                         </>
                     }
                 />
+                {showFinanceProgressKpi ? (
+                    <DecisionKpiCell
+                        id={`${idPrefix}-sales-invoice`}
+                        label="回款与进项收票"
+                        basis="客户回款 / 进项收票"
+                        emphasis="secondary"
+                        value={
+                            sourceModel.summary.hasReceivableData ? (
+                                <MoneyValue
+                                    value={
+                                        sourceModel.summary
+                                            .totalCustomerReceived
+                                    }
+                                    size="compact"
+                                    display="exact"
+                                />
+                            ) : sourceModel.summary.totalSalesGross != null ? (
+                                <MoneyValue
+                                    value={sourceModel.summary.totalSalesGross}
+                                    size="compact"
+                                    display="exact"
+                                />
+                            ) : (
+                                <MoneyValue
+                                    value={sourceModel.summary.totalInvoiced}
+                                    size="compact"
+                                    display="exact"
+                                />
+                            )
+                        }
+                        formulaTooltip="主值展示关联销售单客户已回款额（未生成应收时展示销售含税总额）；下方并列展示客户回款率与采购进项收票进度。"
+                        formulaTooltipId={`${idPrefix}-sales-invoice-formula`}
+                        formulaTooltipLabel="回款与进项收票计算口径"
+                        extra={
+                            sourceModel.summary.hasReceivableData ? (
+                                <div
+                                    aria-hidden="true"
+                                    className="h-1.5 overflow-hidden rounded-full bg-muted"
+                                >
+                                    <div
+                                        className={cn(
+                                            "h-full rounded-full",
+                                            sourceModel.summary
+                                                .uncollectedSalesCount > 0
+                                                ? "bg-warning"
+                                                : "bg-success",
+                                        )}
+                                        style={{
+                                            width: `${minFixed(sourceModel.summary.customerReceivedRatePercent ?? "0", "100", { maxScale: 1, outputScale: 1 })}%`,
+                                        }}
+                                    />
+                                </div>
+                            ) : undefined
+                        }
+                        footnote={
+                            <>
+                                <span>
+                                    {sourceModel.summary.hasReceivableData ? (
+                                        <>
+                                            回款{" "}
+                                            <RateValue
+                                                value={
+                                                    sourceModel.summary
+                                                        .customerReceivedRatePercent ??
+                                                    "0"
+                                                }
+                                                precision={1}
+                                                className={
+                                                    sourceModel.summary
+                                                        .uncollectedSalesCount >
+                                                    0
+                                                        ? "font-medium text-warning-soft-foreground"
+                                                        : "text-muted-foreground"
+                                                }
+                                            />
+                                        </>
+                                    ) : sourceModel.summary.totalSalesGross !=
+                                      null ? (
+                                        "销售总额 · 未建应收"
+                                    ) : null}
+                                    {sourceModel.summary.hasInvoiceData ? (
+                                        <>
+                                            {sourceModel.summary
+                                                .hasReceivableData ||
+                                            sourceModel.summary
+                                                .totalSalesGross != null
+                                                ? " · "
+                                                : ""}
+                                            已收票{" "}
+                                            <MoneyValue
+                                                value={
+                                                    sourceModel.summary
+                                                        .totalInvoiced
+                                                }
+                                                display="exact"
+                                            />
+                                        </>
+                                    ) : null}
+                                </span>
+                                {onInspectSource ? (
+                                    <button
+                                        id={`${idPrefix}-kpi-open-sources`}
+                                        type="button"
+                                        className="cursor-pointer font-medium text-primary underline-offset-2 hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-ring"
+                                        onClick={() =>
+                                            onInspectSource({
+                                                mode: "compare",
+                                            })
+                                        }
+                                    >
+                                        采销对照
+                                    </button>
+                                ) : null}
+                            </>
+                        }
+                    />
+                ) : null}
             </DecisionKpiBar>
 
             <WorkspaceFactGroup
@@ -1407,18 +1797,16 @@ export function PaymentRequestTaskReview({
                             >
                                 <div className="space-y-0.5">
                                     <div>{bankDisplay}</div>
-                                    {revealedRecipient ? (
+                                    {routingNumber || revealedRecipient ? (
                                         <p
                                             className={cn(
                                                 "num text-xs font-normal",
-                                                revealedRecipient.bank_routing_number
+                                                routingNumber
                                                     ? "select-all text-muted-foreground"
                                                     : "font-medium text-warning-soft-foreground",
                                             )}
                                         >
-                                            联行号：
-                                            {revealedRecipient.bank_routing_number ||
-                                                "未填写"}
+                                            联行号：{routingNumber || "未填写"}
                                         </p>
                                     ) : null}
                                 </div>
@@ -1480,6 +1868,219 @@ export function PaymentRequestTaskReview({
                 </WorkspaceFactGrid>
             </WorkspaceFactGroup>
 
+            {sourceModel.sales.length > 0 ? (
+                <WorkspaceFactGroup
+                    id={salesSectionId}
+                    divider
+                    highlighted={locatedId === salesSectionId}
+                    ariaLabel="关联销售单"
+                    title={
+                        <span className="inline-flex flex-wrap items-baseline gap-2">
+                            <span>关联销售单</span>
+                            <span className="num text-xs font-normal text-muted-foreground">
+                                共 {sourceModel.sales.length} 笔
+                            </span>
+                        </span>
+                    }
+                >
+                    <ul className="divide-y divide-border/50 text-body-compact font-normal">
+                        {sourceModel.sales.map((sales) => {
+                            const sSeg = toAutomationIdSegment(sales.revisionId)
+                            const statusText = salesStatusLabel(sales.status)
+                            return (
+                                <li
+                                    key={sales.revisionId}
+                                    className="flex flex-col gap-2 py-2.5 first:pt-0 last:pb-0 @[640px]/payment-request:flex-row @[640px]/payment-request:items-start @[640px]/payment-request:justify-between @[640px]/payment-request:gap-4"
+                                >
+                                    <div className="min-w-0 flex-1 space-y-1">
+                                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                            <span className="num select-all text-body-compact font-semibold text-foreground">
+                                                {sales.salesOrderNo}
+                                            </span>
+                                            <span className="num text-xs text-muted-foreground">
+                                                V{sales.revisionNo}
+                                            </span>
+                                            <span
+                                                aria-hidden="true"
+                                                className="text-xs text-muted-foreground/60"
+                                            >
+                                                ·
+                                            </span>
+                                            <span className="text-body-compact font-medium text-foreground">
+                                                {sales.customerName}
+                                            </span>
+                                            {sales.contractNo ? (
+                                                <span className="num inline-flex items-center gap-1 text-xs text-muted-foreground">
+                                                    <FileCheck2Icon
+                                                        aria-hidden="true"
+                                                        className="size-3 shrink-0"
+                                                    />
+                                                    {sales.contractNo}
+                                                </span>
+                                            ) : (
+                                                <Badge variant="neutral">
+                                                    无合同
+                                                </Badge>
+                                            )}
+                                            {statusText ? (
+                                                <StatusBadge
+                                                    tone="neutral"
+                                                    label={statusText}
+                                                />
+                                            ) : null}
+                                            {sales.uncollected ? (
+                                                <StatusBadge
+                                                    tone="warning"
+                                                    label="客户未回款"
+                                                />
+                                            ) : null}
+                                        </div>
+                                        <div className="num flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                                            <span>
+                                                销售含税{" "}
+                                                <MoneyValue
+                                                    display="exact"
+                                                    value={sales.totals.gross}
+                                                />
+                                            </span>
+                                            {sales.paymentTermName ? (
+                                                <>
+                                                    <span aria-hidden="true">
+                                                        ·
+                                                    </span>
+                                                    <span>
+                                                        客户条件{" "}
+                                                        {sales.paymentTermName}
+                                                    </span>
+                                                </>
+                                            ) : null}
+                                            {sales.hasReceivableAccounts &&
+                                            sales.receivedTotal != null ? (
+                                                <>
+                                                    <span aria-hidden="true">
+                                                        ·
+                                                    </span>
+                                                    <span
+                                                        className={cn(
+                                                            sales.uncollected &&
+                                                                "font-medium text-warning-soft-foreground",
+                                                        )}
+                                                    >
+                                                        已回款{" "}
+                                                        <MoneyValue
+                                                            display="exact"
+                                                            value={
+                                                                sales.receivedTotal
+                                                            }
+                                                            inheritColor
+                                                        />
+                                                        {sales.receivedRatePercent !=
+                                                        null
+                                                            ? ` (${sales.receivedRatePercent}%)`
+                                                            : ""}
+                                                    </span>
+                                                </>
+                                            ) : null}
+                                            {sales.salesInvoicedTotal !=
+                                            null ? (
+                                                <>
+                                                    <span aria-hidden="true">
+                                                        ·
+                                                    </span>
+                                                    <span>
+                                                        销项开票{" "}
+                                                        <MoneyValue
+                                                            display="exact"
+                                                            value={
+                                                                sales.salesInvoicedTotal
+                                                            }
+                                                        />
+                                                    </span>
+                                                </>
+                                            ) : null}
+                                            {sales.linkedPurchaseOrderIds
+                                                .length > 0 ? (
+                                                <>
+                                                    <span aria-hidden="true">
+                                                        ·
+                                                    </span>
+                                                    <span>
+                                                        关联本申请{" "}
+                                                        {
+                                                            sales
+                                                                .linkedPurchaseOrderIds
+                                                                .length
+                                                        }{" "}
+                                                        张采购
+                                                    </span>
+                                                </>
+                                            ) : null}
+                                        </div>
+                                    </div>
+                                    <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                                        {onInspectSource ? (
+                                            <Button
+                                                id={`${idPrefix}-sales-compare-${sSeg}`}
+                                                type="button"
+                                                variant="ghost"
+                                                size="xs"
+                                                className={
+                                                    detailWorkspaceStyles.inlineLinkButton
+                                                }
+                                                onClick={() =>
+                                                    inspectSales(
+                                                        sales,
+                                                        "compare",
+                                                    )
+                                                }
+                                            >
+                                                采销对照
+                                            </Button>
+                                        ) : null}
+                                        <Button
+                                            id={`${idPrefix}-sales-view-${sSeg}`}
+                                            type="button"
+                                            variant="ghost"
+                                            size="xs"
+                                            className={
+                                                detailWorkspaceStyles.subtleButton
+                                            }
+                                            onClick={() =>
+                                                inspectSales(sales, "sales")
+                                            }
+                                        >
+                                            <FileTextIcon aria-hidden="true" />
+                                            查看销售单
+                                        </Button>
+                                        {onInspectSource ? (
+                                            <Button
+                                                id={`${idPrefix}-sales-paper-${sSeg}`}
+                                                type="button"
+                                                variant="ghost"
+                                                size="xs"
+                                                aria-label={`纸质预览销售单 ${sales.salesOrderNo}`}
+                                                className={
+                                                    detailWorkspaceStyles.quietButton
+                                                }
+                                                onClick={() =>
+                                                    inspectSales(
+                                                        sales,
+                                                        "sales",
+                                                        true,
+                                                    )
+                                                }
+                                            >
+                                                <Maximize2Icon aria-hidden="true" />
+                                            </Button>
+                                        ) : null}
+                                    </div>
+                                </li>
+                            )
+                        })}
+                    </ul>
+                </WorkspaceFactGroup>
+            ) : null}
+
             <WorkspaceFactGroup
                 id={sourceId}
                 divider
@@ -1499,7 +2100,9 @@ export function PaymentRequestTaskReview({
                     totalCount={rows.length}
                     filteredCount={filtered.length}
                     riskCount={riskRows.length}
-                    hasHighRisk={riskRows.some((row) => row.over)}
+                    hasHighRisk={riskRows.some(
+                        (row) => row.over || row.invertedLineCount > 0,
+                    )}
                     riskOnly={riskOnly}
                     onRiskOnlyChange={(next) => {
                         setRiskOnly(next)
@@ -1515,7 +2118,7 @@ export function PaymentRequestTaskReview({
                         setRiskOnly(false)
                         setPage(1)
                     }}
-                    searchPlaceholder="搜索采购单号、商品或付款条件"
+                    searchPlaceholder="搜索采购单号、销售单号、客户或商品"
                     ariaLabel="来源采购筛选"
                 />
                 <Table
@@ -1524,18 +2127,18 @@ export function PaymentRequestTaskReview({
                 >
                     <TableHeader className="bg-surface-sunken [&_th]:bg-surface-sunken [&_th:first-child]:rounded-l-md [&_th:last-child]:rounded-r-md [&_tr]:border-b-0">
                         <TableRow>
-                            <TableHead scope="col" className="min-w-48">
+                            <TableHead scope="col" className="min-w-52">
                                 采购单与履约
                             </TableHead>
-                            <TableHead scope="col" className="w-32">
-                                付款条件
+                            <TableHead scope="col" className="w-36">
+                                付款条件 / 到期日
                             </TableHead>
                             <TableHead
                                 scope="col"
                                 data-align="end"
-                                className="w-36"
+                                className="w-40"
                             >
-                                采购总额 / 已结
+                                采购总额 / 已结 / 收票
                             </TableHead>
                             <TableHead
                                 scope="col"
@@ -1557,20 +2160,40 @@ export function PaymentRequestTaskReview({
                         {visible.map(
                             ({
                                 line,
+                                sourceEntry,
                                 total,
                                 paid,
                                 available,
                                 amount,
                                 over,
                                 prepayment,
+                                unfulfilledNonPrepay,
+                                earlyBeforeDueDate,
+                                uninvoiced,
+                                invertedLineCount,
                             }) => {
                                 const lineId = `${sourceId}-${toAutomationIdSegment(line.payable_account_id)}`
                                 const isOpen =
                                     openSourceId === line.payable_account_id
+                                const hasSevereRowRisk =
+                                    over || invertedLineCount > 0
                                 const hasRisk =
-                                    over || prepayment || line.source_changed
+                                    hasSevereRowRisk ||
+                                    prepayment ||
+                                    unfulfilledNonPrepay ||
+                                    earlyBeforeDueDate ||
+                                    uninvoiced ||
+                                    line.source_changed
                                 const isRowLocated =
                                     locatedId === `${lineId}-toggle`
+                                const primarySales = sourceEntry?.linkedSales[0]
+                                const matchedSalesEntry = primarySales
+                                    ? sourceModel.sales.find(
+                                          (s) =>
+                                              s.revisionId ===
+                                              primarySales.salesRevisionId,
+                                      )
+                                    : undefined
                                 return (
                                     <Fragment key={line.payable_account_id}>
                                         <TableRow
@@ -1582,52 +2205,131 @@ export function PaymentRequestTaskReview({
                                             )}
                                         >
                                             <TableCell className="whitespace-normal">
-                                                <Button
-                                                    id={`${lineId}-toggle`}
-                                                    type="button"
-                                                    variant="ghost"
-                                                    size="xs"
-                                                    className="-ml-1.5 h-auto max-w-full justify-start gap-1.5 scroll-mt-16 px-1.5 py-0.5 text-left text-body-compact font-medium text-foreground whitespace-normal wrap-anywhere data-[located=true]:bg-info-soft/50 data-[located=true]:ring-1 data-[located=true]:ring-info-border"
-                                                    aria-expanded={isOpen}
-                                                    aria-controls={lineId}
-                                                    data-located={
-                                                        isRowLocated
-                                                            ? "true"
-                                                            : undefined
-                                                    }
-                                                    onClick={() =>
-                                                        setOpenSourceId(
-                                                            isOpen
-                                                                ? undefined
-                                                                : line.payable_account_id,
-                                                        )
-                                                    }
-                                                >
-                                                    <ChevronRightIcon
-                                                        aria-hidden="true"
-                                                        className={cn(
-                                                            "size-3.5 shrink-0 text-muted-foreground transition-transform",
-                                                            isOpen &&
-                                                                "rotate-90",
-                                                        )}
-                                                    />
-                                                    <span className="num">
-                                                        {line.purchase_order_no}
-                                                    </span>
-                                                </Button>
+                                                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                                    <Button
+                                                        id={`${lineId}-toggle`}
+                                                        type="button"
+                                                        variant="ghost"
+                                                        size="xs"
+                                                        className="-ml-1.5 h-auto max-w-full justify-start gap-1.5 scroll-mt-16 px-1.5 py-0.5 text-left text-body-compact font-medium text-foreground whitespace-normal wrap-anywhere data-[located=true]:bg-info-soft/50 data-[located=true]:ring-1 data-[located=true]:ring-info-border"
+                                                        aria-expanded={isOpen}
+                                                        aria-controls={lineId}
+                                                        data-located={
+                                                            isRowLocated
+                                                                ? "true"
+                                                                : undefined
+                                                        }
+                                                        onClick={() =>
+                                                            setOpenSourceId(
+                                                                isOpen
+                                                                    ? undefined
+                                                                    : line.payable_account_id,
+                                                            )
+                                                        }
+                                                    >
+                                                        <ChevronRightIcon
+                                                            aria-hidden="true"
+                                                            className={cn(
+                                                                "size-3.5 shrink-0 text-muted-foreground transition-transform",
+                                                                isOpen &&
+                                                                    "rotate-90",
+                                                            )}
+                                                        />
+                                                        <span className="num">
+                                                            {
+                                                                line.purchase_order_no
+                                                            }
+                                                        </span>
+                                                    </Button>
+                                                    {sourceEntry ? (
+                                                        <Button
+                                                            id={`${lineId}-view-po`}
+                                                            type="button"
+                                                            variant="ghost"
+                                                            size="xs"
+                                                            className={
+                                                                detailWorkspaceStyles.inlineLinkButton
+                                                            }
+                                                            onClick={() =>
+                                                                inspectPurchase(
+                                                                    sourceEntry,
+                                                                )
+                                                            }
+                                                        >
+                                                            查看采购单
+                                                        </Button>
+                                                    ) : null}
+                                                </div>
                                                 <p className="num mt-0.5 pl-5 text-xs text-muted-foreground">
                                                     V{line.purchase_version}
-                                                    {line.current_fulfillment
-                                                        ? ` · ${fulfillmentLabel[line.current_fulfillment] ?? "履约待核对"}`
-                                                        : null}
+                                                    {line.current_fulfillment ? (
+                                                        <span
+                                                            className={cn(
+                                                                unfulfilledNonPrepay &&
+                                                                    "font-medium text-warning-soft-foreground",
+                                                            )}
+                                                        >
+                                                            {" "}
+                                                            ·{" "}
+                                                            {fulfillmentLabel[
+                                                                line
+                                                                    .current_fulfillment
+                                                            ] ?? "履约待核对"}
+                                                        </span>
+                                                    ) : null}
                                                     {line.purchase_items
                                                         .length > 0
                                                         ? ` · ${line.purchase_items.length} 项商品`
                                                         : null}
                                                 </p>
+                                                {primarySales ? (
+                                                    <p className="num mt-0.5 pl-5 text-xs text-muted-foreground">
+                                                        关联{" "}
+                                                        {matchedSalesEntry ? (
+                                                            <button
+                                                                id={`${lineId}-view-so`}
+                                                                type="button"
+                                                                onClick={() =>
+                                                                    inspectSales(
+                                                                        matchedSalesEntry,
+                                                                        "sales",
+                                                                    )
+                                                                }
+                                                                className="cursor-pointer font-medium text-primary underline-offset-2 hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-ring"
+                                                            >
+                                                                {
+                                                                    primarySales.salesOrderNo
+                                                                }
+                                                            </button>
+                                                        ) : (
+                                                            primarySales.salesOrderNo
+                                                        )}
+                                                        {primarySales.customerName
+                                                            ? ` · ${primarySales.customerName}`
+                                                            : null}
+                                                    </p>
+                                                ) : null}
                                             </TableCell>
                                             <TableCell className="whitespace-normal text-foreground/85">
-                                                {line.payment_term_name || "—"}
+                                                <div>
+                                                    {line.payment_term_name ||
+                                                        "—"}
+                                                </div>
+                                                {sourceEntry?.earliestDueDate ? (
+                                                    <p
+                                                        className={cn(
+                                                            "num mt-0.5 text-xs",
+                                                            earlyBeforeDueDate
+                                                                ? "font-medium text-warning-soft-foreground"
+                                                                : "text-muted-foreground",
+                                                        )}
+                                                    >
+                                                        到期{" "}
+                                                        {
+                                                            sourceEntry.earliestDueDate
+                                                        }
+                                                    </p>
+                                                ) : null}
                                             </TableCell>
                                             <TableCell
                                                 data-align="end"
@@ -1643,6 +2345,25 @@ export function PaymentRequestTaskReview({
                                                         display="exact"
                                                         value={paid}
                                                     />
+                                                    {sourceEntry?.invoicedTotal !=
+                                                    null ? (
+                                                        <span
+                                                            className={cn(
+                                                                uninvoiced &&
+                                                                    "text-warning-soft-foreground",
+                                                            )}
+                                                        >
+                                                            {" "}
+                                                            · 收票{" "}
+                                                            <MoneyValue
+                                                                display="exact"
+                                                                value={
+                                                                    sourceEntry.invoicedTotal
+                                                                }
+                                                                inheritColor
+                                                            />
+                                                        </span>
+                                                    ) : null}
                                                 </p>
                                             </TableCell>
                                             <TableCell data-align="end">
@@ -1674,39 +2395,89 @@ export function PaymentRequestTaskReview({
                                                 >
                                                     <div
                                                         className={cn(
-                                                            "flex flex-wrap items-center gap-x-3 gap-y-1 rounded-r-md border-l-2 px-2.5 py-1.5 text-xs",
-                                                            over
+                                                            "flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-r-md border-l-2 px-2.5 py-1.5 text-xs",
+                                                            hasSevereRowRisk
                                                                 ? "border-l-destructive bg-destructive-soft/65 text-destructive-soft-foreground"
                                                                 : "border-l-warning bg-warning-soft/75 text-warning-soft-foreground",
                                                         )}
                                                     >
-                                                        {over && (
-                                                            <span>
-                                                                超出可申请余额{" "}
-                                                                <MoneyValue
-                                                                    display="exact"
-                                                                    value={subtractFixed(
-                                                                        amount,
-                                                                        available,
-                                                                        reviewMoney,
-                                                                    )}
-                                                                    inheritColor
-                                                                />
-                                                            </span>
-                                                        )}
-                                                        {prepayment && (
-                                                            <span>
-                                                                先款门禁 ·{" "}
-                                                                {
-                                                                    line.payment_term_name
+                                                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                                                            {over && (
+                                                                <span>
+                                                                    超出可申请余额{" "}
+                                                                    <MoneyValue
+                                                                        display="exact"
+                                                                        value={subtractFixed(
+                                                                            amount,
+                                                                            available,
+                                                                            reviewMoney,
+                                                                        )}
+                                                                        inheritColor
+                                                                    />
+                                                                </span>
+                                                            )}
+                                                            {invertedLineCount >
+                                                                0 && (
+                                                                <span>
+                                                                    {
+                                                                        invertedLineCount
+                                                                    }{" "}
+                                                                    项商品采购单价高于销售价
+                                                                </span>
+                                                            )}
+                                                            {unfulfilledNonPrepay && (
+                                                                <span>
+                                                                    非先款条件且尚未履约提前请款
+                                                                </span>
+                                                            )}
+                                                            {prepayment && (
+                                                                <span>
+                                                                    先款门禁 ·{" "}
+                                                                    {
+                                                                        line.payment_term_name
+                                                                    }
+                                                                </span>
+                                                            )}
+                                                            {earlyBeforeDueDate &&
+                                                                sourceEntry?.earliestDueDate && (
+                                                                    <span>
+                                                                        早于到期日（
+                                                                        {
+                                                                            sourceEntry.earliestDueDate
+                                                                        }
+                                                                        ）
+                                                                    </span>
+                                                                )}
+                                                            {uninvoiced && (
+                                                                <span>
+                                                                    尚未登记进项发票
+                                                                </span>
+                                                            )}
+                                                            {line.source_changed && (
+                                                                <span>
+                                                                    付款依据已变更
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                        {onInspectSource &&
+                                                        sourceEntry ? (
+                                                            <button
+                                                                id={`${lineId}-risk-compare`}
+                                                                type="button"
+                                                                className="cursor-pointer font-medium underline underline-offset-2 focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-ring"
+                                                                onClick={() =>
+                                                                    onInspectSource(
+                                                                        {
+                                                                            mode: "compare",
+                                                                            purchaseOrderId:
+                                                                                sourceEntry.purchaseOrderId,
+                                                                        },
+                                                                    )
                                                                 }
-                                                            </span>
-                                                        )}
-                                                        {line.source_changed && (
-                                                            <span>
-                                                                付款依据已变更
-                                                            </span>
-                                                        )}
+                                                            >
+                                                                采销对照
+                                                            </button>
+                                                        ) : null}
                                                     </div>
                                                 </TableCell>
                                             </TableRow>
@@ -1727,59 +2498,131 @@ export function PaymentRequestTaskReview({
                                                         </p>
                                                     ) : (
                                                         <ul className="divide-y divide-border/50 border-t border-border/50">
-                                                            {line.purchase_items.map(
-                                                                (item) => (
-                                                                    <li
-                                                                        key={
-                                                                            item.id
-                                                                        }
-                                                                        className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 py-1.5 text-xs"
-                                                                    >
-                                                                        <span className="text-body-compact wrap-anywhere text-foreground">
-                                                                            {
-                                                                                item.item_name
+                                                            {(
+                                                                sourceEntry?.lineComparisons ??
+                                                                line.purchase_items.map(
+                                                                    (item) => ({
+                                                                        item,
+                                                                        matchedSalesLine:
+                                                                            null,
+                                                                        unitPriceDelta:
+                                                                            null,
+                                                                        unitPriceInverted: false,
+                                                                    }),
+                                                                )
+                                                            ).map(
+                                                                ({
+                                                                    item,
+                                                                    matchedSalesLine,
+                                                                    unitPriceInverted,
+                                                                }) => {
+                                                                    const taxLabel =
+                                                                        formatInputTaxRate(
+                                                                            item.input_tax_rate,
+                                                                        )
+                                                                    const unitLabel =
+                                                                        unitNames.get(
+                                                                            item.unit?.trim() ??
+                                                                                "",
+                                                                        ) ??
+                                                                        item.unit ??
+                                                                        ""
+                                                                    return (
+                                                                        <li
+                                                                            key={
+                                                                                item.id
                                                                             }
-                                                                            {item.spec && (
-                                                                                <span className="ml-2 text-xs text-muted-foreground">
+                                                                            className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-3 py-1.5 text-xs"
+                                                                        >
+                                                                            <div className="min-w-0">
+                                                                                <span className="text-body-compact wrap-anywhere text-foreground">
                                                                                     {
-                                                                                        item.spec
+                                                                                        item.item_name
                                                                                     }
+                                                                                    {item.spec && (
+                                                                                        <span className="ml-2 text-xs text-muted-foreground">
+                                                                                            {
+                                                                                                item.spec
+                                                                                            }
+                                                                                        </span>
+                                                                                    )}
                                                                                 </span>
-                                                                            )}
-                                                                        </span>
-                                                                        <span className="num inline-flex flex-wrap items-baseline justify-end gap-1 text-right text-muted-foreground">
-                                                                            <QuantityValue
-                                                                                value={
-                                                                                    item.quantity
-                                                                                }
-                                                                                unit={
-                                                                                    item.unit ??
-                                                                                    ""
-                                                                                }
-                                                                            />
-                                                                            <span>
-                                                                                ×
-                                                                            </span>
-                                                                            <MoneyValue
-                                                                                display="exact"
-                                                                                value={
-                                                                                    item.unit_price
-                                                                                }
-                                                                            />
-                                                                            <span>
-                                                                                ·
-                                                                            </span>
-                                                                            <span className="text-body-compact font-medium text-foreground">
+                                                                                {taxLabel ||
+                                                                                item.expected_delivery_date ||
+                                                                                matchedSalesLine ? (
+                                                                                    <p className="num mt-0.5 text-tiny text-muted-foreground">
+                                                                                        {[
+                                                                                            taxLabel
+                                                                                                ? `进项 ${taxLabel}`
+                                                                                                : null,
+                                                                                            item.expected_delivery_date
+                                                                                                ? `交期 ${item.expected_delivery_date}`
+                                                                                                : null,
+                                                                                        ]
+                                                                                            .filter(
+                                                                                                Boolean,
+                                                                                            )
+                                                                                            .join(
+                                                                                                " · ",
+                                                                                            )}
+                                                                                        {matchedSalesLine ? (
+                                                                                            <span
+                                                                                                className={cn(
+                                                                                                    (taxLabel ||
+                                                                                                        item.expected_delivery_date) &&
+                                                                                                        "ml-2",
+                                                                                                    unitPriceInverted &&
+                                                                                                        "font-medium text-destructive-soft-foreground",
+                                                                                                )}
+                                                                                            >
+                                                                                                {unitPriceInverted
+                                                                                                    ? "高于销售单价 "
+                                                                                                    : "销售单价 "}
+                                                                                                <MoneyValue
+                                                                                                    display="exact"
+                                                                                                    value={
+                                                                                                        matchedSalesLine.unitPriceGross
+                                                                                                    }
+                                                                                                    inheritColor
+                                                                                                />
+                                                                                            </span>
+                                                                                        ) : null}
+                                                                                    </p>
+                                                                                ) : null}
+                                                                            </div>
+                                                                            <span className="num inline-flex flex-wrap items-baseline justify-end gap-1 text-right text-muted-foreground">
+                                                                                <QuantityValue
+                                                                                    value={
+                                                                                        item.quantity
+                                                                                    }
+                                                                                    unit={
+                                                                                        unitLabel
+                                                                                    }
+                                                                                />
+                                                                                <span>
+                                                                                    ×
+                                                                                </span>
                                                                                 <MoneyValue
                                                                                     display="exact"
                                                                                     value={
-                                                                                        item.amount
+                                                                                        item.unit_price
                                                                                     }
                                                                                 />
+                                                                                <span>
+                                                                                    ·
+                                                                                </span>
+                                                                                <span className="text-body-compact font-medium text-foreground">
+                                                                                    <MoneyValue
+                                                                                        display="exact"
+                                                                                        value={
+                                                                                            item.amount
+                                                                                        }
+                                                                                    />
+                                                                                </span>
                                                                             </span>
-                                                                        </span>
-                                                                    </li>
-                                                                ),
+                                                                        </li>
+                                                                    )
+                                                                },
                                                             )}
                                                         </ul>
                                                     )}
@@ -1953,6 +2796,14 @@ export function PaymentRequestTaskReview({
                     </div>
                 </section>
             )}
+            <PaymentSourcePaperDialog
+                target={paperTarget}
+                payer={request.our_company_name}
+                idPrefix={`${idPrefix}-source`}
+                onOpenChange={(open) => {
+                    if (!open) setPaperTarget(null)
+                }}
+            />
         </div>
     )
 }
