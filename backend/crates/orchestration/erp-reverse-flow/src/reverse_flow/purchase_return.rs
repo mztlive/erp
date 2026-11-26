@@ -156,6 +156,12 @@ impl ReturnsProcess {
                         }
                     }
 
+                    let mut already_reversed_by_so_line = load_already_reversed_warehouse_return_qty(
+                        &db,
+                        &order,
+                        executor,
+                    )
+                    .await?;
                     let now = Instant::now();
                     for line in &lines {
                         let warehouse_id = line.warehouse_id.clone().ok_or_else(|| {
@@ -187,26 +193,33 @@ impl ReturnsProcess {
                         .await?;
 
                         if let Some(unit_cost) = po_rev_line.unit_cost_gross {
-                            let rate = po_rev_line
-                                .input_tax_rate
-                                .unwrap_or_else(|| Rate::from_str("0").expect("零税率合法"));
-                            record_return_or_reship_cost(
-                                &db,
-                                CostStage::Reduction,
-                                Some(po.supplier_id.clone()),
-                                &po.sales_order_id,
-                                po_rev_line.sales_order_line_id.as_ref(),
-                                unit_cost,
+                            let cost_qty = consume_unreversed_purchase_return_qty(
+                                po_rev_line.sales_order_line_id.as_ref().map(AsRef::as_ref),
                                 line.return_quantity,
-                                rate,
-                                now,
-                                "purchase_return_out",
-                                &order.base.id,
-                                &line.base.id,
-                                Some(format!("公司仓采购退货出库成本冲减（{}）", order.purchase_return_no)),
-                                executor,
-                            )
-                            .await?;
+                                &mut already_reversed_by_so_line,
+                            )?;
+                            if let Some(cost_qty) = cost_qty {
+                                let rate = po_rev_line
+                                    .input_tax_rate
+                                    .unwrap_or_else(|| Rate::from_str("0").expect("零税率合法"));
+                                record_return_or_reship_cost(
+                                    &db,
+                                    CostStage::Reduction,
+                                    Some(po.supplier_id.clone()),
+                                    &po.sales_order_id,
+                                    po_rev_line.sales_order_line_id.as_ref(),
+                                    unit_cost,
+                                    cost_qty,
+                                    rate,
+                                    now,
+                                    "purchase_return_out",
+                                    &order.base.id,
+                                    &line.base.id,
+                                    Some(format!("公司仓采购退货出库成本冲减（{}）", order.purchase_return_no)),
+                                    executor,
+                                )
+                                .await?;
+                            }
                         }
                     }
 
@@ -420,6 +433,117 @@ async fn build_enriched_purchase_return_view(
     }];
     enrich_purchase_return_order_views(db, &mut views, executor).await?;
     Ok(views.pop().expect("单条采购退货视图必存在"))
+}
+
+// 计算关联「退公司仓」销售退货单已通过 `sales_return_in` 冲减的各销售行剩余额度（扣除既往已退回供应商的公司仓退货出库量），
+// 防止「客户退回公司仓（sales_return_in）」+「公司仓退回供应商（purchase_return_out）」在同一销售单上重复写两次 `CostStage::Reduction`。
+async fn load_already_reversed_warehouse_return_qty(
+    db: &Database,
+    order: &PurchaseReturnOrder,
+    executor: &mut dyn Executor,
+) -> Result<HashMap<String, erp_core::money::Quantity>> {
+    let Some(case_id) = order.sales_return_case_id.as_ref() else {
+        return Ok(HashMap::new());
+    };
+    let Some(case) = db.sales_return_cases().find_by_id(case_id.as_ref(), executor).await? else {
+        return Ok(HashMap::new());
+    };
+    if case.return_route != erp_returns::entity::returns::ReturnRoute::CompanyWarehouse {
+        return Ok(HashMap::new());
+    }
+    let zero = erp_core::money::Quantity::from_str("0")?.to_decimal();
+    let case_lines = db
+        .sales_return_lines()
+        .find_lines_by_cases(std::slice::from_ref(case_id), executor)
+        .await?;
+    let mut restocked_by_so_line = HashMap::new();
+    for line in case_lines {
+        if let Some(restocked) = line.restockable_quantity
+            && restocked.to_decimal() > zero
+        {
+            *restocked_by_so_line.entry(line.sales_order_line_id.to_string()).or_insert(zero) +=
+                restocked.to_decimal();
+        }
+    }
+    if restocked_by_so_line.is_empty() {
+        return Ok(HashMap::new());
+    }
+
+    // 扣除同一销售退货单下既往已出库/已完结的公司仓退货单已消耗的重复冲减抵扣量。
+    let prior_orders: Vec<PurchaseReturnOrderId> = db
+        .purchase_return_orders()
+        .find_by_sales_return_case(case_id, executor)
+        .await?
+        .into_iter()
+        .filter(|pr| {
+            pr.base.id != order.base.id
+                && pr.return_mode == ReturnMode::CompanyWarehouseToSupplier
+                && matches!(
+                    pr.stable.status(),
+                    erp_returns::entity::returns::PurchaseReturnStatus::Returned
+                        | erp_returns::entity::returns::PurchaseReturnStatus::Completed
+                )
+        })
+        .map(|pr| PurchaseReturnOrderId::new(pr.base.id))
+        .collect();
+    if !prior_orders.is_empty() {
+        let prior_lines = db.purchase_return_lines().find_lines_by_orders(&prior_orders, executor).await?;
+        let po_line_ids: Vec<String> = prior_lines
+            .iter()
+            .map(|l| l.purchase_order_revision_line_id.to_string())
+            .collect();
+        let po_lines: HashMap<String, erp_core::ids::SalesOrderLineId> = db
+            .purchase_order_revision_lines()
+            .list_active_by_ids(&po_line_ids, executor)
+            .await?
+            .into_iter()
+            .filter_map(|l| l.sales_order_line_id.map(|so| (l.base.id, so)))
+            .collect();
+        for pl in prior_lines {
+            if let Some(so_line) = po_lines.get(pl.purchase_order_revision_line_id.as_ref())
+                && let Some(rem) = restocked_by_so_line.get_mut(so_line.as_ref())
+            {
+                *rem = (*rem - pl.return_quantity.to_decimal()).max(zero);
+            }
+        }
+    }
+
+    let mut result = HashMap::with_capacity(restocked_by_so_line.len());
+    for (so_line, qty) in restocked_by_so_line {
+        if qty > zero {
+            result.insert(so_line, erp_core::money::Quantity::try_from(qty)?);
+        }
+    }
+    Ok(result)
+}
+
+// 消耗已通过 `sales_return_in` 冲减的数量，只返回尚未冲减的差额（例如不可重入库残次品退供应商）。
+fn consume_unreversed_purchase_return_qty(
+    sales_order_line_id: Option<&str>,
+    return_qty: erp_core::money::Quantity,
+    already_reversed_by_so_line: &mut HashMap<String, erp_core::money::Quantity>,
+) -> Result<Option<erp_core::money::Quantity>> {
+    let zero = erp_core::money::Quantity::from_str("0")?.to_decimal();
+    let Some(so_line_id) = sales_order_line_id else {
+        return Ok(Some(return_qty));
+    };
+    let Some(already) = already_reversed_by_so_line.get_mut(so_line_id) else {
+        return Ok(Some(return_qty));
+    };
+    let already_dec = already.to_decimal();
+    let return_dec = return_qty.to_decimal();
+    if already_dec >= return_dec {
+        let next = already_dec - return_dec;
+        *already = erp_core::money::Quantity::try_from(next)?;
+        return Ok(None);
+    }
+    let delta = return_dec - already_dec;
+    *already = erp_core::money::Quantity::from_str("0")?;
+    if delta <= zero {
+        Ok(None)
+    } else {
+        Ok(Some(erp_core::money::Quantity::try_from(delta)?))
+    }
 }
 
 // 采购退货创建必须跳过绑定：政策只能是 `NO_APPROVAL`。返回 `SkipNoApproval`。政策缺失或误登记为必须审批时返回部署不变量错误。
@@ -906,6 +1030,46 @@ mod creation_authorization_tests {
                 &mut SnapshotExecutor::default(),
             )
             .await,
+        );
+    }
+
+    // 回归检查：公司仓退货入库（sales_return_in）已冲减的成本数量，在公司仓退回供应商（purchase_return_out）时不得二次重复冲减；
+    // 仅对未曾冲减的差额（如不可重入库残次品退供应商）或独立采购退货单写成本冲减。
+    #[test]
+    fn purchase_return_outbound_cost_deducts_already_reversed_sales_return_in_quantity() {
+        let qty = |s: &str| erp_core::money::Quantity::from_str(s).unwrap();
+        let mut reversed = HashMap::from([("sol-1".to_string(), qty("3"))]);
+
+        // 全部已由 sales_return_in 冲减（退回 3 <= 已重入库 3）→ 不写第二次 Reduction。
+        assert_eq!(
+            consume_unreversed_purchase_return_qty(Some("sol-1"), qty("3"), &mut reversed).unwrap(),
+            None
+        );
+        assert_eq!(reversed.get("sol-1").copied(), Some(qty("0")));
+
+        // 混合场景（已重入库 3，另有 1 件残次品一并退供应商共 4 件）→ 仅冲减未冲减的 1 件差额。
+        let mut mixed = HashMap::from([("sol-1".to_string(), qty("3"))]);
+        assert_eq!(
+            consume_unreversed_purchase_return_qty(Some("sol-1"), qty("4"), &mut mixed).unwrap(),
+            Some(qty("1"))
+        );
+
+        // 分批退回供应商（先退 2 件，再退 2 件，共 4 件 > 已重入库 3 件）→ 第一批 0，第二批 1。
+        let mut split = HashMap::from([("sol-1".to_string(), qty("3"))]);
+        assert_eq!(
+            consume_unreversed_purchase_return_qty(Some("sol-1"), qty("2"), &mut split).unwrap(),
+            None
+        );
+        assert_eq!(
+            consume_unreversed_purchase_return_qty(Some("sol-1"), qty("2"), &mut split).unwrap(),
+            Some(qty("1"))
+        );
+
+        // 无关联销售退货单的独立采购退货 → 全额冲减。
+        let mut standalone = HashMap::new();
+        assert_eq!(
+            consume_unreversed_purchase_return_qty(Some("sol-1"), qty("5"), &mut standalone).unwrap(),
+            Some(qty("5"))
         );
     }
 }

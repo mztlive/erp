@@ -94,7 +94,12 @@ impl TaskFacts {
                 .work_item_type
                 .brief_relation(&task.business_object_type)
                 .ok_or_else(|| Error::ValidationError("任务类型未登记真实业务关系".into()))?;
-            if OrderTaskSource::required_for(relation.object_kind) {
+            if OrderTaskSource::required_for(relation.object_kind)
+                && !matches!(
+                    task.work_item_type,
+                    WorkItemType::SalesReturnWarehouseInspection | WorkItemType::SalesReturnReshipExecution
+                )
+            {
                 let key = (relation.object_kind, task.business_object_id.clone());
                 let loaded = WorkItemFactsReader::new(self.db.clone())
                     .load(&HashSet::from([key.clone()]), executor)

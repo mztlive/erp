@@ -1,11 +1,14 @@
-//! 销售退货/履约异常处理单沿来源销售单或仓储职责范围执行统一查询。
+//! 销售退货/履约异常处理单沿来源销售单、来源采购单或仓储职责范围执行统一查询。
 use entity_core::NOT_DELETED_TIMESTAMP_BSON;
+use erp_procurement::repository::PurchaseOrderExt;
+use erp_procurement::repository::purchase_order::scope::PurchaseReadScope;
 use erp_returns::entity::returns::{ResolutionMode, ReturnRoute};
 use erp_returns::repository::ReturnsExt;
 use erp_returns::repository::returns::{SalesReturnCaseFilter, SalesReturnCaseRow};
+use erp_sales::repository::SalesOrderExt;
 use erp_sales::repository::sales_order::scope::SalesReadScope;
 use mongodb::Database;
-use mongodb::bson::{Bson, Document, doc};
+use mongodb::bson::{Document, doc};
 use persistence_core::{Executor, PageResult, Pagination, QueryFilter, aggregate};
 use serde::Deserialize;
 
@@ -17,48 +20,40 @@ struct CaseIdentity {
     id: String,
 }
 
-/// 按来源销售单授权范围分页查询销售退货/异常处理单。
-pub(in crate::returns_center) async fn search_by_sales_scope(
+/// 按来源销售单范围、来源采购单范围与仓储退换货职责的并集分页查询销售退货/异常处理单。
+pub(in crate::returns_center) async fn search_authorized(
     db: &Database,
     filter: &SalesReturnCaseFilter,
-    scope: &SalesReadScope,
+    sales_scope: Option<&SalesReadScope>,
+    purchase_scope: Option<&PurchaseReadScope>,
+    warehouse_duty: bool,
     executor: &mut dyn Executor,
 ) -> Result<PageResult<SalesReturnCaseRow>> {
-    scope.ensure_current(executor)?;
-    let mut prefix = vec![doc! { "$match": filter.to_doc() }];
-    prefix.extend(scope.related_stages("sales_order_id"));
+    ensure_scopes_current(sales_scope, purchase_scope, executor)?;
+    let Some(prefix) = build_authorized_prefix(filter.to_doc(), sales_scope, purchase_scope, warehouse_duty) else {
+        return Ok(PageResult { items: Vec::new(), total: 0 });
+    };
     let collection = db.collection::<SalesReturnCaseRow>(Database::SALES_RETURN_CASES);
     let items = aggregate::rows(&collection, page_pipeline(prefix.clone(), filter)?, executor).await?;
     let total = aggregate::count(&collection, doc! {}, prefix, executor).await?;
-    scope.ensure_current(executor)?;
+    ensure_scopes_current(sales_scope, purchase_scope, executor)?;
     Ok(PageResult { items, total: i64::try_from(total).unwrap_or(i64::MAX) })
 }
 
-/// 按仓储可操作退换货职责范围（退公司仓或补发重做）分页查询销售退货/异常处理单。
-pub(in crate::returns_center) async fn search_warehouse_actionable(
-    db: &Database,
-    filter: &SalesReturnCaseFilter,
-    executor: &mut dyn Executor,
-) -> Result<PageResult<SalesReturnCaseRow>> {
-    let mut base = filter.to_doc();
-    append_warehouse_duty_filter(&mut base);
-    let prefix = vec![doc! { "$match": base }];
-    let collection = db.collection::<SalesReturnCaseRow>(Database::SALES_RETURN_CASES);
-    let items = aggregate::rows(&collection, page_pipeline(prefix.clone(), filter)?, executor).await?;
-    let total = aggregate::count(&collection, doc! {}, prefix, executor).await?;
-    Ok(PageResult { items, total: i64::try_from(total).unwrap_or(i64::MAX) })
-}
-
-/// 核验指定销售退货/异常处理单是否在调用方来源销售单授权范围内。
-pub(in crate::returns_center) async fn exists_in_sales_scope(
+/// 核验指定销售退货/异常处理单是否在调用方来源销售单范围、来源采购单范围或仓储职责范围内。
+pub(in crate::returns_center) async fn exists_authorized(
     db: &Database,
     id: &str,
-    scope: &SalesReadScope,
+    sales_scope: Option<&SalesReadScope>,
+    purchase_scope: Option<&PurchaseReadScope>,
+    warehouse_duty: bool,
     executor: &mut dyn Executor,
 ) -> Result<bool> {
-    scope.ensure_current(executor)?;
-    let mut pipeline = vec![doc! { "$match": { "id": id, "deleted_at": NOT_DELETED_TIMESTAMP_BSON } }];
-    pipeline.extend(scope.related_stages("sales_order_id"));
+    ensure_scopes_current(sales_scope, purchase_scope, executor)?;
+    let base = doc! { "id": id, "deleted_at": NOT_DELETED_TIMESTAMP_BSON };
+    let Some(mut pipeline) = build_authorized_prefix(base, sales_scope, purchase_scope, warehouse_duty) else {
+        return Ok(false);
+    };
     pipeline.extend([doc! { "$limit": 1 }, doc! { "$project": { "_id": 0, "id": 1 } }]);
     let hit = aggregate::rows::<CaseIdentity>(
         &db.collection::<CaseIdentity>(Database::SALES_RETURN_CASES),
@@ -66,23 +61,84 @@ pub(in crate::returns_center) async fn exists_in_sales_scope(
         executor,
     )
     .await?;
-    scope.ensure_current(executor)?;
+    ensure_scopes_current(sales_scope, purchase_scope, executor)?;
     Ok(!hit.is_empty())
 }
 
-fn append_warehouse_duty_filter(filter: &mut Document) {
-    let clause = doc! {
-        "$or": [
-            { "return_route": ReturnRoute::CompanyWarehouse.as_str() },
-            { "resolution_mode": ResolutionMode::Reship.as_str() },
-        ]
-    };
-    filter
-        .entry("$and".to_string())
-        .or_insert_with(|| Bson::Array(Vec::new()))
-        .as_array_mut()
-        .expect("$and 必为数组")
-        .push(clause.into());
+fn ensure_scopes_current(
+    sales_scope: Option<&SalesReadScope>,
+    purchase_scope: Option<&PurchaseReadScope>,
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    if let Some(scope) = sales_scope {
+        scope.ensure_current(executor)?;
+    }
+    if let Some(scope) = purchase_scope {
+        scope.ensure_current(executor)?;
+    }
+    Ok(())
+}
+
+fn build_authorized_prefix(
+    base_match: Document,
+    sales_scope: Option<&SalesReadScope>,
+    purchase_scope: Option<&PurchaseReadScope>,
+    warehouse_duty: bool,
+) -> Option<Vec<Document>> {
+    let mut stages = vec![doc! { "$match": base_match }];
+    let mut or_clauses: Vec<Document> = Vec::new();
+    let mut unset_fields: Vec<&'static str> = Vec::new();
+
+    if let Some(sales) = sales_scope {
+        let mut source = vec![doc! { "$match": { "$expr": { "$eq": ["$id", "$$sales_source_id"] } } }];
+        source.extend(sales.stages());
+        source.extend([doc! { "$project": { "_id": 0, "id": 1 } }, doc! { "$limit": 1 }]);
+        stages.push(doc! {
+            "$lookup": {
+                "from": Database::SALES_ORDERS,
+                "let": { "sales_source_id": "$sales_order_id" },
+                "pipeline": source,
+                "as": "__auth_sales_source",
+            }
+        });
+        or_clauses.push(doc! { "__auth_sales_source.0": { "$exists": true } });
+        unset_fields.push("__auth_sales_source");
+    }
+
+    if let Some(purchase) = purchase_scope {
+        let mut source = vec![doc! {
+            "$match": {
+                "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
+                "$expr": { "$eq": ["$sales_order_id", "$$sales_source_id"] },
+            }
+        }];
+        source.extend_from_slice(purchase.stages());
+        source.extend([doc! { "$project": { "_id": 0, "id": 1 } }, doc! { "$limit": 1 }]);
+        stages.push(doc! {
+            "$lookup": {
+                "from": <Database as PurchaseOrderExt>::PURCHASE_ORDERS,
+                "let": { "sales_source_id": "$sales_order_id" },
+                "pipeline": source,
+                "as": "__auth_purchase_source",
+            }
+        });
+        or_clauses.push(doc! { "__auth_purchase_source.0": { "$exists": true } });
+        unset_fields.push("__auth_purchase_source");
+    }
+
+    if warehouse_duty {
+        or_clauses.push(doc! { "return_route": ReturnRoute::CompanyWarehouse.as_str() });
+        or_clauses.push(doc! { "resolution_mode": ResolutionMode::Reship.as_str() });
+    }
+
+    if or_clauses.is_empty() {
+        return None;
+    }
+    stages.push(doc! { "$match": { "$or": or_clauses } });
+    if !unset_fields.is_empty() {
+        stages.push(doc! { "$unset": unset_fields });
+    }
+    Some(stages)
 }
 
 fn page_pipeline(mut prefix: Vec<Document>, filter: &SalesReturnCaseFilter) -> Result<Vec<Document>> {
@@ -121,4 +177,19 @@ fn page_pipeline(mut prefix: Vec<Document>, filter: &SalesReturnCaseFilter) -> R
         },
     ]);
     Ok(prefix)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn authorized_prefix_fails_closed_without_any_scope_and_includes_warehouse_clauses_when_enabled() {
+        assert!(build_authorized_prefix(doc! { "deleted_at": 0 }, None, None, false).is_none());
+
+        let stages = build_authorized_prefix(doc! { "deleted_at": 0 }, None, None, true).unwrap();
+        assert_eq!(stages.len(), 2);
+        let or = stages[1].get_document("$match").unwrap().get_array("$or").unwrap();
+        assert_eq!(or.len(), 2);
+    }
 }

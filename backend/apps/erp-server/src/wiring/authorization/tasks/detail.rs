@@ -152,15 +152,22 @@ fn approval_lookup() -> Document {
 
 fn reference(key: &str) -> Result<Bson> {
     let not_approval = doc! { "$ne": ["$work_item_type", "DOCUMENT_APPROVAL"] };
+    let return_execution_task = doc! {
+        "$in": ["$work_item_type", ["SALES_RETURN_WAREHOUSE_INSPECTION", "SALES_RETURN_RESHIP_EXECUTION"]]
+    };
+    let order_eligible = doc! { "$and": [not_approval.clone(), { "$not": [return_execution_task.clone()] }] };
     let value = match key {
         "detail_other" => gated(
-            doc! { "$and": [not_approval, { "$not": [{ "$in": ["$business_object_type", [
-                "sales_order", "voucher_sales_order", "sales_change_order", "delivery", "purchase_order", "purchase_change_order", "purchase_receipt", "electronic_delivery", "service_fulfillment", "supplier_portal_request"
-            ]] }] }] },
+            doc! { "$and": [not_approval, { "$or": [
+                return_execution_task,
+                { "$not": [{ "$in": ["$business_object_type", [
+                    "sales_order", "voucher_sales_order", "sales_change_order", "delivery", "purchase_order", "purchase_change_order", "purchase_receipt", "electronic_delivery", "service_fulfillment", "supplier_portal_request"
+                ]] }] }
+            ] }] },
             singleton("$id"),
         ),
-        "detail_sales" => gated(not_approval, order_reference(true)),
-        "detail_purchase" => gated(not_approval, order_reference(false)),
+        "detail_sales" => gated(order_eligible, order_reference(true)),
+        "detail_purchase" => gated(order_eligible, order_reference(false)),
         "detail_approval_owner" => {
             gated(doc! { "$eq": ["$work_item_type", "DOCUMENT_APPROVAL"] }, singleton("$id"))
         },

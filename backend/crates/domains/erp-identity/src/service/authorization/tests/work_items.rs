@@ -1102,3 +1102,41 @@ async fn query_qualification_projections_align_with_recipient_and_reject_stale_o
     h.grants(&[("reader", &[work_item::LIST])]);
     assert!(matches!(h.validate(&access, &mut read_ex).await, Err(Error::ConflictError(_))));
 }
+
+// 回归检查：退货入仓验收（SALES_RETURN_WAREHOUSE_INSPECTION）与补发执行（SALES_RETURN_RESHIP_EXECUTION）
+// 虽挂载于 sales_order 业务对象上，但不强绑 sales_order:detail；无销售单读取权限的仓储账号可直接查看详情并作为任务接收人/办理人。
+#[tokio::test]
+async fn return_execution_tasks_authorize_warehouse_actor_without_sales_order_detail() {
+    use erp_permissions::returns;
+
+    for (task_type, required_action) in [
+        ("SALES_RETURN_WAREHOUSE_INSPECTION", returns::SALES_RETURN_SALES_RETURN_CASE_INSPECT),
+        ("SALES_RETURN_RESHIP_EXECUTION", returns::SALES_RETURN_SALES_RETURN_CASE_RESHIP),
+    ] {
+        let task = ObjectFacts {
+            subject_type: FactValue::Known(task_type.into()),
+            subject_source_resource: FactValue::Known("sales_order".into()),
+            assignee_id: FactValue::Known(Some("user".into())),
+            completed: FactValue::Known(false),
+            ..object("work_item", "task", "user")
+        };
+        let h = AuthHarness::with_facts("work_item", vec![task]);
+
+        // 仓储岗位：具备 work_item:detail + sales_return_case:{detail, inspect|reship}，但无 sales_order:detail。
+        h.grants(&[(
+            "warehouse",
+            &[work_item::DETAIL, returns::SALES_RETURN_SALES_RETURN_CASE_DETAIL, required_action],
+        )]);
+        h.require_snap(&work_item::DETAIL, wi_task_target()).await.unwrap();
+        h.require_snap(&internal::WORK_ITEM_RECIPIENT, wi_task_target()).await.unwrap();
+        h.require_snap(&internal::WORK_ITEM_EXECUTE, wi_task_target()).await.unwrap();
+
+        // 缺少对应退货执行动作（inspect / reship）时，仍可查看自己的详情，但不能通过接收人/办理资格校验。
+        h.grants(&[("warehouse-read-only", &[work_item::DETAIL, returns::SALES_RETURN_SALES_RETURN_CASE_DETAIL])]);
+        h.require_snap(&work_item::DETAIL, wi_task_target()).await.unwrap();
+        assert!(matches!(
+            h.require_snap(&internal::WORK_ITEM_RECIPIENT, wi_task_target()).await,
+            Err(Error::Forbidden(_))
+        ));
+    }
+}

@@ -458,7 +458,10 @@ impl AuthorizationService {
                 return Err(Error::Forbidden("当前账号不具备同角色完整任务办理资格".into()));
             }
 
-            if let Some(resource) = order_resource(object.subject_source_resource.get()?) {
+            if let Some(resource) = order_resource_for_task(
+                object.subject_type.get()?,
+                object.subject_source_resource.get()?,
+            ) {
                 sources
                     .proofs
                     .push(self.work_item_order(proof, qualified, facts, object, resource, executor).await?);
@@ -533,6 +536,19 @@ impl AuthorizationService {
         }
         proof.validity.ensure_current(executor)
     }
+}
+
+/// 仅当任务类型本身依赖订单详情范围时返回对应订单资源；
+/// 退货入仓验收（`SALES_RETURN_WAREHOUSE_INSPECTION`）与异常补发执行（`SALES_RETURN_RESHIP_EXECUTION`）
+/// 由仓储/经办人直接按 `sales_return_case:{detail,inspect,reship}` 资格办理，不强绑 `sales_order:detail`。
+pub(super) fn order_resource_for_task(work_item_type: &str, source: &str) -> Option<&'static str> {
+    if matches!(
+        work_item_type,
+        "SALES_RETURN_WAREHOUSE_INSPECTION" | "SALES_RETURN_RESHIP_EXECUTION"
+    ) {
+        return None;
+    }
+    order_resource(source)
 }
 
 /// 只将已有独立订单读取要求的任务来源归到对应订单资源，不给其他工作项追加来源权限。

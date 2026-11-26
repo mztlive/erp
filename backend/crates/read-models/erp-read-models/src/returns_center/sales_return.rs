@@ -9,9 +9,12 @@ use erp_customer::CustomerExt;
 use erp_customer::repository::prelude::*;
 use erp_identity::AccessTarget;
 use erp_party::PartyExt;
-use erp_permissions::{returns, sales_order as sales_order_permissions};
+use erp_permissions::{
+    purchase_order as purchase_order_permissions, returns, sales_order as sales_order_permissions,
+};
+use erp_procurement::repository::purchase_order::scope::PurchaseReadScope;
 use erp_returns::dto::{SalesReturnCaseListParams, SalesReturnCaseView, SalesReturnLineView};
-use erp_returns::entity::returns::{ResolutionMode, ReturnRoute, SalesReturnCase, SalesReturnLine};
+use erp_returns::entity::returns::{SalesReturnCase, SalesReturnLine};
 use erp_returns::repository::ReturnsExt;
 use erp_returns::repository::prelude::*;
 use erp_returns::repository::returns::{SalesReturnCaseFilter, SalesReturnCaseRow};
@@ -80,12 +83,11 @@ impl ReturnsReadService {
             .await?;
         params.validate()?;
         let filter = build_sales_return_filter(params)?;
-        let (rows, total, context) = self.query_scoped_list_rows(&filter, actor, executor).await?;
+        let (rows, total, sales_ctx, purchase_scope) =
+            self.query_scoped_list_rows(&filter, actor, executor).await?;
         let mut views = self.assemble_row_views(rows, executor).await?;
         enrich_sales_return_case_views(&self.db, &mut views, executor).await?;
-        if let Some(context) = context {
-            context.validate(executor).await?;
-        }
+        validate_return_read_scopes(sales_ctx.as_ref(), purchase_scope.as_ref(), executor).await?;
         Ok(PageView { items: views, total, page: filter.page, page_size: filter.page_size })
     }
 
@@ -94,20 +96,46 @@ impl ReturnsReadService {
         filter: &SalesReturnCaseFilter,
         actor: &AuditActor,
         executor: &mut dyn Executor,
-    ) -> Result<(Vec<SalesReturnCaseRow>, i64, Option<crate::sales_center::access::SalesReadContext>)> {
-        let has_sales_list =
-            self.authorization.has_permission(actor, &sales_order_permissions::LIST, executor).await?;
-        if has_sales_list {
+    ) -> Result<(
+        Vec<SalesReturnCaseRow>,
+        i64,
+        Option<crate::sales_center::access::SalesReadContext>,
+        Option<PurchaseReadScope>,
+    )> {
+        let sales_resolved = if self
+            .authorization
+            .has_permission(actor, &sales_order_permissions::LIST, executor)
+            .await?
+        {
             let access = SalesAccess::new(self.db.clone(), self.authorization.clone());
-            let (context, scope) = access.resolve(actor, &sales_order_permissions::LIST, executor).await?;
-            let page = repo::search_by_sales_scope(&self.db, filter, &scope, executor).await?;
-            return Ok((page.items, page.total, Some(context)));
-        }
-        if self.has_warehouse_return_duty(actor, executor).await? {
-            let page = repo::search_warehouse_actionable(&self.db, filter, executor).await?;
-            return Ok((page.items, page.total, None));
-        }
-        Ok((Vec::new(), 0, None))
+            Some(access.resolve(actor, &sales_order_permissions::LIST, executor).await?)
+        } else {
+            None
+        };
+        let purchase_scope = if self
+            .authorization
+            .has_permission(actor, &purchase_order_permissions::LIST, executor)
+            .await?
+        {
+            let (_, scope) = self
+                .purchase_access()
+                .resolve(actor, &purchase_order_permissions::LIST, executor)
+                .await?;
+            Some(scope)
+        } else {
+            None
+        };
+        let warehouse_duty = self.has_warehouse_return_duty(actor, executor).await?;
+        let page = repo::search_authorized(
+            &self.db,
+            filter,
+            sales_resolved.as_ref().map(|(_, s)| s),
+            purchase_scope.as_ref(),
+            warehouse_duty,
+            executor,
+        )
+        .await?;
+        Ok((page.items, page.total, sales_resolved.map(|(ctx, _)| ctx), purchase_scope))
     }
 
     async fn assemble_row_views(
@@ -145,16 +173,13 @@ impl ReturnsReadService {
                 executor,
             )
             .await?;
-        let context = self.authorize_detail_scope(id, actor, executor).await?;
+        let (sales_ctx, purchase_scope) = self.authorize_detail_scope(id, actor, executor).await?;
         let case = self
             .db
             .sales_return_cases()
             .find_by_id(id, executor)
             .await?
             .ok_or_else(|| Error::NotFound("销售退货处理单不存在或无权查看".into()))?;
-        if context.is_none() && !is_warehouse_actionable_case(&case) {
-            return Err(Error::NotFound("销售退货处理单不存在或无权查看".into()));
-        }
         let lines = self
             .db
             .sales_return_lines()
@@ -162,9 +187,7 @@ impl ReturnsReadService {
             .await?;
         let mut views = vec![sales_return_entity_view(case, lines)];
         enrich_sales_return_case_views(&self.db, &mut views, executor).await?;
-        if let Some(context) = context {
-            context.validate(executor).await?;
-        }
+        validate_return_read_scopes(sales_ctx.as_ref(), purchase_scope.as_ref(), executor).await?;
         Ok(views.pop().expect("单条详情视图必存在"))
     }
 
@@ -173,21 +196,44 @@ impl ReturnsReadService {
         id: &str,
         actor: &AuditActor,
         executor: &mut dyn Executor,
-    ) -> Result<Option<crate::sales_center::access::SalesReadContext>> {
-        let has_sales_detail =
-            self.authorization.has_permission(actor, &sales_order_permissions::DETAIL, executor).await?;
-        if has_sales_detail {
+    ) -> Result<(Option<crate::sales_center::access::SalesReadContext>, Option<PurchaseReadScope>)> {
+        let sales_resolved = if self
+            .authorization
+            .has_permission(actor, &sales_order_permissions::DETAIL, executor)
+            .await?
+        {
             let access = SalesAccess::new(self.db.clone(), self.authorization.clone());
-            let (context, scope) = access.resolve(actor, &sales_order_permissions::DETAIL, executor).await?;
-            if !repo::exists_in_sales_scope(&self.db, id, &scope, executor).await? {
-                return Err(Error::NotFound("销售退货处理单不存在或无权查看".into()));
-            }
-            return Ok(Some(context));
+            Some(access.resolve(actor, &sales_order_permissions::DETAIL, executor).await?)
+        } else {
+            None
+        };
+        let purchase_scope = if self
+            .authorization
+            .has_permission(actor, &purchase_order_permissions::DETAIL, executor)
+            .await?
+        {
+            let (_, scope) = self
+                .purchase_access()
+                .resolve(actor, &purchase_order_permissions::DETAIL, executor)
+                .await?;
+            Some(scope)
+        } else {
+            None
+        };
+        let warehouse_duty = self.has_warehouse_return_duty(actor, executor).await?;
+        let visible = repo::exists_authorized(
+            &self.db,
+            id,
+            sales_resolved.as_ref().map(|(_, s)| s),
+            purchase_scope.as_ref(),
+            warehouse_duty,
+            executor,
+        )
+        .await?;
+        if !visible {
+            return Err(Error::NotFound("销售退货处理单不存在或无权查看".into()));
         }
-        if self.has_warehouse_return_duty(actor, executor).await? {
-            return Ok(None);
-        }
-        Err(Error::NotFound("销售退货处理单不存在或无权查看".into()))
+        Ok((sales_resolved.map(|(ctx, _)| ctx), purchase_scope))
     }
 
     async fn has_warehouse_return_duty(
@@ -329,8 +375,18 @@ async fn load_customer_names_direct(
         .collect())
 }
 
-fn is_warehouse_actionable_case(case: &SalesReturnCase) -> bool {
-    case.return_route == ReturnRoute::CompanyWarehouse || case.resolution_mode == ResolutionMode::Reship
+async fn validate_return_read_scopes(
+    sales_ctx: Option<&crate::sales_center::access::SalesReadContext>,
+    purchase_scope: Option<&PurchaseReadScope>,
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    if let Some(ctx) = sales_ctx {
+        ctx.validate(executor).await?;
+    }
+    if let Some(scope) = purchase_scope {
+        scope.validate(executor).await?;
+    }
+    Ok(())
 }
 
 fn build_sales_return_filter(params: &SalesReturnCaseListParams) -> Result<SalesReturnCaseFilter> {

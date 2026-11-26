@@ -26,7 +26,7 @@ use erp_identity::{AccessTarget, Error as IdentityError};
 use erp_inventory::service::returns::{
     SalesReturnInLine, WarehouseReshipLine, post_sales_return_in_line, post_warehouse_reship_line,
 };
-use erp_permissions::{internal, returns, sales_order};
+use erp_permissions::{internal, purchase_order, returns, sales_order};
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_procurement::repository::prelude::PurchaseOrderRepositoryExt;
 use erp_procurement::repository::purchase_source_update::find_open_for_purchase;
@@ -108,18 +108,30 @@ impl ReturnsProcess {
                         .find_by_id(&case_id, executor)
                         .await?
                         .ok_or_else(|| Error::NotFound("销售异常/退货处理单不存在".to_string()))?;
-                    let has_sales_detail =
-                        rbac.identity.has_permission(&actor, &sales_order::DETAIL, executor).await?;
-                    if has_sales_detail {
-                        rbac.identity
-                            .require(
-                                &actor,
-                                &sales_order::DETAIL,
-                                AccessTarget::record(case.sales_order_id.as_ref())?,
-                                executor,
-                            )
+                    let sales_order_authorized =
+                        has_sales_order_detail_access(&rbac, &actor, case.sales_order_id.as_ref(), executor)
                             .await?;
-                    }
+
+                    let case_id_typed = SalesReturnCaseId::new(case.base.id.clone());
+                    let mut lines = db
+                        .sales_return_lines()
+                        .find_lines_by_cases(std::slice::from_ref(&case_id_typed), executor)
+                        .await?;
+
+                    // 幂等重放前先按本次请求行所属仓库/采购单/销售单完成记录级授权，防止越权重放。
+                    let mut replay_check_lines = lines.clone();
+                    let applied_for_auth = apply_reship_inputs(&mut replay_check_lines, &req)?;
+                    authorize_reship_targets(
+                        &db,
+                        &rbac,
+                        &actor,
+                        sales_order_authorized,
+                        &lines,
+                        &applied_for_auth,
+                        &req,
+                        executor,
+                    )
+                    .await?;
 
                     // 幂等重放：同操作人同幂等键同载荷直接返回当前视图，不重复出库、补发或记账。
                     if let Some(committed_id) = ReturnsCommandReceiptService::new(db.clone())
@@ -144,12 +156,6 @@ impl ReturnsProcess {
                         .ok_or_else(|| Error::NotFound("原销售单不存在".to_string()))?;
                     sales_order.advance_procurement_guard(actor.id())?;
                     db.sales_orders().update(&mut sales_order, executor).await?;
-
-                    let case_id_typed = SalesReturnCaseId::new(case.base.id.clone());
-                    let mut lines = db
-                        .sales_return_lines()
-                        .find_lines_by_cases(std::slice::from_ref(&case_id_typed), executor)
-                        .await?;
 
                     let applied_indices = apply_reship_inputs(&mut lines, &req)?;
                     let sku_by_sales_line = load_sales_line_skus(&db, &case.sales_order_id, executor).await?;
@@ -191,11 +197,6 @@ impl ReturnsProcess {
                                     source_delivery.as_ref().and_then(|d| d.address_snapshot_fingerprint.clone());
                                 match source_delivery.as_ref().map(|d| d.delivery_type) {
                                     Some(DeliveryType::SupplierDirect) => {
-                                        if !has_sales_detail {
-                                            return Err(Error::Forbidden(
-                                                "当前账号缺少来源销售单权限，不能执行供应商直发补发".into(),
-                                            ));
-                                        }
                                         let po_id = source_delivery
                                             .as_ref()
                                             .and_then(|d| d.purchase_order_id.as_ref())
@@ -234,19 +235,9 @@ impl ReturnsProcess {
                                 }
                             },
                             FulfillmentFactType::ElectronicDelivery => {
-                                if !has_sales_detail {
-                                    return Err(Error::Forbidden(
-                                        "当前账号缺少来源销售单权限，不能执行电子交付重做".into(),
-                                    ));
-                                }
                                 electronic_items.push((*idx, *qty));
                             },
                             FulfillmentFactType::ServiceFulfillment => {
-                                if !has_sales_detail {
-                                    return Err(Error::Forbidden(
-                                        "当前账号缺少来源销售单权限，不能执行服务重做".into(),
-                                    ));
-                                }
                                 service_items.push((*idx, *qty));
                             },
                         }
@@ -601,16 +592,6 @@ impl ReturnsProcess {
                         .find_by_id(&case_id, executor)
                         .await?
                         .ok_or_else(|| Error::NotFound("销售异常/退货处理单不存在".to_string()))?;
-                    if rbac.identity.has_permission(&actor, &sales_order::DETAIL, executor).await? {
-                        rbac.identity
-                            .require(
-                                &actor,
-                                &sales_order::DETAIL,
-                                AccessTarget::record(case.sales_order_id.as_ref())?,
-                                executor,
-                            )
-                            .await?;
-                    }
                     ensure_warehouse_inspect_preconditions(&case, req.expected_version)?;
 
                     let case_id_typed = SalesReturnCaseId::new(case.base.id.clone());
@@ -1013,6 +994,136 @@ fn build_reship_command_receipt(
         parts,
     )
     .map_err(Error::from)
+}
+
+async fn has_sales_order_detail_access(
+    rbac: &ReverseFlowPorts,
+    actor: &AuditActor,
+    sales_order_id: &str,
+    executor: &mut dyn Executor,
+) -> Result<bool> {
+    if !rbac.identity.has_permission(actor, &sales_order::DETAIL, executor).await? {
+        return Ok(false);
+    }
+    match rbac
+        .identity
+        .require(actor, &sales_order::DETAIL, AccessTarget::record(sales_order_id)?, executor)
+        .await
+    {
+        Ok(()) => Ok(true),
+        Err(IdentityError::Forbidden(_)) => Ok(false),
+        Err(err) => Err(err.into()),
+    }
+}
+
+// 按本次补发/重做各明细的来源履约类型执行记录级范围校验：
+// - 仓发补发：要求目标出库仓库数据范围（允许纯仓储账号及双岗位账号）；
+// - 供应商直发/电子交付/服务重做：满足来源销售单 `sales_order:detail` 或来源采购单 `purchase_order:detail` 任一即可（支持采购负责人直接操作本人采购单的补发）。
+#[allow(clippy::too_many_arguments)]
+async fn authorize_reship_targets(
+    db: &Database,
+    rbac: &ReverseFlowPorts,
+    actor: &AuditActor,
+    sales_order_authorized: bool,
+    lines: &[SalesReturnLine],
+    applied: &[(usize, Quantity)],
+    req: &ReshipSalesReturnCaseRequest,
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    let mut checked_warehouses: HashSet<String> = HashSet::new();
+    let mut checked_pos: HashSet<String> = HashSet::new();
+    for (idx, _) in applied {
+        let line = &lines[*idx];
+        match parse_fact_type(line.source_fulfillment_fact_type.as_deref())? {
+            FulfillmentFactType::Delivery => {
+                let source_delivery = match line.source_delivery_id.as_deref() {
+                    Some(delivery_id) => db.deliveries().find_by_id(delivery_id, executor).await?,
+                    None => None,
+                };
+                match source_delivery.as_ref().map(|d| d.delivery_type) {
+                    Some(DeliveryType::SupplierDirect) => {
+                        if !sales_order_authorized {
+                            let po_id = source_delivery
+                                .as_ref()
+                                .and_then(|d| d.purchase_order_id.as_ref())
+                                .map(ToString::to_string)
+                                .ok_or_else(|| {
+                                    Error::ValidationError(
+                                        "原供应商直发单缺少采购来源，无法执行直发补发".to_string(),
+                                    )
+                                })?;
+                            if checked_pos.insert(po_id.clone()) {
+                                rbac.identity
+                                    .require(
+                                        actor,
+                                        &purchase_order::DETAIL,
+                                        AccessTarget::record(&po_id)?,
+                                        executor,
+                                    )
+                                    .await?;
+                            }
+                        }
+                    },
+                    _ => {
+                        let warehouse_id = req
+                            .warehouse_id
+                            .clone()
+                            .or_else(|| source_delivery.as_ref().and_then(|d| d.warehouse_id.clone()))
+                            .ok_or_else(|| Error::ValidationError("仓发补发必须指定出库仓库".to_string()))?;
+                        if checked_warehouses.insert(warehouse_id.to_string()) {
+                            rbac.identity
+                                .require(
+                                    actor,
+                                    &internal::INVENTORY_BALANCE_DETAIL_WAREHOUSES,
+                                    AccessTarget::record(warehouse_id.as_ref())?,
+                                    executor,
+                                )
+                                .await?;
+                        }
+                    },
+                }
+            },
+            FulfillmentFactType::ElectronicDelivery => {
+                if !sales_order_authorized {
+                    let source_id = line
+                        .source_fulfillment_line_id
+                        .as_deref()
+                        .ok_or_else(|| Error::ValidationError("电子交付重做缺少来源记录".to_string()))?;
+                    let source = db
+                        .electronic_deliveries()
+                        .find_by_id(source_id, executor)
+                        .await?
+                        .ok_or_else(|| Error::NotFound("来源电子交付记录不存在".to_string()))?;
+                    let po_id = source.purchase_order_id.to_string();
+                    if checked_pos.insert(po_id.clone()) {
+                        rbac.identity
+                            .require(actor, &purchase_order::DETAIL, AccessTarget::record(&po_id)?, executor)
+                            .await?;
+                    }
+                }
+            },
+            FulfillmentFactType::ServiceFulfillment => {
+                if !sales_order_authorized {
+                    let source_id = line
+                        .source_fulfillment_line_id
+                        .as_deref()
+                        .ok_or_else(|| Error::ValidationError("服务重做缺少来源记录".to_string()))?;
+                    let source = db
+                        .service_fulfillments()
+                        .find_by_id(source_id, executor)
+                        .await?
+                        .ok_or_else(|| Error::NotFound("来源服务履约记录不存在".to_string()))?;
+                    let po_id = source.purchase_order_id.to_string();
+                    if checked_pos.insert(po_id.clone()) {
+                        rbac.identity
+                            .require(actor, &purchase_order::DETAIL, AccessTarget::record(&po_id)?, executor)
+                            .await?;
+                    }
+                }
+            },
+        }
+    }
+    Ok(())
 }
 
 async fn ensure_return_refund_closure(

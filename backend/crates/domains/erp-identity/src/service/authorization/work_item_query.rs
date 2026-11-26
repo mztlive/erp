@@ -5,7 +5,8 @@ use persistence_core::Executor;
 use super::resolve::Resolution;
 use super::targets::{SourceEvidence, TargetFacts};
 use super::work_items::{
-    PORTAL_REQUESTS, PortalRequest, decision_qualified, exact_source, order_resource, portal_request,
+    PORTAL_REQUESTS, PortalRequest, decision_qualified, exact_source, order_resource_for_task,
+    portal_request,
 };
 use super::{AuthorizationService, approval_query, materials, rules};
 use crate::entity::authorization::{
@@ -154,7 +155,10 @@ impl AuthorizationService {
         for object in facts.roots() {
             if object.subject_type.get()? == "DOCUMENT_APPROVAL" {
                 sources.extend(self.approval_task_sources(proof, qualified, object, executor).await?);
-            } else if let Some(resource) = order_resource(object.subject_source_resource.get()?) {
+            } else if let Some(resource) = order_resource_for_task(
+                object.subject_type.get()?,
+                object.subject_source_resource.get()?,
+            ) {
                 sources
                     .proofs
                     .push(self.work_item_order(proof, qualified, facts, object, resource, executor).await?);

@@ -3,6 +3,7 @@
 use application_core::{AuditActor, PageView};
 use axum::Extension;
 use axum::extract::{Path, State};
+use erp_procurement::PurchaseDataScope;
 use erp_read_models::returns_center::ReturnsReadService;
 use erp_returns::dto::{
     CompleteSalesReturnCaseRequest, CreateSalesReturnCaseRequest, ReshipSalesReturnCaseRequest,
@@ -24,6 +25,10 @@ pub async fn sales_return_case_list(
     Query(params): Query<SalesReturnCaseListParams>,
 ) -> Result<PageView<SalesReturnCaseView>> {
     let page = ReturnsReadService::new(state.application().db(), state.application().authorization())
+        .with_purchase_scope(PurchaseDataScope::shared(
+            state.application().db(),
+            state.application().authorization(),
+        ))
         .sales_return_case_list(&params, &actor)
         .await?;
 
@@ -38,6 +43,10 @@ pub async fn sales_return_case_detail(
     Path(id): Path<String>,
 ) -> Result<SalesReturnCaseView> {
     let view = ReturnsReadService::new(state.application().db(), state.application().authorization())
+        .with_purchase_scope(PurchaseDataScope::shared(
+            state.application().db(),
+            state.application().authorization(),
+        ))
         .sales_return_case_detail(&id, &actor)
         .await?;
 
