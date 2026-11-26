@@ -5,13 +5,12 @@ import {
     DetailWorkspaceSection,
 } from "@/components/business"
 import { PurchaseChangeOrderApprovalSection } from "@/features/purchase-orders/components/purchase-change-order-approval-section"
-import { PurchaseReturnOrderRelatedSection } from "@/features/purchase-orders/components/purchase-return-order-section"
 import type { PurchaseOrderDetailResult } from "@/features/purchase-orders/hooks/use-purchase-order-detail-command-state"
 import type { PurchaseOrderCenterView } from "@/features/purchase-orders/types"
 import { formatDateTime } from "@/lib/datetime"
 import { PurchaseOrderDetailSection as DetailRecordSection } from "./purchase-order-detail-section"
 
-/** 在途变更置顶无双标题套娃，历史变更去除在途重复并补充发起时间；采购退货只读展示执行状态。 */
+/** 展示在途变更审批和历史变更记录。 */
 export function PurchaseOrderDetailChangesSection({
     order,
     onApprovalResult,
@@ -88,11 +87,6 @@ export function PurchaseOrderDetailChangesSection({
                     )}
                 </DetailRecordSection>
             ) : null}
-
-            <PurchaseReturnOrderRelatedSection
-                purchaseOrderId={order.identity.purchaseOrderId}
-                order={order}
-            />
         </>
     )
 }

@@ -524,7 +524,7 @@ export function PurchaseReturnOrderSection({
 }
 
 /**
- * 采购单变更子区内的关联采购退货。按原采购单查询，
+ * 采购单详情的关联采购退货。按原采购单查询，
  * 支持发起公司仓退供应商单与仓储执行退货出库；不嵌入通用审批区。
  */
 export function PurchaseReturnOrderRelatedSection({
@@ -536,6 +536,7 @@ export function PurchaseReturnOrderRelatedSection({
 }) {
     const profileQuery = useAccountProfileQuery()
     const permissions = profileQuery.data?.permissions
+    const canList = hasPermission(permissions, "purchase_return_order:list")
     const canCreate = hasPermission(permissions, "purchase_return_order:create")
     const canOutbound = hasPermission(
         permissions,
@@ -556,7 +557,7 @@ export function PurchaseReturnOrderRelatedSection({
             Boolean(order?.pendingDirectReturnNumbers?.length) &&
             hasPermission(permissions, "work_item:list"),
     })
-    const query = usePurchaseReturnOrdersQuery(purchaseOrderId)
+    const query = usePurchaseReturnOrdersQuery(purchaseOrderId, canList)
     const [createOpen, setCreateOpen] = useState(false)
     const [outboundTarget, setOutboundTarget] =
         useState<PurchaseReturnOrderRow | null>(null)
@@ -580,7 +581,7 @@ export function PurchaseReturnOrderRelatedSection({
         <DetailRecordSection
             width="form"
             title="采购退货"
-            count={query.data?.length}
+            count={canList ? query.data?.length : undefined}
             description="公司仓退供应商单由采购建立并进入待执行，仓储执行出库后扣减可用库存。"
             action={
                 canCreateForOrder ? (
@@ -634,12 +635,12 @@ export function PurchaseReturnOrderRelatedSection({
                     ) : null}
                 </div>
             ) : null}
-            {query.isPending ? (
+            {canList && query.isPending ? (
                 <p className="text-xs text-muted-foreground">
                     正在加载采购退货…
                 </p>
             ) : null}
-            {query.isError ? (
+            {canList && query.isError ? (
                 <BusinessFailureState
                     title="采购退货暂无法加载"
                     error={query.error}
@@ -657,7 +658,7 @@ export function PurchaseReturnOrderRelatedSection({
                     }
                 />
             ) : null}
-            {query.isSuccess ? (
+            {canList && query.isSuccess ? (
                 <PurchaseReturnOrderSection
                     returns={query.data}
                     canOutbound={canOutbound}

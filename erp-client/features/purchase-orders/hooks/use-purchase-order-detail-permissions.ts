@@ -15,6 +15,7 @@ export type PurchaseOrderDetailPermissions = {
     canContinueChange: boolean
     canVoidChange: boolean
     canCancelChangeApproval: boolean
+    canViewReturns: boolean
 }
 
 /**
@@ -52,6 +53,11 @@ export function usePurchaseOrderDetailPermissions(
                 hasPermission(grants, "purchase_change_order:create") &&
                 !!order?.allowedActions.includes("START_CHANGE") &&
                 !sourceReturnProgress(order).blocksChange,
+            canViewReturns:
+                hasPermission(grants, "purchase_return_order:list") ||
+                hasPermission(grants, "purchase_return_order:create") ||
+                (Boolean(order?.pendingDirectReturnNumbers?.length) &&
+                    hasPermission(grants, "work_item:list")),
         }
     }, [grants, order])
 }

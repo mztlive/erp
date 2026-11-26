@@ -8,8 +8,11 @@ import { PurchaseOrderDetailChangesSection } from "@/features/purchase-orders/co
 import { PurchaseOrderDetailFulfillmentSection } from "@/features/purchase-orders/components/purchase-order-detail-fulfillment-section"
 import { PurchaseOrderDetailOverviewSection } from "@/features/purchase-orders/components/purchase-order-detail-overview-section"
 import { PurchaseOrderDetailPayableSection } from "@/features/purchase-orders/components/purchase-order-detail-payable-section"
+import { PurchaseReturnOrderRelatedSection } from "@/features/purchase-orders/components/purchase-return-order-section"
+import { PurchaseSourceReturnPanel } from "@/features/purchase-orders/components/purchase-source-return-panel"
 import type { PurchaseOrderDetailResult } from "@/features/purchase-orders/hooks/use-purchase-order-detail-command-state"
 import { isPurchaseOrderApprovalInProgress } from "@/features/purchase-orders/lib/purchase-order-approval"
+import { sourceReturnProgress } from "@/features/purchase-orders/lib/source-return-progress"
 import {
     PURCHASE_ORDER_DETAIL_NAV,
     resolvePurchaseOrderDetailSection,
@@ -22,14 +25,18 @@ import { toAutomationIdSegment } from "@/lib/automation-id"
 export function PurchaseOrderDetailSectionTabs({
     order,
     activeSection,
+    canViewReturns,
     onSelectSection,
 }: {
     order: PurchaseOrderCenterView
     activeSection: PurchaseOrderDetailSectionId
+    canViewReturns: boolean
     onSelectSection: (next: PurchaseOrderDetailSectionId) => void
 }) {
     const approvalPending = isPurchaseOrderApprovalInProgress(order)
-    const items = PURCHASE_ORDER_DETAIL_NAV.map((item) => ({
+    const items = PURCHASE_ORDER_DETAIL_NAV.filter(
+        (item) => item.id !== "returns" || canViewReturns,
+    ).map((item) => ({
         ...item,
         badge:
             item.id === "approval" && approvalPending ? (
@@ -109,6 +116,25 @@ export function PurchaseOrderDetailSectionContent({
                     order={order}
                     onApprovalResult={onChangeApprovalResult}
                 />
+            )
+        case "returns":
+            return (
+                <>
+                    {order.sourceUpdate?.affected &&
+                    !order.sourceUpdate.awaitingSubmission ? (
+                        <PurchaseSourceReturnPanel
+                            order={order}
+                            showAction={
+                                !order.pendingDirectReturnNumbers?.length ||
+                                !sourceReturnProgress(order).physicalPending
+                            }
+                        />
+                    ) : null}
+                    <PurchaseReturnOrderRelatedSection
+                        purchaseOrderId={order.identity.purchaseOrderId}
+                        order={order}
+                    />
+                </>
             )
     }
 }

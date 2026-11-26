@@ -11,6 +11,7 @@ import { hasPermission } from "@/lib/permissions"
 import { compareDecimal } from "@/lib/fixed-decimal"
 import type { PurchaseOrderCenterView } from "../types"
 import { sourceReturnProgress } from "../lib/source-return-progress"
+import { purchaseOrderSectionHref } from "../pages/purchase-order-detail-helpers"
 import { PurchaseDirectReturnDialog } from "./purchase-direct-return-dialog"
 
 /** 只展示当前采购动作或阻碍；后续步骤不提前占用作业面。 */
@@ -261,7 +262,10 @@ export function PurchaseSourceReturnAction({
                 id="purchase-source-open-return-work"
                 render={
                     <Link
-                        href={`/procurement/orders/${encodeURIComponent(order.identity.purchaseOrderId)}?section=changes`}
+                        href={purchaseOrderSectionHref(
+                            order.identity.purchaseOrderId,
+                            "returns",
+                        )}
                     />
                 }
             >

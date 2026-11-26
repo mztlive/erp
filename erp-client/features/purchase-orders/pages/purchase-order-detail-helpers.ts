@@ -4,6 +4,7 @@ export type PurchaseOrderDetailSectionId =
     | "fulfillment"
     | "payable"
     | "changes"
+    | "returns"
 
 export type PurchaseOrderDetailMode = "view" | "edit"
 
@@ -16,6 +17,7 @@ export const PURCHASE_ORDER_DETAIL_NAV: readonly {
     { id: "fulfillment", label: "履约" },
     { id: "payable", label: "票款" },
     { id: "changes", label: "变更" },
+    { id: "returns", label: "采购退货" },
 ]
 
 export function resolvePurchaseOrderDetailSection(

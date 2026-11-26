@@ -91,12 +91,16 @@ export function PurchaseOrderDetailPage({
         changeOrderId: focusedChangeOrderId,
     })
 
-    const activeSection = resolvePurchaseOrderDetailSection(
+    const requestedSection = resolvePurchaseOrderDetailSection(
         section ?? (isChangeOrderTask ? "changes" : undefined),
     )
     const mode = resolvePurchaseOrderDetailMode(modeParam)
     const order = query.data
     const permissions = usePurchaseOrderDetailPermissions(order)
+    const activeSection =
+        requestedSection === "returns" && !permissions.canViewReturns
+            ? "overview"
+            : requestedSection
     const isEditing = mode === "edit" && permissions.canEdit
 
     const { commandLedger, result, setResult } =
@@ -446,6 +450,7 @@ export function PurchaseOrderDetailPage({
                         <PurchaseOrderDetailSectionTabs
                             order={order}
                             activeSection={activeSection}
+                            canViewReturns={permissions.canViewReturns}
                             onSelectSection={selectSection}
                         />
                     )
@@ -501,6 +506,12 @@ export function PurchaseOrderDetailPage({
                                 editActions.setVoidConfirmOpen(true)
                             }
                             onRequestChange={openChange}
+                            onViewReturns={
+                                permissions.canViewReturns &&
+                                activeSection !== "returns"
+                                    ? () => selectSection("returns")
+                                    : undefined
+                            }
                         />
 
                         {!isEditing &&

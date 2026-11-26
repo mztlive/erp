@@ -1,6 +1,5 @@
 "use client"
 
-import { PurchaseSourceReturnPanel } from "./purchase-source-return-panel"
 import { sourceReturnProgress } from "../lib/source-return-progress"
 
 import * as React from "react"
@@ -69,6 +68,7 @@ export function PurchaseOrderSourceUpdateNotice({
     onEdit,
     onRequestVoid,
     onRequestChange,
+    onViewReturns,
 }: {
     order: PurchaseOrderCenterView
     /** 编辑草稿时只展示原因，不重复给出处理入口。 */
@@ -83,6 +83,7 @@ export function PurchaseOrderSourceUpdateNotice({
     onEdit: () => void
     onRequestVoid: () => void
     onRequestChange: () => void
+    onViewReturns?: () => void
 }) {
     const returnProgress = sourceReturnProgress(order)
     const update = order.sourceUpdate
@@ -166,10 +167,17 @@ export function PurchaseOrderSourceUpdateNotice({
                     <p>本采购暂停付款申请和付款。</p>
                 ) : null}
                 {showActions ? (
-                    <PurchaseSourceReturnPanel order={order} />
-                ) : null}
-                {showActions ? (
                     <div className="flex flex-wrap gap-2">
+                        {returnProgress.blocksChange && onViewReturns ? (
+                            <Button
+                                id="procurement-orders-detail-source-update-returns"
+                                type="button"
+                                size="sm"
+                                onClick={onViewReturns}
+                            >
+                                查看采购退货
+                            </Button>
+                        ) : null}
                         {draft && canEdit ? (
                             <Button
                                 id="procurement-orders-detail-source-update-edit"

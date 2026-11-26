@@ -23,9 +23,11 @@ import {
 import { WorkspaceTaskFooter } from "@/components/business/workspace-task-pane"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
+import { useAccountProfileQuery } from "@/features/auth/queries"
 import { PurchaseOrderPaperDocument } from "@/features/purchase-orders/components/purchase-order-paper-document"
 import { usePurchaseOrderCenterQuery } from "@/features/purchase-orders/hooks/queries"
 import { sourceReturnProgress } from "@/features/purchase-orders/lib/source-return-progress"
+import { purchaseOrderSectionHref } from "@/features/purchase-orders/pages/purchase-order-detail-helpers"
 import { useReturnSourcesQuery } from "@/features/supplier-payables/hooks/queries"
 import { useSupplierRefundFlow } from "@/features/supplier-payables/pages/hooks/use-supplier-refund-flow"
 import { SupplierRefundRequestDialog } from "@/features/supplier-payables/components/supplier-refund-request-dialog"
@@ -48,6 +50,7 @@ import {
     sumFixed,
 } from "@/lib/fixed-decimal"
 import { queryKeyRoots } from "@/lib/query-key-roots"
+import { hasPermission } from "@/lib/permissions"
 import { cn } from "@/lib/utils"
 import { buildWorkspaceDetailHref } from "@/lib/workspace-detail-href"
 import { subscribeWorkspaceHotkeyAction } from "@/lib/workspace-hotkeys"
@@ -76,6 +79,11 @@ export function WorkspaceReturnFinance({
     const title = invoiceTask ? "退货进项红票" : "退货款处理"
     const id = `workspace-return-finance-${toAutomationIdSegment(item.workItemId)}`
     const purchaseHref = `/procurement/orders/${encodeURIComponent(item.businessObjectId)}`
+    const profile = useAccountProfileQuery()
+    const canListReturns = hasPermission(
+        profile.data?.permissions,
+        "purchase_return_order:list",
+    )
     const queryClient = useQueryClient()
     const order = usePurchaseOrderCenterQuery(item.businessObjectId)
     const task = useWorkItemDetailQuery(item.workItemId)
@@ -357,10 +365,10 @@ export function WorkspaceReturnFinance({
             刷新最新数据
         </Button>
     )
-    const orderLink = (suffix: string, label: string) => (
+    const orderLink = (suffix: string, label: string, href = purchaseHref) => (
         <Link
             id={`${id}-${suffix}`}
-            href={purchaseHref}
+            href={href}
             className={buttonVariants({ variant: "ghost", size: "xs" })}
         >
             {label}
@@ -386,7 +394,18 @@ export function WorkspaceReturnFinance({
                 tone="warning"
                 title="实物退货待完成"
                 detail="请先核对退货进度，完成实物退货后再办理。"
-                action={orderLink("physical-return", "查看采购退货")}
+                action={
+                    canListReturns
+                        ? orderLink(
+                              "physical-return",
+                              "查看采购退货",
+                              purchaseOrderSectionHref(
+                                  item.businessObjectId,
+                                  "returns",
+                              ),
+                          )
+                        : undefined
+                }
             />
         )
     } else if (!loading && !decisionCurrent) {

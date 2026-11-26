@@ -22,7 +22,10 @@ export const purchaseReturnOrderKeys = {
  *
  * @param purchaseOrderId 原采购单 ID；空值时不请求。
  */
-export function usePurchaseReturnOrdersQuery(purchaseOrderId: string) {
+export function usePurchaseReturnOrdersQuery(
+    purchaseOrderId: string,
+    enabled: boolean,
+) {
     const client = useQueryClient()
     const firstKey = purchaseReturnOrderKeys.list({ purchaseOrderId })
     const baseline =
@@ -37,7 +40,7 @@ export function usePurchaseReturnOrdersQuery(purchaseOrderId: string) {
         }),
         queryFn: () =>
             fetchPurchaseReturnOrders({ purchaseOrderId, scopeVersion }),
-        enabled: purchaseOrderId.length > 0,
+        enabled: enabled && purchaseOrderId.length > 0,
         select: (result) => result.rows,
     })
 }
