@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 
 use erp_core::common::time::Instant;
 use erp_permissions::{
-    contract, cost, customer, file_asset, fulfillment, internal, receivable, sales_inquiry, sales_order,
-    sales_review, sales_selection,
+    contract, cost, customer, file_asset, fulfillment, internal, receivable, returns, sales_inquiry,
+    sales_order, sales_review, sales_selection,
 };
 use mongodb::bson::doc;
 use persistence_core::testing::SnapshotExecutor;
@@ -122,6 +122,17 @@ async fn invoice_request_commands_require_the_original_action_and_its_roles_sour
             Err(Error::Forbidden(_))
         ));
     }
+}
+
+#[tokio::test]
+async fn sales_return_void_requires_its_own_operation_permission() {
+    let h = AuthHarness::new();
+    let permission = &returns::SALES_RETURN_SALES_RETURN_CASE_VOID;
+    h.grants(&[("sales", &[sales_order::DETAIL, returns::SALES_RETURN_SALES_RETURN_CASE_CREATE])]);
+    assert!(matches!(h.require_snap(permission, AccessTarget::Operation).await, Err(Error::Forbidden(_))));
+
+    h.grants(&[("sales", std::slice::from_ref(permission))]);
+    h.require_snap(permission, AccessTarget::Operation).await.unwrap();
 }
 
 #[tokio::test]

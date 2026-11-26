@@ -101,6 +101,13 @@ export const TYPE_META: Record<string, TypeMeta> = {
         badgeVariant: "teal",
         openActionLabel: "去登记客户验收",
     },
+    PURCHASE_DIRECT_RETURN: {
+        label: "客户直退确认",
+        family: "procurement",
+        badgeLabel: "确认直退",
+        badgeVariant: "orange",
+        openActionLabel: "核实供应商收货",
+    },
     PURCHASE_RETURN_REFUND: {
         label: "退货款处理",
         family: "finance",

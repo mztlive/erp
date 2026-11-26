@@ -198,6 +198,7 @@ impl super::FulfillmentService {
         db: &Database,
         original_id: &CustomerAcceptanceId,
         req: &ReverseCustomerAcceptanceRequest,
+        returned: &HashMap<String, Quantity>,
         session: &mut dyn persistence_core::Executor,
     ) -> Result<(CustomerAcceptance, CustomerAcceptance)> {
         let original = db
@@ -227,6 +228,26 @@ impl super::FulfillmentService {
         let original_allocations =
             db.fulfillment().allocations_by_acceptance_lines(&original_line_ids, session).await?;
         ensure_reversible_lines_and_allocations(&original_lines, &original_allocations)?;
+        let mut reversed_by_fact = HashMap::new();
+        for allocation in &original_allocations {
+            let fact_id = allocation.fulfillment_line_id.as_str();
+            if returned.contains_key(fact_id) {
+                let entry = reversed_by_fact
+                    .entry(fact_id)
+                    .or_insert((allocation.fulfillment_fact_type, rust_decimal::Decimal::ZERO));
+                entry.1 += allocation.allocated_quantity.to_decimal();
+            }
+        }
+        for (fact_id, (kind, reversing)) in reversed_by_fact {
+            let allocations = db
+                .fulfillment()
+                .allocations_by_fulfillment_fact(kind, &[fact_id.to_owned()], session)
+                .await?;
+            let net = AcceptanceFulfillmentAllocation::net_quantity_for_fact(&allocations, fact_id)?;
+            if net.to_decimal() - reversing < returned[fact_id].to_decimal() {
+                return Err(Error::ConflictError("该批次的已验收数量仍关联退货，不能冲正本次验收".into()));
+            }
+        }
 
         let reverse_acceptance = CustomerAcceptance::new(
             CustomerAcceptanceId::new(next_id()),

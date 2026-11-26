@@ -776,7 +776,7 @@ export function SalesReturnVoidDialog({
                 }
             }}
             title={`作废 ${target?.returnNo ?? ""}？`}
-            description="仅尚未发生仓储验收、补发或关联采购退货的处理单可作废；作废后原交付批次将恢复可验收数量。"
+            description="仅未发生仓储验收、补发或关联有效采购退货的处理单可以作废。"
             actionLabel="作废"
             confirmLabel="确认作废"
             fromStatus={{

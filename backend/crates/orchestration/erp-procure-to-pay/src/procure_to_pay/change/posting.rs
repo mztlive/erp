@@ -25,11 +25,11 @@ use crate::procure_to_pay::PurchaseOrderPorts;
 const CHANGE_SOURCE_AFFECTED: &str =
     "采购变更审批期间来源销售再次变更并影响本采购，请撤回后按新销售版本重新提交";
 use erp_audit::execution::persist_log;
-use erp_returns::service::direct_return_completion::complete_direct_returns;
 use erp_supplier_orders::supplier_api_orders::{create_api_delivery_drafts, enqueue_purchase};
 
 use super::effect::EffectiveChangePosting;
 use super::guard::check_effective_lines;
+use super::return_completion::complete_settled_returns;
 use crate::procure_to_pay::inquiry_expense::PurchaseExpenseTarget;
 use crate::{Error, Result};
 
@@ -178,14 +178,7 @@ impl EffectSteps for MongoEffect<'_> {
             Change => purchase.persist_change(self.db, executor).await?,
             Audit => {
                 sync_payment_arrangement(self.db, &purchase.order.base.id, false, executor).await?;
-                complete_direct_returns(
-                    self.db,
-                    &purchase.order.base.id,
-                    &purchase.order.sales_order_id,
-                    self.actor_id,
-                    executor,
-                )
-                .await?;
+                complete_settled_returns(self.db, purchase, self.actor_id, executor).await?;
                 persist_log(self.db, &self.audit, executor).await?;
             },
         }

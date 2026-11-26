@@ -142,6 +142,7 @@ export type BackendCenter = {
     lines: BackendLine[]
     source_sales_order?: BackendPurchaseSourceSalesOrder | null
     source_update?: BackendPurchaseSourceUpdate | null
+    pending_direct_return_numbers?: string[]
     delivery?: {
         price_basis: "DROPSHIP" | "BULK"
         lines: {

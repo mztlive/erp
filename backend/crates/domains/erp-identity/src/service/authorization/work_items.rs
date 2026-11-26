@@ -77,6 +77,17 @@ static TASK_REQUIREMENTS: &[TaskRequirements] = &[
     ),
     ("PROCUREMENT_ORDER_CREATION", "sales_order", purchase_order::CREATE, &[purchase_order::CREATE]),
     (
+        "PURCHASE_DIRECT_RETURN",
+        "purchase_order",
+        purchase_order::DETAIL,
+        &[
+            purchase_order::DETAIL,
+            purchase_order::SAVE_DRAFT,
+            returns::SALES_RETURN_SALES_RETURN_CASE_DETAIL,
+            returns::PURCHASE_RETURN_PURCHASE_RETURN_ORDER_CREATE,
+        ],
+    ),
+    (
         "PURCHASE_RETURN_INVOICE",
         "purchase_order",
         purchase_order::DETAIL,

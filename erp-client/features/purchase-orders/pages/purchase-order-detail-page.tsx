@@ -33,6 +33,7 @@ import { EditSurface } from "@/features/purchase-orders/components/purchase-orde
 import {
     purchaseOrderKeys,
     usePurchaseOrderCenterQuery,
+    useVoidPurchaseChangeMutation,
 } from "@/features/purchase-orders/hooks/queries"
 import {
     type PurchaseOrderDetailResult,
@@ -55,6 +56,7 @@ import {
 } from "@/features/purchase-orders/pages/purchase-order-detail-helpers"
 import { useWorkItemDetailQuery } from "@/features/work-items/queries"
 import { mapWorkItemDto } from "@/features/work-items/types"
+import { getErrorPresentation } from "@/lib/api/errors"
 import { useRouter, useSearchParams } from "@/lib/navigation"
 
 /**
@@ -158,6 +160,7 @@ export function PurchaseOrderDetailPage({
         onSave: editActions.handleSave,
     })
 
+    const voidChangeMutation = useVoidPurchaseChangeMutation()
     const titleRef = React.useRef<HTMLHeadingElement>(null)
     const [editingChangeId, setEditingChangeId] = React.useState<string | null>(
         null,
@@ -318,14 +321,33 @@ export function PurchaseOrderDetailPage({
         : "详情"
 
     const activeChange = order.activeChangeOrder
+    const activeChangePhase = activeChange
+        ? purchaseChangeOrderApprovalPhase(
+              activeChange.approval,
+              activeChange.statusCode,
+          )
+        : null
     const continueChange = Boolean(
         permissions.canContinueChange &&
         activeChange &&
-        purchaseChangeOrderApprovalPhase(
-            activeChange.approval,
-            activeChange.statusCode,
-        ) === "draft" &&
+        activeChangePhase === "draft" &&
         activeChange.approval?.allowedActions.includes("SUBMIT"),
+    )
+    const canVoidChange = Boolean(
+        permissions.canVoidChange &&
+        activeChange &&
+        activeChangePhase === "draft" &&
+        (activeChange.version ?? 0) > 0 &&
+        activeChange.approval?.allowedActions.includes("SUBMIT"),
+    )
+    const canCancelChangeApproval = Boolean(
+        permissions.canCancelChangeApproval &&
+        activeChange &&
+        activeChangePhase === "runtime" &&
+        (activeChange.version ?? 0) > 0 &&
+        (activeChange.approval?.allowedActions.includes("CANCEL") ||
+            activeChange.approval?.allowedActions.includes("CANCEL_APPROVAL") ||
+            activeChange.statusCode === "IN_APPROVAL"),
     )
     const changeIsPrimary =
         !isEditing && continueChange && !permissions.canSubmit
@@ -340,6 +362,36 @@ export function PurchaseOrderDetailPage({
         void editActions.handleStartChange().then((changeId) => {
             if (changeId) setEditingChangeId(changeId)
         })
+    }
+
+    const handleVoidActiveChange = async () => {
+        if (!activeChange) return
+        try {
+            await voidChangeMutation.mutateAsync({
+                purchaseChangeOrderId: activeChange.id,
+                purchaseOrderId: order.identity.purchaseOrderId,
+                expectedLockVersion: activeChange.version,
+            })
+            if (editingChangeId === activeChange.id) {
+                setEditingChangeId(null)
+            }
+            handleResult({
+                status: "succeeded",
+                title: "改单已作废",
+                description:
+                    "采购单仍按当前生效版本执行，需要时可重新发起改单。",
+            })
+        } catch (error) {
+            const failure = getErrorPresentation(
+                error,
+                "改单未作废，请刷新后重试。",
+            )
+            handleResult({
+                status: "blocked",
+                title: failure.title,
+                description: failure.description,
+            })
+        }
     }
 
     const viewHref = purchaseOrderDetailHref(
@@ -372,6 +424,9 @@ export function PurchaseOrderDetailPage({
                 canVoid={permissions.canVoid}
                 canChange={permissions.canChange}
                 continueChange={continueChange}
+                canVoidChange={canVoidChange}
+                voidChangePending={voidChangeMutation.isPending}
+                canCancelChangeApproval={canCancelChangeApproval}
                 changePending={editActions.changePending}
                 editDirty={guard.editDirty}
                 draftEditToken={editActions.draftEditToken}
@@ -383,6 +438,7 @@ export function PurchaseOrderDetailPage({
                 onSaveDraft={() => void editActions.handleSave()}
                 onRequestVoid={() => editActions.setVoidConfirmOpen(true)}
                 onRequestChange={openChange}
+                onConfirmVoidChange={handleVoidActiveChange}
                 onRequestSubmit={() => editActions.setSubmitConfirmOpen(true)}
                 onCancelResult={handleResult}
                 tabs={

@@ -19,6 +19,9 @@ pub struct WorkItemRouteContext {
     /// 单据审批的 DocumentType 稳定代码。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub document_type: Option<String>,
+    /// 当前采购直退任务绑定的售后处理单。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sales_return_case_id: Option<String>,
 }
 
 /// 人工任务队列安全投影。
@@ -110,7 +113,18 @@ impl WorkItemView {
     // `fields`：已通过对象授权的任务字段；`queue_context_id`：当前队列上下文。
     pub(crate) fn from_fields(fields: WorkItemFields, queue_context_id: String) -> Result<Self> {
         let WorkItemFields { inner, .. } = fields;
-        let route = handler_route(inner.work_item_type, &inner.business_object_type, &inner.owner_role)?;
+        let mut route = handler_route(inner.work_item_type, &inner.business_object_type, &inner.owner_role)?;
+        if inner.work_item_type == WorkItemType::PurchaseDirectReturn {
+            let case = inner
+                .links
+                .iter()
+                .find(|link| link.object_type() == "sales_return_case")
+                .ok_or_else(|| Error::ValidationError("直退任务缺少售后处理单".into()))?;
+            route.route_context = Some(WorkItemRouteContext {
+                sales_return_case_id: Some(case.object_id().to_owned()),
+                ..Default::default()
+            });
+        }
 
         Ok(Self {
             search_matches: fields.search_matches,
@@ -147,7 +161,14 @@ impl WorkItemView {
             due_at: seconds(inner.due_at),
             reason_label: reason_label(inner.reason_code.as_deref(), inner.work_item_type),
             reason_code: inner.reason_code,
-            impact_summary: usable_impact_summary(None, inner.work_item_type),
+            impact_summary: usable_impact_summary(
+                if inner.work_item_type == WorkItemType::PurchaseDirectReturn {
+                    inner.impact_summary.as_deref()
+                } else {
+                    None
+                },
+                inner.work_item_type,
+            ),
             assigned_at: seconds(inner.assigned_at),
             started_at: seconds(inner.started_at),
             current_assignment_at: seconds(inner.current_assignment_at),
@@ -309,6 +330,13 @@ const FIXED_TASK_ROUTES: &[FixedRoute] = &[
         "purchase_payment_arrangement",
         "W08",
         "付款安排任务业务对象未注册",
+    ),
+    (
+        WorkItemType::PurchaseDirectReturn,
+        &["purchase_order"],
+        "purchase_direct_return",
+        "W08",
+        "客户直退任务业务对象未注册",
     ),
     (
         WorkItemType::PurchaseReturnRefund,

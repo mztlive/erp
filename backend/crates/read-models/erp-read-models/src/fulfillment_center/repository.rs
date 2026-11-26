@@ -1,9 +1,9 @@
 //! 验收根流程使用的跨域履约进度事实读取，贯穿调用方 Executor。
 mod acceptance;
-pub(crate) use acceptance::{acceptance_identity, acceptance_list};
 use std::collections::HashMap;
 use std::str::FromStr;
 
+pub(crate) use acceptance::{acceptance_identity, acceptance_list};
 use erp_core::ids::{SalesOrderId, SalesReturnCaseId};
 use erp_core::money::Quantity;
 pub use erp_fulfillment::entity::facts::AcceptanceFulfillmentProgress;
@@ -26,11 +26,29 @@ pub async fn load_exception_released_by_fact(
     sales_order_id: &SalesOrderId,
     executor: &mut dyn persistence_core::Executor,
 ) -> Result<HashMap<String, Quantity>> {
-    let cases = db.sales_return_cases().find_active_by_sales_order(sales_order_id, executor).await?;
-    if cases.is_empty() {
+    load_sales_return_quantity_by_fact(db, sales_order_id, false, executor).await
+}
+
+/// 汇总未作废售后单的批次数量。退货占用已验收数量，其他异常占用未验收数量。
+pub async fn load_sales_return_quantity_by_fact(
+    db: &Database,
+    sales_order_id: &SalesOrderId,
+    after_acceptance: bool,
+    executor: &mut dyn persistence_core::Executor,
+) -> Result<HashMap<String, Quantity>> {
+    use erp_returns::entity::returns::CaseType;
+
+    let case_ids: Vec<SalesReturnCaseId> = db
+        .sales_return_cases()
+        .find_active_by_sales_order(sales_order_id, executor)
+        .await?
+        .into_iter()
+        .filter(|case| (case.case_type == CaseType::Return) == after_acceptance)
+        .map(|case| case.base.id.into())
+        .collect();
+    if case_ids.is_empty() {
         return Ok(HashMap::new());
     }
-    let case_ids: Vec<SalesReturnCaseId> = cases.into_iter().map(|case| case.base.id.into()).collect();
     let lines = db.sales_return_lines().find_lines_by_cases(&case_ids, executor).await?;
     let zero = Quantity::from_str("0").expect("字面量 0 必然合法");
     let mut totals: HashMap<String, Quantity> = HashMap::new();

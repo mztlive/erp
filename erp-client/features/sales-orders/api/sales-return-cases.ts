@@ -177,7 +177,11 @@ export function projectSalesReturnCase(
             SALES_RETURN_ROUTE_LABEL[dto.return_route] ?? dto.return_route,
         evidenceAttachmentIds: dto.evidence_attachment_ids ?? [],
         status,
-        statusLabel: SALES_RETURN_STATUS_LABEL[status] ?? dto.status,
+        statusLabel:
+            status === "pending_finance" &&
+            dto.return_route === "direct_to_supplier"
+                ? "待改单及款票处理"
+                : (SALES_RETURN_STATUS_LABEL[status] ?? dto.status),
         statusTone: salesReturnStatusTone(status),
         version: dto.version,
         createdAt: dto.created_at,
@@ -215,6 +219,15 @@ export type SalesReturnCaseListResult = {
     total: number
     page: number
     pageSize: number
+}
+
+export async function fetchSalesReturnCase(
+    id: string,
+): Promise<SalesReturnCaseRow> {
+    const row = await apiGet<BackendSalesReturnCase>(
+        `/admin/sales-return-cases/${encodeURIComponent(id)}`,
+    )
+    return projectSalesReturnCase(row)
 }
 
 export async function fetchSalesReturnCases(

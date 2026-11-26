@@ -180,6 +180,40 @@ fn procurement_creation_maps_to_purchase_workspace_and_family() {
 }
 
 #[test]
+fn direct_return_task_routes_to_the_linked_sales_case() {
+    use erp_core::ids::WorkItemId;
+
+    use super::view::WorkItemFields;
+    use crate::entity::work_item::{AssignmentSource, WorkItem, WorkItemData};
+
+    let item = WorkItem::new_with_responsibility_key(
+        WorkItemId::new("task-1"),
+        WorkItemData {
+            work_item_type: WorkItemType::PurchaseDirectReturn,
+            business_object_type: "purchase_order".into(),
+            business_object_id: "purchase-1".into(),
+            subject_version: "1".into(),
+            owner_role: "role-procurement".into(),
+            owner_organization_id: "org-1".into(),
+            owner_user_id: "buyer-1".into(),
+            assignment_source: AssignmentSource::SystemRule,
+            priority: WorkItemPriority::Normal,
+            due_at: None,
+            reason_code: None,
+            impact_summary: None,
+        },
+        "purchase_direct_return:case-1",
+    )
+    .unwrap();
+    assert!(WorkItemView::from_fields(WorkItemFields::from(item.clone()), "queue".into()).is_err());
+    let item = item.with_link("sales_return_case", "case-1").unwrap();
+    let view = WorkItemView::from_fields(WorkItemFields::from(item), "queue".into()).unwrap();
+    assert_eq!(view.handler_key, "purchase_direct_return");
+    assert_eq!(view.business_object_id, "purchase-1");
+    assert_eq!(view.route_context.unwrap().sales_return_case_id.as_deref(), Some("case-1"));
+}
+
+#[test]
 fn customer_acceptance_maps_to_w06_fulfillment_family() {
     let route =
         handler_route(WorkItemType::CustomerAcceptanceRegistration, "sales_order", "sales_order_owner")

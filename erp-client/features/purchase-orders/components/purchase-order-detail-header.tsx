@@ -19,6 +19,7 @@ import {
     MoneyValue,
     detailWorkspaceStyles,
 } from "@/components/business"
+import { ChangeOrderVoidButton } from "@/components/business/change-order-void-button"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { LoadingButton } from "@/components/ui/loading-button"
@@ -45,6 +46,7 @@ import { formatDateTime } from "@/lib/datetime"
 import { useRouter, useSearchParams } from "@/lib/navigation"
 import { hasPermission } from "@/lib/permissions"
 import { ExpensePurchaseStartDialog } from "./expense-purchase-start-dialog"
+import { PurchaseChangeOrderCancelApprovalButton } from "./purchase-change-order-cancel-approval-button"
 import { PurchaseOrderCorrespondence } from "./purchase-order-correspondence"
 
 const MENU_ITEM_CLASS =
@@ -64,6 +66,9 @@ export function PurchaseOrderDetailHeader({
     canVoid,
     canChange,
     continueChange,
+    canVoidChange = false,
+    voidChangePending = false,
+    canCancelChangeApproval = false,
     changePending,
     editDirty = false,
     draftEditToken = null,
@@ -73,6 +78,7 @@ export function PurchaseOrderDetailHeader({
     onSaveDraft,
     onRequestVoid,
     onRequestChange,
+    onConfirmVoidChange,
     onRequestSubmit,
     onCancelResult,
     tabs,
@@ -89,6 +95,11 @@ export function PurchaseOrderDetailHeader({
     canChange: boolean
     /** 已有可编辑的改单草稿，入口显示「继续改单」。 */
     continueChange: boolean
+    /** 在途改单处于草稿/驳回且具备作废权限，在页头外露「作废改单」。 */
+    canVoidChange?: boolean
+    voidChangePending?: boolean
+    /** 在途改单处于审批中且具备撤回权限，在页头外露「撤回改单审批」。 */
+    canCancelChangeApproval?: boolean
     changePending: boolean
     editDirty?: boolean
     draftEditToken?: string | null
@@ -98,6 +109,7 @@ export function PurchaseOrderDetailHeader({
     onSaveDraft?: () => void
     onRequestVoid: () => void
     onRequestChange: () => void
+    onConfirmVoidChange?: () => void | Promise<void>
     onRequestSubmit: () => void
     onCancelResult: (result: PurchaseOrderDetailResult) => void
     tabs?: React.ReactNode
@@ -128,6 +140,10 @@ export function PurchaseOrderDetailHeader({
 
     const isEditing = mode === "edit"
     const changeIsPrimary = !isEditing && continueChange && !canSubmit
+    const activeChangeFromStatus =
+        order.activeChangeOrder?.statusCode === "REJECTED"
+            ? ({ label: "已驳回", tone: "destructive" } as const)
+            : ({ label: "草稿", tone: "neutral" } as const)
     const navigationMetaParts = [
         backContext.sourceHint,
         isEditing ? modeLabel : null,
@@ -373,6 +389,24 @@ export function PurchaseOrderDetailHeader({
                                     编辑草稿
                                 </Button>
                             ) : null}
+                            {canVoidChange &&
+                            order.activeChangeOrder &&
+                            onConfirmVoidChange ? (
+                                <ChangeOrderVoidButton
+                                    id="procurement-orders-detail-void-change"
+                                    sourceLabel="采购单"
+                                    fromStatus={activeChangeFromStatus}
+                                    pending={voidChangePending}
+                                    onConfirm={onConfirmVoidChange}
+                                />
+                            ) : null}
+                            {canCancelChangeApproval &&
+                            order.activeChangeOrder ? (
+                                <PurchaseChangeOrderCancelApprovalButton
+                                    changeOrder={order.activeChangeOrder}
+                                    onResult={onCancelResult}
+                                />
+                            ) : null}
                             {(canChange || continueChange) &&
                             !changeIsPrimary ? (
                                 <Button
@@ -383,7 +417,9 @@ export function PurchaseOrderDetailHeader({
                                     className={
                                         detailWorkspaceStyles.subtleButton
                                     }
-                                    disabled={changePending}
+                                    disabled={
+                                        changePending || voidChangePending
+                                    }
                                     onClick={onRequestChange}
                                 >
                                     <FilePenLineIcon
@@ -438,7 +474,7 @@ export function PurchaseOrderDetailHeader({
                             type="button"
                             size="sm"
                             className="px-3.5"
-                            disabled={changePending}
+                            disabled={changePending || voidChangePending}
                             onClick={onRequestChange}
                         >
                             <FilePenLineIcon

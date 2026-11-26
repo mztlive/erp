@@ -23,7 +23,7 @@ use erp_identity::AccessTarget;
 use erp_inventory::service::returns::{
     SalesReturnInLine, WarehouseReshipLine, post_sales_return_in_line, post_warehouse_reship_line,
 };
-use erp_permissions::returns;
+use erp_permissions::{returns, sales_order};
 use erp_read_models::fulfillment_center::repository::{
     AcceptanceFulfillmentProgress, load_customer_acceptance_progress,
 };
@@ -619,6 +619,14 @@ impl ReturnsProcess {
                         .find_by_id(&case_id, executor)
                         .await?
                         .ok_or_else(|| Error::NotFound("销售异常/退货处理单不存在".to_string()))?;
+                    rbac.identity
+                        .require(
+                            &actor,
+                            &sales_order::DETAIL,
+                            AccessTarget::record(case.sales_order_id.as_ref())?,
+                            executor,
+                        )
+                        .await?;
                     let case_id_typed = SalesReturnCaseId::new(case.base.id.clone());
                     let lines = db
                         .sales_return_lines()
@@ -632,6 +640,7 @@ impl ReturnsProcess {
                     ensure_voidable(&case, req.expected_version, &lines, &linked_purchase_returns)?;
                     case.mark_voided(actor.id())?;
                     db.sales_return_cases().update(&mut case, executor).await?;
+                    super::sales_return_direct::close_voided_task(&db, &case, &actor, executor).await?;
 
                     sync_sales_order_acceptance_after_return_change(
                         &db,
@@ -829,6 +838,15 @@ fn ensure_completable(
     linked_purchase_returns: &[erp_returns::entity::returns::PurchaseReturnOrder],
 ) -> Result<()> {
     case.ensure_mutable_version(expected_version).map_err(|err| Error::ConflictError(err.to_string()))?;
+    if case.return_route == ReturnRoute::DirectToSupplier
+        && !linked_purchase_returns.iter().any(|order| {
+            order.return_mode == ReturnMode::DirectToSupplier
+                && order.direct_return.is_some()
+                && order.stable.status() == PurchaseReturnStatus::Completed
+        })
+    {
+        return Err(Error::BusinessLogicError("供应商收货及采购款票处理尚未完成，不能结案".into()));
+    }
     if case.return_route == ReturnRoute::CompanyWarehouse
         && !lines.iter().all(SalesReturnLine::is_warehouse_inspected)
     {
@@ -930,6 +948,26 @@ mod tests {
             },
         )
         .unwrap()
+    }
+
+    #[test]
+    fn direct_return_cannot_be_closed_when_supplier_receipt_is_unconfirmed() {
+        let case = sample_case(ResolutionMode::ReturnRefund, ReturnRoute::DirectToSupplier);
+        assert!(matches!(
+            ensure_completable(&case, 1, &[sample_line("srl-1", "1")], &[]),
+            Err(crate::Error::BusinessLogicError(_))
+        ));
+    }
+
+    #[test]
+    fn unprocessed_legacy_direct_return_without_batch_can_be_voided() {
+        let case = sample_case(ResolutionMode::ReturnRefund, ReturnRoute::DirectToSupplier);
+        let mut line = sample_line("srl-1", "1");
+        line.source_fulfillment_fact_type = None;
+        line.source_fulfillment_line_id = None;
+        line.source_delivery_id = None;
+
+        ensure_voidable(&case, case.base.version, &[line], &[]).unwrap();
     }
 
     #[test]

@@ -7,7 +7,9 @@ use erp_procurement::PurchaseDataScope;
 use erp_procurement::entity::purchase_order::ReturnSettlementDecision;
 use erp_read_models::returns_center::dto::{PurchaseReturnOrderListParams, PurchaseReturnOrderView};
 use erp_read_models::returns_center::{PurchaseReturnListView, ReturnsReadService};
-use erp_returns::dto::{CreatePurchaseReturnOrderRequest, OutboundPurchaseReturnOrderRequest};
+use erp_returns::dto::{
+    ConfirmSalesDirectReturnRequest, CreatePurchaseReturnOrderRequest, OutboundPurchaseReturnOrderRequest,
+};
 use erp_returns::entity::returns::DirectReturnRequest;
 use erp_reverse_flow::reverse_flow::ReturnsProcess;
 
@@ -112,6 +114,26 @@ pub async fn purchase_direct_return_confirm(
         ),
     )
     .confirm_direct_return(&id, req, &actor)
+    .await?;
+    Ok(ApiResponse::ok_with_data(result))
+}
+
+/// 按采购待办为原售后单确认供应商已收货。
+pub async fn sales_direct_return_confirm(
+    State(state): State<HttpState>,
+    Extension(actor): Extension<AuditActor>,
+    Path(id): Path<String>,
+    Json(req): Json<ConfirmSalesDirectReturnRequest>,
+) -> Result<String> {
+    let result = ReturnsProcess::new(
+        state.application().db(),
+        reverse_flow_ports(
+            state.application().db(),
+            state.application().rbac(),
+            state.application().authorization(),
+        ),
+    )
+    .confirm_sales_direct_return(&id, req, &actor)
     .await?;
     Ok(ApiResponse::ok_with_data(result))
 }

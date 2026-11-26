@@ -13,6 +13,8 @@ export type PurchaseOrderDetailPermissions = {
     canVoid: boolean
     canChange: boolean
     canContinueChange: boolean
+    canVoidChange: boolean
+    canCancelChangeApproval: boolean
 }
 
 /**
@@ -37,6 +39,14 @@ export function usePurchaseOrderDetailPermissions(
             canContinueChange: hasPermission(
                 grants,
                 "purchase_change_order:submit",
+            ),
+            canVoidChange: hasPermission(
+                grants,
+                "purchase_change_order:delete",
+            ),
+            canCancelChangeApproval: hasPermission(
+                grants,
+                "purchase_change_order:cancel_approval",
             ),
             canChange:
                 hasPermission(grants, "purchase_change_order:create") &&

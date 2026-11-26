@@ -98,6 +98,13 @@ fn purchase_return_routes() -> Router<HttpState> {
             ),
         )
         .route(
+            "/purchase-direct-return-tasks/{id}/confirm",
+            permission_route(
+                post(returns::purchase_return::sales_direct_return_confirm),
+                &permissions::returns::PURCHASE_RETURN_PURCHASE_RETURN_ORDER_CREATE,
+            ),
+        )
+        .route(
             "/purchase-return-orders",
             permission_route(
                 get(returns::purchase_return::purchase_return_order_list),

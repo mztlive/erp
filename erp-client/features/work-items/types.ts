@@ -87,6 +87,7 @@ export type WorkItemDto = Readonly<{
     route_context?: Readonly<{
         confirmation_scope?: string | null
         document_type?: string | null
+        sales_return_case_id?: string | null
     }> | null
     approval_step_instance_id: string | null
     approval_process_instance_id?: string | null
@@ -168,7 +169,11 @@ export type WorkItemProjection = Readonly<{
     workItemType: string
     handlerKey: string
     destinationWorkspaceId?: string
-    routeContext?: { documentType?: string; confirmationScope?: string }
+    routeContext?: {
+        documentType?: string
+        confirmationScope?: string
+        salesReturnCaseId?: string
+    }
     approvalStepInstanceId?: string
     approvalProcessInstanceId?: string
     approvalNodeExecutionId?: string
@@ -242,6 +247,8 @@ export function mapWorkItemDto(dto: WorkItemDto): WorkItemProjection {
         routeContext: dto.route_context
             ? {
                   documentType: dto.route_context.document_type ?? undefined,
+                  salesReturnCaseId:
+                      dto.route_context.sales_return_case_id ?? undefined,
                   confirmationScope:
                       dto.route_context.confirmation_scope ?? undefined,
               }

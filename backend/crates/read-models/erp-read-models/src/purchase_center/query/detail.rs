@@ -4,11 +4,17 @@ use erp_procurement::dto::purchase_order::{
     PurchaseChangeSummaryView, PurchaseOrderLineView, PurchaseSalesAllocationView, TotalsView,
 };
 use erp_procurement::entity::purchase_order::{
-    ProgressStatus, PurchaseChangeOrder, PurchaseLineSalesAllocation, PurchaseOrder,
+    FulfillmentResponsibility, ProgressStatus, PurchaseChangeOrder, PurchaseLineSalesAllocation,
+    PurchaseOrder,
 };
 use erp_procurement::repository::purchase_expense::occurrences_by_orders;
+use erp_returns::entity::returns::SalesReturnCaseStatus;
+use erp_returns::repository::ReturnsExt;
 use erp_sales::repository::sales_order::inquiry_source::inquiry_sources;
 use erp_warehouse::repository::WarehouseExt;
+use erp_workflow::WorkItemType;
+use erp_workflow::repository::WorkItemExt;
+use erp_workflow::repository::prelude::*;
 use erp_workflow::service::document_registry::find_approval_binding;
 use mongodb::Database;
 use persistence_core::Executor;
@@ -98,6 +104,8 @@ impl PurchaseOrderReadService {
         let mut view = center_view(&order, identity, content, source, relations, approval);
         view.target_warehouse_name = target_warehouse_name(&self.db, &order, executor).await?;
         view.source_update = purchase_source_update_view(&self.db, &order, executor).await?;
+        view.pending_direct_return_numbers =
+            pending_direct_return_numbers(&self.db, &order, executor).await?;
         view.delivery = delivery_summary(&self.db, &order, executor).await?;
 
         let (api_executions, fulfillment_quantities) =
@@ -106,6 +114,37 @@ impl PurchaseOrderReadService {
         view.fulfillment_quantities = fulfillment_quantities;
         Ok(view)
     }
+}
+
+async fn pending_direct_return_numbers(
+    db: &Database,
+    order: &PurchaseOrder,
+    executor: &mut dyn Executor,
+) -> Result<Vec<String>> {
+    if order.fulfillment_responsibility != FulfillmentResponsibility::SupplierDirect {
+        return Ok(Vec::new());
+    }
+    let tasks = db.work_items().list_active_by_object("purchase_order", &order.base.id, executor).await?;
+    let ids = tasks
+        .iter()
+        .filter(|task| task.work_item_type == WorkItemType::PurchaseDirectReturn)
+        .flat_map(|task| task.links())
+        .filter(|link| link.object_type() == "sales_return_case")
+        .map(|link| link.object_id().to_owned())
+        .collect::<Vec<_>>();
+    let mut numbers = db
+        .sales_return_cases()
+        .list_active_by_ids(&ids, executor)
+        .await?
+        .into_iter()
+        .filter(|case| {
+            case.sales_order_id == order.sales_order_id
+                && case.stable.status() == SalesReturnCaseStatus::PendingProcurement
+        })
+        .map(|case| case.return_no)
+        .collect::<Vec<_>>();
+    numbers.sort_unstable();
+    Ok(numbers)
 }
 
 async fn attach_inquiry_number(
@@ -294,6 +333,7 @@ fn center_view(
         lines: content.lines,
         source_sales_order,
         source_update: None,
+        pending_direct_return_numbers: Vec::new(),
         delivery: None,
         totals: content.totals,
         allocations: relations.allocations,

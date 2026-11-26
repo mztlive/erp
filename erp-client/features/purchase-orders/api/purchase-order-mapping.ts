@@ -336,6 +336,7 @@ export function mapCenter(center: BackendCenter): PurchaseOrderCenterView {
         })),
         sourceSalesOrder,
         sourceUpdate: mapPurchaseSourceUpdate(center.source_update),
+        pendingDirectReturnNumbers: center.pending_direct_return_numbers,
         delivery: center.delivery
             ? {
                   priceBasis: center.delivery.price_basis,

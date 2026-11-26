@@ -392,6 +392,16 @@ impl NormalizedWorkItemData {
             return Err(Error::from("供应商申请确认任务必须冻结申请身份和责任键"));
         }
 
+        if self.work_item_type == WorkItemType::PurchaseDirectReturn
+            && (self.business_object_type != "purchase_order"
+                || self.owner_role != "role-procurement"
+                || !responsibility_key.is_some_and(|key| {
+                    key.strip_prefix("purchase_direct_return:").is_some_and(|case_id| !case_id.is_empty())
+                }))
+        {
+            return Err(Error::from("客户直退任务必须绑定原采购单和售后处理单"));
+        }
+
         if self.work_item_type == WorkItemType::PurchaseSourceUpdate
             && (self.business_object_type != "purchase_order"
                 || responsibility_key

@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
     completeSalesReturnCase,
     createSalesReturnCase,
+    fetchSalesReturnCase,
     fetchSalesReturnCases,
     reshipSalesReturnCase,
     voidSalesReturnCase,
@@ -15,6 +16,8 @@ import { queryKeyRoots } from "@/lib/query-key-roots"
 
 export const salesReturnCaseKeys = {
     all: queryKeyRoots.salesReturnCases,
+    detail: (id: string) =>
+        [...queryKeyRoots.salesReturnCases, "detail", id] as const,
     list: (params: SalesReturnCaseListParams) =>
         [...queryKeyRoots.salesReturnCases, "list", params] as const,
 }
@@ -30,6 +33,14 @@ export function useSalesReturnCasesQuery(
     })
 }
 
+export function useSalesReturnCaseQuery(id: string) {
+    return useQuery({
+        queryKey: salesReturnCaseKeys.detail(id),
+        queryFn: () => fetchSalesReturnCase(id),
+        enabled: Boolean(id),
+    })
+}
+
 function useInvalidateAfterSalesReturnMutation() {
     const queryClient = useQueryClient()
     return async (salesOrderId?: string) => {
@@ -39,9 +50,13 @@ function useInvalidateAfterSalesReturnMutation() {
         await queryClient.invalidateQueries({
             queryKey: queryKeyRoots.salesOrders,
         })
-        await queryClient.invalidateQueries({
-            queryKey: queryKeyRoots.workItems,
-        })
+        await Promise.all(
+            [
+                queryKeyRoots.workItems,
+                queryKeyRoots.workspaceHome,
+                queryKeyRoots.purchaseOrders,
+            ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+        )
         if (salesOrderId) {
             await queryClient.invalidateQueries({
                 queryKey: [

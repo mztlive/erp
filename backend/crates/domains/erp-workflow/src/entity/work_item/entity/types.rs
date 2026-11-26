@@ -15,6 +15,8 @@ pub enum WorkItemType {
     PurchaseSourceUpdate,
     /// 采购生效后由采购经办人安排付款申请。
     PurchasePaymentArrangement,
+    /// 按售后处理单核实供应商收到客户直退的商品。
+    PurchaseDirectReturn,
     /// 采购直退后的供应商退款办理。
     PurchaseReturnRefund,
     /// 采购直退后的进项红票办理。
@@ -168,6 +170,11 @@ const WORK_ITEM_BRIEF_RELATIONS: &[WorkItemBriefRelation] = &[
     },
     WorkItemBriefRelation {
         work_item_type: WorkItemType::PurchaseReturnInvoice,
+        business_object_type: "purchase_order",
+        object_kind: WorkItemBriefObjectKind::PurchaseOrder,
+    },
+    WorkItemBriefRelation {
+        work_item_type: WorkItemType::PurchaseDirectReturn,
         business_object_type: "purchase_order",
         object_kind: WorkItemBriefObjectKind::PurchaseOrder,
     },
@@ -402,6 +409,7 @@ impl WorkItemType {
             Self::ProcurementOrderCreation => "供给分配",
             Self::PurchaseSourceUpdate => "采购依据更新",
             Self::PurchasePaymentArrangement => "采购付款待安排",
+            Self::PurchaseDirectReturn => "客户直退确认",
             Self::PurchaseReturnRefund => "退货款处理",
             Self::PurchaseReturnInvoice => "退货进项红票",
             Self::FulfillmentOperation => "履约处理",
@@ -435,6 +443,7 @@ impl WorkItemType {
             Self::ProcurementOrderCreation => "PROCUREMENT_ORDER_CREATION",
             Self::PurchaseSourceUpdate => "PURCHASE_SOURCE_UPDATE",
             Self::PurchasePaymentArrangement => "PURCHASE_PAYMENT_ARRANGEMENT",
+            Self::PurchaseDirectReturn => "PURCHASE_DIRECT_RETURN",
             Self::PurchaseReturnRefund => "PURCHASE_RETURN_REFUND",
             Self::PurchaseReturnInvoice => "PURCHASE_RETURN_INVOICE",
             Self::FulfillmentOperation => "FULFILLMENT_OPERATION",
@@ -484,6 +493,7 @@ impl WorkItemType {
             Self::ApprovalRework
             | Self::SalesInquiryProcessing
             | Self::ProcurementOrderCreation
+            | Self::PurchaseDirectReturn
             | Self::PurchaseSourceUpdate
             | Self::PurchasePaymentArrangement
             | Self::SupplierPortalReview => WorkItemAssignmentSeparationPolicy::RoleAndParticipation,

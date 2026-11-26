@@ -16,6 +16,7 @@ import { WorkspaceInvoiceTask } from "./workspace-invoice-task"
 import { WorkspaceProcurementTask } from "./workspace-procurement-task"
 import { WorkspacePurchasePaymentArrangementTask } from "./workspace-purchase-payment-arrangement-task"
 import { WorkspacePurchasePaymentRequestSurface } from "./workspace-purchase-payment-request-surface"
+import { WorkspacePurchaseDirectReturnTask } from "./workspace-purchase-direct-return-task"
 import { WorkspacePurchaseSourceUpdateTask } from "./workspace-purchase-source-update-task"
 import { WorkspaceReturnFinance } from "./workspace-return-finance"
 import { WorkspaceSettlementTask } from "./workspace-settlement-task"
@@ -329,6 +330,19 @@ function WorkspaceTaskSurfaceContent({
                 item={item}
                 grantedPermissions={grantedPermissions}
                 onTaskCompleted={(id) => onTaskCompleted?.(id)}
+            />
+        )
+    }
+
+    if (
+        item.workItemType === "PURCHASE_DIRECT_RETURN" &&
+        item.businessObjectType === "purchase_order"
+    ) {
+        return (
+            <WorkspacePurchaseDirectReturnTask
+                key={item.workItemId}
+                item={item}
+                onTaskCompleted={onTaskCompleted}
             />
         )
     }

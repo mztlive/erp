@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, type FormEvent } from "react"
 import Link from "next/link"
+import { useQuery } from "@tanstack/react-query"
 
 import {
     BusinessEmptyState,
@@ -25,6 +26,7 @@ import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { LoadingButton } from "@/components/ui/loading-button"
 import { RequiredMark } from "@/components/ui/required-mark"
+import { toast } from "@/components/ui/toast"
 import { useAccountProfileQuery } from "@/features/auth/queries"
 import { WarehouseSearchCombobox } from "@/features/entity-selectors/components/warehouse-search-combobox"
 import {
@@ -37,6 +39,9 @@ import type {
     PurchaseOrderCenterView,
     PurchaseReturnOrderRow,
 } from "@/features/purchase-orders/types"
+import { listWorkItems } from "@/features/work-items/api"
+import { workItemKeys } from "@/features/work-items/queries"
+import { buildWorkspaceDetailHref } from "@/lib/workspace-detail-href"
 import { getErrorMessage } from "@/lib/api/errors"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { formatDateTime } from "@/lib/datetime"
@@ -537,11 +542,24 @@ export function PurchaseReturnOrderRelatedSection({
         "purchase_return_order:outbound",
     )
 
+    const directReturnParams = {
+        scope: "mine",
+        purchaseOrderIds: purchaseOrderId,
+        workItemType: "PURCHASE_DIRECT_RETURN",
+        timezone: "Asia/Shanghai",
+        pageSize: 10,
+    } as const
+    const directTasks = useQuery({
+        queryKey: workItemKeys.list(directReturnParams),
+        queryFn: () => listWorkItems(directReturnParams),
+        enabled:
+            Boolean(order?.pendingDirectReturnNumbers?.length) &&
+            hasPermission(permissions, "work_item:list"),
+    })
     const query = usePurchaseReturnOrdersQuery(purchaseOrderId)
     const [createOpen, setCreateOpen] = useState(false)
     const [outboundTarget, setOutboundTarget] =
         useState<PurchaseReturnOrderRow | null>(null)
-    const [banner, setBanner] = useState<string | null>(null)
 
     const canCreateForOrder = Boolean(
         order &&
@@ -578,11 +596,43 @@ export function PurchaseReturnOrderRelatedSection({
                 ) : undefined
             }
         >
-            {banner ? (
-                <Alert className="mb-3">
-                    <AlertTitle>操作已生效</AlertTitle>
-                    <AlertDescription>{banner}</AlertDescription>
-                </Alert>
+            {order?.pendingDirectReturnNumbers?.length ? (
+                <div className="space-y-2 border-y border-border/60 py-2">
+                    <BusinessStatusBadge
+                        context="list"
+                        label="待核实供应商收货"
+                        tone="warning"
+                    />
+                    <ul className="space-y-1">
+                        {order.pendingDirectReturnNumbers.map((number) => (
+                            <li key={number} className="num text-body-compact">
+                                {number}
+                            </li>
+                        ))}
+                    </ul>
+                    {directTasks.data?.items.length ? (
+                        <div className="flex flex-wrap gap-2">
+                            {directTasks.data.items.map((task) => (
+                                <Button
+                                    key={task.id}
+                                    id={`purchase-direct-return-task-${toAutomationIdSegment(task.id)}`}
+                                    size="sm"
+                                    variant="outline"
+                                    render={
+                                        <Link
+                                            href={buildWorkspaceDetailHref(
+                                                "tasks",
+                                                task.id,
+                                            )}
+                                        />
+                                    }
+                                >
+                                    {task.impact_summary || "核实供应商收货"}
+                                </Button>
+                            ))}
+                        </div>
+                    ) : null}
+                </div>
             ) : null}
             {query.isPending ? (
                 <p className="text-xs text-muted-foreground">
@@ -621,9 +671,11 @@ export function PurchaseReturnOrderRelatedSection({
                     order={order}
                     onClose={() => setCreateOpen(false)}
                     onSucceeded={(row) =>
-                        setBanner(
-                            `已创建采购退货单 ${row.purchaseReturnNo}，当前状态：${row.statusLabel}。`,
-                        )
+                        toast.add({
+                            type: "success",
+                            title: "已创建采购退货单",
+                            description: `${row.purchaseReturnNo}（${row.statusLabel}）`,
+                        })
                     }
                 />
             ) : null}
@@ -632,9 +684,11 @@ export function PurchaseReturnOrderRelatedSection({
                 target={outboundTarget}
                 onClose={() => setOutboundTarget(null)}
                 onSucceeded={(row) =>
-                    setBanner(
-                        `采购退货单 ${row.purchaseReturnNo} 已完成退货出库，仓库可用库存已扣减。`,
-                    )
+                    toast.add({
+                        type: "success",
+                        title: "退货出库已完成",
+                        description: `${row.purchaseReturnNo} 已扣减仓库可用库存。`,
+                    })
                 }
             />
         </DetailRecordSection>
@@ -666,7 +720,6 @@ export function PurchaseReturnOrdersQueueSection({
     )
     const [outboundTarget, setOutboundTarget] =
         useState<PurchaseReturnOrderRow | null>(null)
-    const [banner, setBanner] = useState<string | null>(null)
 
     if (!canList) {
         return (
@@ -693,12 +746,6 @@ export function PurchaseReturnOrdersQueueSection({
             }
             subtitle="集中查看待执行的公司仓退供应商单；仓储确认出库后实时扣减仓库可用库存并登记退货出库流水。"
         >
-            {banner ? (
-                <Alert className="mb-3">
-                    <AlertTitle>退货出库已生效</AlertTitle>
-                    <AlertDescription>{banner}</AlertDescription>
-                </Alert>
-            ) : null}
             {query.isPending ? (
                 <p className="text-xs text-muted-foreground">
                     正在加载采购退货队列…
@@ -734,9 +781,11 @@ export function PurchaseReturnOrdersQueueSection({
                 target={outboundTarget}
                 onClose={() => setOutboundTarget(null)}
                 onSucceeded={(row) =>
-                    setBanner(
-                        `采购退货单 ${row.purchaseReturnNo} 已完成退货出库，仓库可用库存已扣减。`,
-                    )
+                    toast.add({
+                        type: "success",
+                        title: "退货出库已完成",
+                        description: `${row.purchaseReturnNo} 已扣减仓库可用库存。`,
+                    })
                 }
             />
         </DetailWorkspaceSection>

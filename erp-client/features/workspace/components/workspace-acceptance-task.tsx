@@ -16,6 +16,8 @@ import { Spinner } from "@/components/ui/spinner"
 import { toast } from "@/components/ui/toast"
 import { useAccountProfileQuery } from "@/features/auth/queries"
 import { AcceptanceWorkspace } from "@/features/sales-orders/components/acceptance-workspace"
+import { SalesReturnCaseCreateDialog } from "@/features/sales-orders/components/sales-return-case-create-dialog"
+import type { AcceptanceEligibleFact } from "@/features/sales-orders/lib/acceptance-types"
 import { SalesOrderPaperDocument } from "@/features/sales-orders/components/sales-order-paper-dialog"
 import { SalesOrderPaperPreviewDialog } from "@/features/sales-orders/components/sales-order-paper-preview-dialog"
 import { useSalesOrderDetailQuery } from "@/features/sales-orders/hooks/queries"
@@ -67,6 +69,12 @@ function AcceptanceTaskPane({
     )
     const customer = (order?.customerName || item.counterpartyName)?.trim()
     const owner = item.ownerUserLabel?.trim()
+    const canRegisterException =
+        executionAuthorized &&
+        Boolean(order) &&
+        hasPermission(profile.data?.permissions, "sales_return_case:create")
+    const [exceptionFact, setExceptionFact] =
+        React.useState<AcceptanceEligibleFact | null>(null)
     const [railOpen, setRailOpen] = React.useState(false)
     const [narrowOpen, setNarrowOpen] = React.useState(false)
     const [inlineReference, setInlineReference] = React.useState(false)
@@ -317,6 +325,11 @@ function AcceptanceTaskPane({
                     }
                     referenceOrder={order}
                     renderTaskPane={renderPane}
+                    onReportException={
+                        canRegisterException
+                            ? (fact) => setExceptionFact(fact ?? null)
+                            : undefined
+                    }
                     onPosted={(payload) => {
                         if (payload.remainingEligibleCount > 0) return
                         toast.add({
@@ -338,6 +351,23 @@ function AcceptanceTaskPane({
                     </div>,
                 )
             )}
+            {order && canRegisterException && exceptionFact ? (
+                <SalesReturnCaseCreateDialog
+                    open
+                    order={order}
+                    initialFact={exceptionFact}
+                    onOpenChange={(open) => {
+                        if (!open) setExceptionFact(null)
+                    }}
+                    onCreated={(created) =>
+                        toast.add({
+                            type: "success",
+                            title: "已登记售后处理单",
+                            description: created.returnNo,
+                        })
+                    }
+                />
+            ) : null}
         </div>
     )
 }

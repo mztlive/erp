@@ -14,7 +14,7 @@ use persistence_core::{Executor, NoTransaction};
 
 use super::FulfillmentReadService;
 use super::dto::{AcceptanceEligibilityView, AcceptanceSalesLineGroupView, EligibleFulfillmentFactView};
-use super::repository::load_exception_released_by_fact;
+use super::repository::{load_exception_released_by_fact, load_sales_return_quantity_by_fact};
 use crate::{Error, Result};
 
 impl FulfillmentReadService {
@@ -153,7 +153,17 @@ impl FulfillmentReadService {
             exception_released_by_fact: &exception_released_by_fact,
         };
         let lines = build_line_eligibilities(&sources)?;
-        let groups = build_eligibility_views(&sources, &lines);
+        let mut groups = build_eligibility_views(&sources, &lines);
+        let already_returned = load_sales_return_quantity_by_fact(&self.db, &so_id, true, executor).await?;
+        for fact in groups.iter_mut().flat_map(|group| &mut group.fulfillment_facts) {
+            let reserved = already_returned
+                .get(&fact.fulfillment_line_id)
+                .map(|quantity| quantity.to_decimal())
+                .unwrap_or_default();
+            let remaining = (fact.net_accepted_allocated_quantity.to_decimal() - reserved)
+                .max(rust_decimal::Decimal::ZERO);
+            fact.returnable_quantity = Some(Quantity::try_from(remaining)?);
+        }
         Ok(AcceptanceEligibilityView {
             sales_order_id: so_id.to_string(),
             sales_lines: groups,
@@ -346,6 +356,7 @@ fn delivery_fact_view(
         net_accepted_allocated_quantity: fact.net_accepted_quantity,
         exception_released_quantity,
         eligible_quantity: acceptance_line.capped_fact_eligible(fact),
+        returnable_quantity: None,
         tracking_entries: exact_delivery_tracking(delivery, line),
         delivery_id: Some(line.delivery_id.to_string()),
         is_reship: reship_return_case_id.is_some(),
@@ -400,6 +411,7 @@ fn non_delivery_fact_view(
         net_accepted_allocated_quantity: fact.net_accepted_quantity,
         exception_released_quantity,
         eligible_quantity: line.capped_fact_eligible(fact),
+        returnable_quantity: None,
         tracking_entries: Vec::new(),
         delivery_id: None,
         is_reship,

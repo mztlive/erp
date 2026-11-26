@@ -429,6 +429,7 @@ export type PurchaseOrderCenterView = Readonly<{
     sourceSalesOrder?: PurchaseSourceSalesOrderView
     /** 来源销售变更对本采购的影响；无需提示时缺省。 */
     sourceUpdate?: PurchaseSourceUpdateView
+    pendingDirectReturnNumbers?: readonly string[]
     /** 选源时冻结的价格依据与配送判定；费用采购单缺省。 */
     delivery?: PurchaseDeliverySummary
     payableSummary?: PayableSummaryView

@@ -11,11 +11,12 @@ import type {
 import type { WorkspaceUrlState } from "../lib/url-state"
 import { queueTypeLabel } from "../lib/queue-presentation"
 
-/** 待执行桶涵盖的全部 13 类结构化业务执行事项（与后端 WORK_ITEM_TYPES 严格齐套）。 */
+/** 待执行桶涵盖的全部 14 类结构化业务执行事项（与后端 WORK_ITEM_TYPES 严格齐套）。 */
 export const EXECUTION_WORK_ITEM_TYPES = [
     "SALES_INQUIRY_PROCESSING",
     "PROCUREMENT_ORDER_CREATION",
     "PURCHASE_SOURCE_UPDATE",
+    "PURCHASE_DIRECT_RETURN",
     "PURCHASE_PAYMENT_ARRANGEMENT",
     "SUPPLIER_PORTAL_REVIEW",
     "FULFILLMENT_OPERATION",

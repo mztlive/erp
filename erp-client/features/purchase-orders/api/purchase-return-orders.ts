@@ -146,3 +146,21 @@ export async function outboundPurchaseReturnOrder(
     )
     return projectPurchaseReturnOrder(dto)
 }
+
+export type ConfirmSalesDirectReturnInput = {
+    taskId: string
+    expectedTaskVersion: string
+    receiptReference: string
+    idempotencyKey: string
+}
+
+export function confirmSalesDirectReturn(input: ConfirmSalesDirectReturnInput) {
+    return apiPost<string>(
+        `/admin/purchase-direct-return-tasks/${encodeURIComponent(input.taskId)}/confirm`,
+        {
+            expected_task_version: input.expectedTaskVersion,
+            receipt_reference: input.receiptReference,
+            idempotency_key: input.idempotencyKey,
+        },
+    )
+}

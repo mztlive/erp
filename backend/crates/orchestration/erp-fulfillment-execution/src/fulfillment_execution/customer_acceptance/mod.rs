@@ -13,10 +13,14 @@ pub mod task;
 
 use std::sync::Arc;
 
+use erp_core::ids::SalesOrderId;
 use erp_identity::AuthorizationService;
+use erp_sales::repository::SalesOrderExt;
 use mongodb::Database;
+use persistence_core::Executor;
 
 use crate::workflow::FulfillmentWorkflow;
+use crate::{Error, Result};
 
 /// 持有验收根事务，组合履约事实、销售进度、责任任务及原命令审计。
 pub struct CustomerAcceptanceProcess {
@@ -37,4 +41,25 @@ impl CustomerAcceptanceProcess {
     ) -> Self {
         Self { workflow, db, authorization }
     }
+}
+
+// 验收和售后数量须竞争同一销售单写入，避免不同事务同时占用一个发货批次。
+async fn lock_sales_fulfillment(
+    db: &Database,
+    sales_order_id: &SalesOrderId,
+    expected_version: Option<u64>,
+    actor: &str,
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    let mut order = db
+        .sales_orders()
+        .find_by_id(sales_order_id.as_ref(), executor)
+        .await?
+        .ok_or_else(|| Error::NotFound("销售单不存在".into()))?;
+    if expected_version.is_some_and(|version| version != order.base.version) {
+        return Err(Error::ConflictError("销售单已变化，请刷新后重新核对履约记录".into()));
+    }
+    order.advance_procurement_guard(actor)?;
+    db.sales_orders().update(&mut order, executor).await?;
+    Ok(())
 }

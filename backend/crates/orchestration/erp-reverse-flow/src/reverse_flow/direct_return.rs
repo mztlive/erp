@@ -25,6 +25,9 @@ use erp_returns::entity::returns::{
 use erp_returns::repository::ReturnsExt;
 use erp_returns::repository::direct_return::{direct_return_command, purchase_settlements};
 use erp_sales::repository::SalesOrderExt;
+use erp_workflow::WorkItemType;
+use erp_workflow::repository::WorkItemExt;
+use erp_workflow::repository::prelude::*;
 use id_generator::next_id;
 use mongodb::Database;
 use persistence_core::{Executor, Transactional};
@@ -118,6 +121,13 @@ impl ReturnsProcess {
                     if let Some(existing) = direct_return_command(&db, &number, executor).await? {
                         ensure_replay(&existing, &id, &req, &actor)?;
                         return Ok(existing.base.id);
+                    }
+                    let pending =
+                        db.work_items().list_active_by_object("purchase_order", &id, executor).await?;
+                    if pending.iter().any(|task| task.work_item_type == WorkItemType::PurchaseDirectReturn) {
+                        return Err(Error::ConflictError(
+                            "本采购有待核实的售后直退，请从客户直退确认待办办理".into(),
+                        ));
                     }
 
                     let plan = prepare(&db, &order, &req, &actor, executor).await?;

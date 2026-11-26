@@ -296,6 +296,7 @@ mod tests {
             lines: Vec::new(),
             source_sales_order: None,
             source_update: None,
+            pending_direct_return_numbers: Vec::new(),
             delivery: None,
             totals: TotalsView { gross: "113.00".into(), net: "100.00".into(), tax: "13.00".into() },
             allocations: Vec::new(),

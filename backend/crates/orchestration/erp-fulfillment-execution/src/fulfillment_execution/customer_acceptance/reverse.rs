@@ -5,8 +5,10 @@ use application_core::{AuditActor, CommandReceipt};
 use erp_core::ids::CustomerAcceptanceId;
 use erp_fulfillment::dto::{CustomerAcceptanceView, ReverseCustomerAcceptanceRequest};
 use erp_fulfillment::entity::fulfillment::CustomerAcceptance;
+use erp_fulfillment::repository::FulfillmentExt;
 use erp_fulfillment::service::FulfillmentService;
 use erp_identity::AuthorizationService;
+use erp_read_models::fulfillment_center::repository::load_sales_return_quantity_by_fact;
 use mongodb::Database;
 use persistence_core::{Executor, Transactional};
 use validator::Validate;
@@ -132,8 +134,16 @@ async fn commit_reverse(
         return Ok(persisted);
     }
 
+    let original = db
+        .customer_acceptances()
+        .find_by_id(original_id.as_ref(), executor)
+        .await?
+        .ok_or_else(|| Error::NotFound("客户验收单不存在".into()))?;
+    super::lock_sales_fulfillment(db, &original.sales_order_id, None, actor.id(), executor).await?;
+    let returned = load_sales_return_quantity_by_fact(db, &original.sales_order_id, true, executor).await?;
     let (original, reverse_acceptance) =
-        FulfillmentService::persist_customer_acceptance_reverse(db, original_id, req, executor).await?;
+        FulfillmentService::persist_customer_acceptance_reverse(db, original_id, req, &returned, executor)
+            .await?;
 
     complete_acceptance(
         db,

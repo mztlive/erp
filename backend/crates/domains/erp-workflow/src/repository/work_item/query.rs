@@ -75,6 +75,15 @@ pub trait WorkItemRepositoryExt {
         executor: &mut dyn Executor,
     ) -> Result<Vec<WorkItem>>;
 
+    /// 按任务类型和确切业务关联读取开放任务，供业务撤销时同步责任。
+    async fn list_open_by_link(
+        &self,
+        kind: WorkItemType,
+        object_type: &str,
+        object_id: &str,
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<WorkItem>>;
+
     /// 按任务类型、对象类型与当前处理人读取开放任务。
     /// 只返回当前开放任务，历史处理人不得命中。
     ///
@@ -212,6 +221,24 @@ impl WorkItemRepositoryExt for Repository<'_, WorkItem> {
                 "status": WorkItemStatus::Open.as_str(),
             },
             doc! { "created_at": 1 },
+            executor,
+        )
+        .await
+    }
+
+    async fn list_open_by_link(
+        &self,
+        kind: WorkItemType,
+        object_type: &str,
+        object_id: &str,
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<WorkItem>> {
+        self.find_many(
+            doc! {
+                "work_item_type": kind.as_str(),
+                "status": WorkItemStatus::Open.as_str(),
+                "links": { "$elemMatch": { "object_type": object_type, "object_id": object_id } },
+            },
             executor,
         )
         .await

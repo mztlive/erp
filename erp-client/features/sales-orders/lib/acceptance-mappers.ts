@@ -31,6 +31,7 @@ export type BackendEligibleFact = {
     net_accepted_allocated_quantity: string
     exception_released_quantity?: string
     eligible_quantity: string
+    returnable_quantity?: string | null
     is_reship?: boolean
     reship_return_case_id?: string | null
     tracking_entries?: Array<{
@@ -149,6 +150,7 @@ export function mapEligibleFact(
         netAcceptedAllocatedQuantity: f.net_accepted_allocated_quantity,
         exceptionReleasedQuantity: f.exception_released_quantity ?? "0",
         eligibleQuantity: f.eligible_quantity,
+        returnableQuantity: f.returnable_quantity ?? undefined,
         isReship: Boolean(f.is_reship),
         reshipReturnCaseId: f.reship_return_case_id ?? undefined,
         trackingEntries: (f.tracking_entries ?? [])

@@ -158,6 +158,11 @@ export function PurchaseChangeOrderApprovalSection({
             <ChangeOrderVoidButton
                 id={`procurement-orders-change-void-${toAutomationIdSegment(changeOrder.id)}`}
                 sourceLabel="采购单"
+                fromStatus={
+                    changeOrder.statusCode === "REJECTED"
+                        ? { label: "已驳回", tone: "destructive" }
+                        : { label: "草稿", tone: "neutral" }
+                }
                 pending={voidMutation.isPending}
                 onConfirm={voidChange}
             />

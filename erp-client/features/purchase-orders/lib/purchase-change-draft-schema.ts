@@ -58,7 +58,7 @@ export function purchaseChangeDraftSchema(
                             .string()
                             .refine(
                                 (value) => decimalWithin(value, "zero", "1"),
-                                "税率须为 0 至 1 的小数",
+                                "税率须为 0 至 100 的百分数",
                             ),
                         grossAmount: z.string(),
                     })

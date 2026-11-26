@@ -1,6 +1,8 @@
 "use client"
 
 import * as React from "react"
+import { CheckCircle2Icon, CircleAlertIcon } from "lucide-react"
+
 import {
     ReworkRejectionEcho,
     rejectionContextFromApprovalView,
@@ -8,10 +10,15 @@ import {
 } from "@/features/approval-workflow/components/rework-rejection-echo"
 import { useResubmissionReason } from "@/features/approval-workflow/hooks/use-resubmission-reason"
 import { useAppForm } from "@/components/form"
-import { BusinessFailureState } from "@/components/business"
+import {
+    BusinessFailureState,
+    DetailWorkspaceMeta,
+    detailWorkspaceStyles,
+} from "@/components/business"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { LoadingButton } from "@/components/ui/loading-button"
+import { Skeleton } from "@/components/ui/skeleton"
 import {
     Dialog,
     DialogBody,
@@ -87,6 +94,7 @@ export function PurchaseChangeOrderEditDialog({
 }) {
     const query = usePurchaseChangeDraftQuery(changeOrderId, open)
     const optionsQuery = usePurchaseDeliveryOptionsQuery(purchaseOrderId, open)
+    const centerQuery = usePurchaseOrderCenterQuery(open ? purchaseOrderId : "")
     const options = React.useMemo<PurchaseChangeDeliveryOptions>(
         () =>
             new Map(
@@ -117,6 +125,9 @@ export function PurchaseChangeOrderEditDialog({
         : optionsQuery.isError
           ? optionsQuery.error
           : null
+    const purchaseNo = centerQuery.data?.identity.purchaseNo
+    const revisionNo = centerQuery.data?.identity.revisionNo
+    const supplierName = centerQuery.data?.header.supplierSnapshot
 
     return (
         <Dialog
@@ -126,25 +137,46 @@ export function PurchaseChangeOrderEditDialog({
             }}
         >
             <DialogContent
-                size="2xl"
+                size="xl"
                 scroll="body"
                 showCloseButton={!busy}
                 closeButtonId={`${id}-close`}
             >
-                <DialogHeader className="bg-popover text-left">
+                <DialogHeader className="text-left">
                     <DialogTitle>采购改单</DialogTitle>
+                    <DetailWorkspaceMeta
+                        items={[
+                            supplierName,
+                            purchaseNo ? (
+                                <span key="no" className="num">
+                                    采购单 {purchaseNo}
+                                </span>
+                            ) : null,
+                            revisionNo != null ? (
+                                <span key="rev" className="num">
+                                    当前 v{revisionNo}
+                                </span>
+                            ) : null,
+                        ]}
+                    />
                     <DialogDescription>
-                        修改后填写变更原因并提交审批。审批通过前仍按当前采购版本执行，已有入库、发货和付款记录保留。关闭不会放弃本次改单；未保存的内容请先点「保存修改」。
+                        审批通过前仍按当前采购版本执行，已有入库、发货与付款记录保留；关闭不会放弃本次改单，未保存内容请先点「保存修改」。
                     </DialogDescription>
                 </DialogHeader>
                 {query.isPending || optionsQuery.isPending ? (
-                    <DialogBody>
-                        <p
-                            role="status"
-                            className="text-xs text-muted-foreground"
-                        >
+                    <DialogBody className="space-y-4">
+                        <span role="status" className="sr-only">
                             正在读取原单…
-                        </p>
+                        </span>
+                        <div className="space-y-2.5">
+                            <Skeleton className="h-5 w-32" />
+                            <Skeleton className="h-9 w-full" />
+                            <Skeleton className="h-16 w-full" />
+                        </div>
+                        <div className="grid grid-cols-1 gap-6 border-t border-border/60 pt-4 sm:grid-cols-[17rem_minmax(0,1fr)]">
+                            <Skeleton className="h-16 w-full" />
+                            <Skeleton className="h-16 w-full" />
+                        </div>
                     </DialogBody>
                 ) : loadError || !complete || !draft ? (
                     <DialogBody className="space-y-3">
@@ -173,6 +205,7 @@ export function PurchaseChangeOrderEditDialog({
                         key={changeOrderId}
                         draft={draft}
                         options={options}
+                        centerQuery={centerQuery}
                         id={id}
                         purchaseOrderId={purchaseOrderId}
                         changeOrderId={changeOrderId}
@@ -193,6 +226,7 @@ export function PurchaseChangeOrderEditDialog({
 function PurchaseChangeEditForm({
     draft,
     options,
+    centerQuery,
     id,
     purchaseOrderId,
     changeOrderId,
@@ -206,6 +240,7 @@ function PurchaseChangeEditForm({
 }: {
     draft: PurchaseChangeDraft
     options: PurchaseChangeDeliveryOptions
+    centerQuery: ReturnType<typeof usePurchaseOrderCenterQuery>
     id: string
     purchaseOrderId: string
     changeOrderId: string
@@ -225,7 +260,6 @@ function PurchaseChangeEditForm({
     >("submit")
     const [saved, setSaved] = React.useState(false)
     const submissionState = usePurchaseChangeSubmissionQuery(changeOrderId)
-    const centerQuery = usePurchaseOrderCenterQuery(purchaseOrderId)
     const expenseStateUnavailable = centerQuery.isError || !centerQuery.data
     const occurredExpenseIds = React.useMemo(
         () =>
@@ -448,7 +482,7 @@ function PurchaseChangeEditForm({
                 void form.handleSubmit()
             }}
         >
-            <DialogBody className="space-y-6">
+            <DialogBody className="space-y-4">
                 <ReworkRejectionEcho rejection={resolvedRejection} />
                 {centerQuery.isError ||
                 (!centerQuery.isPending && !centerQuery.data) ? (
@@ -464,6 +498,7 @@ function PurchaseChangeEditForm({
                         正在读取费用发生情况，请稍候…
                     </p>
                 ) : null}
+
                 <PurchaseChangeDraftFields
                     form={form}
                     id={id}
@@ -471,24 +506,42 @@ function PurchaseChangeEditForm({
                     options={options}
                     disabled={disabled}
                     occurredExpenseIds={occurredExpenseIds}
+                    paidAmount={paidAmount}
                 />
+
+                {rework.field ? (
+                    <div className="border-t border-border/60 pt-4">
+                        {rework.field}
+                    </div>
+                ) : null}
+
+                <div className="border-t border-border/60 pt-3">
+                    <SubmissionRouteConfirmation
+                        definition={approval?.definition}
+                        compact
+                    />
+                </div>
+
                 {saved ? (
-                    <p role="status" className="text-xs text-muted-foreground">
-                        修改已保存，尚未重新提交审批。
-                    </p>
-                ) : null}
-                {rework.field}
-                <SubmissionRouteConfirmation
-                    definition={approval?.definition}
-                />
-                {error ? (
-                    <p
-                        role="alert"
-                        className="text-body-compact text-destructive"
+                    <div
+                        role="status"
+                        className="flex items-center gap-2 border-l-2 border-l-success bg-success-soft/45 px-3 py-1.5 text-xs text-success-soft-foreground"
                     >
-                        {error}
-                    </p>
+                        <CheckCircle2Icon
+                            aria-hidden="true"
+                            className="size-3.5 shrink-0"
+                        />
+                        <span>修改已保存，尚未重新提交审批。</span>
+                    </div>
                 ) : null}
+
+                {error ? (
+                    <Alert variant="destructive">
+                        <CircleAlertIcon aria-hidden="true" />
+                        <AlertDescription>{error}</AlertDescription>
+                    </Alert>
+                ) : null}
+
                 {unknown ? (
                     <Alert variant="warning">
                         <AlertTitle>
@@ -504,7 +557,8 @@ function PurchaseChangeEditForm({
                     </Alert>
                 ) : null}
             </DialogBody>
-            <DialogFooter className="flex-col bg-popover sm:flex-row sm:items-center sm:justify-between">
+
+            <DialogFooter className="flex-col sm:flex-row sm:items-center sm:justify-between">
                 <PurchaseChangeTotalSummary
                     form={form}
                     baseAmount={draft.base_gross_amount ?? ""}
@@ -518,7 +572,8 @@ function PurchaseChangeEditForm({
                         <Button
                             id={`${id}-cancel`}
                             type="button"
-                            variant="outline"
+                            variant="ghost"
+                            className={detailWorkspaceStyles.quietButton}
                             disabled={
                                 mutation.isPending ||
                                 saveMutation.isPending ||

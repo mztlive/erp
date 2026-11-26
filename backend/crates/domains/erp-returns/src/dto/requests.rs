@@ -62,6 +62,15 @@ pub struct CreateSalesReturnLineRequest {
     pub requested_quantity: Quantity,
 }
 
+/// 采购按本人待办核实售后单所列商品已全部由供应商接收。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConfirmSalesDirectReturnRequest {
+    pub expected_task_version: String,
+    pub receipt_reference: String,
+    pub idempotency_key: String,
+}
+
 /// 执行履约异常补发/重做的单行输入。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReshipSalesReturnLineInput {

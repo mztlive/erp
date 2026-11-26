@@ -1,13 +1,14 @@
 "use client"
+
 import { useProductUnitNames } from "@/hooks/use-product-unit-names"
 
 import {
     blockedChangeOrderSections,
     ChangeOrderBlockers,
+    DetailFormGrid,
     MoneyChangePhrase,
     MoneyValue,
 } from "@/components/business"
-import { ChangeOrderSection } from "@/components/business/change-order-section"
 import {
     paymentTermLabel,
     SUPPLIER_PAYMENT_TERM_OPTIONS,
@@ -19,10 +20,9 @@ import {
     type PurchaseChangeDeliveryOptions,
 } from "../lib/purchase-change-draft"
 import type { PurchaseChangeDraftFormApi } from "../lib/purchase-change-draft-form-types"
-import { PurchaseChangeDeliverySection } from "./purchase-change-delivery-section"
 import { PurchaseChangeLineItems } from "./purchase-change-line-items"
 
-/** 改单正文：采购明细 → 交付安排 → 商业条款 → 变更说明（与销售改单同序）。 */
+/** 改单正文：纯白细线分区——采购明细与交付 → 商业条款与变更说明。 */
 export function PurchaseChangeDraftFields({
     form,
     id,
@@ -30,6 +30,7 @@ export function PurchaseChangeDraftFields({
     options,
     disabled,
     occurredExpenseIds,
+    paidAmount,
 }: {
     form: PurchaseChangeDraftFormApi
     id: string
@@ -37,6 +38,7 @@ export function PurchaseChangeDraftFields({
     options: PurchaseChangeDeliveryOptions
     disabled: boolean
     occurredExpenseIds: ReadonlySet<string>
+    paidAmount?: string
 }) {
     const { names } = useProductUnitNames(
         draft.lines.map((line) => line.sku_id),
@@ -57,8 +59,17 @@ export function PurchaseChangeDraftFields({
                           : paymentTermLabel(draft.payment_term_code),
               },
           ]
+    const hasPaidFloor = (() => {
+        if (!paidAmount) return false
+        try {
+            return compareDecimal(paidAmount, "0", 2) > 0
+        } catch {
+            return false
+        }
+    })()
+
     return (
-        <div className="space-y-6">
+        <div className="space-y-5">
             <PurchaseChangeLineItems
                 unitNames={names}
                 form={form}
@@ -68,15 +79,22 @@ export function PurchaseChangeDraftFields({
                 disabled={disabled}
                 occurredExpenseIds={occurredExpenseIds}
             />
-            <PurchaseChangeDeliverySection
-                unitNames={names}
-                form={form}
-                id={id}
-                options={options}
-                disabled={disabled}
-            />
-            <ChangeOrderSection id={`${id}-terms`} title="商业条款">
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+
+            <DetailFormGrid
+                layout="stack"
+                className="grid grid-cols-1 gap-x-6 gap-y-4 border-t border-border/60 pt-4 sm:grid-cols-[17rem_minmax(0,1fr)]"
+            >
+                <section
+                    id={`${id}-terms`}
+                    aria-labelledby={`${id}-terms-title`}
+                    className="min-w-0 space-y-2.5"
+                >
+                    <h3
+                        id={`${id}-terms-title`}
+                        className="font-heading text-section-title font-semibold tracking-tight text-foreground"
+                    >
+                        商业条款
+                    </h3>
                     <form.AppField name="paymentTermCode">
                         {(field) => (
                             <field.SelectField
@@ -85,27 +103,55 @@ export function PurchaseChangeDraftFields({
                                 required
                                 disabled={disabled}
                                 allowClear={false}
+                                className="gap-1.5"
+                                description={
+                                    hasPaidFloor && paidAmount ? (
+                                        <span className="num">
+                                            本单已付款{" "}
+                                            <MoneyValue
+                                                value={paidAmount}
+                                                emphasis="subtle"
+                                                showHint={false}
+                                            />
+                                            ，改后总额不得低于已付款
+                                        </span>
+                                    ) : undefined
+                                }
                                 options={paymentOptions}
                             />
                         )}
                     </form.AppField>
-                </div>
-            </ChangeOrderSection>
-            <ChangeOrderSection id={`${id}-explain`} title="变更说明">
-                <div className="grid gap-4 sm:grid-cols-2">
+                </section>
+
+                <section
+                    id={`${id}-explain`}
+                    aria-labelledby={`${id}-explain-title`}
+                    className="min-w-0 space-y-2.5"
+                >
+                    <h3
+                        id={`${id}-explain-title`}
+                        className="font-heading text-section-title font-semibold tracking-tight text-foreground"
+                    >
+                        变更说明
+                    </h3>
                     <form.AppField name="reason">
                         {(field) => (
                             <field.TextareaField
                                 id={`${id}-reason`}
                                 label="变更原因"
                                 placeholder="例如：供应商断货，本单减量，缺口改由其他供应商供应"
+                                rows={2}
+                                maxLength={500}
+                                counterMode="chars"
+                                className="gap-1.5"
+                                textareaClassName="min-h-14 py-1.5"
                                 required
                                 disabled={disabled}
                             />
                         )}
                     </form.AppField>
-                </div>
-            </ChangeOrderSection>
+                </section>
+            </DetailFormGrid>
         </div>
     )
 }
@@ -142,28 +188,39 @@ export function PurchaseChangeTotalSummary({
                 }
                 return (
                     <div className="min-w-0 space-y-0.5" aria-live="polite">
-                        <div className="flex flex-wrap items-baseline gap-x-3">
-                            <span className="text-muted-foreground">
+                        <div className="flex flex-wrap items-baseline gap-x-2.5">
+                            <span className="text-xs text-muted-foreground">
                                 变更后含税总额
                             </span>
                             <MoneyValue
                                 value={total}
-                                size="section"
+                                size="compact"
+                                showHint={false}
                                 unavailableReason={
                                     total === null ? "待填写完整" : undefined
                                 }
                             />
                         </div>
                         <p className="text-xs text-muted-foreground">
-                            当前生效 <MoneyValue value={baseAmount || null} />
+                            当前生效{" "}
+                            <MoneyValue
+                                value={baseAmount || null}
+                                emphasis="subtle"
+                                showHint={false}
+                            />
                             <MoneyChangePhrase delta={delta} />
+                            {belowPaid && paidAmount ? (
+                                <span className="ml-2 font-medium text-destructive">
+                                    · 低于已付款{" "}
+                                    <MoneyValue
+                                        value={paidAmount}
+                                        showHint={false}
+                                        inheritColor
+                                    />
+                                    ，请先办理供应商退款
+                                </span>
+                            ) : null}
                         </p>
-                        {belowPaid ? (
-                            <p className="text-xs text-destructive">
-                                低于已付款 <MoneyValue value={paidAmount!} />
-                                ，多付金额请先办理供应商退款
-                            </p>
-                        ) : null}
                     </div>
                 )
             }}

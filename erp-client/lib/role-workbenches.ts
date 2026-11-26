@@ -57,6 +57,7 @@ export const ROLE_WORKBENCHES = [
             "PROCUREMENT_ORDER_CREATION",
             "PURCHASE_PAYMENT_ARRANGEMENT",
             "PURCHASE_SOURCE_UPDATE",
+            "PURCHASE_DIRECT_RETURN",
         ],
         operations: [
             {

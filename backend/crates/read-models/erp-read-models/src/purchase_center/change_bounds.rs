@@ -152,8 +152,8 @@ pub(crate) async fn all_revision_lines(
     Ok(db.purchase_order_revision_lines().find_lines_by_revision_ids(&ids, executor).await?)
 }
 
-// 处理采购变更数量边界时，本采购供应商直发已发货或已签收的发货行。
-pub(crate) async fn shipped_rows(
+/// 读取本采购已发货或已签收的供应商直发行及数量，保留稳定销售行。
+pub async fn shipped_rows(
     db: &Database,
     order: &PurchaseOrder,
     executor: &mut dyn Executor,

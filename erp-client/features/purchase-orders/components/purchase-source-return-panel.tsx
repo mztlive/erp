@@ -1,4 +1,5 @@
 "use client"
+import Link from "next/link"
 import { useProductUnitNames } from "@/hooks/use-product-unit-names"
 
 import { ReturnSettlementDialog } from "./return-settlement-dialog"
@@ -254,6 +255,20 @@ export function PurchaseSourceReturnAction({
                 由具备采购退货权限的经办人登记。
             </span>
         )
+    if (physicalPending && order.pendingDirectReturnNumbers?.length) {
+        return (
+            <Button
+                id="purchase-source-open-return-work"
+                render={
+                    <Link
+                        href={`/procurement/orders/${encodeURIComponent(order.identity.purchaseOrderId)}?section=changes`}
+                    />
+                }
+            >
+                查看采购退货待办
+            </Button>
+        )
+    }
     return (
         <>
             <Button

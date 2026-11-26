@@ -42,6 +42,9 @@ pub struct EligibleFulfillmentFactView {
     pub exception_released_quantity: Quantity,
     /// 本次最多可验收数量（守恒）。
     pub eligible_quantity: Quantity,
+    /// 已验收且尚未由售后处理单占用的数量。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub returnable_quantity: Option<Quantity>,
     /// 仅属于本销售明细的物流条目，逐条保留承运方。
     pub tracking_entries: Vec<DeliveryTrackingEntry>,
     /// 发货详情入口；其他履约事实为空。

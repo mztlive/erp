@@ -1,6 +1,9 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
+import { useStore } from "@tanstack/react-form"
+import { useQuery } from "@tanstack/react-query"
+import { useAppForm } from "@/components/form"
 
 import { OptionCombobox, ReasonTextareaField } from "@/components/business"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -20,6 +23,8 @@ import { Input } from "@/components/ui/input"
 import { LoadingButton } from "@/components/ui/loading-button"
 import { RequiredMark } from "@/components/ui/required-mark"
 import { uploadEvidenceFileAsset } from "@/features/file-assets/api"
+import { fetchCustomerAcceptanceWorkspace } from "@/features/sales-orders/api/acceptance"
+import { salesOrderKeys } from "@/features/sales-orders/hooks/queries"
 import type { SalesOrderDetailView } from "@/features/sales-orders/api/contracts"
 import {
     SALES_RETURN_CASE_TYPE_LABEL,
@@ -34,6 +39,7 @@ import { useCreateSalesReturnCaseMutation } from "@/features/sales-orders/hooks/
 import { mapFactTypeToBackend } from "@/features/sales-orders/lib/acceptance-mappers"
 import {
     formatQty,
+    isPositiveQty,
     qtyWithUnit,
     visibleFulfillmentLabel,
 } from "@/features/sales-orders/lib/acceptance-model"
@@ -61,6 +67,28 @@ const RETURN_ROUTES: readonly SalesReturnRoute[] = [
 
 const MAX_EVIDENCE_BYTES = 5 * 1024 * 1024
 
+function availableQuantity(
+    fact: AcceptanceEligibleFact,
+    type: SalesReturnCaseType,
+) {
+    const physical =
+        fact.fulfillmentFactType === "WAREHOUSE_SHIP" ||
+        fact.fulfillmentFactType === "SUPPLIER_DIRECT"
+    if (type === "return")
+        return physical
+            ? (fact.returnableQuantity ?? fact.netAcceptedAllocatedQuantity)
+            : "0"
+    if (type === "service_failed")
+        return fact.fulfillmentFactType === "SERVICE"
+            ? fact.eligibleQuantity
+            : "0"
+    if (type === "shortage")
+        return fact.fulfillmentFactType !== "SERVICE"
+            ? fact.eligibleQuantity
+            : "0"
+    return physical ? fact.eligibleQuantity : "0"
+}
+
 export function SalesReturnCaseCreateDialog({
     open,
     onOpenChange,
@@ -75,132 +103,187 @@ export function SalesReturnCaseCreateDialog({
     onCreated?: (row: SalesReturnCaseRow) => void
 }) {
     const createMutation = useCreateSalesReturnCaseMutation()
-    const [caseType, setCaseType] = useState<SalesReturnCaseType>("shortage")
-    const [resolutionMode, setResolutionMode] =
-        useState<SalesReturnResolutionMode>("reship")
-    const [returnRoute, setReturnRoute] =
-        useState<SalesReturnRoute>("no_physical_return")
-    const [selectedLineId, setSelectedLineId] = useState("")
-    const [quantity, setQuantity] = useState("")
-    const [reason, setReason] = useState("")
-    const [evidenceFiles, setEvidenceFiles] = useState<File[]>([])
     const [errorMessage, setErrorMessage] = useState<string | null>(null)
     const [uploading, setUploading] = useState(false)
-
-    useEffect(() => {
-        if (!open) return
-        setErrorMessage(null)
-        setReason("")
-        setEvidenceFiles([])
-        if (initialFact) {
-            const isService = initialFact.fulfillmentFactType === "SERVICE"
-            setCaseType(isService ? "service_failed" : "shortage")
-            setResolutionMode("reship")
-            setReturnRoute("no_physical_return")
-            setSelectedLineId(initialFact.salesOrderLineId)
-            setQuantity(formatQty(initialFact.eligibleQuantity))
-        } else {
-            setCaseType("shortage")
-            setResolutionMode("reship")
-            setReturnRoute("no_physical_return")
-            const first = order.lineItems[0]
-            setSelectedLineId(first?.id ?? "")
-            setQuantity(first ? formatQty(first.quantity) : "")
-        }
-    }, [initialFact, open, order.lineItems])
-
-    const handleCaseTypeChange = (next: SalesReturnCaseType) => {
-        setCaseType(next)
-        if (next === "return") {
-            setResolutionMode("return_refund")
-            if (returnRoute === "no_physical_return") {
-                setReturnRoute("company_warehouse")
-            }
-        } else if (next === "shortage" || next === "service_failed") {
-            setResolutionMode("reship")
-            setReturnRoute("no_physical_return")
-        }
-    }
-
-    const activeOrderLine = order.lineItems.find(
-        (line) => line.id === selectedLineId,
+    const batchQuery = useQuery({
+        queryKey: salesOrderKeys.acceptance(order.id, {}),
+        queryFn: () =>
+            fetchCustomerAcceptanceWorkspace({ salesOrderId: order.id }),
+        enabled: open && !initialFact,
+    })
+    const facts = initialFact
+        ? [initialFact]
+        : (batchQuery.data?.salesLines.flatMap(
+              (line) => line.fulfillmentFacts,
+          ) ?? [])
+    const defaults = useMemo(
+        () => ({
+            caseType: (initialFact?.fulfillmentFactType === "SERVICE"
+                ? "service_failed"
+                : "shortage") as SalesReturnCaseType,
+            resolutionMode: "reship" as SalesReturnResolutionMode,
+            returnRoute: "no_physical_return" as SalesReturnRoute,
+            sourceFactId: initialFact?.fulfillmentLineId ?? "",
+            quantity: initialFact
+                ? formatQty(initialFact.eligibleQuantity)
+                : "",
+            reason: "",
+            evidenceFiles: [] as File[],
+        }),
+        [initialFact],
     )
-    const maxCap = initialFact
-        ? initialFact.eligibleQuantity
-        : activeOrderLine?.quantity
-    const unitLabel = initialFact?.unitName ?? activeOrderLine?.unitName
-
     const busy = uploading || createMutation.isPending
-
-    const handleSubmit = async (event: React.FormEvent) => {
-        event.preventDefault()
-        if (busy) return
-        setErrorMessage(null)
-
-        if (!selectedLineId) {
-            setErrorMessage("请选择受影响的销售明细。")
-            return
-        }
-        try {
-            parseDecimal(quantity, { maxScale: 6 })
-        } catch {
-            setErrorMessage("请填写合法的异常/退货数量（最多 6 位小数）。")
-            return
-        }
-        if (compareDecimal(quantity, "0", 6) <= 0) {
-            setErrorMessage("异常/退货数量必须大于 0。")
-            return
-        }
-        if (maxCap && compareDecimal(quantity, maxCap, 6) > 0) {
-            setErrorMessage(
-                `申请数量不能超过当前可处理上限 ${qtyWithUnit(maxCap, unitLabel)}。`,
-            )
-            return
-        }
-        if (!reason.trim()) {
-            setErrorMessage("请填写异常或退货原因。")
-            return
-        }
-
-        try {
-            let evidenceAttachmentIds: string[] = []
-            if (evidenceFiles.length > 0) {
-                setUploading(true)
-                const uploaded = await Promise.all(
-                    evidenceFiles.map((file) => uploadEvidenceFileAsset(file)),
-                )
-                evidenceAttachmentIds = uploaded.map((item) => item.id)
-            }
-            const created = await createMutation.mutateAsync({
-                salesOrderId: order.id,
+    const form = useAppForm({
+        defaultValues: defaults,
+        onSubmit: async ({ value }) => {
+            if (busy) return
+            setErrorMessage(null)
+            const {
                 caseType,
                 resolutionMode,
                 returnRoute,
                 reason,
-                discoveredAtSecs: Math.floor(Date.now() / 1000),
-                evidenceAttachmentIds,
-                lines: [
-                    {
-                        salesOrderLineId: selectedLineId,
-                        sourceFulfillmentFactType: initialFact
-                            ? mapFactTypeToBackend(
-                                  initialFact.fulfillmentFactType,
-                              )
-                            : undefined,
-                        sourceFulfillmentLineId: initialFact?.fulfillmentLineId,
-                        sourceDeliveryId: initialFact?.deliveryId,
-                        requestedQuantity: quantity.trim(),
-                    },
-                ],
-            })
-            onCreated?.(created)
-            onOpenChange(false)
-        } catch (error) {
-            setErrorMessage(
-                getErrorMessage(error, "登记履约异常/售后失败，请稍后重试。"),
+                quantity,
+                evidenceFiles,
+            } = value
+            const fact = facts.find(
+                (batch) => batch.fulfillmentLineId === value.sourceFactId,
             )
-        } finally {
-            setUploading(false)
+            if (!fact || !isPositiveQty(availableQuantity(fact, caseType))) {
+                setErrorMessage("请选择还有可处理数量的原交付批次。")
+                return
+            }
+            const maxCap = availableQuantity(fact, caseType)
+            const unitLabel =
+                fact.unitName ??
+                order.lineItems.find(
+                    (line) => line.id === fact.salesOrderLineId,
+                )?.unitName
+
+            try {
+                parseDecimal(quantity, { maxScale: 6 })
+            } catch {
+                setErrorMessage("请填写合法的异常/退货数量（最多 6 位小数）。")
+                return
+            }
+            if (compareDecimal(quantity, "0", 6) <= 0) {
+                setErrorMessage("异常/退货数量必须大于 0。")
+                return
+            }
+            if (maxCap && compareDecimal(quantity, maxCap, 6) > 0) {
+                setErrorMessage(
+                    `申请数量不能超过当前可处理上限 ${qtyWithUnit(maxCap, unitLabel)}。`,
+                )
+                return
+            }
+            if (!reason.trim()) {
+                setErrorMessage("请填写异常或退货原因。")
+                return
+            }
+
+            try {
+                let evidenceAttachmentIds: string[] = []
+                if (evidenceFiles.length > 0) {
+                    setUploading(true)
+                    const uploaded = await Promise.all(
+                        evidenceFiles.map((file) =>
+                            uploadEvidenceFileAsset(file),
+                        ),
+                    )
+                    evidenceAttachmentIds = uploaded.map((item) => item.id)
+                }
+                const created = await createMutation.mutateAsync({
+                    salesOrderId: order.id,
+                    caseType,
+                    resolutionMode,
+                    returnRoute,
+                    reason,
+                    discoveredAtSecs: Math.floor(Date.now() / 1000),
+                    evidenceAttachmentIds,
+                    lines: [
+                        {
+                            salesOrderLineId: fact.salesOrderLineId,
+                            sourceFulfillmentFactType: mapFactTypeToBackend(
+                                fact.fulfillmentFactType,
+                            ),
+                            sourceFulfillmentLineId: fact.fulfillmentLineId,
+                            sourceDeliveryId: fact.deliveryId,
+                            requestedQuantity: quantity.trim(),
+                        },
+                    ],
+                })
+                onCreated?.(created)
+                onOpenChange(false)
+            } catch (error) {
+                setErrorMessage(
+                    getErrorMessage(
+                        error,
+                        "登记履约异常/售后失败，请稍后重试。",
+                    ),
+                )
+            } finally {
+                setUploading(false)
+            }
+        },
+    })
+    useEffect(() => {
+        if (!open) return
+        setErrorMessage(null)
+        form.reset(defaults)
+    }, [defaults, form, open])
+
+    const {
+        caseType,
+        resolutionMode,
+        returnRoute,
+        sourceFactId,
+        quantity,
+        reason,
+        evidenceFiles,
+    } = useStore(form.store, (state) => state.values)
+    const selectable = facts.filter((fact) =>
+        isPositiveQty(availableQuantity(fact, caseType)),
+    )
+    const selectedFact = selectable.find(
+        (fact) => fact.fulfillmentLineId === sourceFactId,
+    )
+    const maxCap = selectedFact && availableQuantity(selectedFact, caseType)
+    const unitLabel =
+        selectedFact?.unitName ??
+        order.lineItems.find(
+            (line) => line.id === selectedFact?.salesOrderLineId,
+        )?.unitName
+
+    const setBatch = (
+        batch: AcceptanceEligibleFact | undefined,
+        type: SalesReturnCaseType,
+    ) => {
+        form.setFieldValue("sourceFactId", batch?.fulfillmentLineId ?? "")
+        form.setFieldValue(
+            "quantity",
+            batch ? formatQty(availableQuantity(batch, type)) : "",
+        )
+        if (
+            returnRoute === "direct_to_supplier" &&
+            batch?.fulfillmentFactType !== "SUPPLIER_DIRECT"
+        ) {
+            form.setFieldValue("returnRoute", "no_physical_return")
+        }
+    }
+    const handleCaseTypeChange = (next: SalesReturnCaseType) => {
+        form.setFieldValue("caseType", next)
+        setBatch(
+            selectedFact && isPositiveQty(availableQuantity(selectedFact, next))
+                ? selectedFact
+                : undefined,
+            next,
+        )
+        if (next === "return") {
+            form.setFieldValue("resolutionMode", "return_refund")
+            form.setFieldValue("returnRoute", "company_warehouse")
+        } else if (next === "shortage" || next === "service_failed") {
+            form.setFieldValue("resolutionMode", "reship")
+            form.setFieldValue("returnRoute", "no_physical_return")
         }
     }
 
@@ -228,55 +311,12 @@ export function SalesReturnCaseCreateDialog({
                 <form
                     id="sales-return-create-form"
                     className="flex min-h-0 flex-1 flex-col"
-                    onSubmit={(event) => void handleSubmit(event)}
+                    onSubmit={(event) => {
+                        event.preventDefault()
+                        void form.handleSubmit()
+                    }}
                 >
                     <DialogBody className="space-y-4">
-                        {initialFact ? (
-                            <div className="rounded-lg border border-border/80 bg-surface-sunken/60 px-3.5 py-2.5 text-xs">
-                                <p className="font-medium text-foreground">
-                                    关联交付批次：{initialFact.itemSnapshot}
-                                </p>
-                                <p className="mt-0.5 text-muted-foreground">
-                                    {visibleFulfillmentLabel(initialFact)} ·
-                                    当前待验{" "}
-                                    <span className="num font-medium text-foreground">
-                                        {qtyWithUnit(
-                                            initialFact.eligibleQuantity,
-                                            initialFact.unitName,
-                                        )}
-                                    </span>
-                                </p>
-                            </div>
-                        ) : (
-                            <Field>
-                                <FieldLabel htmlFor="sales-return-create-line">
-                                    受影响的销售明细
-                                    <RequiredMark />
-                                </FieldLabel>
-                                <OptionCombobox
-                                    id="sales-return-create-line"
-                                    allowClear={false}
-                                    value={selectedLineId || null}
-                                    options={order.lineItems.map((line) => ({
-                                        value: line.id,
-                                        label: `${line.name}（销售 ${qtyWithUnit(line.quantity, line.unitName)}）`,
-                                    }))}
-                                    onValueChange={(value) => {
-                                        const nextId = value ?? ""
-                                        setSelectedLineId(nextId)
-                                        const found = order.lineItems.find(
-                                            (item) => item.id === nextId,
-                                        )
-                                        if (found) {
-                                            setQuantity(
-                                                formatQty(found.quantity),
-                                            )
-                                        }
-                                    }}
-                                />
-                            </Field>
-                        )}
-
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                             <Field>
                                 <FieldLabel htmlFor="sales-return-create-case-type">
@@ -287,7 +327,16 @@ export function SalesReturnCaseCreateDialog({
                                     id="sales-return-create-case-type"
                                     allowClear={false}
                                     value={caseType}
-                                    options={CASE_TYPES.map((value) => ({
+                                    options={CASE_TYPES.filter(
+                                        (value) =>
+                                            !initialFact ||
+                                            isPositiveQty(
+                                                availableQuantity(
+                                                    initialFact,
+                                                    value,
+                                                ),
+                                            ),
+                                    ).map((value) => ({
                                         value,
                                         label: SALES_RETURN_CASE_TYPE_LABEL[
                                             value
@@ -312,7 +361,11 @@ export function SalesReturnCaseCreateDialog({
                                     id="sales-return-create-resolution-mode"
                                     allowClear={false}
                                     value={resolutionMode}
-                                    options={RESOLUTION_MODES.map((value) => ({
+                                    options={RESOLUTION_MODES.filter(
+                                        (value) =>
+                                            caseType !== "return" ||
+                                            value === "return_refund",
+                                    ).map((value) => ({
                                         value,
                                         label: SALES_RETURN_RESOLUTION_MODE_LABEL[
                                             value
@@ -320,9 +373,20 @@ export function SalesReturnCaseCreateDialog({
                                     }))}
                                     onValueChange={(value) => {
                                         if (value) {
-                                            setResolutionMode(
+                                            form.setFieldValue(
+                                                "resolutionMode",
                                                 value as SalesReturnResolutionMode,
                                             )
+                                            if (
+                                                value === "reship" &&
+                                                returnRoute ===
+                                                    "direct_to_supplier"
+                                            ) {
+                                                form.setFieldValue(
+                                                    "returnRoute",
+                                                    "no_physical_return",
+                                                )
+                                            }
                                         }
                                     }}
                                 />
@@ -334,6 +398,55 @@ export function SalesReturnCaseCreateDialog({
                             </Field>
                         </div>
 
+                        <Field>
+                            <FieldLabel htmlFor="sales-return-create-batch">
+                                原交付批次
+                                <RequiredMark />
+                            </FieldLabel>
+                            {initialFact ? (
+                                <p
+                                    id="sales-return-create-batch"
+                                    className="text-body-compact"
+                                >
+                                    {initialFact.itemSnapshot} ·{" "}
+                                    {visibleFulfillmentLabel(initialFact)}
+                                </p>
+                            ) : (
+                                <OptionCombobox
+                                    id="sales-return-create-batch"
+                                    allowClear={false}
+                                    value={sourceFactId || null}
+                                    options={selectable.map((fact) => ({
+                                        value: fact.fulfillmentLineId,
+                                        label: `${fact.itemSnapshot} · ${visibleFulfillmentLabel(fact)}`,
+                                    }))}
+                                    onValueChange={(value) =>
+                                        setBatch(
+                                            selectable.find(
+                                                (fact) =>
+                                                    fact.fulfillmentLineId ===
+                                                    value,
+                                            ),
+                                            caseType,
+                                        )
+                                    }
+                                />
+                            )}
+                            {batchQuery.isError && !initialFact ? (
+                                <FieldDescription>
+                                    交付批次读取失败，请关闭后重新打开。
+                                </FieldDescription>
+                            ) : !selectedFact &&
+                              selectable.length === 0 &&
+                              (initialFact || batchQuery.isSuccess) ? (
+                                <FieldDescription>
+                                    {caseType === "return"
+                                        ? "没有已验收的交付批次。"
+                                        : "没有可登记该异常的待验批次。已验收后实际退回请选择退货。"}
+                                </FieldDescription>
+                            ) : null}
+                        </Field>
+
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                             <Field>
                                 <FieldLabel htmlFor="sales-return-create-route">
@@ -344,13 +457,30 @@ export function SalesReturnCaseCreateDialog({
                                     id="sales-return-create-route"
                                     allowClear={false}
                                     value={returnRoute}
-                                    options={RETURN_ROUTES.map((value) => ({
-                                        value,
-                                        label: SALES_RETURN_ROUTE_LABEL[value],
-                                    }))}
+                                    options={RETURN_ROUTES.filter(
+                                        (value) =>
+                                            caseType !== "return" ||
+                                            value !== "no_physical_return",
+                                    )
+                                        .filter(
+                                            (value) =>
+                                                value !==
+                                                    "direct_to_supplier" ||
+                                                (resolutionMode ===
+                                                    "return_refund" &&
+                                                    selectedFact?.fulfillmentFactType ===
+                                                        "SUPPLIER_DIRECT"),
+                                        )
+                                        .map((value) => ({
+                                            value,
+                                            label: SALES_RETURN_ROUTE_LABEL[
+                                                value
+                                            ],
+                                        }))}
                                     onValueChange={(value) => {
                                         if (value) {
-                                            setReturnRoute(
+                                            form.setFieldValue(
+                                                "returnRoute",
                                                 value as SalesReturnRoute,
                                             )
                                         }
@@ -370,7 +500,10 @@ export function SalesReturnCaseCreateDialog({
                                     value={quantity}
                                     disabled={busy}
                                     onChange={(event) =>
-                                        setQuantity(event.target.value)
+                                        form.setFieldValue(
+                                            "quantity",
+                                            event.target.value,
+                                        )
                                     }
                                 />
                                 {maxCap ? (
@@ -393,7 +526,9 @@ export function SalesReturnCaseCreateDialog({
                             rows={3}
                             disabled={busy}
                             value={reason}
-                            onChange={setReason}
+                            onChange={(value) =>
+                                form.setFieldValue("reason", value)
+                            }
                             placeholder="说明客户反馈的短少数量、破损或拒收详情"
                         />
 
@@ -412,13 +547,19 @@ export function SalesReturnCaseCreateDialog({
                                 selectedFiles={evidenceFiles}
                                 maxFileSize={MAX_EVIDENCE_BYTES}
                                 onFilesSelected={(files) =>
-                                    setEvidenceFiles((prev) =>
-                                        [...prev, ...files].slice(0, 5),
+                                    form.setFieldValue(
+                                        "evidenceFiles",
+                                        (prev) =>
+                                            [...prev, ...files].slice(0, 5),
                                     )
                                 }
                                 onFileRemove={(file) =>
-                                    setEvidenceFiles((prev) =>
-                                        prev.filter((item) => item !== file),
+                                    form.setFieldValue(
+                                        "evidenceFiles",
+                                        (prev) =>
+                                            prev.filter(
+                                                (item) => item !== file,
+                                            ),
                                     )
                                 }
                             />
@@ -450,7 +591,7 @@ export function SalesReturnCaseCreateDialog({
                             type="submit"
                             size="sm"
                             loading={busy}
-                            disabled={busy}
+                            disabled={busy || !selectedFact}
                         >
                             {busy ? "提交中…" : "提交处理单"}
                         </LoadingButton>

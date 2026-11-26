@@ -72,6 +72,12 @@ export const HANDLER_REGISTRY: Readonly<Record<string, HandlerRegistration>> = {
         destinationWorkspaceId: "W08",
         baseHref: "/procurement/orders",
     },
+    purchase_direct_return: {
+        workItemTypeLabel: "客户直退确认",
+        family: "procurement",
+        destinationWorkspaceId: "W08",
+        baseHref: "/workspace",
+    },
     purchase_return_refund: {
         workItemTypeLabel: "退货款处理",
         family: "finance",
@@ -427,6 +433,7 @@ export function buildHandlerHref(item: HandlerNavigationInput): string | null {
     }
 
     if (
+        item.handlerKey === "purchase_direct_return" ||
         item.handlerKey === "purchase_return_refund" ||
         item.handlerKey === "purchase_return_invoice"
     )

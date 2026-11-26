@@ -29,6 +29,7 @@ export type AcceptanceEligibleFact = {
     exceptionReleasedQuantity: string
     /** 服务端守恒：本次最多可验收 */
     eligibleQuantity: string
+    returnableQuantity?: string
     /** 是否为售后补发/重做批次 */
     isReship: boolean
     /** 若为补发批次，指向来源异常/退货处理单 */

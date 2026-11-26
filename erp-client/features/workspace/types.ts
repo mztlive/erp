@@ -91,6 +91,7 @@ export type WorkspaceWorkItem = Readonly<{
     routeContext?: {
         documentType?: string
         confirmationScope?: string
+        salesReturnCaseId?: string
     }
     enteredAtLabel: string
     dueAtLabel: string

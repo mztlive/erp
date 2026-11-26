@@ -65,6 +65,9 @@ pub struct PurchaseOrderCenterView {
     pub source_sales_order: Option<PurchaseSourceSalesOrderView>,
     /// 来源销售变更对本采购的影响；采购引用当前销售版本且无待处理记录时为空。
     pub source_update: Option<PurchaseSourceUpdateView>,
+    /// 关联本采购、尚待采购确认供应商收货的售后处理单号。
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pending_direct_return_numbers: Vec<String>,
     /// 选源时冻结的价格依据与配送判定；费用采购单为空。
     pub delivery: Option<PurchaseDeliverySummaryView>,
     /// 当前内容表头汇总。

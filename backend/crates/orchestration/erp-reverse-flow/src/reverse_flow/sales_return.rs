@@ -10,10 +10,10 @@ use erp_core::money::Quantity;
 use erp_fulfillment::entity::fulfillment::{AcceptanceFulfillmentAllocation, FulfillmentFactType};
 use erp_fulfillment::repository::FulfillmentExt;
 use erp_identity::AccessTarget;
-use erp_permissions::returns;
-use erp_read_models::fulfillment_center::repository::load_exception_released_by_fact;
+use erp_permissions::{returns, sales_order};
+use erp_read_models::fulfillment_center::repository::load_sales_return_quantity_by_fact;
 use erp_returns::dto::{CreateSalesReturnCaseRequest, SalesReturnCaseView};
-use erp_returns::entity::returns::{ResolutionMode, SalesReturnCase, SalesReturnLine};
+use erp_returns::entity::returns::{CaseType, ResolutionMode, ReturnRoute, SalesReturnCase, SalesReturnLine};
 use erp_returns::service::ReturnsService;
 use erp_returns::service::sales_return::{
     build_sales_return_case_and_lines, persist_sales_return_case_with_lines,
@@ -192,7 +192,15 @@ async fn persist_created_sales_return_case(
                     )
                     .await?;
 
-                validate_sales_return_case_sources(&db, &case, &lines, executor).await?;
+                rbac.identity
+                    .require(
+                        &actor,
+                        &sales_order::DETAIL,
+                        AccessTarget::record(case.sales_order_id.as_ref())?,
+                        executor,
+                    )
+                    .await?;
+                validate_sales_return_case_sources(&db, &case, &lines, &actor, executor).await?;
 
                 let mut creation = MongoCreation {
                     db: &db,
@@ -203,6 +211,7 @@ async fn persist_created_sales_return_case(
                     audit: &audit,
                 };
                 persist_creation(&mut creation, executor).await?;
+                super::sales_return_direct::assign(&db, &case, &lines, executor).await?;
 
                 sync_sales_order_acceptance_after_return_change(
                     &db,
@@ -234,13 +243,17 @@ async fn validate_sales_return_case_sources(
     db: &Database,
     case: &SalesReturnCase,
     lines: &[SalesReturnLine],
+    actor: &AuditActor,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let order = db
+    let mut order = db
         .sales_orders()
         .find_by_id(case.sales_order_id.as_ref(), executor)
         .await?
         .ok_or_else(|| Error::NotFound("原销售单不存在".to_string()))?;
+    // 与验收过账、冲正和同批次售后建单竞争同一销售单写入。
+    order.advance_procurement_guard(actor.id())?;
+    db.sales_orders().update(&mut order, executor).await?;
     let revision_id =
         order.stable.current_revision_id.clone().ok_or_else(|| {
             Error::ValidationError("原销售单没有生效版本，无法登记履约异常或退货".to_string())
@@ -256,21 +269,35 @@ async fn validate_sales_return_case_sources(
         }
     }
 
-    let existing_released = load_exception_released_by_fact(db, &case.sales_order_id, executor).await?;
+    let after_acceptance = case.case_type == CaseType::Return;
+    if after_acceptance
+        && (case.resolution_mode != ResolutionMode::ReturnRefund
+            || case.return_route == ReturnRoute::NoPhysicalReturn)
+    {
+        return Err(Error::ValidationError("已验收商品退货须选择退货 / 减量和实物退回路线".into()));
+    }
+    let already_requested =
+        load_sales_return_quantity_by_fact(db, &case.sales_order_id, after_acceptance, executor).await?;
     let zero = Quantity::from_str("0").expect("字面量 0 必然合法");
     let mut batch_requested_by_fact: HashMap<String, Quantity> = HashMap::new();
 
     for line in lines {
-        let Some(fact_id) =
-            line.source_fulfillment_line_id.as_deref().map(str::trim).filter(|id| !id.is_empty())
-        else {
-            continue;
-        };
+        let fact_id = line
+            .source_fulfillment_line_id
+            .as_deref()
+            .ok_or_else(|| Error::ValidationError("请选择实际发生拒收、短少或退货的原交付批次".into()))?;
         let fact_type = parse_fact_type(line.source_fulfillment_fact_type.as_deref())?;
+        match (case.case_type, fact_type) {
+            (CaseType::Return | CaseType::Reject, FulfillmentFactType::Delivery)
+            | (CaseType::ServiceFailed, FulfillmentFactType::ServiceFulfillment)
+            | (CaseType::Shortage, _) => {},
+            _ => return Err(Error::ValidationError("处理类型与原交付批次不匹配".into())),
+        }
         let net_successful = load_source_fact_quantity(
             db,
             fact_type,
             fact_id,
+            line.source_delivery_id.as_deref(),
             &case.sales_order_id,
             &line.sales_order_line_id,
             executor,
@@ -282,24 +309,42 @@ async fn validate_sales_return_case_sources(
             .allocations_by_fulfillment_fact(fact_type, &[fact_id.to_string()], executor)
             .await?;
         let net_accepted = AcceptanceFulfillmentAllocation::net_quantity_for_fact(&allocations, fact_id)?;
-        let already_released = existing_released.get(fact_id).copied().unwrap_or(zero);
+        let already_released = already_requested.get(fact_id).copied().unwrap_or(zero);
         let in_request = batch_requested_by_fact.get(fact_id).copied().unwrap_or(zero);
         let proposed_total =
             already_released.to_decimal() + in_request.to_decimal() + line.requested_quantity.to_decimal();
 
-        let cap = match case.resolution_mode {
-            ResolutionMode::Reship => net_successful.to_decimal() - net_accepted.to_decimal(),
-            ResolutionMode::ReturnRefund => net_successful.to_decimal(),
-        };
-        if proposed_total > cap {
-            return Err(Error::ValidationError(
-                "异常/退货申请数量超过该履约批次的剩余可处理数量".to_string(),
-            ));
-        }
+        validate_case_quantity(
+            case.case_type,
+            net_successful,
+            net_accepted,
+            Quantity::try_from(proposed_total)?,
+        )?;
         batch_requested_by_fact.insert(
             fact_id.to_string(),
             Quantity::try_from(in_request.to_decimal() + line.requested_quantity.to_decimal())?,
         );
+    }
+    Ok(())
+}
+
+fn validate_case_quantity(
+    kind: CaseType,
+    shipped: Quantity,
+    accepted: Quantity,
+    requested_total: Quantity,
+) -> Result<()> {
+    let accepted = accepted.to_decimal();
+    let (cap, error) = if kind == CaseType::Return {
+        (accepted, "退货数量超过该批次已验收且尚未退货的数量")
+    } else {
+        (
+            shipped.to_decimal() - accepted,
+            "申请数量超过该批次尚未验收且尚未登记异常的数量。已验收后实际退回请登记退货",
+        )
+    };
+    if requested_total.to_decimal() > cap {
+        return Err(Error::ValidationError(error.into()));
     }
     Ok(())
 }
@@ -317,6 +362,7 @@ async fn load_source_fact_quantity(
     db: &Database,
     fact_type: FulfillmentFactType,
     fact_id: &str,
+    source_delivery_id: Option<&str>,
     sales_order_id: &SalesOrderId,
     sales_order_line_id: &erp_core::ids::SalesOrderLineId,
     executor: &mut dyn Executor,
@@ -333,11 +379,17 @@ async fn load_source_fact_quantity(
                 .find_by_id(line.delivery_id.as_ref(), executor)
                 .await?
                 .ok_or_else(|| Error::ValidationError("来源发货单不存在".to_string()))?;
+            if source_delivery_id != Some(delivery.base.id.as_str()) {
+                return Err(Error::ValidationError("来源发货单与发货批次不匹配".into()));
+            }
             delivery
                 .acceptance_quantity(&line, sales_order_id, sales_order_line_id)
                 .map_err(|error| Error::ValidationError(error.to_string()))
         },
         FulfillmentFactType::ElectronicDelivery => {
+            if source_delivery_id.is_some() {
+                return Err(Error::ValidationError("电子交付不能关联实物发货单".into()));
+            }
             let record = db
                 .electronic_deliveries()
                 .find_by_id(fact_id, executor)
@@ -348,6 +400,9 @@ async fn load_source_fact_quantity(
                 .map_err(|error| Error::ValidationError(error.to_string()))
         },
         FulfillmentFactType::ServiceFulfillment => {
+            if source_delivery_id.is_some() {
+                return Err(Error::ValidationError("服务履约不能关联实物发货单".into()));
+            }
             let record = db
                 .service_fulfillments()
                 .find_by_id(fact_id, executor)
@@ -531,5 +586,44 @@ mod creation_sequence_tests {
             assert!(matches!(error, Error::ConflictError(message) if message == *fail));
             assert_eq!(steps.events, all[..=at]);
         }
+    }
+}
+
+#[cfg(test)]
+mod quantity_tests {
+    use std::str::FromStr;
+
+    use erp_core::money::Quantity;
+    use erp_returns::entity::returns::CaseType;
+
+    use super::{Error, validate_case_quantity};
+
+    fn quantity(value: &str) -> Quantity {
+        Quantity::from_str(value).unwrap()
+    }
+
+    #[test]
+    fn accepted_batch_rejects_refusal_but_allows_post_acceptance_return() {
+        let one = quantity("1");
+        assert!(matches!(
+            validate_case_quantity(CaseType::Reject, one, one, one),
+            Err(Error::ValidationError(_))
+        ));
+        assert!(validate_case_quantity(CaseType::Return, one, one, one).is_ok());
+        assert!(matches!(
+            validate_case_quantity(CaseType::Return, one, quantity("0"), one),
+            Err(Error::ValidationError(_))
+        ));
+    }
+
+    #[test]
+    fn refuses_only_the_remaining_unaccepted_quantity() {
+        let shipped = quantity("4");
+        let accepted = quantity("2");
+        assert!(validate_case_quantity(CaseType::Reject, shipped, accepted, quantity("2")).is_ok());
+        assert!(matches!(
+            validate_case_quantity(CaseType::Reject, shipped, accepted, quantity("3")),
+            Err(Error::ValidationError(_))
+        ));
     }
 }

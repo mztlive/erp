@@ -12,7 +12,6 @@ use erp_permissions::sales_order as sales_order_permissions;
 use erp_read_models::fulfillment_center::FulfillmentReadService;
 use erp_read_models::fulfillment_center::dto::CommitCustomerAcceptanceView;
 use erp_read_models::sales_center::access::SalesAccess;
-use erp_sales::repository::SalesOrderExt;
 use id_generator::next_id;
 use mongodb::Database;
 use persistence_core::{Executor, Transactional};
@@ -187,15 +186,14 @@ impl PreparedAcceptanceCommit {
 
         let existing =
             FulfillmentService::load_customer_acceptance_commit_draft(&self.db, &self.req, executor).await?;
-        let order = self
-            .db
-            .sales_orders()
-            .find_by_id(self.req.sales_order_id.as_ref(), executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("销售单不存在".to_string()))?;
-        if order.base.version != self.req.expected_sales_order_version {
-            return Err(Error::ConflictError("销售单已变化，请刷新后重新核对履约记录".to_string()));
-        }
+        super::lock_sales_fulfillment(
+            &self.db,
+            &self.req.sales_order_id,
+            Some(self.req.expected_sales_order_version),
+            self.actor.id(),
+            executor,
+        )
+        .await?;
 
         self.persist(existing, executor).await
     }
