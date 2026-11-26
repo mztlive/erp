@@ -14,6 +14,7 @@ import {
 export type ApprovalContextRailTab =
     | "trail"
     | "materials"
+    | "payment-records"
     | "source-sales"
     | "timeline"
 
@@ -31,6 +32,12 @@ export type WorkspaceApprovalContextRailProps = Readonly<{
     materialsLabel?: string
     /** 可选：覆写「附件对照」页签正文内容。 */
     materialsContent?: ReactNode
+    /** 「付款与占用」页签正文（传入后自动挂载该页签）。 */
+    paymentRecordsContent?: ReactNode
+    paymentRecordsLabel?: string
+    /** 「付款与占用」页签计数角标。 */
+    paymentRecordsCount?: number
+    paymentRecordsTone?: "muted" | "warning" | "destructive"
     /** 「采销对照」/来源单据对照页签正文（传入后自动挂载该页签）。 */
     sourceComparisonContent?: ReactNode
     sourceComparisonLabel?: string
@@ -51,7 +58,7 @@ export type WorkspaceApprovalContextRailProps = Readonly<{
 
 /**
  * 2 栏决策审批工作台右侧上下文轨（飞书细线单层页签）：
- * - 单层底线页签：「审批记录」|「附件对照 (N)」|「采销对照」|「单据全动态」；
+ * - 单层底线页签：「审批记录」|「附件对照 (N)」|「付款与占用」|「采销对照」|「单据全动态」；
  * - 「审批记录」与「单据全动态」通过插槽内容注入，不耦合具体业务域查询；
  * - 「附件对照」侧边对接 `UnifiedMaterialViewer (mode="docked")`，切换时自动扩宽并支持拖拽拉宽对照。
  */
@@ -65,6 +72,10 @@ export function WorkspaceApprovalContextRail({
     materialsEmptyMessage = "本次提交未附带合同、凭证或其他附件。",
     materialsLabel = "附件对照",
     materialsContent,
+    paymentRecordsContent,
+    paymentRecordsLabel = "付款与占用",
+    paymentRecordsCount = 0,
+    paymentRecordsTone = "muted",
     sourceComparisonContent,
     sourceComparisonLabel = "采销对照",
     sourceComparisonAttentionCount = 0,
@@ -86,6 +97,7 @@ export function WorkspaceApprovalContextRail({
             : "workspace-approval-rail")
     const [internalTab, setInternalTab] =
         useState<ApprovalContextRailTab>("trail")
+    const hasPaymentRecordsTab = Boolean(paymentRecordsContent)
     const hasSourceSalesTab = Boolean(sourceComparisonContent)
     const hasTimelineTab = Boolean(timelineContent)
     const rawTab = activeTab ?? internalTab
@@ -94,7 +106,9 @@ export function WorkspaceApprovalContextRail({
             ? "trail"
             : rawTab === "source-sales" && !hasSourceSalesTab
               ? "trail"
-              : rawTab
+              : rawTab === "payment-records" && !hasPaymentRecordsTab
+                ? "trail"
+                : rawTab
 
     const setTab = (next: ApprovalContextRailTab) => {
         if (activeTab === undefined) setInternalTab(next)
@@ -115,6 +129,7 @@ export function WorkspaceApprovalContextRail({
                     if (
                         next === "trail" ||
                         next === "materials" ||
+                        next === "payment-records" ||
                         next === "source-sales" ||
                         next === "timeline"
                     ) {
@@ -148,6 +163,30 @@ export function WorkspaceApprovalContextRail({
                                 </span>
                             ) : null}
                         </TabsTrigger>
+                        {hasPaymentRecordsTab ? (
+                            <TabsTrigger
+                                id={`${resolvedPrefix}-tab-payment-records`}
+                                value="payment-records"
+                                className="shrink-0 gap-1 text-xs"
+                            >
+                                <span>{paymentRecordsLabel}</span>
+                                {paymentRecordsCount > 0 ? (
+                                    <span
+                                        className={cn(
+                                            "num text-tiny",
+                                            paymentRecordsTone === "destructive"
+                                                ? "font-medium text-destructive-soft-foreground"
+                                                : paymentRecordsTone ===
+                                                    "warning"
+                                                  ? "font-medium text-warning-soft-foreground"
+                                                  : "text-muted-foreground",
+                                        )}
+                                    >
+                                        ({paymentRecordsCount})
+                                    </span>
+                                ) : null}
+                            </TabsTrigger>
+                        ) : null}
                         {hasSourceSalesTab ? (
                             <TabsTrigger
                                 id={`${resolvedPrefix}-tab-source-sales`}
@@ -213,6 +252,15 @@ export function WorkspaceApprovalContextRail({
                         />
                     )}
                 </TabsContent>
+
+                {hasPaymentRecordsTab ? (
+                    <TabsContent
+                        value="payment-records"
+                        className="mt-0 min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain py-3.5"
+                    >
+                        {paymentRecordsContent}
+                    </TabsContent>
+                ) : null}
 
                 {hasSourceSalesTab ? (
                     <TabsContent

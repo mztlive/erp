@@ -79,7 +79,11 @@ import {
 } from "../hooks/queries"
 import { fetchMaterialPreview, revealPaymentRecipient } from "../api"
 import { requestStatusLabel, requestStatusTone } from "../lib/display"
-import { fulfillmentLabel, paymentReviewBasis } from "../lib/review"
+import {
+    fulfillmentLabel,
+    paymentReviewBasis,
+    summarizePaymentReviewHistory,
+} from "../lib/review"
 import type {
     PaymentRejectionNoticeInfo,
     PaymentRequest,
@@ -113,6 +117,7 @@ export function RequestDetail({
     onTaskCompleted,
     renderChrome,
     onSelectFile,
+    onOpenPaymentRecords,
     activeFileId,
     hideEmbeddedMaterials = false,
     hasExternalPrimaryAction = false,
@@ -130,6 +135,7 @@ export function RequestDetail({
     onTaskCompleted?: () => void
     renderChrome?: RequestDetailChrome
     onSelectFile?: (fileId: string) => void
+    onOpenPaymentRecords?: () => void
     activeFileId?: string
     hideEmbeddedMaterials?: boolean
     hasExternalPrimaryAction?: boolean
@@ -214,6 +220,8 @@ export function RequestDetail({
                 request={request}
                 idPrefix={reviewId}
                 onSelectFile={onSelectFile}
+                onOpenPaymentRecords={onOpenPaymentRecords}
+                hideEmbeddedMaterials={hideEmbeddedMaterials}
                 onTaskCompleted={onTaskCompleted}
                 canAbandon={reworkCanAbandon}
                 rejection={reworkRejection}
@@ -422,6 +430,7 @@ export function RequestDetail({
             review={review}
             workItemId={scopedWorkItemId}
             onSelectFile={onSelectFile}
+            onOpenPaymentRecords={onOpenPaymentRecords}
             activeFileId={activeFileId}
             hideEmbeddedMaterials={hideEmbeddedMaterials}
         />
@@ -1012,6 +1021,7 @@ export function PaymentRequestTaskReview({
     resubmission,
     workItemId,
     onSelectFile,
+    onOpenPaymentRecords,
     activeFileId,
     hideEmbeddedMaterials = false,
 }: {
@@ -1026,6 +1036,7 @@ export function PaymentRequestTaskReview({
     submissionVersion?: number
     workItemId?: string
     onSelectFile?: (fileId: string) => void
+    onOpenPaymentRecords?: () => void
     activeFileId?: string
     hideEmbeddedMaterials?: boolean
 }) {
@@ -1114,6 +1125,34 @@ export function PaymentRequestTaskReview({
         filtered.length > reviewPageSize || pageSize !== reviewPageSize
     const sourceId = `${idPrefix}-sources`
     const hasSevereRisk = risks.some((risk) => risk.severe)
+    const historySummary = summarizePaymentReviewHistory(request)
+    const riskActions = [
+        ...(riskRows.length > 0
+            ? [
+                  {
+                      id: "risk-all",
+                      buttonId: `${idPrefix}-risk-all`,
+                      label: "仅看风险项",
+                      count: riskRows.length,
+                      onClick: () => focusTarget("sources"),
+                  },
+              ]
+            : []),
+        ...(basis.exceeds && submissionVersion == null && onOpenPaymentRecords
+            ? [
+                  {
+                      id: "payment-records",
+                      buttonId: `${idPrefix}-risk-payment-records`,
+                      label: "查看付款与占用",
+                      count:
+                          historySummary.totalCount > 0
+                              ? historySummary.totalCount
+                              : undefined,
+                      onClick: onOpenPaymentRecords,
+                  },
+              ]
+            : []),
+    ]
 
     const focusTarget = (target: string, kind?: string) => {
         const matchedRisk =
@@ -1185,19 +1224,7 @@ export function PaymentRequestTaskReview({
                         label: risk.label,
                         onClick: () => focusTarget(risk.target, risk.id),
                     }))}
-                    actions={
-                        riskRows.length > 0
-                            ? [
-                                  {
-                                      id: "risk-all",
-                                      buttonId: `${idPrefix}-risk-all`,
-                                      label: "仅看风险项",
-                                      count: riskRows.length,
-                                      onClick: () => focusTarget("sources"),
-                                  },
-                              ]
-                            : undefined
-                    }
+                    actions={riskActions.length > 0 ? riskActions : undefined}
                 />
             )}
 
@@ -1259,14 +1286,35 @@ export function PaymentRequestTaskReview({
                     }
                     footnote={
                         <>
-                            {basis.current ? "当前" : "提交时"} · 采购总额{" "}
-                            <MoneyValue value={basis.total} display="exact" /> ·
-                            已结算{" "}
-                            <RateValue
-                                value={paidRate}
-                                precision={1}
-                                className="text-muted-foreground"
-                            />
+                            <span>
+                                {basis.current ? "当前" : "提交时"} · 采购总额{" "}
+                                <MoneyValue
+                                    value={basis.total}
+                                    display="exact"
+                                />{" "}
+                                · 已结算{" "}
+                                <RateValue
+                                    value={paidRate}
+                                    precision={1}
+                                    className="text-muted-foreground"
+                                />
+                            </span>
+                            {hideEmbeddedMaterials &&
+                            submissionVersion == null &&
+                            onOpenPaymentRecords &&
+                            (basis.exceeds || historySummary.totalCount > 0) ? (
+                                <button
+                                    id={`${idPrefix}-available-open-records`}
+                                    type="button"
+                                    className="cursor-pointer font-medium text-primary underline-offset-2 hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-ring"
+                                    onClick={onOpenPaymentRecords}
+                                >
+                                    付款与占用
+                                    {historySummary.totalCount > 0
+                                        ? ` (${historySummary.totalCount})`
+                                        : ""}
+                                </button>
+                            ) : null}
                         </>
                     }
                 />
@@ -1879,7 +1927,7 @@ export function PaymentRequestTaskReview({
                 submissionVersion={submissionVersion}
                 onSelectFile={onSelectFile}
             />
-            {submissionVersion == null && (
+            {submissionVersion == null && !hideEmbeddedMaterials && (
                 <section className="border-t border-border/60 pt-3">
                     <Button
                         id={`${idPrefix}-payment-history-toggle`}
@@ -1897,6 +1945,11 @@ export function PaymentRequestTaskReview({
                             className={cn(paymentHistoryOpen && "rotate-90")}
                         />
                         付款核销与其他申请占用
+                        {historySummary.totalCount > 0 && (
+                            <span className="num text-muted-foreground">
+                                （{historySummary.totalCount} 条）
+                            </span>
+                        )}
                     </Button>
                     <div
                         id={`${idPrefix}-payment-history`}

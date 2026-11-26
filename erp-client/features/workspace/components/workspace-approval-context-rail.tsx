@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, type ComponentProps } from "react"
+import { useMemo, type ComponentProps, type ReactNode } from "react"
 
 import {
     WorkspaceApprovalContextRail as SharedWorkspaceApprovalContextRail,
@@ -27,6 +27,11 @@ export type WorkspaceApprovalContextRailProps = Readonly<{
     /** 右栏「附件对照」可预览的认证附件列表。 */
     materialFiles?: readonly MaterialFileItem[]
     materialsLoading?: boolean
+    /** 右栏「付款与占用」页签正文与角标（付款申请审批 / 重办使用）。 */
+    paymentRecordsContent?: ReactNode
+    paymentRecordsLabel?: string
+    paymentRecordsCount?: number
+    paymentRecordsTone?: "muted" | "warning" | "destructive"
     /** 本次采购提交及锁定的销售依据。 */
     sourceComparison?: Omit<
         ComponentProps<typeof WorkspacePurchaseSourceComparison>,
@@ -54,6 +59,10 @@ export function WorkspaceApprovalContextRail({
     currentDocument,
     materialFiles = [],
     materialsLoading = false,
+    paymentRecordsContent,
+    paymentRecordsLabel,
+    paymentRecordsCount,
+    paymentRecordsTone,
     sourceComparison,
     highlightedExecutionId,
     activeTab,
@@ -97,6 +106,10 @@ export function WorkspaceApprovalContextRail({
             idPrefix={resolvedPrefix}
             materialFiles={materialFiles}
             materialsLoading={materialsLoading}
+            paymentRecordsContent={paymentRecordsContent}
+            paymentRecordsLabel={paymentRecordsLabel}
+            paymentRecordsCount={paymentRecordsCount}
+            paymentRecordsTone={paymentRecordsTone}
             activeTab={activeTab}
             onActiveTabChange={onActiveTabChange}
             activeFileId={activeFileId}

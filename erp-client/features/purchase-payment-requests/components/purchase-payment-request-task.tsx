@@ -21,6 +21,7 @@ type PaymentRequestTaskProps = {
     onDecisionApplied?: (view: ApprovalCommandView) => void
     onTaskCompleted?: () => void
     onSelectFile?: (fileId: string) => void
+    onOpenPaymentRecords?: () => void
     activeFileId?: string
     hideEmbeddedMaterials?: boolean
     hasExternalPrimaryAction?: boolean
@@ -52,6 +53,7 @@ function CurrentPaymentTask({
     onDecisionApplied,
     onTaskCompleted,
     onSelectFile,
+    onOpenPaymentRecords,
     activeFileId,
     hideEmbeddedMaterials,
     hasExternalPrimaryAction,
@@ -116,6 +118,7 @@ function CurrentPaymentTask({
             request={query.data}
             task={item}
             onSelectFile={onSelectFile}
+            onOpenPaymentRecords={onOpenPaymentRecords}
             activeFileId={activeFileId}
             hideEmbeddedMaterials={hideEmbeddedMaterials}
             hasExternalPrimaryAction={hasExternalPrimaryAction}

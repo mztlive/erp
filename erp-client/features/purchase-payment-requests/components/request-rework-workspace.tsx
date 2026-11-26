@@ -89,7 +89,11 @@ import {
 } from "../hooks/queries"
 import { requestStatusLabel, requestStatusTone } from "../lib/display"
 import { positive, totalOf } from "../lib/draft"
-import { fulfillmentLabel, paymentReviewBasis } from "../lib/review"
+import {
+    fulfillmentLabel,
+    paymentReviewBasis,
+    summarizePaymentReviewHistory,
+} from "../lib/review"
 import type {
     DepositAccountOption,
     PaymentCandidate,
@@ -124,6 +128,8 @@ type ReworkWorkspaceProps = {
     request: PaymentRequest
     idPrefix: string
     onSelectFile?: (fileId: string) => void
+    onOpenPaymentRecords?: () => void
+    hideEmbeddedMaterials?: boolean
     onTaskCompleted?: () => void
     canAbandon?: boolean
     rejection?: PaymentRejectionNoticeInfo
@@ -226,6 +232,8 @@ function RequestReworkWorkspaceInner({
     request,
     idPrefix,
     onSelectFile,
+    onOpenPaymentRecords,
+    hideEmbeddedMaterials = false,
     onTaskCompleted,
     canAbandon = false,
     rejection,
@@ -595,13 +603,10 @@ function RequestReworkWorkspaceInner({
         return items
     }, [resolvedLines])
 
-    const historyRecordCount = useMemo(() => {
-        let count = 0
-        for (const review of request.review_lines ?? []) {
-            count += review.settlements.length + review.other_requests.length
-        }
-        return count
-    }, [request.review_lines])
+    const historyRecordCount = useMemo(
+        () => summarizePaymentReviewHistory(request).totalCount,
+        [request],
+    )
 
     // 表单校验与三态势分诊
     const accountError = useMemo(() => {
@@ -2365,42 +2370,63 @@ function RequestReworkWorkspaceInner({
                         </TableFooter>
                     </Table>
 
-                    <div>
-                        <Button
-                            id={`${idPrefix}-payment-history-toggle`}
-                            type="button"
-                            variant="ghost"
-                            size="xs"
-                            className={detailWorkspaceStyles.quietButton}
-                            aria-expanded={paymentHistoryOpen}
-                            aria-controls={`${idPrefix}-payment-history`}
-                            onClick={() =>
-                                setHistoryToggled(!paymentHistoryOpen)
-                            }
-                        >
-                            <ChevronRightIcon
-                                aria-hidden="true"
-                                className={cn(
-                                    "transition-transform",
-                                    paymentHistoryOpen && "rotate-90",
+                    {!hideEmbeddedMaterials ? (
+                        <div>
+                            <Button
+                                id={`${idPrefix}-payment-history-toggle`}
+                                type="button"
+                                variant="ghost"
+                                size="xs"
+                                className={detailWorkspaceStyles.quietButton}
+                                aria-expanded={paymentHistoryOpen}
+                                aria-controls={`${idPrefix}-payment-history`}
+                                onClick={() =>
+                                    setHistoryToggled(!paymentHistoryOpen)
+                                }
+                            >
+                                <ChevronRightIcon
+                                    aria-hidden="true"
+                                    className={cn(
+                                        "transition-transform",
+                                        paymentHistoryOpen && "rotate-90",
+                                    )}
+                                />
+                                付款核销与其他申请占用
+                                {historyRecordCount > 0 && (
+                                    <span className="num text-muted-foreground">
+                                        （{historyRecordCount} 条）
+                                    </span>
                                 )}
-                            />
-                            付款核销与其他申请占用
-                            {historyRecordCount > 0 && (
-                                <span className="num text-muted-foreground">
-                                    （{historyRecordCount} 条）
-                                </span>
-                            )}
-                        </Button>
-                        <div
-                            id={`${idPrefix}-payment-history`}
-                            hidden={!paymentHistoryOpen}
-                        >
-                            {paymentHistoryOpen && (
-                                <RequestReviewHistory request={request} />
-                            )}
+                            </Button>
+                            <div
+                                id={`${idPrefix}-payment-history`}
+                                hidden={!paymentHistoryOpen}
+                            >
+                                {paymentHistoryOpen && (
+                                    <RequestReviewHistory request={request} />
+                                )}
+                            </div>
                         </div>
-                    </div>
+                    ) : (hasBalanceBlock || historyRecordCount > 0) &&
+                      onOpenPaymentRecords ? (
+                        <div>
+                            <Button
+                                id={`${idPrefix}-open-payment-records`}
+                                type="button"
+                                variant="ghost"
+                                size="xs"
+                                className={detailWorkspaceStyles.quietButton}
+                                onClick={onOpenPaymentRecords}
+                            >
+                                查看右侧「付款与占用」
+                                {historyRecordCount > 0 && (
+                                    <span className="num text-muted-foreground">
+                                        （{historyRecordCount} 条）
+                                    </span>
+                                )}
+                            </Button>
+                        </div>
+                    ) : null}
                 </WorkspaceFactGroup>
 
                 {/* 5. 分区三：申请说明与附件（默认只读紧缩，按需点「修改」再展开大输入框与上传器） */}

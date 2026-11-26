@@ -94,3 +94,43 @@ export const fulfillmentLabel: Record<string, string> = {
     NOT_STARTED: "尚未履约",
     COMPLETE: "已完成履约",
 }
+
+const occupyingRequestStatuses = new Set([
+    "in_approval",
+    "approved",
+    "partially_paid",
+])
+
+export type PaymentReviewHistorySummary = Readonly<{
+    settlementCount: number
+    otherRequestCount: number
+    activeOtherRequestCount: number
+    creditUseCount: number
+    totalCount: number
+}>
+
+/** 统计关联采购单的历史核销、其他申请占用与留抵抵扣条数。 */
+export function summarizePaymentReviewHistory(
+    request?: PaymentRequest | null,
+): PaymentReviewHistorySummary {
+    let settlementCount = 0
+    let otherRequestCount = 0
+    let activeOtherRequestCount = 0
+    for (const review of request?.review_lines ?? []) {
+        settlementCount += review.settlements.length
+        otherRequestCount += review.other_requests.length
+        for (const other of review.other_requests) {
+            if (occupyingRequestStatuses.has(other.status)) {
+                activeOtherRequestCount += 1
+            }
+        }
+    }
+    const creditUseCount = request?.credit_uses.length ?? 0
+    return {
+        settlementCount,
+        otherRequestCount,
+        activeOtherRequestCount,
+        creditUseCount,
+        totalCount: settlementCount + otherRequestCount + creditUseCount,
+    }
+}

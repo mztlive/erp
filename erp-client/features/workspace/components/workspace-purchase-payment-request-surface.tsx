@@ -34,12 +34,17 @@ import {
 } from "@/features/document-timeline/types"
 import { fetchMaterialPreview } from "@/features/purchase-payment-requests/api"
 import { PurchasePaymentRequestTask } from "@/features/purchase-payment-requests/components/purchase-payment-request-task"
+import { RequestReviewHistory } from "@/features/purchase-payment-requests/components/request-review-history"
 import {
     usePaymentMaterialsQuery,
     usePaymentRequestQuery,
     usePaymentSubmissionQuery,
     useRequestDownloadMutation,
 } from "@/features/purchase-payment-requests/hooks/queries"
+import {
+    paymentReviewBasis,
+    summarizePaymentReviewHistory,
+} from "@/features/purchase-payment-requests/lib/review"
 import type { PaymentRequest } from "@/features/purchase-payment-requests/types"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { compareDecimal, formatCurrencyFixed } from "@/lib/fixed-decimal"
@@ -322,6 +327,33 @@ function PaymentRequestSurface({
         setRailTab("materials")
         setRailCollapsed(false)
     }
+    const showPaymentRecordsTab = Boolean(
+        showDecisionRail && !isApprovalInstance && submissionVersion == null,
+    )
+    const paymentHistorySummary = useMemo(
+        () => summarizePaymentReviewHistory(resolvedRequest),
+        [resolvedRequest],
+    )
+    const paymentBalanceExceeded = useMemo(
+        () =>
+            resolvedRequest
+                ? paymentReviewBasis(resolvedRequest).exceeds
+                : false,
+        [resolvedRequest],
+    )
+    const paymentRecordsTone: "muted" | "warning" | "destructive" =
+        paymentBalanceExceeded
+            ? "destructive"
+            : paymentHistorySummary.activeOtherRequestCount > 0
+              ? "warning"
+              : "muted"
+    const openPaymentRecords = useCallback(() => {
+        setRailTab("payment-records")
+        setRailCollapsed(false)
+        window.requestAnimationFrame(() => {
+            document.getElementById(`${railId}-tab-payment-records`)?.focus()
+        })
+    }, [railId, setRailCollapsed])
     const timelineTarget: TimelineTarget | undefined =
         timelineDocumentTypes.has(item.businessObjectType)
             ? {
@@ -447,6 +479,9 @@ function PaymentRequestSurface({
                     : { ...item, approvalProcessInstanceId: instanceId }
             }
             onSelectFile={showDecisionRail ? selectFile : undefined}
+            onOpenPaymentRecords={
+                showPaymentRecordsTab ? openPaymentRecords : undefined
+            }
             activeFileId={activeFileId}
             hideEmbeddedMaterials={showDecisionRail}
             hasExternalPrimaryAction={Boolean(
@@ -511,7 +546,7 @@ function PaymentRequestSurface({
                                   railTab === "materials" ? 42 : undefined,
                               collapsed: railCollapsed,
                               onCollapsedChange: setRailCollapsed,
-                              label: "审批进度、轨迹与附件对照",
+                              label: "审批进度、附件对照与付款占用",
                               content: (
                                   <WorkspaceApprovalContextRail
                                       instanceId={instanceId}
@@ -522,6 +557,28 @@ function PaymentRequestSurface({
                                       }}
                                       materialFiles={files}
                                       materialsLoading={materialsLoading}
+                                      paymentRecordsContent={
+                                          showPaymentRecordsTab ? (
+                                              <RequestReviewHistory
+                                                  layout="rail"
+                                                  idPrefix={`${railId}-payment-records`}
+                                                  request={resolvedRequest}
+                                                  loading={
+                                                      requestQuery.isPending
+                                                  }
+                                                  workItemId={scopedWorkItemId}
+                                                  balanceExceeded={
+                                                      paymentBalanceExceeded
+                                                  }
+                                                  onSelectFile={selectFile}
+                                              />
+                                          ) : undefined
+                                      }
+                                      paymentRecordsLabel="付款与占用"
+                                      paymentRecordsCount={
+                                          paymentHistorySummary.totalCount
+                                      }
+                                      paymentRecordsTone={paymentRecordsTone}
                                       activeTab={railTab}
                                       onActiveTabChange={setRailTab}
                                       activeFileId={activeFileId}
