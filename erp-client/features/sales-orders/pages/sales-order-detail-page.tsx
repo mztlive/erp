@@ -309,6 +309,10 @@ function SalesOrderDetailContent({
         order.nature === "physical_service" &&
         order.currentRevisionNo != null &&
         hasPermission(account.data?.permissions, "purchase_order:create")
+    const canReadReturns = hasPermission(
+        account.data?.permissions,
+        "sales_return_case:list",
+    )
 
     const derived = deriveSalesOrderDetailState(order, {
         section,
@@ -320,6 +324,7 @@ function SalesOrderDetailContent({
             !deliveryQuery.isError &&
             (deliveryQuery.data?.pendingFactCount ?? 0) > 0,
         canReadAcceptance: canReadDelivery,
+        canReadReturns,
         canViewExtraCost,
         canAddExpensePurchase,
         canSupplementContract: canSupplementSalesOrderContract(
@@ -535,6 +540,7 @@ function SalesOrderDetailContent({
                     canAccept={derived.canAccept}
                     canOperateAcceptance={canOperateAcceptance}
                     canReadDelivery={canReadDelivery}
+                    canReadReturns={canReadReturns}
                     canViewExtraCost={canViewExtraCost}
                     canAddExpensePurchase={canAddExpensePurchase}
                     deliveryQuery={deliveryQuery}
@@ -558,8 +564,7 @@ function SalesOrderDetailContent({
                         handleActionResult({
                             status: "succeeded",
                             title: "改单已提交审批",
-                            description:
-                                "审批通过后生成新版本，进度见「变更与售后」。",
+                            description: `审批通过后生成新版本，进度见「${derived.isCard ? "历史版本" : "变更"}」。`,
                         })
                         selectSection("versions")
                     }}

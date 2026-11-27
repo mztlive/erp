@@ -21,6 +21,7 @@ export function deriveSalesOrderDetailState(
         returnTo: string | null
         hasEligibleAcceptance: boolean
         canReadAcceptance?: boolean
+        canReadReturns: boolean
         canViewExtraCost?: boolean
         canAddExpensePurchase?: boolean
         canSupplementContract?: boolean
@@ -64,6 +65,7 @@ export function deriveSalesOrderDetailState(
     )
     const visibleNav = navItemsFor(order, {
         canReadAcceptance: input.canReadAcceptance,
+        canReadReturns: input.canReadReturns,
         canViewExtraCost: input.canViewExtraCost,
         canAddExpensePurchase: input.canAddExpensePurchase,
         canSupplementContract: input.canSupplementContract,

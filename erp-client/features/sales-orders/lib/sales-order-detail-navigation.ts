@@ -10,8 +10,6 @@ export function salesOrderSectionGroup(section: NavSectionId): NavSectionId {
         case "receipt":
         case "invoice":
             return "receivable"
-        case "returns":
-            return "versions"
         case "approval":
             return "timeline"
         default:
@@ -26,7 +24,8 @@ export const SALES_ORDER_SECTION_GROUPS: readonly {
     { id: "overview", label: "概览" },
     { id: "fulfillment", label: "交付与验收" },
     { id: "receivable", label: "票款" },
-    { id: "versions", label: "变更与售后" },
+    { id: "versions", label: "变更" },
+    { id: "returns", label: "售后" },
     { id: "documents", label: "合同凭证" },
     { id: "timeline", label: "全流程" },
 ]

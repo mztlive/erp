@@ -74,16 +74,12 @@ export function SalesOrderDetailSectionTabs({
         extras?: { mode?: "register" },
     ) => void
 }) {
-    const profileQuery = useAccountProfileQuery()
-    const canReadReturns = hasPermission(
-        profileQuery.data?.permissions,
-        "sales_return_case:list",
-    )
     const group = salesOrderSectionGroup(navSection)
     const isCard = order.nature === "card_voucher"
     const returnsSummary = useSalesOrderOpenReturnsSummary(
         order.id,
-        canReadReturns && !isCard && order.currentRevisionNo != null,
+        visibleNav.some((nav) => nav.id === "returns") &&
+            order.currentRevisionNo != null,
     )
     const openReturnCount = returnsSummary.openCount
     const purchaseNeedsAttention =
@@ -93,17 +89,13 @@ export function SalesOrderDetailSectionTabs({
         getProcurementAttention(order.related.procurementProgress)
             .needsAttention
 
-    const gatedNav = visibleNav.filter(
-        (nav) => nav.id !== "returns" || canReadReturns,
-    )
-
     const items = SALES_ORDER_SECTION_GROUPS.filter((item) =>
-        gatedNav.some((nav) => salesOrderSectionGroup(nav.id) === item.id),
+        visibleNav.some((nav) => salesOrderSectionGroup(nav.id) === item.id),
     ).map((item) => {
         const warning = item.id === "fulfillment" && purchaseNeedsAttention
         const changing =
             item.id === "versions" && Boolean(order.activeChangeOrder)
-        const hasOpenReturns = item.id === "versions" && openReturnCount > 0
+        const hasOpenReturns = item.id === "returns" && openReturnCount > 0
         const arrangementNeedsCheck =
             item.id === "fulfillment" &&
             !isCard &&
@@ -112,31 +104,16 @@ export function SalesOrderDetailSectionTabs({
             item.id === "fulfillment" &&
             !isCard &&
             Boolean(arrangement?.hasPending)
-        const warningLabel = warning
-            ? "异常"
-            : arrangementNeedsCheck
-              ? "待核对"
-              : arrangementPending
-                ? "待补地址"
-                : undefined
+        const warningLabel = [
+            changing && "改单中",
+            hasOpenReturns && `待处理 ${openReturnCount}`,
+            warning && "异常",
+            arrangementNeedsCheck && "待核对",
+            arrangementPending && "待补地址",
+        ].find(Boolean)
         const pending = item.id === "fulfillment" && canAccept
         const approving =
             item.id === "timeline" && isSalesOrderApprovalInProgress(order)
-        const versionBadges =
-            item.id === "versions" && (changing || hasOpenReturns) ? (
-                <span className="inline-flex items-center gap-1">
-                    {changing ? (
-                        <span className="rounded-sm bg-warning-soft px-1.5 py-0.5 text-tiny font-medium text-warning-soft-foreground">
-                            改单中
-                        </span>
-                    ) : null}
-                    {hasOpenReturns ? (
-                        <span className="num rounded-sm bg-warning-soft px-1.5 py-0.5 text-tiny font-medium text-warning-soft-foreground">
-                            售后 {openReturnCount}
-                        </span>
-                    ) : null}
-                </span>
-            ) : undefined
         return {
             ...item,
             label:
@@ -145,17 +122,15 @@ export function SalesOrderDetailSectionTabs({
                     : isCard && item.id === "versions"
                       ? "历史版本"
                       : item.label,
-            badge:
-                versionBadges ??
-                (warningLabel ? (
-                    <span className="num rounded-sm bg-warning-soft px-1.5 py-0.5 text-tiny font-medium text-warning-soft-foreground">
-                        {warningLabel}
-                    </span>
-                ) : pending || approving ? (
-                    <span className="rounded-sm bg-info-soft px-1.5 py-0.5 text-tiny font-medium text-info-soft-foreground">
-                        {pending ? "待验收" : "审批中"}
-                    </span>
-                ) : undefined),
+            badge: warningLabel ? (
+                <span className="num rounded-sm bg-warning-soft px-1.5 py-0.5 text-tiny font-medium text-warning-soft-foreground">
+                    {warningLabel}
+                </span>
+            ) : pending || approving ? (
+                <span className="rounded-sm bg-info-soft px-1.5 py-0.5 text-tiny font-medium text-info-soft-foreground">
+                    {pending ? "待验收" : "审批中"}
+                </span>
+            ) : undefined,
         }
     })
 
@@ -183,6 +158,7 @@ export function SalesOrderDetailSectionContent({
     canAccept,
     canOperateAcceptance,
     canReadDelivery,
+    canReadReturns,
     canViewExtraCost,
     canAddExpensePurchase,
     deliveryQuery,
@@ -197,6 +173,7 @@ export function SalesOrderDetailSectionContent({
     canAccept: boolean
     canOperateAcceptance: boolean
     canReadDelivery: boolean
+    canReadReturns: boolean
     canViewExtraCost: boolean
     canAddExpensePurchase: boolean
     deliveryQuery: DeliveryProgressQuery
@@ -209,7 +186,6 @@ export function SalesOrderDetailSectionContent({
 }) {
     const profileQuery = useAccountProfileQuery()
     const permissions = profileQuery.data?.permissions
-    const canReadReturns = hasPermission(permissions, "sales_return_case:list")
     const canCreateReturnCase = hasPermission(
         permissions,
         "sales_return_case:create",
@@ -235,7 +211,6 @@ export function SalesOrderDetailSectionContent({
         order.id,
         canReadReturns && !isCard && order.currentRevisionNo != null,
     )
-    const openReturnCount = returnsSummary.openCount
     const activeReturnLineCounts = returnsSummary.openLineCounts
     // 页头主按钮仅在「继续改单」（DRAFT 改单且可提交，且非总览/版本分区）时为实心主蓝。
     const hasHeaderPrimaryAction = Boolean(
@@ -248,8 +223,7 @@ export function SalesOrderDetailSectionContent({
     const subitems = visibleNav.filter(
         (item) =>
             salesOrderSectionGroup(item.id) === group &&
-            !(isCard && item.id === "collaboration") &&
-            !(item.id === "returns" && !canReadReturns),
+            !(isCard && item.id === "collaboration"),
     )
     const prefix = toAutomationIdSegment(order.id)
     const pendingAcceptanceCount =
@@ -295,10 +269,6 @@ export function SalesOrderDetailSectionContent({
                               pendingFreightCount > 0 ? (
                                 <span className="rounded-sm bg-warning-soft px-1.5 py-0.5 text-tiny font-medium text-warning-soft-foreground">
                                     运费待补
-                                </span>
-                            ) : item.id === "returns" && openReturnCount > 0 ? (
-                                <span className="num rounded-sm bg-warning-soft px-1.5 py-0.5 text-tiny font-medium text-warning-soft-foreground">
-                                    待处理 {openReturnCount}
                                 </span>
                             ) : undefined,
                     }))}
@@ -532,7 +502,7 @@ export function SalesOrderDetailSectionContent({
                         onApprovalResult({
                             status: "succeeded",
                             title: "已登记履约异常 / 售后处理单",
-                            description: `已生成处理单 ${created.returnNo}（${created.resolutionModeLabel}），可在「变更与售后 → 售后记录」中跟进补发、退货入库或结案。`,
+                            description: `已生成处理单 ${created.returnNo}（${created.resolutionModeLabel}）。${canReadReturns ? "可在「售后」中跟进补发、退货入库或结案。" : ""}`,
                             reference: created.returnNo,
                         })
                     }}
