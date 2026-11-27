@@ -13,7 +13,7 @@ import {
     QuantityValue,
     ReasonTextareaField,
 } from "@/components/business"
-import { ReadOnlyField, useAppForm } from "@/components/form"
+import { ReadOnlyField, toFieldErrors, useAppForm } from "@/components/form"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { NativeCheckbox } from "@/components/ui/checkbox"
@@ -1356,9 +1356,9 @@ export function SalesReturnCaseCreateDialog({
                             >
                                 {(field) => {
                                     const fieldError =
-                                        (field.state.meta.errors[0] as
-                                            | string
-                                            | undefined) ?? liveReasonError
+                                        toFieldErrors(
+                                            field.state.meta.errors,
+                                        )[0]?.message ?? liveReasonError
                                     return (
                                         <ReasonTextareaField
                                             id="sales-return-create-reason"
