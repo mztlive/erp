@@ -8,7 +8,9 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use crate::dto::CreateSalesReturnCaseRequest;
-use crate::entity::returns::{SalesReturnCase, SalesReturnCaseData, SalesReturnLine, SalesReturnLineData};
+use crate::entity::returns::{
+    ResolutionMode, SalesReturnCase, SalesReturnCaseData, SalesReturnLine, SalesReturnLineData,
+};
 use crate::repository::ReturnsExt;
 use crate::{Error, Result};
 
@@ -43,13 +45,20 @@ pub fn build_sales_return_case_and_lines(
         },
         created_by,
     )?;
-    if req.credit_amount.is_some() || req.amount_adjustment_reason.is_some() {
+    if case.resolution_mode == ResolutionMode::ReturnRefund
+        && (req.credit_amount.is_some() || req.amount_adjustment_reason.is_some())
+    {
         case.set_credit_plan(req.credit_amount, req.amount_adjustment_reason)?;
     }
 
     let zero = Quantity::from_str("0").expect("字面量 0 必然合法");
     let mut lines = Vec::with_capacity(req.lines.len());
     for line_req in req.lines {
+        if let Some(amount) = line_req.line_credit_amount
+            && amount.to_decimal().is_sign_negative()
+        {
+            return Err(Error::ValidationError("明细拟红字冲减金额不能为负数".to_string()));
+        }
         let mut line = SalesReturnLine::new(
             SalesReturnLineId::new(next_id()),
             SalesReturnLineData {
@@ -66,7 +75,11 @@ pub fn build_sales_return_case_and_lines(
                 reshipped_quantity: zero,
             },
         )?;
-        line.line_credit_amount = line_req.line_credit_amount;
+        line.line_credit_amount = if case.resolution_mode == ResolutionMode::ReturnRefund {
+            line_req.line_credit_amount
+        } else {
+            None
+        };
         lines.push(line);
     }
     Ok((case, lines))

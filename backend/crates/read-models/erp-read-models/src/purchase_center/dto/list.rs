@@ -39,6 +39,12 @@ pub struct PurchaseOrderListItemView {
     pub tax_amount: String,
     /// 付款进度。
     pub payment_progress: ProgressStatus,
+    /// 应付子账超付待退总额（无超付或无应付子账时为零）。
+    #[serde(default)]
+    pub payable_over_settled_total: Amount,
+    /// 应付子账超收票待冲总额（无超收票或无应付子账时为零）。
+    #[serde(default)]
+    pub payable_over_invoiced_total: Amount,
     /// 收票进度。
     pub invoice_progress: ProgressStatus,
     /// 履约进度。

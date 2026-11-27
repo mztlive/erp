@@ -26,6 +26,11 @@ impl ReverseFlowPorts {
     ) -> Self {
         Self { identity, runtime, finance_responsibility }
     }
+
+    /// 取得退货财务待办责任提供者（供付款冲正等逆向最终动作流程复用）。
+    pub fn finance_responsibility(&self) -> Arc<dyn FinanceResponsibilityPort> {
+        Arc::clone(&self.finance_responsibility)
+    }
 }
 
 impl Deref for ReverseFlowPorts {

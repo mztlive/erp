@@ -143,4 +143,29 @@ mod wire_tests {
         assert_eq!(basis.lines.len(), 1);
         assert_eq!(basis.estimated_gross, "67.80");
     }
+
+    #[test]
+    fn purchase_return_refund_record_matches_wire_contract() {
+        let record = PurchaseReturnRefundRecordView {
+            id: "srf-1".into(),
+            refund_no: "SRF-2026-001".into(),
+            supplier_payment_id: "pay-1".into(),
+            amount: Amount::from_str("120.50").unwrap(),
+            settlement_mode: "CASH_REFUND".into(),
+            status: "in_approval".into(),
+            created_at: erp_core::common::time::Instant::from_unix_secs(1_700_000_000),
+        };
+        assert_eq!(
+            serde_json::to_value(&record).unwrap(),
+            serde_json::json!({
+                "id": "srf-1",
+                "refund_no": "SRF-2026-001",
+                "supplier_payment_id": "pay-1",
+                "amount": "120.50",
+                "settlement_mode": "CASH_REFUND",
+                "status": "in_approval",
+                "created_at": 1_700_000_000
+            })
+        );
+    }
 }

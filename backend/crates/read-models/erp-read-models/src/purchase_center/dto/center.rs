@@ -1,5 +1,6 @@
 //! 采购单对象中心与应付汇总视图。
 
+use erp_core::common::time::Instant;
 use erp_finance::entity::supplier_deposit::DepositExecutionFundsSummary;
 use erp_procurement::entity::purchase_order::{
     PurchaseFreightWaiver, PurchaseSourceResolution, SourceImpactReason, SupplyPriceBasis,
@@ -88,10 +89,32 @@ pub struct PurchaseOrderCenterView {
     pub changes: Vec<PurchaseChangeSummaryView>,
     /// 应付往来子账汇总（采购单生效形成应付后存在，否则为空）。
     pub payable_summary: Option<PurchaseOrderPayableSummaryView>,
+    /// 本采购单关联的供应商退货退款/留抵记录（覆盖各状态，用于展示与单笔原付款在途额度扣除）。
+    #[serde(default)]
+    pub return_refund_records: Vec<PurchaseReturnRefundRecordView>,
     /// 统一只读审批结构。客户端不得据此选择定义或审批人。
     pub approval: DocumentApprovalView,
     /// 创建时间（秒级时间戳）。
     pub created_at: u64,
+}
+
+/// 采购单对象中心返回的供应商退货退款/留抵记录摘要。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PurchaseReturnRefundRecordView {
+    /// 供应商退款单主键。
+    pub id: String,
+    /// 退款单号。
+    pub refund_no: String,
+    /// 原付款单主键。
+    pub supplier_payment_id: String,
+    /// 退款/留抵金额。
+    pub amount: Amount,
+    /// 结算方式（`CASH_REFUND` / `SUPPLIER_CREDIT`）。
+    pub settlement_mode: String,
+    /// 单据状态（`draft` / `in_approval` / `rejected` / `posted` / `reversed`）。
+    pub status: String,
+    /// 创建时间（Unix 秒时间戳）。
+    pub created_at: Instant,
 }
 
 /// 采购单冻结的价格依据与逐行配送判定。

@@ -34,6 +34,7 @@ use erp_read_models::fulfillment_center::repository::{
     AcceptanceFulfillmentProgress, load_customer_acceptance_progress,
 };
 use erp_read_models::returns_center::enrich_sales_return_case_views;
+use erp_read_models::returns_center::sales_return_disposition::purchase_return_arrange_targets;
 use erp_read_models::sales_money_progress::SalesMoneyProgressReader;
 use erp_returns::dto::{
     CompleteSalesReturnCaseRequest, ReshipSalesReturnCaseRequest, SalesReturnCaseView,
@@ -737,16 +738,27 @@ impl ReturnsProcess {
                     let all_fully_received = lines.iter().all(SalesReturnLine::is_warehouse_fully_received);
                     let modern_refund = case.resolution_mode == ResolutionMode::ReturnRefund
                         && (case.approval_subject_version > 0 || case.credit_amount.is_some());
+                    let waiting_more_parcels = req.expect_more_parcels && !all_fully_received;
+                    let needs_procurement = if case.resolution_mode == ResolutionMode::ReturnRefund
+                        && !waiting_more_parcels
+                        && (all_fully_received || (!modern_refund && all_inspected))
+                    {
+                        !purchase_return_arrange_targets(&db, &case, &lines, executor).await?.is_empty()
+                    } else {
+                        true
+                    };
+                    let (next_status, close_inspection_task, post_credit) = derive_warehouse_inspect_outcome(
+                        &case,
+                        all_inspected,
+                        all_fully_received,
+                        modern_refund,
+                        req.expect_more_parcels,
+                        needs_procurement,
+                    );
 
                     case.record_inspection_note(req.note.as_deref())?;
-                    case.stable.status = match (modern_refund, all_inspected, all_fully_received) {
-                        (true, true, false) => SalesReturnCaseStatus::Processing,
-                        _ => {
-                            case.derive_next_status_for_return(all_inspected, all_fully_received, false, true)
-                        },
-                    };
+                    case.stable.status = next_status;
                     case.stable.touch(actor.id());
-                    let post_credit = modern_refund && all_fully_received;
                     if post_credit {
                         let amount = case
                             .credit_amount
@@ -755,7 +767,7 @@ impl ReturnsProcess {
                     }
                     db.sales_return_cases().update(&mut case, executor).await?;
 
-                    if (modern_refund && all_inspected) || all_fully_received {
+                    if close_inspection_task {
                         complete_sales_return_tasks(
                             &db,
                             WorkItemType::SalesReturnWarehouseInspection,
@@ -769,6 +781,7 @@ impl ReturnsProcess {
                         assign_purchase_return_arrange_tasks(&db, &case, &lines, executor).await?;
                     }
                     if !modern_refund
+                        && !waiting_more_parcels
                         && case.resolution_mode == ResolutionMode::ReturnRefund
                         && all_inspected
                         && let Some(order) =
@@ -982,16 +995,6 @@ impl ReturnsProcess {
                     db.sales_return_cases().update(&mut case, executor).await?;
                     super::sales_return_direct::close_voided_task(&db, &case, &actor, executor).await?;
                     close_voided_sales_return_tasks(&db, &case.base.id, &actor, executor).await?;
-
-                    sync_sales_order_acceptance_after_return_change(
-                        &db,
-                        &rbac,
-                        &case.sales_order_id,
-                        actor.id(),
-                        true,
-                        executor,
-                    )
-                    .await?;
 
                     if approval_released_quantity {
                         sync_sales_order_acceptance_after_return_change(
@@ -1294,6 +1297,26 @@ async fn authorize_reship_targets(
     Ok(())
 }
 
+fn derive_warehouse_inspect_outcome(
+    case: &SalesReturnCase,
+    all_inspected: bool,
+    all_fully_received: bool,
+    modern_refund: bool,
+    expect_more_parcels: bool,
+    needs_procurement: bool,
+) -> (SalesReturnCaseStatus, bool, bool) {
+    if expect_more_parcels && !all_fully_received {
+        return (SalesReturnCaseStatus::PendingWarehouseAcceptance, false, false);
+    }
+    let next_status = match (modern_refund, all_inspected, all_fully_received) {
+        (true, true, false) => SalesReturnCaseStatus::Processing,
+        _ => case.derive_next_status_for_return(all_inspected, all_fully_received, false, needs_procurement),
+    };
+    let close_inspection_task = (modern_refund && all_inspected) || all_fully_received;
+    let post_credit = modern_refund && all_fully_received;
+    (next_status, close_inspection_task, post_credit)
+}
+
 fn build_warehouse_inspect_command_receipt(
     case_id: &str,
     req: &WarehouseInspectSalesReturnRequest,
@@ -1306,6 +1329,7 @@ fn build_warehouse_inspect_command_receipt(
         req.expected_version.to_string(),
         req.warehouse_id.to_string(),
         req.note.clone().unwrap_or_default(),
+        req.expect_more_parcels.to_string(),
     ];
     for line in &req.lines {
         parts.push(format!(
@@ -2021,5 +2045,56 @@ mod tests {
         assert_eq!(resolve_reship_target_indices(&lines, &full_req).unwrap(), vec![0]);
         // 若非幂等重试（新幂等键）进入实际写入，apply_reship_inputs 仍严格拒绝超额补发。
         assert!(apply_reship_inputs(&mut lines, &full_req).is_err());
+    }
+
+    #[test]
+    fn warehouse_inspect_expect_more_parcels_keeps_pending_acceptance_and_affects_receipt() {
+        let mut case = sample_case(ResolutionMode::ReturnRefund, ReturnRoute::CompanyWarehouse);
+        case.stable.status = SalesReturnCaseStatus::PendingWarehouseAcceptance;
+        case.approval_subject_version = 1;
+        case.credit_amount = Some("100.00".parse().unwrap());
+
+        // 部分实收且声明仍有后续包裹：保持 PendingWarehouseAcceptance，不关闭验收待办，不过账红字。
+        assert_eq!(
+            super::derive_warehouse_inspect_outcome(&case, true, false, true, true, true),
+            (SalesReturnCaseStatus::PendingWarehouseAcceptance, false, false)
+        );
+        // 全部到齐后即便传入 expect_more_parcels=true 也正常推进，无关联采购单时跳过采购直达 PendingFinance。
+        assert_eq!(
+            super::derive_warehouse_inspect_outcome(&case, true, true, true, true, false),
+            (SalesReturnCaseStatus::PendingFinance, true, true)
+        );
+        // 关联采购单存在且全额到齐：进入 PendingProcurement。
+        assert_eq!(
+            super::derive_warehouse_inspect_outcome(&case, true, true, true, false, true),
+            (SalesReturnCaseStatus::PendingProcurement, true, true)
+        );
+        // 不再等待后续包裹的少收场景：进入 Processing 并关闭验收待办，等待业务核定红字。
+        assert_eq!(
+            super::derive_warehouse_inspect_outcome(&case, true, false, true, false, true),
+            (SalesReturnCaseStatus::Processing, true, false)
+        );
+
+        let actor = application_core::AuditActor::new(
+            "wh-1".into(),
+            "warehouse".into(),
+            erp_core::AccountKind::Admin,
+        );
+        let req_false = erp_returns::dto::WarehouseInspectSalesReturnRequest {
+            expected_version: 1,
+            warehouse_id: WarehouseId::new("wh-1"),
+            note: None,
+            lines: vec![],
+            expect_more_parcels: false,
+            idempotency_key: Some("k-inspect-1".into()),
+        };
+        let req_true = erp_returns::dto::WarehouseInspectSalesReturnRequest {
+            expect_more_parcels: true,
+            ..req_false.clone()
+        };
+        let r1 =
+            super::build_warehouse_inspect_command_receipt("src-1", &req_false, &actor).unwrap().unwrap();
+        let r2 = super::build_warehouse_inspect_command_receipt("src-1", &req_true, &actor).unwrap().unwrap();
+        assert_ne!(r1, r2);
     }
 }

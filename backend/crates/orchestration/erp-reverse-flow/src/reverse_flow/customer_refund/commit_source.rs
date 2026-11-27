@@ -23,7 +23,7 @@ impl ReturnsProcess {
                 .as_ref()
                 .ok_or_else(|| Error::BusinessLogicError("原回款未关联经营客户，不能退款".into()))?;
             let target = credit::load_return_refund_target(&self.db, case_id, customer_id, executor).await?;
-            req.amount = target.submitted_amount(&self.db, &receipt, req.amount, executor).await?;
+            req.amount = target.submitted_amount(&self.db, &receipt, req.amount, None, executor).await?;
         }
         let source_fact_id = CustomerReceiptId::new(receipt.base.id.clone());
         let source_version = receipt.base.version;

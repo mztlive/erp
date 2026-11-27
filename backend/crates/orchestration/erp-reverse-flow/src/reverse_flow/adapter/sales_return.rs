@@ -6,7 +6,7 @@ use bpm::SubjectRef;
 use erp_core::common::time::Instant;
 use erp_core::ids::CustomerAccountId;
 use erp_core::money::Quantity;
-use erp_returns::entity::returns::{SalesReturnCase, SalesReturnLine};
+use erp_returns::entity::returns::{ResolutionMode, SalesReturnCase, SalesReturnLine};
 pub use erp_returns::service::approval::{
     cancel_sales_return_case_to_draft, ensure_sales_return_case_final_approve,
 };
@@ -143,7 +143,9 @@ pub fn build_sales_return_snapshot(
         submitted_by: submitted_by.to_string(),
         submitted_at,
         counterparty: Some(ApprovalSubjectCounterparty::Customer { customer_id }),
-        total_amount: case.credit_amount,
+        total_amount: (case.resolution_mode == ResolutionMode::ReturnRefund)
+            .then_some(case.credit_amount)
+            .flatten(),
         total_quantity,
         line_count,
     })

@@ -256,7 +256,9 @@ async fn prepare_commit_start(
     actor: &AuditActor,
     executor: &mut dyn Executor,
 ) -> Result<PreparedExecution> {
-    let graph = load_bound_definition_graph_with_executor(db, binding, executor).await?;
+    let graph =
+        load_bound_definition_graph_with_executor(db, DocumentType::PaymentReversal, binding, executor)
+            .await?;
     let graph = resolve_approvers(db, &rbac.identity, graph, actor.id(), executor).await?;
     let start_input = build_payment_reversal_start_input(ReverseStartInput {
         resubmission_reason: None,

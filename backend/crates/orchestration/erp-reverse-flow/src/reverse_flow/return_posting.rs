@@ -108,7 +108,9 @@ pub(super) async fn post_purchase_debit(
         )
         .await?;
         if account.over_settled_total > Amount::zero() && order.supplier_confirmation.is_none() {
-            return Err(Error::BusinessLogicError("采购退货会形成超付款，审批必须包含供应商确认依据".into()));
+            return Err(Error::BusinessLogicError(
+                "采购退货会形成超付款，请提供供应商确认依据（可在审批前或本次退货出库时补充）".into(),
+            ));
         }
     }
     Ok(())

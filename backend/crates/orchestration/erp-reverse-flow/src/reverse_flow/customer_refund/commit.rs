@@ -190,6 +190,7 @@ async fn apply_commit(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     validate_customer_refund_source(db, &input.source_fact_id, input.source_version, executor).await?;
+    super::credit::reserve_customer_refund_limits(db, &input.refund, actor.id(), executor).await?;
     write_commit(db, rbac, input, command, actor, executor).await
 }
 
@@ -254,7 +255,9 @@ async fn prepare_commit_start(
     actor: &AuditActor,
     executor: &mut dyn Executor,
 ) -> Result<PreparedExecution> {
-    let graph = load_bound_definition_graph_with_executor(db, binding, executor).await?;
+    let graph =
+        load_bound_definition_graph_with_executor(db, DocumentType::CustomerRefund, binding, executor)
+            .await?;
     let graph = resolve_approvers(db, &rbac.identity, graph, actor.id(), executor).await?;
     let start_input = build_customer_refund_start_input(ReverseStartInput {
         resubmission_reason: None,

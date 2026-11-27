@@ -6,7 +6,7 @@ use crate::ReverseFlowPorts;
 
 mod adapter;
 mod approval_outcome;
-use approval_outcome::{ApprovalOutcome, persist_approval_outcome};
+use approval_outcome::{ApprovalOutcome, ApprovalOutcomeKind, persist_approval_outcome};
 mod cancel_approval;
 mod cancel_write;
 pub(crate) mod command_recovery;
@@ -80,26 +80,49 @@ pub async fn finalize_approved_return(
     rbac: &ReverseFlowPorts,
     document_type: DocumentType,
     business_object_id: &str,
+    expected_subject_version: u32,
     actor: &AuditActor,
     executor: &mut dyn Executor,
 ) -> Result<()> {
     match document_type {
         DocumentType::CustomerRefund => {
-            customer_refund::apply_customer_refund_final_post(db, business_object_id, actor, executor).await
+            customer_refund::apply_customer_refund_final_post(
+                db,
+                business_object_id,
+                expected_subject_version,
+                actor,
+                executor,
+            )
+            .await
         },
         DocumentType::SupplierRefund => {
-            supplier_refund::apply_supplier_refund_final_post(db, rbac, business_object_id, actor, executor)
-                .await
+            supplier_refund::apply_supplier_refund_final_post(
+                db,
+                rbac,
+                business_object_id,
+                expected_subject_version,
+                actor,
+                executor,
+            )
+            .await
         },
         DocumentType::SalesReturnCase => {
-            sales_return::apply_sales_return_case_final_approve(db, rbac, business_object_id, actor, executor)
-                .await
+            sales_return::apply_sales_return_case_final_approve(
+                db,
+                rbac,
+                business_object_id,
+                expected_subject_version,
+                actor,
+                executor,
+            )
+            .await
         },
         DocumentType::PurchaseReturnOrder => {
             purchase_return::apply_purchase_return_order_final_approve(
                 db,
                 rbac,
                 business_object_id,
+                expected_subject_version,
                 actor,
                 executor,
             )
@@ -112,15 +135,16 @@ pub async fn finalize_approved_return(
     }
 }
 
-/// 在审批运行时持有的事务内撤回资金纠错单审批。
+/// 在审批运行时持有的事务内撤回资金纠错单或退货单审批。
 ///
-/// `document_type` 为客户退款、供应商退款、回款冲正或付款冲正；`id` 为单据主键；`action` 为合同强类型领域动作；`executor` 为审批运行时持有的执行器。
+/// `document_type` 为客户退款、供应商退款、回款冲正、付款冲正、销售退货或采购退货；`id` 为单据主键；`expected_subject_version` 为冻结提交版本；`action` 为合同强类型领域动作；`executor` 为审批运行时持有的执行器。
 ///
-/// 成功时无返回值。单据已按动作写回，并追加撤回审计。单据不存在、类型与动作不匹配、状态迁移或 CAS 写入失败时返回错误。
+/// 成功时无返回值。单据已按动作写回，并追加撤回审计。单据不存在、类型与动作不匹配、版本冲突、状态迁移或 CAS 写入失败时返回错误。
 pub async fn cancel_approval(
     db: &Database,
     document_type: DocumentType,
     id: &str,
+    expected_subject_version: u32,
     action: ApprovalDomainAction,
     actor: &AuditActor,
     executor: &mut dyn Executor,
@@ -131,7 +155,8 @@ pub async fn cancel_approval(
             document_type,
             id,
             action,
-            expected_subject_version: None,
+            kind: ApprovalOutcomeKind::Cancel,
+            expected_subject_version,
             audit_action: "returns.cancel_approval",
         },
         actor,
@@ -176,7 +201,8 @@ pub async fn reject_approval(
             document_type,
             id,
             action,
-            expected_subject_version: Some(expected_subject_version),
+            kind: ApprovalOutcomeKind::Reject,
+            expected_subject_version,
             audit_action: "returns.reject_approval",
         },
         actor,

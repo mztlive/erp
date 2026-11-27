@@ -311,7 +311,15 @@ async fn confirm(
         sales_revision_id: sales_revision_id.to_string(),
         returned_lines,
     });
-    apply_purchase_return_pricing(db, &purchase, &mut order, &mut created_lines, executor).await?;
+    apply_purchase_return_pricing(
+        db,
+        &purchase,
+        &mut order,
+        &mut created_lines,
+        input.debit_amount.is_some(),
+        executor,
+    )
+    .await?;
     for return_line in &created_lines {
         db.purchase_return_lines().create(return_line, executor).await?;
     }
@@ -319,6 +327,7 @@ async fn confirm(
         db,
         rbac,
         &order,
+        &purchase,
         actor,
         sales.settlement_party_id.as_ref(),
         executor,

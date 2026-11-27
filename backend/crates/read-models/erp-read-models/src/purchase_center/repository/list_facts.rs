@@ -11,6 +11,7 @@ use std::collections::{HashMap, HashSet};
 use erp_core::ids::{
     PurchaseOrderId, PurchaseOrderRevisionId, PurchaseOrderSubmissionId, SalesOrderId, SupplierAccountId,
 };
+use erp_core::money::Amount;
 use erp_finance::entity::payable::PayableAccountStatus;
 use erp_finance::repository::PayableExt;
 use erp_finance::repository::prelude::*;
@@ -35,6 +36,10 @@ use persistence_core::{Executor, PageResult, Result};
 pub struct PurchaseOrderListFacts {
     /// 当前页采购单 ID 到财务应付子账状态；付款核销与冲正同步维护。
     pub payment_statuses: HashMap<String, PayableAccountStatus>,
+    /// 当前页采购单 ID 到应付子账超付待退总额。
+    pub payable_over_settled_totals: HashMap<String, Amount>,
+    /// 当前页采购单 ID 到应付子账超收票待冲总额。
+    pub payable_over_invoiced_totals: HashMap<String, Amount>,
     /// 供应商账号 ID 到当前法定名称的映射。
     pub supplier_names: HashMap<String, String>,
     /// 来源销售单 ID 到业务单号的映射。
@@ -80,7 +85,8 @@ pub async fn load_purchase_order_list_page(
     }
 
     let supplier_ids = unique_supplier_ids(&page);
-    let payment_statuses = current_payment_statuses(db, &page, executor).await?;
+    let (payment_statuses, payable_over_settled_totals, payable_over_invoiced_totals) =
+        current_payable_list_facts(db, &page, executor).await?;
     let supplier_names =
         super::supplier_names::current_legal_names_by_account_ids(db, &supplier_ids, executor).await?;
 
@@ -118,6 +124,8 @@ pub async fn load_purchase_order_list_page(
         page,
         PurchaseOrderListFacts {
             payment_statuses,
+            payable_over_settled_totals,
+            payable_over_invoiced_totals,
             supplier_names,
             sales_order_nos,
             owner_names,
@@ -127,20 +135,27 @@ pub async fn load_purchase_order_list_page(
     ))
 }
 
-// 依据当前授权页批量读取财务核销状态，查询次数与页大小无关。
-async fn current_payment_statuses(
+type PayableListFactMaps =
+    (HashMap<String, PayableAccountStatus>, HashMap<String, Amount>, HashMap<String, Amount>);
+
+// 依据当前授权页批量读取财务核销状态与超付/超收票总额，查询次数与页大小无关。
+async fn current_payable_list_facts(
     db: &Database,
     page: &PageResult<PurchaseOrderRow>,
     executor: &mut dyn Executor,
-) -> Result<HashMap<String, PayableAccountStatus>> {
+) -> Result<PayableListFactMaps> {
     let order_ids: Vec<PurchaseOrderId> = page.items.iter().map(|row| row.id.clone().into()).collect();
-    Ok(db
-        .payable_accounts()
-        .find_by_purchase_orders(&order_ids, executor)
-        .await?
-        .into_iter()
-        .map(|account| (account.source_document_id, account.stable.status))
-        .collect())
+    let accounts = db.payable_accounts().find_by_purchase_orders(&order_ids, executor).await?;
+    let mut statuses = HashMap::with_capacity(accounts.len());
+    let mut over_settled = HashMap::with_capacity(accounts.len());
+    let mut over_invoiced = HashMap::with_capacity(accounts.len());
+    for account in accounts {
+        let po_id = account.source_document_id;
+        statuses.insert(po_id.clone(), account.stable.status);
+        over_settled.insert(po_id.clone(), account.over_settled_total);
+        over_invoiced.insert(po_id, account.over_invoiced_total);
+    }
+    Ok((statuses, over_settled, over_invoiced))
 }
 
 // 定位采购列表关联事实关联时，提取列表页去重后的负责人账号 ID。

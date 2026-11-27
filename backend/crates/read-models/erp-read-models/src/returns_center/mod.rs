@@ -8,6 +8,8 @@ mod purchase_return;
 pub use purchase_return::{PurchaseReturnListView, enrich_purchase_return_order_views};
 mod receipt_reversal;
 mod repository;
+pub mod reship_guard;
+pub use reship_guard::ensure_acceptance_reverse_not_breaking_completed_reship;
 pub mod sales_return;
 pub mod sales_return_disposition;
 pub use sales_return::{enrich_sales_return_case_views, resolve_warehouse_handler};

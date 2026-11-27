@@ -293,6 +293,8 @@ mod tests {
                     net_amount: "1.00".to_string(),
                     tax_amount: "0.00".to_string(),
                     payment_progress: ProgressStatus::None,
+                    payable_over_settled_total: erp_core::money::Amount::zero(),
+                    payable_over_invoiced_total: erp_core::money::Amount::zero(),
                     invoice_progress: ProgressStatus::None,
                     fulfillment_progress: ProgressStatus::None,
                     current_submission_id: None,

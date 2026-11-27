@@ -7,7 +7,7 @@ use erp_audit::AuditActorLogs;
 use erp_audit::execution::persist_log;
 use erp_core::common::time::Instant;
 use erp_core::ids::{SalesOrderId, SalesReturnCaseId, SalesReturnLineId};
-use erp_core::money::Quantity;
+use erp_core::money::{Amount, Quantity};
 use erp_finance::entity::cost::CostStage;
 use erp_fulfillment::entity::fulfillment::{
     AcceptanceFulfillmentAllocation, CustomerAcceptanceState, DeliveryType, FulfillmentFactType,
@@ -29,7 +29,7 @@ use erp_returns::entity::returns::{
 };
 use erp_returns::repository::ReturnsExt;
 use erp_returns::repository::prelude::*;
-use erp_returns::service::approval::start_sales_return_case_approval;
+use erp_returns::service::approval::{ensure_approval_subject_version, start_sales_return_case_approval};
 use erp_returns::service::command_receipt::ReturnsCommandReceiptService;
 use erp_returns::service::direct_return_completion::evaluate_sales_return_gross_valuation;
 use erp_returns::service::sales_return::{
@@ -42,6 +42,7 @@ use erp_sales::repository::prelude::*;
 use erp_sales::service::sales_order::progress::update_sales_order_money_progress;
 use erp_workflow::DocumentRegistryExt;
 use erp_workflow::entity::document_registry::{BusinessDocument, DocumentType};
+use erp_workflow::ports::OrderTaskSource;
 use erp_workflow::service::approval::binding::{BindPublishedDefinitionCommand, attach_published_binding};
 use erp_workflow::service::approval::business_adapter::BindingRevalidationContext;
 use erp_workflow::service::approval::execution::idempotency::normalize_idempotency_key;
@@ -60,8 +61,8 @@ use super::adapter::{
     sales_return_subject_ref,
 };
 use super::cancel_approval::{
-    SalesReturnCaseCancelPersistInput, build_sales_return_case_cancel_input, load_cancel_runtime,
-    persist_sales_return_case_cancel,
+    SalesReturnCaseCancelPersistInput, build_sales_return_case_cancel_input, load_cancel_receipt,
+    load_cancel_runtime, persist_sales_return_case_cancel,
 };
 use super::return_cost::{
     SALES_NO_PHYSICAL_COST, record_return_or_reship_cost, resolve_no_physical_sales_unit_cost,
@@ -85,6 +86,8 @@ impl ReturnsProcess {
         req.validate()?;
         let submit_for_approval = req.submit_for_approval;
         let submit_key = req.idempotency_key.clone();
+        let reallocate_lines_to_header =
+            req.credit_amount.is_some() && req.lines.iter().all(|line| line.line_credit_amount.is_none());
         let command = build_create_case_command_receipt(&req, actor)?;
         let (case, lines) = build_sales_return_case_and_lines(req, actor.id())?;
         persist_created_sales_return_case(
@@ -92,6 +95,7 @@ impl ReturnsProcess {
             &self.rbac,
             case,
             lines,
+            reallocate_lines_to_header,
             command,
             submit_for_approval,
             submit_key,
@@ -161,9 +165,21 @@ impl ReturnsProcess {
                         .await?;
                     let zero = Quantity::from_str("0").expect("字面量 0 必然合法");
                     let replacing_lines = req.lines.is_some();
+                    let any_line_credit_explicit = req
+                        .lines
+                        .as_ref()
+                        .is_some_and(|line_reqs| line_reqs.iter().any(|lr| lr.line_credit_amount.is_some()));
+                    let reallocate_lines_to_header = req.credit_amount.is_some() && !any_line_credit_explicit;
                     let mut lines = if let Some(line_reqs) = req.lines {
                         let mut built = Vec::with_capacity(line_reqs.len());
                         for lr in line_reqs {
+                            if let Some(amount) = lr.line_credit_amount
+                                && amount.to_decimal().is_sign_negative()
+                            {
+                                return Err(Error::ValidationError(
+                                    "明细拟红字冲减金额不能为负数".to_string(),
+                                ));
+                            }
                             let mut line = SalesReturnLine::new(
                                 SalesReturnLineId::new(next_id()),
                                 SalesReturnLineData {
@@ -200,15 +216,28 @@ impl ReturnsProcess {
                         },
                         actor.id(),
                     )?;
-                    if req.credit_amount.is_some() || req.amount_adjustment_reason.is_some() {
-                        case.set_credit_plan(req.credit_amount, req.amount_adjustment_reason)?;
+                    if case.resolution_mode == ResolutionMode::Reship {
+                        clear_reship_credit_fields(&mut case, &mut lines);
+                    } else if req.credit_amount.is_some() || req.amount_adjustment_reason.is_some() {
+                        let next_credit =
+                            req.credit_amount.or(if replacing_lines { None } else { case.credit_amount });
+                        let next_reason =
+                            req.amount_adjustment_reason.or_else(|| case.amount_adjustment_reason.clone());
+                        case.set_credit_plan(next_credit, next_reason)?;
                     } else if replacing_lines {
-                        case.set_credit_plan(None, None)?;
+                        case.set_credit_plan(None, case.amount_adjustment_reason.clone())?;
                     }
 
                     let _order =
                         validate_sales_return_case_sources(&db, &case, &lines, &actor, executor).await?;
-                    apply_sales_return_pricing(&db, &mut case, &mut lines, executor).await?;
+                    apply_sales_return_pricing(
+                        &db,
+                        &mut case,
+                        &mut lines,
+                        reallocate_lines_to_header,
+                        executor,
+                    )
+                    .await?;
 
                     db.sales_return_cases().update(&mut case, executor).await?;
                     if replacing_lines {
@@ -308,7 +337,7 @@ impl ReturnsProcess {
                         .await?;
                     let order =
                         validate_sales_return_case_sources(&db, &case, &lines, &actor, executor).await?;
-                    apply_sales_return_pricing(&db, &mut case, &mut lines, executor).await?;
+                    apply_sales_return_pricing(&db, &mut case, &mut lines, false, executor).await?;
                     for line in &mut lines {
                         db.sales_return_lines().update(line, executor).await?;
                     }
@@ -345,6 +374,15 @@ impl ReturnsProcess {
     ) -> Result<SalesReturnCaseApprovalView> {
         req.validate()?;
         let idempotency_key = normalize_idempotency_key(&req.idempotency_key)?;
+        let cmd_receipt = CommandReceipt::from_resource_parts(
+            "src-cancel-",
+            actor.id(),
+            "sales_return_case.cancel_approval",
+            "sales_return_case",
+            id,
+            idempotency_key.as_str(),
+            vec![req.expected_version.to_string(), req.reason.trim().to_string()],
+        )?;
         let db = self.db.clone();
         let rbac = self.rbac.clone();
         let case_id = id.to_owned();
@@ -375,15 +413,40 @@ impl ReturnsProcess {
                             executor,
                         )
                         .await?;
+
+                    if ReturnsCommandReceiptService::new(db.clone())
+                        .committed_resource_id(&cmd_receipt, executor)
+                        .await?
+                        .is_some()
+                    {
+                        return Ok(ReturnsReadService::new(db.clone(), rbac.identity.clone())
+                            .load_sales_return_case_approval_view(&case_id, executor)
+                            .await?);
+                    }
                     conflict_if_stale_version(case.matches_version(req.expected_version))?;
 
                     let adapter = sales_return_adapter()?;
                     let binding = find_approval_binding(&db, &case_id, executor).await?;
                     let binding = require_sales_return_binding(binding.as_ref())?.clone();
                     let subject = sales_return_subject_ref(&case_id)?;
-                    let runtime =
-                        load_cancel_runtime(&db, &binding, &subject, case.approval_subject_version, executor)
-                            .await?;
+                    let runtime = load_cancel_runtime(
+                        &db,
+                        DocumentType::SalesReturnCase,
+                        &binding,
+                        &subject,
+                        case.approval_subject_version,
+                        executor,
+                    )
+                    .await?;
+                    let existing_receipt = load_cancel_receipt(
+                        &db,
+                        &runtime,
+                        &req.reason,
+                        actor.id(),
+                        &idempotency_key,
+                        executor,
+                    )
+                    .await?;
 
                     let now = Instant::now();
                     let input = build_sales_return_case_cancel_input(
@@ -391,7 +454,7 @@ impl ReturnsProcess {
                         &req.reason,
                         actor.id(),
                         &idempotency_key,
-                        None,
+                        existing_receipt,
                         now,
                     )?;
                     let prepared = prepare_cancel(input)?;
@@ -401,6 +464,7 @@ impl ReturnsProcess {
                         "sales_return_case",
                         case_id.clone(),
                     )?;
+                    let audit_id = audit.base.id.clone();
 
                     persist_sales_return_case_cancel(
                         &db,
@@ -417,6 +481,9 @@ impl ReturnsProcess {
                         executor,
                     )
                     .await?;
+                    ReturnsCommandReceiptService::new(db.clone())
+                        .save_resource(&cmd_receipt, case_id.clone(), audit_id, executor)
+                        .await?;
 
                     Ok(ReturnsReadService::new(db.clone(), rbac.identity.clone())
                         .load_sales_return_case_approval_view(&case_id, executor)
@@ -432,6 +499,7 @@ pub(super) async fn apply_sales_return_case_final_approve(
     db: &Database,
     rbac: &ReverseFlowPorts,
     case_id: &str,
+    expected_subject_version: u32,
     actor: &AuditActor,
     executor: &mut dyn Executor,
 ) -> Result<()> {
@@ -440,6 +508,7 @@ pub(super) async fn apply_sales_return_case_final_approve(
         .find_by_id(case_id, executor)
         .await?
         .ok_or_else(|| Error::NotFound("销售退货处理单不存在".to_string()))?;
+    ensure_approval_subject_version(case.approval_subject_version, expected_subject_version)?;
     execute_sales_return_domain_action(&mut case, ApprovalDomainAction::SalesReturnCaseApprove)?;
 
     let case_id_typed = SalesReturnCaseId::new(case.base.id.clone());
@@ -563,6 +632,36 @@ fn build_update_case_command_receipt(
     let Some(key) = req.idempotency_key.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
         return Ok(None);
     };
+    let mut parts = vec![
+        req.expected_version.to_string(),
+        req.case_type.map(|v| v.as_str().to_string()).unwrap_or_default(),
+        req.resolution_mode.map(|v| v.as_str().to_string()).unwrap_or_default(),
+        req.return_route.map(|v| v.as_str().to_string()).unwrap_or_default(),
+        req.reason.clone().unwrap_or_default(),
+        req.discovered_at.map(|v| v.unix_secs().to_string()).unwrap_or_default(),
+        match req.evidence_attachment_ids.as_ref() {
+            None => "none".to_string(),
+            Some(ids) => {
+                format!("some:{}", ids.iter().map(ToString::to_string).collect::<Vec<_>>().join(","))
+            },
+        },
+        req.credit_amount.map(|v| v.to_string()).unwrap_or_default(),
+        req.amount_adjustment_reason.clone().unwrap_or_default(),
+        req.lines.is_some().to_string(),
+    ];
+    if let Some(lines) = req.lines.as_ref() {
+        for line in lines {
+            parts.push(format!(
+                "{}:{}:{}:{}:{}:{}",
+                line.sales_order_line_id,
+                line.source_fulfillment_fact_type.as_deref().unwrap_or(""),
+                line.source_fulfillment_line_id.as_deref().unwrap_or(""),
+                line.source_delivery_id.as_deref().unwrap_or(""),
+                line.requested_quantity,
+                line.line_credit_amount.map(|a| a.to_string()).unwrap_or_default()
+            ));
+        }
+    }
     CommandReceipt::from_resource_parts(
         "src-update-",
         actor.id(),
@@ -570,63 +669,210 @@ fn build_update_case_command_receipt(
         "sales_return_case",
         id,
         key,
-        vec![
-            req.expected_version.to_string(),
-            req.case_type.map(|v| v.as_str().to_string()).unwrap_or_default(),
-            req.resolution_mode.map(|v| v.as_str().to_string()).unwrap_or_default(),
-            req.return_route.map(|v| v.as_str().to_string()).unwrap_or_default(),
-            req.reason.clone().unwrap_or_default(),
-            req.credit_amount.map(|v| v.to_string()).unwrap_or_default(),
-            req.amount_adjustment_reason.clone().unwrap_or_default(),
-        ],
+        parts,
     )
     .map(Some)
     .map_err(Error::from)
 }
 
-// 计算参考单价与默认红字冲减金额；修改拟冲减总额时校验必须填写调整说明。
+pub(super) struct ReturnAmountLabels {
+    pub negative_line: &'static str,
+    pub exceed_line: &'static str,
+    pub exceed_header: &'static str,
+    pub sum_mismatch: &'static str,
+    pub reason_required: &'static str,
+}
+
+/// 统一校验并调和退货单整单与逐行拟红字金额不变式：
+/// 1) 逐行金额非负且不超过原行参考含税金额；
+/// 2) 仅改明细行金额时整单自动由明细合计带出；
+/// 3) 同时提供明细与整单金额时必须精确相等；
+/// 4) 仅微调整单金额时按参考占比分摊回明细行，确保落库行合计与整单恒一致；
+/// 5) 最终整单金额偏离参考合计时必须提供非空金额调整说明。
+pub(super) fn reconcile_return_amounts(
+    line_defaults: &[Amount],
+    line_inputs: &[Option<Amount>],
+    header_amount: Option<Amount>,
+    reallocate_lines_to_header: bool,
+    amount_adjustment_reason: Option<&str>,
+    labels: &ReturnAmountLabels,
+) -> Result<(Amount, Vec<Amount>)> {
+    let zero = Amount::zero().to_decimal();
+    let expected_dec = line_defaults.iter().fold(zero, |acc, d| acc + d.to_decimal());
+    let expected_total = Amount::try_from(expected_dec.round_dp(2))?;
+
+    if !reallocate_lines_to_header {
+        for (input, default) in line_inputs.iter().zip(line_defaults) {
+            if let Some(amt) = *input {
+                if amt.to_decimal().is_sign_negative() {
+                    return Err(Error::ValidationError(labels.negative_line.to_string()));
+                }
+                if amt > *default {
+                    return Err(Error::ValidationError(labels.exceed_line.to_string()));
+                }
+            }
+        }
+    }
+
+    let any_line_explicit = !reallocate_lines_to_header && line_inputs.iter().any(Option::is_some);
+    let (final_header, final_lines) = if reallocate_lines_to_header {
+        let chosen = header_amount.unwrap_or(expected_total);
+        if chosen.to_decimal().is_sign_negative() {
+            return Err(Error::ValidationError(labels.negative_line.to_string()));
+        }
+        if chosen > expected_total {
+            return Err(Error::ValidationError(labels.exceed_header.to_string()));
+        }
+        let allocated = allocate_proportionally(line_defaults, chosen)?;
+        (chosen, allocated)
+    } else if any_line_explicit {
+        let resolved: Vec<Amount> =
+            line_inputs.iter().zip(line_defaults).map(|(input, default)| input.unwrap_or(*default)).collect();
+        let sum_dec = resolved.iter().fold(zero, |acc, a| acc + a.to_decimal());
+        let sum_amount = Amount::try_from(sum_dec.round_dp(2))?;
+        let final_header = match header_amount {
+            Some(chosen) => {
+                if chosen.to_decimal().is_sign_negative() {
+                    return Err(Error::ValidationError(labels.negative_line.to_string()));
+                }
+                if chosen > expected_total {
+                    return Err(Error::ValidationError(labels.exceed_header.to_string()));
+                }
+                if sum_amount != chosen {
+                    return Err(Error::ValidationError(labels.sum_mismatch.to_string()));
+                }
+                chosen
+            },
+            None => sum_amount,
+        };
+        (final_header, resolved)
+    } else {
+        match header_amount {
+            Some(chosen) => {
+                if chosen.to_decimal().is_sign_negative() {
+                    return Err(Error::ValidationError(labels.negative_line.to_string()));
+                }
+                if chosen > expected_total {
+                    return Err(Error::ValidationError(labels.exceed_header.to_string()));
+                }
+                let allocated = allocate_proportionally(line_defaults, chosen)?;
+                (chosen, allocated)
+            },
+            None => (expected_total, line_defaults.to_vec()),
+        }
+    };
+
+    if final_header != expected_total && amount_adjustment_reason.is_none_or(|s| s.trim().is_empty()) {
+        return Err(Error::ValidationError(labels.reason_required.to_string()));
+    }
+    Ok((final_header, final_lines))
+}
+
+fn allocate_proportionally(line_defaults: &[Amount], target: Amount) -> Result<Vec<Amount>> {
+    let zero = Amount::zero().to_decimal();
+    let total_default = line_defaults.iter().fold(zero, |acc, d| acc + d.to_decimal());
+    let target_dec = target.to_decimal();
+    if target_dec == total_default {
+        return Ok(line_defaults.to_vec());
+    }
+    if target_dec.is_zero() || total_default.is_zero() {
+        return Ok(vec![Amount::zero(); line_defaults.len()]);
+    }
+    let mut allocated: Vec<_> = line_defaults
+        .iter()
+        .map(|d| {
+            let raw = (d.to_decimal() * target_dec / total_default).round_dp(2);
+            raw.min(d.to_decimal()).max(zero)
+        })
+        .collect();
+    let allocated_sum = allocated.iter().copied().fold(zero, |acc, v| acc + v);
+    let mut residual = target_dec - allocated_sum;
+    if residual > zero {
+        for (slot, cap) in allocated.iter_mut().rev().zip(line_defaults.iter().rev()) {
+            if residual.is_zero() {
+                break;
+            }
+            let room = cap.to_decimal() - *slot;
+            if room > zero {
+                let add = residual.min(room);
+                *slot += add;
+                residual -= add;
+            }
+        }
+    } else if residual < zero {
+        let mut excess = -residual;
+        for slot in allocated.iter_mut().rev() {
+            if excess.is_zero() {
+                break;
+            }
+            if *slot > zero {
+                let sub = excess.min(*slot);
+                *slot -= sub;
+                excess -= sub;
+            }
+        }
+    }
+    allocated.into_iter().map(|d| Amount::try_from(d).map_err(Error::from)).collect()
+}
+
+fn clear_reship_credit_fields(case: &mut SalesReturnCase, lines: &mut [SalesReturnLine]) {
+    case.credit_amount = None;
+    case.amount_adjustment_reason = None;
+    for line in lines {
+        line.line_credit_amount = None;
+        line.reference_unit_price_gross = None;
+    }
+}
+
+const SALES_RETURN_AMOUNT_LABELS: ReturnAmountLabels = ReturnAmountLabels {
+    negative_line: "明细拟红字冲减金额不能为负数",
+    exceed_line: "明细拟红字冲减金额不得超过原销售明细的退货含税金额",
+    exceed_header: "拟红字冲减金额不得超过原销售明细的退货含税金额",
+    sum_mismatch: "明细拟红字冲减金额合计与整单金额不一致",
+    reason_required: "修改拟红字冲减金额与参考合计不一致时，必须填写金额调整说明",
+};
+
+// 计算参考单价与默认红字冲减金额；校验行金额范围与整单合计一致；补发模式清空红字金额字段。
 async fn apply_sales_return_pricing(
     db: &Database,
     case: &mut SalesReturnCase,
     lines: &mut [SalesReturnLine],
+    reallocate_lines_to_header: bool,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let valuation = evaluate_sales_return_gross_valuation(db, case, lines, executor).await?;
-    for line in lines.iter_mut() {
-        if let Some((unit_price, line_default)) = valuation.line_valuations.get(&line.base.id) {
-            line.reference_unit_price_gross = *unit_price;
-            if line.line_credit_amount.is_none() {
-                line.line_credit_amount = Some(*line_default);
-            }
-        }
+    if case.resolution_mode == ResolutionMode::Reship {
+        clear_reship_credit_fields(case, lines);
+        return Ok(());
     }
-    if case.resolution_mode == ResolutionMode::ReturnRefund {
-        match case.credit_amount {
-            None => case.credit_amount = Some(valuation.expected_return_gross),
-            Some(chosen) => {
-                if chosen > valuation.expected_return_gross {
-                    return Err(Error::ValidationError(
-                        "拟红字冲减金额不得超过原销售明细的退货含税金额".into(),
-                    ));
-                }
-
-                if chosen != valuation.expected_return_gross
-                    && case.amount_adjustment_reason.as_deref().is_none_or(|s| s.trim().is_empty())
-                {
-                    return Err(Error::ValidationError(
-                        "修改拟红字冲减金额与参考合计不一致时，必须填写金额调整说明".to_string(),
-                    ));
-                }
-            },
-        }
+    let valuation = evaluate_sales_return_gross_valuation(db, case, lines, executor).await?;
+    let mut line_defaults = Vec::with_capacity(lines.len());
+    let mut line_inputs = Vec::with_capacity(lines.len());
+    for line in lines.iter_mut() {
+        let (unit_price, line_default) =
+            valuation.line_valuations.get(&line.base.id).copied().unwrap_or((None, Amount::zero()));
+        line.reference_unit_price_gross = unit_price;
+        line_defaults.push(line_default);
+        line_inputs.push(line.line_credit_amount);
+    }
+    let (final_header, final_lines) = reconcile_return_amounts(
+        &line_defaults,
+        &line_inputs,
+        case.credit_amount,
+        reallocate_lines_to_header,
+        case.amount_adjustment_reason.as_deref(),
+        &SALES_RETURN_AMOUNT_LABELS,
+    )?;
+    case.credit_amount = Some(final_header);
+    for (line, amt) in lines.iter_mut().zip(final_lines) {
+        line.line_credit_amount = Some(amt);
     }
     Ok(())
 }
 
-// 构造销售售后处理单绑定命令，组织上下文取自原销售单结算主体。
+// 构造销售售后处理单绑定命令，组织与订单范围事实取自原销售单。
 fn sales_return_case_bind_command(
     case: &SalesReturnCase,
-    responsible_org_id: &str,
+    order: &SalesOrder,
     creator_id: &str,
 ) -> Result<BindPublishedDefinitionCommand> {
     Ok(BindPublishedDefinitionCommand {
@@ -634,9 +880,12 @@ fn sales_return_case_bind_command(
         business_object_id: case.base.id.clone(),
         business_object_version: case.base.version,
         context: BindingRevalidationContext::new(
-            sales_return_responsible_org_id(responsible_org_id)?,
+            sales_return_responsible_org_id(order.settlement_party_id.as_ref())?,
             creator_id.to_string(),
-        ),
+        )
+        .with_order_source(Some(OrderTaskSource::Sales(order.base.id.clone())))
+        .with_business_org_unit_id(Some(order.business_org_unit_id.clone()))
+        .with_scope_owner_user_id(Some(order.sales_owner_user_id.clone())),
     })
 }
 
@@ -665,11 +914,11 @@ pub(super) async fn register_created_sales_return_document(
     db: &Database,
     rbac: &ReverseFlowPorts,
     case: &SalesReturnCase,
+    order: &SalesOrder,
     actor: &AuditActor,
-    responsible_org_id: &str,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let bind_command = sales_return_case_bind_command(case, responsible_org_id, actor.id())?;
+    let bind_command = sales_return_case_bind_command(case, order, actor.id())?;
     let document =
         new_registered_document(&case.base.id, DocumentType::SalesReturnCase, case.return_no.clone())
             .map_err(crate::Error::from)?;
@@ -713,7 +962,16 @@ async fn dispatch_sales_return_case_start(
         executor,
     )
     .await?;
-    let graph = load_start_graph(db, rbac, &binding, actor.id(), existing_receipt.as_ref(), executor).await?;
+    let graph = load_start_graph(
+        db,
+        rbac,
+        DocumentType::SalesReturnCase,
+        &binding,
+        actor.id(),
+        existing_receipt.as_ref(),
+        executor,
+    )
+    .await?;
     let prepared =
         prepare_start(build_sales_return_start_input(super::start_approval::ReverseStartInput {
             resubmission_reason: resubmission_reason.clone(),
@@ -755,6 +1013,7 @@ async fn persist_created_sales_return_case(
     rbac: &ReverseFlowPorts,
     mut case: SalesReturnCase,
     mut lines: Vec<SalesReturnLine>,
+    reallocate_lines_to_header: bool,
     command: Option<CommandReceipt>,
     submit_for_approval: bool,
     submit_key: Option<String>,
@@ -809,14 +1068,15 @@ async fn persist_created_sales_return_case(
                 }
 
                 let order = validate_sales_return_case_sources(&db, &case, &lines, &actor, executor).await?;
-                apply_sales_return_pricing(&db, &mut case, &mut lines, executor).await?;
+                apply_sales_return_pricing(&db, &mut case, &mut lines, reallocate_lines_to_header, executor)
+                    .await?;
 
                 let mut creation = MongoCreation {
                     db: &db,
                     rbac: &rbac,
                     case: &case,
                     lines: &lines,
-                    responsible_org_id: order.settlement_party_id.as_ref(),
+                    order: &order,
                     actor: &actor,
                     audit: &audit,
                 };
@@ -1139,7 +1399,7 @@ struct MongoCreation<'a> {
     rbac: &'a ReverseFlowPorts,
     case: &'a SalesReturnCase,
     lines: &'a [SalesReturnLine],
-    responsible_org_id: &'a str,
+    order: &'a SalesOrder,
     actor: &'a AuditActor,
     audit: &'a erp_audit::AuditLog,
 }
@@ -1148,12 +1408,7 @@ struct MongoCreation<'a> {
 impl CreationSteps for MongoCreation<'_> {
     async fn register_document(&mut self, executor: &mut dyn Executor) -> Result<()> {
         register_created_sales_return_document(
-            self.db,
-            self.rbac,
-            self.case,
-            self.actor,
-            self.responsible_org_id,
-            executor,
+            self.db, self.rbac, self.case, self.order, self.actor, executor,
         )
         .await
     }
@@ -1172,15 +1427,28 @@ mod sales_return_case_approval_binding_tests {
     use bpm::ProcessKind;
     use bpm::ids::ApprovalProcessDefinitionId;
     use erp_core::common::time::Instant;
-    use erp_core::ids::{SalesOrderId, SalesReturnCaseId};
-    use erp_returns::entity::returns::{CaseType, ResolutionMode, ReturnRoute, SalesReturnCaseData};
+    use erp_core::ids::{
+        CustomerAccountId, FileAssetId, PartyId, SalesOrderId, SalesOrderLineId, SalesReturnCaseId,
+        SalesReturnLineId,
+    };
+    use erp_core::money::{Amount, Quantity, UnitPrice};
+    use erp_returns::dto::{CreateSalesReturnLineRequest, UpdateSalesReturnCaseDraftRequest};
+    use erp_returns::entity::returns::{
+        CaseType, ResolutionMode, ReturnRoute, SalesReturnCaseData, SalesReturnLine, SalesReturnLineData,
+    };
+    use erp_sales::entity::sales_order::{BusinessType, OriginSystem, SalesOrder, SalesOrderData};
+    use erp_workflow::ports::OrderTaskSource;
     use erp_workflow::service::approval::binding::{
         BindingDecision, attach_published_binding, binding_decision, binding_from_published,
     };
     use erp_workflow::service::approval::policy::{DocumentApprovalPolicy, policy_of};
     use erp_workflow::service::document_registry::new_registered_document;
 
-    use super::{DocumentType, SalesReturnCase, sales_return_adapter, sales_return_case_bind_command};
+    use super::{
+        DocumentType, SALES_RETURN_AMOUNT_LABELS, SalesReturnCase, build_update_case_command_receipt,
+        clear_reship_credit_fields, reconcile_return_amounts, sales_return_adapter,
+        sales_return_case_bind_command,
+    };
 
     fn draft_case() -> SalesReturnCase {
         SalesReturnCase::new(
@@ -1201,6 +1469,26 @@ mod sales_return_case_approval_binding_tests {
         .expect("草稿必须可构造")
     }
 
+    fn sample_sales_order() -> SalesOrder {
+        SalesOrder::new(
+            SalesOrderId::new("so-1"),
+            SalesOrderData {
+                business_org_unit_id: "dept-sales-1".into(),
+                sales_owner_user_id: "sales-owner-1".into(),
+                order_no: "SO-1".into(),
+                business_type: BusinessType::GoodsService,
+                origin_system: OriginSystem::Erp,
+                source_identity_id: None,
+                customer_id: CustomerAccountId::new("cust-1"),
+                contract_id: None,
+                settlement_party_id: PartyId::new("org-settlement-1"),
+                source_status_code: None,
+            },
+            "admin-1",
+        )
+        .expect("销售单必须可构造")
+    }
+
     #[test]
     fn sales_return_case_policy_and_adapter_require_bpm_approval() {
         let policy = policy_of(DocumentType::SalesReturnCase).expect("销售退货政策必须存在");
@@ -1214,12 +1502,20 @@ mod sales_return_case_approval_binding_tests {
     }
 
     #[test]
-    fn create_binds_published_definition_against_settlement_org() {
+    fn create_binds_published_definition_with_order_facts_against_settlement_org() {
         let case = draft_case();
-        let command = sales_return_case_bind_command(&case, "org-settlement-1", "admin-1").expect("绑定命令");
+        let order = sample_sales_order();
+        let command = sales_return_case_bind_command(&case, &order, "admin-1").expect("绑定命令");
         assert_eq!(command.document_type, DocumentType::SalesReturnCase);
         assert_eq!(command.business_object_id, case.base.id);
         assert_eq!(command.context.organization_id, "org-settlement-1");
+        assert_eq!(command.context.order_source, Some(OrderTaskSource::Sales("so-1".into())));
+        assert_eq!(command.context.business_org_unit_id.as_deref(), Some("dept-sales-1"));
+        assert_eq!(command.context.scope_owner_user_id.as_deref(), Some("sales-owner-1"));
+        command
+            .context
+            .ensure_order_facts(command.document_type)
+            .expect("销售退货绑定上下文必须通过订单事实校验");
 
         let mut document =
             new_registered_document(&case.base.id, DocumentType::SalesReturnCase, case.return_no.clone())
@@ -1229,6 +1525,152 @@ mod sales_return_case_approval_binding_tests {
                 .expect("测试绑定");
         attach_published_binding(&mut document, binding.clone()).expect("绑定成功");
         assert_eq!(document.approval_binding, Some(binding));
+    }
+
+    #[test]
+    fn reconcile_return_amounts_enforces_line_bounds_header_consistency_and_allocation() {
+        let amt = |s: &str| s.parse::<Amount>().unwrap();
+        let defaults = [amt("60.00"), amt("40.00")];
+
+        // 1) 拒绝负数与超原行参考含税金额的逐行输入。
+        assert!(
+            reconcile_return_amounts(
+                &defaults,
+                &[Some(amt("-1.00")), None],
+                None,
+                false,
+                Some("折让"),
+                &SALES_RETURN_AMOUNT_LABELS,
+            )
+            .is_err()
+        );
+        assert!(
+            reconcile_return_amounts(
+                &defaults,
+                &[Some(amt("60.01")), None],
+                None,
+                false,
+                Some("折让"),
+                &SALES_RETURN_AMOUNT_LABELS,
+            )
+            .is_err()
+        );
+
+        // 2) 仅填写逐行金额且未填整单时，自动以明细合计作为整单金额（并要求原因）。
+        let (header, lines) = reconcile_return_amounts(
+            &defaults,
+            &[Some(amt("50.00")), None],
+            None,
+            false,
+            Some("协商折让"),
+            &SALES_RETURN_AMOUNT_LABELS,
+        )
+        .unwrap();
+        assert_eq!(header, amt("90.00"));
+        assert_eq!(lines, vec![amt("50.00"), amt("40.00")]);
+
+        // 3) 同时提供明细金额与整单金额但不相等 → 拒绝。
+        assert!(
+            reconcile_return_amounts(
+                &defaults,
+                &[Some(amt("50.00")), Some(amt("40.00"))],
+                Some(amt("85.00")),
+                false,
+                Some("协商折让"),
+                &SALES_RETURN_AMOUNT_LABELS,
+            )
+            .is_err()
+        );
+
+        // 4) 仅微调整单金额（不传明细行金额）→ 按参考占比分摊回明细行，确保行合计精确等于整单。
+        let (header, lines) = reconcile_return_amounts(
+            &defaults,
+            &[Some(amt("60.00")), Some(amt("40.00"))],
+            Some(amt("80.00")),
+            true,
+            Some("整单让利"),
+            &SALES_RETURN_AMOUNT_LABELS,
+        )
+        .unwrap();
+        assert_eq!(header, amt("80.00"));
+        assert_eq!(lines, vec![amt("48.00"), amt("32.00")]);
+        assert_eq!(lines[0].checked_add(lines[1]), header);
+    }
+
+    #[test]
+    fn switching_to_reship_clears_stale_credit_fields() {
+        let mut case = draft_case();
+        case.set_credit_plan(Some("88.00".parse().unwrap()), Some("折让".into())).unwrap();
+        let mut line = SalesReturnLine::new(
+            SalesReturnLineId::new("srl-1"),
+            SalesReturnLineData {
+                sales_return_case_id: SalesReturnCaseId::new("src-1"),
+                sales_order_line_id: SalesOrderLineId::new("sol-1"),
+                source_fulfillment_fact_type: None,
+                source_fulfillment_line_id: None,
+                source_delivery_id: None,
+                requested_quantity: "2".parse::<Quantity>().unwrap(),
+                received_quantity: None,
+                quality_result: None,
+                restockable_quantity: None,
+                warehouse_id: None,
+                reshipped_quantity: "0".parse::<Quantity>().unwrap(),
+            },
+        )
+        .unwrap();
+        line.line_credit_amount = Some("88.00".parse().unwrap());
+        line.reference_unit_price_gross = Some("44.00".parse::<UnitPrice>().unwrap());
+
+        clear_reship_credit_fields(&mut case, std::slice::from_mut(&mut line));
+        assert_eq!(case.credit_amount, None);
+        assert_eq!(case.amount_adjustment_reason, None);
+        assert_eq!(line.line_credit_amount, None);
+        assert_eq!(line.reference_unit_price_gross, None);
+    }
+
+    #[test]
+    fn update_case_command_receipt_includes_discovered_at_evidence_and_lines() {
+        let actor =
+            application_core::AuditActor::new("sales-1".into(), "sales".into(), erp_core::AccountKind::Admin);
+        let base_req = UpdateSalesReturnCaseDraftRequest {
+            expected_version: 1,
+            case_type: None,
+            resolution_mode: None,
+            return_route: None,
+            reason: None,
+            discovered_at: Some(Instant::from_unix_secs(100)),
+            evidence_attachment_ids: Some(vec![FileAssetId::new("file-1")]),
+            credit_amount: None,
+            amount_adjustment_reason: None,
+            lines: Some(vec![CreateSalesReturnLineRequest {
+                sales_order_line_id: SalesOrderLineId::new("sol-1"),
+                source_fulfillment_fact_type: None,
+                source_fulfillment_line_id: None,
+                source_delivery_id: None,
+                requested_quantity: "1".parse::<Quantity>().unwrap(),
+                line_credit_amount: Some("50.00".parse().unwrap()),
+            }]),
+            idempotency_key: Some("k-src-upd-1".into()),
+        };
+        let r_base = build_update_case_command_receipt("src-1", &base_req, &actor).unwrap().unwrap();
+
+        let mut diff_discovered = base_req.clone();
+        diff_discovered.discovered_at = Some(Instant::from_unix_secs(200));
+        assert_ne!(
+            r_base,
+            build_update_case_command_receipt("src-1", &diff_discovered, &actor).unwrap().unwrap()
+        );
+
+        let mut diff_evidence = base_req.clone();
+        diff_evidence.evidence_attachment_ids = Some(vec![FileAssetId::new("file-2")]);
+        assert_ne!(
+            r_base,
+            build_update_case_command_receipt("src-1", &diff_evidence, &actor).unwrap().unwrap()
+        );
+
+        let mut diff_lines = base_req.clone();
+        diff_lines.lines.as_mut().unwrap()[0].requested_quantity = "2".parse::<Quantity>().unwrap();
+        assert_ne!(r_base, build_update_case_command_receipt("src-1", &diff_lines, &actor).unwrap().unwrap());
     }
 }
 

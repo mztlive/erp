@@ -22,7 +22,7 @@ use erp_returns::dto::{
     CancelCustomerRefundApprovalRequest, CreateCustomerRefundRequest, SubmitCustomerRefundRequest,
 };
 use erp_returns::entity::returns::CustomerRefund;
-use erp_returns::service::approval::start_customer_refund_approval;
+use erp_returns::service::approval::{ensure_approval_subject_version, start_customer_refund_approval};
 use erp_returns::service::version_conflict::conflict_if_stale_version;
 use erp_workflow::DocumentRegistryExt;
 use erp_workflow::entity::document_registry::{BusinessDocument, DocumentType};
@@ -168,7 +168,7 @@ impl ReturnsProcess {
         let adapter = customer_refund_adapter()?;
         let mut refund = self.domain().load_customer_refund(id, executor).await?;
         conflict_if_stale_version(refund.matches_version(req.expected_version))?;
-        credit::validate_return_refund_submission(&self.db, &refund, executor).await?;
+        credit::reserve_customer_refund_limits(&self.db, &refund, submission.actor.id(), executor).await?;
         start_customer_refund_approval(&mut refund)?;
         self.dispatch_customer_refund_start(
             refund,
@@ -249,11 +249,13 @@ impl ReturnsProcess {
 pub(super) async fn apply_customer_refund_final_post(
     db: &Database,
     refund_id: &str,
+    expected_subject_version: u32,
     actor: &AuditActor,
     executor: &mut dyn Executor,
 ) -> Result<()> {
     let domain = erp_returns::service::ReturnsService::new(db.clone());
     let mut refund = domain.prepare_customer_refund_final_post(refund_id, executor).await?;
+    ensure_approval_subject_version(refund.approval_subject_version, expected_subject_version)?;
     execute_customer_refund_domain_action(
         &mut refund,
         erp_workflow::service::approval::policy::ApprovalDomainAction::CustomerRefundPost,

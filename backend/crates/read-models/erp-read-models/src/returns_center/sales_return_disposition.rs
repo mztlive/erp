@@ -71,8 +71,8 @@ impl ReturnsReadService {
             let purchase_ids =
                 purchase_return_disposition_purchase_ids(&self.db, case, lines, executor).await?;
             if purchase_ids.is_empty() {
-                view.can_keep_in_warehouse =
-                    self.can_view_disposition_sales_order(case, actor, executor).await?;
+                // 纯既有库存仓发或实收数量为零时无需采购处置，不开放留仓自售按钮。
+                view.can_keep_in_warehouse = false;
             } else {
                 view.can_keep_in_warehouse = true;
                 for purchase_id in purchase_ids {

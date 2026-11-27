@@ -157,6 +157,14 @@ pub trait CustomerRefundRepositoryExt {
         sales_return_case_id: &str,
         executor: &mut dyn Executor,
     ) -> Result<Amount>;
+
+    /// 读取指定销售退货单集合或指定原回款集合下所有处于审批中的客户退款单（用于跨售后单及无售后单在途退款额度合并扣减）。
+    async fn pending_for_sales_order_or_receipts(
+        &self,
+        case_ids: &[SalesReturnCaseId],
+        receipt_ids: &[CustomerReceiptId],
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<CustomerRefund>>;
 }
 
 impl CustomerRefundRepositoryExt for Repository<'_, CustomerRefund> {
@@ -219,6 +227,50 @@ impl CustomerRefundRepositoryExt for Repository<'_, CustomerRefund> {
         }
         Ok(total)
     }
+
+    async fn pending_for_sales_order_or_receipts(
+        &self,
+        case_ids: &[SalesReturnCaseId],
+        receipt_ids: &[CustomerReceiptId],
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<CustomerRefund>> {
+        let Some(filter) = pending_for_sales_order_or_receipts_filter(case_ids, receipt_ids) else {
+            return Ok(Vec::new());
+        };
+        self.find_many(filter, executor).await
+    }
+}
+
+fn pending_for_sales_order_or_receipts_filter(
+    case_ids: &[SalesReturnCaseId],
+    receipt_ids: &[CustomerReceiptId],
+) -> Option<Document> {
+    let mut clauses = Vec::new();
+    if !case_ids.is_empty() {
+        let ids: Vec<&str> = case_ids.iter().map(AsRef::as_ref).collect();
+        clauses.push(doc! { "sales_return_case_id": { "$in": ids } });
+    }
+    if !receipt_ids.is_empty() {
+        let ids: Vec<&str> = receipt_ids.iter().map(AsRef::as_ref).collect();
+        clauses.push(doc! { "original_receipt_id": { "$in": ids } });
+    }
+    if clauses.is_empty() {
+        return None;
+    }
+    let mut filter = doc! {
+        "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
+        "status": CustomerRefundStatus::InApproval.as_str(),
+    };
+    if clauses.len() == 1 {
+        if let Some(clause) = clauses.pop() {
+            for (k, v) in clause {
+                filter.insert(k, v);
+            }
+        }
+    } else {
+        filter.insert("$or", clauses);
+    }
+    Some(filter)
 }
 
 // 保留原事实筛选：两个来源集合都非空时同时匹配，都为空时交给基础仓储查询全部未删除事实。
@@ -255,8 +307,23 @@ mod tests {
     use mongodb::bson::doc;
     use persistence_core::QueryFilter;
 
-    use super::{CustomerRefundFilter, customer_refund_projection, sort_doc};
+    use super::{
+        CustomerRefundFilter, customer_refund_projection, pending_for_sales_order_or_receipts_filter,
+        sort_doc,
+    };
     use crate::entity::returns::CustomerRefundStatus;
+
+    #[test]
+    fn pending_for_sales_order_or_receipts_builds_combined_in_approval_filter() {
+        use erp_core::ids::{CustomerReceiptId, SalesReturnCaseId};
+        assert_eq!(pending_for_sales_order_or_receipts_filter(&[], &[]), None);
+        let cases = [SalesReturnCaseId::new("src-1"), SalesReturnCaseId::new("src-2")];
+        let receipts = [CustomerReceiptId::new("rcpt-1")];
+        let filter = pending_for_sales_order_or_receipts_filter(&cases, &receipts).unwrap();
+        assert_eq!(filter.get_str("status").unwrap(), CustomerRefundStatus::InApproval.as_str());
+        let clauses = filter.get_array("$or").unwrap();
+        assert_eq!(clauses.len(), 2);
+    }
 
     #[test]
     fn refund_filter_escapes_regex_and_sort_whitelist_falls_back() {

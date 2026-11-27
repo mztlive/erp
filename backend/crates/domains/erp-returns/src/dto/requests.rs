@@ -190,6 +190,9 @@ pub struct WarehouseInspectSalesReturnRequest {
     /// 仓储验收说明（可选）。
     #[serde(default)]
     pub note: Option<String>,
+    /// 是否仍有后续退回包裹待签收（为 true 且尚未全量收齐时保持待仓储验收，不关闭验收待办）。
+    #[serde(default)]
+    pub expect_more_parcels: bool,
     /// 可选幂等提交标识。
     #[serde(default)]
     #[validate(length(min = 1, max = 128, message = "提交标识长度须在 1-128 之间"))]
@@ -261,6 +264,10 @@ pub struct OutboundPurchaseReturnOrderRequest {
     /// 出库备注（可选）。
     #[serde(default)]
     pub note: Option<String>,
+    /// 供应商退货确认凭据（可选；若审批后付款导致本次出库形成超付且原单未填写，可于出库时补充）。
+    #[serde(default)]
+    #[validate(length(max = 500, message = "供应商确认凭据不能超过500个字符"))]
+    pub supplier_confirmation: Option<String>,
     /// 可选幂等提交标识。
     #[serde(default)]
     #[validate(length(min = 1, max = 128, message = "提交标识长度须在 1-128 之间"))]

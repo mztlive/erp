@@ -6,45 +6,58 @@ use std::sync::Arc;
 use application_core::AuditActor;
 use erp_audit::AuditActorLogs;
 use erp_audit::execution::persist_log;
-use erp_core::ids::PayableAccountId;
-use erp_finance::entity::payable::SupplierPayment;
+use erp_core::ids::{PayableAccountId, PurchaseOrderId};
+use erp_finance::entity::payable::{PayableSourceType, SupplierPayment};
 use erp_finance::ports::payment_restoration::PaymentRequestRestorationPort;
+use erp_finance::repository::PayableExt;
 use erp_finance::service::payable::payment_reversal::{
     PaymentReversalFact, PaymentReversalWrite, load_posted_payment_for_reversal, prepare_payment_reversal,
 };
+use erp_procure_to_pay::procure_to_pay::return_finance::sync_return_finance;
 use erp_returns::entity::returns::PaymentReversal;
 use erp_returns::service::ReturnsService;
+use erp_returns::service::approval::ensure_approval_subject_version;
+use erp_workflow::ports::FinanceResponsibilityPort;
 use mongodb::Database;
 use persistence_core::Executor;
 
 use super::adapter::execute_payment_reversal_domain_action;
+use super::return_closure::sync_purchase_return_completion;
 use crate::{Error, Result};
 
 /// 付款冲正最终通过流程；所有财务与工作项副作用复用调用方事务。
 pub struct PaymentReversalProcess {
     db: Database,
     restoration: Arc<dyn PaymentRequestRestorationPort<Error = Error>>,
+    finance_responsibility: Arc<dyn FinanceResponsibilityPort>,
 }
 impl PaymentReversalProcess {
     /// 绑定组合根数据库；审批运行时已完成授权。
     ///
-    /// `restoration` 为应用装配的原付款申请恢复端口。返回付款冲正最终过账流程。
-    pub fn new(db: Database, restoration: Arc<dyn PaymentRequestRestorationPort<Error = Error>>) -> Self {
-        Self { db, restoration }
+    /// `restoration` 为应用装配的原付款申请恢复端口；`finance_responsibility` 为退货财务待办责任端口。返回付款冲正最终过账流程。
+    pub fn new(
+        db: Database,
+        restoration: Arc<dyn PaymentRequestRestorationPort<Error = Error>>,
+        finance_responsibility: Arc<dyn FinanceResponsibilityPort>,
+    ) -> Self {
+        Self { db, restoration, finance_responsibility }
     }
 
-    /// 付款冲正审批最终通过时，在同一审批执行器校验原付款及累计冲正额度，再写反向结算、任务、财务事实、冲正状态和审计。
+    /// 付款冲正审批最终通过时，在同一审批执行器校验原付款及累计冲正额度，再写反向结算、任务、财务事实、冲正状态、退货财务同步和审计。
     /// 不另开事务；非审批中、原付款缺失、累计超额或仓储写入失败时返回错误并停止后续步骤。
     pub async fn post_payment_reversal_apply(
         &self,
         id: &str,
+        expected_subject_version: u32,
         actor: &AuditActor,
         executor: &mut dyn Executor,
     ) -> Result<()> {
         apply_payment_reversal_final_post(
             &self.db,
             self.restoration.as_ref(),
+            self.finance_responsibility.as_ref(),
             id,
+            expected_subject_version,
             actor.id(),
             actor,
             executor,
@@ -54,16 +67,30 @@ impl PaymentReversalProcess {
 }
 
 // 在最终通过事务内执行过账副作用并写回冲正单。非审批中、原付款不存在或仓储失败时返回错误。
+#[allow(clippy::too_many_arguments)]
 async fn apply_payment_reversal_final_post(
     db: &Database,
     restoration: &dyn PaymentRequestRestorationPort<Error = Error>,
+    finance_responsibility: &dyn FinanceResponsibilityPort,
     reversal_id: &str,
+    expected_subject_version: u32,
     actor_id: &str,
     actor: &AuditActor,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    execute_final_post(&MongoPaymentReversal { db, restoration, reversal_id, actor_id, actor }, executor)
-        .await
+    execute_final_post(
+        &MongoPaymentReversal {
+            db,
+            restoration,
+            finance_responsibility,
+            reversal_id,
+            expected_subject_version,
+            actor_id,
+            actor,
+        },
+        executor,
+    )
+    .await
 }
 
 /// 生产与替身共用的最终通过步骤；账户集合保持 HashSet 原迭代顺序。
@@ -89,6 +116,11 @@ trait PaymentReversalPostingPort: Send + Sync {
     async fn task(&self, account_id: &PayableAccountId, executor: &mut dyn Executor) -> Result<()>;
     async fn reverse_finance(&self, write: Self::Write, executor: &mut dyn Executor) -> Result<()>;
     async fn post_reversal(&self, reversal: &mut Self::Reversal, executor: &mut dyn Executor) -> Result<()>;
+    async fn sync_return_finance(
+        &self,
+        affected_accounts: &HashSet<PayableAccountId>,
+        executor: &mut dyn Executor,
+    ) -> Result<()>;
     async fn audit(&self, reversal: &Self::Reversal, executor: &mut dyn Executor) -> Result<()>;
 }
 
@@ -101,19 +133,22 @@ async fn execute_final_post<P: PaymentReversalPostingPort>(
     port.limit(&reversal, &payment, executor).await?;
 
     let (write, affected_accounts) = port.settlements(&reversal, payment, executor).await?;
-    for account_id in affected_accounts {
-        port.task(&account_id, executor).await?;
+    for account_id in &affected_accounts {
+        port.task(account_id, executor).await?;
     }
 
     port.reverse_finance(write, executor).await?;
     port.post_reversal(&mut reversal, executor).await?;
+    port.sync_return_finance(&affected_accounts, executor).await?;
     port.audit(&reversal, executor).await
 }
 
 struct MongoPaymentReversal<'a> {
     db: &'a Database,
     restoration: &'a dyn PaymentRequestRestorationPort<Error = Error>,
+    finance_responsibility: &'a dyn FinanceResponsibilityPort,
     reversal_id: &'a str,
+    expected_subject_version: u32,
     actor_id: &'a str,
     actor: &'a AuditActor,
 }
@@ -128,6 +163,7 @@ impl PaymentReversalPostingPort for MongoPaymentReversal<'_> {
         let mut reversal = ReturnsService::new(self.db.clone())
             .prepare_payment_reversal_post(self.reversal_id, executor)
             .await?;
+        ensure_approval_subject_version(reversal.approval_subject_version, self.expected_subject_version)?;
         execute_payment_reversal_domain_action(
             &mut reversal,
             erp_workflow::service::approval::policy::ApprovalDomainAction::PaymentReversalPost,
@@ -182,6 +218,29 @@ impl PaymentReversalPostingPort for MongoPaymentReversal<'_> {
 
     async fn post_reversal(&self, reversal: &mut Self::Reversal, executor: &mut dyn Executor) -> Result<()> {
         ReturnsService::new(self.db.clone()).persist_payment_reversal_post(reversal, executor).await?;
+        Ok(())
+    }
+
+    async fn sync_return_finance(
+        &self,
+        affected_accounts: &HashSet<PayableAccountId>,
+        executor: &mut dyn Executor,
+    ) -> Result<()> {
+        let mut purchase_ids: Vec<PurchaseOrderId> = Vec::new();
+        for account_id in affected_accounts {
+            if let Some(account) =
+                self.db.payable_accounts().find_by_id(account_id.as_ref(), executor).await?
+                && account.source_type == PayableSourceType::PurchaseOrder
+            {
+                purchase_ids.push(PurchaseOrderId::new(account.source_document_id));
+            }
+        }
+        purchase_ids.sort_by(|left, right| left.as_ref().cmp(right.as_ref()));
+        purchase_ids.dedup();
+        for purchase_id in purchase_ids {
+            sync_return_finance(self.db, self.finance_responsibility, purchase_id.as_ref(), executor).await?;
+            sync_purchase_return_completion(self.db, &purchase_id, self.actor, executor).await?;
+        }
         Ok(())
     }
 
@@ -254,6 +313,13 @@ mod tests {
         async fn post_reversal(&self, _: &mut (), e: &mut dyn Executor) -> Result<()> {
             self.record("post_reversal", e)
         }
+        async fn sync_return_finance(
+            &self,
+            _: &HashSet<PayableAccountId>,
+            e: &mut dyn Executor,
+        ) -> Result<()> {
+            self.record("sync_return_finance", e)
+        }
         async fn audit(&self, _: &(), e: &mut dyn Executor) -> Result<()> {
             self.record("audit", e)
         }
@@ -267,6 +333,7 @@ mod tests {
         "payment_task",
         "reverse_allocations_then_payment",
         "post_reversal",
+        "sync_return_finance",
         "audit",
     ];
 

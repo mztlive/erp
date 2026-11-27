@@ -9,11 +9,15 @@ use erp_permissions::returns;
 use erp_returns::entity::returns::{
     CustomerRefund, PaymentReversal, PurchaseReturnOrder, ReceiptReversal, SalesReturnCase, SupplierRefund,
 };
+use erp_workflow::entity::document_registry::DocumentType;
 use erp_workflow::entity::document_registry::business_document::ApprovalDefinitionBinding;
 use erp_workflow::entity::work_item::WorkItem;
 pub(super) use erp_workflow::service::approval::execution::cancel_prepare::DocumentCancelRuntime as LoadedCancelRuntime;
 use erp_workflow::service::approval::execution::cancel_prepare::document_cancel_runtime;
-use erp_workflow::service::approval::execution::{CancelExecutionInput, PreparedExecution};
+use erp_workflow::service::approval::execution::idempotency::{CancelIdentityParams, cancel_identity};
+use erp_workflow::service::approval::execution::{
+    CancelExecutionInput, PreparedExecution, find_document_cancel_receipt,
+};
 use mongodb::Database;
 use persistence_core::Executor;
 
@@ -23,25 +27,41 @@ use crate::{Result, ReverseFlowPorts};
 //
 // `RUNNING` 必须恰有一个开放任务，`BLOCKED` 必须没有开放任务。
 //
-// `binding` 为创建时冻结的定义绑定；`subject_version` 为冻结提交版本。返回定义图、实例、当前执行、任务关闭策略与开放任务快照。
+// `document_type` 为单据类型；`binding` 为创建时冻结的定义绑定；`subject_version` 为冻结提交版本。返回定义图、实例、当前执行、任务关闭策略与开放任务快照。
 //
 // 实例或当前执行缺失、状态与开放任务数量不一致或仓储失败时返回错误。
 pub(super) async fn load_cancel_runtime(
     db: &Database,
+    document_type: DocumentType,
     binding: &ApprovalDefinitionBinding,
     subject: &SubjectRef,
     subject_version: u32,
     executor: &mut dyn Executor,
 ) -> Result<LoadedCancelRuntime> {
-    Ok(document_cancel_runtime(
-        db,
-        binding,
-        subject,
-        subject_version,
-        "客户退款单绑定的审批定义不存在",
-        executor,
-    )
-    .await?)
+    let missing_message = format!("{}绑定的审批定义不存在", document_type.label());
+    Ok(document_cancel_runtime(db, binding, subject, subject_version, &missing_message, executor).await?)
+}
+
+// 按撤回身份查询可能已写入的 BPM 撤回收据，供重试安全回放。
+pub(super) async fn load_cancel_receipt(
+    db: &Database,
+    runtime: &LoadedCancelRuntime,
+    reason: &str,
+    actor_id: &str,
+    idempotency_key: &IdempotencyKey,
+    executor: &mut dyn Executor,
+) -> Result<Option<bpm::model::ApprovalCommandReceipt>> {
+    let identity = cancel_identity(CancelIdentityParams {
+        idempotency_key: idempotency_key.clone(),
+        instance_id: &runtime.instance.base.id,
+        subject_version: runtime.instance.subject_version,
+        expected_instance_version: runtime.instance.base.version,
+        expected_execution_version: runtime.current.base.version,
+        expected_task_version: runtime.open_tasks.first().map(|item| item.base.version),
+        reason: reason.trim(),
+        actor_id,
+    })?;
+    Ok(find_document_cancel_receipt(db, &identity, executor).await?)
 }
 
 /// 构造统一 `cancel_approval` 输入。

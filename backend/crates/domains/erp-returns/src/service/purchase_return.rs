@@ -55,6 +55,11 @@ pub fn build_purchase_return_order_and_lines(
         if req.return_mode == ReturnMode::CompanyWarehouseToSupplier && line_req.warehouse_id.is_none() {
             return Err(Error::ValidationError("公司仓退供应商时每条明细必须指定出库仓库".to_string()));
         }
+        if let Some(amount) = line_req.line_debit_amount
+            && amount.to_decimal().is_sign_negative()
+        {
+            return Err(Error::ValidationError("明细拟红字应付冲减金额不能为负数".to_string()));
+        }
         let mut line = PurchaseReturnLine::new(
             PurchaseReturnLineId::new(next_id()),
             PurchaseReturnLineData {

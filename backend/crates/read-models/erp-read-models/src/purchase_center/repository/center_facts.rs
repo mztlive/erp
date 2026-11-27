@@ -9,6 +9,7 @@
 
 use std::slice;
 
+use erp_core::common::time::Instant;
 use erp_core::ids::{
     PurchaseOrderId, PurchaseOrderRevisionId, PurchaseOrderRevisionLineId, PurchaseOrderSubmissionId,
     PurchaseReturnOrderId, SalesOrderId, SupplierAccountId,
@@ -25,7 +26,7 @@ use erp_procurement::entity::purchase_order::{
 };
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_procurement::repository::prelude::*;
-use erp_returns::entity::returns::SupplierRefund;
+use erp_returns::entity::returns::{SupplierRefund, SupplierRefundStatus, SupplierSettlementMethod};
 use erp_returns::repository::{PurchaseReturnOrderRepositoryExt, ReturnsExt, SupplierRefundRepositoryExt};
 use erp_sales::repository::SalesOrderExt;
 use erp_sales::repository::prelude::*;
@@ -33,6 +34,7 @@ use mongodb::Database;
 use persistence_core::{Executor, NoTransaction, Result};
 
 use super::supplier_names::current_legal_names_by_account_ids;
+use crate::purchase_center::dto::PurchaseReturnRefundRecordView;
 
 /// 采购单对象中心事实 Bundle。
 ///
@@ -62,6 +64,8 @@ pub struct PurchaseOrderCenterFacts {
     pub changes: Vec<PurchaseChangeOrder>,
     /// 应付往来子账。
     pub payable: Option<PurchasePayableFact>,
+    /// 本采购单关联的供应商退货退款/留抵记录。
+    pub return_refund_records: Vec<PurchaseReturnRefundRecordView>,
 }
 
 /// 读取采购详情关联事实时，批量加载采购单对象中心事实。
@@ -112,12 +116,20 @@ pub async fn load_purchase_order_center_facts(
 // 独立事实并行 join，两条链内串行、链间并行；不读取审批运行时.
 async fn load_parallel_facts(db: &Database, order: PurchaseOrder) -> Result<PurchaseOrderCenterFacts> {
     let order_id = PurchaseOrderId::new(order.base.id.clone());
-    let (supplier_name, sales_order_no, owner_name, changes, payable, revision_bundle, submission_bundle) = tokio::try_join!(
+    let (
+        supplier_name,
+        sales_order_no,
+        owner_name,
+        changes,
+        (payable, return_refund_records),
+        revision_bundle,
+        submission_bundle,
+    ) = tokio::try_join!(
         async { load_supplier_name(db, &order.supplier_id, &mut NoTransaction).await },
         async { load_sales_no(db, &order.sales_order_id, &mut NoTransaction).await },
         async { load_owner_name(db, &order, &mut NoTransaction).await },
         async { db.purchase_order().list_changes_by_order(&order_id, &mut NoTransaction).await },
-        async { load_payable(db, &order_id, &mut NoTransaction).await },
+        async { load_payable_and_refund_records(db, &order_id, &mut NoTransaction).await },
         async {
             load_revision_chain(db, order.stable.current_revision_id.as_deref(), &mut NoTransaction).await
         },
@@ -135,6 +147,7 @@ async fn load_parallel_facts(db: &Database, order: PurchaseOrder) -> Result<Purc
         allocations: revision_bundle.2,
         changes,
         payable,
+        return_refund_records,
     })
 }
 
@@ -162,7 +175,7 @@ async fn load_serial_facts(
 
     let order_id = PurchaseOrderId::new(order.base.id.clone());
     let changes = db.purchase_order().list_changes_by_order(&order_id, executor).await?;
-    let payable = load_payable(db, &order_id, executor).await?;
+    let (payable, return_refund_records) = load_payable_and_refund_records(db, &order_id, executor).await?;
 
     Ok(PurchaseOrderCenterFacts {
         order: Some(order),
@@ -176,37 +189,74 @@ async fn load_serial_facts(
         allocations,
         changes,
         payable,
+        return_refund_records,
     })
 }
 
-// 为采购详情关联事实取数时，读取采购单应付余额；沿用调用方执行器。
-async fn load_payable(
+// 为采购详情关联事实取数时，读取采购单应付余额与全部关联供应商退款/留抵记录；沿用调用方执行器。
+async fn load_payable_and_refund_records(
     db: &Database,
     order_id: &PurchaseOrderId,
     executor: &mut dyn Executor,
-) -> Result<Option<PurchasePayableFact>> {
+) -> Result<(Option<PurchasePayableFact>, Vec<PurchaseReturnRefundRecordView>)> {
+    let returns = db.purchase_return_orders().find_by_purchase_order(order_id, executor).await?;
+    let return_ids =
+        returns.iter().map(|record| PurchaseReturnOrderId::new(&record.base.id)).collect::<Vec<_>>();
+    let refunds = db.supplier_refunds().list_for_purchase(order_id, &return_ids, executor).await?;
+    let pending: Vec<SupplierRefund> =
+        refunds.iter().filter(|row| row.status == SupplierRefundStatus::InApproval).cloned().collect();
+    let return_refund_records = map_return_refund_records(refunds);
+
     let Some(account) = db.payable_accounts().find_by_purchase_order(order_id, executor).await? else {
-        return Ok(None);
+        return Ok((None, return_refund_records));
     };
     let available = if account.over_settled_total > Amount::zero() {
-        let returns = db.purchase_return_orders().find_by_purchase_order(order_id, executor).await?;
-        let return_ids =
-            returns.iter().map(|record| PurchaseReturnOrderId::new(&record.base.id)).collect::<Vec<_>>();
-        let pending = db.supplier_refunds().pending_for_purchase(order_id, &return_ids, executor).await?;
         SupplierRefund::available_over_settled(account.over_settled_total, &pending, None)
     } else {
         Amount::zero()
     };
-    Ok(Some(PurchasePayableFact {
-        id: account.base.id,
-        status: account.stable.status,
-        open_total: account.open_total,
-        settled_total: account.settled_total,
-        over_settled_total: account.over_settled_total,
-        return_refund_available_total: available,
-        invoiced_total: account.invoiced_total,
-        over_invoiced_total: account.over_invoiced_total,
-    }))
+    Ok((
+        Some(PurchasePayableFact {
+            id: account.base.id,
+            status: account.stable.status,
+            open_total: account.open_total,
+            settled_total: account.settled_total,
+            over_settled_total: account.over_settled_total,
+            return_refund_available_total: available,
+            invoiced_total: account.invoiced_total,
+            over_invoiced_total: account.over_invoiced_total,
+        }),
+        return_refund_records,
+    ))
+}
+
+pub(crate) fn map_return_refund_records(
+    mut rows: Vec<SupplierRefund>,
+) -> Vec<PurchaseReturnRefundRecordView> {
+    rows.sort_by(|left, right| {
+        right.base.created_at.cmp(&left.base.created_at).then_with(|| right.base.id.cmp(&left.base.id))
+    });
+    rows.into_iter()
+        .map(|row| PurchaseReturnRefundRecordView {
+            id: row.base.id,
+            refund_no: row.refund_no,
+            supplier_payment_id: row.original_payment_id.map(|id| id.to_string()).unwrap_or_default(),
+            amount: row.amount,
+            settlement_mode: match row.settlement_method {
+                SupplierSettlementMethod::CashRefund => "CASH_REFUND".to_string(),
+                SupplierSettlementMethod::SupplierCredit => "SUPPLIER_CREDIT".to_string(),
+            },
+            status: match row.status {
+                SupplierRefundStatus::Draft => "draft".to_string(),
+                SupplierRefundStatus::InApproval => "in_approval".to_string(),
+                SupplierRefundStatus::Rejected => "rejected".to_string(),
+                SupplierRefundStatus::Posted => "posted".to_string(),
+                SupplierRefundStatus::Reversed => "reversed".to_string(),
+            },
+            created_at: Instant::try_from_unix_secs(i64::try_from(row.base.created_at).unwrap_or(0))
+                .unwrap_or_else(|_| Instant::from_unix_secs(0)),
+        })
+        .collect()
 }
 
 // 为采购详情关联事实取数时，读取供应商法定名称，沿用调用方执行器。
@@ -475,6 +525,61 @@ mod isolation_tests {
             assert!(facts.payable.is_none());
             assert!(facts.order.as_ref().expect("主表存在").stable.status == PurchaseOrderStatus::Draft);
         });
+    }
+
+    #[test]
+    fn map_return_refund_records_sorts_descending_and_normalizes_wire_enums() {
+        use std::str::FromStr;
+
+        use erp_core::common::time::Instant;
+        use erp_core::ids::{SupplierPaymentId, SupplierRefundId};
+        use erp_core::money::Amount;
+        use erp_returns::entity::returns::{
+            SupplierRefund, SupplierRefundData, SupplierRefundStatus, SupplierSettlementMethod,
+        };
+
+        use super::map_return_refund_records;
+
+        let make =
+            |id: &str, created_at: u64, method: SupplierSettlementMethod, status: SupplierRefundStatus| {
+                let mut row = SupplierRefund::new(
+                    SupplierRefundId::new(id),
+                    SupplierRefundData {
+                        refund_no: format!("SRF-{id}"),
+                        purchase_return_order_id: None,
+                        supplier_id: SupplierAccountId::new("sup-1"),
+                        original_payment_id: Some(SupplierPaymentId::new("pay-1")),
+                        original_payable_entry_id: None,
+                        reason_code: None,
+                        reason_text: "退货退款".into(),
+                        amount: Amount::from_str("42.50").unwrap(),
+                        handled_by: "op-1".into(),
+                        reviewed_by: "rev-1".into(),
+                        occurred_at: Instant::from_unix_secs(100),
+                        evidence_attachment_id: None,
+                    },
+                    "op-1",
+                )
+                .unwrap();
+                row.base.created_at = created_at;
+                row.settlement_method = method;
+                row.status = status;
+                row
+            };
+
+        let mapped = map_return_refund_records(vec![
+            make("old", 100, SupplierSettlementMethod::CashRefund, SupplierRefundStatus::Posted),
+            make("new", 200, SupplierSettlementMethod::SupplierCredit, SupplierRefundStatus::InApproval),
+        ]);
+        assert_eq!(mapped.len(), 2);
+        assert_eq!(mapped[0].id, "new");
+        assert_eq!(mapped[0].settlement_mode, "SUPPLIER_CREDIT");
+        assert_eq!(mapped[0].status, "in_approval");
+        assert_eq!(mapped[0].created_at, Instant::from_unix_secs(200));
+        assert_eq!(mapped[1].id, "old");
+        assert_eq!(mapped[1].settlement_mode, "CASH_REFUND");
+        assert_eq!(mapped[1].status, "posted");
+        assert_eq!(mapped[1].created_at, Instant::from_unix_secs(100));
     }
 
     // 验证采购详情关联事实：事务内调用复用调用方 session，读取自身未提交写入。

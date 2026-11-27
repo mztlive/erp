@@ -160,7 +160,14 @@ pub(super) async fn assign_purchase_return_arrange_tasks(
             .find_by_sales_return_case(&case_id, executor)
             .await?
             .into_iter()
-            .filter(|order| order.stable.status() != PurchaseReturnStatus::Voided)
+            .filter(|order| {
+                matches!(
+                    order.stable.status(),
+                    PurchaseReturnStatus::PendingExecution
+                        | PurchaseReturnStatus::Returned
+                        | PurchaseReturnStatus::Completed
+                )
+            })
             .map(|order| order.purchase_order_id.to_string()),
     );
     for po in target_pos {

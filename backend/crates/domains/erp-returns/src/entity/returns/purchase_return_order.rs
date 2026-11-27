@@ -360,6 +360,18 @@ impl PurchaseReturnOrder {
         Ok(())
     }
 
+    /// 仓库出库时若原单未登记供应商确认凭据，允许按长度约束补充一次。
+    pub fn record_outbound_supplier_confirmation(&mut self, confirmation: Option<String>) -> Result<()> {
+        if self.supplier_confirmation.is_some() {
+            return Ok(());
+        }
+        let normalized = normalize_optional_text(confirmation, "供应商确认凭据", NOTE_MAX_LEN)?;
+        if let Some(value) = normalized {
+            self.supplier_confirmation = Some(value);
+        }
+        Ok(())
+    }
+
     /// 记录与采购退货同一事务内的红字过账凭据。零额确认无需写财务分录。
     pub fn record_debit_posting(&mut self, amount: Amount, posted_at: Instant) -> Result<()> {
         if self.stable.status() != PurchaseReturnStatus::Returned
@@ -705,5 +717,18 @@ mod tests {
             .unwrap();
         assert!(direct.ensure_voidable(direct.base.version).is_err());
         assert!(direct.ensure_completable(direct.base.version).is_err());
+    }
+
+    #[test]
+    fn outbound_can_record_supplier_confirmation_without_wiping_existing() {
+        let mut order =
+            PurchaseReturnOrder::new(PurchaseReturnOrderId::new("pro-conf"), data(), "buyer").unwrap();
+        assert_eq!(order.supplier_confirmation, None);
+        order.record_outbound_supplier_confirmation(Some("  供应商确认回执-001  ".into())).unwrap();
+        assert_eq!(order.supplier_confirmation.as_deref(), Some("供应商确认回执-001"));
+        // 省略或空白时不覆盖已有凭据。
+        order.record_outbound_supplier_confirmation(None).unwrap();
+        order.record_outbound_supplier_confirmation(Some("   ".into())).unwrap();
+        assert_eq!(order.supplier_confirmation.as_deref(), Some("供应商确认回执-001"));
     }
 }

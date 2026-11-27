@@ -370,6 +370,7 @@ mod tests {
             api_execution_funds: None,
             changes: Vec::new(),
             payable_summary: None,
+            return_refund_records: Vec::new(),
             approval: DocumentApprovalView {
                 requirement: "NO_APPROVAL".into(),
                 definition: None,

@@ -4,23 +4,27 @@ use erp_procure_to_pay::procure_to_pay::return_finance::sync_return_finance;
 use erp_returns::entity::returns::SupplierSettlementMethod;
 use erp_returns::repository::{ReturnsExt, SupplierRefundPostedTotalsExt};
 
+use erp_returns::service::approval::ensure_approval_subject_version;
+
 use super::*;
 use crate::reverse_flow::return_settlement::{create_credit, validate_settlement};
 use crate::reverse_flow::sync_purchase_return_completion;
 // 在最终通过事务内执行过账副作用并写回退款单。
 //
-// `refund_id` 为退款单主键；`executor` 为最终通过事务的执行器；本函数不再开启事务。成功时无返回值。退款单已过账并写回。
+// `refund_id` 为退款单主键；`expected_subject_version` 为审批冻结提交版本；`executor` 为最终通过事务的执行器；本函数不再开启事务。成功时无返回值。退款单已过账并写回。
 //
-// 非审批中、原付款不存在、累计超额或仓储失败时返回错误。
+// 非审批中、版本不匹配、原付款不存在、累计超额或仓储失败时返回错误。
 pub(in crate::reverse_flow) async fn apply_supplier_refund_final_post(
     db: &Database,
     rbac: &ReverseFlowPorts,
     refund_id: &str,
+    expected_subject_version: u32,
     actor: &AuditActor,
     executor: &mut dyn Executor,
 ) -> Result<()> {
     let mut refund =
         ReturnsService::new(db.clone()).prepare_supplier_refund_post(refund_id, executor).await?;
+    ensure_approval_subject_version(refund.approval_subject_version, expected_subject_version)?;
     execute_supplier_refund_domain_action(
         &mut refund,
         erp_workflow::service::approval::policy::ApprovalDomainAction::SupplierRefundPost,

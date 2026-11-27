@@ -6,6 +6,14 @@ use crate::entity::returns::{
 };
 use crate::{Error, Result};
 
+// 校验审批回调冻结的提交版本与当前原单一致，避免旧实例覆盖或误过账。
+pub fn ensure_approval_subject_version(actual: u32, expected: u32) -> Result<()> {
+    if actual != expected {
+        return Err(Error::ConflictError("审批提交版本已变化，请刷新后重试".to_string()));
+    }
+    Ok(())
+}
+
 // 四单据共用的最终通过守卫：非审批中即按单据名拒绝。
 // 审批中时返回成功。
 // `in_approval` 为待过账单据是否处于审批中；`document_label` 为冲突文案中的单据名（各单据专属文案不变）。
@@ -156,8 +164,9 @@ mod tests {
     use erp_core::ids::{CustomerRefundId, PaymentReversalId, ReceiptReversalId, SupplierRefundId};
 
     use super::{
-        ensure_final_approve_posting, ensure_payment_reversal_final_approve_posting,
-        ensure_receipt_reversal_final_approve_posting, ensure_supplier_refund_final_approve_posting,
+        ensure_approval_subject_version, ensure_final_approve_posting,
+        ensure_payment_reversal_final_approve_posting, ensure_receipt_reversal_final_approve_posting,
+        ensure_supplier_refund_final_approve_posting,
     };
     use crate::Error;
     use crate::entity::returns::{
@@ -245,5 +254,12 @@ mod tests {
                     if message == format!("只有审批中的{label}可以由最终通过动作过账")));
             }
         }
+    }
+
+    #[test]
+    fn approval_subject_version_guard_rejects_stale_callbacks() {
+        assert!(ensure_approval_subject_version(2, 2).is_ok());
+        let err = ensure_approval_subject_version(3, 2).unwrap_err();
+        assert!(matches!(err, Error::ConflictError(msg) if msg == "审批提交版本已变化，请刷新后重试"));
     }
 }

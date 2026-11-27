@@ -288,9 +288,16 @@ impl ReturnsProcess {
         let existing_receipt =
             load_payment_reversal_start_receipt(&self.db, &subject, version, &idempotency_key, executor)
                 .await?;
-        let graph =
-            load_start_graph(&self.db, &self.rbac, &binding, actor.id(), existing_receipt.as_ref(), executor)
-                .await?;
+        let graph = load_start_graph(
+            &self.db,
+            &self.rbac,
+            DocumentType::PaymentReversal,
+            &binding,
+            actor.id(),
+            existing_receipt.as_ref(),
+            executor,
+        )
+        .await?;
         let prepared = prepare_start(build_payment_reversal_start_input(ReverseStartInput {
             resubmission_reason: resubmission_reason.clone(),
             graph,
@@ -337,9 +344,15 @@ impl ReturnsProcess {
         let binding = find_approval_binding(&self.db, id, executor).await?;
         let binding = require_payment_reversal_binding(binding.as_ref())?.clone();
         let subject = payment_reversal_subject_ref(id)?;
-        let runtime =
-            load_cancel_runtime(&self.db, &binding, &subject, reversal.approval_subject_version, executor)
-                .await?;
+        let runtime = load_cancel_runtime(
+            &self.db,
+            DocumentType::PaymentReversal,
+            &binding,
+            &subject,
+            reversal.approval_subject_version,
+            executor,
+        )
+        .await?;
 
         let now = Instant::now();
         let idempotency_key = normalize_idempotency_key(&req.idempotency_key)?;

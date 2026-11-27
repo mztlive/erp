@@ -1,21 +1,24 @@
 //! 采购退货退款及留抵的来源、超付余额与结算凭据。
 use entity_core::BaseModel;
-use erp_core::ids::{PurchaseOrderId, PurchaseReturnOrderId};
+use erp_core::ids::{PurchaseOrderId, PurchaseReturnOrderId, SupplierPaymentId};
 use erp_core::money::Amount;
 use erp_finance::entity::payable::supplier_credit::SupplierCredit;
 use erp_finance::entity::payable::{PayableAccount, SupplierPayment};
 use erp_finance::repository::PayableExt;
 use erp_finance::repository::prelude::*;
 use erp_finance::repository::supplier_credit::supplier_credits;
-use erp_finance::service::payable::supplier_refund::validate_return_refund_allocation;
+use erp_finance::service::payable::supplier_refund::{
+    load_posted_payment_for_refund, validate_return_refund_allocation,
+};
 use erp_procurement::entity::purchase_order::{PurchaseOrder, ReturnSettlementDecision};
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_procurement::repository::purchase_source_update::find_open_for_purchase;
 use erp_read_models::purchase_center::direct_return::direct_return_plan;
 use erp_returns::entity::returns::{
-    PurchaseReturnOrder, PurchaseReturnStatus, SupplierRefund, SupplierSettlementMethod,
+    PurchaseReturnOrder, PurchaseReturnStatus, SupplierRefund, SupplierRefundStatus, SupplierSettlementMethod,
 };
 use erp_returns::repository::direct_return::purchase_settlements;
+use erp_returns::repository::prelude::*;
 use erp_returns::repository::{PurchaseReturnOrderRepositoryExt, ReturnsExt, SupplierRefundRepositoryExt};
 use erp_returns::service::supplier_refund::original_payment_id;
 use mongodb::Database;
@@ -25,26 +28,103 @@ use crate::{Error, Result};
 
 struct ReturnSettlement {
     account: PayableAccount,
+    purchase_id: PurchaseOrderId,
+    return_ids: Vec<PurchaseReturnOrderId>,
     purchase_return_order_id: Option<PurchaseReturnOrderId>,
     supplier_confirmation: String,
 }
 
-// 提交时核验余额并冻结供应商凭据，同时占用同采购超付额度，随审批状态写入生效。
+// 汇总同一原付款下处于审批中的其他供应商退款金额：
+// 返回 `(占用当前采购子账的在途额, 同一原付款全部在途额)`。
+fn payment_in_approval_totals(
+    payment_id: &SupplierPaymentId,
+    purchase_id: Option<&PurchaseOrderId>,
+    return_ids: &[PurchaseReturnOrderId],
+    exclude_refund_id: &str,
+    refunds: &[SupplierRefund],
+) -> (Amount, Amount) {
+    let mut for_purchase = Amount::zero();
+    let mut all_on_payment = Amount::zero();
+    for row in refunds {
+        if row.base.id == exclude_refund_id
+            || row.base.is_deleted()
+            || row.status != SupplierRefundStatus::InApproval
+            || row.original_payment_id.as_ref() != Some(payment_id)
+        {
+            continue;
+        }
+        all_on_payment = all_on_payment.checked_add(row.amount);
+        let touches_purchase = match purchase_id {
+            Some(po_id) => {
+                row.source_purchase_order_id.as_deref() == Some(po_id.as_ref())
+                    || row.purchase_return_order_id.as_ref().is_some_and(|id| return_ids.contains(id))
+                    || (row.source_purchase_order_id.is_none() && row.purchase_return_order_id.is_none())
+            },
+            None => true,
+        };
+        if touches_purchase {
+            for_purchase = for_purchase.checked_add(row.amount);
+        }
+    }
+    (for_purchase, all_on_payment)
+}
+
+async fn ensure_payment_in_approval_capacity(
+    db: &Database,
+    refund: &SupplierRefund,
+    settlement: Option<&ReturnSettlement>,
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    let Ok(payment_id) = original_payment_id(refund) else {
+        return Ok(());
+    };
+    let payment = load_posted_payment_for_refund(db, &payment_id, executor).await?;
+    let on_payment = db
+        .supplier_refunds()
+        .find_refunds_by_originals(std::slice::from_ref(&payment_id), &[], executor)
+        .await?;
+    let (in_approval_for_purchase, in_approval_all) = payment_in_approval_totals(
+        &payment_id,
+        settlement.map(|s| &s.purchase_id),
+        settlement.map(|s| s.return_ids.as_slice()).unwrap_or(&[]),
+        &refund.base.id,
+        &on_payment,
+    );
+    let posted_on_payment =
+        db.supplier_refunds().posted_refund_total_by_payment(&payment_id, &refund.base.id, executor).await?;
+    let total_used = posted_on_payment.checked_add(in_approval_all).checked_add(refund.amount);
+    if total_used > payment.amount {
+        return Err(Error::ConflictError(
+            "累计退款（含审批中）金额超过原付款金额，请核对原付款剩余可退余额".into(),
+        ));
+    }
+    if let Some(settlement) = settlement {
+        let required_on_account = in_approval_for_purchase.checked_add(refund.amount);
+        validate_return_refund_allocation(
+            db,
+            &payment_id,
+            &settlement.account.base.id,
+            required_on_account,
+            executor,
+        )
+        .await
+        .map_err(|_| {
+            Error::ConflictError("本笔原付款在该采购单上的剩余可退金额不足（含审批中占用）".into())
+        })?;
+    }
+    Ok(())
+}
+
+// 提交时核验余额并冻结供应商凭据，同时占用同采购超付额度与同原付款在途额度，随审批状态写入生效。
 pub(super) async fn reserve_settlement(
     db: &Database,
     refund: &mut SupplierRefund,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    if let Some(settlement) = check_settlement(db, refund, executor).await? {
+    let settlement = check_settlement(db, refund, executor).await?;
+    ensure_payment_in_approval_capacity(db, refund, settlement.as_ref(), executor).await?;
+    if let Some(settlement) = settlement {
         if let Some(return_id) = settlement.purchase_return_order_id {
-            validate_return_refund_allocation(
-                db,
-                &original_payment_id(refund)?,
-                &settlement.account.base.id,
-                refund.amount,
-                executor,
-            )
-            .await?;
             refund.purchase_return_order_id = Some(return_id);
         }
         refund.source_purchase_order_id = Some(settlement.account.source_document_id);
@@ -119,8 +199,13 @@ async fn check_settlement(
         open_legacy_decision(db, &purchase_id, refund.settlement_decision_key.as_deref(), executor).await?
     {
         validate_legacy_settlement(db, &order, refund, &decision, executor).await?;
+        let returns = db.purchase_return_orders().find_by_purchase_order(&purchase_id, executor).await?;
+        let return_ids =
+            returns.iter().map(|record| PurchaseReturnOrderId::new(&record.base.id)).collect::<Vec<_>>();
         ReturnSettlement {
             account,
+            purchase_id: purchase_id.clone(),
+            return_ids,
             purchase_return_order_id: None,
             supplier_confirmation: decision.supplier_confirmation,
         }
@@ -133,6 +218,8 @@ async fn check_settlement(
         refund.ensure_over_settled_limit(account.over_settled_total, &pending)?;
         ReturnSettlement {
             account,
+            purchase_id: purchase_id.clone(),
+            return_ids,
             purchase_return_order_id: Some(PurchaseReturnOrderId::new(&source.base.id)),
             supplier_confirmation: confirmation.to_owned(),
         }
@@ -313,5 +400,50 @@ mod tests {
 
         assert!(posted_return_confirmation(&refund(Some("requested")), &rows).is_err());
         assert_eq!(posted_return_confirmation(&refund(Some("other")), &rows).unwrap().1, "确认凭据-other");
+    }
+
+    #[test]
+    fn per_payment_in_approval_totals_isolate_purchase_and_other_statuses() {
+        let pay_a = SupplierPaymentId::new("pay-a");
+        let pay_b = SupplierPaymentId::new("pay-b");
+        let po_1 = PurchaseOrderId::new("po-1");
+        let ret_1 = PurchaseReturnOrderId::new("ret-1");
+
+        let make = |id: &str,
+                    pay: &SupplierPaymentId,
+                    po: Option<&str>,
+                    ret: Option<&str>,
+                    amt: &str,
+                    status: SupplierRefundStatus| {
+            let mut r = refund(ret);
+            r.base.id = id.into();
+            r.original_payment_id = Some(pay.clone());
+            r.source_purchase_order_id = po.map(str::to_owned);
+            r.amount = Amount::from_str(amt).unwrap();
+            r.status = status;
+            r
+        };
+
+        let rows = vec![
+            // 同付款同采购在途 30 → 计入采购占用与付款总占用。
+            make("r1", &pay_a, Some("po-1"), None, "30.00", SupplierRefundStatus::InApproval),
+            // 仅绑定退货单的存量在途 15 → 计入采购占用与付款总占用。
+            make("r2", &pay_a, None, Some("ret-1"), "15.00", SupplierRefundStatus::InApproval),
+            // 同付款独立退款在途 10（无采购绑定）→ 保守计入采购占用与付款总占用。
+            make("r3", &pay_a, None, None, "10.00", SupplierRefundStatus::InApproval),
+            // 同付款另一采购在途 25 → 仅计入付款总占用，不占用 po-1 核销额。
+            make("r4", &pay_a, Some("po-2"), None, "25.00", SupplierRefundStatus::InApproval),
+            // 另一笔付款 pay_b → 不计入 pay_a。
+            make("r5", &pay_b, Some("po-1"), None, "40.00", SupplierRefundStatus::InApproval),
+            // 非审批中与自身排除。
+            make("self", &pay_a, Some("po-1"), None, "20.00", SupplierRefundStatus::InApproval),
+            make("draft", &pay_a, Some("po-1"), None, "50.00", SupplierRefundStatus::Draft),
+            make("posted", &pay_a, Some("po-1"), None, "50.00", SupplierRefundStatus::Posted),
+        ];
+
+        let (for_po, all_on_pay) =
+            payment_in_approval_totals(&pay_a, Some(&po_1), std::slice::from_ref(&ret_1), "self", &rows);
+        assert_eq!(for_po, Amount::from_str("55.00").unwrap());
+        assert_eq!(all_on_pay, Amount::from_str("80.00").unwrap());
     }
 }

@@ -20,10 +20,12 @@ use erp_finance::service::receivable::receipt_reversal::{
 };
 use erp_returns::entity::returns::ReceiptReversal;
 use erp_returns::service::ReturnsService;
+use erp_returns::service::approval::ensure_approval_subject_version;
 use mongodb::Database;
 use persistence_core::Executor;
 use sales_refresh::{AffectedSales, refresh_affected_sales};
 
+use super::return_closure::sync_sales_return_finance;
 use crate::Result;
 
 /// 回款冲正最终动作的跨域流程；客户端直接过账入口仍由原 Handler 拒绝。
@@ -42,10 +44,11 @@ impl ReceiptReversalProcess {
     pub async fn post_receipt_reversal_apply(
         &self,
         id: &str,
+        expected_subject_version: u32,
         actor: &AuditActor,
         executor: &mut dyn Executor,
     ) -> Result<()> {
-        apply_receipt_reversal_final_post(&self.db, id, actor, executor).await
+        apply_receipt_reversal_final_post(&self.db, id, expected_subject_version, actor, executor).await
     }
 }
 
@@ -55,10 +58,12 @@ impl ReceiptReversalProcess {
 async fn apply_receipt_reversal_final_post(
     db: &Database,
     id: &str,
+    expected_subject_version: u32,
     actor: &AuditActor,
     executor: &mut dyn Executor,
 ) -> Result<()> {
     let reversal = ReturnsService::prepare_receipt_reversal_post(db, id, executor).await?;
+    ensure_approval_subject_version(reversal.approval_subject_version, expected_subject_version)?;
     let receipt = load_posted_receipt(db, &reversal.original_customer_receipt_id, executor).await?;
     ReturnsService::validate_receipt_reversal_amount(db, &reversal, receipt.amount, executor).await?;
 
@@ -126,6 +131,14 @@ impl AffectedSales for DatabasePosting<'_> {
     async fn load_sales(&mut self, executor: &mut dyn Executor) -> Result<Vec<SalesOrderId>> {
         Ok(receipt_allocation_sales_order_ids(self.db, &self.reversal.original_customer_receipt_id, executor)
             .await?)
+    }
+
+    async fn sync_return_finance(
+        &mut self,
+        sales_order_id: &SalesOrderId,
+        executor: &mut dyn Executor,
+    ) -> Result<()> {
+        sync_sales_return_finance(self.db, sales_order_id, self.actor, executor).await
     }
 
     async fn refresh_sale(

@@ -39,9 +39,16 @@ impl ReturnsProcess {
             executor,
         )
         .await?;
-        let graph =
-            load_start_graph(&self.db, &self.rbac, &binding, actor.id(), existing_receipt.as_ref(), executor)
-                .await?;
+        let graph = load_start_graph(
+            &self.db,
+            &self.rbac,
+            DocumentType::CustomerRefund,
+            &binding,
+            actor.id(),
+            existing_receipt.as_ref(),
+            executor,
+        )
+        .await?;
         let prepared = prepare_start(build_customer_refund_start_input(ReverseStartInput {
             resubmission_reason: resubmission_reason.clone(),
             graph,
@@ -92,9 +99,15 @@ impl ReturnsProcess {
         let binding = find_approval_binding(&self.db, id, executor).await?;
         let binding = require_frozen_binding(binding.as_ref())?.clone();
         let subject = customer_refund_subject_ref(id)?;
-        let runtime =
-            load_cancel_runtime(&self.db, &binding, &subject, refund.approval_subject_version, executor)
-                .await?;
+        let runtime = load_cancel_runtime(
+            &self.db,
+            DocumentType::CustomerRefund,
+            &binding,
+            &subject,
+            refund.approval_subject_version,
+            executor,
+        )
+        .await?;
 
         let now = Instant::now();
         let idempotency_key = normalize_idempotency_key(&req.idempotency_key)?;

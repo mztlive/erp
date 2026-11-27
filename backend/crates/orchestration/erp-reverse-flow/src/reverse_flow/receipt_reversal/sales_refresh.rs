@@ -14,6 +14,11 @@ pub(super) trait AffectedSales: Send {
     // 沿用原事务的执行器。返回需要刷新回款进度的销售单 ID。读取失败时返回对应错误。
     async fn load_sales(&mut self, executor: &mut dyn Executor) -> Result<Vec<SalesOrderId>>;
 
+    // 同步受影响销售单的退货财务待办与售后自动结案。
+    //
+    // 沿用原事务的执行器。同步失败时返回对应错误。
+    async fn sync_return_finance(&mut self, id: &SalesOrderId, executor: &mut dyn Executor) -> Result<()>;
+
     // 刷新一张销售单的回款进度。
     //
     // 沿用原事务的执行器。刷新失败时返回对应错误。
@@ -24,15 +29,16 @@ pub(super) trait AffectedSales: Send {
 //
 // `port` 为审计后的销售单读取与单张刷新；沿用原事务的执行器。成功时无返回值。已按读取顺序刷新每张销售单。
 //
-// `load_sales` 或任一 `refresh_sale` 失败时立即返回该错误，不再访问后续销售单。
+// `load_sales` 或任一 `sync_return_finance` / `refresh_sale` 失败时立即返回该错误，不再访问后续销售单。
 pub(super) async fn refresh_affected_sales(
     port: &mut impl AffectedSales,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    // 冲正后刷新销售单回款进度与关闭状态（已结清可能退回部分回款）。
+    // 冲正后先同步受影响销售单的退货财务与自动结案，再刷新销售单回款进度与关闭状态（已结清可能退回部分回款）。
     // 必须重新查询审计写入后的全部分配，不复用逆转准备阶段的分配快照。
     let sales_order_ids = port.load_sales(executor).await?;
     for sales_order_id in sales_order_ids {
+        port.sync_return_finance(&sales_order_id, executor).await?;
         port.refresh_sale(&sales_order_id, executor).await?;
     }
     Ok(())
@@ -88,6 +94,13 @@ mod tests {
             self.record("load_allocations", executor)?;
             Ok(self.allocations.clone())
         }
+        async fn sync_return_finance(
+            &mut self,
+            id: &SalesOrderId,
+            executor: &mut dyn Executor,
+        ) -> Result<()> {
+            self.record(&format!("return_finance:{}", id.as_ref()), executor)
+        }
         async fn refresh_sale(&mut self, id: &SalesOrderId, executor: &mut dyn Executor) -> Result<()> {
             self.record(id.as_ref(), executor)
         }
@@ -103,9 +116,20 @@ mod tests {
         post(&mut port, &mut executor).await.unwrap();
         assert_eq!(
             port.events,
-            ["finance", "returns", "audit", "load_allocations", "sales-1", "sales-2", "sales-3"]
+            [
+                "finance",
+                "returns",
+                "audit",
+                "load_allocations",
+                "return_finance:sales-1",
+                "sales-1",
+                "return_finance:sales-2",
+                "sales-2",
+                "return_finance:sales-3",
+                "sales-3"
+            ]
         );
-        assert_eq!(port.executors, vec![expected; 7]);
+        assert_eq!(port.executors, vec![expected; 10]);
     }
 
     #[tokio::test]
@@ -126,7 +150,19 @@ mod tests {
 
         let error = post(&mut port, &mut executor).await.unwrap_err();
         assert!(matches!(error, Error::ConflictError(message) if message == "sales-2"));
-        assert_eq!(port.events, ["finance", "returns", "audit", "load_allocations", "sales-1", "sales-2"]);
-        assert_eq!(port.executors, vec![expected; 6]);
+        assert_eq!(
+            port.events,
+            [
+                "finance",
+                "returns",
+                "audit",
+                "load_allocations",
+                "return_finance:sales-1",
+                "sales-1",
+                "return_finance:sales-2",
+                "sales-2"
+            ]
+        );
+        assert_eq!(port.executors, vec![expected; 8]);
     }
 }

@@ -26,7 +26,8 @@ use crate::purchase_center::PurchaseOrderReadService;
 use crate::purchase_center::approval_query::load_document_approval;
 use crate::purchase_center::dto::{
     DocumentApprovalView, PurchaseDeliveryJudgementView, PurchaseDeliverySummaryView,
-    PurchaseOrderCenterView, PurchaseOrderPayableSummaryView, PurchaseSourceSalesOrderView,
+    PurchaseOrderCenterView, PurchaseOrderPayableSummaryView, PurchaseReturnRefundRecordView,
+    PurchaseSourceSalesOrderView,
 };
 use crate::purchase_center::freight_follow_up::freight_follow_ups;
 use crate::purchase_center::repository::{PurchaseOrderCenterFacts, load_purchase_order_center_facts};
@@ -57,6 +58,7 @@ struct CenterRelations {
     allocations: Vec<PurchaseSalesAllocationView>,
     changes: Vec<PurchaseChangeSummaryView>,
     payable_summary: Option<PurchaseOrderPayableSummaryView>,
+    return_refund_records: Vec<PurchaseReturnRefundRecordView>,
 }
 
 impl PurchaseOrderReadService {
@@ -294,7 +296,14 @@ fn center_relations(facts: PurchaseOrderCenterFacts) -> CenterRelations {
         purchase_invoice_allocated_amount: account.invoiced_total,
         over_invoiced_total: account.over_invoiced_total,
     });
-    CenterRelations { payment_progress, revision_no, allocations, changes, payable_summary }
+    CenterRelations {
+        payment_progress,
+        revision_no,
+        allocations,
+        changes,
+        payable_summary,
+        return_refund_records: facts.return_refund_records,
+    }
 }
 
 // 处理采购中心详情时，生效采购销售分配逐字段转换，保留输入次序及所有精确十进制金额。
@@ -373,6 +382,7 @@ fn center_view(
         api_execution_funds: None,
         changes: relations.changes,
         payable_summary: relations.payable_summary,
+        return_refund_records: relations.return_refund_records,
         approval,
         created_at: order.base.created_at,
     }
@@ -458,5 +468,22 @@ mod tests {
         assert_eq!(summary.over_settled_total, amount("30"));
         assert_eq!(summary.return_refund_available_total, amount("25"));
         assert_eq!(summary.over_invoiced_total, amount("10"));
+    }
+
+    #[test]
+    fn detail_relations_forward_return_refund_records() {
+        let record = PurchaseReturnRefundRecordView {
+            id: "srf-1".into(),
+            refund_no: "SRF-1".into(),
+            supplier_payment_id: "pay-1".into(),
+            amount: Amount::from_str("50.00").unwrap(),
+            settlement_mode: "SUPPLIER_CREDIT".into(),
+            status: "in_approval".into(),
+            created_at: erp_core::common::time::Instant::from_unix_secs(100),
+        };
+        let facts =
+            PurchaseOrderCenterFacts { return_refund_records: vec![record.clone()], ..Default::default() };
+        let relations = center_relations(facts);
+        assert_eq!(relations.return_refund_records, vec![record]);
     }
 }

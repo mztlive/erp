@@ -354,6 +354,10 @@ async fn dispatch_reverse(
     actor: &AuditActor,
     executor: &mut dyn Executor,
 ) -> ServiceResult<()> {
+    let expected_subject_version = context
+        .subject_version()
+        .parse::<u32>()
+        .map_err(|_| ServiceError::ConflictError("审批提交版本无效".into()))?;
     match action {
         ApprovalDomainAction::CustomerRefundPost
         | ApprovalDomainAction::SupplierRefundPost
@@ -369,6 +373,7 @@ async fn dispatch_reverse(
                 ),
                 action.document_type(),
                 context.business_object_id(),
+                expected_subject_version,
                 actor,
                 executor,
             )
@@ -378,12 +383,17 @@ async fn dispatch_reverse(
         ApprovalDomainAction::ReceiptReversalPost => {
             require_transaction(executor)?;
             reverse_flow::ReceiptReversalProcess::new(registry.db.clone())
-                .post_receipt_reversal_apply(context.business_object_id(), actor, executor)
+                .post_receipt_reversal_apply(
+                    context.business_object_id(),
+                    expected_subject_version,
+                    actor,
+                    executor,
+                )
                 .await
                 .map_err(Into::into)
         },
         ApprovalDomainAction::PaymentReversalPost => {
-            post_payment_reversal(registry, context, actor, executor).await
+            post_payment_reversal(registry, context, expected_subject_version, actor, executor).await
         },
         ApprovalDomainAction::CustomerRefundCancelApproval
         | ApprovalDomainAction::SupplierRefundCancelApproval
@@ -394,6 +404,7 @@ async fn dispatch_reverse(
             &registry.db,
             action.document_type(),
             context.business_object_id(),
+            expected_subject_version,
             action,
             actor,
             executor,
@@ -408,10 +419,13 @@ async fn dispatch_reverse(
 async fn post_payment_reversal(
     registry: &ApprovalActionRegistry,
     context: &ApprovalActionContext,
+    expected_subject_version: u32,
     actor: &AuditActor,
     executor: &mut dyn Executor,
 ) -> ServiceResult<()> {
     require_transaction(executor)?;
+    let ports =
+        reverse_flow_ports(registry.db.clone(), registry.rbac.clone(), registry.authorization.clone());
     reverse_flow::PaymentReversalProcess::new(
         registry.db.clone(),
         Arc::new(PaymentRequestRestoration::new(
@@ -419,8 +433,9 @@ async fn post_payment_reversal(
             registry.rbac.clone(),
             registry.authorization.clone(),
         )),
+        ports.finance_responsibility(),
     )
-    .post_payment_reversal_apply(context.business_object_id(), actor, executor)
+    .post_payment_reversal_apply(context.business_object_id(), expected_subject_version, actor, executor)
     .await
     .map_err(Into::into)
 }

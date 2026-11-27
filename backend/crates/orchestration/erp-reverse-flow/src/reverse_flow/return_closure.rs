@@ -8,6 +8,7 @@ use erp_core::ids::{PurchaseOrderId, SalesOrderId, SalesReturnCaseId};
 use erp_core::money::Amount;
 use erp_finance::repository::prelude::*;
 use erp_finance::repository::{PayableExt, ReceivableExt};
+use erp_read_models::returns_center::sales_return_disposition::purchase_return_arrange_targets;
 use erp_read_models::sales_money_progress::SalesMoneyProgressReader;
 use erp_returns::entity::returns::{
     PurchaseReturnOrder, PurchaseReturnStatus, ResolutionMode, ReturnMode, ReturnRoute, SalesReturnCase,
@@ -177,7 +178,12 @@ async fn sales_return_route_complete(
             }
             let purchase_returns =
                 db.purchase_return_orders().find_by_sales_return_case(&case_id, executor).await?;
-            Ok(purchase_returns.iter().any(|order| order.stable.status() != PurchaseReturnStatus::Voided))
+            if purchase_returns.iter().any(approved_warehouse_purchase_return) {
+                return Ok(true);
+            }
+            let lines =
+                db.sales_return_lines().find_lines_by_cases(std::slice::from_ref(&case_id), executor).await?;
+            Ok(purchase_return_arrange_targets(db, case, &lines, executor).await?.is_empty())
         },
         ReturnRoute::DirectToSupplier => {
             let purchase_returns =
@@ -185,6 +191,15 @@ async fn sales_return_route_complete(
             Ok(purchase_returns.iter().any(approved_direct_purchase_return))
         },
     }
+}
+
+pub(super) fn approved_warehouse_purchase_return(order: &PurchaseReturnOrder) -> bool {
+    matches!(
+        order.stable.status(),
+        PurchaseReturnStatus::PendingExecution
+            | PurchaseReturnStatus::Returned
+            | PurchaseReturnStatus::Completed
+    )
 }
 
 fn approved_direct_purchase_return(order: &PurchaseReturnOrder) -> bool {
@@ -264,4 +279,47 @@ pub async fn sync_purchase_return_completion(
 
 fn is_open_posted_purchase_return(order: &PurchaseReturnOrder) -> bool {
     order.stable.status() == PurchaseReturnStatus::Returned && order.debit_posted_at.is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use erp_core::ids::{PurchaseOrderId, PurchaseReturnOrderId};
+    use erp_returns::entity::returns::{PurchaseReturnOrderData, PurchaseReturnStatus, ReturnMode};
+
+    use super::*;
+
+    #[test]
+    fn company_warehouse_closure_only_accepts_approved_purchase_returns() {
+        let make = |status: PurchaseReturnStatus| {
+            let mut order = PurchaseReturnOrder::new(
+                PurchaseReturnOrderId::new("pro-1"),
+                PurchaseReturnOrderData {
+                    purchase_return_no: "PR-1".into(),
+                    purchase_order_id: PurchaseOrderId::new("po-1"),
+                    sales_return_case_id: Some(SalesReturnCaseId::new("src-1")),
+                    return_mode: ReturnMode::CompanyWarehouseToSupplier,
+                },
+                "buyer-1",
+            )
+            .unwrap();
+            order.stable.status = status;
+            order
+        };
+
+        for unapproved in [
+            PurchaseReturnStatus::Draft,
+            PurchaseReturnStatus::InApproval,
+            PurchaseReturnStatus::Rejected,
+            PurchaseReturnStatus::Voided,
+        ] {
+            assert!(!approved_warehouse_purchase_return(&make(unapproved)), "{unapproved:?}");
+        }
+        for approved in [
+            PurchaseReturnStatus::PendingExecution,
+            PurchaseReturnStatus::Returned,
+            PurchaseReturnStatus::Completed,
+        ] {
+            assert!(approved_warehouse_purchase_return(&make(approved)), "{approved:?}");
+        }
+    }
 }

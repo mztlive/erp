@@ -29,6 +29,14 @@ pub trait SupplierRefundRepositoryExt {
         return_order_ids: &[PurchaseReturnOrderId],
         executor: &mut dyn Executor,
     ) -> Result<Vec<SupplierRefund>>;
+
+    /// 读取同采购全部未删除的退款和留抵记录（覆盖各状态，含只登记退货单来源的历史记录）。
+    async fn list_for_purchase(
+        &self,
+        purchase_id: &PurchaseOrderId,
+        return_order_ids: &[PurchaseReturnOrderId],
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<SupplierRefund>>;
 }
 
 impl SupplierRefundRepositoryExt for Repository<'_, SupplierRefund> {
@@ -50,6 +58,31 @@ impl SupplierRefundRepositoryExt for Repository<'_, SupplierRefund> {
     ) -> Result<Vec<SupplierRefund>> {
         self.find_many(pending_for_purchase_filter(purchase_id, return_order_ids), executor).await
     }
+
+    async fn list_for_purchase(
+        &self,
+        purchase_id: &PurchaseOrderId,
+        return_order_ids: &[PurchaseReturnOrderId],
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<SupplierRefund>> {
+        self.find_many(for_purchase_filter(purchase_id, return_order_ids), executor).await
+    }
+}
+
+fn for_purchase_filter(
+    purchase_id: &PurchaseOrderId,
+    return_order_ids: &[PurchaseReturnOrderId],
+) -> Document {
+    if return_order_ids.is_empty() {
+        return doc! { "source_purchase_order_id": purchase_id.as_ref() };
+    }
+    let ids = return_order_ids.iter().map(AsRef::as_ref).collect::<Vec<_>>();
+    doc! {
+        "$or": [
+            { "source_purchase_order_id": purchase_id.as_ref() },
+            { "source_purchase_order_id": null, "purchase_return_order_id": { "$in": ids } },
+        ],
+    }
 }
 
 // 新退款登记采购来源；存量退款可能只记录采购退货单，仍需计入在途额度。
@@ -57,18 +90,9 @@ fn pending_for_purchase_filter(
     purchase_id: &PurchaseOrderId,
     return_order_ids: &[PurchaseReturnOrderId],
 ) -> Document {
-    let status = SupplierRefundStatus::InApproval.as_str();
-    if return_order_ids.is_empty() {
-        return doc! { "status": status, "source_purchase_order_id": purchase_id.as_ref() };
-    }
-    let ids = return_order_ids.iter().map(AsRef::as_ref).collect::<Vec<_>>();
-    doc! {
-        "status": status,
-        "$or": [
-            { "source_purchase_order_id": purchase_id.as_ref() },
-            { "source_purchase_order_id": null, "purchase_return_order_id": { "$in": ids } },
-        ],
-    }
+    let mut filter = for_purchase_filter(purchase_id, return_order_ids);
+    filter.insert("status", SupplierRefundStatus::InApproval.as_str());
+    filter
 }
 
 // 保留原事实筛选：两个来源集合都非空时同时匹配，都为空时交给基础仓储查询全部未删除事实。
@@ -84,7 +108,23 @@ mod original_lookup_contract {
     use erp_core::ids::{PayableEntryId, PurchaseOrderId, PurchaseReturnOrderId, SupplierPaymentId};
     use mongodb::bson::{Document, doc};
 
-    use super::{pending_for_purchase_filter, supplier_refund_originals_filter};
+    use super::{for_purchase_filter, pending_for_purchase_filter, supplier_refund_originals_filter};
+
+    #[test]
+    fn list_for_purchase_query_omits_status_and_includes_legacy_return_links() {
+        let purchase = PurchaseOrderId::new("purchase");
+        let returned = [PurchaseReturnOrderId::new("return-1")];
+        assert_eq!(for_purchase_filter(&purchase, &[]), doc! { "source_purchase_order_id": "purchase" });
+        assert_eq!(
+            for_purchase_filter(&purchase, &returned),
+            doc! {
+                "$or": [
+                    { "source_purchase_order_id": "purchase" },
+                    { "source_purchase_order_id": null, "purchase_return_order_id": { "$in": ["return-1"] } },
+                ],
+            }
+        );
+    }
 
     #[test]
     fn pending_refund_query_includes_legacy_return_links() {

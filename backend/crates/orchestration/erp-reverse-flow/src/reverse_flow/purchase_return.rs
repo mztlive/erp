@@ -9,9 +9,13 @@ use erp_core::common::time::Instant;
 use erp_core::ids::{PurchaseOrderId, PurchaseReturnLineId, PurchaseReturnOrderId, SalesReturnCaseId};
 use erp_core::money::{Amount, Quantity, Rate};
 use erp_finance::entity::cost::CostStage;
-use erp_finance::repository::{PayableExt, prelude::PayableAccountRepositoryExt};
+use erp_finance::repository::{
+    CostExt, PayableExt,
+    prelude::{CostEntryRepositoryExt, PayableAccountRepositoryExt},
+};
 use erp_fulfillment::repository::FulfillmentExt;
 use erp_identity::AccessTarget;
+use erp_inventory::repository::{InventoryExt, prelude::StockBalanceRepositoryExt};
 use erp_inventory::service::returns::{PurchaseReturnOutLine, post_purchase_return_out_line};
 use erp_permissions::{internal, purchase_order, returns};
 use erp_procure_to_pay::procure_to_pay::return_finance::sync_return_finance;
@@ -37,7 +41,7 @@ use erp_returns::entity::returns::{
 use erp_returns::repository::ReturnsExt;
 use erp_returns::repository::direct_return::active_warehouse_returns;
 use erp_returns::repository::prelude::*;
-use erp_returns::service::approval::start_purchase_return_order_approval;
+use erp_returns::service::approval::{ensure_approval_subject_version, start_purchase_return_order_approval};
 use erp_returns::service::command_receipt::ReturnsCommandReceiptService;
 use erp_returns::service::purchase_return::{
     build_purchase_return_order_and_lines, persist_purchase_return_order_with_lines,
@@ -47,6 +51,7 @@ use erp_sales::entity::sales_order::SalesOrder;
 use erp_sales::repository::SalesOrderExt;
 use erp_workflow::entity::document_registry::{BusinessDocument, DocumentType};
 use erp_workflow::entity::work_item::WorkItemType;
+use erp_workflow::ports::OrderTaskSource;
 use erp_workflow::repository::prelude::*;
 use erp_workflow::service::approval::binding::{BindPublishedDefinitionCommand, attach_published_binding};
 use erp_workflow::service::approval::business_adapter::BindingRevalidationContext;
@@ -67,14 +72,14 @@ use super::adapter::{
     require_purchase_return_binding,
 };
 use super::cancel_approval::{
-    PurchaseReturnOrderCancelPersistInput, build_purchase_return_order_cancel_input, load_cancel_runtime,
-    persist_purchase_return_order_cancel,
+    PurchaseReturnOrderCancelPersistInput, build_purchase_return_order_cancel_input, load_cancel_receipt,
+    load_cancel_runtime, persist_purchase_return_order_cancel,
 };
 use super::legacy_direct_completion::guard_legacy_direct_completion;
 use super::purchase_return_capacity::ensure_no_physical_capacity;
 use super::return_closure::{
-    guard_sales_order, refresh_sales_money_progress, sync_purchase_return_completion,
-    sync_sales_return_finance,
+    approved_warehouse_purchase_return, guard_sales_order, refresh_sales_money_progress,
+    sync_purchase_return_completion, sync_sales_return_finance,
 };
 use super::return_cost::{load_no_physical_reversed_cost, record_return_or_reship_cost};
 use super::return_posting::{post_purchase_debit, post_sales_credit, sync_posted_sales_credit};
@@ -83,6 +88,7 @@ use super::return_tasks::{
     assign_sales_return_finance_tasks, close_voided_purchase_return_outbound_tasks,
     complete_purchase_return_arrange_task_for_po, complete_purchase_return_outbound_tasks,
 };
+use super::sales_return::{ReturnAmountLabels, reconcile_return_amounts};
 use super::start_approval::{
     PurchaseReturnStartPersistInput, build_purchase_return_start_input, load_purchase_return_start_receipt,
     load_start_graph, persist_purchase_return_start,
@@ -145,7 +151,7 @@ impl ReturnsProcess {
                     rbac.identity
                         .require(
                             &actor,
-                            &internal::PURCHASE_RETURN_SOURCE,
+                            &purchase_order::DETAIL,
                             AccessTarget::record(order.purchase_order_id.as_ref())?,
                             executor,
                         )
@@ -194,6 +200,10 @@ impl ReturnsProcess {
                     }
 
                     let replacing_lines = req.lines.is_some();
+                    let any_line_debit_explicit = req
+                        .lines
+                        .as_ref()
+                        .is_some_and(|line_reqs| line_reqs.iter().any(|lr| lr.line_debit_amount.is_some()));
                     let mut lines = if let Some(line_reqs) = req.lines {
                         let mut seen_po_lines: HashSet<String> = HashSet::with_capacity(line_reqs.len());
                         let mut built = Vec::with_capacity(line_reqs.len());
@@ -201,6 +211,13 @@ impl ReturnsProcess {
                             if !seen_po_lines.insert(lr.purchase_order_revision_line_id.to_string()) {
                                 return Err(Error::ValidationError(
                                     "同一采购明细不能在单张采购退货单中重复出现".to_string(),
+                                ));
+                            }
+                            if let Some(amt) = lr.line_debit_amount
+                                && amt.to_decimal().is_sign_negative()
+                            {
+                                return Err(Error::ValidationError(
+                                    "行拟红字应付冲减金额不能为负数".to_string(),
                                 ));
                             }
                             if next_mode == ReturnMode::CompanyWarehouseToSupplier
@@ -248,20 +265,35 @@ impl ReturnsProcess {
                         PurchaseReturnOrderUpdate { return_mode: req.return_mode, ..Default::default() },
                         actor.id(),
                     )?;
+                    let reallocate_lines_to_header = req.debit_amount.is_some() && !any_line_debit_explicit;
                     if req.debit_amount.is_some()
                         || req.amount_adjustment_reason.is_some()
                         || req.supplier_confirmation.is_some()
                     {
-                        order.set_debit_plan(
-                            req.debit_amount,
-                            req.amount_adjustment_reason,
-                            req.supplier_confirmation,
-                        )?;
+                        let next_debit =
+                            req.debit_amount.or(if replacing_lines { None } else { order.debit_amount });
+                        let next_reason =
+                            req.amount_adjustment_reason.or_else(|| order.amount_adjustment_reason.clone());
+                        let next_confirmation =
+                            req.supplier_confirmation.or_else(|| order.supplier_confirmation.clone());
+                        order.set_debit_plan(next_debit, next_reason, next_confirmation)?;
                     } else if replacing_lines {
-                        order.set_debit_plan(None, None, order.supplier_confirmation.clone())?;
+                        order.set_debit_plan(
+                            None,
+                            order.amount_adjustment_reason.clone(),
+                            order.supplier_confirmation.clone(),
+                        )?;
                     }
 
-                    apply_purchase_return_pricing(&db, &po, &mut order, &mut lines, executor).await?;
+                    apply_purchase_return_pricing(
+                        &db,
+                        &po,
+                        &mut order,
+                        &mut lines,
+                        reallocate_lines_to_header,
+                        executor,
+                    )
+                    .await?;
                     db.purchase_return_orders().update(&mut order, executor).await?;
                     if replacing_lines {
                         db.returns().replace_purchase_return_lines(&order_id_typed, &lines, executor).await?;
@@ -336,7 +368,7 @@ impl ReturnsProcess {
                     rbac.identity
                         .require(
                             &actor,
-                            &internal::PURCHASE_RETURN_SOURCE,
+                            &purchase_order::DETAIL,
                             AccessTarget::record(order.purchase_order_id.as_ref())?,
                             executor,
                         )
@@ -378,7 +410,7 @@ impl ReturnsProcess {
                         ensure_no_physical_capacity(&db, &po, &lines, Some(&order.base.id), executor).await?;
                         db.purchase_orders().update(&mut po, executor).await?;
                     }
-                    apply_purchase_return_pricing(&db, &po, &mut order, &mut lines, executor).await?;
+                    apply_purchase_return_pricing(&db, &po, &mut order, &mut lines, false, executor).await?;
                     for line in &mut lines {
                         db.purchase_return_lines().update(line, executor).await?;
                     }
@@ -416,6 +448,15 @@ impl ReturnsProcess {
     ) -> Result<PurchaseReturnOrderView> {
         req.validate()?;
         let idempotency_key = normalize_idempotency_key(&req.idempotency_key)?;
+        let cmd_receipt = CommandReceipt::from_resource_parts(
+            "pro-cancel-",
+            actor.id(),
+            "purchase_return_order.cancel_approval",
+            "purchase_return_order",
+            id,
+            idempotency_key.as_str(),
+            vec![req.expected_version.to_string(), req.reason.trim().to_string()],
+        )?;
         let db = self.db.clone();
         let rbac = self.rbac.clone();
         let order_id = id.to_owned();
@@ -441,11 +482,20 @@ impl ReturnsProcess {
                     rbac.identity
                         .require(
                             &actor,
-                            &internal::PURCHASE_RETURN_SOURCE,
+                            &purchase_order::DETAIL,
                             AccessTarget::record(order.purchase_order_id.as_ref())?,
                             executor,
                         )
                         .await?;
+                    if ReturnsCommandReceiptService::new(db.clone())
+                        .committed_resource_id(&cmd_receipt, executor)
+                        .await?
+                        .is_some()
+                    {
+                        return Ok(ReturnsReadService::new(db.clone(), rbac.identity.clone())
+                            .load_purchase_return_order_view(&order_id, executor)
+                            .await?);
+                    }
                     conflict_if_stale_version(order.matches_version(req.expected_version))?;
 
                     let adapter = purchase_return_adapter()?;
@@ -454,9 +504,19 @@ impl ReturnsProcess {
                     let subject = purchase_return_subject_ref(&order_id)?;
                     let runtime = load_cancel_runtime(
                         &db,
+                        DocumentType::PurchaseReturnOrder,
                         &binding,
                         &subject,
                         order.approval_subject_version,
+                        executor,
+                    )
+                    .await?;
+                    let existing_receipt = load_cancel_receipt(
+                        &db,
+                        &runtime,
+                        &req.reason,
+                        actor.id(),
+                        &idempotency_key,
                         executor,
                     )
                     .await?;
@@ -467,7 +527,7 @@ impl ReturnsProcess {
                         &req.reason,
                         actor.id(),
                         &idempotency_key,
-                        None,
+                        existing_receipt,
                         now,
                     )?;
                     let prepared = prepare_cancel(input)?;
@@ -477,6 +537,7 @@ impl ReturnsProcess {
                         "purchase_return_order",
                         order_id.clone(),
                     )?;
+                    let audit_id = audit.base.id.clone();
 
                     persist_purchase_return_order_cancel(
                         &db,
@@ -493,6 +554,9 @@ impl ReturnsProcess {
                         executor,
                     )
                     .await?;
+                    ReturnsCommandReceiptService::new(db.clone())
+                        .save_resource(&cmd_receipt, order_id.clone(), audit_id, executor)
+                        .await?;
 
                     Ok(ReturnsReadService::new(db.clone(), rbac.identity.clone())
                         .load_purchase_return_order_view(&order_id, executor)
@@ -590,6 +654,8 @@ impl ReturnsProcess {
 
                     let mut already_reversed_by_so_line =
                         load_already_reversed_warehouse_return_qty(&db, &order, executor).await?;
+                    let prefer_defective_first = order.sales_return_case_id.is_some();
+                    let zero_qty = Quantity::from_str("0").expect("字面量 0 必然合法");
                     let now = Instant::now();
                     for line in &lines {
                         let warehouse_id = line.warehouse_id.clone().ok_or_else(|| {
@@ -605,6 +671,20 @@ impl ReturnsProcess {
                                 "原采购明细不是商品行（缺少 SKU），无法执行仓库退货出库".to_string(),
                             )
                         })?;
+                        let defective_before = if prefer_defective_first {
+                            db.stock_balances()
+                                .find_by_dimensions(&warehouse_id, &sku_id, executor)
+                                .await?
+                                .map(|balance| balance.defective_quantity)
+                                .unwrap_or(zero_qty)
+                        } else {
+                            zero_qty
+                        };
+                        let (defective_take, available_take) = split_purchase_return_out_quantities(
+                            line.return_quantity,
+                            defective_before,
+                            prefer_defective_first,
+                        )?;
                         post_purchase_return_out_line(
                             &db,
                             executor,
@@ -614,7 +694,7 @@ impl ReturnsProcess {
                                 warehouse_id,
                                 sku_id,
                                 quantity: line.return_quantity,
-                                prefer_defective_first: order.sales_return_case_id.is_some(),
+                                prefer_defective_first,
                             },
                             now,
                             actor.id(),
@@ -624,7 +704,8 @@ impl ReturnsProcess {
                         if let Some(unit_cost) = po_rev_line.unit_cost_gross {
                             let cost_qty = consume_unreversed_purchase_return_qty(
                                 po_rev_line.sales_order_line_id.as_ref().map(AsRef::as_ref),
-                                line.return_quantity,
+                                defective_take,
+                                available_take,
                                 &mut already_reversed_by_so_line,
                             )?;
                             if let Some(cost_qty) = cost_qty {
@@ -656,6 +737,7 @@ impl ReturnsProcess {
                     }
 
                     order.mark_returned_with_note(actor.id(), req.note.as_deref())?;
+                    order.record_outbound_supplier_confirmation(req.supplier_confirmation.clone())?;
                     if let Some(amount) = order.debit_amount {
                         post_purchase_debit(&db, &mut order, &po, amount, &actor, executor).await?;
                     } else if order.approval_subject_version > 0 {
@@ -903,6 +985,28 @@ impl ReturnsProcess {
     }
 }
 
+fn should_restore_warehouse_arrangement(
+    order: &PurchaseReturnOrder,
+    case: &erp_returns::entity::returns::SalesReturnCase,
+    linked: &[PurchaseReturnOrder],
+) -> bool {
+    if order.return_mode != ReturnMode::CompanyWarehouseToSupplier {
+        return false;
+    }
+    if case.credit_posted_at.is_none()
+        || case.return_route != ReturnRoute::CompanyWarehouse
+        || case.stable.status().is_terminal()
+        || case.keep_in_warehouse_confirmed_at.is_some()
+    {
+        return false;
+    }
+    !linked.iter().any(|other| {
+        other.base.id != order.base.id
+            && other.purchase_order_id == order.purchase_order_id
+            && approved_warehouse_purchase_return(other)
+    })
+}
+
 async fn restore_warehouse_return_arrangement(
     db: &Database,
     order: &PurchaseReturnOrder,
@@ -918,14 +1022,8 @@ async fn restore_warehouse_return_arrangement(
     let Some(mut case) = db.sales_return_cases().find_by_id(case_id.as_ref(), executor).await? else {
         return Ok(());
     };
-    if case.credit_posted_at.is_none() || case.return_route != ReturnRoute::CompanyWarehouse {
-        return Ok(());
-    }
     let linked = db.purchase_return_orders().find_by_sales_return_case(case_id, executor).await?;
-    if linked.iter().any(|other| {
-        other.purchase_order_id == order.purchase_order_id
-            && other.stable.status() != PurchaseReturnStatus::Voided
-    }) {
+    if !should_restore_warehouse_arrangement(order, &case, &linked) {
         return Ok(());
     }
 
@@ -1036,7 +1134,11 @@ fn build_outbound_pr_command_receipt(
         "purchase_return_order",
         order_id,
         key,
-        vec![req.expected_version.to_string(), req.note.clone().unwrap_or_default()],
+        vec![
+            req.expected_version.to_string(),
+            req.note.clone().unwrap_or_default(),
+            req.supplier_confirmation.clone().unwrap_or_default(),
+        ],
     )
     .map(Some)
     .map_err(Error::from)
@@ -1092,6 +1194,25 @@ fn build_update_pr_command_receipt(
     let Some(key) = req.idempotency_key.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
         return Ok(None);
     };
+    let mut parts = vec![
+        req.expected_version.to_string(),
+        req.return_mode.map(|v| v.as_str().to_string()).unwrap_or_default(),
+        req.debit_amount.map(|v| v.to_string()).unwrap_or_default(),
+        req.amount_adjustment_reason.clone().unwrap_or_default(),
+        req.supplier_confirmation.clone().unwrap_or_default(),
+        req.lines.is_some().to_string(),
+    ];
+    if let Some(lines) = req.lines.as_ref() {
+        for line in lines {
+            parts.push(format!(
+                "{}:{}:{}:{}",
+                line.purchase_order_revision_line_id,
+                line.return_quantity,
+                line.warehouse_id.as_ref().map(ToString::to_string).unwrap_or_default(),
+                line.line_debit_amount.map(|a| a.to_string()).unwrap_or_default()
+            ));
+        }
+    }
     CommandReceipt::from_resource_parts(
         "pro-update-",
         actor.id(),
@@ -1099,19 +1220,54 @@ fn build_update_pr_command_receipt(
         "purchase_return_order",
         id,
         key,
-        vec![
-            req.expected_version.to_string(),
-            req.return_mode.map(|v| v.as_str().to_string()).unwrap_or_default(),
-            req.debit_amount.map(|v| v.to_string()).unwrap_or_default(),
-            req.amount_adjustment_reason.clone().unwrap_or_default(),
-            req.supplier_confirmation.clone().unwrap_or_default(),
-        ],
+        parts,
     )
     .map(Some)
     .map_err(Error::from)
 }
 
-// 计算关联「退公司仓」销售退货单已通过 `sales_return_in` 冲减的各销售行剩余额度（扣除既往已退回供应商的公司仓退货出库量），
+// 估算既往公司仓采购退货行已实际写入 `purchase_return_out` 成本冲减的数量（通常对应未在入仓时冲减的残次品份额）。
+fn estimate_cost_reduced_qty(
+    return_qty: Quantity,
+    posted_reduction_gross: Option<Amount>,
+    unit_cost_gross: Option<erp_core::money::UnitPrice>,
+) -> Result<Quantity> {
+    let zero_qty = Quantity::from_str("0").expect("字面量 0 必然合法");
+    let zero = zero_qty.to_decimal();
+    let (Some(gross), Some(unit_cost)) = (posted_reduction_gross, unit_cost_gross) else {
+        return Ok(zero_qty);
+    };
+    let unit_dec = unit_cost.to_decimal();
+    let gross_dec = gross.to_decimal();
+    if unit_dec <= zero || gross_dec <= zero {
+        return Ok(zero_qty);
+    }
+    let full_gross = (unit_dec * return_qty.to_decimal()).round_dp(2);
+    if gross_dec == full_gross {
+        return Ok(return_qty);
+    }
+    let est = (gross_dec / unit_dec).round_dp(4).min(return_qty.to_decimal()).max(zero);
+    Ok(Quantity::try_from(est)?)
+}
+
+// 按 `post_purchase_return_out_line` 相同的优先扣减残次品规则，拆分本次退货出库的不合格隔离区份额与可用库存份额。
+fn split_purchase_return_out_quantities(
+    return_qty: Quantity,
+    defective_before: Quantity,
+    prefer_defective_first: bool,
+) -> Result<(Quantity, Quantity)> {
+    let zero = Amount::zero().to_decimal();
+    let total_dec = return_qty.to_decimal();
+    let defective_take_dec = if prefer_defective_first && defective_before.to_decimal() > zero {
+        total_dec.min(defective_before.to_decimal())
+    } else {
+        zero
+    };
+    let available_take_dec = total_dec - defective_take_dec;
+    Ok((Quantity::try_from(defective_take_dec)?, Quantity::try_from(available_take_dec)?))
+}
+
+// 计算关联「退公司仓」销售退货单已通过 `sales_return_in` 冲减的各销售行剩余额度（扣除既往已退回供应商的可用库存出库份额），
 // 防止「客户退回公司仓（sales_return_in）」+「公司仓退回供应商（purchase_return_out）」在同一销售单上重复写两次 `CostStage::Reduction`。
 async fn load_already_reversed_warehouse_return_qty(
     db: &Database,
@@ -1127,7 +1283,7 @@ async fn load_already_reversed_warehouse_return_qty(
     if case.return_route != erp_returns::entity::returns::ReturnRoute::CompanyWarehouse {
         return Ok(HashMap::new());
     }
-    let zero = erp_core::money::Quantity::from_str("0")?.to_decimal();
+    let zero = Amount::zero().to_decimal();
     let case_lines =
         db.sales_return_lines().find_lines_by_cases(std::slice::from_ref(case_id), executor).await?;
     let mut restocked_by_so_line = HashMap::new();
@@ -1143,7 +1299,7 @@ async fn load_already_reversed_warehouse_return_qty(
         return Ok(HashMap::new());
     }
 
-    // 扣除同一销售退货单下既往已出库/已完结的公司仓退货单已消耗的重复冲减抵扣量。
+    // 扣除同一销售退货单下既往已出库/已完结的公司仓退货单实际消耗的「已重入库」抵扣量（残次品份额在出库时已自行冲减成本，不得扣减可用库存已冲减额度）。
     let prior_orders: Vec<PurchaseReturnOrderId> = db
         .purchase_return_orders()
         .find_by_sales_return_case(case_id, executor)
@@ -1161,21 +1317,38 @@ async fn load_already_reversed_warehouse_return_qty(
         .map(|pr| PurchaseReturnOrderId::new(pr.base.id))
         .collect();
     if !prior_orders.is_empty() {
+        let mut prior_reduction_gross: HashMap<String, Amount> = HashMap::new();
+        for pr_id in &prior_orders {
+            let entries = db
+                .cost_entries()
+                .list_product_reductions_by_source("purchase_return_out", pr_id.as_ref(), executor)
+                .await?;
+            for entry in entries {
+                prior_reduction_gross.insert(entry.source_line_id, entry.gross_amount);
+            }
+        }
         let prior_lines = db.purchase_return_lines().find_lines_by_orders(&prior_orders, executor).await?;
         let po_line_ids: Vec<String> =
             prior_lines.iter().map(|l| l.purchase_order_revision_line_id.to_string()).collect();
-        let po_lines: HashMap<String, erp_core::ids::SalesOrderLineId> = db
-            .purchase_order_revision_lines()
-            .list_active_by_ids(&po_line_ids, executor)
-            .await?
-            .into_iter()
-            .filter_map(|l| l.sales_order_line_id.map(|so| (l.base.id, so)))
-            .collect();
+        let po_lines: HashMap<String, (erp_core::ids::SalesOrderLineId, Option<erp_core::money::UnitPrice>)> =
+            db.purchase_order_revision_lines()
+                .list_active_by_ids(&po_line_ids, executor)
+                .await?
+                .into_iter()
+                .filter_map(|l| l.sales_order_line_id.map(|so| (l.base.id, (so, l.unit_cost_gross))))
+                .collect();
         for pl in prior_lines {
-            if let Some(so_line) = po_lines.get(pl.purchase_order_revision_line_id.as_ref())
+            if let Some((so_line, unit_cost)) = po_lines.get(pl.purchase_order_revision_line_id.as_ref())
                 && let Some(rem) = restocked_by_so_line.get_mut(so_line.as_ref())
             {
-                *rem = (*rem - pl.return_quantity.to_decimal()).max(zero);
+                let posted_reduced = estimate_cost_reduced_qty(
+                    pl.return_quantity,
+                    prior_reduction_gross.get(&pl.base.id).copied(),
+                    *unit_cost,
+                )?;
+                let available_consumed =
+                    (pl.return_quantity.to_decimal() - posted_reduced.to_decimal()).max(zero);
+                *rem = (*rem - available_consumed).max(zero);
             }
         }
     }
@@ -1189,29 +1362,40 @@ async fn load_already_reversed_warehouse_return_qty(
     Ok(result)
 }
 
-// 消耗已通过 `sales_return_in` 冲减的数量，只返回尚未冲减的差额（例如不可重入库残次品退供应商）。
+// 计算本次采购退货出库需要写入 `CostStage::Reduction` 的数量：
+// - 残次隔离库存（`defective_take`）在销售退货入仓时未曾冲减成本，必须全额写入成本冲减；
+// - 可用库存（`available_take`）仅扣除已通过 `sales_return_in` 冲减的额度，超出部分再写入成本冲减。
 fn consume_unreversed_purchase_return_qty(
     sales_order_line_id: Option<&str>,
-    return_qty: erp_core::money::Quantity,
+    defective_take: erp_core::money::Quantity,
+    available_take: erp_core::money::Quantity,
     already_reversed_by_so_line: &mut HashMap<String, erp_core::money::Quantity>,
 ) -> Result<Option<erp_core::money::Quantity>> {
-    let zero = erp_core::money::Quantity::from_str("0")?.to_decimal();
-    let Some(so_line_id) = sales_order_line_id else {
-        return Ok(Some(return_qty));
+    let zero = Amount::zero().to_decimal();
+    let defective_dec = defective_take.to_decimal();
+    let available_dec = available_take.to_decimal();
+    let unreversed_available_dec = if available_dec <= zero {
+        zero
+    } else if let Some(so_line_id) = sales_order_line_id
+        && let Some(already) = already_reversed_by_so_line.get_mut(so_line_id)
+    {
+        let already_dec = already.to_decimal();
+        if already_dec >= available_dec {
+            *already = erp_core::money::Quantity::try_from(already_dec - available_dec)?;
+            zero
+        } else {
+            *already = erp_core::money::Quantity::from_str("0")?;
+            available_dec - already_dec
+        }
+    } else {
+        available_dec
     };
-    let Some(already) = already_reversed_by_so_line.get_mut(so_line_id) else {
-        return Ok(Some(return_qty));
-    };
-    let already_dec = already.to_decimal();
-    let return_dec = return_qty.to_decimal();
-    if already_dec >= return_dec {
-        let next = already_dec - return_dec;
-        *already = erp_core::money::Quantity::try_from(next)?;
-        return Ok(None);
+    let total_to_reduce = defective_dec + unreversed_available_dec;
+    if total_to_reduce <= zero {
+        Ok(None)
+    } else {
+        Ok(Some(erp_core::money::Quantity::try_from(total_to_reduce)?))
     }
-    let delta = return_dec - already_dec;
-    *already = erp_core::money::Quantity::from_str("0")?;
-    if delta <= zero { Ok(None) } else { Ok(Some(erp_core::money::Quantity::try_from(delta)?)) }
 }
 
 /// 在审批终审通过事务内推进采购退货单进入待执行/已退货状态并派发下游待办与成本冲减。
@@ -1219,6 +1403,7 @@ pub(super) async fn apply_purchase_return_order_final_approve(
     db: &Database,
     rbac: &ReverseFlowPorts,
     order_id: &str,
+    expected_subject_version: u32,
     actor: &AuditActor,
     executor: &mut dyn Executor,
 ) -> Result<()> {
@@ -1227,6 +1412,7 @@ pub(super) async fn apply_purchase_return_order_final_approve(
         .find_by_id(order_id, executor)
         .await?
         .ok_or_else(|| Error::NotFound("采购退货单不存在".to_string()))?;
+    ensure_approval_subject_version(order.approval_subject_version, expected_subject_version)?;
     execute_purchase_return_domain_action(&mut order, ApprovalDomainAction::PurchaseReturnOrderApprove)?;
 
     let po = db
@@ -1260,6 +1446,7 @@ pub(super) async fn apply_purchase_return_order_final_approve(
                     executor,
                 )
                 .await?;
+                sync_sales_return_finance(db, &po.sales_order_id, actor, executor).await?;
             }
         },
         ReturnMode::DirectToSupplier | ReturnMode::NoPhysicalReturn => {
@@ -1449,12 +1636,15 @@ async fn sync_posted_purchase_debit(
     sync_purchase_return_completion(db, &order.purchase_order_id, actor, executor).await
 }
 
-// 构造采购退货单绑定命令，组织上下文取自原销售单结算主体。
+// 构造采购退货单绑定命令，组织上下文取自原销售单结算主体，单据业务事实取自原采购单。
 fn purchase_return_bind_command(
     order: &PurchaseReturnOrder,
+    po: &PurchaseOrder,
     responsible_org_id: &str,
     creator_id: &str,
 ) -> Result<BindPublishedDefinitionCommand> {
+    let scope_owner_user_id =
+        po.owner_user_id.as_deref().map(str::trim).filter(|id| !id.is_empty()).map(ToOwned::to_owned);
     Ok(BindPublishedDefinitionCommand {
         document_type: DocumentType::PurchaseReturnOrder,
         business_object_id: order.base.id.clone(),
@@ -1462,7 +1652,10 @@ fn purchase_return_bind_command(
         context: BindingRevalidationContext::new(
             purchase_return_responsible_org_id(responsible_org_id)?,
             creator_id.to_string(),
-        ),
+        )
+        .with_order_source(Some(OrderTaskSource::Purchase(po.base.id.clone())))
+        .with_business_org_unit_id(Some(po.business_org_unit_id.clone()))
+        .with_scope_owner_user_id(scope_owner_user_id),
     })
 }
 
@@ -1490,11 +1683,12 @@ pub(super) async fn register_created_purchase_return_document(
     db: &Database,
     rbac: &ReverseFlowPorts,
     order: &PurchaseReturnOrder,
+    po: &PurchaseOrder,
     actor: &AuditActor,
     responsible_org_id: &str,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let bind_command = purchase_return_bind_command(order, responsible_org_id, actor.id())?;
+    let bind_command = purchase_return_bind_command(order, po, responsible_org_id, actor.id())?;
     let document = new_registered_document(
         &order.base.id,
         DocumentType::PurchaseReturnOrder,
@@ -1600,12 +1794,21 @@ async fn validate_warehouse_return_capacity(
     Ok(())
 }
 
-/// 按当前生效采购版本计算每行采购参考含税单价与默认应付冲减总额；修改总额时校验调整说明。
+const PURCHASE_RETURN_AMOUNT_LABELS: ReturnAmountLabels = ReturnAmountLabels {
+    negative_line: "行拟红字应付冲减金额不能为负数",
+    exceed_line: "行拟红字应付冲减金额不得超过原采购明细的退货含税金额",
+    exceed_header: "拟红字应付冲减金额不得超过原采购明细的退货含税金额",
+    sum_mismatch: "采购退货明细拟红字金额合计必须与整单拟红字金额一致",
+    reason_required: "修改拟红字应付冲减金额与参考合计不一致时，必须填写金额调整说明",
+};
+
+/// 按当前生效采购版本计算每行采购参考含税单价与默认应付冲减总额；保证表头与逐行拟红字金额一致，修改总额时校验调整说明。
 pub(super) async fn apply_purchase_return_pricing(
     db: &Database,
     po: &PurchaseOrder,
     order: &mut PurchaseReturnOrder,
     lines: &mut [PurchaseReturnLine],
+    reallocate_lines_to_header: bool,
     executor: &mut dyn Executor,
 ) -> Result<()> {
     let rev_id =
@@ -1616,39 +1819,37 @@ pub(super) async fn apply_purchase_return_pricing(
         db.purchase_order_revision_lines().find_lines_by_revision_ids(&[rev_id.into()], executor).await?;
     let rev_map: HashMap<String, _> = rev_lines.into_iter().map(|l| (l.base.id.clone(), l)).collect();
 
-    let zero = Amount::from_str("0").expect("字面量 0 必然合法").to_decimal();
-    let mut default_total = zero;
+    let mut line_defaults = Vec::with_capacity(lines.len());
+    let mut line_inputs = Vec::with_capacity(lines.len());
     for line in lines.iter_mut() {
         let unit_cost =
             rev_map.get(line.purchase_order_revision_line_id.as_ref()).and_then(|l| l.unit_cost_gross);
         line.reference_unit_cost_gross = unit_cost;
-        if let Some(cost) = unit_cost {
-            let line_default =
-                Amount::try_from((cost.to_decimal() * line.return_quantity.to_decimal()).round_dp(2))?;
-            if line.line_debit_amount.is_none() {
-                line.line_debit_amount = Some(line_default);
-            }
-            default_total += line_default.to_decimal();
-        }
+        let line_default = match unit_cost {
+            Some(cost) => {
+                Amount::try_from((cost.to_decimal() * line.return_quantity.to_decimal()).round_dp(2))?
+            },
+            None => Amount::zero(),
+        };
+        line_defaults.push(line_default);
+        line_inputs.push(line.line_debit_amount);
     }
-    let expected_debit = Amount::try_from(default_total.round_dp(2))?;
-    match order.debit_amount {
-        None => order.debit_amount = Some(expected_debit),
-        Some(chosen) => {
-            if chosen > expected_debit {
-                return Err(Error::ValidationError(
-                    "拟红字应付冲减金额不得超过原采购明细的退货含税金额".into(),
-                ));
-            }
-
-            if chosen != expected_debit
-                && order.amount_adjustment_reason.as_deref().is_none_or(|s| s.trim().is_empty())
-            {
-                return Err(Error::ValidationError(
-                    "修改拟红字应付冲减金额与参考合计不一致时，必须填写金额调整说明".to_string(),
-                ));
-            }
-        },
+    let (final_header, final_lines) = reconcile_return_amounts(
+        &line_defaults,
+        &line_inputs,
+        order.debit_amount,
+        reallocate_lines_to_header,
+        order.amount_adjustment_reason.as_deref(),
+        &PURCHASE_RETURN_AMOUNT_LABELS,
+    )?;
+    order.debit_amount = Some(final_header);
+    for (line, amount) in lines.iter_mut().zip(final_lines) {
+        if line.reference_unit_cost_gross.is_some()
+            || line.line_debit_amount.is_some()
+            || amount > Amount::zero()
+        {
+            line.line_debit_amount = Some(amount);
+        }
     }
     Ok(())
 }
@@ -1692,7 +1893,16 @@ pub(super) async fn dispatch_purchase_return_order_start(
         executor,
     )
     .await?;
-    let graph = load_start_graph(db, rbac, &binding, actor.id(), existing_receipt.as_ref(), executor).await?;
+    let graph = load_start_graph(
+        db,
+        rbac,
+        DocumentType::PurchaseReturnOrder,
+        &binding,
+        actor.id(),
+        existing_receipt.as_ref(),
+        executor,
+    )
+    .await?;
     let prepared =
         prepare_start(build_purchase_return_start_input(super::start_approval::ReverseStartInput {
             resubmission_reason: resubmission_reason.clone(),
@@ -1842,6 +2052,8 @@ async fn persist_created_purchase_return_order(
         db.sales_return_cases().update(&mut case, executor).await?;
     }
 
+    let reallocate_lines_to_header =
+        req.debit_amount.is_some() && !req.lines.iter().any(|l| l.line_debit_amount.is_some());
     let (_, mut order, mut lines) = build_purchase_return_order_and_lines(req, actor.id())?;
     validate_po_revision_lines(db, &po, &lines, executor).await?;
     if order.return_mode == ReturnMode::CompanyWarehouseToSupplier {
@@ -1850,7 +2062,8 @@ async fn persist_created_purchase_return_order(
     if order.return_mode == ReturnMode::NoPhysicalReturn {
         ensure_no_physical_capacity(db, &po, &lines, None, executor).await?;
     }
-    apply_purchase_return_pricing(db, &po, &mut order, &mut lines, executor).await?;
+    apply_purchase_return_pricing(db, &po, &mut order, &mut lines, reallocate_lines_to_header, executor)
+        .await?;
 
     let mut sales = db
         .sales_orders()
@@ -1870,6 +2083,7 @@ async fn persist_created_purchase_return_order(
         db,
         rbac,
         order: &order,
+        po: &po,
         lines: &lines,
         responsible_org_id: sales.settlement_party_id.as_ref(),
         actor: &actor,
@@ -1880,14 +2094,6 @@ async fn persist_created_purchase_return_order(
         ReturnsCommandReceiptService::new(db.clone())
             .save_resource(cmd, order.base.id.clone(), audit.base.id.clone(), executor)
             .await?;
-    }
-
-    if order.return_mode == ReturnMode::CompanyWarehouseToSupplier
-        && let Some(case_id) = order.sales_return_case_id.as_ref()
-    {
-        complete_purchase_return_arrange_task_for_po(db, case_id.as_ref(), &po.base.id, actor.id(), executor)
-            .await?;
-        sync_sales_return_finance(db, &po.sales_order_id, &actor, executor).await?;
     }
 
     if submit_for_approval {
@@ -1937,6 +2143,7 @@ struct MongoCreation<'a> {
     db: &'a Database,
     rbac: &'a ReverseFlowPorts,
     order: &'a PurchaseReturnOrder,
+    po: &'a PurchaseOrder,
     lines: &'a [PurchaseReturnLine],
     responsible_org_id: &'a str,
     actor: &'a AuditActor,
@@ -1950,6 +2157,7 @@ impl CreationSteps for MongoCreation<'_> {
             self.db,
             self.rbac,
             self.order,
+            self.po,
             self.actor,
             self.responsible_org_id,
             executor,
@@ -1971,8 +2179,16 @@ mod purchase_return_approval_binding_tests {
     use bpm::ProcessKind;
     use bpm::ids::ApprovalProcessDefinitionId;
     use erp_core::common::time::Instant;
-    use erp_core::ids::{PurchaseOrderId, PurchaseReturnOrderId};
+    use erp_core::ids::{
+        PurchaseOrderId, PurchaseReturnOrderId, SalesOrderId, SalesOrderRevisionId, SupplierAccountId,
+        WarehouseId,
+    };
+    use erp_procurement::entity::facts::PaymentTermFact;
+    use erp_procurement::entity::purchase_order::{
+        FulfillmentResponsibility, PurchaseOrder, PurchaseOrderData, PurchaseType,
+    };
     use erp_returns::entity::returns::{PurchaseReturnOrderData, ReturnMode};
+    use erp_workflow::ports::OrderTaskSource;
     use erp_workflow::service::approval::binding::{
         BindingDecision, attach_published_binding, binding_decision, binding_from_published,
     };
@@ -1995,6 +2211,28 @@ mod purchase_return_approval_binding_tests {
         .expect("草稿必须可构造")
     }
 
+    fn sample_purchase_order() -> PurchaseOrder {
+        PurchaseOrder::new(
+            PurchaseOrderId::new("po-1"),
+            PurchaseOrderData {
+                business_org_unit_id: "dept-procurement-1".into(),
+                purchase_no: "PO-1".into(),
+                sales_order_id: SalesOrderId::new("so-1"),
+                sales_order_revision_id: SalesOrderRevisionId::new("sor-1"),
+                creation_basis_id: "basis-1".into(),
+                supplier_id: SupplierAccountId::new("sup-1"),
+                purchase_type: PurchaseType::Physical,
+                payment_term_code: "NET-30".into(),
+                fulfillment_responsibility: FulfillmentResponsibility::Warehouse,
+                owner_user_id: "buyer-1".into(),
+                target_warehouse_id: Some(WarehouseId::new("wh-1")),
+            },
+            "admin-1",
+            |code| Ok(PaymentTermFact::new(code)),
+        )
+        .expect("采购单必须可构造")
+    }
+
     #[test]
     fn purchase_return_policy_and_adapter_require_bpm_approval() {
         let policy = policy_of(DocumentType::PurchaseReturnOrder).expect("采购退货政策必须存在");
@@ -2008,12 +2246,21 @@ mod purchase_return_approval_binding_tests {
     }
 
     #[test]
-    fn create_binds_published_definition_against_settlement_org() {
+    fn create_binds_published_definition_with_order_facts_against_settlement_org() {
         let order = draft_order();
-        let command = purchase_return_bind_command(&order, "org-settlement-1", "admin-1").expect("绑定命令");
+        let po = sample_purchase_order();
+        let command =
+            purchase_return_bind_command(&order, &po, "org-settlement-1", "admin-1").expect("绑定命令");
         assert_eq!(command.document_type, DocumentType::PurchaseReturnOrder);
         assert_eq!(command.business_object_id, order.base.id);
         assert_eq!(command.context.organization_id, "org-settlement-1");
+        assert_eq!(command.context.order_source, Some(OrderTaskSource::Purchase("po-1".into())));
+        assert_eq!(command.context.business_org_unit_id.as_deref(), Some("dept-procurement-1"));
+        assert_eq!(command.context.scope_owner_user_id.as_deref(), Some("buyer-1"));
+        command
+            .context
+            .ensure_order_facts(command.document_type)
+            .expect("采购退货绑定上下文必须通过订单事实校验");
 
         let mut document = new_registered_document(
             &order.base.id,
@@ -2116,43 +2363,200 @@ mod creation_authorization_tests {
         );
     }
 
-    // 回归检查：公司仓退货入库（sales_return_in）已冲减的成本数量，在公司仓退回供应商（purchase_return_out）时不得二次重复冲减；
-    // 仅对未曾冲减的差额（如不可重入库残次品退供应商）或独立采购退货单写成本冲减。
+    // 回归检查：公司仓退货入库（sales_return_in）仅冲减了合格可重入库数量（restockable_quantity）；
+    // 当公司仓退供应商出库扣减残次品隔离库存时，残次品部分从未在入仓时冲减成本，必须全额写入 CostStage::Reduction，
+    // 且不得抵扣可用库存的已冲减额度；仅有可用库存部分才抵扣 sales_return_in 已冲减额度。
     #[test]
-    fn purchase_return_outbound_cost_deducts_already_reversed_sales_return_in_quantity() {
+    fn purchase_return_outbound_cost_always_reduces_defective_stock_and_deducts_available_stock() {
         let qty = |s: &str| erp_core::money::Quantity::from_str(s).unwrap();
-        let mut reversed = HashMap::from([("sol-1".to_string(), qty("3"))]);
 
-        // 全部已由 sales_return_in 冲减（退回 3 <= 已重入库 3）→ 不写第二次 Reduction。
+        // 精确场景：退仓验收 10 件（6 件合格可重入库已冲减成本 + 4 件残次品进隔离区未冲减成本）。
+        // 退回 4 件（优先全额从残次品隔离区出库）→ 必须写入 4 件 CostStage::Reduction，且 6 件合格已冲减额度保持不变。
+        let (defective_take, available_take) =
+            split_purchase_return_out_quantities(qty("4"), qty("4"), true).unwrap();
+        assert_eq!((defective_take, available_take), (qty("4"), qty("0")));
+        let mut reversed = HashMap::from([("sol-1".to_string(), qty("6"))]);
         assert_eq!(
-            consume_unreversed_purchase_return_qty(Some("sol-1"), qty("3"), &mut reversed).unwrap(),
+            consume_unreversed_purchase_return_qty(
+                Some("sol-1"),
+                defective_take,
+                available_take,
+                &mut reversed
+            )
+            .unwrap(),
+            Some(qty("4"))
+        );
+        assert_eq!(reversed.get("sol-1").copied(), Some(qty("6")));
+
+        // 随后第二张采购退货单再退 6 件（隔离区已空，全额从可用库存出库）→ 已由 sales_return_in 冲减，不重复写 Reduction。
+        let (defective_take_2, available_take_2) =
+            split_purchase_return_out_quantities(qty("6"), qty("0"), true).unwrap();
+        assert_eq!((defective_take_2, available_take_2), (qty("0"), qty("6")));
+        assert_eq!(
+            consume_unreversed_purchase_return_qty(
+                Some("sol-1"),
+                defective_take_2,
+                available_take_2,
+                &mut reversed
+            )
+            .unwrap(),
             None
         );
         assert_eq!(reversed.get("sol-1").copied(), Some(qty("0")));
 
-        // 混合场景（已重入库 3，另有 1 件残次品一并退供应商共 4 件）→ 仅冲减未冲减的 1 件差额。
-        let mut mixed = HashMap::from([("sol-1".to_string(), qty("3"))]);
+        // 混合单次出库：退 8 件（4 件残次 + 4 件可用）→ 仅对 4 件残次写 Reduction，可用已冲减额度剩余 2。
+        let (d_mix, a_mix) = split_purchase_return_out_quantities(qty("8"), qty("4"), true).unwrap();
+        assert_eq!((d_mix, a_mix), (qty("4"), qty("4")));
+        let mut mixed = HashMap::from([("sol-1".to_string(), qty("6"))]);
         assert_eq!(
-            consume_unreversed_purchase_return_qty(Some("sol-1"), qty("4"), &mut mixed).unwrap(),
-            Some(qty("1"))
+            consume_unreversed_purchase_return_qty(Some("sol-1"), d_mix, a_mix, &mut mixed).unwrap(),
+            Some(qty("4"))
         );
+        assert_eq!(mixed.get("sol-1").copied(), Some(qty("2")));
 
-        // 分批退回供应商（先退 2 件，再退 2 件，共 4 件 > 已重入库 3 件）→ 第一批 0，第二批 1。
-        let mut split = HashMap::from([("sol-1".to_string(), qty("3"))]);
-        assert_eq!(
-            consume_unreversed_purchase_return_qty(Some("sol-1"), qty("2"), &mut split).unwrap(),
-            None
-        );
-        assert_eq!(
-            consume_unreversed_purchase_return_qty(Some("sol-1"), qty("2"), &mut split).unwrap(),
-            Some(qty("1"))
-        );
-
-        // 无关联销售退货单的独立采购退货 → 全额冲减。
+        // 无关联销售退货单的独立采购退货（prefer_defective_first=false）→ 全额冲减。
+        let (d_standalone, a_standalone) =
+            split_purchase_return_out_quantities(qty("5"), qty("4"), false).unwrap();
+        assert_eq!((d_standalone, a_standalone), (qty("0"), qty("5")));
         let mut standalone = HashMap::new();
         assert_eq!(
-            consume_unreversed_purchase_return_qty(Some("sol-1"), qty("5"), &mut standalone).unwrap(),
+            consume_unreversed_purchase_return_qty(
+                Some("sol-1"),
+                d_standalone,
+                a_standalone,
+                &mut standalone
+            )
+            .unwrap(),
             Some(qty("5"))
+        );
+
+        // 既往采购退货行已写入成本冲减量反推（避免后续批次误扣可用额度）。
+        let unit_cost = erp_core::money::UnitPrice::from_str("25.00").unwrap();
+        assert_eq!(
+            estimate_cost_reduced_qty(qty("4"), Some(Amount::from_str("100.00").unwrap()), Some(unit_cost))
+                .unwrap(),
+            qty("4")
+        );
+        assert_eq!(estimate_cost_reduced_qty(qty("6"), None, Some(unit_cost)).unwrap(), qty("0"));
+    }
+
+    #[test]
+    fn restore_warehouse_arrangement_never_resurrects_terminal_case_and_ignores_unapproved_peers() {
+        use erp_core::ids::SalesOrderId;
+        use erp_returns::entity::returns::{
+            CaseType, PurchaseReturnOrderData, SalesReturnCase, SalesReturnCaseData,
+        };
+
+        let make_case = |status: SalesReturnCaseStatus| {
+            let mut case = SalesReturnCase::new(
+                SalesReturnCaseId::new("src-1"),
+                SalesReturnCaseData {
+                    return_no: "SR-1".into(),
+                    sales_order_id: SalesOrderId::new("so-1"),
+                    acceptance_id: None,
+                    case_type: CaseType::Return,
+                    resolution_mode: ResolutionMode::ReturnRefund,
+                    reason: "退货".into(),
+                    discovered_at: Instant::from_unix_secs(100),
+                    return_route: ReturnRoute::CompanyWarehouse,
+                    evidence_attachment_ids: vec![],
+                },
+                "sales-1",
+            )
+            .unwrap();
+            case.credit_posted_at = Some(Instant::from_unix_secs(200));
+            case.stable.status = status;
+            case
+        };
+        let make_pro = |id: &str, status: PurchaseReturnStatus| {
+            let mut pro = PurchaseReturnOrder::new(
+                PurchaseReturnOrderId::new(id),
+                PurchaseReturnOrderData {
+                    purchase_return_no: format!("PR-{id}"),
+                    purchase_order_id: PurchaseOrderId::new("po-1"),
+                    sales_return_case_id: Some(SalesReturnCaseId::new("src-1")),
+                    return_mode: ReturnMode::CompanyWarehouseToSupplier,
+                },
+                "buyer-1",
+            )
+            .unwrap();
+            pro.stable.status = status;
+            pro
+        };
+
+        let voided = make_pro("pro-1", PurchaseReturnStatus::Voided);
+        // 终态 Completed / Voided 售后单绝不能被拉回 PendingProcurement。
+        assert!(!should_restore_warehouse_arrangement(
+            &voided,
+            &make_case(SalesReturnCaseStatus::Completed),
+            std::slice::from_ref(&voided)
+        ));
+        assert!(!should_restore_warehouse_arrangement(
+            &voided,
+            &make_case(SalesReturnCaseStatus::Voided),
+            std::slice::from_ref(&voided)
+        ));
+
+        // 仅剩草稿/驳回/审批中的兄弟采购退货单不算有效处置，PendingFinance 应恢复安排任务。
+        let peer_draft = make_pro("pro-2", PurchaseReturnStatus::Draft);
+        let peer_rejected = make_pro("pro-3", PurchaseReturnStatus::Rejected);
+        assert!(should_restore_warehouse_arrangement(
+            &voided,
+            &make_case(SalesReturnCaseStatus::PendingFinance),
+            &[voided.clone(), peer_draft, peer_rejected]
+        ));
+
+        // 存在已审批生效（PendingExecution / Returned / Completed）的兄弟采购退货单时无需恢复。
+        let peer_approved = make_pro("pro-4", PurchaseReturnStatus::PendingExecution);
+        assert!(!should_restore_warehouse_arrangement(
+            &voided,
+            &make_case(SalesReturnCaseStatus::PendingFinance),
+            &[voided.clone(), peer_approved]
+        ));
+    }
+
+    #[test]
+    fn update_and_outbound_command_receipts_include_lines_and_supplier_confirmation() {
+        use erp_core::ids::{PurchaseOrderRevisionLineId, WarehouseId};
+        use erp_returns::dto::CreatePurchaseReturnLineRequest;
+
+        let actor = actor();
+        let line_a = CreatePurchaseReturnLineRequest {
+            purchase_order_revision_line_id: PurchaseOrderRevisionLineId::new("porl-1"),
+            return_quantity: Quantity::from_str("2").unwrap(),
+            warehouse_id: Some(WarehouseId::new("wh-1")),
+            line_debit_amount: Some(Amount::from_str("20.00").unwrap()),
+        };
+        let mut line_b = line_a.clone();
+        line_b.return_quantity = Quantity::from_str("3").unwrap();
+        let req_1 = UpdatePurchaseReturnOrderDraftRequest {
+            expected_version: 1,
+            return_mode: None,
+            debit_amount: None,
+            amount_adjustment_reason: None,
+            supplier_confirmation: None,
+            lines: Some(vec![line_a]),
+            idempotency_key: Some("k-pr-upd-1".into()),
+        };
+        let req_2 = UpdatePurchaseReturnOrderDraftRequest { lines: Some(vec![line_b]), ..req_1.clone() };
+        assert_ne!(
+            build_update_pr_command_receipt("pro-1", &req_1, &actor).unwrap(),
+            build_update_pr_command_receipt("pro-1", &req_2, &actor).unwrap()
+        );
+
+        let out_1 = OutboundPurchaseReturnOrderRequest {
+            expected_version: 2,
+            note: None,
+            supplier_confirmation: Some("供应商确认单-A".into()),
+            idempotency_key: Some("k-pr-out-1".into()),
+        };
+        let out_2 = OutboundPurchaseReturnOrderRequest {
+            supplier_confirmation: Some("供应商确认单-B".into()),
+            ..out_1.clone()
+        };
+        assert_ne!(
+            build_outbound_pr_command_receipt("pro-1", &out_1, &actor).unwrap(),
+            build_outbound_pr_command_receipt("pro-1", &out_2, &actor).unwrap()
         );
     }
 }

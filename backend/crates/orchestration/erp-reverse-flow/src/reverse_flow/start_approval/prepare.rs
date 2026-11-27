@@ -17,26 +17,27 @@ use crate::{Error, Result, ReverseFlowPorts};
 pub async fn load_start_graph(
     db: &Database,
     rbac: &ReverseFlowPorts,
+    document_type: DocumentType,
     binding: &ApprovalDefinitionBinding,
     actor: &str,
     receipt: Option<&ApprovalCommandReceipt>,
     executor: &mut dyn Executor,
 ) -> Result<DefinitionGraph> {
-    let graph = load_bound_definition_graph_with_executor(db, binding, executor).await?;
+    let graph = load_bound_definition_graph_with_executor(db, document_type, binding, executor).await?;
     resolve_start_approvers(db, &rbac.identity, graph, actor, receipt, executor).await.map_err(Into::into)
 }
 
 /// 使用调用方执行器加载冻结绑定的定义图。
 ///
-/// `binding` 为创建时冻结的定义绑定。返回引擎可消费的定义图。定义不存在时返回冲突。仓储读取失败时返回对应错误。
+/// `document_type` 为单据类型；`binding` 为创建时冻结的定义绑定。返回引擎可消费的定义图。定义不存在时返回冲突。仓储读取失败时返回对应错误。
 pub async fn load_bound_definition_graph_with_executor(
     db: &Database,
+    document_type: DocumentType,
     binding: &ApprovalDefinitionBinding,
     executor: &mut dyn Executor,
 ) -> Result<DefinitionGraph> {
-    read::bound_definition_graph(db, binding, "客户退款单绑定的审批定义不存在", executor)
-        .await
-        .map_err(Error::from)
+    let missing_message = format!("{}绑定的审批定义不存在", document_type.label());
+    read::bound_definition_graph(db, binding, &missing_message, executor).await.map_err(Error::from)
 }
 
 /// 按精确单据类型依次读取当前 V3 与已知历史 StartApproval 作用域。

@@ -10,8 +10,8 @@ use erp_identity::AccessTarget;
 use erp_permissions::{purchase_order, returns, sales_order};
 use erp_read_models::returns_center::enrich_sales_return_case_views;
 use erp_read_models::returns_center::sales_return_disposition::{
-    has_active_linked_purchase_return, purchase_return_disposition_purchase_ids,
-    warehouse_inspection_complete,
+    has_active_linked_purchase_return, purchase_return_arrange_targets,
+    purchase_return_disposition_purchase_ids, warehouse_inspection_complete,
 };
 use erp_returns::dto::{
     ConfirmSalesReturnCreditRequest, KeepSalesReturnInWarehouseRequest, SalesReturnCaseView,
@@ -108,14 +108,19 @@ impl ReturnsProcess {
         if purchase_ids.is_empty() && !can_view_sales_order {
             return Err(Error::Forbidden("当前账号无权处理该销售售后单".into()));
         }
-        for purchase_id in purchase_ids {
+        for purchase_id in &purchase_ids {
             self.rbac
                 .identity
-                .require(actor, &purchase_order::DETAIL, AccessTarget::record(&purchase_id)?, executor)
+                .require(actor, &purchase_order::DETAIL, AccessTarget::record(purchase_id)?, executor)
                 .await?;
         }
         if case.keep_in_warehouse_confirmed_at.is_some() {
             return self.return_command_view(id, can_view_sales_order, executor).await;
+        }
+        if purchase_ids.is_empty() {
+            return Err(Error::BusinessLogicError(
+                "当前售后退货无关联采购单或实收数量为零，无需办理留仓处置".into(),
+            ));
         }
 
         ensure_inspected(&self.db, id, &lines, executor).await?;
@@ -175,11 +180,12 @@ impl ReturnsProcess {
         post_sales_credit(&self.db, &mut case, credit, actor, executor).await?;
         case.record_credit_posting_adjustment(req.adjustment_reason)?;
 
-        case.stable.status = if case.keep_in_warehouse_confirmed_at.is_none() {
-            SalesReturnCaseStatus::PendingProcurement
-        } else {
-            SalesReturnCaseStatus::PendingFinance
-        };
+        let has_procurement_targets = case.keep_in_warehouse_confirmed_at.is_none()
+            && !purchase_return_arrange_targets(&self.db, &case, &lines, executor).await?.is_empty();
+        case.stable.status = derive_confirm_credit_status(
+            case.keep_in_warehouse_confirmed_at.is_some(),
+            has_procurement_targets,
+        );
         case.stable.touch(actor.id());
         self.db.sales_return_cases().update(&mut case, executor).await?;
         if case.stable.status() == SalesReturnCaseStatus::PendingProcurement {
@@ -233,6 +239,17 @@ async fn ensure_inspected(
         return Err(Error::BusinessLogicError("请先完成全部退货明细的仓储验收".into()));
     }
     Ok(())
+}
+
+fn derive_confirm_credit_status(
+    keep_in_warehouse_confirmed: bool,
+    has_procurement_targets: bool,
+) -> SalesReturnCaseStatus {
+    if !keep_in_warehouse_confirmed && has_procurement_targets {
+        SalesReturnCaseStatus::PendingProcurement
+    } else {
+        SalesReturnCaseStatus::PendingFinance
+    }
 }
 
 fn credit_receipt(
@@ -289,5 +306,12 @@ mod tests {
         req.credit_amount = Some("17.00".parse().unwrap());
         let changed = credit_receipt("src-1", &req, &actor).unwrap();
         assert!(matches!(persisted.resource_id(&changed), Err(erp_returns::Error::ConflictError(_))));
+    }
+
+    #[test]
+    fn confirm_credit_skips_procurement_when_no_linked_purchase_targets_or_zero_received() {
+        assert_eq!(derive_confirm_credit_status(false, true), SalesReturnCaseStatus::PendingProcurement);
+        assert_eq!(derive_confirm_credit_status(false, false), SalesReturnCaseStatus::PendingFinance);
+        assert_eq!(derive_confirm_credit_status(true, true), SalesReturnCaseStatus::PendingFinance);
     }
 }

@@ -8,6 +8,7 @@ mod source_update;
 use std::collections::HashMap;
 
 use application_core::AuditActor;
+use erp_core::money::Amount;
 use erp_finance::entity::payable::PayableAccountStatus;
 use erp_identity::AccessControlExt;
 use erp_identity::repository::prelude::*;
@@ -260,6 +261,10 @@ fn map_list_items(
             );
 
             let payment_progress = payment_progress(facts.payment_statuses.get(&row.id).copied());
+            let payable_over_settled_total =
+                facts.payable_over_settled_totals.get(&row.id).copied().unwrap_or_else(Amount::zero);
+            let payable_over_invoiced_total =
+                facts.payable_over_invoiced_totals.get(&row.id).copied().unwrap_or_else(Amount::zero);
             Ok(PurchaseOrderListItemView {
                 id: row.id,
                 purchase_no: row.purchase_no,
@@ -278,6 +283,8 @@ fn map_list_items(
                 net_amount: totals.1,
                 tax_amount: totals.2,
                 payment_progress,
+                payable_over_settled_total,
+                payable_over_invoiced_total,
                 invoice_progress: row.invoice_progress,
                 fulfillment_progress: row.fulfillment_progress,
                 current_submission_id: row.current_submission_id,
@@ -523,6 +530,14 @@ mod query_mapping_tests {
         facts.payment_statuses.clear();
         let items = map_list_items(vec![list_row("po-1")], &facts).unwrap();
         assert_eq!(items[0].payment_progress, ProgressStatus::None);
+        assert_eq!(items[0].payable_over_settled_total, Amount::zero());
+        assert_eq!(items[0].payable_over_invoiced_total, Amount::zero());
+
+        facts.payable_over_settled_totals.insert("po-1".into(), amount("25.50"));
+        facts.payable_over_invoiced_totals.insert("po-1".into(), amount("12.00"));
+        let items = map_list_items(vec![list_row("po-1")], &facts).unwrap();
+        assert_eq!(items[0].payable_over_settled_total, amount("25.50"));
+        assert_eq!(items[0].payable_over_invoiced_total, amount("12.00"));
     }
 
     // 处理采购单查询时，生成最小提交头用于金额映射测试。

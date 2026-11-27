@@ -1,6 +1,6 @@
 //! 审批业务适配器注册与资格重验。
 //!
-//! 12 个 `PROCESS_REQUIRED` 类型必须登记完整规格；9 个 `NO_APPROVAL` 类型
+//! 15 个 `PROCESS_REQUIRED` 类型必须登记完整规格；7 个 `NO_APPROVAL` 类型
 //! 不得注册空适配器。领域动作由各 DocumentType 子阶段接线。
 
 use bpm::ProcessKind;
