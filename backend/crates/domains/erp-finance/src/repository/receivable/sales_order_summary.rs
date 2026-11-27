@@ -1,4 +1,4 @@
-//! 销售单应收三金额摘要：Decimal128 聚合，禁止加载完整子账。
+//! 销售单应收金额摘要：Decimal128 聚合，禁止加载完整子账。
 //!
 //! `$match` 前缀命中 `uk_receivable_accounts_sales_order`（`sales_order_id + account_seq`）。
 
@@ -22,12 +22,14 @@ struct SalesOrderAmountSummaryRow {
     invoiced_total: Amount,
     /// 含税应收合计。
     gross_total: Amount,
+    open_total: Amount,
+    over_settled_total: Amount,
 }
 
 #[allow(async_fn_in_trait)]
 pub trait ReceivableAccountSalesOrderSummaryExt {
-    /// 按销售单聚合已核销、已开票与含税应收合计。
-    /// 返回强类型三金额摘要；无未删除子账时 `account_count = 0` 且金额为精确零。
+    /// 按销售单聚合已核销、已开票、含税应收、开放余额和超收金额。
+    /// 无未删除子账时 `account_count = 0` 且金额为精确零。
     /// 传播数据库聚合、游标读取或 Decimal128 反序列化失败。
     /// 业务边界：必须使用 Decimal128 `$sum`，不得加载完整实体后在内存折叠；软删除子账排除。
     ///
@@ -58,7 +60,7 @@ impl ReceivableAccountSalesOrderSummaryExt for persistence_core::Repository<'_, 
     }
 }
 
-// 构造销售单应收三金额聚合管道。
+// 构造销售单应收金额聚合管道。
 // 返回 `$match` + `$group` + `$project` 三段管道。
 // 业务边界：`$match` 使用 `sales_order_id` 等值与未删除过滤，命中身份索引前缀。
 //
@@ -79,6 +81,8 @@ fn sales_order_amount_summary_pipeline(sales_order_id: &SalesOrderId) -> Vec<Doc
                 "settled_total": { "$sum": "$settled_total" },
                 "invoiced_total": { "$sum": "$invoiced_total" },
                 "gross_total": { "$sum": "$gross_total" },
+                "open_total": { "$sum": "$open_total" },
+                "over_settled_total": { "$sum": { "$ifNull": ["$over_settled_total", { "$toDecimal": "0" }] } },
             }
         },
         doc! { "$project": { "_id": 0 } },
@@ -103,6 +107,8 @@ fn summary_from_rows(rows: Vec<SalesOrderAmountSummaryRow>) -> SalesOrderReceiva
         settled_total: row.settled_total,
         invoiced_total: row.invoiced_total,
         gross_total: row.gross_total,
+        open_total: row.open_total,
+        over_settled_total: row.over_settled_total,
     }
 }
 
@@ -163,6 +169,13 @@ mod tests {
         assert_eq!(group.get_document("settled_total").unwrap().get_str("$sum").unwrap(), "$settled_total");
         assert_eq!(group.get_document("invoiced_total").unwrap().get_str("$sum").unwrap(), "$invoiced_total");
         assert_eq!(group.get_document("gross_total").unwrap().get_str("$sum").unwrap(), "$gross_total");
+        assert_eq!(group.get_document("open_total").unwrap().get_str("$sum").unwrap(), "$open_total");
+        assert_eq!(
+            group.get_document("over_settled_total").unwrap(),
+            &doc! {
+                "$sum": { "$ifNull": ["$over_settled_total", { "$toDecimal": "0" }] }
+            }
+        );
     }
 
     #[test]
@@ -179,6 +192,8 @@ mod tests {
             "settled_total": { "$numberDecimal": "10.03" },
             "invoiced_total": { "$numberDecimal": "1.10" },
             "gross_total": { "$numberDecimal": "23.38" },
+            "open_total": { "$numberDecimal": "13.35" },
+            "over_settled_total": { "$numberDecimal": "0.00" },
         };
         let row: SalesOrderAmountSummaryRow =
             mongodb::bson::deserialize_from_document(document).expect("合法 Decimal128 必须成功");
@@ -195,6 +210,8 @@ mod tests {
             "settled_total": { "$numberDecimal": "0.00" },
             "invoiced_total": { "$numberDecimal": "0.00" },
             "gross_total": { "$numberDecimal": "0.00" },
+            "open_total": { "$numberDecimal": "0.00" },
+            "over_settled_total": { "$numberDecimal": "0.00" },
         };
         let row: SalesOrderAmountSummaryRow =
             mongodb::bson::deserialize_from_document(document).expect("合法 Decimal128 必须成功");

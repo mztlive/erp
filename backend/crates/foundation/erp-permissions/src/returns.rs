@@ -160,6 +160,10 @@ pub const SALES_RETURN_SALES_RETURN_CASE_RESHIP: Permission =
 pub const SALES_RETURN_SALES_RETURN_CASE_INSPECT: Permission =
     Permission::new(resources::SALES_RETURN_CASE, "inspect");
 
+/// 确认销售退货留仓自售。
+pub const SALES_RETURN_SALES_RETURN_CASE_KEEP_IN_WAREHOUSE: Permission =
+    Permission::new(resources::SALES_RETURN_CASE, "keep_in_warehouse");
+
 /// 确认销售退货或异常处理完成。
 pub const SALES_RETURN_SALES_RETURN_CASE_COMPLETE: Permission =
     Permission::new(resources::SALES_RETURN_CASE, "complete");
@@ -439,6 +443,14 @@ pub const ENTRIES: &[(&str, PermissionDef)] = &[
             permission: &SALES_RETURN_SALES_RETURN_CASE_INSPECT,
             group: groups::RETURNS,
             description: "执行销售退货入仓验收",
+        },
+    ),
+    (
+        "SALES_RETURN_SALES_RETURN_CASE_KEEP_IN_WAREHOUSE",
+        PermissionDef {
+            permission: &SALES_RETURN_SALES_RETURN_CASE_KEEP_IN_WAREHOUSE,
+            group: groups::RETURNS,
+            description: "确认销售退货留仓自售",
         },
     ),
     (

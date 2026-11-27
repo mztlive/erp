@@ -360,6 +360,22 @@ impl PurchaseReturnOrder {
         Ok(())
     }
 
+    /// 记录与采购退货同一事务内的红字过账凭据。零额确认无需写财务分录。
+    pub fn record_debit_posting(&mut self, amount: Amount, posted_at: Instant) -> Result<()> {
+        if self.stable.status() != PurchaseReturnStatus::Returned
+            || self.debit_posted_at.is_some()
+            || self.debit_posted_amount.is_some()
+        {
+            return Err(Error::from("当前采购退货单不能记录红字过账"));
+        }
+        if amount < Amount::zero() || self.debit_amount != Some(amount) {
+            return Err(Error::from("采购退货红字金额必须等于已审批金额且不能为负数"));
+        }
+        self.debit_posted_amount = Some(amount);
+        self.debit_posted_at = Some(posted_at);
+        Ok(())
+    }
+
     /// 判断退货单是否已完成。
     pub fn is_completed(&self) -> bool {
         self.stable.status() == PurchaseReturnStatus::Completed
@@ -422,7 +438,7 @@ impl PurchaseReturnOrder {
     /// 校验采购退货单可手动确认结案（已出库/已退货且乐观锁版本一致）。
     pub fn ensure_completable(&self, expected_version: u64) -> Result<()> {
         if self.return_mode == ReturnMode::DirectToSupplier {
-            return Err(Error::from("客户直退供应商单须待关联采购变更单生效后自动结案，不能手动确认完成"));
+            return Err(Error::from("客户直退供应商单按红字和款票进度结案，历史直退须核对既有结案依据"));
         }
         if self.stable.status().is_terminal() {
             return Err(Error::from("已完成或作废的采购退货单不可重复结案"));
@@ -542,6 +558,21 @@ mod tests {
         assert_eq!(order.return_mode, ReturnMode::CompanyWarehouseToSupplier);
         assert_eq!(order.stable.status(), PurchaseReturnStatus::Draft);
         assert!(!order.is_completed());
+    }
+
+    #[test]
+    fn debit_receipt_requires_returned_state_and_exact_approved_amount() {
+        let mut order =
+            PurchaseReturnOrder::new(PurchaseReturnOrderId::new("pro-1"), data(), "buyer").unwrap();
+        let now = Instant::from_unix_secs(1_700_000_001);
+        order.set_debit_plan(Some(Amount::zero()), None, None).unwrap();
+        assert!(order.record_debit_posting(Amount::zero(), now).is_err());
+        order.mark_returned("warehouse").unwrap();
+        assert!(order.record_debit_posting("1".parse().unwrap(), now).is_err());
+        order.record_debit_posting(Amount::zero(), now).unwrap();
+        assert_eq!(order.debit_posted_at, Some(now));
+        assert_eq!(order.debit_posted_amount, Some(Amount::zero()));
+        assert!(order.record_debit_posting(Amount::zero(), now).is_err());
     }
 
     #[test]

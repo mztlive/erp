@@ -11,16 +11,16 @@ use erp_fulfillment::entity::fulfillment::{DeliveryType, FulfillmentFactType};
 use erp_fulfillment::repository::FulfillmentExt;
 use erp_procurement::entity::purchase_order::PurchaseOrder;
 use erp_procurement::repository::PurchaseOrderExt;
-use erp_procurement::repository::prelude::*;
 use erp_read_models::returns_center::resolve_warehouse_handler;
 use erp_returns::entity::returns::{
-    PurchaseReturnLine, PurchaseReturnOrder, ResolutionMode, ReturnMode, ReturnRoute, SalesReturnCase,
-    SalesReturnLine,
+    PurchaseReturnLine, PurchaseReturnOrder, PurchaseReturnStatus, ResolutionMode, ReturnMode, ReturnRoute,
+    SalesReturnCase, SalesReturnLine,
 };
 use erp_returns::repository::ReturnsExt;
 use erp_returns::repository::prelude::*;
 use erp_returns::service::direct_return_completion::evaluate_customer_settlement_coverage;
 use erp_sales::entity::sales_order::SalesOrder;
+use erp_sales::repository::SalesOrderExt;
 use erp_workflow::entity::work_item::{
     AssignmentSource, WorkItem, WorkItemCloseData, WorkItemData, WorkItemPriority, WorkItemType,
 };
@@ -30,6 +30,7 @@ use id_generator::next_id;
 use mongodb::Database;
 use persistence_core::Executor;
 
+use super::return_closure::sales_finance_summary;
 use super::sales_return::parse_fact_type;
 use crate::{Result, ReverseFlowPorts};
 
@@ -141,33 +142,11 @@ pub(super) async fn assign_purchase_return_arrange_tasks(
     lines: &[SalesReturnLine],
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    if case.resolution_mode != ResolutionMode::ReturnRefund {
+    if case.resolution_mode != ResolutionMode::ReturnRefund || case.keep_in_warehouse_confirmed_at.is_some() {
         return Ok(());
     }
-    let covering_pos =
-        db.purchase_orders().find_covering_by_sales_order(&case.sales_order_id, executor).await?;
-    if covering_pos.is_empty() {
-        return Ok(());
-    }
-    let return_so_lines: HashSet<&str> = lines.iter().map(|line| line.sales_order_line_id.as_ref()).collect();
-    let mut matched_pos: Vec<PurchaseOrder> = Vec::new();
-    for po in &covering_pos {
-        let Some(rev_id) = po.stable.current_revision_id.as_deref() else {
-            continue;
-        };
-        let rev_lines = db
-            .purchase_order()
-            .list_revision_lines(&erp_core::ids::PurchaseOrderRevisionId::new(rev_id), executor)
-            .await?;
-        if rev_lines.iter().any(|l| {
-            l.sales_order_line_id.as_deref().is_some_and(|so_line| return_so_lines.contains(so_line))
-        }) {
-            matched_pos.push(po.clone());
-        }
-    }
-    let target_pos = if matched_pos.is_empty() { covering_pos } else { matched_pos };
-
-    let existing_po_ids: HashSet<String> = db
+    let target_pos = purchase_return_arrange_targets(db, case, lines, executor).await?;
+    let mut existing_po_ids: HashSet<String> = db
         .work_items()
         .list_open_by_link(WorkItemType::PurchaseReturnArrange, "sales_return_case", &case.base.id, executor)
         .await?
@@ -175,6 +154,15 @@ pub(super) async fn assign_purchase_return_arrange_tasks(
         .map(|task| task.business_object_id)
         .collect();
 
+    let case_id = SalesReturnCaseId::new(&case.base.id);
+    existing_po_ids.extend(
+        db.purchase_return_orders()
+            .find_by_sales_return_case(&case_id, executor)
+            .await?
+            .into_iter()
+            .filter(|order| order.stable.status() != PurchaseReturnStatus::Voided)
+            .map(|order| order.purchase_order_id.to_string()),
+    );
     for po in target_pos {
         if existing_po_ids.contains(&po.base.id) {
             continue;
@@ -211,6 +199,61 @@ pub(super) async fn assign_purchase_return_arrange_tasks(
     Ok(())
 }
 
+/// 找出受已验收退货明细影响的采购单。
+pub(super) async fn purchase_return_arrange_targets(
+    db: &Database,
+    case: &SalesReturnCase,
+    lines: &[SalesReturnLine],
+    executor: &mut dyn Executor,
+) -> Result<Vec<PurchaseOrder>> {
+    let return_so_lines: HashSet<&str> = lines
+        .iter()
+        .filter(|line| line.received_quantity.is_some_and(|qty| !qty.to_decimal().is_zero()))
+        .map(|line| line.sales_order_line_id.as_ref())
+        .collect();
+    if return_so_lines.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let sources = db.purchase_order().coverage_sources(&case.sales_order_id, executor).await?;
+    let sales_revision_line_ids: Vec<String> =
+        sources.allocations.iter().map(|row| row.sales_order_revision_line_id.to_string()).collect();
+    let related_sales_revisions: HashSet<String> = db
+        .sales_order_revision_lines()
+        .list_active_by_ids(&sales_revision_line_ids, executor)
+        .await?
+        .into_iter()
+        .filter(|row| return_so_lines.contains(row.sales_order_line_id.as_ref()))
+        .map(|row| row.base.id)
+        .collect();
+    let purchase_line_ids: HashSet<&str> = sources
+        .allocations
+        .iter()
+        .filter(|row| {
+            !row.allocated_quantity.to_decimal().is_zero()
+                && related_sales_revisions.contains(row.sales_order_revision_line_id.as_ref())
+        })
+        .map(|row| row.purchase_order_revision_line_id.as_ref())
+        .collect();
+    let purchase_revisions: HashSet<&str> = sources
+        .purchase_revision_lines
+        .iter()
+        .filter(|line| {
+            purchase_line_ids.contains(line.base.id.as_str())
+                || line.sales_order_line_id.as_deref().is_some_and(|id| return_so_lines.contains(id))
+        })
+        .map(|line| line.purchase_order_revision_id.as_ref())
+        .collect();
+    let targets = sources
+        .purchase_orders
+        .into_iter()
+        .filter(|po| {
+            po.stable.current_revision_id.as_deref().is_some_and(|id| purchase_revisions.contains(id))
+        })
+        .collect();
+    Ok(targets)
+}
+
 /// 采购针对指定销售退货处理单创建采购退货单后，自动完成该采购单上的采购退货安排待办。
 pub(super) async fn complete_purchase_return_arrange_task_for_po(
     db: &Database,
@@ -239,42 +282,42 @@ pub(super) async fn assign_sales_return_finance_tasks(
     rbac: &ReverseFlowPorts,
     order: &SalesOrder,
     case: &SalesReturnCase,
-    _lines: &[SalesReturnLine],
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    if case.resolution_mode != ResolutionMode::ReturnRefund {
-        return Ok(());
-    }
-    let accounts =
-        db.receivable_accounts().find_accounts_by_sales_order_id(&case.sales_order_id, executor).await?;
-    let mut settled_total = Amount::zero();
-    let mut invoiced_total = Amount::zero();
-    for account in &accounts {
-        settled_total = settled_total.checked_add(account.settled_total);
-        invoiced_total = invoiced_total.checked_add(account.invoiced_total);
-    }
-
+    let modern = case.credit_posted_at.is_some();
+    let (refund, invoice) = if modern {
+        let Some(account) =
+            db.receivable_accounts().find_primary_by_sales_order(&case.sales_order_id, executor).await?
+        else {
+            return Ok(());
+        };
+        (account.over_settled_total, account.over_invoiced_total)
+    } else {
+        let accounts =
+            db.receivable_accounts().find_accounts_by_sales_order_id(&case.sales_order_id, executor).await?;
+        accounts.iter().fold((Amount::zero(), Amount::zero()), |(refund, invoice), account| {
+            (refund.checked_add(account.settled_total), invoice.checked_add(account.invoiced_total))
+        })
+    };
     let specs = [
         (
             WorkItemType::SalesReturnCustomerRefund,
-            settled_total > Amount::zero(),
+            refund,
             "role-cashier",
             "SALES_RETURN_CUSTOMER_REFUND_REQUIRED",
-            format!("售后处理单 {} 已退货/减量，请核实并办理客户退款", case.return_no),
             format!("sales_return_customer_refund:{}", case.base.id),
         ),
         (
             WorkItemType::SalesReturnRedInvoice,
-            invoiced_total > Amount::zero(),
+            invoice,
             "role-invoice-clerk",
             "SALES_RETURN_RED_INVOICE_REQUIRED",
-            format!("售后处理单 {} 已退货/减量，请核实并办理红字发票冲红", case.return_no),
             format!("sales_return_red_invoice:{}", case.base.id),
         ),
     ];
 
-    for (kind, needed, owner_role, reason_code, impact_summary, responsibility_key) in specs {
-        if !needed {
+    for (kind, amount, owner_role, reason_code, responsibility_key) in specs {
+        if amount == Amount::zero() {
             continue;
         }
         let open =
@@ -288,10 +331,8 @@ pub(super) async fn assign_sales_return_finance_tasks(
             .await
         {
             Ok(owner) => owner,
-            Err(_err) => {
-                // 未配置客户侧财务责任规则时优雅跳过待办派发，避免阻断退货流程。
-                continue;
-            },
+            Err(_) if !modern => continue,
+            Err(err) => return Err(err.into()),
         };
         let task = WorkItem::new_with_responsibility_key(
             WorkItemId::new(next_id()),
@@ -307,7 +348,11 @@ pub(super) async fn assign_sales_return_finance_tasks(
                 priority: WorkItemPriority::High,
                 due_at: None,
                 reason_code: Some(reason_code.into()),
-                impact_summary: Some(impact_summary),
+                impact_summary: Some(if modern {
+                    sales_finance_summary(kind, &case.return_no, amount)
+                } else {
+                    format!("售后处理单 {} 已退货，请核实客户款票处理", case.return_no)
+                }),
             },
             responsibility_key,
         )?
@@ -328,6 +373,20 @@ pub(super) async fn sync_sales_return_finance_tasks_on_refund(
     let Some(case) = db.sales_return_cases().find_by_id(case_id, executor).await? else {
         return Ok(());
     };
+    if case.credit_posted_at.is_some()
+        || db
+            .work_items()
+            .list_open_by_link(
+                WorkItemType::SalesReturnCustomerRefund,
+                "sales_return_case",
+                case_id,
+                executor,
+            )
+            .await?
+            .is_empty()
+    {
+        return Ok(());
+    }
     let case_id_typed = SalesReturnCaseId::new(case.base.id.clone());
     let case_lines =
         db.sales_return_lines().find_lines_by_cases(std::slice::from_ref(&case_id_typed), executor).await?;

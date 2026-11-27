@@ -18,6 +18,8 @@ pub mod freight_follow_up;
 mod payments;
 pub mod procurement_responsibility;
 mod query;
+pub mod receipt_progress;
+mod return_quantities;
 pub use query::deposit_funds::PurchaseDepositAccessPort;
 
 pub use crate::finance::purchase_payments::PurchasePaymentView;

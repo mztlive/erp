@@ -4,7 +4,6 @@ use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{Path, State};
 use erp_procurement::PurchaseDataScope;
-use erp_procurement::entity::purchase_order::ReturnSettlementDecision;
 use erp_read_models::returns_center::dto::{PurchaseReturnOrderListParams, PurchaseReturnOrderView};
 use erp_read_models::returns_center::{PurchaseReturnListView, ReturnsReadService};
 use erp_returns::dto::{
@@ -12,7 +11,6 @@ use erp_returns::dto::{
     ConfirmSalesDirectReturnRequest, CreatePurchaseReturnOrderRequest, OutboundPurchaseReturnOrderRequest,
     SubmitPurchaseReturnOrderRequest, VoidPurchaseReturnOrderRequest,
 };
-use erp_returns::entity::returns::DirectReturnRequest;
 use erp_reverse_flow::reverse_flow::ReturnsProcess;
 
 use crate::http::errors::Result;
@@ -174,25 +172,9 @@ pub async fn purchase_return_order_void(
     Ok(ApiResponse::ok_with_data(view))
 }
 
-/// 登记已核实的客户直退，保留原采购和发货记录。
-/// 采购退货单身份。
-/// 权限、版本、数量或凭据不满足时拒绝。
-pub async fn purchase_direct_return_confirm(
-    State(state): State<HttpState>,
-    Extension(actor): Extension<AuditActor>,
-    Path(id): Path<String>,
-    Json(req): Json<DirectReturnRequest>,
-) -> Result<String> {
-    let result = ReturnsProcess::new(
-        state.application().db(),
-        reverse_flow_ports(
-            state.application().db(),
-            state.application().rbac(),
-            state.application().authorization(),
-        ),
-    )
-    .confirm_direct_return(&id, req, &actor)
-    .await?;
+/// 历史直退入口已停写。
+pub async fn purchase_direct_return_confirm() -> Result<String> {
+    let result = ReturnsProcess::reject_legacy_direct_return()?;
     Ok(ApiResponse::ok_with_data(result))
 }
 
@@ -216,14 +198,11 @@ pub async fn sales_direct_return_confirm(
     Ok(ApiResponse::ok_with_data(result))
 }
 
-/// 同步已有直退的财务责任交接。
-/// 同步成功。
-/// 无权处理采购或责任配置缺失时拒绝。
+/// 按应付超额同步采购退货财务待办及付款安排。
 pub async fn purchase_return_finance_sync(
     State(state): State<HttpState>,
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
-    Json(decision): Json<ReturnSettlementDecision>,
 ) -> Result<()> {
     ReturnsProcess::new(
         state.application().db(),
@@ -233,71 +212,7 @@ pub async fn purchase_return_finance_sync(
             state.application().authorization(),
         ),
     )
-    .reconcile_return_finance(&id, decision, &actor)
+    .reconcile_return_finance(&id, &actor)
     .await?;
     Ok(ApiResponse::ok_with_data(()))
-}
-
-#[cfg(test)]
-mod direct_return_body_tests {
-    use erp_returns::entity::returns::DirectReturnRequest;
-    use serde_json::json;
-
-    #[test]
-    fn settlement_body_requires_supplier_evidence_and_conserves_amounts() {
-        use std::str::FromStr;
-
-        use erp_core::money::Amount;
-
-        use super::ReturnSettlementDecision;
-        let body = json!({"idempotency_key":"decision", "sales_revision_id":"r2", "target_gross":"1000", "refund_amount":"75", "credit_amount":"100", "supplier_confirmation":"供应商确认退款 75、留抵 100"});
-        let target = Amount::from_str("1000").unwrap();
-        let excess = Amount::from_str("175").unwrap();
-        serde_json::from_value::<ReturnSettlementDecision>(body.clone())
-            .unwrap()
-            .validate("r2", target, excess)
-            .unwrap();
-        for (key, value) in [
-            ("supplier_confirmation", json!("")),
-            ("credit_amount", json!("101")),
-            ("sales_revision_id", json!("r1")),
-        ] {
-            let mut invalid = body.clone();
-            invalid[key] = value;
-            assert!(
-                serde_json::from_value::<ReturnSettlementDecision>(invalid)
-                    .unwrap()
-                    .validate("r2", target, excess)
-                    .is_err()
-            );
-        }
-        let mut invalid = body;
-        invalid["owner_user_id"] = json!("cannot-assign-finance");
-        assert!(serde_json::from_value::<ReturnSettlementDecision>(invalid).is_err());
-    }
-
-    #[test]
-    fn actual_receipt_body_requires_version_evidence_and_positive_unique_lines() {
-        let body = json!({
-            "expected_version": 7,
-            "idempotency_key": "12345678-1234-1234-1234-123456789abc",
-            "reason": "销售减量",
-            "receipt_reference": "供应商收货回单 1",
-            "lines": [{ "purchase_line_id": "line-1", "quantity": "27" }]
-        });
-        let request: DirectReturnRequest = serde_json::from_value(body.clone()).unwrap();
-        request.validate().unwrap();
-        let mut invalid = body.clone();
-        invalid["lines"][0]["quantity"] = json!("0");
-        assert!(serde_json::from_value::<DirectReturnRequest>(invalid).unwrap().validate().is_err());
-        let mut invalid = body.clone();
-        invalid["receipt_reference"] = json!("");
-        assert!(serde_json::from_value::<DirectReturnRequest>(invalid).unwrap().validate().is_err());
-        let mut invalid = body.clone();
-        invalid.as_object_mut().unwrap().remove("expected_version");
-        assert!(serde_json::from_value::<DirectReturnRequest>(invalid).is_err());
-        let mut invalid = body;
-        invalid["supplier_id"] = json!("client-must-not-replace-supplier");
-        assert!(serde_json::from_value::<DirectReturnRequest>(invalid).is_err());
-    }
 }

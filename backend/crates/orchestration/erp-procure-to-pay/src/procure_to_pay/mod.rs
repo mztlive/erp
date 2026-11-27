@@ -52,6 +52,7 @@ mod payment_subject;
 pub mod ports;
 pub use ports::PurchaseOrderPorts;
 mod procurement_task_sync;
+mod receipt_progress;
 pub mod responsibility;
 pub mod return_finance;
 pub(crate) mod review;
@@ -68,8 +69,10 @@ pub use adapter::purchase_order_object_readable;
 pub use change_adapter::purchase_change_order_object_readable;
 pub use formalization_root::PurchaseOrderFormalizationProcess;
 pub use procurement_task_sync::{
-    sync_procurement_after_sales_change, sync_procurement_tasks_for_sales_order,
+    sync_procurement_after_sales_change, sync_procurement_coverage_after_return,
+    sync_procurement_tasks_for_sales_order,
 };
+pub use receipt_progress::refresh_warehouse_receipt_progress;
 pub use source_withdraw::SalesChangeWithdrawal;
 /// 采购单服务。
 ///

@@ -24,7 +24,9 @@ use validator::Validate;
 
 use super::FulfillmentProcess;
 use super::fulfillment_actual_cost::{ActualCostSource, post as post_actual_cost};
-use super::purchase_context::{ensure_allocation_valid, ensure_po_fulfillable};
+use super::purchase_context::{
+    ensure_allocation_valid, ensure_po_fulfillable, guard_fulfillment_sales_order,
+};
 use super::service_confirm_audit::{SERVICE_CONFIRM_ACTION, confirmed_service_content};
 use super::service_crypto::{ServiceCryptoAdapter, evidence_metadata};
 use crate::{Error, Result};
@@ -322,13 +324,15 @@ impl ServiceConfirmationPort for MongoServiceConfirmation<'_> {
     }
 
     async fn purchase(&self, record: &Self::Record, executor: &mut dyn Executor) -> Result<Self::Purchase> {
-        let po = self
+        let mut po = self
             .db
             .purchase_orders()
             .find_by_id(record.purchase_order_id.as_ref(), executor)
             .await?
             .ok_or_else(|| Error::NotFound("来源采购单不存在".to_string()))?;
         ensure_po_fulfillable(&po)?;
+        guard_fulfillment_sales_order(self.db, &po.sales_order_id, executor).await?;
+        self.db.purchase_orders().update(&mut po, executor).await?;
         Ok(po)
     }
 

@@ -5,6 +5,7 @@ pub mod direct_return;
 mod extensions;
 pub mod owned;
 pub mod prelude;
+pub mod purchase_return_quantities;
 pub mod returns;
 mod returns_posted_totals;
 pub mod supplier_receipt;

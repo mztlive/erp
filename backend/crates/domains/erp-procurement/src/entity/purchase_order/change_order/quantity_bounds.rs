@@ -1,12 +1,13 @@
 //! 采购改单逐行可填数量范围（第一期 §6.3“实物与服务采购改单执行规则”）。
 //!
-//! 下限是本采购在该销售行上扣除已核实退回后的净入库、发货和交付数量，原事实保留；上限是
-//! 销售当前目标扣除其他来源覆盖后的剩余量。未因销售减量受影响的行允许保持原数量，
+//! 下限是本采购在该销售行上原已入库、发货和交付的数量；上限按
+//! 销售净需求扣除其他来源净覆盖，再加回本行已退货量折算。未因销售减量受影响的行允许保持原数量，
 //! 因销售归零或减量受影响的行必须调减到剩余量以内，否则应登记维持原采购。
 //! 下限高于上限时以已发生数量为准，超出部分走采购退货。
 
 use std::collections::{HashMap, HashSet};
 
+use erp_core::ids::PurchaseOrderRevisionLineId;
 use erp_core::money::Quantity;
 use erp_core::{Error, Result};
 use rust_decimal::Decimal;
@@ -27,7 +28,9 @@ pub struct ChangeQuantityBound {
     pub item_name: String,
     /// 采购当前生效数量。
     pub base_quantity: Quantity,
-    /// 销售当前版本目标数量；销售行已不在当前版本时为零。
+    /// 本采购当前行已经确认的退货数量，折算方案的净供给时扣减。
+    pub returned_quantity: Quantity,
+    /// 销售当前版本扣除已确认退货后的净目标数量；销售行已不在当前版本时为零。
     pub sales_quantity: Quantity,
     /// 本采购之外其他采购与库存的覆盖数量。
     pub other_covered_quantity: Quantity,
@@ -45,9 +48,12 @@ impl ChangeQuantityBound {
 
     /// 返回可填写的最大数量。
     ///
-    /// 受影响行返回剩余量；未受影响行返回剩余量与原数量的较大者；两者都低于已发生数量时返回已发生数量。数量超出精度范围时返回错误。
+    /// 受影响行按剩余净需求与已退货量折算。未受影响行还允许维持原数量。上下限冲突时按已发生数量返回。
     pub fn max_quantity(&self) -> Result<Quantity> {
-        let capacity = self.capacity();
+        let capacity = self
+            .capacity()
+            .checked_add(self.returned_quantity.to_decimal())
+            .ok_or_else(|| Error::from("采购数量超出允许范围"))?;
         let upper =
             if self.quantity_affected { capacity } else { capacity.max(self.base_quantity.to_decimal()) };
         quantity(upper.max(self.fulfilled_quantity.to_decimal()))
@@ -57,14 +63,14 @@ impl ChangeQuantityBound {
     ///
     /// 返回非负的缺口数量；缺口生效后进入供给分配。数量超出精度范围时返回错误。
     pub fn gap_after(&self, requested: Quantity) -> Result<Quantity> {
-        quantity((self.capacity() - requested.to_decimal()).max(Decimal::ZERO))
+        quantity((self.capacity() - self.net_quantity(requested)).max(Decimal::ZERO))
     }
 
     /// 返回改为指定数量后该销售行超出目标的数量。
     ///
     /// 返回非负的超出数量。数量超出精度范围时返回错误。
     pub fn excess_after(&self, requested: Quantity) -> Result<Quantity> {
-        let covered = self.other_covered_quantity.to_decimal() + requested.to_decimal();
+        let covered = self.other_covered_quantity.to_decimal() + self.net_quantity(requested);
         quantity((covered - self.sales_quantity.to_decimal()).max(Decimal::ZERO))
     }
 
@@ -75,7 +81,7 @@ impl ChangeQuantityBound {
         let value = requested.to_decimal();
         if value < self.fulfilled_quantity.to_decimal() {
             return Err(Error::from(format!(
-                "第 {} 行 {} 扣除已登记退回后，已履约 {}，改后数量不能少于该数量；多出的货物请办理采购退货",
+                "第 {} 行 {} 已履约 {}，改后数量不能少于已履约数量。请办理采购退货",
                 self.line_no,
                 self.item_name,
                 self.fulfilled_quantity.to_decimal().normalize()
@@ -92,6 +98,10 @@ impl ChangeQuantityBound {
     // 销售目标扣除其他来源覆盖后的剩余量。
     fn capacity(&self) -> Decimal {
         (self.sales_quantity.to_decimal() - self.other_covered_quantity.to_decimal()).max(Decimal::ZERO)
+    }
+
+    fn net_quantity(&self, gross: Quantity) -> Decimal {
+        (gross.to_decimal() - self.returned_quantity.to_decimal()).max(Decimal::ZERO)
     }
 
     // 超出上限时的提示：受影响行指向维持登记，其余指向销售剩余量。
@@ -119,11 +129,13 @@ impl ChangeQuantityBound {
 /// - `coverage`：销售当前版本覆盖（含本采购当前版本的分配）。
 /// - `impact`：本采购当前受影响原因；未受影响为空。
 /// - `fulfilled`：稳定销售行到本采购已发生数量。
+/// - `returned`：采购当前版本行到已确认退货数量。
 pub fn build_change_quantity_bounds(
     base_lines: &[PurchaseOrderRevisionLine],
     coverage: &SalesProcurementCoverage,
     impact: Option<&PurchaseSourceImpact>,
     fulfilled: &HashMap<String, Quantity>,
+    returned: &HashMap<PurchaseOrderRevisionLineId, Quantity>,
 ) -> Result<Vec<ChangeQuantityBound>> {
     let affected = quantity_affected_lines(impact);
     let zero = quantity(Decimal::ZERO)?;
@@ -137,12 +149,18 @@ pub fn build_change_quantity_bounds(
                 .map(ToString::to_string)
                 .ok_or_else(|| Error::from("采购商品行缺少销售稳定行"))?;
             let base_quantity = line.quantity.ok_or_else(|| Error::from("采购商品行缺少数量"))?;
+            let returned_quantity =
+                returned.get(&PurchaseOrderRevisionLineId::new(&line.base.id)).copied().unwrap_or(zero);
 
             let current =
                 coverage.lines.iter().find(|row| row.revision_line.sales_order_line_id.as_ref() == stable_id);
-            let (sales_quantity, covered) =
-                current.map_or((zero, zero), |row| (row.goods_line.quantity, row.summary.covered_quantity));
-            let other = (covered.to_decimal() - base_quantity.to_decimal()).max(Decimal::ZERO);
+            let (sales_quantity, covered) = current
+                .map_or((zero, zero), |row| (row.summary.total_quantity, row.summary.covered_quantity));
+            let own = super::super::coverage::quantity_after_return(
+                line.allocated_quantity.unwrap_or(base_quantity),
+                Some(returned_quantity),
+            )?;
+            let other = (covered.to_decimal() - own.to_decimal()).max(Decimal::ZERO);
             Ok(ChangeQuantityBound {
                 quantity_affected: affected.contains(stable_id.as_str()),
                 fulfilled_quantity: fulfilled.get(&stable_id).copied().unwrap_or(zero),
@@ -150,6 +168,7 @@ pub fn build_change_quantity_bounds(
                 line_no: line.line_no,
                 item_name: line.product_name_snapshot.clone().unwrap_or_default(),
                 base_quantity,
+                returned_quantity,
                 sales_quantity,
                 other_covered_quantity: quantity(other)?,
             })
@@ -222,6 +241,7 @@ mod tests {
             line_no: 1,
             item_name: "礼盒".into(),
             base_quantity: qty(base),
+            returned_quantity: qty("0"),
             sales_quantity: qty(sales),
             other_covered_quantity: qty(other),
             fulfilled_quantity: qty(fulfilled),
@@ -239,6 +259,16 @@ mod tests {
         assert_eq!(line.gap_after(qty("0")).unwrap(), qty("7"));
         assert_eq!(line.gap_after(qty("5")).unwrap(), qty("2"));
         assert!(line.check(qty("7.000001")).unwrap_err().to_string().contains("最多可采购 7"));
+    }
+
+    #[test]
+    fn change_keeps_gross_floor_and_solves_capacity_in_net_quantities() {
+        let mut line = bound("10", "8", "1", "7", false);
+        line.returned_quantity = qty("3");
+        assert_eq!(line.min_quantity(), qty("7"));
+        assert_eq!(line.max_quantity().unwrap(), qty("10"));
+        assert_eq!(line.gap_after(qty("9")).unwrap(), qty("1"));
+        assert_eq!(line.excess_after(qty("10")).unwrap(), qty("0"));
     }
 
     // 已维持的超量采购仍可保持原数量（例如只改价格），但不能继续增加。
@@ -268,7 +298,8 @@ mod tests {
     // 已发生数量是下限；高于上限时以已发生数量为准。
     #[test]
     fn fulfilled_quantity_is_floor_and_wins_over_capacity() {
-        let line = bound("5", "0", "0", "2", true);
+        let mut line = bound("5", "0", "0", "2", true);
+        line.returned_quantity = qty("1");
         assert_eq!(line.min_quantity(), qty("2"));
         assert_eq!(line.max_quantity().unwrap(), qty("2"));
         line.check(qty("2")).unwrap();

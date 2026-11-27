@@ -83,20 +83,32 @@ pub fn receipt_progress_after_change(
     current_lines: &[PurchaseOrderRevisionLine],
     received: &HashMap<PurchaseOrderRevisionLineId, Quantity>,
 ) -> ProgressStatus {
-    let mut total = Decimal::ZERO;
-    let mut reached = Decimal::ZERO;
+    receipt_progress_after_returns(current_lines, received, &HashMap::new(), &HashMap::new())
+}
+
+/// 用跨版本实收和已过账采购退货计算逐行净入库进度。
+/// 已过账退货冲减应入库数量，实际退回供应商的库存冲减合格实收数量。
+pub fn receipt_progress_after_returns(
+    current_lines: &[PurchaseOrderRevisionLine],
+    received: &HashMap<PurchaseOrderRevisionLineId, Quantity>,
+    returned: &HashMap<PurchaseOrderRevisionLineId, Quantity>,
+    outbound: &HashMap<PurchaseOrderRevisionLineId, Quantity>,
+) -> ProgressStatus {
+    let mut complete = true;
     let mut any_received = false;
     for line in current_lines.iter().filter(|line| line.line_type == PurchaseLineType::ItemService) {
+        let line_id = PurchaseOrderRevisionLineId::new(&line.base.id);
         let ordered = line.quantity.map_or(Decimal::ZERO, |value| value.to_decimal());
-        let got = received
-            .get(&PurchaseOrderRevisionLineId::new(line.base.id.clone()))
-            .map_or(Decimal::ZERO, |value| value.to_decimal());
-        any_received |= got > Decimal::ZERO;
-        total += ordered;
-        reached += got.min(ordered);
+        let got = received.get(&line_id).map_or(Decimal::ZERO, |value| value.to_decimal());
+        let returned = returned.get(&line_id).map_or(Decimal::ZERO, |value| value.to_decimal());
+        let outbound = outbound.get(&line_id).map_or(Decimal::ZERO, |value| value.to_decimal());
+        let net_ordered = (ordered - returned).max(Decimal::ZERO);
+        let net_received = (got - outbound).max(Decimal::ZERO);
+        any_received |= net_received > Decimal::ZERO;
+        complete &= net_received >= net_ordered;
     }
 
-    if reached >= total {
+    if complete {
         ProgressStatus::Completed
     } else if any_received {
         ProgressStatus::Partial
@@ -186,5 +198,23 @@ mod tests {
 
         let untouched = line("v2-a", "por-2", "sol-a", "7");
         assert_eq!(receipt_progress_after_change(&[untouched], &HashMap::new()), ProgressStatus::None);
+    }
+
+    #[test]
+    fn progress_deducts_returned_commitments_and_physical_receipts_separately() {
+        let current = [line("v2-a", "por-2", "sol-a", "8")];
+        let partial = received(&[("v2-a", "5")]);
+        let returned = received(&[("v2-a", "3")]);
+
+        assert_eq!(
+            receipt_progress_after_returns(&current, &partial, &returned, &HashMap::new()),
+            ProgressStatus::Completed
+        );
+        assert_eq!(
+            receipt_progress_after_returns(&current, &partial, &returned, &returned),
+            ProgressStatus::Partial
+        );
+        let full = received(&[("v2-a", "8")]);
+        assert_eq!(receipt_progress_after_returns(&current, &full, &full, &full), ProgressStatus::Completed);
     }
 }

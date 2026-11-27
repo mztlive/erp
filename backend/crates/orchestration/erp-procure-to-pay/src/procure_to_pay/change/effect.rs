@@ -1,3 +1,4 @@
+use erp_core::ids::PurchaseOrderId;
 use erp_finance::service::payable::purchase_change::{
     PurchaseChangePayableInput, PurchaseChangePayableWrite, prepare_purchase_change_payable,
 };
@@ -54,7 +55,7 @@ impl PurchaseOrderProcess {
 
     /// 在审批运行时持有的事务内生效采购变更。
     ///
-    /// `change_id` 为采购变更单主键；`actor` 为最终通过的审计操作人；`executor` 为审批运行时持有的事务执行器。生效写入在调用方事务内完成。
+    /// 沿用审批事务执行器，返回生效变更的来源采购单 ID。
     ///
     /// 状态、基准版本、应付/成本差额或持久化不变量失败时返回错误。
     pub async fn apply_effective_change_apply(
@@ -62,7 +63,7 @@ impl PurchaseOrderProcess {
         change_id: &str,
         actor: &AuditActor,
         executor: &mut dyn Executor,
-    ) -> Result<()> {
+    ) -> Result<PurchaseOrderId> {
         let ports = self.ports.clone();
         let change = self.domain().load_change(change_id, executor).await?;
         execute_purchase_change_domain_action(
@@ -74,9 +75,8 @@ impl PurchaseOrderProcess {
             change.submission_id_for_effect(None).map_err(|error| Error::ConflictError(error.to_string()))?;
 
         let prepared = self.prepare_effective_change_write(&change, submission_id.as_ref()).await?;
-        write_effective_change_apply(&self.db, ports.as_ref(), prepared.write, actor, executor)
-            .await
-            .map(|_| ())
+        write_effective_change_apply(&self.db, ports.as_ref(), prepared.write, actor, executor).await?;
+        Ok(change.purchase_order_id)
     }
 
     // 准备生效修订与应付差额，并在同一事务内推进采购当前版本。

@@ -601,6 +601,7 @@ mod tests {
         for code in [
             "sales_return_case:reship",
             "sales_return_case:inspect",
+            "sales_return_case:keep_in_warehouse",
             "sales_return_case:complete",
             "sales_return_case:void",
             "purchase_return_order:outbound",
@@ -634,6 +635,7 @@ mod tests {
                 "sales_return_case:create",
                 "sales_return_case:reship",
                 "sales_return_case:inspect",
+                "sales_return_case:keep_in_warehouse",
                 "sales_return_case:complete",
                 "sales_return_case:void",
                 "purchase_return_order:create",
@@ -653,6 +655,7 @@ mod tests {
             "sales_return_case:list",
             "sales_return_case:detail",
             "sales_return_case:reship",
+            "sales_return_case:keep_in_warehouse",
             "purchase_return_order:list",
             "purchase_return_order:detail",
             "purchase_return_order:create",

@@ -6,6 +6,7 @@ use std::sync::Arc;
 use application_core::AuditActor;
 use async_trait::async_trait;
 use erp_approval_runtime::ApprovalRuntimePort;
+use erp_core::ids::{PurchaseOrderId, SalesOrderId};
 use erp_identity::{AuthorizationService, SharedRbacService};
 use erp_read_models::finance::funds_scope::FundsAccess;
 use erp_workflow::entity::work_item::WorkItem;
@@ -32,6 +33,26 @@ pub trait FinanceTaskPort: FinanceResponsibilityPort {
         task: &WorkItem,
         executor: &mut dyn Executor,
     ) -> erp_workflow::Result<()>;
+}
+
+/// 将红票过账后的退货待办与结案同步到原事务。
+#[async_trait]
+pub trait ReturnFinancePort: Send + Sync {
+    /// 按销售单同步客户退货财务待办并检查售后结案。
+    async fn sync_sales_return_finance(
+        &self,
+        order_id: &SalesOrderId,
+        actor: &AuditActor,
+        executor: &mut dyn Executor,
+    ) -> crate::Result<()>;
+
+    /// 供应商财务待办同步后，检查同一采购单下的退货结案。
+    async fn sync_purchase_return_completion(
+        &self,
+        order_id: &PurchaseOrderId,
+        actor: &AuditActor,
+        executor: &mut dyn Executor,
+    ) -> crate::Result<()>;
 }
 
 #[async_trait]
@@ -63,20 +84,22 @@ pub struct FinancePostingPorts {
     pub(crate) runtime: Arc<dyn ApprovalRuntimePort>,
     pub(crate) funds: FundsAccess,
     pub(crate) tasks: Arc<dyn FinanceTaskPort>,
+    pub(crate) return_finance: Arc<dyn ReturnFinancePort>,
 }
 
 impl FinancePostingPorts {
     /// 注入身份、统一来源授权及财务任务事实提供者。
     ///
-    /// 各参数为应用共享身份、审批运行、资金来源访问及任务能力。返回无I/O的财务能力集合。构造时不返回错误；业务校验仍在原调用位置执行。
+    /// 注入的能力包括共享身份、审批运行、资金来源访问、财务任务和退货结案。业务步骤沿用调用方执行器。
     pub fn new(
         identity: SharedRbacService,
         authorization: Arc<AuthorizationService>,
         runtime: Arc<dyn ApprovalRuntimePort>,
         funds: FundsAccess,
         tasks: Arc<dyn FinanceTaskPort>,
+        return_finance: Arc<dyn ReturnFinancePort>,
     ) -> Self {
-        Self { identity, authorization, runtime, funds, tasks }
+        Self { identity, authorization, runtime, funds, tasks, return_finance }
     }
 }
 

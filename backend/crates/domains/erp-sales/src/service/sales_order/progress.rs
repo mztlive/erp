@@ -14,13 +14,13 @@ use crate::{Error, Result};
 /// 按应收子账事实刷新销售单回款/开票进度与关闭状态。
 ///
 /// 回款进度计入子账开放余额与超收，开票进度沿用可开票余额。关闭状态按 §9.3 判定：全部明细履约完成
-/// 且客户应收结清后自动结案（开票完成不参与关闭判定）。任一字段变化时更新
+/// 且客户应收结清、没有未结售后后自动结案（开票完成不参与关闭判定）。任一字段变化时更新
 /// 销售单并写版本触及；无变化时不写。
 /// 失败条件：销售单不存在、销售读取、财务事实读取或仓储写入失败时返回原错误。
 ///
 /// 输入约定：
 /// - `db`：数据库实例
-/// - `port`：保留逐应收子账余额的财务事实端口
+/// - `port`：逐应收子账余额与售后状态事实端口
 /// - `session`：事务会话执行器
 /// - `sales_order_id`：销售单
 /// - `actor_id`：审计操作人
@@ -101,7 +101,8 @@ async fn refresh_money_progress(
         accounts.iter().map(|account| (account.open_invoiceable_total, account.invoiced_total)),
     );
 
-    if !order.refresh_progress(fulfillment, collection, invoice, now(), actor_id) {
+    let has_open_sales_returns = port.has_open_sales_returns(sales_order_id, executor).await?;
+    if !order.refresh_progress(fulfillment, collection, invoice, has_open_sales_returns, now(), actor_id) {
         return Ok(());
     }
     store.update(&mut order, executor).await?;
@@ -134,6 +135,7 @@ mod tests {
         executors: Vec<usize>,
         order: Option<SalesOrder>,
         facts: Vec<ReceivableBalanceFact>,
+        has_open_sales_returns: bool,
         failure: Option<Failure>,
         writes: Vec<SalesOrder>,
     }
@@ -148,6 +150,7 @@ mod tests {
                 executors: Vec::new(),
                 order,
                 facts,
+                has_open_sales_returns: false,
                 failure: None,
                 writes: Vec::new(),
             })))
@@ -230,6 +233,16 @@ mod tests {
             }
             Ok(state.facts.clone())
         }
+
+        async fn has_open_sales_returns(
+            &self,
+            id: &SalesOrderId,
+            executor: &mut dyn Executor,
+        ) -> Result<bool> {
+            assert_eq!(id.as_ref(), "so-1");
+            self.record("returns.read", executor);
+            Ok(self.0.lock().unwrap().has_open_sales_returns)
+        }
     }
 
     /// 非零大小执行器记录访问次数，不构建 MongoDB 客户端或会话。
@@ -281,8 +294,8 @@ mod tests {
         let at = Instant::from_unix_secs(600);
         fixture.run(&mut executor, Some(FulfillmentProgress::Completed), at).await.unwrap();
 
-        fixture.assert_events(&["sales.read", "money.read", "clock", "sales.write"]);
-        assert_eq!(fixture.0.lock().unwrap().executors, vec![expected_executor; 3]);
+        fixture.assert_events(&["sales.read", "money.read", "returns.read", "clock", "sales.write"]);
+        assert_eq!(fixture.0.lock().unwrap().executors, vec![expected_executor; 4]);
 
         let saved = fixture.stored();
         assert_eq!(saved.fulfillment_progress, FulfillmentProgress::Completed);
@@ -373,7 +386,7 @@ mod tests {
             fixture.run(&mut ReadExecutor::default(), None, Instant::from_unix_secs(600)).await.unwrap_err();
         assert!(matches!(error, Error::ConflictError(message)
             if message == "数据已被其他请求修改，请刷新后重试"));
-        fixture.assert_events(&["sales.read", "money.read", "clock", "sales.write"]);
+        fixture.assert_events(&["sales.read", "money.read", "returns.read", "clock", "sales.write"]);
         let state = fixture.0.lock().unwrap();
         assert_eq!(state.writes.len(), 1);
         assert_eq!(state.writes[0].collection_progress, CollectionProgress::Settled);
@@ -390,7 +403,7 @@ mod tests {
         original.closed_at = Some(Instant::from_unix_secs(100));
         let fixture = Fixture::new(Some(original.clone()), vec![fact("0", "100", "0", "100")]);
         fixture.run(&mut ReadExecutor::default(), None, Instant::from_unix_secs(600)).await.unwrap();
-        fixture.assert_events(&["sales.read", "money.read", "clock"]);
+        fixture.assert_events(&["sales.read", "money.read", "returns.read", "clock"]);
         assert!(fixture.0.lock().unwrap().writes.is_empty());
         assert_eq!(fixture.stored(), original);
     }
@@ -514,6 +527,29 @@ mod tests {
         let reclosed = fixture.stored();
         assert_eq!(reclosed.close_status, CloseStatus::Closed);
         assert_eq!(reclosed.closed_at, Some(second_close));
+    }
+
+    #[tokio::test]
+    async fn open_sales_return_reopens_fulfilled_settled_order_until_return_closes() {
+        let mut original = order();
+        original.fulfillment_progress = FulfillmentProgress::Completed;
+        original.collection_progress = CollectionProgress::Settled;
+        original.close_status = CloseStatus::Closed;
+        original.closed_at = Some(Instant::from_unix_secs(100));
+        let fixture = Fixture::new(Some(original), vec![fact("0", "100", "0", "100")]);
+        fixture.0.lock().unwrap().has_open_sales_returns = true;
+        fixture.run(&mut ReadExecutor::default(), None, Instant::from_unix_secs(600)).await.unwrap();
+
+        let reopened = fixture.stored();
+        assert_eq!(reopened.collection_progress, CollectionProgress::Settled);
+        assert_eq!(reopened.close_status, CloseStatus::Closeable);
+        assert!(reopened.closed_at.is_none());
+
+        let completed_at = Instant::from_unix_secs(800);
+        fixture.0.lock().unwrap().has_open_sales_returns = false;
+        fixture.run(&mut ReadExecutor::default(), None, completed_at).await.unwrap();
+        assert_eq!(fixture.stored().close_status, CloseStatus::Closed);
+        assert_eq!(fixture.stored().closed_at, Some(completed_at));
     }
 
     #[tokio::test]

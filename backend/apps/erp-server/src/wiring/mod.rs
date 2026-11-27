@@ -207,7 +207,7 @@ mod finance_posting;
 pub use finance_posting::{finance_posting_ports, receivable_posting_ports};
 
 mod reverse_flow;
-pub use reverse_flow::{local_reverse_flow_ports, reverse_flow_ports};
+pub use reverse_flow::{local_reverse_flow_ports, reship_return_completion, reverse_flow_ports};
 
 mod finance_responsibility;
 pub use finance_responsibility::{finance_responsibility, finance_tasks};

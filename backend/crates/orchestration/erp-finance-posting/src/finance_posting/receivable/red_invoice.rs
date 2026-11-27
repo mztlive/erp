@@ -8,11 +8,14 @@ use erp_audit::AuditActorLogs;
 use erp_audit::execution::persist_log;
 use erp_core::common::time::{BusinessDate, Instant};
 use erp_core::ids::{
-    FileAssetId, InvoiceId, PayableAccountId, ReceivableAccountId, SalesOrderId, SalesReturnCaseId,
+    FileAssetId, InvoiceId, PayableAccountId, PurchaseOrderId, ReceivableAccountId, SalesOrderId,
+    SalesReturnCaseId,
 };
 use erp_core::money::Amount;
 use erp_finance::dto::receivable::{CommitRedInvoiceRequest, InvoiceView};
-use erp_finance::entity::payable::{AllocationAction as PayableAllocationAction, PurchaseInvoiceAllocation};
+use erp_finance::entity::payable::{
+    AllocationAction as PayableAllocationAction, PayableSourceType, PurchaseInvoiceAllocation,
+};
 use erp_finance::entity::receivable::{
     AllocationAction, Invoice, InvoiceData, InvoiceDirection, InvoiceKind, RedInvoiceAllocationPlan,
     SalesInvoiceAllocation,
@@ -28,7 +31,7 @@ use erp_finance::service::receivable::red_invoice_plan::{
 use erp_finance::service::receivable::red_invoice_posting::persist_red_invoice;
 use erp_identity::{AccessTarget, AuthorizationService};
 use erp_permissions::receivable;
-use erp_procure_to_pay::procure_to_pay::return_finance::sync_return_accounts;
+use erp_procure_to_pay::procure_to_pay::return_finance::sync_return_finance;
 use erp_read_models::finance::receivable::snapshot::zero_amount;
 use erp_read_models::sales_money_progress::SalesMoneyProgressReader;
 use erp_returns::repository::ReturnsExt;
@@ -486,8 +489,9 @@ fn build_red_invoice(
 // `account_ids` 为受影响的应收子账；`actor_id` 为审计操作人。任一任务同步或进度刷新失败时返回错误并停止后续分片。
 async fn apply_red_invoice_fanout(
     db: &Database,
+    ports: &FinancePostingPorts,
     account_ids: &[String],
-    actor_id: &str,
+    actor: &AuditActor,
     executor: &mut dyn Executor,
 ) -> Result<()> {
     let mut sorted = account_ids.to_vec();
@@ -509,11 +513,14 @@ async fn apply_red_invoice_fanout(
     let mut order_ids = accounts.iter().map(|a| a.sales_order_id.to_string()).collect::<Vec<_>>();
     order_ids.sort();
     order_ids.dedup();
-    refresh_progress_shards(db, &order_ids, actor_id, executor).await?;
     for order_id in &order_ids {
-        sync_sales_return_red_invoice_tasks(db, order_id, actor_id, executor).await?;
+        ports
+            .return_finance
+            .sync_sales_return_finance(&SalesOrderId::new(order_id.clone()), actor, executor)
+            .await?;
+        sync_legacy_sales_return_invoice_tasks(db, order_id, actor.id(), executor).await?;
     }
-    Ok(())
+    refresh_progress_shards(db, &order_ids, actor.id(), executor).await
 }
 
 // 判断开放的销售退货红票待办是否已被足额红冲或已开票额清零。
@@ -530,8 +537,8 @@ fn should_complete_sales_return_red_invoice_task(
         || (has_effective_change && reduction_covered && invoiced_total <= accounts_gross_total)
 }
 
-// 销项红票过账后在同一事务同步完结已满足冲红条件的 `SALES_RETURN_RED_INVOICE` 待办。
-async fn sync_sales_return_red_invoice_tasks(
+// 处理启用退货红字前已派发的历史销项红冲待办。
+async fn sync_legacy_sales_return_invoice_tasks(
     db: &Database,
     order_id: &str,
     actor_id: &str,
@@ -541,7 +548,20 @@ async fn sync_sales_return_red_invoice_tasks(
         .work_items()
         .list_open_by_link(WorkItemType::SalesReturnRedInvoice, "sales_order", order_id, executor)
         .await?;
-    if open_tasks.is_empty() {
+    let mut legacy_tasks = Vec::new();
+    for task in open_tasks {
+        let Some(case_link) = task.links().iter().find(|link| link.object_type() == "sales_return_case")
+        else {
+            continue;
+        };
+        let Some(case) = db.sales_return_cases().find_by_id(case_link.object_id(), executor).await? else {
+            continue;
+        };
+        if case.credit_posted_at.is_none() {
+            legacy_tasks.push((task, case));
+        }
+    }
+    if legacy_tasks.is_empty() {
         return Ok(());
     }
 
@@ -577,18 +597,7 @@ async fn sync_sales_return_red_invoice_tasks(
         .collect();
 
     let now = Instant::now();
-    for mut task in open_tasks {
-        let Some(case_id) = task
-            .links()
-            .iter()
-            .find(|link| link.object_type() == "sales_return_case")
-            .map(|link| link.object_id().to_string())
-        else {
-            continue;
-        };
-        let Some(case) = db.sales_return_cases().find_by_id(&case_id, executor).await? else {
-            continue;
-        };
+    for (mut task, case) in legacy_tasks {
         let case_id_typed = SalesReturnCaseId::new(case.base.id.clone());
         let case_lines = db
             .sales_return_lines()
@@ -616,6 +625,35 @@ async fn sync_sales_return_red_invoice_tasks(
             task.complete_by_domain_command(actor_id, now)?;
             db.work_items().update(&mut task, executor).await?;
         }
+    }
+    Ok(())
+}
+
+async fn sync_purchase_return_red_invoice(
+    db: &Database,
+    ports: &FinancePostingPorts,
+    plan: &RedInvoiceAllocationPlan,
+    actor: &AuditActor,
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    let account_ids =
+        plan.lines().iter().map(|line| PayableAccountId::new(&line.account_id)).collect::<Vec<_>>();
+    let mut order_ids = db
+        .payable_accounts()
+        .find_accounts_by_ids(&account_ids, executor)
+        .await?
+        .into_iter()
+        .filter(|account| account.source_type == PayableSourceType::PurchaseOrder)
+        .map(|account| account.source_document_id)
+        .collect::<Vec<_>>();
+    order_ids.sort_unstable();
+    order_ids.dedup();
+    for order_id in order_ids {
+        sync_return_finance(db, ports.tasks.as_ref(), &order_id, executor).await?;
+        ports
+            .return_finance
+            .sync_purchase_return_completion(&PurchaseOrderId::new(order_id), actor, executor)
+            .await?;
     }
     Ok(())
 }
@@ -670,15 +708,9 @@ async fn complete_red_posting(
     persist_log(db, &audit, executor).await?;
 
     if original_mut.invoice_direction == InvoiceDirection::Sales {
-        apply_red_invoice_fanout(db, sales_ids, &command.actor_id, executor).await?;
+        apply_red_invoice_fanout(db, rbac, sales_ids, &command.actor, executor).await?;
     } else {
-        sync_return_accounts(
-            db,
-            rbac.tasks.as_ref(),
-            allocation_plan.lines().iter().map(|line| line.account_id.clone()).collect(),
-            executor,
-        )
-        .await?;
+        sync_purchase_return_red_invoice(db, rbac, allocation_plan, &command.actor, executor).await?;
     }
 
     FinanceCommandReceiptService::new(db.clone())

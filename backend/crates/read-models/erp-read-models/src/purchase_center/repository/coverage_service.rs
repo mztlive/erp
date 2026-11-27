@@ -7,7 +7,7 @@ use erp_sales::entity::sales_order::SalesOrder;
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::Result;
+use crate::{Error, Result};
 struct DatabaseCoverageSource<'a> {
     db: &'a Database,
 }
@@ -21,7 +21,28 @@ impl ProcurementCoveragePort for DatabaseCoverageSource<'_> {
     ) -> erp_procurement::Result<ProcurementCoverageFacts> {
         super::load_procurement_coverage_facts(self.db, revision_id, sales_order_id, executor)
             .await
-            .map_err(Into::into)
+            .map_err(coverage_facts_error)
+    }
+}
+
+fn coverage_facts_error(error: Error) -> erp_procurement::Error {
+    use erp_procurement::Error as ProcurementError;
+
+    match error {
+        Error::Internal(value) | Error::Rbac(value) => ProcurementError::Internal(value),
+        Error::NotFound(value) => ProcurementError::NotFound(value),
+        Error::ValidationError(value) => ProcurementError::ValidationError(value),
+        Error::InvalidInput(value) => ProcurementError::InvalidInput(value),
+        Error::BusinessLogicError(value) => ProcurementError::BusinessLogicError(value),
+        Error::ConflictError(value) => ProcurementError::ConflictError(value),
+        Error::ReceiptDuplicate(value) => ProcurementError::ReceiptDuplicate(value),
+        Error::TransientTransaction(value) => ProcurementError::TransientTransaction(value),
+        Error::Forbidden(value) => ProcurementError::Forbidden(value),
+        Error::Unauthenticated(value) => ProcurementError::Unauthenticated(value),
+        Error::Logic(value) => ProcurementError::Logic(value),
+        Error::OutcomeUnknown(value) => ProcurementError::OutcomeUnknown(value),
+        Error::RepositoryError(value) => ProcurementError::RepositoryError(value),
+        Error::Coded(value) => ProcurementError::Internal(value.to_string()),
     }
 }
 /// 为采购覆盖进度取数时，读取销售当前修订采购覆盖，保留原当前指针错误与同一执行器。

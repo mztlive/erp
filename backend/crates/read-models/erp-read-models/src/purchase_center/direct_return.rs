@@ -25,7 +25,7 @@ use persistence_core::Executor;
 use rust_decimal::Decimal;
 use serde::Serialize;
 
-use super::change_bounds::{load_change_quantity_facts, shipped_rows};
+use super::change_bounds::{load_legacy_quantity_facts, shipped_rows};
 use crate::{Error, Result};
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -144,7 +144,7 @@ pub async fn direct_return_plan(
     order: &PurchaseOrder,
     executor: &mut dyn Executor,
 ) -> Result<DirectReturnPlan> {
-    let facts = load_change_quantity_facts(db, order, executor).await?;
+    let facts = load_legacy_quantity_facts(db, order, executor).await?;
     let mut shipped: HashMap<String, Decimal> = HashMap::new();
     for (id, qty) in shipped_rows(db, order, executor).await? {
         *shipped.entry(id).or_default() += qty.to_decimal();

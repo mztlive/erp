@@ -20,8 +20,8 @@ use crate::http::errors::Result;
 use crate::http::extractor::{Json, Query};
 use crate::http::response::ApiResponse;
 use crate::http::state::HttpState;
-use crate::wiring::approval_runtime;
 use crate::wiring::workflow::work_item_service;
+use crate::wiring::{approval_runtime, reship_return_completion};
 
 // 为验收草稿和过账命令装配跨域入口，复用真实对象读取授权及 RBAC。
 fn acceptance_process(state: &HttpState) -> CustomerAcceptanceProcess {
@@ -40,6 +40,7 @@ fn acceptance_process(state: &HttpState) -> CustomerAcceptanceProcess {
                 state.application().authorization(),
             ),
         )),
+        reship_return_completion(state.application().db()),
     )
 }
 

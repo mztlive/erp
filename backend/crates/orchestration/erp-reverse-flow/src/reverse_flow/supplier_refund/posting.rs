@@ -1,11 +1,12 @@
 //! 供应商现金退款或留抵确认的原子过账。
-use erp_finance::repository::prelude::*;
-use erp_procure_to_pay::procure_to_pay::return_finance::sync_return_accounts;
+use erp_core::ids::PurchaseOrderId;
+use erp_procure_to_pay::procure_to_pay::return_finance::sync_return_finance;
 use erp_returns::entity::returns::SupplierSettlementMethod;
 use erp_returns::repository::{ReturnsExt, SupplierRefundPostedTotalsExt};
 
 use super::*;
 use crate::reverse_flow::return_settlement::{create_credit, validate_settlement};
+use crate::reverse_flow::sync_purchase_return_completion;
 // 在最终通过事务内执行过账副作用并写回退款单。
 //
 // `refund_id` 为退款单主键；`executor` 为最终通过事务的执行器；本函数不再开启事务。成功时无返回值。退款单已过账并写回。
@@ -25,8 +26,12 @@ pub(in crate::reverse_flow) async fn apply_supplier_refund_final_post(
         erp_workflow::service::approval::policy::ApprovalDomainAction::SupplierRefundPost,
     )?;
 
-    apply_supplier_refund_posting(db, rbac, &refund, actor.id(), executor).await?;
+    let purchase_ids = apply_supplier_refund_posting(db, &refund, actor.id(), executor).await?;
     ReturnsService::new(db.clone()).persist_supplier_refund_post(&mut refund, executor).await?;
+    for purchase_id in purchase_ids {
+        sync_return_finance(db, rbac.finance_responsibility.as_ref(), purchase_id.as_ref(), executor).await?;
+        sync_purchase_return_completion(db, &purchase_id, actor, executor).await?;
+    }
 
     let audit =
         actor.clone().resource_log("supplier_refund.post", "supplier_refund", refund.base.id.clone())?;
@@ -37,11 +42,10 @@ pub(in crate::reverse_flow) async fn apply_supplier_refund_final_post(
 // 在调用方事务内写入退款入账副作用。原付款不存在、累计超额或仓储失败时返回错误。
 async fn apply_supplier_refund_posting(
     db: &Database,
-    rbac: &ReverseFlowPorts,
     refund: &SupplierRefund,
     actor_id: &str,
     executor: &mut dyn Executor,
-) -> Result<()> {
+) -> Result<Vec<PurchaseOrderId>> {
     let account = validate_settlement(db, refund, executor).await?;
 
     let original_payment_id = erp_returns::service::supplier_refund::original_payment_id(refund)?;
@@ -57,7 +61,7 @@ async fn apply_supplier_refund_posting(
         .posted_refund_total_by_payment(&original_payment_id, &refund.base.id, executor)
         .await?;
 
-    erp_finance::service::payable::supplier_refund::persist_refund_offsets_and_reversals(
+    let purchase_ids = erp_finance::service::payable::supplier_refund::persist_refund_offsets_and_reversals(
         db,
         &erp_finance::service::payable::supplier_refund::SupplierRefundPostingFact {
             refund_id: refund.base.id.clone(),
@@ -79,16 +83,5 @@ async fn apply_supplier_refund_posting(
     }
     db.supplier_payments().update(&mut payment, executor).await?;
 
-    let allocations =
-        db.payment_allocations().find_allocations_by_payments(&[original_payment_id], executor).await?;
-    let entry_ids = allocations.into_iter().map(|line| line.payable_entry_id).collect::<Vec<_>>();
-    let entries = db.payable_entries().find_entries_by_ids(&entry_ids, executor).await?;
-    sync_return_accounts(
-        db,
-        rbac.finance_responsibility.as_ref(),
-        entries.into_iter().map(|entry| entry.payable_account_id.to_string()).collect(),
-        executor,
-    )
-    .await?;
-    Ok(())
+    Ok(purchase_ids)
 }

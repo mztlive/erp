@@ -91,6 +91,7 @@ impl ReturnsCommandReceipt {
                     | "sales_return_case.submit"
                     | "sales_return_case.reship"
                     | "sales_return_case.warehouse_inspect"
+                    | "sales_return_case.confirm_credit"
                     | "sales_return_case.complete"
                     | "sales_return_case.void"
                     | "purchase_return_order.update"
@@ -154,12 +155,14 @@ fn result_for_command(action: &str, resource_type: &str, id: String) -> Result<R
             | "sales_return_case.submit"
             | "sales_return_case.reship"
             | "sales_return_case.warehouse_inspect"
+            | "sales_return_case.confirm_credit"
             | "sales_return_case.complete"
             | "sales_return_case.void",
             "sales_return_case",
         ) => Ok(ReturnsCommandResult::SalesReturnCase(SalesReturnCaseId::new(id))),
         (
             "purchase_return_order.create"
+            | "purchase_return_order.confirm_direct"
             | "purchase_return_order.update"
             | "purchase_return_order.submit"
             | "purchase_return_order.outbound"
@@ -300,6 +303,7 @@ mod tests {
         for (action, resource_type) in [
             ("sales_return_case.reship", "sales_return_case"),
             ("sales_return_case.warehouse_inspect", "sales_return_case"),
+            ("sales_return_case.confirm_credit", "sales_return_case"),
             ("sales_return_case.complete", "sales_return_case"),
             ("sales_return_case.void", "sales_return_case"),
             ("purchase_return_order.outbound", "purchase_return_order"),

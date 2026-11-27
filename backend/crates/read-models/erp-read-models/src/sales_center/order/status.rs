@@ -86,8 +86,13 @@ pub(super) fn close_eligibility_view(assessment: SalesOrderClosureAssessment) ->
                     .to_string(),
                 );
             }
-            if assessment.collection_unsettled {
+            if assessment.receivable_over_settled {
+                blockers.push("客户超收款还没退完".to_string());
+            } else if assessment.collection_unsettled {
                 blockers.push("客户回款还没收齐".to_string());
+            }
+            if assessment.has_open_sales_returns {
+                blockers.push("还有售后单未结案".to_string());
             }
 
             let note = if assessment.eligible_to_close {
@@ -261,49 +266,57 @@ mod tests {
         let mut closed = order(BusinessType::GoodsService);
         closed.commercial_status = CommercialStatus::Effective;
         closed.close_status = CloseStatus::Closed;
-        let closed_view = close_eligibility_view(closed.closure_facts().assess(true, amt("0"), amt("100")));
+        let closed_view =
+            close_eligibility_view(closed.closure_facts().assess(true, amt("0.00"), amt("0.00"), false));
         assert!(closed_view.eligible_to_close);
         assert!(closed_view.blockers.is_empty());
 
         let mut voided = order(BusinessType::GoodsService);
         voided.commercial_status = CommercialStatus::Voided;
-        let voided_view = close_eligibility_view(voided.closure_facts().assess(false, amt("0"), amt("0")));
+        let voided_view =
+            close_eligibility_view(voided.closure_facts().assess(false, amt("0.00"), amt("0.00"), false));
         assert_eq!(voided_view.blockers, vec!["本单已作废，不会再结案".to_string()]);
 
         let draft_view = close_eligibility_view(order(BusinessType::GoodsService).closure_facts().assess(
             false,
-            amt("0"),
-            amt("0"),
+            amt("0.00"),
+            amt("0.00"),
+            false,
         ));
         assert_eq!(draft_view.blockers, vec!["草稿尚未生效，谈不上结案".to_string()]);
 
         let mut goods = order(BusinessType::GoodsService);
         goods.commercial_status = CommercialStatus::Effective;
-        let goods_view = close_eligibility_view(goods.closure_facts().assess(true, amt("0"), amt("100")));
+        let goods_view =
+            close_eligibility_view(goods.closure_facts().assess(true, amt("100.00"), amt("0.00"), false));
         assert_eq!(goods_view.blockers[0], "客户验收还没做完");
 
         let mut voucher = order(BusinessType::Voucher);
         voucher.commercial_status = CommercialStatus::Effective;
-        let voucher_view = close_eligibility_view(voucher.closure_facts().assess(true, amt("0"), amt("100")));
+        let voucher_view =
+            close_eligibility_view(voucher.closure_facts().assess(true, amt("100.00"), amt("0.00"), false));
         assert_eq!(voucher_view.blockers[0], "卡券还没到履约期限（持卡人是否消费完都不提前算交付完成）");
     }
 
     #[test]
-    fn close_eligibility_view_keeps_amount_fallback_and_invoice_copy() {
+    fn close_eligibility_view_uses_receivable_balances_and_preserves_invoice_copy() {
         let mut order = order(BusinessType::GoodsService);
         order.commercial_status = CommercialStatus::Effective;
         order.fulfillment_progress = FulfillmentProgress::Completed;
         order.collection_progress = CollectionProgress::PartiallyCollected;
-        let settled = close_eligibility_view(order.closure_facts().assess(true, amt("100"), amt("100")));
+        let settled =
+            close_eligibility_view(order.closure_facts().assess(true, amt("0.00"), amt("0.00"), false));
         assert!(settled.receivable_settled);
         assert!(settled.eligible_to_close);
 
-        let missing = close_eligibility_view(order.closure_facts().assess(false, amt("0"), amt("0")));
+        let missing =
+            close_eligibility_view(order.closure_facts().assess(false, amt("0.00"), amt("0.00"), false));
         assert!(!missing.receivable_settled);
         assert!(!missing.eligible_to_close);
         assert!(missing.blockers.iter().any(|item| item.contains("回款")));
 
-        let short = close_eligibility_view(order.closure_facts().assess(true, amt("50"), amt("100")));
+        let short =
+            close_eligibility_view(order.closure_facts().assess(true, amt("50.00"), amt("0.00"), false));
         assert!(short.fulfillment_complete);
         assert!(!short.receivable_settled);
         assert!(!short.eligible_to_close);
@@ -311,7 +324,8 @@ mod tests {
 
         order.collection_progress = CollectionProgress::Settled;
         order.invoice_progress = InvoiceProgress::NotInvoiced;
-        let invoicing = close_eligibility_view(order.closure_facts().assess(true, amt("100"), amt("100")));
+        let invoicing =
+            close_eligibility_view(order.closure_facts().assess(true, amt("0.00"), amt("0.00"), false));
         assert!(invoicing.eligible_to_close);
         assert!(!invoicing.invoice_complete);
     }

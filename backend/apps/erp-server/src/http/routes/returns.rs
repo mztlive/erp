@@ -79,6 +79,20 @@ fn sales_return_routes() -> Router<HttpState> {
             ),
         )
         .route(
+            "/sales-return-cases/{id}/keep-in-warehouse",
+            permission_route(
+                post(returns::sales_return::sales_return_case_keep_in_warehouse),
+                &permissions::returns::SALES_RETURN_SALES_RETURN_CASE_KEEP_IN_WAREHOUSE,
+            ),
+        )
+        .route(
+            "/sales-return-cases/{id}/confirm-credit",
+            permission_route(
+                post(returns::sales_return::sales_return_case_confirm_credit),
+                &permissions::returns::SALES_RETURN_SALES_RETURN_CASE_COMPLETE,
+            ),
+        )
+        .route(
             "/sales-return-cases/{id}/complete",
             permission_route(
                 post(returns::sales_return::sales_return_case_complete),

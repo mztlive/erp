@@ -127,6 +127,9 @@ pub(crate) const DESCRIPTIONS: &[(&str, &str, &str)] = &[
     ("GET", "/sales-orders/{id}/contract-check", "核对后补销售合同"),
     ("GET", "/sales-orders/{id}/evidence-files/{asset_id}/download", "下载销售单建单凭证"),
     ("POST", "/sales-orders/{id}/contract", "补录销售单合同"),
+    ("POST", "/sales-return-cases/{id}/confirm-credit", "确认销售退货少收红字过账"),
+    ("POST", "/purchase-orders/{id}/return-finance/sync", "同步采购退货款票待办及付款安排"),
+    ("POST", "/purchase-orders/{id}/direct-returns", "旧直退登记入口已停写"),
     (
         "GET",
         "/procurement-inquiries/{id}/fee-bases/{basis_id}/attachments/{asset_id}",

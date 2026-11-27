@@ -5590,6 +5590,26 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
             {
                 module: "admin",
                 method: "POST",
+                path: "/admin/sales-return-cases/{id}/keep-in-warehouse",
+                description: "确认销售退货留仓自售",
+                permission: {
+                    resource: "sales_return_case",
+                    action: "keep_in_warehouse",
+                },
+            },
+            {
+                module: "admin",
+                method: "POST",
+                path: "/admin/sales-return-cases/{id}/confirm-credit",
+                description: "确认销售退货少收红字过账",
+                permission: {
+                    resource: "sales_return_case",
+                    action: "complete",
+                },
+            },
+            {
+                module: "admin",
+                method: "POST",
                 path: "/admin/sales-return-cases/{id}/complete",
                 description: "确认销售退货或异常处理完成",
                 permission: {
@@ -5611,7 +5631,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
                 module: "admin",
                 method: "POST",
                 path: "/admin/purchase-orders/{id}/return-finance/sync",
-                description: "建立采购退货单",
+                description: "同步采购退货款票待办及付款安排",
                 permission: {
                     resource: "purchase_return_order",
                     action: "create",
@@ -5621,7 +5641,7 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
                 module: "admin",
                 method: "POST",
                 path: "/admin/purchase-orders/{id}/direct-returns",
-                description: "建立采购退货单",
+                description: "旧直退登记入口已停写",
                 permission: {
                     resource: "purchase_return_order",
                     action: "create",

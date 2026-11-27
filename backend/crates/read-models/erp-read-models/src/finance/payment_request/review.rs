@@ -229,6 +229,8 @@ mod tests {
                 gross_total: amt("150.00"),
                 settled_total: amt("45.00"),
                 invoiced_total: amt("150.00"),
+                open_total: amt("105.00"),
+                over_settled_total: Amount::zero(),
             },
         );
         assert!(partial.has_receivable_accounts);
@@ -245,6 +247,8 @@ mod tests {
                 gross_total: amt("100.00"),
                 settled_total: amt("120.00"),
                 invoiced_total: amt("100.00"),
+                open_total: Amount::zero(),
+                over_settled_total: amt("20.00"),
             },
         );
         assert_eq!(over.receivable_open_total, Amount::zero());

@@ -14,7 +14,7 @@ use persistence_core::{Executor, NoTransaction};
 
 use super::FulfillmentReadService;
 use super::dto::{AcceptanceEligibilityView, AcceptanceSalesLineGroupView, EligibleFulfillmentFactView};
-use super::repository::{load_exception_released_by_fact, load_sales_return_quantity_by_fact};
+use super::repository::load_for_sales_order;
 use crate::{Error, Result};
 
 impl FulfillmentReadService {
@@ -138,7 +138,7 @@ impl FulfillmentReadService {
             .await?;
 
         let history = self.db.fulfillment().list_customer_acceptance_history(&so_id, executor).await?;
-        let exception_released_by_fact = load_exception_released_by_fact(&self.db, &so_id, executor).await?;
+        let returned = load_for_sales_order(&self.db, &so_id, executor).await?;
 
         let sources = EligibilityGroupSources {
             revision_lines: &revision_lines,
@@ -150,13 +150,14 @@ impl FulfillmentReadService {
             delivery_allocations: &delivery_allocations,
             electronic_allocations: &electronic_allocations,
             service_allocations: &service_allocations,
-            exception_released_by_fact: &exception_released_by_fact,
+            exception_released_by_fact: &returned.released_before_acceptance,
         };
-        let lines = build_line_eligibilities(&sources)?;
+        let mut lines = build_line_eligibilities(&sources)?;
+        returned.apply_to_acceptance(&mut lines)?;
         let mut groups = build_eligibility_views(&sources, &lines);
-        let already_returned = load_sales_return_quantity_by_fact(&self.db, &so_id, true, executor).await?;
         for fact in groups.iter_mut().flat_map(|group| &mut group.fulfillment_facts) {
-            let reserved = already_returned
+            let reserved = returned
+                .reserved_after_acceptance
                 .get(&fact.fulfillment_line_id)
                 .map(|quantity| quantity.to_decimal())
                 .unwrap_or_default();

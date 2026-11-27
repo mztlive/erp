@@ -54,6 +54,7 @@ use super::cancel_approval::{
     SalesChangeCancelPersistInput, build_sales_change_cancel_input, load_cancel_runtime,
     persist_sales_change_cancel,
 };
+use super::fulfillment_guard::ensure_fulfillment_floor;
 use super::start_approval::{
     SalesChangeStartInput, SalesChangeStartPersistInput, build_sales_change_start_input,
     load_bound_definition_graph, load_start_receipt,
@@ -362,6 +363,19 @@ impl SalesChangeProcess {
             .prepare_submission(change_order, actor, executor)
             .await?;
         let submission = sales_write.submission();
+        if submission.business_type == erp_sales::entity::sales_order::BusinessType::GoodsService {
+            ensure_fulfillment_floor(
+                &self.db,
+                &submission.sales_order_id,
+                &submission.base_revision_id,
+                sales_write
+                    .lines()
+                    .iter()
+                    .filter_map(|line| Some((&line.sales_order_line_id, line.quantity?))),
+                executor,
+            )
+            .await?;
+        }
         // 以冻结基准版本计算应收差额，提交预检与生效使用相同的净额约束。
         if let Some(account) = self
             .db

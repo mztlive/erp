@@ -1,7 +1,7 @@
 //! 采购覆盖事实批量加载（PROC-R07）。
 //!
 //! 一次批量返回销售当前目标行与全部当前覆盖来源：销售当前版本头与公共/子类型
-//! 行、SKU 与商品类型、未作废且参与覆盖的采购单、草稿类当前提交行、正式类
+//! 行、SKU 与商品类型、已确认销售及采购退货、未作废且参与覆盖的采购单、草稿类当前提交行、正式类
 //! 当前版本行、正式销售分配、采购引用或维持登记的历史销售版本行与现有库存预占。指针选择、完整性校验、覆盖累计与
 //! 超覆盖拒绝由 `erp_procurement::entity::purchase_order::coverage` 领域值对象负责；本模块只
 //! 做持久化读取，查询次数与输入规模无关，不得出现逐行 N+1。
@@ -19,12 +19,15 @@ use erp_sales::repository::SalesOrderExt;
 use erp_sales::repository::prelude::*;
 use mongodb::Database;
 use mongodb::bson::doc;
-use persistence_core::{Executor, Result};
+use persistence_core::Executor;
 
 use super::coverage_history::load_source_baselines;
 use super::mapping::{
     product_fact, reservation_fact, sales_goods_fact, sales_line_fact, sales_revision_fact, sku_fact,
 };
+use crate::Result;
+use crate::fulfillment_center::repository::load_sales_returned_quantities;
+use crate::purchase_center::return_quantities::returned_quantities_by_current_line;
 
 /// 读取采购覆盖时，批量加载采购覆盖计算所需的最小持久化事实。
 ///
@@ -71,6 +74,15 @@ pub async fn load_procurement_coverage_facts(
     let catalog = load_catalog_facts(db, &sku_ids, executor).await?;
 
     let sources = db.purchase_order().coverage_sources(sales_order_id, executor).await?;
+    let sales_returned = load_sales_returned_quantities(db, sales_order_id, executor).await?;
+    let purchase_returned = returned_quantities_by_current_line(
+        db,
+        &sources.purchase_orders,
+        &sources.purchase_revision_lines,
+        executor,
+    )
+    .await?
+    .total;
     let target_sales_line_ids = revision_lines
         .iter()
         .filter(|line| line.line_type == LineType::GoodsService)
@@ -97,6 +109,8 @@ pub async fn load_procurement_coverage_facts(
         historical_sales_lines,
         maintained_sales_revisions,
         reservations: reservations.into_iter().map(reservation_fact).collect(),
+        sales_returned,
+        purchase_returned,
     })
 }
 
@@ -752,7 +766,7 @@ mod isolation_tests {
             let db = fixture.db().clone();
             let client = db.client().clone();
             client
-                .with_transaction::<_, (), persistence_core::Error>(move |executor| {
+                .with_transaction::<_, (), crate::Error>(move |executor| {
                     let db = db.clone();
                     Box::pin(async move {
                         // 同一 executor 内写入新的草稿提交行并推进当前提交指针，

@@ -6,20 +6,18 @@
 
 use std::collections::HashSet;
 
-use erp_core::ids::{PurchaseOrderId, PurchaseOrderRevisionId};
+use erp_core::ids::PurchaseOrderId;
 use erp_core::money::{Amount, Quantity};
 use erp_finance::repository::PayableExt;
 use erp_finance::repository::prelude::*;
-use erp_fulfillment::repository::FulfillmentExt;
 use erp_procurement::entity::purchase_order::{
     ExpenseLineState, FulfillmentResponsibility, ProgressStatus, PurchaseLineInput, PurchaseLineType,
-    PurchaseOrder, PurchaseOrderRevisionLine, SourceImpactKind, receipt_progress_after_change,
-    rekey_to_current_lines, validate_change_expenses, validate_change_quantities,
+    PurchaseOrder, PurchaseOrderRevisionLine, SourceImpactKind, validate_change_expenses,
+    validate_change_quantities,
 };
-use erp_procurement::repository::PurchaseOrderExt;
-use erp_procurement::repository::prelude::*;
 use erp_procurement::repository::purchase_expense::occurrences_by_orders;
 use erp_read_models::purchase_center::change_bounds::{ChangeQuantityFacts, load_change_quantity_facts};
+use erp_read_models::purchase_center::receipt_progress::load_receipt_progress;
 use mongodb::Database;
 use persistence_core::Executor;
 
@@ -94,26 +92,7 @@ pub(super) async fn check_effective_lines(
     if order.fulfillment_responsibility != FulfillmentResponsibility::Warehouse {
         return Ok(None);
     }
-    receipt_progress(db, order, lines, executor).await.map(Some)
-}
-
-// 按跨版本累计合格入库与新数量重算入库进度。
-async fn receipt_progress(
-    db: &Database,
-    order: &PurchaseOrder,
-    lines: &[PurchaseOrderRevisionLine],
-    executor: &mut dyn Executor,
-) -> Result<ProgressStatus> {
-    let order_id = PurchaseOrderId::new(&order.base.id);
-    let revisions = db.purchase_order().list_revisions_by_order(&order_id, executor).await?;
-    let ids = revisions.into_iter().map(|row| PurchaseOrderRevisionId::new(row.base.id)).collect::<Vec<_>>();
-    let mut all_lines = db.purchase_order_revision_lines().find_lines_by_revision_ids(&ids, executor).await?;
-    all_lines.extend_from_slice(lines);
-
-    let received =
-        db.fulfillment().qualified_received_totals_by_purchase_revision_line(&order_id, executor).await?;
-    let rekeyed = rekey_to_current_lines(lines, &all_lines, &received)?;
-    Ok(receipt_progress_after_change(lines, &rekeyed))
+    Ok(Some(load_receipt_progress(db, order, lines, executor).await?))
 }
 
 // 本采购因履约期限提前受影响、须复验预计交付日的稳定销售行。

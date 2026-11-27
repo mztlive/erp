@@ -7,6 +7,8 @@ use erp_finance::repository::ReceivableExt;
 use erp_finance::repository::prelude::*;
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_procurement::repository::prelude::*;
+use erp_returns::repository::ReturnsExt;
+use erp_returns::repository::prelude::SalesReturnCaseRepositoryExt;
 use erp_sales::dto::sales_order::{RevisionView, SalesOrderLineView, SubmissionView, WorkingCopyView};
 use erp_sales::entity::sales_order::{
     SalesOrder, SalesOrderLine, SalesOrderSubmission, SalesOrderSubmissionLine, WorkingPurpose,
@@ -83,6 +85,8 @@ impl SalesOrderReadService {
             self.load_detail_batch_a(&order_id, executor).await?;
         let (receivable_summary, binding, working_copy_view) =
             self.load_detail_batch_b(&order_id, &order.base.id, executor).await?;
+        let has_open_sales_returns =
+            self.db.sales_return_cases().has_open_by_sales_order(&order_id, executor).await?;
 
         let submission_ids = submissions
             .iter()
@@ -109,6 +113,7 @@ impl SalesOrderReadService {
             purchase_order_count,
             receivable_summary,
             binding,
+            has_open_sales_returns,
         })
     }
 }
@@ -122,6 +127,7 @@ pub(super) struct DetailFacts {
     pub(super) purchase_order_count: u64,
     pub(super) receivable_summary: SalesOrderReceivableAmountSummary,
     pub(super) binding: Option<ApprovalDefinitionBinding>,
+    pub(super) has_open_sales_returns: bool,
 }
 
 // 销售详情已取得冻结提交及行事实后，在内存分组和排序以形成提交视图，不再访问数据库。

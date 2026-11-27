@@ -1,6 +1,6 @@
-//! 直退后的财务责任交接；任务以实际账款和票额为完成依据。
+//! 按采购应付子账的超付、超票余额同步退货财务责任。
 use erp_core::common::time::Instant;
-use erp_core::ids::WorkItemId;
+use erp_core::ids::{PurchaseOrderId, WorkItemId};
 use erp_core::money::Amount;
 use erp_finance::entity::payable::PayableSourceType;
 use erp_finance::repository::PayableExt;
@@ -8,8 +8,6 @@ use erp_finance::repository::prelude::*;
 use erp_procurement::entity::purchase_order::{PurchaseOrder, ReturnSettlementDecision};
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_procurement::repository::purchase_source_update::find_open_for_purchase;
-use erp_read_models::purchase_center::direct_return::{DirectReturnPlan, direct_return_plan};
-use erp_returns::repository::direct_return::{confirmed_direct_returns, returned_warehouse_returns};
 use erp_sales::repository::SalesOrderExt;
 use erp_workflow::WorkItemExt;
 use erp_workflow::entity::work_item::{
@@ -24,11 +22,9 @@ use persistence_core::Executor;
 use crate::procure_to_pay::sync_payment_arrangement;
 use crate::{Error, Result};
 
-/// 在原业务事务内按退货、净付款及净票额交接或完成财务任务。
+/// 在原事务同步采购单下的退货退款、进项红票与付款安排待办。
 ///
-/// `purchase_id` 为已由入口授权或财务事实关联的采购；`executor` 为原命令事务。无重复开放任务；未完成的任务保留原责任人。
-///
-/// 缺失责任配置、关联记录或事务冲突时拒绝整个命令。
+/// 超额为正时复用开放任务，超额归零后完成。绑定有效存量处置方案的开放任务还须核对原方案款票余额。
 pub async fn sync_return_finance(
     db: &Database,
     responsibility: &dyn FinanceResponsibilityPort,
@@ -38,57 +34,88 @@ pub async fn sync_return_finance(
     let Some(order) = db.purchase_orders().find_by_id(purchase_id, executor).await? else {
         return Ok(());
     };
-    if confirmed_direct_returns(db, purchase_id, executor).await?.is_empty()
-        && returned_warehouse_returns(db, purchase_id, executor).await?.is_empty()
-    {
-        return Ok(());
-    }
-
-    let active = db.work_items().list_active_by_object("purchase_order", purchase_id, executor).await?;
-    let open = find_open_for_purchase(db, purchase_id, executor).await?.is_some();
-    let plan = if open && order.stable.current_revision_id.is_some() {
-        Some(direct_return_plan(db, &order, executor).await?)
-    } else {
-        None
+    let Some(mut account) =
+        db.payable_accounts().find_by_purchase_order(&PurchaseOrderId::new(purchase_id), executor).await?
+    else {
+        return sync_payment_arrangement(db, purchase_id, false, executor).await;
     };
-    let account =
-        db.payable_accounts().find_by_purchase_order(&purchase_id.to_owned().into(), executor).await?;
-    let amounts = plan
-        .as_ref()
-        .zip(account.as_ref())
-        .map(|(plan, account)| {
-            (
-                ReturnSettlementDecision::excess(account.settled_total, plan.target_gross),
-                ReturnSettlementDecision::excess(account.invoiced_total, plan.target_gross),
-            )
-        })
-        .unwrap_or((Amount::zero(), Amount::zero()));
+    let active = db.work_items().list_active_by_object("purchase_order", purchase_id, executor).await?;
+    let legacy = load_legacy_decision(db, &order, &active, executor).await?;
+    let mut updates = Vec::new();
+    let mut creations = Vec::new();
+    let now = Instant::now();
 
-    for (kind, amount) in
-        [(WorkItemType::PurchaseReturnRefund, amounts.0), (WorkItemType::PurchaseReturnInvoice, amounts.1)]
-    {
-        let existing = active.iter().find(|item| item.work_item_type == kind).cloned();
-        if let Some(mut item) = existing {
+    for (kind, amount, total) in [
+        (WorkItemType::PurchaseReturnRefund, account.over_settled_total, account.settled_total),
+        (WorkItemType::PurchaseReturnInvoice, account.over_invoiced_total, account.invoiced_total),
+    ] {
+        let mut existing = active.iter().filter(|item| item.work_item_type == kind).cloned().peekable();
+        if amount > Amount::zero() && existing.peek().is_none() {
+            creations.push((kind, amount));
+        }
+        for mut item in existing {
+            let amount = existing_task_amount(amount, total, &item.subject_version, legacy.as_ref());
             if amount == Amount::zero() {
-                item.complete_when_return_settled(Instant::now()).map_err(Error::Logic)?;
+                item.complete_when_return_settled(now).map_err(Error::Logic)?;
             } else {
-                item.update_impact_summary(Some(summary(&order, amount))).map_err(Error::Logic)?;
+                let summary = summary(&order, amount);
+                if item.impact_summary.as_deref() == Some(summary.as_str()) {
+                    continue;
+                }
+                item.update_impact_summary(Some(summary)).map_err(Error::Logic)?;
             }
-            db.work_items().update(&mut item, executor).await?;
-        } else if let Some(plan) = plan.as_ref().filter(|plan| {
-            amount > Amount::zero()
-                && ReturnSettlementDecision::ready_for_finance(
-                    plan.settlement_decision.as_ref(),
-                    &plan.sales_revision_id,
-                    plan.target_gross,
-                    plan.pending_settlement,
-                    plan.lines.iter().all(|line| line.required_return.to_decimal().is_zero()),
-                )
-        }) {
-            create_task(db, responsibility, &order, plan, kind, amount, executor).await?;
+            updates.push(item);
         }
     }
-    Ok(())
+
+    if !updates.is_empty() || !creations.is_empty() {
+        // 手工同步与款票过账竞争同一应付版本，防止旧余额上的任务写入后提交。
+        db.payable_accounts().update(&mut account, executor).await?;
+        for mut item in updates {
+            db.work_items().update(&mut item, executor).await?;
+        }
+        for (kind, amount) in creations {
+            create_task(db, responsibility, &order, kind, amount, executor).await?;
+        }
+    }
+
+    sync_payment_arrangement(db, purchase_id, false, executor).await
+}
+
+// 存量款票任务的主体版本为销售修订。当前任务使用采购修订，仅存量任务才查询旧方案。
+async fn load_legacy_decision(
+    db: &Database,
+    order: &PurchaseOrder,
+    active: &[WorkItem],
+    executor: &mut dyn Executor,
+) -> Result<Option<ReturnSettlementDecision>> {
+    let has_legacy_candidate = active.iter().any(|item| {
+        matches!(
+            item.work_item_type,
+            WorkItemType::PurchaseReturnRefund | WorkItemType::PurchaseReturnInvoice
+        ) && order.stable.current_revision_id.as_deref() != Some(item.subject_version.as_str())
+    });
+    if !has_legacy_candidate {
+        return Ok(None);
+    }
+
+    Ok(find_open_for_purchase(db, &order.base.id, executor).await?.and_then(|update| {
+        update
+            .return_settlement
+            .filter(|decision| decision.sales_revision_id == update.sales_order_revision_id)
+    }))
+}
+
+fn existing_task_amount(
+    overage: Amount,
+    current_total: Amount,
+    subject_version: &str,
+    legacy: Option<&ReturnSettlementDecision>,
+) -> Amount {
+    let Some(legacy) = legacy.filter(|decision| decision.sales_revision_id == subject_version) else {
+        return overage;
+    };
+    overage.max(ReturnSettlementDecision::excess(current_total, legacy.target_gross))
 }
 
 fn summary(order: &PurchaseOrder, amount: Amount) -> String {
@@ -99,23 +126,26 @@ async fn create_task(
     db: &Database,
     responsibility: &dyn FinanceResponsibilityPort,
     order: &PurchaseOrder,
-    plan: &DirectReturnPlan,
     kind: WorkItemType,
     amount: Amount,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let sales = db
-        .sales_orders()
-        .find_by_id(order.sales_order_id.as_ref(), executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("来源销售单不存在".into()))?;
-
+    let revision = order
+        .stable
+        .current_revision_id
+        .as_ref()
+        .ok_or_else(|| Error::ConflictError("采购生效版本缺失".into()))?;
     let counterparty = if kind == WorkItemType::PurchaseReturnRefund {
-        order.supplier_id.as_ref()
+        order.supplier_id.to_string()
     } else {
-        sales.customer_id.as_ref()
+        db.sales_orders()
+            .find_by_id(order.sales_order_id.as_ref(), executor)
+            .await?
+            .ok_or_else(|| Error::NotFound("来源销售单不存在".into()))?
+            .customer_id
+            .to_string()
     };
-    let owner = responsibility.resolve_return_finance_responsibility(kind, counterparty, executor).await?;
+    let owner = responsibility.resolve_return_finance_responsibility(kind, &counterparty, executor).await?;
 
     let item = WorkItem::new_with_responsibility_key(
         WorkItemId::new(next_id()),
@@ -123,7 +153,7 @@ async fn create_task(
             work_item_type: kind,
             business_object_type: "purchase_order".into(),
             business_object_id: order.base.id.clone(),
-            subject_version: plan.sales_revision_id.clone(),
+            subject_version: revision.clone(),
             owner_role: if kind == WorkItemType::PurchaseReturnRefund {
                 "role-cashier"
             } else {
@@ -146,9 +176,7 @@ async fn create_task(
     Ok(())
 }
 
-/// 按财务分配涉及的应付子账同步对应采购；供应商结算子账不派采购任务。
-///
-/// `account_ids` 为发生退款或红冲的应付子账；`executor` 为原过账事务。全部关联采购完成同步。查询或任务写入失败时整体回滚。
+/// 同步财务分配涉及的采购应付子账。供应商结算子账不创建采购待办。
 pub async fn sync_return_accounts(
     db: &Database,
     responsibility: &dyn FinanceResponsibilityPort,
@@ -160,12 +188,51 @@ pub async fn sync_return_accounts(
     ids.dedup();
 
     for id in ids {
-        if let Some(account) = db.payable_accounts().find_by_id(&id, executor).await? {
+        if let Some(account) = db.payable_accounts().find_by_id(&id, executor).await?
+            && account.source_type == PayableSourceType::PurchaseOrder
+        {
             sync_return_finance(db, responsibility, &account.source_document_id, executor).await?;
-            if account.source_type == PayableSourceType::PurchaseOrder {
-                sync_payment_arrangement(db, &account.source_document_id, false, executor).await?;
-            }
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::str::FromStr;
+
+    use super::*;
+
+    fn amount(value: &str) -> Amount {
+        Amount::from_str(value).unwrap()
+    }
+
+    #[test]
+    fn open_task_bound_to_legacy_sales_revision_waits_until_original_target_is_covered() {
+        let legacy = ReturnSettlementDecision {
+            idempotency_key: "legacy".into(),
+            sales_revision_id: "sales-revision".into(),
+            target_gross: amount("100"),
+            refund_amount: amount("20"),
+            credit_amount: amount("10"),
+            supplier_confirmation: "供应商已确认".into(),
+        };
+
+        assert_eq!(
+            existing_task_amount(amount("0"), amount("130"), "sales-revision", Some(&legacy)),
+            amount("30")
+        );
+        assert_eq!(
+            existing_task_amount(amount("0"), amount("100"), "sales-revision", Some(&legacy)),
+            amount("0")
+        );
+        assert_eq!(
+            existing_task_amount(amount("40"), amount("130"), "sales-revision", Some(&legacy)),
+            amount("40")
+        );
+        assert_eq!(
+            existing_task_amount(amount("0"), amount("130"), "purchase-revision", Some(&legacy)),
+            amount("0")
+        );
+    }
 }

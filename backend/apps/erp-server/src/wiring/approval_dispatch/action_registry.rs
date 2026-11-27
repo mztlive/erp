@@ -163,14 +163,16 @@ async fn dispatch_sales(
         },
         ApprovalDomainAction::SalesChangeOrderApplyEffectiveChange => {
             require_transaction(executor)?;
-            sales_change::SalesChangeProcess::new(
+            let sales_order_id = sales_change::SalesChangeProcess::new(
                 registry.db.clone(),
                 registry.authorization.clone(),
                 sales_services(registry.db.clone(), registry.rbac.clone(), registry.authorization.clone()),
             )
             .apply_effective_change_apply(context.business_object_id(), actor, executor)
-            .await
-            .map_err(Into::into)
+            .await?;
+            reverse_flow::sync_sales_return_finance(&registry.db, &sales_order_id, actor, executor)
+                .await
+                .map_err(Into::into)
         },
         ApprovalDomainAction::SalesOrderCancelApprovalSubmission
         | ApprovalDomainAction::VoucherSalesOrderCancelApprovalSubmission => order_to_cash::cancel_approval(
@@ -212,14 +214,16 @@ async fn dispatch_procurement(
         },
         ApprovalDomainAction::PurchaseChangeOrderApplyEffectiveChange => {
             require_transaction(executor)?;
-            procure_to_pay::PurchaseOrderProcess::new(
+            let purchase_order_id = procure_to_pay::PurchaseOrderProcess::new(
                 registry.db.clone(),
                 registry.authorization.clone(),
                 purchase_ports(registry.db.clone(), registry.rbac.clone(), registry.authorization.clone()),
             )
             .apply_effective_change_apply(context.business_object_id(), actor, executor)
-            .await
-            .map_err(Into::into)
+            .await?;
+            reverse_flow::sync_purchase_return_completion(&registry.db, &purchase_order_id, actor, executor)
+                .await
+                .map_err(Into::into)
         },
         ApprovalDomainAction::PurchaseOrderCancelApproval => procure_to_pay::cancel_order_approval(
             &registry.db,

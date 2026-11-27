@@ -15,6 +15,7 @@ use erp_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 
 use super::common::{ensure_initial_approval, next_approval_version};
+mod disposition;
 
 /// 退货处理号最大长度。
 const RETURN_NO_MAX_LEN: usize = 64;
@@ -276,6 +277,18 @@ pub struct SalesReturnCase {
     /// 已过账红字应收时间（阶段 3 写入）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credit_posted_at: Option<Instant>,
+    /// 少收确认时另行核定金额的说明，审批金额及其说明保持冻结。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credit_posted_adjustment_reason: Option<String>,
+    /// 采购确认留仓自售的时间。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep_in_warehouse_confirmed_at: Option<Instant>,
+    /// 采购确认留仓自售的操作人。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep_in_warehouse_confirmed_by: Option<String>,
+    /// 采购确认留仓自售的备注。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep_in_warehouse_note: Option<String>,
     /// 作废原因（作废时落盘持久化，历史文档为空）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub void_reason: Option<String>,
@@ -309,6 +322,10 @@ impl PartialEq for SalesReturnCase {
             && self.amount_adjustment_reason == other.amount_adjustment_reason
             && self.credit_posted_amount == other.credit_posted_amount
             && self.credit_posted_at == other.credit_posted_at
+            && self.credit_posted_adjustment_reason == other.credit_posted_adjustment_reason
+            && self.keep_in_warehouse_confirmed_at == other.keep_in_warehouse_confirmed_at
+            && self.keep_in_warehouse_confirmed_by == other.keep_in_warehouse_confirmed_by
+            && self.keep_in_warehouse_note == other.keep_in_warehouse_note
             && self.void_reason == other.void_reason
             && self.inspection_note == other.inspection_note
             && self.completion_note == other.completion_note
@@ -350,35 +367,43 @@ impl SalesReturnCase {
             amount_adjustment_reason: None,
             credit_posted_amount: None,
             credit_posted_at: None,
+            credit_posted_adjustment_reason: None,
+            keep_in_warehouse_confirmed_at: None,
+            keep_in_warehouse_confirmed_by: None,
+            keep_in_warehouse_note: None,
             void_reason: None,
             inspection_note: None,
             completion_note: None,
         })
     }
 
-    /// 根据处置方式、退回路线与当前执行进度推导目标状态。
+    /// 根据处置方式、退回路线与补发重新验收进度推导目标状态。
     pub fn derive_next_status(
         &self,
         all_warehouse_inspected: bool,
-        all_reshipped: bool,
+        reship_and_acceptance_complete: bool,
     ) -> SalesReturnCaseStatus {
-        self.derive_next_status_with_receipt(all_warehouse_inspected, all_warehouse_inspected, all_reshipped)
+        self.derive_next_status_with_receipt(
+            all_warehouse_inspected,
+            all_warehouse_inspected,
+            reship_and_acceptance_complete,
+        )
     }
 
-    /// 根据处置方式、退回路线、仓储验收是否足额收货及补发进度推导目标状态。
+    /// 根据处置方式、退回路线、仓储验收是否足额收货及补发重新验收进度推导目标状态。
     ///
     /// 当退回公司仓发生少收（`!all_warehouse_fully_received`）时，即使补发已全部完成，
-    /// 也不得静默自动结案，保持 `Processing` 等待业务核对差异后人工结案。
+    /// 也保持 `Processing` 等待业务核对差异后人工结案。
     pub fn derive_next_status_with_receipt(
         &self,
         all_warehouse_inspected: bool,
         all_warehouse_fully_received: bool,
-        all_reshipped: bool,
+        reship_and_acceptance_complete: bool,
     ) -> SalesReturnCaseStatus {
         self.derive_next_status_for_return(
             all_warehouse_inspected,
             all_warehouse_fully_received,
-            all_reshipped,
+            reship_and_acceptance_complete,
             true,
         )
     }
@@ -389,7 +414,7 @@ impl SalesReturnCase {
         &self,
         all_warehouse_inspected: bool,
         all_warehouse_fully_received: bool,
-        all_reshipped: bool,
+        reship_and_acceptance_complete: bool,
         needs_procurement: bool,
     ) -> SalesReturnCaseStatus {
         if self.return_route == ReturnRoute::CompanyWarehouse && !all_warehouse_inspected {
@@ -397,7 +422,7 @@ impl SalesReturnCase {
         }
         match self.resolution_mode {
             ResolutionMode::Reship => {
-                if all_reshipped
+                if reship_and_acceptance_complete
                     && (self.return_route != ReturnRoute::CompanyWarehouse || all_warehouse_fully_received)
                 {
                     SalesReturnCaseStatus::Completed
@@ -638,7 +663,7 @@ fn validate_evidence_attachments(ids: &[FileAssetId]) -> Result<()> {
 mod tests {
     use super::*;
 
-    fn data() -> SalesReturnCaseData {
+    pub(super) fn data() -> SalesReturnCaseData {
         SalesReturnCaseData {
             return_no: " SR-2026-001 ".to_string(),
             sales_order_id: SalesOrderId::new("so-1"),

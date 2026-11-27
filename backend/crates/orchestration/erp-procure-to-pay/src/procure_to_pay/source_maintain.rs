@@ -71,7 +71,7 @@ async fn apply_maintenance(
     if confirmed_direct_returns(db, &order.base.id, executor)
         .await?
         .iter()
-        .any(|r| r.stable.status == PurchaseReturnStatus::Returned)
+        .any(|r| r.stable.status == PurchaseReturnStatus::Returned && r.debit_posted_at.is_none())
     {
         return Err(Error::ConflictError(
             "已登记实际退货，请完成款票处理和采购改单，不能维持原采购金额".into(),

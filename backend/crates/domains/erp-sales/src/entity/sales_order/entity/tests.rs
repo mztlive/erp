@@ -175,6 +175,7 @@ fn progress_derivation_and_refresh_are_entity_owned() {
         Some(FulfillmentProgress::Completed),
         CollectionProgress::Settled,
         InvoiceProgress::Completed,
+        false,
         closed_at,
         "system",
     ));
@@ -185,6 +186,7 @@ fn progress_derivation_and_refresh_are_entity_owned() {
         None,
         CollectionProgress::Settled,
         InvoiceProgress::Completed,
+        false,
         Instant::from_unix_secs(1_900_000_000),
         "system",
     ));
@@ -195,6 +197,7 @@ fn progress_derivation_and_refresh_are_entity_owned() {
         Some(FulfillmentProgress::PartiallyFulfilled),
         CollectionProgress::Settled,
         InvoiceProgress::Completed,
+        false,
         Instant::from_unix_secs(1_950_000_000),
         "system",
     ));
@@ -207,6 +210,7 @@ fn progress_derivation_and_refresh_are_entity_owned() {
         Some(FulfillmentProgress::Completed),
         CollectionProgress::Settled,
         InvoiceProgress::Completed,
+        false,
         reclosed_at,
         "system",
     ));

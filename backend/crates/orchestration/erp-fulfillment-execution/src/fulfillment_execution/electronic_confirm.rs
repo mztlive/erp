@@ -20,7 +20,9 @@ use validator::Validate;
 
 use super::FulfillmentProcess;
 use super::fulfillment_actual_cost::{ActualCostSource, post as post_actual_cost};
-use super::purchase_context::{ensure_allocation_valid, ensure_po_fulfillable};
+use super::purchase_context::{
+    ensure_allocation_valid, ensure_po_fulfillable, guard_fulfillment_sales_order,
+};
 use crate::{Error, Result};
 
 struct Confirmation {
@@ -115,7 +117,7 @@ async fn confirm(
         return Err(Error::ConflictError("电子交付草稿版本已变化，请刷新后重试".into()));
     }
 
-    let order = purchase_context(db, &record, executor).await?;
+    let mut order = purchase_context(db, &record, executor).await?;
     super::service_confirm::ensure_service_evidence_asset(
         db,
         &confirmation.request.evidence_attachment_id,
@@ -125,6 +127,8 @@ async fn confirm(
     .await?;
 
     record.apply_confirmation(confirmation.data(&record, actor))?;
+    guard_fulfillment_sales_order(db, &order.sales_order_id, executor).await?;
+    db.purchase_orders().update(&mut order, executor).await?;
     pending.persist(db, executor).await?;
     domain.persist_electronic_confirmation(&mut record, executor).await?;
 

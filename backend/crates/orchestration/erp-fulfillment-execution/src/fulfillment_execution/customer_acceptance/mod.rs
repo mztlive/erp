@@ -13,6 +13,8 @@ pub mod task;
 
 use std::sync::Arc;
 
+use application_core::AuditActor;
+use async_trait::async_trait;
 use erp_core::ids::SalesOrderId;
 use erp_identity::AuthorizationService;
 use erp_sales::repository::SalesOrderExt;
@@ -22,9 +24,22 @@ use persistence_core::Executor;
 use crate::workflow::FulfillmentWorkflow;
 use crate::{Error, Result};
 
+/// 验收过账后，在原事务内按实收结果同步补发售后结案。
+#[async_trait]
+pub trait ReshipReturnCompletion: Send + Sync {
+    /// 按销售单重新核对补发履约与客户净验收，完成满足结案条件的售后单。
+    async fn sync_after_acceptance(
+        &self,
+        sales_order_id: &SalesOrderId,
+        actor: &AuditActor,
+        executor: &mut dyn Executor,
+    ) -> Result<()>;
+}
+
 /// 持有验收根事务，组合履约事实、销售进度、责任任务及原命令审计。
 pub struct CustomerAcceptanceProcess {
     workflow: Arc<dyn FulfillmentWorkflow>,
+    reship_returns: Arc<dyn ReshipReturnCompletion>,
     db: Database,
     authorization: Arc<AuthorizationService>,
 }
@@ -33,13 +48,14 @@ impl CustomerAcceptanceProcess {
     ///
     /// `db` 为业务数据库。读模型由此新建；`authorization` 为组合根构造并共享的统一授权服务；`workflow` 为应用装配的工作流绑定、材料和正式任务能力。
     ///
-    /// 返回持有同一数据库、工作流端口和共享授权服务的验收流程。
+    /// `reship_returns` 在销售进度刷新前结案已完成重新验收的补发售后单。
     pub fn new(
         db: Database,
         authorization: Arc<AuthorizationService>,
         workflow: Arc<dyn FulfillmentWorkflow>,
+        reship_returns: Arc<dyn ReshipReturnCompletion>,
     ) -> Self {
-        Self { workflow, db, authorization }
+        Self { workflow, reship_returns, db, authorization }
     }
 }
 

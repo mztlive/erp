@@ -233,6 +233,14 @@ pub trait CostEntryRepositoryExt {
         filter: &CostEntryFilter,
         executor: &mut dyn Executor,
     ) -> Result<PageResult<CostEntryRow>>;
+
+    /// 按正式来源精确读取已过账的商品成本冲减。
+    async fn list_product_reductions_by_source(
+        &self,
+        source_fact_type: &str,
+        source_document_id: &str,
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<CostEntry>>;
 }
 
 impl CostEntryRepositoryExt for persistence_core::Repository<'_, CostEntry> {
@@ -256,6 +264,25 @@ impl CostEntryRepositoryExt for persistence_core::Repository<'_, CostEntry> {
         let items = mongo_ops::find_many(&collection, filter.to_doc(), options, executor).await?;
         let total = mongo_ops::count_documents(&self.collection(), filter.to_doc(), executor).await?;
         Ok(PageResult { items, total: total as i64 })
+    }
+
+    async fn list_product_reductions_by_source(
+        &self,
+        source_fact_type: &str,
+        source_document_id: &str,
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<CostEntry>> {
+        self.find_many(
+            doc! {
+                "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
+                "source_fact_type": source_fact_type,
+                "source_document_id": source_document_id,
+                "cost_type": CostType::Product.as_str(),
+                "cost_stage": CostStage::Reduction.as_str(),
+            },
+            executor,
+        )
+        .await
     }
 }
 

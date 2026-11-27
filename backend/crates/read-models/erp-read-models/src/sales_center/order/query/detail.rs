@@ -277,8 +277,9 @@ impl SalesOrderDetailView {
     fn from_facts(order: SalesOrder, facts: DetailFacts, presentation: DetailPresentation) -> Self {
         let close_eligibility = close_eligibility_view(order.closure_facts().assess(
             facts.receivable_summary.has_accounts(),
-            facts.receivable_summary.settled_total,
-            facts.receivable_summary.gross_total,
+            facts.receivable_summary.open_total,
+            facts.receivable_summary.over_settled_total,
+            facts.has_open_sales_returns,
         ));
         Self {
             inquiry_source: None,

@@ -1,6 +1,8 @@
 use std::str::FromStr;
 
-use erp_core::ids::{PayableAccountId, PayableEntryId, PurchaseLineSalesAllocationId, PurchaseOrderId};
+use erp_core::ids::{
+    PayableAccountId, PayableEntryId, PurchaseLineSalesAllocationId, PurchaseOrderId, SalesOrderId,
+};
 use erp_core::money::Amount;
 use erp_finance::entity::payable::AllocationAction as PayableAllocationAction;
 use erp_finance::repository::PayableExt;
@@ -18,6 +20,21 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use crate::{Error, Result};
+
+// 让履约事实确认与销售改单生效竞争同一销售单版本，避免两个事务依据旧履约数量同时提交。
+pub(super) async fn guard_fulfillment_sales_order(
+    db: &Database,
+    sales_order_id: &SalesOrderId,
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    let mut order = db
+        .sales_orders()
+        .find_by_id(sales_order_id.as_ref(), executor)
+        .await?
+        .ok_or_else(|| Error::NotFound("来源销售单不存在".into()))?;
+    db.sales_orders().update(&mut order, executor).await?;
+    Ok(())
+}
 
 /// 校验采购单处于可履约状态（§6.6：生效或部分执行）。
 ///

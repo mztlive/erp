@@ -1,12 +1,10 @@
-//! 销售单结案资格：单聚合状态事实与应收金额兜底边界。
+//! 销售单结案资格与阻断条件。
 //!
 //! 仓储事实（进行中变更单、应收摘要读取）不得进入本模块；中文 View 文案留在 Service。
 
 use erp_core::money::Amount;
 
-use super::entity::{
-    CloseStatus, CollectionProgress, CommercialStatus, FulfillmentProgress, InvoiceProgress, SalesOrder,
-};
+use super::entity::{CloseStatus, CommercialStatus, FulfillmentProgress, InvoiceProgress, SalesOrder};
 use super::types::BusinessType;
 
 /// 销售单结案判定所需的单聚合状态事实。
@@ -20,8 +18,6 @@ pub struct SalesOrderClosureFacts {
     pub close_status: CloseStatus,
     /// 履约进度。
     pub fulfillment_progress: FulfillmentProgress,
-    /// 回款进度。
-    pub collection_progress: CollectionProgress,
     /// 开票进度（只展示，不参与是否可结案）。
     pub invoice_progress: InvoiceProgress,
 }
@@ -63,11 +59,15 @@ pub struct SalesOrderClosureAssessment {
     pub fulfillment_blocker: Option<SalesOrderFulfillmentBlocker>,
     /// 回款未结清。
     pub collection_unsettled: bool,
+    /// 存在待退客户的超收。
+    pub receivable_over_settled: bool,
+    /// 存在未完成、未作废的售后单。
+    pub has_open_sales_returns: bool,
 }
 
 impl SalesOrder {
     /// 抽取结案判定所需的单聚合状态事实。
-    /// 返回业务性质、商业/结案状态与履约/回款/开票进度。
+    /// 返回业务性质、商业状态、结案状态、履约与开票进度。
     /// 业务边界：不含应收摘要、进行中变更单等仓储事实。
     pub fn closure_facts(&self) -> SalesOrderClosureFacts {
         SalesOrderClosureFacts {
@@ -75,48 +75,51 @@ impl SalesOrder {
             commercial_status: self.commercial_status,
             close_status: self.close_status,
             fulfillment_progress: self.fulfillment_progress,
-            collection_progress: self.collection_progress,
             invoice_progress: self.invoice_progress,
         }
     }
 }
 
 impl SalesOrderClosureFacts {
-    /// 结合应收子账摘要评估结案资格。
+    /// 结合应收子账余额和售后状态评估结案资格。
     /// 返回结案资格纯事实；中文阻断文案由 Service 映射。
-    /// 业务边界：无子账不得因 `0 >= 0` 视为结清；合法零额子账允许金额兜底；开票进度永不阻断。
+    /// 存在应收子账时，所有子账开放余额和超收金额均为零才算结清。
     ///
     /// 输入约定：
     /// - `has_receivable_accounts`：是否存在未删除应收子账
-    /// - `settled_total`：子账已核销含税合计；无子账时为精确零
-    /// - `gross_total`：子账含税应收合计；无子账时为精确零
+    /// - `open_total`：逐子账计算的非负开放余额之和
+    /// - `over_settled_total`：逐子账计算的非负超收金额之和
+    /// - `has_open_sales_returns`：是否存在未完成、未作废的售后单
     pub fn assess(
         &self,
         has_receivable_accounts: bool,
-        settled_total: Amount,
-        gross_total: Amount,
+        open_total: Amount,
+        over_settled_total: Amount,
+        has_open_sales_returns: bool,
     ) -> SalesOrderClosureAssessment {
         let invoice_complete = self.invoice_progress == InvoiceProgress::Completed;
         let fulfillment_done = self.fulfillment_progress == FulfillmentProgress::Completed;
-        let collection_settled = self.collection_progress == CollectionProgress::Settled;
-        let amount_fallback_settled = has_receivable_accounts && settled_total >= gross_total;
+        let receivable_settled =
+            has_receivable_accounts && open_total == Amount::zero() && over_settled_total == Amount::zero();
+        let receivable_over_settled = over_settled_total > Amount::zero();
+        let closure_facts_current = receivable_settled && !has_open_sales_returns;
 
-        if let Some(terminal) = self.terminal_kind() {
+        if let Some(terminal) = self.terminal_kind(closure_facts_current) {
             let closed = terminal == SalesOrderClosureTerminal::Closed;
             return SalesOrderClosureAssessment {
                 fulfillment_complete: closed || fulfillment_done,
-                receivable_settled: closed || collection_settled,
+                receivable_settled,
                 invoice_complete,
                 eligible_to_close: closed,
                 terminal: Some(terminal),
                 fulfillment_blocker: None,
-                collection_unsettled: !closed && !collection_settled,
+                collection_unsettled: !receivable_settled,
+                receivable_over_settled,
+                has_open_sales_returns,
             };
         }
 
-        let fulfillment_complete = fulfillment_done;
-        let receivable_settled = collection_settled || amount_fallback_settled;
-        let fulfillment_blocker = if fulfillment_complete {
+        let fulfillment_blocker = if fulfillment_done {
             None
         } else if self.business_type == BusinessType::Voucher {
             Some(SalesOrderFulfillmentBlocker::VoucherExpiry)
@@ -125,20 +128,22 @@ impl SalesOrderClosureFacts {
         };
 
         SalesOrderClosureAssessment {
-            fulfillment_complete,
+            fulfillment_complete: fulfillment_done,
             receivable_settled,
             invoice_complete,
-            eligible_to_close: fulfillment_complete && receivable_settled,
+            eligible_to_close: fulfillment_done && closure_facts_current,
             terminal: None,
             fulfillment_blocker,
             collection_unsettled: !receivable_settled,
+            receivable_over_settled,
+            has_open_sales_returns,
         }
     }
 
     // 返回结案终态分支。
     // 结果：已关闭、已作废或草稿时返回对应终态；其余返回 `None`。
-    fn terminal_kind(&self) -> Option<SalesOrderClosureTerminal> {
-        if self.close_status == CloseStatus::Closed {
+    fn terminal_kind(&self, closure_facts_current: bool) -> Option<SalesOrderClosureTerminal> {
+        if self.close_status == CloseStatus::Closed && closure_facts_current {
             Some(SalesOrderClosureTerminal::Closed)
         } else if self.commercial_status == CommercialStatus::Voided {
             Some(SalesOrderClosureTerminal::Voided)
@@ -193,13 +198,13 @@ mod tests {
     }
 
     #[test]
-    fn closed_is_always_eligible_even_if_progress_lags() {
+    fn closed_and_financially_settled_remains_eligible_even_if_fulfillment_projection_lags() {
         let mut order = order(BusinessType::GoodsService);
         order.commercial_status = CommercialStatus::Effective;
         order.close_status = CloseStatus::Closed;
         order.fulfillment_progress = FulfillmentProgress::NotStarted;
         order.collection_progress = CollectionProgress::NotCollected;
-        let assessment = facts(&order).assess(true, amt("0.00"), amt("100.00"));
+        let assessment = facts(&order).assess(true, amt("0.00"), amt("0.00"), false);
         assert_eq!(assessment.terminal, Some(SalesOrderClosureTerminal::Closed));
         assert!(assessment.eligible_to_close);
         assert!(assessment.fulfillment_complete);
@@ -212,12 +217,12 @@ mod tests {
     fn voided_and_draft_are_not_eligible() {
         let mut voided = order(BusinessType::GoodsService);
         voided.commercial_status = CommercialStatus::Voided;
-        let voided_assessment = facts(&voided).assess(false, amt("0.00"), amt("0.00"));
+        let voided_assessment = facts(&voided).assess(false, amt("0.00"), amt("0.00"), false);
         assert_eq!(voided_assessment.terminal, Some(SalesOrderClosureTerminal::Voided));
         assert!(!voided_assessment.eligible_to_close);
 
         let draft = order(BusinessType::GoodsService);
-        let draft_assessment = facts(&draft).assess(false, amt("0.00"), amt("0.00"));
+        let draft_assessment = facts(&draft).assess(false, amt("0.00"), amt("0.00"), false);
         assert_eq!(draft_assessment.terminal, Some(SalesOrderClosureTerminal::Draft));
         assert!(!draft_assessment.eligible_to_close);
     }
@@ -226,7 +231,7 @@ mod tests {
     fn effective_goods_and_voucher_use_distinct_fulfillment_blockers() {
         let mut goods = order(BusinessType::GoodsService);
         goods.commercial_status = CommercialStatus::Effective;
-        let goods_assessment = facts(&goods).assess(true, amt("0.00"), amt("100.00"));
+        let goods_assessment = facts(&goods).assess(true, amt("100.00"), amt("0.00"), false);
         assert_eq!(
             goods_assessment.fulfillment_blocker,
             Some(SalesOrderFulfillmentBlocker::CustomerAcceptance)
@@ -235,7 +240,7 @@ mod tests {
 
         let mut voucher = order(BusinessType::Voucher);
         voucher.commercial_status = CommercialStatus::Effective;
-        let voucher_assessment = facts(&voucher).assess(true, amt("0.00"), amt("100.00"));
+        let voucher_assessment = facts(&voucher).assess(true, amt("100.00"), amt("0.00"), false);
         assert_eq!(voucher_assessment.fulfillment_blocker, Some(SalesOrderFulfillmentBlocker::VoucherExpiry));
     }
 
@@ -245,41 +250,60 @@ mod tests {
         order.commercial_status = CommercialStatus::Effective;
         order.fulfillment_progress = FulfillmentProgress::Completed;
         order.collection_progress = CollectionProgress::PartiallyCollected;
-        let assessment = facts(&order).assess(false, amt("0.00"), amt("0.00"));
+        let assessment = facts(&order).assess(false, amt("0.00"), amt("0.00"), false);
         assert!(!assessment.receivable_settled);
         assert!(assessment.collection_unsettled);
         assert!(!assessment.eligible_to_close);
     }
 
     #[test]
-    fn legal_zero_accounts_allow_amount_fallback() {
+    fn legal_zero_accounts_allow_closure_despite_stale_collection_progress() {
         let mut order = order(BusinessType::GoodsService);
         order.commercial_status = CommercialStatus::Effective;
         order.fulfillment_progress = FulfillmentProgress::Completed;
         order.collection_progress = CollectionProgress::PartiallyCollected;
-        let assessment = facts(&order).assess(true, amt("0.00"), amt("0.00"));
+        let assessment = facts(&order).assess(true, amt("0.00"), amt("0.00"), false);
         assert!(assessment.receivable_settled);
         assert!(assessment.eligible_to_close);
     }
 
     #[test]
-    fn amount_fallback_settles_when_totals_match() {
+    fn stale_settled_projection_cannot_hide_excess_or_offset_open_balances() {
         let mut order = order(BusinessType::GoodsService);
         order.commercial_status = CommercialStatus::Effective;
         order.fulfillment_progress = FulfillmentProgress::Completed;
-        order.collection_progress = CollectionProgress::PartiallyCollected;
-        let assessment = facts(&order).assess(true, amt("100.00"), amt("100.00"));
-        assert!(assessment.receivable_settled);
-        assert!(assessment.eligible_to_close);
+        order.collection_progress = CollectionProgress::Settled;
+        order.close_status = CloseStatus::Closed;
+
+        for open_total in [amt("0"), amt("10")] {
+            let assessment = facts(&order).assess(true, open_total, amt("10"), false);
+            assert!(assessment.receivable_over_settled);
+            assert!(!assessment.receivable_settled);
+            assert!(!assessment.eligible_to_close);
+            assert!(assessment.terminal.is_none());
+        }
     }
 
     #[test]
-    fn present_accounts_with_settled_below_gross_are_not_settled() {
+    fn open_sales_return_blocks_closure_even_if_order_was_previously_closed() {
+        let mut order = order(BusinessType::GoodsService);
+        order.commercial_status = CommercialStatus::Effective;
+        order.fulfillment_progress = FulfillmentProgress::Completed;
+        order.close_status = CloseStatus::Closed;
+        let assessment = facts(&order).assess(true, Amount::zero(), Amount::zero(), true);
+        assert!(assessment.receivable_settled);
+        assert!(assessment.has_open_sales_returns);
+        assert!(!assessment.eligible_to_close);
+        assert!(assessment.terminal.is_none());
+    }
+
+    #[test]
+    fn present_accounts_with_open_balances_are_not_settled() {
         let mut order = order(BusinessType::GoodsService);
         order.commercial_status = CommercialStatus::Effective;
         order.fulfillment_progress = FulfillmentProgress::Completed;
         order.collection_progress = CollectionProgress::PartiallyCollected;
-        let assessment = facts(&order).assess(true, amt("50.00"), amt("100.00"));
+        let assessment = facts(&order).assess(true, amt("50.00"), amt("0.00"), false);
         assert!(assessment.fulfillment_complete);
         assert!(!assessment.receivable_settled);
         assert!(assessment.collection_unsettled);
@@ -293,7 +317,7 @@ mod tests {
         order.commercial_status = CommercialStatus::Effective;
         order.fulfillment_progress = FulfillmentProgress::PartiallyFulfilled;
         order.collection_progress = CollectionProgress::Settled;
-        let assessment = facts(&order).assess(true, amt("10.00"), amt("10.00"));
+        let assessment = facts(&order).assess(true, amt("0.00"), amt("0.00"), false);
         assert!(assessment.receivable_settled);
         assert!(!assessment.fulfillment_complete);
         assert!(!assessment.eligible_to_close);
@@ -312,7 +336,7 @@ mod tests {
         order.fulfillment_progress = FulfillmentProgress::Completed;
         order.collection_progress = CollectionProgress::Settled;
         order.invoice_progress = InvoiceProgress::NotInvoiced;
-        let assessment = facts(&order).assess(true, amt("100.00"), amt("100.00"));
+        let assessment = facts(&order).assess(true, amt("0.00"), amt("0.00"), false);
         assert!(assessment.eligible_to_close);
         assert!(!assessment.invoice_complete);
     }

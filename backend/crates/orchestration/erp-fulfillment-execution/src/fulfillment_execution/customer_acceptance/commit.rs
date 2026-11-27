@@ -17,13 +17,13 @@ use mongodb::Database;
 use persistence_core::{Executor, Transactional};
 use validator::Validate;
 
-use super::CustomerAcceptanceProcess;
 use super::completion::{CompletionKind, complete_acceptance};
 use super::evidence::ensure_evidence;
 use super::number::CreationNumber;
 use super::registration::register_created_customer_acceptance_document;
 use super::replay::{ReplayReader, committed, recover};
 use super::task::prepare_customer_acceptance_task_command;
+use super::{CustomerAcceptanceProcess, ReshipReturnCompletion};
 use crate::workflow::FulfillmentWorkflow;
 use crate::{Error, Result};
 impl CustomerAcceptanceProcess {
@@ -139,6 +139,7 @@ struct PreparedAcceptanceCommit {
     db: Database,
     authorization: Arc<AuthorizationService>,
     workflow: Arc<dyn FulfillmentWorkflow>,
+    reship_returns: Arc<dyn ReshipReturnCompletion>,
     req: CommitCustomerAcceptanceRequest,
     actor: AuditActor,
     receipt: CommandReceipt,
@@ -164,6 +165,7 @@ impl PreparedAcceptanceCommit {
             db: process.db.clone(),
             authorization: process.authorization.clone(),
             workflow: process.workflow.clone(),
+            reship_returns: process.reship_returns.clone(),
             req,
             actor: actor.clone(),
             receipt,
@@ -222,6 +224,7 @@ impl PreparedAcceptanceCommit {
             generated_acceptance_no,
         )?;
         self.write(&mut acceptance, is_new, executor).await?;
+        self.reship_returns.sync_after_acceptance(&acceptance.sales_order_id, &self.actor, executor).await?;
 
         complete_acceptance(
             &self.db,

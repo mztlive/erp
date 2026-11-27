@@ -22,6 +22,7 @@ use erp_workflow::repository::prelude::*;
 use mongodb::Database;
 use persistence_core::Executor;
 
+use super::fulfillment_guard::ensure_fulfillment_floor;
 use super::procurement::EffectiveChangeIdentity;
 use crate::services::SalesServices;
 use crate::{Error, Result};
@@ -66,6 +67,16 @@ struct DatabasePosting<'a> {
 #[async_trait]
 impl SalesChangePostingPort for DatabasePosting<'_> {
     async fn revision(&mut self, executor: &mut dyn Executor) -> Result<()> {
+        if let Some(quantities) = self.write.goods_quantities() {
+            ensure_fulfillment_floor(
+                self.db,
+                &SalesOrderId::new(self.write.sales_order_id()),
+                self.write.base_revision_id(),
+                quantities.iter().map(|(line, quantity)| (line, *quantity)),
+                executor,
+            )
+            .await?;
+        }
         Ok(self.write.persist_revision(self.db, executor).await?)
     }
     async fn receivable_and_tasks(&mut self, executor: &mut dyn Executor) -> Result<()> {

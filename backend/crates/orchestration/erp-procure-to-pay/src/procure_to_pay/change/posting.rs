@@ -17,8 +17,8 @@ use persistence_core::Executor;
 use super::super::allocation_maintenance::prepare_current_sales_allocations;
 use super::super::payment_subject::revalidate_payment_subject;
 use super::super::procurement_task_sync::sync_procurement_tasks_for_sales_order;
+use super::super::return_finance::sync_return_finance;
 use super::super::source_recheck::ensure_source_unaffected;
-use super::super::sync_payment_arrangement;
 use crate::procure_to_pay::PurchaseOrderPorts;
 
 /// 采购变更审批期间来源销售再次变更且影响本采购时的提示。
@@ -29,7 +29,6 @@ use erp_supplier_orders::supplier_api_orders::{create_api_delivery_drafts, enque
 
 use super::effect::EffectiveChangePosting;
 use super::guard::check_effective_lines;
-use super::return_completion::complete_settled_returns;
 use crate::procure_to_pay::inquiry_expense::PurchaseExpenseTarget;
 use crate::{Error, Result};
 
@@ -177,8 +176,13 @@ impl EffectSteps for MongoEffect<'_> {
             Submission => purchase.persist_approved_submission(self.db, executor).await?,
             Change => purchase.persist_change(self.db, executor).await?,
             Audit => {
-                sync_payment_arrangement(self.db, &purchase.order.base.id, false, executor).await?;
-                complete_settled_returns(self.db, purchase, self.actor_id, executor).await?;
+                sync_return_finance(
+                    self.db,
+                    self.ports.finance_responsibility.as_ref(),
+                    &purchase.order.base.id,
+                    executor,
+                )
+                .await?;
                 persist_log(self.db, &self.audit, executor).await?;
             },
         }

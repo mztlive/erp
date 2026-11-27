@@ -1,6 +1,6 @@
 //! `receipt_allocation` 回款核销分配（数据模型 §6.8）。
 
-use std::str::FromStr;
+use std::collections::{HashMap, HashSet};
 
 use entity_core::BaseModel;
 use entity_macros::Entity;
@@ -254,10 +254,8 @@ impl ReceiptAllocation {
     pub fn plan_reverse_scoped(
         allocations: &[Self],
         amount: Amount,
-        allowed_entry_ids: Option<&std::collections::HashSet<String>>,
+        allowed_entry_ids: Option<&HashSet<String>>,
     ) -> Result<(Vec<ReceiptReversePlanRow>, Vec<ReceiptReverseChunk>)> {
-        use std::collections::HashMap;
-
         if amount.to_decimal().is_zero() {
             return Ok((Vec::new(), Vec::new()));
         }
@@ -265,38 +263,11 @@ impl ReceiptAllocation {
             return Err(Error::from("反向金额必须为正数"));
         }
 
-        let mut reverse_sums: HashMap<String, Amount> = HashMap::new();
-        let zero = Amount::from_str("0.00").expect("固定零金额必须可解析");
-        for allocation in allocations {
-            if allocation.allocation_action == AllocationAction::Reverse
-                && let Some(original) = &allocation.reverses_allocation_id
-            {
-                let entry = reverse_sums.entry(original.to_string()).or_insert(zero);
-                *entry = entry.checked_add(allocation.allocated_amount);
-            }
-        }
-
-        let mut applies: Vec<&ReceiptAllocation> = allocations
-            .iter()
-            .filter(|a| {
-                a.allocation_action == AllocationAction::Apply
-                    && allowed_entry_ids
-                        .is_none_or(|allowed| allowed.contains(a.receivable_entry_id.as_ref()))
-            })
-            .collect();
-        applies
-            .sort_by(|a, b| a.allocation_seq.cmp(&b.allocation_seq).then_with(|| a.base.id.cmp(&b.base.id)));
-
         let mut remaining = amount;
         let mut rows = Vec::new();
         let mut chunks = Vec::new();
-        for allocation in applies {
-            let reversed = reverse_sums.get(&allocation.base.id).copied().unwrap_or(zero);
-            if reversed >= allocation.allocated_amount {
-                continue;
-            }
-            let effective = allocation.allocated_amount.checked_sub(reversed);
-            let chunk = if effective >= remaining { remaining } else { effective };
+        for (allocation, effective) in reversible_allocations(allocations, allowed_entry_ids) {
+            let chunk = effective.min(remaining);
             rows.push(ReceiptReversePlanRow {
                 original_id: allocation.base.id.clone().into(),
                 amount: chunk,
@@ -321,6 +292,48 @@ impl ReceiptAllocation {
         }
         Ok((rows, chunks))
     }
+
+    pub(crate) fn reversible_total(allocations: &[Self], allowed_entry_ids: &HashSet<String>) -> Amount {
+        reversible_allocations(allocations, Some(allowed_entry_ids))
+            .into_iter()
+            .fold(Amount::zero(), |total, (_, amount)| total.checked_add(amount))
+    }
+}
+
+fn reversible_allocations<'a>(
+    allocations: &'a [ReceiptAllocation],
+    allowed_entry_ids: Option<&HashSet<String>>,
+) -> Vec<(&'a ReceiptAllocation, Amount)> {
+    let mut reverse_sums: HashMap<&str, Amount> = HashMap::new();
+    for allocation in allocations {
+        if allocation.allocation_action == AllocationAction::Reverse
+            && let Some(original) = &allocation.reverses_allocation_id
+        {
+            let total = reverse_sums.entry(original.as_ref()).or_insert_with(Amount::zero);
+            *total = total.checked_add(allocation.allocated_amount);
+        }
+    }
+
+    let mut applies = allocations
+        .iter()
+        .filter(|allocation| {
+            allocation.allocation_action == AllocationAction::Apply
+                && allowed_entry_ids
+                    .is_none_or(|allowed| allowed.contains(allocation.receivable_entry_id.as_ref()))
+        })
+        .filter_map(|allocation| {
+            let reversed =
+                reverse_sums.get(allocation.base.id.as_str()).copied().unwrap_or_else(Amount::zero);
+            if allocation.allocated_amount <= reversed {
+                return None;
+            }
+            Some((allocation, allocation.allocated_amount.checked_sub(reversed)))
+        })
+        .collect::<Vec<_>>();
+    applies.sort_by(|(a, _), (b, _)| {
+        a.allocation_seq.cmp(&b.allocation_seq).then_with(|| a.base.id.cmp(&b.base.id))
+    });
+    applies
 }
 
 #[cfg(test)]

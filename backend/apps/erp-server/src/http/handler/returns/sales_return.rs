@@ -7,9 +7,10 @@ use erp_procurement::PurchaseDataScope;
 use erp_read_models::returns_center::ReturnsReadService;
 use erp_read_models::returns_center::dto::SalesReturnCaseApprovalView;
 use erp_returns::dto::{
-    CancelSalesReturnCaseApprovalRequest, CompleteSalesReturnCaseRequest, CreateSalesReturnCaseRequest,
-    ReshipSalesReturnCaseRequest, SalesReturnCaseListParams, SalesReturnCaseView,
-    SubmitSalesReturnCaseRequest, VoidSalesReturnCaseRequest, WarehouseInspectSalesReturnRequest,
+    CancelSalesReturnCaseApprovalRequest, CompleteSalesReturnCaseRequest, ConfirmSalesReturnCreditRequest,
+    CreateSalesReturnCaseRequest, KeepSalesReturnInWarehouseRequest, ReshipSalesReturnCaseRequest,
+    SalesReturnCaseListParams, SalesReturnCaseView, SubmitSalesReturnCaseRequest, VoidSalesReturnCaseRequest,
+    WarehouseInspectSalesReturnRequest,
 };
 use erp_reverse_flow::reverse_flow::ReturnsProcess;
 
@@ -134,6 +135,40 @@ pub async fn sales_return_case_warehouse_inspect(
         local_reverse_flow_ports(state.application().db(), state.application().authorization()),
     )
     .warehouse_inspect_sales_return_case(&id, req, &actor)
+    .await?;
+
+    Ok(ApiResponse::ok_with_data(view))
+}
+
+/// 确认退回公司仓的商品留仓自售。
+pub async fn sales_return_case_keep_in_warehouse(
+    State(state): State<HttpState>,
+    Extension(actor): Extension<AuditActor>,
+    Path(id): Path<String>,
+    Json(req): Json<KeepSalesReturnInWarehouseRequest>,
+) -> Result<SalesReturnCaseView> {
+    let view = ReturnsProcess::new(
+        state.application().db(),
+        local_reverse_flow_ports(state.application().db(), state.application().authorization()),
+    )
+    .keep_sales_return_in_warehouse(&id, req, &actor)
+    .await?;
+
+    Ok(ApiResponse::ok_with_data(view))
+}
+
+/// 确认少收差异并过账销售退货红字应收。
+pub async fn sales_return_case_confirm_credit(
+    State(state): State<HttpState>,
+    Extension(actor): Extension<AuditActor>,
+    Path(id): Path<String>,
+    Json(req): Json<ConfirmSalesReturnCreditRequest>,
+) -> Result<SalesReturnCaseView> {
+    let view = ReturnsProcess::new(
+        state.application().db(),
+        local_reverse_flow_ports(state.application().db(), state.application().authorization()),
+    )
+    .confirm_sales_return_credit(&id, req, &actor)
     .await?;
 
     Ok(ApiResponse::ok_with_data(view))

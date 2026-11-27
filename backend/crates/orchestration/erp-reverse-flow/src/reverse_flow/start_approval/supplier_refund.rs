@@ -121,7 +121,7 @@ pub async fn persist_supplier_refund_start(
     let SupplierRefundStartPersistInput {
         command_receipt,
         resubmission_reason,
-        refund,
+        mut refund,
         actor,
         id,
         snapshot_payload,
@@ -134,10 +134,9 @@ pub async fn persist_supplier_refund_start(
         return Err(Error::ConflictError("原提交记录缺少当时的单据版本，请刷新后先核对审批状态".into()));
     };
 
-    super::super::return_settlement::validate_settlement(db, &refund, executor).await?;
+    super::super::return_settlement::reserve_settlement(db, &mut refund, executor).await?;
     let audit = actor.resource_log("supplier_refund.submit", "supplier_refund", id.clone())?;
     persist_start_guard(db, DocumentType::SupplierRefund, &writes, now, executor).await?;
-    let mut refund = refund;
     ReturnsService::persist_supplier_refund(db, &mut refund, executor).await?;
 
     persist_supplier_refund_runtime(

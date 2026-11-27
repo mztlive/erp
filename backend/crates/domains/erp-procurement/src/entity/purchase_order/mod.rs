@@ -107,7 +107,8 @@ pub use purchase_submission::{
     SubmissionStatus,
 };
 pub use revision_rollup::{
-    purchase_line_stable_key, receipt_progress_after_change, rekey_to_current_lines, rollup_by_stable_key,
+    purchase_line_stable_key, receipt_progress_after_change, receipt_progress_after_returns,
+    rekey_to_current_lines, rollup_by_stable_key,
 };
 pub use snapshot::{PaymentTermSnapshot, SupplierSnapshot};
 pub use source_impact::{

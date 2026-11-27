@@ -3,7 +3,9 @@ use std::collections::HashSet;
 
 use async_trait::async_trait;
 use erp_core::common::time::Instant;
-use erp_core::ids::{CustomerReceiptId, ReceiptAllocationId, ReceivableEntryId};
+use erp_core::ids::{
+    CustomerReceiptId, ReceiptAllocationId, ReceivableAccountId, ReceivableEntryId, SalesOrderId,
+};
 use erp_core::money::Amount;
 use id_generator::next_id;
 use mongodb::Database;
@@ -137,8 +139,22 @@ pub async fn load_posted_refund_receipt(
     }
     Ok(receipt)
 }
+
+/// 读取指定回款在目标应收子账上的有效核销余额，用于核定退货退款。
+pub async fn remaining_refund_amount_for_account(
+    db: &Database,
+    receipt: &CustomerReceipt,
+    account_id: &ReceivableAccountId,
+    executor: &mut dyn Executor,
+) -> Result<Amount> {
+    let mut store = MongoRefundStore(db);
+    let allocations = store.allocations(receipt, executor).await?;
+    let facts = refund_offset_facts(&mut store, &allocations, executor).await?;
+    let allowed_entries = scoped_refund_entries(&facts, account_id.as_ref());
+    Ok(ReceiptAllocation::reversible_total(&allocations, &allowed_entries))
+}
 /// 写入反向核销分配、冲减进度与减少分录。
-/// 结果：反向分配、冲减进度与减少分录写入完成时无返回值。
+/// 返回实际回冲的销售单 ID，按 ID 升序去重。
 /// 失败条件：分录或账户缺失、跨主体、超额冲减、实体构造失败或仓储失败时返回对应错误。
 ///
 /// 输入约定：
@@ -152,7 +168,7 @@ pub async fn persist_refund_offsets_and_reversals(
     receipt: &crate::entity::receivable::CustomerReceipt,
     actor_id: &str,
     session: &mut dyn Executor,
-) -> Result<()> {
+) -> Result<Vec<SalesOrderId>> {
     post_with_store(&mut MongoRefundStore(db), refund, receipt, actor_id, session).await
 }
 // 过账客户退款时依次编排目标订单分配筛选、已收进度回冲与反向核销分配；生产仓储与测试替身共用该次序。
@@ -162,19 +178,12 @@ async fn post_with_store(
     receipt: &CustomerReceipt,
     actor_id: &str,
     session: &mut dyn Executor,
-) -> Result<()> {
+) -> Result<Vec<SalesOrderId>> {
     let allocations = store.allocations(receipt, session).await?;
     let (reverse_rows, chunks, preloaded_facts) =
         if let Some(target_account_id) = refund.target_account_id.as_deref() {
-            let entry_ids: Vec<ReceivableEntryId> =
-                allocations.iter().map(|line| line.receivable_entry_id.clone()).collect();
-            let facts = store.offset_facts(&entry_ids, session).await?;
-            let allowed_entries: HashSet<String> = facts
-                .entries
-                .values()
-                .filter(|entry| entry.receivable_account_id.as_ref() == target_account_id)
-                .map(|entry| entry.base.id.clone())
-                .collect();
+            let facts = refund_offset_facts(store, &allocations, session).await?;
+            let allowed_entries = scoped_refund_entries(&facts, target_account_id);
             let (rows, chunks) =
                 ReceiptAllocation::plan_reverse_scoped(&allocations, refund.amount, Some(&allowed_entries))?;
             (rows, chunks, Some(facts))
@@ -184,7 +193,8 @@ async fn post_with_store(
         };
     let seqs = ReceiptAllocation::next_allocation_seq_range(&allocations, reverse_rows.len())?;
 
-    revert_settlements(store, receipt, actor_id, &chunks, preloaded_facts, session).await?;
+    let sales_order_ids =
+        revert_settlements(store, receipt, actor_id, &chunks, preloaded_facts, session).await?;
 
     for (reverse, seq) in reverse_rows.into_iter().zip(seqs) {
         let allocation = ReceiptAllocation::new(
@@ -201,7 +211,28 @@ async fn post_with_store(
         )?;
         store.reverse_allocation(&allocation, session).await?;
     }
-    Ok(())
+    Ok(sales_order_ids)
+}
+
+async fn refund_offset_facts(
+    store: &mut impl RefundStore,
+    allocations: &[ReceiptAllocation],
+    executor: &mut dyn Executor,
+) -> Result<OffsetFacts<ReceivableEntry, ReceivableAccount>> {
+    let entry_ids = allocations.iter().map(|line| line.receivable_entry_id.clone()).collect::<Vec<_>>();
+    store.offset_facts(&entry_ids, executor).await
+}
+
+fn scoped_refund_entries(
+    facts: &OffsetFacts<ReceivableEntry, ReceivableAccount>,
+    target_account_id: &str,
+) -> HashSet<String> {
+    facts
+        .entries
+        .values()
+        .filter(|entry| entry.receivable_account_id.as_ref() == target_account_id)
+        .map(|entry| entry.base.id.clone())
+        .collect()
 }
 // 按冲减块校验往来主体并回冲已核销进度，应收总额由独立的退货红字或销售变更分录维护。
 // 分录缺失、跨主体或超额冲减时返回错误。
@@ -212,7 +243,7 @@ async fn revert_settlements(
     chunks: &[crate::entity::receivable::ReceiptReverseChunk],
     preloaded_facts: Option<OffsetFacts<ReceivableEntry, ReceivableAccount>>,
     session: &mut dyn Executor,
-) -> Result<()> {
+) -> Result<Vec<SalesOrderId>> {
     let facts = match preloaded_facts {
         Some(facts) => facts,
         None => {
@@ -221,6 +252,7 @@ async fn revert_settlements(
             store.offset_facts(&entry_ids, session).await?
         },
     };
+    let mut sales_order_ids = Vec::new();
     for chunk in chunks {
         let entry = facts
             .entries
@@ -235,8 +267,11 @@ async fn revert_settlements(
         }
 
         revert_customer_refund_settlement(store, entry, chunk, actor_id, session).await?;
+        sales_order_ids.push(account.sales_order_id.clone());
     }
-    Ok(())
+    sales_order_ids.sort_unstable_by(|left, right| left.as_ref().cmp(right.as_ref()));
+    sales_order_ids.dedup();
+    Ok(sales_order_ids)
 }
 // 原子回冲应收子账已核销进度。
 // 超额冲减或仓储失败时返回错误。

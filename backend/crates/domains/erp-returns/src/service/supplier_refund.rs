@@ -67,7 +67,7 @@ pub fn new_supplier_refund_commit(
         SupplierRefundId::new(next_id()),
         SupplierRefundData {
             refund_no: return_command_no(SUPPLIER_REFUND_COMMAND_PREFIX, actor_id, &req.idempotency_key),
-            purchase_return_order_id: None,
+            purchase_return_order_id: req.purchase_return_order_id.clone(),
             supplier_id: source.supplier_id,
             original_payment_id: Some(source.payment_id),
             original_payable_entry_id: None,

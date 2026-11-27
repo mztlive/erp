@@ -125,6 +125,24 @@ pub struct SalesReturnCaseView {
     /// 拟红字冲减/退款含税总额（可选）。
     #[serde(default)]
     pub credit_amount: Option<Amount>,
+    /// 实际入账的红字冲减金额。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub credit_posted_amount: Option<Amount>,
+    /// 红字冲减入账时间。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub credit_posted_at: Option<Instant>,
+    /// 少收确认时填写的过账金额调整说明。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub credit_posted_adjustment_reason: Option<String>,
+    /// 采购确认留仓自售时间。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keep_in_warehouse_confirmed_at: Option<Instant>,
+    /// 留仓自售确认人。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keep_in_warehouse_confirmed_by: Option<String>,
+    /// 留仓自售说明。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keep_in_warehouse_note: Option<String>,
     /// 金额调整说明（可选）。
     #[serde(default)]
     pub amount_adjustment_reason: Option<String>,

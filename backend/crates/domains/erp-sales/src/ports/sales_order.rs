@@ -21,7 +21,7 @@ pub struct ReceivableBalanceFact {
     pub invoiced_total: Amount,
 }
 
-/// Supply balances within the caller's transaction after sales existence has been checked.
+/// Supply settlement and open after-sales facts within the caller's transaction.
 #[async_trait]
 pub trait SalesMoneyProgressPort: Send + Sync {
     /// 读取该销售单全部未删除应收账户，零余额账户不得被汇总掉。
@@ -35,6 +35,13 @@ pub trait SalesMoneyProgressPort: Send + Sync {
         sales_order_id: &SalesOrderId,
         executor: &mut dyn Executor,
     ) -> crate::Result<Vec<ReceivableBalanceFact>>;
+
+    /// 判断该销售单是否仍有未完成、未作废的售后单。
+    async fn has_open_sales_returns(
+        &self,
+        sales_order_id: &SalesOrderId,
+        executor: &mut dyn Executor,
+    ) -> crate::Result<bool>;
 }
 
 /// Exact SKU and revision identities accepted by the current catalog.

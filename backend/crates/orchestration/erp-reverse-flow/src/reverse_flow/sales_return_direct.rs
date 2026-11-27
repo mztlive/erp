@@ -2,7 +2,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::str::FromStr;
 
-use application_core::AuditActor;
+use application_core::{AuditActor, CommandReceipt};
 use erp_audit::AuditActorLogs;
 use erp_audit::execution::persist_log;
 use erp_core::common::time::Instant;
@@ -11,7 +11,7 @@ use erp_core::money::Quantity;
 use erp_fulfillment::entity::fulfillment::{DeliveryType, FulfillmentFactType};
 use erp_fulfillment::repository::FulfillmentExt;
 use erp_identity::AccessTarget;
-use erp_permissions::internal;
+use erp_permissions::{internal, returns};
 use erp_procurement::entity::purchase_order::PurchaseOrder;
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_procurement::repository::prelude::*;
@@ -26,6 +26,7 @@ use erp_returns::repository::ReturnsExt;
 use erp_returns::repository::direct_return::{confirmed_direct_returns, direct_return_command};
 use erp_returns::repository::prelude::*;
 use erp_returns::service::approval::start_purchase_return_order_approval;
+use erp_returns::service::command_receipt::ReturnsCommandReceiptService;
 use erp_sales::repository::SalesOrderExt;
 use erp_workflow::entity::work_item::{
     AssignmentSource, WorkItem, WorkItemCloseData, WorkItemData, WorkItemPriority, WorkItemStatus,
@@ -167,16 +168,41 @@ async fn confirm(
         .find(|link| link.object_type() == "sales_return_case")
         .map(|link| SalesReturnCaseId::new(link.object_id()))
         .ok_or_else(|| Error::Internal("直退任务缺少来源售后单".into()))?;
-    let number = format!("PR-{}", input.idempotency_key);
+    rbac.identity
+        .require(
+            actor,
+            &returns::PURCHASE_RETURN_PURCHASE_RETURN_ORDER_SUBMIT,
+            AccessTarget::Operation,
+            executor,
+        )
+        .await?;
+    let submit_key = normalize_idempotency_key(&input.idempotency_key)?.as_str().to_owned();
+    let receipt_reference = input.receipt_reference.trim();
+    let adjustment_reason =
+        input.amount_adjustment_reason.as_deref().map(str::trim).filter(|reason| !reason.is_empty());
+    let command = CommandReceipt::from_payload(
+        "pro-direct-confirm-",
+        actor.id(),
+        "purchase_return_order.confirm_direct",
+        "purchase_return_order",
+        &submit_key,
+        &(task_id, &input.expected_task_version, receipt_reference, input.debit_amount, adjustment_reason),
+    )?;
+    let receipts = ReturnsCommandReceiptService::new(db.clone());
+    if let Some(id) = receipts.committed_resource_id(&command, executor).await? {
+        return Ok(id);
+    }
+    let number = format!("PR-{submit_key}");
     if let Some(existing) = direct_return_command(db, &number, executor).await? {
         let same = existing.sales_return_case_id.as_ref() == Some(&case_id)
             && existing.purchase_order_id.as_ref() == purchase_id
             && existing.stable.created_by == actor.id()
             && task.completed_by.as_deref() == Some(actor.id())
-            && existing
-                .direct_return
-                .as_ref()
-                .is_some_and(|evidence| evidence.request.receipt_reference == input.receipt_reference.trim());
+            && existing.direct_return.as_ref().is_some_and(|evidence| {
+                evidence.request.receipt_reference == receipt_reference
+                    && input.debit_amount.is_none_or(|amount| Some(amount) == existing.debit_amount)
+                    && adjustment_reason == existing.amount_adjustment_reason.as_deref()
+            });
         return if same {
             Ok(existing.base.id)
         } else {
@@ -238,9 +264,9 @@ async fn confirm(
     let (returned_lines, return_items) = receipt_lines(db, &purchase, &lines, executor).await?;
     let request = DirectReturnRequest {
         expected_version: purchase.base.version,
-        idempotency_key: input.idempotency_key.clone(),
+        idempotency_key: submit_key.clone(),
         reason: "按售后处理单确认供应商收货".into(),
-        receipt_reference: input.receipt_reference.trim().to_owned(),
+        receipt_reference: receipt_reference.to_owned(),
         lines: return_items,
     };
     request.validate()?;
@@ -260,15 +286,11 @@ async fn confirm(
         },
         actor.id(),
     )?;
-    if input.debit_amount.is_some() || input.amount_adjustment_reason.is_some() {
-        order.set_debit_plan(
-            input.debit_amount,
-            input.amount_adjustment_reason.clone(),
-            Some(input.receipt_reference.trim().to_owned()),
-        )?;
-    } else {
-        order.set_debit_plan(None, None, Some(input.receipt_reference.trim().to_owned()))?;
-    }
+    order.set_debit_plan(
+        input.debit_amount,
+        adjustment_reason.map(str::to_owned),
+        Some(receipt_reference.to_owned()),
+    )?;
     let now = Instant::now();
     let mut created_lines = Vec::with_capacity(request.lines.len());
     for line in &request.lines {
@@ -304,7 +326,6 @@ async fn confirm(
     .await?;
     db.purchase_return_orders().create(&order, executor).await?;
 
-    let submit_key = normalize_idempotency_key(&input.idempotency_key)?.as_str().to_string();
     start_purchase_return_order_approval(&mut order)?;
     let order_id = order.base.id.clone();
     dispatch_purchase_return_order_start(
@@ -325,12 +346,12 @@ async fn confirm(
     task.complete_by_domain_command(actor.id(), now)?;
     db.work_items().update(&mut task, executor).await?;
 
-    let audit = actor.clone().resource_log(
-        "purchase_return_order.confirm_direct",
-        "purchase_return_order",
-        order_id.clone(),
-    )?;
+    let audit = actor
+        .clone()
+        .resource_log("purchase_return_order.confirm_direct", "purchase_return_order", order_id.clone())?
+        .with_command_id(Some(command.id().to_owned()))?;
     persist_log(db, &audit, executor).await?;
+    receipts.save_resource(&command, order_id.clone(), audit.base.id.clone(), executor).await?;
     Ok(order_id)
 }
 

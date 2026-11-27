@@ -2,6 +2,7 @@
 
 use entity_core::NOT_DELETED_TIMESTAMP_BSON;
 use erp_core::common::stable::StableBase;
+use erp_core::common::time::Instant;
 use erp_core::ids::{PurchaseOrderId, PurchaseReturnOrderId};
 use erp_core::money::Amount;
 use mongodb::bson::{Document, doc};
@@ -45,6 +46,12 @@ pub struct PurchaseReturnOrderRow {
     /// 拟红字应付冲减含税总额。
     #[serde(default)]
     pub debit_amount: Option<Amount>,
+    /// 实际入账的红字金额。
+    #[serde(default)]
+    pub debit_posted_amount: Option<Amount>,
+    /// 红字入账时间。
+    #[serde(default)]
+    pub debit_posted_at: Option<Instant>,
     /// 金额调整说明。
     #[serde(default)]
     pub amount_adjustment_reason: Option<String>,
@@ -146,6 +153,20 @@ pub trait PurchaseReturnOrderRepositoryExt {
         case_id: &erp_core::ids::SalesReturnCaseId,
         executor: &mut dyn Executor,
     ) -> Result<Vec<PurchaseReturnOrder>>;
+
+    /// 批量读取指定售后单关联的全部未删除采购退货单。
+    async fn find_by_sales_return_cases(
+        &self,
+        case_ids: &[erp_core::ids::SalesReturnCaseId],
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<PurchaseReturnOrder>>;
+
+    /// 查询来源采购单的全部未删除采购退货单。
+    async fn find_by_purchase_order(
+        &self,
+        purchase_order_id: &PurchaseOrderId,
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<PurchaseReturnOrder>>;
 }
 
 impl PurchaseReturnOrderRepositoryExt for Repository<'_, PurchaseReturnOrder> {
@@ -191,6 +212,40 @@ impl PurchaseReturnOrderRepositoryExt for Repository<'_, PurchaseReturnOrder> {
             doc! {
                 "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
                 "sales_return_case_id": case_id.to_string(),
+            },
+            executor,
+        )
+        .await
+    }
+
+    async fn find_by_sales_return_cases(
+        &self,
+        case_ids: &[erp_core::ids::SalesReturnCaseId],
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<PurchaseReturnOrder>> {
+        if case_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let ids: Vec<&str> = case_ids.iter().map(AsRef::as_ref).collect();
+        self.find_many(
+            doc! {
+                "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
+                "sales_return_case_id": { "$in": ids },
+            },
+            executor,
+        )
+        .await
+    }
+
+    async fn find_by_purchase_order(
+        &self,
+        purchase_order_id: &PurchaseOrderId,
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<PurchaseReturnOrder>> {
+        self.find_many(
+            doc! {
+                "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
+                "purchase_order_id": purchase_order_id.as_ref(),
             },
             executor,
         )
@@ -252,6 +307,8 @@ fn purchase_return_order_projection() -> Document {
         "completion_note": 1,
         "approval_subject_version": 1,
         "debit_amount": 1,
+        "debit_posted_amount": 1,
+        "debit_posted_at": 1,
         "amount_adjustment_reason": 1,
         "supplier_confirmation": 1,
         "version": 1,

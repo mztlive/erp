@@ -3,6 +3,7 @@ mod acceptance_eligibility;
 pub mod access;
 pub mod dto;
 pub mod repository;
+pub mod sales_change_floor;
 use dto::CommitCustomerAcceptanceView;
 use erp_core::ids::SalesOrderId;
 use erp_fulfillment::service::FulfillmentService;

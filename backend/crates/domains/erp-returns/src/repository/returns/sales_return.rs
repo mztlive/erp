@@ -2,6 +2,7 @@
 
 use entity_core::NOT_DELETED_TIMESTAMP_BSON;
 use erp_core::common::stable::StableBase;
+use erp_core::common::time::Instant;
 use erp_core::ids::{CustomerAccountId, SalesOrderId, SalesReturnCaseId};
 use erp_core::money::Amount;
 use mongodb::bson::{Document, doc};
@@ -58,6 +59,24 @@ pub struct SalesReturnCaseRow {
     /// 拟红字冲减/退款含税总额。
     #[serde(default)]
     pub credit_amount: Option<Amount>,
+    /// 实际入账的红字金额。
+    #[serde(default)]
+    pub credit_posted_amount: Option<Amount>,
+    /// 红字入账时间。
+    #[serde(default)]
+    pub credit_posted_at: Option<Instant>,
+    /// 少收确认时填写的过账调整说明。
+    #[serde(default)]
+    pub credit_posted_adjustment_reason: Option<String>,
+    /// 留仓自售确认时间。
+    #[serde(default)]
+    pub keep_in_warehouse_confirmed_at: Option<Instant>,
+    /// 留仓自售确认人。
+    #[serde(default)]
+    pub keep_in_warehouse_confirmed_by: Option<String>,
+    /// 留仓自售说明。
+    #[serde(default)]
+    pub keep_in_warehouse_note: Option<String>,
     /// 金额调整说明。
     #[serde(default)]
     pub amount_adjustment_reason: Option<String>,
@@ -167,6 +186,13 @@ pub trait SalesReturnCaseRepositoryExt {
         executor: &mut dyn Executor,
     ) -> Result<Vec<SalesReturnCase>>;
 
+    /// 判断销售单是否仍有关联的未完成、未作废售后单。
+    async fn has_open_by_sales_order(
+        &self,
+        sales_order_id: &SalesOrderId,
+        executor: &mut dyn Executor,
+    ) -> Result<bool>;
+
     /// 按退货处理单业务单号精确查询未删除的销售售后/履约异常处理单。
     async fn find_by_return_no(
         &self,
@@ -211,6 +237,27 @@ impl SalesReturnCaseRepositoryExt for Repository<'_, SalesReturnCase> {
                 "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
                 "sales_order_id": sales_order_id.to_string(),
                 "status": { "$ne": SalesReturnCaseStatus::Voided.as_str() },
+            },
+            executor,
+        )
+        .await
+    }
+
+    async fn has_open_by_sales_order(
+        &self,
+        sales_order_id: &SalesOrderId,
+        executor: &mut dyn Executor,
+    ) -> Result<bool> {
+        self.exists(
+            doc! {
+                "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
+                "sales_order_id": sales_order_id.as_ref(),
+                "status": {
+                    "$nin": [
+                        SalesReturnCaseStatus::Completed.as_str(),
+                        SalesReturnCaseStatus::Voided.as_str(),
+                    ],
+                },
             },
             executor,
         )
@@ -311,6 +358,12 @@ fn sales_return_case_projection() -> Document {
         "completion_note": 1,
         "approval_subject_version": 1,
         "credit_amount": 1,
+        "credit_posted_amount": 1,
+        "credit_posted_at": 1,
+        "credit_posted_adjustment_reason": 1,
+        "keep_in_warehouse_confirmed_at": 1,
+        "keep_in_warehouse_confirmed_by": 1,
+        "keep_in_warehouse_note": 1,
         "amount_adjustment_reason": 1,
         "version": 1,
         "created_at": 1,

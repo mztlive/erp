@@ -78,6 +78,10 @@ fn purchase_return_order_indexes() -> Vec<IndexModel> {
         unique_index("uk_purchase_return_orders_id", doc! { "id": 1 }),
         unique_index("uk_purchase_return_orders_no", doc! { "purchase_return_no": 1 }),
         named_index("idx_purchase_return_orders_po_status", doc! { "purchase_order_id": 1, "status": 1 }),
+        named_index(
+            "idx_purchase_return_orders_sales_return",
+            doc! { "sales_return_case_id": 1, "deleted_at": 1 },
+        ),
     ]
 }
 
@@ -241,7 +245,7 @@ mod tests {
             super::receipt_reversal_indexes(),
             super::payment_reversal_indexes(),
         ];
-        assert_eq!(groups.each_ref().map(Vec::len), [4, 3, 3, 3, 6, 7, 3, 3]);
+        assert_eq!(groups.each_ref().map(Vec::len), [4, 3, 4, 3, 6, 7, 3, 3]);
 
         let expected = [
             ("uk_sales_return_cases_id", doc! { "id": 1 }, true),
@@ -254,6 +258,11 @@ mod tests {
             ("uk_purchase_return_orders_id", doc! { "id": 1 }, true),
             ("uk_purchase_return_orders_no", doc! { "purchase_return_no": 1 }, true),
             ("idx_purchase_return_orders_po_status", doc! { "purchase_order_id": 1, "status": 1 }, false),
+            (
+                "idx_purchase_return_orders_sales_return",
+                doc! { "sales_return_case_id": 1, "deleted_at": 1 },
+                false,
+            ),
             ("uk_purchase_return_lines_id", doc! { "id": 1 }, true),
             ("idx_purchase_return_lines_order", doc! { "purchase_return_order_id": 1 }, false),
             ("idx_purchase_return_lines_rev_line", doc! { "purchase_order_revision_line_id": 1 }, false),

@@ -6386,6 +6386,30 @@
   },
   {
     "method": "POST",
+    "path": "/sales-return-cases/{id}/keep-in-warehouse",
+    "handler": "returns::sales_return::sales_return_case_keep_in_warehouse",
+    "code": "sales_return_case:keep_in_warehouse",
+    "group": "退货退款",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "description": "确认销售退货留仓自售",
+    "guards": [
+      "sales_return_case:keep_in_warehouse"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/sales-return-cases/{id}/confirm-credit",
+    "handler": "returns::sales_return::sales_return_case_confirm_credit",
+    "code": "sales_return_case:complete",
+    "group": "退货退款",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "description": "确认销售退货少收红字过账",
+    "guards": [
+      "sales_return_case:complete"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/sales-return-cases/{id}/complete",
     "handler": "returns::sales_return::sales_return_case_complete",
     "code": "sales_return_case:complete",
@@ -6415,7 +6439,7 @@
     "code": "purchase_return_order:create",
     "group": "退货退款",
     "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
-    "description": "建立采购退货单",
+    "description": "同步采购退货款票待办及付款安排",
     "guards": [
       "purchase_return_order:create"
     ]
@@ -6427,7 +6451,7 @@
     "code": "purchase_return_order:create",
     "group": "退货退款",
     "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
-    "description": "建立采购退货单",
+    "description": "旧直退登记入口已停写",
     "guards": [
       "purchase_return_order:create"
     ]

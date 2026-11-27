@@ -279,6 +279,7 @@
   "sales_return_case:create",
   "sales_return_case:detail",
   "sales_return_case:inspect",
+  "sales_return_case:keep_in_warehouse",
   "sales_return_case:list",
   "sales_return_case:reship",
   "sales_return_case:submit",

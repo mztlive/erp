@@ -65,7 +65,10 @@ use persistence_core::{Executor, Transactional};
 use validator::Validate;
 
 use super::ReturnsProcess;
+use super::reship_completion::{reship_accepted, sync_reship_return_completion};
+use super::return_closure::{guard_sales_order, refresh_sales_money_progress};
 use super::return_cost::{record_return_or_reship_cost, resolve_sales_line_unit_cost};
+use super::return_posting::{post_sales_credit, sync_posted_sales_credit};
 use super::return_tasks::{
     assign_purchase_return_arrange_tasks, assign_sales_return_finance_tasks, close_voided_sales_return_tasks,
     complete_all_open_sales_return_tasks, complete_sales_return_tasks,
@@ -502,18 +505,15 @@ impl ReturnsProcess {
                         db.service_fulfillments().create(&record, executor).await?;
                     }
 
-                    // 5) 持久化明细补发进度与处理单状态（退公司仓少收时不静默自动结案）
+                    // 持久化明细补发进度并等待客户重新验收。
                     for (idx, _) in &applied_indices {
                         db.sales_return_lines().update(&mut lines[*idx], executor).await?;
                     }
                     let all_inspected = lines.iter().all(SalesReturnLine::is_warehouse_inspected);
                     let all_fully_received = lines.iter().all(SalesReturnLine::is_warehouse_fully_received);
                     let all_reshipped = lines.iter().all(SalesReturnLine::is_fully_reshipped);
-                    case.stable.status = case.derive_next_status_with_receipt(
-                        all_inspected,
-                        all_fully_received,
-                        all_reshipped,
-                    );
+                    case.stable.status =
+                        case.derive_next_status_with_receipt(all_inspected, all_fully_received, false);
                     case.stable.touch(actor.id());
                     db.sales_return_cases().update(&mut case, executor).await?;
 
@@ -735,23 +735,27 @@ impl ReturnsProcess {
                     }
                     let all_inspected = lines.iter().all(SalesReturnLine::is_warehouse_inspected);
                     let all_fully_received = lines.iter().all(SalesReturnLine::is_warehouse_fully_received);
-                    let all_reshipped = lines.iter().all(SalesReturnLine::is_fully_reshipped);
-                    let has_covering_po = !db
-                        .purchase_orders()
-                        .find_covering_by_sales_order(&case.sales_order_id, executor)
-                        .await?
-                        .is_empty();
+                    let modern_refund = case.resolution_mode == ResolutionMode::ReturnRefund
+                        && (case.approval_subject_version > 0 || case.credit_amount.is_some());
+
                     case.record_inspection_note(req.note.as_deref())?;
-                    case.stable.status = case.derive_next_status_for_return(
-                        all_inspected,
-                        all_fully_received,
-                        all_reshipped,
-                        has_covering_po,
-                    );
+                    case.stable.status = match (modern_refund, all_inspected, all_fully_received) {
+                        (true, true, false) => SalesReturnCaseStatus::Processing,
+                        _ => {
+                            case.derive_next_status_for_return(all_inspected, all_fully_received, false, true)
+                        },
+                    };
                     case.stable.touch(actor.id());
+                    let post_credit = modern_refund && all_fully_received;
+                    if post_credit {
+                        let amount = case
+                            .credit_amount
+                            .ok_or_else(|| Error::BusinessLogicError("售后单缺少已审批红字金额".into()))?;
+                        post_sales_credit(&db, &mut case, amount, &actor, executor).await?;
+                    }
                     db.sales_return_cases().update(&mut case, executor).await?;
 
-                    if all_fully_received {
+                    if (modern_refund && all_inspected) || all_fully_received {
                         complete_sales_return_tasks(
                             &db,
                             WorkItemType::SalesReturnWarehouseInspection,
@@ -761,17 +765,16 @@ impl ReturnsProcess {
                         )
                         .await?;
                     }
-                    if case.stable.status == SalesReturnCaseStatus::PendingProcurement {
+                    if case.stable.status() == SalesReturnCaseStatus::PendingProcurement {
                         assign_purchase_return_arrange_tasks(&db, &case, &lines, executor).await?;
                     }
-                    if matches!(
-                        case.stable.status,
-                        SalesReturnCaseStatus::PendingProcurement | SalesReturnCaseStatus::PendingFinance
-                    ) && let Some(order) =
-                        db.sales_orders().find_by_id(case.sales_order_id.as_ref(), executor).await?
+                    if !modern_refund
+                        && case.resolution_mode == ResolutionMode::ReturnRefund
+                        && all_inspected
+                        && let Some(order) =
+                            db.sales_orders().find_by_id(case.sales_order_id.as_ref(), executor).await?
                     {
-                        assign_sales_return_finance_tasks(&db, &rbac, &order, &case, &lines, executor)
-                            .await?;
+                        assign_sales_return_finance_tasks(&db, &rbac, &order, &case, executor).await?;
                     }
 
                     let audit = actor.clone().resource_log_with_message(
@@ -787,6 +790,11 @@ impl ReturnsProcess {
                             .await?;
                     }
 
+                    if post_credit {
+                        sync_posted_sales_credit(&db, &rbac, &case, &actor, executor).await?;
+                    } else if case.resolution_mode == ResolutionMode::Reship && all_fully_received {
+                        sync_reship_return_completion(&db, &case.sales_order_id, &actor, executor).await?;
+                    }
                     let mut view = ReturnsService::new(db.clone())
                         .load_sales_return_case_view(&case.base.id, executor)
                         .await?;
@@ -865,9 +873,16 @@ impl ReturnsProcess {
                     ensure_completable(&case, req.expected_version, &lines, &linked_purchase_returns)?;
                     ensure_return_refund_closure(&db, &case, &lines, &linked_purchase_returns, executor)
                         .await?;
+                    if case.resolution_mode == ResolutionMode::Reship
+                        && !reship_accepted(&db, &case, &lines, executor).await?
+                    {
+                        return Err(Error::BusinessLogicError("补发或重做尚未完成客户重新验收".into()));
+                    }
+                    guard_sales_order(&db, &case.sales_order_id, actor.id(), executor).await?;
                     case.mark_completed_with_note(actor.id(), req.note.as_deref())?;
                     db.sales_return_cases().update(&mut case, executor).await?;
                     complete_all_open_sales_return_tasks(&db, &case.base.id, actor.id(), executor).await?;
+                    refresh_sales_money_progress(&db, &case.sales_order_id, &actor, executor).await?;
 
                     let audit = actor.clone().resource_log_with_message(
                         "sales_return_case.complete",
@@ -958,6 +973,11 @@ impl ReturnsProcess {
                         .await?;
 
                     ensure_voidable(&case, req.expected_version, &lines, &linked_purchase_returns)?;
+                    let approval_released_quantity = !matches!(
+                        case.stable.status(),
+                        SalesReturnCaseStatus::Draft | SalesReturnCaseStatus::Rejected
+                    );
+                    guard_sales_order(&db, &case.sales_order_id, actor.id(), executor).await?;
                     case.mark_voided_with_reason(actor.id(), Some(&req.reason))?;
                     db.sales_return_cases().update(&mut case, executor).await?;
                     super::sales_return_direct::close_voided_task(&db, &case, &actor, executor).await?;
@@ -972,6 +992,19 @@ impl ReturnsProcess {
                         executor,
                     )
                     .await?;
+
+                    if approval_released_quantity {
+                        sync_sales_order_acceptance_after_return_change(
+                            &db,
+                            &rbac,
+                            &case.sales_order_id,
+                            actor.id(),
+                            true,
+                            executor,
+                        )
+                        .await?;
+                    }
+                    refresh_sales_money_progress(&db, &case.sales_order_id, &actor, executor).await?;
 
                     let audit = actor.clone().resource_log_with_message(
                         "sales_return_case.void",
@@ -1131,7 +1164,7 @@ fn build_reship_command_receipt(
     .map_err(Error::from)
 }
 
-async fn has_sales_order_detail_access(
+pub(super) async fn has_sales_order_detail_access(
     rbac: &ReverseFlowPorts,
     actor: &AuditActor,
     sales_order_id: &str,
@@ -1367,7 +1400,7 @@ async fn ensure_return_refund_closure(
         && !direct_return_purchase_side_settled(case, linked_purchase_returns)
     {
         return Err(Error::BusinessLogicError(
-            "客户直退供应商处理单须在确认供应商收货并待关联采购变更单生效后自动结案，不能手动结案".into(),
+            "历史直退处理单须先核对供应商收货及关联采购退货结案记录".into(),
         ));
     }
 
@@ -1376,7 +1409,7 @@ async fn ensure_return_refund_closure(
     for po in pos {
         if find_open_for_purchase(db, &po.base.id, executor).await?.is_some() {
             return Err(Error::BusinessLogicError(
-                "关联采购单尚有未完成的采购依据更新，请先完成采购变更后再结案".into(),
+                "关联采购单尚有未完成的历史采购依据更新，请核对相关减量和款票记录".into(),
             ));
         }
     }
@@ -1385,7 +1418,7 @@ async fn ensure_return_refund_closure(
     let coverage = evaluate_customer_settlement_coverage(db, case, lines, executor).await?;
     if !coverage.is_covered() {
         return Err(Error::BusinessLogicError(
-            "退货/减量处理单需先由生效销售变更实际足额减量/减额，或由已过账关联客户退款足额覆盖退货金额后方可结案".into(),
+            "历史售后单现有销售减量、减额及已过账关联退款记录不足以覆盖退货金额".into(),
         ));
     }
     Ok(())
@@ -1474,6 +1507,9 @@ fn ensure_warehouse_inspect_preconditions(case: &SalesReturnCase, expected_versi
     if case.return_route != ReturnRoute::CompanyWarehouse {
         return Err(Error::ValidationError("只有退货路线为「退公司仓」的处理单需要执行仓储验收".to_string()));
     }
+    if case.credit_posted_at.is_some() || case.keep_in_warehouse_confirmed_at.is_some() {
+        return Err(Error::BusinessLogicError("售后单已确认红字或留仓处置，不能再登记入仓验收".into()));
+    }
     Ok(())
 }
 
@@ -1522,11 +1558,16 @@ fn ensure_completable(
     ) {
         return Err(Error::BusinessLogicError("销售售后处理单尚未审批通过，不能结案".to_string()));
     }
+    if case.resolution_mode == ResolutionMode::ReturnRefund
+        && (case.credit_posted_at.is_some() || case.stable.status() == SalesReturnCaseStatus::Processing)
+    {
+        return Err(Error::BusinessLogicError("退货处理单按红字过账、款票与退货处置进度自动结案".into()));
+    }
     if case.return_route == ReturnRoute::DirectToSupplier
         && !direct_return_purchase_side_settled(case, linked_purchase_returns)
     {
         return Err(Error::BusinessLogicError(
-            "客户直退供应商处理单须在确认供应商收货并待关联采购变更单生效后自动结案，不能手动结案".into(),
+            "历史直退处理单须先核对供应商收货及关联采购退货结案记录".into(),
         ));
     }
     if case.return_route == ReturnRoute::CompanyWarehouse
@@ -1568,6 +1609,9 @@ fn ensure_voidable(
     linked_purchase_returns: &[erp_returns::entity::returns::PurchaseReturnOrder],
 ) -> Result<()> {
     case.ensure_mutable_version(expected_version).map_err(|err| Error::ConflictError(err.to_string()))?;
+    if case.credit_posted_at.is_some() || case.keep_in_warehouse_confirmed_at.is_some() {
+        return Err(Error::BusinessLogicError("售后单已确认红字或留仓处置，不能作废".into()));
+    }
     if case.stable.status() == SalesReturnCaseStatus::InApproval {
         return Err(Error::BusinessLogicError("审批中的销售售后处理单请先撤回审批后再作废".to_string()));
     }

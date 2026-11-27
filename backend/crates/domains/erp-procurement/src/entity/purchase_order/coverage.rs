@@ -1,8 +1,8 @@
 //! 采购覆盖领域值对象。
 //!
-//! 当前销售版本商品/服务数量是采购目标；草稿、旧待财务与审批中采购只读取
+//! 当前销售版本商品/服务数量扣除已确认销售退货后作为采购目标；草稿、旧待财务与审批中采购只读取
 //! `current_submission_id`，生效、部分执行与已完成采购只读取
-//! `current_revision_id` 及其销售分配；现有库存直接分配形成的预占按
+//! `current_revision_id` 及其销售分配，并扣除已确认采购退货；现有库存直接分配形成的预占按
 //! `reserved + consumed` 计入。历史提交、历史采购版本与作废采购单均不进入覆盖量。
 //! 引用历史销售版本的采购按稳定销售行计入当前覆盖；销售减量后覆盖可超过目标，
 //! 超出数量单独表达。
@@ -13,7 +13,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use erp_core::ids::{PurchaseOrderRevisionId, PurchaseOrderSubmissionId};
+use erp_core::ids::{
+    PurchaseOrderRevisionId, PurchaseOrderRevisionLineId, PurchaseOrderSubmissionId, SalesOrderLineId,
+};
 use erp_core::money::Quantity;
 use erp_core::{Error, Result};
 use rust_decimal::Decimal;
@@ -87,6 +89,10 @@ pub struct ProcurementCoverageFacts {
     pub maintained_sales_revisions: HashMap<String, String>,
     /// 现有库存直接分配形成的预占（Repository 已排除采购入库预占）。
     pub reservations: Vec<ExistingStockReservationFact>,
+    /// 已确认的销售退货，按销售稳定行归集。
+    pub sales_returned: HashMap<SalesOrderLineId, Quantity>,
+    /// 已确认的采购退货，按正式采购当前版本行归集。
+    pub purchase_returned: HashMap<PurchaseOrderRevisionLineId, Quantity>,
 }
 
 /// 采购行引用的历史销售版本行（公共行与商品子行已连接）。
@@ -138,12 +144,13 @@ pub fn build_procurement_coverage(facts: ProcurementCoverageFacts) -> Result<Sal
             orders: &facts.purchase_orders,
             purchase_lines: &facts.purchase_revision_lines,
             allocations: &facts.allocations,
+            returned: &facts.purchase_returned,
         },
         &mut covered,
     )?;
     accumulate_stock_coverage(&facts.reservations, &mut covered)?;
 
-    build_coverage(revision, targets, covered, product_kinds, facts.quantity_scales)
+    build_coverage(revision, targets, covered, product_kinds, facts.quantity_scales, &facts.sales_returned)
 }
 
 // 将当前版本公共行与商品子类型行一一连接。
@@ -262,7 +269,12 @@ fn accumulate_revision_coverage(
         allocated.insert(allocation.purchase_order_revision_line_id.as_ref());
         let stable_id = allocation_stable_line(&targets, historical, &lines, allocation)?;
         if targets.contains_key(&stable_id) {
-            add_covered(covered, &stable_id, allocation.allocated_quantity)?;
+            let returned = sources.returned.get(&allocation.purchase_order_revision_line_id).copied();
+            add_covered(
+                covered,
+                &stable_id,
+                quantity_after_return(allocation.allocated_quantity, returned)?,
+            )?;
         }
     }
 
@@ -280,6 +292,8 @@ struct RevisionCoverageSources<'a> {
     purchase_lines: &'a [PurchaseOrderRevisionLine],
     /// 正式采购版本行的销售分配。
     allocations: &'a [PurchaseLineSalesAllocation],
+    /// 已确认退货按当前采购版本行归集的数量。
+    returned: &'a HashMap<PurchaseOrderRevisionLineId, Quantity>,
 }
 
 // 校验一条正式采购分配的销售来源并返回其稳定销售行。
@@ -450,6 +464,7 @@ fn build_coverage(
     covered: HashMap<String, Quantity>,
     product_kinds: HashMap<String, ProductKind>,
     quantity_scales: HashMap<String, u8>,
+    returned: &HashMap<SalesOrderLineId, Quantity>,
 ) -> Result<SalesProcurementCoverage> {
     let mut lines = Vec::with_capacity(targets.len());
     for (revision_line, goods_line) in targets {
@@ -461,7 +476,9 @@ fn build_coverage(
             .get(&revision_line.sales_order_line_id.to_string())
             .copied()
             .unwrap_or_else(zero_quantity);
-        let summary = coverage_summary(goods_line.quantity, covered_quantity)?;
+        let returned = returned.get(&revision_line.sales_order_line_id).copied();
+        let summary =
+            coverage_summary(quantity_after_return(goods_line.quantity, returned)?, covered_quantity)?;
         lines.push(SalesProcurementCoverageLine {
             quantity_scale: quantity_scales.get(goods_line.sku_id.as_ref()).copied(),
             revision_line,
@@ -501,6 +518,13 @@ fn quantity_of(value: Decimal) -> Result<Quantity> {
         tracing::warn!(%error, "采购数量精度非法");
         Error::from("采购数量超出允许范围或精度，请核对采购数量")
     })
+}
+
+pub(super) fn quantity_after_return(gross: Quantity, returned: Option<Quantity>) -> Result<Quantity> {
+    match returned {
+        Some(returned) => quantity_of((gross.to_decimal() - returned.to_decimal()).max(Decimal::ZERO)),
+        None => Ok(gross),
+    }
 }
 
 // 返回采购数量零值。
@@ -773,6 +797,7 @@ mod tests {
             historical_sales_lines: Default::default(),
             maintained_sales_revisions: Default::default(),
             reservations: vec![reservation("rsv-1", "sol-1", "1", "1")],
+            ..Default::default()
         }
     }
 
@@ -785,6 +810,19 @@ mod tests {
 
         assert_eq!(covered["sol-1"], Quantity::from_str("2").unwrap());
         assert_eq!(zero_quantity(), Quantity::from_str("0").unwrap());
+    }
+
+    #[test]
+    fn net_demand_and_supply_deduct_their_own_confirmed_returns() {
+        let mut facts = facts_with_two_coverage_sources();
+        facts.sales_returned.insert(SalesOrderLineId::new("sol-1"), "4".parse().unwrap());
+        facts.purchase_returned.insert(PurchaseOrderRevisionLineId::new("porl-1"), "2".parse().unwrap());
+
+        let coverage = build_procurement_coverage(facts).unwrap();
+        assert_eq!(coverage.lines[0].goods_line.quantity, "10".parse().unwrap());
+        assert_eq!(coverage.summary.total_quantity, "6".parse().unwrap());
+        assert_eq!(coverage.summary.covered_quantity, "5".parse().unwrap());
+        assert_eq!(coverage.summary.remaining_quantity, "1".parse().unwrap());
     }
 
     // 现有库存覆盖保留已仓发数量，并排除已经释放的剩余部分。

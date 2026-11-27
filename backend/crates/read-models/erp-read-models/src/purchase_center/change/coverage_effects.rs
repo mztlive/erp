@@ -98,6 +98,7 @@ mod tests {
             line_no: 1,
             item_name: "礼盒".into(),
             base_quantity: qty(base),
+            returned_quantity: qty("0"),
             sales_quantity: qty(sales),
             other_covered_quantity: qty(other),
             fulfilled_quantity: qty("0"),

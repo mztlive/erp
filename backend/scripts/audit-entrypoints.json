@@ -5780,22 +5780,6 @@
     },
     {
       "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/direct_return.rs",
-      "function": "persist",
-      "policy": "Audited",
-      "stage": "Command",
-      "boundaries": [
-        ".resource_log",
-        "persist_log"
-      ],
-      "call_counts": {
-        ".resource_log": 1,
-        "persist_log": 1
-      },
-      "location_count": 1,
-      "reason": "客户直退登记在原事务内追加双向退货凭据及成功审计；同键重放先校验原载荷与权限并返回已有结果，不追加事实。"
-    },
-    {
-      "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/direct_return.rs",
       "function": "reconcile_return_finance",
       "policy": "Audited",
       "stage": "Transaction",
@@ -5808,7 +5792,7 @@
         "persist_log": 1
       },
       "location_count": 1,
-      "reason": "采购确认剩余款项处置方案、交接财务任务与成功审计同事务提交；相同方案重放零写入。"
+      "reason": "在采购权限范围内同步采购单退货款票待办、付款安排及采购退货结案，并在同一事务持久化成功审计。"
     },
     {
       "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/draft_update.rs",
@@ -5874,6 +5858,22 @@
     },
     {
       "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/purchase_return.rs",
+      "function": "apply_purchase_return_order_final_approve",
+      "policy": "Audited",
+      "stage": "Command",
+      "boundaries": [
+        ".resource_log",
+        "persist_log"
+      ],
+      "call_counts": {
+        ".resource_log": 1,
+        "persist_log": 1
+      },
+      "location_count": 1,
+      "reason": "采购退货终审通过后复用审批事务，同事务保存退货状态、适用的红字过账与财务待办、结案及成功审计。"
+    },
+    {
+      "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/purchase_return.rs",
       "function": "audit",
       "policy": "Audited",
       "stage": "Command",
@@ -5892,15 +5892,15 @@
       "policy": "Audited",
       "stage": "Transaction",
       "boundaries": [
-        ".resource_log",
+        ".resource_log_with_message",
         "persist_log"
       ],
       "call_counts": {
-        ".resource_log": 1,
+        ".resource_log_with_message": 1,
         "persist_log": 1
       },
       "location_count": 1,
-      "reason": "用例 complete_purchase_return_order 在单事务内构造并持久化 purchase_return_order.complete 审计事件，与业务状态变更共用同一 Executor。"
+      "reason": "历史采购退货单允许在结案条件满足时执行人工结案，并与成功审计同事务提交。已适用红字流程的退货单由自动结案步骤推进。"
     },
     {
       "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/purchase_return.rs",
@@ -5908,15 +5908,15 @@
       "policy": "Audited",
       "stage": "Transaction",
       "boundaries": [
-        ".resource_log",
+        ".resource_log_with_message",
         "persist_log"
       ],
       "call_counts": {
-        ".resource_log": 1,
+        ".resource_log_with_message": 1,
         "persist_log": 1
       },
       "location_count": 1,
-      "reason": "用例 outbound_purchase_return_order 在单事务内构造并持久化 purchase_return_order.outbound 审计事件，与出库库存、成本冲减及状态变更共用同一 Executor。"
+      "reason": "采购退货出库与成本冲减、红字过账、待办同步、结案检查及成功审计同事务提交。"
     },
     {
       "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/purchase_return.rs",
@@ -5934,7 +5934,7 @@
     },
     {
       "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/purchase_return.rs",
-      "function": "void_purchase_return_order",
+      "function": "update_purchase_return_order_draft",
       "policy": "Audited",
       "stage": "Transaction",
       "boundaries": [
@@ -5946,7 +5946,23 @@
         "persist_log": 1
       },
       "location_count": 1,
-      "reason": "用例 void_purchase_return_order 在单事务内构造并持久化 purchase_return_order.void 审计事件，与业务作废及待办关闭共用同一 Executor。"
+      "reason": "采购退货草稿修改与并发守卫、版本变更、成功审计及已有命令回执同事务提交。"
+    },
+    {
+      "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/purchase_return.rs",
+      "function": "void_purchase_return_order",
+      "policy": "Audited",
+      "stage": "Transaction",
+      "boundaries": [
+        ".resource_log_with_message",
+        "persist_log"
+      ],
+      "call_counts": {
+        ".resource_log_with_message": 1,
+        "persist_log": 1
+      },
+      "location_count": 1,
+      "reason": "采购退货作废、关闭出库待办、恢复适用的采购退货安排及成功审计同事务提交。"
     },
     {
       "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/receipt_reversal.rs",
@@ -5995,6 +6011,54 @@
       "reason": "用例 persist_created_receipt_reversal 在自身事务或已声明 run_audited 边界通过 .resource_log、persist_log 构造/委托审计；事务内业务和审计沿原 Executor 执行，原命令重放由拥有领域控制，不在此登记推断真实回滚或并发结果。"
     },
     {
+      "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/return_closure.rs",
+      "function": "complete_sales_return",
+      "policy": "Audited",
+      "stage": "Command",
+      "boundaries": [
+        ".resource_log",
+        "persist_log"
+      ],
+      "call_counts": {
+        ".resource_log": 1,
+        "persist_log": 1
+      },
+      "location_count": 1,
+      "reason": "满足退货处置及财务闭环条件，或已补发并重新验收时，复用调用方 Executor 保存销售售后自动结案及成功审计。"
+    },
+    {
+      "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/return_closure.rs",
+      "function": "sync_purchase_return_completion",
+      "policy": "Audited",
+      "stage": "Command",
+      "boundaries": [
+        ".resource_log",
+        "persist_log"
+      ],
+      "call_counts": {
+        ".resource_log": 1,
+        "persist_log": 1
+      },
+      "location_count": 1,
+      "reason": "采购退货款票差额归零且相关待办均已关闭时，复用调用方 Executor 保存采购退货自动结案及成功审计。"
+    },
+    {
+      "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/sales_return.rs",
+      "function": "apply_sales_return_case_final_approve",
+      "policy": "Audited",
+      "stage": "Command",
+      "boundaries": [
+        ".resource_log",
+        "persist_log"
+      ],
+      "call_counts": {
+        ".resource_log": 1,
+        "persist_log": 1
+      },
+      "location_count": 1,
+      "reason": "售后终审通过后复用审批事务，同事务保存路线状态、适用的红字过账与待办、结案检查及成功审计。"
+    },
+    {
       "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/sales_return.rs",
       "function": "audit",
       "policy": "Audited",
@@ -6023,6 +6087,84 @@
       "reason": "用例 persist_created_sales_return_case 在自身事务或已声明 run_audited 边界通过 .resource_log 构造/委托审计；事务内业务和审计沿原 Executor 执行，原命令重放由拥有领域控制，不在此登记推断真实回滚或并发结果。"
     },
     {
+      "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/sales_return_commands.rs",
+      "function": "attempt_context",
+      "policy": "Audited",
+      "stage": "MetadataFactory",
+      "boundaries": [
+        "BusinessEventContext::new"
+      ],
+      "call_counts": {
+        "BusinessEventContext::new": 1
+      },
+      "location_count": 1,
+      "reason": "用登记动作、已验证操作人、售后单 ID 和已有命令标识构造尝试上下文。"
+    },
+    {
+      "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/sales_return_commands.rs",
+      "function": "confirm_credit",
+      "policy": "Audited",
+      "stage": "Command",
+      "boundaries": [
+        ".resource_log",
+        "persist_log"
+      ],
+      "call_counts": {
+        ".resource_log": 1,
+        "persist_log": 1
+      },
+      "location_count": 1,
+      "reason": "销售少收红字过账、财务待办、审计与幂等回执同事务提交。命令回放返回原结果。"
+    },
+    {
+      "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/sales_return_commands.rs",
+      "function": "confirm_sales_return_credit",
+      "policy": "Audited",
+      "stage": "Transaction",
+      "boundaries": [
+        "attempt_context",
+        "finish_attempt"
+      ],
+      "call_counts": {
+        "attempt_context": 1,
+        "finish_attempt": 1
+      },
+      "location_count": 1,
+      "reason": "销售少收红字过账事务结束后以 finish_attempt 记录失败、拒绝或提交结果未知的尝试。"
+    },
+    {
+      "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/sales_return_commands.rs",
+      "function": "keep_in_warehouse",
+      "policy": "Audited",
+      "stage": "Command",
+      "boundaries": [
+        ".resource_log",
+        "persist_log"
+      ],
+      "call_counts": {
+        ".resource_log": 1,
+        "persist_log": 1
+      },
+      "location_count": 1,
+      "reason": "确认留仓自售、关闭采购安排、写入成功审计并检查结案，复用调用方 Executor。已确认的售后单返回当前结果。"
+    },
+    {
+      "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/sales_return_commands.rs",
+      "function": "keep_sales_return_in_warehouse",
+      "policy": "Audited",
+      "stage": "Transaction",
+      "boundaries": [
+        "attempt_context",
+        "finish_attempt"
+      ],
+      "call_counts": {
+        "attempt_context": 1,
+        "finish_attempt": 1
+      },
+      "location_count": 1,
+      "reason": "留仓自售确认事务结束后以 finish_attempt 记录失败、拒绝或提交结果未知的尝试。"
+    },
+    {
       "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/sales_return_direct.rs",
       "function": "confirm",
       "policy": "Audited",
@@ -6036,7 +6178,7 @@
         "persist_log": 1
       },
       "location_count": 1,
-      "reason": "用例 confirm 在单事务内构造并持久化 purchase_return_order.direct_return_confirm 审计事件，与直退单创建、成本冲减及财务同步共用同一 Executor。"
+      "reason": "客户直退确认在同一事务受理供应商收货凭据、创建并提交采购退货审批，保存命令回执及成功审计。"
     },
     {
       "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/sales_return_execution.rs",
@@ -6044,15 +6186,15 @@
       "policy": "Audited",
       "stage": "Transaction",
       "boundaries": [
-        ".resource_log",
+        ".resource_log_with_message",
         "persist_log"
       ],
       "call_counts": {
-        ".resource_log": 1,
+        ".resource_log_with_message": 1,
         "persist_log": 1
       },
       "location_count": 1,
-      "reason": "用例 complete_sales_return_case 在单事务内构造并持久化 sales_return_case.complete 审计事件，与结案状态更新共用同一 Executor。"
+      "reason": "符合条件的销售售后单人工结案、关闭待办、进度刷新及成功审计同事务提交。"
     },
     {
       "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/sales_return_execution.rs",
@@ -6076,15 +6218,15 @@
       "policy": "Audited",
       "stage": "Transaction",
       "boundaries": [
-        ".resource_log",
+        ".resource_log_with_message",
         "persist_log"
       ],
       "call_counts": {
-        ".resource_log": 1,
+        ".resource_log_with_message": 1,
         "persist_log": 1
       },
       "location_count": 1,
-      "reason": "用例 void_sales_return_case 在单事务内构造并持久化 sales_return_case.void 审计事件，与处理单作废、待办关闭及验收资格恢复共用同一 Executor。"
+      "reason": "未执行红字过账的售后单按状态条件作废，待办关闭、验收资格恢复及成功审计同事务提交。"
     },
     {
       "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/sales_return_execution.rs",
@@ -6092,15 +6234,15 @@
       "policy": "Audited",
       "stage": "Transaction",
       "boundaries": [
-        ".resource_log",
+        ".resource_log_with_message",
         "persist_log"
       ],
       "call_counts": {
-        ".resource_log": 1,
+        ".resource_log_with_message": 1,
         "persist_log": 1
       },
       "location_count": 1,
-      "reason": "用例 warehouse_inspect_sales_return_case 在单事务内构造并持久化 sales_return_case.warehouse_inspect 审计事件，与退货入仓、库存回增、成本冲减及状态流转共用同一 Executor。"
+      "reason": "仓储验收同时写入库存、成本和实收结果，足额时完成红字过账与待办同步，成功审计使用同一事务。"
     },
     {
       "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/start_approval/customer_refund.rs",

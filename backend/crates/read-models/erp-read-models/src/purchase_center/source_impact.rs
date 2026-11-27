@@ -58,16 +58,38 @@ pub async fn load_purchase_source_state(
     order: &SalesOrder,
     executor: &mut dyn Executor,
 ) -> Result<PurchaseSourceState> {
+    source_state(db, order, false, executor).await
+}
+
+// 历史直退处置的确认金额基于销售与采购正式版本的原数量。
+pub(super) async fn load_legacy_purchase_source_state(
+    db: &Database,
+    order: &SalesOrder,
+    executor: &mut dyn Executor,
+) -> Result<PurchaseSourceState> {
+    source_state(db, order, true, executor).await
+}
+
+async fn source_state(
+    db: &Database,
+    order: &SalesOrder,
+    legacy_settlement: bool,
+    executor: &mut dyn Executor,
+) -> Result<PurchaseSourceState> {
     let revision_id = order
         .current_revision_id()
         .ok_or_else(|| Error::BusinessLogicError("销售单缺少当前版本，无法计算采购剩余量".into()))?;
-    let facts = load_procurement_coverage_facts(
+    let mut facts = load_procurement_coverage_facts(
         db,
         &SalesOrderRevisionId::new(revision_id),
         &SalesOrderId::new(&order.base.id),
         executor,
     )
     .await?;
+    if legacy_settlement {
+        facts.sales_returned.clear();
+        facts.purchase_returned.clear();
+    }
 
     let coverage = build_procurement_coverage(facts.clone()).map_err(Error::Logic)?;
     let impacts = evaluate_source_impacts(&facts, &coverage).map_err(Error::Logic)?;

@@ -12,10 +12,10 @@ use mongodb::Database;
 use persistence_core::{Executor, Transactional};
 use validator::Validate;
 
-use super::CustomerAcceptanceProcess;
 use super::completion::{CompletionKind, complete_acceptance};
 use super::evidence::ensure_evidence;
 use super::task::prepare_customer_acceptance_task_command;
+use super::{CustomerAcceptanceProcess, ReshipReturnCompletion};
 use crate::Result;
 use crate::workflow::FulfillmentWorkflow;
 impl CustomerAcceptanceProcess {
@@ -52,6 +52,7 @@ impl CustomerAcceptanceProcess {
             db: self.db.clone(),
             authorization: self.authorization.clone(),
             workflow: self.workflow.clone(),
+            reship_returns: self.reship_returns.clone(),
             request: req,
         };
         let client = posting.db.client().clone();
@@ -69,6 +70,7 @@ struct AcceptancePosting {
     db: Database,
     authorization: Arc<AuthorizationService>,
     workflow: Arc<dyn FulfillmentWorkflow>,
+    reship_returns: Arc<dyn ReshipReturnCompletion>,
     request: PostCustomerAcceptanceRequest,
 }
 
@@ -106,6 +108,7 @@ impl AcceptancePosting {
         )
         .await?;
 
+        self.reship_returns.sync_after_acceptance(&acceptance.sales_order_id, &self.actor, executor).await?;
         complete_acceptance(
             &self.db,
             &self.authorization,

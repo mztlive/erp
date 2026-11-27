@@ -30,6 +30,26 @@ impl SupplierRefund {
         }
         Ok(())
     }
+
+    /// 校验本次金额和同采购其他审批中退款合计不超过当前超付余额。
+    ///
+    /// 调用方须按采购范围查出全部方案及结算方式的退款。已过账金额已体现在子账中。
+    pub fn ensure_over_settled_limit(&self, over_settled: Amount, settlements: &[Self]) -> Result<()> {
+        let remaining = settlements
+            .iter()
+            .filter(|row| {
+                row.base.id != self.base.id
+                    && !row.base.is_deleted()
+                    && row.status == SupplierRefundStatus::InApproval
+            })
+            .fold(over_settled, |remaining, row| remaining.checked_sub(row.amount.min(remaining)));
+        if self.amount > remaining {
+            return Err(Error::ConflictError(
+                "本次金额超过采购超付待退余额，审批中的退款或留抵已占用".into(),
+            ));
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -92,6 +112,24 @@ mod tests {
 
         current.ensure_settlement_limit(amount("100.00"), &rows).unwrap();
         assert!(current.ensure_settlement_limit(amount("99.99"), &rows).is_err());
+    }
+
+    #[test]
+    fn over_settled_limit_reserves_pending_cash_and_credit_but_excludes_posted_amounts() {
+        let mut current = refund("current", SupplierRefundStatus::InApproval, "40.00");
+        let mut pending_credit = refund("credit", SupplierRefundStatus::InApproval, "20.00");
+        pending_credit.settlement_method = SupplierSettlementMethod::SupplierCredit;
+        let rows = [
+            current.clone(),
+            pending_credit,
+            refund("pending", SupplierRefundStatus::InApproval, "30.00"),
+            refund("posted", SupplierRefundStatus::Posted, "90.00"),
+            refund("draft", SupplierRefundStatus::Draft, "90.00"),
+        ];
+        current.ensure_over_settled_limit(amount("90.00"), &rows).unwrap();
+        current.amount = amount("40.01");
+        assert!(current.ensure_over_settled_limit(amount("90.00"), &rows).is_err());
+        assert!(current.ensure_over_settled_limit(amount("20.00"), &rows).is_err());
     }
 
     #[test]

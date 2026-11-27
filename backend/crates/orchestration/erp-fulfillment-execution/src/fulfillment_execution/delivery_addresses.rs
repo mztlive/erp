@@ -20,6 +20,7 @@ use mongodb::Database;
 use persistence_core::{Executor, Transactional};
 
 use super::FulfillmentProcess;
+use super::purchase_context::guard_fulfillment_sales_order;
 use crate::{Error, Result};
 
 impl FulfillmentProcess {
@@ -304,18 +305,13 @@ pub(super) async fn external_delivery(
     Ok(executions.iter().any(|execution| format!("{}-delivery", execution.base.id) == delivery.base.id))
 }
 
-// 在确认事务内写入来源版本锁，使并发改地址与发货确认不能各自提交。
+// 在确认事务内写入来源版本锁，使改地址、改单与发货确认不能依据同一旧版本分别提交。
 pub(super) async fn guard_sources(
     db: &Database,
     delivery: &Delivery,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let mut sales = db
-        .sales_orders()
-        .find_by_id(delivery.sales_order_id.as_ref(), executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("来源销售单不存在".into()))?;
-    db.sales_orders().update(&mut sales, executor).await?;
+    guard_fulfillment_sales_order(db, &delivery.sales_order_id, executor).await?;
     if let Some(id) = &delivery.purchase_order_id {
         let mut purchase = db
             .purchase_orders()

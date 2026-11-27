@@ -1,15 +1,17 @@
-//! 原付款退款只追加反向核销并回冲已结算金额。应付差额由采购变更独立追加，禁止重复冲减。
+//! 原付款退款只追加反向核销并回冲已结算金额。采购退货的应付差额由退货过账独立追加。
 
 use erp_core::common::time::Instant;
-use erp_core::ids::{PayableAccountId, PayableEntryId, PaymentAllocationId, SupplierPaymentId};
+use erp_core::ids::{
+    PayableAccountId, PayableEntryId, PaymentAllocationId, PurchaseOrderId, SupplierPaymentId,
+};
 use erp_core::money::Amount;
 use mongodb::Database;
 use persistence_core::Executor;
 
 use super::offset_batch::{OffsetFacts, load_payable_offset_facts};
 use crate::entity::payable::{
-    AllocationAction as PayableAllocationAction, PayableAccount, PayableEntry, PaymentAllocation,
-    PaymentAllocationData, SupplierPayment, SupplierPaymentStatus,
+    AllocationAction as PayableAllocationAction, PayableAccount, PayableEntry, PayableSourceType,
+    PaymentAllocation, PaymentAllocationData, SupplierPayment, SupplierPaymentStatus,
 };
 use crate::repository::PayableExt;
 use crate::repository::prelude::*;
@@ -51,8 +53,24 @@ pub async fn load_posted_payment_for_refund(
     Ok(payment)
 }
 
+/// 检查退款原付款在指定采购应付子账上的剩余可反向核销金额。
+pub async fn validate_return_refund_allocation(
+    db: &Database,
+    payment_id: &SupplierPaymentId,
+    account_id: &str,
+    amount: Amount,
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    load_posted_payment_for_refund(db, payment_id, executor).await?;
+    let port = MongoRefundPosting { db };
+    let allocations = port.allocations(payment_id, executor).await?;
+    let scoped = target_allocations(&port, &allocations, Some(account_id), executor).await?;
+    PaymentAllocation::plan_reverse(&scoped, amount)?;
+    Ok(())
+}
+
 /// 写入反向核销分配并回冲已付进度，不修改应付总额。
-/// 结果：反向分配和进度写入完成时无返回值；采购应付差额由原采购改单负责。
+/// 返回本次实际发生反向核销的来源采购单。
 /// 失败条件：分录或账户缺失、跨供应商、超额冲减、实体构造失败或仓储失败时返回对应错误。
 ///
 /// 输入约定：
@@ -66,7 +84,7 @@ pub async fn persist_refund_offsets_and_reversals(
     payment: &crate::entity::payable::SupplierPayment,
     actor_id: &str,
     session: &mut dyn Executor,
-) -> Result<()> {
+) -> Result<Vec<PurchaseOrderId>> {
     persist_refund(&MongoRefundPosting { db }, refund, payment, actor_id, session).await
 }
 
@@ -76,13 +94,13 @@ async fn persist_refund<P: RefundPostingPort>(
     payment: &SupplierPayment,
     actor_id: &str,
     session: &mut dyn Executor,
-) -> Result<()> {
+) -> Result<Vec<PurchaseOrderId>> {
     let allocations = port.allocations(&payment.base.id.clone().into(), session).await?;
     let scoped = target_allocations(port, &allocations, refund.target_account_id.as_deref(), session).await?;
     let (reverse_rows, chunks) = PaymentAllocation::plan_reverse(&scoped, refund.amount)?;
     let seqs = PaymentAllocation::next_allocation_seq_range(&allocations, reverse_rows.len())?;
 
-    revert_settlements(port, payment, actor_id, &chunks, session).await?;
+    let purchase_ids = revert_settlements(port, payment, actor_id, &chunks, session).await?;
 
     for (reverse, seq) in reverse_rows.into_iter().zip(seqs) {
         let allocation = PaymentAllocation::new(
@@ -99,7 +117,7 @@ async fn persist_refund<P: RefundPostingPort>(
         )?;
         port.allocation(&allocation, session).await?;
     }
-    Ok(())
+    Ok(purchase_ids)
 }
 
 async fn target_allocations<P: RefundPostingPort>(
@@ -133,9 +151,10 @@ async fn revert_settlements<P: RefundPostingPort>(
     actor_id: &str,
     chunks: &[crate::entity::payable::PaymentReverseChunk],
     session: &mut dyn Executor,
-) -> Result<()> {
+) -> Result<Vec<PurchaseOrderId>> {
     let facts =
         port.facts(chunks.iter().map(|chunk| chunk.increase_entry_id.clone()).collect(), session).await?;
+    let mut purchase_ids = Vec::new();
     for chunk in chunks {
         let entry = facts
             .entries
@@ -150,8 +169,13 @@ async fn revert_settlements<P: RefundPostingPort>(
         }
 
         revert_supplier_refund_settlement(port, entry, chunk, actor_id, session).await?;
+        if account.source_type == PayableSourceType::PurchaseOrder {
+            purchase_ids.push(PurchaseOrderId::new(&account.source_document_id));
+        }
     }
-    Ok(())
+    purchase_ids.sort_unstable_by(|left, right| left.as_ref().cmp(right.as_ref()));
+    purchase_ids.dedup();
+    Ok(purchase_ids)
 }
 
 // 原子回冲应付子账已核销进度。

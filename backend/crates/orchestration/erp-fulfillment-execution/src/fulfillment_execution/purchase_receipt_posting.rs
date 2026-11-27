@@ -13,7 +13,6 @@ use erp_core::ids::{
 };
 use erp_core::money::Quantity;
 use erp_fulfillment::dto::{PostPurchaseReceiptRequest, PurchaseReceiptView};
-use erp_fulfillment::entity::facts::ReceiptFulfillmentProgress;
 use erp_fulfillment::entity::fulfillment::{PurchaseReceipt, PurchaseReceiptLine};
 use erp_fulfillment::repository::FulfillmentExt;
 use erp_fulfillment::service::FulfillmentService;
@@ -28,6 +27,9 @@ use erp_procurement::entity::purchase_order::{
 };
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_procurement::repository::prelude::*;
+use erp_read_models::purchase_center::receipt_progress::{
+    WarehouseReceiptReturns, load_warehouse_receipt_returns,
+};
 use erp_sales::entity::sales_order::SalesOrderRevisionLine;
 use erp_sales::repository::SalesOrderExt;
 use erp_supply::api_order::wake_purchase_receipts;
@@ -95,7 +97,7 @@ async fn post_receipt(
     let domain = FulfillmentService::new(db.clone());
     let (mut receipt, lines) =
         domain.prepare_purchase_receipt_posting(receipt_id, req.version, req.warehouse_id, executor).await?;
-    let PurchasePostingFacts { mut po, revision_lines, mut received } =
+    let PurchasePostingFacts { mut po, revision_lines, mut received, returns } =
         load_purchase_posting_facts(db, &receipt, executor).await?;
 
     let occurred_at = Instant::now();
@@ -109,6 +111,7 @@ async fn post_receipt(
             revision_lines: &revision_lines,
             revision_lines_by_id: first_by_id(&revision_lines, |line| line.base.id.as_str()),
             received: &mut received,
+            returns: &returns,
             occurred_at,
             actor,
             receipt_id,
@@ -127,6 +130,7 @@ struct PurchasePostingFacts {
     po: PurchaseOrder,
     revision_lines: Vec<PurchaseOrderRevisionLine>,
     received: HashMap<PurchaseOrderRevisionLineId, Quantity>,
+    returns: WarehouseReceiptReturns,
 }
 
 // 沿原事务执行器依次读取采购主表、履约门槛、有效版本行和累计收货。
@@ -155,7 +159,8 @@ async fn load_purchase_posting_facts(
     let received =
         received_on_current_lines(db, &receipt.purchase_order_id, &revision_lines, received, executor)
             .await?;
-    Ok(PurchasePostingFacts { po, revision_lines, received })
+    let returns = load_warehouse_receipt_returns(db, &po, &revision_lines, executor).await?;
+    Ok(PurchasePostingFacts { po, revision_lines, received, returns })
 }
 
 // 把各版本行上的累计合格收货归到当前版本行：采购改单形成新版本后，原版本行的收货仍计入同一稳定销售行，不得因版本行主键变化而清零。
@@ -255,6 +260,7 @@ struct MongoReceiptPosting<'a> {
     revision_lines: &'a [PurchaseOrderRevisionLine],
     revision_lines_by_id: HashMap<&'a str, &'a PurchaseOrderRevisionLine>,
     received: &'a mut HashMap<PurchaseOrderRevisionLineId, Quantity>,
+    returns: &'a WarehouseReceiptReturns,
     occurred_at: Instant,
     actor: &'a AuditActor,
     receipt_id: &'a PurchaseReceiptId,
@@ -319,11 +325,14 @@ impl MongoReceiptPosting<'_> {
             .get(&line.purchase_order_revision_line_id)
             .copied()
             .unwrap_or_else(|| Quantity::from_str("0").unwrap());
-        line.ensure_within_revision(
-            &super::purchase_context::revision_line_fact(revision_line),
-            already_received,
-        )
-        .map_err(|error| Error::BusinessLogicError(error.to_string()))?;
+        let mut revision_fact = super::purchase_context::revision_line_fact(revision_line);
+        revision_fact.quantity = revision_fact
+            .quantity
+            .map(|quantity| self.returns.expected(&revision_fact.id, quantity))
+            .transpose()?;
+        let net_received = self.returns.received(&revision_fact.id, already_received)?;
+        line.ensure_within_revision(&revision_fact, net_received)
+            .map_err(|error| Error::BusinessLogicError(error.to_string()))?;
 
         post_receipt_line(self.db, session, self.receipt, line, revision_line, &self.occurred_at, self.actor)
             .await?;
@@ -346,11 +355,10 @@ impl MongoReceiptPosting<'_> {
 
     // 从原版本行顺序计算采购履约进度，再沿原执行器更新主表。
     async fn update_purchase_progress(&mut self, session: &mut dyn Executor) -> Result<()> {
-        let revision_facts =
-            self.revision_lines.iter().map(super::purchase_context::revision_line_fact).collect::<Vec<_>>();
-        let progress = match PurchaseReceipt::fulfillment_progress(&revision_facts, self.received) {
-            ReceiptFulfillmentProgress::Partial => ProgressStatus::Partial,
-            ReceiptFulfillmentProgress::Completed => ProgressStatus::Completed,
+        let progress = match self.returns.progress(self.revision_lines, self.received) {
+            // 全部不合格的入库仍代表采购已开始执行。
+            ProgressStatus::None => ProgressStatus::Partial,
+            progress => progress,
         };
         self.po.set_fulfillment_progress(progress, self.actor.id().to_string());
         self.db.purchase_orders().update(self.po, session).await?;

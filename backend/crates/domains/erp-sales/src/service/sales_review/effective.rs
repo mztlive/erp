@@ -2,11 +2,13 @@
 
 use application_core::AuditActor;
 use erp_core::common::time::Instant;
-use erp_core::money::Amount;
+use erp_core::ids::{SalesOrderLineId, SalesOrderRevisionId};
+use erp_core::money::{Amount, Quantity};
 use persistence_core::NoTransaction;
 
 use super::SalesReviewService;
 use super::formalization::{build_change_revision, revision_gross};
+use crate::entity::sales_order::BusinessType;
 use crate::entity::sales_review::{SalesChangeOrder, SalesChangeSubmission, SalesChangeSubmissionLine};
 use crate::repository::prelude::*;
 use crate::repository::{SalesOrderExt, SalesReviewExt};
@@ -104,10 +106,15 @@ async fn prepare_effective_revision_write(
     order_for_tx.attach_revision(&revision.revision.base.id, actor.id());
     let mut change_for_tx = change_order;
     change_for_tx.apply_effective(revision.revision.base.id.clone().into(), actor.id())?;
+    let target_quantities = submission_lines
+        .into_iter()
+        .filter_map(|line| Some((line.sales_order_line_id, line.quantity?)))
+        .collect();
     Ok(EffectiveChangeWrite {
         order: order_for_tx,
         change: change_for_tx,
         revision,
+        target_quantities,
         current_gross: current_revision.gross_amount,
         posted_at: now,
     })
@@ -118,6 +125,7 @@ pub struct EffectiveChangeWrite {
     order: crate::entity::sales_order::SalesOrder,
     change: SalesChangeOrder,
     revision: super::formalization::RevisionAggregate,
+    target_quantities: Vec<(SalesOrderLineId, Quantity)>,
     current_gross: Amount,
     posted_at: Instant,
 }
@@ -139,6 +147,17 @@ impl EffectiveChangeWrite {
     pub fn sales_order_no(&self) -> &str {
         &self.order.order_no
     }
+
+    /// 返回本次变更所基于的销售修订。
+    pub fn base_revision_id(&self) -> &SalesOrderRevisionId {
+        &self.change.base_revision_id
+    }
+
+    /// 返回实物及服务改单的目标行数量，供生效事务复验履约下限。
+    pub fn goods_quantities(&self) -> Option<&[(SalesOrderLineId, Quantity)]> {
+        (self.order.business_type == BusinessType::GoodsService).then_some(self.target_quantities.as_slice())
+    }
+
     /// 在变更生效事务内先落新销售正式版本；外层流程据此记差额，再推进变更单。
     /// 结果：销售单和正式版本写入成功时返回 `Ok(())`。不在此处更新变更单。
     /// 失败条件：仓储或形式化写入失败时返回对应错误。

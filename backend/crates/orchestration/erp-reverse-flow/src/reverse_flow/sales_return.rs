@@ -15,11 +15,10 @@ use erp_fulfillment::entity::fulfillment::{
 use erp_fulfillment::repository::FulfillmentExt;
 use erp_identity::AccessTarget;
 use erp_permissions::{returns, sales_order};
-use erp_procurement::repository::PurchaseOrderExt;
-use erp_procurement::repository::prelude::PurchaseOrderRepositoryExt;
 use erp_read_models::fulfillment_center::repository::load_sales_return_quantity_by_fact;
 use erp_read_models::returns_center::ReturnsReadService;
 use erp_read_models::returns_center::dto::SalesReturnCaseApprovalView;
+use erp_read_models::sales_money_progress::SalesMoneyProgressReader;
 use erp_returns::dto::{
     CancelSalesReturnCaseApprovalRequest, CreateSalesReturnCaseRequest, SubmitSalesReturnCaseRequest,
     UpdateSalesReturnCaseDraftRequest,
@@ -40,6 +39,7 @@ use erp_returns::service::version_conflict::conflict_if_stale_version;
 use erp_sales::entity::sales_order::{CommercialStatus, SalesOrder};
 use erp_sales::repository::SalesOrderExt;
 use erp_sales::repository::prelude::*;
+use erp_sales::service::sales_order::progress::update_sales_order_money_progress;
 use erp_workflow::DocumentRegistryExt;
 use erp_workflow::entity::document_registry::{BusinessDocument, DocumentType};
 use erp_workflow::service::approval::binding::{BindPublishedDefinitionCommand, attach_published_binding};
@@ -63,8 +63,10 @@ use super::cancel_approval::{
     SalesReturnCaseCancelPersistInput, build_sales_return_case_cancel_input, load_cancel_runtime,
     persist_sales_return_case_cancel,
 };
-use super::return_cost::{record_return_or_reship_cost, resolve_sales_line_unit_cost};
-use super::return_tasks::assign_sales_return_finance_tasks;
+use super::return_cost::{
+    SALES_NO_PHYSICAL_COST, record_return_or_reship_cost, resolve_no_physical_sales_unit_cost,
+};
+use super::return_posting::{post_sales_credit, sync_posted_sales_credit};
 use super::sales_return_execution::sync_sales_order_acceptance_after_return_change;
 use super::start_approval::{
     SalesReturnStartPersistInput, build_sales_return_start_input, load_sales_return_start_receipt,
@@ -443,25 +445,16 @@ pub(super) async fn apply_sales_return_case_final_approve(
     let case_id_typed = SalesReturnCaseId::new(case.base.id.clone());
     let lines =
         db.sales_return_lines().find_lines_by_cases(std::slice::from_ref(&case_id_typed), executor).await?;
+    if lines.is_empty() {
+        return Err(Error::BusinessLogicError("销售售后处理单缺少明细，不能终审生效".into()));
+    }
     let order = validate_sales_return_case_sources(db, &case, &lines, actor, executor).await?;
 
-    let needs_procurement = if case.resolution_mode == ResolutionMode::ReturnRefund
-        && case.return_route == ReturnRoute::NoPhysicalReturn
-    {
-        !db.purchase_orders().find_covering_by_sales_order(&case.sales_order_id, executor).await?.is_empty()
-    } else {
-        true
-    };
-    case.stable.status = case.derive_next_status_for_return(false, false, false, needs_procurement);
+    let post_credit = case.resolution_mode == ResolutionMode::ReturnRefund
+        && case.return_route == ReturnRoute::NoPhysicalReturn;
+    case.stable.status = case.derive_next_status_for_return(false, false, false, !post_credit);
     case.stable.touch(actor.id());
-    db.sales_return_cases().update(&mut case, executor).await?;
-
-    super::sales_return_direct::assign(db, &case, &lines, executor).await?;
-    super::return_tasks::assign_sales_return_tasks(db, &order, &case, &lines, executor).await?;
-
-    if case.resolution_mode == ResolutionMode::ReturnRefund
-        && case.return_route == ReturnRoute::NoPhysicalReturn
-    {
+    if post_credit {
         let now = Instant::now();
         for line in &lines {
             let fact_type = parse_fact_type(line.source_fulfillment_fact_type.as_deref())?;
@@ -469,8 +462,7 @@ pub(super) async fn apply_sales_return_case_final_approve(
                 fact_type,
                 FulfillmentFactType::ElectronicDelivery | FulfillmentFactType::ServiceFulfillment
             ) && let Some((unit_cost, rate, supplier_id)) =
-                resolve_sales_line_unit_cost(db, &case.sales_order_id, &line.sales_order_line_id, executor)
-                    .await?
+                resolve_no_physical_sales_unit_cost(db, line, executor).await?
             {
                 record_return_or_reship_cost(
                     db,
@@ -482,7 +474,7 @@ pub(super) async fn apply_sales_return_case_final_approve(
                     line.requested_quantity,
                     rate,
                     now,
-                    "sales_return_no_physical",
+                    SALES_NO_PHYSICAL_COST,
                     &case.base.id,
                     &line.base.id,
                     Some(format!("无实物退回电子/服务成本冲减（{}）", case.return_no)),
@@ -491,21 +483,31 @@ pub(super) async fn apply_sales_return_case_final_approve(
                 .await?;
             }
         }
-        assign_sales_return_finance_tasks(db, rbac, &order, &case, &lines, executor).await?;
+        let amount =
+            case.credit_amount.ok_or_else(|| Error::BusinessLogicError("售后单缺少已审批红字金额".into()))?;
+        post_sales_credit(db, &mut case, amount, actor, executor).await?;
     }
+    db.sales_return_cases().update(&mut case, executor).await?;
 
-    sync_sales_order_acceptance_after_return_change(
-        db,
-        rbac,
-        &case.sales_order_id,
-        actor.id(),
-        false,
-        executor,
-    )
-    .await?;
-
-    let audit = actor.clone().resource_log("sales_return_case.approve", "sales_return_case", case.base.id)?;
+    super::sales_return_direct::assign(db, &case, &lines, executor).await?;
+    super::return_tasks::assign_sales_return_tasks(db, &order, &case, &lines, executor).await?;
+    let audit =
+        actor.clone().resource_log("sales_return_case.approve", "sales_return_case", case.base.id.clone())?;
     persist_log(db, &audit, executor).await?;
+
+    if post_credit {
+        sync_posted_sales_credit(db, rbac, &case, actor, executor).await?;
+    } else {
+        sync_sales_order_acceptance_after_return_change(
+            db,
+            rbac,
+            &case.sales_order_id,
+            actor.id(),
+            false,
+            executor,
+        )
+        .await?;
+    }
     Ok(())
 }
 
@@ -602,6 +604,12 @@ async fn apply_sales_return_pricing(
         match case.credit_amount {
             None => case.credit_amount = Some(valuation.expected_return_gross),
             Some(chosen) => {
+                if chosen > valuation.expected_return_gross {
+                    return Err(Error::ValidationError(
+                        "拟红字冲减金额不得超过原销售明细的退货含税金额".into(),
+                    ));
+                }
+
                 if chosen != valuation.expected_return_gross
                     && case.amount_adjustment_reason.as_deref().is_none_or(|s| s.trim().is_empty())
                 {
@@ -813,6 +821,15 @@ async fn persist_created_sales_return_case(
                     audit: &audit,
                 };
                 persist_creation(&mut creation, executor).await?;
+                update_sales_order_money_progress(
+                    &db,
+                    &SalesMoneyProgressReader::new(db.clone()),
+                    executor,
+                    &case.sales_order_id,
+                    actor.id().to_string(),
+                    None,
+                )
+                .await?;
                 if let Some(cmd) = command.as_ref() {
                     ReturnsCommandReceiptService::new(db.clone())
                         .save_resource(cmd, case.base.id.clone(), audit.base.id.clone(), executor)

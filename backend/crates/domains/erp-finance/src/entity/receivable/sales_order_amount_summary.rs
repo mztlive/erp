@@ -1,4 +1,4 @@
-//! 销售单应收三金额摘要：按子账精确相加的存储无关投影。
+//! 销售单应收金额摘要：按子账精确相加的存储无关投影。
 //!
 //! Repository 聚合结果必须与 [`SalesOrderReceivableAmountSummary::from_accounts`]
 //! 逐项精确一致；无子账为精确零且 `account_count = 0`。
@@ -19,11 +19,15 @@ pub struct SalesOrderReceivableAmountSummary {
     pub invoiced_total: Amount,
     /// 含税应收合计。
     pub gross_total: Amount,
+    /// 各子账的未收余额之和。
+    pub open_total: Amount,
+    /// 各子账的超收金额之和。
+    pub over_settled_total: Amount,
 }
 
 impl SalesOrderReceivableAmountSummary {
     /// 返回无子账时的精确零摘要。
-    /// 返回 `account_count = 0` 且三金额均为精确零的摘要。
+    /// 返回 `account_count = 0` 且各项金额均为精确零的摘要。
     /// 业务边界：无子账不得被结案规则解释为已结清；调用方必须读取 `has_accounts`。
     pub fn empty() -> Self {
         Self {
@@ -31,6 +35,8 @@ impl SalesOrderReceivableAmountSummary {
             settled_total: Amount::zero(),
             invoiced_total: Amount::zero(),
             gross_total: Amount::zero(),
+            open_total: Amount::zero(),
+            over_settled_total: Amount::zero(),
         }
     }
 
@@ -41,7 +47,7 @@ impl SalesOrderReceivableAmountSummary {
     }
 
     /// 按实体字段精确相加构造摘要（聚合对拍基准算法）。
-    /// 返回子账数量与三金额精确合计；空迭代器返回 [`Self::empty`]。
+    /// 返回子账数量与金额精确合计；空迭代器返回 [`Self::empty`]。
     /// 金额值对象保持定点精度。
     /// 业务边界：必须与 MongoDB Decimal128 `$sum` 结果逐项相等，禁止浮点或舍入。
     ///
@@ -57,6 +63,8 @@ impl SalesOrderReceivableAmountSummary {
             summary.settled_total = summary.settled_total.checked_add(account.settled_total);
             summary.invoiced_total = summary.invoiced_total.checked_add(account.invoiced_total);
             summary.gross_total = summary.gross_total.checked_add(account.gross_total);
+            summary.open_total = summary.open_total.checked_add(account.open_total);
+            summary.over_settled_total = summary.over_settled_total.checked_add(account.over_settled_total);
         }
         summary
     }

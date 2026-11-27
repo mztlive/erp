@@ -127,6 +127,12 @@ pub struct PurchaseReturnOrderView {
     /// 拟红字应付冲减含税总额（可选）。
     #[serde(default)]
     pub debit_amount: Option<Amount>,
+    /// 实际入账的红字冲减金额。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub debit_posted_amount: Option<Amount>,
+    /// 红字冲减入账时间。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub debit_posted_at: Option<Instant>,
     /// 金额调整说明（可选）。
     #[serde(default)]
     pub amount_adjustment_reason: Option<String>,

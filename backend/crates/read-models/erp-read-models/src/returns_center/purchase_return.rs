@@ -401,6 +401,8 @@ fn purchase_return_row_view(
         status: row.stable.status(),
         approval_subject_version: row.approval_subject_version,
         debit_amount: row.debit_amount,
+        debit_posted_amount: row.debit_posted_amount,
+        debit_posted_at: row.debit_posted_at,
         amount_adjustment_reason: row.amount_adjustment_reason,
         supplier_confirmation: row.supplier_confirmation,
         version: row.version,
@@ -483,6 +485,8 @@ async fn purchase_return_order_with_lines(
         status,
         approval_subject_version: order.approval_subject_version,
         debit_amount: order.debit_amount,
+        debit_posted_amount: order.debit_posted_amount,
+        debit_posted_at: order.debit_posted_at,
         amount_adjustment_reason: order.amount_adjustment_reason,
         supplier_confirmation: order.supplier_confirmation,
         version: order.base.version,
@@ -559,6 +563,7 @@ mod tests {
     use entity_core::BaseModel;
     use erp_core::AccountKind;
     use erp_core::common::stable::StableBase;
+    use erp_core::common::time::Instant;
     use erp_core::ids::{PurchaseOrderRevisionLineId, WarehouseId};
     use erp_core::money::Quantity;
     use erp_identity::entity::access_control::{ResolvedScope, ScopeClause};
@@ -643,6 +648,8 @@ mod tests {
             completion_note: None,
             approval_subject_version: 0,
             debit_amount: None,
+            debit_posted_amount: None,
+            debit_posted_at: None,
             amount_adjustment_reason: None,
             supplier_confirmation: None,
             version: 4,
@@ -666,7 +673,10 @@ mod tests {
     // 验证采购退货：主单投影映射不得丢字段，明细不得按 ID 排序或去重。
     #[test]
     fn purchase_return_projection_preserves_fields_and_line_order() {
-        let r = row();
+        let mut r = row();
+        r.debit_posted_amount = Some("12.34".parse().unwrap());
+        r.debit_posted_at = Some(Instant::from_unix_secs(1_800_000_000));
+        let posted_fields = (r.debit_posted_amount, r.debit_posted_at);
         let approval = purchase_return_order_approval_view(None, None, r.stable.status());
         let view = purchase_return_row_view(
             r,
@@ -685,6 +695,7 @@ mod tests {
         assert_eq!(view.status, PurchaseReturnStatus::PendingExecution);
         assert_eq!(view.version, 4);
         assert_eq!(view.created_at, 100);
+        assert_eq!((view.debit_posted_amount, view.debit_posted_at), posted_fields);
 
         assert_eq!(view.lines.iter().map(|line| line.id.as_str()).collect::<Vec<_>>(), ["line-z", "line-a"]);
         assert_eq!(view.lines[0].purchase_order_revision_line_id, "revision-2");

@@ -73,11 +73,11 @@ impl PackingContext {
         let source = self.apply(db, delivery, &lines, true, executor).await?;
         super::delivery_tracking::ensure_tracking_sources(db, delivery, &lines, executor).await?;
         match source {
-            Some(source) => {
+            Some(source) => self.partition(db, identity, delivery, &lines, source, executor).await,
+            None => {
                 guard_sources(db, delivery, executor).await?;
-                self.partition(db, identity, delivery, &lines, source, executor).await
+                Ok(lines)
             },
-            None => Ok(lines),
         }
     }
 
@@ -117,17 +117,50 @@ impl PackingContext {
 }
 
 fn new_remainder(source: &Delivery, id: String, number: String) -> Result<Delivery> {
-    Ok(Delivery::new(
-        DeliveryId::new(id),
-        DeliveryData {
-            delivery_no: number,
-            delivery_type: source.delivery_type,
-            sales_order_id: source.sales_order_id.clone(),
-            purchase_order_id: source.purchase_order_id.clone(),
-            warehouse_id: source.warehouse_id.clone(),
-            tracking_entries: Vec::new(),
-            address_snapshot_encrypted: None,
-            address_snapshot_fingerprint: None,
-        },
-    )?)
+    let id = DeliveryId::new(id);
+    let data = DeliveryData {
+        delivery_no: number,
+        delivery_type: source.delivery_type,
+        sales_order_id: source.sales_order_id.clone(),
+        purchase_order_id: source.purchase_order_id.clone(),
+        warehouse_id: source.warehouse_id.clone(),
+        tracking_entries: Vec::new(),
+        address_snapshot_encrypted: None,
+        address_snapshot_fingerprint: None,
+    };
+    Ok(match &source.reship_return_case_id {
+        Some(case_id) => Delivery::new_reship(id, data, case_id.clone())?,
+        None => Delivery::new(id, data)?,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use erp_core::ids::{SalesOrderId, SalesReturnCaseId, WarehouseId};
+    use erp_fulfillment::entity::fulfillment::DeliveryType;
+
+    use super::*;
+
+    #[test]
+    fn remaining_shipment_keeps_reship_identity() {
+        let return_case_id = SalesReturnCaseId::new("return-1");
+        let original = Delivery::new_reship(
+            DeliveryId::new("delivery-1"),
+            DeliveryData {
+                delivery_no: "DEL-1".into(),
+                delivery_type: DeliveryType::WarehouseShip,
+                sales_order_id: SalesOrderId::new("sales-1"),
+                purchase_order_id: None,
+                warehouse_id: Some(WarehouseId::new("warehouse-1")),
+                tracking_entries: Vec::new(),
+                address_snapshot_encrypted: None,
+                address_snapshot_fingerprint: None,
+            },
+            return_case_id.clone(),
+        )
+        .unwrap();
+
+        let remainder = new_remainder(&original, "delivery-2".into(), "DEL-2".into()).unwrap();
+        assert_eq!(remainder.reship_return_case_id, Some(return_case_id));
+    }
 }

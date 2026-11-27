@@ -8,10 +8,12 @@ use erp_core::common::time::Instant;
 use erp_core::ids::{SalesOrderId, WorkItemId};
 use erp_core::money::Quantity;
 use erp_identity::AuthorizationService;
+use erp_procurement::entity::purchase_order::SalesProcurementCoverage;
 use erp_read_models::Error as ReadModelError;
+use erp_read_models::purchase_center::repository::load_sales_procurement_coverage;
 use erp_read_models::purchase_center::require_creation_task;
 use erp_read_models::purchase_center::source_impact::load_purchase_source_state;
-use erp_sales::entity::sales_order::SalesOrder;
+use erp_sales::entity::sales_order::{CloseStatus, SalesOrder};
 use erp_sales::repository::SalesOrderExt;
 use erp_workflow::WorkItemExt;
 use erp_workflow::entity::work_item::{WorkItem, WorkItemStatus, WorkItemType};
@@ -93,6 +95,26 @@ pub async fn sync_procurement_tasks_for_sales_order(
     sync_sales_order_supply(db, responsibility, sales_order_id, None, executor).await
 }
 
+/// 在退货过账事务内按净需求和净供给同步原供给分配待办。
+///
+/// 退货使用独立处置流程，只刷新供给分配任务。销售单已关闭时归零任务剩余量。
+pub async fn sync_procurement_coverage_after_return(
+    db: &mongodb::Database,
+    sales_order_id: &SalesOrderId,
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    let order = load_sales_order(db, sales_order_id, executor).await?;
+    let revision_id = order
+        .current_revision_id()
+        .ok_or_else(|| Error::BusinessLogicError("销售单缺少当前版本，无法计算采购剩余量".into()))?;
+    let remaining = if order.close_status == CloseStatus::Closed {
+        HashMap::new()
+    } else {
+        remaining_by_line(&load_sales_procurement_coverage(db, &order, executor).await?)
+    };
+    sync_coverage_tasks(db, &order, revision_id, &remaining, executor).await
+}
+
 /// 销售变更生效后同步供给分配任务与采购依据更新，新受影响采购记录触发的变更单。
 ///
 /// `sales_order_id` 为已生效变更的来源销售单；`sales_change_order_id` 为生效的销售变更单；`executor` 为销售变更生效事务执行器。
@@ -151,23 +173,38 @@ async fn sync_sales_order_supply(
     let order = load_sales_order(db, sales_order_id, executor).await?;
     let state = load_purchase_source_state(db, &order, executor).await?;
 
-    let remaining_by_line = state
-        .coverage
-        .lines
-        .iter()
-        .map(|line| (line.revision_line.sales_order_line_id.to_string(), line.summary.remaining_quantity))
-        .collect::<HashMap<_, _>>();
-
-    let tasks = db
-        .work_items()
-        .list_procurement_by_sales_order_newest_first(sales_order_id.as_ref(), executor)
-        .await?;
-    synchronize_tasks(db, &order, &state.coverage.revision.base.id, &remaining_by_line, tasks, executor)
-        .await?;
+    sync_coverage_tasks(
+        db,
+        &order,
+        &state.coverage.revision.base.id,
+        &remaining_by_line(&state.coverage),
+        executor,
+    )
+    .await?;
 
     SourceUpdateSync { db, responsibility, order: &order, state: &state, trigger, now: Instant::now() }
         .run(executor)
         .await
+}
+
+fn remaining_by_line(coverage: &SalesProcurementCoverage) -> HashMap<String, Quantity> {
+    coverage
+        .lines
+        .iter()
+        .map(|line| (line.revision_line.sales_order_line_id.to_string(), line.summary.remaining_quantity))
+        .collect()
+}
+
+async fn sync_coverage_tasks(
+    db: &mongodb::Database,
+    order: &SalesOrder,
+    revision_id: &str,
+    remaining: &HashMap<String, Quantity>,
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    let tasks =
+        db.work_items().list_procurement_by_sales_order_newest_first(&order.base.id, executor).await?;
+    synchronize_tasks(db, order, revision_id, remaining, tasks, executor).await
 }
 
 // 根据同一销售单的当前剩余量更新任务并补建释放任务。

@@ -12,7 +12,7 @@
 | --- | --- | --- | --- |
 | **阶段 1：BPM 审批接入** | `SalesReturnCase` / `PurchaseReturnOrder` 升级 `PROCESS_REQUIRED`、草稿/送审/撤回/微调金额、权限审计与前后端闭环 | **已完成并验收通过** | 共 136 个文件变更，前后端门禁全过；见 §三 契约快照 |
 | **阶段 2：红字分录与超收超付子账** | 红字减额分录、`over_settled_total` / `over_invoiced_total` / `OverSettled`、共享 Mongo 原子管道、改单差额叠加改造 | **已实现** | 阶段 3 在退货业务事务内调用 `post_sales_return_reduction` 与 `post_purchase_return_reduction` |
-| **阶段 3：退货驱动自动记账、结案与 A4 收口** | 四条路线自动红字过账、留仓自售/少收确认接口、财务联动与全自动结案、销售/采购改单 A4 收口、净履约/净供给进度 | **待开始** | 按 §五 精确规格实施并跑通阶段 3 门禁 |
+| **阶段 3：退货驱动自动记账、结案与 A4 收口** | 退货自动红字过账、补发重新验收结案、留仓自售与少收确认、款票结案、改单履约下限、净履约与净供给进度 | **已实现** | 留仓权限按 §5.2 配置，验收执行 §7.1 |
 | **阶段 4：前端全量适配与合同文档收尾** | `erp-client` 净额/超收超付/留仓/少收 UI、清理旧“待改单”文案、更新 `docs/erp-phase-1.md` | **待开始** | 按 §六 文件清单实施并跑通阶段 4 门禁 |
 
 ---
@@ -208,7 +208,7 @@
    - `SalesReturnCase` BPM 终审通过 → `PendingWarehouseAcceptance`，释放发货批次待验收额度，派 `SalesReturnWarehouseInspection`。
    - 仓储执行 `warehouse-inspect`（过账 `SalesReturnIn` + 成本冲减）：
      - **足额收货（所有明细 `received_quantity == requested_quantity`）**：
-       - 同事务调用阶段 2 的 `SalesReturnReduction`（金额取已审批 `case.credit_amount`；零额按规则跳过/防错），写入 `credit_posted_amount` / `credit_posted_at`；
+       - 金额取已审批 `case.credit_amount`，正数在同事务写 `SalesReturnReduction`。零额只记录确认凭据。两者均写入 `credit_posted_amount` / `credit_posted_at`；
        - 根据更新后的主 `ReceivableAccount`：`over_settled_total > 0` 派 `SalesReturnCustomerRefund`、`over_invoiced_total > 0` 派 `SalesReturnRedInvoice`；
        - 若存在关联采购单，按受影响行派 `PurchaseReturnArrange`；推进状态并触发 §5.3 自动结案检查。
      - **少收（任一明细 `received_quantity < requested_quantity`）**：
@@ -233,6 +233,7 @@
 1. **留仓自售确认接口**
    - **路由**：`POST /admin/sales-return-cases/{id}/keep-in-warehouse`
    - **权限码**：新增 `sales_return_case:keep_in_warehouse`（同步更新 `erp-permissions`、`erp-audit`、`erp-server` 路由与 `permission-routes.json` / `policy-permissions.json`，并通过 `generate-permissions.py` 与漂移检查）。
+   - **上线授权**：在角色管理中向负责留仓处置的现有采购角色授予 `sales_return_case:keep_in_warehouse`，并保留关联采购单的对象访问范围。新建内置采购角色从模板取得该权限。
    - **实体扩展（`SalesReturnCase`，均带 `#[serde(default, skip_serializing_if = "Option::is_none")]`）**：
      - `keep_in_warehouse_confirmed_at: Option<Instant>`
      - `keep_in_warehouse_confirmed_by: Option<String>`
@@ -258,7 +259,8 @@
      2. 客户退款过账（`customer_refund`）后；
      3. 销项红票过账与进项红票过账（`red_invoice.rs`）后；
      4. 供应商退款 / 留抵过账（`supplier_refund`）后；
-     5. 采购确认「留仓自售」（`keep-in-warehouse`）后。
+     5. 采购确认「留仓自售」（`keep-in-warehouse`）后；
+     6. 履约前改单叠加应收或应付差额后，按更新后的超额余额同步相关待办及退货结案。
    - **精确自动结案判定条件**：
      - **`PurchaseReturnOrder` 自动推进至 `Completed`**（全部满足）：
        1. 状态为 `Returned` 且 `debit_posted_at.is_some()`；
@@ -279,7 +281,7 @@
 2. **采购改单解耦与旧入口处置清单**
    - `erp-procure-to-pay/src/procure_to_pay/change/posting.rs`：移除对 `return_completion::complete_settled_returns` 的调用；退货单结案不再依赖采购改单。
    - `POST /admin/purchase-orders/{id}/direct-returns`（旧“基于销售改单减量后直退”写入口）：**停写下线**（返回 `BusinessLogicError` 提示改走售后单 `SalesReturnCase` + `PurchaseReturnOrder` 流程；读模型保留历史直退记录兼容显示）。
-   - `POST /admin/purchase-orders/{id}/return-finance/sync`：保留并改造为基于 `PayableAccount.over_settled_total` / `over_invoiced_total` 的幂等财务任务同步入口。
+   - `POST /admin/purchase-orders/{id}/return-finance/sync`：按 `PayableAccount.over_settled_total` / `over_invoiced_total` 同步财务任务及付款安排。请求无需提交处置方案。
    - `ReturnSettlementDecision`（`erp-procurement/src/entity/purchase_order/return_settlement.rs`）：保留结构体反序列化以兼容存量 `purchase_source_updates` 文档，不再要求新业务流程写入。
    - `erp-returns/src/service/direct_return_completion.rs`：保留 `evaluate_sales_return_gross_valuation` 估值能力，淘汰基于 `SalesChangeOrder` 的退货结案判定。
 3. **原单履约进度、结案与净供给公式**
@@ -332,7 +334,7 @@
 | 阶段 | 强制门禁命令 |
 | --- | --- |
 | **阶段 2** | `cd backend && cargo fmt --all -- --check && cargo clippy --no-deps -p erp-finance -p erp-finance-posting -p erp-read-models -p erp-server --all-targets --locked -- -D warnings` + 对应 crate `env -u ERP_TEST_MONGO_URI cargo test ... --lib --locked`（覆盖 §4.7 全量单测）+ `git diff --check` |
-| **阶段 3** | `cd backend && cargo fmt --all -- --check && ./scripts/check-permissions-drift.sh && ./scripts/check-bpm-boundaries.sh` + 受影响 crate（`erp-permissions`、`erp-audit`、`erp-returns`、`erp-reverse-flow`、`erp-finance`、`erp-finance-posting`、`erp-order-to-cash`、`erp-procure-to-pay`、`erp-sales`、`erp-procurement`、`erp-read-models`、`erp-server`）`cargo clippy --no-deps --all-targets --locked -- -D warnings` 与 `cargo test --lib --locked` + `git diff --check` |
+| **阶段 3** | `cd backend && cargo fmt --all -- --check && ./scripts/check-permissions-drift.sh && ./scripts/check-bpm-boundaries.sh` + 受影响 crate（`erp-permissions`、`erp-audit`、`erp-identity`、`erp-returns`、`erp-reverse-flow`、`erp-finance`、`erp-finance-posting`、`erp-fulfillment-execution`、`erp-order-to-cash`、`erp-procure-to-pay`、`erp-sales`、`erp-procurement`、`erp-read-models`、`erp-server`）`cargo clippy --no-deps --all-targets --locked -- -D warnings` 与 `cargo test --lib --locked` + `git diff --check` |
 | **阶段 4** | `cd erp-client && npm run format && npm run lint && npm run lint:fixed-decimal && npm run lint:feature-cycles && npm run lint:ui-theme && npm run format:check && npx tsc --noEmit` + `git diff --check` |
 
 ### 7.2 仓库已知无关历史基线问题（勿误判为回归）

@@ -5,6 +5,7 @@ use std::sync::Arc;
 use application_core::AuditActor;
 use erp_audit::AuditActorLogs;
 use erp_audit::execution::persist_log;
+use erp_core::ids::SalesOrderId;
 use erp_identity::AuthorizationService;
 use erp_permissions::internal;
 use erp_read_models::sales_center::review::{SalesChangeOrderDetailView, SalesChangeReadService};
@@ -20,6 +21,7 @@ mod authorization;
 mod cancel_approval;
 mod commands;
 mod draft;
+mod fulfillment_guard;
 mod posting;
 mod procurement;
 mod start_approval;
@@ -92,7 +94,7 @@ impl SalesChangeProcess {
 
     /// 在审批运行时持有的事务内生效销售变更。
     ///
-    /// `id` 为变更单主键；`executor` 为审批运行时持有的事务执行器。生效写入在该执行器内完成。
+    /// 沿用审批事务执行器，返回生效变更的来源销售单 ID。
     ///
     /// 状态、基准版本、应收差额、审计构造、采购撤回或持久化不变量失败时返回错误。
     pub async fn apply_effective_change_apply(
@@ -100,7 +102,7 @@ impl SalesChangeProcess {
         id: &str,
         actor: &AuditActor,
         executor: &mut dyn Executor,
-    ) -> Result<()> {
+    ) -> Result<SalesOrderId> {
         let write =
             SalesReviewService::new(self.db.clone()).prepare_effective_change(id, actor, executor).await?;
         let delta = posting::prepare_receivable_delta(&self.db, &write, actor).await?;
@@ -110,7 +112,9 @@ impl SalesChangeProcess {
             write.change_id().to_string(),
         )?;
 
-        persist_effective_writes(&self.db, &self.services, write, delta, &audit, actor, executor).await
+        let sales_order_id = SalesOrderId::new(write.sales_order_id());
+        persist_effective_writes(&self.db, &self.services, write, delta, &audit, actor, executor).await?;
+        Ok(sales_order_id)
     }
 }
 

@@ -1,5 +1,10 @@
 //! 退货、补发与采购退货出库的成本事实（`CostEntry` + `CostAllocation`）写入辅助。
+mod no_physical;
 use std::str::FromStr;
+
+pub(super) use no_physical::{
+    SALES_NO_PHYSICAL_COST, load_no_physical_reversed_cost, resolve_no_physical_sales_unit_cost,
+};
 
 use erp_core::common::time::Instant;
 use erp_core::ids::{CostAllocationId, CostEntryId, SalesOrderId, SalesOrderLineId, SupplierAccountId};

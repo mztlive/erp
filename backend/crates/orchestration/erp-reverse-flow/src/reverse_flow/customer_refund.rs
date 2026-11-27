@@ -9,24 +9,21 @@ mod commit;
 use erp_audit::execution::persist_log;
 
 mod commit_source;
+mod credit;
 mod start;
 use application_core::AuditActor;
 use erp_audit::AuditActorLogs;
 use erp_core::common::time::Instant;
-use erp_core::ids::{CustomerAccountId, CustomerReceiptId};
+use erp_core::ids::{CustomerAccountId, CustomerReceiptId, SalesOrderId};
 use erp_customer::CustomerExt;
 use erp_finance::entity::receivable::CustomerReceiptStatus;
-use erp_finance::repository::ReceivableExt;
-use erp_finance::repository::prelude::*;
 use erp_read_models::returns_center::dto::CustomerRefundView;
 use erp_returns::dto::{
     CancelCustomerRefundApprovalRequest, CreateCustomerRefundRequest, SubmitCustomerRefundRequest,
 };
-use erp_returns::entity::returns::{CustomerRefund, SalesReturnCaseStatus};
-use erp_returns::repository::ReturnsExt;
+use erp_returns::entity::returns::CustomerRefund;
 use erp_returns::service::approval::start_customer_refund_approval;
 use erp_returns::service::version_conflict::conflict_if_stale_version;
-use erp_sales::repository::SalesOrderExt;
 use erp_workflow::DocumentRegistryExt;
 use erp_workflow::entity::document_registry::{BusinessDocument, DocumentType};
 use erp_workflow::service::approval::binding::{BindPublishedDefinitionCommand, attach_published_binding};
@@ -98,30 +95,8 @@ impl ReturnsProcess {
             )
             .await?;
 
-        if let Some(case_id) = req.sales_return_case_id.as_ref() {
-            let case = self
-                .db
-                .sales_return_cases()
-                .find_by_id(case_id.as_ref(), executor)
-                .await?
-                .ok_or_else(|| Error::NotFound("关联的销售退货/异常处理单不存在".to_string()))?;
-            if case.stable.status() == SalesReturnCaseStatus::Voided {
-                return Err(Error::BusinessLogicError(
-                    "关联的销售退货/异常处理单已作废，不能关联客户退款".to_string(),
-                ));
-            }
-            let sales_order = self
-                .db
-                .sales_orders()
-                .find_by_id(case.sales_order_id.as_ref(), executor)
-                .await?
-                .ok_or_else(|| Error::NotFound("关联销售退货单对应的销售单不存在".to_string()))?;
-            if sales_order.customer_id != req.customer_id {
-                return Err(Error::BusinessLogicError("关联的销售退货单与退款客户不一致".to_string()));
-            }
-        }
-
         let refund = erp_returns::service::ReturnsService::prepare_customer_refund(req, actor.id())?;
+        credit::validate_return_refund_submission(&self.db, &refund, executor).await?;
         persist_created_customer_refund(&self.db, &self.rbac, refund.clone(), actor.clone(), executor)
             .await?;
 
@@ -193,6 +168,7 @@ impl ReturnsProcess {
         let adapter = customer_refund_adapter()?;
         let mut refund = self.domain().load_customer_refund(id, executor).await?;
         conflict_if_stale_version(refund.matches_version(req.expected_version))?;
+        credit::validate_return_refund_submission(&self.db, &refund, executor).await?;
         start_customer_refund_approval(&mut refund)?;
         self.dispatch_customer_refund_start(
             refund,
@@ -283,7 +259,11 @@ pub(super) async fn apply_customer_refund_final_post(
         erp_workflow::service::approval::policy::ApprovalDomainAction::CustomerRefundPost,
     )?;
 
-    execute_refund_posting(&mut MongoRefundPosting { db, refund: &mut refund, actor }, executor).await
+    execute_refund_posting(
+        &mut MongoRefundPosting { db, refund: &mut refund, actor, affected_orders: Vec::new() },
+        executor,
+    )
+    .await
 }
 
 /// 客户退款最终通过后各域实际写入的固定顺序。
@@ -316,6 +296,7 @@ struct MongoRefundPosting<'a> {
     db: &'a Database,
     refund: &'a mut CustomerRefund,
     actor: &'a AuditActor,
+    affected_orders: Vec<SalesOrderId>,
 }
 #[async_trait::async_trait]
 impl RefundPostingSteps for MongoRefundPosting<'_> {
@@ -326,7 +307,7 @@ impl RefundPostingSteps for MongoRefundPosting<'_> {
         let actor_id = actor.id();
         match step {
             RefundPostingStep::Finance => {
-                apply_customer_refund_posting(db, refund, actor_id, executor).await?;
+                self.affected_orders = apply_customer_refund_posting(db, refund, actor_id, executor).await?;
             },
             RefundPostingStep::Refund => {
                 erp_returns::service::ReturnsService::new(db.clone())
@@ -334,31 +315,24 @@ impl RefundPostingSteps for MongoRefundPosting<'_> {
                     .await?;
             },
             RefundPostingStep::SalesProgress => {
-                let receipt_id = erp_returns::service::ReturnsService::customer_refund_receipt_id(refund)?;
-                let sales =
-                    erp_finance::service::receivable::receipt_reversal::receipt_allocation_sales_order_ids(
-                        db,
-                        &receipt_id,
-                        executor,
-                    )
-                    .await?;
-                for sales_id in sales {
-                    update_sales_order_money_progress(
-                        db,
-                        &SalesMoneyProgressReader::new(db.clone()),
-                        executor,
-                        &sales_id,
-                        actor_id.to_string(),
-                        None,
-                    )
-                    .await?;
-                }
                 if let Some(case_id) = refund.sales_return_case_id.as_ref() {
                     super::return_tasks::sync_sales_return_finance_tasks_on_refund(
                         db,
                         case_id.as_ref(),
                         actor_id,
                         executor,
+                    )
+                    .await?;
+                }
+                for sales_id in &self.affected_orders {
+                    super::sync_sales_return_finance(db, sales_id, actor, executor).await?;
+                    update_sales_order_money_progress(
+                        db,
+                        &SalesMoneyProgressReader::new(db.clone()),
+                        executor,
+                        sales_id,
+                        actor_id.to_string(),
+                        None,
                     )
                     .await?;
                 }
@@ -471,7 +445,7 @@ async fn apply_customer_refund_posting(
     refund: &CustomerRefund,
     actor_id: &str,
     executor: &mut dyn Executor,
-) -> Result<()> {
+) -> Result<Vec<SalesOrderId>> {
     let original_receipt_id = erp_returns::service::ReturnsService::customer_refund_receipt_id(refund)?;
     let receipt = erp_finance::service::receivable::customer_refund::load_posted_refund_receipt(
         db,
@@ -483,8 +457,15 @@ async fn apply_customer_refund_posting(
         .validate_customer_refund_amount(refund, &original_receipt_id, receipt.amount, executor)
         .await?;
 
-    let target_account_id = resolve_refund_target_account_id(db, refund, executor).await?;
-    erp_finance::service::receivable::customer_refund::persist_refund_offsets_and_reversals(
+    let target_account_id = if let Some(case_id) = refund.sales_return_case_id.as_ref() {
+        let target = credit::load_return_refund_target(db, case_id, &refund.customer_id, executor).await?;
+        target.ensure_receipt_customer(&refund.customer_id, receipt.customer_id.as_ref())?;
+        target.ensure_over_settled_limit(refund.amount)?;
+        Some(target.account_id.to_string())
+    } else {
+        None
+    };
+    Ok(erp_finance::service::receivable::customer_refund::persist_refund_offsets_and_reversals(
         db,
         &erp_finance::service::receivable::customer_refund::CustomerRefundPosting {
             refund_id: refund.base.id.clone(),
@@ -496,25 +477,7 @@ async fn apply_customer_refund_posting(
         actor_id,
         executor,
     )
-    .await?;
-    Ok(())
-}
-
-// 当客户退款绑定销售退货处理单时，定向解析该退货单对应的销售应收子账，避免多笔订单共用同一回款时盲目按 FIFO 冲销其他订单。
-async fn resolve_refund_target_account_id(
-    db: &Database,
-    refund: &CustomerRefund,
-    executor: &mut dyn Executor,
-) -> Result<Option<String>> {
-    let Some(case_id) = refund.sales_return_case_id.as_ref() else {
-        return Ok(None);
-    };
-    let Some(case) = db.sales_return_cases().find_by_id(case_id.as_ref(), executor).await? else {
-        return Ok(None);
-    };
-    let accounts =
-        db.receivable_accounts().find_accounts_by_sales_order_id(&case.sales_order_id, executor).await?;
-    Ok(accounts.into_iter().next().map(|account| account.base.id))
+    .await?)
 }
 
 // 在原读取位置解释财务实体，仅投影退款消费的版本/金额/客户/状态事实。

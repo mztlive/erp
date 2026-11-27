@@ -329,17 +329,22 @@ impl CloseStatus {
     }
 
     /// 从履约与回款进度派生关闭状态。
-    /// 结果：履约完成且回款结清返回 `Closed`；仅满足其一返回 `Closeable`；均未满足返回
-    /// `NotSatisfied`。开票进度不参与关闭判定。
+    /// 结果：履约完成、回款结清且无未结售后时返回 `Closed`；履约与回款均未满足时返回
+    /// `NotSatisfied`；其余返回 `Closeable`。开票进度不参与关闭判定。
     ///
     /// 输入约定：
     /// - `fulfillment`：销售单履约进度
     /// - `collection`：销售单回款进度
-    pub fn from_progress(fulfillment: FulfillmentProgress, collection: CollectionProgress) -> Self {
+    /// - `has_open_sales_returns`：是否存在未完成、未作废的售后单
+    pub fn from_progress(
+        fulfillment: FulfillmentProgress,
+        collection: CollectionProgress,
+        has_open_sales_returns: bool,
+    ) -> Self {
         match (fulfillment == FulfillmentProgress::Completed, collection == CollectionProgress::Settled) {
-            (true, true) => Self::Closed,
-            (true, false) | (false, true) => Self::Closeable,
+            (true, true) if !has_open_sales_returns => Self::Closed,
             (false, false) => Self::NotSatisfied,
+            _ => Self::Closeable,
         }
     }
 }

@@ -25,6 +25,7 @@ use validator::Validate;
 
 use super::FulfillmentProcess;
 use super::customer_acceptance::task::{CustomerAcceptanceTaskReason, ensure_customer_acceptance_task};
+use super::delivery_addresses::guard_sources;
 use super::delivery_packing::PackingContext;
 use super::delivery_tracking::ensure_tracking_sources;
 use super::purchase_context::ensure_po_fulfillable;
@@ -256,6 +257,7 @@ pub async fn post_observed_supplier_delivery(
     if delivery.delivery_type != DeliveryType::SupplierDirect {
         return Err(Error::BusinessLogicError("供应商观察不能替代仓库出库".into()));
     }
+    guard_sources(db, &delivery, executor).await?;
     ensure_tracking_sources(db, &delivery, &lines, executor).await?;
     let count = lines.len();
     let mut posting = DeliveryPosting {

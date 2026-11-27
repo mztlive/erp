@@ -108,7 +108,7 @@ fn account(id: &str) -> ReceivableAccount {
     ReceivableAccount::new(
         ReceivableAccountId::new(id),
         ReceivableAccountData {
-            sales_order_id: SalesOrderId::new("sales-1"),
+            sales_order_id: SalesOrderId::new(format!("sales-{id}")),
             account_seq: 1,
             customer_id: CustomerAccountId::new("customer-1"),
             counterparty_party_id: PartyId::new("party-1"),
@@ -203,7 +203,8 @@ async fn refund_reverts_settlements_then_writes_reverse_allocations_without_dupl
     let receipt = receipt();
     let input = refund();
 
-    post_with_store(&mut store, &input, &receipt, "actor-1", &mut ex).await.unwrap();
+    let affected_orders = post_with_store(&mut store, &input, &receipt, "actor-1", &mut ex).await.unwrap();
+    assert_eq!(affected_orders, [SalesOrderId::new("sales-account-1"), SalesOrderId::new("sales-account-2")]);
     assert_eq!(store.calls, order());
     assert_eq!(receipt.status, CustomerReceiptStatus::Posted);
     assert_eq!(store.reverted, vec![("account-1".into(), a("40")), ("account-2".into(), a("10"))]);
@@ -233,7 +234,9 @@ async fn targeted_multi_order_refund_only_reverses_target_so_and_never_touches_o
         occurred_at: Instant::from_unix_secs(30),
     };
 
-    post_with_store(&mut store, &so_b_refund, &receipt, "actor-1", &mut ex).await.unwrap();
+    let affected_orders =
+        post_with_store(&mut store, &so_b_refund, &receipt, "actor-1", &mut ex).await.unwrap();
+    assert_eq!(affected_orders, [SalesOrderId::new("sales-account-2")]);
     assert_eq!(store.reverted, vec![("account-2".into(), a("25"))]);
     assert_eq!(store.reverses.len(), 1);
     assert_eq!(store.reverses[0].receivable_entry_id.as_ref(), "entry-2");
@@ -243,6 +246,10 @@ async fn targeted_multi_order_refund_only_reverses_target_so_and_never_touches_o
 
     // 尝试继续对 SO-B 退 ¥10（仅剩 ¥5），即使 SO-A 尚有 ¥40 核销也必须拒绝，严禁跨单溢出。
     store.allocations.extend(store.reverses.clone());
+    assert_eq!(
+        ReceiptAllocation::reversible_total(&store.allocations, &HashSet::from(["entry-2".into()])),
+        a("5")
+    );
     store.reverted.clear();
     store.reverses.clear();
     let spill = CustomerRefundPosting {

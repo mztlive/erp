@@ -297,6 +297,7 @@ impl SalesOrder {
     /// - `fulfillment`：可选外部履约进度；为空时沿用当前值
     /// - `collection`：从应收子账派生的回款进度
     /// - `invoice`：从应收子账派生的开票进度
+    /// - `has_open_sales_returns`：仍有未完成、未作废的售后单时禁止结案
     /// - `changed_at`：首次满足自动关闭条件的时间
     /// - `updated_by`：触发刷新的人或系统身份
     pub fn refresh_progress(
@@ -304,11 +305,12 @@ impl SalesOrder {
         fulfillment: Option<FulfillmentProgress>,
         collection: CollectionProgress,
         invoice: InvoiceProgress,
+        has_open_sales_returns: bool,
         changed_at: Instant,
         updated_by: impl Into<String>,
     ) -> bool {
         let next_fulfillment = fulfillment.unwrap_or(self.fulfillment_progress);
-        let close = CloseStatus::from_progress(next_fulfillment, collection);
+        let close = CloseStatus::from_progress(next_fulfillment, collection, has_open_sales_returns);
         if self.fulfillment_progress == next_fulfillment
             && self.collection_progress == collection
             && self.invoice_progress == invoice

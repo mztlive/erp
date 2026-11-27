@@ -196,6 +196,32 @@ pub struct WarehouseInspectSalesReturnRequest {
     pub idempotency_key: Option<String>,
 }
 
+/// 采购确认已验收的实物留在公司仓自售。
+#[derive(Debug, Clone, Serialize, Deserialize, Validate)]
+#[serde(deny_unknown_fields)]
+pub struct KeepSalesReturnInWarehouseRequest {
+    /// 留仓处置备注。
+    #[serde(default)]
+    #[validate(length(max = 512, message = "留仓备注不能超过512个字符"))]
+    pub note: Option<String>,
+}
+
+/// 仓库少收后确认本次应冲减的客户应收。
+#[derive(Debug, Clone, Serialize, Deserialize, Validate)]
+#[serde(deny_unknown_fields)]
+pub struct ConfirmSalesReturnCreditRequest {
+    /// 重试同一命令时沿用原操作号。
+    #[validate(custom(function = "non_blank", message = "提交标识不能为空"))]
+    pub idempotency_key: String,
+    /// 省略时按实收数量和审批时冻结的参考单价计算，最高取已审批金额。
+    #[serde(default)]
+    pub credit_amount: Option<Amount>,
+    /// 手工金额偏离默认核定额时必填。
+    #[serde(default)]
+    #[validate(length(max = 500, message = "金额调整说明不能超过500个字符"))]
+    pub adjustment_reason: Option<String>,
+}
+
 /// 销售确认退货/异常处理完成的请求。
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
 pub struct CompleteSalesReturnCaseRequest {
@@ -386,7 +412,7 @@ pub struct CommitCustomerRefundRequest {
     /// 原回款主键。
     #[validate(custom(function = "non_blank", message = "原资金事实不能为空"))]
     pub source_fact_id: String,
-    /// 本次金额；为空时使用原回款全额。
+    /// 本次金额。退货红字场景省略时取应收超收额与原回款在目标子账可退余额中的较小值，其他场景沿用原回款全额。
     pub amount: Option<Amount>,
     /// 原因说明。
     #[validate(custom(function = "non_blank", message = "原因说明不能为空"))]
@@ -412,6 +438,9 @@ pub struct CommitSupplierRefundRequest {
     pub idempotency_key: String,
     #[serde(default)]
     pub settlement_method: crate::entity::returns::SupplierSettlementMethod,
+    /// 可指定已审批并过账的采购退货单，作为本次退款或留抵依据。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub purchase_return_order_id: Option<PurchaseReturnOrderId>,
     pub source_purchase_order_id: Option<String>,
     #[serde(default)]
     pub settlement_decision_key: Option<String>,

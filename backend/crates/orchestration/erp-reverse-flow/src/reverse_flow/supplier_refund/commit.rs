@@ -28,7 +28,7 @@ use super::super::adapter::{
     build_supplier_refund_snapshot, supplier_refund_adapter, supplier_refund_object_readable,
     supplier_refund_subject_ref,
 };
-use super::super::return_settlement::{freeze_confirmation, validate_settlement};
+use super::super::return_settlement::reserve_settlement;
 use super::super::start_approval::{
     ReverseStartInput, build_supplier_refund_start_input, load_bound_definition_graph_with_executor,
     persist_supplier_refund_runtime,
@@ -189,8 +189,7 @@ async fn apply_commit(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     validate_supplier_refund_source(db, &input.source_fact_id, input.source_version, executor).await?;
-    validate_settlement(db, &input.refund, executor).await?;
-    freeze_confirmation(db, &mut input.refund, executor).await?;
+    reserve_settlement(db, &mut input.refund, executor).await?;
     write_commit(db, rbac, input, command, actor, executor).await
 }
 
