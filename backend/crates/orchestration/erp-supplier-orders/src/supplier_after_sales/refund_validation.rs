@@ -9,6 +9,7 @@ use erp_supply::dto::supplier_fulfillment::{RecordRefundResultRequest, RefundAll
 use mongodb::Database;
 use persistence_core::Executor;
 
+use super::linkage::ValidatedRefundLine;
 use crate::{Error, Result};
 
 pub(super) async fn validate_finance(
@@ -16,17 +17,18 @@ pub(super) async fn validate_finance(
     row: &RefundExecution,
     request: &RecordRefundResultRequest,
     executor: &mut dyn Executor,
-) -> Result<()> {
+) -> Result<(ApiOrderExecution, Vec<ValidatedRefundLine>)> {
     let execution = db
         .supplier_api_order_executions()
         .find_by_id(&row.request.order.merchant_order_no, executor)
         .await?
         .ok_or_else(|| Error::NotFound("原采购执行不存在".into()))?;
 
+    let mut validated = Vec::with_capacity(request.allocations.len());
     for allocation in &request.allocations {
-        validate_line(db, &execution, allocation, executor).await?;
+        validated.push(validate_line(db, &execution, allocation, executor).await?);
     }
-    Ok(())
+    Ok((execution, validated))
 }
 
 async fn validate_line(
@@ -34,7 +36,7 @@ async fn validate_line(
     execution: &ApiOrderExecution,
     line: &RefundAllocationRequest,
     executor: &mut dyn Executor,
-) -> Result<()> {
+) -> Result<ValidatedRefundLine> {
     let source = execution
         .source_lines
         .iter()
@@ -78,7 +80,8 @@ async fn validate_line(
         return Err(Error::ConflictError("退款财务分配不属于原采购成本、归属或应付范围".into()));
     }
 
-    validate_payment(db, line, executor).await
+    validate_payment(db, line, executor).await?;
+    Ok(ValidatedRefundLine { original_cost: cost, original_allocation: allocation })
 }
 
 async fn validate_payment(

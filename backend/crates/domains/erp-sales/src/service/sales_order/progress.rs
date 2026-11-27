@@ -366,7 +366,12 @@ mod tests {
     async fn balance_matrix_preserves_empty_zero_partial_complete_and_independent_progress() {
         let cases = [
             (Vec::new(), CollectionProgress::NotCollected, InvoiceProgress::NotInvoiced),
-            (vec![fact("0", "0", "0", "0")], CollectionProgress::NotCollected, InvoiceProgress::NotInvoiced),
+            (vec![fact("0", "0", "0", "0")], CollectionProgress::Settled, InvoiceProgress::Completed),
+            (
+                vec![fact("100", "0", "100", "0"), fact("0", "0", "0", "0")],
+                CollectionProgress::NotCollected,
+                InvoiceProgress::NotInvoiced,
+            ),
             (
                 vec![fact("100", "0", "100", "0")],
                 CollectionProgress::NotCollected,
@@ -409,26 +414,74 @@ mod tests {
             assert_eq!(saved.invoice_progress, invoice);
             assert_eq!(saved.fulfillment_progress, FulfillmentProgress::PartiallyFulfilled);
             assert_ne!(saved.close_status, CloseStatus::Closed);
+            assert!(saved.closed_at.is_none());
         }
     }
 
     #[tokio::test]
-    async fn settled_account_plus_zero_account_remains_partial_and_cannot_close() {
-        let fixture =
+    async fn zero_gross_and_settled_plus_zero_accounts_auto_close_when_fulfilled() {
+        let at = Instant::from_unix_secs(600);
+        // 100% 退货/退款/红冲归零子账在履约完成后应自动关闭（与 closure.rs 零额兜底一致）。
+        let zero_only = Fixture::new(Some(order()), vec![fact("0", "0", "0", "0")]);
+        zero_only.run(&mut ReadExecutor::default(), Some(FulfillmentProgress::Completed), at).await.unwrap();
+        let saved_zero = zero_only.stored();
+        assert_eq!(saved_zero.collection_progress, CollectionProgress::Settled);
+        assert_eq!(saved_zero.invoice_progress, InvoiceProgress::Completed);
+        assert_eq!(saved_zero.close_status, CloseStatus::Closed);
+        assert_eq!(saved_zero.closed_at, Some(at));
+
+        // 已结清子账 + 归零子账同样开放余额全为零，履约完成后应自动关闭。
+        let mixed =
             Fixture::new(Some(order()), vec![fact("0", "100", "0", "100"), fact("0", "0", "0", "0")]);
+        mixed.run(&mut ReadExecutor::default(), Some(FulfillmentProgress::Completed), at).await.unwrap();
+        let saved_mixed = mixed.stored();
+        assert_eq!(saved_mixed.collection_progress, CollectionProgress::Settled);
+        assert_eq!(saved_mixed.invoice_progress, InvoiceProgress::Completed);
+        assert_eq!(saved_mixed.close_status, CloseStatus::Closed);
+        assert_eq!(saved_mixed.closed_at, Some(at));
+
+        // 尚无应收子账的订单不得因空列表误判已结清或关闭。
+        let empty = Fixture::new(Some(order()), Vec::new());
+        empty.run(&mut ReadExecutor::default(), Some(FulfillmentProgress::Completed), at).await.unwrap();
+        let saved_empty = empty.stored();
+        assert_eq!(saved_empty.collection_progress, CollectionProgress::NotCollected);
+        assert_eq!(saved_empty.invoice_progress, InvoiceProgress::NotInvoiced);
+        assert_eq!(saved_empty.close_status, CloseStatus::Closeable);
+        assert!(saved_empty.closed_at.is_none());
+    }
+
+    #[tokio::test]
+    async fn reopening_closed_order_clears_stale_closed_at_and_reclose_records_new_time() {
+        let first_close = Instant::from_unix_secs(600);
+        let reopen_at = Instant::from_unix_secs(800);
+        let second_close = Instant::from_unix_secs(1000);
+
+        let fixture = Fixture::new(Some(order()), vec![fact("0", "100", "0", "100")]);
         fixture
-            .run(
-                &mut ReadExecutor::default(),
-                Some(FulfillmentProgress::Completed),
-                Instant::from_unix_secs(600),
-            )
+            .run(&mut ReadExecutor::default(), Some(FulfillmentProgress::Completed), first_close)
             .await
             .unwrap();
-        let saved = fixture.stored();
-        assert_eq!(saved.collection_progress, CollectionProgress::PartiallyCollected);
-        assert_eq!(saved.invoice_progress, InvoiceProgress::PartiallyInvoiced);
-        assert_eq!(saved.close_status, CloseStatus::Closeable);
-        assert!(saved.closed_at.is_none());
+        assert_eq!(fixture.stored().close_status, CloseStatus::Closed);
+        assert_eq!(fixture.stored().closed_at, Some(first_close));
+
+        // 售后退货/退款重开销售单：close_status 退回 Closeable，closed_at 必须清空。
+        fixture
+            .run(&mut ReadExecutor::default(), Some(FulfillmentProgress::PartiallyFulfilled), reopen_at)
+            .await
+            .unwrap();
+        let reopened = fixture.stored();
+        assert_eq!(reopened.close_status, CloseStatus::Closeable);
+        assert!(reopened.closed_at.is_none());
+
+        // 再次满足结案条件（100% 退货退款后归零）：记录新的 closed_at。
+        fixture.0.lock().unwrap().facts = vec![fact("0", "0", "0", "0")];
+        fixture
+            .run(&mut ReadExecutor::default(), Some(FulfillmentProgress::Completed), second_close)
+            .await
+            .unwrap();
+        let reclosed = fixture.stored();
+        assert_eq!(reclosed.close_status, CloseStatus::Closed);
+        assert_eq!(reclosed.closed_at, Some(second_close));
     }
 
     #[tokio::test]

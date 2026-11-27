@@ -152,12 +152,16 @@ fn progress_derivation_and_refresh_are_entity_owned() {
         CollectionProgress::PartiallyCollected
     );
     assert_eq!(CollectionProgress::from_receivable_balances([(zero, hundred)]), CollectionProgress::Settled);
+    assert_eq!(CollectionProgress::from_receivable_balances([(zero, zero)]), CollectionProgress::Settled);
+    assert_eq!(CollectionProgress::from_receivable_balances([]), CollectionProgress::NotCollected);
 
     assert_eq!(
         InvoiceProgress::from_receivable_balances([(fifty, fifty)]),
         InvoiceProgress::PartiallyInvoiced
     );
     assert_eq!(InvoiceProgress::from_receivable_balances([(zero, hundred)]), InvoiceProgress::Completed);
+    assert_eq!(InvoiceProgress::from_receivable_balances([(zero, zero)]), InvoiceProgress::Completed);
+    assert_eq!(InvoiceProgress::from_receivable_balances([]), InvoiceProgress::NotInvoiced);
 
     let mut order = SalesOrder::new(SalesOrderId::new("o-1"), data(), "admin-1").unwrap();
     let closed_at = Instant::from_unix_secs(1_800_000_000);
@@ -179,6 +183,29 @@ fn progress_derivation_and_refresh_are_entity_owned() {
         "system",
     ));
     assert_eq!(order.closed_at, Some(closed_at));
+
+    // Reopening from Closed clears stale closed_at.
+    assert!(order.refresh_progress(
+        Some(FulfillmentProgress::PartiallyFulfilled),
+        CollectionProgress::Settled,
+        InvoiceProgress::Completed,
+        Instant::from_unix_secs(1_950_000_000),
+        "system",
+    ));
+    assert_eq!(order.close_status, CloseStatus::Closeable);
+    assert_eq!(order.closed_at, None);
+
+    // Reclosing records the new closed_at timestamp.
+    let reclosed_at = Instant::from_unix_secs(2_000_000_000);
+    assert!(order.refresh_progress(
+        Some(FulfillmentProgress::Completed),
+        CollectionProgress::Settled,
+        InvoiceProgress::Completed,
+        reclosed_at,
+        "system",
+    ));
+    assert_eq!(order.close_status, CloseStatus::Closed);
+    assert_eq!(order.closed_at, Some(reclosed_at));
 }
 
 #[test]

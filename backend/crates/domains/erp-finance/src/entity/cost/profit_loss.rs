@@ -75,9 +75,18 @@ impl ProfitLossAmounts {
     /// - `evidence`：履约是否完成，以及当前销售行和已分配供货行
     pub fn coverage_gaps(&self, evidence: CoverageEvidence<'_>) -> Result<Vec<CoverageGap>> {
         let mut gaps = evidence.gaps();
-        let mut actual = self.procurement;
-        actual = actual.checked_add(self.fulfillment).ok_or_else(|| Error::from("实际成本超出范围"))?;
-        if self.reductions > actual {
+        let actual = self
+            .procurement
+            .checked_add(self.fulfillment)
+            .ok_or_else(|| Error::from("实际成本超出范围"))?;
+        let confirmed = self
+            .confirmed_procurement
+            .checked_add(self.confirmed_fulfillment)
+            .ok_or_else(|| Error::from("确认成本超出范围"))?;
+        // 历史未落库实际供货成本的存量订单若存在确认成本，按确认成本作为冲减核查基线，避免误报超额冲减；
+        // 缺少实际成本仍由 SUPPLY_COST_MISSING 阻断利润输出。
+        let reduction_baseline = if actual.is_zero() && !confirmed.is_zero() { confirmed } else { actual };
+        if self.reductions > reduction_baseline {
             gaps.push(CoverageGap {
                 code: "EXCESS_REDUCTION",
                 message: "成本冲减超过实际发生金额，请财务核查".into(),
@@ -156,5 +165,54 @@ mod tests {
         let a = ProfitLossAmounts { procurement: Decimal::from(110), ..Default::default() };
         assert_eq!(a.profit(Decimal::from(100)).unwrap(), Decimal::from(-10));
         assert_eq!(a.profit(Decimal::ZERO).unwrap(), Decimal::from(-110));
+    }
+
+    #[test]
+    fn physical_delivery_actual_cost_balances_full_and_partial_return_reductions() {
+        let mut a = ProfitLossAmounts::default();
+        a.add(CostStage::Actual, CostType::Product, Decimal::from(100)).unwrap();
+        a.add(CostStage::Reduction, CostType::Product, Decimal::from(100)).unwrap();
+        let supplied = std::collections::BTreeSet::from(["line-1".to_string()]);
+        let gaps = a
+            .coverage_gaps(CoverageEvidence {
+                fulfillment_completed: true,
+                current_lines: std::collections::BTreeSet::from(["line-1"]),
+                supplied_lines: &supplied,
+            })
+            .unwrap();
+        assert!(gaps.is_empty(), "100% actual cost + 100% reduction must have no EXCESS_REDUCTION");
+        assert_eq!(a.net_cost().unwrap(), Decimal::ZERO);
+        assert_eq!(a.profit(Decimal::ZERO).unwrap(), Decimal::ZERO);
+    }
+
+    #[test]
+    fn legacy_confirmed_cost_avoids_false_excess_reduction_while_true_excess_still_blocks() {
+        let supplied = std::collections::BTreeSet::new();
+        let evidence = || CoverageEvidence {
+            fulfillment_completed: true,
+            current_lines: std::collections::BTreeSet::from(["line-1"]),
+            supplied_lines: &supplied,
+        };
+
+        // 存量未落实际成本但有确认成本 100，冲减 60 不应误报 EXCESS_REDUCTION（仍保留 SUPPLY_COST_MISSING）。
+        let mut legacy = ProfitLossAmounts::default();
+        legacy.add(CostStage::Confirmed, CostType::Product, Decimal::from(100)).unwrap();
+        legacy.add(CostStage::Reduction, CostType::Product, Decimal::from(60)).unwrap();
+        let gaps = legacy.coverage_gaps(evidence()).unwrap();
+        assert!(!gaps.iter().any(|g| g.code == "EXCESS_REDUCTION"));
+        assert!(gaps.iter().any(|g| g.code == "SUPPLY_COST_MISSING"));
+
+        // 冲减超过确认成本基线时仍应报 EXCESS_REDUCTION。
+        legacy.add(CostStage::Reduction, CostType::Product, Decimal::from(50)).unwrap();
+        let gaps = legacy.coverage_gaps(evidence()).unwrap();
+        assert!(gaps.iter().any(|g| g.code == "EXCESS_REDUCTION"));
+
+        // 已有实际成本时严格按实际成本判定，超实际即报 EXCESS_REDUCTION。
+        let mut with_actual = ProfitLossAmounts::default();
+        with_actual.add(CostStage::Confirmed, CostType::Product, Decimal::from(100)).unwrap();
+        with_actual.add(CostStage::Actual, CostType::Product, Decimal::from(60)).unwrap();
+        with_actual.add(CostStage::Reduction, CostType::Product, Decimal::from(70)).unwrap();
+        let gaps = with_actual.coverage_gaps(evidence()).unwrap();
+        assert!(gaps.iter().any(|g| g.code == "EXCESS_REDUCTION"));
     }
 }

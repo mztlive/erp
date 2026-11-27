@@ -1,7 +1,9 @@
 use application_core::AuditActor;
 use erp_audit::AuditActorLogs;
 use erp_audit::execution::persist_log;
-use erp_core::ids::{SupplierFulfillmentOrderId, SupplierOrderActionId};
+use erp_core::ids::{
+    PurchaseReturnOrderId, SalesReturnCaseId, SupplierFulfillmentOrderId, SupplierOrderActionId,
+};
 use erp_permissions::supplier_fulfillment;
 use erp_supply::after_sales::{
     AfterSalesExt, RefundExecution, RefundExecutionState, refunds_due, refunds_for_order,
@@ -20,6 +22,10 @@ use persistence_core::{Executor, NoTransaction, Transactional};
 use validator::Validate;
 
 use super::action_result::{ActionResult, read_action_result};
+use super::linkage::{
+    AfterSalesReturnLinkage, ApiAfterSalesLinkage, find_linkages_by_purchase_return,
+    find_linkages_by_sales_return, load_linkage, upsert_submit_linkage,
+};
 use super::refund_dispatch::RefundStore;
 use super::refund_store::{MongoRefundStore, project};
 use super::{SupplierAfterSalesProcess, refund_dispatch};
@@ -37,6 +43,18 @@ impl SupplierAfterSalesProcess {
         &self,
         id: &str,
         request: SubmitAfterSalesActionRequest,
+        actor: &AuditActor,
+        access: &FulfillmentOrderAccess,
+    ) -> Result<Option<SubmitActionResultView>> {
+        self.submit_refund_with_linkage_if_api(id, request, None, actor, access).await
+    }
+
+    /// 提交 API 订单退款并可选绑定销售退货处理单 / 采购退货单 / 供应商退款单关联。
+    pub async fn submit_refund_with_linkage_if_api(
+        &self,
+        id: &str,
+        request: SubmitAfterSalesActionRequest,
+        linkage: Option<AfterSalesReturnLinkage>,
         actor: &AuditActor,
         access: &FulfillmentOrderAccess,
     ) -> Result<Option<SubmitActionResultView>> {
@@ -70,7 +88,7 @@ impl SupplierAfterSalesProcess {
 
                     request.validate()?;
                     process
-                        .enqueue_refund(&order_id, &request, &command_actor, order, executor)
+                        .enqueue_refund(&order_id, &request, linkage.as_ref(), &command_actor, order, executor)
                         .await
                         .map(Some)
                 })
@@ -87,10 +105,62 @@ impl SupplierAfterSalesProcess {
         }
     }
 
+    /// 供 `erp-reverse-flow` / 售后入口在调用方事务内显式建立 API 退款动作与退货/财务单据的关联。
+    pub async fn link_refund_to_return(
+        &self,
+        action_id: &str,
+        linkage: AfterSalesReturnLinkage,
+        executor: &mut dyn Executor,
+    ) -> Result<ApiAfterSalesLinkage> {
+        let row = self
+            .db
+            .api_refunds()
+            .find_by_id(action_id, executor)
+            .await?
+            .ok_or_else(|| Error::NotFound("原 API 退款动作不存在".into()))?;
+        let execution = self
+            .db
+            .supplier_api_order_executions()
+            .find_by_id(&row.request.order.merchant_order_no, executor)
+            .await?
+            .ok_or_else(|| Error::NotFound("原 API 执行不存在".into()))?;
+        upsert_submit_linkage(&self.db, action_id, &execution, Some(&linkage), executor)
+            .await?
+            .ok_or_else(|| Error::ValidationError("请至少提供一项退货或退款关联标识".into()))
+    }
+
+    /// 按 API 退款动作 ID 查询关联的退货/财务/成本冲减对账记录。
+    pub async fn find_refund_linkage(
+        &self,
+        action_id: &str,
+        executor: &mut dyn Executor,
+    ) -> Result<Option<ApiAfterSalesLinkage>> {
+        load_linkage(&self.db, action_id, executor).await
+    }
+
+    /// 按采购退货单查询关联的全部 API 退款对账记录。
+    pub async fn list_refund_linkages_for_purchase_return(
+        &self,
+        purchase_return_order_id: &PurchaseReturnOrderId,
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<ApiAfterSalesLinkage>> {
+        find_linkages_by_purchase_return(&self.db, purchase_return_order_id, executor).await
+    }
+
+    /// 按销售退货处理单查询关联的全部 API 退款对账记录。
+    pub async fn list_refund_linkages_for_sales_return(
+        &self,
+        sales_return_case_id: &SalesReturnCaseId,
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<ApiAfterSalesLinkage>> {
+        find_linkages_by_sales_return(&self.db, sales_return_case_id, executor).await
+    }
+
     async fn enqueue_refund(
         &self,
         id: &str,
         request: &SubmitAfterSalesActionRequest,
+        linkage: Option<&AfterSalesReturnLinkage>,
         actor: &AuditActor,
         mut order: SupplierFulfillmentOrder,
         executor: &mut dyn Executor,
@@ -129,6 +199,7 @@ impl SupplierAfterSalesProcess {
 
         if let Some(existing) = self.db.api_refunds().find_by_id(&row.base.id, executor).await? {
             existing.ensure_replay(&row)?;
+            upsert_submit_linkage(&self.db, &existing.base.id, &execution, linkage, executor).await?;
             return Ok(existing.base.id);
         }
 
@@ -140,6 +211,7 @@ impl SupplierAfterSalesProcess {
         }
 
         self.persist_refund_intent(&row, request, &mut order, actor, executor).await?;
+        upsert_submit_linkage(&self.db, &row.base.id, &execution, linkage, executor).await?;
         Ok(row.base.id)
     }
 

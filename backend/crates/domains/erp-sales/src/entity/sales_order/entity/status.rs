@@ -210,8 +210,8 @@ impl CollectionProgress {
     }
 
     /// 从应收子账开放余额与已结清金额派生回款进度。
-    /// 结果：无子账或尚无结清金额时返回 `NotCollected`；部分结清返回
-    /// `PartiallyCollected`；全部子账开放余额清零且已有结清金额时返回 `Settled`。
+    /// 结果：无子账时返回 `NotCollected`；全部子账开放余额清零（含退货/减量归零后的零额子账）
+    /// 时返回 `Settled`；仍有开放余额且存在已结清金额时返回 `PartiallyCollected`；否则返回 `NotCollected`。
     ///
     /// 输入约定：
     /// - `balances`：`(开放余额, 已结清金额)` 序列
@@ -224,8 +224,9 @@ impl CollectionProgress {
         let mut any_settled = false;
         for (open_total, settled_total) in balances {
             has_account = true;
+            let open_zero = open_total.to_decimal() == rust_decimal::Decimal::ZERO;
             let settled = settled_total.to_decimal() > rust_decimal::Decimal::ZERO;
-            all_settled &= open_total.to_decimal() == rust_decimal::Decimal::ZERO && settled;
+            all_settled &= open_zero;
             any_settled |= settled;
         }
 
@@ -269,8 +270,8 @@ impl InvoiceProgress {
     }
 
     /// 从应收子账可开票余额与已开票金额派生开票进度。
-    /// 结果：无子账或尚无开票金额时返回 `NotInvoiced`；部分开票返回
-    /// `PartiallyInvoiced`；全部子账可开票余额清零且已有开票金额时返回 `Completed`。
+    /// 结果：无子账时返回 `NotInvoiced`；全部子账可开票余额清零（含退货/红冲归零后的零额子账）
+    /// 时返回 `Completed`；仍有可开票余额且存在已开票金额时返回 `PartiallyInvoiced`；否则返回 `NotInvoiced`。
     ///
     /// 输入约定：
     /// - `balances`：`(剩余可开票余额, 已开票金额)` 序列
@@ -283,8 +284,9 @@ impl InvoiceProgress {
         let mut any_invoiced = false;
         for (open_invoiceable_total, invoiced_total) in balances {
             has_account = true;
+            let open_zero = open_invoiceable_total.to_decimal() == rust_decimal::Decimal::ZERO;
             let invoiced = invoiced_total.to_decimal() > rust_decimal::Decimal::ZERO;
-            all_invoiced &= open_invoiceable_total.to_decimal() == rust_decimal::Decimal::ZERO && invoiced;
+            all_invoiced &= open_zero;
             any_invoiced |= invoiced;
         }
 

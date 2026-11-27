@@ -1,5 +1,6 @@
 //! 供应商可选退款与结算能力的公共处理器；外部 I/O 与领域事务分离。
 pub(crate) mod action_result;
+pub mod linkage;
 mod refund;
 mod refund_dispatch;
 mod refund_result;
@@ -7,6 +8,8 @@ mod refund_store;
 mod refund_validation;
 mod settlement;
 pub mod settlement_source;
+
+pub use linkage::{AfterSalesReturnLinkage, ApiAfterSalesLinkage};
 
 use std::sync::Arc;
 

@@ -319,6 +319,8 @@ impl SalesOrder {
 
         if close == CloseStatus::Closed && self.close_status != CloseStatus::Closed {
             self.closed_at = Some(changed_at);
+        } else if close != CloseStatus::Closed && self.close_status == CloseStatus::Closed {
+            self.closed_at = None;
         }
         self.fulfillment_progress = next_fulfillment;
         self.collection_progress = collection;

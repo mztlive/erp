@@ -207,6 +207,14 @@ impl PostingSteps for DeliveryPosting<'_> {
                 if self.delivery.delivery_type == DeliveryType::SupplierDirect {
                     self.sync_direct_purchase_progress(executor).await?;
                 }
+                super::fulfillment_actual_cost::post_delivery_actual_costs(
+                    self.db,
+                    &self.delivery,
+                    &self.lines,
+                    self.delivery.shipped_at.unwrap_or(self.occurred_at),
+                    executor,
+                )
+                .await?;
             },
             PostingStep::Task => {
                 complete_fulfillment_task(

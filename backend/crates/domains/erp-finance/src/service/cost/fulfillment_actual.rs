@@ -2,7 +2,8 @@
 
 use erp_core::common::time::Instant;
 use erp_core::ids::{FileAssetId, SalesOrderId, SalesOrderLineId, SupplierAccountId};
-use erp_core::money::{Amount, Quantity, Rate};
+use erp_core::money::{Amount, Quantity, Rate, round_to_cent};
+use rust_decimal::Decimal;
 
 use super::{PreparedCostEntry, prepare_cost_entry};
 use crate::dto::cost::{CostAllocationLineRequest, CreateCostEntryRequest};
@@ -96,6 +97,117 @@ fn incomplete_or_zero_cost(fact: &FulfillmentCostFact) -> Result<bool> {
     Ok(fact.fulfilled_quantity < fact.allocated_quantity || fact.net_amount.to_decimal().is_zero())
 }
 
+/// 实物发货单行（供应商直发或公司仓发）的实际供货成本事实，支持整批及分批发货。
+pub struct DeliveryActualCostFact {
+    /// 来源事实类型：采购关联发货为 `"purchase_fulfillment"`，既有库存仓发为 `"delivery_shipment"`。
+    pub source_fact_type: String,
+    /// 来源单据 ID：采购关联发货为采购单 ID，既有库存仓发为发货单 ID。
+    pub source_document_id: String,
+    /// 来源行 ID：采购关联发货为采购销售分配 ID，既有库存仓发为发货行 ID。
+    pub source_line_id: String,
+    /// 来源版本：携带发货行身份以保证同一采购分配分批发货幂等且不冲突。
+    pub source_version: String,
+    /// 本次实际发货数量。
+    pub delivered_quantity: Quantity,
+    /// 本次发货含税实际成本。
+    pub gross_amount: Amount,
+    /// 本次发货不含税实际成本。
+    pub net_amount: Amount,
+    /// 进项税率。
+    pub input_tax_rate: Rate,
+    /// 成本供应商（既有库存仓发无明确采购供应商时为 `None`）。
+    pub supplier_id: Option<SupplierAccountId>,
+    /// 经营归属销售单。
+    pub sales_order_id: SalesOrderId,
+    /// 经营归属销售稳定明细。
+    pub sales_order_line_id: SalesOrderLineId,
+    /// 实际发货时间。
+    pub occurred_at: Instant,
+}
+
+/// 按冻结采购销售分配按比例折算单次发货的含税与不含税成本；整笔发货直接复用冻结金额，避免舍入漂移。
+pub fn proportional_allocation_amounts(
+    allocated_quantity: Quantity,
+    delivered_quantity: Quantity,
+    allocated_gross: Amount,
+    allocated_net: Amount,
+) -> Result<(Amount, Amount)> {
+    if allocated_gross < allocated_net {
+        return Err(Error::BusinessLogicError("履约采购成本不含税金额不得超过含税金额".into()));
+    }
+    let alloc_qty = allocated_quantity.to_decimal();
+    let deliv_qty = delivered_quantity.to_decimal();
+    if alloc_qty <= Decimal::ZERO || deliv_qty <= Decimal::ZERO {
+        return Ok((Amount::zero(), Amount::zero()));
+    }
+    if deliv_qty == alloc_qty {
+        return Ok((allocated_gross, allocated_net));
+    }
+    let gross = round_to_cent(
+        allocated_gross
+            .to_decimal()
+            .checked_mul(deliv_qty)
+            .and_then(|v| v.checked_div(alloc_qty))
+            .ok_or_else(|| Error::BusinessLogicError("发货实际含税成本计算溢出".into()))?,
+    );
+    let net = round_to_cent(
+        allocated_net
+            .to_decimal()
+            .checked_mul(deliv_qty)
+            .and_then(|v| v.checked_div(alloc_qty))
+            .ok_or_else(|| Error::BusinessLogicError("发货实际不含税成本计算溢出".into()))?,
+    )
+    .min(gross);
+    Ok((Amount::try_from(gross)?, Amount::try_from(net)?))
+}
+
+/// 为实物发货单行准备 `CostStage::Actual` 实际供货成本及精确销售明细分配；零数量或零金额返回 `None`。
+pub fn prepare_delivery_line(fact: DeliveryActualCostFact) -> Result<Option<PreparedCostEntry>> {
+    if fact.gross_amount < fact.net_amount {
+        return Err(Error::BusinessLogicError("履约采购成本不含税金额不得超过含税金额".into()));
+    }
+    if fact.delivered_quantity.to_decimal() <= Decimal::ZERO
+        || fact.gross_amount.to_decimal().is_zero()
+        || fact.net_amount.to_decimal().is_zero()
+    {
+        return Ok(None);
+    }
+
+    let tax_amount = Amount::try_from(
+        fact.gross_amount
+            .to_decimal()
+            .checked_sub(fact.net_amount.to_decimal())
+            .ok_or_else(|| Error::BusinessLogicError("履约采购成本税额超出范围".into()))?,
+    )?;
+    let prepared = prepare_cost_entry(CreateCostEntryRequest {
+        cost_type: CostType::Product,
+        cost_stage: CostStage::Actual,
+        cost_scope: CostScope::NonVoucherFulfillment,
+        cost_basis: None,
+        supplier_id: fact.supplier_id,
+        gross_amount: fact.gross_amount,
+        net_amount: fact.net_amount,
+        tax_amount,
+        tax_inclusion: true,
+        input_tax_rate: fact.input_tax_rate,
+        occurred_at: fact.occurred_at,
+        source_fact_type: fact.source_fact_type,
+        source_document_id: fact.source_document_id,
+        source_line_id: fact.source_line_id,
+        source_version: fact.source_version,
+        evidence_attachment_id: None,
+        description: None,
+        allocations: vec![CostAllocationLineRequest {
+            sales_order_id: fact.sales_order_id,
+            sales_order_line_id: Some(fact.sales_order_line_id),
+            allocated_gross_amount: fact.gross_amount,
+            allocated_net_amount: fact.net_amount,
+            rounding_residual_flag: None,
+        }],
+    })?;
+    Ok(Some(prepared))
+}
+
 #[cfg(test)]
 mod tests {
     use std::str::FromStr;
@@ -169,5 +281,100 @@ mod tests {
         let mut zero_net = fact();
         zero_net.net_amount = Amount::from_str("0").unwrap();
         assert!(prepare(zero_net).unwrap().is_none());
+    }
+
+    #[test]
+    fn physical_delivery_prepares_full_and_partial_actual_cost_entries() {
+        // 整批发货保留冻结尾差金额
+        let (full_gross, full_net) = super::proportional_allocation_amounts(
+            Quantity::from_str("3").unwrap(),
+            Quantity::from_str("3").unwrap(),
+            Amount::from_str("10.01").unwrap(),
+            Amount::from_str("8.70").unwrap(),
+        )
+        .unwrap();
+        assert_eq!(full_gross.to_string(), "10.01");
+        assert_eq!(full_net.to_string(), "8.70");
+
+        // 分批发货按比例折算（4/10 与 6/10 之和精确等于整批金额）
+        let (p1_gross, p1_net) = super::proportional_allocation_amounts(
+            Quantity::from_str("10").unwrap(),
+            Quantity::from_str("4").unwrap(),
+            Amount::from_str("113.00").unwrap(),
+            Amount::from_str("100.00").unwrap(),
+        )
+        .unwrap();
+        let (p2_gross, p2_net) = super::proportional_allocation_amounts(
+            Quantity::from_str("10").unwrap(),
+            Quantity::from_str("6").unwrap(),
+            Amount::from_str("113.00").unwrap(),
+            Amount::from_str("100.00").unwrap(),
+        )
+        .unwrap();
+        assert_eq!(p1_gross.to_string(), "45.20");
+        assert_eq!(p1_net.to_string(), "40.00");
+        assert_eq!(p2_gross.to_string(), "67.80");
+        assert_eq!(p2_net.to_string(), "60.00");
+
+        let prepared = super::prepare_delivery_line(super::DeliveryActualCostFact {
+            source_fact_type: "purchase_fulfillment".into(),
+            source_document_id: "po-1".into(),
+            source_line_id: "alloc-1".into(),
+            source_version: "dv:dvl-1".into(),
+            delivered_quantity: Quantity::from_str("4").unwrap(),
+            gross_amount: p1_gross,
+            net_amount: p1_net,
+            input_tax_rate: Rate::from_str("0.13").unwrap(),
+            supplier_id: Some(SupplierAccountId::new("supplier-1")),
+            sales_order_id: SalesOrderId::new("so-1"),
+            sales_order_line_id: SalesOrderLineId::new("line-1"),
+            occurred_at: Instant::from_unix_secs(1_700_000_000),
+        })
+        .unwrap()
+        .unwrap();
+        assert_eq!(prepared.entry.cost_stage, CostStage::Actual);
+        assert_eq!(prepared.entry.cost_type, CostType::Product);
+        assert_eq!(prepared.entry.gross_amount.to_string(), "45.20");
+        assert_eq!(prepared.entry.net_amount.to_string(), "40.00");
+        assert_eq!(prepared.entry.tax_amount.to_string(), "5.20");
+        assert_eq!(prepared.entry.source_version, "dv:dvl-1");
+        assert_eq!(prepared.allocations.len(), 1);
+        assert_eq!(prepared.allocations[0].allocated_net_amount.to_string(), "40.00");
+    }
+
+    #[test]
+    fn physical_delivery_skips_zero_cost_and_rejects_net_above_gross() {
+        let zero = super::prepare_delivery_line(super::DeliveryActualCostFact {
+            source_fact_type: "delivery_shipment".into(),
+            source_document_id: "dv-1".into(),
+            source_line_id: "dvl-1".into(),
+            source_version: "1".into(),
+            delivered_quantity: Quantity::from_str("2").unwrap(),
+            gross_amount: Amount::zero(),
+            net_amount: Amount::zero(),
+            input_tax_rate: Rate::from_str("0").unwrap(),
+            supplier_id: None,
+            sales_order_id: SalesOrderId::new("so-1"),
+            sales_order_line_id: SalesOrderLineId::new("line-1"),
+            occurred_at: Instant::from_unix_secs(1_700_000_000),
+        })
+        .unwrap();
+        assert!(zero.is_none());
+
+        let invalid = super::prepare_delivery_line(super::DeliveryActualCostFact {
+            source_fact_type: "delivery_shipment".into(),
+            source_document_id: "dv-1".into(),
+            source_line_id: "dvl-1".into(),
+            source_version: "1".into(),
+            delivered_quantity: Quantity::from_str("2").unwrap(),
+            gross_amount: Amount::from_str("10.00").unwrap(),
+            net_amount: Amount::from_str("11.00").unwrap(),
+            input_tax_rate: Rate::from_str("0.13").unwrap(),
+            supplier_id: None,
+            sales_order_id: SalesOrderId::new("so-1"),
+            sales_order_line_id: SalesOrderLineId::new("line-1"),
+            occurred_at: Instant::from_unix_secs(1_700_000_000),
+        });
+        assert!(invalid.is_err());
     }
 }

@@ -23,6 +23,7 @@ use persistence_core::{Executor, Transactional};
 use validator::Validate;
 
 use super::SupplierAfterSalesProcess;
+use super::linkage::{AfterSalesReturnLinkage, reconcile_after_refund};
 use super::refund_store::project;
 use crate::{Error, Result};
 
@@ -38,6 +39,19 @@ impl SupplierAfterSalesProcess {
         &self,
         id: &str,
         request: RecordRefundResultRequest,
+        actor: &AuditActor,
+        access: &FulfillmentOrderAccess,
+    ) -> Result<Option<SupplierRefundFactView>> {
+        self.record_refund_with_linkage_if_api(id, request, None, actor, access).await
+    }
+
+    /// 登记 API 供应商退款事实，并在同一事务内幂等写入 `CostStage::Reduction`、
+    /// 维护退货/财务单据关联及同步已退货的关联采购退货单状态。
+    pub async fn record_refund_with_linkage_if_api(
+        &self,
+        id: &str,
+        request: RecordRefundResultRequest,
+        linkage: Option<AfterSalesReturnLinkage>,
         actor: &AuditActor,
         access: &FulfillmentOrderAccess,
     ) -> Result<Option<SupplierRefundFactView>> {
@@ -57,7 +71,10 @@ impl SupplierAfterSalesProcess {
                         return Ok(None);
                     }
                     request.validate()?;
-                    process.apply_refund(&id, &request, &actor, order, executor).await.map(Some)
+                    process
+                        .apply_refund(&id, &request, linkage.as_ref(), &actor, order, executor)
+                        .await
+                        .map(Some)
                 })
             })
             .await
@@ -67,6 +84,7 @@ impl SupplierAfterSalesProcess {
         &self,
         id: &str,
         request: &RecordRefundResultRequest,
+        linkage: Option<&AfterSalesReturnLinkage>,
         actor: &AuditActor,
         mut order: SupplierFulfillmentOrder,
         executor: &mut dyn Executor,
@@ -99,7 +117,8 @@ impl SupplierAfterSalesProcess {
         if total > financial.order_cost_gross {
             return Err(Error::BusinessLogicError("累计退款超过原订单成本".into()));
         }
-        super::refund_validation::validate_finance(&self.db, &row, request, executor).await?;
+        let (execution, validated_lines) =
+            super::refund_validation::validate_finance(&self.db, &row, request, executor).await?;
         order.advance_refund(if total == financial.order_cost_gross {
             RefundStatus::Refunded
         } else {
@@ -116,6 +135,19 @@ impl SupplierAfterSalesProcess {
 
         self.db.inbox_messages().create(&message, executor).await?;
         persist_refund_result(&self.db, &mut order, &fact, &allocations, executor).await?;
+        reconcile_after_refund(
+            &self.db,
+            &row.base.id,
+            &execution,
+            &order,
+            &fact,
+            &allocations,
+            &validated_lines,
+            linkage,
+            actor.id(),
+            executor,
+        )
+        .await?;
         self.complete_refund(&mut row, hash, &fact.base.id, actor, executor).await?;
         Ok(refund_fact_view(&fact, &allocations))
     }
