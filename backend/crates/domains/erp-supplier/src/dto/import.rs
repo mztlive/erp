@@ -18,6 +18,9 @@ use crate::entity::supplier::{
 };
 use crate::{Error, Result, SaveSupplierProfileRequest};
 
+const BANK_ROUTING_NUMBER_COLUMN: usize = 23;
+const SUPPLIER_IMPORT_COLUMN_COUNT: usize = BANK_ROUTING_NUMBER_COLUMN + 1;
+
 /// 每次最多 500 行，原文件中空白行不提交。
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -98,8 +101,10 @@ impl SupplierImportRow {
     /// 列数或行号不符、存在解析错误、单元格过长、必填缺失、成对字段不齐，或附件列含文件引用时返回
     /// `ValidationError`；调用前不写任何业务数据。
     pub fn validate(&self) -> Result<()> {
-        if self.cells.len() != 23 || self.row_number < 2 {
-            return invalid("模板必须包含原有 23 列并保留数据行号");
+        if !(BANK_ROUTING_NUMBER_COLUMN..=SUPPLIER_IMPORT_COLUMN_COUNT).contains(&self.cells.len())
+            || self.row_number < 2
+        {
+            return invalid("模板应包含 23 或 24 列，并保留数据行号");
         }
         if !self.parse_errors.is_empty() {
             return invalid("工作簿包含无法安全读取的单元格，请检查预览错误");
@@ -123,6 +128,10 @@ impl SupplierImportRow {
             if self.cell(a).is_empty() != self.cell(b).is_empty() {
                 return invalid(message);
             }
+        }
+
+        if !self.cell(BANK_ROUTING_NUMBER_COLUMN).is_empty() && self.cell(4).is_empty() {
+            return invalid("填写联行号时须同时填写银行账号与开户行");
         }
 
         if [13, 14, 16, 17].iter().any(|i| !self.cell(*i).is_empty()) {
@@ -168,7 +177,7 @@ impl SupplierImportRow {
             tax_no: None,
             clear_tax_profile: false,
             bank_account: self.bank_account(),
-            bank_routing_number: None,
+            bank_routing_number: optional(self.cell(BANK_ROUTING_NUMBER_COLUMN)),
             clear_bank_account: false,
             settlement_mode,
             reconciliation_cycle,
@@ -347,7 +356,7 @@ mod tests {
         assert!(import_settlement("").is_err());
     }
     fn complete_row() -> SupplierImportRow {
-        let mut cells = vec![String::new(); 23];
+        let mut cells = vec![String::new(); SUPPLIER_IMPORT_COLUMN_COUNT];
         for (index, value) in [(1, "示例供应商（上海）有限公司"), (7, "示例公司"), (9, "月结"), (18, "专票")]
         {
             cells[index] = value.into();
@@ -379,6 +388,30 @@ mod tests {
         reverse.cells[1] = " 示例供应商 (上海) 有限公司 ".into();
         reverse.cells[0] = "不同旧编号".into();
         assert_eq!(reverse.command_key(), row.command_key());
+    }
+    #[test]
+    fn bank_routing_number_preserves_leading_zeroes_and_requires_bank_details() {
+        let mut row = complete_row();
+        row.cells[BANK_ROUTING_NUMBER_COLUMN] = " 012345678901 ".into();
+        assert!(matches!(
+            row.validate(),
+            Err(Error::ValidationError(message)) if message.contains("填写联行号时须同时填写")
+        ));
+
+        row.cells[4] = "00123456789012345678".into();
+        row.cells[5] = "示例银行".into();
+        let command = |row: &SupplierImportRow| {
+            row.command(PartyId::new("signing"), PartyId::new("payment"), "buyer-1").unwrap()
+        };
+        assert_eq!(command(&row).bank_routing_number.as_deref(), Some("012345678901"));
+
+        row.cells[BANK_ROUTING_NUMBER_COLUMN].clear();
+        assert!(command(&row).bank_routing_number.is_none());
+
+        row.cells.pop();
+        let legacy = command(&row);
+        assert!(legacy.bank_routing_number.is_none());
+        assert_eq!(legacy.bank_account.unwrap().account_number, "00123456789012345678");
     }
     #[test]
     fn import_command_defaults_to_physical_with_submitter_as_owner() {
