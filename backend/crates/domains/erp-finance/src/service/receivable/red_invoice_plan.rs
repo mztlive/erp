@@ -46,7 +46,7 @@ fn sales_red_invoice_allocation_bases(
     blue.iter()
         .filter(|line| line.allocation_action == AllocationAction::Apply)
         .map(|line| {
-            let (net, tax) = allocation_tax(line)?;
+            let (net, tax) = optional_allocation_tax(line)?;
             Ok(RedInvoiceAllocationBasis {
                 original_allocation_id: line.base.id.clone(),
                 account_id: line.receivable_account_id.to_string(),
@@ -59,7 +59,7 @@ fn sales_red_invoice_allocation_bases(
         .collect()
 }
 
-// 销项红冲规划只读取实际反向分配作为已冲减事实，并保留已知税额用于剩余额度计算。
+// 销项红冲规划读取实际反向分配作为已冲减事实，保留已知税额或附件红票的无税额形态。
 fn sales_red_invoice_allocation_reversals(
     related: &[SalesInvoiceAllocation],
 ) -> Result<Vec<RedInvoiceAllocationReversal>> {
@@ -68,7 +68,7 @@ fn sales_red_invoice_allocation_reversals(
         .filter(|line| line.allocation_action == AllocationAction::Reverse)
         .filter_map(|line| line.reverses_allocation_id.as_ref().map(|id| (line, id)))
         .map(|(line, original_id)| {
-            let (net, tax) = allocation_tax(line)?;
+            let (net, tax) = optional_allocation_tax(line)?;
             Ok(RedInvoiceAllocationReversal {
                 original_allocation_id: original_id.to_string(),
                 gross: line.allocated_gross_amount,
@@ -79,10 +79,31 @@ fn sales_red_invoice_allocation_reversals(
         .collect()
 }
 
-fn allocation_tax(line: &SalesInvoiceAllocation) -> Result<(Amount, Amount)> {
-    line.allocated_net_amount
-        .zip(line.allocated_tax_amount)
-        .ok_or_else(|| Error::BusinessLogicError("附件登记未采集票面税额，不支持票面红冲".into()))
+fn optional_allocation_tax(line: &SalesInvoiceAllocation) -> Result<(Option<Amount>, Option<Amount>)> {
+    match (line.allocated_net_amount, line.allocated_tax_amount) {
+        (Some(net), Some(tax)) => Ok((Some(net), Some(tax))),
+        (None, None) => Ok((None, None)),
+        _ => Err(Error::BusinessLogicError("销项发票分配税额数据不完整".into())),
+    }
+}
+
+/// 按指定应收子账生成销项红票计划，保留原票其他销售单的分配。
+pub fn sales_red_invoice_for_account(
+    blue: &[SalesInvoiceAllocation],
+    related: &[SalesInvoiceAllocation],
+    requested: Option<Amount>,
+    account: &str,
+) -> Result<RedInvoiceAllocationPlan> {
+    let basis = sales_red_invoice_allocation_bases(blue)?;
+    let reversals = sales_red_invoice_allocation_reversals(related)?;
+    RedInvoiceAllocationPlan::build_for_account(
+        InvoiceDirection::Sales,
+        basis,
+        &reversals,
+        requested,
+        account,
+    )
+    .map_err(map_red_invoice_allocation_plan_error)
 }
 
 /// 按账户聚合红票 reversal 含税增量（FIN-R11）。
@@ -150,8 +171,8 @@ fn purchase_red_invoice_allocation_bases(
             account_id: line.payable_account_id.to_string(),
             allocation_seq: line.allocation_seq,
             gross: line.allocated_gross_amount,
-            net: line.allocated_net_amount,
-            tax: line.allocated_tax_amount,
+            net: Some(line.allocated_net_amount),
+            tax: Some(line.allocated_tax_amount),
         })
         .collect()
 }
@@ -172,8 +193,8 @@ fn purchase_red_invoice_allocation_reversals(
             line.reverses_allocation_id.as_ref().map(|original_id| RedInvoiceAllocationReversal {
                 original_allocation_id: original_id.to_string(),
                 gross: line.allocated_gross_amount,
-                net: line.allocated_net_amount,
-                tax: line.allocated_tax_amount,
+                net: Some(line.allocated_net_amount),
+                tax: Some(line.allocated_tax_amount),
             })
         })
         .collect()
@@ -267,8 +288,8 @@ mod red_invoice_reversal_tests {
             original_allocation_id: format!("base-{account}-{gross}"),
             account_id: account.to_string(),
             gross: Amount::from_str(gross).unwrap(),
-            net: Amount::from_str("0").unwrap(),
-            tax: Amount::from_str("0").unwrap(),
+            net: Some(Amount::from_str("0").unwrap()),
+            tax: Some(Amount::from_str("0").unwrap()),
         }
     }
 
@@ -360,7 +381,14 @@ mod red_invoice_reversal_tests {
         );
         assert_eq!(plan.lines()[0].gross, "50".parse().unwrap());
         assert_eq!(plan.lines()[1].gross, "10".parse().unwrap());
-        assert_eq!(plan.totals(), ("60".parse().unwrap(), "48".parse().unwrap(), "12".parse().unwrap()));
+        assert_eq!(
+            plan.totals(),
+            (
+                "60".parse().unwrap(),
+                Some("48".parse().unwrap()),
+                Some("12".parse().unwrap())
+            )
+        );
         assert!(!plan.is_full_reversal());
     }
 
@@ -427,5 +455,29 @@ mod red_invoice_reversal_tests {
         assert_eq!(invalid.class(), ErrorClass::Internal);
         assert!(matches!(invalid, Error::Logic(_)));
         assert!(invalid.to_string().contains("舍入溢出"));
+    }
+
+    #[test]
+    fn sales_evidence_plan_supports_full_and_scoped_reversal() {
+        use entity_core::BaseModel;
+
+        use crate::entity::receivable::{AllocationAction, SalesInvoiceAllocation};
+
+        let apply = SalesInvoiceAllocation {
+            base: BaseModel { id: "alloc-1".into(), ..BaseModel::fake() },
+            invoice_id: InvoiceId::new("inv-1"),
+            receivable_account_id: "ra-1".to_string().into(),
+            allocation_seq: 1,
+            allocation_action: AllocationAction::Apply,
+            allocated_gross_amount: "165.00".parse().unwrap(),
+            allocated_net_amount: None,
+            allocated_tax_amount: None,
+            reverses_allocation_id: None,
+        };
+        let plan =
+            super::sales_red_invoice_for_account(&[apply], &[], Some("65.00".parse().unwrap()), "ra-1")
+                .unwrap();
+        assert_eq!(plan.totals(), ("65.00".parse().unwrap(), None, None));
+        assert_eq!(plan.lines()[0].original_allocation_id, "alloc-1");
     }
 }

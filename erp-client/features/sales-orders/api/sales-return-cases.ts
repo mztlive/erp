@@ -51,6 +51,8 @@ export type BackendSalesReturnLine = {
     product_name?: string | null
     specification?: string | null
     unit?: string | null
+    unit_price_gross?: string | null
+    return_gross_amount?: string | null
 }
 
 /** SalesReturnCase 为 NO_APPROVAL：创建/详情 DTO 不得携带审批绑定。 */
@@ -75,6 +77,7 @@ export type BackendSalesReturnCase = {
     status: string
     version: number
     created_at: number
+    expected_return_gross?: string | null
     lines: BackendSalesReturnLine[]
 }
 
@@ -96,6 +99,8 @@ export type SalesReturnLineRow = Readonly<{
     productName?: string
     specification?: string
     unit?: string
+    unitPriceGross?: string
+    returnGrossAmount?: string
 }>
 
 /** SalesReturnCase 为 NO_APPROVAL：行投影不得嵌入审批区。 */
@@ -125,6 +130,7 @@ export type SalesReturnCaseRow = Readonly<{
     statusTone: StatusTone
     version: number
     createdAt: number
+    expectedReturnGross?: string
     allowedActions: readonly string[]
     lines: readonly SalesReturnLineRow[]
 }>
@@ -244,6 +250,7 @@ export function projectSalesReturnCase(
         statusTone: salesReturnStatusTone(status),
         version: dto.version,
         createdAt: dto.created_at,
+        expectedReturnGross: dto.expected_return_gross ?? undefined,
         allowedActions: ["VIEW_DETAIL"],
         lines: (dto.lines ?? []).map((line) => ({
             id: line.id,
@@ -266,6 +273,8 @@ export function projectSalesReturnCase(
             productName: normalizeOptionalText(line.product_name),
             specification: normalizeSpecText(line.specification),
             unit: normalizeOptionalText(line.unit),
+            unitPriceGross: line.unit_price_gross ?? undefined,
+            returnGrossAmount: line.return_gross_amount ?? undefined,
         })),
     }
 }

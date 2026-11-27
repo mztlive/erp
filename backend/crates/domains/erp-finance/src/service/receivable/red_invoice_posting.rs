@@ -64,21 +64,33 @@ pub async fn persist_red_invoice(
 
             let mut new_allocations = Vec::with_capacity(allocation_plan.lines().len());
             for (index, line) in allocation_plan.lines().iter().enumerate() {
-                new_allocations.push(SalesInvoiceAllocation::new(
-                    SalesInvoiceAllocationId::new(next_id()),
-                    SalesInvoiceAllocationData {
-                        invoice_id: InvoiceId::new(red_invoice.base.id.clone()),
-                        receivable_account_id: ReceivableAccountId::new(line.account_id.clone()),
-                        allocation_seq: (index as u32) + 1,
-                        allocation_action: AllocationAction::Reverse,
-                        allocated_gross_amount: line.gross,
-                        allocated_net_amount: line.net,
-                        allocated_tax_amount: line.tax,
-                        reverses_allocation_id: Some(SalesInvoiceAllocationId::new(
-                            line.original_allocation_id.clone(),
-                        )),
-                    },
-                )?);
+                let allocation = match (line.net, line.tax) {
+                    (Some(net), Some(tax)) => SalesInvoiceAllocation::new(
+                        SalesInvoiceAllocationId::new(next_id()),
+                        SalesInvoiceAllocationData {
+                            invoice_id: InvoiceId::new(red_invoice.base.id.clone()),
+                            receivable_account_id: ReceivableAccountId::new(line.account_id.clone()),
+                            allocation_seq: (index as u32) + 1,
+                            allocation_action: AllocationAction::Reverse,
+                            allocated_gross_amount: line.gross,
+                            allocated_net_amount: net,
+                            allocated_tax_amount: tax,
+                            reverses_allocation_id: Some(SalesInvoiceAllocationId::new(
+                                line.original_allocation_id.clone(),
+                            )),
+                        },
+                    )?,
+                    (None, None) => SalesInvoiceAllocation::new_evidence_reversal(
+                        SalesInvoiceAllocationId::new(next_id()),
+                        InvoiceId::new(red_invoice.base.id.clone()),
+                        ReceivableAccountId::new(line.account_id.clone()),
+                        (index as u32) + 1,
+                        line.gross,
+                        SalesInvoiceAllocationId::new(line.original_allocation_id.clone()),
+                    )?,
+                    _ => return Err(Error::Internal("销项红冲分配净税额状态不一致".into())),
+                };
+                new_allocations.push(allocation);
             }
             db.receivable().create_sales_invoice_allocations_many(&new_allocations, executor).await?;
             sales_order_account_ids.extend(reversal_deltas.iter().map(|(account_id, _)| account_id.clone()));
@@ -95,6 +107,9 @@ pub async fn persist_red_invoice(
 
             let mut new_allocations = Vec::with_capacity(allocation_plan.lines().len());
             for (index, line) in allocation_plan.lines().iter().enumerate() {
+                let (Some(net), Some(tax)) = (line.net, line.tax) else {
+                    return Err(Error::Internal("进项红冲分配缺少净税额".into()));
+                };
                 new_allocations.push(PurchaseInvoiceAllocation::new(
                     PurchaseInvoiceAllocationId::new(next_id()),
                     PurchaseInvoiceAllocationData {
@@ -103,8 +118,8 @@ pub async fn persist_red_invoice(
                         allocation_seq: (index as u32) + 1,
                         allocation_action: crate::entity::payable::AllocationAction::Reverse,
                         allocated_gross_amount: line.gross,
-                        allocated_net_amount: line.net,
-                        allocated_tax_amount: line.tax,
+                        allocated_net_amount: net,
+                        allocated_tax_amount: tax,
                         reverses_allocation_id: Some(PurchaseInvoiceAllocationId::new(
                             line.original_allocation_id.clone(),
                         )),

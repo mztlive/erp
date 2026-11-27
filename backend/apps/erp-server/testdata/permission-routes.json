@@ -5941,6 +5941,18 @@
     ]
   },
   {
+    "method": "POST",
+    "path": "/invoices/{id}/red-issue-with-files",
+    "handler": "receivable::invoice_files::invoice_red_issue_with_files",
+    "code": "invoice:reverse",
+    "group": "客户往来",
+    "group_desc": "应收台账、回款与销项发票管理",
+    "description": "开具红票并红冲",
+    "guards": [
+      "invoice:reverse"
+    ]
+  },
+  {
     "method": "PUT",
     "path": "/customer-receipts/{id}",
     "handler": "receivable::draft_update::customer_receipt_update",

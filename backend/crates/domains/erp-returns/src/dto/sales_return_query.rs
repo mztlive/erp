@@ -2,7 +2,7 @@
 use application_core::{SortDir, normalize_sort, normalized_text, page_or_default, page_size_or_default};
 use erp_core::common::time::Instant;
 use erp_core::ids::{CustomerAccountId, SalesOrderId};
-use erp_core::money::Quantity;
+use erp_core::money::{Amount, Quantity, UnitPrice};
 use serde::{Deserialize, Serialize};
 use validator::Validate;
 
@@ -57,6 +57,12 @@ pub struct SalesReturnLineView {
     pub reshipped_quantity: Quantity,
     /// 剩余待补发/重做数量。
     pub remaining_reship_quantity: Quantity,
+    /// 销售含税单价（详情视图补齐，可选）。
+    #[serde(default)]
+    pub unit_price_gross: Option<UnitPrice>,
+    /// 本行退货对应含税金额（详情视图补齐，可选）。
+    #[serde(default)]
+    pub return_gross_amount: Option<Amount>,
 }
 
 /// 销售退货/履约异常处理单响应视图。
@@ -109,6 +115,9 @@ pub struct SalesReturnCaseView {
     pub version: u64,
     /// 创建时间（秒级时间戳）。
     pub created_at: u64,
+    /// 本处理单预计退货含税总额（详情视图补齐，可选）。
+    #[serde(default)]
+    pub expected_return_gross: Option<Amount>,
     /// 异常/退货明细行。
     pub lines: Vec<SalesReturnLineView>,
 }

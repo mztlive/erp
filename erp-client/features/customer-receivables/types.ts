@@ -425,7 +425,10 @@ export type ReverseFactInput = {
     sourceFactId: string
     amount?: string
     reason: string
+    invoiceNo?: string
+    receivableAccountId?: string
     salesReturnCaseId?: string
+    files?: readonly File[]
     idempotencyKey: string
 }
 

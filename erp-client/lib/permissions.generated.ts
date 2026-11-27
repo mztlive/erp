@@ -1491,6 +1491,16 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
             },
             {
                 module: "admin",
+                method: "POST",
+                path: "/admin/invoices/{id}/red-issue-with-files",
+                description: "开具红票并红冲",
+                permission: {
+                    resource: "invoice",
+                    action: "reverse",
+                },
+            },
+            {
+                module: "admin",
                 method: "PUT",
                 path: "/admin/customer-receipts/{id}",
                 description: "修改原财务单据草稿",

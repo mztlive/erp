@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 /// 发票代码最大长度。
 const INVOICE_CODE_MAX_LEN: usize = 32;
 /// 发票号码最大长度。
-const INVOICE_NO_MAX_LEN: usize = 32;
+pub(super) const INVOICE_NO_MAX_LEN: usize = 32;
 /// 尾差原因最大长度。
 const ROUNDING_REASON_MAX_LEN: usize = 256;
 

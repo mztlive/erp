@@ -1,10 +1,13 @@
 //! 附件开票按批准额度登记；不虚构票面号码、日期及税额。
 use entity_core::BaseModel;
 use erp_core::common::stable::StableBase;
+use erp_core::common::time::BusinessDate;
 use erp_core::ids::{InvoiceId, PartyId, ReceivableAccountId, SalesInvoiceAllocationId};
 use erp_core::money::Amount;
+use erp_core::validation::normalize_optional_text;
 use erp_core::{Error, Result};
 
+use super::invoice::INVOICE_NO_MAX_LEN;
 use super::{
     AccountingDirection, AllocationAction, Invoice, InvoiceDirection, InvoiceKind, InvoiceStatus,
     SalesInvoiceAllocation,
@@ -84,6 +87,49 @@ impl Invoice {
             reverses_allocation_id: None,
         })
     }
+
+    /// 按原附件蓝票创建无税额拆分的销项红票草稿；若指定红票号则保留号码并做规范化去重。
+    pub fn red_from_evidence(
+        id: InvoiceId,
+        original: &Invoice,
+        red_no: Option<&str>,
+        gross_amount: Amount,
+        actor: &str,
+    ) -> Result<Self> {
+        if original.invoice_direction != InvoiceDirection::Sales {
+            return Err(Error::from("只有销项发票支持附件红票登记"));
+        }
+        if original.invoice_kind != InvoiceKind::Blue {
+            return Err(Error::from("红票本身不被再次红冲"));
+        }
+        if gross_amount <= Amount::zero() {
+            return Err(Error::from("红冲含税金额必须大于零"));
+        }
+        let invoice_no = normalize_optional_text(red_no.map(ToOwned::to_owned), "红票号码", INVOICE_NO_MAX_LEN)?;
+        let normalized_no =
+            invoice_no.as_ref().map(|no| no.to_uppercase()).unwrap_or_else(|| format!("attachment-red:{id}"));
+
+        Ok(Self {
+            base: BaseModel::new(id.to_string()),
+            stable: StableBase::new(InvoiceStatus::Draft, actor),
+            invoice_direction: InvoiceDirection::Sales,
+            invoice_kind: InvoiceKind::Red,
+            accounting_direction: AccountingDirection::Decrease,
+            party_id: original.party_id.clone(),
+            invoice_code: original.invoice_code.clone(),
+            invoice_no,
+            normalized_code: original.normalized_code.clone(),
+            normalized_no,
+            invoice_date: Some(BusinessDate::today()),
+            gross_amount,
+            net_amount: None,
+            tax_amount: None,
+            rounding_adjustment_amount: Amount::zero(),
+            rounding_reason: None,
+            original_invoice_id: Some(original.base.id.clone().into()),
+            sales_invoice_request_id: None,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -131,5 +177,38 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn red_from_evidence_preserves_none_tax_and_supports_optional_number() {
+        let blue = Invoice::from_evidence(
+            InvoiceId::new("blue-1"),
+            PartyId::new("party-1"),
+            "165.00".parse().unwrap(),
+            "actor",
+        )
+        .unwrap();
+
+        let red_no_num =
+            Invoice::red_from_evidence(InvoiceId::new("red-1"), &blue, None, "65.00".parse().unwrap(), "actor")
+                .unwrap();
+        assert_eq!(red_no_num.invoice_kind, InvoiceKind::Red);
+        assert_eq!(red_no_num.original_invoice_id, Some(InvoiceId::new("blue-1")));
+        assert_eq!(red_no_num.invoice_no, None);
+        assert_eq!(red_no_num.normalized_no, "attachment-red:red-1");
+        assert_eq!(red_no_num.net_amount, None);
+        assert_eq!(red_no_num.tax_amount, None);
+
+        let red_with_num = Invoice::red_from_evidence(
+            InvoiceId::new("red-2"),
+            &blue,
+            Some("  ht-001 "),
+            "100.00".parse().unwrap(),
+            "actor",
+        )
+        .unwrap();
+        assert_eq!(red_with_num.invoice_no.as_deref(), Some("ht-001"));
+        assert_eq!(red_with_num.normalized_no, "HT-001");
+        assert!(red_with_num.tax_breakdown().is_err());
     }
 }

@@ -51,6 +51,15 @@ impl CustomerSettlementCoverage {
     }
 }
 
+/// 销售退货处理单按原销售参考版本折算的整单与逐行含税金额估值。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SalesReturnGrossValuation {
+    /// 本次退货明细折算的预计含税总额。
+    pub expected_return_gross: Amount,
+    /// 按退货明细 ID 映射 `(参考含税单价, 本行退货含税金额)`。
+    pub line_valuations: HashMap<String, (Option<UnitPrice>, Amount)>,
+}
+
 #[derive(Deserialize)]
 struct SalesOrderRevisionPointer {
     current_revision_id: Option<String>,
@@ -86,17 +95,28 @@ struct LineRevisionAmounts {
     unit_price_gross: Option<Decimal>,
 }
 
-/// 评估销售退货/减量处理单在客户侧是否已有足额结算依据：
-/// - 销售变更单在退货涉及销售明细上实际足额减量（或足额减额），或
-/// - 已过账的关联客户退款累计金额足额覆盖本次退货应退含税金额。
-pub async fn evaluate_customer_settlement_coverage(
+/// 计算销售退货处理单在参考销售版本上的逐行单价与退货含税金额（供详情视图与结算覆盖共享）。
+pub async fn evaluate_sales_return_gross_valuation(
     db: &Database,
     case: &SalesReturnCase,
     case_lines: &[SalesReturnLine],
     executor: &mut dyn Executor,
-) -> Result<CustomerSettlementCoverage> {
-    let returned_qty_by_line = effective_returned_quantities(case, case_lines);
+) -> Result<SalesReturnGrossValuation> {
+    let effective_changes = load_effective_sales_changes_since_case(db, case, executor).await?;
+    let reference_revision_id = load_reference_revision_id(db, case, &effective_changes, executor).await?;
+    let mut revision_ids: HashSet<String> = HashSet::new();
+    if let Some(ref_rev) = reference_revision_id.as_ref() {
+        revision_ids.insert(ref_rev.clone());
+    }
+    let snapshots = load_revision_line_snapshots(db, &revision_ids, executor).await?;
+    Ok(compute_case_gross_valuation(case, case_lines, reference_revision_id.as_deref(), &snapshots))
+}
 
+async fn load_effective_sales_changes_since_case(
+    db: &Database,
+    case: &SalesReturnCase,
+    executor: &mut dyn Executor,
+) -> Result<Vec<EffectiveSalesChangeRow>> {
     let mut effective_changes: Vec<EffectiveSalesChangeRow> = mongo_ops::find_many(
         &db.collection::<EffectiveSalesChangeRow>(SALES_CHANGE_ORDERS_COLLECTION),
         doc! {
@@ -112,23 +132,97 @@ pub async fn evaluate_customer_settlement_coverage(
     .filter(|change| change.updated_at >= case.base.created_at && change.effective_revision_id.is_some())
     .collect();
     effective_changes.sort_by(|a, b| (a.updated_at, &a.id).cmp(&(b.updated_at, &b.id)));
+    Ok(effective_changes)
+}
 
+async fn load_reference_revision_id(
+    db: &Database,
+    case: &SalesReturnCase,
+    effective_changes: &[EffectiveSalesChangeRow],
+    executor: &mut dyn Executor,
+) -> Result<Option<String>> {
+    if let Some(first) = effective_changes.first() {
+        return Ok(Some(first.base_revision_id.clone()));
+    }
+    Ok(mongo_ops::find_one(
+        &db.collection::<SalesOrderRevisionPointer>(SALES_ORDERS_COLLECTION),
+        doc! {
+            "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
+            "id": case.sales_order_id.as_ref(),
+        },
+        executor,
+    )
+    .await?
+    .and_then(|row| row.current_revision_id))
+}
+
+fn line_effective_return_qty(case: &SalesReturnCase, line: &SalesReturnLine) -> Decimal {
+    if case.return_route == ReturnRoute::CompanyWarehouse {
+        line.received_quantity.unwrap_or(line.requested_quantity).to_decimal()
+    } else {
+        line.requested_quantity.to_decimal()
+    }
+}
+
+fn compute_case_gross_valuation(
+    case: &SalesReturnCase,
+    case_lines: &[SalesReturnLine],
+    reference_revision_id: Option<&str>,
+    snapshots: &HashMap<(String, String), LineRevisionAmounts>,
+) -> SalesReturnGrossValuation {
+    let mut expected_return_gross = Decimal::ZERO;
+    let mut line_valuations = HashMap::with_capacity(case_lines.len());
+    if let Some(ref_rev) = reference_revision_id {
+        for line in case_lines {
+            let ret_qty = line_effective_return_qty(case, line);
+            if ret_qty <= Decimal::ZERO {
+                continue;
+            }
+            if let Some(snap) = snapshots.get(&(ref_rev.to_string(), line.sales_order_line_id.to_string())) {
+                let unit_gross_dec = if let Some(price) = snap.unit_price_gross {
+                    Some(price)
+                } else if snap.quantity > Decimal::ZERO {
+                    Some(snap.gross_amount / snap.quantity)
+                } else {
+                    None
+                };
+                let line_gross_dec = match unit_gross_dec {
+                    Some(price) => {
+                        (price * ret_qty).round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero)
+                    },
+                    None => snap.gross_amount,
+                };
+                let unit_price = unit_gross_dec.and_then(|price| {
+                    UnitPrice::try_from(price.round_dp_with_strategy(4, RoundingStrategy::MidpointAwayFromZero))
+                        .ok()
+                });
+                let line_gross = decimal_to_amount_clamped(line_gross_dec);
+                expected_return_gross += line_gross_dec;
+                line_valuations.insert(line.base.id.clone(), (unit_price, line_gross));
+            }
+        }
+    }
+    SalesReturnGrossValuation {
+        expected_return_gross: decimal_to_amount_clamped(expected_return_gross),
+        line_valuations,
+    }
+}
+
+/// 评估销售退货/减量处理单在客户侧是否已有足额结算依据：
+/// - 销售变更单在退货涉及销售明细上实际足额减量（或足额减额），或
+/// - 已过账的关联客户退款累计金额足额覆盖本次退货应退含税金额。
+pub async fn evaluate_customer_settlement_coverage(
+    db: &Database,
+    case: &SalesReturnCase,
+    case_lines: &[SalesReturnLine],
+    executor: &mut dyn Executor,
+) -> Result<CustomerSettlementCoverage> {
+    let returned_qty_by_line = effective_returned_quantities(case, case_lines);
+
+    let effective_changes = load_effective_sales_changes_since_case(db, case, executor).await?;
     let has_effective_change = !effective_changes.is_empty();
     let mut revision_ids: HashSet<String> = HashSet::new();
-    let reference_revision_id = if let Some(first) = effective_changes.first() {
-        Some(first.base_revision_id.clone())
-    } else {
-        mongo_ops::find_one(
-            &db.collection::<SalesOrderRevisionPointer>(SALES_ORDERS_COLLECTION),
-            doc! {
-                "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
-                "id": case.sales_order_id.as_ref(),
-            },
-            executor,
-        )
-        .await?
-        .and_then(|row| row.current_revision_id)
-    };
+    let reference_revision_id = load_reference_revision_id(db, case, &effective_changes, executor).await?;
     if let Some(ref_rev) = reference_revision_id.as_ref() {
         revision_ids.insert(ref_rev.clone());
     }
@@ -140,30 +234,7 @@ pub async fn evaluate_customer_settlement_coverage(
     }
 
     let snapshots = load_revision_line_snapshots(db, &revision_ids, executor).await?;
-
-    let mut expected_return_gross = Decimal::ZERO;
-    if let Some(ref_rev) = reference_revision_id.as_deref() {
-        for (so_line_id, ret_qty) in &returned_qty_by_line {
-            if *ret_qty <= Decimal::ZERO {
-                continue;
-            }
-            if let Some(snap) = snapshots.get(&(ref_rev.to_string(), so_line_id.clone())) {
-                let unit_gross = if let Some(price) = snap.unit_price_gross {
-                    price
-                } else if snap.quantity > Decimal::ZERO {
-                    snap.gross_amount / snap.quantity
-                } else {
-                    snap.gross_amount
-                };
-                let line_gross = if snap.unit_price_gross.is_none() && snap.quantity <= Decimal::ZERO {
-                    snap.gross_amount
-                } else {
-                    (unit_gross * *ret_qty).round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero)
-                };
-                expected_return_gross += line_gross;
-            }
-        }
-    }
+    let valuation = compute_case_gross_valuation(case, case_lines, reference_revision_id.as_deref(), &snapshots);
 
     let mut reduced_qty_by_line: HashMap<String, Decimal> = HashMap::new();
     let mut reduced_gross = Decimal::ZERO;
@@ -194,7 +265,7 @@ pub async fn evaluate_customer_settlement_coverage(
 
     Ok(assess_customer_settlement_coverage(
         &returned_qty_by_line,
-        expected_return_gross,
+        valuation.expected_return_gross.to_decimal(),
         has_effective_change,
         &reduced_qty_by_line,
         reduced_gross,

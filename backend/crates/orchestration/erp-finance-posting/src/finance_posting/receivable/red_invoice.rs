@@ -1,10 +1,15 @@
 //! 按原蓝票一次开具红票并红冲分配。
 
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
 use application_core::{AuditActor, CommandReceipt};
 use erp_audit::AuditActorLogs;
 use erp_audit::execution::persist_log;
-use erp_core::common::time::BusinessDate;
-use erp_core::ids::{InvoiceId, PayableAccountId, ReceivableAccountId, SalesOrderId};
+use erp_core::common::time::{BusinessDate, Instant};
+use erp_core::ids::{
+    FileAssetId, InvoiceId, PayableAccountId, ReceivableAccountId, SalesOrderId, SalesReturnCaseId,
+};
 use erp_core::money::Amount;
 use erp_finance::dto::receivable::{CommitRedInvoiceRequest, InvoiceView};
 use erp_finance::entity::payable::{AllocationAction as PayableAllocationAction, PurchaseInvoiceAllocation};
@@ -17,7 +22,8 @@ use erp_finance::repository::{PayableExt, ReceivableExt};
 use erp_finance::service::command_receipt::FinanceCommandReceiptService;
 use erp_finance::service::receivable::ReceivableService;
 use erp_finance::service::receivable::red_invoice_plan::{
-    purchase_red_invoice_allocation_plan, purchase_red_invoice_for_account, sales_red_invoice_allocation_plan,
+    purchase_red_invoice_allocation_plan, purchase_red_invoice_for_account,
+    sales_red_invoice_allocation_plan, sales_red_invoice_for_account,
 };
 use erp_finance::service::receivable::red_invoice_posting::persist_red_invoice;
 use erp_identity::{AccessTarget, AuthorizationService};
@@ -25,15 +31,23 @@ use erp_permissions::receivable;
 use erp_procure_to_pay::procure_to_pay::return_finance::sync_return_accounts;
 use erp_read_models::finance::receivable::snapshot::zero_amount;
 use erp_read_models::sales_money_progress::SalesMoneyProgressReader;
+use erp_returns::repository::ReturnsExt;
+use erp_returns::repository::prelude::*;
+use erp_returns::service::direct_return_completion::evaluate_customer_settlement_coverage;
 use erp_sales::service::sales_order::progress::update_sales_order_money_progress;
+use erp_support::{EmptyPendingAttachments, PendingAttachmentBatch};
+use erp_workflow::WorkItemExt;
+use erp_workflow::entity::work_item::WorkItemType;
+use erp_workflow::repository::WorkItemRepositoryExt;
 use id_generator::next_id;
 use mongodb::Database;
-use persistence_core::{Executor, Transactional};
+use persistence_core::{Executor, NoTransaction, Transactional};
 use sha2::{Digest, Sha256};
 use validator::Validate;
 
-use super::invoice::register_created_invoice_document;
+use super::invoice::{InvoiceWithAssetsResult, committed_read_error, register_created_invoice_document};
 use super::{ReceivableProcess, invoice_task};
+use crate::finance_posting::command_recovery::{recovered_resource, recovered_view};
 use crate::{Error, FinancePostingPorts, Result};
 
 impl ReceivableProcess {
@@ -52,20 +66,72 @@ impl ReceivableProcess {
         req: CommitRedInvoiceRequest,
         actor: &AuditActor,
     ) -> Result<InvoiceView> {
+        Ok(self.issue_red_invoice_with_assets(id, req, Arc::new(EmptyPendingAttachments), actor).await?.view)
+    }
+
+    /// 按原蓝票开具红票并同步登记本批上传的红字发票附件。
+    pub async fn issue_red_invoice_with_assets(
+        &self,
+        id: &str,
+        req: CommitRedInvoiceRequest,
+        pending: Arc<dyn PendingAttachmentBatch>,
+        actor: &AuditActor,
+    ) -> Result<InvoiceWithAssetsResult> {
         req.validate()?;
-        let prepared = RedInvoiceCommand::prepare(actor, id, &req)?;
+        let has_pending = !pending.is_empty();
+        let command = RedInvoiceCommand::prepare(actor, id, &req, pending.as_ref())?;
+        let receipt = command.receipt.clone();
 
         let db = self.db.clone();
         let rbac = self.rbac.clone();
         let client = db.client().clone();
-        client
+        let result = client
+            .with_transaction(move |executor| {
+                let pending_tx = Arc::clone(&pending);
+                Box::pin(async move {
+                    apply_red_invoice(&db, &rbac, command, pending_tx, executor).await
+                })
+            })
+            .await;
+
+        self.committed_red_invoice_view(result, &receipt, has_pending, actor).await
+    }
+
+    async fn committed_red_invoice_view(
+        &self,
+        result: Result<(String, bool)>,
+        receipt: &CommandReceipt,
+        has_pending: bool,
+        actor: &AuditActor,
+    ) -> Result<InvoiceWithAssetsResult> {
+        let (detail_id, assets_committed, original_unknown) = match result {
+            Ok((id, fresh)) => (id, has_pending && fresh, None),
+            Err(error) => {
+                let unknown = matches!(error, Error::OutcomeUnknown(_));
+                let lookup = FinanceCommandReceiptService::new(self.db.clone())
+                    .committed_resource_id(receipt, &mut NoTransaction)
+                    .await
+                    .map_err(Error::from);
+                let recovered = recovered_resource(error, lookup)?;
+                (recovered.id, has_pending && unknown, recovered.original_unknown)
+            },
+        };
+
+        let db = self.db.clone();
+        let rbac = self.rbac.clone();
+        let actor_owned = actor.clone();
+        let view = self
+            .db
+            .client()
+            .clone()
             .with_transaction(move |executor| {
                 Box::pin(async move {
-                    let id = apply_red_invoice(&db, &rbac, &prepared, executor).await?;
-                    red_invoice_result(&db, &rbac.authorization, &prepared.actor, &id, executor).await
+                    red_invoice_result(&db, &rbac.authorization, &actor_owned, &detail_id, executor).await
                 })
             })
             .await
+            .map_err(|error| committed_read_error(error, assets_committed));
+        Ok(InvoiceWithAssetsResult { view: recovered_view(view, original_unknown)?, assets_committed })
     }
 }
 
@@ -89,11 +155,15 @@ async fn red_invoice_result(
 struct RedInvoiceCommand {
     /// 原蓝票 ID。
     original_id: String,
-    /// 红票号码。
-    red_no: String,
+    /// 用户显式填写的红票号码（可选）。
+    explicit_red_no: Option<String>,
+    /// 票面红票未填号时的确定性兜底红票号码。
+    fallback_red_no: String,
     /// 本次红冲含税金额。
     requested_amount: Option<Amount>,
-    requested_account: Option<String>,
+    requested_payable_account: Option<String>,
+    requested_receivable_account: Option<String>,
+    attachment_asset_ids: Vec<FileAssetId>,
     receipt: CommandReceipt,
     /// 红冲业务原因。
     reason: String,
@@ -105,26 +175,58 @@ struct RedInvoiceCommand {
 
 impl RedInvoiceCommand {
     // 组装命令快照（纯内存，不访问数据库）。
-    //
-    // `id` 为原蓝票 ID；`req` 为红票业务意图与幂等键。返回事务外快照。
-    fn prepare(actor: &AuditActor, id: &str, req: &CommitRedInvoiceRequest) -> Result<Self> {
-        let actor_owned = actor.clone();
-        let digest = hex::encode(Sha256::digest(
-            format!("{}|{}|{}", actor.id(), id, req.idempotency_key.trim()).as_bytes(),
-        ));
-        Ok(Self {
-            original_id: id.to_string(),
-            red_no: red_number(req, &digest),
-            requested_amount: req.amount,
-            requested_account: req.payable_account_id.clone(),
-            receipt: CommandReceipt::from_payload(
+    fn prepare(
+        actor: &AuditActor,
+        id: &str,
+        req: &CommitRedInvoiceRequest,
+        pending: &dyn PendingAttachmentBatch,
+    ) -> Result<Self> {
+        let manifest = pending.content_manifest();
+        if manifest.is_empty() && !pending.is_empty() {
+            return Err(Error::ValidationError("无法核对本次上传的发票文件，请重新上传".into()));
+        }
+        let receipt = if manifest.is_empty() {
+            CommandReceipt::from_payload(
                 "red-invoice-",
                 actor.id(),
                 "invoice.red_issue",
                 "invoice",
                 &req.idempotency_key,
                 &(id, req),
-            )?,
+            )?
+        } else {
+            CommandReceipt::from_payload(
+                "red-invoice-",
+                actor.id(),
+                "invoice.red_issue",
+                "invoice",
+                &req.idempotency_key,
+                &(id, req, manifest),
+            )?
+        };
+        let actor_owned = actor.clone();
+        let digest = hex::encode(Sha256::digest(
+            format!("{}|{}|{}", actor.id(), id, req.idempotency_key.trim()).as_bytes(),
+        ));
+        Ok(Self {
+            original_id: id.to_string(),
+            explicit_red_no: explicit_red_number(req),
+            fallback_red_no: format!("HT-{}", &digest[..12]),
+            requested_amount: req.amount,
+            requested_payable_account: req
+                .payable_account_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(ToOwned::to_owned),
+            requested_receivable_account: req
+                .receivable_account_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(ToOwned::to_owned),
+            attachment_asset_ids: req.attachment_asset_ids.clone(),
+            receipt,
             reason: req.reason.trim().to_string(),
             actor_id: actor.id().to_string(),
             actor: actor_owned,
@@ -132,36 +234,29 @@ impl RedInvoiceCommand {
     }
 }
 
-// 计算红票号码（纯内存）。
-//
-// `req` 为红票业务意图与幂等键；`digest` 为幂等键摘要。返回显式号码或按幂等键生成的稳定号码。
-fn red_number(req: &CommitRedInvoiceRequest, digest: &str) -> String {
-    req.invoice_no
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(ToOwned::to_owned)
-        .unwrap_or_else(|| format!("HT-{}", &digest[..12]))
+fn explicit_red_number(req: &CommitRedInvoiceRequest) -> Option<String> {
+    req.invoice_no.as_deref().map(str::trim).filter(|value| !value.is_empty()).map(ToOwned::to_owned)
 }
 
 // 在调用方事务内执行红票开具的全部写入与扇出。
-//
-// 收据幂等由外层根命令持有；本函数只做事务内读取、校验与写入。
-//
-// `rbac` 为审批绑定授权源；`command` 为事务外命令快照。返回新建或幂等命中的红票 ID。原票缺失、资格不符、号码冲突或写入失败时返回错误。
 async fn apply_red_invoice(
     db: &Database,
     rbac: &FinancePostingPorts,
-    command: &RedInvoiceCommand,
+    mut command: RedInvoiceCommand,
+    pending: Arc<dyn PendingAttachmentBatch>,
     executor: &mut dyn Executor,
-) -> Result<String> {
+) -> Result<(String, bool)> {
     rbac.authorization
         .require(&command.actor, &receivable::INVOICE_RED_ISSUE, AccessTarget::Operation, executor)
         .await?;
 
     let receipts = FinanceCommandReceiptService::new(db.clone());
     if let Some(id) = receipts.committed_resource_id(&command.receipt, executor).await? {
-        return Ok(id);
+        return Ok((id, false));
+    }
+
+    if !command.attachment_asset_ids.is_empty() || !pending.is_empty() {
+        super::invoice_attachments::resolve(&mut command.attachment_asset_ids, pending.as_ref())?;
     }
 
     let original = db
@@ -177,46 +272,91 @@ async fn apply_red_invoice(
         db,
         &original,
         command.requested_amount,
-        command.requested_account.as_deref(),
+        command.requested_payable_account.as_deref(),
+        command.requested_receivable_account.as_deref(),
         executor,
     )
     .await?;
     let (red_gross, red_net, red_tax) = allocation_plan.totals();
-    if let Some(existing) =
-        find_red_idempotent(db, &original, &command.red_no, red_gross, red_net, red_tax, executor).await?
-    {
-        if command.requested_account.is_some() {
-            return Err(Error::ConflictError("红票号码已登记，请核对原登记记录".into()));
-        }
-        return Ok(existing);
-    }
+    let red_mut = match (red_net, red_tax) {
+        (Some(net), Some(tax)) => {
+            let red_no = command.explicit_red_no.as_deref().unwrap_or(&command.fallback_red_no);
+            if let Some(existing) =
+                find_red_idempotent(db, &original, red_no, red_gross, net, tax, executor).await?
+            {
+                if command.requested_payable_account.is_some()
+                    || command.requested_receivable_account.is_some()
+                    || !command.attachment_asset_ids.is_empty()
+                {
+                    return Err(Error::ConflictError("红票号码已登记，请核对原登记记录".into()));
+                }
+                return Ok((existing, false));
+            }
+            build_red_invoice(&original, red_no, red_gross, net, tax, &command.actor_id)?
+        },
+        (None, None) => {
+            if let Some(explicit) = command.explicit_red_no.as_deref()
+                && db
+                    .invoices()
+                    .find_by_direction_and_normalized_no(
+                        original.invoice_direction,
+                        &explicit.to_uppercase(),
+                        executor,
+                    )
+                    .await?
+                    .is_some()
+            {
+                return Err(Error::ConflictError("红票号码已登记，请核对原登记记录".into()));
+            }
+            let mut red = Invoice::red_from_evidence(
+                InvoiceId::new(next_id()),
+                &original,
+                command.explicit_red_no.as_deref(),
+                red_gross,
+                &command.actor_id,
+            )?;
+            red.mark_registered(&command.actor_id)?;
+            red
+        },
+        _ => return Err(Error::Internal("红票净税额状态不一致".into())),
+    };
 
-    let red_mut =
-        build_red_invoice(&original, &command.red_no, red_gross, red_net, red_tax, &command.actor_id)?;
     let mut original_mut = original;
     register_created_invoice_document(db, rbac, &red_mut, &command.actor, executor).await?;
     let sales_ids =
         persist_red_invoice(db, &red_mut, &mut original_mut, &allocation_plan, &command.actor_id, executor)
             .await?;
 
+    if !command.attachment_asset_ids.is_empty() {
+        super::invoice_attachments::persist(
+            db,
+            &rbac.authorization,
+            &red_mut.base.id,
+            &command.attachment_asset_ids,
+            pending.as_ref(),
+            &command.actor,
+            executor,
+        )
+        .await?;
+    }
+
     let invoices = RedPostingInvoices { red: &red_mut, original: &original_mut };
-    complete_red_posting(db, rbac, command, invoices, &allocation_plan, &sales_ids, executor).await?;
-    Ok(red_mut.base.id.clone())
+    complete_red_posting(db, rbac, &command, invoices, &allocation_plan, &sales_ids, executor).await?;
+    Ok((red_mut.base.id.clone(), true))
 }
 
 // 加载红票反向分配计划（同一事务内批量读取）。
-//
-// `original` 为原蓝票；`requested_amount` 为本次红冲含税金额。返回校验通过的反向分配计划。分配缺失或超额红冲时返回错误。
 async fn load_red_invoice_plan(
     db: &Database,
     original: &Invoice,
     requested_amount: Option<Amount>,
-    requested_account: Option<&str>,
+    requested_payable_account: Option<&str>,
+    requested_receivable_account: Option<&str>,
     executor: &mut dyn Executor,
 ) -> Result<RedInvoiceAllocationPlan> {
     match original.invoice_direction {
         InvoiceDirection::Sales => {
-            if requested_account.is_some() {
+            if requested_payable_account.is_some() {
                 return Err(Error::ValidationError("销项红票不能指定采购应付".into()));
             }
             let blue = db
@@ -226,9 +366,16 @@ async fn load_red_invoice_plan(
             let account_ids = apply_account_ids(&blue);
             let related =
                 db.sales_invoice_allocations().find_allocations_by_accounts(&account_ids, executor).await?;
-            Ok(sales_red_invoice_allocation_plan(&blue, &related, requested_amount)?)
+            Ok(if let Some(account) = requested_receivable_account {
+                sales_red_invoice_for_account(&blue, &related, requested_amount, account)?
+            } else {
+                sales_red_invoice_allocation_plan(&blue, &related, requested_amount)?
+            })
         },
         InvoiceDirection::Purchase => {
+            if requested_receivable_account.is_some() {
+                return Err(Error::ValidationError("进项红票不能指定销售应收".into()));
+            }
             let blue = db
                 .purchase_invoice_allocations()
                 .find_allocations_by_invoices(&[InvoiceId::new(original.base.id.clone())], executor)
@@ -238,7 +385,7 @@ async fn load_red_invoice_plan(
                 .purchase_invoice_allocations()
                 .find_allocations_by_accounts(&account_ids, executor)
                 .await?;
-            Ok(if let Some(account) = requested_account {
+            Ok(if let Some(account) = requested_payable_account {
                 purchase_red_invoice_for_account(&blue, &related, requested_amount, account)?
             } else {
                 purchase_red_invoice_allocation_plan(&blue, &related, requested_amount)?
@@ -364,7 +511,112 @@ async fn apply_red_invoice_fanout(
     let mut order_ids = accounts.iter().map(|a| a.sales_order_id.to_string()).collect::<Vec<_>>();
     order_ids.sort();
     order_ids.dedup();
-    refresh_progress_shards(db, &order_ids, actor_id, executor).await
+    refresh_progress_shards(db, &order_ids, actor_id, executor).await?;
+    for order_id in &order_ids {
+        sync_sales_return_red_invoice_tasks(db, order_id, actor_id, executor).await?;
+    }
+    Ok(())
+}
+
+// 判断开放的销售退货红票待办是否已被足额红冲或已开票额清零。
+fn should_complete_sales_return_red_invoice_task(
+    invoiced_total: Amount,
+    accounts_gross_total: Amount,
+    expected_return_gross: Amount,
+    red_invoiced_since_case: Amount,
+    has_effective_change: bool,
+    reduction_covered: bool,
+) -> bool {
+    invoiced_total == Amount::zero()
+        || (expected_return_gross > Amount::zero() && red_invoiced_since_case >= expected_return_gross)
+        || (has_effective_change && reduction_covered && invoiced_total <= accounts_gross_total)
+}
+
+// 销项红票过账后在同一事务同步完结已满足冲红条件的 `SALES_RETURN_RED_INVOICE` 待办。
+async fn sync_sales_return_red_invoice_tasks(
+    db: &Database,
+    order_id: &str,
+    actor_id: &str,
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    let open_tasks = db
+        .work_items()
+        .list_open_by_link(WorkItemType::SalesReturnRedInvoice, "sales_order", order_id, executor)
+        .await?;
+    if open_tasks.is_empty() {
+        return Ok(());
+    }
+
+    let accounts = db
+        .receivable_accounts()
+        .find_accounts_by_sales_order_id(&SalesOrderId::new(order_id.to_string()), executor)
+        .await?;
+    let mut invoiced_total = Amount::zero();
+    let mut accounts_gross_total = Amount::zero();
+    let mut account_ids = Vec::with_capacity(accounts.len());
+    for account in &accounts {
+        invoiced_total = invoiced_total.checked_add(account.invoiced_total);
+        accounts_gross_total = accounts_gross_total.checked_add(account.gross_total);
+        account_ids.push(ReceivableAccountId::new(account.base.id.clone()));
+    }
+
+    let allocations = db.sales_invoice_allocations().find_allocations_by_accounts(&account_ids, executor).await?;
+    let red_invoice_ids: Vec<String> = allocations
+        .iter()
+        .filter(|line| line.allocation_action == AllocationAction::Reverse)
+        .map(|line| line.invoice_id.to_string())
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+    let red_created_at: HashMap<String, u64> = db
+        .invoices()
+        .find_invoices_by_ids(&red_invoice_ids, executor)
+        .await?
+        .into_iter()
+        .filter(|inv| inv.invoice_kind == InvoiceKind::Red)
+        .map(|inv| (inv.base.id, inv.base.created_at))
+        .collect();
+
+    let now = Instant::now();
+    for mut task in open_tasks {
+        let Some(case_id) = task
+            .links()
+            .iter()
+            .find(|link| link.object_type() == "sales_return_case")
+            .map(|link| link.object_id().to_string())
+        else {
+            continue;
+        };
+        let Some(case) = db.sales_return_cases().find_by_id(&case_id, executor).await? else {
+            continue;
+        };
+        let case_id_typed = SalesReturnCaseId::new(case.base.id.clone());
+        let case_lines =
+            db.sales_return_lines().find_lines_by_cases(std::slice::from_ref(&case_id_typed), executor).await?;
+        let coverage = evaluate_customer_settlement_coverage(db, &case, &case_lines, executor).await?;
+        let red_invoiced_since_case = allocations
+            .iter()
+            .filter(|line| line.allocation_action == AllocationAction::Reverse)
+            .filter(|line| {
+                red_created_at
+                    .get(line.invoice_id.as_ref())
+                    .is_some_and(|created| *created >= case.base.created_at)
+            })
+            .fold(Amount::zero(), |sum, line| sum.checked_add(line.allocated_gross_amount));
+
+        if should_complete_sales_return_red_invoice_task(
+            invoiced_total,
+            accounts_gross_total,
+            coverage.expected_return_gross,
+            red_invoiced_since_case,
+            coverage.has_effective_change,
+            coverage.qty_reduction_covered || coverage.gross_reduction_covered,
+        ) {
+            task.complete_by_domain_command(actor_id, now)?;
+            db.work_items().update(&mut task, executor).await?;
+        }
+    }
+    Ok(())
 }
 
 // 分片刷新销售单资金进度，首错短路。
@@ -462,5 +714,16 @@ mod result_tests {
             .unwrap_err();
         assert!(matches!(error, Error::Internal(message)
             if message == "测试授权设施不可用"));
+    }
+
+    #[test]
+    fn red_invoice_completion_rule_checks_zero_or_covered_return_gross() {
+        let zero = Amount::zero();
+        let a100: Amount = "100.00".parse().unwrap();
+        let a60: Amount = "60.00".parse().unwrap();
+        assert!(should_complete_sales_return_red_invoice_task(zero, a100, a100, zero, false, false));
+        assert!(!should_complete_sales_return_red_invoice_task(a100, a100, a100, a60, false, false));
+        assert!(should_complete_sales_return_red_invoice_task(a60, a100, a60, a60, false, false));
+        assert!(should_complete_sales_return_red_invoice_task(a60, a100, a100, zero, true, true));
     }
 }

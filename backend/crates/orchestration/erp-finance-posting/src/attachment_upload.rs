@@ -15,6 +15,7 @@ pub enum FinanceAttachmentUpload {
     CustomerReceipt,
     InvoiceDraft,
     InvoicePosting,
+    InvoiceRedIssue,
     PurchaseInvoice,
     SalesExtraCost,
     PurchasePayment,
@@ -27,6 +28,7 @@ impl FinanceAttachmentUpload {
             Self::CustomerReceipt => internal::FINANCE_UPLOAD_CUSTOMER_RECEIPT,
             Self::InvoiceDraft => internal::FINANCE_UPLOAD_INVOICE_DRAFT,
             Self::InvoicePosting => internal::FINANCE_UPLOAD_INVOICE_POST,
+            Self::InvoiceRedIssue => internal::FINANCE_UPLOAD_INVOICE_RED_ISSUE,
             Self::PurchaseInvoice => internal::FINANCE_UPLOAD_PURCHASE_INVOICE,
             Self::SalesExtraCost => internal::FINANCE_UPLOAD_EXTRA_COST,
             Self::PurchasePayment => internal::FINANCE_UPLOAD_PURCHASE_PAYMENT,
@@ -96,6 +98,7 @@ mod tests {
             (FinanceAttachmentUpload::CustomerReceipt, vec![receivable::CUSTOMER_RECEIPT_SUBMIT]),
             (FinanceAttachmentUpload::InvoiceDraft, vec![receivable::INVOICE_CREATE]),
             (FinanceAttachmentUpload::InvoicePosting, vec![receivable::INVOICE_POST]),
+            (FinanceAttachmentUpload::InvoiceRedIssue, vec![receivable::INVOICE_RED_ISSUE]),
             (FinanceAttachmentUpload::PurchaseInvoice, vec![payable::PURCHASE_INVOICE_ALLOCATION_POST]),
             (FinanceAttachmentUpload::SalesExtraCost, vec![cost::ENTRY_CREATE, sales_order::DETAIL]),
             (

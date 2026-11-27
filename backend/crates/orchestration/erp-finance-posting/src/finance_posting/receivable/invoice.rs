@@ -261,7 +261,7 @@ pub(super) async fn ensure_postable_draft(
 }
 
 // 已提交文件后的响应读取失败必须保留对象，由同操作号重试核对已完成结果。
-fn committed_read_error(error: impl Into<Error>, assets_committed: bool) -> Error {
+pub(super) fn committed_read_error(error: impl Into<Error>, assets_committed: bool) -> Error {
     let error = error.into();
     if assets_committed {
         Error::OutcomeUnknown(persistence_core::Error::CommitOutcomeUnknown(mongodb::error::Error::custom(

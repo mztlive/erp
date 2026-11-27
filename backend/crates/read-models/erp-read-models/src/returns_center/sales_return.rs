@@ -20,6 +20,7 @@ use erp_returns::entity::returns::{SalesReturnCase, SalesReturnLine};
 use erp_returns::repository::ReturnsExt;
 use erp_returns::repository::prelude::*;
 use erp_returns::repository::returns::{SalesReturnCaseFilter, SalesReturnCaseRow};
+use erp_returns::service::direct_return_completion::evaluate_sales_return_gross_valuation;
 use erp_sales::repository::SalesOrderExt;
 use erp_sales::repository::prelude::*;
 use erp_warehouse::repository::prelude::*;
@@ -294,8 +295,16 @@ impl ReturnsReadService {
             .sales_return_lines()
             .find_lines_by_cases(&[SalesReturnCaseId::new(case.base.id.clone())], executor)
             .await?;
+        let valuation = evaluate_sales_return_gross_valuation(&self.db, &case, &lines, executor).await?;
         let mut views = vec![sales_return_entity_view(case, lines)];
         views[0].can_view_sales_order = can_view_sales_order;
+        views[0].expected_return_gross = Some(valuation.expected_return_gross);
+        for line_view in &mut views[0].lines {
+            if let Some((unit_price, line_gross)) = valuation.line_valuations.get(&line_view.id) {
+                line_view.unit_price_gross = *unit_price;
+                line_view.return_gross_amount = Some(*line_gross);
+            }
+        }
         enrich_sales_return_case_views(&self.db, &mut views, executor).await?;
         Ok(views.pop().expect("单条详情视图必存在"))
     }
@@ -619,6 +628,8 @@ fn map_return_lines(lines: Vec<SalesReturnLine>) -> Vec<SalesReturnLineView> {
                 warehouse_id: line.warehouse_id.map(|id| id.to_string()),
                 reshipped_quantity: line.reshipped_quantity,
                 remaining_reship_quantity,
+                unit_price_gross: None,
+                return_gross_amount: None,
             }
         })
         .collect()
@@ -646,6 +657,7 @@ fn sales_return_row_view(row: SalesReturnCaseRow, lines: Vec<SalesReturnLine>) -
         status: row.stable.status(),
         version: row.version,
         created_at: row.created_at,
+        expected_return_gross: None,
         lines: map_return_lines(lines),
     }
 }
@@ -672,6 +684,7 @@ fn sales_return_entity_view(case: SalesReturnCase, lines: Vec<SalesReturnLine>) 
         status: case.stable.status(),
         version: case.base.version,
         created_at: case.base.created_at,
+        expected_return_gross: None,
         lines: map_return_lines(lines),
     }
 }

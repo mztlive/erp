@@ -1,10 +1,10 @@
 //! 发票 multipart 边界复用通用上传校验，资产登记加入原发票事务。
 use application_core::AuditActor;
 use axum::Extension;
-use axum::extract::{Multipart, State};
+use axum::extract::{Multipart, Path, State};
 use erp_file_assets::PendingFileAssets;
 use erp_finance::dto::receivable::{
-    CommitInvoiceRequest, CompleteInvoiceRequest, CreateInvoiceRequest, InvoiceView,
+    CommitInvoiceRequest, CommitRedInvoiceRequest, CompleteInvoiceRequest, CreateInvoiceRequest, InvoiceView,
 };
 use erp_finance_posting::finance_posting::receivable::ReceivableProcess;
 use erp_finance_posting::{FinanceAttachmentService, FinanceAttachmentUpload};
@@ -107,6 +107,35 @@ pub async fn invoice_complete_with_files(
         receivable_posting_ports(state.application().db(), state.application().authorization()),
     )
     .complete_invoice_with_assets(req, pending, &actor)
+    .await;
+    let result = finish_asset_command(&state, &uploads, outcome, |result| result.assets_committed).await?;
+    Ok(ApiResponse::ok_with_data(result.view))
+}
+
+/// 开具红票并同步关联红字发票附件；重放删除未消费上传。
+pub async fn invoice_red_issue_with_files(
+    State(state): State<HttpState>,
+    Extension(actor): Extension<AuditActor>,
+    Path(id): Path<String>,
+    mut multipart: Multipart,
+) -> Result<InvoiceView> {
+    FinanceAttachmentService::new(state.application().db(), state.application().authorization())
+        .prepare_attachment_upload(&actor, FinanceAttachmentUpload::InvoiceRedIssue)
+        .await?;
+    let (req, files) = extract_command_with_asset_files::<CommitRedInvoiceRequest>(&mut multipart).await?;
+    let uploads = store_pending_asset_files(&state, files, |_| SensitivityClass::Sensitive).await?;
+    let pending = match PendingFileAssets::prepare(uploads.clone(), &actor) {
+        Ok(pending) => pending.shared(),
+        Err(error) => {
+            delete_pending_asset_objects(&state, &uploads).await;
+            return Err(error.into());
+        },
+    };
+    let outcome = ReceivableProcess::new(
+        state.application().db(),
+        receivable_posting_ports(state.application().db(), state.application().authorization()),
+    )
+    .issue_red_invoice_with_assets(&id, req, pending, &actor)
     .await;
     let result = finish_asset_command(&state, &uploads, outcome, |result| result.assets_committed).await?;
     Ok(ApiResponse::ok_with_data(result.view))

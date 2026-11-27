@@ -8,6 +8,7 @@ import type { CustomerAccountsQuery } from "@/features/customer-receivables/type
 import { mapBackendStatusFilter } from "./mappers"
 import type {
     BackendCustomerReceipt,
+    BackendCustomerRefund,
     BackendInvoice,
     BackendReceivableAccount,
 } from "./dto"
@@ -101,4 +102,16 @@ export async function loadAccountPage<T>(
     if (!first.scope_version)
         throw new Error("查询范围已失效，请回到第一页重新查询")
     return loader(query, first.scope_version)
+}
+
+export async function loadCustomerRefundsBySalesReturnCase(
+    salesReturnCaseId: string,
+): Promise<Page<BackendCustomerRefund>> {
+    return apiGet<Page<BackendCustomerRefund>>("/admin/customer-refunds", {
+        sales_return_case_id: salesReturnCaseId,
+        page: 1,
+        page_size: 100,
+        sort_by: "created_at",
+        sort_dir: "desc",
+    })
 }

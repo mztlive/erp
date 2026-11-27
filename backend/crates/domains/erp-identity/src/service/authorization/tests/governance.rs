@@ -719,6 +719,7 @@ async fn attachment_preparations_keep_fixed_function_qualification_and_reject_ob
         (internal::FINANCE_UPLOAD_CUSTOMER_RECEIPT, vec![receivable::CUSTOMER_RECEIPT_SUBMIT]),
         (internal::FINANCE_UPLOAD_INVOICE_DRAFT, vec![receivable::INVOICE_CREATE]),
         (internal::FINANCE_UPLOAD_INVOICE_POST, vec![receivable::INVOICE_POST]),
+        (internal::FINANCE_UPLOAD_INVOICE_RED_ISSUE, vec![receivable::INVOICE_RED_ISSUE]),
         (internal::FINANCE_UPLOAD_PURCHASE_INVOICE, vec![payable::PURCHASE_INVOICE_ALLOCATION_POST]),
         (internal::FINANCE_UPLOAD_EXTRA_COST, vec![cost::ENTRY_CREATE, sales_order::DETAIL]),
         (

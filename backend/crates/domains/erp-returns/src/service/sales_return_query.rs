@@ -175,6 +175,8 @@ impl ReturnsService {
                     warehouse_id: line.warehouse_id.map(|id| id.to_string()),
                     reshipped_quantity: line.reshipped_quantity,
                     remaining_reship_quantity,
+                    unit_price_gross: None,
+                    return_gross_amount: None,
                 }
             })
             .collect();
@@ -204,6 +206,7 @@ impl ReturnsService {
             status: case.stable.status(),
             version: case.base.version,
             created_at: case.base.created_at,
+            expected_return_gross: None,
             lines,
         })
     }

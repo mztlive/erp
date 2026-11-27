@@ -22,6 +22,7 @@ pub(in crate::entity::access_control::scope_spec) const PERMISSIONS: &[Permissio
     internal::FINANCE_UPLOAD_CUSTOMER_RECEIPT,
     internal::FINANCE_UPLOAD_INVOICE_DRAFT,
     internal::FINANCE_UPLOAD_INVOICE_POST,
+    internal::FINANCE_UPLOAD_INVOICE_RED_ISSUE,
     internal::FINANCE_UPLOAD_PURCHASE_INVOICE,
     internal::FINANCE_UPLOAD_EXTRA_COST,
     internal::FINANCE_UPLOAD_PURCHASE_PAYMENT,

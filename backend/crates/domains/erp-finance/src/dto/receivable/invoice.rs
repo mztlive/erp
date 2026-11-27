@@ -116,12 +116,22 @@ pub struct CommitInvoiceRequest {
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
 #[serde(deny_unknown_fields)]
 pub struct CommitRedInvoiceRequest {
-    /// 红票号码；为空时按幂等键生成稳定号码。
+    /// 红票号码；为空时按幂等键生成稳定号码或按附件红票保留无号登记。
     pub invoice_no: Option<String>,
     /// 本次红冲含税金额；为空时红冲全部剩余有效分配。
     pub amount: Option<Amount>,
     /// 只冲减指定采购应付；为空沿原票顺序。
     pub payable_account_id: Option<String>,
+    /// 只冲减指定销售应收；为空沿原票顺序。
+    #[serde(default)]
+    pub receivable_account_id: Option<String>,
+    /// 关联销售退货/履约异常处理单（可选，供前端与审计溯源）。
+    #[serde(default)]
+    pub sales_return_case_id: Option<String>,
+    /// 本次上传的红字发票附件。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[validate(length(max = 32, message = "发票附件最多 32 个"))]
+    pub attachment_asset_ids: Vec<FileAssetId>,
     /// 红冲业务原因，写入审计日志。
     #[validate(custom(function = "non_blank", message = "红冲原因不能为空"))]
     pub reason: String,

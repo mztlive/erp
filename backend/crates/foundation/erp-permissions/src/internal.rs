@@ -364,6 +364,10 @@ pub const FINANCE_UPLOAD_INVOICE_DRAFT: Permission =
 pub const FINANCE_UPLOAD_INVOICE_POST: Permission =
     Permission::new("invoice", "prepare_post_attachment_upload");
 
+/// 红票附件存储前检查红冲功能资格，不替代原蓝票或目标子账校验。
+pub const FINANCE_UPLOAD_INVOICE_RED_ISSUE: Permission =
+    Permission::new("invoice", "prepare_red_issue_attachment_upload");
+
 /// 进项发票附件存储前检查原登记入口功能资格。
 pub const FINANCE_UPLOAD_PURCHASE_INVOICE: Permission =
     Permission::new("purchase_invoice_allocation", "prepare_attachment_upload");

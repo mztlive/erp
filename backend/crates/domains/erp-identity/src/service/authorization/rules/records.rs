@@ -110,6 +110,7 @@ const SAME_ROLE: &[(Permission, &[Permission])] = &[
     (internal::FINANCE_UPLOAD_CUSTOMER_RECEIPT, &[receivable::CUSTOMER_RECEIPT_SUBMIT]),
     (internal::FINANCE_UPLOAD_INVOICE_DRAFT, &[receivable::INVOICE_CREATE]),
     (internal::FINANCE_UPLOAD_INVOICE_POST, &[receivable::INVOICE_POST]),
+    (internal::FINANCE_UPLOAD_INVOICE_RED_ISSUE, &[receivable::INVOICE_RED_ISSUE]),
     (internal::FINANCE_UPLOAD_PURCHASE_INVOICE, &[payable::PURCHASE_INVOICE_ALLOCATION_POST]),
     (internal::FINANCE_UPLOAD_EXTRA_COST, &[cost::ENTRY_CREATE, sales_order::DETAIL]),
     (

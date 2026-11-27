@@ -16,10 +16,10 @@ pub struct RedInvoiceAllocationBasis {
     pub allocation_seq: u32,
     /// 原分配含税金额。
     pub gross: Amount,
-    /// 原分配不含税金额。
-    pub net: Amount,
-    /// 原分配税额。
-    pub tax: Amount,
+    /// 原分配不含税金额；附件登记蓝票为 `None`。
+    pub net: Option<Amount>,
+    /// 原分配税额；附件登记蓝票为 `None`。
+    pub tax: Option<Amount>,
 }
 
 /// 已过账红票对某一原蓝票分配的反向事实。
@@ -29,10 +29,10 @@ pub struct RedInvoiceAllocationReversal {
     pub original_allocation_id: String,
     /// 已红冲含税金额。
     pub gross: Amount,
-    /// 已红冲不含税金额。
-    pub net: Amount,
-    /// 已红冲税额。
-    pub tax: Amount,
+    /// 已红冲不含税金额；附件红票为 `None`。
+    pub net: Option<Amount>,
+    /// 已红冲税额；附件红票为 `None`。
+    pub tax: Option<Amount>,
 }
 
 /// 本次红票需要写入的一行反向分配计划。
@@ -44,10 +44,10 @@ pub struct RedInvoiceAllocationLine {
     pub account_id: String,
     /// 本次红冲含税金额。
     pub gross: Amount,
-    /// 本次红冲不含税金额。
-    pub net: Amount,
-    /// 本次红冲税额。
-    pub tax: Amount,
+    /// 本次红冲不含税金额；附件登记蓝票红冲时为 `None`。
+    pub net: Option<Amount>,
+    /// 本次红冲税额；附件登记蓝票红冲时为 `None`。
+    pub tax: Option<Amount>,
 }
 
 /// 红票分配计划构建失败原因。
@@ -156,10 +156,29 @@ impl RedInvoiceAllocationPlan {
     /// 汇总计划行的含税、不含税与税额。
     /// 返回 `(gross, net, tax)` 精确合计，供红票实体构造与幂等比较使用。
     /// 调用边界：仅做定点加法，不重新分摊或舍入。
-    pub fn totals(&self) -> (Amount, Amount, Amount) {
-        self.lines.iter().fold((Amount::zero(), Amount::zero(), Amount::zero()), |(gross, net, tax), line| {
-            (gross.checked_add(line.gross), net.checked_add(line.net), tax.checked_add(line.tax))
-        })
+    pub fn totals(&self) -> (Amount, Option<Amount>, Option<Amount>) {
+        let mut gross = Amount::zero();
+        let mut net = Amount::zero();
+        let mut tax = Amount::zero();
+        let mut has_tax = false;
+        let mut missing_tax = false;
+        for line in &self.lines {
+            gross = gross.checked_add(line.gross);
+            match (line.net, line.tax) {
+                (Some(n), Some(t)) => {
+                    has_tax = true;
+                    net = net.checked_add(n);
+                    tax = tax.checked_add(t);
+                },
+                (None, None) => {
+                    missing_tax = true;
+                },
+                _ => {
+                    missing_tax = true;
+                },
+            }
+        }
+        if has_tax && !missing_tax { (gross, Some(net), Some(tax)) } else { (gross, None, None) }
     }
 }
 
@@ -194,24 +213,59 @@ fn remaining_red_invoice_basis(
     line: RedInvoiceAllocationBasis,
     reversals: &[RedInvoiceAllocationReversal],
 ) -> std::result::Result<RedInvoiceAllocationBasis, RedInvoiceAllocationPlanError> {
-    let reversed = reversals
+    let matching: Vec<&RedInvoiceAllocationReversal> = reversals
         .iter()
         .filter(|reversal| reversal.original_allocation_id == line.original_allocation_id)
-        .fold((Amount::zero(), Amount::zero(), Amount::zero()), |(gross, net, tax), reversal| {
-            (gross.checked_add(reversal.gross), net.checked_add(reversal.net), tax.checked_add(reversal.tax))
-        });
-    if reversed.0 > line.gross || reversed.1 > line.net || reversed.2 > line.tax {
-        return Err(match direction {
-            InvoiceDirection::Sales => RedInvoiceAllocationPlanError::SalesHistoricalOverReversal,
-            InvoiceDirection::Purchase => RedInvoiceAllocationPlanError::PurchaseHistoricalOverReversal,
-        });
+        .collect();
+    let reversed_gross =
+        matching.iter().fold(Amount::zero(), |sum, reversal| sum.checked_add(reversal.gross));
+
+    match (line.net, line.tax) {
+        (Some(line_net), Some(line_tax)) => {
+            let mut reversed_net = Amount::zero();
+            let mut reversed_tax = Amount::zero();
+            for reversal in matching {
+                match (reversal.net, reversal.tax) {
+                    (Some(n), Some(t)) => {
+                        reversed_net = reversed_net.checked_add(n);
+                        reversed_tax = reversed_tax.checked_add(t);
+                    },
+                    _ => return Err(RedInvoiceAllocationPlanError::InvalidRequestedAmount),
+                }
+            }
+            if reversed_gross > line.gross || reversed_net > line_net || reversed_tax > line_tax {
+                return Err(match direction {
+                    InvoiceDirection::Sales => RedInvoiceAllocationPlanError::SalesHistoricalOverReversal,
+                    InvoiceDirection::Purchase => {
+                        RedInvoiceAllocationPlanError::PurchaseHistoricalOverReversal
+                    },
+                });
+            }
+            Ok(RedInvoiceAllocationBasis {
+                gross: line.gross.checked_sub(reversed_gross),
+                net: Some(line_net.checked_sub(reversed_net)),
+                tax: Some(line_tax.checked_sub(reversed_tax)),
+                ..line
+            })
+        },
+        (None, None) => {
+            if reversed_gross > line.gross {
+                return Err(match direction {
+                    InvoiceDirection::Sales => RedInvoiceAllocationPlanError::SalesHistoricalOverReversal,
+                    InvoiceDirection::Purchase => {
+                        RedInvoiceAllocationPlanError::PurchaseHistoricalOverReversal
+                    },
+                });
+            }
+            Ok(RedInvoiceAllocationBasis {
+                gross: line.gross.checked_sub(reversed_gross),
+                net: None,
+                tax: None,
+                ..line
+            })
+        },
+        _ => Err(RedInvoiceAllocationPlanError::InvalidRequestedAmount),
     }
-    Ok(RedInvoiceAllocationBasis {
-        gross: line.gross.checked_sub(reversed.0),
-        net: line.net.checked_sub(reversed.1),
-        tax: line.tax.checked_sub(reversed.2),
-        ..line
-    })
 }
 
 // 解析并校验本次红冲请求含税金额。
@@ -252,10 +306,17 @@ fn build_red_invoice_allocation_lines(
             break;
         }
         let gross = std::cmp::min(line.gross, unplanned);
-        let (net, tax) = if gross == line.gross {
-            (line.net, line.tax)
-        } else {
-            partial_red_invoice_amounts(gross, line.gross, line.tax)?
+        let (net, tax) = match (line.net, line.tax) {
+            (Some(line_net), Some(line_tax)) => {
+                if gross == line.gross {
+                    (Some(line_net), Some(line_tax))
+                } else {
+                    let (n, t) = partial_red_invoice_amounts(gross, line.gross, line_tax)?;
+                    (Some(n), Some(t))
+                }
+            },
+            (None, None) => (None, None),
+            _ => return Err(RedInvoiceAllocationPlanError::InvalidRequestedAmount),
         };
         lines.push(RedInvoiceAllocationLine {
             original_allocation_id: line.original_allocation_id,
@@ -360,8 +421,19 @@ mod tests {
             account_id: format!("account-{id}"),
             allocation_seq: seq,
             gross: Amount::from_str(gross).unwrap(),
-            net: Amount::from_str(net).unwrap(),
-            tax: Amount::from_str(tax).unwrap(),
+            net: Some(Amount::from_str(net).unwrap()),
+            tax: Some(Amount::from_str(tax).unwrap()),
+        }
+    }
+
+    fn evidence_basis(id: &str, seq: u32, gross: &str) -> RedInvoiceAllocationBasis {
+        RedInvoiceAllocationBasis {
+            original_allocation_id: id.to_string(),
+            account_id: format!("account-{id}"),
+            allocation_seq: seq,
+            gross: Amount::from_str(gross).unwrap(),
+            net: None,
+            tax: None,
         }
     }
 
@@ -373,8 +445,17 @@ mod tests {
         RedInvoiceAllocationReversal {
             original_allocation_id: id.to_string(),
             gross: Amount::from_str(gross).unwrap(),
-            net: Amount::from_str(net).unwrap(),
-            tax: Amount::from_str(tax).unwrap(),
+            net: Some(Amount::from_str(net).unwrap()),
+            tax: Some(Amount::from_str(tax).unwrap()),
+        }
+    }
+
+    fn evidence_reversal(id: &str, gross: &str) -> RedInvoiceAllocationReversal {
+        RedInvoiceAllocationReversal {
+            original_allocation_id: id.to_string(),
+            gross: Amount::from_str(gross).unwrap(),
+            net: None,
+            tax: None,
         }
     }
 
@@ -401,8 +482,8 @@ mod tests {
             plan.totals(),
             (
                 Amount::from_str("100.00").unwrap(),
-                Amount::from_str("90.00").unwrap(),
-                Amount::from_str("10.00").unwrap(),
+                Some(Amount::from_str("90.00").unwrap()),
+                Some(Amount::from_str("10.00").unwrap()),
             )
         );
         assert!(plan.is_full_reversal());
@@ -427,8 +508,8 @@ mod tests {
 
         assert_eq!(plan.lines().len(), 2);
         assert_eq!(plan.lines()[1].gross, Amount::from_str("10.00").unwrap());
-        assert_eq!(plan.lines()[1].net, Amount::from_str("9.00").unwrap());
-        assert_eq!(plan.lines()[1].tax, Amount::from_str("1.00").unwrap());
+        assert_eq!(plan.lines()[1].net, Some(Amount::from_str("9.00").unwrap()));
+        assert_eq!(plan.lines()[1].tax, Some(Amount::from_str("1.00").unwrap()));
         assert!(!plan.is_full_reversal());
     }
 
@@ -446,8 +527,8 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(plan.lines()[0].tax, Amount::from_str("0.00").unwrap());
-        assert_eq!(plan.lines()[0].net, Amount::from_str("1.00").unwrap());
+        assert_eq!(plan.lines()[0].tax, Some(Amount::from_str("0.00").unwrap()));
+        assert_eq!(plan.lines()[0].net, Some(Amount::from_str("1.00").unwrap()));
     }
 
     // 覆盖历史事实已完全耗尽原分配时拒绝生成空红冲计划。
@@ -501,5 +582,50 @@ mod tests {
             .unwrap_err();
             assert!(matches!(error, RedInvoiceAllocationPlanError::InvalidRequestedAmount));
         }
+    }
+
+    #[test]
+    fn evidence_blue_invoice_supports_partial_full_and_scoped_account_reversal() {
+        let basis = vec![evidence_basis("so1", 1, "100.00"), evidence_basis("so2", 2, "60.00")];
+
+        let partial = RedInvoiceAllocationPlan::build(
+            InvoiceDirection::Sales,
+            basis.clone(),
+            &[],
+            Some(Amount::from_str("40.00").unwrap()),
+        )
+        .unwrap();
+        assert_eq!(partial.totals(), (Amount::from_str("40.00").unwrap(), None, None));
+        assert!(!partial.is_full_reversal());
+
+        let scoped = RedInvoiceAllocationPlan::build_for_account(
+            InvoiceDirection::Sales,
+            basis.clone(),
+            &[evidence_reversal("so1", "40.00")],
+            Some(Amount::from_str("60.00").unwrap()),
+            "account-so1",
+        )
+        .unwrap();
+        assert_eq!(scoped.totals(), (Amount::from_str("60.00").unwrap(), None, None));
+        assert!(!scoped.is_full_reversal());
+
+        let full_rest = RedInvoiceAllocationPlan::build_for_account(
+            InvoiceDirection::Sales,
+            basis.clone(),
+            &[evidence_reversal("so1", "100.00")],
+            None,
+            "account-so2",
+        )
+        .unwrap();
+        assert!(full_rest.is_full_reversal());
+
+        let over = RedInvoiceAllocationPlan::build(
+            InvoiceDirection::Sales,
+            basis,
+            &[evidence_reversal("so1", "100.01")],
+            None,
+        )
+        .unwrap_err();
+        assert!(matches!(over, RedInvoiceAllocationPlanError::SalesHistoricalOverReversal));
     }
 }

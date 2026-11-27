@@ -94,6 +94,34 @@ impl SalesInvoiceAllocation {
         })
     }
 
+    /// 针对未采集票面税额的附件登记蓝票创建反向分配行（保留净税为 `None`）。
+    pub fn new_evidence_reversal(
+        id: SalesInvoiceAllocationId,
+        invoice_id: InvoiceId,
+        receivable_account_id: ReceivableAccountId,
+        allocation_seq: u32,
+        allocated_gross_amount: Amount,
+        reverses_allocation_id: SalesInvoiceAllocationId,
+    ) -> Result<Self> {
+        if allocated_gross_amount <= Amount::zero() {
+            return Err(Error::from("红冲分配含税金额必须大于零"));
+        }
+        if allocation_seq == 0 {
+            return Err(Error::from("分配序号必须从 1 开始"));
+        }
+        Ok(Self {
+            base: BaseModel::new(id.to_string()),
+            invoice_id,
+            receivable_account_id,
+            allocation_seq,
+            allocation_action: AllocationAction::Reverse,
+            allocated_gross_amount,
+            allocated_net_amount: None,
+            allocated_tax_amount: None,
+            reverses_allocation_id: Some(reverses_allocation_id),
+        })
+    }
+
     /// 拒绝改写或删除正式销项发票分配，保留原开票及红冲追溯记录。
     pub fn update(
         &mut self,
@@ -197,5 +225,23 @@ mod tests {
         let mut allocation =
             SalesInvoiceAllocation::new(SalesInvoiceAllocationId::new("si-1"), data()).unwrap();
         assert!(allocation.update(data(), "admin-2").is_err());
+    }
+
+    #[test]
+    fn evidence_reversal_preserves_none_tax_fields() {
+        let allocation = SalesInvoiceAllocation::new_evidence_reversal(
+            SalesInvoiceAllocationId::new("rev-1"),
+            InvoiceId::new("red-1"),
+            ReceivableAccountId::new("ra-1"),
+            1,
+            erp_core::money::Amount::from_str("50.00").unwrap(),
+            SalesInvoiceAllocationId::new("apply-1"),
+        )
+        .unwrap();
+        assert_eq!(allocation.allocation_action, AllocationAction::Reverse);
+        assert_eq!(allocation.allocated_gross_amount, erp_core::money::Amount::from_str("50.00").unwrap());
+        assert_eq!(allocation.allocated_net_amount, None);
+        assert_eq!(allocation.allocated_tax_amount, None);
+        assert_eq!(allocation.reverses_allocation_id, Some(SalesInvoiceAllocationId::new("apply-1")));
     }
 }

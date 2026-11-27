@@ -346,14 +346,15 @@ export function projectInvoice(
     const status = mapInvoiceStatus(invoice.status)
     const isPosted = status === "registered" || status === "reversed"
     const allowed: AllowedAction[] = ["VIEW_DETAIL"]
-    if (
-        invoice.invoice_kind === "blue" &&
-        status === "registered" &&
-        invoice.invoice_no != null &&
-        invoice.net_amount != null &&
-        invoice.tax_amount != null
-    ) {
-        allowed.push("CONTINUE_ALLOCATE", "ISSUE_RED_INVOICE")
+    if (invoice.invoice_kind === "blue" && status === "registered") {
+        allowed.push("ISSUE_RED_INVOICE")
+        if (
+            invoice.invoice_no != null &&
+            invoice.net_amount != null &&
+            invoice.tax_amount != null
+        ) {
+            allowed.push("CONTINUE_ALLOCATE")
+        }
     }
     return {
         invoiceId: invoice.id,

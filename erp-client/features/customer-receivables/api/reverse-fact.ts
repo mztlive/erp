@@ -1,7 +1,8 @@
 /** Reverse facts (receipt reversal / refund / red invoice) — append-only. */
 
-import { apiPost } from "@/lib/api"
+import { apiPost, apiPostForm, createApiError } from "@/lib/api"
 import { commandSubmitFailure } from "@/lib/formal-command"
+import { invoiceFileReference, invoiceFilesError } from "@/lib/invoice-files"
 
 import type {
     ReverseFactInput,
@@ -146,14 +147,49 @@ export async function reverseFact(
         }
 
         // red_invoice
-        const red = await apiPost<BackendInvoice>(
-            `/admin/invoices/${encodeURIComponent(commandInput.sourceFactId)}/red-issue`,
-            {
-                amount: commandInput.amount || undefined,
-                reason: commandInput.reason,
-                idempotency_key: commandInput.idempotencyKey,
-            },
-        )
+        const redCommand = {
+            invoice_no: commandInput.invoiceNo?.trim() || undefined,
+            amount: commandInput.amount || undefined,
+            receivable_account_id:
+                commandInput.receivableAccountId?.trim() || undefined,
+            sales_return_case_id:
+                commandInput.salesReturnCaseId?.trim() || undefined,
+            reason: commandInput.reason,
+            idempotency_key: commandInput.idempotencyKey,
+        }
+        const files = commandInput.files ?? []
+        let red: BackendInvoice
+        if (files.length > 0) {
+            const fileError = invoiceFilesError(files)
+            if (fileError) {
+                throw createApiError({
+                    kind: "Validation",
+                    message: fileError,
+                    retryable: false,
+                })
+            }
+            const form = new FormData()
+            form.append(
+                "command",
+                JSON.stringify({
+                    ...redCommand,
+                    attachment_asset_ids: files.map(invoiceFileReference),
+                }),
+            )
+            for (const file of files) {
+                form.append(invoiceFileReference(file), file, file.name)
+            }
+            red = await apiPostForm<BackendInvoice>(
+                `/admin/invoices/${encodeURIComponent(commandInput.sourceFactId)}/red-issue-with-files`,
+                form,
+                { timeoutMs: 60_000 },
+            )
+        } else {
+            red = await apiPost<BackendInvoice>(
+                `/admin/invoices/${encodeURIComponent(commandInput.sourceFactId)}/red-issue`,
+                redCommand,
+            )
+        }
         const result: ReverseFactResult = {
             status: "succeeded",
             reverseFactId: red.id,

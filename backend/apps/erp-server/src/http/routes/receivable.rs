@@ -217,6 +217,16 @@ fn additional_document_routes() -> Router<HttpState> {
             ),
         )
         .route(
+            "/invoices/{id}/red-issue-with-files",
+            permission_route(
+                upload::multipart_route(
+                    post(receivable::invoice_files::invoice_red_issue_with_files),
+                    32 * upload::MAX_UPLOAD_FILE_BYTES + 1024 * 1024,
+                ),
+                &permissions::receivable::INVOICE_RED_ISSUE,
+            ),
+        )
+        .route(
             "/customer-receipts/{id}",
             permission_route(
                 put(receivable::draft_update::customer_receipt_update),
