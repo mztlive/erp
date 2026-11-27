@@ -8,8 +8,9 @@ use erp_procurement::entity::purchase_order::ReturnSettlementDecision;
 use erp_read_models::returns_center::dto::{PurchaseReturnOrderListParams, PurchaseReturnOrderView};
 use erp_read_models::returns_center::{PurchaseReturnListView, ReturnsReadService};
 use erp_returns::dto::{
-    CompletePurchaseReturnOrderRequest, ConfirmSalesDirectReturnRequest, CreatePurchaseReturnOrderRequest,
-    OutboundPurchaseReturnOrderRequest, VoidPurchaseReturnOrderRequest,
+    CancelPurchaseReturnOrderApprovalRequest, CompletePurchaseReturnOrderRequest,
+    ConfirmSalesDirectReturnRequest, CreatePurchaseReturnOrderRequest, OutboundPurchaseReturnOrderRequest,
+    SubmitPurchaseReturnOrderRequest, VoidPurchaseReturnOrderRequest,
 };
 use erp_returns::entity::returns::DirectReturnRequest;
 use erp_reverse_flow::reverse_flow::ReturnsProcess;
@@ -75,6 +76,40 @@ pub async fn purchase_return_order_create(
         local_reverse_flow_ports(state.application().db(), state.application().authorization()),
     )
     .create_purchase_return_order(req, &actor)
+    .await?;
+
+    Ok(ApiResponse::ok_with_data(view))
+}
+
+/// 提交采购退货单至 BPM 审批。
+pub async fn purchase_return_order_submit(
+    State(state): State<HttpState>,
+    Extension(actor): Extension<AuditActor>,
+    Path(id): Path<String>,
+    Json(req): Json<SubmitPurchaseReturnOrderRequest>,
+) -> Result<PurchaseReturnOrderView> {
+    let view = ReturnsProcess::new(
+        state.application().db(),
+        local_reverse_flow_ports(state.application().db(), state.application().authorization()),
+    )
+    .submit_purchase_return_order(&id, req, &actor)
+    .await?;
+
+    Ok(ApiResponse::ok_with_data(view))
+}
+
+/// 撤回审批中的采购退货单，回到草稿。
+pub async fn purchase_return_order_cancel_approval(
+    State(state): State<HttpState>,
+    Extension(actor): Extension<AuditActor>,
+    Path(id): Path<String>,
+    Json(req): Json<CancelPurchaseReturnOrderApprovalRequest>,
+) -> Result<PurchaseReturnOrderView> {
+    let view = ReturnsProcess::new(
+        state.application().db(),
+        local_reverse_flow_ports(state.application().db(), state.application().authorization()),
+    )
+    .cancel_purchase_return_order_approval(&id, req, &actor)
     .await?;
 
     Ok(ApiResponse::ok_with_data(view))

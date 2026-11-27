@@ -158,7 +158,9 @@ pub async fn load_purchase_fulfilled_quantities(
         let wh_return_lines =
             db.purchase_return_lines().find_lines_by_orders(&wh_return_ids, executor).await?;
         for return_line in wh_return_lines {
-            if let Some(so_line_id) = sales_line_by_po_rev.get(return_line.purchase_order_revision_line_id.as_ref()) {
+            if let Some(so_line_id) =
+                sales_line_by_po_rev.get(return_line.purchase_order_revision_line_id.as_ref())
+            {
                 deduct_net_fulfilled(&mut totals, so_line_id, return_line.return_quantity)?;
             }
         }
@@ -231,11 +233,12 @@ fn apply_no_physical_return_deductions(
     Ok(())
 }
 
-fn deduct_net_fulfilled(totals: &mut HashMap<String, Quantity>, line: &str, quantity: Quantity) -> Result<()> {
-    let gross = totals
-        .get(line)
-        .copied()
-        .unwrap_or(Quantity::try_from(Decimal::ZERO).map_err(Error::Logic)?);
+fn deduct_net_fulfilled(
+    totals: &mut HashMap<String, Quantity>,
+    line: &str,
+    quantity: Quantity,
+) -> Result<()> {
+    let gross = totals.get(line).copied().unwrap_or(Quantity::try_from(Decimal::ZERO).map_err(Error::Logic)?);
     totals.insert(line.to_string(), net_fulfilled(gross, quantity).map_err(Error::Logic)?);
     Ok(())
 }
@@ -459,18 +462,74 @@ mod tests {
 
         let lines = vec![
             // 1) 直发原单 Reject + NoPhysicalReturn 扣 3
-            return_line("l-1", "c-reject", "sol-direct", "3", Some("DELIVERY"), Some("dv-orig"), Some("dvl-1")),
+            return_line(
+                "l-1",
+                "c-reject",
+                "sol-direct",
+                "3",
+                Some("DELIVERY"),
+                Some("dv-orig"),
+                Some("dvl-1"),
+            ),
             // 2) 直发补发批次 Shortage + NoPhysicalReturn 扣 2（累计扣 5 -> 剩余 5）
-            return_line("l-2", "c-reship-short", "sol-direct", "2", Some("DELIVERY"), Some("dv-reship"), Some("dvl-2")),
+            return_line(
+                "l-2",
+                "c-reship-short",
+                "sol-direct",
+                "2",
+                Some("DELIVERY"),
+                Some("dv-reship"),
+                Some("dvl-2"),
+            ),
             // 3) 其他采购单的直发单 dv-other 不得误扣本采购
-            return_line("l-3", "c-other", "sol-direct", "4", Some("DELIVERY"), Some("dv-other"), Some("dvl-3")),
+            return_line(
+                "l-3",
+                "c-other",
+                "sol-direct",
+                "4",
+                Some("DELIVERY"),
+                Some("dv-other"),
+                Some("dvl-3"),
+            ),
             // 4) 服务履约原单 ServiceFailed + NoPhysicalReturn 扣 4
-            return_line("l-4", "c-svc-fail", "sol-service", "4", Some("SERVICE_FULFILLMENT"), None, Some("sf-orig")),
+            return_line(
+                "l-4",
+                "c-svc-fail",
+                "sol-service",
+                "4",
+                Some("SERVICE_FULFILLMENT"),
+                None,
+                Some("sf-orig"),
+            ),
             // 5) 服务履约补发批次 ServiceFailed + NoPhysicalReturn 扣 2（归零，允许采购全额减量）
-            return_line("l-5", "c-svc-reship", "sol-service", "2", Some("SERVICE_FULFILLMENT"), None, Some("sf-reship")),
+            return_line(
+                "l-5",
+                "c-svc-reship",
+                "sol-service",
+                "2",
+                Some("SERVICE_FULFILLMENT"),
+                None,
+                Some("sf-reship"),
+            ),
             // 6) 电子交付原单 Reject + NoPhysicalReturn 扣 2，补发批次 Shortage 扣 1（剩余 2）
-            return_line("l-6", "c-ed-reject", "sol-electronic", "2", Some("ELECTRONIC_DELIVERY"), None, Some("ed-orig")),
-            return_line("l-7", "c-ed-reship", "sol-electronic", "1", Some("ELECTRONIC_DELIVERY"), None, Some("ed-reship")),
+            return_line(
+                "l-6",
+                "c-ed-reject",
+                "sol-electronic",
+                "2",
+                Some("ELECTRONIC_DELIVERY"),
+                None,
+                Some("ed-orig"),
+            ),
+            return_line(
+                "l-7",
+                "c-ed-reship",
+                "sol-electronic",
+                "1",
+                Some("ELECTRONIC_DELIVERY"),
+                None,
+                Some("ed-reship"),
+            ),
         ];
 
         apply_no_physical_return_deductions(

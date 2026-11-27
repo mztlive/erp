@@ -88,7 +88,14 @@ impl SupplierAfterSalesProcess {
 
                     request.validate()?;
                     process
-                        .enqueue_refund(&order_id, &request, linkage.as_ref(), &command_actor, order, executor)
+                        .enqueue_refund(
+                            &order_id,
+                            &request,
+                            linkage.as_ref(),
+                            &command_actor,
+                            order,
+                            executor,
+                        )
                         .await
                         .map(Some)
                 })

@@ -13,6 +13,8 @@ pub(super) enum Step {
     Fulfillment,
     PurchaseChange,
     SalesChange,
+    SalesReturnCase,
+    PurchaseReturnOrder,
     Receivable,
     Payable,
     PaymentRequest,
@@ -31,12 +33,14 @@ pub(super) enum Step {
     SupplierOffering,
     SupplierPortal,
 }
-const ORDER: [Step; 22] = [
+const ORDER: [Step; 24] = [
     Step::Sales,
     Step::Purchase,
     Step::Fulfillment,
     Step::PurchaseChange,
     Step::SalesChange,
+    Step::SalesReturnCase,
+    Step::PurchaseReturnOrder,
     Step::Receivable,
     Step::Payable,
     Step::PaymentRequest,
@@ -149,6 +153,8 @@ mod tests {
                 Step::Fulfillment,
                 Step::PurchaseChange,
                 Step::SalesChange,
+                Step::SalesReturnCase,
+                Step::PurchaseReturnOrder,
                 Step::Receivable,
                 Step::Payable,
                 Step::PaymentRequest,
@@ -168,7 +174,7 @@ mod tests {
                 Step::SupplierPortal,
             ]
         );
-        assert_eq!(facts.len(), 22);
+        assert_eq!(facts.len(), 24);
     }
     #[tokio::test]
     async fn each_first_read_error_preserves_variant_and_stops_later_reads() {

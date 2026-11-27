@@ -267,15 +267,14 @@ pub fn policy_of(document_type: DocumentType) -> Result<DocumentApprovalPolicy> 
         | DocumentType::SupplierRefund
         | DocumentType::ReceiptReversal
         | DocumentType::PaymentReversal => finance_policy(document_type),
+        DocumentType::SalesReturnCase | DocumentType::PurchaseReturnOrder => returns_policy(document_type),
         DocumentType::SupplierPayment
         | DocumentType::PurchaseReceipt
         | DocumentType::Delivery
         | DocumentType::ElectronicDelivery
         | DocumentType::ServiceFulfillment
         | DocumentType::CustomerAcceptance
-        | DocumentType::Invoice
-        | DocumentType::SalesReturnCase
-        | DocumentType::PurchaseReturnOrder => Ok(no_approval(document_type)),
+        | DocumentType::Invoice => Ok(no_approval(document_type)),
     }
 }
 
@@ -369,6 +368,31 @@ fn finance_policy(document_type: DocumentType) -> Result<DocumentApprovalPolicy>
         _ => return Err(Error::Internal("非资金审批类型不得使用资金政策".into())),
     };
     finance_required(document_type, start, approve, cancel)
+}
+
+fn returns_policy(document_type: DocumentType) -> Result<DocumentApprovalPolicy> {
+    let (start, approve, cancel) = match document_type {
+        DocumentType::SalesReturnCase => (
+            ApprovalDomainAction::SalesReturnCaseSubmit,
+            ApprovalDomainAction::SalesReturnCaseApprove,
+            ApprovalDomainAction::SalesReturnCaseCancelApproval,
+        ),
+        DocumentType::PurchaseReturnOrder => (
+            ApprovalDomainAction::PurchaseReturnOrderSubmit,
+            ApprovalDomainAction::PurchaseReturnOrderApprove,
+            ApprovalDomainAction::PurchaseReturnOrderCancelApproval,
+        ),
+        _ => return Err(Error::Internal("非退货审批类型不得使用退货政策".into())),
+    };
+    process_required(
+        document_type,
+        NO_PURPOSES,
+        ApprovalSubjectVersionSource::EntityApprovalSubjectVersion,
+        SALES_PURCHASE_SNAPSHOT,
+        start,
+        approve,
+        cancel,
+    )
 }
 
 /// 要求该类型政策为必须审批并返回完整政策。
@@ -466,9 +490,11 @@ fn process_required(
         runtime_admin_permission: type_permission(document_type, "approval_runtime_admin")?,
         approver_eligibility_policy: ApproverEligibilityPolicy::ActiveBackofficeWithDecidePermission,
         separation_of_duties_policy: match document_type {
-            DocumentType::SalesOrder | DocumentType::VoucherSalesOrder | DocumentType::SalesChangeOrder => {
-                SeparationOfDutiesPolicy::AllowSubmitterAsApprover
-            },
+            DocumentType::SalesOrder
+            | DocumentType::VoucherSalesOrder
+            | DocumentType::SalesChangeOrder
+            | DocumentType::SalesReturnCase
+            | DocumentType::PurchaseReturnOrder => SeparationOfDutiesPolicy::AllowSubmitterAsApprover,
             _ => SeparationOfDutiesPolicy::ForbidSubmitterAsApprover,
         },
         required_node_purposes,
@@ -499,6 +525,8 @@ fn reject_action(document_type: DocumentType) -> Result<ApprovalDomainAction> {
         DocumentType::ReceiptReversal => Ok(ApprovalDomainAction::ReceiptReversalReject),
         DocumentType::PaymentReversal => Ok(ApprovalDomainAction::PaymentReversalReject),
         DocumentType::PurchasePaymentRequest => Ok(ApprovalDomainAction::PurchasePaymentRequestReject),
+        DocumentType::SalesReturnCase => Ok(ApprovalDomainAction::SalesReturnCaseReject),
+        DocumentType::PurchaseReturnOrder => Ok(ApprovalDomainAction::PurchaseReturnOrderReject),
         _ => Err(Error::from_approval_code(ErrorCode::ApprovalPolicyNotRegistered)),
     }
 }
@@ -542,6 +570,8 @@ fn owner_role(document_type: DocumentType) -> Result<WorkItemOwnerRole> {
         DocumentType::SupplierRefund => "supplier_refund_approver",
         DocumentType::ReceiptReversal => "receipt_reversal_approver",
         DocumentType::PaymentReversal => "payment_reversal_approver",
+        DocumentType::SalesReturnCase => "sales_return_case_approver",
+        DocumentType::PurchaseReturnOrder => "purchase_return_order_approver",
         _ => return Err(Error::Internal("无审批类型不得注册责任角色".to_string())),
     };
     Ok(WorkItemOwnerRole { value })
@@ -568,7 +598,7 @@ mod tests {
     use super::*;
     use crate::service::approval::process_kind::{document_type_of, process_kind_of};
 
-    // 验证：22 行政策穷尽：13 个 PROCESS_REQUIRED 逐行断言矩阵，9 个 NO_APPROVAL 仅身份字段。
+    // 验证：22 行政策穷尽：15 个 PROCESS_REQUIRED 逐行断言矩阵，7 个 NO_APPROVAL 仅身份字段。
     #[test]
     fn policies_are_exhaustive_and_match_process_kind() {
         assert_eq!(ALL_DOCUMENT_TYPES.len(), 22);
@@ -590,8 +620,8 @@ mod tests {
                 },
             }
         }
-        assert_eq!(required, 13);
-        assert_eq!(no_approval, 9);
+        assert_eq!(required, 15);
+        assert_eq!(no_approval, 7);
     }
 
     // 验证：无审批政策不得进入定义管理。
@@ -787,15 +817,31 @@ mod tests {
                 approve: ApprovalDomainAction::PaymentReversalPost,
                 cancel: ApprovalDomainAction::PaymentReversalCancelApproval,
             }),
+            DocumentType::SalesReturnCase => Some(ExpectedRequiredPolicy {
+                purposes: NO_PURPOSES,
+                version: ApprovalSubjectVersionSource::EntityApprovalSubjectVersion,
+                snapshot: SALES_PURCHASE_SNAPSHOT,
+                owner_role: "sales_return_case_approver",
+                start: ApprovalDomainAction::SalesReturnCaseSubmit,
+                approve: ApprovalDomainAction::SalesReturnCaseApprove,
+                cancel: ApprovalDomainAction::SalesReturnCaseCancelApproval,
+            }),
+            DocumentType::PurchaseReturnOrder => Some(ExpectedRequiredPolicy {
+                purposes: NO_PURPOSES,
+                version: ApprovalSubjectVersionSource::EntityApprovalSubjectVersion,
+                snapshot: SALES_PURCHASE_SNAPSHOT,
+                owner_role: "purchase_return_order_approver",
+                start: ApprovalDomainAction::PurchaseReturnOrderSubmit,
+                approve: ApprovalDomainAction::PurchaseReturnOrderApprove,
+                cancel: ApprovalDomainAction::PurchaseReturnOrderCancelApproval,
+            }),
             DocumentType::SupplierPayment
             | DocumentType::PurchaseReceipt
             | DocumentType::Delivery
             | DocumentType::ElectronicDelivery
             | DocumentType::ServiceFulfillment
             | DocumentType::CustomerAcceptance
-            | DocumentType::Invoice
-            | DocumentType::SalesReturnCase
-            | DocumentType::PurchaseReturnOrder => None,
+            | DocumentType::Invoice => None,
         }
     }
 
@@ -823,9 +869,11 @@ mod tests {
             ApproverEligibilityPolicy::ActiveBackofficeWithDecidePermission
         );
         let separation = match document_type {
-            DocumentType::SalesOrder | DocumentType::VoucherSalesOrder | DocumentType::SalesChangeOrder => {
-                SeparationOfDutiesPolicy::AllowSubmitterAsApprover
-            },
+            DocumentType::SalesOrder
+            | DocumentType::VoucherSalesOrder
+            | DocumentType::SalesChangeOrder
+            | DocumentType::SalesReturnCase
+            | DocumentType::PurchaseReturnOrder => SeparationOfDutiesPolicy::AllowSubmitterAsApprover,
             _ => SeparationOfDutiesPolicy::ForbidSubmitterAsApprover,
         };
         assert_eq!(policy.separation_of_duties_policy, separation);

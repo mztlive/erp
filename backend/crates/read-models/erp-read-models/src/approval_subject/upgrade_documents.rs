@@ -179,6 +179,71 @@ pub(crate) async fn load_purchase_change(
     )
 }
 
+// 为审批升级主体事实取数时，读取销售退货处理单，用来源销售单的结算主体作为责任组织。
+pub(crate) async fn load_sales_return_case(
+    db: &Database,
+    document_id: &str,
+    executor: &mut dyn Executor,
+) -> Result<ApprovalUpgradeSubjectFacts> {
+    let case = db
+        .sales_return_cases()
+        .find_by_id(document_id, executor)
+        .await?
+        .ok_or_else(|| Error::NotFound("销售退货处理单不存在".to_string()))?;
+    let order = db
+        .sales_orders()
+        .find_by_id(case.sales_order_id.as_ref(), executor)
+        .await?
+        .ok_or_else(|| Error::NotFound("销售退货处理单来源销售单不存在".to_string()))?;
+    ensure_known_sales_business_type(order.business_type)?;
+
+    build_facts(
+        DocumentType::SalesReturnCase,
+        document_id,
+        &case.base.id,
+        case.base.version,
+        case.return_no,
+        order.settlement_party_id.as_ref(),
+        &case.stable.created_by,
+        ("sales_order", &order.base.id),
+    )
+}
+
+// 为审批升级主体事实取数时，读取采购退货单，用来源销售单的结算主体作为责任组织。
+pub(crate) async fn load_purchase_return_order(
+    db: &Database,
+    document_id: &str,
+    executor: &mut dyn Executor,
+) -> Result<ApprovalUpgradeSubjectFacts> {
+    let order = db
+        .purchase_return_orders()
+        .find_by_id(document_id, executor)
+        .await?
+        .ok_or_else(|| Error::NotFound("采购退货单不存在".to_string()))?;
+    let purchase = db
+        .purchase_orders()
+        .find_by_id(order.purchase_order_id.as_ref(), executor)
+        .await?
+        .ok_or_else(|| Error::NotFound("采购退货单来源采购单不存在".to_string()))?;
+    let sales = db
+        .sales_orders()
+        .find_by_id(purchase.sales_order_id.as_ref(), executor)
+        .await?
+        .ok_or_else(|| Error::NotFound("采购退货单来源销售单不存在".to_string()))?;
+    ensure_goods_service_source(sales.business_type, DocumentType::PurchaseReturnOrder)?;
+
+    build_facts(
+        DocumentType::PurchaseReturnOrder,
+        document_id,
+        &order.base.id,
+        order.base.version,
+        order.purchase_return_no,
+        sales.settlement_party_id.as_ref(),
+        &order.stable.created_by,
+        ("purchase_order", &purchase.base.id),
+    )
+}
+
 // 为审批升级主体事实取数时，读取库存调整单，用仓库作为责任组织。
 //
 // 调用参数：
@@ -511,6 +576,34 @@ pub(crate) async fn ensure_fresh_purchase_change(
         .ok_or_else(|| Error::NotFound("采购变更单不存在".to_string()))?;
     ensure_fresh_subject_identity(facts, &change.base.id, change.base.version)?;
     ensure_initial_purchase_change_state(&change)
+}
+
+pub(crate) async fn ensure_fresh_sales_return_case(
+    db: &Database,
+    facts: &ApprovalUpgradeSubjectFacts,
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    let case = db
+        .sales_return_cases()
+        .find_by_id(&facts.document_id, executor)
+        .await?
+        .ok_or_else(|| Error::NotFound("销售退货处理单不存在".to_string()))?;
+    ensure_fresh_subject_identity(facts, &case.base.id, case.base.version)?;
+    case.ensure_initial_approval_state().map_err(|_| already_submitted(DocumentType::SalesReturnCase))
+}
+
+pub(crate) async fn ensure_fresh_purchase_return_order(
+    db: &Database,
+    facts: &ApprovalUpgradeSubjectFacts,
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    let order = db
+        .purchase_return_orders()
+        .find_by_id(&facts.document_id, executor)
+        .await?
+        .ok_or_else(|| Error::NotFound("采购退货单不存在".to_string()))?;
+    ensure_fresh_subject_identity(facts, &order.base.id, order.base.version)?;
+    order.ensure_initial_approval_state().map_err(|_| already_submitted(DocumentType::PurchaseReturnOrder))
 }
 
 // 核对审批升级主体事实边界时，证明库存调整单仍是初始未提交状态，且身份与已加载事实一致。

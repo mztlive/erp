@@ -300,7 +300,8 @@ fn page_pipeline(mut prefix: Vec<Document>, filter: &SalesReturnCaseFilter) -> R
         .filter(|field| ["discovered_at", "return_no", "created_at"].contains(field))
         .unwrap_or("created_at");
     let skip = i64::try_from(filter.skip()).map_err(|_| Error::ValidationError("页码超出上限".into()))?;
-    let limit = i64::try_from(filter.limit()).map_err(|_| Error::ValidationError("分页大小超出上限".into()))?;
+    let limit =
+        i64::try_from(filter.limit()).map_err(|_| Error::ValidationError("分页大小超出上限".into()))?;
     prefix.extend([
         doc! { "$sort": { field: direction, "id": direction } },
         doc! { "$skip": skip },
@@ -345,12 +346,9 @@ mod tests {
 
     #[test]
     fn warehouse_scope_restricts_company_warehouse_to_authorized_warehouse_ids_without_reship_bypass() {
-        let wh_duty = ReturnDutyScope {
-            authorized_warehouse_ids: vec!["wh-1".into()],
-            assigned_case_ids: vec![],
-        };
-        let stages =
-            build_authorized_prefix(doc! { "deleted_at": 0 }, None, None, None, &wh_duty).unwrap();
+        let wh_duty =
+            ReturnDutyScope { authorized_warehouse_ids: vec!["wh-1".into()], assigned_case_ids: vec![] };
+        let stages = build_authorized_prefix(doc! { "deleted_at": 0 }, None, None, None, &wh_duty).unwrap();
         let serialized = serde_json::to_string(&stages).unwrap();
         assert!(serialized.contains("wh-1"));
         assert!(serialized.contains("__auth_warehouse_lines"));
@@ -365,14 +363,9 @@ mod tests {
             authorized_warehouse_ids: vec![],
             assigned_case_ids: vec!["src-assigned-1".into()],
         };
-        let stages = build_authorized_prefix(
-            doc! { "deleted_at": 0 },
-            Some("cust-1"),
-            None,
-            None,
-            &proc_duty,
-        )
-        .unwrap();
+        let stages =
+            build_authorized_prefix(doc! { "deleted_at": 0 }, Some("cust-1"), None, None, &proc_duty)
+                .unwrap();
         let serialized = serde_json::to_string(&stages).unwrap();
         assert!(serialized.contains("\"customer_id\":\"cust-1\""));
         assert!(serialized.contains("src-assigned-1"));

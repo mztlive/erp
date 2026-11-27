@@ -10,6 +10,7 @@ mod inquiry;
 pub(in crate::workbench) mod inventory;
 pub(in crate::workbench) mod purchase;
 mod recipe;
+pub(in crate::workbench) mod returns;
 pub(in crate::workbench) mod sales;
 mod sources;
 pub(in crate::workbench) mod supplier_portal;

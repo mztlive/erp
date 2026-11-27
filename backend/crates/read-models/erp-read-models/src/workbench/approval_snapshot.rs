@@ -154,6 +154,8 @@ fn apply_legacy(fact: &mut super::WorkbenchObjectFact, snapshot: &ApprovalSubjec
         DocumentType::CustomerRefund | DocumentType::SupplierRefund => "退款金额",
         DocumentType::ReceiptReversal | DocumentType::PaymentReversal => "冲正金额",
         DocumentType::StockAdjustment => "调整成本",
+        DocumentType::SalesReturnCase => "应退/抵扣金额",
+        DocumentType::PurchaseReturnOrder => "采购退货扣款金额",
         _ => return,
     };
     let mut source = ObjectBriefSource::default();

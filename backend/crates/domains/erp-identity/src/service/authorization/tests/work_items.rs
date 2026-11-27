@@ -1132,7 +1132,10 @@ async fn return_execution_tasks_authorize_warehouse_actor_without_sales_order_de
         h.require_snap(&internal::WORK_ITEM_EXECUTE, wi_task_target()).await.unwrap();
 
         // 缺少对应退货执行动作（inspect / reship）时，仍可查看自己的详情，但不能通过接收人/办理资格校验。
-        h.grants(&[("warehouse-read-only", &[work_item::DETAIL, returns::SALES_RETURN_SALES_RETURN_CASE_DETAIL])]);
+        h.grants(&[(
+            "warehouse-read-only",
+            &[work_item::DETAIL, returns::SALES_RETURN_SALES_RETURN_CASE_DETAIL],
+        )]);
         h.require_snap(&work_item::DETAIL, wi_task_target()).await.unwrap();
         assert!(matches!(
             h.require_snap(&internal::WORK_ITEM_RECIPIENT, wi_task_target()).await,

@@ -91,19 +91,13 @@ static TASK_REQUIREMENTS: &[TaskRequirements] = &[
         "SALES_RETURN_WAREHOUSE_INSPECTION",
         "sales_order",
         returns::SALES_RETURN_SALES_RETURN_CASE_DETAIL,
-        &[
-            returns::SALES_RETURN_SALES_RETURN_CASE_DETAIL,
-            returns::SALES_RETURN_SALES_RETURN_CASE_INSPECT,
-        ],
+        &[returns::SALES_RETURN_SALES_RETURN_CASE_DETAIL, returns::SALES_RETURN_SALES_RETURN_CASE_INSPECT],
     ),
     (
         "SALES_RETURN_RESHIP_EXECUTION",
         "sales_order",
         returns::SALES_RETURN_SALES_RETURN_CASE_DETAIL,
-        &[
-            returns::SALES_RETURN_SALES_RETURN_CASE_DETAIL,
-            returns::SALES_RETURN_SALES_RETURN_CASE_RESHIP,
-        ],
+        &[returns::SALES_RETURN_SALES_RETURN_CASE_DETAIL, returns::SALES_RETURN_SALES_RETURN_CASE_RESHIP],
     ),
     (
         "PURCHASE_RETURN_OUTBOUND",
@@ -258,6 +252,8 @@ static APPROVAL_TASK_SOURCES: &[(&str, Permission)] = &[
     ("receipt_reversal", receivable::ACCOUNT_DETAIL),
     ("supplier_refund", purchase_order::DETAIL),
     ("payment_reversal", purchase_order::DETAIL),
+    ("sales_return_case", returns::SALES_RETURN_SALES_RETURN_CASE_DETAIL),
+    ("purchase_return_order", returns::PURCHASE_RETURN_PURCHASE_RETURN_ORDER_DETAIL),
 ];
 
 fn task_requirements()
@@ -489,10 +485,9 @@ impl AuthorizationService {
                 return Err(Error::Forbidden("当前账号不具备同角色完整任务办理资格".into()));
             }
 
-            if let Some(resource) = order_resource_for_task(
-                object.subject_type.get()?,
-                object.subject_source_resource.get()?,
-            ) {
+            if let Some(resource) =
+                order_resource_for_task(object.subject_type.get()?, object.subject_source_resource.get()?)
+            {
                 sources
                     .proofs
                     .push(self.work_item_order(proof, qualified, facts, object, resource, executor).await?);

@@ -71,7 +71,10 @@ import { SalesOrderPaperDocument } from "@/features/sales-orders/components/sale
 import { SalesOrderPaperPreviewDialog } from "@/features/sales-orders/components/sales-order-paper-preview-dialog"
 import { useSalesOrderDetailQuery } from "@/features/sales-orders/hooks/queries"
 import { useSalesReturnCaseQuery } from "@/features/sales-orders/hooks/use-sales-return-cases"
-import { useWorkItemDetailQuery, workItemKeys } from "@/features/work-items/queries"
+import {
+    useWorkItemDetailQuery,
+    workItemKeys,
+} from "@/features/work-items/queries"
 import { getErrorMessage } from "@/lib/api"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import {
@@ -242,7 +245,8 @@ function computeInvoiceSources(
         const lines = row.allocations.filter(
             (line) =>
                 line.action === "APPLY" &&
-                (orderAccountIds === null || orderAccountIds.has(line.targetId)),
+                (orderAccountIds === null ||
+                    orderAccountIds.has(line.targetId)),
         )
         if (lines.length === 0) return []
         const applied = sumFixed(
@@ -286,7 +290,11 @@ function computeRedInvoiceRecords(
             (line) =>
                 orderAccountIds === null || orderAccountIds.has(line.targetId),
         )
-        if (orderAccountIds !== null && reverseLines.length > 0 && matchingLines.length === 0) {
+        if (
+            orderAccountIds !== null &&
+            reverseLines.length > 0 &&
+            matchingLines.length === 0
+        ) {
             return []
         }
         const amount =
@@ -391,8 +399,7 @@ export function WorkspaceSalesReturnFinanceTask({
     const canReverseInvoice =
         profile.isSuccess && hasPermission(permissions, "invoice:reverse")
     const canListReceipts =
-        profile.isSuccess &&
-        hasPermission(permissions, "customer_receipt:list")
+        profile.isSuccess && hasPermission(permissions, "customer_receipt:list")
     const canListRefunds =
         profile.isSuccess && hasPermission(permissions, "customer_refund:list")
     const canSubmitRefund =
@@ -1271,7 +1278,9 @@ export function WorkspaceSalesReturnFinanceTask({
             >
                 {primaryLabel}
             </Button>
-        ) : !isTaskDone && !canExecuteAction && canOpenFallbackCustomerAccounts ? (
+        ) : !isTaskDone &&
+          !canExecuteAction &&
+          canOpenFallbackCustomerAccounts ? (
             <Link
                 id={`${idPrefix}-open-finance`}
                 href={financeActionHref}
@@ -1573,30 +1582,30 @@ export function WorkspaceSalesReturnFinanceTask({
                                                 <p
                                                     className={cn(
                                                         "num text-xs font-medium",
-                                                        !positive(
-                                                            pendingAmount,
-                                                        )
+                                                        !positive(pendingAmount)
                                                             ? "text-success-soft-foreground"
                                                             : shortfall
                                                               ? "text-warning-soft-foreground"
                                                               : "text-success-soft-foreground",
                                                     )}
                                                 >
-                                                    {!positive(pendingAmount)
-                                                        ? "已结清，无需再办"
-                                                        : shortfall
-                                                          ? (
-                                                                <>
-                                                                    缺口{" "}
-                                                                    <FinanceMoney
-                                                                        value={
-                                                                            shortfall
-                                                                        }
-                                                                        inheritColor
-                                                                    />
-                                                                </>
-                                                            )
-                                                          : "余额充足，可覆盖待办"}
+                                                    {!positive(
+                                                        pendingAmount,
+                                                    ) ? (
+                                                        "已结清，无需再办"
+                                                    ) : shortfall ? (
+                                                        <>
+                                                            缺口{" "}
+                                                            <FinanceMoney
+                                                                value={
+                                                                    shortfall
+                                                                }
+                                                                inheritColor
+                                                            />
+                                                        </>
+                                                    ) : (
+                                                        "余额充足，可覆盖待办"
+                                                    )}
                                                 </p>
                                             ),
                                         },

@@ -57,12 +57,18 @@ pub fn next_action_hint(work_item_type: WorkItemType) -> String {
             "核对客户签收数量并上传签收单凭证后，登记并提交客户验收。"
         },
         WorkItemType::PurchaseDirectReturn => "核实供应商收货并登记退货凭据。",
-        WorkItemType::SalesReturnWarehouseInspection => "核对客户退回公司仓的商品数量与质量，登记入仓验收结果。",
-        WorkItemType::SalesReturnReshipExecution => "核对异常明细与补发方式，执行补发或重做并填写物流或交付凭证。",
+        WorkItemType::SalesReturnWarehouseInspection => {
+            "核对客户退回公司仓的商品数量与质量，登记入仓验收结果。"
+        },
+        WorkItemType::SalesReturnReshipExecution => {
+            "核对异常明细与补发方式，执行补发或重做并填写物流或交付凭证。"
+        },
         WorkItemType::PurchaseReturnOutbound => "核对退货商品、数量与退货仓库后，确认公司仓采购退货出库。",
         WorkItemType::PurchaseReturnRefund => "退货款待处理",
         WorkItemType::PurchaseReturnInvoice => "退货进项红票待登记",
-        WorkItemType::PurchaseReturnArrange => "核对已入仓退货商品与原采购单，按需创建公司仓退供应商单或发起采购减量。",
+        WorkItemType::PurchaseReturnArrange => {
+            "核对已入仓退货商品与原采购单，按需创建公司仓退供应商单或发起采购减量。"
+        },
         WorkItemType::SalesReturnCustomerRefund => "核对销售退货与客户已收款项，办理客户退款或确认无需退款。",
         WorkItemType::SalesReturnRedInvoice => "核对销售退货与已开销项发票，办理销项红字发票冲红。",
         WorkItemType::SupplierPaymentExecution => "核对收款账户、应付金额和银行回单后，登记付款并完成核销。",
@@ -218,7 +224,9 @@ fn default_impact_summary(work_item_type: WorkItemType) -> &'static str {
         WorkItemType::FulfillmentOperation => "不确认则本次收货、发货或交付不能形成正式事实",
         WorkItemType::CustomerAcceptanceRegistration => "不登记则销售明细不能完成履约",
         WorkItemType::PurchaseDirectReturn => "客户已申请直退供应商",
-        WorkItemType::SalesReturnWarehouseInspection => "不完成退货验收则无法恢复合格库存或继续后续退换货处理",
+        WorkItemType::SalesReturnWarehouseInspection => {
+            "不完成退货验收则无法恢复合格库存或继续后续退换货处理"
+        },
         WorkItemType::SalesReturnReshipExecution => "不完成补发或重做则客户无法对补发批次签收验收",
         WorkItemType::PurchaseReturnOutbound => "不出库则库存不扣减且采购无法进入退货减量与款票结算",
         WorkItemType::PurchaseReturnRefund => "退货款待处理",

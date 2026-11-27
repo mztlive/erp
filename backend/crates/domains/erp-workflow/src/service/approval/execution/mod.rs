@@ -207,7 +207,7 @@ mod tests {
             assert!(rejected.created_executions.is_empty());
             tested += 1;
         }
-        assert_eq!(tested, 13);
+        assert_eq!(tested, 15);
     }
 
     #[test]

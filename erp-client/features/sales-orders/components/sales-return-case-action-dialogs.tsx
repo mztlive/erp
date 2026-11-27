@@ -45,18 +45,26 @@ import {
 } from "@/components/ui/table"
 import { WarehouseSearchCombobox } from "@/features/entity-selectors/components/warehouse-search-combobox"
 import { uploadEvidenceFileAsset } from "@/features/file-assets/api"
-import type {
-    CompleteSalesReturnCaseInput,
-    ReshipSalesReturnCaseInput,
-    SalesReturnCaseRow,
-    SalesReturnLineRow,
-    SalesReturnQualityResult,
-    VoidSalesReturnCaseInput,
-    WarehouseInspectSalesReturnInput,
+import {
+    SALES_RETURN_ROUTE_LABEL,
+    type CancelSalesReturnCaseApprovalInput,
+    type CompleteSalesReturnCaseInput,
+    type ReshipSalesReturnCaseInput,
+    type SalesReturnCaseRow,
+    type SalesReturnLineRow,
+    type SalesReturnQualityResult,
+    type SalesReturnRoute,
+    type SubmitSalesReturnCaseInput,
+    type UpdateSalesReturnCaseDraftInput,
+    type VoidSalesReturnCaseInput,
+    type WarehouseInspectSalesReturnInput,
 } from "@/features/sales-orders/api/sales-return-cases"
 import {
+    useCancelSalesReturnCaseApprovalMutation,
     useCompleteSalesReturnCaseMutation,
     useReshipSalesReturnCaseMutation,
+    useSubmitSalesReturnCaseMutation,
+    useUpdateSalesReturnCaseDraftMutation,
     useVoidSalesReturnCaseMutation,
     useWarehouseInspectSalesReturnCaseMutation,
 } from "@/features/sales-orders/hooks/use-sales-return-cases"
@@ -66,7 +74,11 @@ import {
 } from "@/features/sales-orders/lib/acceptance-model"
 import { getErrorMessage } from "@/lib/api/errors"
 import { toAutomationIdSegment } from "@/lib/automation-id"
-import { compareDecimal, parseDecimal } from "@/lib/fixed-decimal"
+import {
+    compareDecimal,
+    formatCurrencyFixed,
+    parseDecimal,
+} from "@/lib/fixed-decimal"
 import {
     FormalCommandKeyLedger,
     isCommandOutcomeUnknown,
@@ -1620,6 +1632,610 @@ export function SalesReturnVoidDialog({
                 const identity = ledgerRef.current.acquire(
                     slot,
                     `void-${target.id}`,
+                    payloadBase,
+                )
+                try {
+                    const updated = await mutation.mutateAsync({
+                        ...identity.payload,
+                        idempotencyKey: identity.idempotencyKey,
+                    })
+                    ledgerRef.current.settle(slot, "succeeded")
+                    onSucceeded?.(updated)
+                    setReason("")
+                    onClose()
+                } catch (error) {
+                    ledgerRef.current.settle(
+                        slot,
+                        isCommandOutcomeUnknown(error) ? "unknown" : "failed",
+                    )
+                    throw error
+                }
+            }}
+        />
+    )
+}
+
+export function SalesReturnDraftEditDialog({
+    target,
+    onClose,
+    onSucceeded,
+}: {
+    target: SalesReturnCaseRow | null
+    onClose: () => void
+    onSucceeded?: (row: SalesReturnCaseRow) => void
+}) {
+    const mutation = useUpdateSalesReturnCaseDraftMutation()
+    const [returnRoute, setReturnRoute] =
+        useState<SalesReturnRoute>("company_warehouse")
+    const [reason, setReason] = useState("")
+    const [creditAmount, setCreditAmount] = useState("")
+    const [amountAdjustmentReason, setAmountAdjustmentReason] = useState("")
+    const [errorMessage, setErrorMessage] = useState<string | null>(null)
+    const [outcomeUnknown, setOutcomeUnknown] = useState(false)
+    const ledgerRef = useRef(new FormalCommandKeyLedger())
+    const attemptRef = useRef<UpdateSalesReturnCaseDraftInput | null>(null)
+
+    useEffect(() => {
+        if (!target) {
+            attemptRef.current = null
+            setOutcomeUnknown(false)
+            setErrorMessage(null)
+            return
+        }
+        setReturnRoute(target.returnRoute)
+        setReason(target.reason)
+        setCreditAmount(target.creditAmount ?? target.expectedReturnGross ?? "")
+        setAmountAdjustmentReason(target.amountAdjustmentReason ?? "")
+        setOutcomeUnknown(false)
+        setErrorMessage(null)
+        attemptRef.current = null
+    }, [target])
+
+    const isReturnRefund = target?.resolutionMode === "return_refund"
+    const referenceCredit = target?.expectedReturnGross ?? ""
+    const creditError = useMemo(() => {
+        if (!isReturnRefund) return undefined
+        const trimmed = creditAmount.trim()
+        if (!trimmed) return "请填写拟红字冲减含税金额"
+        try {
+            parseDecimal(trimmed, { maxScale: 2 })
+        } catch {
+            return "金额格式不正确，最多保留 2 位小数"
+        }
+        if (compareDecimal(trimmed, "0", 2) < 0) {
+            return "拟冲减金额不能小于 0"
+        }
+        return undefined
+    }, [creditAmount, isReturnRefund])
+
+    const isCreditAdjusted = useMemo(() => {
+        if (
+            !isReturnRefund ||
+            !referenceCredit ||
+            creditError ||
+            !creditAmount.trim()
+        ) {
+            return false
+        }
+        return compareDecimal(creditAmount.trim(), referenceCredit, 2) !== 0
+    }, [creditAmount, creditError, isReturnRefund, referenceCredit])
+
+    const amountReasonError = useMemo(() => {
+        if (!isReturnRefund) return undefined
+        const trimmed = amountAdjustmentReason.trim()
+        if (isCreditAdjusted && !trimmed) {
+            return "微调金额与参考合计不一致，请填写调整说明"
+        }
+        if (trimmed.length > 500) {
+            return "金额调整说明不能超过 500 字"
+        }
+        return undefined
+    }, [amountAdjustmentReason, isCreditAdjusted, isReturnRefund])
+
+    const reasonError =
+        reason.length > 0 ? validateVoidReason(reason) : undefined
+    const busy = mutation.isPending
+    const invalid =
+        !reason.trim() ||
+        Boolean(reasonError) ||
+        Boolean(creditError) ||
+        Boolean(amountReasonError)
+
+    const handleSubmit = async (event: React.FormEvent) => {
+        event.preventDefault()
+        if (!target || busy) return
+        setErrorMessage(null)
+        const slot = `sales-return-edit:${target.id}:v${target.version}`
+
+        if (attemptRef.current) {
+            try {
+                const updated = await mutation.mutateAsync(attemptRef.current)
+                ledgerRef.current.settle(slot, "succeeded")
+                attemptRef.current = null
+                setOutcomeUnknown(false)
+                onSucceeded?.(updated)
+                onClose()
+            } catch (error) {
+                const unknown = isCommandOutcomeUnknown(error)
+                setOutcomeUnknown(unknown)
+                if (!unknown) {
+                    ledgerRef.current.settle(slot, "failed")
+                    attemptRef.current = null
+                }
+                setErrorMessage(
+                    getErrorMessage(
+                        error,
+                        unknown
+                            ? "保存结果暂无法确认，请点击「核对保存结果」重试。"
+                            : "保存草稿失败，请稍后重试。",
+                    ),
+                )
+            }
+            return
+        }
+
+        if (invalid) return
+        const payloadBase: Omit<
+            UpdateSalesReturnCaseDraftInput,
+            "idempotencyKey"
+        > = {
+            caseId: target.id,
+            expectedVersion: target.version,
+            returnRoute,
+            reason: reason.trim(),
+            creditAmount: isReturnRefund ? creditAmount.trim() : undefined,
+            amountAdjustmentReason: isReturnRefund
+                ? amountAdjustmentReason.trim()
+                : undefined,
+        }
+        const identity = ledgerRef.current.acquire(
+            slot,
+            `draft-edit-${target.id}`,
+            payloadBase,
+        )
+        const requestPayload: UpdateSalesReturnCaseDraftInput = {
+            ...identity.payload,
+            idempotencyKey: identity.idempotencyKey,
+        }
+        attemptRef.current = requestPayload
+        try {
+            const updated = await mutation.mutateAsync(requestPayload)
+            ledgerRef.current.settle(slot, "succeeded")
+            attemptRef.current = null
+            setOutcomeUnknown(false)
+            onSucceeded?.(updated)
+            onClose()
+        } catch (error) {
+            const unknown = isCommandOutcomeUnknown(error)
+            setOutcomeUnknown(unknown)
+            if (!unknown) {
+                ledgerRef.current.settle(slot, "failed")
+                attemptRef.current = null
+            }
+            setErrorMessage(
+                getErrorMessage(
+                    error,
+                    unknown
+                        ? "保存结果暂无法确认，请点击「核对保存结果」重试。"
+                        : "保存草稿失败，请稍后重试。",
+                ),
+            )
+        }
+    }
+
+    return (
+        <Dialog
+            open={Boolean(target)}
+            onOpenChange={(next) => {
+                if (!next && !busy) onClose()
+            }}
+        >
+            <DialogContent
+                size="md"
+                scroll="body"
+                closeButtonId="sales-return-draft-edit-close"
+                showCloseButton={!busy}
+            >
+                <DialogHeader>
+                    <DialogTitle>编辑售后草稿</DialogTitle>
+                    <DialogDescription>
+                        {target ? (
+                            <>
+                                处理单{" "}
+                                <span className="num font-medium text-foreground">
+                                    {target.returnNo}
+                                </span>{" "}
+                                · 修改后保存草稿，再提交审批。
+                            </>
+                        ) : null}
+                    </DialogDescription>
+                </DialogHeader>
+                <form
+                    id="sales-return-draft-edit-form"
+                    className="flex min-h-0 flex-1 flex-col overflow-hidden"
+                    onSubmit={(event) => void handleSubmit(event)}
+                >
+                    <DialogBody className="space-y-4">
+                        <DetailFormGrid layout="stack">
+                            <Field>
+                                <FieldLabel htmlFor="sales-return-draft-edit-route">
+                                    退货路径
+                                    <RequiredMark />
+                                </FieldLabel>
+                                <OptionCombobox
+                                    id="sales-return-draft-edit-route"
+                                    allowClear={false}
+                                    disabled={busy || outcomeUnknown}
+                                    value={returnRoute}
+                                    options={(
+                                        [
+                                            "company_warehouse",
+                                            "direct_to_supplier",
+                                            "no_physical_return",
+                                        ] as const
+                                    ).map((value) => ({
+                                        value,
+                                        label: SALES_RETURN_ROUTE_LABEL[value],
+                                    }))}
+                                    onValueChange={(next) => {
+                                        if (next) {
+                                            setReturnRoute(
+                                                next as SalesReturnRoute,
+                                            )
+                                        }
+                                    }}
+                                />
+                            </Field>
+
+                            {isReturnRefund ? (
+                                <>
+                                    <Field
+                                        data-invalid={
+                                            creditError ? "true" : undefined
+                                        }
+                                    >
+                                        <FieldLabel htmlFor="sales-return-draft-edit-credit-amount">
+                                            拟红字冲减含税金额
+                                            <RequiredMark />
+                                        </FieldLabel>
+                                        <Input
+                                            id="sales-return-draft-edit-credit-amount"
+                                            className="num text-right"
+                                            inputMode="decimal"
+                                            disabled={busy || outcomeUnknown}
+                                            value={creditAmount}
+                                            aria-invalid={
+                                                Boolean(creditError) ||
+                                                undefined
+                                            }
+                                            onChange={(event) =>
+                                                setCreditAmount(
+                                                    event.target.value,
+                                                )
+                                            }
+                                        />
+                                        {creditError ? (
+                                            <FieldError>
+                                                {creditError}
+                                            </FieldError>
+                                        ) : referenceCredit ? (
+                                            <FieldDescription className="num">
+                                                原单价参考合计：
+                                                {formatCurrencyFixed(
+                                                    referenceCredit,
+                                                    {
+                                                        maxScale: 2,
+                                                        minimumFractionDigits: 2,
+                                                        maximumFractionDigits: 2,
+                                                    },
+                                                )}
+                                            </FieldDescription>
+                                        ) : null}
+                                    </Field>
+                                    <ReasonTextareaField
+                                        id="sales-return-draft-edit-amount-reason"
+                                        mode="chars"
+                                        max={500}
+                                        label={
+                                            isCreditAdjusted
+                                                ? "金额调整说明"
+                                                : "金额调整说明（微调金额时必填）"
+                                        }
+                                        required={isCreditAdjusted}
+                                        rows={2}
+                                        disabled={busy || outcomeUnknown}
+                                        value={amountAdjustmentReason}
+                                        error={amountReasonError}
+                                        onChange={setAmountAdjustmentReason}
+                                        placeholder="如微调冲减金额，请说明依据"
+                                    />
+                                </>
+                            ) : null}
+
+                            <ReasonTextareaField
+                                id="sales-return-draft-edit-reason"
+                                mode="chars"
+                                max={NOTE_MAX_CHARS}
+                                label="异常 / 退货原因"
+                                required
+                                rows={3}
+                                disabled={busy || outcomeUnknown}
+                                value={reason}
+                                error={reasonError}
+                                onChange={setReason}
+                                placeholder="说明异常或退货原因"
+                            />
+                        </DetailFormGrid>
+
+                        {errorMessage ? (
+                            <Alert
+                                variant={
+                                    outcomeUnknown ? "warning" : "destructive"
+                                }
+                                role="alert"
+                            >
+                                {outcomeUnknown ? (
+                                    <TriangleAlertIcon aria-hidden="true" />
+                                ) : (
+                                    <CircleAlertIcon aria-hidden="true" />
+                                )}
+                                <AlertTitle>
+                                    {outcomeUnknown
+                                        ? "保存结果待核对"
+                                        : "保存失败"}
+                                </AlertTitle>
+                                <AlertDescription>
+                                    {errorMessage}
+                                </AlertDescription>
+                            </Alert>
+                        ) : null}
+                    </DialogBody>
+                    <DialogFooter>
+                        <Button
+                            id="sales-return-draft-edit-cancel"
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={busy}
+                            onClick={onClose}
+                        >
+                            取消
+                        </Button>
+                        <LoadingButton
+                            id="sales-return-draft-edit-submit"
+                            type="submit"
+                            size="sm"
+                            loading={busy}
+                            disabled={busy || (!outcomeUnknown && invalid)}
+                        >
+                            {busy
+                                ? "保存中…"
+                                : outcomeUnknown
+                                  ? "核对保存结果"
+                                  : "保存草稿"}
+                        </LoadingButton>
+                    </DialogFooter>
+                </form>
+            </DialogContent>
+        </Dialog>
+    )
+}
+
+export function SalesReturnSubmitDialog({
+    target,
+    onClose,
+    onSucceeded,
+}: {
+    target: SalesReturnCaseRow | null
+    onClose: () => void
+    onSucceeded?: (row: SalesReturnCaseRow) => void
+}) {
+    const mutation = useSubmitSalesReturnCaseMutation()
+    const [resubmissionReason, setResubmissionReason] = useState("")
+    const ledgerRef = useRef(new FormalCommandKeyLedger())
+    const isRejected = target?.status === "rejected"
+    const noteError =
+        resubmissionReason.length > 0
+            ? validateOptionalNote(resubmissionReason)
+            : undefined
+
+    const summary = target
+        ? [
+              <span key="return-no">
+                  售后单号：
+                  <span className="num break-all font-medium text-foreground">
+                      {target.returnNo}
+                  </span>
+              </span>,
+              <span key="type-mode">
+                  类型与处置：{target.caseTypeLabel} ·{" "}
+                  {target.resolutionModeLabel}
+              </span>,
+              <span key="route">退货路径：{target.returnRouteLabel}</span>,
+              target.creditAmount ? (
+                  <span key="credit" className="num">
+                      拟红字冲减：
+                      {formatCurrencyFixed(target.creditAmount, {
+                          maxScale: 2,
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                      })}
+                  </span>
+              ) : null,
+          ]
+        : []
+
+    return (
+        <FormalActionConfirmDialog
+            id="sales-return-submit"
+            layout="compact"
+            open={Boolean(target)}
+            onOpenChange={(open) => {
+                if (!open) {
+                    if (target) {
+                        ledgerRef.current.settle(
+                            `sales-return-submit:${target.id}:v${target.version}`,
+                            "failed",
+                        )
+                    }
+                    setResubmissionReason("")
+                    onClose()
+                }
+            }}
+            title={isRejected ? "重新提交审批？" : "提交售后处理单审批？"}
+            description="提交后将按审批流程配置流转审批；审批通过后才可开展仓储验收、补发或下游退货办理。"
+            actionLabel={isRejected ? "重新提交审批" : "提交审批"}
+            confirmLabel={isRejected ? "确认重新提交" : "确认提交审批"}
+            fromStatus={{
+                label: target?.statusLabel ?? "草稿",
+                tone: target?.statusTone ?? "neutral",
+            }}
+            toStatus={{ label: "审批中", tone: "info" }}
+            summary={summary.filter(Boolean)}
+            confirmDisabled={Boolean(noteError)}
+            formContent={
+                isRejected ? (
+                    <ReasonTextareaField
+                        id="sales-return-submit-resubmission-reason"
+                        mode="chars"
+                        max={NOTE_MAX_CHARS}
+                        label="重新提交说明（选填）"
+                        rows={2}
+                        value={resubmissionReason}
+                        error={noteError}
+                        onChange={setResubmissionReason}
+                        placeholder="可说明本次修改补充内容"
+                    />
+                ) : undefined
+            }
+            onConfirm={async () => {
+                if (!target || noteError) return
+                const slot = `sales-return-submit:${target.id}:v${target.version}`
+                const payloadBase: Omit<
+                    SubmitSalesReturnCaseInput,
+                    "idempotencyKey"
+                > = {
+                    caseId: target.id,
+                    expectedVersion: target.version,
+                    resubmissionReason:
+                        isRejected && resubmissionReason.trim()
+                            ? resubmissionReason.trim()
+                            : undefined,
+                }
+                const identity = ledgerRef.current.acquire(
+                    slot,
+                    `submit-${target.id}`,
+                    payloadBase,
+                )
+                try {
+                    const updated = await mutation.mutateAsync({
+                        ...identity.payload,
+                        idempotencyKey: identity.idempotencyKey,
+                    })
+                    ledgerRef.current.settle(slot, "succeeded")
+                    onSucceeded?.(updated)
+                    setResubmissionReason("")
+                    onClose()
+                } catch (error) {
+                    ledgerRef.current.settle(
+                        slot,
+                        isCommandOutcomeUnknown(error) ? "unknown" : "failed",
+                    )
+                    throw error
+                }
+            }}
+        />
+    )
+}
+
+export function SalesReturnCancelApprovalDialog({
+    target,
+    onClose,
+    onSucceeded,
+}: {
+    target: SalesReturnCaseRow | null
+    onClose: () => void
+    onSucceeded?: (row: SalesReturnCaseRow) => void
+}) {
+    const mutation = useCancelSalesReturnCaseApprovalMutation()
+    const [reason, setReason] = useState("")
+    const ledgerRef = useRef(new FormalCommandKeyLedger())
+    const reasonError =
+        reason.length > 0 ? validateVoidReason(reason) : undefined
+    const isInvalid = !reason.trim() || Boolean(reasonError)
+
+    const summary = target
+        ? [
+              <span key="return-no">
+                  售后单号：
+                  <span className="num break-all font-medium text-foreground">
+                      {target.returnNo}
+                  </span>
+              </span>,
+              <span key="type-mode">
+                  类型与处置：{target.caseTypeLabel} ·{" "}
+                  {target.resolutionModeLabel}
+              </span>,
+          ]
+        : []
+
+    return (
+        <FormalActionConfirmDialog
+            id="sales-return-cancel-approval"
+            layout="compact"
+            actionVariant="destructive"
+            open={Boolean(target)}
+            onOpenChange={(open) => {
+                if (!open) {
+                    if (target) {
+                        ledgerRef.current.settle(
+                            `sales-return-cancel-approval:${target.id}:v${target.version}`,
+                            "failed",
+                        )
+                    }
+                    setReason("")
+                    onClose()
+                }
+            }}
+            title="撤回审批？"
+            description="撤回后处理单将退回草稿状态，可修改后再重新提交审批。"
+            actionLabel="撤回审批"
+            confirmLabel="确认撤回"
+            fromStatus={{
+                label: target?.statusLabel ?? "审批中",
+                tone: target?.statusTone ?? "info",
+            }}
+            toStatus={{ label: "草稿", tone: "neutral" }}
+            summary={summary}
+            confirmDisabled={isInvalid}
+            formContent={
+                <ReasonTextareaField
+                    id="sales-return-cancel-approval-reason"
+                    mode="chars"
+                    max={NOTE_MAX_CHARS}
+                    label="撤回原因"
+                    required
+                    rows={2}
+                    value={reason}
+                    error={reasonError}
+                    onChange={setReason}
+                    placeholder="说明撤回审批的原因"
+                />
+            }
+            onConfirm={async () => {
+                if (!target || isInvalid) return
+                const slot = `sales-return-cancel-approval:${target.id}:v${target.version}`
+                const payloadBase: Omit<
+                    CancelSalesReturnCaseApprovalInput,
+                    "idempotencyKey"
+                > = {
+                    caseId: target.id,
+                    expectedVersion: target.version,
+                    reason,
+                }
+                const identity = ledgerRef.current.acquire(
+                    slot,
+                    `cancel-approval-${target.id}`,
                     payloadBase,
                 )
                 try {

@@ -1,5 +1,10 @@
 import type { StatusTone } from "@/components/ui/status-badge"
-import { apiGet, apiPost } from "@/lib/api"
+import {
+    mapDocumentApprovalViewDto,
+    type DocumentApprovalView,
+    type DocumentApprovalViewDto,
+} from "@/features/approval-workflow/types"
+import { apiGet, apiPost, apiPut } from "@/lib/api"
 import type { Page } from "@/lib/api/paging"
 import { clampZeroFixed, subtractFixed } from "@/lib/fixed-decimal"
 
@@ -25,6 +30,8 @@ export type SalesReturnQualityResult = "qualified" | "unqualified"
 /** 处理单状态；与后端 `SalesReturnCaseStatus` snake_case 对齐。 */
 export type SalesReturnCaseStatus =
     | "draft"
+    | "in_approval"
+    | "rejected"
     | "pending_warehouse_acceptance"
     | "pending_procurement"
     | "pending_finance"
@@ -32,7 +39,6 @@ export type SalesReturnCaseStatus =
     | "completed"
     | "voided"
 
-/** SalesReturnCase 为 NO_APPROVAL：明细 DTO 不得携带审批绑定。 */
 export type BackendSalesReturnLine = {
     id: string
     sales_order_line_id: string
@@ -53,9 +59,10 @@ export type BackendSalesReturnLine = {
     unit?: string | null
     unit_price_gross?: string | null
     return_gross_amount?: string | null
+    reference_unit_price_gross?: string | null
+    line_credit_amount?: string | null
 }
 
-/** SalesReturnCase 为 NO_APPROVAL：创建/详情 DTO 不得携带审批绑定。 */
 export type BackendSalesReturnCase = {
     id: string
     return_no: string
@@ -78,6 +85,12 @@ export type BackendSalesReturnCase = {
     version: number
     created_at: number
     expected_return_gross?: string | null
+    approval_subject_version?: number
+    credit_amount?: string | null
+    amount_adjustment_reason?: string | null
+    credit_posted_amount?: string | null
+    credit_posted_at?: number | null
+    approval?: DocumentApprovalViewDto | null
     lines: BackendSalesReturnLine[]
 }
 
@@ -101,9 +114,10 @@ export type SalesReturnLineRow = Readonly<{
     unit?: string
     unitPriceGross?: string
     returnGrossAmount?: string
+    referenceUnitPriceGross?: string
+    lineCreditAmount?: string
 }>
 
-/** SalesReturnCase 为 NO_APPROVAL：行投影不得嵌入审批区。 */
 export type SalesReturnCaseRow = Readonly<{
     id: string
     returnNo: string
@@ -131,6 +145,12 @@ export type SalesReturnCaseRow = Readonly<{
     version: number
     createdAt: number
     expectedReturnGross?: string
+    approvalSubjectVersion: number
+    creditAmount?: string
+    amountAdjustmentReason?: string
+    creditPostedAmount?: string
+    creditPostedAt?: number
+    approval?: DocumentApprovalView
     allowedActions: readonly string[]
     lines: readonly SalesReturnLineRow[]
 }>
@@ -160,6 +180,8 @@ export const SALES_RETURN_ROUTE_LABEL: Record<SalesReturnRoute, string> = {
 export const SALES_RETURN_STATUS_LABEL: Record<SalesReturnCaseStatus, string> =
     {
         draft: "草稿",
+        in_approval: "审批中",
+        rejected: "已驳回",
         pending_warehouse_acceptance: "待仓储验收",
         pending_procurement: "待采购处理",
         pending_finance: "待财务处理",
@@ -174,10 +196,13 @@ export function salesReturnStatusTone(status: string): StatusTone {
             return "success"
         case "voided":
             return "void"
+        case "rejected":
+            return "destructive"
         case "pending_warehouse_acceptance":
         case "pending_procurement":
         case "pending_finance":
             return "warning"
+        case "in_approval":
         case "processing":
             return "info"
         default:
@@ -251,7 +276,17 @@ export function projectSalesReturnCase(
         version: dto.version,
         createdAt: dto.created_at,
         expectedReturnGross: dto.expected_return_gross ?? undefined,
-        allowedActions: ["VIEW_DETAIL"],
+        approvalSubjectVersion: dto.approval_subject_version ?? 0,
+        creditAmount: dto.credit_amount ?? undefined,
+        amountAdjustmentReason: normalizeOptionalText(
+            dto.amount_adjustment_reason,
+        ),
+        creditPostedAmount: dto.credit_posted_amount ?? undefined,
+        creditPostedAt: dto.credit_posted_at ?? undefined,
+        approval: dto.approval
+            ? mapDocumentApprovalViewDto(dto.approval)
+            : undefined,
+        allowedActions: dto.approval?.allowed_actions ?? ["VIEW_DETAIL"],
         lines: (dto.lines ?? []).map((line) => ({
             id: line.id,
             salesOrderLineId: line.sales_order_line_id,
@@ -275,6 +310,9 @@ export function projectSalesReturnCase(
             unit: normalizeOptionalText(line.unit),
             unitPriceGross: line.unit_price_gross ?? undefined,
             returnGrossAmount: line.return_gross_amount ?? undefined,
+            referenceUnitPriceGross:
+                line.reference_unit_price_gross ?? undefined,
+            lineCreditAmount: line.line_credit_amount ?? undefined,
         })),
     }
 }
@@ -343,6 +381,9 @@ export type CreateSalesReturnCaseInput = {
     reason: string
     discoveredAtSecs: number
     evidenceAttachmentIds?: string[]
+    submitForApproval?: boolean
+    creditAmount?: string
+    amountAdjustmentReason?: string
     idempotencyKey?: string
     lines: Array<{
         salesOrderLineId: string
@@ -350,6 +391,7 @@ export type CreateSalesReturnCaseInput = {
         sourceFulfillmentLineId?: string
         sourceDeliveryId?: string
         requestedQuantity: string
+        lineCreditAmount?: string
     }>
 }
 
@@ -367,6 +409,10 @@ export async function createSalesReturnCase(
             reason: input.reason.trim(),
             discovered_at: input.discoveredAtSecs,
             evidence_attachment_ids: input.evidenceAttachmentIds ?? [],
+            submit_for_approval: input.submitForApproval ?? false,
+            credit_amount: input.creditAmount?.trim() || undefined,
+            amount_adjustment_reason:
+                input.amountAdjustmentReason?.trim() || undefined,
             idempotency_key: input.idempotencyKey || undefined,
             lines: input.lines.map((line) => ({
                 sales_order_line_id: line.salesOrderLineId,
@@ -376,10 +422,110 @@ export async function createSalesReturnCase(
                     line.sourceFulfillmentLineId ?? null,
                 source_delivery_id: line.sourceDeliveryId ?? null,
                 requested_quantity: line.requestedQuantity,
+                line_credit_amount: line.lineCreditAmount?.trim() || undefined,
             })),
         },
     )
     return projectSalesReturnCase(created)
+}
+
+export type UpdateSalesReturnCaseDraftInput = {
+    caseId: string
+    expectedVersion: number
+    caseType?: SalesReturnCaseType
+    resolutionMode?: SalesReturnResolutionMode
+    returnRoute?: SalesReturnRoute
+    reason?: string
+    discoveredAtSecs?: number
+    evidenceAttachmentIds?: string[]
+    creditAmount?: string
+    amountAdjustmentReason?: string
+    idempotencyKey?: string
+    lines?: Array<{
+        salesOrderLineId: string
+        sourceFulfillmentFactType?: string
+        sourceFulfillmentLineId?: string
+        sourceDeliveryId?: string
+        requestedQuantity: string
+        lineCreditAmount?: string
+    }>
+}
+
+export async function updateSalesReturnCaseDraft(
+    input: UpdateSalesReturnCaseDraftInput,
+): Promise<SalesReturnCaseRow> {
+    const updated = await apiPut<BackendSalesReturnCase>(
+        `/admin/sales-return-cases/${encodeURIComponent(input.caseId)}`,
+        {
+            expected_version: input.expectedVersion,
+            case_type: input.caseType,
+            resolution_mode: input.resolutionMode,
+            return_route: input.returnRoute,
+            reason:
+                input.reason !== undefined ? input.reason.trim() : undefined,
+            discovered_at: input.discoveredAtSecs,
+            evidence_attachment_ids: input.evidenceAttachmentIds,
+            credit_amount: input.creditAmount?.trim() || undefined,
+            amount_adjustment_reason:
+                input.amountAdjustmentReason !== undefined
+                    ? input.amountAdjustmentReason.trim()
+                    : undefined,
+            idempotency_key: input.idempotencyKey || undefined,
+            lines: input.lines?.map((line) => ({
+                sales_order_line_id: line.salesOrderLineId,
+                source_fulfillment_fact_type:
+                    line.sourceFulfillmentFactType ?? null,
+                source_fulfillment_line_id:
+                    line.sourceFulfillmentLineId ?? null,
+                source_delivery_id: line.sourceDeliveryId ?? null,
+                requested_quantity: line.requestedQuantity,
+                line_credit_amount: line.lineCreditAmount?.trim() || undefined,
+            })),
+        },
+    )
+    return projectSalesReturnCase(updated)
+}
+
+export type SubmitSalesReturnCaseInput = {
+    caseId: string
+    expectedVersion: number
+    idempotencyKey: string
+    resubmissionReason?: string
+}
+
+export async function submitSalesReturnCase(
+    input: SubmitSalesReturnCaseInput,
+): Promise<SalesReturnCaseRow> {
+    const submitted = await apiPost<BackendSalesReturnCase>(
+        `/admin/sales-return-cases/${encodeURIComponent(input.caseId)}/submit`,
+        {
+            expected_version: input.expectedVersion,
+            idempotency_key: input.idempotencyKey,
+            resubmission_reason: input.resubmissionReason?.trim() || undefined,
+        },
+    )
+    return projectSalesReturnCase(submitted)
+}
+
+export type CancelSalesReturnCaseApprovalInput = {
+    caseId: string
+    expectedVersion: number
+    reason: string
+    idempotencyKey: string
+}
+
+export async function cancelSalesReturnCaseApproval(
+    input: CancelSalesReturnCaseApprovalInput,
+): Promise<SalesReturnCaseRow> {
+    const cancelled = await apiPost<BackendSalesReturnCase>(
+        `/admin/sales-return-cases/${encodeURIComponent(input.caseId)}/cancel-approval`,
+        {
+            expected_version: input.expectedVersion,
+            reason: input.reason.trim(),
+            idempotency_key: input.idempotencyKey,
+        },
+    )
+    return projectSalesReturnCase(cancelled)
 }
 
 export type ReshipSalesReturnCaseInput = {

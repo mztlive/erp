@@ -39,6 +39,8 @@ impl OrderTaskSource {
             DocumentType::PurchaseOrder => Some(ObjectKind::PurchaseOrder),
             DocumentType::SalesChangeOrder => Some(ObjectKind::SalesChangeOrder),
             DocumentType::PurchaseChangeOrder => Some(ObjectKind::PurchaseChangeOrder),
+            DocumentType::SalesReturnCase => Some(ObjectKind::SalesReturnCase),
+            DocumentType::PurchaseReturnOrder => Some(ObjectKind::PurchaseReturnOrder),
             _ => None,
         }
     }
@@ -52,7 +54,10 @@ impl OrderTaskSource {
                 !id.trim().is_empty()
                     && matches!(
                         kind,
-                        ObjectKind::SalesOrder | ObjectKind::SalesChangeOrder | ObjectKind::Delivery
+                        ObjectKind::SalesOrder
+                            | ObjectKind::SalesChangeOrder
+                            | ObjectKind::Delivery
+                            | ObjectKind::SalesReturnCase
                     )
             },
             Self::Purchase(id) => {
@@ -64,12 +69,13 @@ impl OrderTaskSource {
                             | ObjectKind::PurchaseReceipt
                             | ObjectKind::ElectronicDelivery
                             | ObjectKind::ServiceFulfillment
+                            | ObjectKind::PurchaseReturnOrder
                     )
             },
         }
     }
     /// 当对象注册类型必须提供订单来源时返回 `true`。
-    /// 销售、采购、其变更单，以及收货、发货、电子交付或服务履约返回 `true`，其余返回 `false`。
+    /// 销售、采购、其变更单、售后/采购退货单，以及收货、发货、电子交付或服务履约返回 `true`，其余返回 `false`。
     pub fn required_for(kind: ObjectKind) -> bool {
         matches!(
             kind,
@@ -77,6 +83,8 @@ impl OrderTaskSource {
                 | ObjectKind::PurchaseOrder
                 | ObjectKind::SalesChangeOrder
                 | ObjectKind::PurchaseChangeOrder
+                | ObjectKind::SalesReturnCase
+                | ObjectKind::PurchaseReturnOrder
                 | ObjectKind::PurchaseReceipt
                 | ObjectKind::Delivery
                 | ObjectKind::ElectronicDelivery

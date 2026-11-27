@@ -165,25 +165,24 @@ async fn post_with_store(
     session: &mut dyn Executor,
 ) -> Result<()> {
     let allocations = store.allocations(receipt, session).await?;
-    let (reverse_rows, chunks, preloaded_facts) = if let Some(target_account_id) =
-        refund.target_account_id.as_deref()
-    {
-        let entry_ids: Vec<ReceivableEntryId> =
-            allocations.iter().map(|line| line.receivable_entry_id.clone()).collect();
-        let facts = store.offset_facts(&entry_ids, session).await?;
-        let allowed_entries: HashSet<String> = facts
-            .entries
-            .values()
-            .filter(|entry| entry.receivable_account_id.as_ref() == target_account_id)
-            .map(|entry| entry.base.id.clone())
-            .collect();
-        let (rows, chunks) =
-            ReceiptAllocation::plan_reverse_scoped(&allocations, refund.amount, Some(&allowed_entries))?;
-        (rows, chunks, Some(facts))
-    } else {
-        let (rows, chunks) = ReceiptAllocation::plan_reverse(&allocations, refund.amount)?;
-        (rows, chunks, None)
-    };
+    let (reverse_rows, chunks, preloaded_facts) =
+        if let Some(target_account_id) = refund.target_account_id.as_deref() {
+            let entry_ids: Vec<ReceivableEntryId> =
+                allocations.iter().map(|line| line.receivable_entry_id.clone()).collect();
+            let facts = store.offset_facts(&entry_ids, session).await?;
+            let allowed_entries: HashSet<String> = facts
+                .entries
+                .values()
+                .filter(|entry| entry.receivable_account_id.as_ref() == target_account_id)
+                .map(|entry| entry.base.id.clone())
+                .collect();
+            let (rows, chunks) =
+                ReceiptAllocation::plan_reverse_scoped(&allocations, refund.amount, Some(&allowed_entries))?;
+            (rows, chunks, Some(facts))
+        } else {
+            let (rows, chunks) = ReceiptAllocation::plan_reverse(&allocations, refund.amount)?;
+            (rows, chunks, None)
+        };
     let seqs = ReceiptAllocation::next_allocation_seq_range(&allocations, reverse_rows.len())?;
 
     revert_settlements(store, receipt, actor_id, &chunks, preloaded_facts, session).await?;

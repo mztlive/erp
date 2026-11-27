@@ -7,13 +7,11 @@ use erp_audit::AuditActorLogs;
 use erp_audit::execution::persist_log;
 use erp_core::common::time::Instant;
 use erp_core::ids::{PurchaseReturnLineId, PurchaseReturnOrderId, SalesReturnCaseId, WorkItemId};
-use erp_core::money::{Quantity, Rate};
-use erp_finance::entity::cost::CostStage;
+use erp_core::money::Quantity;
 use erp_fulfillment::entity::fulfillment::{DeliveryType, FulfillmentFactType};
 use erp_fulfillment::repository::FulfillmentExt;
 use erp_identity::AccessTarget;
 use erp_permissions::internal;
-use erp_procure_to_pay::procure_to_pay::return_finance::sync_return_finance;
 use erp_procurement::entity::purchase_order::PurchaseOrder;
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_procurement::repository::prelude::*;
@@ -22,12 +20,12 @@ use erp_returns::dto::ConfirmSalesDirectReturnRequest;
 use erp_returns::entity::returns::{
     DirectReturnEvidence, DirectReturnLine, DirectReturnRequest, PurchaseReturnLine, PurchaseReturnLineData,
     PurchaseReturnOrder, PurchaseReturnOrderData, PurchaseReturnStatus, ResolutionMode, ReturnMode,
-    ReturnRoute, SalesReturnCase, SalesReturnCaseStatus, SalesReturnCaseUpdate, SalesReturnLine,
-    SalesReturnLineUpdate,
+    ReturnRoute, SalesReturnCase, SalesReturnCaseStatus, SalesReturnLine,
 };
 use erp_returns::repository::ReturnsExt;
 use erp_returns::repository::direct_return::{confirmed_direct_returns, direct_return_command};
 use erp_returns::repository::prelude::*;
+use erp_returns::service::approval::start_purchase_return_order_approval;
 use erp_sales::repository::SalesOrderExt;
 use erp_workflow::entity::work_item::{
     AssignmentSource, WorkItem, WorkItemCloseData, WorkItemData, WorkItemPriority, WorkItemStatus,
@@ -35,12 +33,16 @@ use erp_workflow::entity::work_item::{
 };
 use erp_workflow::repository::WorkItemExt;
 use erp_workflow::repository::prelude::*;
+use erp_workflow::service::approval::execution::idempotency::normalize_idempotency_key;
 use id_generator::next_id;
 use mongodb::Database;
 use persistence_core::{Executor, Transactional};
 
 use super::ReturnsProcess;
-use super::purchase_return::register_created_purchase_return_document;
+use super::purchase_return::{
+    apply_purchase_return_pricing, dispatch_purchase_return_order_start,
+    register_created_purchase_return_document,
+};
 use super::sales_return::parse_fact_type;
 use crate::{Error, Result, ReverseFlowPorts};
 
@@ -192,7 +194,16 @@ async fn confirm(
     if task.status != WorkItemStatus::Open || task.base.version.to_string() != input.expected_task_version {
         return Err(Error::ConflictError("直退任务已变更，请刷新后重试".into()));
     }
-    let mut case = db
+    let existing_orders = db.purchase_return_orders().find_by_sales_return_case(&case_id, executor).await?;
+    if existing_orders.iter().any(|order| {
+        order.purchase_order_id.as_ref() == purchase_id
+            && !matches!(order.stable.status(), PurchaseReturnStatus::Voided | PurchaseReturnStatus::Rejected)
+    }) {
+        return Err(Error::ConflictError(
+            "本采购已存在关联此售后处理单的退货单或审批流程，请从退货单继续办理".into(),
+        ));
+    }
+    let case = db
         .sales_return_cases()
         .find_by_id(case_id.as_ref(), executor)
         .await?
@@ -203,7 +214,7 @@ async fn confirm(
                 && case.base.version.to_string() == task.subject_version
         })
         .ok_or_else(|| Error::ConflictError("原售后处理单已变更，请刷新后核对".into()))?;
-    let mut lines = db.sales_return_lines().find_lines_by_cases(std::slice::from_ref(&case_id), executor).await?;
+    let lines = db.sales_return_lines().find_lines_by_cases(std::slice::from_ref(&case_id), executor).await?;
     if source_purchase_id(db, &case, &lines, executor).await? != purchase_id {
         return Err(Error::ConflictError("售后处理单与原采购单不匹配".into()));
     }
@@ -249,82 +260,78 @@ async fn confirm(
         },
         actor.id(),
     )?;
-    order.stable.status = PurchaseReturnStatus::Returned;
+    if input.debit_amount.is_some() || input.amount_adjustment_reason.is_some() {
+        order.set_debit_plan(
+            input.debit_amount,
+            input.amount_adjustment_reason.clone(),
+            Some(input.receipt_reference.trim().to_owned()),
+        )?;
+    } else {
+        order.set_debit_plan(None, None, Some(input.receipt_reference.trim().to_owned()))?;
+    }
     let now = Instant::now();
+    let mut created_lines = Vec::with_capacity(request.lines.len());
     for line in &request.lines {
         let po_line_id = line.purchase_line_id.clone();
         let return_line = PurchaseReturnLine::new(
             PurchaseReturnLineId::new(next_id()),
             PurchaseReturnLineData {
                 purchase_return_order_id: order.base.id.clone().into(),
-                purchase_order_revision_line_id: po_line_id.clone().into(),
+                purchase_order_revision_line_id: po_line_id.into(),
                 return_quantity: line.quantity,
                 warehouse_id: None,
             },
         )?;
-        db.purchase_return_lines().create(&return_line, executor).await?;
-        if let Some(po_rev_line) = db.purchase_order_revision_lines().find_by_id(&po_line_id, executor).await?
-            && let Some(unit_cost) = po_rev_line.unit_cost_gross
-        {
-            let rate = po_rev_line
-                .input_tax_rate
-                .unwrap_or_else(|| Rate::from_str("0").expect("零税率合法"));
-            super::return_cost::record_return_or_reship_cost(
-                db,
-                CostStage::Reduction,
-                Some(purchase.supplier_id.clone()),
-                &case.sales_order_id,
-                po_rev_line.sales_order_line_id.as_ref(),
-                unit_cost,
-                line.quantity,
-                rate,
-                now,
-                "sales_return_direct",
-                &order.base.id,
-                &return_line.base.id,
-                Some(format!("客户直退供应商成本冲减（{}）", case.return_no)),
-                executor,
-            )
-            .await?;
-        }
+        created_lines.push(return_line);
     }
     order.direct_return = Some(DirectReturnEvidence {
         request,
         sales_revision_id: sales_revision_id.to_string(),
         returned_lines,
     });
-    register_created_purchase_return_document(db, rbac, &order, actor, executor).await?;
+    apply_purchase_return_pricing(db, &purchase, &mut order, &mut created_lines, executor).await?;
+    for return_line in &created_lines {
+        db.purchase_return_lines().create(return_line, executor).await?;
+    }
+    register_created_purchase_return_document(
+        db,
+        rbac,
+        &order,
+        actor,
+        sales.settlement_party_id.as_ref(),
+        executor,
+    )
+    .await?;
     db.purchase_return_orders().create(&order, executor).await?;
 
-    // 同步在销售退货明细回写供应商实收数量，保持明细数量视图一致。
-    for sline in &mut lines {
-        if sline.received_quantity.is_none() {
-            sline.update(SalesReturnLineUpdate {
-                received_quantity: Some(sline.requested_quantity),
-                ..Default::default()
-            })?;
-            db.sales_return_lines().update(sline, executor).await?;
-        }
-    }
+    let submit_key = normalize_idempotency_key(&input.idempotency_key)?.as_str().to_string();
+    start_purchase_return_order_approval(&mut order)?;
+    let order_id = order.base.id.clone();
+    dispatch_purchase_return_order_start(
+        db,
+        rbac,
+        order,
+        &created_lines,
+        &purchase,
+        &sales,
+        actor,
+        None,
+        &submit_key,
+        None,
+        executor,
+    )
+    .await?;
 
-    case.update(
-        SalesReturnCaseUpdate { status: Some(SalesReturnCaseStatus::PendingFinance), ..Default::default() },
-        actor.id(),
-    )?;
-    db.sales_return_cases().update(&mut case, executor).await?;
     task.complete_by_domain_command(actor.id(), now)?;
     db.work_items().update(&mut task, executor).await?;
 
-    super::return_tasks::assign_sales_return_finance_tasks(db, rbac, &sales, &case, &lines, executor)
-        .await?;
-    sync_return_finance(db, rbac.finance_responsibility.as_ref(), &purchase_id, executor).await?;
     let audit = actor.clone().resource_log(
         "purchase_return_order.confirm_direct",
         "purchase_return_order",
-        order.base.id.clone(),
+        order_id.clone(),
     )?;
     persist_log(db, &audit, executor).await?;
-    Ok(order.base.id)
+    Ok(order_id)
 }
 
 async fn source_purchase_id(

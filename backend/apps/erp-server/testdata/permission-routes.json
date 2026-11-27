@@ -6338,6 +6338,30 @@
   },
   {
     "method": "POST",
+    "path": "/sales-return-cases/{id}/submit",
+    "handler": "returns::sales_return::sales_return_case_submit",
+    "code": "sales_return_case:submit",
+    "group": "退货退款",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "description": "提交销售退货处理单审批",
+    "guards": [
+      "sales_return_case:submit"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/sales-return-cases/{id}/cancel-approval",
+    "handler": "returns::sales_return::sales_return_case_cancel_approval",
+    "code": "sales_return_case:cancel_approval",
+    "group": "退货退款",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "description": "撤回销售退货处理单审批",
+    "guards": [
+      "sales_return_case:cancel_approval"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/sales-return-cases/{id}/reship",
     "handler": "returns::sales_return::sales_return_case_reship",
     "code": "sales_return_case:reship",
@@ -6454,6 +6478,30 @@
     "description": "查询采购退货单详情",
     "guards": [
       "purchase_return_order:detail"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/purchase-return-orders/{id}/submit",
+    "handler": "returns::purchase_return::purchase_return_order_submit",
+    "code": "purchase_return_order:submit",
+    "group": "退货退款",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "description": "提交采购退货单审批",
+    "guards": [
+      "purchase_return_order:submit"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/purchase-return-orders/{id}/cancel-approval",
+    "handler": "returns::purchase_return::purchase_return_order_cancel_approval",
+    "code": "purchase_return_order:cancel_approval",
+    "group": "退货退款",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "description": "撤回采购退货单审批",
+    "guards": [
+      "purchase_return_order:cancel_approval"
     ]
   },
   {
@@ -6838,6 +6886,30 @@
     "description": "修改原财务单据草稿",
     "guards": [
       "payment_reversal:submit"
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/sales-return-cases/{id}",
+    "handler": "returns::draft_update::sales_return_case_update",
+    "code": "sales_return_case:submit",
+    "group": "退货退款",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "description": "提交销售退货处理单审批",
+    "guards": [
+      "sales_return_case:submit"
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/purchase-return-orders/{id}",
+    "handler": "returns::draft_update::purchase_return_order_update",
+    "code": "purchase_return_order:submit",
+    "group": "退货退款",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "description": "提交采购退货单审批",
+    "guards": [
+      "purchase_return_order:submit"
     ]
   },
   {

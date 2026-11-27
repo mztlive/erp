@@ -87,7 +87,8 @@ pub(super) async fn complete_settled_returns(
     let mut covered = HashMap::<(String, String), Decimal>::new();
     for order in &orders {
         if order.stable.status() == PurchaseReturnStatus::Completed {
-            for ((rev_id, so_line), qty) in order_returned_by_rev_sales_line(order, &lines_by_order, &bases)? {
+            for ((rev_id, so_line), qty) in order_returned_by_rev_sales_line(order, &lines_by_order, &bases)?
+            {
                 *covered.entry((rev_id, so_line)).or_default() += qty;
             }
         }

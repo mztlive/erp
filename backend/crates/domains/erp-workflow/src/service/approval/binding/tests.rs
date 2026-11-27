@@ -190,6 +190,8 @@ fn published_graph_revalidation_uses_bpm_and_maps_configuration_errors() {
 fn process_required_types_are_cut_over() {
     assert!(ensure_runtime_cut_over(DocumentType::StockAdjustment).is_ok());
     assert!(ensure_runtime_cut_over(DocumentType::PurchaseOrder).is_ok());
+    assert!(ensure_runtime_cut_over(DocumentType::SalesReturnCase).is_ok());
+    assert!(ensure_runtime_cut_over(DocumentType::PurchaseReturnOrder).is_ok());
 }
 
 // 验证：20 个 DocumentType 的 BusinessDocument 注册清点。

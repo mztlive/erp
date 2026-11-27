@@ -181,8 +181,9 @@ impl ReturnsService {
                 Amount::try_from(acc.to_decimal() + rev.amount.to_decimal())
                     .map_err(|_| Error::BusinessLogicError("累计冲正金额超出精度".to_string()))
             })?;
-        let consumed_before = Amount::try_from(refunded_before.to_decimal() + reversed_before.to_decimal())
-            .map_err(|_| Error::BusinessLogicError("累计退款与冲正金额超出精度".to_string()))?;
+        let consumed_before =
+            Amount::try_from(refunded_before.to_decimal() + reversed_before.to_decimal())
+                .map_err(|_| Error::BusinessLogicError("累计退款与冲正金额超出精度".to_string()))?;
         ensure_cumulative_within(
             receipt_amount,
             consumed_before,

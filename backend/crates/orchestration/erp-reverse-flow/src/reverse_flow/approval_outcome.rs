@@ -46,6 +46,12 @@ pub(super) async fn persist_approval_outcome(
         DocumentType::PaymentReversal => {
             persist_payment_reversal(db, id, action, expected_subject_version, executor).await?;
         },
+        DocumentType::SalesReturnCase => {
+            persist_sales_return_case(db, id, action, expected_subject_version, executor).await?;
+        },
+        DocumentType::PurchaseReturnOrder => {
+            persist_purchase_return_order(db, id, action, expected_subject_version, executor).await?;
+        },
         other => {
             return Err(Error::ValidationError(format!(
                 "{}不适用此退货或退款审批操作，请从对应审批待办办理",
@@ -144,5 +150,47 @@ async fn persist_payment_reversal(
         adapter::execute_payment_reversal_domain_action(&mut reversal, action)?;
     }
     ReturnsService::persist_payment_reversal(db, &mut reversal, executor).await?;
+    Ok(())
+}
+
+async fn persist_sales_return_case(
+    db: &Database,
+    id: &str,
+    action: ApprovalDomainAction,
+    expected_subject_version: Option<u32>,
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    let mut case = db
+        .sales_return_cases()
+        .find_by_id(id, executor)
+        .await?
+        .ok_or_else(|| Error::NotFound("销售退货处理单不存在".to_string()))?;
+    if let Some(version) = expected_subject_version {
+        case.reject_approval(version)?;
+    } else {
+        adapter::execute_sales_return_domain_action(&mut case, action)?;
+    }
+    db.sales_return_cases().update(&mut case, executor).await?;
+    Ok(())
+}
+
+async fn persist_purchase_return_order(
+    db: &Database,
+    id: &str,
+    action: ApprovalDomainAction,
+    expected_subject_version: Option<u32>,
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    let mut order = db
+        .purchase_return_orders()
+        .find_by_id(id, executor)
+        .await?
+        .ok_or_else(|| Error::NotFound("采购退货单不存在".to_string()))?;
+    if let Some(version) = expected_subject_version {
+        order.reject_approval(version)?;
+    } else {
+        adapter::execute_purchase_return_domain_action(&mut order, action)?;
+    }
+    db.purchase_return_orders().update(&mut order, executor).await?;
     Ok(())
 }

@@ -63,6 +63,12 @@ pub struct SalesReturnLineView {
     /// 本行退货对应含税金额（详情视图补齐，可选）。
     #[serde(default)]
     pub return_gross_amount: Option<Amount>,
+    /// 提交冻结的参考含税单价（可选）。
+    #[serde(default)]
+    pub reference_unit_price_gross: Option<UnitPrice>,
+    /// 本行拟红字冲减/退款含税金额（可选）。
+    #[serde(default)]
+    pub line_credit_amount: Option<Amount>,
 }
 
 /// 销售退货/履约异常处理单响应视图。
@@ -113,6 +119,15 @@ pub struct SalesReturnCaseView {
     pub status: SalesReturnCaseStatus,
     /// 乐观锁版本。
     pub version: u64,
+    /// 审批提交版本（初值 0）。
+    #[serde(default)]
+    pub approval_subject_version: u32,
+    /// 拟红字冲减/退款含税总额（可选）。
+    #[serde(default)]
+    pub credit_amount: Option<Amount>,
+    /// 金额调整说明（可选）。
+    #[serde(default)]
+    pub amount_adjustment_reason: Option<String>,
     /// 创建时间（秒级时间戳）。
     pub created_at: u64,
     /// 本处理单预计退货含税总额（详情视图补齐，可选）。

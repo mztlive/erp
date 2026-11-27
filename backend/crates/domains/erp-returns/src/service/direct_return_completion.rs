@@ -193,8 +193,10 @@ fn compute_case_gross_valuation(
                     None => snap.gross_amount,
                 };
                 let unit_price = unit_gross_dec.and_then(|price| {
-                    UnitPrice::try_from(price.round_dp_with_strategy(4, RoundingStrategy::MidpointAwayFromZero))
-                        .ok()
+                    UnitPrice::try_from(
+                        price.round_dp_with_strategy(4, RoundingStrategy::MidpointAwayFromZero),
+                    )
+                    .ok()
                 });
                 let line_gross = decimal_to_amount_clamped(line_gross_dec);
                 expected_return_gross += line_gross_dec;
@@ -234,7 +236,8 @@ pub async fn evaluate_customer_settlement_coverage(
     }
 
     let snapshots = load_revision_line_snapshots(db, &revision_ids, executor).await?;
-    let valuation = compute_case_gross_valuation(case, case_lines, reference_revision_id.as_deref(), &snapshots);
+    let valuation =
+        compute_case_gross_valuation(case, case_lines, reference_revision_id.as_deref(), &snapshots);
 
     let mut reduced_qty_by_line: HashMap<String, Decimal> = HashMap::new();
     let mut reduced_gross = Decimal::ZERO;
@@ -247,10 +250,7 @@ pub async fn evaluate_customer_settlement_coverage(
                 .get(&(change.base_revision_id.clone(), so_line_id.clone()))
                 .copied()
                 .unwrap_or_default();
-            let eff = snapshots
-                .get(&(eff_rev.to_string(), so_line_id.clone()))
-                .copied()
-                .unwrap_or_default();
+            let eff = snapshots.get(&(eff_rev.to_string(), so_line_id.clone())).copied().unwrap_or_default();
             let dq = (base.quantity - eff.quantity).max(Decimal::ZERO);
             let dg = (base.gross_amount - eff.gross_amount).max(Decimal::ZERO);
             if dq > Decimal::ZERO {
@@ -329,11 +329,7 @@ async fn load_revision_line_snapshots(
         };
         map.insert(
             (line.sales_order_revision_id, line.sales_order_line_id),
-            LineRevisionAmounts {
-                quantity,
-                gross_amount: line.gross_amount.to_decimal(),
-                unit_price_gross,
-            },
+            LineRevisionAmounts { quantity, gross_amount: line.gross_amount.to_decimal(), unit_price_gross },
         );
     }
     Ok(map)
@@ -415,15 +411,14 @@ pub async fn complete_direct_returns(
             if &case.sales_order_id != sales_order_id {
                 return Err(Error::ConflictError("退货关联的销售单不一致，请核对销售退货记录".into()));
             }
-            let case_lines = db
-                .sales_return_lines()
-                .find_lines_by_cases(std::slice::from_ref(case_id), executor)
-                .await?;
+            let case_lines =
+                db.sales_return_lines().find_lines_by_cases(std::slice::from_ref(case_id), executor).await?;
             if returned.return_mode == ReturnMode::DirectToSupplier {
                 if case.stable.status != SalesReturnCaseStatus::PendingFinance {
                     return Err(Error::ConflictError("直退处理状态发生变化，请核对销售退货记录".into()));
                 }
-                let coverage = evaluate_customer_settlement_coverage(db, &case, &case_lines, executor).await?;
+                let coverage =
+                    evaluate_customer_settlement_coverage(db, &case, &case_lines, executor).await?;
                 if coverage.is_covered() {
                     case.update(
                         SalesReturnCaseUpdate {
@@ -617,12 +612,7 @@ mod tests {
             &batch,
         ));
         let both = HashSet::from(["pro-1".to_string(), "pro-2".to_string()]);
-        assert!(can_auto_complete_warehouse_return_case(
-            &case,
-            &[full_line],
-            &[pr1, pr2_returned],
-            &both,
-        ));
+        assert!(can_auto_complete_warehouse_return_case(&case, &[full_line], &[pr1, pr2_returned], &both,));
     }
 
     #[test]

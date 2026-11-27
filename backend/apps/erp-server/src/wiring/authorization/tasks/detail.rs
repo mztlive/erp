@@ -9,6 +9,7 @@ use erp_identity::ports::{QueryFragment, RelationMapping};
 use erp_identity::{AccessMapping, Error, Result};
 use erp_permissions::{internal, purchase_order, sales_order, supplier, supplier_offering};
 use erp_procurement::repository::PurchaseOrderExt;
+use erp_returns::repository::ReturnsExt;
 use erp_sales::repository::SalesReviewExt;
 use erp_supplier::portal::COOPERATION_APPLICATIONS;
 use erp_supplier_catalog::supplier_portal::authorization::material_mappings;
@@ -108,6 +109,18 @@ fn source_stages() -> Vec<Document> {
             "service",
             "purchase_order_id",
         ),
+        (
+            "sales_return_case",
+            <Database as ReturnsExt>::SALES_RETURN_CASES,
+            "sales_return_case",
+            "sales_order_id",
+        ),
+        (
+            "purchase_return_order",
+            <Database as ReturnsExt>::PURCHASE_RETURN_ORDERS,
+            "purchase_return_order",
+            "purchase_order_id",
+        ),
     ] {
         stages.push(lookup(collection, alias, "$business_object_id", kind, field));
     }
@@ -169,7 +182,7 @@ fn reference(key: &str) -> Result<Bson> {
             doc! { "$and": [not_approval, { "$or": [
                 return_execution_task,
                 { "$not": [{ "$in": ["$business_object_type", [
-                    "sales_order", "voucher_sales_order", "sales_change_order", "delivery", "purchase_order", "purchase_change_order", "purchase_receipt", "electronic_delivery", "service_fulfillment", "supplier_portal_request"
+                    "sales_order", "voucher_sales_order", "sales_change_order", "sales_return_case", "delivery", "purchase_order", "purchase_change_order", "purchase_return_order", "purchase_receipt", "electronic_delivery", "service_fulfillment", "supplier_portal_request"
                 ]] }] }
             ] }] },
             singleton("$id"),
@@ -194,12 +207,14 @@ fn order_reference(sales: bool) -> Bson {
         vec![
             (vec!["sales_order", "voucher_sales_order"], singleton("$business_object_id")),
             (vec!["sales_change_order"], unique("sales_change", "sales_order_id")),
+            (vec!["sales_return_case"], unique("sales_return_case", "sales_order_id")),
             (vec!["delivery"], unique("delivery", "sales_order_id")),
         ]
     } else {
         vec![
             (vec!["purchase_order"], singleton("$business_object_id")),
             (vec!["purchase_change_order"], unique("purchase_change", "purchase_order_id")),
+            (vec!["purchase_return_order"], unique("purchase_return_order", "purchase_order_id")),
             (vec!["purchase_receipt"], unique("receipt", "purchase_order_id")),
             (vec!["electronic_delivery"], unique("electronic", "purchase_order_id")),
             (vec!["service_fulfillment"], unique("service", "purchase_order_id")),
@@ -295,6 +310,7 @@ mod tests {
                 let values = arguments.as_array();
                 match operator.as_str() {
                     "$and" => values.unwrap().iter().all(|value| value.as_bool().unwrap()).into(),
+                    "$or" => values.unwrap().iter().any(|value| value.as_bool().unwrap()).into(),
                     "$not" => (!values.unwrap()[0].as_bool().unwrap()).into(),
                     "$eq" => (values.unwrap()[0] == values.unwrap()[1]).into(),
                     "$ne" => (values.unwrap()[0] != values.unwrap()[1]).into(),
@@ -362,5 +378,26 @@ mod tests {
         assert_eq!(ids("detail_approval_management", &row), Bson::Array(vec!["instance".into()]));
         assert_eq!(ids("detail_sales", &row), Bson::Array(vec![]));
         assert_eq!(ids("detail_other", &row), Bson::Array(vec![]));
+    }
+
+    #[test]
+    fn return_approval_rework_resolves_sales_and_purchase_orders() {
+        let sales_rework = doc! {
+            "work_item_type": "APPROVAL_REWORK",
+            "business_object_type": "sales_return_case",
+            "business_object_id": "src-1",
+            "_task_detail_sales_return_case": [{"id": "src-1", "sales_order_id": "so-1"}]
+        };
+        assert_eq!(ids("detail_sales", &sales_rework), Bson::Array(vec!["so-1".into()]));
+        assert_eq!(ids("detail_purchase", &sales_rework), Bson::Array(vec![]));
+
+        let purchase_rework = doc! {
+            "work_item_type": "APPROVAL_REWORK",
+            "business_object_type": "purchase_return_order",
+            "business_object_id": "pro-1",
+            "_task_detail_purchase_return_order": [{"id": "pro-1", "purchase_order_id": "po-1"}]
+        };
+        assert_eq!(ids("detail_purchase", &purchase_rework), Bson::Array(vec!["po-1".into()]));
+        assert_eq!(ids("detail_sales", &purchase_rework), Bson::Array(vec![]));
     }
 }

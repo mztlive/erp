@@ -29,6 +29,7 @@ pub(crate) use invoice_review::materials::{InvoiceSalesBasis, optional_sales_bas
 pub use invoice_review::{InvoiceApprovalReview, invoice_approval_review};
 mod purchase_review_brief;
 mod query;
+mod return_brief;
 mod sales_order_brief;
 mod search;
 pub use search::{SearchOption, SearchOptions, WorkspaceFilters};

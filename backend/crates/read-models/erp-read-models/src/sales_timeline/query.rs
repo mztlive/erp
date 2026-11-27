@@ -89,14 +89,12 @@ pub(super) fn href(document: &super::TimelineDocument) -> Option<String> {
             "/procurement/orders/{}?section=changes&changeOrderId={id}",
             document.purchase_order_id.as_deref()?
         ),
-        PurchaseReturnOrder => format!(
-            "/procurement/orders/{}?section=returns",
-            document.purchase_order_id.as_deref()?
-        ),
-        PurchaseReceipt => format!(
-            "/procurement/orders/{}?section=fulfillment",
-            document.purchase_order_id.as_deref()?
-        ),
+        PurchaseReturnOrder => {
+            format!("/procurement/orders/{}?section=returns", document.purchase_order_id.as_deref()?)
+        },
+        PurchaseReceipt => {
+            format!("/procurement/orders/{}?section=fulfillment", document.purchase_order_id.as_deref()?)
+        },
         Delivery | ElectronicDelivery | ServiceFulfillment | CustomerAcceptance => {
             format!("/sales/orders/{}?section=fulfillment", document.sales_order_id.as_deref()?)
         },

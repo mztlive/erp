@@ -117,6 +117,10 @@ pub enum WorkItemBriefObjectKind {
     SupplierRefund,
     /// 付款冲正。
     PaymentReversal,
+    /// 销售售后处理单。
+    SalesReturnCase,
+    /// 采购退货单。
+    PurchaseReturnOrder,
     /// 库存调整。
     StockAdjustment,
     /// 供应商结算。
@@ -376,6 +380,16 @@ const WORK_ITEM_BRIEF_RELATIONS: &[WorkItemBriefRelation] = &[
         business_object_type: "payment_reversal",
     },
     WorkItemBriefRelation {
+        work_item_type: WorkItemType::DocumentApproval,
+        object_kind: WorkItemBriefObjectKind::SalesReturnCase,
+        business_object_type: "sales_return_case",
+    },
+    WorkItemBriefRelation {
+        work_item_type: WorkItemType::DocumentApproval,
+        object_kind: WorkItemBriefObjectKind::PurchaseReturnOrder,
+        business_object_type: "purchase_return_order",
+    },
+    WorkItemBriefRelation {
         work_item_type: WorkItemType::ApprovalRework,
         object_kind: WorkItemBriefObjectKind::SalesOrder,
         business_object_type: "sales_order",
@@ -439,6 +453,16 @@ const WORK_ITEM_BRIEF_RELATIONS: &[WorkItemBriefRelation] = &[
         work_item_type: WorkItemType::ApprovalRework,
         object_kind: WorkItemBriefObjectKind::PaymentReversal,
         business_object_type: "payment_reversal",
+    },
+    WorkItemBriefRelation {
+        work_item_type: WorkItemType::ApprovalRework,
+        object_kind: WorkItemBriefObjectKind::SalesReturnCase,
+        business_object_type: "sales_return_case",
+    },
+    WorkItemBriefRelation {
+        work_item_type: WorkItemType::ApprovalRework,
+        object_kind: WorkItemBriefObjectKind::PurchaseReturnOrder,
+        business_object_type: "purchase_return_order",
     },
 ];
 
@@ -555,9 +579,7 @@ impl WorkItemType {
             | Self::CustomerAcceptanceRegistration
             | Self::SalesReturnWarehouseInspection
             | Self::SalesReturnReshipExecution
-            | Self::PurchaseReturnOutbound => {
-                WorkItemAssignmentSeparationPolicy::RoleAndParticipation
-            },
+            | Self::PurchaseReturnOutbound => WorkItemAssignmentSeparationPolicy::RoleAndParticipation,
             Self::SupplierPaymentExecution
             | Self::SalesInvoiceExecution
             | Self::PurchaseReturnRefund

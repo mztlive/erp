@@ -40,6 +40,12 @@ pub const DRAFT_UPDATE_RECEIPT_REVERSAL_UPDATE: Permission = RECEIPT_REVERSAL_RE
 /// 修改原财务单据草稿。
 pub const DRAFT_UPDATE_PAYMENT_REVERSAL_UPDATE: Permission = PAYMENT_REVERSAL_PAYMENT_REVERSAL_SUBMIT;
 
+/// 修改销售退货处理单草稿。
+pub const DRAFT_UPDATE_SALES_RETURN_CASE_UPDATE: Permission = SALES_RETURN_SALES_RETURN_CASE_SUBMIT;
+
+/// 修改采购退货单草稿。
+pub const DRAFT_UPDATE_PURCHASE_RETURN_ORDER_UPDATE: Permission = PURCHASE_RETURN_PURCHASE_RETURN_ORDER_SUBMIT;
+
 /// 查询付款冲正详情。
 pub const PAYMENT_REVERSAL_PAYMENT_REVERSAL_DETAIL: Permission =
     Permission::new(resources::PAYMENT_REVERSAL, "detail");
@@ -74,6 +80,14 @@ pub const PURCHASE_RETURN_PURCHASE_RETURN_ORDER_DETAIL: Permission =
 /// 建立采购退货单。
 pub const PURCHASE_RETURN_PURCHASE_RETURN_ORDER_CREATE: Permission =
     Permission::new(resources::PURCHASE_RETURN_ORDER, "create");
+
+/// 提交采购退货单审批。
+pub const PURCHASE_RETURN_PURCHASE_RETURN_ORDER_SUBMIT: Permission =
+    Permission::new(resources::PURCHASE_RETURN_ORDER, "submit");
+
+/// 撤回采购退货单审批。
+pub const PURCHASE_RETURN_PURCHASE_RETURN_ORDER_CANCEL_APPROVAL: Permission =
+    Permission::new(resources::PURCHASE_RETURN_ORDER, "cancel_approval");
 
 /// 执行采购退货出库。
 pub const PURCHASE_RETURN_PURCHASE_RETURN_ORDER_OUTBOUND: Permission =
@@ -129,6 +143,14 @@ pub const SALES_RETURN_SALES_RETURN_CASE_DETAIL: Permission =
 /// 建立销售退货处理单。
 pub const SALES_RETURN_SALES_RETURN_CASE_CREATE: Permission =
     Permission::new(resources::SALES_RETURN_CASE, "create");
+
+/// 提交销售退货处理单审批。
+pub const SALES_RETURN_SALES_RETURN_CASE_SUBMIT: Permission =
+    Permission::new(resources::SALES_RETURN_CASE, "submit");
+
+/// 撤回销售退货处理单审批。
+pub const SALES_RETURN_SALES_RETURN_CASE_CANCEL_APPROVAL: Permission =
+    Permission::new(resources::SALES_RETURN_CASE, "cancel_approval");
 
 /// 执行履约异常补发或重做。
 pub const SALES_RETURN_SALES_RETURN_CASE_RESHIP: Permission =
@@ -284,6 +306,22 @@ pub const ENTRIES: &[(&str, PermissionDef)] = &[
         },
     ),
     (
+        "PURCHASE_RETURN_PURCHASE_RETURN_ORDER_SUBMIT",
+        PermissionDef {
+            permission: &PURCHASE_RETURN_PURCHASE_RETURN_ORDER_SUBMIT,
+            group: groups::RETURNS,
+            description: "提交采购退货单审批",
+        },
+    ),
+    (
+        "PURCHASE_RETURN_PURCHASE_RETURN_ORDER_CANCEL_APPROVAL",
+        PermissionDef {
+            permission: &PURCHASE_RETURN_PURCHASE_RETURN_ORDER_CANCEL_APPROVAL,
+            group: groups::RETURNS,
+            description: "撤回采购退货单审批",
+        },
+    ),
+    (
         "PURCHASE_RETURN_PURCHASE_RETURN_ORDER_OUTBOUND",
         PermissionDef {
             permission: &PURCHASE_RETURN_PURCHASE_RETURN_ORDER_OUTBOUND,
@@ -369,6 +407,22 @@ pub const ENTRIES: &[(&str, PermissionDef)] = &[
             permission: &SALES_RETURN_SALES_RETURN_CASE_CREATE,
             group: groups::RETURNS,
             description: "建立销售退货处理单",
+        },
+    ),
+    (
+        "SALES_RETURN_SALES_RETURN_CASE_SUBMIT",
+        PermissionDef {
+            permission: &SALES_RETURN_SALES_RETURN_CASE_SUBMIT,
+            group: groups::RETURNS,
+            description: "提交销售退货处理单审批",
+        },
+    ),
+    (
+        "SALES_RETURN_SALES_RETURN_CASE_CANCEL_APPROVAL",
+        PermissionDef {
+            permission: &SALES_RETURN_SALES_RETURN_CASE_CANCEL_APPROVAL,
+            group: groups::RETURNS,
+            description: "撤回销售退货处理单审批",
         },
     ),
     (

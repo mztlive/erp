@@ -21,6 +21,10 @@ import { useAccountProfileQuery } from "@/features/auth/queries"
 import {
     CompletePurchaseReturnOrderDialog,
     OutboundPurchaseReturnOrderDialog,
+    PurchaseReturnCancelApprovalDialog,
+    PurchaseReturnDraftEditDialog,
+    PurchaseReturnOrderPreviewSheet,
+    PurchaseReturnSubmitDialog,
     VoidPurchaseReturnOrderDialog,
 } from "@/features/purchase-orders/components/purchase-return-order-section"
 import { usePurchaseReturnOrdersQueueQuery } from "@/features/purchase-orders/hooks/use-purchase-return-orders-query"
@@ -37,8 +41,11 @@ import {
     type SalesReturnRoute,
 } from "@/features/sales-orders/api/sales-return-cases"
 import {
+    SalesReturnCancelApprovalDialog,
     SalesReturnCompleteDialog,
+    SalesReturnDraftEditDialog,
     SalesReturnReshipDialog,
+    SalesReturnSubmitDialog,
     SalesReturnVoidDialog,
     SalesReturnWarehouseInspectDialog,
 } from "@/features/sales-orders/components/sales-return-case-action-dialogs"
@@ -66,6 +73,9 @@ const SALES_MORE_CHIP_KEYS = [
 ] as const
 
 const SALES_STATUS_ORDER: readonly SalesReturnCaseStatus[] = [
+    "draft",
+    "in_approval",
+    "rejected",
     "pending_warehouse_acceptance",
     "processing",
     "pending_procurement",
@@ -111,6 +121,9 @@ const PURCHASE_STATUS_OPTIONS: ReadonlyArray<{
     value: string
     label: string
 }> = [
+    { value: "draft", label: "草稿" },
+    { value: "in_approval", label: "审批中" },
+    { value: "rejected", label: "已驳回" },
     { value: "pending_execution", label: "待执行出库" },
     { value: "returned", label: "已退货" },
     { value: "completed", label: "已完成" },
@@ -189,6 +202,14 @@ export function ReturnsWorkbenchPage({
         "sales_return_case:complete",
     )
     const canSalesVoid = hasPermission(permissions, "sales_return_case:void")
+    const canSalesSubmit = hasPermission(
+        permissions,
+        "sales_return_case:submit",
+    )
+    const canSalesCancelApproval = hasPermission(
+        permissions,
+        "sales_return_case:cancel_approval",
+    )
     const canPurchaseReturns = hasPermission(
         permissions,
         "purchase_return_order:list",
@@ -196,6 +217,14 @@ export function ReturnsWorkbenchPage({
     const canPurchaseDetail = hasPermission(
         permissions,
         "purchase_order:detail",
+    )
+    const canPurchaseSubmit = hasPermission(
+        permissions,
+        "purchase_return_order:submit",
+    )
+    const canPurchaseCancelApproval = hasPermission(
+        permissions,
+        "purchase_return_order:cancel_approval",
     )
     const canPurchaseOutbound = hasPermission(
         permissions,
@@ -421,6 +450,12 @@ export function ReturnsWorkbenchPage({
     )
 
     const [previewRowId, setPreviewRowId] = useState<string | null>(null)
+    const [editSalesTarget, setEditSalesTarget] =
+        useState<SalesReturnCaseRow | null>(null)
+    const [submitSalesTarget, setSubmitSalesTarget] =
+        useState<SalesReturnCaseRow | null>(null)
+    const [cancelSalesTarget, setCancelSalesTarget] =
+        useState<SalesReturnCaseRow | null>(null)
     const [inspectTarget, setInspectTarget] =
         useState<SalesReturnCaseRow | null>(null)
     const [reshipTarget, setReshipTarget] = useState<SalesReturnCaseRow | null>(
@@ -431,6 +466,14 @@ export function ReturnsWorkbenchPage({
     const [voidSalesTarget, setVoidSalesTarget] =
         useState<SalesReturnCaseRow | null>(null)
 
+    const [previewPurchaseTarget, setPreviewPurchaseTarget] =
+        useState<PurchaseReturnOrderRow | null>(null)
+    const [editPurchaseTarget, setEditPurchaseTarget] =
+        useState<PurchaseReturnOrderRow | null>(null)
+    const [submitPurchaseTarget, setSubmitPurchaseTarget] =
+        useState<PurchaseReturnOrderRow | null>(null)
+    const [cancelPurchaseTarget, setCancelPurchaseTarget] =
+        useState<PurchaseReturnOrderRow | null>(null)
     const [outboundTarget, setOutboundTarget] =
         useState<PurchaseReturnOrderRow | null>(null)
     const [completePurchaseTarget, setCompletePurchaseTarget] =
@@ -518,13 +561,25 @@ export function ReturnsWorkbenchPage({
                 canReship: canSalesReship,
                 canComplete: canSalesComplete,
                 canVoid: canSalesVoid,
+                canSubmit: canSalesSubmit,
+                canCancelApproval: canSalesCancelApproval,
                 onPreview: (row) => setPreviewRowId(row.id),
+                onEditDraft: setEditSalesTarget,
+                onSubmitApproval: setSubmitSalesTarget,
+                onCancelApproval: setCancelSalesTarget,
                 onInspect: setInspectTarget,
                 onReship: setReshipTarget,
                 onComplete: setCompleteSalesTarget,
                 onVoid: setVoidSalesTarget,
             }),
-        [canSalesComplete, canSalesInspect, canSalesReship, canSalesVoid],
+        [
+            canSalesCancelApproval,
+            canSalesComplete,
+            canSalesInspect,
+            canSalesReship,
+            canSalesSubmit,
+            canSalesVoid,
+        ],
     )
 
     const purchaseColumns = useMemo(
@@ -535,14 +590,22 @@ export function ReturnsWorkbenchPage({
                 canOutbound: canPurchaseOutbound,
                 canComplete: canPurchaseComplete,
                 canVoid: canPurchaseVoid,
+                canSubmit: canPurchaseSubmit,
+                canCancelApproval: canPurchaseCancelApproval,
+                onPreview: setPreviewPurchaseTarget,
+                onEditDraft: setEditPurchaseTarget,
+                onSubmitApproval: setSubmitPurchaseTarget,
+                onCancelApproval: setCancelPurchaseTarget,
                 onOutbound: setOutboundTarget,
                 onComplete: setCompletePurchaseTarget,
                 onVoid: setVoidPurchaseTarget,
             }),
         [
+            canPurchaseCancelApproval,
             canPurchaseComplete,
             canPurchaseDetail,
             canPurchaseOutbound,
+            canPurchaseSubmit,
             canPurchaseVoid,
             canSalesReturns,
         ],
@@ -962,6 +1025,20 @@ export function ReturnsWorkbenchPage({
                 canReship={canSalesReship}
                 canComplete={canSalesComplete}
                 canVoid={canSalesVoid}
+                canSubmit={canSalesSubmit}
+                canCancelApproval={canSalesCancelApproval}
+                onEditDraft={(target) => {
+                    setPreviewRowId(null)
+                    setEditSalesTarget(target)
+                }}
+                onSubmitApproval={(target) => {
+                    setPreviewRowId(null)
+                    setSubmitSalesTarget(target)
+                }}
+                onCancelApproval={(target) => {
+                    setPreviewRowId(null)
+                    setCancelSalesTarget(target)
+                }}
                 onInspect={(target) => {
                     setPreviewRowId(null)
                     setInspectTarget(target)
@@ -978,6 +1055,115 @@ export function ReturnsWorkbenchPage({
                     setPreviewRowId(null)
                     setVoidSalesTarget(target)
                 }}
+            />
+
+            <SalesReturnDraftEditDialog
+                target={editSalesTarget}
+                onClose={() => setEditSalesTarget(null)}
+                onSucceeded={(row) =>
+                    toast.add({
+                        type: "success",
+                        title: "售后草稿已更新",
+                        description: `${row.returnNo} 草稿修改已保存。`,
+                    })
+                }
+            />
+
+            <SalesReturnSubmitDialog
+                target={submitSalesTarget}
+                onClose={() => setSubmitSalesTarget(null)}
+                onSucceeded={(row) =>
+                    toast.add({
+                        type: "success",
+                        title: "售后处理单已提交审批",
+                        description: `${row.returnNo} 已进入审批流程。`,
+                    })
+                }
+            />
+
+            <SalesReturnCancelApprovalDialog
+                target={cancelSalesTarget}
+                onClose={() => setCancelSalesTarget(null)}
+                onSucceeded={(row) =>
+                    toast.add({
+                        type: "success",
+                        title: "售后审批已撤回",
+                        description: `${row.returnNo} 已退回草稿状态。`,
+                    })
+                }
+            />
+
+            <PurchaseReturnOrderPreviewSheet
+                row={previewPurchaseTarget}
+                open={previewPurchaseTarget !== null}
+                onOpenChange={(nextOpen) => {
+                    if (!nextOpen) setPreviewPurchaseTarget(null)
+                }}
+                canSubmit={canPurchaseSubmit}
+                canCancelApproval={canPurchaseCancelApproval}
+                canOutbound={canPurchaseOutbound}
+                canComplete={canPurchaseComplete}
+                canVoid={canPurchaseVoid}
+                onEditDraft={(target) => {
+                    setPreviewPurchaseTarget(null)
+                    setEditPurchaseTarget(target)
+                }}
+                onSubmitApproval={(target) => {
+                    setPreviewPurchaseTarget(null)
+                    setSubmitPurchaseTarget(target)
+                }}
+                onCancelApproval={(target) => {
+                    setPreviewPurchaseTarget(null)
+                    setCancelPurchaseTarget(target)
+                }}
+                onOutbound={(target) => {
+                    setPreviewPurchaseTarget(null)
+                    setOutboundTarget(target)
+                }}
+                onComplete={(target) => {
+                    setPreviewPurchaseTarget(null)
+                    setCompletePurchaseTarget(target)
+                }}
+                onVoid={(target) => {
+                    setPreviewPurchaseTarget(null)
+                    setVoidPurchaseTarget(target)
+                }}
+            />
+
+            <PurchaseReturnDraftEditDialog
+                target={editPurchaseTarget}
+                onClose={() => setEditPurchaseTarget(null)}
+                onSucceeded={(row) =>
+                    toast.add({
+                        type: "success",
+                        title: "采购退货草稿已更新",
+                        description: `${row.purchaseReturnNo} 草稿修改已保存。`,
+                    })
+                }
+            />
+
+            <PurchaseReturnSubmitDialog
+                target={submitPurchaseTarget}
+                onClose={() => setSubmitPurchaseTarget(null)}
+                onSucceeded={(row) =>
+                    toast.add({
+                        type: "success",
+                        title: "采购退货单已提交审批",
+                        description: `${row.purchaseReturnNo} 已进入审批流程。`,
+                    })
+                }
+            />
+
+            <PurchaseReturnCancelApprovalDialog
+                target={cancelPurchaseTarget}
+                onClose={() => setCancelPurchaseTarget(null)}
+                onSucceeded={(row) =>
+                    toast.add({
+                        type: "success",
+                        title: "采购退货审批已撤回",
+                        description: `${row.purchaseReturnNo} 已退回草稿。`,
+                    })
+                }
             />
 
             <SalesReturnWarehouseInspectDialog

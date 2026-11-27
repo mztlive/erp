@@ -6,8 +6,10 @@ mod customer_refund;
 mod financial_access;
 mod payment_reversal;
 mod prepare;
+mod purchase_return;
 mod receipt_reversal;
 mod reversal_submit;
+mod sales_return;
 mod supplier_refund;
 
 pub(super) use authorization::{
@@ -24,11 +26,19 @@ pub(super) use payment_reversal::{
     load_payment_reversal_start_receipt, persist_payment_reversal_runtime, persist_payment_reversal_start,
 };
 pub(super) use prepare::{load_bound_definition_graph_with_executor, load_start_graph};
+pub(super) use purchase_return::{
+    PurchaseReturnStartPersistInput, build_purchase_return_start_input, load_purchase_return_start_receipt,
+    persist_purchase_return_start,
+};
 pub(super) use receipt_reversal::{
     ReceiptReversalStartPersistInput, build_receipt_reversal_start_input,
     load_receipt_reversal_start_receipt, persist_receipt_reversal_runtime, persist_receipt_reversal_start,
 };
 pub(super) use reversal_submit::{ReversalSubmitReplayInput, reversal_result_read_error};
+pub(super) use sales_return::{
+    SalesReturnStartPersistInput, build_sales_return_start_input, load_sales_return_start_receipt,
+    persist_sales_return_start,
+};
 pub(super) use supplier_refund::{
     SupplierRefundStartPersistInput, build_supplier_refund_start_input, load_supplier_refund_start_receipt,
     persist_supplier_refund_runtime, persist_supplier_refund_start,

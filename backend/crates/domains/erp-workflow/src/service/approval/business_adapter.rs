@@ -265,7 +265,7 @@ mod tests {
     use super::*;
     use crate::service::approval::policy::{ALL_DOCUMENT_TYPES, policy_of};
 
-    // 验证：13 个必须审批类型的适配器规格完整，9 个无审批类型不得注册空适配器。
+    // 验证：15 个必须审批类型的适配器规格完整，7 个无审批类型不得注册空适配器。
     #[test]
     fn adapter_registry_is_complete_and_no_approval_has_no_adapter() {
         let mut required = 0;
@@ -286,8 +286,8 @@ mod tests {
             }
         }
 
-        assert_eq!(required, 13);
-        assert_eq!(no_approval, 9);
+        assert_eq!(required, 15);
+        assert_eq!(no_approval, 7);
     }
 
     // 验证：全部固定类型均进入目标运行时，未知种类失败关闭。
@@ -329,7 +329,11 @@ mod tests {
             };
             let allows_submitter = matches!(
                 document_type,
-                DocumentType::SalesOrder | DocumentType::VoucherSalesOrder | DocumentType::SalesChangeOrder
+                DocumentType::SalesOrder
+                    | DocumentType::VoucherSalesOrder
+                    | DocumentType::SalesChangeOrder
+                    | DocumentType::SalesReturnCase
+                    | DocumentType::PurchaseReturnOrder
             );
             for assignees in [vec!["leader".into()], vec!["other".into(), "leader".into()]] {
                 let result =

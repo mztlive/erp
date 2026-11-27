@@ -8,13 +8,11 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use crate::dto::CreateSalesReturnCaseRequest;
-use crate::entity::returns::{
-    SalesReturnCase, SalesReturnCaseData, SalesReturnCaseUpdate, SalesReturnLine, SalesReturnLineData,
-};
+use crate::entity::returns::{SalesReturnCase, SalesReturnCaseData, SalesReturnLine, SalesReturnLineData};
 use crate::repository::ReturnsExt;
 use crate::{Error, Result};
 
-/// 由创建请求构造处理单与全部明细，并按处置方式与退回路线推导出初始执行态。
+/// 由创建请求构造处理单与全部明细，初始状态固定为 `Draft`（须经 BPM 审批通过后才进入执行态）。
 pub fn build_sales_return_case_and_lines(
     req: CreateSalesReturnCaseRequest,
     created_by: &str,
@@ -45,14 +43,14 @@ pub fn build_sales_return_case_and_lines(
         },
         created_by,
     )?;
-
-    let initial_status = case.derive_next_status(false, false);
-    case.update(SalesReturnCaseUpdate { status: Some(initial_status), ..Default::default() }, created_by)?;
+    if req.credit_amount.is_some() || req.amount_adjustment_reason.is_some() {
+        case.set_credit_plan(req.credit_amount, req.amount_adjustment_reason)?;
+    }
 
     let zero = Quantity::from_str("0").expect("字面量 0 必然合法");
     let mut lines = Vec::with_capacity(req.lines.len());
     for line_req in req.lines {
-        let line = SalesReturnLine::new(
+        let mut line = SalesReturnLine::new(
             SalesReturnLineId::new(next_id()),
             SalesReturnLineData {
                 sales_return_case_id: case_id.clone(),
@@ -68,6 +66,7 @@ pub fn build_sales_return_case_and_lines(
                 reshipped_quantity: zero,
             },
         )?;
+        line.line_credit_amount = line_req.line_credit_amount;
         lines.push(line);
     }
     Ok((case, lines))
@@ -116,6 +115,7 @@ mod tests {
                     source_fulfillment_line_id: Some("dl-1".into()),
                     source_delivery_id: Some("del-1".into()),
                     requested_quantity: Quantity::from_str("2").unwrap(),
+                    line_credit_amount: None,
                 },
                 CreateSalesReturnLineRequest {
                     sales_order_line_id: SalesOrderLineId::new("line-2"),
@@ -123,14 +123,18 @@ mod tests {
                     source_fulfillment_line_id: None,
                     source_delivery_id: None,
                     requested_quantity: Quantity::from_str("1").unwrap(),
+                    line_credit_amount: None,
                 },
             ],
+            submit_for_approval: false,
+            credit_amount: None,
+            amount_adjustment_reason: None,
             idempotency_key: None,
         };
         req.validate().unwrap();
         let (case, lines) = build_sales_return_case_and_lines(req, "actor").unwrap();
         assert!(case.return_no.starts_with("SR-"));
-        assert_eq!(case.stable.status(), SalesReturnCaseStatus::Processing);
+        assert_eq!(case.stable.status(), SalesReturnCaseStatus::Draft);
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[0].sales_return_case_id.as_ref(), case.base.id);
         assert_eq!(lines[0].source_fulfillment_line_id.as_deref(), Some("dl-1"));

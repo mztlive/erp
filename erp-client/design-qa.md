@@ -1,7 +1,7 @@
 # ERP 视觉与交互质量验收基线（Design & Interaction QA Baseline）
 
 > **适用范围**：`erp-client` 全站工作台、任务与审批队列、4 大原型办理工作台、角色工作台（`WB-01..WB-05`）、浮层与双轨抽屉、键盘效率引擎及 UI 主题静态门禁。
-> **架构真源**：[`docs/task-interaction-refactoring-plan.md`](../docs/task-interaction-refactoring-plan.md)、[`docs/typography-design-system.md`](../docs/typography-design-system.md)、[`erp-client/AGENTS.md`](./AGENTS.md)。
+> **架构真源**：[`docs/task-interaction-refactoring-plan.md`](../docs/task-interaction-refactoring-plan.md)、[`docs/typography-design-system.md`](../docs/typography-design-system.md)、[`docs/list-table-design-system.md`](../docs/list-table-design-system.md)、[`docs/sheet-design-system.md`](../docs/sheet-design-system.md)、[`erp-client/AGENTS.md`](./AGENTS.md)。
 
 ---
 
@@ -47,7 +47,7 @@
 | **`1280×800`**（紧凑笔记本） | **1040px**             | **1220px**             | 展开：`@[960px]/workspace:`<br>折叠：`@[1120px]/workspace:` | 1. 角色工作台 KPI **单行 4 列不折行**（`@[960px]/workspace:grid-cols-4`），优先待办出现在 ≤192px 内；<br>2. 筛选托盘保持 **4 列**（`@container workspace (min-width: 60rem)`）；<br>3. 审批完整页进入 **66/34 双栏**（右轨 ≥340px）；<br>4. 展开态列表单击行以 **`TaskActionSheet`（768px）** 快审；折叠态（1220px）开启 **Master-Detail 分栏**；<br>5. 列表通栏 36px 紧凑行首屏可见 **16–17 行**，无横向滚动溢出。 |
 | **`1440×900`**（主力桌面）   | **1200px**             | **1380px**             | 展开 & 折叠：`@[1120px]/workspace:`                         | 1. 列表页开启 **Master-Detail 分栏**（`WorkspaceSplitQueue`，左 36% / 右 64% 可拖拽）；<br>2. 列表通栏单页 Chrome ≤158px（多页 ≤194px，数据区占比 ≥82%），36px 单行首屏可见 **19–20 行**；分栏摘要卡首屏可见 **13–14 条**；<br>3. 审批工作台明细上方纯占高 **≤148px**（顶+底总 Chrome ≤196px），商品明细与差异 100% 进首屏；<br>4. 右侧上下文轨支持拖拽至 **50%** 宽度左右对照合同 PDF / 银行回单，零遮挡。         |
 | **`1920×1080`**（宽屏桌面）  | **1680px**             | **1860px**             | 展开 & 折叠：`@[1480px]/workspace:`                         | 1. 列表分栏右窗格充裕展示业务明细与附件对照；<br>2. 审批/结算/采购宽表零非预期横向滚动；<br>3. 流程配置画布（`DefinitionFlowCanvas`）自适应 `clamp(480px, calc(100dvh - 16rem), 960px)`，无高分屏底部截断留白。                                                                                                                                                                                                     |
-| **窄窗口**（`< 960px`）      | `< 720px`              | `< 900px`              | 默认单栏                                                    | 1. 导航抽屉可正常开关，页面不横向撑破；<br>2. 列表工具栏按 `AGENTS.md §8` 自然换行，新建/导出/登记/调整操作全部保留；<br>3. 任务预览与快审自动回落至 **`TaskActionSheet`（768px / 最大 92vw）**。                                                                                                                                                                                                                   |
+| **窄窗口**（`< 960px`）      | `< 720px`              | `< 900px`              | 默认单栏                                                    | 1. 导航抽屉可正常开关，页面不横向撑破；<br>2. 列表工具栏按 [表格列表页设计系统](../docs/list-table-design-system.md) 自然换行，新建/导出/登记/调整操作全部保留；<br>3. 任务预览与快审自动回落至 **`TaskActionSheet`（768px / 最大 92vw）**。                                                                                                                                                                        |
 
 ---
 
@@ -64,7 +64,7 @@
 
 ## 4. 浮层体系、双轨抽屉契约与零弹窗套娃
 
-### 4.1 双轨抽屉治理（ADR-3 × `AGENTS.md §7`）
+### 4.1 双轨抽屉治理（ADR-3 × [抽屉与浮层设计系统](../docs/sheet-design-system.md)）
 
 - **轨道一 · 只读轻预览 `QuickPreviewSheet`**（`components/business/list.tsx`）：
     - 仅用于主数据/目录点读、角色工作台概览指标下钻（`WorkspaceOverviewDetail`）与只读查看，**严禁接入 `useAppForm`**。

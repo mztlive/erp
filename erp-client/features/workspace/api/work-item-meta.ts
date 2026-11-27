@@ -326,13 +326,13 @@ const DOCUMENT_META: Record<string, DocumentMeta> = {
         badgeVariant: "teal",
     },
     sales_return_case: {
-        approvalLabel: "销售售后处理单",
+        approvalLabel: "销售售后单审批",
         badgeLabel: "销售售后",
         documentName: "销售售后单",
         badgeVariant: "orange",
     },
     purchase_return_order: {
-        approvalLabel: "采购退货单",
+        approvalLabel: "采购退货单审批",
         badgeLabel: "采购退货",
         documentName: "采购退货单",
         badgeVariant: "orange",

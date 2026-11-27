@@ -247,6 +247,19 @@ function buildDocumentApprovalHref(
                     params,
                 )
             }
+            if (item.businessObjectType === "sales_return_case") {
+                const rootId = requiredValue(item.rootBusinessObjectId)
+                if (rootId && rootId !== businessObjectId) {
+                    params.set("section", "returns")
+                    params.set("returnCaseId", businessObjectId)
+                    return withParams(
+                        `/sales/orders/${encodeURIComponent(rootId)}`,
+                        params,
+                    )
+                }
+                params.set("previewId", businessObjectId)
+                return withParams("/sales/returns", params)
+            }
             params.set("section", "approval")
             return withParams(
                 `/sales/orders/${encodeURIComponent(businessObjectId)}`,
@@ -262,6 +275,20 @@ function buildDocumentApprovalHref(
                     `/procurement/orders/${encodeURIComponent(rootId)}`,
                     params,
                 )
+            }
+            if (item.businessObjectType === "purchase_return_order") {
+                const rootId = requiredValue(item.rootBusinessObjectId)
+                if (rootId && rootId !== businessObjectId) {
+                    params.set("section", "returns")
+                    params.set("returnOrderId", businessObjectId)
+                    return withParams(
+                        `/procurement/orders/${encodeURIComponent(rootId)}`,
+                        params,
+                    )
+                }
+                params.set("tab", "purchase")
+                params.set("returnOrderId", businessObjectId)
+                return withParams("/sales/returns", params)
             }
             params.set("section", "approval")
             return withParams(
@@ -560,8 +587,10 @@ const REWORK_WORKSPACES: Readonly<Record<string, HandlerWorkspaceId>> = {
     sales_order: "W05",
     voucher_sales_order: "W05",
     sales_change_order: "W05",
+    sales_return_case: "W05",
     purchase_order: "W08",
     purchase_change_order: "W08",
+    purchase_return_order: "W08",
     stock_adjustment: "W10",
     sales_invoice_request: "W11",
     customer_receipt: "W11",

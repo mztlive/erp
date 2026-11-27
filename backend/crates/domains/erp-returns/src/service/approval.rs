@@ -1,7 +1,8 @@
 //! 本域审批状态与最终通过守卫；工作流动作枚举由组合层分派。
 use crate::entity::returns::{
-    CustomerRefund, CustomerRefundStatus, PaymentReversal, PaymentReversalStatus, ReceiptReversal,
-    ReceiptReversalStatus, SupplierRefund, SupplierRefundStatus,
+    CustomerRefund, CustomerRefundStatus, PaymentReversal, PaymentReversalStatus, PurchaseReturnOrder,
+    PurchaseReturnStatus, ReceiptReversal, ReceiptReversalStatus, SalesReturnCase, SalesReturnCaseStatus,
+    SupplierRefund, SupplierRefundStatus,
 };
 use crate::{Error, Result};
 
@@ -11,9 +12,15 @@ use crate::{Error, Result};
 // 非审批中时返回 `ConflictError`。
 fn ensure_in_approval(in_approval: bool, document_label: &str) -> Result<()> {
     if !in_approval {
-        return Err(Error::ConflictError(format!(
-            "只有审批中的{document_label}可以在审批通过后过账，请刷新单据并核对状态"
-        )));
+        return Err(Error::ConflictError(format!("只有审批中的{document_label}可以由最终通过动作过账")));
+    }
+    Ok(())
+}
+
+// 销售售后/采购退货最终通过守卫：非审批中即按单据名拒绝。
+fn ensure_return_in_approval(in_approval: bool, document_label: &str) -> Result<()> {
+    if !in_approval {
+        return Err(Error::ConflictError(format!("只有审批中的{document_label}可以由最终通过动作生效")));
     }
     Ok(())
 }
@@ -112,6 +119,36 @@ pub fn cancel_payment_reversal_to_draft(reversal: &mut PaymentReversal) -> Resul
 /// 非审批中时返回 `ConflictError`。
 pub fn ensure_payment_reversal_final_approve_posting(reversal: &PaymentReversal) -> Result<()> {
     ensure_in_approval(reversal.status == PaymentReversalStatus::InApproval, "付款冲正单")
+}
+
+/// 销售退货处理单提交并启动审批：递增 `approval_subject_version` 并进入 `InApproval`。
+pub fn start_sales_return_case_approval(case: &mut SalesReturnCase) -> Result<u32> {
+    Ok(case.start_approval()?)
+}
+
+/// 销售退货处理单撤回审批：回到草稿，且 `approval_subject_version` 不回退。
+pub fn cancel_sales_return_case_to_draft(case: &mut SalesReturnCase) -> Result<()> {
+    Ok(case.cancel_approval()?)
+}
+
+/// 销售退货处理单最终通过守卫：仅 `InApproval` 可生效。
+pub fn ensure_sales_return_case_final_approve(case: &SalesReturnCase) -> Result<()> {
+    ensure_return_in_approval(case.stable.status() == SalesReturnCaseStatus::InApproval, "销售退货处理单")
+}
+
+/// 采购退货单提交并启动审批：递增 `approval_subject_version` 并进入 `InApproval`。
+pub fn start_purchase_return_order_approval(order: &mut PurchaseReturnOrder) -> Result<u32> {
+    Ok(order.start_approval()?)
+}
+
+/// 采购退货单撤回审批：回到草稿，且 `approval_subject_version` 不回退。
+pub fn cancel_purchase_return_order_to_draft(order: &mut PurchaseReturnOrder) -> Result<()> {
+    Ok(order.cancel_approval()?)
+}
+
+/// 采购退货单最终通过守卫：仅 `InApproval` 可生效。
+pub fn ensure_purchase_return_order_final_approve(order: &PurchaseReturnOrder) -> Result<()> {
+    ensure_return_in_approval(order.stable.status() == PurchaseReturnStatus::InApproval, "采购退货单")
 }
 
 #[cfg(test)]

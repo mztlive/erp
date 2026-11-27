@@ -4,6 +4,8 @@ use mongodb::Database;
 use persistence_core::{Executor, Result, mongo_ops};
 
 use super::super::extensions::ReturnsExt;
+use super::purchase_return::PurchaseReturnLineRepositoryExt;
+use super::sales_return::SalesReturnLineRepositoryExt;
 use crate::entity::returns::{PurchaseReturnLine, PurchaseReturnOrder, SalesReturnCase, SalesReturnLine};
 
 /// `sales_return_line` 集合名（单一来源：`ReturnsExt` 关联常量）。
@@ -89,6 +91,44 @@ impl<'a> ReturnsRepository<'a> {
         .await?;
         let line_collection = self.db.collection::<PurchaseReturnLine>(PURCHASE_RETURN_LINES);
         for line in lines {
+            mongo_ops::insert_one(&line_collection, line, executor).await?;
+        }
+        Ok(())
+    }
+
+    /// 在调用方事务内替换销售退货处理单的全部明细行（先软删除原行，再插入新行）。
+    pub async fn replace_sales_return_lines(
+        &self,
+        case_id: &erp_core::ids::SalesReturnCaseId,
+        new_lines: &[SalesReturnLine],
+        executor: &mut dyn Executor,
+    ) -> Result<()> {
+        let repo = self.db.sales_return_lines();
+        let existing = repo.find_lines_by_cases(std::slice::from_ref(case_id), executor).await?;
+        for mut old in existing {
+            repo.soft_delete(&mut old, executor).await?;
+        }
+        let line_collection = self.db.collection::<SalesReturnLine>(SALES_RETURN_LINES);
+        for line in new_lines {
+            mongo_ops::insert_one(&line_collection, line, executor).await?;
+        }
+        Ok(())
+    }
+
+    /// 在调用方事务内替换采购退货单的全部明细行（先软删除原行，再插入新行）。
+    pub async fn replace_purchase_return_lines(
+        &self,
+        order_id: &erp_core::ids::PurchaseReturnOrderId,
+        new_lines: &[PurchaseReturnLine],
+        executor: &mut dyn Executor,
+    ) -> Result<()> {
+        let repo = self.db.purchase_return_lines();
+        let existing = repo.find_lines_by_orders(std::slice::from_ref(order_id), executor).await?;
+        for mut old in existing {
+            repo.soft_delete(&mut old, executor).await?;
+        }
+        let line_collection = self.db.collection::<PurchaseReturnLine>(PURCHASE_RETURN_LINES);
+        for line in new_lines {
             mongo_ops::insert_one(&line_collection, line, executor).await?;
         }
         Ok(())

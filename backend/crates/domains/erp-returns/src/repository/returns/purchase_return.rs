@@ -3,6 +3,7 @@
 use entity_core::NOT_DELETED_TIMESTAMP_BSON;
 use erp_core::common::stable::StableBase;
 use erp_core::ids::{PurchaseOrderId, PurchaseReturnOrderId};
+use erp_core::money::Amount;
 use mongodb::bson::{Document, doc};
 use mongodb::options::FindOptions;
 use persistence_core::{
@@ -38,6 +39,18 @@ pub struct PurchaseReturnOrderRow {
     /// 结案备注。
     #[serde(default)]
     pub completion_note: Option<String>,
+    /// 审批提交版本。
+    #[serde(default)]
+    pub approval_subject_version: u32,
+    /// 拟红字应付冲减含税总额。
+    #[serde(default)]
+    pub debit_amount: Option<Amount>,
+    /// 金额调整说明。
+    #[serde(default)]
+    pub amount_adjustment_reason: Option<String>,
+    /// 供应商退货确认凭据。
+    #[serde(default)]
+    pub supplier_confirmation: Option<String>,
     /// 乐观锁版本。
     pub version: u64,
     /// 创建时间（秒级时间戳）。
@@ -237,6 +250,10 @@ fn purchase_return_order_projection() -> Document {
         "void_reason": 1,
         "outbound_note": 1,
         "completion_note": 1,
+        "approval_subject_version": 1,
+        "debit_amount": 1,
+        "amount_adjustment_reason": 1,
+        "supplier_confirmation": 1,
         "version": 1,
         "created_at": 1,
     }

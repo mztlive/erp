@@ -372,7 +372,7 @@ function SplitCardStatus({
 }
 
 /**
- * 分栏左栏 2 行紧凑摘要卡列表（每条 ~54px 高，符合 `AGENTS.md §8` 不显示列设置）。
+ * 分栏左栏 2 行紧凑摘要卡列表（每条 ~54px 高，符合 `docs/list-table-design-system.md` 卡片态不显示列设置）。
  */
 export function WorkspaceTaskSplitList({
     rows,

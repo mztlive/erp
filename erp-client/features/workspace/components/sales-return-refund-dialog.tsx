@@ -19,11 +19,7 @@ import {
 import { reverseFact } from "@/features/customer-receivables/api"
 import type { ReceiptRow } from "@/features/customer-receivables/types"
 import { getErrorMessage } from "@/lib/api"
-import {
-    compareDecimal,
-    minFixed,
-    normalizeFixed,
-} from "@/lib/fixed-decimal"
+import { compareDecimal, minFixed, normalizeFixed } from "@/lib/fixed-decimal"
 import {
     FormalCommandKeyLedger,
     isCommandOutcomeUnknown,

@@ -28,6 +28,8 @@ import {
     TableRow,
 } from "@/components/ui/table"
 import { toast } from "@/components/ui/toast"
+import { DocumentApprovalArea } from "@/features/approval-workflow/components/document-approval-area"
+import { financialDocumentApprovalPhase } from "@/features/approval-workflow/financial-document"
 import {
     downloadFileAsset,
     fetchFileAssetPreviewBlob,
@@ -36,6 +38,7 @@ import type {
     SalesReturnCaseRow,
     SalesReturnQualityResult,
 } from "@/features/sales-orders/api/sales-return-cases"
+import { useSalesReturnCaseQuery } from "@/features/sales-orders/hooks/use-sales-return-cases"
 
 const QUALITY_RESULT_LABEL: Record<SalesReturnQualityResult, string> = {
     qualified: "合格（可入库）",
@@ -44,7 +47,7 @@ const QUALITY_RESULT_LABEL: Record<SalesReturnQualityResult, string> = {
 import { isPositiveQty } from "@/features/sales-orders/lib/acceptance-model"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { formatDateTime } from "@/lib/datetime"
-import { compareDecimal } from "@/lib/fixed-decimal"
+import { compareDecimal, formatCurrencyFixed } from "@/lib/fixed-decimal"
 import {
     hasPendingWarehouseInspection,
     type SalesReturnWorkbenchRow,
@@ -58,6 +61,11 @@ export function SalesReturnCasePreviewSheet({
     canReship,
     canComplete,
     canVoid,
+    canSubmit = false,
+    canCancelApproval = false,
+    onEditDraft,
+    onSubmitApproval,
+    onCancelApproval,
     onInspect,
     onReship,
     onComplete,
@@ -70,31 +78,58 @@ export function SalesReturnCasePreviewSheet({
     canReship: boolean
     canComplete: boolean
     canVoid: boolean
+    canSubmit?: boolean
+    canCancelApproval?: boolean
+    onEditDraft?: (row: SalesReturnCaseRow) => void
+    onSubmitApproval?: (row: SalesReturnCaseRow) => void
+    onCancelApproval?: (row: SalesReturnCaseRow) => void
     onInspect: (row: SalesReturnCaseRow) => void
     onReship: (row: SalesReturnCaseRow) => void
     onComplete: (row: SalesReturnCaseRow) => void
     onVoid: (row: SalesReturnCaseRow) => void
 }) {
+    const detailQuery = useSalesReturnCaseQuery(
+        row?.id ?? "",
+        open && Boolean(row?.id),
+    )
     const [copied, setCopied] = useState(false)
     const [viewerOpen, setViewerOpen] = useState(false)
     const [activeFileId, setActiveFileId] = useState<string | undefined>()
 
+    const detail = useMemo<SalesReturnWorkbenchRow | null>(() => {
+        if (!row) return null
+        const live = detailQuery.data
+        if (!live) return row
+        return {
+            ...row,
+            ...live,
+            lines: row.lines.map((existingLine) => {
+                const liveLine = live.lines.find(
+                    (candidate) => candidate.id === existingLine.id,
+                )
+                return liveLine
+                    ? { ...existingLine, ...liveLine }
+                    : existingLine
+            }),
+        }
+    }, [detailQuery.data, row])
+
     const materialFiles = useMemo<MaterialFileItem[]>(() => {
-        if (!row) return []
-        return row.evidenceAttachmentIds.map((assetId, index) => ({
+        if (!detail) return []
+        return detail.evidenceAttachmentIds.map((assetId, index) => ({
             id: assetId,
             name: `异常凭证 ${index + 1}`,
             loadPreview: () => fetchFileAssetPreviewBlob(assetId),
             onDownload: async () => {
                 await downloadFileAsset(
                     assetId,
-                    `${row.returnNo}-凭证-${index + 1}`,
+                    `${detail.returnNo}-凭证-${index + 1}`,
                 )
             },
         }))
-    }, [row])
+    }, [detail])
 
-    if (!row) {
+    if (!detail) {
         return (
             <QuickPreviewSheet
                 idPrefix="returns-workbench-sales-preview"
@@ -110,57 +145,84 @@ export function SalesReturnCasePreviewSheet({
         )
     }
 
-    const seg = toAutomationIdSegment(row.id)
-    const isTerminal = row.status === "completed" || row.status === "voided"
-    const isReship = row.resolutionMode === "reship"
-    const hasRemainingReship = row.lines.some((line) =>
+    const seg = toAutomationIdSegment(detail.id)
+    const isTerminal =
+        detail.status === "completed" || detail.status === "voided"
+    const isUnapproved =
+        detail.status === "draft" ||
+        detail.status === "in_approval" ||
+        detail.status === "rejected"
+    const isReship = detail.resolutionMode === "reship"
+    const hasRemainingReship = detail.lines.some((line) =>
         isPositiveQty(line.remainingReshipQuantity),
     )
-    const hasPendingInspect = hasPendingWarehouseInspection(row)
-    const hasAnyExecution = row.lines.some(
+    const hasPendingInspect = hasPendingWarehouseInspection(detail)
+    const hasAnyExecution = detail.lines.some(
         (line) =>
             (line.receivedQuantity != null &&
                 compareDecimal(line.receivedQuantity, "0", 6) > 0) ||
             isPositiveQty(line.reshippedQuantity),
     )
 
+    const showEditDraft =
+        Boolean(onEditDraft) &&
+        canSubmit &&
+        detail.canViewSalesOrder &&
+        (detail.status === "draft" || detail.status === "rejected")
+    const showSubmit =
+        Boolean(onSubmitApproval) &&
+        canSubmit &&
+        detail.canViewSalesOrder &&
+        (detail.status === "draft" || detail.status === "rejected")
+    const showCancelApproval =
+        Boolean(onCancelApproval) &&
+        canCancelApproval &&
+        detail.canViewSalesOrder &&
+        detail.status === "in_approval"
     const showInspect =
         canInspect &&
         !isTerminal &&
-        row.returnRoute === "company_warehouse" &&
+        !isUnapproved &&
+        detail.returnRoute === "company_warehouse" &&
         hasPendingInspect
     const showReship =
-        canReship && !isTerminal && isReship && hasRemainingReship
+        canReship &&
+        !isTerminal &&
+        !isUnapproved &&
+        isReship &&
+        hasRemainingReship
     const showComplete =
         canComplete &&
-        row.canViewSalesOrder &&
+        detail.canViewSalesOrder &&
         !isTerminal &&
-        row.returnRoute !== "direct_to_supplier" &&
-        (row.returnRoute !== "company_warehouse" || !hasPendingInspect) &&
+        !isUnapproved &&
+        detail.returnRoute !== "direct_to_supplier" &&
+        (detail.returnRoute !== "company_warehouse" || !hasPendingInspect) &&
         (!isReship || !hasRemainingReship)
     const showVoid =
         canVoid &&
-        row.canViewSalesOrder &&
+        detail.canViewSalesOrder &&
         !isTerminal &&
+        detail.status !== "in_approval" &&
         !hasAnyExecution &&
-        row.status !== "pending_finance"
+        detail.status !== "pending_finance"
     const showWarehouseColumns =
-        row.returnRoute === "company_warehouse" ||
-        row.lines.some((line) => line.receivedQuantity != null)
+        detail.returnRoute === "company_warehouse" ||
+        detail.lines.some((line) => line.receivedQuantity != null)
 
     const discoveredAtLabel = formatDateTime(
-        new Date(row.discoveredAt * 1000).toISOString(),
+        new Date(detail.discoveredAt * 1000).toISOString(),
         "full",
     )
 
     const copyReturnNo = async () => {
         try {
-            await navigator.clipboard.writeText(row.returnNo)
+            await navigator.clipboard.writeText(detail.returnNo)
             setCopied(true)
             toast.add({
                 type: "success",
                 title: "已复制售后处理单号",
-                description: row.returnNo,
+                description: detail.returnNo,
             })
             window.setTimeout(() => setCopied(false), 1800)
         } catch {
@@ -173,7 +235,13 @@ export function SalesReturnCasePreviewSheet({
     }
 
     const footerActions =
-        showInspect || showReship || showComplete || showVoid ? (
+        showEditDraft ||
+        showSubmit ||
+        showCancelApproval ||
+        showInspect ||
+        showReship ||
+        showComplete ||
+        showVoid ? (
             <>
                 {showVoid ? (
                     <Button
@@ -182,9 +250,45 @@ export function SalesReturnCasePreviewSheet({
                         size="sm"
                         variant="ghost"
                         className={detailWorkspaceStyles.quietDangerButton}
-                        onClick={() => onVoid(row)}
+                        onClick={() => onVoid(detail)}
                     >
                         作废
+                    </Button>
+                ) : null}
+                {showCancelApproval && onCancelApproval ? (
+                    <Button
+                        id={`returns-workbench-preview-${seg}-cancel-approval`}
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className={detailWorkspaceStyles.quietDangerButton}
+                        onClick={() => onCancelApproval(detail)}
+                    >
+                        撤回审批
+                    </Button>
+                ) : null}
+                {showEditDraft && onEditDraft ? (
+                    <Button
+                        id={`returns-workbench-preview-${seg}-edit-draft`}
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => onEditDraft(detail)}
+                    >
+                        编辑草稿
+                    </Button>
+                ) : null}
+                {showSubmit && onSubmitApproval ? (
+                    <Button
+                        id={`returns-workbench-preview-${seg}-submit`}
+                        type="button"
+                        size="sm"
+                        variant="default"
+                        onClick={() => onSubmitApproval(detail)}
+                    >
+                        {detail.status === "rejected"
+                            ? "重新提交审批"
+                            : "提交审批"}
                     </Button>
                 ) : null}
                 {showComplete ? (
@@ -193,7 +297,7 @@ export function SalesReturnCasePreviewSheet({
                         type="button"
                         size="sm"
                         variant="outline"
-                        onClick={() => onComplete(row)}
+                        onClick={() => onComplete(detail)}
                     >
                         确认结案
                     </Button>
@@ -204,7 +308,7 @@ export function SalesReturnCasePreviewSheet({
                         type="button"
                         size="sm"
                         variant="default"
-                        onClick={() => onInspect(row)}
+                        onClick={() => onInspect(detail)}
                     >
                         仓储退货验收
                     </Button>
@@ -215,7 +319,7 @@ export function SalesReturnCasePreviewSheet({
                         type="button"
                         size="sm"
                         variant="default"
-                        onClick={() => onReship(row)}
+                        onClick={() => onReship(detail)}
                     >
                         执行补发 / 重做
                     </Button>
@@ -230,11 +334,11 @@ export function SalesReturnCasePreviewSheet({
                 open={open}
                 onOpenChange={onOpenChange}
                 size="detail"
-                identity={`${row.caseTypeLabel} · ${row.resolutionModeLabel}`}
+                identity={`${detail.caseTypeLabel} · ${detail.resolutionModeLabel}`}
                 title={
                     <span className="inline-flex min-w-0 items-center gap-1.5">
                         <span className="num truncate select-all">
-                            {row.returnNo}
+                            {detail.returnNo}
                         </span>
                         <Button
                             id={`returns-workbench-preview-${seg}-copy`}
@@ -257,17 +361,17 @@ export function SalesReturnCasePreviewSheet({
                     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground">
                         <BusinessStatusBadge
                             context="preview"
-                            label={row.statusLabel}
-                            tone={row.statusTone}
+                            label={detail.statusLabel}
+                            tone={detail.statusTone}
                         />
-                        <span>{row.returnRouteLabel}</span>
+                        <span>{detail.returnRouteLabel}</span>
                         <span className="num">发现于 {discoveredAtLabel}</span>
                     </div>
                 }
                 footer={footerActions}
             >
                 <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-sheet-inline py-5">
-                    {row.status === "pending_finance" ? (
+                    {detail.status === "pending_finance" ? (
                         <Alert variant="info" role="status">
                             <InfoIcon aria-hidden="true" />
                             <AlertTitle>待改单及客户款票处理</AlertTitle>
@@ -277,7 +381,7 @@ export function SalesReturnCasePreviewSheet({
                                     /
                                     红字发票；款票与关联采购退货闭环后即可结案。
                                 </p>
-                                {row.canViewSalesOrder ? (
+                                {detail.canViewSalesOrder ? (
                                     <div className="flex flex-wrap items-center gap-2 pt-0.5">
                                         <Button
                                             id={`returns-workbench-preview-${seg}-go-change`}
@@ -286,7 +390,7 @@ export function SalesReturnCasePreviewSheet({
                                             variant="outline"
                                             render={
                                                 <Link
-                                                    href={`/sales/orders/${encodeURIComponent(row.salesOrderId)}?section=versions`}
+                                                    href={`/sales/orders/${encodeURIComponent(detail.salesOrderId)}?section=versions`}
                                                 />
                                             }
                                         >
@@ -306,7 +410,7 @@ export function SalesReturnCasePreviewSheet({
                                             }
                                             render={
                                                 <Link
-                                                    href={`/sales/orders/${encodeURIComponent(row.salesOrderId)}?section=receivable`}
+                                                    href={`/sales/orders/${encodeURIComponent(detail.salesOrderId)}?section=receivable`}
                                                 />
                                             }
                                         >
@@ -327,14 +431,14 @@ export function SalesReturnCasePreviewSheet({
                             <WorkspaceFactItem
                                 label="原销售单"
                                 value={
-                                    row.canViewSalesOrder ? (
+                                    detail.canViewSalesOrder ? (
                                         <Link
                                             id={`returns-workbench-preview-${seg}-order`}
-                                            href={`/sales/orders/${encodeURIComponent(row.salesOrderId)}?section=returns`}
+                                            href={`/sales/orders/${encodeURIComponent(detail.salesOrderId)}?section=returns`}
                                             className="num inline-flex items-center gap-1 font-medium text-primary underline-offset-2 hover:underline"
                                         >
                                             <span>
-                                                {row.salesOrderNo ||
+                                                {detail.salesOrderNo ||
                                                     "查看原销售单"}
                                             </span>
                                             <ArrowUpRightIcon
@@ -344,54 +448,91 @@ export function SalesReturnCasePreviewSheet({
                                         </Link>
                                     ) : (
                                         <span className="num">
-                                            {row.salesOrderNo || "—"}
+                                            {detail.salesOrderNo || "—"}
                                         </span>
                                     )
                                 }
                             />
                             <WorkspaceFactItem
                                 label="客户"
-                                value={row.customerName}
+                                value={detail.customerName}
                             />
                             <WorkspaceFactItem
                                 label="处置方式"
-                                value={row.resolutionModeLabel}
+                                value={detail.resolutionModeLabel}
                             />
                             <WorkspaceFactItem
                                 label="退货路径"
-                                value={row.returnRouteLabel}
+                                value={detail.returnRouteLabel}
                             />
+                            {detail.creditAmount ? (
+                                <WorkspaceFactItem
+                                    label="拟红字冲减"
+                                    value={
+                                        <span className="num">
+                                            {formatCurrencyFixed(
+                                                detail.creditAmount,
+                                                {
+                                                    maxScale: 2,
+                                                    minimumFractionDigits: 2,
+                                                    maximumFractionDigits: 2,
+                                                },
+                                            )}
+                                        </span>
+                                    }
+                                />
+                            ) : null}
+                            {detail.amountAdjustmentReason ? (
+                                <WorkspaceFactItem
+                                    label="金额调整说明"
+                                    value={detail.amountAdjustmentReason}
+                                />
+                            ) : null}
                             <WorkspaceFactItem
                                 label="异常说明"
-                                value={row.reason.trim()}
+                                value={detail.reason.trim()}
                                 span="full"
                             />
-                            {row.inspectionNote ? (
+                            {detail.inspectionNote ? (
                                 <WorkspaceFactItem
                                     label="仓储验收备注"
-                                    value={row.inspectionNote}
+                                    value={detail.inspectionNote}
                                     span="full"
                                 />
                             ) : null}
-                            {row.completionNote ? (
+                            {detail.completionNote ? (
                                 <WorkspaceFactItem
                                     label="结案说明"
-                                    value={row.completionNote}
+                                    value={detail.completionNote}
                                     span="full"
                                 />
                             ) : null}
-                            {row.voidReason ? (
+                            {detail.voidReason ? (
                                 <WorkspaceFactItem
                                     label="作废原因"
-                                    value={row.voidReason}
+                                    value={detail.voidReason}
                                     span="full"
                                 />
                             ) : null}
                         </WorkspaceFactGrid>
                     </WorkspaceFactGroup>
 
+                    <DocumentApprovalArea
+                        phase={financialDocumentApprovalPhase(
+                            detail.approval,
+                            detail.status,
+                        )}
+                        approval={detail.approval}
+                        surface="sales-return-case-preview"
+                        documentType="SalesReturnCase"
+                        documentId={detail.id}
+                        documentVersion={detail.version}
+                        compact
+                        historyInDraft
+                    />
+
                     <WorkspaceFactGroup
-                        title={`退货 / 异常明细（${row.lines.length}）`}
+                        title={`退货 / 异常明细（${detail.lines.length}）`}
                         divider
                     >
                         <Table
@@ -423,7 +564,7 @@ export function SalesReturnCasePreviewSheet({
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
-                                {row.lines.map((line, index) => {
+                                {detail.lines.map((line, index) => {
                                     const name =
                                         line.productName ||
                                         `商品明细 ${index + 1}`

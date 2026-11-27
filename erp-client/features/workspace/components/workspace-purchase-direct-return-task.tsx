@@ -34,6 +34,8 @@ import {
 import { toFieldErrors, useAppForm } from "@/components/form"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
 import { LoadingButton } from "@/components/ui/loading-button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
@@ -67,7 +69,9 @@ import { formatDateTime, unixSecondsToIsoOrEmpty } from "@/lib/datetime"
 import {
     compactFixed,
     compareDecimal,
+    formatCurrencyFixed,
     multiplyFixed,
+    parseDecimal,
     sumFixed,
 } from "@/lib/fixed-decimal"
 import { hasPermission } from "@/lib/permissions"
@@ -343,11 +347,21 @@ export function WorkspacePurchaseDirectReturnTask({
         useRail,
     ])
 
+    const [debitAmountOverride, setDebitAmountOverride] = useState<
+        string | null
+    >(null)
+
     const form = useAppForm({
-        defaultValues: { receipt: readStoredDraft(item.workItemId) },
+        defaultValues: {
+            receipt: readStoredDraft(item.workItemId),
+            amountAdjustmentReason: "",
+        },
         validators: {
             onChange: z.object({
                 receipt: receiptSchema,
+                amountAdjustmentReason: z
+                    .string()
+                    .max(500, "金额调整说明不能超过 500 字"),
             }),
         },
         onSubmit: async ({ value }) => {
@@ -360,14 +374,56 @@ export function WorkspacePurchaseDirectReturnTask({
                 return
             const parsed = receiptSchema.safeParse(value.receipt)
             if (!parsed.success) return
+            const effectiveDebit =
+                debitAmountOverride !== null ? debitAmountOverride.trim() : ""
+            if (effectiveDebit) {
+                try {
+                    parseDecimal(effectiveDebit, { maxScale: 2 })
+                } catch {
+                    setFailure({
+                        disposition: "rejected",
+                        message:
+                            "拟红字应付冲减金额格式不正确，最多保留 2 位小数。",
+                    })
+                    return
+                }
+                if (compareDecimal(effectiveDebit, "0", 2) < 0) {
+                    setFailure({
+                        disposition: "rejected",
+                        message: "拟红字应付冲减金额不能小于 0。",
+                    })
+                    return
+                }
+                if (
+                    lineSummary.totalEstimatedAmount &&
+                    compareDecimal(
+                        effectiveDebit,
+                        lineSummary.totalEstimatedAmount,
+                        2,
+                    ) !== 0 &&
+                    !value.amountAdjustmentReason.trim()
+                ) {
+                    setFailure({
+                        disposition: "rejected",
+                        message:
+                            "微调后的拟冲减金额与参考合计不一致，请填写金额调整说明。",
+                    })
+                    return
+                }
+            }
             submitting.current = true
             if (!unknown) setFailure(undefined)
-            const input = attempt.current ?? {
-                taskId: item.workItemId,
-                expectedTaskVersion: item.taskVersion,
-                receiptReference: parsed.data,
-                idempotencyKey: crypto.randomUUID(),
-            }
+            const input =
+                attempt.current ??
+                ({
+                    taskId: item.workItemId,
+                    expectedTaskVersion: item.taskVersion,
+                    receiptReference: parsed.data,
+                    idempotencyKey: crypto.randomUUID(),
+                    debitAmount: effectiveDebit || undefined,
+                    amountAdjustmentReason:
+                        value.amountAdjustmentReason.trim() || undefined,
+                } satisfies ConfirmSalesDirectReturnInput)
             attempt.current = input
             try {
                 await mutation.mutateAsync(input)
@@ -377,9 +433,9 @@ export function WorkspacePurchaseDirectReturnTask({
                 setConfirmed(true)
                 toast.add({
                     type: "success",
-                    title: "已登记供应商收货",
+                    title: "已登记供应商收货并提交审批",
                     description: row
-                        ? `${row.returnNo} 已转为待财务/改单处理`
+                        ? `${row.returnNo} 已生成采购退货单并进入审批流程`
                         : undefined,
                 })
                 await Promise.all(
@@ -389,6 +445,7 @@ export function WorkspacePurchaseDirectReturnTask({
                         queryKeyRoots.purchaseOrders,
                         queryKeyRoots.salesOrders,
                         queryKeyRoots.workItems,
+                        queryKeyRoots.approvals,
                         queryKeyRoots.workspaceHome,
                         ["document-timeline"] as const,
                         ["inventory"] as const,
@@ -1314,7 +1371,8 @@ export function WorkspacePurchaseDirectReturnTask({
                                         供应商收货登记
                                     </h3>
                                     <p className="text-xs text-muted-foreground">
-                                        核实上列商品全部签收后提交，售后单将转入改单与款票处理
+                                        核实上列商品全部签收后提交，系统将生成采购退货单并发起
+                                        BPM 审批；审批通过后进入财务处理
                                     </p>
                                 </div>
                                 <form
@@ -1362,6 +1420,80 @@ export function WorkspacePurchaseDirectReturnTask({
                                             />
                                         )}
                                     </form.Field>
+                                    <div className="grid grid-cols-1 gap-3 @sm:grid-cols-2">
+                                        <Field>
+                                            <FieldLabel
+                                                htmlFor={`${idPrefix}-debit-amount`}
+                                            >
+                                                拟红字应付冲减金额（选填）
+                                            </FieldLabel>
+                                            <Input
+                                                id={`${idPrefix}-debit-amount`}
+                                                className="num bg-card text-right"
+                                                inputMode="decimal"
+                                                disabled={
+                                                    mutation.isPending ||
+                                                    unknown
+                                                }
+                                                value={
+                                                    debitAmountOverride ??
+                                                    (lineSummary.totalEstimatedAmount ||
+                                                        "")
+                                                }
+                                                placeholder="留空按原采购单价自动计算"
+                                                onChange={(event) =>
+                                                    setDebitAmountOverride(
+                                                        event.target.value,
+                                                    )
+                                                }
+                                            />
+                                            {lineSummary.totalEstimatedAmount ? (
+                                                <FieldDescription className="num">
+                                                    参考按采购单价合计：
+                                                    {formatCurrencyFixed(
+                                                        lineSummary.totalEstimatedAmount,
+                                                        {
+                                                            maxScale: 2,
+                                                            minimumFractionDigits: 2,
+                                                            maximumFractionDigits: 2,
+                                                        },
+                                                    )}
+                                                </FieldDescription>
+                                            ) : null}
+                                        </Field>
+                                        <form.Field name="amountAdjustmentReason">
+                                            {(field) => (
+                                                <ReasonTextareaField
+                                                    id={`${idPrefix}-amount-reason`}
+                                                    mode="chars"
+                                                    max={500}
+                                                    label="金额调整说明（微调金额时必填）"
+                                                    rows={2}
+                                                    disabled={
+                                                        mutation.isPending ||
+                                                        unknown
+                                                    }
+                                                    textareaClassName="bg-card"
+                                                    value={field.state.value}
+                                                    error={
+                                                        field.state.meta
+                                                            .isTouched
+                                                            ? toFieldErrors(
+                                                                  field.state
+                                                                      .meta
+                                                                      .errors,
+                                                              )[0]?.message
+                                                            : undefined
+                                                    }
+                                                    onBlur={field.handleBlur}
+                                                    onChange={(next) =>
+                                                        field.handleChange(next)
+                                                    }
+                                                    placeholder="如与供应商协商折让，请说明原因"
+                                                />
+                                            )}
+                                        </form.Field>
+                                    </div>
                                     {failure?.disposition === "rejected" ? (
                                         <Alert
                                             variant="destructive"

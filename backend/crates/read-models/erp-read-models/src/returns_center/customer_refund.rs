@@ -93,37 +93,32 @@ impl ReturnsReadService {
 
         let mut base_match = filter.to_doc();
         if let Some(sales_order_id) = filter.sales_order_id.as_ref() {
-            let Some(so_clause) =
-                build_sales_order_refund_filter(&self.db, sales_order_id, executor).await?
+            let Some(so_clause) = build_sales_order_refund_filter(&self.db, sales_order_id, executor).await?
             else {
-                return Ok(PageView { items: Vec::new(), total: 0, page: filter.page, page_size: filter.page_size });
+                return Ok(PageView {
+                    items: Vec::new(),
+                    total: 0,
+                    page: filter.page,
+                    page_size: filter.page_size,
+                });
             };
             base_match = combine_match_docs(base_match, so_clause);
         }
 
-        let has_ledger_read = self
-            .authorization
-            .has_permission(actor, &FINANCE_LEDGER_READ, executor)
-            .await?;
+        let has_ledger_read =
+            self.authorization.has_permission(actor, &FINANCE_LEDGER_READ, executor).await?;
 
         let (rows, total) = if has_ledger_read {
             query_customer_refund_page(&self.db, vec![doc! { "$match": base_match }], &filter, executor)
                 .await?
         } else {
-            let has_customer = self
-                .authorization
-                .has_permission(actor, &customer_permissions::LIST, executor)
-                .await?;
-            let has_sales = self
-                .authorization
-                .has_permission(actor, &sales_order_permissions::LIST, executor)
-                .await?;
+            let has_customer =
+                self.authorization.has_permission(actor, &customer_permissions::LIST, executor).await?;
+            let has_sales =
+                self.authorization.has_permission(actor, &sales_order_permissions::LIST, executor).await?;
             let mut authorized_ids: HashSet<String> = HashSet::new();
             if has_customer {
-                let compiled = self
-                    .authorization
-                    .query(actor, &customer_permissions::LIST, executor)
-                    .await?;
+                let compiled = self.authorization.query(actor, &customer_permissions::LIST, executor).await?;
                 let mut pipeline = customer_scoped_refund_prefix(base_match.clone(), compiled.stages());
                 pipeline.push(doc! { "$project": { "_id": 0, "id": 1 } });
                 let matched = aggregate::rows::<RefundIdRow>(
@@ -139,8 +134,7 @@ impl ReturnsReadService {
                 let access = SalesAccess::new(self.db.clone(), self.authorization.clone());
                 let (sales_ctx, sales_scope) =
                     access.resolve(actor, &sales_order_permissions::LIST, executor).await?;
-                let mut pipeline =
-                    sales_scoped_refund_prefix(base_match.clone(), &sales_scope.stages());
+                let mut pipeline = sales_scoped_refund_prefix(base_match.clone(), &sales_scope.stages());
                 pipeline.push(doc! { "$project": { "_id": 0, "id": 1 } });
                 let matched = aggregate::rows::<RefundIdRow>(
                     &self.db.collection::<RefundIdRow>(Database::CUSTOMER_REFUNDS),
@@ -236,16 +230,15 @@ impl ReturnsReadService {
         if self.authorization.has_permission(actor, &sales_order_permissions::DETAIL, executor).await? {
             let mut candidate_sales_orders: HashSet<String> = HashSet::new();
             if let Some(case_id) = refund.sales_return_case_id.as_ref()
-                && let Some(case) = self.db.sales_return_cases().find_by_id(case_id.as_ref(), executor).await?
+                && let Some(case) =
+                    self.db.sales_return_cases().find_by_id(case_id.as_ref(), executor).await?
             {
                 candidate_sales_orders.insert(case.sales_order_id.to_string());
             }
             if let Some(receipt_id) = refund.original_receipt_id.as_ref() {
                 let so_ids =
                     erp_finance::service::receivable::receipt_reversal::receipt_allocation_sales_order_ids(
-                        &self.db,
-                        receipt_id,
-                        executor,
+                        &self.db, receipt_id, executor,
                     )
                     .await?;
                 for so_id in so_ids {
@@ -255,12 +248,7 @@ impl ReturnsReadService {
             for so_id in candidate_sales_orders {
                 match self
                     .authorization
-                    .require(
-                        actor,
-                        &sales_order_permissions::DETAIL,
-                        AccessTarget::record(&so_id)?,
-                        executor,
-                    )
+                    .require(actor, &sales_order_permissions::DETAIL, AccessTarget::record(&so_id)?, executor)
                     .await
                 {
                     Ok(()) => return Ok(true),
@@ -325,10 +313,7 @@ async fn build_sales_order_refund_filter(
     .await?;
     let case_ids: Vec<String> = case_rows.into_iter().map(|row| row.id).collect();
 
-    let accounts = db
-        .receivable_accounts()
-        .find_accounts_by_sales_order_id(sales_order_id, executor)
-        .await?;
+    let accounts = db.receivable_accounts().find_accounts_by_sales_order_id(sales_order_id, executor).await?;
     let account_ids: Vec<String> = accounts.into_iter().map(|acc| acc.base.id).collect();
     let mut receipt_ids: Vec<String> = Vec::new();
     if !account_ids.is_empty() {
@@ -464,7 +449,8 @@ async fn query_customer_refund_page(
         .filter(|field| ["occurred_at", "amount", "created_at"].contains(field))
         .unwrap_or("created_at");
     let skip = i64::try_from(filter.skip()).map_err(|_| Error::ValidationError("页码超出上限".into()))?;
-    let limit = i64::try_from(filter.limit()).map_err(|_| Error::ValidationError("分页大小超出上限".into()))?;
+    let limit =
+        i64::try_from(filter.limit()).map_err(|_| Error::ValidationError("分页大小超出上限".into()))?;
 
     let mut page_pipeline = prefix.clone();
     page_pipeline.extend([

@@ -154,8 +154,14 @@ fn source_references() -> Vec<(&'static str, &'static str, Bson)> {
         ("sales_order", "sales_order", singleton("$subject.subject_id")),
         ("voucher_sales_order", "sales_order", singleton("$subject.subject_id")),
         ("sales_change_order", "sales_order", unique_reference("sales_change", "sales_order_id")),
+        ("sales_return_case", "sales_order", unique_reference("sales_return_case", "sales_order_id")),
         ("purchase_order", "purchase_order", singleton("$subject.subject_id")),
         ("purchase_change_order", "purchase_order", unique_reference("purchase_change", "purchase_order_id")),
+        (
+            "purchase_return_order",
+            "purchase_order",
+            unique_reference("purchase_return_order", "purchase_order_id"),
+        ),
         ("stock_adjustment", "stock_adjustment", singleton("$subject.subject_id")),
         ("sales_invoice_request", "sales_invoice_request", singleton("$subject.subject_id")),
         ("purchase_payment_request", "purchase_payment_request", singleton("$subject.subject_id")),
@@ -242,7 +248,9 @@ fn source_stages() -> Vec<Document> {
     let mut stages = snapshot_stages();
     for (kind, collection, alias) in [
         ("sales_change_order", <Database as SalesReviewExt>::SALES_CHANGE_ORDERS, "sales_change"),
+        ("sales_return_case", <Database as ReturnsExt>::SALES_RETURN_CASES, "sales_return_case"),
         ("purchase_change_order", <Database as PurchaseOrderExt>::PURCHASE_CHANGE_ORDERS, "purchase_change"),
+        ("purchase_return_order", <Database as ReturnsExt>::PURCHASE_RETURN_ORDERS, "purchase_return_order"),
         ("receipt_reversal", <Database as ReturnsExt>::RECEIPT_REVERSALS, "receipt_reversal"),
         ("payment_reversal", <Database as ReturnsExt>::PAYMENT_REVERSALS, "payment_reversal"),
         ("customer_refund", <Database as ReturnsExt>::CUSTOMER_REFUNDS, "customer_refund"),
@@ -286,7 +294,9 @@ fn source_lookup(collection: &str, alias: &str, id: Bson, kind: &str) -> Documen
 fn source_projection(alias: &str) -> Document {
     let fields: &[&str] = match alias {
         "sales_change" => &["sales_order_id"],
+        "sales_return_case" => &["sales_order_id"],
         "purchase_change" => &["purchase_order_id"],
+        "purchase_return_order" => &["purchase_order_id"],
         "receipt_reversal" => &["original_customer_receipt_id"],
         "payment_reversal" => &["original_supplier_payment_id"],
         "customer_refund" => &["original_receipt_id", "original_receivable_entry_id"],
@@ -383,7 +393,7 @@ mod tests {
 
         let management = ApprovalManagementMapping::new(base, &roots).unwrap();
         let relations = management.relations();
-        assert_eq!(relations.len(), 15);
+        assert_eq!(relations.len(), 17);
         for (kind, resource) in
             [("customer_receipt", "customer_receipt"), ("payment_reversal", "supplier_payment")]
         {

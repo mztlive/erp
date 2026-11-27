@@ -13,7 +13,7 @@ macro_rules! approval_actions {
 
         impl ApprovalDomainAction {
             /// 全部已登记审批领域动作的稳定穷尽集合。
-            pub const ALL: [Self; 52] = [$($(Self::$action,)+)+];
+            pub const ALL: [Self; 60] = [$($(Self::$action,)+)+];
 
             /// 从同一政策登记取出动作唯一所属的 ERP 单据类型，用于核对动作与单据是否匹配。
             pub fn document_type(self) -> DocumentType {
@@ -107,6 +107,18 @@ approval_actions! {
         PaymentReversalCancelApproval => "ReturnsService::cancel_payment_reversal_approval",
         PaymentReversalReject => "PaymentReversalProcess::reject",
     },
+    SalesReturnCase {
+        SalesReturnCaseSubmit => "ReturnsService::submit_sales_return_case",
+        SalesReturnCaseApprove => "ReturnsService::approve_sales_return_case",
+        SalesReturnCaseCancelApproval => "ReturnsService::cancel_sales_return_case_approval",
+        SalesReturnCaseReject => "SalesReturnCaseProcess::reject",
+    },
+    PurchaseReturnOrder {
+        PurchaseReturnOrderSubmit => "ReturnsService::submit_purchase_return_order",
+        PurchaseReturnOrderApprove => "ReturnsService::approve_purchase_return_order",
+        PurchaseReturnOrderCancelApproval => "ReturnsService::cancel_purchase_return_order_approval",
+        PurchaseReturnOrderReject => "PurchaseReturnOrderProcess::reject",
+    },
 }
 
 impl ApprovalDomainAction {
@@ -125,9 +137,9 @@ mod tests {
 
     #[test]
     fn all_actions_have_document_type_and_stable_code() {
-        assert_eq!(ApprovalDomainAction::ALL.len(), 52);
+        assert_eq!(ApprovalDomainAction::ALL.len(), 60);
         let actions = ApprovalDomainAction::ALL.into_iter().collect::<HashSet<_>>();
-        assert_eq!(actions.len(), 52);
+        assert_eq!(actions.len(), 60);
         for action in actions {
             assert!(!action.document_type().as_str().is_empty());
             assert!(!action.as_str().is_empty());

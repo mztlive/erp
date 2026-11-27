@@ -203,7 +203,7 @@ export function SalesOrderCustomerFinancePanel({
             ) : null}
 
             {section === "invoice" ? (
-                <> 
+                <>
                     <InvoiceRequestPanel
                         salesSummary={{
                             invoiced: summaryAmount(

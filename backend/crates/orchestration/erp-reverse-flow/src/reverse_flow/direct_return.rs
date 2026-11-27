@@ -135,6 +135,11 @@ impl ReturnsProcess {
                     }
 
                     let plan = prepare(&db, &order, &req, &actor, executor).await?;
+                    let sales = db
+                        .sales_orders()
+                        .find_by_id(order.sales_order_id.as_ref(), executor)
+                        .await?
+                        .ok_or_else(|| Error::NotFound("来源销售单不存在".into()))?;
                     let (return_order, sales_case) = build_heads(&order, &req, &plan, &actor, number)?;
 
                     register_direct_return_documents(
@@ -142,11 +147,24 @@ impl ReturnsProcess {
                         &rbac,
                         &return_order,
                         &sales_case,
+                        sales.settlement_party_id.as_ref(),
                         &actor,
                         executor,
                     )
                     .await?;
-                    persist(&db, &order, &return_order, &sales_case, &plan, &req, &actor, executor).await?;
+                    persist(
+                        &db,
+                        DirectReturnPersistRefs {
+                            purchase_order: &order,
+                            order: &return_order,
+                            case: &sales_case,
+                        },
+                        &plan,
+                        &req,
+                        &actor,
+                        executor,
+                    )
+                    .await?;
 
                     sync_return_finance(&db, rbac.finance_responsibility.as_ref(), &id, executor).await?;
                     Ok(return_order.base.id)
@@ -162,11 +180,13 @@ async fn register_direct_return_documents(
     rbac: &ReverseFlowPorts,
     return_order: &PurchaseReturnOrder,
     sales_case: &SalesReturnCase,
+    responsible_org_id: &str,
     actor: &AuditActor,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    register_created_sales_return_document(db, rbac, sales_case, actor, executor).await?;
-    register_created_purchase_return_document(db, rbac, return_order, actor, executor).await?;
+    register_created_sales_return_document(db, rbac, sales_case, actor, responsible_org_id, executor).await?;
+    register_created_purchase_return_document(db, rbac, return_order, actor, responsible_org_id, executor)
+        .await?;
     Ok(())
 }
 
@@ -278,16 +298,21 @@ fn build_heads(
     Ok((purchase, sales_case))
 }
 
+struct DirectReturnPersistRefs<'a> {
+    purchase_order: &'a PurchaseOrder,
+    order: &'a PurchaseReturnOrder,
+    case: &'a SalesReturnCase,
+}
+
 async fn persist(
     db: &Database,
-    purchase_order: &PurchaseOrder,
-    order: &PurchaseReturnOrder,
-    case: &SalesReturnCase,
+    refs: DirectReturnPersistRefs<'_>,
     plan: &DirectReturnPlan,
     req: &DirectReturnRequest,
     actor: &AuditActor,
     executor: &mut dyn Executor,
 ) -> Result<()> {
+    let DirectReturnPersistRefs { purchase_order, order, case } = refs;
     db.sales_return_cases().create(case, executor).await?;
     db.purchase_return_orders().create(order, executor).await?;
 
@@ -313,15 +338,12 @@ async fn persist(
             .iter()
             .find(|l| l.purchase_line_id == requested.purchase_line_id)
             .ok_or_else(|| Error::ValidationError("退货行不属于当前采购".into()))?;
-        let matching_delivery_line = delivery_lines
-            .iter()
-            .find(|dl| dl.sales_order_line_id.as_ref() == option.sales_line_id);
+        let matching_delivery_line =
+            delivery_lines.iter().find(|dl| dl.sales_order_line_id.as_ref() == option.sales_line_id);
         let (fact_type, fact_line_id, delivery_id) = match matching_delivery_line {
-            Some(dl) => (
-                Some("DELIVERY".to_string()),
-                Some(dl.base.id.clone()),
-                Some(dl.delivery_id.to_string()),
-            ),
+            Some(dl) => {
+                (Some("DELIVERY".to_string()), Some(dl.base.id.clone()), Some(dl.delivery_id.to_string()))
+            },
             None => (None, None, None),
         };
         let sales_line = SalesReturnLine::new(
@@ -356,9 +378,7 @@ async fn persist(
             db.purchase_order_revision_lines().find_by_id(&requested.purchase_line_id, executor).await?
             && let Some(unit_cost) = po_rev_line.unit_cost_gross
         {
-            let rate = po_rev_line
-                .input_tax_rate
-                .unwrap_or_else(|| Rate::from_str("0").expect("零税率合法"));
+            let rate = po_rev_line.input_tax_rate.unwrap_or_else(|| Rate::from_str("0").expect("零税率合法"));
             super::return_cost::record_return_or_reship_cost(
                 db,
                 CostStage::Reduction,

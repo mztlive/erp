@@ -1,7 +1,7 @@
+import type { DocumentApprovalViewDto } from "@/features/approval-workflow/types"
+
 /**
  * 采购退货单 · 后端 wire 类型（真实 HTTP 响应形状）。
- *
- * PurchaseReturnOrder 为合同 NO_APPROVAL：本 DTO 不得携带审批绑定。
  */
 
 export type BackendPurchaseReturnLine = {
@@ -9,9 +9,10 @@ export type BackendPurchaseReturnLine = {
     purchase_order_revision_line_id: string
     return_quantity: string
     warehouse_id?: string | null
+    reference_unit_cost_gross?: string | null
+    line_debit_amount?: string | null
 }
 
-/** PurchaseReturnOrder 为 NO_APPROVAL：创建/详情 DTO 不得携带审批绑定。 */
 export type BackendPurchaseReturnOrder = {
     id: string
     purchase_return_no: string
@@ -24,6 +25,16 @@ export type BackendPurchaseReturnOrder = {
     status: string
     version: number
     created_at: number
+    void_reason?: string | null
+    outbound_note?: string | null
+    completion_note?: string | null
+    approval_subject_version?: number
+    debit_amount?: string | null
+    amount_adjustment_reason?: string | null
+    supplier_confirmation?: string | null
+    debit_posted_amount?: string | null
+    debit_posted_at?: number | null
+    approval?: DocumentApprovalViewDto | null
     lines: BackendPurchaseReturnLine[]
 }
 

@@ -134,12 +134,12 @@ const DOCUMENT_POLICIES: Record<string, SummaryPolicy> = {
     service_fulfillment: GOODS,
     customer_acceptance: GOODS,
     sales_return_case: {
-        fields: ["退货原因", "原因"],
+        fields: ["原因说明", "拟冲减金额", "退货路径"],
         lines: "goods",
         lineFirst: true,
     },
     purchase_return_order: {
-        fields: ["退货原因", "原因"],
+        fields: ["退货模式", "拟冲减金额", "供应商确认"],
         lines: "goods",
         lineFirst: true,
     },
@@ -162,6 +162,8 @@ const DOCUMENT_AMOUNTS: Record<string, readonly string[]> = {
     stock_adjustment: ["调整成本"],
     payable_account: ["未付金额"],
     receivable_account: ["待开票金额"],
+    sales_return_case: ["拟冲减金额", "退货金额"],
+    purchase_return_order: ["拟冲减金额", "退货金额"],
 }
 
 /** 只从当前列表已授权的字段取值，不补查或替换审批提交资料。 */

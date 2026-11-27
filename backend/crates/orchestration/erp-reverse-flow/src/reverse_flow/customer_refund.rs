@@ -117,9 +117,7 @@ impl ReturnsProcess {
                 .await?
                 .ok_or_else(|| Error::NotFound("关联销售退货单对应的销售单不存在".to_string()))?;
             if sales_order.customer_id != req.customer_id {
-                return Err(Error::BusinessLogicError(
-                    "关联的销售退货单与退款客户不一致".to_string(),
-                ));
+                return Err(Error::BusinessLogicError("关联的销售退货单与退款客户不一致".to_string()));
             }
         }
 
@@ -514,10 +512,8 @@ async fn resolve_refund_target_account_id(
     let Some(case) = db.sales_return_cases().find_by_id(case_id.as_ref(), executor).await? else {
         return Ok(None);
     };
-    let accounts = db
-        .receivable_accounts()
-        .find_accounts_by_sales_order_id(&case.sales_order_id, executor)
-        .await?;
+    let accounts =
+        db.receivable_accounts().find_accounts_by_sales_order_id(&case.sales_order_id, executor).await?;
     Ok(accounts.into_iter().next().map(|account| account.base.id))
 }
 

@@ -104,6 +104,22 @@ pub const PAYMENT_REVERSAL_DEFINITION: Permission =
 pub const PAYMENT_REVERSAL_RUNTIME: Permission =
     Permission::new(resources::PAYMENT_REVERSAL, "approval_runtime_admin");
 
+/// `sales_return_case` 的审批定义管理资格。
+pub const SALES_RETURN_CASE_DEFINITION: Permission =
+    Permission::new(resources::SALES_RETURN_CASE, "approval_definition_admin");
+
+/// `sales_return_case` 的审批运行管理资格。
+pub const SALES_RETURN_CASE_RUNTIME: Permission =
+    Permission::new(resources::SALES_RETURN_CASE, "approval_runtime_admin");
+
+/// `purchase_return_order` 的审批定义管理资格。
+pub const PURCHASE_RETURN_ORDER_DEFINITION: Permission =
+    Permission::new(resources::PURCHASE_RETURN_ORDER, "approval_definition_admin");
+
+/// `purchase_return_order` 的审批运行管理资格。
+pub const PURCHASE_RETURN_ORDER_RUNTIME: Permission =
+    Permission::new(resources::PURCHASE_RETURN_ORDER, "approval_runtime_admin");
+
 /// 支持审批的主体类型及定义、运行管理资格。
 pub const TYPES: &[(&str, Permission, Permission)] = &[
     (resources::SALES_ORDER, SALES_ORDER_DEFINITION, SALES_ORDER_RUNTIME),
@@ -123,4 +139,6 @@ pub const TYPES: &[(&str, Permission, Permission)] = &[
     (resources::SUPPLIER_REFUND, SUPPLIER_REFUND_DEFINITION, SUPPLIER_REFUND_RUNTIME),
     (resources::RECEIPT_REVERSAL, RECEIPT_REVERSAL_DEFINITION, RECEIPT_REVERSAL_RUNTIME),
     (resources::PAYMENT_REVERSAL, PAYMENT_REVERSAL_DEFINITION, PAYMENT_REVERSAL_RUNTIME),
+    (resources::SALES_RETURN_CASE, SALES_RETURN_CASE_DEFINITION, SALES_RETURN_CASE_RUNTIME),
+    (resources::PURCHASE_RETURN_ORDER, PURCHASE_RETURN_ORDER_DEFINITION, PURCHASE_RETURN_ORDER_RUNTIME),
 ];

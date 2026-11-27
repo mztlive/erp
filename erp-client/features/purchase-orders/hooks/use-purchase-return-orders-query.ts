@@ -3,10 +3,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import {
+    cancelPurchaseReturnOrderApproval,
     completePurchaseReturnOrder,
     createPurchaseReturnOrder,
+    fetchPurchaseReturnOrder,
     fetchPurchaseReturnOrders,
     outboundPurchaseReturnOrder,
+    submitPurchaseReturnOrder,
+    updatePurchaseReturnOrderDraft,
     voidPurchaseReturnOrder,
     type PurchaseReturnOrderListQuery,
 } from "@/features/purchase-orders/api/purchase-return-orders"
@@ -14,13 +18,14 @@ import { queryKeyRoots } from "@/lib/query-key-roots"
 
 export const purchaseReturnOrderKeys = {
     all: queryKeyRoots.purchaseReturnOrders,
+    detail: (id: string) =>
+        [...queryKeyRoots.purchaseReturnOrders, "detail", id] as const,
     list: (params: PurchaseReturnOrderListQuery) =>
         [...queryKeyRoots.purchaseReturnOrders, "list", params] as const,
 }
 
 /**
- * 读取原采购单关联的采购退货。PurchaseReturnOrder 为 NO_APPROVAL，
- * 查询结果不含审批绑定，不得当作审批待办。
+ * 读取原采购单关联的采购退货。
  *
  * @param purchaseOrderId 原采购单 ID；空值时不请求。
  */
@@ -33,6 +38,14 @@ export function usePurchaseReturnOrdersQuery(
         queryFn: () => fetchPurchaseReturnOrders({ purchaseOrderId }),
         enabled: enabled && purchaseOrderId.length > 0,
         select: (result) => result.rows,
+    })
+}
+
+export function usePurchaseReturnOrderQuery(id: string, enabled = true) {
+    return useQuery({
+        queryKey: purchaseReturnOrderKeys.detail(id),
+        queryFn: () => fetchPurchaseReturnOrder(id),
+        enabled: enabled && id.length > 0,
     })
 }
 
@@ -73,6 +86,9 @@ function useInvalidateAfterPurchaseReturnMutation() {
                 queryKey: queryKeyRoots.workItems,
             }),
             queryClient.invalidateQueries({
+                queryKey: queryKeyRoots.approvals,
+            }),
+            queryClient.invalidateQueries({
                 queryKey: queryKeyRoots.workspaceHome,
             }),
             queryClient.invalidateQueries({
@@ -92,6 +108,36 @@ export function useCreatePurchaseReturnOrderMutation() {
     const invalidate = useInvalidateAfterPurchaseReturnMutation()
     return useMutation({
         mutationFn: createPurchaseReturnOrder,
+        onSuccess: () => {
+            void invalidate()
+        },
+    })
+}
+
+export function useUpdatePurchaseReturnOrderDraftMutation() {
+    const invalidate = useInvalidateAfterPurchaseReturnMutation()
+    return useMutation({
+        mutationFn: updatePurchaseReturnOrderDraft,
+        onSuccess: () => {
+            void invalidate()
+        },
+    })
+}
+
+export function useSubmitPurchaseReturnOrderMutation() {
+    const invalidate = useInvalidateAfterPurchaseReturnMutation()
+    return useMutation({
+        mutationFn: submitPurchaseReturnOrder,
+        onSuccess: () => {
+            void invalidate()
+        },
+    })
+}
+
+export function useCancelPurchaseReturnOrderApprovalMutation() {
+    const invalidate = useInvalidateAfterPurchaseReturnMutation()
+    return useMutation({
+        mutationFn: cancelPurchaseReturnOrderApproval,
         onSuccess: () => {
             void invalidate()
         },

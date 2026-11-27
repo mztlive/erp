@@ -1,23 +1,27 @@
 //! `sales_return_case` 销售退货/拒收处理单（数据模型 §6.11）。
 //!
-//! 合同 §4.3 签署为 `NO_APPROVAL`：实体只保留业务状态，不得新增审批绑定字段
-//! 或审批状态机。`PendingWarehouseAcceptance` / `PendingProcurement` /
-//! `PendingFinance` 是履约与执行分工态，不是审批复核态，状态机不受合同
-//! §4.4.2 收敛约束。
+//! 已接入 BPM 配置化审批（`PROCESS_REQUIRED`）：`Draft` -> `InApproval` ->
+//! 审批通过后流转履约执行态（`PendingWarehouseAcceptance` / `PendingProcurement` /
+//! `PendingFinance` / `Processing`）；撤回回到 `Draft`，驳回进入 `Rejected`。
 
 use entity_core::BaseModel;
 use entity_macros::Entity;
 use erp_core::common::stable::StableBase;
 use erp_core::common::time::Instant;
 use erp_core::ids::{CustomerAcceptanceId, FileAssetId, SalesOrderId, SalesReturnCaseId};
-use erp_core::validation::normalize_required_text;
+use erp_core::money::Amount;
+use erp_core::validation::{normalize_optional_text, normalize_required_text};
 use erp_core::{Error, Result};
 use serde::{Deserialize, Serialize};
+
+use super::common::{ensure_initial_approval, next_approval_version};
 
 /// 退货处理号最大长度。
 const RETURN_NO_MAX_LEN: usize = 64;
 /// 原因最大长度。
 const REASON_MAX_LEN: usize = 512;
+/// 调价说明最大长度。
+const ADJUSTMENT_REASON_MAX_LEN: usize = 500;
 /// 异常凭证最大附件数。
 const MAX_EVIDENCE_ATTACHMENTS: usize = 10;
 
@@ -118,14 +122,18 @@ impl ReturnRoute {
     }
 }
 
-/// 处理单状态（数据模型 §6.11：草稿、待仓储验收、待采购处理、待财务处理、
-/// 处理中、已完成、作废；第 7 章未定义其状态机，固定枚举）。
+/// 处理单状态（数据模型 §6.11：草稿、审批中、已驳回、待仓储验收、待采购处理、待财务处理、
+/// 处理中、已完成、作废）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SalesReturnCaseStatus {
     /// 草稿。
     #[default]
     Draft,
+    /// 审批中。
+    InApproval,
+    /// 已驳回。
+    Rejected,
     /// 待仓储验收。
     PendingWarehouseAcceptance,
     /// 待采购处理。
@@ -145,6 +153,8 @@ impl SalesReturnCaseStatus {
     pub fn label(&self) -> &'static str {
         match self {
             Self::Draft => "草稿",
+            Self::InApproval => "审批中",
+            Self::Rejected => "已驳回",
             Self::PendingWarehouseAcceptance => "待仓储验收",
             Self::PendingProcurement => "待采购处理",
             Self::PendingFinance => "待财务处理",
@@ -158,6 +168,8 @@ impl SalesReturnCaseStatus {
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::Draft => "draft",
+            Self::InApproval => "in_approval",
+            Self::Rejected => "rejected",
             Self::PendingWarehouseAcceptance => "pending_warehouse_acceptance",
             Self::PendingProcurement => "pending_procurement",
             Self::PendingFinance => "pending_finance",
@@ -202,12 +214,22 @@ pub struct SalesReturnCaseData {
 /// 销售退货/拒收处理单更新数据（终态不可编辑）。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 pub struct SalesReturnCaseUpdate {
+    /// 处理类型；`None` 表示不修改。
+    pub case_type: Option<CaseType>,
+    /// 处置方式；`None` 表示不修改。
+    pub resolution_mode: Option<ResolutionMode>,
     /// 原因；`None` 表示不修改。
     pub reason: Option<String>,
     /// 发现时间；`None` 表示不修改。
     pub discovered_at: Option<Instant>,
     /// 退货路线；`None` 表示不修改。
     pub return_route: Option<ReturnRoute>,
+    /// 异常凭证附件；`None` 表示不修改。
+    pub evidence_attachment_ids: Option<Vec<FileAssetId>>,
+    /// 拟红字冲减/退款含税总额；`Some(None)` 表示清空，`None` 表示不修改。
+    pub credit_amount: Option<Option<Amount>>,
+    /// 金额调整说明；`Some(None)` 表示清空，`None` 表示不修改。
+    pub amount_adjustment_reason: Option<Option<String>>,
     /// 状态；`None` 表示不修改。
     pub status: Option<SalesReturnCaseStatus>,
 }
@@ -239,6 +261,21 @@ pub struct SalesReturnCase {
     /// 异常凭证附件。
     #[serde(default)]
     pub evidence_attachment_ids: Vec<FileAssetId>,
+    /// 审批提交版本，初值 0。
+    #[serde(default)]
+    pub approval_subject_version: u32,
+    /// 拟红字冲减/退款含税总额（退货/减量模式使用，补发模式为空）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credit_amount: Option<Amount>,
+    /// 金额调整说明（相对参考单价合计微调时必填）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amount_adjustment_reason: Option<String>,
+    /// 已过账红字应收金额（阶段 3 写入）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credit_posted_amount: Option<Amount>,
+    /// 已过账红字应收时间（阶段 3 写入）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credit_posted_at: Option<Instant>,
     /// 作废原因（作废时落盘持久化，历史文档为空）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub void_reason: Option<String>,
@@ -267,6 +304,11 @@ impl PartialEq for SalesReturnCase {
             && self.discovered_at == other.discovered_at
             && self.return_route == other.return_route
             && self.evidence_attachment_ids == other.evidence_attachment_ids
+            && self.approval_subject_version == other.approval_subject_version
+            && self.credit_amount == other.credit_amount
+            && self.amount_adjustment_reason == other.amount_adjustment_reason
+            && self.credit_posted_amount == other.credit_posted_amount
+            && self.credit_posted_at == other.credit_posted_at
             && self.void_reason == other.void_reason
             && self.inspection_note == other.inspection_note
             && self.completion_note == other.completion_note
@@ -289,12 +331,7 @@ impl SalesReturnCase {
             "退货处理号过长",
         )?;
         let reason = normalize_required_text(data.reason, "原因不能为空", REASON_MAX_LEN, "原因过长")?;
-        if data.evidence_attachment_ids.len() > MAX_EVIDENCE_ATTACHMENTS {
-            return Err(Error::from("异常凭证附件不能超过 10 份"));
-        }
-        if data.evidence_attachment_ids.iter().any(|id| id.as_ref().trim().is_empty()) {
-            return Err(Error::from("异常凭证附件标识不能为空"));
-        }
+        validate_evidence_attachments(&data.evidence_attachment_ids)?;
 
         Ok(Self {
             base: BaseModel::new(id.to_string()),
@@ -308,6 +345,11 @@ impl SalesReturnCase {
             discovered_at: data.discovered_at,
             return_route: data.return_route,
             evidence_attachment_ids: data.evidence_attachment_ids,
+            approval_subject_version: 0,
+            credit_amount: None,
+            amount_adjustment_reason: None,
+            credit_posted_amount: None,
+            credit_posted_at: None,
             void_reason: None,
             inspection_note: None,
             completion_note: None,
@@ -384,6 +426,89 @@ impl SalesReturnCase {
         Ok(())
     }
 
+    /// 校验仍是从未提交审批的初始草稿（用于未提交定义升级）。
+    pub fn ensure_initial_approval_state(&self) -> Result<()> {
+        ensure_initial_approval(
+            self.stable.status() == SalesReturnCaseStatus::Draft,
+            self.approval_subject_version,
+            "销售退货处理单已经提交或启动过审批",
+        )
+    }
+
+    /// 校验处于可编辑的草稿或已驳回状态且乐观锁版本一致。
+    pub fn ensure_editable_draft(&self, expected_version: u64) -> Result<()> {
+        if !matches!(self.stable.status(), SalesReturnCaseStatus::Draft | SalesReturnCaseStatus::Rejected) {
+            return Err(Error::from("只有草稿或已驳回状态的销售退货处理单可以编辑"));
+        }
+        if self.base.version != expected_version {
+            return Err(Error::from("处理单版本已变化，请刷新后重试"));
+        }
+        Ok(())
+    }
+
+    /// 校验当前处于审批中（终审通过前守卫）。
+    pub fn ensure_in_approval_for_finalize(&self) -> Result<()> {
+        if self.stable.status() != SalesReturnCaseStatus::InApproval {
+            return Err(Error::from("只有审批中的销售退货处理单可以在审批通过后生效"));
+        }
+        Ok(())
+    }
+
+    /// 提交并启动审批：递增 `approval_subject_version` 并进入 `InApproval`。
+    pub fn start_approval(&mut self) -> Result<u32> {
+        if !matches!(self.stable.status(), SalesReturnCaseStatus::Draft | SalesReturnCaseStatus::Rejected) {
+            return Err(Error::from("只有草稿或已驳回状态的销售退货处理单可以提交审批"));
+        }
+        let next = next_approval_version(self.approval_subject_version)?;
+        self.approval_subject_version = next;
+        self.stable.status = SalesReturnCaseStatus::InApproval;
+        Ok(next)
+    }
+
+    /// 撤回审批：回到草稿，`approval_subject_version` 不回退。
+    pub fn cancel_approval(&mut self) -> Result<()> {
+        if self.stable.status() != SalesReturnCaseStatus::InApproval {
+            return Err(Error::from("只有审批中的销售退货处理单可以撤回审批"));
+        }
+        self.stable.status = SalesReturnCaseStatus::Draft;
+        Ok(())
+    }
+
+    /// 结束本次审批并标记为已驳回；保持当前内容与版本。
+    pub fn reject_approval(&mut self, expected_subject_version: u32) -> Result<()> {
+        if self.approval_subject_version != expected_subject_version {
+            return Err(Error::from("审批提交版本已变化，请刷新后重试"));
+        }
+        if self.stable.status() != SalesReturnCaseStatus::InApproval {
+            return Err(Error::from("只有审批中的销售退货处理单可以驳回"));
+        }
+        self.stable.status = SalesReturnCaseStatus::Rejected;
+        Ok(())
+    }
+
+    /// 判断乐观锁版本是否一致。
+    pub fn matches_version(&self, expected: u64) -> bool {
+        self.base.version == expected
+    }
+
+    /// 设置拟红字冲减/退款金额及金额调整说明。
+    pub fn set_credit_plan(
+        &mut self,
+        credit_amount: Option<Amount>,
+        amount_adjustment_reason: Option<String>,
+    ) -> Result<()> {
+        if let Some(amount) = credit_amount
+            && amount.to_decimal().is_sign_negative()
+        {
+            return Err(Error::from("红字冲减金额不能为负数"));
+        }
+        let reason =
+            normalize_optional_text(amount_adjustment_reason, "金额调整说明", ADJUSTMENT_REASON_MAX_LEN)?;
+        self.credit_amount = credit_amount;
+        self.amount_adjustment_reason = reason;
+        Ok(())
+    }
+
     /// 记录最近一次仓储验收说明（非空时截断/校验长度并持久化）。
     pub fn record_inspection_note(&mut self, note: Option<&str>) -> Result<()> {
         if let Some(trimmed) = note.map(str::trim).filter(|s| !s.is_empty()) {
@@ -434,6 +559,9 @@ impl SalesReturnCase {
         if self.stable.status().is_terminal() {
             return Err(Error::from("已完成或作废的处理单不可作废"));
         }
+        if self.stable.status() == SalesReturnCaseStatus::InApproval {
+            return Err(Error::from("审批中的销售退货处理单请先撤回审批后再作废"));
+        }
         if let Some(trimmed) = reason.map(str::trim).filter(|s| !s.is_empty()) {
             if trimmed.len() > REASON_MAX_LEN {
                 return Err(Error::from("作废原因过长"));
@@ -451,6 +579,12 @@ impl SalesReturnCase {
             return Err(Error::from("已完成或作废的处理单不可编辑"));
         }
 
+        if let Some(case_type) = update.case_type {
+            self.case_type = case_type;
+        }
+        if let Some(resolution_mode) = update.resolution_mode {
+            self.resolution_mode = resolution_mode;
+        }
         if let Some(reason) = update.reason {
             self.reason = normalize_required_text(reason, "原因不能为空", REASON_MAX_LEN, "原因过长")?;
         }
@@ -459,6 +593,22 @@ impl SalesReturnCase {
         }
         if let Some(return_route) = update.return_route {
             self.return_route = return_route;
+        }
+        if let Some(ids) = update.evidence_attachment_ids {
+            validate_evidence_attachments(&ids)?;
+            self.evidence_attachment_ids = ids;
+        }
+        if let Some(credit_amount) = update.credit_amount {
+            if let Some(amount) = credit_amount
+                && amount.to_decimal().is_sign_negative()
+            {
+                return Err(Error::from("红字冲减金额不能为负数"));
+            }
+            self.credit_amount = credit_amount;
+        }
+        if let Some(adjustment_reason) = update.amount_adjustment_reason {
+            self.amount_adjustment_reason =
+                normalize_optional_text(adjustment_reason, "金额调整说明", ADJUSTMENT_REASON_MAX_LEN)?;
         }
         if let Some(status) = update.status {
             self.stable.status = status;
@@ -472,6 +622,16 @@ impl SalesReturnCase {
     pub fn is_completed(&self) -> bool {
         self.stable.status() == SalesReturnCaseStatus::Completed
     }
+}
+
+fn validate_evidence_attachments(ids: &[FileAssetId]) -> Result<()> {
+    if ids.len() > MAX_EVIDENCE_ATTACHMENTS {
+        return Err(Error::from("异常凭证附件不能超过 10 份"));
+    }
+    if ids.iter().any(|id| id.as_ref().trim().is_empty()) {
+        return Err(Error::from("异常凭证附件标识不能为空"));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -602,7 +762,37 @@ mod tests {
         assert_eq!(ResolutionMode::Reship.label(), "补发/重做");
         assert_eq!(ReturnRoute::CompanyWarehouse.label(), "退公司仓");
         assert_eq!(SalesReturnCaseStatus::Voided.label(), "作废");
+        assert_eq!(SalesReturnCaseStatus::InApproval.label(), "审批中");
+        assert_eq!(SalesReturnCaseStatus::Rejected.label(), "已驳回");
         assert!(SalesReturnCaseStatus::Completed.is_terminal());
         assert!(!SalesReturnCaseStatus::Draft.is_terminal());
+    }
+
+    #[test]
+    fn approval_lifecycle_transitions_and_guards() {
+        let mut case = SalesReturnCase::new(SalesReturnCaseId::new("src-app-1"), data(), "sales-1").unwrap();
+        assert_eq!(case.approval_subject_version, 0);
+        assert!(case.ensure_initial_approval_state().is_ok());
+
+        let v1 = case.start_approval().unwrap();
+        assert_eq!(v1, 1);
+        assert_eq!(case.stable.status(), SalesReturnCaseStatus::InApproval);
+        assert!(case.ensure_initial_approval_state().is_err());
+        assert!(case.mark_voided_with_reason("sales-1", Some("误建")).is_err());
+
+        case.cancel_approval().unwrap();
+        assert_eq!(case.stable.status(), SalesReturnCaseStatus::Draft);
+        assert_eq!(case.approval_subject_version, 1);
+
+        let v2 = case.start_approval().unwrap();
+        assert_eq!(v2, 2);
+        assert!(case.reject_approval(1).is_err());
+        case.reject_approval(2).unwrap();
+        assert_eq!(case.stable.status(), SalesReturnCaseStatus::Rejected);
+        assert!(case.ensure_editable_draft(case.base.version).is_ok());
+
+        let v3 = case.start_approval().unwrap();
+        assert_eq!(v3, 3);
+        assert!(case.ensure_in_approval_for_finalize().is_ok());
     }
 }

@@ -20,11 +20,7 @@ import {
 import { reverseFact } from "@/features/customer-receivables/api"
 import type { SalesInvoiceRow } from "@/features/customer-receivables/types"
 import { getErrorMessage } from "@/lib/api"
-import {
-    compareDecimal,
-    minFixed,
-    normalizeFixed,
-} from "@/lib/fixed-decimal"
+import { compareDecimal, minFixed, normalizeFixed } from "@/lib/fixed-decimal"
 import {
     FormalCommandKeyLedger,
     isCommandOutcomeUnknown,
@@ -127,10 +123,7 @@ export function SalesReturnRedInvoiceDialog({
                 return false
             }
         }, "红冲金额须大于零且不超过可冲上限，最多两位小数"),
-        invoiceNo: z
-            .string()
-            .trim()
-            .max(32, "红票号码最多 32 个字符"),
+        invoiceNo: z.string().trim().max(32, "红票号码最多 32 个字符"),
         files: z.array(z.custom<File>()).superRefine((files, ctx) => {
             const message = invoiceFilesError(files, "红字发票附件")
             if (message) {

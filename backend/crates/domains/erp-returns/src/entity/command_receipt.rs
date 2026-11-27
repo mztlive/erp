@@ -87,10 +87,14 @@ impl ReturnsCommandReceipt {
                     | "supplier_refund.submit"
                     | "receipt_reversal.submit"
                     | "payment_reversal.submit"
+                    | "sales_return_case.update"
+                    | "sales_return_case.submit"
                     | "sales_return_case.reship"
                     | "sales_return_case.warehouse_inspect"
                     | "sales_return_case.complete"
                     | "sales_return_case.void"
+                    | "purchase_return_order.update"
+                    | "purchase_return_order.submit"
                     | "purchase_return_order.outbound"
                     | "purchase_return_order.complete"
                     | "purchase_return_order.void"
@@ -146,6 +150,8 @@ fn result_for_command(action: &str, resource_type: &str, id: String) -> Result<R
         },
         (
             "sales_return_case.create"
+            | "sales_return_case.update"
+            | "sales_return_case.submit"
             | "sales_return_case.reship"
             | "sales_return_case.warehouse_inspect"
             | "sales_return_case.complete"
@@ -154,6 +160,8 @@ fn result_for_command(action: &str, resource_type: &str, id: String) -> Result<R
         ) => Ok(ReturnsCommandResult::SalesReturnCase(SalesReturnCaseId::new(id))),
         (
             "purchase_return_order.create"
+            | "purchase_return_order.update"
+            | "purchase_return_order.submit"
             | "purchase_return_order.outbound"
             | "purchase_return_order.complete"
             | "purchase_return_order.void",
@@ -246,10 +254,14 @@ mod tests {
             ["2".to_string(), "srl-1:1".to_string()],
         )
         .unwrap();
-        let receipt = ReturnsCommandReceipt::resource(&command, "src-1".to_string(), "audit-1".to_string()).unwrap();
+        let receipt =
+            ReturnsCommandReceipt::resource(&command, "src-1".to_string(), "audit-1".to_string()).unwrap();
         assert_eq!(receipt.resource_id(&command).unwrap(), "src-1");
         // 目标主键不匹配时必须拒绝构造（防止串单回放）。
-        assert!(ReturnsCommandReceipt::resource(&command, "src-other".to_string(), "audit-1".to_string()).is_err());
+        assert!(
+            ReturnsCommandReceipt::resource(&command, "src-other".to_string(), "audit-1".to_string())
+                .is_err()
+        );
         let encoded = serde_json::to_string(&receipt).unwrap();
         assert_eq!(serde_json::from_str::<ReturnsCommandReceipt>(&encoded).unwrap(), receipt);
     }

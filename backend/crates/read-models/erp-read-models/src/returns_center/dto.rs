@@ -7,7 +7,7 @@
 use application_core::{normalized_text, page_or_default, page_size_or_default};
 use erp_core::common::time::Instant;
 use erp_core::ids::{CustomerAccountId, PurchaseOrderId, SalesOrderId, SalesReturnCaseId};
-use erp_core::money::{Amount, Quantity};
+use erp_core::money::{Amount, Quantity, UnitPrice};
 use erp_returns::entity::returns::{
     CustomerRefundStatus, PaymentReversalStatus, PurchaseReturnStatus, ReceiptReversalStatus, ReturnMode,
     SupplierRefundStatus,
@@ -56,6 +56,16 @@ pub(crate) use application_core::normalize_sort;
 // ---------------------------------------------------------------------------
 // 销售退货/拒收处理单（sales_return_case）
 
+/// 带 BPM 审批摘要的销售售后处理单响应视图。
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct SalesReturnCaseApprovalView {
+    /// 处理单主体及明细字段。
+    #[serde(flatten)]
+    pub inner: erp_returns::dto::SalesReturnCaseView,
+    /// 统一只读审批结构。客户端不得据此选择定义或审批人。
+    pub approval: DocumentApprovalView,
+}
+
 // ---------------------------------------------------------------------------
 // 采购退货单（purchase_return_order）
 
@@ -70,6 +80,12 @@ pub struct PurchaseReturnLineView {
     pub return_quantity: Quantity,
     /// 仓库。
     pub warehouse_id: Option<String>,
+    /// 提交冻结的参考采购含税单价（可选）。
+    #[serde(default)]
+    pub reference_unit_cost_gross: Option<UnitPrice>,
+    /// 本行拟红字应付冲减含税金额（可选）。
+    #[serde(default)]
+    pub line_debit_amount: Option<Amount>,
 }
 
 /// 采购退货单响应视图。
@@ -105,12 +121,26 @@ pub struct PurchaseReturnOrderView {
     pub completion_note: Option<String>,
     /// 退货单状态。
     pub status: PurchaseReturnStatus,
+    /// 审批提交版本。
+    #[serde(default)]
+    pub approval_subject_version: u32,
+    /// 拟红字应付冲减含税总额（可选）。
+    #[serde(default)]
+    pub debit_amount: Option<Amount>,
+    /// 金额调整说明（可选）。
+    #[serde(default)]
+    pub amount_adjustment_reason: Option<String>,
+    /// 供应商退货确认凭据（可选）。
+    #[serde(default)]
+    pub supplier_confirmation: Option<String>,
     /// 乐观锁版本。
     pub version: u64,
     /// 创建时间（秒级时间戳）。
     pub created_at: u64,
     /// 退货明细行。
     pub lines: Vec<PurchaseReturnLineView>,
+    /// 统一只读审批结构。客户端不得据此选择定义或审批人。
+    pub approval: DocumentApprovalView,
 }
 
 /// 采购退货单列表查询参数。

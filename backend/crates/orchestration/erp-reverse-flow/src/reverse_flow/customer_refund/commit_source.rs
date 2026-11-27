@@ -27,7 +27,9 @@ impl ReturnsProcess {
                 .await?
                 .ok_or_else(|| Error::NotFound("关联的销售退货/异常处理单不存在".to_string()))?;
             if case.stable.status() == SalesReturnCaseStatus::Voided {
-                return Err(Error::BusinessLogicError("关联的销售退货/异常处理单已作废，不能关联客户退款".to_string()));
+                return Err(Error::BusinessLogicError(
+                    "关联的销售退货/异常处理单已作废，不能关联客户退款".to_string(),
+                ));
             }
             let sales_order = self
                 .db
@@ -36,9 +38,7 @@ impl ReturnsProcess {
                 .await?
                 .ok_or_else(|| Error::NotFound("关联销售退货单对应的销售单不存在".to_string()))?;
             if receipt.customer_id.as_ref() != Some(&sales_order.customer_id) {
-                return Err(Error::BusinessLogicError(
-                    "关联的销售退货单与原回款所属客户不一致".to_string(),
-                ));
+                return Err(Error::BusinessLogicError("关联的销售退货单与原回款所属客户不一致".to_string()));
             }
         }
         let source_fact_id = CustomerReceiptId::new(receipt.base.id.clone());

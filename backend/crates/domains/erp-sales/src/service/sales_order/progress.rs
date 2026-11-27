@@ -431,8 +431,7 @@ mod tests {
         assert_eq!(saved_zero.closed_at, Some(at));
 
         // 已结清子账 + 归零子账同样开放余额全为零，履约完成后应自动关闭。
-        let mixed =
-            Fixture::new(Some(order()), vec![fact("0", "100", "0", "100"), fact("0", "0", "0", "0")]);
+        let mixed = Fixture::new(Some(order()), vec![fact("0", "100", "0", "100"), fact("0", "0", "0", "0")]);
         mixed.run(&mut ReadExecutor::default(), Some(FulfillmentProgress::Completed), at).await.unwrap();
         let saved_mixed = mixed.stored();
         assert_eq!(saved_mixed.collection_progress, CollectionProgress::Settled);

@@ -6,7 +6,9 @@ use erp_core::AccountKind;
 use erp_core::common::time::Instant;
 use erp_identity::AccessTarget;
 use erp_permissions::returns;
-use erp_returns::entity::returns::{CustomerRefund, PaymentReversal, ReceiptReversal, SupplierRefund};
+use erp_returns::entity::returns::{
+    CustomerRefund, PaymentReversal, PurchaseReturnOrder, ReceiptReversal, SalesReturnCase, SupplierRefund,
+};
 use erp_workflow::entity::document_registry::business_document::ApprovalDefinitionBinding;
 use erp_workflow::entity::work_item::WorkItem;
 pub(super) use erp_workflow::service::approval::execution::cancel_prepare::DocumentCancelRuntime as LoadedCancelRuntime;
@@ -423,6 +425,129 @@ pub(super) async fn persist_payment_reversal_cancel(
             db,
             runtime: rbac.runtime.clone(),
             record: super::cancel_write::CancelledReturn::PaymentReversal(&mut reversal),
+            prepared,
+            open_tasks,
+            actor_id,
+            reason,
+            now,
+            audit,
+            closed_tasks: Vec::new(),
+        },
+        executor,
+    )
+    .await
+}
+
+pub fn build_sales_return_case_cancel_input(
+    runtime: &LoadedCancelRuntime,
+    reason: &str,
+    actor_id: &str,
+    idempotency_key: &IdempotencyKey,
+    receipt: Option<bpm::model::ApprovalCommandReceipt>,
+    now: Instant,
+) -> Result<CancelExecutionInput> {
+    build_customer_refund_cancel_input(runtime, reason, actor_id, idempotency_key, receipt, now)
+}
+
+pub(super) struct SalesReturnCaseCancelPersistInput {
+    pub case: SalesReturnCase,
+    pub prepared: PreparedExecution,
+    pub open_tasks: Vec<WorkItem>,
+    pub actor_id: String,
+    pub reason: String,
+    pub now: Instant,
+    pub audit: erp_audit::AuditLog,
+}
+
+pub(super) async fn persist_sales_return_case_cancel(
+    db: &Database,
+    rbac: &ReverseFlowPorts,
+    input: SalesReturnCaseCancelPersistInput,
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    let SalesReturnCaseCancelPersistInput { mut case, prepared, open_tasks, actor_id, reason, now, audit } =
+        input;
+
+    let actor = AuditActor::new(actor_id.clone(), actor_id.clone(), AccountKind::Admin);
+    rbac.identity
+        .require(
+            &actor,
+            &returns::SALES_RETURN_SALES_RETURN_CASE_CANCEL_APPROVAL,
+            AccessTarget::Operation,
+            executor,
+        )
+        .await?;
+
+    super::cancel_write::persist(
+        super::cancel_write::MongoCancelWrite {
+            db,
+            runtime: rbac.runtime.clone(),
+            record: super::cancel_write::CancelledReturn::SalesReturnCase(&mut case),
+            prepared,
+            open_tasks,
+            actor_id,
+            reason,
+            now,
+            audit,
+            closed_tasks: Vec::new(),
+        },
+        executor,
+    )
+    .await
+}
+
+pub fn build_purchase_return_order_cancel_input(
+    runtime: &LoadedCancelRuntime,
+    reason: &str,
+    actor_id: &str,
+    idempotency_key: &IdempotencyKey,
+    receipt: Option<bpm::model::ApprovalCommandReceipt>,
+    now: Instant,
+) -> Result<CancelExecutionInput> {
+    build_customer_refund_cancel_input(runtime, reason, actor_id, idempotency_key, receipt, now)
+}
+
+pub(super) struct PurchaseReturnOrderCancelPersistInput {
+    pub order: PurchaseReturnOrder,
+    pub prepared: PreparedExecution,
+    pub open_tasks: Vec<WorkItem>,
+    pub actor_id: String,
+    pub reason: String,
+    pub now: Instant,
+    pub audit: erp_audit::AuditLog,
+}
+
+pub(super) async fn persist_purchase_return_order_cancel(
+    db: &Database,
+    rbac: &ReverseFlowPorts,
+    input: PurchaseReturnOrderCancelPersistInput,
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    let PurchaseReturnOrderCancelPersistInput {
+        mut order,
+        prepared,
+        open_tasks,
+        actor_id,
+        reason,
+        now,
+        audit,
+    } = input;
+
+    let actor = AuditActor::new(actor_id.clone(), actor_id.clone(), AccountKind::Admin);
+    rbac.identity
+        .require(
+            &actor,
+            &returns::PURCHASE_RETURN_PURCHASE_RETURN_ORDER_CANCEL_APPROVAL,
+            AccessTarget::Operation,
+            executor,
+        )
+        .await?;
+
+    super::cancel_write::persist(
+        super::cancel_write::MongoCancelWrite {
+            db,
+            runtime: rbac.runtime.clone(),
+            record: super::cancel_write::CancelledReturn::PurchaseReturnOrder(&mut order),
             prepared,
             open_tasks,
             actor_id,

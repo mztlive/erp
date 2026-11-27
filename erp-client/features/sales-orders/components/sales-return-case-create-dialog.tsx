@@ -74,7 +74,14 @@ import type {
 } from "@/features/sales-orders/lib/acceptance-types"
 import { getErrorMessage } from "@/lib/api/errors"
 import { toAutomationIdSegment } from "@/lib/automation-id"
-import { compareDecimal, minFixed, parseDecimal } from "@/lib/fixed-decimal"
+import {
+    compareDecimal,
+    formatCurrencyFixed,
+    minFixed,
+    multiplyFixed,
+    parseDecimal,
+    sumFixed,
+} from "@/lib/fixed-decimal"
 import {
     FormalCommandKeyLedger,
     isCommandOutcomeUnknown,
@@ -355,6 +362,10 @@ export function SalesReturnCaseCreateDialog({
     const [outcomeUnknown, setOutcomeUnknown] = useState(false)
     const [uploading, setUploading] = useState(false)
     const [autoPickedForOpen, setAutoPickedForOpen] = useState(false)
+    const [creditAmountOverride, setCreditAmountOverride] = useState<
+        string | null
+    >(null)
+    const submitModeRef = useRef<"draft" | "submit">("submit")
     const ledgerRef = useRef(new FormalCommandKeyLedger())
     const attemptRef = useRef<CreateSalesReturnCaseInput | null>(null)
 
@@ -405,6 +416,7 @@ export function SalesReturnCaseCreateDialog({
                 ? { [initialFact.fulfillmentLineId]: initialQty }
                 : ({} as Record<string, string>),
             reason: "",
+            amountAdjustmentReason: "",
             evidenceFiles: [] as File[],
         }
     }, [effectiveAcceptanceId, initialAcceptanceItem, initialFact])
@@ -455,6 +467,7 @@ export function SalesReturnCaseCreateDialog({
                 selectedFactIds,
                 quantities,
                 reason,
+                amountAdjustmentReason,
                 evidenceFiles,
             } = value
             const chosenFacts = selectedFactIds
@@ -508,6 +521,47 @@ export function SalesReturnCaseCreateDialog({
                 return
             }
 
+            let creditAmountToSend: string | undefined
+            let amountReasonToSend: string | undefined
+            if (resolutionMode === "return_refund") {
+                const effectiveCredit =
+                    creditAmountOverride !== null
+                        ? creditAmountOverride.trim()
+                        : defaultCreditAmount
+                if (!effectiveCredit) {
+                    setErrorMessage("请填写拟红字冲减含税金额。")
+                    return
+                }
+                try {
+                    parseDecimal(effectiveCredit, { maxScale: 2 })
+                } catch {
+                    setErrorMessage("拟冲减金额格式不正确，最多保留 2 位小数。")
+                    return
+                }
+                if (compareDecimal(effectiveCredit, "0", 2) < 0) {
+                    setErrorMessage("拟冲减金额不能小于 0。")
+                    return
+                }
+                const trimmedAmountReason = amountAdjustmentReason.trim()
+                if (
+                    defaultCreditAmount &&
+                    compareDecimal(effectiveCredit, defaultCreditAmount, 2) !==
+                        0 &&
+                    !trimmedAmountReason
+                ) {
+                    setErrorMessage(
+                        "微调后的拟冲减金额与原单价参考合计不一致，请填写金额调整说明。",
+                    )
+                    return
+                }
+                if (trimmedAmountReason.length > 500) {
+                    setErrorMessage("金额调整说明不能超过 500 字。")
+                    return
+                }
+                creditAmountToSend = effectiveCredit
+                amountReasonToSend = trimmedAmountReason || undefined
+            }
+
             try {
                 let evidenceAttachmentIds: string[] = []
                 if (evidenceFiles.length > 0) {
@@ -531,6 +585,9 @@ export function SalesReturnCaseCreateDialog({
                     reason,
                     discoveredAtSecs: Math.floor(Date.now() / 1000),
                     evidenceAttachmentIds,
+                    submitForApproval: submitModeRef.current === "submit",
+                    creditAmount: creditAmountToSend,
+                    amountAdjustmentReason: amountReasonToSend,
                     lines: payloadLines,
                 }
                 const identity = ledgerRef.current.acquire(
@@ -574,12 +631,16 @@ export function SalesReturnCaseCreateDialog({
         const slot = `sales-return-create:${order.id}`
         if (!open) {
             setAutoPickedForOpen(false)
+            setCreditAmountOverride(null)
+            submitModeRef.current = "submit"
             setOutcomeUnknown(false)
             attemptRef.current = null
             ledgerRef.current.settle(slot, "failed")
             return
         }
         setErrorMessage(null)
+        setCreditAmountOverride(null)
+        submitModeRef.current = "submit"
         setOutcomeUnknown(false)
         attemptRef.current = null
         ledgerRef.current.settle(slot, "failed")
@@ -608,6 +669,7 @@ export function SalesReturnCaseCreateDialog({
         selectedFactIds,
         quantities,
         reason,
+        amountAdjustmentReason,
         evidenceFiles,
     } = useStore(form.store, (state) => state.values)
 
@@ -868,6 +930,82 @@ export function SalesReturnCaseCreateDialog({
         }
         return errors
     }, [caseType, quantities, selectedFacts, unitForFact])
+
+    const defaultCreditAmount = useMemo(() => {
+        if (resolutionMode !== "return_refund") return ""
+        const amounts: string[] = []
+        for (const fact of selectedFacts) {
+            const rawQty = (quantities[fact.fulfillmentLineId] ?? "").trim()
+            if (!rawQty) continue
+            const unitPrice = order.lineItems.find(
+                (line) => line.id === fact.salesOrderLineId,
+            )?.unitPriceGross
+            if (!unitPrice) continue
+            try {
+                amounts.push(
+                    multiplyFixed(rawQty, unitPrice, {
+                        leftMaxScale: 6,
+                        rightMaxScale: 4,
+                        outputScale: 2,
+                    }),
+                )
+            } catch {
+                // 等待用户输入有效数量后再计算参考金额
+            }
+        }
+        if (amounts.length === 0) return ""
+        return sumFixed(amounts, { maxScale: 2, outputScale: 2 })
+    }, [order.lineItems, quantities, resolutionMode, selectedFacts])
+
+    const effectiveCreditAmount =
+        creditAmountOverride !== null
+            ? creditAmountOverride.trim()
+            : defaultCreditAmount
+
+    const creditAmountError = useMemo(() => {
+        if (resolutionMode !== "return_refund") return undefined
+        if (!effectiveCreditAmount) return "请填写拟红字冲减含税金额"
+        try {
+            parseDecimal(effectiveCreditAmount, { maxScale: 2 })
+        } catch {
+            return "金额格式不正确，最多保留 2 位小数"
+        }
+        if (compareDecimal(effectiveCreditAmount, "0", 2) < 0) {
+            return "拟冲减金额不能小于 0"
+        }
+        return undefined
+    }, [effectiveCreditAmount, resolutionMode])
+
+    const isCreditAdjusted = useMemo(() => {
+        if (
+            resolutionMode !== "return_refund" ||
+            !defaultCreditAmount ||
+            !effectiveCreditAmount ||
+            creditAmountError
+        ) {
+            return false
+        }
+        return (
+            compareDecimal(effectiveCreditAmount, defaultCreditAmount, 2) !== 0
+        )
+    }, [
+        creditAmountError,
+        defaultCreditAmount,
+        effectiveCreditAmount,
+        resolutionMode,
+    ])
+
+    const amountAdjustmentReasonError = useMemo(() => {
+        if (resolutionMode !== "return_refund") return undefined
+        const trimmed = amountAdjustmentReason.trim()
+        if (isCreditAdjusted && !trimmed) {
+            return "微调金额与原单价参考合计不一致，请填写调整说明"
+        }
+        if (trimmed.length > 500) {
+            return "金额调整说明不能超过 500 字"
+        }
+        return undefined
+    }, [amountAdjustmentReason, isCreditAdjusted, resolutionMode])
 
     const primaryQuantityError = primaryFact
         ? lineErrors.get(primaryFact.fulfillmentLineId)
@@ -1380,6 +1518,106 @@ export function SalesReturnCaseCreateDialog({
                                 }}
                             </form.Field>
 
+                            {resolutionMode === "return_refund" ? (
+                                <div className="grid grid-cols-1 gap-3 rounded-lg bg-surface-sunken p-3 @sm:grid-cols-2">
+                                    <Field
+                                        data-invalid={
+                                            creditAmountError
+                                                ? "true"
+                                                : undefined
+                                        }
+                                    >
+                                        <div className="flex items-center justify-between gap-2">
+                                            <FieldLabel htmlFor="sales-return-create-credit-amount">
+                                                拟红字冲减含税金额
+                                                <RequiredMark />
+                                            </FieldLabel>
+                                            {creditAmountOverride !== null &&
+                                            defaultCreditAmount ? (
+                                                <Button
+                                                    id="sales-return-create-reset-credit"
+                                                    type="button"
+                                                    size="xs"
+                                                    variant="ghost"
+                                                    disabled={locked}
+                                                    onClick={() =>
+                                                        setCreditAmountOverride(
+                                                            null,
+                                                        )
+                                                    }
+                                                >
+                                                    恢复参考金额
+                                                </Button>
+                                            ) : null}
+                                        </div>
+                                        <Input
+                                            id="sales-return-create-credit-amount"
+                                            className="num bg-card text-right"
+                                            inputMode="decimal"
+                                            disabled={locked}
+                                            value={
+                                                creditAmountOverride ??
+                                                defaultCreditAmount
+                                            }
+                                            aria-invalid={
+                                                Boolean(creditAmountError) ||
+                                                undefined
+                                            }
+                                            onChange={(event) =>
+                                                setCreditAmountOverride(
+                                                    event.target.value,
+                                                )
+                                            }
+                                        />
+                                        {creditAmountError ? (
+                                            <FieldError>
+                                                {creditAmountError}
+                                            </FieldError>
+                                        ) : defaultCreditAmount ? (
+                                            <FieldDescription className="num">
+                                                按原销售单价参考合计：
+                                                {formatCurrencyFixed(
+                                                    defaultCreditAmount,
+                                                    {
+                                                        maxScale: 2,
+                                                        minimumFractionDigits: 2,
+                                                        maximumFractionDigits: 2,
+                                                    },
+                                                )}
+                                            </FieldDescription>
+                                        ) : null}
+                                    </Field>
+
+                                    <form.Field name="amountAdjustmentReason">
+                                        {(field) => (
+                                            <ReasonTextareaField
+                                                id="sales-return-create-amount-reason"
+                                                mode="chars"
+                                                max={500}
+                                                label={
+                                                    isCreditAdjusted
+                                                        ? "金额调整说明"
+                                                        : "金额调整说明（微调金额时必填）"
+                                                }
+                                                required={isCreditAdjusted}
+                                                rows={2}
+                                                disabled={locked}
+                                                textareaClassName="bg-card"
+                                                value={field.state.value}
+                                                error={
+                                                    amountAdjustmentReasonError
+                                                }
+                                                onBlur={field.handleBlur}
+                                                onChange={(next) =>
+                                                    field.handleChange(next)
+                                                }
+                                                placeholder="如因折让、扣费等微调冲减金额，请说明依据"
+                                            />
+                                        )}
+                                    </form.Field>
+                                </div>
+                            ) : null}
+
                             <Field>
                                 <FieldLabel htmlFor="sales-return-create-evidence-input">
                                     异常凭证（选填）
@@ -1469,25 +1707,56 @@ export function SalesReturnCaseCreateDialog({
                         >
                             取消
                         </Button>
+                        {!outcomeUnknown ? (
+                            <LoadingButton
+                                id="sales-return-create-save-draft"
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                loading={
+                                    busy && submitModeRef.current === "draft"
+                                }
+                                disabled={
+                                    busy ||
+                                    selectedFacts.length === 0 ||
+                                    lineErrors.size > 0 ||
+                                    !reason.trim() ||
+                                    Boolean(liveReasonError) ||
+                                    Boolean(creditAmountError) ||
+                                    Boolean(amountAdjustmentReasonError)
+                                }
+                                onClick={() => {
+                                    submitModeRef.current = "draft"
+                                    void form.handleSubmit()
+                                }}
+                            >
+                                保存草稿
+                            </LoadingButton>
+                        ) : null}
                         <LoadingButton
                             id="sales-return-create-submit"
                             type="submit"
                             size="sm"
-                            loading={busy}
+                            loading={busy && submitModeRef.current === "submit"}
                             disabled={
                                 busy ||
                                 (!outcomeUnknown &&
                                     (selectedFacts.length === 0 ||
                                         lineErrors.size > 0 ||
                                         !reason.trim() ||
-                                        Boolean(liveReasonError)))
+                                        Boolean(liveReasonError) ||
+                                        Boolean(creditAmountError) ||
+                                        Boolean(amountAdjustmentReasonError)))
                             }
+                            onClick={() => {
+                                submitModeRef.current = "submit"
+                            }}
                         >
                             {busy
                                 ? "提交中…"
                                 : outcomeUnknown
                                   ? "核对提交结果"
-                                  : "提交处理单"}
+                                  : "保存并提交审批"}
                         </LoadingButton>
                     </DialogFooter>
                 </form>

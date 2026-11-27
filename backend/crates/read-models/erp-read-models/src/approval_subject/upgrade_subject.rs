@@ -14,11 +14,12 @@ use persistence_core::Executor;
 
 use super::upgrade_documents::{
     ensure_fresh_customer_receipt, ensure_fresh_customer_refund, ensure_fresh_payment_reversal,
-    ensure_fresh_purchase_change, ensure_fresh_purchase_order, ensure_fresh_receipt_reversal,
-    ensure_fresh_sales_change, ensure_fresh_sales_order, ensure_fresh_stock_adjustment,
-    ensure_fresh_supplier_refund, load_customer_receipt, load_customer_refund, load_payment_reversal,
-    load_purchase_change, load_purchase_order, load_receipt_reversal, load_sales_change, load_sales_order,
-    load_stock_adjustment, load_supplier_refund,
+    ensure_fresh_purchase_change, ensure_fresh_purchase_order, ensure_fresh_purchase_return_order,
+    ensure_fresh_receipt_reversal, ensure_fresh_sales_change, ensure_fresh_sales_order,
+    ensure_fresh_sales_return_case, ensure_fresh_stock_adjustment, ensure_fresh_supplier_refund,
+    load_customer_receipt, load_customer_refund, load_payment_reversal, load_purchase_change,
+    load_purchase_order, load_purchase_return_order, load_receipt_reversal, load_sales_change,
+    load_sales_order, load_sales_return_case, load_stock_adjustment, load_supplier_refund,
 };
 use super::upgrade_shared::ensure_exact_document_id;
 use crate::{Error, Result};
@@ -77,6 +78,10 @@ enum UpgradeSubjectKind {
     ReceiptReversal,
     /// 付款冲正单。
     PaymentReversal,
+    /// 销售售后处理单。
+    SalesReturnCase,
+    /// 采购退货单。
+    PurchaseReturnOrder,
 }
 
 // 处理审批绑定升级时，load 与 Fresh 门禁共用的唯一单据分类表。
@@ -105,15 +110,15 @@ fn classify_upgrade_subject(document_type: DocumentType) -> Result<UpgradeSubjec
         DocumentType::SupplierRefund => Ok(UpgradeSubjectKind::SupplierRefund),
         DocumentType::ReceiptReversal => Ok(UpgradeSubjectKind::ReceiptReversal),
         DocumentType::PaymentReversal => Ok(UpgradeSubjectKind::PaymentReversal),
+        DocumentType::SalesReturnCase => Ok(UpgradeSubjectKind::SalesReturnCase),
+        DocumentType::PurchaseReturnOrder => Ok(UpgradeSubjectKind::PurchaseReturnOrder),
         DocumentType::SupplierPayment
         | DocumentType::PurchaseReceipt
         | DocumentType::Delivery
         | DocumentType::ElectronicDelivery
         | DocumentType::ServiceFulfillment
         | DocumentType::CustomerAcceptance
-        | DocumentType::Invoice
-        | DocumentType::SalesReturnCase
-        | DocumentType::PurchaseReturnOrder => {
+        | DocumentType::Invoice => {
             Err(Error::Internal("NO_APPROVAL 类型通过了审批绑定升级政策门禁".to_string()))
         },
     }
@@ -172,6 +177,10 @@ impl ApprovalUpgradeSubjectFacts {
             UpgradeSubjectKind::SupplierRefund => load_supplier_refund(db, document_id, executor).await,
             UpgradeSubjectKind::ReceiptReversal => load_receipt_reversal(db, document_id, executor).await,
             UpgradeSubjectKind::PaymentReversal => load_payment_reversal(db, document_id, executor).await,
+            UpgradeSubjectKind::SalesReturnCase => load_sales_return_case(db, document_id, executor).await,
+            UpgradeSubjectKind::PurchaseReturnOrder => {
+                load_purchase_return_order(db, document_id, executor).await
+            },
         }
     }
 
@@ -271,6 +280,10 @@ pub async fn ensure_initial_unsubmitted_approval_upgrade_subject(
         UpgradeSubjectKind::SupplierRefund => ensure_fresh_supplier_refund(db, facts, executor).await,
         UpgradeSubjectKind::ReceiptReversal => ensure_fresh_receipt_reversal(db, facts, executor).await,
         UpgradeSubjectKind::PaymentReversal => ensure_fresh_payment_reversal(db, facts, executor).await,
+        UpgradeSubjectKind::SalesReturnCase => ensure_fresh_sales_return_case(db, facts, executor).await,
+        UpgradeSubjectKind::PurchaseReturnOrder => {
+            ensure_fresh_purchase_return_order(db, facts, executor).await
+        },
     }
 }
 

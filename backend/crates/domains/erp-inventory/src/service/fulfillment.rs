@@ -122,8 +122,12 @@ pub(crate) trait InventoryWriteStore: Send {
     ) -> Result<Option<(String, Quantity)>>;
 
     // 原子增加不合格/退货隔离库存数量（不影响可用量）。
-    async fn increase_defective(&mut self, id: &str, quantity: Quantity, ex: &mut dyn Executor)
-    -> Result<bool>;
+    async fn increase_defective(
+        &mut self,
+        id: &str,
+        quantity: Quantity,
+        ex: &mut dyn Executor,
+    ) -> Result<bool>;
 
     // 原子扣减不合格/退货隔离库存数量。
     async fn deduct_defective(&mut self, id: &str, quantity: Quantity, ex: &mut dyn Executor)

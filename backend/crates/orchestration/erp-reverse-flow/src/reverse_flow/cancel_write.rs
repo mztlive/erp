@@ -6,7 +6,10 @@ use erp_approval_runtime::ApprovalRuntimePort;
 use erp_audit::AuditLog;
 use erp_audit::execution::persist_log;
 use erp_core::common::time::Instant;
-use erp_returns::entity::returns::{CustomerRefund, PaymentReversal, ReceiptReversal, SupplierRefund};
+use erp_returns::entity::returns::{
+    CustomerRefund, PaymentReversal, PurchaseReturnOrder, ReceiptReversal, SalesReturnCase, SupplierRefund,
+};
+use erp_returns::repository::ReturnsExt;
 use erp_returns::service::ReturnsService;
 use erp_workflow::entity::work_item::WorkItem;
 use erp_workflow::repository::prelude::*;
@@ -22,6 +25,8 @@ pub(super) enum CancelledReturn<'a> {
     SupplierRefund(&'a mut SupplierRefund),
     ReceiptReversal(&'a mut ReceiptReversal),
     PaymentReversal(&'a mut PaymentReversal),
+    SalesReturnCase(&'a mut SalesReturnCase),
+    PurchaseReturnOrder(&'a mut PurchaseReturnOrder),
 }
 pub(super) struct MongoCancelWrite<'a> {
     pub db: &'a Database,
@@ -91,6 +96,12 @@ impl CancelWritePort for MongoCancelWrite<'_> {
             },
             CancelledReturn::PaymentReversal(record) => {
                 ReturnsService::persist_payment_reversal(self.db, record, executor).await?
+            },
+            CancelledReturn::SalesReturnCase(record) => {
+                self.db.sales_return_cases().update(record, executor).await?;
+            },
+            CancelledReturn::PurchaseReturnOrder(record) => {
+                self.db.purchase_return_orders().update(record, executor).await?;
             },
         }
         Ok(())

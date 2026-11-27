@@ -8,7 +8,7 @@
 >   - **B1 渐进式高密度编制与配平型**：供给分配页 [`erp-client/features/workspace/components/workspace-procurement-task.tsx`](../erp-client/features/workspace/components/workspace-procurement-task.tsx) × [`purchase-order-create-page.tsx`](../erp-client/features/purchase-orders/pages/purchase-order-create-page.tsx) × [`sourcing-product-adjust-dialog.tsx`](../erp-client/features/purchase-orders/components/sourcing-product-adjust-dialog.tsx) × [`purchase-order-create-preview.tsx`](../erp-client/features/purchase-orders/components/purchase-order-create-preview.tsx)
 >   - **B2 单笔核验与执行登记型**：适用于出纳付款执行、销项开票登记、退货退款/红票登记与付款安排（上部结构化只读核验区 + 下部录入表单 + 按需对照右轨）
 >
-> **主题体系**：飞书 Universe Design / 纯白通栏工作面（与 [`docs/typography-design-system.md`](./typography-design-system.md)、[`docs/list-table-design-system.md`](./list-table-design-system.md)、[`docs/detail-page-design-system.md`](./detail-page-design-system.md) 100% 同源）  
+> **主题体系**：飞书 Universe Design / 纯白通栏工作面（与 [`docs/typography-design-system.md`](./typography-design-system.md)、[`docs/list-table-design-system.md`](./list-table-design-system.md)、[`docs/detail-page-design-system.md`](./detail-page-design-system.md)、[`docs/sheet-design-system.md`](./sheet-design-system.md) 100% 同源）  
 > **适用范围**：工作台（`/workspace/*`）下所有审批决策、财务核验、业务编制、执行登记、驳回重办、异常处理与速览任务页，以及嵌入分栏队列检查器（SplitQueue）、768px 抽屉（`TaskActionSheet`）和全屏办理页的多载体作业面。
 
 ---
@@ -552,7 +552,7 @@ ERP 任务项会出现在三种界面载体中，必须通过统一的上下文�
 | 宿主载体 | 容器宽度 | 渲染策略 | 页头与chrome处理 |
 | --- | --- | --- | --- |
 | **分栏队列检查器（`SplitQueue`）** | `420px ~ 680px` | 轻审/速览任务直接渲染（`framed={false}`）；重编制任务渲染专属 L0 轻检查器（`WorkspaceProcurementInspector`） | 启用 `WorkspaceInspectorModeProvider` 抑制重复单据大标题，动作收敛至 `ApprovalRouteStepper` 尾部或紧凑页头 |
-| **轻作业抽屉（`TaskActionSheet`）** | `768px` | 与检查器共用组件；遵循 ADR-3 双轨规范（仅承载快速审阅/速办，重编辑一键升格全屏页） | 禁用横向滚动条，确保核心状态与主 CTA 在首屏可见 |
+| **轻作业抽屉（`TaskActionSheet`）** | `768px` | 与检查器共用组件；遵循 [ADR-3 双轨规范](./sheet-design-system.md)（仅承载快速审阅/速办，重编辑一键升格全屏页） | 禁用横向滚动条，确保核心状态与主 CTA 在首屏可见 |
 | **全屏任务页（`/workspace/[id]`）** | `>= 960px` 启用双栏 | `WorkspaceTaskPageProvider` 启用通栏 `framed` 模式、`56px` 吸顶头、`48px` 吸底栏、可拖拽右轨与队列步进器 | 显示 `← 返回列表`、`第 X/Y 项` 步进器与 `[☑ 处理后自动下一项]` |
 
 ### 6.2 工作台键盘效率引擎（[`use-workspace-hotkeys.ts`](../erp-client/hooks/use-workspace-hotkeys.ts)）

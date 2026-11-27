@@ -15,10 +15,10 @@
     {"operation": "SALES_INVOICE", "owner": "invoice"}
   ],
   "required_permissions": {
-    "sales": ["sales_inquiry:list", "sales_inquiry:create", "sales_inquiry:submit", "sales_inquiry:accept", "sales_inquiry:convert_sales", "customer:create", "sales_order:create", "sales_order:submit", "sales_change_order:create", "sales_invoice_request:submit", "sales_person:list", "business_person:list", "warehouse:list"],
+    "sales": ["sales_inquiry:list", "sales_inquiry:create", "sales_inquiry:submit", "sales_inquiry:accept", "sales_inquiry:convert_sales", "customer:create", "sales_order:create", "sales_order:submit", "sales_change_order:create", "sales_invoice_request:submit", "sales_return_case:create", "sales_return_case:submit", "sales_return_case:cancel_approval", "sales_person:list", "business_person:list", "warehouse:list"],
     "salesLeader": ["approval_instance:read", "approval_instance:decide", "sales_order:detail"],
     "procurementApprover": ["approval_instance:read", "approval_instance:decide", "purchase_order:detail"],
-    "procurement": ["procurement_inquiry:list", "procurement_inquiry:detail", "procurement_inquiry:save_feedback", "procurement_inquiry:publish", "procurement_inquiry:internal_quote", "procurement_inquiry:convert_expenses", "purchase_payment_request:create", "purchase_payment_request:submit", "product:create", "product:update", "supplier:create", "supplier_offering:create", "purchase_order:create", "purchase_order:submit", "electronic_delivery:create", "service_fulfillment:create", "sales_order:detail", "procurement_person:list", "warehouse:list"],
+    "procurement": ["procurement_inquiry:list", "procurement_inquiry:detail", "procurement_inquiry:save_feedback", "procurement_inquiry:publish", "procurement_inquiry:internal_quote", "procurement_inquiry:convert_expenses", "purchase_payment_request:create", "purchase_payment_request:submit", "product:create", "product:update", "supplier:create", "supplier_offering:create", "purchase_order:create", "purchase_order:submit", "electronic_delivery:create", "service_fulfillment:create", "purchase_return_order:create", "purchase_return_order:submit", "purchase_return_order:cancel_approval", "sales_order:detail", "procurement_person:list", "warehouse:list"],
     "operations": ["approval_instance:read", "approval_instance:decide", "product:detail", "voucher_category_profile:update"],
     "warehouse": ["purchase_receipt:create", "delivery:create", "stock_adjustment:create", "stock_adjustment:submit", "stock_balance:list", "warehouse:list"],
     "finance": ["approval_instance:read", "approval_instance:decide", "finance_ledger:read", "sales_order:detail", "purchase_order:detail"],
@@ -67,6 +67,8 @@
     {"document_type": "customer_refund", "name": "客户退款单审批", "submitter": "payment", "nodes": [{"name": "销售领导确认退款依据", "assignee": "salesLeader"}, {"name": "财务总监审批", "assignee": "finance"}]},
     {"document_type": "supplier_refund", "name": "供应商退款单审批", "submitter": "payment", "nodes": [{"name": "采购确认退款依据", "assignee": "procurement"}, {"name": "财务总监审批", "assignee": "finance"}]},
     {"document_type": "receipt_reversal", "name": "回款冲正单审批", "submitter": "payment", "nodes": [{"name": "销售领导确认冲正依据", "assignee": "salesLeader"}, {"name": "财务总监审批", "assignee": "finance"}]},
-    {"document_type": "payment_reversal", "name": "付款冲正单审批", "submitter": "payment", "nodes": [{"name": "采购确认冲正依据", "assignee": "procurement"}, {"name": "财务总监审批", "assignee": "finance"}]}
+    {"document_type": "payment_reversal", "name": "付款冲正单审批", "submitter": "payment", "nodes": [{"name": "采购确认冲正依据", "assignee": "procurement"}, {"name": "财务总监审批", "assignee": "finance"}]},
+    {"document_type": "sales_return_case", "name": "销售售后处理单审批", "submitter": "sales", "nodes": [{"name": "销售主管复核售后依据与金额", "assignee": "salesLeader"}]},
+    {"document_type": "purchase_return_order", "name": "采购退货单审批", "submitter": "procurement", "nodes": [{"name": "采购审批复核退货依据与金额", "assignee": "procurementApprover"}]}
   ]
 }

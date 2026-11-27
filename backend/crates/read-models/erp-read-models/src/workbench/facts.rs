@@ -240,6 +240,8 @@ impl WorkbenchFactsReader<'_> {
 
             self.load_purchase_change_facts(keys, &mut facts, executor).await?;
             self.load_sales_change_review_facts(keys, &mut facts, executor).await?;
+            self.load_sales_return_case_facts(keys, &mut facts, executor).await?;
+            self.load_purchase_return_order_facts(keys, &mut facts, executor).await?;
 
             self.load_receivable_account_facts(keys, &mut facts, executor).await?;
             self.load_payable_account_facts(keys, &mut facts, executor).await?;

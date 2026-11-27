@@ -1,4 +1,4 @@
-//! SalesReturnCase 无审批登记、业务创建与审计的原子流程。
+//! `SalesReturnCase` 审批绑定、草稿创建与编辑、提交、撤回、终审与审计的原子流程。
 use std::collections::{HashMap, HashSet};
 use std::str::FromStr;
 
@@ -6,7 +6,7 @@ use application_core::{AuditActor, CommandReceipt};
 use erp_audit::AuditActorLogs;
 use erp_audit::execution::persist_log;
 use erp_core::common::time::Instant;
-use erp_core::ids::SalesOrderId;
+use erp_core::ids::{SalesOrderId, SalesReturnCaseId, SalesReturnLineId};
 use erp_core::money::Quantity;
 use erp_finance::entity::cost::CostStage;
 use erp_fulfillment::entity::fulfillment::{
@@ -18,51 +18,495 @@ use erp_permissions::{returns, sales_order};
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_procurement::repository::prelude::PurchaseOrderRepositoryExt;
 use erp_read_models::fulfillment_center::repository::load_sales_return_quantity_by_fact;
-use erp_returns::dto::{CreateSalesReturnCaseRequest, SalesReturnCaseView};
-use erp_returns::entity::returns::{
-    CaseType, ResolutionMode, ReturnRoute, SalesReturnCase, SalesReturnCaseStatus, SalesReturnLine,
+use erp_read_models::returns_center::ReturnsReadService;
+use erp_read_models::returns_center::dto::SalesReturnCaseApprovalView;
+use erp_returns::dto::{
+    CancelSalesReturnCaseApprovalRequest, CreateSalesReturnCaseRequest, SubmitSalesReturnCaseRequest,
+    UpdateSalesReturnCaseDraftRequest,
 };
-use erp_returns::service::ReturnsService;
+use erp_returns::entity::returns::{
+    CaseType, ResolutionMode, ReturnRoute, SalesReturnCase, SalesReturnCaseUpdate, SalesReturnLine,
+    SalesReturnLineData,
+};
+use erp_returns::repository::ReturnsExt;
+use erp_returns::repository::prelude::*;
+use erp_returns::service::approval::start_sales_return_case_approval;
 use erp_returns::service::command_receipt::ReturnsCommandReceiptService;
+use erp_returns::service::direct_return_completion::evaluate_sales_return_gross_valuation;
 use erp_returns::service::sales_return::{
     build_sales_return_case_and_lines, persist_sales_return_case_with_lines,
 };
-use erp_sales::entity::sales_order::CommercialStatus;
+use erp_returns::service::version_conflict::conflict_if_stale_version;
+use erp_sales::entity::sales_order::{CommercialStatus, SalesOrder};
 use erp_sales::repository::SalesOrderExt;
 use erp_sales::repository::prelude::*;
-use erp_workflow::entity::document_registry::business_document::ApprovalDefinitionBinding;
+use erp_workflow::DocumentRegistryExt;
 use erp_workflow::entity::document_registry::{BusinessDocument, DocumentType};
-use erp_workflow::service::approval::binding::{
-    BindPublishedDefinitionCommand, BindingDecision, binding_decision,
-};
-use erp_workflow::service::approval::business_adapter::{BindingRevalidationContext, adapter_spec_of};
-use erp_workflow::service::approval::policy::{DocumentApprovalPolicy, policy_of};
-use erp_workflow::service::document_registry::{new_registered_document, persist_registered_document};
+use erp_workflow::service::approval::binding::{BindPublishedDefinitionCommand, attach_published_binding};
+use erp_workflow::service::approval::business_adapter::BindingRevalidationContext;
+use erp_workflow::service::approval::execution::idempotency::normalize_idempotency_key;
+use erp_workflow::service::approval::execution::{prepare_cancel, prepare_start};
+use erp_workflow::service::approval::policy::ApprovalDomainAction;
+use erp_workflow::service::document_registry::{find_approval_binding, new_registered_document};
+use id_generator::next_id;
 use mongodb::Database;
 use persistence_core::{Executor, Transactional};
 use validator::Validate;
 
 use super::ReturnsProcess;
+use super::adapter::{
+    build_sales_return_snapshot, execute_sales_return_domain_action, require_sales_return_binding,
+    sales_return_adapter, sales_return_object_readable, sales_return_responsible_org_id,
+    sales_return_subject_ref,
+};
+use super::cancel_approval::{
+    SalesReturnCaseCancelPersistInput, build_sales_return_case_cancel_input, load_cancel_runtime,
+    persist_sales_return_case_cancel,
+};
 use super::return_cost::{record_return_or_reship_cost, resolve_sales_line_unit_cost};
 use super::return_tasks::assign_sales_return_finance_tasks;
 use super::sales_return_execution::sync_sales_order_acceptance_after_return_change;
+use super::start_approval::{
+    SalesReturnStartPersistInput, build_sales_return_start_input, load_sales_return_start_receipt,
+    load_start_graph, persist_sales_return_start,
+};
 use crate::{Error, Result, ReverseFlowPorts};
 
 impl ReturnsProcess {
-    /// 建立销售异常/退货处理单与全部明细行（跨集合事务写入）。
-    ///
-    /// 同一事务校验来源销售明细与来源履约事实数量上限、注册 `BusinessDocument`（`NO_APPROVAL`）、写入处理单与全部明细，
-    /// 并同步刷新销售单验收进度与客户验收待办（当原批次可验收额度被异常单全部释放时自动收敛任务）。
+    /// 建立销售异常/退货处理单与全部明细行（跨集合事务写入），绑定 BPM 审批定义；
+    /// 当 `submit_for_approval == true` 时在同一事务内直接发起 BPM 审批。
     pub async fn create_sales_return_case(
         &self,
         req: CreateSalesReturnCaseRequest,
         actor: &AuditActor,
-    ) -> Result<SalesReturnCaseView> {
+    ) -> Result<SalesReturnCaseApprovalView> {
         req.validate()?;
+        let submit_for_approval = req.submit_for_approval;
+        let submit_key = req.idempotency_key.clone();
         let command = build_create_case_command_receipt(&req, actor)?;
         let (case, lines) = build_sales_return_case_and_lines(req, actor.id())?;
-        persist_created_sales_return_case(&self.db, &self.rbac, case, lines, command, actor.clone()).await
+        persist_created_sales_return_case(
+            &self.db,
+            &self.rbac,
+            case,
+            lines,
+            command,
+            submit_for_approval,
+            submit_key,
+            actor.clone(),
+        )
+        .await
     }
+
+    /// 编辑草稿或已驳回状态的销售售后处理单，重算默认冲减金额，不产生执行副作用。
+    pub async fn update_sales_return_case_draft(
+        &self,
+        id: &str,
+        req: UpdateSalesReturnCaseDraftRequest,
+        actor: &AuditActor,
+    ) -> Result<SalesReturnCaseApprovalView> {
+        req.validate()?;
+        let command = build_update_case_command_receipt(id, &req, actor)?;
+        let db = self.db.clone();
+        let rbac = self.rbac.clone();
+        let case_id = id.to_owned();
+        let actor = actor.clone();
+        db.clone()
+            .client()
+            .with_transaction(move |executor| {
+                Box::pin(async move {
+                    rbac.identity
+                        .require(
+                            &actor,
+                            &returns::DRAFT_UPDATE_SALES_RETURN_CASE_UPDATE,
+                            AccessTarget::Operation,
+                            executor,
+                        )
+                        .await?;
+
+                    let mut case = db
+                        .sales_return_cases()
+                        .find_by_id(&case_id, executor)
+                        .await?
+                        .ok_or_else(|| Error::NotFound("销售退货处理单不存在".to_string()))?;
+                    rbac.identity
+                        .require(
+                            &actor,
+                            &sales_order::DETAIL,
+                            AccessTarget::record(case.sales_order_id.as_ref())?,
+                            executor,
+                        )
+                        .await?;
+
+                    if let Some(cmd) = command.as_ref()
+                        && ReturnsCommandReceiptService::new(db.clone())
+                            .committed_resource_id(cmd, executor)
+                            .await?
+                            .is_some()
+                    {
+                        return Ok(ReturnsReadService::new(db.clone(), rbac.identity.clone())
+                            .load_sales_return_case_approval_view(&case_id, executor)
+                            .await?);
+                    }
+
+                    case.ensure_editable_draft(req.expected_version)
+                        .map_err(|err| Error::ConflictError(err.to_string()))?;
+
+                    let case_id_typed = SalesReturnCaseId::new(case.base.id.clone());
+                    let existing_lines = db
+                        .sales_return_lines()
+                        .find_lines_by_cases(std::slice::from_ref(&case_id_typed), executor)
+                        .await?;
+                    let zero = Quantity::from_str("0").expect("字面量 0 必然合法");
+                    let replacing_lines = req.lines.is_some();
+                    let mut lines = if let Some(line_reqs) = req.lines {
+                        let mut built = Vec::with_capacity(line_reqs.len());
+                        for lr in line_reqs {
+                            let mut line = SalesReturnLine::new(
+                                SalesReturnLineId::new(next_id()),
+                                SalesReturnLineData {
+                                    sales_return_case_id: case_id_typed.clone(),
+                                    sales_order_line_id: lr.sales_order_line_id,
+                                    source_fulfillment_fact_type: lr.source_fulfillment_fact_type,
+                                    source_fulfillment_line_id: lr.source_fulfillment_line_id,
+                                    source_delivery_id: lr.source_delivery_id,
+                                    requested_quantity: lr.requested_quantity,
+                                    received_quantity: None,
+                                    quality_result: None,
+                                    restockable_quantity: None,
+                                    warehouse_id: None,
+                                    reshipped_quantity: zero,
+                                },
+                            )?;
+                            line.line_credit_amount = lr.line_credit_amount;
+                            built.push(line);
+                        }
+                        built
+                    } else {
+                        existing_lines
+                    };
+
+                    case.update(
+                        SalesReturnCaseUpdate {
+                            case_type: req.case_type,
+                            resolution_mode: req.resolution_mode,
+                            reason: req.reason,
+                            discovered_at: req.discovered_at,
+                            return_route: req.return_route,
+                            evidence_attachment_ids: req.evidence_attachment_ids,
+                            ..Default::default()
+                        },
+                        actor.id(),
+                    )?;
+                    if req.credit_amount.is_some() || req.amount_adjustment_reason.is_some() {
+                        case.set_credit_plan(req.credit_amount, req.amount_adjustment_reason)?;
+                    } else if replacing_lines {
+                        case.set_credit_plan(None, None)?;
+                    }
+
+                    let _order =
+                        validate_sales_return_case_sources(&db, &case, &lines, &actor, executor).await?;
+                    apply_sales_return_pricing(&db, &mut case, &mut lines, executor).await?;
+
+                    db.sales_return_cases().update(&mut case, executor).await?;
+                    if replacing_lines {
+                        db.returns().replace_sales_return_lines(&case_id_typed, &lines, executor).await?;
+                    } else {
+                        for line in &mut lines {
+                            db.sales_return_lines().update(line, executor).await?;
+                        }
+                    }
+
+                    let audit = actor.clone().resource_log(
+                        "sales_return_case.update",
+                        "sales_return_case",
+                        case.base.id.clone(),
+                    )?;
+                    persist_log(&db, &audit, executor).await?;
+                    if let Some(cmd) = command.as_ref() {
+                        ReturnsCommandReceiptService::new(db.clone())
+                            .save_resource(cmd, case.base.id.clone(), audit.base.id.clone(), executor)
+                            .await?;
+                    }
+
+                    Ok(ReturnsReadService::new(db.clone(), rbac.identity.clone())
+                        .load_sales_return_case_approval_view(&case.base.id, executor)
+                        .await?)
+                })
+            })
+            .await
+    }
+
+    /// 提交销售售后处理单到 BPM 审批；冻结金额与责任组织快照。
+    pub async fn submit_sales_return_case(
+        &self,
+        id: &str,
+        mut req: SubmitSalesReturnCaseRequest,
+        actor: &AuditActor,
+    ) -> Result<SalesReturnCaseApprovalView> {
+        req.validate()?;
+        let idempotency_key = normalize_idempotency_key(&req.idempotency_key)?.as_str().to_string();
+        req.idempotency_key = idempotency_key.clone();
+        let cmd_receipt = CommandReceipt::from_resource_parts(
+            "src-submit-",
+            actor.id(),
+            "sales_return_case.submit",
+            "sales_return_case",
+            id,
+            &idempotency_key,
+            vec![req.expected_version.to_string(), req.resubmission_reason.clone().unwrap_or_default()],
+        )?;
+
+        let db = self.db.clone();
+        let rbac = self.rbac.clone();
+        let case_id = id.to_owned();
+        let actor = actor.clone();
+        db.clone()
+            .client()
+            .with_transaction(move |executor| {
+                Box::pin(async move {
+                    rbac.identity
+                        .require(
+                            &actor,
+                            &returns::SALES_RETURN_SALES_RETURN_CASE_SUBMIT,
+                            AccessTarget::Operation,
+                            executor,
+                        )
+                        .await?;
+
+                    let mut case = db
+                        .sales_return_cases()
+                        .find_by_id(&case_id, executor)
+                        .await?
+                        .ok_or_else(|| Error::NotFound("销售退货处理单不存在".to_string()))?;
+                    rbac.identity
+                        .require(
+                            &actor,
+                            &sales_order::DETAIL,
+                            AccessTarget::record(case.sales_order_id.as_ref())?,
+                            executor,
+                        )
+                        .await?;
+
+                    if ReturnsCommandReceiptService::new(db.clone())
+                        .committed_resource_id(&cmd_receipt, executor)
+                        .await?
+                        .is_some()
+                    {
+                        return Ok(ReturnsReadService::new(db.clone(), rbac.identity.clone())
+                            .load_sales_return_case_approval_view(&case_id, executor)
+                            .await?);
+                    }
+
+                    conflict_if_stale_version(case.matches_version(req.expected_version))?;
+                    let case_id_typed = SalesReturnCaseId::new(case.base.id.clone());
+                    let mut lines = db
+                        .sales_return_lines()
+                        .find_lines_by_cases(std::slice::from_ref(&case_id_typed), executor)
+                        .await?;
+                    let order =
+                        validate_sales_return_case_sources(&db, &case, &lines, &actor, executor).await?;
+                    apply_sales_return_pricing(&db, &mut case, &mut lines, executor).await?;
+                    for line in &mut lines {
+                        db.sales_return_lines().update(line, executor).await?;
+                    }
+
+                    start_sales_return_case_approval(&mut case)?;
+                    dispatch_sales_return_case_start(
+                        &db,
+                        &rbac,
+                        case,
+                        &lines,
+                        &order,
+                        &actor,
+                        Some(cmd_receipt),
+                        &idempotency_key,
+                        req.resubmission_reason,
+                        executor,
+                    )
+                    .await?;
+
+                    Ok(ReturnsReadService::new(db.clone(), rbac.identity.clone())
+                        .load_sales_return_case_approval_view(&case_id, executor)
+                        .await?)
+                })
+            })
+            .await
+    }
+
+    /// 撤回审批中的销售售后处理单，回到草稿状态。
+    pub async fn cancel_sales_return_case_approval(
+        &self,
+        id: &str,
+        req: CancelSalesReturnCaseApprovalRequest,
+        actor: &AuditActor,
+    ) -> Result<SalesReturnCaseApprovalView> {
+        req.validate()?;
+        let idempotency_key = normalize_idempotency_key(&req.idempotency_key)?;
+        let db = self.db.clone();
+        let rbac = self.rbac.clone();
+        let case_id = id.to_owned();
+        let actor = actor.clone();
+        db.clone()
+            .client()
+            .with_transaction(move |executor| {
+                Box::pin(async move {
+                    rbac.identity
+                        .require(
+                            &actor,
+                            &returns::SALES_RETURN_SALES_RETURN_CASE_CANCEL_APPROVAL,
+                            AccessTarget::Operation,
+                            executor,
+                        )
+                        .await?;
+
+                    let mut case = db
+                        .sales_return_cases()
+                        .find_by_id(&case_id, executor)
+                        .await?
+                        .ok_or_else(|| Error::NotFound("销售退货处理单不存在".to_string()))?;
+                    rbac.identity
+                        .require(
+                            &actor,
+                            &sales_order::DETAIL,
+                            AccessTarget::record(case.sales_order_id.as_ref())?,
+                            executor,
+                        )
+                        .await?;
+                    conflict_if_stale_version(case.matches_version(req.expected_version))?;
+
+                    let adapter = sales_return_adapter()?;
+                    let binding = find_approval_binding(&db, &case_id, executor).await?;
+                    let binding = require_sales_return_binding(binding.as_ref())?.clone();
+                    let subject = sales_return_subject_ref(&case_id)?;
+                    let runtime =
+                        load_cancel_runtime(&db, &binding, &subject, case.approval_subject_version, executor)
+                            .await?;
+
+                    let now = Instant::now();
+                    let input = build_sales_return_case_cancel_input(
+                        &runtime,
+                        &req.reason,
+                        actor.id(),
+                        &idempotency_key,
+                        None,
+                        now,
+                    )?;
+                    let prepared = prepare_cancel(input)?;
+                    execute_sales_return_domain_action(&mut case, adapter.cancel_action)?;
+                    let audit = actor.clone().resource_log(
+                        "sales_return_case.cancel_approval",
+                        "sales_return_case",
+                        case_id.clone(),
+                    )?;
+
+                    persist_sales_return_case_cancel(
+                        &db,
+                        &rbac,
+                        SalesReturnCaseCancelPersistInput {
+                            case,
+                            prepared,
+                            open_tasks: runtime.open_tasks,
+                            actor_id: actor.id().to_string(),
+                            reason: req.reason,
+                            now,
+                            audit,
+                        },
+                        executor,
+                    )
+                    .await?;
+
+                    Ok(ReturnsReadService::new(db.clone(), rbac.identity.clone())
+                        .load_sales_return_case_approval_view(&case_id, executor)
+                        .await?)
+                })
+            })
+            .await
+    }
+}
+
+/// 在审批终审通过事务内推进销售售后处理单进入执行/财务流转并派发下游待办。
+pub(super) async fn apply_sales_return_case_final_approve(
+    db: &Database,
+    rbac: &ReverseFlowPorts,
+    case_id: &str,
+    actor: &AuditActor,
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    let mut case = db
+        .sales_return_cases()
+        .find_by_id(case_id, executor)
+        .await?
+        .ok_or_else(|| Error::NotFound("销售退货处理单不存在".to_string()))?;
+    execute_sales_return_domain_action(&mut case, ApprovalDomainAction::SalesReturnCaseApprove)?;
+
+    let case_id_typed = SalesReturnCaseId::new(case.base.id.clone());
+    let lines =
+        db.sales_return_lines().find_lines_by_cases(std::slice::from_ref(&case_id_typed), executor).await?;
+    let order = validate_sales_return_case_sources(db, &case, &lines, actor, executor).await?;
+
+    let needs_procurement = if case.resolution_mode == ResolutionMode::ReturnRefund
+        && case.return_route == ReturnRoute::NoPhysicalReturn
+    {
+        !db.purchase_orders().find_covering_by_sales_order(&case.sales_order_id, executor).await?.is_empty()
+    } else {
+        true
+    };
+    case.stable.status = case.derive_next_status_for_return(false, false, false, needs_procurement);
+    case.stable.touch(actor.id());
+    db.sales_return_cases().update(&mut case, executor).await?;
+
+    super::sales_return_direct::assign(db, &case, &lines, executor).await?;
+    super::return_tasks::assign_sales_return_tasks(db, &order, &case, &lines, executor).await?;
+
+    if case.resolution_mode == ResolutionMode::ReturnRefund
+        && case.return_route == ReturnRoute::NoPhysicalReturn
+    {
+        let now = Instant::now();
+        for line in &lines {
+            let fact_type = parse_fact_type(line.source_fulfillment_fact_type.as_deref())?;
+            if matches!(
+                fact_type,
+                FulfillmentFactType::ElectronicDelivery | FulfillmentFactType::ServiceFulfillment
+            ) && let Some((unit_cost, rate, supplier_id)) =
+                resolve_sales_line_unit_cost(db, &case.sales_order_id, &line.sales_order_line_id, executor)
+                    .await?
+            {
+                record_return_or_reship_cost(
+                    db,
+                    CostStage::Reduction,
+                    supplier_id,
+                    &case.sales_order_id,
+                    Some(&line.sales_order_line_id),
+                    unit_cost,
+                    line.requested_quantity,
+                    rate,
+                    now,
+                    "sales_return_no_physical",
+                    &case.base.id,
+                    &line.base.id,
+                    Some(format!("无实物退回电子/服务成本冲减（{}）", case.return_no)),
+                    executor,
+                )
+                .await?;
+            }
+        }
+        assign_sales_return_finance_tasks(db, rbac, &order, &case, &lines, executor).await?;
+    }
+
+    sync_sales_order_acceptance_after_return_change(
+        db,
+        rbac,
+        &case.sales_order_id,
+        actor.id(),
+        false,
+        executor,
+    )
+    .await?;
+
+    let audit = actor.clone().resource_log("sales_return_case.approve", "sales_return_case", case.base.id)?;
+    persist_log(db, &audit, executor).await?;
+    Ok(())
 }
 
 fn build_create_case_command_receipt(
@@ -82,15 +526,19 @@ fn build_create_case_command_receipt(
         req.reason.clone(),
         req.discovered_at.unix_secs().to_string(),
         req.evidence_attachment_ids.iter().map(ToString::to_string).collect::<Vec<_>>().join(","),
+        req.submit_for_approval.to_string(),
+        req.credit_amount.map(|a| a.to_string()).unwrap_or_default(),
+        req.amount_adjustment_reason.clone().unwrap_or_default(),
     ];
     for line in &req.lines {
         parts.push(format!(
-            "{}:{}:{}:{}:{}",
+            "{}:{}:{}:{}:{}:{}",
             line.sales_order_line_id,
             line.source_fulfillment_fact_type.as_deref().unwrap_or(""),
             line.source_fulfillment_line_id.as_deref().unwrap_or(""),
             line.source_delivery_id.as_deref().unwrap_or(""),
-            line.requested_quantity
+            line.requested_quantity,
+            line.line_credit_amount.map(|a| a.to_string()).unwrap_or_default()
         ));
     }
     CommandReceipt::from_payload(
@@ -105,55 +553,72 @@ fn build_create_case_command_receipt(
     .map_err(Error::from)
 }
 
-// 销售退货创建必须跳过绑定：政策只能是 `NO_APPROVAL`。返回 `SkipNoApproval`。政策缺失或误登记为必须审批时返回部署不变量错误。
-fn sales_return_case_create_binding_decision() -> Result<BindingDecision> {
-    let policy = policy_of(DocumentType::SalesReturnCase)?;
-    match &policy {
-        DocumentApprovalPolicy::NoApproval(no_approval) => {
-            if no_approval.document_type != DocumentType::SalesReturnCase {
-                return Err(Error::Internal("销售退货政策类型不匹配".to_string()));
+fn build_update_case_command_receipt(
+    id: &str,
+    req: &UpdateSalesReturnCaseDraftRequest,
+    actor: &AuditActor,
+) -> Result<Option<CommandReceipt>> {
+    let Some(key) = req.idempotency_key.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    CommandReceipt::from_resource_parts(
+        "src-update-",
+        actor.id(),
+        "sales_return_case.update",
+        "sales_return_case",
+        id,
+        key,
+        vec![
+            req.expected_version.to_string(),
+            req.case_type.map(|v| v.as_str().to_string()).unwrap_or_default(),
+            req.resolution_mode.map(|v| v.as_str().to_string()).unwrap_or_default(),
+            req.return_route.map(|v| v.as_str().to_string()).unwrap_or_default(),
+            req.reason.clone().unwrap_or_default(),
+            req.credit_amount.map(|v| v.to_string()).unwrap_or_default(),
+            req.amount_adjustment_reason.clone().unwrap_or_default(),
+        ],
+    )
+    .map(Some)
+    .map_err(Error::from)
+}
+
+// 计算参考单价与默认红字冲减金额；修改拟冲减总额时校验必须填写调整说明。
+async fn apply_sales_return_pricing(
+    db: &Database,
+    case: &mut SalesReturnCase,
+    lines: &mut [SalesReturnLine],
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    let valuation = evaluate_sales_return_gross_valuation(db, case, lines, executor).await?;
+    for line in lines.iter_mut() {
+        if let Some((unit_price, line_default)) = valuation.line_valuations.get(&line.base.id) {
+            line.reference_unit_price_gross = *unit_price;
+            if line.line_credit_amount.is_none() {
+                line.line_credit_amount = Some(*line_default);
             }
-            Ok(binding_decision(policy.requirement()))
-        },
-        DocumentApprovalPolicy::ProcessRequired(_) => {
-            Err(Error::Internal("销售退货必须是 NO_APPROVAL，不得绑定流程".to_string()))
-        },
+        }
     }
-}
-
-// 确认销售退货创建路径不得查询发布定义。绑定决定不是跳过时返回错误。
-fn ensure_sales_return_case_skips_approval_binding() -> Result<BindingDecision> {
-    let decision = sales_return_case_create_binding_decision()?;
-    if decision != BindingDecision::SkipNoApproval {
-        return Err(Error::Internal("销售退货创建必须跳过审批绑定".to_string()));
-    }
-    Ok(decision)
-}
-
-// 销售退货不得注册空审批适配器。适配器登记存在时返回部署不变量错误。
-fn ensure_sales_return_case_has_no_adapter() -> Result<()> {
-    if adapter_spec_of(DocumentType::SalesReturnCase).is_ok() {
-        return Err(Error::Internal("销售退货不得注册审批适配器".to_string()));
+    if case.resolution_mode == ResolutionMode::ReturnRefund {
+        match case.credit_amount {
+            None => case.credit_amount = Some(valuation.expected_return_gross),
+            Some(chosen) => {
+                if chosen != valuation.expected_return_gross
+                    && case.amount_adjustment_reason.as_deref().is_none_or(|s| s.trim().is_empty())
+                {
+                    return Err(Error::ValidationError(
+                        "修改拟红字冲减金额与参考合计不一致时，必须填写金额调整说明".to_string(),
+                    ));
+                }
+            },
+        }
     }
     Ok(())
 }
 
-// 原销售单作为绑定上下文组织，不得用空串补位。
-//
-// `case` 为待登记销售退货处理单。返回非空销售单标识。销售单为空时返回校验错误。
-fn sales_return_case_binding_organization_id(case: &SalesReturnCase) -> Result<String> {
-    let org = case.sales_order_id.to_string();
-    if org.trim().is_empty() {
-        return Err(Error::ValidationError("销售退货未关联原销售单，请先核对原单".to_string()));
-    }
-    Ok(org)
-}
-
-// 构造销售退货创建绑定命令。客户端不得提交定义 ID。
-//
-// `case` 为待登记销售退货处理单。原销售单为空时返回校验错误。
+// 构造销售售后处理单绑定命令，组织上下文取自原销售单结算主体。
 fn sales_return_case_bind_command(
     case: &SalesReturnCase,
+    responsible_org_id: &str,
     creator_id: &str,
 ) -> Result<BindPublishedDefinitionCommand> {
     Ok(BindPublishedDefinitionCommand {
@@ -161,35 +626,13 @@ fn sales_return_case_bind_command(
         business_object_id: case.base.id.clone(),
         business_object_version: case.base.version,
         context: BindingRevalidationContext::new(
-            sales_return_case_binding_organization_id(case)?,
+            sales_return_responsible_org_id(responsible_org_id)?,
             creator_id.to_string(),
         ),
     })
 }
 
-// 将绑定端口返回值落实为销售退货注册行：空绑定保持未绑定。
-//
-// `document` 为销售退货注册行；`binding` 为统一绑定端口返回值。固定返回 `None`。端口返回绑定或注册行已预置绑定时返回错误。
-fn apply_sales_return_case_create_binding(
-    document: &mut BusinessDocument,
-    binding: Option<ApprovalDefinitionBinding>,
-) -> Result<Option<ApprovalDefinitionBinding>> {
-    if binding.is_some() {
-        return Err(Error::Internal("销售退货为 NO_APPROVAL，不得写入审批绑定".to_string()));
-    }
-    if document.approval_binding.is_some() {
-        return Err(Error::Internal("销售退货注册行不得预置审批绑定".to_string()));
-    }
-    if document.document_type != DocumentType::SalesReturnCase {
-        return Err(Error::Internal("销售退货创建只能注册 SalesReturnCase 单据".to_string()));
-    }
-    Ok(None)
-}
-
-// 在调用方事务内登记销售退货单据并证明空绑定。
-//
-// 必须先确认政策跳过，再调用统一绑定端口；不得查询发布定义后假装成功。政策非无审批、端口返回绑定或写入失败时返回错误。
-async fn persist_unbound_sales_return_document(
+async fn persist_bound_sales_return_document(
     db: &Database,
     rbac: &ReverseFlowPorts,
     mut document: BusinessDocument,
@@ -197,37 +640,118 @@ async fn persist_unbound_sales_return_document(
     actor: &AuditActor,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let _ = ensure_sales_return_case_skips_approval_binding()?;
-    ensure_sales_return_case_has_no_adapter()?;
+    let _ = sales_return_object_readable(
+        &bind_command.context.organization_id,
+        &bind_command.context.creator_id,
+    )?;
     let binding = rbac.runtime.bind_document(db, bind_command, actor, executor).await?;
-    apply_sales_return_case_create_binding(&mut document, binding)?;
-    persist_registered_document(db, &document, executor).await.map_err(crate::Error::from)
+    let binding =
+        binding.ok_or_else(|| Error::Internal("销售售后处理单必须绑定已发布审批定义".to_string()))?;
+    attach_published_binding(&mut document, binding)?;
+    db.business_documents().create(&document, executor).await?;
+    Ok(())
 }
 
-// 为已构造销售退货登记 `BusinessDocument` 并调用统一绑定端口。绑定端口或注册写入失败时返回错误。
+// 为已构造销售售后处理单登记 `BusinessDocument` 并绑定已发布 BPM 审批定义。
 pub(super) async fn register_created_sales_return_document(
     db: &Database,
     rbac: &ReverseFlowPorts,
     case: &SalesReturnCase,
     actor: &AuditActor,
+    responsible_org_id: &str,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let bind_command = sales_return_case_bind_command(case, actor.id())?;
+    let bind_command = sales_return_case_bind_command(case, responsible_org_id, actor.id())?;
     let document =
         new_registered_document(&case.base.id, DocumentType::SalesReturnCase, case.return_no.clone())
             .map_err(crate::Error::from)?;
-    persist_unbound_sales_return_document(db, rbac, document, &bind_command, actor, executor).await
+    persist_bound_sales_return_document(db, rbac, document, &bind_command, actor, executor).await
 }
 
-// 在创建事务内校验销售单与来源履约事实、写入处理单和全部明细并同步验收待办。
+#[allow(clippy::too_many_arguments)]
+async fn dispatch_sales_return_case_start(
+    db: &Database,
+    rbac: &ReverseFlowPorts,
+    case: SalesReturnCase,
+    lines: &[SalesReturnLine],
+    order: &SalesOrder,
+    actor: &AuditActor,
+    command_receipt: Option<CommandReceipt>,
+    idempotency_key: &str,
+    resubmission_reason: Option<String>,
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    let adapter = sales_return_adapter()?;
+    let id = case.base.id.clone();
+    let binding = find_approval_binding(db, &id, executor).await?;
+    let binding = require_sales_return_binding(binding.as_ref())?.clone();
+    let subject = sales_return_subject_ref(&id)?;
+    let organization_id = sales_return_responsible_org_id(order.settlement_party_id.as_ref())?;
+    let now = Instant::now();
+    let snapshot_payload = build_sales_return_snapshot(
+        &case,
+        lines,
+        order.customer_id.clone(),
+        &organization_id,
+        actor.id(),
+        now,
+    )?;
+
+    let existing_receipt = load_sales_return_start_receipt(
+        db,
+        &subject,
+        case.approval_subject_version,
+        idempotency_key,
+        executor,
+    )
+    .await?;
+    let graph = load_start_graph(db, rbac, &binding, actor.id(), existing_receipt.as_ref(), executor).await?;
+    let prepared =
+        prepare_start(build_sales_return_start_input(super::start_approval::ReverseStartInput {
+            resubmission_reason: resubmission_reason.clone(),
+            graph,
+            binding: &binding,
+            subject,
+            subject_version: case.approval_subject_version,
+            actor_id: actor.id(),
+            organization_id: &organization_id,
+            idempotency_key,
+            receipt: existing_receipt,
+            now,
+        })?)?;
+
+    persist_sales_return_start(
+        db,
+        rbac,
+        SalesReturnStartPersistInput {
+            command_receipt,
+            resubmission_reason,
+            case,
+            actor: actor.clone(),
+            id,
+            snapshot_payload,
+            prepared,
+            owner_role: adapter.owner_role,
+            organization_id,
+            now,
+        },
+        executor,
+    )
+    .await
+}
+
+// 在创建事务内校验销售单与来源履约事实、绑定 BPM、写入草稿单和全部明细，按需直接发起审批。
+#[allow(clippy::too_many_arguments)]
 async fn persist_created_sales_return_case(
     db: &Database,
     rbac: &ReverseFlowPorts,
     mut case: SalesReturnCase,
-    lines: Vec<SalesReturnLine>,
+    mut lines: Vec<SalesReturnLine>,
     command: Option<CommandReceipt>,
+    submit_for_approval: bool,
+    submit_key: Option<String>,
     actor: AuditActor,
-) -> Result<SalesReturnCaseView> {
+) -> Result<SalesReturnCaseApprovalView> {
     let audit =
         actor.clone().resource_log("sales_return_case.create", "sales_return_case", case.base.id.clone())?;
 
@@ -255,44 +779,36 @@ async fn persist_created_sales_return_case(
                     )
                     .await?;
 
+                if submit_for_approval {
+                    rbac.identity
+                        .require(
+                            &actor,
+                            &returns::SALES_RETURN_SALES_RETURN_CASE_SUBMIT,
+                            AccessTarget::Operation,
+                            executor,
+                        )
+                        .await?;
+                }
+
                 if let Some(cmd) = command.as_ref()
                     && let Some(committed_id) = ReturnsCommandReceiptService::new(db.clone())
                         .committed_resource_id(cmd, executor)
                         .await?
                 {
-                    let mut view = ReturnsService::new(db.clone())
-                        .load_sales_return_case_view(&committed_id, executor)
-                        .await?;
-                    view.can_view_sales_order = true;
-                    erp_read_models::returns_center::enrich_sales_return_case_views(
-                        &db,
-                        std::slice::from_mut(&mut view),
-                        executor,
-                    )
-                    .await?;
-                    return Ok(view);
+                    return Ok(ReturnsReadService::new(db.clone(), rbac.identity.clone())
+                        .load_sales_return_case_approval_view(&committed_id, executor)
+                        .await?);
                 }
 
                 let order = validate_sales_return_case_sources(&db, &case, &lines, &actor, executor).await?;
-
-                // 无实物退回且无覆盖采购单时，直接进入待财务处理态，避免停留在待采购处理。
-                if case.resolution_mode == ResolutionMode::ReturnRefund
-                    && case.return_route == ReturnRoute::NoPhysicalReturn
-                {
-                    let covering_pos = db
-                        .purchase_orders()
-                        .find_covering_by_sales_order(&case.sales_order_id, executor)
-                        .await?;
-                    if covering_pos.is_empty() {
-                        case.stable.status = SalesReturnCaseStatus::PendingFinance;
-                    }
-                }
+                apply_sales_return_pricing(&db, &mut case, &mut lines, executor).await?;
 
                 let mut creation = MongoCreation {
                     db: &db,
                     rbac: &rbac,
                     case: &case,
                     lines: &lines,
+                    responsible_org_id: order.settlement_party_id.as_ref(),
                     actor: &actor,
                     audit: &audit,
                 };
@@ -302,77 +818,34 @@ async fn persist_created_sales_return_case(
                         .save_resource(cmd, case.base.id.clone(), audit.base.id.clone(), executor)
                         .await?;
                 }
-                super::sales_return_direct::assign(&db, &case, &lines, executor).await?;
-                super::return_tasks::assign_sales_return_tasks(&db, &order, &case, &lines, executor).await?;
 
-                if case.resolution_mode == ResolutionMode::ReturnRefund
-                    && case.return_route == ReturnRoute::NoPhysicalReturn
-                {
-                    let now = Instant::now();
-                    for line in &lines {
-                        let fact_type = parse_fact_type(line.source_fulfillment_fact_type.as_deref())?;
-                        if matches!(
-                            fact_type,
-                            FulfillmentFactType::ElectronicDelivery | FulfillmentFactType::ServiceFulfillment
-                        ) && let Some((unit_cost, rate, supplier_id)) = resolve_sales_line_unit_cost(
-                            &db,
-                            &case.sales_order_id,
-                            &line.sales_order_line_id,
-                            executor,
-                        )
-                        .await?
-                        {
-                            record_return_or_reship_cost(
-                                &db,
-                                CostStage::Reduction,
-                                supplier_id,
-                                &case.sales_order_id,
-                                Some(&line.sales_order_line_id),
-                                unit_cost,
-                                line.requested_quantity,
-                                rate,
-                                now,
-                                "sales_return_no_physical",
-                                &case.base.id,
-                                &line.base.id,
-                                Some(format!("无实物退回电子/服务成本冲减（{}）", case.return_no)),
-                                executor,
-                            )
-                            .await?;
-                        }
-                    }
-                    assign_sales_return_finance_tasks(&db, &rbac, &order, &case, &lines, executor).await?;
-                }
-
-                sync_sales_order_acceptance_after_return_change(
-                    &db,
-                    &rbac,
-                    &case.sales_order_id,
-                    actor.id(),
-                    false,
-                    executor,
-                )
-                .await?;
-
-                rbac.identity
-                    .require(
+                if submit_for_approval {
+                    let key = submit_key
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(ToOwned::to_owned)
+                        .unwrap_or_else(|| format!("create-submit-{}", case.base.id));
+                    let normalized = normalize_idempotency_key(&key)?.as_str().to_string();
+                    start_sales_return_case_approval(&mut case)?;
+                    dispatch_sales_return_case_start(
+                        &db,
+                        &rbac,
+                        case.clone(),
+                        &lines,
+                        &order,
                         &actor,
-                        &returns::SALES_RETURN_SALES_RETURN_CASE_CREATE,
-                        AccessTarget::Operation,
+                        None,
+                        &normalized,
+                        None,
                         executor,
                     )
                     .await?;
-                let mut view = ReturnsService::new(db.clone())
-                    .load_sales_return_case_view(&case.base.id, executor)
-                    .await?;
-                view.can_view_sales_order = true;
-                erp_read_models::returns_center::enrich_sales_return_case_views(
-                    &db,
-                    std::slice::from_mut(&mut view),
-                    executor,
-                )
-                .await?;
-                Ok(view)
+                }
+
+                Ok(ReturnsReadService::new(db.clone(), rbac.identity.clone())
+                    .load_sales_return_case_approval_view(&case.base.id, executor)
+                    .await?)
             })
         })
         .await
@@ -525,7 +998,9 @@ pub(super) fn validate_return_case_combination(
         },
         FulfillmentFactType::ServiceFulfillment => {
             if !matches!(case_type, CaseType::ServiceFailed | CaseType::Shortage | CaseType::Return) {
-                return Err(Error::ValidationError("线下服务批次仅支持服务不通过、短少或退货处理类型".into()));
+                return Err(Error::ValidationError(
+                    "线下服务批次仅支持服务不通过、短少或退货处理类型".into(),
+                ));
             }
             if return_route != ReturnRoute::NoPhysicalReturn {
                 return Err(Error::ValidationError(
@@ -647,6 +1122,7 @@ struct MongoCreation<'a> {
     rbac: &'a ReverseFlowPorts,
     case: &'a SalesReturnCase,
     lines: &'a [SalesReturnLine],
+    responsible_org_id: &'a str,
     actor: &'a AuditActor,
     audit: &'a erp_audit::AuditLog,
 }
@@ -654,7 +1130,15 @@ struct MongoCreation<'a> {
 #[async_trait::async_trait]
 impl CreationSteps for MongoCreation<'_> {
     async fn register_document(&mut self, executor: &mut dyn Executor) -> Result<()> {
-        register_created_sales_return_document(self.db, self.rbac, self.case, self.actor, executor).await
+        register_created_sales_return_document(
+            self.db,
+            self.rbac,
+            self.case,
+            self.actor,
+            self.responsible_org_id,
+            executor,
+        )
+        .await
     }
     async fn persist_return(&mut self, executor: &mut dyn Executor) -> Result<()> {
         persist_sales_return_case_with_lines(self.db, self.case, self.lines, executor).await?;
@@ -667,21 +1151,19 @@ impl CreationSteps for MongoCreation<'_> {
 }
 
 #[cfg(test)]
-mod sales_return_case_no_approval_tests {
+mod sales_return_case_approval_binding_tests {
     use bpm::ProcessKind;
     use bpm::ids::ApprovalProcessDefinitionId;
     use erp_core::common::time::Instant;
     use erp_core::ids::{SalesOrderId, SalesReturnCaseId};
     use erp_returns::entity::returns::{CaseType, ResolutionMode, ReturnRoute, SalesReturnCaseData};
-    use erp_workflow::service::approval::binding::binding_from_published;
+    use erp_workflow::service::approval::binding::{
+        BindingDecision, attach_published_binding, binding_decision, binding_from_published,
+    };
+    use erp_workflow::service::approval::policy::{DocumentApprovalPolicy, policy_of};
     use erp_workflow::service::document_registry::new_registered_document;
 
-    use super::{
-        BindingDecision, DocumentApprovalPolicy, DocumentType, SalesReturnCase,
-        apply_sales_return_case_create_binding, ensure_sales_return_case_has_no_adapter,
-        ensure_sales_return_case_skips_approval_binding, policy_of, sales_return_case_bind_command,
-        sales_return_case_create_binding_decision,
-    };
+    use super::{DocumentType, SalesReturnCase, sales_return_adapter, sales_return_case_bind_command};
 
     fn draft_case() -> SalesReturnCase {
         SalesReturnCase::new(
@@ -702,47 +1184,34 @@ mod sales_return_case_no_approval_tests {
         .expect("草稿必须可构造")
     }
 
-    // 政策仅含 document_type、approval_requirement、process_kind，不得注册空 Adapter。
     #[test]
-    fn sales_return_case_policy_is_no_approval_identity_only() {
+    fn sales_return_case_policy_and_adapter_require_bpm_approval() {
         let policy = policy_of(DocumentType::SalesReturnCase).expect("销售退货政策必须存在");
-        let DocumentApprovalPolicy::NoApproval(no_approval) = &policy else {
-            panic!("销售退货必须是 NO_APPROVAL");
+        let DocumentApprovalPolicy::ProcessRequired(required) = &policy else {
+            panic!("销售退货必须是 PROCESS_REQUIRED");
         };
-        assert_eq!(no_approval.document_type, DocumentType::SalesReturnCase);
-        assert_eq!(no_approval.process_kind, ProcessKind::SalesReturnCase);
-        assert_eq!(
-            sales_return_case_create_binding_decision().expect("绑定决定"),
-            BindingDecision::SkipNoApproval
-        );
-        assert_eq!(
-            ensure_sales_return_case_skips_approval_binding().expect("必须跳过"),
-            BindingDecision::SkipNoApproval
-        );
-        ensure_sales_return_case_has_no_adapter().expect("不得注册空适配器");
+        assert_eq!(required.document_type, DocumentType::SalesReturnCase);
+        assert_eq!(required.process_kind, ProcessKind::SalesReturnCase);
+        assert_eq!(binding_decision(policy.requirement()), BindingDecision::RequirePublished);
+        sales_return_adapter().expect("销售售后处理单必须已注册完整审批适配器");
     }
 
-    // 验证创建销售退货仍注册 `BusinessDocument`；统一端口只能返回空绑定，注册行保持未绑定。
     #[test]
-    fn create_registers_document_and_returns_empty_binding() {
+    fn create_binds_published_definition_against_settlement_org() {
         let case = draft_case();
-        let command = sales_return_case_bind_command(&case, "admin-1").expect("绑定命令");
+        let command = sales_return_case_bind_command(&case, "org-settlement-1", "admin-1").expect("绑定命令");
         assert_eq!(command.document_type, DocumentType::SalesReturnCase);
         assert_eq!(command.business_object_id, case.base.id);
-        assert_eq!(command.context.organization_id, "so-1");
+        assert_eq!(command.context.organization_id, "org-settlement-1");
 
         let mut document =
             new_registered_document(&case.base.id, DocumentType::SalesReturnCase, case.return_no.clone())
                 .expect("可注册");
-        assert!(document.approval_binding.is_none());
-        let empty = apply_sales_return_case_create_binding(&mut document, None).expect("空绑定");
-        assert!(empty.is_none());
-        assert!(document.approval_binding.is_none());
-
-        let forged =
+        let binding =
             binding_from_published(ApprovalProcessDefinitionId::new("def-1"), 1, Instant::from_unix_secs(10))
                 .expect("测试绑定");
-        assert!(apply_sales_return_case_create_binding(&mut document, Some(forged)).is_err());
+        attach_published_binding(&mut document, binding.clone()).expect("绑定成功");
+        assert_eq!(document.approval_binding, Some(binding));
     }
 }
 

@@ -281,10 +281,9 @@ async fn post_purchase_return_out_with_store(
             .await?
             .ok_or_else(|| Error::BusinessLogicError("目标仓库库存余额不存在，无法执行采购退货出库".into()))?
     } else {
-        let id = store
-            .balance(&input.warehouse_id, &input.sku_id, executor)
-            .await?
-            .ok_or_else(|| Error::BusinessLogicError("目标仓库库存余额不存在，无法执行采购退货出库".into()))?;
+        let id = store.balance(&input.warehouse_id, &input.sku_id, executor).await?.ok_or_else(|| {
+            Error::BusinessLogicError("目标仓库库存余额不存在，无法执行采购退货出库".into())
+        })?;
         (id, zero_quantity())
     };
 
@@ -314,7 +313,9 @@ async fn post_purchase_return_out_with_store(
     let (reason_code, reason_text) = if defective_take_dec > zero && available_take_dec > zero {
         (
             Some("MIXED_RETURN_OUT".to_string()),
-            Some(format!("采购退货出库（不合格隔离区 {defective_take_dec} + 可用库存 {available_take_dec}）")),
+            Some(format!(
+                "采购退货出库（不合格隔离区 {defective_take_dec} + 可用库存 {available_take_dec}）"
+            )),
         )
     } else if defective_take_dec > zero {
         (
@@ -446,7 +447,12 @@ mod tests {
         async fn release_reserved(&mut self, _: &str, _: Quantity, _: &mut dyn Executor) -> Result<bool> {
             Ok(true)
         }
-        async fn deduct_available(&mut self, _: &str, quantity: Quantity, _: &mut dyn Executor) -> Result<bool> {
+        async fn deduct_available(
+            &mut self,
+            _: &str,
+            quantity: Quantity,
+            _: &mut dyn Executor,
+        ) -> Result<bool> {
             if !self.deduct_ok {
                 return Ok(false);
             }
@@ -470,14 +476,24 @@ mod tests {
                 .clone()
                 .map(|id| (id, Quantity::try_from(self.defective).unwrap_or_else(|_| zero_quantity()))))
         }
-        async fn increase_defective(&mut self, _: &str, quantity: Quantity, _: &mut dyn Executor) -> Result<bool> {
+        async fn increase_defective(
+            &mut self,
+            _: &str,
+            quantity: Quantity,
+            _: &mut dyn Executor,
+        ) -> Result<bool> {
             if self.increase_ok {
                 self.defective += quantity.to_decimal();
                 self.increased_defective.push(quantity);
             }
             Ok(self.increase_ok)
         }
-        async fn deduct_defective(&mut self, _: &str, quantity: Quantity, _: &mut dyn Executor) -> Result<bool> {
+        async fn deduct_defective(
+            &mut self,
+            _: &str,
+            quantity: Quantity,
+            _: &mut dyn Executor,
+        ) -> Result<bool> {
             if self.defective < quantity.to_decimal() {
                 return Ok(false);
             }

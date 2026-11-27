@@ -19,9 +19,15 @@ use persistence_core::{Executor, Transactional};
 use serde::Serialize;
 use validator::Validate;
 
+use erp_workflow::DocumentRegistryExt;
+use erp_workflow::entity::document_registry::DocumentType;
+use erp_workflow::repository::prelude::*;
+
 use super::ReturnsReadService;
+use super::approval::{load_runtime, optional_approval_binding, purchase_return_order_approval_view};
 use super::dto::{
-    PageView, PurchaseReturnLineView, PurchaseReturnOrderListParams, PurchaseReturnOrderView, SortDir,
+    DocumentApprovalView, PageView, PurchaseReturnLineView, PurchaseReturnOrderListParams,
+    PurchaseReturnOrderView, SortDir,
 };
 use super::repository::purchase_return as authorized_returns;
 use crate::purchase_center::access::PurchaseAccess;
@@ -85,6 +91,16 @@ impl ReturnsReadService {
             return Err(Error::ValidationError("采购退货命令结果与原采购来源不一致".into()));
         }
         purchase_return_order_with_lines(&self.db, order, executor).await
+    }
+
+    /// 供已授权写命令在同一事务快照内装配完整带审批摘要的采购退货单详情。
+    pub async fn load_purchase_return_order_view(
+        &self,
+        id: &str,
+        executor: &mut dyn Executor,
+    ) -> Result<PurchaseReturnOrderView> {
+        Self::ensure_command_snapshot(executor)?;
+        purchase_return_order_view(&self.db, id.to_owned(), executor).await
     }
 
     /// 调用此入口时，分页查询采购退货单列表。
@@ -175,6 +191,14 @@ impl ReturnsReadService {
                     let versions = authorized_returns::versions(&db, &filter, &scope, executor).await?;
                     context.scope_version = list_scope_version(&context.scope_version, &versions)?;
 
+                    let doc_ids: Vec<String> = page.items.iter().map(|row| row.id.clone()).collect();
+                    let docs: std::collections::HashMap<String, _> = db
+                        .business_documents()
+                        .find_documents_by_ids(&doc_ids, executor)
+                        .await?
+                        .into_iter()
+                        .map(|d| (d.base.id.clone(), d))
+                        .collect();
                     let mut views = Vec::with_capacity(page.items.len());
                     // 明细查询未定义排序；保留原单 ID 条件，避免多 ID 查询计划改变行顺序。
                     for row in page.items {
@@ -182,7 +206,10 @@ impl ReturnsReadService {
                             .purchase_return_lines()
                             .find_lines_by_orders(&[PurchaseReturnOrderId::new(row.id.clone())], executor)
                             .await?;
-                        views.push(purchase_return_row_view(row, lines));
+                        let binding = docs.get(&row.id).and_then(|d| d.approval_binding.as_ref());
+                        let approval =
+                            purchase_return_order_approval_view(binding, None, row.stable.status());
+                        views.push(purchase_return_row_view(row, lines, approval));
                     }
                     enrich_purchase_return_order_views(&db, &mut views, executor).await?;
 
@@ -357,6 +384,7 @@ fn list_scope_version(scope_version: &str, versions: &[PurchaseReturnVersion]) -
 fn purchase_return_row_view(
     row: PurchaseReturnOrderRow,
     lines: Vec<PurchaseReturnLine>,
+    approval: DocumentApprovalView,
 ) -> PurchaseReturnOrderView {
     PurchaseReturnOrderView {
         id: row.id,
@@ -371,9 +399,14 @@ fn purchase_return_row_view(
         outbound_note: row.outbound_note,
         completion_note: row.completion_note,
         status: row.stable.status(),
+        approval_subject_version: row.approval_subject_version,
+        debit_amount: row.debit_amount,
+        amount_adjustment_reason: row.amount_adjustment_reason,
+        supplier_confirmation: row.supplier_confirmation,
         version: row.version,
         created_at: row.created_at,
         lines: purchase_return_line_views(lines),
+        approval,
     }
 }
 
@@ -391,6 +424,8 @@ fn purchase_return_line_views(lines: Vec<PurchaseReturnLine>) -> Vec<PurchaseRet
             purchase_order_revision_line_id: line.purchase_order_revision_line_id.to_string(),
             return_quantity: line.return_quantity,
             warehouse_id: line.warehouse_id.map(|id| id.to_string()),
+            reference_unit_cost_gross: line.reference_unit_cost_gross,
+            line_debit_amount: line.line_debit_amount,
         })
         .collect()
 }
@@ -428,6 +463,11 @@ async fn purchase_return_order_with_lines(
 ) -> Result<PurchaseReturnOrderView> {
     let lines =
         db.purchase_return_lines().find_lines_by_orders(&[order.base.id.clone().into()], executor).await?;
+    let binding = optional_approval_binding(db, &order.base.id, executor).await?;
+    let status = order.stable.status();
+    let initial = purchase_return_order_approval_view(binding.as_ref(), None, status);
+    let approval =
+        load_runtime(db, DocumentType::PurchaseReturnOrder, &order.base.id, initial, executor).await?;
     let mut views = vec![PurchaseReturnOrderView {
         id: order.base.id.clone(),
         purchase_return_no: order.purchase_return_no,
@@ -440,10 +480,15 @@ async fn purchase_return_order_with_lines(
         void_reason: order.void_reason,
         outbound_note: order.outbound_note,
         completion_note: order.completion_note,
-        status: order.stable.status(),
+        status,
+        approval_subject_version: order.approval_subject_version,
+        debit_amount: order.debit_amount,
+        amount_adjustment_reason: order.amount_adjustment_reason,
+        supplier_confirmation: order.supplier_confirmation,
         version: order.base.version,
         created_at: order.base.created_at,
         lines: purchase_return_line_views(lines),
+        approval,
     }];
     enrich_purchase_return_order_views(db, &mut views, executor).await?;
     Ok(views.pop().expect("单条采购退货视图必存在"))
@@ -473,14 +518,19 @@ pub async fn enrich_purchase_return_order_views(
     }
     supplier_ids.sort_by(|a, b| a.as_ref().cmp(b.as_ref()));
     supplier_ids.dedup();
-    let supplier_names = crate::purchase_center::repository::supplier_names::current_legal_names_by_account_ids(
-        db,
-        &supplier_ids,
-        executor,
-    )
-    .await?;
-    let case_ids: Vec<String> =
-        views.iter().filter_map(|v| v.sales_return_case_id.clone()).collect::<HashSet<_>>().into_iter().collect();
+    let supplier_names =
+        crate::purchase_center::repository::supplier_names::current_legal_names_by_account_ids(
+            db,
+            &supplier_ids,
+            executor,
+        )
+        .await?;
+    let case_ids: Vec<String> = views
+        .iter()
+        .filter_map(|v| v.sales_return_case_id.clone())
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
     let case_no_by_id: HashMap<String, String> = db
         .sales_return_cases()
         .find_by_ids(&case_ids, executor)
@@ -591,6 +641,10 @@ mod tests {
             void_reason: None,
             outbound_note: None,
             completion_note: None,
+            approval_subject_version: 0,
+            debit_amount: None,
+            amount_adjustment_reason: None,
+            supplier_confirmation: None,
             version: 4,
             created_at: 100,
         }
@@ -604,18 +658,23 @@ mod tests {
             purchase_order_revision_line_id: PurchaseOrderRevisionLineId::new(source),
             return_quantity: Quantity::from_str(quantity).unwrap(),
             warehouse_id: warehouse.map(WarehouseId::new),
+            reference_unit_cost_gross: None,
+            line_debit_amount: None,
         }
     }
 
     // 验证采购退货：主单投影映射不得丢字段，明细不得按 ID 排序或去重。
     #[test]
     fn purchase_return_projection_preserves_fields_and_line_order() {
+        let r = row();
+        let approval = purchase_return_order_approval_view(None, None, r.stable.status());
         let view = purchase_return_row_view(
-            row(),
+            r,
             vec![
                 line("line-z", "revision-2", "2", Some("warehouse-1")),
                 line("line-a", "revision-1", "1", None),
             ],
+            approval,
         );
 
         assert_eq!(view.id, "return-1");
@@ -640,7 +699,8 @@ mod tests {
         let mut input = row();
         input.sales_return_case_id = None;
         input.return_mode = ReturnMode::DirectToSupplier;
-        let view = purchase_return_row_view(input, Vec::new());
+        let approval = purchase_return_order_approval_view(None, None, input.stable.status());
+        let view = purchase_return_row_view(input, Vec::new(), approval);
         assert!(view.lines.is_empty());
         assert_eq!(view.sales_return_case_id, None);
         assert_eq!(view.return_mode, ReturnMode::DirectToSupplier);

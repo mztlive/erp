@@ -164,8 +164,10 @@ async fn post_reservation_allocation_cost(
     else {
         return Ok(false);
     };
-    let Some(revision) =
-        db.purchase_order_revisions().find_by_id(rev_line.purchase_order_revision_id.as_ref(), executor).await?
+    let Some(revision) = db
+        .purchase_order_revisions()
+        .find_by_id(rev_line.purchase_order_revision_id.as_ref(), executor)
+        .await?
     else {
         return Ok(false);
     };
@@ -269,7 +271,8 @@ async fn post_sales_supply_delivery_cost(
         .sales_order_revision_lines()
         .list_lines_by_revision(&SalesOrderRevisionId::new(rev_id), executor)
         .await?;
-    let Some(rev_line) = rev_lines.into_iter().find(|row| row.sales_order_line_id == line.sales_order_line_id)
+    let Some(rev_line) =
+        rev_lines.into_iter().find(|row| row.sales_order_line_id == line.sales_order_line_id)
     else {
         return Ok(());
     };
@@ -277,7 +280,8 @@ async fn post_sales_supply_delivery_cost(
         .sales_order_goods_service_line_revisions()
         .list_by_revision_line_ids(&[SalesOrderRevisionLineId::new(rev_line.base.id)], executor)
         .await?;
-    let Some(unit_cost) = goods_lines.into_iter().next().and_then(|g| g.procurement_supply_price_gross) else {
+    let Some(unit_cost) = goods_lines.into_iter().next().and_then(|g| g.procurement_supply_price_gross)
+    else {
         return Ok(());
     };
     if !unit_cost.to_decimal().is_sign_positive() || unit_cost.to_decimal().is_zero() {

@@ -1,6 +1,6 @@
 # ERP 排版与字号设计系统（Typography Design System）
 
-> **适用范围**：`erp-client` 全站（`app/`、`components/`、`features/`、`lib/`），与 [`docs/list-table-design-system.md`](./list-table-design-system.md) 及 [`docs/detail-page-design-system.md`](./detail-page-design-system.md) 100% 同源。  
+> **适用范围**：`erp-client` 全站（`app/`、`components/`、`features/`、`lib/`），与 [`docs/list-table-design-system.md`](./list-table-design-system.md)、[`docs/detail-page-design-system.md`](./detail-page-design-system.md)、[`docs/task-page-design-system.md`](./task-page-design-system.md) 及 [`docs/sheet-design-system.md`](./sheet-design-system.md) 100% 同源。  
 > **主题体系**：飞书 Universe Design 高效率紧凑桌面排版。  
 > **实施路线**：全站存量重构分阶段执行方案见 [`docs/typography-refactoring-plan.md`](./typography-refactoring-plan.md)。
 
@@ -157,7 +157,7 @@
    - 规则：面向 A4 纸面核对与打印输出，根节点显式声明 `text-sm`（14px 正文），主标题保持 `text-3xl`（30px），允许使用 `text-xs` / `text-sm` / `text-base` / `text-lg` / `text-3xl`。
 3. **移动端客户选品页（Mobile Public Surface）**
    - 位置：`erp-client/app/s/[token]/**`、`erp-client/features/sales-selection/pages/public-selection-page.tsx`、`erp-client/features/sales-selection/components/public-selection-*.tsx`
-   - 规则：依 `AGENTS.md §8`，客户选品页按移动端 C 端体验设计，容器根节点显式设定 `text-sm`（14px）基线，允许使用 `text-tiny` / `text-xs` / `text-sm` / `text-base` / `text-lg` / `text-xl` / `text-2xl` 及响应式变体；但同样**禁止 `text-2xs`（10px）和任意值 `text-[...]`**。
+   - 规则：依 `erp-client/AGENTS.md §4` 视口验收基准，客户选品页按移动端 C 端体验设计，容器根节点显式设定 `text-sm`（14px）基线，允许使用 `text-tiny` / `text-xs` / `text-sm` / `text-base` / `text-lg` / `text-xl` / `text-2xl` 及响应式变体；但同样**禁止 `text-2xs`（10px）和任意值 `text-[...]`**。
    - **注意**：`features/sales-selection/` 下的后台管理页（如 `books-list-*`、`book-detail-*`、`proposal-*`、`preview-grid.tsx`）属于桌面管理端，**不豁免**。
 4. **品牌登录展示页（Auth Showcase Surface）**
    - 位置：`erp-client/features/auth/components/login-stage.tsx`、`login-stage-art.tsx`、`login-form.tsx`、`erp-client/features/supplier-portal/pages/login-page.tsx`

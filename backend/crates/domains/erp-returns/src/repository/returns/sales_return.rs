@@ -3,6 +3,7 @@
 use entity_core::NOT_DELETED_TIMESTAMP_BSON;
 use erp_core::common::stable::StableBase;
 use erp_core::ids::{CustomerAccountId, SalesOrderId, SalesReturnCaseId};
+use erp_core::money::Amount;
 use mongodb::bson::{Document, doc};
 use persistence_core::{
     Executor, PageResult, Pagination, QueryFilter, Repository, Result, insert_literal_regex_filter,
@@ -51,6 +52,15 @@ pub struct SalesReturnCaseRow {
     /// 结案备注。
     #[serde(default)]
     pub completion_note: Option<String>,
+    /// 审批提交版本。
+    #[serde(default)]
+    pub approval_subject_version: u32,
+    /// 拟红字冲减/退款含税总额。
+    #[serde(default)]
+    pub credit_amount: Option<Amount>,
+    /// 金额调整说明。
+    #[serde(default)]
+    pub amount_adjustment_reason: Option<String>,
     /// 乐观锁版本。
     pub version: u64,
     /// 创建时间（秒级时间戳）。
@@ -165,11 +175,7 @@ pub trait SalesReturnCaseRepositoryExt {
     ) -> Result<Option<SalesReturnCase>>;
 
     /// 按主键集合批量查询未删除的销售退货/异常处理单。
-    async fn find_by_ids(
-        &self,
-        ids: &[String],
-        executor: &mut dyn Executor,
-    ) -> Result<Vec<SalesReturnCase>>;
+    async fn find_by_ids(&self, ids: &[String], executor: &mut dyn Executor) -> Result<Vec<SalesReturnCase>>;
 
     /// 返回当前存在未完结（非 Completed / 非 Voided）销售退货或异常处理单的销售单主键列表（去重）。
     async fn list_open_sales_order_ids(&self, executor: &mut dyn Executor) -> Result<Vec<String>>;
@@ -219,11 +225,7 @@ impl SalesReturnCaseRepositoryExt for Repository<'_, SalesReturnCase> {
         self.find_one_by_field("return_no", return_no, executor).await
     }
 
-    async fn find_by_ids(
-        &self,
-        ids: &[String],
-        executor: &mut dyn Executor,
-    ) -> Result<Vec<SalesReturnCase>> {
+    async fn find_by_ids(&self, ids: &[String], executor: &mut dyn Executor) -> Result<Vec<SalesReturnCase>> {
         if ids.is_empty() {
             return Ok(Vec::new());
         }
@@ -307,6 +309,9 @@ fn sales_return_case_projection() -> Document {
         "void_reason": 1,
         "inspection_note": 1,
         "completion_note": 1,
+        "approval_subject_version": 1,
+        "credit_amount": 1,
+        "amount_adjustment_reason": 1,
         "version": 1,
         "created_at": 1,
     }

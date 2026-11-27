@@ -40,8 +40,8 @@ use erp_returns::dto::{
     VoidSalesReturnCaseRequest, WarehouseInspectSalesReturnRequest,
 };
 use erp_returns::entity::returns::{
-    PurchaseReturnStatus, ResolutionMode, ReturnMode, ReturnRoute, SalesReturnCase,
-    SalesReturnCaseStatus, SalesReturnLine,
+    PurchaseReturnStatus, ResolutionMode, ReturnMode, ReturnRoute, SalesReturnCase, SalesReturnCaseStatus,
+    SalesReturnLine,
 };
 use erp_returns::repository::ReturnsExt;
 use erp_returns::repository::prelude::*;
@@ -67,8 +67,8 @@ use validator::Validate;
 use super::ReturnsProcess;
 use super::return_cost::{record_return_or_reship_cost, resolve_sales_line_unit_cost};
 use super::return_tasks::{
-    assign_purchase_return_arrange_tasks, assign_sales_return_finance_tasks,
-    close_voided_sales_return_tasks, complete_all_open_sales_return_tasks, complete_sales_return_tasks,
+    assign_purchase_return_arrange_tasks, assign_sales_return_finance_tasks, close_voided_sales_return_tasks,
+    complete_all_open_sales_return_tasks, complete_sales_return_tasks,
 };
 use super::sales_return::parse_fact_type;
 use crate::{Error, Result, ReverseFlowPorts};
@@ -166,16 +166,14 @@ impl ReturnsProcess {
                     let sku_by_sales_line = load_sales_line_skus(&db, &case.sales_order_id, executor).await?;
                     let now = Instant::now();
 
-                    let mut warehouse_items: Vec<(usize, Quantity, WarehouseId, Option<String>, Option<String>)> =
-                        Vec::new();
-                    let mut direct_groups: HashMap<
-                        String,
-                        (
-                            Option<String>,
-                            Option<String>,
-                            Vec<(usize, Quantity, Option<erp_core::ids::PurchaseLineSalesAllocationId>)>,
-                        ),
-                    > = HashMap::new();
+                    type WarehouseReshipItem = (usize, Quantity, WarehouseId, Option<String>, Option<String>);
+                    type DirectReshipLine =
+                        (usize, Quantity, Option<erp_core::ids::PurchaseLineSalesAllocationId>);
+                    type DirectReshipGroup = (Option<String>, Option<String>, Vec<DirectReshipLine>);
+                    type WarehouseReshipGroup = (Option<String>, Option<String>, Vec<(usize, Quantity)>);
+
+                    let mut warehouse_items: Vec<WarehouseReshipItem> = Vec::new();
+                    let mut direct_groups: HashMap<String, DirectReshipGroup> = HashMap::new();
                     let mut electronic_items: Vec<(usize, Quantity)> = Vec::new();
                     let mut service_items: Vec<(usize, Quantity)> = Vec::new();
 
@@ -196,10 +194,12 @@ impl ReturnsProcess {
                                     },
                                     None => None,
                                 };
-                                let addr_enc =
-                                    source_delivery.as_ref().and_then(|d| d.address_snapshot_encrypted.clone());
-                                let addr_fp =
-                                    source_delivery.as_ref().and_then(|d| d.address_snapshot_fingerprint.clone());
+                                let addr_enc = source_delivery
+                                    .as_ref()
+                                    .and_then(|d| d.address_snapshot_encrypted.clone());
+                                let addr_fp = source_delivery
+                                    .as_ref()
+                                    .and_then(|d| d.address_snapshot_fingerprint.clone());
                                 match source_delivery.as_ref().map(|d| d.delivery_type) {
                                     Some(DeliveryType::SupplierDirect) => {
                                         let po_id = source_delivery
@@ -212,9 +212,9 @@ impl ReturnsProcess {
                                                         .to_string(),
                                                 )
                                             })?;
-                                        let entry = direct_groups
-                                            .entry(po_id)
-                                            .or_insert_with(|| (addr_enc.clone(), addr_fp.clone(), Vec::new()));
+                                        let entry = direct_groups.entry(po_id).or_insert_with(|| {
+                                            (addr_enc.clone(), addr_fp.clone(), Vec::new())
+                                        });
                                         if entry.0.is_none() {
                                             entry.0 = addr_enc;
                                             entry.1 = addr_fp;
@@ -249,10 +249,7 @@ impl ReturnsProcess {
                     }
 
                     // 1) 仓发补发（按仓库分组校验仓库范围、生成补发发货单、扣减可用库存并写成本事实）
-                    let mut by_warehouse: HashMap<
-                        String,
-                        (Option<String>, Option<String>, Vec<(usize, Quantity)>),
-                    > = HashMap::new();
+                    let mut by_warehouse: HashMap<String, WarehouseReshipGroup> = HashMap::new();
                     for (idx, qty, wh_id, addr_enc, addr_fp) in warehouse_items {
                         let entry = by_warehouse
                             .entry(wh_id.to_string())
@@ -512,8 +509,11 @@ impl ReturnsProcess {
                     let all_inspected = lines.iter().all(SalesReturnLine::is_warehouse_inspected);
                     let all_fully_received = lines.iter().all(SalesReturnLine::is_warehouse_fully_received);
                     let all_reshipped = lines.iter().all(SalesReturnLine::is_fully_reshipped);
-                    case.stable.status =
-                        case.derive_next_status_with_receipt(all_inspected, all_fully_received, all_reshipped);
+                    case.stable.status = case.derive_next_status_with_receipt(
+                        all_inspected,
+                        all_fully_received,
+                        all_reshipped,
+                    );
                     case.stable.touch(actor.id());
                     db.sales_return_cases().update(&mut case, executor).await?;
 
@@ -1449,6 +1449,12 @@ fn build_reship_tracking_entries(
 
 fn ensure_reship_preconditions(case: &SalesReturnCase, expected_version: u64) -> Result<()> {
     case.ensure_mutable_version(expected_version).map_err(|err| Error::ConflictError(err.to_string()))?;
+    if matches!(
+        case.stable.status(),
+        SalesReturnCaseStatus::Draft | SalesReturnCaseStatus::InApproval | SalesReturnCaseStatus::Rejected
+    ) {
+        return Err(Error::BusinessLogicError("销售售后处理单尚未审批通过，不能执行补发或重做".to_string()));
+    }
     if case.resolution_mode != ResolutionMode::Reship {
         return Err(Error::ValidationError("只有处置方式为「补发/重做」的处理单可以执行补发".to_string()));
     }
@@ -1457,6 +1463,14 @@ fn ensure_reship_preconditions(case: &SalesReturnCase, expected_version: u64) ->
 
 fn ensure_warehouse_inspect_preconditions(case: &SalesReturnCase, expected_version: u64) -> Result<()> {
     case.ensure_mutable_version(expected_version).map_err(|err| Error::ConflictError(err.to_string()))?;
+    if matches!(
+        case.stable.status(),
+        SalesReturnCaseStatus::Draft | SalesReturnCaseStatus::InApproval | SalesReturnCaseStatus::Rejected
+    ) {
+        return Err(Error::BusinessLogicError(
+            "销售售后处理单尚未审批通过，不能执行仓储退货验收".to_string(),
+        ));
+    }
     if case.return_route != ReturnRoute::CompanyWarehouse {
         return Err(Error::ValidationError("只有退货路线为「退公司仓」的处理单需要执行仓储验收".to_string()));
     }
@@ -1502,6 +1516,12 @@ fn ensure_completable(
     linked_purchase_returns: &[erp_returns::entity::returns::PurchaseReturnOrder],
 ) -> Result<()> {
     case.ensure_mutable_version(expected_version).map_err(|err| Error::ConflictError(err.to_string()))?;
+    if matches!(
+        case.stable.status(),
+        SalesReturnCaseStatus::Draft | SalesReturnCaseStatus::InApproval | SalesReturnCaseStatus::Rejected
+    ) {
+        return Err(Error::BusinessLogicError("销售售后处理单尚未审批通过，不能结案".to_string()));
+    }
     if case.return_route == ReturnRoute::DirectToSupplier
         && !direct_return_purchase_side_settled(case, linked_purchase_returns)
     {
@@ -1548,9 +1568,12 @@ fn ensure_voidable(
     linked_purchase_returns: &[erp_returns::entity::returns::PurchaseReturnOrder],
 ) -> Result<()> {
     case.ensure_mutable_version(expected_version).map_err(|err| Error::ConflictError(err.to_string()))?;
+    if case.stable.status() == SalesReturnCaseStatus::InApproval {
+        return Err(Error::BusinessLogicError("审批中的销售售后处理单请先撤回审批后再作废".to_string()));
+    }
     let zero = Quantity::from_str("0").expect("字面量 0 必然合法");
     if linked_purchase_returns.iter().any(|po_return| {
-        po_return.stable.status() != PurchaseReturnStatus::Voided || po_return.direct_return.is_some()
+        !matches!(po_return.stable.status(), PurchaseReturnStatus::Voided | PurchaseReturnStatus::Rejected)
     }) {
         return Err(Error::BusinessLogicError("已关联有效采购退货单，不能作废本处理单".to_string()));
     }
@@ -1582,9 +1605,9 @@ mod tests {
     use erp_returns::dto::{ReshipSalesReturnCaseRequest, ReshipSalesReturnLineInput};
     use erp_returns::entity::returns::{
         CaseType, DirectReturnEvidence, DirectReturnLine, DirectReturnRequest, PurchaseReturnOrder,
-        PurchaseReturnOrderData, PurchaseReturnStatus, ResolutionMode,
-        ReturnMode, ReturnRoute, SalesReturnCase, SalesReturnCaseData, SalesReturnCaseStatus,
-        SalesReturnCaseUpdate, SalesReturnLine, SalesReturnLineData,
+        PurchaseReturnOrderData, PurchaseReturnStatus, ResolutionMode, ReturnMode, ReturnRoute,
+        SalesReturnCase, SalesReturnCaseData, SalesReturnCaseStatus, SalesReturnCaseUpdate, SalesReturnLine,
+        SalesReturnLineData,
     };
 
     use super::{
@@ -1674,7 +1697,10 @@ mod tests {
 
         // 供应商已收货（PendingFinance + 直退采购单 Returned）等待采购改单时不得手动结案。
         case.update(
-            SalesReturnCaseUpdate { status: Some(SalesReturnCaseStatus::PendingFinance), ..Default::default() },
+            SalesReturnCaseUpdate {
+                status: Some(SalesReturnCaseStatus::PendingFinance),
+                ..Default::default()
+            },
             "buyer",
         )
         .unwrap();
@@ -1769,7 +1795,10 @@ mod tests {
 
         // 即使历史明细未回写 received_quantity，只要直退单已进入 PendingFinance（已确认收货），禁止作废。
         case.update(
-            SalesReturnCaseUpdate { status: Some(SalesReturnCaseStatus::PendingFinance), ..Default::default() },
+            SalesReturnCaseUpdate {
+                status: Some(SalesReturnCaseStatus::PendingFinance),
+                ..Default::default()
+            },
             "buyer",
         )
         .unwrap();
@@ -1780,12 +1809,46 @@ mod tests {
     }
 
     #[test]
+    fn unapproved_cases_cannot_execute_or_complete_and_in_approval_cannot_void() {
+        for status in
+            [SalesReturnCaseStatus::Draft, SalesReturnCaseStatus::InApproval, SalesReturnCaseStatus::Rejected]
+        {
+            let mut warehouse_case = sample_case(ResolutionMode::ReturnRefund, ReturnRoute::CompanyWarehouse);
+            warehouse_case.stable.status = status;
+            assert!(matches!(
+                ensure_warehouse_inspect_preconditions(&warehouse_case, 1),
+                Err(crate::Error::BusinessLogicError(_))
+            ));
+            assert!(matches!(
+                ensure_completable(&warehouse_case, 1, &[], &[]),
+                Err(crate::Error::BusinessLogicError(_))
+            ));
+
+            let mut reship_case = sample_case(ResolutionMode::Reship, ReturnRoute::NoPhysicalReturn);
+            reship_case.stable.status = status;
+            assert!(matches!(
+                ensure_reship_preconditions(&reship_case, 1),
+                Err(crate::Error::BusinessLogicError(_))
+            ));
+        }
+
+        let mut in_approval = sample_case(ResolutionMode::ReturnRefund, ReturnRoute::NoPhysicalReturn);
+        in_approval.stable.status = SalesReturnCaseStatus::InApproval;
+        assert!(matches!(
+            ensure_voidable(&in_approval, 1, &[], &[]),
+            Err(crate::Error::BusinessLogicError(_))
+        ));
+    }
+
+    #[test]
     fn reship_preconditions_and_line_conservation() {
-        let return_case = sample_case(ResolutionMode::ReturnRefund, ReturnRoute::CompanyWarehouse);
+        let mut return_case = sample_case(ResolutionMode::ReturnRefund, ReturnRoute::CompanyWarehouse);
+        return_case.stable.status = SalesReturnCaseStatus::PendingWarehouseAcceptance;
         assert!(ensure_reship_preconditions(&return_case, 1).is_err());
         assert!(ensure_warehouse_inspect_preconditions(&return_case, 1).is_ok());
 
-        let reship_case = sample_case(ResolutionMode::Reship, ReturnRoute::NoPhysicalReturn);
+        let mut reship_case = sample_case(ResolutionMode::Reship, ReturnRoute::NoPhysicalReturn);
+        reship_case.stable.status = SalesReturnCaseStatus::Processing;
         assert!(ensure_reship_preconditions(&reship_case, 1).is_ok());
         assert!(ensure_warehouse_inspect_preconditions(&reship_case, 1).is_err());
 
@@ -1831,7 +1894,8 @@ mod tests {
             PurchaseReturnOrder, PurchaseReturnOrderData, PurchaseReturnOrderUpdate,
         };
 
-        let case = sample_case(ResolutionMode::ReturnRefund, ReturnRoute::CompanyWarehouse);
+        let mut case = sample_case(ResolutionMode::ReturnRefund, ReturnRoute::CompanyWarehouse);
+        case.stable.status = SalesReturnCaseStatus::PendingProcurement;
         let mut line = sample_line("srl-1", "2");
         line.received_quantity = Some(Quantity::from_str("2").unwrap());
         let mut pr = PurchaseReturnOrder::new(
@@ -1846,10 +1910,7 @@ mod tests {
         )
         .unwrap();
         pr.update(
-            PurchaseReturnOrderUpdate {
-                status: Some(PurchaseReturnStatus::Returned),
-                ..Default::default()
-            },
+            PurchaseReturnOrderUpdate { status: Some(PurchaseReturnStatus::Returned), ..Default::default() },
             "wh-1",
         )
         .unwrap();

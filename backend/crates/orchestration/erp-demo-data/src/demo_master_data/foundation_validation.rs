@@ -206,7 +206,11 @@ mod tests {
             approval.submitter = approval.nodes[0].assignee.clone();
             let allows_submitter = matches!(
                 kind,
-                DocumentType::SalesOrder | DocumentType::VoucherSalesOrder | DocumentType::SalesChangeOrder
+                DocumentType::SalesOrder
+                    | DocumentType::VoucherSalesOrder
+                    | DocumentType::SalesChangeOrder
+                    | DocumentType::SalesReturnCase
+                    | DocumentType::PurchaseReturnOrder
             );
             assert_eq!(spec.validate().is_ok(), allows_submitter, "{kind:?}");
         }

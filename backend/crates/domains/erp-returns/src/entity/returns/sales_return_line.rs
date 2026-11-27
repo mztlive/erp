@@ -1,14 +1,11 @@
 //! `sales_return_line` 销售退货明细（数据模型 §6.11）。
-//!
-//! 合同 §4.3 签署为 `NO_APPROVAL`：明细只保留验收数量与质量结果，不得新增
-//! 审批绑定字段、审批任务或审批状态机。
 
 use std::str::FromStr;
 
 use entity_core::BaseModel;
 use entity_macros::Entity;
 use erp_core::ids::{SalesOrderLineId, SalesReturnCaseId, SalesReturnLineId, WarehouseId};
-use erp_core::money::Quantity;
+use erp_core::money::{Amount, Quantity, UnitPrice};
 use erp_core::{Error, Result};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -126,6 +123,12 @@ pub struct SalesReturnLine {
     /// 累计已补发/重做数量。
     #[serde(default = "zero_quantity")]
     pub reshipped_quantity: Quantity,
+    /// 提交冻结的参考销售含税单价（补发模式或历史文档为空）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference_unit_price_gross: Option<UnitPrice>,
+    /// 本行拟红字冲减/退款含税金额（提交冻结，补发模式为空）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_credit_amount: Option<Amount>,
 }
 
 impl SalesReturnLine {
@@ -175,7 +178,19 @@ impl SalesReturnLine {
             inspection_count,
             warehouse_id: data.warehouse_id,
             reshipped_quantity: data.reshipped_quantity,
+            reference_unit_price_gross: None,
+            line_credit_amount: None,
         })
+    }
+
+    /// 设置本行提交参考含税单价与拟红字金额。
+    pub fn set_pricing(
+        &mut self,
+        reference_unit_price_gross: Option<UnitPrice>,
+        line_credit_amount: Option<Amount>,
+    ) {
+        self.reference_unit_price_gross = reference_unit_price_gross;
+        self.line_credit_amount = line_credit_amount;
     }
 
     /// 剩余可补发/重做数量。
@@ -280,11 +295,8 @@ impl SalesReturnLine {
         let next_restockable = Quantity::try_from(next_restockable_dec)?;
         let next_unqualified = Quantity::try_from(next_unqualified_dec)?;
         let parcel_unqualified = Quantity::try_from(parcel_unqualified_dec)?;
-        let effective_quality = if next_restockable_dec > Decimal::ZERO {
-            QualityResult::Qualified
-        } else {
-            quality_result
-        };
+        let effective_quality =
+            if next_restockable_dec > Decimal::ZERO { QualityResult::Qualified } else { quality_result };
 
         validate_receiving(
             Some(next_received),
@@ -609,8 +621,6 @@ mod tests {
         assert!(line.is_warehouse_fully_received());
 
         // 足额后禁止再次验收
-        assert!(
-            line.record_warehouse_inspection(wh, qty("1"), QualityResult::Qualified, qty("1")).is_err()
-        );
+        assert!(line.record_warehouse_inspection(wh, qty("1"), QualityResult::Qualified, qty("1")).is_err());
     }
 }

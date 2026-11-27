@@ -64,8 +64,11 @@ import type {
     SalesReturnCaseStatus,
 } from "@/features/sales-orders/api/sales-return-cases"
 import {
+    SalesReturnCancelApprovalDialog,
     SalesReturnCompleteDialog,
+    SalesReturnDraftEditDialog,
     SalesReturnReshipDialog,
+    SalesReturnSubmitDialog,
     SalesReturnVoidDialog,
     SalesReturnWarehouseInspectDialog,
 } from "@/features/sales-orders/components/sales-return-case-action-dialogs"
@@ -75,6 +78,7 @@ import { isPositiveQty } from "@/features/sales-orders/lib/acceptance-model"
 import { getErrorMessage } from "@/lib/api/errors"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { formatDateTime, unixSecondsToIsoOrEmpty } from "@/lib/datetime"
+import { formatCurrencyFixed } from "@/lib/fixed-decimal"
 import { hasPermission } from "@/lib/permissions"
 import { cn } from "@/lib/utils"
 
@@ -337,8 +341,13 @@ function SalesReturnCaseItem({
     canInspect,
     canComplete,
     canVoid,
+    canSubmit,
+    canCancelApproval,
     downloadingAssetId,
     onDownloadEvidence,
+    onEditDraft,
+    onSubmitApproval,
+    onCancelApproval,
     onInspect,
     onReship,
     onComplete,
@@ -355,8 +364,13 @@ function SalesReturnCaseItem({
     canInspect: boolean
     canComplete: boolean
     canVoid: boolean
+    canSubmit: boolean
+    canCancelApproval: boolean
     downloadingAssetId: string | null
     onDownloadEvidence: (assetId: string, fileName: string) => void
+    onEditDraft: (row: SalesReturnCaseRow) => void
+    onSubmitApproval: (row: SalesReturnCaseRow) => void
+    onCancelApproval: (row: SalesReturnCaseRow) => void
     onInspect: (row: SalesReturnCaseRow) => void
     onReship: (row: SalesReturnCaseRow) => void
     onComplete: (row: SalesReturnCaseRow) => void
@@ -370,6 +384,10 @@ function SalesReturnCaseItem({
     const seg = toAutomationIdSegment(row.id)
     const isVoided = row.status === "voided"
     const isTerminal = row.status === "completed" || isVoided
+    const isUnapproved =
+        row.status === "draft" ||
+        row.status === "in_approval" ||
+        row.status === "rejected"
     const isReship = row.resolutionMode === "reship"
     const canViewOrder = inOrderDetail || row.canViewSalesOrder
     const hasRemainingReship = row.lines.some((line) =>
@@ -383,11 +401,26 @@ function SalesReturnCaseItem({
             line.receivedQuantity != null ||
             isPositiveQty(line.reshippedQuantity),
     )
+    const showEditDraft =
+        canSubmit &&
+        canViewOrder &&
+        (row.status === "draft" || row.status === "rejected")
+    const showSubmit =
+        canSubmit &&
+        canViewOrder &&
+        (row.status === "draft" || row.status === "rejected")
+    const showCancelApproval =
+        canCancelApproval && canViewOrder && row.status === "in_approval"
     const showReship =
-        canReship && !isTerminal && isReship && hasRemainingReship
+        canReship &&
+        !isTerminal &&
+        !isUnapproved &&
+        isReship &&
+        hasRemainingReship
     const showInspect =
         canInspect &&
         !isTerminal &&
+        !isUnapproved &&
         row.returnRoute === "company_warehouse" &&
         hasUninspected
     // 严格对齐后端 ensure_completable 与 sales_order:detail 范围守卫。
@@ -395,18 +428,27 @@ function SalesReturnCaseItem({
         canComplete &&
         canViewOrder &&
         !isTerminal &&
+        !isUnapproved &&
         row.returnRoute !== "direct_to_supplier" &&
         (row.returnRoute !== "company_warehouse" || !hasUninspected) &&
         (!isReship || !hasRemainingReship)
-    // 严格对齐后端 ensure_voidable 与 sales_order:detail 范围守卫。
+    // 严格对齐后端 ensure_voidable 与 sales_order:detail 范围守卫；审批中须先撤回再作废。
     const showVoid =
         canVoid &&
         canViewOrder &&
         !isTerminal &&
+        row.status !== "in_approval" &&
         !hasAnyExecution &&
         row.status !== "pending_finance"
-    const hasPrimaryOperation = showInspect || showReship
-    const hasActions = showInspect || showReship || showComplete || showVoid
+    const hasPrimaryOperation = showInspect || showReship || showSubmit
+    const hasActions =
+        showEditDraft ||
+        showSubmit ||
+        showCancelApproval ||
+        showInspect ||
+        showReship ||
+        showComplete ||
+        showVoid
     const showWarehouseColumns =
         row.returnRoute === "company_warehouse" ||
         row.lines.some((line) => line.receivedQuantity != null)
@@ -423,6 +465,7 @@ function SalesReturnCaseItem({
         row.status === "pending_finance"
     const needsReturnRefundClosureGuidance =
         !isTerminal &&
+        !isUnapproved &&
         row.resolutionMode === "return_refund" &&
         row.returnRoute !== "direct_to_supplier" &&
         (row.returnRoute !== "company_warehouse" || !hasUninspected)
@@ -589,6 +632,45 @@ function SalesReturnCaseItem({
 
                 {hasActions ? (
                     <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                        {showEditDraft ? (
+                            <Button
+                                id={`sales-return-case-${seg}-edit-draft`}
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                className={detailWorkspaceStyles.subtleButton}
+                                onClick={() => onEditDraft(row)}
+                            >
+                                编辑草稿
+                            </Button>
+                        ) : null}
+                        {showSubmit ? (
+                            <Button
+                                id={`sales-return-case-${seg}-submit`}
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => onSubmitApproval(row)}
+                            >
+                                {row.status === "rejected"
+                                    ? "重新提交审批"
+                                    : "提交审批"}
+                            </Button>
+                        ) : null}
+                        {showCancelApproval ? (
+                            <Button
+                                id={`sales-return-case-${seg}-cancel-approval`}
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                className={
+                                    detailWorkspaceStyles.quietDangerButton
+                                }
+                                onClick={() => onCancelApproval(row)}
+                            >
+                                撤回审批
+                            </Button>
+                        ) : null}
                         {showInspect ? (
                             <Button
                                 id={`sales-return-case-${seg}-inspect`}
@@ -652,11 +734,32 @@ function SalesReturnCaseItem({
                     label="退货路径"
                     value={row.returnRouteLabel}
                 />
+                {row.creditAmount ? (
+                    <DetailWorkspaceFact
+                        label="拟红字冲减"
+                        value={
+                            <span className="num">
+                                {formatCurrencyFixed(row.creditAmount, {
+                                    maxScale: 2,
+                                    minimumFractionDigits: 2,
+                                    maximumFractionDigits: 2,
+                                })}
+                            </span>
+                        }
+                    />
+                ) : null}
                 <DetailWorkspaceFact
                     label="异常说明"
                     value={row.reason.trim() || "—"}
-                    span={2}
+                    span={row.creditAmount ? 1 : 2}
                 />
+                {row.amountAdjustmentReason ? (
+                    <DetailWorkspaceFact
+                        label="金额调整说明"
+                        value={row.amountAdjustmentReason}
+                        span="full"
+                    />
+                ) : null}
                 {row.inspectionNote ? (
                     <DetailWorkspaceFact
                         label="仓储验收备注"
@@ -1027,6 +1130,11 @@ export function SalesReturnCasesSection({
     const permissions = profileQuery.data?.permissions
     const canList = hasPermission(permissions, "sales_return_case:list")
     const canCreate = hasPermission(permissions, "sales_return_case:create")
+    const canSubmit = hasPermission(permissions, "sales_return_case:submit")
+    const canCancelApproval = hasPermission(
+        permissions,
+        "sales_return_case:cancel_approval",
+    )
     const canReship = hasPermission(permissions, "sales_return_case:reship")
     const canInspect = hasPermission(permissions, "sales_return_case:inspect")
     const canComplete = hasPermission(permissions, "sales_return_case:complete")
@@ -1044,6 +1152,13 @@ export function SalesReturnCasesSection({
     )
 
     const [createOpen, setCreateOpen] = useState(false)
+    const [editDraftTarget, setEditDraftTarget] =
+        useState<SalesReturnCaseRow | null>(null)
+    const [submitTarget, setSubmitTarget] = useState<SalesReturnCaseRow | null>(
+        null,
+    )
+    const [cancelApprovalTarget, setCancelApprovalTarget] =
+        useState<SalesReturnCaseRow | null>(null)
     const [reshipTarget, setReshipTarget] = useState<SalesReturnCaseRow | null>(
         null,
     )
@@ -1195,6 +1310,8 @@ export function SalesReturnCasesSection({
                                 canInspect={canInspect}
                                 canComplete={canComplete}
                                 canVoid={canVoid}
+                                canSubmit={canSubmit}
+                                canCancelApproval={canCancelApproval}
                                 downloadingAssetId={downloadingAssetId}
                                 onDownloadEvidence={(assetId, fileName) =>
                                     void handleDownloadEvidence(
@@ -1202,6 +1319,9 @@ export function SalesReturnCasesSection({
                                         fileName,
                                     )
                                 }
+                                onEditDraft={setEditDraftTarget}
+                                onSubmitApproval={setSubmitTarget}
+                                onCancelApproval={setCancelApprovalTarget}
                                 onInspect={setInspectTarget}
                                 onReship={setReshipTarget}
                                 onComplete={setCompleteTarget}
@@ -1272,6 +1392,42 @@ export function SalesReturnCasesSection({
                         type: "success",
                         title: "售后处理单已结案",
                         description: `${updated.returnNo} 状态已更新为已完成。`,
+                    })
+                }
+            />
+
+            <SalesReturnDraftEditDialog
+                target={editDraftTarget}
+                onClose={() => setEditDraftTarget(null)}
+                onSucceeded={(updated) =>
+                    toast.add({
+                        type: "success",
+                        title: "售后草稿已更新",
+                        description: `${updated.returnNo} 草稿修改已保存。`,
+                    })
+                }
+            />
+
+            <SalesReturnSubmitDialog
+                target={submitTarget}
+                onClose={() => setSubmitTarget(null)}
+                onSucceeded={(updated) =>
+                    toast.add({
+                        type: "success",
+                        title: "售后处理单已提交审批",
+                        description: `${updated.returnNo} 已进入审批流程。`,
+                    })
+                }
+            />
+
+            <SalesReturnCancelApprovalDialog
+                target={cancelApprovalTarget}
+                onClose={() => setCancelApprovalTarget(null)}
+                onSucceeded={(updated) =>
+                    toast.add({
+                        type: "success",
+                        title: "售后审批已撤回",
+                        description: `${updated.returnNo} 已退回草稿状态。`,
                     })
                 }
             />

@@ -136,7 +136,7 @@ async fn direct_materials(
         .into_iter()
         .map(|row| row.file_asset_id.to_string())
         .collect::<BTreeSet<_>>();
-    if let Some(id) = evidence(db, snapshot.document_type, &snapshot.business_object_id, executor).await? {
+    for id in direct_evidence_ids(db, snapshot.document_type, &snapshot.business_object_id, executor).await? {
         ids.insert(id.to_string());
     }
     ids.extend(payment_request::direct_ids(db, snapshot, executor).await?);
@@ -243,13 +243,13 @@ async fn sales_change_evidence(
     }
 }
 
-// 处理审批冻结材料时，退款与冲正只允许各自保存的直接凭证，不扩展到原资金单其他附件。
-async fn evidence(
+// 处理审批冻结材料时，退款、冲正与退货单只允许各自保存的直接凭证，不扩展到原单据其他附件。
+async fn direct_evidence_ids(
     db: &Database,
     kind: DocumentType,
     id: &str,
     executor: &mut dyn Executor,
-) -> Result<Option<FileAssetId>> {
+) -> Result<Vec<FileAssetId>> {
     let ids = [id.to_string()];
     match kind {
         DocumentType::CustomerRefund => Ok(db
@@ -257,26 +257,54 @@ async fn evidence(
             .list_active_by_ids(&ids, executor)
             .await?
             .pop()
-            .and_then(|row| row.evidence_attachment_id)),
+            .and_then(|row| row.evidence_attachment_id)
+            .into_iter()
+            .collect()),
         DocumentType::SupplierRefund => Ok(db
             .supplier_refunds()
             .list_active_by_ids(&ids, executor)
             .await?
             .pop()
-            .and_then(|row| row.evidence_attachment_id)),
+            .and_then(|row| row.evidence_attachment_id)
+            .into_iter()
+            .collect()),
         DocumentType::ReceiptReversal => Ok(db
             .receipt_reversals()
             .list_active_by_ids(&ids, executor)
             .await?
             .pop()
-            .and_then(|row| row.evidence_attachment_id)),
+            .and_then(|row| row.evidence_attachment_id)
+            .into_iter()
+            .collect()),
         DocumentType::PaymentReversal => Ok(db
             .payment_reversals()
             .list_active_by_ids(&ids, executor)
             .await?
             .pop()
-            .and_then(|row| row.evidence_attachment_id)),
-        _ => Ok(None),
+            .and_then(|row| row.evidence_attachment_id)
+            .into_iter()
+            .collect()),
+        DocumentType::SalesReturnCase => Ok(db
+            .sales_return_cases()
+            .find_by_id(id, executor)
+            .await?
+            .map(|row| row.evidence_attachment_ids)
+            .unwrap_or_default()),
+        DocumentType::PurchaseReturnOrder => {
+            let Some(order) = db.purchase_return_orders().find_by_id(id, executor).await? else {
+                return Ok(Vec::new());
+            };
+            let Some(case_id) = order.sales_return_case_id else {
+                return Ok(Vec::new());
+            };
+            Ok(db
+                .sales_return_cases()
+                .find_by_id(case_id.as_ref(), executor)
+                .await?
+                .map(|row| row.evidence_attachment_ids)
+                .unwrap_or_default())
+        },
+        _ => Ok(Vec::new()),
     }
 }
 

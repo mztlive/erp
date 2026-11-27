@@ -29,8 +29,8 @@ mod start_approval;
 mod supplier_refund;
 
 pub use adapter::{
-    customer_refund_object_readable, payment_reversal_object_readable, receipt_reversal_object_readable,
-    supplier_refund_object_readable,
+    customer_refund_object_readable, payment_reversal_object_readable, purchase_return_object_readable,
+    receipt_reversal_object_readable, sales_return_object_readable, supplier_refund_object_readable,
 };
 use erp_returns::service::ReturnsService;
 use erp_workflow::entity::document_registry::DocumentType;
@@ -82,6 +82,20 @@ pub async fn finalize_approved_return(
         DocumentType::SupplierRefund => {
             supplier_refund::apply_supplier_refund_final_post(db, rbac, business_object_id, actor, executor)
                 .await
+        },
+        DocumentType::SalesReturnCase => {
+            sales_return::apply_sales_return_case_final_approve(db, rbac, business_object_id, actor, executor)
+                .await
+        },
+        DocumentType::PurchaseReturnOrder => {
+            purchase_return::apply_purchase_return_order_final_approve(
+                db,
+                rbac,
+                business_object_id,
+                actor,
+                executor,
+            )
+            .await
         },
         other => Err(Error::BusinessLogicError(format!(
             "{}不能办理此项退款或冲正终审操作，请核对当前单据",
@@ -140,6 +154,8 @@ pub async fn reject_approval(
         DocumentType::SupplierRefund => ApprovalDomainAction::SupplierRefundReject,
         DocumentType::ReceiptReversal => ApprovalDomainAction::ReceiptReversalReject,
         DocumentType::PaymentReversal => ApprovalDomainAction::PaymentReversalReject,
+        DocumentType::SalesReturnCase => ApprovalDomainAction::SalesReturnCaseReject,
+        DocumentType::PurchaseReturnOrder => ApprovalDomainAction::PurchaseReturnOrderReject,
         _ => return Err(Error::ValidationError("单据不支持退款冲正驳回".into())),
     };
     if action != expected {

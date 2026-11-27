@@ -29,11 +29,13 @@
  * | SupplierRefund | fukuan | 采购确认退款依据 → 财务总监 | §6.4 采购确认依据 + 资金双控 |
  * | ReceiptReversal | fukuan | 销售领导确认冲正依据 → 财务总监 | 与客户侧资金纠错同一责任 |
  * | PaymentReversal | fukuan | 采购确认冲正依据 → 财务总监 | 与供应商侧资金纠错同一责任 |
+ * | SalesReturnCase | xiaoshou | 销售主管复核售后依据与金额 | 退货/售后全量审批 |
+ * | PurchaseReturnOrder | caigou | 采购审批复核退货依据与金额 | 采购退货全量审批 |
  *
  * 审批人选择约束（代码事实）：
  *   - 审批人账号必须 active 且具备 approval_instance:decide（全部业务角色都有）；
  *   - 主体读取校验按类型实现但当前均放行（organization/assignee 非空即可）；
- *   - 岗位分离：销售类允许提交人担任已配置审批人，其他类型执行提交人隔离。
+ *   - 岗位分离：销售与退货类允许提交人担任已配置审批人，其他类型执行提交人隔离。
  *
  * 幂等策略：
  *   - 已发布 -> 核验节点审批人与约定提交人后跳过；不一致则失败，需 reset 后重发；
@@ -45,7 +47,13 @@
  */
 import { ACCOUNTS, ADMIN, FOUNDATION, call, ensureDevAccounts, login } from "./dev-seed-lib.mjs";
 
-const SELF_APPROVAL_TYPES = new Set(["sales_order", "voucher_sales_order", "sales_change_order"]);
+const SELF_APPROVAL_TYPES = new Set([
+  "sales_order",
+  "voucher_sales_order",
+  "sales_change_order",
+  "sales_return_case",
+  "purchase_return_order",
+]);
 
 const DEFINITIONS = FOUNDATION.approvals.map((definition) => ({
   type: definition.document_type,

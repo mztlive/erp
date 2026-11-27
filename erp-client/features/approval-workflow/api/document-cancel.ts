@@ -28,6 +28,10 @@ const documentResources: Readonly<Record<string, readonly [string, string]>> = {
     receipt_reversal: ["receipt-reversals", "expected_version"],
     PaymentReversal: ["payment-reversals", "expected_version"],
     payment_reversal: ["payment-reversals", "expected_version"],
+    SalesReturnCase: ["sales-return-cases", "expected_version"],
+    sales_return_case: ["sales-return-cases", "expected_version"],
+    PurchaseReturnOrder: ["purchase-return-orders", "expected_version"],
+    purchase_return_order: ["purchase-return-orders", "expected_version"],
 }
 
 export type CancelDocumentApprovalParams = Readonly<{

@@ -187,7 +187,7 @@ mod tests {
     #[test]
     fn approval_chains_keep_submitters_off_their_own_nodes() {
         let spec = foundation_spec();
-        assert_eq!(spec.approvals.len(), 13);
+        assert_eq!(spec.approvals.len(), 15);
         for approval in &spec.approvals {
             assert!(document_type(&approval.document_type).is_ok(), "{}", approval.document_type);
             assert!(account_by_login_key(&approval.submitter).is_some(), "{}", approval.submitter);

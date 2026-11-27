@@ -98,7 +98,9 @@ fn order_source(task: &ObjectFacts) -> Result<Option<(Permission, ResourceKind, 
         | "customer_refund"
         | "supplier_refund"
         | "receipt_reversal"
-        | "payment_reversal" => None,
+        | "payment_reversal"
+        | "sales_return_case"
+        | "purchase_return_order" => None,
         _ => return Err(Error::ValidationError("审批决定的冻结类型未登记".into())),
     })
 }

@@ -1,20 +1,26 @@
 //! `purchase_return_order` 采购退货单（数据模型 §6.11）。
 //!
-//! 合同 §4.3 签署为 `NO_APPROVAL`：实体只保留业务状态，不得新增审批绑定字段
-//! 或审批状态机。`PENDING_EXECUTION` 是履约执行分工态，不是审批复核态。
+//! 已接入 BPM 配置化审批（`PROCESS_REQUIRED`）：`Draft` -> `InApproval` ->
+//! 终审通过进入执行态（`PendingExecution` / `Returned`）。
 
 use entity_core::BaseModel;
 use entity_macros::Entity;
 use erp_core::common::stable::StableBase;
+use erp_core::common::time::Instant;
 use erp_core::ids::{PurchaseOrderId, PurchaseReturnOrderId, SalesReturnCaseId};
-use erp_core::validation::normalize_required_text;
+use erp_core::money::Amount;
+use erp_core::validation::{normalize_optional_text, normalize_required_text};
 use erp_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 
+use super::common::{ensure_initial_approval, next_approval_version};
+
 /// 采购退货单号最大长度。
 const RETURN_NO_MAX_LEN: usize = 64;
+/// 调价或供应商确认最大长度。
+const NOTE_MAX_LEN: usize = 500;
 
-/// 退货模式（数据模型 §6.11：公司仓退供应商或客户直退供应商）。
+/// 退货模式（数据模型 §6.11：公司仓退供应商、客户直退供应商、不发生实物退回）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ReturnMode {
@@ -22,6 +28,8 @@ pub enum ReturnMode {
     CompanyWarehouseToSupplier,
     /// 客户直退供应商。
     DirectToSupplier,
+    /// 不发生实物退回（电子/服务/纯折让）。
+    NoPhysicalReturn,
 }
 
 impl ReturnMode {
@@ -30,6 +38,7 @@ impl ReturnMode {
         match self {
             Self::CompanyWarehouseToSupplier => "公司仓退供应商",
             Self::DirectToSupplier => "客户直退供应商",
+            Self::NoPhysicalReturn => "不发生实物退回",
         }
     }
 
@@ -38,18 +47,22 @@ impl ReturnMode {
         match self {
             Self::CompanyWarehouseToSupplier => "company_warehouse_to_supplier",
             Self::DirectToSupplier => "direct_to_supplier",
+            Self::NoPhysicalReturn => "no_physical_return",
         }
     }
 }
 
-/// 采购退货单状态（数据模型 §6.11：草稿、待执行、已退货、已完成、作废；
-/// 第 7 章未定义其状态机，固定枚举）。
+/// 采购退货单状态（草稿、审批中、已驳回、待执行、已退货、已完成、作废）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PurchaseReturnStatus {
     /// 草稿。
     #[default]
     Draft,
+    /// 审批中。
+    InApproval,
+    /// 已驳回。
+    Rejected,
     /// 待执行。
     PendingExecution,
     /// 已退货。
@@ -65,6 +78,8 @@ impl PurchaseReturnStatus {
     pub fn label(&self) -> &'static str {
         match self {
             Self::Draft => "草稿",
+            Self::InApproval => "审批中",
+            Self::Rejected => "已驳回",
             Self::PendingExecution => "待执行",
             Self::Returned => "已退货",
             Self::Completed => "已完成",
@@ -76,6 +91,8 @@ impl PurchaseReturnStatus {
     pub fn as_str(&self) -> &'static str {
         match self {
             Self::Draft => "draft",
+            Self::InApproval => "in_approval",
+            Self::Rejected => "rejected",
             Self::PendingExecution => "pending_execution",
             Self::Returned => "returned",
             Self::Completed => "completed",
@@ -108,16 +125,17 @@ pub struct PurchaseReturnOrderData {
 pub struct PurchaseReturnOrderUpdate {
     /// 退货模式；`None` 表示不修改。
     pub return_mode: Option<ReturnMode>,
+    /// 拟红字应付冲减含税总额；`Some(None)` 清空，`None` 不修改。
+    pub debit_amount: Option<Option<Amount>>,
+    /// 金额调整说明；`Some(None)` 清空，`None` 不修改。
+    pub amount_adjustment_reason: Option<Option<String>>,
+    /// 供应商退货确认依据；`Some(None)` 清空，`None` 不修改。
+    pub supplier_confirmation: Option<Option<String>>,
     /// 状态；`None` 表示不修改。
     pub status: Option<PurchaseReturnStatus>,
 }
 
 /// 采购退货单实体（处理单主表类，数据模型 §6.11）。
-///
-/// `purchase_return_no` 唯一；公司仓退货在同一事务形成库存减少和适用预占释放、
-/// 客户直退供应商不写自有库存是跨实体约束，由 P3 事务校验（§8.2）；供应商
-/// 退款、进项红票和应付冲减另行追加。`StableBase` 是 P0 冻结基元且未派生
-/// `PartialEq`，因此本实体手工实现 `PartialEq`/`Eq`（全字段语义相等）。
 #[derive(Debug, Serialize, Deserialize, Clone, Entity)]
 pub struct PurchaseReturnOrder {
     /// 已核实客户直退供应商凭据；旧数据为空。
@@ -135,6 +153,24 @@ pub struct PurchaseReturnOrder {
     pub sales_return_case_id: Option<SalesReturnCaseId>,
     /// 退货模式。
     pub return_mode: ReturnMode,
+    /// 审批提交版本，初值 0。
+    #[serde(default)]
+    pub approval_subject_version: u32,
+    /// 拟红字应付冲减含税总额。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub debit_amount: Option<Amount>,
+    /// 金额调整说明。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amount_adjustment_reason: Option<String>,
+    /// 供应商确认凭据。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supplier_confirmation: Option<String>,
+    /// 已过账红字应付金额（阶段 3 写入）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub debit_posted_amount: Option<Amount>,
+    /// 已过账红字应付时间（阶段 3 写入）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub debit_posted_at: Option<Instant>,
     /// 作废原因（作废时持久化，历史文档为空）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub void_reason: Option<String>,
@@ -159,6 +195,12 @@ impl PartialEq for PurchaseReturnOrder {
             && self.purchase_order_id == other.purchase_order_id
             && self.sales_return_case_id == other.sales_return_case_id
             && self.return_mode == other.return_mode
+            && self.approval_subject_version == other.approval_subject_version
+            && self.debit_amount == other.debit_amount
+            && self.amount_adjustment_reason == other.amount_adjustment_reason
+            && self.supplier_confirmation == other.supplier_confirmation
+            && self.debit_posted_amount == other.debit_posted_amount
+            && self.debit_posted_at == other.debit_posted_at
             && self.void_reason == other.void_reason
             && self.outbound_note == other.outbound_note
             && self.completion_note == other.completion_note
@@ -169,10 +211,6 @@ impl Eq for PurchaseReturnOrder {}
 
 impl PurchaseReturnOrder {
     /// 创建采购退货单。
-    /// 完成采购退货单号的 trim/非空/长度校验。
-    /// 返回新建的退货单实体（状态为草稿）。
-    /// `id` 为实体主键（`erp_core::ids::PurchaseReturnOrderId`）；`created_by` 为创建人（账号或系统身份）。
-    /// 当采购退货单号为空/超长时返回错误。
     pub fn new(
         id: PurchaseReturnOrderId,
         data: PurchaseReturnOrderData,
@@ -193,6 +231,12 @@ impl PurchaseReturnOrder {
             purchase_order_id: data.purchase_order_id,
             sales_return_case_id: data.sales_return_case_id,
             return_mode: data.return_mode,
+            approval_subject_version: 0,
+            debit_amount: None,
+            amount_adjustment_reason: None,
+            supplier_confirmation: None,
+            debit_posted_amount: None,
+            debit_posted_at: None,
             void_reason: None,
             outbound_note: None,
             completion_note: None,
@@ -200,9 +244,6 @@ impl PurchaseReturnOrder {
     }
 
     /// 更新采购退货单。
-    /// 已完成与作废是终态（§6.11），终态不可编辑；原采购单与退货单号是固定字段不允许修改。
-    /// `updated_by` 为本次更新执行人。
-    /// 状态为终态时返回错误。
     pub fn update(&mut self, update: PurchaseReturnOrderUpdate, updated_by: impl Into<String>) -> Result<()> {
         if self.stable.status().is_terminal() {
             return Err(Error::from("已完成或作废的退货单不可编辑"));
@@ -210,6 +251,21 @@ impl PurchaseReturnOrder {
 
         if let Some(return_mode) = update.return_mode {
             self.return_mode = return_mode;
+        }
+        if let Some(debit_amount) = update.debit_amount {
+            if let Some(amount) = debit_amount
+                && amount.to_decimal().is_sign_negative()
+            {
+                return Err(Error::from("红字应付冲减金额不能为负数"));
+            }
+            self.debit_amount = debit_amount;
+        }
+        if let Some(reason) = update.amount_adjustment_reason {
+            self.amount_adjustment_reason = normalize_optional_text(reason, "金额调整说明", NOTE_MAX_LEN)?;
+        }
+        if let Some(confirmation) = update.supplier_confirmation {
+            self.supplier_confirmation =
+                normalize_optional_text(confirmation, "供应商确认凭据", NOTE_MAX_LEN)?;
         }
         if let Some(status) = update.status {
             self.stable.status = status;
@@ -219,21 +275,102 @@ impl PurchaseReturnOrder {
         Ok(())
     }
 
+    /// 校验仍是从未提交审批的初始草稿（用于未提交定义升级）。
+    pub fn ensure_initial_approval_state(&self) -> Result<()> {
+        ensure_initial_approval(
+            self.stable.status() == PurchaseReturnStatus::Draft,
+            self.approval_subject_version,
+            "采购退货单已经提交或启动过审批",
+        )
+    }
+
+    /// 校验处于可编辑的草稿或已驳回状态且乐观锁版本一致。
+    pub fn ensure_editable_draft(&self, expected_version: u64) -> Result<()> {
+        if !matches!(self.stable.status(), PurchaseReturnStatus::Draft | PurchaseReturnStatus::Rejected) {
+            return Err(Error::from("只有草稿或已驳回状态的采购退货单可以编辑"));
+        }
+        if self.base.version != expected_version {
+            return Err(Error::from("采购退货单版本已变化，请刷新后重试"));
+        }
+        Ok(())
+    }
+
+    /// 校验当前处于审批中（终审通过前守卫）。
+    pub fn ensure_in_approval_for_finalize(&self) -> Result<()> {
+        if self.stable.status() != PurchaseReturnStatus::InApproval {
+            return Err(Error::from("只有审批中的采购退货单可以在审批通过后生效"));
+        }
+        Ok(())
+    }
+
+    /// 提交并启动审批：递增 `approval_subject_version` 并进入 `InApproval`。
+    pub fn start_approval(&mut self) -> Result<u32> {
+        if !matches!(self.stable.status(), PurchaseReturnStatus::Draft | PurchaseReturnStatus::Rejected) {
+            return Err(Error::from("只有草稿或已驳回状态的采购退货单可以提交审批"));
+        }
+        let next = next_approval_version(self.approval_subject_version)?;
+        self.approval_subject_version = next;
+        self.stable.status = PurchaseReturnStatus::InApproval;
+        Ok(next)
+    }
+
+    /// 撤回审批：回到草稿，`approval_subject_version` 不回退。
+    pub fn cancel_approval(&mut self) -> Result<()> {
+        if self.stable.status() != PurchaseReturnStatus::InApproval {
+            return Err(Error::from("只有审批中的采购退货单可以撤回审批"));
+        }
+        self.stable.status = PurchaseReturnStatus::Draft;
+        Ok(())
+    }
+
+    /// 结束本次审批并标记为已驳回；保持当前内容与版本。
+    pub fn reject_approval(&mut self, expected_subject_version: u32) -> Result<()> {
+        if self.approval_subject_version != expected_subject_version {
+            return Err(Error::from("审批提交版本已变化，请刷新后重试"));
+        }
+        if self.stable.status() != PurchaseReturnStatus::InApproval {
+            return Err(Error::from("只有审批中的采购退货单可以驳回"));
+        }
+        self.stable.status = PurchaseReturnStatus::Rejected;
+        Ok(())
+    }
+
+    /// 判断乐观锁版本是否一致。
+    pub fn matches_version(&self, expected: u64) -> bool {
+        self.base.version == expected
+    }
+
+    /// 设置拟红字应付冲减金额、调整说明及供应商确认凭据。
+    pub fn set_debit_plan(
+        &mut self,
+        debit_amount: Option<Amount>,
+        amount_adjustment_reason: Option<String>,
+        supplier_confirmation: Option<String>,
+    ) -> Result<()> {
+        if let Some(amount) = debit_amount
+            && amount.to_decimal().is_sign_negative()
+        {
+            return Err(Error::from("红字应付冲减金额不能为负数"));
+        }
+        self.debit_amount = debit_amount;
+        self.amount_adjustment_reason =
+            normalize_optional_text(amount_adjustment_reason, "金额调整说明", NOTE_MAX_LEN)?;
+        self.supplier_confirmation =
+            normalize_optional_text(supplier_confirmation, "供应商确认凭据", NOTE_MAX_LEN)?;
+        Ok(())
+    }
+
     /// 判断退货单是否已完成。
-    /// 状态为 `Completed` 时返回 `true`。
     pub fn is_completed(&self) -> bool {
         self.stable.status() == PurchaseReturnStatus::Completed
     }
 
-    /// 校验采购退货单可执行公司仓退货出库。
+    /// 校验采购退货单可执行公司仓退货出库（必须审批通过进入待执行）。
     pub fn ensure_outbound_executable(&self, expected_version: u64) -> Result<()> {
         if self.return_mode != ReturnMode::CompanyWarehouseToSupplier {
             return Err(Error::from("只有公司仓退供应商的采购退货单需要执行仓库出库"));
         }
-        if !matches!(
-            self.stable.status(),
-            PurchaseReturnStatus::Draft | PurchaseReturnStatus::PendingExecution
-        ) {
+        if self.stable.status() != PurchaseReturnStatus::PendingExecution {
             return Err(Error::from("当前采购退货单状态不允许执行出库"));
         }
         if self.base.version != expected_version {
@@ -242,17 +379,17 @@ impl PurchaseReturnOrder {
         Ok(())
     }
 
-    /// 标记采购退货单待仓库执行出库。
+    /// 标记采购退货单待仓库执行出库（草稿或审批通过后）。
     pub fn mark_pending_execution(&mut self, updated_by: impl Into<String>) -> Result<()> {
-        if self.stable.status() != PurchaseReturnStatus::Draft {
-            return Err(Error::from("只有草稿状态的采购退货单可进入待执行"));
+        if !matches!(self.stable.status(), PurchaseReturnStatus::Draft | PurchaseReturnStatus::InApproval) {
+            return Err(Error::from("只有草稿或审批中的采购退货单可进入待执行"));
         }
         self.stable.status = PurchaseReturnStatus::PendingExecution;
         self.stable.touch(updated_by);
         Ok(())
     }
 
-    /// 仓库出库后标记采购退货单为已退货。
+    /// 仓库出库或直退/无实物终审后标记采购退货单为已退货。
     pub fn mark_returned(&mut self, updated_by: impl Into<String>) -> Result<()> {
         self.mark_returned_with_note(updated_by, None)
     }
@@ -265,7 +402,9 @@ impl PurchaseReturnOrder {
     ) -> Result<()> {
         if !matches!(
             self.stable.status(),
-            PurchaseReturnStatus::Draft | PurchaseReturnStatus::PendingExecution
+            PurchaseReturnStatus::Draft
+                | PurchaseReturnStatus::InApproval
+                | PurchaseReturnStatus::PendingExecution
         ) {
             return Err(Error::from("当前采购退货单状态不允许标记已退货"));
         }
@@ -280,7 +419,7 @@ impl PurchaseReturnOrder {
         Ok(())
     }
 
-    /// 校验采购退货单可手动确认结案（仅限公司仓退供应商、已出库退货且乐观锁版本一致）。
+    /// 校验采购退货单可手动确认结案（已出库/已退货且乐观锁版本一致）。
     pub fn ensure_completable(&self, expected_version: u64) -> Result<()> {
         if self.return_mode == ReturnMode::DirectToSupplier {
             return Err(Error::from("客户直退供应商单须待关联采购变更单生效后自动结案，不能手动确认完成"));
@@ -297,17 +436,24 @@ impl PurchaseReturnOrder {
         Ok(())
     }
 
-    /// 校验采购退货单可作废（仅限公司仓退供应商、草稿或待执行且尚未退货出库、无直退凭据）。
+    /// 校验采购退货单可作废（草稿、已驳回，或公司仓待执行且尚未出库）。
     pub fn ensure_voidable(&self, expected_version: u64) -> Result<()> {
-        if self.return_mode == ReturnMode::DirectToSupplier || self.direct_return.is_some() {
-            return Err(Error::from("客户直退供应商单不能手动作废"));
-        }
         if self.stable.status().is_terminal() {
             return Err(Error::from("已完成或作废的采购退货单不可作废"));
         }
+        if self.stable.status() == PurchaseReturnStatus::InApproval {
+            return Err(Error::from("审批中的采购退货单请先撤回审批后再作废"));
+        }
+        if self.return_mode == ReturnMode::DirectToSupplier
+            && !matches!(self.stable.status(), PurchaseReturnStatus::Draft | PurchaseReturnStatus::Rejected)
+        {
+            return Err(Error::from("已确认生效的客户直退供应商单不能手动作废"));
+        }
         if !matches!(
             self.stable.status(),
-            PurchaseReturnStatus::Draft | PurchaseReturnStatus::PendingExecution
+            PurchaseReturnStatus::Draft
+                | PurchaseReturnStatus::Rejected
+                | PurchaseReturnStatus::PendingExecution
         ) {
             return Err(Error::from("已退货出库的采购退货单不能作废"));
         }
@@ -355,8 +501,11 @@ impl PurchaseReturnOrder {
     ) -> Result<()> {
         if !matches!(
             self.stable.status(),
-            PurchaseReturnStatus::Draft | PurchaseReturnStatus::PendingExecution
-        ) || self.direct_return.is_some()
+            PurchaseReturnStatus::Draft
+                | PurchaseReturnStatus::Rejected
+                | PurchaseReturnStatus::PendingExecution
+        ) || (self.direct_return.is_some()
+            && !matches!(self.stable.status(), PurchaseReturnStatus::Draft | PurchaseReturnStatus::Rejected))
         {
             return Err(Error::from("当前采购退货单状态不允许作废"));
         }
@@ -414,6 +563,7 @@ mod tests {
                 PurchaseReturnOrderUpdate {
                     return_mode: Some(ReturnMode::DirectToSupplier),
                     status: Some(PurchaseReturnStatus::Returned),
+                    ..Default::default()
                 },
                 "admin-2",
             )
@@ -462,7 +612,8 @@ mod tests {
 
     #[test]
     fn complete_and_void_guards_and_transitions_for_purchase_return_order() {
-        let mut order = PurchaseReturnOrder::new(PurchaseReturnOrderId::new("pro-1"), data(), "buyer").unwrap();
+        let mut order =
+            PurchaseReturnOrder::new(PurchaseReturnOrderId::new("pro-1"), data(), "buyer").unwrap();
         // Draft / PendingExecution 可作废但不可直接完结。
         assert!(order.ensure_completable(order.base.version).is_err());
         assert!(order.ensure_voidable(order.base.version).is_ok());
@@ -502,20 +653,26 @@ mod tests {
         assert_eq!(order.stable.status(), PurchaseReturnStatus::Completed);
         assert!(order.ensure_completable(order.base.version).is_err());
 
-        // DirectToSupplier 模式禁止手动完结和作废（必须随采购改单自动结案）。
+        // DirectToSupplier 模式仅允许在 Draft / Rejected（未进入审批前）作废；进入审批或已退货后禁止手动完结和作废。
         let mut direct = PurchaseReturnOrder::new(
             PurchaseReturnOrderId::new("pro-direct"),
             PurchaseReturnOrderData { return_mode: ReturnMode::DirectToSupplier, ..data() },
             "buyer",
         )
         .unwrap();
+        assert!(direct.ensure_voidable(direct.base.version).is_ok());
+        direct.start_approval().unwrap();
         assert!(direct.ensure_voidable(direct.base.version).is_err());
         direct
             .update(
-                PurchaseReturnOrderUpdate { status: Some(PurchaseReturnStatus::Returned), ..Default::default() },
+                PurchaseReturnOrderUpdate {
+                    status: Some(PurchaseReturnStatus::Returned),
+                    ..Default::default()
+                },
                 "buyer",
             )
             .unwrap();
+        assert!(direct.ensure_voidable(direct.base.version).is_err());
         assert!(direct.ensure_completable(direct.base.version).is_err());
     }
 }

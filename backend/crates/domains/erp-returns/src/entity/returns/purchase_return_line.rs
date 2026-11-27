@@ -1,12 +1,9 @@
 //! `purchase_return_line` 采购退货明细（数据模型 §6.11）。
-//!
-//! 合同 §4.3 签署为 `NO_APPROVAL`：明细只保留业务数量与仓库，不得新增审批绑定
-//! 字段或审批状态机。
 
 use entity_core::BaseModel;
 use entity_macros::Entity;
 use erp_core::ids::{PurchaseOrderRevisionLineId, PurchaseReturnLineId, PurchaseReturnOrderId, WarehouseId};
-use erp_core::money::Quantity;
+use erp_core::money::{Amount, Quantity, UnitPrice};
 use erp_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 
@@ -49,6 +46,12 @@ pub struct PurchaseReturnLine {
     pub return_quantity: Quantity,
     /// 仓库。
     pub warehouse_id: Option<WarehouseId>,
+    /// 提交冻结的参考采购含税单价（历史文档为空）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference_unit_cost_gross: Option<UnitPrice>,
+    /// 本行拟红字应付冲减含税金额（提交冻结）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_debit_amount: Option<Amount>,
 }
 
 impl PurchaseReturnLine {
@@ -66,7 +69,19 @@ impl PurchaseReturnLine {
             purchase_order_revision_line_id: data.purchase_order_revision_line_id,
             return_quantity: data.return_quantity,
             warehouse_id: data.warehouse_id,
+            reference_unit_cost_gross: None,
+            line_debit_amount: None,
         })
+    }
+
+    /// 设置本行提交参考采购含税单价与拟红字金额。
+    pub fn set_pricing(
+        &mut self,
+        reference_unit_cost_gross: Option<UnitPrice>,
+        line_debit_amount: Option<Amount>,
+    ) {
+        self.reference_unit_cost_gross = reference_unit_cost_gross;
+        self.line_debit_amount = line_debit_amount;
     }
 
     /// 更新采购退货明细。

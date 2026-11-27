@@ -105,7 +105,8 @@ impl Invoice {
         if gross_amount <= Amount::zero() {
             return Err(Error::from("红冲含税金额必须大于零"));
         }
-        let invoice_no = normalize_optional_text(red_no.map(ToOwned::to_owned), "红票号码", INVOICE_NO_MAX_LEN)?;
+        let invoice_no =
+            normalize_optional_text(red_no.map(ToOwned::to_owned), "红票号码", INVOICE_NO_MAX_LEN)?;
         let normalized_no =
             invoice_no.as_ref().map(|no| no.to_uppercase()).unwrap_or_else(|| format!("attachment-red:{id}"));
 
@@ -189,9 +190,14 @@ mod tests {
         )
         .unwrap();
 
-        let red_no_num =
-            Invoice::red_from_evidence(InvoiceId::new("red-1"), &blue, None, "65.00".parse().unwrap(), "actor")
-                .unwrap();
+        let red_no_num = Invoice::red_from_evidence(
+            InvoiceId::new("red-1"),
+            &blue,
+            None,
+            "65.00".parse().unwrap(),
+            "actor",
+        )
+        .unwrap();
         assert_eq!(red_no_num.invoice_kind, InvoiceKind::Red);
         assert_eq!(red_no_num.original_invoice_id, Some(InvoiceId::new("blue-1")));
         assert_eq!(red_no_num.invoice_no, None);

@@ -88,11 +88,16 @@ impl ManagementSource {
 static MANAGEMENT_SOURCES: &[ManagementSource] = &[
     ManagementSource::scoped(
         sales_order::DETAIL,
-        &[resources::SALES_ORDER, resources::VOUCHER_SALES_ORDER, resources::SALES_CHANGE_ORDER],
+        &[
+            resources::SALES_ORDER,
+            resources::VOUCHER_SALES_ORDER,
+            resources::SALES_CHANGE_ORDER,
+            resources::SALES_RETURN_CASE,
+        ],
     ),
     ManagementSource::scoped(
         purchase_order::DETAIL,
-        &[resources::PURCHASE_ORDER, resources::PURCHASE_CHANGE_ORDER],
+        &[resources::PURCHASE_ORDER, resources::PURCHASE_CHANGE_ORDER, resources::PURCHASE_RETURN_ORDER],
     ),
     ManagementSource::scoped(inventory::STOCK_ADJUSTMENT_DETAIL, &[resources::STOCK_ADJUSTMENT]),
     ManagementSource::scoped(purchase_payment_request::DETAIL, &[resources::PURCHASE_PAYMENT_REQUEST]),

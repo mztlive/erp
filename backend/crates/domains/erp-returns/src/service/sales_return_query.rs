@@ -177,6 +177,8 @@ impl ReturnsService {
                     remaining_reship_quantity,
                     unit_price_gross: None,
                     return_gross_amount: None,
+                    reference_unit_price_gross: line.reference_unit_price_gross,
+                    line_credit_amount: line.line_credit_amount,
                 }
             })
             .collect();
@@ -205,6 +207,9 @@ impl ReturnsService {
             completion_note: case.completion_note,
             status: case.stable.status(),
             version: case.base.version,
+            approval_subject_version: case.approval_subject_version,
+            credit_amount: case.credit_amount,
+            amount_adjustment_reason: case.amount_adjustment_reason,
             created_at: case.base.created_at,
             expected_return_gross: None,
             lines,

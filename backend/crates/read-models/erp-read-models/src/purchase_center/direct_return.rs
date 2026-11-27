@@ -176,7 +176,9 @@ pub async fn direct_return_plan(
         let wh_ids: Vec<PurchaseReturnOrderId> =
             warehouse_returns.iter().map(|r| PurchaseReturnOrderId::new(r.base.id.clone())).collect();
         for wh_line in db.purchase_return_lines().find_lines_by_orders(&wh_ids, executor).await? {
-            if let Some(so_line_id) = sales_line_by_po_rev.get(wh_line.purchase_order_revision_line_id.as_ref()) {
+            if let Some(so_line_id) =
+                sales_line_by_po_rev.get(wh_line.purchase_order_revision_line_id.as_ref())
+            {
                 *returned.entry(so_line_id.clone()).or_default() += wh_line.return_quantity.to_decimal();
             }
         }

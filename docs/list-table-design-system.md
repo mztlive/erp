@@ -269,9 +269,14 @@ flowchart TD
    - 顶栏待提交态（`hasPendingChanges === true`）：自动升格为 `variant="default" px-3.5`（实心飞书蓝）。
    - 展开「更多筛选」托盘时：顶栏查询钮自动隐藏（仅保留隐藏 `<input type="submit" className="sr-only">` 支持回车提交），由托盘页脚的实心主蓝「查询」作为唯一提交入口。
 5. **右侧工具区（`TableToolbarInlineControls`）**
-   - 与筛选栏同行右对齐（`ml-auto`），内含三个按需显示槽位：**内联状态** → **视图切换动作** → **列设置**；任意相邻两个非空槽位间自动加 `1px` 竖分隔线（`border-l border-border/75 pl-2.5`）。
-   - 内联状态：有未提交修改时显示橙色微胶囊 `● 待查询`（`rounded-full bg-warning-soft px-2 py-0.5 text-tiny font-medium text-warning-soft-foreground`，内含 `size-1.5 rounded-full bg-warning` 圆点，完整提示挂 `title`）；查询中/失败时显示 `12px text-muted-foreground` 的 `查询中…` / `查询未完成`。
-   - **列设置（`DataTableViewOptions`）**：永久位于右侧最末位，`variant="ghost" size="sm"` + `Columns3Icon` +「列设置」。点击弹出 `PopoverContent align="end"`（`min-w-72`），支持「显示全部列」「恢复默认列」、单列 Checkbox 显隐（至少保留 1 列）、上下调整列顺序（`ArrowUp/Down`）、左/右固定与取消固定（固定态冰蓝高亮）。
+   - 与筛选栏同行右对齐（`ml-auto`），内含三个按需显示槽位：**内联状态** → **视图切换动作（`tableActions`）** → **列设置**；任意相邻两个非空槽位间自动加 `1px` 竖分隔线（`border-l border-border/75 pl-2.5`）。
+   - 内联状态：有未提交修改时显示橙色微胶囊 `● 待查询`（`rounded-full bg-warning-soft px-2 py-0.5 text-tiny font-medium text-warning-soft-foreground`，内含 `size-1.5 rounded-full bg-warning` 圆点，完整提示挂 `title`）；查询中/失败时显示 `12px text-muted-foreground` 的 `查询中…` / `查询未完成`。正常总条数统一由底部分页条承载，不在工具栏左侧重复常驻展示。
+   - **列设置（`DataTableViewOptions`）**：永久位于表格上方工具栏最右侧（`tableActions` 之后），**不得放入搜索、筛选表单或字段表头**。按钮样式为 `variant="ghost" size="sm"` + `Columns3Icon` +「列设置」，点击弹出 `PopoverContent align="end"`（`min-w-72`），支持「显示全部列」「恢复默认列」、单列 Checkbox 显隐（至少保留 1 列）、上下调整列顺序（`ArrowUp/Down`）、左/右固定与取消固定（固定态冰蓝高亮）。
+6. **工具栏职责、多表隔离与显隐/窄窗规则**
+   - **职责边界**：查询与筛选控件只放在查询工具栏；新建、导入、导出、登记、调整等页面级操作统一放在页头操作区。
+   - **统一复用与多表隔离**：`ListWorkSurface` 与独立 `DataTable` 必须复用 `TableToolbar` 的布局、按钮尺寸和窄屏换行规则；每个列表框架使用独立 `TableToolbarScope`，同一页面包含多张表时每张表使用各自的工具栏，**禁止跨表共享列设置挂载点**。
+   - **列设置与空栏收起**：**卡片视图不显示列设置**；`showColumnVisibility={false}` 或所有字段均不可配置时不显示列设置；没有任何内容的工具栏必须自动收起。
+   - **窄窗口可用性**：管理端按桌面宽度验收，窄窗口下保持导航可打开、页面不横向撑破、列表工具栏按本节自然换行；新建、导出、登记、调整等核心操作在任何宽度均保留，不按视口隐藏，也不做手机只读模式。
 
 ### 4.3 已选条件薄底带（`TableToolbarAppliedChipsHost` + `FilterChip`）
 
@@ -690,7 +695,7 @@ export function StandardEntityListPage() {
 - [ ] **页头精炼度**：2~4 项视图切换已内联至页头同行（桌面 `48px` 高）；次要按钮为无框 `ghost + quietButton`，仅主动作「新建」为实心蓝。
 - [ ] **筛选视觉一致性**：搜索框、主筛选下拉、高级筛选胶囊均为 `32px` 高、`bg-muted/65` 无框浅灰底；有值时同步转冰蓝柔底 + 深蓝字；有已选条件或展开托盘时上方底线自动消失无缝衔接。
 - [ ] **已选条件去重**：主筛选行可见条件不重复出现在下方 `FilterChip` 也不重复计入「更多筛选」数字角标；待提交修改时顶栏「查询」亮蓝且右侧出现橙色 `● 待查询`。
-- [ ] **工具栏与列设置**：列设置唯一且位于筛选栏最右侧（`TableToolbarInlineControls` 末位），支持显隐、排序、左右固定与恢复默认。
+- [ ] **工具栏、隔离与窄窗可用性**：列设置唯一且位于筛选栏最右侧（`TableToolbarInlineControls` 末位），支持显隐、排序、左右固定与恢复默认；查询表单与页头操作职责分离，多表各自使用独立 `TableToolbarScope` 互不串扰；卡片视图 / `showColumnVisibility={false}` 隐藏列设置且空工具栏自动收起；窄窗自然换行、不横破且保留新建/导出/登记/调整等全部核心操作。
 - [ ] **表格密度与字号**：`layout="flush"`，默认 `density="comfortable"`（48px 行高）；表头 12px 吸顶，正文严格继承 13px（无 `text-sm` 杂音），数字等宽右对齐（`.num`），空值统一淡灰 `—`。
 - [ ] **冻结列与滚动微影**：左冻结选择列 + 主身份列、右冻结操作列 + 预览箭头列；静止态无阴影，纵/横滚动超过 1px 后自动浮现边界微影，冻结单元格底色不透字。
 - [ ] **批量勾选体验**：勾选后在表格底部正中平滑上浮悬浮胶囊（`list-selection-dock`），零表体跳动、取消最后一条收起时不闪出 `0`、支持 `Esc` 清空；分页条不重复显示「已选择」；筛选/视图切换后自动清空已选。

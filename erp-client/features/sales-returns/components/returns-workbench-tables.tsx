@@ -7,7 +7,10 @@ import {
     CheckCircle2Icon,
     EyeIcon,
     PackageCheckIcon,
+    PencilIcon,
+    SendIcon,
     TruckIcon,
+    Undo2Icon,
 } from "lucide-react"
 
 import {
@@ -72,7 +75,12 @@ export function buildSalesReturnColumns({
     canReship,
     canComplete,
     canVoid,
+    canSubmit = false,
+    canCancelApproval = false,
     onPreview,
+    onEditDraft,
+    onSubmitApproval,
+    onCancelApproval,
     onInspect,
     onReship,
     onComplete,
@@ -82,7 +90,12 @@ export function buildSalesReturnColumns({
     canReship: boolean
     canComplete: boolean
     canVoid: boolean
+    canSubmit?: boolean
+    canCancelApproval?: boolean
     onPreview: (row: SalesReturnWorkbenchRow) => void
+    onEditDraft?: (row: SalesReturnCaseRow) => void
+    onSubmitApproval?: (row: SalesReturnCaseRow) => void
+    onCancelApproval?: (row: SalesReturnCaseRow) => void
     onInspect: (row: SalesReturnCaseRow) => void
     onReship: (row: SalesReturnCaseRow) => void
     onComplete: (row: SalesReturnCaseRow) => void
@@ -253,6 +266,10 @@ export function buildSalesReturnColumns({
                 const seg = toAutomationIdSegment(item.id)
                 const isTerminal =
                     item.status === "completed" || item.status === "voided"
+                const isUnapproved =
+                    item.status === "draft" ||
+                    item.status === "in_approval" ||
+                    item.status === "rejected"
                 const isReship = item.resolutionMode === "reship"
                 const hasRemainingReship = item.lines.some((line) =>
                     isPositiveQty(line.remainingReshipQuantity),
@@ -266,17 +283,38 @@ export function buildSalesReturnColumns({
                         isPositiveQty(line.reshippedQuantity),
                 )
 
+                const showEditDraft =
+                    Boolean(onEditDraft) &&
+                    canSubmit &&
+                    item.canViewSalesOrder &&
+                    (item.status === "draft" || item.status === "rejected")
+                const showSubmit =
+                    Boolean(onSubmitApproval) &&
+                    canSubmit &&
+                    item.canViewSalesOrder &&
+                    (item.status === "draft" || item.status === "rejected")
+                const showCancelApproval =
+                    Boolean(onCancelApproval) &&
+                    canCancelApproval &&
+                    item.canViewSalesOrder &&
+                    item.status === "in_approval"
                 const showInspect =
                     canInspect &&
                     !isTerminal &&
+                    !isUnapproved &&
                     item.returnRoute === "company_warehouse" &&
                     hasPendingInspect
                 const showReship =
-                    canReship && !isTerminal && isReship && hasRemainingReship
+                    canReship &&
+                    !isTerminal &&
+                    !isUnapproved &&
+                    isReship &&
+                    hasRemainingReship
                 const showComplete =
                     canComplete &&
                     item.canViewSalesOrder &&
                     !isTerminal &&
+                    !isUnapproved &&
                     item.returnRoute !== "direct_to_supplier" &&
                     (item.returnRoute !== "company_warehouse" ||
                         !hasPendingInspect) &&
@@ -285,10 +323,24 @@ export function buildSalesReturnColumns({
                     canVoid &&
                     item.canViewSalesOrder &&
                     !isTerminal &&
+                    item.status !== "in_approval" &&
                     !hasAnyExecution &&
                     item.status !== "pending_finance"
 
                 const actions: TableRowAction[] = []
+                if (showSubmit && onSubmitApproval) {
+                    actions.push({
+                        id: `sales-return-case-${seg}-submit`,
+                        label:
+                            item.status === "rejected"
+                                ? "重新提交审批"
+                                : "提交审批",
+                        icon: SendIcon,
+                        placement: "inline",
+                        emphasis: "outline",
+                        onClick: () => onSubmitApproval(item),
+                    })
+                }
                 if (showInspect) {
                     actions.push({
                         id: `sales-return-case-${seg}-inspect`,
@@ -313,9 +365,31 @@ export function buildSalesReturnColumns({
                     id: `sales-return-case-${seg}-preview`,
                     label: "详情",
                     icon: EyeIcon,
-                    placement: showInspect || showReship ? "menu" : "inline",
+                    placement:
+                        showSubmit || showInspect || showReship
+                            ? "menu"
+                            : "inline",
                     onClick: () => onPreview(item),
                 })
+                if (showEditDraft && onEditDraft) {
+                    actions.push({
+                        id: `sales-return-case-${seg}-edit-draft`,
+                        label: "编辑草稿",
+                        icon: PencilIcon,
+                        placement: "menu",
+                        onClick: () => onEditDraft(item),
+                    })
+                }
+                if (showCancelApproval && onCancelApproval) {
+                    actions.push({
+                        id: `sales-return-case-${seg}-cancel-approval`,
+                        label: "撤回审批",
+                        icon: Undo2Icon,
+                        destructive: true,
+                        placement: "menu",
+                        onClick: () => onCancelApproval(item),
+                    })
+                }
                 if (showComplete) {
                     actions.push({
                         id: `sales-return-case-${seg}-complete`,
@@ -354,6 +428,12 @@ export function buildPurchaseReturnColumns({
     canOutbound,
     canComplete,
     canVoid,
+    canSubmit = false,
+    canCancelApproval = false,
+    onPreview,
+    onEditDraft,
+    onSubmitApproval,
+    onCancelApproval,
     onOutbound,
     onComplete,
     onVoid,
@@ -363,6 +443,12 @@ export function buildPurchaseReturnColumns({
     canOutbound: boolean
     canComplete: boolean
     canVoid: boolean
+    canSubmit?: boolean
+    canCancelApproval?: boolean
+    onPreview?: (row: PurchaseReturnOrderRow) => void
+    onEditDraft?: (row: PurchaseReturnOrderRow) => void
+    onSubmitApproval?: (row: PurchaseReturnOrderRow) => void
+    onCancelApproval?: (row: PurchaseReturnOrderRow) => void
     onOutbound: (row: PurchaseReturnOrderRow) => void
     onComplete: (row: PurchaseReturnOrderRow) => void
     onVoid: (row: PurchaseReturnOrderRow) => void
@@ -503,22 +589,47 @@ export function buildPurchaseReturnColumns({
             cell: ({ row }) => {
                 const item = row.original
                 const seg = toAutomationIdSegment(item.purchaseReturnOrderId)
+                const showEditDraft =
+                    Boolean(onEditDraft) &&
+                    canSubmit &&
+                    (item.status === "draft" || item.status === "rejected")
+                const showSubmit =
+                    Boolean(onSubmitApproval) &&
+                    canSubmit &&
+                    (item.status === "draft" || item.status === "rejected")
+                const showCancelApproval =
+                    Boolean(onCancelApproval) &&
+                    canCancelApproval &&
+                    item.status === "in_approval"
                 const showOutbound =
                     canOutbound &&
                     item.returnMode === "company_warehouse_to_supplier" &&
-                    (item.status === "pending_execution" ||
-                        item.status === "draft")
+                    item.status === "pending_execution"
                 const showComplete =
                     canComplete &&
                     item.returnMode === "company_warehouse_to_supplier" &&
                     item.status === "returned"
                 const showVoid =
                     canVoid &&
-                    item.returnMode === "company_warehouse_to_supplier" &&
-                    (item.status === "pending_execution" ||
-                        item.status === "draft")
+                    (item.status === "draft" ||
+                        item.status === "rejected" ||
+                        (item.returnMode === "company_warehouse_to_supplier" &&
+                            item.status === "pending_execution"))
 
                 const actions: TableRowAction[] = []
+                if (showSubmit && onSubmitApproval) {
+                    actions.push({
+                        id: `purchase-return-submit-open-${seg}`,
+                        label:
+                            item.status === "rejected"
+                                ? "重新提交审批"
+                                : "提交审批",
+                        icon: SendIcon,
+                        placement: "inline",
+                        emphasis: "outline",
+                        onClick: () => onSubmitApproval(item),
+                    })
+                }
                 if (showOutbound) {
                     actions.push({
                         id: `purchase-return-outbound-open-${seg}`,
@@ -536,6 +647,37 @@ export function buildPurchaseReturnColumns({
                         icon: CheckCircle2Icon,
                         placement: "inline",
                         onClick: () => onComplete(item),
+                    })
+                }
+                if (onPreview) {
+                    actions.push({
+                        id: `purchase-return-preview-open-${seg}`,
+                        label: "详情",
+                        icon: EyeIcon,
+                        placement:
+                            showSubmit || showOutbound || showComplete
+                                ? "menu"
+                                : "inline",
+                        onClick: () => onPreview(item),
+                    })
+                }
+                if (showEditDraft && onEditDraft) {
+                    actions.push({
+                        id: `purchase-return-edit-draft-open-${seg}`,
+                        label: "编辑草稿",
+                        icon: PencilIcon,
+                        placement: "menu",
+                        onClick: () => onEditDraft(item),
+                    })
+                }
+                if (showCancelApproval && onCancelApproval) {
+                    actions.push({
+                        id: `purchase-return-cancel-approval-open-${seg}`,
+                        label: "撤回审批",
+                        icon: Undo2Icon,
+                        destructive: true,
+                        placement: "menu",
+                        onClick: () => onCancelApproval(item),
                     })
                 }
                 if (showVoid) {

@@ -7,7 +7,9 @@
 mod common;
 mod customer_refund;
 mod payment_reversal;
+mod purchase_return;
 mod receipt_reversal;
+mod sales_return;
 mod supplier_refund;
 
 pub use self::customer_refund::{
@@ -20,10 +22,20 @@ pub use self::payment_reversal::{
     payment_reversal_adapter, payment_reversal_object_readable, payment_reversal_responsible_org_id,
     payment_reversal_subject_ref, require_payment_reversal_binding,
 };
+pub use self::purchase_return::{
+    build_purchase_return_snapshot, execute_purchase_return_domain_action, purchase_return_adapter,
+    purchase_return_object_readable, purchase_return_responsible_org_id, purchase_return_subject_ref,
+    require_purchase_return_binding,
+};
 pub use self::receipt_reversal::{
     ReceiptReversalAdapter, build_receipt_reversal_snapshot, execute_receipt_reversal_domain_action,
     receipt_reversal_adapter, receipt_reversal_object_readable, receipt_reversal_responsible_org_id,
     receipt_reversal_subject_ref, require_receipt_reversal_binding,
+};
+pub use self::sales_return::{
+    build_sales_return_snapshot, execute_sales_return_domain_action, require_sales_return_binding,
+    sales_return_adapter, sales_return_object_readable, sales_return_responsible_org_id,
+    sales_return_subject_ref,
 };
 pub use self::supplier_refund::{
     SupplierRefundAdapter, build_supplier_refund_snapshot, execute_supplier_refund_domain_action,

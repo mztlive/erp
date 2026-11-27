@@ -4,8 +4,8 @@ use std::collections::{HashMap, HashSet};
 
 use erp_core::common::time::Instant;
 use erp_core::ids::{
-    CostAllocationId, CostEntryId, PayableEntryId, PurchaseOrderId, PurchaseReturnOrderId,
-    SalesReturnCaseId, SupplierFulfillmentOrderId, SupplierRefundFactId, SupplierRefundId,
+    CostAllocationId, CostEntryId, PayableEntryId, PurchaseOrderId, PurchaseReturnOrderId, SalesReturnCaseId,
+    SupplierFulfillmentOrderId, SupplierRefundFactId, SupplierRefundId,
 };
 use erp_core::money::Amount;
 use erp_finance::entity::cost::{CostAllocation, CostAllocationData, CostEntry, CostEntryData, CostStage};
@@ -166,7 +166,8 @@ pub(super) fn build_api_refund_cost_reductions(
         }
 
         let remaining_gross = (alloc.gross_amount.to_decimal() - covered_gross).max(Decimal::ZERO);
-        let remaining_net = (alloc.net_amount.to_decimal() - covered_net).max(Decimal::ZERO).min(remaining_gross);
+        let remaining_net =
+            (alloc.net_amount.to_decimal() - covered_net).max(Decimal::ZERO).min(remaining_gross);
         if remaining_gross.is_zero() || remaining_net.is_zero() {
             continue;
         }
@@ -240,8 +241,14 @@ pub(super) async fn save_linkage(
     let collection = db.collection::<ApiAfterSalesLinkage>(API_AFTER_SALES_LINKAGES_COLLECTION);
     let doc_value =
         serialize_to_document(linkage).map_err(|e| Error::Internal(format!("序列化售后关联失败: {e}")))?;
-    mongo_ops::update_one(&collection, doc! { "id": &linkage.id }, doc! { "$set": doc_value }, true, executor)
-        .await?;
+    mongo_ops::update_one(
+        &collection,
+        doc! { "id": &linkage.id },
+        doc! { "$set": doc_value },
+        true,
+        executor,
+    )
+    .await?;
     Ok(())
 }
 
@@ -726,9 +733,13 @@ mod tests {
         let lineage = sample_validated_line();
 
         // 无既往退货冲减：生成完整 CostStage::Reduction
-        let built =
-            build_api_refund_cost_reductions(&fact, std::slice::from_ref(&alloc), std::slice::from_ref(&lineage), &HashMap::new())
-                .unwrap();
+        let built = build_api_refund_cost_reductions(
+            &fact,
+            std::slice::from_ref(&alloc),
+            std::slice::from_ref(&lineage),
+            &HashMap::new(),
+        )
+        .unwrap();
         assert_eq!(built.len(), 1);
         let prepared = &built[0];
         assert_eq!(prepared.entry.cost_stage, CostStage::Reduction);
@@ -747,10 +758,8 @@ mod tests {
         assert_eq!(prepared.allocations[0].sales_order_line_id, Some(SalesOrderLineId::new("sol-1")));
 
         // 若关联退货单已写满相同冲减金额，跳过写入，避免双冲减触发 EXCESS_REDUCTION
-        let full_prior = HashMap::from([(
-            "sol-1".to_string(),
-            (amt("113.00").to_decimal(), amt("100.00").to_decimal()),
-        )]);
+        let full_prior =
+            HashMap::from([("sol-1".to_string(), (amt("113.00").to_decimal(), amt("100.00").to_decimal()))]);
         let skipped = build_api_refund_cost_reductions(
             &fact,
             std::slice::from_ref(&alloc),
@@ -761,10 +770,8 @@ mod tests {
         assert!(skipped.is_empty());
 
         // 若关联退货单只冲减了一部分，仅补写剩余差额
-        let partial_prior = HashMap::from([(
-            "sol-1".to_string(),
-            (amt("56.50").to_decimal(), amt("50.00").to_decimal()),
-        )]);
+        let partial_prior =
+            HashMap::from([("sol-1".to_string(), (amt("56.50").to_decimal(), amt("50.00").to_decimal()))]);
         let delta = build_api_refund_cost_reductions(
             &fact,
             std::slice::from_ref(&alloc),

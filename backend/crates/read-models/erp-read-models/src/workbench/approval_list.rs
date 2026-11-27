@@ -249,7 +249,7 @@ mod tests {
             );
             required += usize::from(needs_approval);
         }
-        assert_eq!(required, 13);
+        assert_eq!(required, 15);
         assert_eq!(
             relations.iter().filter(|r| r.work_item_type == WorkItemType::DocumentApproval).count(),
             required

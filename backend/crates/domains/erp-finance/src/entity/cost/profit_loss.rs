@@ -75,10 +75,8 @@ impl ProfitLossAmounts {
     /// - `evidence`：履约是否完成，以及当前销售行和已分配供货行
     pub fn coverage_gaps(&self, evidence: CoverageEvidence<'_>) -> Result<Vec<CoverageGap>> {
         let mut gaps = evidence.gaps();
-        let actual = self
-            .procurement
-            .checked_add(self.fulfillment)
-            .ok_or_else(|| Error::from("实际成本超出范围"))?;
+        let actual =
+            self.procurement.checked_add(self.fulfillment).ok_or_else(|| Error::from("实际成本超出范围"))?;
         let confirmed = self
             .confirmed_procurement
             .checked_add(self.confirmed_fulfillment)

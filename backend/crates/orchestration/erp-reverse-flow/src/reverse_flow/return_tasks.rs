@@ -159,10 +159,9 @@ pub(super) async fn assign_purchase_return_arrange_tasks(
             .purchase_order()
             .list_revision_lines(&erp_core::ids::PurchaseOrderRevisionId::new(rev_id), executor)
             .await?;
-        if rev_lines
-            .iter()
-            .any(|l| l.sales_order_line_id.as_deref().is_some_and(|so_line| return_so_lines.contains(so_line)))
-        {
+        if rev_lines.iter().any(|l| {
+            l.sales_order_line_id.as_deref().is_some_and(|so_line| return_so_lines.contains(so_line))
+        }) {
             matched_pos.push(po.clone());
         }
     }
@@ -246,10 +245,8 @@ pub(super) async fn assign_sales_return_finance_tasks(
     if case.resolution_mode != ResolutionMode::ReturnRefund {
         return Ok(());
     }
-    let accounts = db
-        .receivable_accounts()
-        .find_accounts_by_sales_order_id(&case.sales_order_id, executor)
-        .await?;
+    let accounts =
+        db.receivable_accounts().find_accounts_by_sales_order_id(&case.sales_order_id, executor).await?;
     let mut settled_total = Amount::zero();
     let mut invoiced_total = Amount::zero();
     for account in &accounts {
@@ -280,10 +277,8 @@ pub(super) async fn assign_sales_return_finance_tasks(
         if !needed {
             continue;
         }
-        let open = db
-            .work_items()
-            .list_open_by_link(kind, "sales_return_case", &case.base.id, executor)
-            .await?;
+        let open =
+            db.work_items().list_open_by_link(kind, "sales_return_case", &case.base.id, executor).await?;
         if !open.is_empty() {
             continue;
         }
@@ -334,28 +329,18 @@ pub(super) async fn sync_sales_return_finance_tasks_on_refund(
         return Ok(());
     };
     let case_id_typed = SalesReturnCaseId::new(case.base.id.clone());
-    let case_lines = db
-        .sales_return_lines()
-        .find_lines_by_cases(std::slice::from_ref(&case_id_typed), executor)
-        .await?;
+    let case_lines =
+        db.sales_return_lines().find_lines_by_cases(std::slice::from_ref(&case_id_typed), executor).await?;
     let coverage = evaluate_customer_settlement_coverage(db, &case, &case_lines, executor).await?;
-    let accounts = db
-        .receivable_accounts()
-        .find_accounts_by_sales_order_id(&case.sales_order_id, executor)
-        .await?;
+    let accounts =
+        db.receivable_accounts().find_accounts_by_sales_order_id(&case.sales_order_id, executor).await?;
     let mut settled_total = Amount::zero();
     for account in &accounts {
         settled_total = settled_total.checked_add(account.settled_total);
     }
     if coverage.refund_covered || settled_total == Amount::zero() {
-        complete_sales_return_tasks(
-            db,
-            WorkItemType::SalesReturnCustomerRefund,
-            case_id,
-            actor_id,
-            executor,
-        )
-        .await?;
+        complete_sales_return_tasks(db, WorkItemType::SalesReturnCustomerRefund, case_id, actor_id, executor)
+            .await?;
     }
     Ok(())
 }
@@ -368,10 +353,7 @@ pub(super) async fn complete_sales_return_tasks(
     actor_id: &str,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let tasks = db
-        .work_items()
-        .list_open_by_link(kind, "sales_return_case", case_id, executor)
-        .await?;
+    let tasks = db.work_items().list_open_by_link(kind, "sales_return_case", case_id, executor).await?;
     let now = Instant::now();
     for mut task in tasks {
         task.complete_by_domain_command(actor_id, now)?;
@@ -414,16 +396,9 @@ pub(super) async fn close_voided_sales_return_tasks(
         WorkItemType::SalesReturnCustomerRefund,
         WorkItemType::SalesReturnRedInvoice,
     ] {
-        let tasks = db
-            .work_items()
-            .list_open_by_link(kind, "sales_return_case", case_id, executor)
-            .await?;
+        let tasks = db.work_items().list_open_by_link(kind, "sales_return_case", case_id, executor).await?;
         for mut task in tasks {
-            task.close(
-                actor.id(),
-                WorkItemCloseData { close_reason: "销售售后处理单已作废".into() },
-                now,
-            )?;
+            task.close(actor.id(), WorkItemCloseData { close_reason: "销售售后处理单已作废".into() }, now)?;
             db.work_items().update(&mut task, executor).await?;
         }
     }
@@ -547,11 +522,7 @@ pub(super) async fn close_voided_purchase_return_outbound_tasks(
         .await?;
     let now = Instant::now();
     for mut task in tasks {
-        task.close(
-            actor.id(),
-            WorkItemCloseData { close_reason: "采购退货单已作废".into() },
-            now,
-        )?;
+        task.close(actor.id(), WorkItemCloseData { close_reason: "采购退货单已作废".into() }, now)?;
         db.work_items().update(&mut task, executor).await?;
     }
     Ok(())
@@ -597,7 +568,8 @@ async fn resolve_reship_owners(
                 match delivery.as_ref().map(|d| d.delivery_type) {
                     Some(DeliveryType::SupplierDirect) => {
                         if let Some(po_id) = delivery.and_then(|d| d.purchase_order_id)
-                            && let Some(po) = db.purchase_orders().find_by_id(po_id.as_ref(), executor).await?
+                            && let Some(po) =
+                                db.purchase_orders().find_by_id(po_id.as_ref(), executor).await?
                         {
                             po.owner_user_id.map(|uid| ("role-procurement", uid, po.business_org_unit_id))
                         } else {

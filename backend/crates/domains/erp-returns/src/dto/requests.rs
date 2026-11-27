@@ -42,6 +42,16 @@ pub struct CreateSalesReturnCaseRequest {
     /// 异常/退货明细行（1–200 行）。
     #[validate(length(min = 1, max = 200, message = "明细行数必须在1-200之间"))]
     pub lines: Vec<CreateSalesReturnLineRequest>,
+    /// 是否创建后立即提交审批（默认 false：保存草稿）。
+    #[serde(default)]
+    pub submit_for_approval: bool,
+    /// 拟红字冲减/退款含税总额（退货/减量模式可选微调，省略则按原单价合计带出）。
+    #[serde(default)]
+    pub credit_amount: Option<Amount>,
+    /// 金额调整说明（微调金额与参考合计不一致时必填）。
+    #[serde(default)]
+    #[validate(length(max = 500, message = "金额调整说明不能超过500个字符"))]
+    pub amount_adjustment_reason: Option<String>,
     /// 可选幂等提交标识（1–128 字符，省略时保持原无幂等键行为）。
     #[serde(default)]
     #[validate(length(min = 1, max = 128, message = "提交标识长度须在 1-128 之间"))]
@@ -64,6 +74,40 @@ pub struct CreateSalesReturnLineRequest {
     pub source_delivery_id: Option<String>,
     /// 申请退回或补发数量。
     pub requested_quantity: Quantity,
+    /// 本行拟红字冲减/退款含税金额（可选）。
+    #[serde(default)]
+    pub line_credit_amount: Option<Amount>,
+}
+
+/// 提交销售退货处理单审批请求。客户端不得选择定义或审批人。
+#[derive(Debug, Clone, Serialize, Deserialize, Validate)]
+#[serde(deny_unknown_fields)]
+pub struct SubmitSalesReturnCaseRequest {
+    /// 驳回后重新提交的说明。
+    #[serde(default)]
+    #[validate(length(max = 1000, message = "重新提交说明不能超过1000个字符"))]
+    pub resubmission_reason: Option<String>,
+    /// 期望的处理单乐观锁版本。
+    #[validate(range(min = 1, message = "单据或资料版本无效，请刷新当前页面后再试"))]
+    pub expected_version: u64,
+    /// 业务请求幂等键。
+    #[validate(length(min = 1, max = 128, message = "本次操作缺少提交标识，请刷新页面后重新操作"))]
+    pub idempotency_key: String,
+}
+
+/// 撤回销售退货处理单审批请求。原因必填。
+#[derive(Debug, Clone, Serialize, Deserialize, Validate)]
+#[serde(deny_unknown_fields)]
+pub struct CancelSalesReturnCaseApprovalRequest {
+    /// 期望的处理单乐观锁版本。
+    #[validate(range(min = 1, message = "单据或资料版本无效，请刷新当前页面后再试"))]
+    pub expected_version: u64,
+    /// 非空撤回原因。
+    #[validate(length(min = 1, max = 512, message = "撤回原因不能为空"))]
+    pub reason: String,
+    /// 业务请求幂等键。
+    #[validate(length(min = 1, max = 128, message = "本次操作缺少提交标识，请刷新页面后重新操作"))]
+    pub idempotency_key: String,
 }
 
 /// 采购按本人待办核实售后单所列商品已全部由供应商接收。
@@ -73,6 +117,12 @@ pub struct ConfirmSalesDirectReturnRequest {
     pub expected_task_version: String,
     pub receipt_reference: String,
     pub idempotency_key: String,
+    /// 可选：微调后的供应商红字冲减含税总额（默认按原采购含税成本计算）。
+    #[serde(default)]
+    pub debit_amount: Option<Amount>,
+    /// 可选：金额调整说明（微调时必填）。
+    #[serde(default)]
+    pub amount_adjustment_reason: Option<String>,
 }
 
 /// 执行履约异常补发/重做的单行输入。
@@ -242,6 +292,20 @@ pub struct CreatePurchaseReturnOrderRequest {
     /// 退货明细行（1–200 行）。
     #[validate(length(min = 1, max = 200, message = "明细行数必须在1-200之间"))]
     pub lines: Vec<CreatePurchaseReturnLineRequest>,
+    /// 是否创建后立即提交审批（默认 false：保存草稿）。
+    #[serde(default)]
+    pub submit_for_approval: bool,
+    /// 拟红字应付冲减含税总额（可选，省略按原采购单价合计带出）。
+    #[serde(default)]
+    pub debit_amount: Option<Amount>,
+    /// 金额调整说明（微调金额与参考合计不一致时必填）。
+    #[serde(default)]
+    #[validate(length(max = 500, message = "金额调整说明不能超过500个字符"))]
+    pub amount_adjustment_reason: Option<String>,
+    /// 供应商退货确认凭据（可选）。
+    #[serde(default)]
+    #[validate(length(max = 500, message = "供应商确认凭据不能超过500个字符"))]
+    pub supplier_confirmation: Option<String>,
     /// 可选幂等提交标识。
     #[serde(default)]
     #[validate(length(min = 1, max = 128, message = "提交标识长度须在 1-128 之间"))]
@@ -257,6 +321,40 @@ pub struct CreatePurchaseReturnLineRequest {
     pub return_quantity: Quantity,
     /// 公司仓退货时必填的仓库。
     pub warehouse_id: Option<WarehouseId>,
+    /// 本行拟红字应付冲减含税金额（可选）。
+    #[serde(default)]
+    pub line_debit_amount: Option<Amount>,
+}
+
+/// 提交采购退货单审批请求。客户端不得选择定义或审批人。
+#[derive(Debug, Clone, Serialize, Deserialize, Validate)]
+#[serde(deny_unknown_fields)]
+pub struct SubmitPurchaseReturnOrderRequest {
+    /// 驳回后重新提交的说明。
+    #[serde(default)]
+    #[validate(length(max = 1000, message = "重新提交说明不能超过1000个字符"))]
+    pub resubmission_reason: Option<String>,
+    /// 期望的采购退货单乐观锁版本。
+    #[validate(range(min = 1, message = "单据或资料版本无效，请刷新当前页面后再试"))]
+    pub expected_version: u64,
+    /// 业务请求幂等键。
+    #[validate(length(min = 1, max = 128, message = "本次操作缺少提交标识，请刷新页面后重新操作"))]
+    pub idempotency_key: String,
+}
+
+/// 撤回采购退货单审批请求。原因必填。
+#[derive(Debug, Clone, Serialize, Deserialize, Validate)]
+#[serde(deny_unknown_fields)]
+pub struct CancelPurchaseReturnOrderApprovalRequest {
+    /// 期望的采购退货单乐观锁版本。
+    #[validate(range(min = 1, message = "单据或资料版本无效，请刷新当前页面后再试"))]
+    pub expected_version: u64,
+    /// 非空撤回原因。
+    #[validate(length(min = 1, max = 512, message = "撤回原因不能为空"))]
+    pub reason: String,
+    /// 业务请求幂等键。
+    #[validate(length(min = 1, max = 128, message = "本次操作缺少提交标识，请刷新页面后重新操作"))]
+    pub idempotency_key: String,
 }
 
 // ---------------------------------------------------------------------------

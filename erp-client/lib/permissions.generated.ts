@@ -5550,6 +5550,26 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
             {
                 module: "admin",
                 method: "POST",
+                path: "/admin/sales-return-cases/{id}/submit",
+                description: "提交销售退货处理单审批",
+                permission: {
+                    resource: "sales_return_case",
+                    action: "submit",
+                },
+            },
+            {
+                module: "admin",
+                method: "POST",
+                path: "/admin/sales-return-cases/{id}/cancel-approval",
+                description: "撤回销售退货处理单审批",
+                permission: {
+                    resource: "sales_return_case",
+                    action: "cancel_approval",
+                },
+            },
+            {
+                module: "admin",
+                method: "POST",
                 path: "/admin/sales-return-cases/{id}/reship",
                 description: "执行履约异常补发或重做",
                 permission: {
@@ -5645,6 +5665,26 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
                 permission: {
                     resource: "purchase_return_order",
                     action: "detail",
+                },
+            },
+            {
+                module: "admin",
+                method: "POST",
+                path: "/admin/purchase-return-orders/{id}/submit",
+                description: "提交采购退货单审批",
+                permission: {
+                    resource: "purchase_return_order",
+                    action: "submit",
+                },
+            },
+            {
+                module: "admin",
+                method: "POST",
+                path: "/admin/purchase-return-orders/{id}/cancel-approval",
+                description: "撤回采购退货单审批",
+                permission: {
+                    resource: "purchase_return_order",
+                    action: "cancel_approval",
                 },
             },
             {
@@ -5964,6 +6004,26 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
                 description: "修改原财务单据草稿",
                 permission: {
                     resource: "payment_reversal",
+                    action: "submit",
+                },
+            },
+            {
+                module: "admin",
+                method: "PUT",
+                path: "/admin/sales-return-cases/{id}",
+                description: "提交销售退货处理单审批",
+                permission: {
+                    resource: "sales_return_case",
+                    action: "submit",
+                },
+            },
+            {
+                module: "admin",
+                method: "PUT",
+                path: "/admin/purchase-return-orders/{id}",
+                description: "提交采购退货单审批",
+                permission: {
+                    resource: "purchase_return_order",
                     action: "submit",
                 },
             },

@@ -659,7 +659,10 @@ mod tests {
             "purchase_return_order:complete",
             "purchase_return_order:void",
         ] {
-            assert!(procurement.covers_one(&Permission::parse(code).unwrap()), "role-procurement 缺少 {code}");
+            assert!(
+                procurement.covers_one(&Permission::parse(code).unwrap()),
+                "role-procurement 缺少 {code}"
+            );
         }
 
         let warehouse = perms_of("role-warehouse");

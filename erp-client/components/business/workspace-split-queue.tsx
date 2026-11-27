@@ -264,7 +264,7 @@ export type WorkspaceSplitQueueProps<TItem> = Readonly<{
     tableView: React.ReactNode
     /**
      * 分栏左侧队列视图（宽屏左 36% 与窄屏分栏态共用）。
-     * 按 `AGENTS.md §8` 卡片视图不挂载列设置（若内部使用表格须传 `showColumnVisibility={false}`）。
+     * 按 `docs/list-table-design-system.md` 卡片视图不挂载列设置（若内部使用表格须传 `showColumnVisibility={false}`）。
      */
     splitListView: React.ReactNode
     getInspectorHeader: (item: TItem) => WorkspaceSplitQueueHeaderMeta
@@ -793,7 +793,7 @@ export type WorkspaceSplitCardListProps<TItem> = Readonly<{
 }>
 
 /**
- * 分栏左栏紧凑双行摘要卡列表（每条 ~54px 高，符合 `AGENTS.md §8` 卡片态不显示列设置）。
+ * 分栏左栏紧凑双行摘要卡列表（每条 ~54px 高，符合 `docs/list-table-design-system.md` 卡片态不显示列设置）。
  *
  * - 单击卡片：就地选中并在右侧检查器（宽屏）或 `TaskActionSheet`（窄屏）展示；
  * - 双击或 `Cmd/Ctrl + 单击`：打开独立完整工作区页签；

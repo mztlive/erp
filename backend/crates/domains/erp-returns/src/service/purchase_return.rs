@@ -13,7 +13,7 @@ use crate::entity::returns::{
 use crate::repository::ReturnsExt;
 use crate::{Error, Result};
 
-/// 由已校验请求构造采购退货单及全部明细；公司仓退供应商自动进入 `PendingExecution` 且要求每行指定仓库。
+/// 由已校验请求构造采购退货单及全部明细；初始状态固定为 `Draft`（须经 BPM 审批通过后才进入执行态），公司仓退供应商要求每行指定仓库。
 pub fn build_purchase_return_order_and_lines(
     req: CreatePurchaseReturnOrderRequest,
     created_by: &str,
@@ -39,9 +39,11 @@ pub fn build_purchase_return_order_and_lines(
         },
         created_by,
     )?;
-
-    if req.return_mode == ReturnMode::CompanyWarehouseToSupplier {
-        order.mark_pending_execution(created_by)?;
+    if req.debit_amount.is_some()
+        || req.amount_adjustment_reason.is_some()
+        || req.supplier_confirmation.is_some()
+    {
+        order.set_debit_plan(req.debit_amount, req.amount_adjustment_reason, req.supplier_confirmation)?;
     }
 
     let mut seen_po_lines: HashSet<String> = HashSet::with_capacity(req.lines.len());
@@ -53,7 +55,7 @@ pub fn build_purchase_return_order_and_lines(
         if req.return_mode == ReturnMode::CompanyWarehouseToSupplier && line_req.warehouse_id.is_none() {
             return Err(Error::ValidationError("公司仓退供应商时每条明细必须指定出库仓库".to_string()));
         }
-        let line = PurchaseReturnLine::new(
+        let mut line = PurchaseReturnLine::new(
             PurchaseReturnLineId::new(next_id()),
             PurchaseReturnLineData {
                 purchase_return_order_id: order_id.clone(),
@@ -62,6 +64,7 @@ pub fn build_purchase_return_order_and_lines(
                 warehouse_id: line_req.warehouse_id,
             },
         )?;
+        line.line_debit_amount = line_req.line_debit_amount;
         lines.push(line);
     }
     Ok((order_id, order, lines))
@@ -98,17 +101,23 @@ mod tests {
             sales_return_case_id: None,
             sales_return_no: None,
             return_mode: ReturnMode::CompanyWarehouseToSupplier,
+            submit_for_approval: false,
+            debit_amount: None,
+            amount_adjustment_reason: None,
+            supplier_confirmation: None,
             idempotency_key: None,
             lines: vec![
                 CreatePurchaseReturnLineRequest {
                     purchase_order_revision_line_id: PurchaseOrderRevisionLineId::new("line-1"),
                     return_quantity: Quantity::from_str("2").unwrap(),
                     warehouse_id: Some(WarehouseId::new("warehouse")),
+                    line_debit_amount: None,
                 },
                 CreatePurchaseReturnLineRequest {
                     purchase_order_revision_line_id: PurchaseOrderRevisionLineId::new("line-2"),
                     return_quantity: Quantity::from_str("3").unwrap(),
                     warehouse_id: Some(WarehouseId::new("warehouse")),
+                    line_debit_amount: None,
                 },
             ],
         };
@@ -116,7 +125,7 @@ mod tests {
         let (id, order, lines) = build_purchase_return_order_and_lines(req, "actor").unwrap();
         assert_eq!(id.as_ref(), order.base.id);
         assert!(order.purchase_return_no.starts_with("PR-"));
-        assert_eq!(order.stable.status(), PurchaseReturnStatus::PendingExecution);
+        assert_eq!(order.stable.status(), PurchaseReturnStatus::Draft);
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[1].return_quantity, Quantity::from_str("3").unwrap());
     }

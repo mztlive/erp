@@ -5,10 +5,11 @@ use axum::Extension;
 use axum::extract::{Path, State};
 use erp_procurement::PurchaseDataScope;
 use erp_read_models::returns_center::ReturnsReadService;
+use erp_read_models::returns_center::dto::SalesReturnCaseApprovalView;
 use erp_returns::dto::{
-    CompleteSalesReturnCaseRequest, CreateSalesReturnCaseRequest, ReshipSalesReturnCaseRequest,
-    SalesReturnCaseListParams, SalesReturnCaseView, VoidSalesReturnCaseRequest,
-    WarehouseInspectSalesReturnRequest,
+    CancelSalesReturnCaseApprovalRequest, CompleteSalesReturnCaseRequest, CreateSalesReturnCaseRequest,
+    ReshipSalesReturnCaseRequest, SalesReturnCaseListParams, SalesReturnCaseView,
+    SubmitSalesReturnCaseRequest, VoidSalesReturnCaseRequest, WarehouseInspectSalesReturnRequest,
 };
 use erp_reverse_flow::reverse_flow::ReturnsProcess;
 
@@ -23,7 +24,7 @@ pub async fn sales_return_case_list(
     State(state): State<HttpState>,
     Extension(actor): Extension<AuditActor>,
     Query(params): Query<SalesReturnCaseListParams>,
-) -> Result<PageView<SalesReturnCaseView>> {
+) -> Result<PageView<SalesReturnCaseApprovalView>> {
     let page = ReturnsReadService::new(state.application().db(), state.application().authorization())
         .with_purchase_scope(PurchaseDataScope::shared(
             state.application().db(),
@@ -41,7 +42,7 @@ pub async fn sales_return_case_detail(
     State(state): State<HttpState>,
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
-) -> Result<SalesReturnCaseView> {
+) -> Result<SalesReturnCaseApprovalView> {
     let view = ReturnsReadService::new(state.application().db(), state.application().authorization())
         .with_purchase_scope(PurchaseDataScope::shared(
             state.application().db(),
@@ -53,18 +54,52 @@ pub async fn sales_return_case_detail(
     Ok(ApiResponse::ok_with_data(view))
 }
 
-/// 建立销售退货/拒收处理单与明细行（跨集合事务）。
+/// 建立销售退货/拒收处理单与明细行（跨集合事务），绑定 BPM 并按需直接提交审批。
 /// 返回新建处理单视图。
 pub async fn sales_return_case_create(
     State(state): State<HttpState>,
     Extension(actor): Extension<AuditActor>,
     Json(req): Json<CreateSalesReturnCaseRequest>,
-) -> Result<SalesReturnCaseView> {
+) -> Result<SalesReturnCaseApprovalView> {
     let view = ReturnsProcess::new(
         state.application().db(),
         local_reverse_flow_ports(state.application().db(), state.application().authorization()),
     )
     .create_sales_return_case(req, &actor)
+    .await?;
+
+    Ok(ApiResponse::ok_with_data(view))
+}
+
+/// 提交销售售后处理单至 BPM 审批。
+pub async fn sales_return_case_submit(
+    State(state): State<HttpState>,
+    Extension(actor): Extension<AuditActor>,
+    Path(id): Path<String>,
+    Json(req): Json<SubmitSalesReturnCaseRequest>,
+) -> Result<SalesReturnCaseApprovalView> {
+    let view = ReturnsProcess::new(
+        state.application().db(),
+        local_reverse_flow_ports(state.application().db(), state.application().authorization()),
+    )
+    .submit_sales_return_case(&id, req, &actor)
+    .await?;
+
+    Ok(ApiResponse::ok_with_data(view))
+}
+
+/// 撤回审批中的销售售后处理单，回到草稿。
+pub async fn sales_return_case_cancel_approval(
+    State(state): State<HttpState>,
+    Extension(actor): Extension<AuditActor>,
+    Path(id): Path<String>,
+    Json(req): Json<CancelSalesReturnCaseApprovalRequest>,
+) -> Result<SalesReturnCaseApprovalView> {
+    let view = ReturnsProcess::new(
+        state.application().db(),
+        local_reverse_flow_ports(state.application().db(), state.application().authorization()),
+    )
+    .cancel_sales_return_case_approval(&id, req, &actor)
     .await?;
 
     Ok(ApiResponse::ok_with_data(view))

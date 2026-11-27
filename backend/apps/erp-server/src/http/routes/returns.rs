@@ -51,6 +51,20 @@ fn sales_return_routes() -> Router<HttpState> {
             ),
         )
         .route(
+            "/sales-return-cases/{id}/submit",
+            permission_route(
+                post(returns::sales_return::sales_return_case_submit),
+                &permissions::returns::SALES_RETURN_SALES_RETURN_CASE_SUBMIT,
+            ),
+        )
+        .route(
+            "/sales-return-cases/{id}/cancel-approval",
+            permission_route(
+                post(returns::sales_return::sales_return_case_cancel_approval),
+                &permissions::returns::SALES_RETURN_SALES_RETURN_CASE_CANCEL_APPROVAL,
+            ),
+        )
+        .route(
             "/sales-return-cases/{id}/reship",
             permission_route(
                 post(returns::sales_return::sales_return_case_reship),
@@ -123,6 +137,20 @@ fn purchase_return_routes() -> Router<HttpState> {
             permission_route(
                 get(returns::purchase_return::purchase_return_order_detail),
                 &permissions::returns::PURCHASE_RETURN_PURCHASE_RETURN_ORDER_DETAIL,
+            ),
+        )
+        .route(
+            "/purchase-return-orders/{id}/submit",
+            permission_route(
+                post(returns::purchase_return::purchase_return_order_submit),
+                &permissions::returns::PURCHASE_RETURN_PURCHASE_RETURN_ORDER_SUBMIT,
+            ),
+        )
+        .route(
+            "/purchase-return-orders/{id}/cancel-approval",
+            permission_route(
+                post(returns::purchase_return::purchase_return_order_cancel_approval),
+                &permissions::returns::PURCHASE_RETURN_PURCHASE_RETURN_ORDER_CANCEL_APPROVAL,
             ),
         )
         .route(
@@ -377,6 +405,20 @@ fn draft_update_routes() -> Router<HttpState> {
             permission_route(
                 put(returns::draft_update::payment_reversal_update),
                 &permissions::returns::PAYMENT_REVERSAL_PAYMENT_REVERSAL_SUBMIT,
+            ),
+        )
+        .route(
+            "/sales-return-cases/{id}",
+            permission_route(
+                put(returns::draft_update::sales_return_case_update),
+                &permissions::returns::SALES_RETURN_SALES_RETURN_CASE_SUBMIT,
+            ),
+        )
+        .route(
+            "/purchase-return-orders/{id}",
+            permission_route(
+                put(returns::draft_update::purchase_return_order_update),
+                &permissions::returns::PURCHASE_RETURN_PURCHASE_RETURN_ORDER_SUBMIT,
             ),
         )
 }

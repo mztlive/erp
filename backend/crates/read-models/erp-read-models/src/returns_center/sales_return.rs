@@ -11,8 +11,7 @@ use erp_customer::repository::prelude::*;
 use erp_identity::AccessTarget;
 use erp_party::PartyExt;
 use erp_permissions::{
-    internal, purchase_order as purchase_order_permissions, returns,
-    sales_order as sales_order_permissions,
+    internal, purchase_order as purchase_order_permissions, returns, sales_order as sales_order_permissions,
 };
 use erp_procurement::repository::purchase_order::scope::PurchaseReadScope;
 use erp_returns::dto::{SalesReturnCaseListParams, SalesReturnCaseView, SalesReturnLineView};
@@ -25,8 +24,11 @@ use erp_sales::repository::SalesOrderExt;
 use erp_sales::repository::prelude::*;
 use erp_warehouse::repository::prelude::*;
 use erp_warehouse::{WarehouseExt, WarehouseFulfillmentOperation};
+use erp_workflow::DocumentRegistryExt;
 use erp_workflow::WorkItemExt;
+use erp_workflow::entity::document_registry::DocumentType;
 use erp_workflow::entity::work_item::WorkItemType;
+use erp_workflow::repository::prelude::*;
 use mongodb::Database;
 use mongodb::bson::doc;
 use mongodb::options::FindOptions;
@@ -35,6 +37,8 @@ use serde::Deserialize;
 use validator::Validate;
 
 use super::ReturnsReadService;
+use super::approval::{load_runtime, optional_approval_binding, sales_return_case_approval_view};
+use super::dto::SalesReturnCaseApprovalView;
 use super::repository::sales_return as repo;
 use crate::sales_center::access::SalesAccess;
 use crate::{Error, Result};
@@ -48,7 +52,7 @@ impl ReturnsReadService {
         &self,
         params: &SalesReturnCaseListParams,
         actor: &AuditActor,
-    ) -> Result<PageView<SalesReturnCaseView>> {
+    ) -> Result<PageView<SalesReturnCaseApprovalView>> {
         let this = self.clone();
         let params = params.clone();
         let actor = actor.clone();
@@ -67,7 +71,7 @@ impl ReturnsReadService {
         &self,
         id: &str,
         actor: &AuditActor,
-    ) -> Result<SalesReturnCaseView> {
+    ) -> Result<SalesReturnCaseApprovalView> {
         let this = self.clone();
         let id = id.to_owned();
         let actor = actor.clone();
@@ -85,20 +89,16 @@ impl ReturnsReadService {
         params: &SalesReturnCaseListParams,
         actor: &AuditActor,
         executor: &mut dyn Executor,
-    ) -> Result<PageView<SalesReturnCaseView>> {
+    ) -> Result<PageView<SalesReturnCaseApprovalView>> {
         self.authorization
             .require(actor, &returns::SALES_RETURN_SALES_RETURN_CASE_LIST, AccessTarget::Operation, executor)
             .await?;
         params.validate()?;
         let filter = build_sales_return_filter(params)?;
-        let has_sales = self
-            .authorization
-            .has_permission(actor, &sales_order_permissions::LIST, executor)
-            .await?;
-        let has_purchase = self
-            .authorization
-            .has_permission(actor, &purchase_order_permissions::LIST, executor)
-            .await?;
+        let has_sales =
+            self.authorization.has_permission(actor, &sales_order_permissions::LIST, executor).await?;
+        let has_purchase =
+            self.authorization.has_permission(actor, &purchase_order_permissions::LIST, executor).await?;
         let duty = self.resolve_return_duty_scope(actor, executor).await?;
 
         if has_sales && has_purchase {
@@ -106,7 +106,8 @@ impl ReturnsReadService {
             let mut views = self.assemble_row_views(page.items, executor).await?;
             enrich_sales_return_case_views(&self.db, &mut views, executor).await?;
             self.mark_sales_order_accessibility(&mut views, actor, executor).await?;
-            return Ok(PageView { items: views, total: page.total, page: filter.page, page_size: filter.page_size });
+            let items = self.attach_sales_return_list_approvals(views, executor).await?;
+            return Ok(PageView { items, total: page.total, page: filter.page, page_size: filter.page_size });
         }
 
         let (rows, total, sales_ctx, purchase_scope) = self
@@ -116,7 +117,8 @@ impl ReturnsReadService {
         enrich_sales_return_case_views(&self.db, &mut views, executor).await?;
         validate_return_read_scopes(sales_ctx.as_ref(), purchase_scope.as_ref(), executor).await?;
         self.mark_sales_order_accessibility(&mut views, actor, executor).await?;
-        Ok(PageView { items: views, total, page: filter.page, page_size: filter.page_size })
+        let items = self.attach_sales_return_list_approvals(views, executor).await?;
+        Ok(PageView { items, total, page: filter.page, page_size: filter.page_size })
     }
 
     /// 检查当前账号在原快照事务内是否可查看指定销售退货/异常处理单（供销售时间线与详情共享同一授权口径）。
@@ -141,10 +143,7 @@ impl ReturnsReadService {
         executor: &mut dyn Executor,
     ) -> Result<()> {
         if views.is_empty()
-            || !self
-                .authorization
-                .has_permission(actor, &sales_order_permissions::DETAIL, executor)
-                .await?
+            || !self.authorization.has_permission(actor, &sales_order_permissions::DETAIL, executor).await?
         {
             return Ok(());
         }
@@ -187,10 +186,8 @@ impl ReturnsReadService {
             None
         };
         let purchase_scope = if has_purchase {
-            let (_, scope) = self
-                .purchase_access()
-                .resolve(actor, &purchase_order_permissions::LIST, executor)
-                .await?;
+            let (_, scope) =
+                self.purchase_access().resolve(actor, &purchase_order_permissions::LIST, executor).await?;
             Some(scope)
         } else {
             None
@@ -221,26 +218,16 @@ impl ReturnsReadService {
             let access = SalesAccess::new(self.db.clone(), self.authorization.clone());
             let (sales_ctx, sales_scope) =
                 access.resolve(actor, &sales_order_permissions::LIST, executor).await?;
-            let ids =
-                repo::authorized_ids(&self.db, filter, Some(&sales_scope), None, &empty_duty, executor)
-                    .await?;
+            let ids = repo::authorized_ids(&self.db, filter, Some(&sales_scope), None, &empty_duty, executor)
+                .await?;
             sales_ctx.validate(executor).await?;
             union_ids.extend(ids);
         }
         {
-            let (_, purchase_scope) = self
-                .purchase_access()
-                .resolve(actor, &purchase_order_permissions::LIST, executor)
-                .await?;
-            let ids = repo::authorized_ids(
-                &self.db,
-                filter,
-                None,
-                Some(&purchase_scope),
-                duty,
-                executor,
-            )
-            .await?;
+            let (_, purchase_scope) =
+                self.purchase_access().resolve(actor, &purchase_order_permissions::LIST, executor).await?;
+            let ids =
+                repo::authorized_ids(&self.db, filter, None, Some(&purchase_scope), duty, executor).await?;
             purchase_scope.validate(executor).await?;
             union_ids.extend(ids);
         }
@@ -269,21 +256,52 @@ impl ReturnsReadService {
             .collect())
     }
 
-    async fn sales_return_case_detail_snapshot(
+    async fn attach_sales_return_list_approvals(
+        &self,
+        views: Vec<SalesReturnCaseView>,
+        executor: &mut dyn Executor,
+    ) -> Result<Vec<SalesReturnCaseApprovalView>> {
+        if views.is_empty() {
+            return Ok(Vec::new());
+        }
+        let ids: Vec<String> = views.iter().map(|v| v.id.clone()).collect();
+        let docs: HashMap<String, _> = self
+            .db
+            .business_documents()
+            .find_documents_by_ids(&ids, executor)
+            .await?
+            .into_iter()
+            .map(|d| (d.base.id.clone(), d))
+            .collect();
+        Ok(views
+            .into_iter()
+            .map(|inner| {
+                let binding = docs.get(&inner.id).and_then(|d| d.approval_binding.as_ref());
+                let approval = sales_return_case_approval_view(binding, None, inner.status);
+                SalesReturnCaseApprovalView { inner, approval }
+            })
+            .collect())
+    }
+
+    /// 供已授权写命令在同一事务快照内装配完整带审批摘要的销售售后处理单详情。
+    pub async fn load_sales_return_case_approval_view(
         &self,
         id: &str,
-        actor: &AuditActor,
+        executor: &mut dyn Executor,
+    ) -> Result<SalesReturnCaseApprovalView> {
+        Self::ensure_command_snapshot(executor)?;
+        let mut views = vec![self.assemble_entity_detail_inner(id, executor).await?];
+        views[0].can_view_sales_order = true;
+        enrich_sales_return_case_views(&self.db, &mut views, executor).await?;
+        let inner = views.pop().expect("单条详情视图必存在");
+        self.wrap_sales_return_detail_approval(inner, executor).await
+    }
+
+    async fn assemble_entity_detail_inner(
+        &self,
+        id: &str,
         executor: &mut dyn Executor,
     ) -> Result<SalesReturnCaseView> {
-        self.authorization
-            .require(
-                actor,
-                &returns::SALES_RETURN_SALES_RETURN_CASE_DETAIL,
-                AccessTarget::Operation,
-                executor,
-            )
-            .await?;
-        let can_view_sales_order = self.authorize_detail_scope(id, actor, executor).await?;
         let case = self
             .db
             .sales_return_cases()
@@ -296,17 +314,49 @@ impl ReturnsReadService {
             .find_lines_by_cases(&[SalesReturnCaseId::new(case.base.id.clone())], executor)
             .await?;
         let valuation = evaluate_sales_return_gross_valuation(&self.db, &case, &lines, executor).await?;
-        let mut views = vec![sales_return_entity_view(case, lines)];
-        views[0].can_view_sales_order = can_view_sales_order;
-        views[0].expected_return_gross = Some(valuation.expected_return_gross);
-        for line_view in &mut views[0].lines {
+        let mut view = sales_return_entity_view(case, lines);
+        view.expected_return_gross = Some(valuation.expected_return_gross);
+        for line_view in &mut view.lines {
             if let Some((unit_price, line_gross)) = valuation.line_valuations.get(&line_view.id) {
                 line_view.unit_price_gross = *unit_price;
                 line_view.return_gross_amount = Some(*line_gross);
             }
         }
+        Ok(view)
+    }
+
+    async fn wrap_sales_return_detail_approval(
+        &self,
+        inner: SalesReturnCaseView,
+        executor: &mut dyn Executor,
+    ) -> Result<SalesReturnCaseApprovalView> {
+        let binding = optional_approval_binding(&self.db, &inner.id, executor).await?;
+        let initial = sales_return_case_approval_view(binding.as_ref(), None, inner.status);
+        let approval =
+            load_runtime(&self.db, DocumentType::SalesReturnCase, &inner.id, initial, executor).await?;
+        Ok(SalesReturnCaseApprovalView { inner, approval })
+    }
+
+    async fn sales_return_case_detail_snapshot(
+        &self,
+        id: &str,
+        actor: &AuditActor,
+        executor: &mut dyn Executor,
+    ) -> Result<SalesReturnCaseApprovalView> {
+        self.authorization
+            .require(
+                actor,
+                &returns::SALES_RETURN_SALES_RETURN_CASE_DETAIL,
+                AccessTarget::Operation,
+                executor,
+            )
+            .await?;
+        let can_view_sales_order = self.authorize_detail_scope(id, actor, executor).await?;
+        let mut views = vec![self.assemble_entity_detail_inner(id, executor).await?];
+        views[0].can_view_sales_order = can_view_sales_order;
         enrich_sales_return_case_views(&self.db, &mut views, executor).await?;
-        Ok(views.pop().expect("单条详情视图必存在"))
+        let inner = views.pop().expect("单条详情视图必存在");
+        self.wrap_sales_return_detail_approval(inner, executor).await
     }
 
     // 在同一快照事务内按独立读取阶段依次核验销售范围、采购范围与精确仓储/待办职责，避免多凭证互相覆盖读取阶段。
@@ -317,14 +367,10 @@ impl ReturnsReadService {
         actor: &AuditActor,
         executor: &mut dyn Executor,
     ) -> Result<bool> {
-        let has_sales = self
-            .authorization
-            .has_permission(actor, &sales_order_permissions::DETAIL, executor)
-            .await?;
-        let has_purchase = self
-            .authorization
-            .has_permission(actor, &purchase_order_permissions::DETAIL, executor)
-            .await?;
+        let has_sales =
+            self.authorization.has_permission(actor, &sales_order_permissions::DETAIL, executor).await?;
+        let has_purchase =
+            self.authorization.has_permission(actor, &purchase_order_permissions::DETAIL, executor).await?;
         let duty = self.resolve_return_duty_scope(actor, executor).await?;
         let empty_duty = repo::ReturnDutyScope::default();
 
@@ -341,19 +387,10 @@ impl ReturnsReadService {
             }
         }
         if has_purchase {
-            let (_, purchase_scope) = self
-                .purchase_access()
-                .resolve(actor, &purchase_order_permissions::DETAIL, executor)
-                .await?;
-            let visible = repo::exists_authorized(
-                &self.db,
-                id,
-                None,
-                Some(&purchase_scope),
-                &duty,
-                executor,
-            )
-            .await?;
+            let (_, purchase_scope) =
+                self.purchase_access().resolve(actor, &purchase_order_permissions::DETAIL, executor).await?;
+            let visible =
+                repo::exists_authorized(&self.db, id, None, Some(&purchase_scope), &duty, executor).await?;
             purchase_scope.validate(executor).await?;
             if visible {
                 return Ok(false);
@@ -562,7 +599,8 @@ async fn load_customer_names_direct(
     if customer_ids.is_empty() {
         return Ok(HashMap::new());
     }
-    let unique: Vec<CustomerAccountId> = customer_ids.iter().cloned().collect::<HashSet<_>>().into_iter().collect();
+    let unique: Vec<CustomerAccountId> =
+        customer_ids.iter().cloned().collect::<HashSet<_>>().into_iter().collect();
     let customers = db.customer_accounts().find_accounts_by_ids(&unique, executor).await?;
     let party_ids: Vec<erp_core::ids::PartyId> = customers.iter().map(|c| c.party_id.clone()).collect();
     let name_by_party = db.party().current_legal_names_by_party_ids(&party_ids, executor).await?;
@@ -630,6 +668,8 @@ fn map_return_lines(lines: Vec<SalesReturnLine>) -> Vec<SalesReturnLineView> {
                 remaining_reship_quantity,
                 unit_price_gross: None,
                 return_gross_amount: None,
+                reference_unit_price_gross: line.reference_unit_price_gross,
+                line_credit_amount: line.line_credit_amount,
             }
         })
         .collect()
@@ -655,6 +695,9 @@ fn sales_return_row_view(row: SalesReturnCaseRow, lines: Vec<SalesReturnLine>) -
         inspection_note: row.inspection_note,
         completion_note: row.completion_note,
         status: row.stable.status(),
+        approval_subject_version: row.approval_subject_version,
+        credit_amount: row.credit_amount,
+        amount_adjustment_reason: row.amount_adjustment_reason,
         version: row.version,
         created_at: row.created_at,
         expected_return_gross: None,
@@ -682,6 +725,9 @@ fn sales_return_entity_view(case: SalesReturnCase, lines: Vec<SalesReturnLine>) 
         inspection_note: case.inspection_note,
         completion_note: case.completion_note,
         status: case.stable.status(),
+        approval_subject_version: case.approval_subject_version,
+        credit_amount: case.credit_amount,
+        amount_adjustment_reason: case.amount_adjustment_reason,
         version: case.base.version,
         created_at: case.base.created_at,
         expected_return_gross: None,

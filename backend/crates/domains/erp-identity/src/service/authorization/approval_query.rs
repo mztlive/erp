@@ -118,6 +118,8 @@ mod tests {
                 "management_supplier_refund_payable_account",
                 "management_receipt_reversal_customer_receipt",
                 "management_payment_reversal_supplier_payment",
+                "management_sales_return_case_sales_order",
+                "management_purchase_return_order_purchase_order",
             ]
         );
     }

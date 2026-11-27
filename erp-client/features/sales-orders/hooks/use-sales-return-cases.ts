@@ -4,11 +4,14 @@ import { useMemo } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import {
+    cancelSalesReturnCaseApproval,
     completeSalesReturnCase,
     createSalesReturnCase,
     fetchSalesReturnCase,
     fetchSalesReturnCases,
     reshipSalesReturnCase,
+    submitSalesReturnCase,
+    updateSalesReturnCaseDraft,
     voidSalesReturnCase,
     warehouseInspectSalesReturnCase,
     type SalesReturnCaseListParams,
@@ -18,6 +21,9 @@ import {
 import { queryKeyRoots } from "@/lib/query-key-roots"
 
 const OPEN_RETURN_STATUSES: readonly SalesReturnCaseStatus[] = [
+    "draft",
+    "in_approval",
+    "rejected",
     "pending_warehouse_acceptance",
     "pending_procurement",
     "pending_finance",
@@ -136,6 +142,7 @@ function useInvalidateAfterSalesReturnMutation() {
         await Promise.all(
             [
                 queryKeyRoots.workItems,
+                queryKeyRoots.approvals,
                 queryKeyRoots.workspaceHome,
                 queryKeyRoots.purchaseOrders,
                 queryKeyRoots.purchaseReturnOrders,
@@ -164,6 +171,36 @@ export function useCreateSalesReturnCaseMutation() {
     const invalidate = useInvalidateAfterSalesReturnMutation()
     return useMutation({
         mutationFn: createSalesReturnCase,
+        onSuccess: async (row) => {
+            await invalidate(row.salesOrderId)
+        },
+    })
+}
+
+export function useUpdateSalesReturnCaseDraftMutation() {
+    const invalidate = useInvalidateAfterSalesReturnMutation()
+    return useMutation({
+        mutationFn: updateSalesReturnCaseDraft,
+        onSuccess: async (row) => {
+            await invalidate(row.salesOrderId)
+        },
+    })
+}
+
+export function useSubmitSalesReturnCaseMutation() {
+    const invalidate = useInvalidateAfterSalesReturnMutation()
+    return useMutation({
+        mutationFn: submitSalesReturnCase,
+        onSuccess: async (row) => {
+            await invalidate(row.salesOrderId)
+        },
+    })
+}
+
+export function useCancelSalesReturnCaseApprovalMutation() {
+    const invalidate = useInvalidateAfterSalesReturnMutation()
+    return useMutation({
+        mutationFn: cancelSalesReturnCaseApproval,
         onSuccess: async (row) => {
             await invalidate(row.salesOrderId)
         },

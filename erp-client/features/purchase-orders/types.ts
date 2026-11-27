@@ -310,9 +310,10 @@ export type PurchaseReturnLineRow = Readonly<{
     purchaseOrderRevisionLineId: string
     returnQuantity: string
     warehouseId?: string
+    referenceUnitCostGross?: string
+    lineDebitAmount?: string
 }>
 
-/** PurchaseReturnOrder 为 NO_APPROVAL：行投影不得携带审批区。 */
 export type PurchaseReturnOrderRow = Readonly<{
     purchaseReturnOrderId: string
     purchaseReturnNo: string
@@ -328,6 +329,16 @@ export type PurchaseReturnOrderRow = Readonly<{
     statusTone: StatusTone
     version: number
     createdAt: string
+    voidReason?: string
+    outboundNote?: string
+    completionNote?: string
+    approvalSubjectVersion: number
+    debitAmount?: string
+    amountAdjustmentReason?: string
+    supplierConfirmation?: string
+    debitPostedAmount?: string
+    debitPostedAt?: number
+    approval?: DocumentApprovalView
     allowedActions: readonly string[]
     lines: readonly PurchaseReturnLineRow[]
 }>

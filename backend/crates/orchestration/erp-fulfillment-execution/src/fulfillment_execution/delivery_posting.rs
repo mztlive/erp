@@ -352,14 +352,9 @@ impl DeliveryPosting<'_> {
         if required_by_sales_line.is_empty() {
             return Ok(());
         }
-        let shipped_by_sales_line =
-            self.load_direct_shipped_by_sales_line(po_id.as_ref(), executor).await?;
+        let shipped_by_sales_line = self.load_direct_shipped_by_sales_line(po_id.as_ref(), executor).await?;
         let all_done = required_by_sales_line.iter().all(|(so_line_id, req_qty)| {
-            shipped_by_sales_line
-                .get(so_line_id)
-                .map(|q| q.to_decimal())
-                .unwrap_or_default()
-                >= *req_qty
+            shipped_by_sales_line.get(so_line_id).map(|q| q.to_decimal()).unwrap_or_default() >= *req_qty
         });
         let any_shipped = required_by_sales_line.keys().any(|so_line_id| {
             shipped_by_sales_line
@@ -404,15 +399,10 @@ impl DeliveryPosting<'_> {
             std::collections::HashMap::new();
         for line in shipped_lines {
             let key = line.sales_order_line_id.to_string();
-            let next = shipped_by_sales_line
-                .get(&key)
-                .map(|q| q.to_decimal())
-                .unwrap_or_default()
+            let next = shipped_by_sales_line.get(&key).map(|q| q.to_decimal()).unwrap_or_default()
                 + line.quantity.to_decimal();
-            shipped_by_sales_line.insert(
-                key,
-                erp_core::money::Quantity::try_from(next).map_err(Error::Logic)?,
-            );
+            shipped_by_sales_line
+                .insert(key, erp_core::money::Quantity::try_from(next).map_err(Error::Logic)?);
         }
         Ok(shipped_by_sales_line)
     }

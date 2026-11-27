@@ -2,9 +2,7 @@
 use std::str::FromStr;
 
 use erp_core::common::time::Instant;
-use erp_core::ids::{
-    CostAllocationId, CostEntryId, SalesOrderId, SalesOrderLineId, SupplierAccountId,
-};
+use erp_core::ids::{CostAllocationId, CostEntryId, SalesOrderId, SalesOrderLineId, SupplierAccountId};
 use erp_core::money::{Quantity, Rate, UnitPrice, line_amounts};
 use erp_finance::entity::cost::{
     CostAllocation, CostAllocationData, CostEntry, CostEntryData, CostScope, CostStage, CostType,
@@ -145,7 +143,10 @@ pub(super) async fn resolve_sales_line_unit_cost(
     let fallback_tax_rate = rev_line.sales_tax_rate;
     let goods_lines = db
         .sales_order_goods_service_line_revisions()
-        .list_by_revision_line_ids(&[erp_core::ids::SalesOrderRevisionLineId::new(rev_line.base.id)], executor)
+        .list_by_revision_line_ids(
+            &[erp_core::ids::SalesOrderRevisionLineId::new(rev_line.base.id)],
+            executor,
+        )
         .await?;
     let Some(goods) = goods_lines.into_iter().next() else {
         return Ok(None);

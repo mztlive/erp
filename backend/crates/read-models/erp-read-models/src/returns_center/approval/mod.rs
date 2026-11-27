@@ -1,7 +1,8 @@
 //! 逆向资金单据的只读审批摘要。
 mod runtime;
 use erp_returns::entity::returns::{
-    CustomerRefundStatus, PaymentReversalStatus, ReceiptReversalStatus, SupplierRefundStatus,
+    CustomerRefundStatus, PaymentReversalStatus, PurchaseReturnStatus, ReceiptReversalStatus,
+    SalesReturnCaseStatus, SupplierRefundStatus,
 };
 use erp_workflow::entity::document_registry::business_document::ApprovalDefinitionBinding;
 use erp_workflow::service::document_registry::find_approval_binding;
@@ -135,6 +136,34 @@ pub fn payment_reversal_approval_view(
         instance,
         matches!(status, PaymentReversalStatus::Draft | PaymentReversalStatus::Rejected),
         matches!(status, PaymentReversalStatus::InApproval),
+    )
+}
+
+/// 由绑定与可选实例事实生成销售退货/异常处理单只读审批结构。
+pub fn sales_return_case_approval_view(
+    binding: Option<&ApprovalDefinitionBinding>,
+    instance: Option<DocumentApprovalInstanceView>,
+    status: SalesReturnCaseStatus,
+) -> DocumentApprovalView {
+    process_required_view(
+        binding,
+        instance,
+        matches!(status, SalesReturnCaseStatus::Draft | SalesReturnCaseStatus::Rejected),
+        matches!(status, SalesReturnCaseStatus::InApproval),
+    )
+}
+
+/// 由绑定与可选实例事实生成采购退货单只读审批结构。
+pub fn purchase_return_order_approval_view(
+    binding: Option<&ApprovalDefinitionBinding>,
+    instance: Option<DocumentApprovalInstanceView>,
+    status: PurchaseReturnStatus,
+) -> DocumentApprovalView {
+    process_required_view(
+        binding,
+        instance,
+        matches!(status, PurchaseReturnStatus::Draft | PurchaseReturnStatus::Rejected),
+        matches!(status, PurchaseReturnStatus::InApproval),
     )
 }
 

@@ -93,7 +93,9 @@ async fn reject_finance_and_inventory(
         ApprovalDomainAction::CustomerRefundReject
         | ApprovalDomainAction::SupplierRefundReject
         | ApprovalDomainAction::ReceiptReversalReject
-        | ApprovalDomainAction::PaymentReversalReject => reverse_flow::reject_approval(
+        | ApprovalDomainAction::PaymentReversalReject
+        | ApprovalDomainAction::SalesReturnCaseReject
+        | ApprovalDomainAction::PurchaseReturnOrderReject => reverse_flow::reject_approval(
             &registry.db,
             action.document_type(),
             id,

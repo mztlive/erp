@@ -78,7 +78,9 @@ async fn dispatch_action(
         | ApprovalDomainAction::CustomerRefundReject
         | ApprovalDomainAction::SupplierRefundReject
         | ApprovalDomainAction::ReceiptReversalReject
-        | ApprovalDomainAction::PaymentReversalReject => {
+        | ApprovalDomainAction::PaymentReversalReject
+        | ApprovalDomainAction::SalesReturnCaseReject
+        | ApprovalDomainAction::PurchaseReturnOrderReject => {
             rejection::dispatch(registry, action, context, actor, executor).await
         },
         _ => dispatch_business_action(registry, action, context, actor, executor).await,
@@ -120,10 +122,14 @@ async fn dispatch_business_action(
         | ApprovalDomainAction::SupplierRefundPost
         | ApprovalDomainAction::ReceiptReversalPost
         | ApprovalDomainAction::PaymentReversalPost
+        | ApprovalDomainAction::SalesReturnCaseApprove
+        | ApprovalDomainAction::PurchaseReturnOrderApprove
         | ApprovalDomainAction::CustomerRefundCancelApproval
         | ApprovalDomainAction::SupplierRefundCancelApproval
         | ApprovalDomainAction::ReceiptReversalCancelApproval
-        | ApprovalDomainAction::PaymentReversalCancelApproval => {
+        | ApprovalDomainAction::PaymentReversalCancelApproval
+        | ApprovalDomainAction::SalesReturnCaseCancelApproval
+        | ApprovalDomainAction::PurchaseReturnOrderCancelApproval => {
             dispatch_reverse(registry, action, context, actor, executor).await
         },
         ApprovalDomainAction::PurchasePaymentRequestApprove
@@ -345,7 +351,10 @@ async fn dispatch_reverse(
     executor: &mut dyn Executor,
 ) -> ServiceResult<()> {
     match action {
-        ApprovalDomainAction::CustomerRefundPost | ApprovalDomainAction::SupplierRefundPost => {
+        ApprovalDomainAction::CustomerRefundPost
+        | ApprovalDomainAction::SupplierRefundPost
+        | ApprovalDomainAction::SalesReturnCaseApprove
+        | ApprovalDomainAction::PurchaseReturnOrderApprove => {
             require_transaction(executor)?;
             reverse_flow::finalize_approved_return(
                 &registry.db,
@@ -375,7 +384,9 @@ async fn dispatch_reverse(
         ApprovalDomainAction::CustomerRefundCancelApproval
         | ApprovalDomainAction::SupplierRefundCancelApproval
         | ApprovalDomainAction::ReceiptReversalCancelApproval
-        | ApprovalDomainAction::PaymentReversalCancelApproval => reverse_flow::cancel_approval(
+        | ApprovalDomainAction::PaymentReversalCancelApproval
+        | ApprovalDomainAction::SalesReturnCaseCancelApproval
+        | ApprovalDomainAction::PurchaseReturnOrderCancelApproval => reverse_flow::cancel_approval(
             &registry.db,
             action.document_type(),
             context.business_object_id(),

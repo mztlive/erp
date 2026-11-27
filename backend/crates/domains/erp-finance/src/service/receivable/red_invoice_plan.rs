@@ -383,11 +383,7 @@ mod red_invoice_reversal_tests {
         assert_eq!(plan.lines()[1].gross, "10".parse().unwrap());
         assert_eq!(
             plan.totals(),
-            (
-                "60".parse().unwrap(),
-                Some("48".parse().unwrap()),
-                Some("12".parse().unwrap())
-            )
+            ("60".parse().unwrap(), Some("48".parse().unwrap()), Some("12".parse().unwrap()))
         );
         assert!(!plan.is_full_reversal());
     }

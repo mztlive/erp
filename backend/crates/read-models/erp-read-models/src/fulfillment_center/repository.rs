@@ -36,14 +36,22 @@ pub async fn load_sales_return_quantity_by_fact(
     after_acceptance: bool,
     executor: &mut dyn persistence_core::Executor,
 ) -> Result<HashMap<String, Quantity>> {
-    use erp_returns::entity::returns::CaseType;
+    use erp_returns::entity::returns::{CaseType, SalesReturnCaseStatus};
 
     let case_ids: Vec<SalesReturnCaseId> = db
         .sales_return_cases()
         .find_active_by_sales_order(sales_order_id, executor)
         .await?
         .into_iter()
-        .filter(|case| (case.case_type == CaseType::Return) == after_acceptance)
+        .filter(|case| {
+            !matches!(
+                case.stable.status(),
+                SalesReturnCaseStatus::Draft
+                    | SalesReturnCaseStatus::InApproval
+                    | SalesReturnCaseStatus::Rejected
+                    | SalesReturnCaseStatus::Voided
+            ) && (case.case_type == CaseType::Return) == after_acceptance
+        })
         .map(|case| case.base.id.into())
         .collect();
     if case_ids.is_empty() {

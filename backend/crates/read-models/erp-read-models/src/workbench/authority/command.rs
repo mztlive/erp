@@ -287,6 +287,8 @@ impl super::recipe::CommandFactReads for super::WorkItemFactsReader {
             Step::Fulfillment => self.load_fulfillment_operation_facts(keys, facts, executor).await,
             Step::PurchaseChange => self.load_purchase_change_facts(keys, facts, executor).await,
             Step::SalesChange => self.load_sales_change_review_facts(keys, facts, executor).await,
+            Step::SalesReturnCase => self.load_sales_return_case_facts(keys, facts, executor).await,
+            Step::PurchaseReturnOrder => self.load_purchase_return_order_facts(keys, facts, executor).await,
             Step::Receivable => self.load_receivable_account_facts(keys, facts, executor).await,
             Step::Payable => self.load_payable_account_facts(keys, facts, executor).await,
             Step::PaymentRequest => self.load_purchase_payment_request_facts(keys, facts, executor).await,

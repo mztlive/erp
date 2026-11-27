@@ -88,9 +88,7 @@ impl ReceivableProcess {
         let result = client
             .with_transaction(move |executor| {
                 let pending_tx = Arc::clone(&pending);
-                Box::pin(async move {
-                    apply_red_invoice(&db, &rbac, command, pending_tx, executor).await
-                })
+                Box::pin(async move { apply_red_invoice(&db, &rbac, command, pending_tx, executor).await })
             })
             .await;
 
@@ -560,7 +558,8 @@ async fn sync_sales_return_red_invoice_tasks(
         account_ids.push(ReceivableAccountId::new(account.base.id.clone()));
     }
 
-    let allocations = db.sales_invoice_allocations().find_allocations_by_accounts(&account_ids, executor).await?;
+    let allocations =
+        db.sales_invoice_allocations().find_allocations_by_accounts(&account_ids, executor).await?;
     let red_invoice_ids: Vec<String> = allocations
         .iter()
         .filter(|line| line.allocation_action == AllocationAction::Reverse)
@@ -591,8 +590,10 @@ async fn sync_sales_return_red_invoice_tasks(
             continue;
         };
         let case_id_typed = SalesReturnCaseId::new(case.base.id.clone());
-        let case_lines =
-            db.sales_return_lines().find_lines_by_cases(std::slice::from_ref(&case_id_typed), executor).await?;
+        let case_lines = db
+            .sales_return_lines()
+            .find_lines_by_cases(std::slice::from_ref(&case_id_typed), executor)
+            .await?;
         let coverage = evaluate_customer_settlement_coverage(db, &case, &case_lines, executor).await?;
         let red_invoiced_since_case = allocations
             .iter()

@@ -974,9 +974,8 @@ mod keyword_regression_tests {
             ..Default::default()
         }
         .to_doc();
-        let and_clauses = with_returns
-            .get_array("$and")
-            .expect("ExceptionOnly 含未完结售后单时必须通过 $and 交集挂载 $or");
+        let and_clauses =
+            with_returns.get_array("$and").expect("ExceptionOnly 含未完结售后单时必须通过 $and 交集挂载 $or");
         let or_clauses = and_clauses[0]
             .as_document()
             .unwrap()
@@ -987,7 +986,8 @@ mod keyword_regression_tests {
             or_clauses[0].as_document().unwrap().get_str("review_status").unwrap(),
             ReviewStatus::Rejected.as_str()
         );
-        let id_in = or_clauses[1].as_document().unwrap().get_document("id").unwrap().get_array("$in").unwrap();
+        let id_in =
+            or_clauses[1].as_document().unwrap().get_document("id").unwrap().get_array("$in").unwrap();
         assert_eq!(id_in.len(), 2);
 
         let without_returns = SalesOrderFilter {
