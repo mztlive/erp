@@ -4,7 +4,8 @@ use application_core::{CommandReceipt, StructuredCommandReceipt, StructuredRecei
 use entity_core::BaseModel;
 use entity_macros::Entity;
 use erp_core::ids::{
-    CustomerRefundId, PaymentReversalId, ReceiptReversalId, SalesReturnCaseId, SupplierRefundId,
+    CustomerRefundId, PaymentReversalId, PurchaseReturnOrderId, ReceiptReversalId, SalesReturnCaseId,
+    SupplierRefundId,
 };
 use serde::{Deserialize, Serialize};
 
@@ -22,8 +23,10 @@ pub enum ReturnsCommandResult {
     ReceiptReversal(ReceiptReversalId),
     /// PaymentReversal 结果引用。
     PaymentReversal(PaymentReversalId),
-    /// SalesReturnCase 结果引用（补发/重做等幂等执行）。
+    /// SalesReturnCase 结果引用（创建、补发、仓储验收、结案、作废等幂等执行）。
     SalesReturnCase(SalesReturnCaseId),
+    /// PurchaseReturnOrder 结果引用（创建、退货出库、结案、作废等幂等执行）。
+    PurchaseReturnOrder(PurchaseReturnOrderId),
 }
 impl ReturnsCommandResult {
     // 返回正式结果对象 ID。
@@ -34,6 +37,7 @@ impl ReturnsCommandResult {
             Self::ReceiptReversal(id) => id.as_ref(),
             Self::PaymentReversal(id) => id.as_ref(),
             Self::SalesReturnCase(id) => id.as_ref(),
+            Self::PurchaseReturnOrder(id) => id.as_ref(),
         }
     }
 }
@@ -84,6 +88,12 @@ impl ReturnsCommandReceipt {
                     | "receipt_reversal.submit"
                     | "payment_reversal.submit"
                     | "sales_return_case.reship"
+                    | "sales_return_case.warehouse_inspect"
+                    | "sales_return_case.complete"
+                    | "sales_return_case.void"
+                    | "purchase_return_order.outbound"
+                    | "purchase_return_order.complete"
+                    | "purchase_return_order.void"
             ) && self.command.scope_id.as_deref() != Some(self.result.id()))
             || result_for_command(
                 &self.command.action,
@@ -134,9 +144,21 @@ fn result_for_command(action: &str, resource_type: &str, id: String) -> Result<R
         ("payment_reversal.submit", "payment_reversal") => {
             Ok(ReturnsCommandResult::PaymentReversal(PaymentReversalId::new(id)))
         },
-        ("sales_return_case.reship", "sales_return_case") => {
-            Ok(ReturnsCommandResult::SalesReturnCase(SalesReturnCaseId::new(id)))
-        },
+        (
+            "sales_return_case.create"
+            | "sales_return_case.reship"
+            | "sales_return_case.warehouse_inspect"
+            | "sales_return_case.complete"
+            | "sales_return_case.void",
+            "sales_return_case",
+        ) => Ok(ReturnsCommandResult::SalesReturnCase(SalesReturnCaseId::new(id))),
+        (
+            "purchase_return_order.create"
+            | "purchase_return_order.outbound"
+            | "purchase_return_order.complete"
+            | "purchase_return_order.void",
+            "purchase_return_order",
+        ) => Ok(ReturnsCommandResult::PurchaseReturnOrder(PurchaseReturnOrderId::new(id))),
         _ => Err(corrupted()),
     }
 }
@@ -230,5 +252,65 @@ mod tests {
         assert!(ReturnsCommandReceipt::resource(&command, "src-other".to_string(), "audit-1".to_string()).is_err());
         let encoded = serde_json::to_string(&receipt).unwrap();
         assert_eq!(serde_json::from_str::<ReturnsCommandReceipt>(&encoded).unwrap(), receipt);
+    }
+
+    #[test]
+    fn sales_and_purchase_return_command_receipts_roundtrip_and_enforce_scope() {
+        for (action, resource_type) in [
+            ("sales_return_case.create", "sales_return_case"),
+            ("purchase_return_order.create", "purchase_return_order"),
+        ] {
+            let cmd = CommandReceipt::from_payload(
+                "ret-create-",
+                "actor",
+                action,
+                resource_type,
+                "k-1",
+                &vec!["parent-1".to_string(), "line-1:1".to_string()],
+            )
+            .unwrap();
+            let receipt =
+                ReturnsCommandReceipt::resource(&cmd, "created-id-1".to_string(), "audit-1".to_string())
+                    .unwrap();
+            assert_eq!(receipt.resource_id(&cmd).unwrap(), "created-id-1");
+            let diff = CommandReceipt::from_payload(
+                "ret-create-",
+                "actor",
+                action,
+                resource_type,
+                "k-1",
+                &vec!["parent-1".to_string(), "line-1:2".to_string()],
+            )
+            .unwrap();
+            assert!(matches!(receipt.resource_id(&diff), Err(Error::ConflictError(_))));
+        }
+
+        for (action, resource_type) in [
+            ("sales_return_case.reship", "sales_return_case"),
+            ("sales_return_case.warehouse_inspect", "sales_return_case"),
+            ("sales_return_case.complete", "sales_return_case"),
+            ("sales_return_case.void", "sales_return_case"),
+            ("purchase_return_order.outbound", "purchase_return_order"),
+            ("purchase_return_order.complete", "purchase_return_order"),
+            ("purchase_return_order.void", "purchase_return_order"),
+        ] {
+            let cmd = CommandReceipt::from_resource_parts(
+                "ret-op-",
+                "actor",
+                action,
+                resource_type,
+                "doc-1",
+                "k-2",
+                ["1".to_string()],
+            )
+            .unwrap();
+            let receipt =
+                ReturnsCommandReceipt::resource(&cmd, "doc-1".to_string(), "audit-2".to_string()).unwrap();
+            assert_eq!(receipt.resource_id(&cmd).unwrap(), "doc-1");
+            assert!(
+                ReturnsCommandReceipt::resource(&cmd, "doc-other".to_string(), "audit-2".to_string())
+                    .is_err()
+            );
+        }
     }
 }

@@ -73,6 +73,7 @@ fn build_create_case_command_receipt(
         return Ok(None);
     };
     let mut parts = vec![
+        req.sales_order_id.to_string(),
         req.return_no.clone().unwrap_or_default(),
         req.acceptance_id.as_ref().map(ToString::to_string).unwrap_or_default(),
         req.case_type.as_str().to_string(),
@@ -92,14 +93,13 @@ fn build_create_case_command_receipt(
             line.requested_quantity
         ));
     }
-    CommandReceipt::from_resource_parts(
+    CommandReceipt::from_payload(
         "src-create-",
         actor.id(),
         "sales_return_case.create",
-        "sales_order",
-        req.sales_order_id.as_ref(),
+        "sales_return_case",
         key,
-        parts,
+        &parts,
     )
     .map(Some)
     .map_err(Error::from)

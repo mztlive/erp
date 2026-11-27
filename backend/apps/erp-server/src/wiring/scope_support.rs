@@ -84,7 +84,6 @@ mod tests {
             version: 1,
             units: vec![unit("org-a", None, true), unit("org-b", None, false)],
             memberships: vec![],
-            management: vec![],
         };
         assert!(expand_org_ids(&state, &["missing".to_string()], false).is_err());
         assert_eq!(

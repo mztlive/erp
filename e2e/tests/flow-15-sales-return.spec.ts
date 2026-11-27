@@ -7,7 +7,7 @@
  * 1. 短少补发闭环 + 作废恢复可验收资格 + /sales/returns 工作台与 RBAC:
  *    - 建销售单 → 供应商直发 → 登记短少异常单（全量）→ 可验收量归零 → 作废 → 验收资格与任务恢复 + 审计落盘；
  *    - 登记短少补发（1 件）→ `/sales/orders?summary=exception` 命中 → `/sales/returns?tab=sales&q=` 富化字段与权限验证
- *      （采购可读本人采购关联售后单且可补发；出纳只读无写按钮且写接口全 403；仓储无 sales_order:detail 也可读补发/入仓售后单）；
+ *      （采购可读本人采购关联售后单且可补发；出纳只读无写按钮且写接口全 403；仓储经采购范围可见但 `can_view_sales_order=false` 且不收到直发补发待办）；
  *    - 采购处理 `SALES_RETURN_RESHIP_EXECUTION` 待办执行补发 → 幂等重放不重复出货 → 自动结案 → 采购 `change_bounds`
  *      不重复计入补发数量 → `erp-audit` 审计记录完整 → 销售对原批次余量 + 补发批次正向验收，交付进度完成。
  * 2. 验收后退货 → 直退供应商标准链（含部分客户退款关联售后单、销售改单、退货款交接与采购改单自动双结案）:
@@ -954,7 +954,7 @@ test.describe("flow-15 履约异常与售后退货统一闭环", () => {
             .poll(() => readTotalEligibleQuantity(salesToken, order.salesOrderId), VISIBLE)
             .toBe(1)
 
-        // 3) 权限与工作台验收（/sales/returns 富化视图、?tab=sales&q= 深链、无 403/500、出纳只读、采购/仓储可见）
+        // 3) 权限与工作台验收（/sales/returns 富化视图、?tab=sales&q= 深链与双向同步、无 403/500、出纳只读、采购可见、仓储严格隔离非仓发直发单）
         const procSession = await openLoggedInWorkspace(browser, "caigou")
         const checkProcErrors = trackServerOrAuthErrors(procSession.page)
         await procSession.page.goto(
@@ -963,32 +963,83 @@ test.describe("flow-15 履约异常与售后退货统一闭环", () => {
         await expect(workPage(procSession.page).getByRole("heading", { name: "售后与异常" })).toBeVisible(
             VISIBLE,
         )
-        const procCard = workPage(procSession.page).locator(
-            `#sales-return-case-${toAutomationIdSegment(reshipCase.id)}`,
+        const procRow = workPage(procSession.page).locator(
+            `#returns-workbench-sales-table-row-${toAutomationIdSegment(reshipCase.id)}`,
         )
-        await expect(procCard).toBeVisible(VISIBLE)
-        await expect(procCard).toContainText(reshipCase.return_no)
-        await expect(procCard).toContainText(order.salesOrderNo)
-        await expect(procCard).toContainText(order.customerName)
-        await expect(procCard).toContainText(SKU_NAME)
-        await expect(procCard.getByText("销售明细 · 1")).toHaveCount(0)
+        await expect(procRow).toBeVisible(VISIBLE)
+        await expect(procRow).toContainText(reshipCase.return_no)
+        await expect(procRow).toContainText(order.salesOrderNo)
+        await expect(procRow).toContainText(order.customerName)
+        await expect(procRow).toContainText(SKU_NAME)
+        await expect(procRow.getByText("销售明细 · 1")).toHaveCount(0)
+
+        // 切换采购退货页签时 URL ?tab= 双向同步
+        const currentReturnsUrl = () =>
+            procSession.page
+                .frames()
+                .find((frame) => frame.url().includes("/sales/returns"))
+                ?.url() ?? procSession.page.url()
+        await workPage(procSession.page).locator("#returns-workbench-tab-purchase").click()
+        await expect
+            .poll(() => new URL(currentReturnsUrl()).searchParams.get("tab"), VISIBLE)
+            .toBe("purchase")
+        await workPage(procSession.page).locator("#returns-workbench-tab-sales").click()
+        await expect
+            .poll(() => new URL(currentReturnsUrl()).searchParams.get("tab"), VISIBLE)
+            .toBe("sales")
         checkProcErrors()
 
-        // 采购可读关联售后单详情（双范围并集 scope_spec）
-        const procCaseDetail = await apiGet<SalesReturnCaseDto>(
+        // 采购可读关联售后单详情（双范围并集 scope_spec）+ customer_id 精确筛选与视图字段
+        const procCaseDetail = await apiGet<SalesReturnCaseDto & { customer_id?: string | null }>(
             procToken,
             `/admin/sales-return-cases/${reshipCase.id}`,
         )
         expect(procCaseDetail.id).toBe(reshipCase.id)
+        expect(procCaseDetail.customer_id).toBe(order.customerId)
         expect(procCaseDetail.lines[0]?.product_name).toContain(SKU_NAME)
 
-        // 仓储无需 sales_order:detail 也可按补发职责查询该售后单
-        const whList = await apiGet<{ items: SalesReturnCaseDto[] }>(
-            warehouseToken,
+        const byCustomer = await apiGet<{ items: Array<SalesReturnCaseDto & { customer_id?: string | null }> }>(
+            salesToken,
             "/admin/sales-return-cases",
-            { return_no: reshipCase.return_no, page: 1, page_size: 20 },
+            { customer_id: order.customerId, page: 1, page_size: 20 },
         )
-        expect(whList.items.some((item) => item.id === reshipCase.id)).toBe(true)
+        expect(byCustomer.items.some((item) => item.id === reshipCase.id)).toBe(true)
+        expect(byCustomer.items.every((item) => item.customer_id === order.customerId)).toBe(true)
+
+        // 仓储（role-warehouse 持公司级 purchase_order:list 但无 sales_order:detail）：
+        // 经来源采购范围可读该售后单，但 can_view_sales_order 必须为 false（禁止渲染 403 销售单链接），
+        // 且纯供应商直发补发待办只派采购、不得错派给仓储。
+        const whList = await apiGet<{
+            items: Array<SalesReturnCaseDto & { can_view_sales_order?: boolean }>
+        }>(warehouseToken, "/admin/sales-return-cases", {
+            return_no: reshipCase.return_no,
+            page: 1,
+            page_size: 20,
+        })
+        const whItem = whList.items.find((item) => item.id === reshipCase.id)
+        expect(whItem, "仓储应可通过采购单范围读取关联售后单摘要").toBeTruthy()
+        expect(whItem!.can_view_sales_order, "仓储无 sales_order:detail 时 can_view_sales_order 必须为 false").toBe(
+            false,
+        )
+        const whReshipTasks = await apiGet<{ items: WorkItemRow[] }>(
+            warehouseToken,
+            "/admin/work-items",
+            {
+                scope: "mine",
+                work_item_type: "SALES_RETURN_RESHIP_EXECUTION",
+                page: 1,
+                page_size: 50,
+            },
+        )
+        expect(
+            whReshipTasks.items.some(
+                (item) =>
+                    item.status === "OPEN" &&
+                    (item.route_context?.sales_return_case_id === reshipCase.id ||
+                        item.impact_summary?.includes(reshipCase.return_no)),
+            ),
+            "供应商直发短少补发待办不得错派给仓储",
+        ).toBe(false)
 
         // 出纳（role-cashier）：/sales/returns 严格只读（无写操作按钮，无 403/500），且所有退货写接口返回 403
         const cashierSession = await openLoggedInWorkspace(browser, "fukuan")
@@ -996,11 +1047,11 @@ test.describe("flow-15 履约异常与售后退货统一闭环", () => {
         await cashierSession.page.goto(
             `/sales/returns?tab=sales&q=${encodeURIComponent(reshipCase.return_no)}`,
         )
-        const cashierCard = workPage(cashierSession.page).locator(
-            `#sales-return-case-${toAutomationIdSegment(reshipCase.id)}`,
+        const cashierRow = workPage(cashierSession.page).locator(
+            `#returns-workbench-sales-table-row-${toAutomationIdSegment(reshipCase.id)}`,
         )
-        await expect(cashierCard).toBeVisible(VISIBLE)
-        await expect(cashierCard.getByRole("button", { name: /作废|补发|验收|结案/ })).toHaveCount(0)
+        await expect(cashierRow).toBeVisible(VISIBLE)
+        await expect(cashierRow.getByRole("button", { name: /作废|补发|验收|结案/ })).toHaveCount(0)
         checkCashierErrors()
 
         for (const attempt of [
@@ -1248,11 +1299,30 @@ test.describe("flow-15 履约异常与售后退货统一闭环", () => {
         await proc.page.goto(
             `/sales/returns?tab=purchase&q=${encodeURIComponent(directPr!.purchase_return_no)}`,
         )
-        await expect(
-            workPage(proc.page).getByText(directPr!.purchase_return_no, { exact: true }),
-        ).toBeVisible(VISIBLE)
-        await expect(workPage(proc.page).getByText(po.purchaseNo).first()).toBeVisible(VISIBLE)
+        await expect(workPage(proc.page).locator("#returns-workbench-purchase-search")).toHaveValue(
+            directPr!.purchase_return_no,
+            VISIBLE,
+        )
+        const purchaseRow = workPage(proc.page).locator(
+            `#returns-workbench-purchase-table-row-${toAutomationIdSegment(directPr!.id)}`,
+        )
+        await expect(purchaseRow).toBeVisible(VISIBLE)
+        await expect(purchaseRow).toHaveAttribute("data-row-id", directPr!.id)
+        await expect(purchaseRow).toContainText(directPr!.purchase_return_no)
+        await expect(purchaseRow).toContainText(po.purchaseNo)
         checkWorkbenchErrors()
+
+        // 客户维度过滤核验：出纳发起客户退款按 customer_id 筛选仅命中本客户售后单
+        const customerFilteredCases = await apiGet<{ items: SalesReturnCaseDto[] }>(
+            cashierToken,
+            "/admin/sales-return-cases",
+            { customer_id: order.customerId, page: 1, page_size: 20 },
+        )
+        expect(customerFilteredCases.items.some((item) => item.id === returnCase.id)).toBe(true)
+        expect(
+            customerFilteredCases.items.every((item) => item.customer_name === order.customerName),
+            "按 customer_id 过滤的售后单不得混入其他客户记录",
+        ).toBe(true)
 
         // 4) 出纳发起部分客户退款（1288.00）并关联 sales_return_case_id → 销售领导 → 财务总监审批过账
         await cashier.page.goto("/finance/customer-accounts?view=receipt")
@@ -1490,6 +1560,17 @@ test.describe("flow-15 履约异常与售后退货统一闭环", () => {
         })
         expect(returnCase.return_route).toBe("company_warehouse")
         expect(returnCase.status).toBe("pending_warehouse_acceptance")
+
+        // 仓储正向可见：退入本人授权仓库（BJ-TZ-01）且已派发验收待办的售后单，仓储可查可见（与场景 1 直发补发隔离形成正反闭环）
+        const whVisibleList = await apiGet<{ items: SalesReturnCaseDto[] }>(
+            warehouseToken,
+            "/admin/sales-return-cases",
+            { return_no: returnCase.return_no, page: 1, page_size: 20 },
+        )
+        expect(
+            whVisibleList.items.some((item) => item.id === returnCase.id),
+            "仓储应可见授权仓库（BJ-TZ-01）的退公司仓售后处理单",
+        ).toBe(true)
 
         // 仓储越权负向：仓储不能新建/作废销售退货单或新建采购退货单
         for (const deniedReq of [
@@ -1761,6 +1842,64 @@ test.describe("flow-15 履约异常与售后退货统一闭环", () => {
             "1",
             `退公司仓 1 盒已完成（${returnCase.return_no}），销售单同步减量`,
         )
+
+        // P0 #5 闭环守卫：销售减量后关联采购单仍有未完结的采购依据更新（PurchaseSourceUpdate），此时禁止绕过采购变更直接结案
+        const blockedByPoUpdate = await rawApiCall(
+            salesToken,
+            "POST",
+            `/admin/sales-return-cases/${returnCase.id}/complete`,
+            { expected_version: currentCase.version },
+        )
+        expect(blockedByPoUpdate.ok, "存在未完成的采购依据更新时应拒绝手动结案").toBe(false)
+
+        // 完成采购变更单减量（2 → 1）经仓储与财务审批生效，关闭采购依据更新
+        const finance = await openLoggedInWorkspace(browser, "caiwu")
+        await proc.page.goto(`/procurement/orders/${po.purchaseOrderId}`)
+        await workPage(proc.page).locator("#procurement-orders-detail-change").click()
+        const poChangeDlg = workPage(proc.page).getByRole("dialog", { name: "采购改单", exact: true })
+        await expect(poChangeDlg).toBeVisible(VISIBLE)
+        await poChangeDlg
+            .locator('input[id^="purchase-change-edit-"][id$="-quantity"]')
+            .first()
+            .fill("1")
+        const deliveryQtyInput = poChangeDlg
+            .locator('input[id^="purchase-change-edit-"][id*="-delivery-"][id$="-quantity"]')
+            .first()
+        if (await deliveryQtyInput.isVisible()) {
+            await deliveryQtyInput.fill("1")
+        }
+        await poChangeDlg
+            .locator('textarea[id^="purchase-change-edit-"][id$="-reason"]')
+            .fill(`公司仓退供应商 1 盒已完成（${pr2.purchase_return_no}），采购单同步减量`)
+        const poChangeSubmitted = proc.page.waitForResponse(
+            (response) =>
+                response.request().method() === "POST" &&
+                /\/admin\/purchase-change-orders\/[^/]+\/submit$/.test(new URL(response.url()).pathname),
+            { timeout: 60_000 },
+        )
+        await poChangeDlg.getByRole("button", { name: "提交改单", exact: true }).click()
+        const poChangeResp = await poChangeSubmitted
+        expect(poChangeResp.ok(), await poChangeResp.text()).toBe(true)
+        await expect(poChangeDlg).toBeHidden(VISIBLE)
+        const poChangeId = new URL(poChangeResp.url()).pathname.split("/").at(-2)!
+
+        await openPurchaseApprovalTask(wh.page, "cangchu", po.purchaseOrderId, poChangeId)
+        await approveCurrentDocument(wh.page)
+        await openPurchaseApprovalTask(finance.page, "caiwu", po.purchaseOrderId, poChangeId)
+        await approveCurrentDocument(finance.page)
+
+        await expect
+            .poll(
+                async () =>
+                    (
+                        await apiGet<{ source_update: unknown }>(
+                            procToken,
+                            `/admin/purchase-orders/${po.purchaseOrderId}`,
+                        )
+                    ).source_update,
+                VISIBLE,
+            )
+            .toBeNull()
 
         await sales.page.goto(`/sales/orders/${order.salesOrderId}?section=returns`)
         const caseSeg = toAutomationIdSegment(returnCase.id)

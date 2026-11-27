@@ -15,7 +15,10 @@
 
 const APPLY = process.env.ERP_RETURN_REMEDIATE_APPLY === "1";
 const VOID_UNRESOLVABLE = process.env.ERP_RETURN_REMEDIATE_VOID_UNRESOLVABLE === "1";
-const TARGET_RETURN_NO = process.env.ERP_RETURN_REMEDIATE_CASE_NO?.trim() || null;
+const TARGET_RETURN_NO =
+    typeof process.env.ERP_RETURN_REMEDIATE_CASE_NO === "string"
+        ? process.env.ERP_RETURN_REMEDIATE_CASE_NO.trim() || null
+        : null;
 const NOW_SECS = Math.floor(Date.now() / 1000);
 const ACTOR_ID = "migration:20261127-remediate-orphan-sales-return-cases";
 
@@ -89,7 +92,7 @@ for (const rc of cases) {
         .find({
             deleted_at: 0,
             sales_order_id: rc.sales_order_id,
-            delivery_type: "supplier_direct",
+            delivery_type: { $in: ["SUPPLIER_DIRECT", "supplier_direct"] },
             status: { $in: ["shipped", "delivered", "completed", "SHIPPED", "DELIVERED", "COMPLETED"] },
         })
         .toArray();
@@ -181,12 +184,12 @@ for (const rc of cases) {
             const wiRes = db.getCollection("work_items").updateMany(
                 {
                     deleted_at: 0,
-                    status: "open",
+                    status: { $in: ["OPEN", "open"] },
                     links: { $elemMatch: { object_type: "sales_return_case", object_id: rc.id } },
                 },
                 {
                     $set: {
-                        status: "closed",
+                        status: "CLOSED",
                         close_reason: voidReason,
                         closed_by: ACTOR_ID,
                         closed_at: NOW_SECS,

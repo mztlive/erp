@@ -542,6 +542,7 @@ fn build_create_pr_command_receipt(
         return Ok(None);
     };
     let mut parts = vec![
+        req.purchase_order_id.to_string(),
         req.purchase_return_no.clone().unwrap_or_default(),
         req.sales_return_case_id.as_ref().map(ToString::to_string).unwrap_or_default(),
         req.sales_return_no.clone().unwrap_or_default(),
@@ -555,14 +556,13 @@ fn build_create_pr_command_receipt(
             line.warehouse_id.as_ref().map(ToString::to_string).unwrap_or_default()
         ));
     }
-    CommandReceipt::from_resource_parts(
+    CommandReceipt::from_payload(
         "pro-create-",
         actor.id(),
         "purchase_return_order.create",
-        "purchase_order",
-        req.purchase_order_id.as_ref(),
+        "purchase_return_order",
         key,
-        parts,
+        &parts,
     )
     .map(Some)
     .map_err(Error::from)
