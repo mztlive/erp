@@ -32,6 +32,7 @@ import {
 import { useAppForm } from "@/components/form"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { NativeCheckbox } from "@/components/ui/checkbox"
 import {
     Field,
     FieldDescription,
@@ -82,6 +83,7 @@ import {
     compareDecimal,
     parseDecimal,
     subtractFixed,
+    sumFixed,
 } from "@/lib/fixed-decimal"
 import {
     FormalCommandKeyLedger,
@@ -623,7 +625,12 @@ function WarehouseInspectionExecutionForm({
                 restockableQuantity: remaining,
             }
         }
-        return { warehouseId: "", drafts, note: "" }
+        return {
+            warehouseId: "",
+            drafts,
+            note: "",
+            expectMoreParcels: false,
+        }
     }, [uninspectedLines])
 
     const form = useAppForm({
@@ -668,17 +675,32 @@ function WarehouseInspectionExecutionForm({
                     restockableQuantity: draft.restockableQuantity.trim(),
                 })
             }
+            const enteredTotal = sumFixed(
+                payloadLines.map((line) => line.receivedQuantity),
+                { maxScale: 6, outputScale: 6 },
+            )
+            const remainingTotal = sumFixed(
+                uninspectedLines.map((line) => lineRemainingReceiveQty(line)),
+                { maxScale: 6, outputScale: 6 },
+            )
+            const shortReceiptOnSubmit =
+                compareDecimal(enteredTotal, remainingTotal, 6) < 0
+
             try {
                 const updated = await mutation.mutateAsync({
                     caseId: row.id,
                     expectedVersion: row.version,
                     warehouseId: value.warehouseId,
                     note: value.note.trim() || undefined,
+                    expectMoreParcels:
+                        shortReceiptOnSubmit && value.expectMoreParcels,
                     lines: payloadLines,
                 })
-                const stillPending = updated.lines.some((line) =>
-                    isPositiveQty(lineRemainingReceiveQty(line)),
-                )
+                const stillPending =
+                    updated.status === "pending_warehouse_acceptance" &&
+                    updated.lines.some((line) =>
+                        isPositiveQty(lineRemainingReceiveQty(line)),
+                    )
                 toast.add({
                     type: "success",
                     title: "仓储退货验收已完成",
@@ -701,6 +723,25 @@ function WarehouseInspectionExecutionForm({
 
     const values = useStore(form.store, (state) => state.values)
     const noteError = validateOptionalNote(values.note)
+    const isShortReceipt = useMemo(() => {
+        if (uninspectedLines.length === 0) return false
+        try {
+            const enteredTotal = sumFixed(
+                uninspectedLines.map(
+                    (line) =>
+                        values.drafts[line.id]?.receivedQuantity.trim() || "0",
+                ),
+                { maxScale: 6, outputScale: 6 },
+            )
+            const remainingTotal = sumFixed(
+                uninspectedLines.map((line) => lineRemainingReceiveQty(line)),
+                { maxScale: 6, outputScale: 6 },
+            )
+            return compareDecimal(enteredTotal, remainingTotal, 6) < 0
+        } catch {
+            return false
+        }
+    }, [uninspectedLines, values.drafts])
     const canExecute =
         item.allowedActions.includes("PROCESS") &&
         uninspectedLines.length > 0 &&
@@ -1039,6 +1080,34 @@ function WarehouseInspectionExecutionForm({
                             </TableBody>
                         </Table>
                     </DetailInlineTable>
+
+                    {isShortReceipt ? (
+                        <label
+                            htmlFor={`${idPrefix}-expect-more-parcels`}
+                            className="flex cursor-pointer items-start gap-2.5 rounded-md border border-border/70 bg-surface-sunken/60 px-3 py-2.5 text-body-compact"
+                        >
+                            <NativeCheckbox
+                                id={`${idPrefix}-expect-more-parcels`}
+                                checked={values.expectMoreParcels}
+                                disabled={mutation.isPending || !canExecute}
+                                onCheckedChange={(checked) =>
+                                    form.setFieldValue(
+                                        "expectMoreParcels",
+                                        checked,
+                                    )
+                                }
+                                className="mt-0.5"
+                            />
+                            <span className="space-y-0.5">
+                                <span className="block font-medium text-foreground">
+                                    还有后续包裹，暂不完结入仓验收
+                                </span>
+                                <span className="block text-xs text-muted-foreground">
+                                    不勾选时将按本次实收数量完结入仓验收，并进入少收红字确认流程。
+                                </span>
+                            </span>
+                        </label>
+                    ) : null}
 
                     <ReasonTextareaField
                         id={`${idPrefix}-note`}

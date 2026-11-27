@@ -123,12 +123,15 @@ export function buildPurchaseOrdersListColumns({
                             status: {
                                 label: row.original.paymentProgress,
                                 tone:
-                                    row.original.paymentProgress === "已付"
-                                        ? "success"
+                                    row.original.paymentProgress === "超付待退"
+                                        ? "warning"
                                         : row.original.paymentProgress ===
-                                            "部分付款"
-                                          ? "info"
-                                          : "neutral",
+                                            "已付"
+                                          ? "success"
+                                          : row.original.paymentProgress ===
+                                              "部分付款"
+                                            ? "info"
+                                            : "neutral",
                             },
                         },
                         {

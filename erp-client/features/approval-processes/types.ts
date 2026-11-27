@@ -38,7 +38,7 @@ export const DOCUMENT_TYPES = [
 
 export type DocumentType = (typeof DOCUMENT_TYPES)[number]
 
-/** 合同签署为无需审批的 9 个类型。 */
+/** 合同签署为无需审批的 7 个类型。 */
 export const NO_APPROVAL_DOCUMENT_TYPES = [
     "supplier_payment",
     "purchase_receipt",
@@ -47,8 +47,6 @@ export const NO_APPROVAL_DOCUMENT_TYPES = [
     "service_fulfillment",
     "customer_acceptance",
     "invoice",
-    "sales_return_case",
-    "purchase_return_order",
 ] as const satisfies readonly DocumentType[]
 
 /** 合同签署为必须审批的单据类型。 */
@@ -66,6 +64,8 @@ export const PROCESS_REQUIRED_DOCUMENT_TYPES = [
     "supplier_refund",
     "receipt_reversal",
     "payment_reversal",
+    "sales_return_case",
+    "purchase_return_order",
 ] as const satisfies readonly DocumentType[]
 
 /** 审批政策。 */

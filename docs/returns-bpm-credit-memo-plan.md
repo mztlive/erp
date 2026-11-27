@@ -154,9 +154,13 @@
      1. 校验 `reduction_amount > Amount::zero()`；
      2. 通过 `find_primary_by_sales_order` 读取主应收子账；缺失报 `BusinessLogicError`；
      3. 校验 `reduction_amount <= account.gross_total` 且 `reduction_amount <= account.invoiceable_total`（不得把总额冲成负数）；
-     4. 调用实体方法下调 `gross_total -= reduction_amount`、`invoiceable_total -= reduction_amount`，重算 `open_total`、`over_settled_total`、`open_invoiceable_total`、`over_invoiced_total` 与 `status`；
-     5. 构造 `ReceivableEntry`（`SalesReturnReduction` + `Decrease`，幂等键按 §4.1）写入 `receivable_entries`，并 CAS 更新 `receivable_accounts`；
-     6. 返回更新后的 `ReceivableAccount`（供调用方据此读取 `over_settled_total` 与 `over_invoiced_total`）。
+     4. **在途开票申请占用守卫（与采购付款申请守卫对齐，防止开票死锁）**：
+        - `new_open_invoiceable = max(account.invoiceable_total - reduction_amount - account.invoiced_total, 0)`
+        - 硬校验 `new_open_invoiceable >= invoice_request_reserved_total`（在途 `InApproval` / `Approved` 剩余未开票申请占用合计）；若不足则拒绝并提示先撤回审批中申请或关闭已批准的开票申请释放未开票额度；
+        - 同步为 `SalesInvoiceRequest` 新增 `Closed`（`"closed"` / `"已关闭"`）终态与 `POST /admin/sales-invoice-requests/{id}/close` 关闭命令，允许对 `Approved` 申请关闭未开票部分、记录 `closed_amount` / `close_reason`、释放额度并终结关联开票待办；
+     5. 调用实体方法下调 `gross_total -= reduction_amount`、`invoiceable_total -= reduction_amount`，重算 `open_total`、`over_settled_total`、`open_invoiceable_total`、`over_invoiced_total` 与 `status`；
+     6. 构造 `ReceivableEntry`（`SalesReturnReduction` + `Decrease`，幂等键按 §4.1）写入 `receivable_entries`，并 CAS 更新 `receivable_accounts`；
+     7. 返回更新后的 `ReceivableAccount`（供调用方据此读取 `over_settled_total` 与 `over_invoiced_total`）。
 2. **采购退货红字应付服务（新增 `backend/crates/domains/erp-finance/src/service/payable/purchase_return_reduction.rs`）**
    - 输入结构 `PurchaseReturnReductionInput`：`purchase_order_id: PurchaseOrderId`、`supplier_id: SupplierAccountId`、`purchase_return_order_id: PurchaseReturnOrderId`、`reduction_amount: Amount`、`posted_at: Instant`、`updated_by: String`。
    - 校验与执行（复用调用方 `executor`）：
@@ -259,8 +263,9 @@
      2. 客户退款过账（`customer_refund`）后；
      3. 销项红票过账与进项红票过账（`red_invoice.rs`）后；
      4. 供应商退款 / 留抵过账（`supplier_refund`）后；
-     5. 采购确认「留仓自售」（`keep-in-warehouse`）后；
-     6. 履约前改单叠加应收或应付差额后，按更新后的超额余额同步相关待办及退货结案。
+     5. 收付款冲正过账（`ReceiptReversal` / `PaymentReversal`）后；
+     6. 采购确认「留仓自售」（`keep-in-warehouse`）后；
+     7. 履约前改单叠加应收或应付差额后，按更新后的超额余额同步相关待办及退货结案。
    - **精确自动结案判定条件**：
      - **`PurchaseReturnOrder` 自动推进至 `Completed`**（全部满足）：
        1. 状态为 `Returned` 且 `debit_posted_at.is_some()`；
@@ -272,7 +277,7 @@
        - `ReturnRefund` 路线附加条件：
          - `NoPhysicalReturn`：满足公共条件即自动结案；
          - `DirectToSupplier`：满足公共条件且关联直退 `PurchaseReturnOrder` 已提交并获 BPM 审批通过（**不阻塞等待供应商退款完成**，客户侧与供应商侧款票独立闭环）；
-         - `CompanyWarehouse`：满足公共条件且 `keep_in_warehouse_confirmed_at.is_some()` 或已创建关联非作废 `PurchaseReturnOrder`（且不存在开放 `PurchaseReturnArrange` 待办）。
+         - `CompanyWarehouse`：满足公共条件，且若存在需采购处置的实收采购来源，须 `keep_in_warehouse_confirmed_at.is_some()` 或已关联审批通过的 `PurchaseReturnOrder`（草稿/审批中/驳回不满足结案条件，也不关闭 `PurchaseReturnArrange`），且不存在开放 `PurchaseReturnArrange` 待办；纯现有库存履约或实收为零的退公司仓售后单跳过采购处置，确认红字后直接进入财务款票或自动结案。
 
 ### 5.4 A4 收口、旧入口处置与原单进度/结案联动
 1. **销售改单硬校验（A4，`erp-order-to-cash/src/sales_change/`）**

@@ -591,6 +591,7 @@ export type WarehouseInspectSalesReturnInput = {
     expectedVersion: number
     warehouseId: string
     note?: string
+    expectMoreParcels?: boolean
     idempotencyKey?: string
     lines: Array<{
         salesReturnLineId: string
@@ -609,6 +610,7 @@ export async function warehouseInspectSalesReturnCase(
             expected_version: input.expectedVersion,
             warehouse_id: input.warehouseId,
             note: input.note?.trim() || null,
+            expect_more_parcels: Boolean(input.expectMoreParcels),
             idempotency_key: input.idempotencyKey || undefined,
             lines: input.lines.map((line) => ({
                 sales_return_line_id: line.salesReturnLineId,

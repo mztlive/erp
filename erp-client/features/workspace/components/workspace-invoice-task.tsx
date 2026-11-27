@@ -236,7 +236,8 @@ function InvoiceExecutionWorkbench({
     const readOnly =
         item.status !== "OPEN" ||
         !item.allowedActions.includes("PROCESS") ||
-        taskRequest?.status === "completed"
+        taskRequest?.status === "completed" ||
+        taskRequest?.status === "closed"
     const amount = taskRequest
         ? remainingApprovedInvoiceAmount(
               taskRequest.data.amount,
@@ -331,15 +332,22 @@ function InvoiceExecutionWorkbench({
                 title={
                     taskRequest.status === "completed"
                         ? "本次申请已全部开票"
-                        : item.status === "COMPLETED"
-                          ? "该开票任务已完成"
-                          : "当前仅可查看开票资料"
+                        : taskRequest.status === "closed"
+                          ? "本次开票申请已关闭"
+                          : item.status === "COMPLETED"
+                            ? "该开票任务已完成"
+                            : "当前仅可查看开票资料"
                 }
                 variant="info"
             >
-                {item.status === "OPEN"
-                    ? item.actionBlockers[0]?.message
-                    : null}
+                {taskRequest.status === "closed"
+                    ? taskRequest.close_reason?.trim() ||
+                      taskRequest.closeReason?.trim()
+                        ? `关闭原因：${taskRequest.close_reason?.trim() || taskRequest.closeReason?.trim()}`
+                        : "剩余未开票额度已释放。"
+                    : item.status === "OPEN"
+                      ? item.actionBlockers[0]?.message
+                      : null}
             </InvoiceTaskNotice>
         )
     } else if (taskRequest && (!canPostInvoice || !canReadReceivable)) {

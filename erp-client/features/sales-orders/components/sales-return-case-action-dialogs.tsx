@@ -16,6 +16,7 @@ import {
 import { useAppForm } from "@/components/form"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { NativeCheckbox } from "@/components/ui/checkbox"
 import {
     Dialog,
     DialogBody,
@@ -78,6 +79,7 @@ import {
     compareDecimal,
     formatCurrencyFixed,
     parseDecimal,
+    sumFixed,
 } from "@/lib/fixed-decimal"
 import {
     FormalCommandKeyLedger,
@@ -841,6 +843,7 @@ export function SalesReturnWarehouseInspectDialog({
                     ?.warehouseId ?? "",
             drafts,
             note: "",
+            expectMoreParcels: false,
         }
     }, [inspectableLines])
 
@@ -920,6 +923,17 @@ export function SalesReturnWarehouseInspectDialog({
                 })
             }
 
+            const enteredTotal = sumFixed(
+                payloadLines.map((line) => line.receivedQuantity),
+                { maxScale: 6, outputScale: 6 },
+            )
+            const remainingTotal = sumFixed(
+                inspectableLines.map((line) => line.remainingReceiveQuantity),
+                { maxScale: 6, outputScale: 6 },
+            )
+            const shortReceiptOnSubmit =
+                compareDecimal(enteredTotal, remainingTotal, 6) < 0
+
             try {
                 const payloadBase: Omit<
                     WarehouseInspectSalesReturnInput,
@@ -929,6 +943,8 @@ export function SalesReturnWarehouseInspectDialog({
                     expectedVersion: target.version,
                     warehouseId: value.warehouseId,
                     note: value.note || undefined,
+                    expectMoreParcels:
+                        shortReceiptOnSubmit && value.expectMoreParcels,
                     lines: payloadLines,
                 }
                 const identity = ledgerRef.current.acquire(
@@ -997,6 +1013,26 @@ export function SalesReturnWarehouseInspectDialog({
             }
         }
         return map
+    }, [inspectableLines, values.drafts])
+
+    const isShortReceipt = useMemo(() => {
+        if (inspectableLines.length === 0) return false
+        try {
+            const enteredTotal = sumFixed(
+                inspectableLines.map(
+                    (line) =>
+                        values.drafts[line.id]?.receivedQuantity.trim() || "0",
+                ),
+                { maxScale: 6, outputScale: 6 },
+            )
+            const remainingTotal = sumFixed(
+                inspectableLines.map((line) => line.remainingReceiveQuantity),
+                { maxScale: 6, outputScale: 6 },
+            )
+            return compareDecimal(enteredTotal, remainingTotal, 6) < 0
+        } catch {
+            return false
+        }
     }, [inspectableLines, values.drafts])
 
     return (
@@ -1345,6 +1381,34 @@ export function SalesReturnWarehouseInspectDialog({
                                     </Table>
                                 </DetailInlineTable>
                             </div>
+
+                            {isShortReceipt ? (
+                                <label
+                                    htmlFor="sales-return-inspect-expect-more-parcels"
+                                    className="flex cursor-pointer items-start gap-2.5 rounded-md border border-border/70 bg-surface-sunken/60 px-3 py-2.5 text-body-compact"
+                                >
+                                    <NativeCheckbox
+                                        id="sales-return-inspect-expect-more-parcels"
+                                        checked={values.expectMoreParcels}
+                                        disabled={locked}
+                                        onCheckedChange={(checked) =>
+                                            form.setFieldValue(
+                                                "expectMoreParcels",
+                                                checked,
+                                            )
+                                        }
+                                        className="mt-0.5"
+                                    />
+                                    <span className="space-y-0.5">
+                                        <span className="block font-medium text-foreground">
+                                            还有后续包裹，暂不完结入仓验收
+                                        </span>
+                                        <span className="block text-xs text-muted-foreground">
+                                            不勾选时将按本次实收数量完结入仓验收，并进入少收红字确认流程。
+                                        </span>
+                                    </span>
+                                </label>
+                            ) : null}
 
                             <ReasonTextareaField
                                 id="sales-return-inspect-note"

@@ -14,6 +14,8 @@ export const receivableEntryLabel = (entryType: string): string => {
             return "原始应收"
         case "sales_change_delta":
             return "销售变更差额"
+        case "sales_return_reduction":
+            return "销售退货红字冲减"
         case "void_reduction":
             return "作废冲减"
         case "refund":

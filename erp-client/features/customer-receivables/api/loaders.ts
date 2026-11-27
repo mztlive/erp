@@ -115,3 +115,17 @@ export async function loadCustomerRefundsBySalesReturnCase(
         sort_dir: "desc",
     })
 }
+
+export async function loadCustomerRefundsBySalesOrder(
+    salesOrderId: string,
+    page = 1,
+    pageSize = 100,
+): Promise<Page<BackendCustomerRefund>> {
+    return apiGet<Page<BackendCustomerRefund>>("/admin/customer-refunds", {
+        sales_order_id: salesOrderId,
+        page,
+        page_size: pageSize,
+        sort_by: "created_at",
+        sort_dir: "desc",
+    })
+}

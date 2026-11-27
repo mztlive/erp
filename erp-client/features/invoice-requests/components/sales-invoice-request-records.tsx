@@ -41,7 +41,10 @@ export function SalesInvoiceRequestRecords({
         list.isSuccess &&
         list.data.total > 0 &&
         list.data.total === list.data.items.length &&
-        list.data.items.every((request) => request.status === "completed")
+        list.data.items.every(
+            (request) =>
+                request.status === "completed" || request.status === "closed",
+        )
     const isOpen = expanded ?? !allCompleted
     return (
         <DetailWorkspaceSection width="full">
@@ -141,9 +144,17 @@ export function SalesInvoiceRequestRecords({
                                                     "completed"
                                                         ? "success"
                                                         : request.status ===
-                                                            "draft"
+                                                                "draft" ||
+                                                            request.status ===
+                                                                "closed"
                                                           ? "neutral"
-                                                          : "warning"
+                                                          : request.status ===
+                                                              "rejected"
+                                                            ? "destructive"
+                                                            : request.status ===
+                                                                "approved"
+                                                              ? "info"
+                                                              : "warning"
                                                 }
                                             />
                                         </div>
@@ -164,6 +175,15 @@ export function SalesInvoiceRequestRecords({
                                         {multipleParties ? (
                                             <p className="mt-1 text-xs text-muted-foreground wrap-anywhere">
                                                 {request.data.invoice_title}
+                                            </p>
+                                        ) : null}
+                                        {request.status === "closed" &&
+                                        (request.close_reason?.trim() ||
+                                            request.closeReason?.trim()) ? (
+                                            <p className="mt-1 text-xs text-muted-foreground wrap-anywhere">
+                                                关闭原因：
+                                                {request.close_reason?.trim() ||
+                                                    request.closeReason?.trim()}
                                             </p>
                                         ) : null}
                                     </div>
@@ -190,6 +210,22 @@ export function SalesInvoiceRequestRecords({
                                                 />
                                             </dd>
                                         </div>
+                                        {request.status === "closed" ? (
+                                            <div>
+                                                <dt className="text-xs text-muted-foreground">
+                                                    已关闭释放
+                                                </dt>
+                                                <dd className="mt-1">
+                                                    <MoneyValue
+                                                        value={
+                                                            request.closed_amount ??
+                                                            request.closedAmount ??
+                                                            "0.00"
+                                                        }
+                                                    />
+                                                </dd>
+                                            </div>
+                                        ) : null}
                                     </dl>
                                 </li>
                             ))}

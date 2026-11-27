@@ -65,6 +65,7 @@ const requestStatusTones: Record<RequestStatus, StatusTone> = {
     in_approval: "warning",
     approved: "info",
     completed: "success",
+    closed: "neutral",
 }
 
 type ScopedRequestWithOptionalNames = ScopedInvoiceRequestWire & {
@@ -208,7 +209,11 @@ function scopeColumns(
                         context="list"
                         label={requestStatusLabel(status)}
                         tone={status ? requestStatusTones[status] : "neutral"}
-                        appearance={status === "completed" ? "quiet" : "badge"}
+                        appearance={
+                            status === "completed" || status === "closed"
+                                ? "quiet"
+                                : "badge"
+                        }
                     />
                 )
             },
@@ -659,6 +664,23 @@ export function InvoiceRequestScopePage() {
                                 </PreviewFact>
                             </dl>
                         </PreviewSection>
+                        {detailStatus === "closed" ? (
+                            <PreviewSection title="关闭信息">
+                                <dl className="grid gap-x-8 gap-y-3 sm:grid-cols-2">
+                                    {detail.closed_amount ? (
+                                        <PreviewFact label="已关闭金额">
+                                            <MoneyValue
+                                                value={detail.closed_amount}
+                                                display="exact"
+                                            />
+                                        </PreviewFact>
+                                    ) : null}
+                                    <PreviewFact label="关闭原因">
+                                        {detail.close_reason?.trim() || "—"}
+                                    </PreviewFact>
+                                </dl>
+                            </PreviewSection>
+                        ) : null}
                         <PreviewSection title="开票资料与明细">
                             <InvoiceRequestDetails data={detail.data} />
                         </PreviewSection>

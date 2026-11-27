@@ -99,6 +99,10 @@ function readableName(
 export function mapListItem(row: BackendListItem): PurchaseOrderListItem {
     const status = fromBackendStatus(row.status)
     const reviewStatus = fromBackendReviewStatus(row.review_status, status)
+    const overSettled =
+        compareDecimal(row.payable_over_settled_total ?? "0", "0", 2) > 0
+    const overInvoiced =
+        compareDecimal(row.payable_over_invoiced_total ?? "0", "0", 2) > 0
     return {
         purchaseOrderId: row.id,
         purchaseNo: row.purchase_no || undefined,
@@ -138,12 +142,18 @@ export function mapListItem(row: BackendListItem): PurchaseOrderListItem {
         netAmount: row.net_amount ?? "0",
         taxAmount: row.tax_amount ?? "0",
         costMasked: false,
-        paymentProgress: progressDisplay(row.payment_progress, "payment"),
-        invoiceProgress: progressDisplay(row.invoice_progress, "invoice"),
+        paymentProgress: overSettled
+            ? "超付待退"
+            : progressDisplay(row.payment_progress, "payment"),
+        invoiceProgress: overInvoiced
+            ? "超收待进项红票"
+            : progressDisplay(row.invoice_progress, "invoice"),
         fulfillmentProgress: progressDisplay(
             row.fulfillment_progress,
             "fulfillment",
         ),
+        payableOverSettledTotal: row.payable_over_settled_total,
+        payableOverInvoicedTotal: row.payable_over_invoiced_total,
         // 缺口：后端列表无先款门禁
         paymentGate: "NOT_APPLICABLE" as const,
         expectedDate: undefined,
@@ -486,6 +496,20 @@ export function mapCenter(center: BackendCenter): PurchaseOrderCenterView {
               }
             : undefined,
         payableSummary,
+        returnRefundRecords: (center.return_refund_records ?? []).map(
+            (record) => ({
+                id: record.id,
+                refundNo: record.refund_no,
+                supplierPaymentId: record.supplier_payment_id,
+                amount: record.amount,
+                settlementMode: record.settlement_mode,
+                status: record.status,
+                createdAt:
+                    typeof record.created_at === "number"
+                        ? secsToIso(record.created_at)
+                        : record.created_at,
+            }),
+        ),
         fulfillmentSummary: {
             progressLabel: fulfillmentOverview.progressLabel,
             progressTone: fulfillmentOverview.progressTone,

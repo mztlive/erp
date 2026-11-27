@@ -73,6 +73,10 @@ import {
     SalesReturnWarehouseInspectDialog,
 } from "@/features/sales-orders/components/sales-return-case-action-dialogs"
 import { SalesReturnCaseCreateDialog } from "@/features/sales-orders/components/sales-return-case-create-dialog"
+import {
+    SalesReturnConfirmCreditDialog,
+    SalesReturnKeepInWarehouseDialog,
+} from "@/features/sales-orders/components/sales-return-case-disposition-dialogs"
 import { useSalesReturnCasesQuery } from "@/features/sales-orders/hooks/use-sales-return-cases"
 import { isPositiveQty } from "@/features/sales-orders/lib/acceptance-model"
 import { getErrorMessage } from "@/lib/api/errors"
@@ -80,6 +84,7 @@ import { toAutomationIdSegment } from "@/lib/automation-id"
 import { formatDateTime, unixSecondsToIsoOrEmpty } from "@/lib/datetime"
 import { formatCurrencyFixed } from "@/lib/fixed-decimal"
 import { hasPermission } from "@/lib/permissions"
+import { salesReturnActionText } from "@/lib/ui-text"
 import { cn } from "@/lib/utils"
 
 type SalesOrderLineMeta = {
@@ -349,6 +354,8 @@ function SalesReturnCaseItem({
     onCancelApproval,
     onInspect,
     onReship,
+    onConfirmCredit,
+    onKeepInWarehouse,
     onComplete,
     onVoid,
     onOpenEvidenceViewer,
@@ -371,6 +378,8 @@ function SalesReturnCaseItem({
     onCancelApproval: (row: SalesReturnCaseRow) => void
     onInspect: (row: SalesReturnCaseRow) => void
     onReship: (row: SalesReturnCaseRow) => void
+    onConfirmCredit: (row: SalesReturnCaseRow) => void
+    onKeepInWarehouse: (row: SalesReturnCaseRow) => void
     onComplete: (row: SalesReturnCaseRow) => void
     onVoid: (row: SalesReturnCaseRow) => void
     onOpenEvidenceViewer: (
@@ -443,13 +452,22 @@ function SalesReturnCaseItem({
         row.creditPostedAt == null &&
         row.keepInWarehouseConfirmedAt == null &&
         row.status !== "pending_finance"
-    const hasPrimaryOperation = showInspect || showReship || showSubmit
+    const showConfirmCredit = Boolean(row.canConfirmCredit)
+    const showKeepInWarehouse = Boolean(row.canKeepInWarehouse)
+    const hasPrimaryOperation =
+        showInspect ||
+        showReship ||
+        showSubmit ||
+        showConfirmCredit ||
+        showKeepInWarehouse
     const hasActions =
         showEditDraft ||
         showSubmit ||
         showCancelApproval ||
         showInspect ||
         showReship ||
+        showConfirmCredit ||
+        showKeepInWarehouse ||
         showComplete ||
         showVoid
     const showWarehouseColumns =
@@ -675,6 +693,28 @@ function SalesReturnCaseItem({
                                 onClick={() => onReship(row)}
                             >
                                 执行补发 / 重做
+                            </Button>
+                        ) : null}
+                        {showConfirmCredit ? (
+                            <Button
+                                id={`sales-return-case-${seg}-confirm-credit`}
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => onConfirmCredit(row)}
+                            >
+                                {salesReturnActionText.confirmCredit}
+                            </Button>
+                        ) : null}
+                        {showKeepInWarehouse ? (
+                            <Button
+                                id={`sales-return-case-${seg}-keep-in-warehouse`}
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => onKeepInWarehouse(row)}
+                            >
+                                {salesReturnActionText.keepInWarehouse}
                             </Button>
                         ) : null}
                         {showComplete ? (
@@ -912,7 +952,25 @@ function SalesReturnCaseItem({
                     <InfoIcon aria-hidden="true" />
                     <AlertTitle>待确认少收红字</AlertTitle>
                     <AlertDescription>
-                        仓储实收少于申请量，待核对实收数量和本次红字冲减金额。
+                        <p>
+                            仓储实收少于申请量，待核对实收数量和本次红字冲减金额。
+                        </p>
+                        {showConfirmCredit ? (
+                            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                                <Button
+                                    id={`sales-return-case-${seg}-alert-confirm-credit`}
+                                    type="button"
+                                    size="xs"
+                                    variant="ghost"
+                                    className={
+                                        detailWorkspaceStyles.inlineLinkButton
+                                    }
+                                    onClick={() => onConfirmCredit(row)}
+                                >
+                                    {salesReturnActionText.confirmCredit}
+                                </Button>
+                            </div>
+                        ) : null}
                     </AlertDescription>
                 </Alert>
             ) : null}
@@ -922,7 +980,23 @@ function SalesReturnCaseItem({
                     <InfoIcon aria-hidden="true" />
                     <AlertTitle>待采购确认退货处置</AlertTitle>
                     <AlertDescription>
-                        采购根据实收结果确认留仓自售，或办理退回供应商。
+                        <p>采购根据实收结果确认留仓自售，或办理退回供应商。</p>
+                        {showKeepInWarehouse ? (
+                            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                                <Button
+                                    id={`sales-return-case-${seg}-alert-keep-in-warehouse`}
+                                    type="button"
+                                    size="xs"
+                                    variant="ghost"
+                                    className={
+                                        detailWorkspaceStyles.inlineLinkButton
+                                    }
+                                    onClick={() => onKeepInWarehouse(row)}
+                                >
+                                    {salesReturnActionText.keepInWarehouse}
+                                </Button>
+                            </div>
+                        ) : null}
                     </AlertDescription>
                 </Alert>
             ) : null}
@@ -1194,6 +1268,10 @@ export function SalesReturnCasesSection({
     )
     const [inspectTarget, setInspectTarget] =
         useState<SalesReturnCaseRow | null>(null)
+    const [confirmCreditTarget, setConfirmCreditTarget] =
+        useState<SalesReturnCaseRow | null>(null)
+    const [keepInWarehouseTarget, setKeepInWarehouseTarget] =
+        useState<SalesReturnCaseRow | null>(null)
     const [completeTarget, setCompleteTarget] =
         useState<SalesReturnCaseRow | null>(null)
     const [voidTarget, setVoidTarget] = useState<SalesReturnCaseRow | null>(
@@ -1353,6 +1431,8 @@ export function SalesReturnCasesSection({
                                 onCancelApproval={setCancelApprovalTarget}
                                 onInspect={setInspectTarget}
                                 onReship={setReshipTarget}
+                                onConfirmCredit={setConfirmCreditTarget}
+                                onKeepInWarehouse={setKeepInWarehouseTarget}
                                 onComplete={setCompleteTarget}
                                 onVoid={setVoidTarget}
                                 onOpenEvidenceViewer={handleOpenEvidenceViewer}
@@ -1411,6 +1491,16 @@ export function SalesReturnCasesSection({
                         description: `${updated.returnNo} 合格退货数量已计入仓库可用库存。`,
                     })
                 }
+            />
+
+            <SalesReturnConfirmCreditDialog
+                target={confirmCreditTarget}
+                onClose={() => setConfirmCreditTarget(null)}
+            />
+
+            <SalesReturnKeepInWarehouseDialog
+                target={keepInWarehouseTarget}
+                onClose={() => setKeepInWarehouseTarget(null)}
             />
 
             <SalesReturnCompleteDialog

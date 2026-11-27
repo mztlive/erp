@@ -261,6 +261,16 @@ type PayableSummaryView = Readonly<{
     overInvoicedTotal: string
 }>
 
+export type PurchaseReturnRefundRecord = Readonly<{
+    id: string
+    refundNo: string
+    supplierPaymentId: string
+    amount: string
+    settlementMode: string
+    status: string
+    createdAt: string
+}>
+
 type FulfillmentSummaryView = Readonly<{
     progressLabel: string
     progressTone: StatusTone
@@ -385,6 +395,8 @@ export type PurchaseOrderListItem = Readonly<{
     paymentProgress: string
     invoiceProgress: string
     fulfillmentProgress: string
+    payableOverSettledTotal?: string
+    payableOverInvoicedTotal?: string
     paymentGate: PaymentGateState
     expectedDate?: string
     updatedAt: string
@@ -453,6 +465,7 @@ export type PurchaseOrderCenterView = Readonly<{
     /** 选源时冻结的价格依据与配送判定；费用采购单缺省。 */
     delivery?: PurchaseDeliverySummary
     payableSummary?: PayableSummaryView
+    returnRefundRecords: readonly PurchaseReturnRefundRecord[]
     fulfillmentSummary: FulfillmentSummaryView
     apiExecutions?: readonly Readonly<{
         orderId: string

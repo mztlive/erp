@@ -125,10 +125,17 @@ export function InvoiceRequestDetailSidebar({
     const isInApproval = request.status === "in_approval"
     const isApproved = request.status === "approved"
     const isCompleted = request.status === "completed"
+    const isClosed = request.status === "closed"
+    const closedAmount = request.closed_amount ?? request.closedAmount ?? "0.00"
+    const closeReason = (
+        request.close_reason ??
+        request.closeReason ??
+        ""
+    ).trim()
 
     const step1State: StepState = isDraft ? "active" : "done"
     const step2State: StepState =
-        isApproved || isCompleted
+        isApproved || isCompleted || isClosed
             ? "done"
             : isInApproval
               ? "active"
@@ -145,7 +152,7 @@ export function InvoiceRequestDetailSidebar({
         .filter(Boolean)
         .join(" · ")
     const step2Summary =
-        isApproved || isCompleted
+        isApproved || isCompleted || isClosed
             ? "审批已通过"
             : isInApproval
               ? approval?.instance?.currentAssigneeName
@@ -156,11 +163,13 @@ export function InvoiceRequestDetailSidebar({
                 : "提交后进入审批流程"
     const step3Summary = isCompleted
         ? "开票额度已核销完成"
-        : isApproved
-          ? handlerName
-              ? `当前处理人：${handlerName}`
-              : "等待财务登记开票"
-          : "审批通过后转由财务开票"
+        : isClosed
+          ? "申请已关闭，剩余未开票额度已释放"
+          : isApproved
+            ? handlerName
+                ? `当前处理人：${handlerName}`
+                : "等待财务登记开票"
+            : "审批通过后转由财务开票"
 
     const steps: Array<{
         key: string
@@ -196,6 +205,22 @@ export function InvoiceRequestDetailSidebar({
                                 display="exact"
                             />
                         </p>
+                    ) : null}
+                    {isClosed ? (
+                        <div className="space-y-0.5 text-xs text-foreground">
+                            <p className="num">
+                                已关闭释放{" "}
+                                <MoneyValue
+                                    value={closedAmount}
+                                    display="exact"
+                                />
+                            </p>
+                            {closeReason ? (
+                                <p className="wrap-anywhere text-muted-foreground">
+                                    关闭原因：{closeReason}
+                                </p>
+                            ) : null}
+                        </div>
                     ) : null}
                     {taskHref ? (
                         <Link

@@ -18,6 +18,7 @@ import {
     submitRequest,
     updateRequest,
     cancelRequest,
+    closeRequest,
     normalizeInvoiceRequest,
     type RequestQuery,
 } from "../api"
@@ -139,6 +140,14 @@ export function useInvoiceRequestCommands() {
         mutationFn: cancelRequest,
         onSuccess: refresh,
     })
+    const close = useMutation({
+        mutationFn: closeRequest,
+        onSuccess: async (payload) => {
+            const request = normalizeInvoiceRequest(payload)
+            if (request.id) rememberSubmittedInvoiceRequest(request)
+            await refresh()
+        },
+    })
     const update = useMutation({
         mutationFn: updateRequest,
         onSuccess: async (payload) => {
@@ -147,5 +156,5 @@ export function useInvoiceRequestCommands() {
             await refresh()
         },
     })
-    return { submit, update, cancel, refresh }
+    return { submit, update, cancel, close, refresh }
 }

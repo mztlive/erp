@@ -28,12 +28,14 @@ export type RequestStatus =
     | "in_approval"
     | "approved"
     | "completed"
+    | "closed"
 export const requestStatusLabels: Record<RequestStatus, string> = {
     draft: "草稿",
     rejected: "已驳回",
     in_approval: "审批中",
     approved: "待开票",
     completed: "已开票",
+    closed: "已关闭",
 }
 export type InvoiceRequest = {
     id: string
@@ -54,6 +56,12 @@ export type InvoiceRequest = {
     status: RequestStatus
     data: InvoiceRequestData
     invoiced_amount: string
+    closed_amount?: string
+    close_reason?: string | null
+    can_close?: boolean
+    closedAmount?: string
+    closeReason?: string | null
+    canClose?: boolean
     work_item_id?: string | null
     approval?: DocumentApprovalViewDto | null
 }
@@ -170,6 +178,19 @@ export function normalizeInvoiceRequest(row: unknown): InvoiceRequest {
     const wire = asRecord(row)
     const nested = asRecord(wire.data)
     const knownStatus = knownRequestStatus(wire.status)
+    const closedAmount = decimalText(
+        wire.closed_amount ?? wire.closedAmount,
+        "0.00",
+    )
+    const closeReason = optionalText(
+        wire.close_reason !== undefined ? wire.close_reason : wire.closeReason,
+    )
+    const canClose =
+        typeof wire.can_close === "boolean"
+            ? wire.can_close
+            : typeof wire.canClose === "boolean"
+              ? wire.canClose
+              : undefined
     const normalized: InvoiceRequest = {
         id: textOf(wire.id),
         version: versionOf(wire.version),
@@ -218,6 +239,12 @@ export function normalizeInvoiceRequest(row: unknown): InvoiceRequest {
             lines: requestLines(nested.lines) ?? requestLines(wire.lines),
         },
         invoiced_amount: decimalText(wire.invoiced_amount, "0.00"),
+        closed_amount: closedAmount,
+        close_reason: closeReason,
+        can_close: canClose,
+        closedAmount,
+        closeReason,
+        canClose,
         work_item_id: textOf(wire.work_item_id) || null,
         approval: readableApproval(wire.approval),
     }
@@ -265,6 +292,20 @@ export const cancelRequest = (input: {
     const { id, ...body } = input
     return apiPost<InvoiceRequest>(
         `/admin/sales-invoice-requests/${encodeURIComponent(id)}/cancel`,
+        body,
+    )
+}
+
+/** 关闭已批准的开票申请，释放剩余未开票额度。 */
+export const closeRequest = (input: {
+    id: string
+    expected_version: number
+    reason: string
+    idempotency_key: string
+}) => {
+    const { id, ...body } = input
+    return apiPost<InvoiceRequest>(
+        `/admin/sales-invoice-requests/${encodeURIComponent(id)}/close`,
         body,
     )
 }

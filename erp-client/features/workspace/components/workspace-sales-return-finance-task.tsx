@@ -49,7 +49,7 @@ import {
 } from "@/components/ui/table"
 import { useAccountProfileQuery } from "@/features/auth/queries"
 import {
-    loadCustomerRefundsBySalesReturnCase,
+    loadCustomerRefundsBySalesOrder,
     loadReceipts,
     loadReceivables,
     loadSalesInvoices,
@@ -490,11 +490,19 @@ export function WorkspaceSalesReturnFinanceTask({
         queryKey: [
             ...customerReceivableKeys.all,
             "sales-return-task",
-            caseId,
+            item.businessObjectId,
             "refunds",
         ],
-        queryFn: () => loadCustomerRefundsBySalesReturnCase(caseId),
-        enabled: !isRedInvoice && canListRefunds && Boolean(caseId),
+        queryFn: () =>
+            collectOrderPages((page) =>
+                loadCustomerRefundsBySalesOrder(
+                    item.businessObjectId,
+                    page,
+                    100,
+                ),
+            ),
+        enabled:
+            !isRedInvoice && canListRefunds && Boolean(item.businessObjectId),
     })
 
     const canvasRef = useRef<HTMLDivElement>(null)
@@ -584,7 +592,7 @@ export function WorkspaceSalesReturnFinanceTask({
             !isRedInvoice && canListReceipts
                 ? receiptsQuery.refetch()
                 : undefined,
-            !isRedInvoice && canListRefunds && caseId
+            !isRedInvoice && canListRefunds && Boolean(item.businessObjectId)
                 ? refundsQuery.refetch()
                 : undefined,
         ])
@@ -603,7 +611,7 @@ export function WorkspaceSalesReturnFinanceTask({
             !isRedInvoice && canListReceipts
                 ? receiptsQuery.refetch()
                 : undefined,
-            !isRedInvoice && canListRefunds && caseId
+            !isRedInvoice && canListRefunds && Boolean(item.businessObjectId)
                 ? refundsQuery.refetch()
                 : undefined,
             queryClient.invalidateQueries({
@@ -697,34 +705,58 @@ export function WorkspaceSalesReturnFinanceTask({
             customerName,
         }),
     )
-    const projectedRefunds = (refundsQuery.data?.items ?? []).map(
+    const projectedRefunds = (refundsQuery.data ?? []).map(
         projectCustomerRefund,
     )
+    const caseRefunds = caseId
+        ? projectedRefunds.filter(
+              (refund) => refund.salesReturnCaseId === caseId,
+          )
+        : projectedRefunds
+    const hasReceiptCustomer = (receipt: ReceiptRow) =>
+        Boolean(receipt.customerId?.trim())
     const receiptSources = computeReceiptSources(
         isPostedCredit
             ? projectedReceipts.filter(
                   (receipt) =>
+                      hasReceiptCustomer(receipt) &&
                       receipt.customerId === primaryAccount?.customer_id,
               )
             : projectedReceipts,
         orderEntryIds,
         projectedRefunds,
     )
-    const receiptAvailable = receiptSources.filter(({ refundable }) =>
-        positive(refundable),
+    const receiptAvailable = receiptSources.filter(
+        ({ row: receipt, refundable }) =>
+            hasReceiptCustomer(receipt) && positive(refundable),
     )
-    const postedRefundTotal = sumFixed(
-        projectedRefunds
-            .filter((refund) => refund.status === "posted")
-            .map((refund) => refund.amount),
-        moneyScale,
-    )
-    const inApprovalRefundTotal = sumFixed(
+    const hasMissingCustomerReceiptOnly =
+        !isRedInvoice &&
+        receiptAvailable.length === 0 &&
+        receiptSources.some(
+            ({ row: receipt, refundable }) =>
+                !hasReceiptCustomer(receipt) && positive(refundable),
+        )
+    const orderInApprovalRefundTotal = sumFixed(
         projectedRefunds
             .filter((refund) => refund.status === "in_approval")
             .map((refund) => refund.amount),
         moneyScale,
     )
+    const postedRefundTotal = sumFixed(
+        (isPostedCredit ? projectedRefunds : caseRefunds)
+            .filter((refund) => refund.status === "posted")
+            .map((refund) => refund.amount),
+        moneyScale,
+    )
+    const inApprovalRefundTotal = isPostedCredit
+        ? orderInApprovalRefundTotal
+        : sumFixed(
+              caseRefunds
+                  .filter((refund) => refund.status === "in_approval")
+                  .map((refund) => refund.amount),
+              moneyScale,
+          )
     const refundAvailableTotal = sumFixed(
         receiptAvailable.map(({ refundable }) => refundable),
         moneyScale,
@@ -795,7 +827,9 @@ export function WorkspaceSalesReturnFinanceTask({
         (isRedInvoice && canListInvoices && invoicesQuery.isPending) ||
         (!isRedInvoice &&
             ((canListReceipts && receiptsQuery.isPending) ||
-                (canListRefunds && Boolean(caseId) && refundsQuery.isPending)))
+                (canListRefunds &&
+                    Boolean(item.businessObjectId) &&
+                    refundsQuery.isPending)))
     const sourceError =
         (canReadReceivables && receivablesQuery.isError
             ? receivablesQuery.error
@@ -843,6 +877,12 @@ export function WorkspaceSalesReturnFinanceTask({
         (isRedInvoice
             ? invoiceAvailable.length > 0
             : receiptAvailable.length > 0)
+    const showSourceTableActions =
+        eligible &&
+        !inSheet &&
+        (isRedInvoice
+            ? invoiceAvailable.length > 0
+            : receiptSources.some(({ refundable }) => positive(refundable)))
 
     const returnToTask = buildWorkspaceDetailHref("tasks", item.workItemId)
     const financeParams = new URLSearchParams({
@@ -1017,14 +1057,18 @@ export function WorkspaceSalesReturnFinanceTask({
             <SalesReturnFinanceNotice
                 tone="warning"
                 title={
-                    hasInApproval
-                        ? "退款已提交审批"
-                        : "未找到本销售单可用的已过账回款余额"
+                    hasMissingCustomerReceiptOnly
+                        ? "原回款未关联经营客户，不能退款"
+                        : hasInApproval
+                          ? "退款已提交审批"
+                          : "未找到本销售单可用的已过账回款余额"
                 }
                 detail={
-                    hasInApproval
-                        ? "现有在途退款审批通过并过账后，系统将自动更新本待办状态。"
-                        : "请核对原销售单回款核销与已发起退款记录后刷新。"
+                    hasMissingCustomerReceiptOnly
+                        ? "请核对原回款关联的经营客户，或在客户往来中使用已关联经营客户的回款办理退款。"
+                        : hasInApproval
+                          ? "现有在途退款审批通过并过账后，系统将自动更新本待办状态。"
+                          : "请核对原销售单回款核销与已发起退款记录后刷新。"
                 }
                 action={
                     hasInApproval ? (
@@ -1149,55 +1193,85 @@ export function WorkspaceSalesReturnFinanceTask({
     )
 
     const receiptTableRows: ReturnFinanceTableRow[] = receiptSources.map(
-        ({ row: receipt, allocatedOnOrder, refundable }) => ({
-            key: receipt.receiptId,
-            documentNo: receipt.receiptNo,
-            detail: receipt.receivedAt
+        ({ row: receipt, allocatedOnOrder, refundable }) => {
+            const missingCustomer = !hasReceiptCustomer(receipt)
+            const datePart = receipt.receivedAt
                 ? receipt.receivedAt.slice(0, 10)
-                : undefined,
-            status: { label: receipt.statusLabel, tone: receipt.statusTone },
-            amount: allocatedOnOrder,
-            balance: refundable,
-            action:
-                showSourceActions && positive(refundable) ? (
-                    <Button
-                        id={`${idPrefix}-refund-${toAutomationIdSegment(receipt.receiptId)}`}
-                        className="h-auto min-h-control-xs whitespace-normal"
-                        type="button"
-                        size="xs"
-                        variant="outline"
-                        disabled={!canStart}
-                        onClick={() => {
-                            setSubmitResult(null)
-                            setActiveRefundReceipt({
-                                row: receipt,
-                                maxAmount: refundable,
-                            })
-                        }}
-                    >
-                        发起退款
-                    </Button>
-                ) : null,
-        }),
+                : undefined
+            const detail = [
+                datePart,
+                missingCustomer ? "原回款未关联经营客户，不能退款" : undefined,
+            ]
+                .filter(Boolean)
+                .join(" · ")
+            return {
+                key: receipt.receiptId,
+                documentNo: receipt.receiptNo,
+                detail: detail || undefined,
+                status: {
+                    label: receipt.statusLabel,
+                    tone: receipt.statusTone,
+                },
+                amount: allocatedOnOrder,
+                balance: refundable,
+                action:
+                    showSourceTableActions && positive(refundable) ? (
+                        <Button
+                            id={`${idPrefix}-refund-${toAutomationIdSegment(receipt.receiptId)}`}
+                            className="h-auto min-h-control-xs whitespace-normal"
+                            type="button"
+                            size="xs"
+                            variant="outline"
+                            disabled={!canStart || missingCustomer}
+                            title={
+                                missingCustomer
+                                    ? "原回款未关联经营客户，不能退款"
+                                    : undefined
+                            }
+                            onClick={() => {
+                                if (missingCustomer) return
+                                setSubmitResult(null)
+                                setActiveRefundReceipt({
+                                    row: receipt,
+                                    maxAmount: refundable,
+                                })
+                            }}
+                        >
+                            发起退款
+                        </Button>
+                    ) : null,
+            }
+        },
     )
 
     const refundRecordTableRows: ReturnFinanceTableRow[] = projectedRefunds.map(
-        (refund) => ({
-            key: refund.refundId,
-            documentNo: refund.refundNo,
-            documentLink: (
-                <Link
-                    id={`${idPrefix}-refund-record-${toAutomationIdSegment(refund.refundId)}`}
-                    href={`/finance/customer-accounts?view=receipt&previewKind=refund&detailId=${encodeURIComponent(refund.refundId)}`}
-                    className="num text-primary underline underline-offset-2"
-                >
-                    {refund.refundNo}
-                </Link>
-            ),
-            detail: refund.reasonText,
-            status: { label: refund.statusLabel, tone: refund.statusTone },
-            amount: refund.amount,
-        }),
+        (refund) => {
+            const scopeTag = !refund.salesReturnCaseId
+                ? "独立退款"
+                : caseId && refund.salesReturnCaseId === caseId
+                  ? "本售后单"
+                  : refund.salesReturnNo
+                    ? `关联售后 ${refund.salesReturnNo}`
+                    : "同销售单其他售后"
+            return {
+                key: refund.refundId,
+                documentNo: refund.refundNo,
+                documentLink: (
+                    <Link
+                        id={`${idPrefix}-refund-record-${toAutomationIdSegment(refund.refundId)}`}
+                        href={`/finance/customer-accounts?view=receipt&previewKind=refund&detailId=${encodeURIComponent(refund.refundId)}`}
+                        className="num text-primary underline underline-offset-2"
+                    >
+                        {refund.refundNo}
+                    </Link>
+                ),
+                detail: [scopeTag, refund.reasonText]
+                    .filter(Boolean)
+                    .join(" · "),
+                status: { label: refund.statusLabel, tone: refund.statusTone },
+                amount: refund.amount,
+            }
+        },
     )
 
     const [singleBlue] = invoiceAvailable.length === 1 ? invoiceAvailable : []
@@ -1848,7 +1922,7 @@ export function WorkspaceSalesReturnFinanceTask({
                                                 ? "本单可冲减"
                                                 : "本单可退余额"
                                         }
-                                        showActions={showSourceActions}
+                                        showActions={showSourceTableActions}
                                         emptyText={
                                             isRedInvoice
                                                 ? "暂无关联的已登记销项蓝票。"
@@ -1869,7 +1943,7 @@ export function WorkspaceSalesReturnFinanceTask({
                                             title={
                                                 isRedInvoice
                                                     ? "已登记红票记录"
-                                                    : "本售后单退款记录"
+                                                    : "本销售单退款记录"
                                             }
                                             amountLabel={
                                                 isRedInvoice

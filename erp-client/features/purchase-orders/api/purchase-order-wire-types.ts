@@ -39,6 +39,8 @@ export type BackendListItem = {
     payment_progress: string
     invoice_progress: string
     fulfillment_progress: string
+    payable_over_settled_total?: string
+    payable_over_invoiced_total?: string
     current_submission_id?: string | null
     current_revision_id?: string | null
     version: number
@@ -188,6 +190,15 @@ export type BackendCenter = {
         purchase_invoice_allocated_amount: string
         over_invoiced_total?: string
     } | null
+    return_refund_records?: Array<{
+        id: string
+        refund_no: string
+        supplier_payment_id: string
+        amount: string
+        settlement_mode: string
+        status: string
+        created_at: number | string
+    }>
     approval?: DocumentApprovalViewDto | null
     created_at: number
 }

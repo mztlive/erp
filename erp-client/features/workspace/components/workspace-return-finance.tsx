@@ -23,6 +23,7 @@ import {
 import { WorkspaceTaskFooter } from "@/components/business/workspace-task-pane"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
+import type { StatusTone } from "@/components/ui/status-badge"
 import { useAccountProfileQuery } from "@/features/auth/queries"
 import { PurchaseOrderPaperDocument } from "@/features/purchase-orders/components/purchase-order-paper-document"
 import { usePurchaseOrderCenterQuery } from "@/features/purchase-orders/hooks/queries"
@@ -186,10 +187,12 @@ export function WorkspaceReturnFinance({
         (useLegacyDecision ? plan?.payable_account_id : undefined)
     const physicalPending =
         useLegacyDecision && progress?.physicalPending === true
-    const settlements = useLegacyDecision ? (plan?.settlements ?? []) : []
-    const currentSettlements = settlements.filter(
+    const legacySettlements = useLegacyDecision ? (plan?.settlements ?? []) : []
+    const currentSettlements = legacySettlements.filter(
         (row) => row.decision_key === decision?.idempotency_key,
     )
+    const returnRefundRecords = order.data?.returnRefundRecords ?? []
+    const inApprovalByPayment = buildInApprovalByPayment(returnRefundRecords)
     const availableRefund = payable?.returnRefundAvailableTotal ?? overpaid
     const refund = useLegacyDecision
         ? outstanding(
@@ -212,18 +215,25 @@ export function WorkspaceReturnFinance({
         ? invoiceBalances(sources.data?.invoices ?? [], accountId)
         : []
     const paymentSources = accountId
-        ? paymentBalances(sources.data?.payments ?? [], accountId)
+        ? paymentBalances(
+              sources.data?.payments ?? [],
+              accountId,
+              inApprovalByPayment,
+          )
         : []
     const invoiceAvailable = invoiceSources.filter(
         ({ row, remaining }) =>
             row.status !== "REVERSED" && positive(remaining),
+    )
+    const paymentAvailable = paymentSources.filter(({ refundable }) =>
+        positive(refundable),
     )
     const blueBalance = sumFixed(
         invoiceAvailable.map(({ remaining }) => remaining),
         decimal,
     )
     const paymentBalance = sumFixed(
-        paymentSources.map(({ allocated }) => allocated),
+        paymentAvailable.map(({ refundable }) => refundable),
         decimal,
     )
     const available = canReadSources
@@ -270,7 +280,7 @@ export function WorkspaceReturnFinance({
         eligible &&
         (invoiceTask
             ? invoiceAvailable.length > 0
-            : paymentSources.length > 0 && (fileRefund || fileCredit))
+            : paymentAvailable.length > 0 && (fileRefund || fileCredit))
     const showSourceActions = hasSourceActions && !inSheet
     const balances = invoiceTask
         ? [{ label: "蓝票可冲", value: blueBalance }]
@@ -322,10 +332,10 @@ export function WorkspaceReturnFinance({
 
     function beginRefund(
         row: PaymentRow,
-        allocated: string,
+        refundable: string,
         method: "CASH_REFUND" | "SUPPLIER_CREDIT",
     ) {
-        if (!canStart) return
+        if (!canStart || !positive(refundable)) return
         setResult(null)
         flow.setRefundRequest({
             supplierId: row.supplierId,
@@ -339,7 +349,7 @@ export function WorkspaceReturnFinance({
             settlementMethod: method,
             amount: minFixed(
                 method === "CASH_REFUND" ? refund : credit,
-                allocated,
+                refundable,
                 decimal,
             ),
         })
@@ -412,6 +422,63 @@ export function WorkspaceReturnFinance({
             {label}
         </Link>
     )
+
+    const paymentNoById = new Map(
+        (sources.data?.payments ?? []).map((payment) => [
+            payment.paymentId,
+            payment.paymentNo,
+        ]),
+    )
+    const settlementRows: ReturnFinanceTableRow[] = useLegacyDecision
+        ? legacySettlements.map((row) => ({
+              key: row.id,
+              documentNo: row.number,
+              documentLink: (
+                  <Link
+                      id={`${id}-settlement-${toAutomationIdSegment(row.id)}`}
+                      href={`/finance/supplier-accounts?view=payment&previewKind=refund&detailId=${encodeURIComponent(row.id)}`}
+                      className="num text-primary underline underline-offset-2"
+                  >
+                      {row.number}
+                  </Link>
+              ),
+              detail: row.method === "CASH_REFUND" ? "现金退款" : "转留抵",
+              status:
+                  row.status === "posted"
+                      ? { label: "已入账", tone: "success" }
+                      : { label: "审批中", tone: "warning" },
+              amount: row.amount,
+          }))
+        : !invoiceTask
+          ? returnRefundRecords.map((record) => {
+                const modeLabel = supplierRefundModeLabel(record.settlementMode)
+                const sourcePaymentNo = paymentNoById.get(
+                    record.supplierPaymentId,
+                )
+                const detail = [
+                    modeLabel,
+                    sourcePaymentNo ? `原付款 ${sourcePaymentNo}` : null,
+                ]
+                    .filter(Boolean)
+                    .join(" · ")
+                return {
+                    key: record.id,
+                    documentNo: record.refundNo,
+                    documentLink: (
+                        <Link
+                            id={`${id}-settlement-${toAutomationIdSegment(record.id)}`}
+                            href={`/finance/supplier-accounts?view=payment&previewKind=refund&detailId=${encodeURIComponent(record.id)}`}
+                            className="num text-primary underline underline-offset-2"
+                        >
+                            {record.refundNo}
+                        </Link>
+                    ),
+                    detail,
+                    status: supplierRefundStatusBadge(record.status),
+                    amount: record.amount,
+                }
+            })
+          : []
 
     let blocker
     if (readError) {
@@ -499,12 +566,13 @@ export function WorkspaceReturnFinance({
         !loading &&
         !invoiceTask &&
         positive(pending) &&
-        !fileRefund &&
-        !fileCredit
+        (paymentAvailable.length === 0 || (!fileRefund && !fileCredit))
     ) {
-        const inApproval =
-            !useLegacyDecision ||
-            currentSettlements.some((row) => row.status === "in_approval")
+        const inApproval = useLegacyDecision
+            ? currentSettlements.some((row) => row.status === "in_approval")
+            : returnRefundRecords.some(
+                  (row) => row.status.toLowerCase() === "in_approval",
+              ) || positive(awaitingApproval ?? "0")
         blocker = (
             <ReturnFinanceNotice
                 tone="warning"
@@ -515,7 +583,7 @@ export function WorkspaceReturnFinance({
                         : "请联系采购负责人核对剩余差额。"
                 }
                 action={
-                    inApproval && useLegacyDecision ? (
+                    inApproval && settlementRows.length > 0 ? (
                         <Button
                             id={`${id}-view-settlements`}
                             type="button"
@@ -560,70 +628,59 @@ export function WorkspaceReturnFinance({
         }),
     )
     const paymentRows: ReturnFinanceTableRow[] = paymentSources.map(
-        ({ row, allocated }) => ({
+        ({ row, allocated, inApproval, refundable }) => ({
             key: row.paymentId,
             documentNo: row.paymentNo,
+            detail: positive(inApproval) ? "含审批中退款占用" : undefined,
             amount: allocated,
+            balance: refundable,
             status: { label: row.statusLabel, tone: row.statusTone },
-            action: showSourceActions ? (
-                <div className="flex flex-wrap justify-end gap-1">
-                    {fileRefund && (
-                        <Button
-                            id={`${id}-refund-${toAutomationIdSegment(row.paymentId)}`}
-                            className="h-auto min-h-control-xs whitespace-normal"
-                            type="button"
-                            size="xs"
-                            variant="outline"
-                            disabled={!canStart}
-                            onClick={() =>
-                                beginRefund(row, allocated, "CASH_REFUND")
-                            }
-                        >
-                            登记退款
-                        </Button>
-                    )}
-                    {fileCredit && (
-                        <Button
-                            id={`${id}-credit-${toAutomationIdSegment(row.paymentId)}`}
-                            className="h-auto min-h-control-xs whitespace-normal"
-                            type="button"
-                            size="xs"
-                            variant="outline"
-                            disabled={!canStart}
-                            onClick={() =>
-                                beginRefund(row, allocated, "SUPPLIER_CREDIT")
-                            }
-                        >
-                            转留抵
-                        </Button>
-                    )}
-                </div>
-            ) : null,
+            action:
+                showSourceActions && positive(refundable) ? (
+                    <div className="flex flex-wrap justify-end gap-1">
+                        {fileRefund && (
+                            <Button
+                                id={`${id}-refund-${toAutomationIdSegment(row.paymentId)}`}
+                                className="h-auto min-h-control-xs whitespace-normal"
+                                type="button"
+                                size="xs"
+                                variant="outline"
+                                disabled={!canStart}
+                                onClick={() =>
+                                    beginRefund(row, refundable, "CASH_REFUND")
+                                }
+                            >
+                                登记退款
+                            </Button>
+                        )}
+                        {fileCredit && (
+                            <Button
+                                id={`${id}-credit-${toAutomationIdSegment(row.paymentId)}`}
+                                className="h-auto min-h-control-xs whitespace-normal"
+                                type="button"
+                                size="xs"
+                                variant="outline"
+                                disabled={!canStart}
+                                onClick={() =>
+                                    beginRefund(
+                                        row,
+                                        refundable,
+                                        "SUPPLIER_CREDIT",
+                                    )
+                                }
+                            >
+                                转留抵
+                            </Button>
+                        )}
+                    </div>
+                ) : null,
         }),
     )
-    const settlementRows: ReturnFinanceTableRow[] = settlements.map((row) => ({
-        key: row.id,
-        documentNo: row.number,
-        documentLink: (
-            <Link
-                id={`${id}-settlement-${toAutomationIdSegment(row.id)}`}
-                href={`/finance/supplier-accounts?view=payment&previewKind=refund&detailId=${encodeURIComponent(row.id)}`}
-                className="num text-primary underline underline-offset-2"
-            >
-                {row.number}
-            </Link>
-        ),
-        detail: row.method === "CASH_REFUND" ? "现金退款" : "转留抵",
-        status:
-            row.status === "posted"
-                ? { label: "已入账", tone: "success" }
-                : { label: "审批中", tone: "warning" },
-        amount: row.amount,
-    }))
 
     const [singleInvoice] =
         invoiceAvailable.length === 1 ? invoiceAvailable : []
-    const [singlePayment] = paymentSources.length === 1 ? paymentSources : []
+    const [singlePayment] =
+        paymentAvailable.length === 1 ? paymentAvailable : []
     const primaryLabel = invoiceTask
         ? singleInvoice
             ? "登记进项红票"
@@ -638,7 +695,7 @@ export function WorkspaceReturnFinance({
         else if (!invoiceTask && singlePayment)
             beginRefund(
                 singlePayment.row,
-                singlePayment.allocated,
+                singlePayment.refundable,
                 fileRefund ? "CASH_REFUND" : "SUPPLIER_CREDIT",
             )
         else jumpTo(sourceTableId)
@@ -665,7 +722,7 @@ export function WorkspaceReturnFinance({
                         onClick={() =>
                             beginRefund(
                                 singlePayment.row,
-                                singlePayment.allocated,
+                                singlePayment.refundable,
                                 "SUPPLIER_CREDIT",
                             )
                         }
@@ -1001,7 +1058,9 @@ export function WorkspaceReturnFinance({
                                             : "本采购已分配"
                                     }
                                     balanceLabel={
-                                        invoiceTask ? "本采购可冲减" : undefined
+                                        invoiceTask
+                                            ? "本采购可冲减"
+                                            : "本采购可退余额"
                                     }
                                     showActions={showSourceActions}
                                     emptyText={
@@ -1182,7 +1241,61 @@ function invoiceBalances(
     })
 }
 
-function paymentBalances(payments: readonly PaymentRow[], accountId: string) {
+function buildInApprovalByPayment(
+    records: readonly {
+        supplierPaymentId: string
+        amount: string
+        status: string
+    }[],
+): Map<string, string> {
+    const grouped = new Map<string, string[]>()
+    for (const record of records) {
+        if (
+            record.status.toLowerCase() !== "in_approval" ||
+            !record.supplierPaymentId
+        ) {
+            continue
+        }
+        const amounts = grouped.get(record.supplierPaymentId)
+        if (amounts) amounts.push(record.amount)
+        else grouped.set(record.supplierPaymentId, [record.amount])
+    }
+    const totals = new Map<string, string>()
+    for (const [paymentId, amounts] of grouped) {
+        totals.set(paymentId, sumFixed(amounts, decimal))
+    }
+    return totals
+}
+
+function supplierRefundModeLabel(mode: string): string {
+    return mode.toLowerCase() === "supplier_credit" ? "转留抵" : "现金退款"
+}
+
+function supplierRefundStatusBadge(status: string): {
+    label: string
+    tone: StatusTone
+} {
+    switch (status.toLowerCase()) {
+        case "posted":
+            return { label: "已入账", tone: "success" }
+        case "in_approval":
+            return { label: "审批中", tone: "warning" }
+        case "draft":
+            return { label: "草稿", tone: "neutral" }
+        case "rejected":
+            return { label: "已驳回", tone: "destructive" }
+        case "reversed":
+            return { label: "已冲正", tone: "neutral" }
+        default:
+            return { label: status, tone: "neutral" }
+    }
+}
+
+function paymentBalances(
+    payments: readonly PaymentRow[],
+    accountId: string,
+    inApprovalByPayment: ReadonlyMap<string, string>,
+) {
     return payments.flatMap((row) => {
         if (row.status !== "POSTED") return []
         const allocated = clampZeroFixed(
@@ -1198,6 +1311,12 @@ function paymentBalances(payments: readonly PaymentRow[], accountId: string) {
             ),
             decimal,
         )
-        return positive(allocated) ? [{ row, allocated }] : []
+        if (!positive(allocated)) return []
+        const inApproval = inApprovalByPayment.get(row.paymentId) ?? "0.00"
+        const refundable = clampZeroFixed(
+            subtractFixed(allocated, inApproval, decimal),
+            decimal,
+        )
+        return [{ row, allocated, inApproval, refundable }]
     })
 }

@@ -8,7 +8,7 @@ import {
     purchaseReturnModeLabel,
     purchaseReturnOrderStatusLabel,
     purchaseReturnOrderStatusTone,
-} from "@/features/purchase-orders/lib/purchase-return-order-no-approval"
+} from "@/features/purchase-orders/lib/purchase-return-order-helpers"
 import { secsToIso } from "@/features/purchase-orders/api/purchase-order-status"
 import type { PurchaseReturnOrderRow } from "@/features/purchase-orders/types"
 
@@ -282,6 +282,7 @@ export type OutboundPurchaseReturnOrderInput = {
     id: string
     expectedVersion: number
     note?: string
+    supplierConfirmation?: string
 }
 
 /** 仓储执行公司仓采购退货出库，扣减仓库可用库存并写入采购退货出库流水。 */
@@ -293,6 +294,8 @@ export async function outboundPurchaseReturnOrder(
         {
             expected_version: input.expectedVersion,
             note: input.note || undefined,
+            supplier_confirmation:
+                input.supplierConfirmation?.trim() || undefined,
         },
     )
     return projectPurchaseReturnOrder(dto)

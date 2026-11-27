@@ -114,6 +114,24 @@ export function enrichSubmittedInvoiceRequest(
             request.invoiced_amount,
             saved.invoiced_amount,
         ),
+        closed_amount: amountOr(
+            request.closed_amount ?? "0.00",
+            saved.closed_amount ?? "0.00",
+        ),
+        closedAmount: amountOr(
+            request.closedAmount ?? request.closed_amount ?? "0.00",
+            saved.closedAmount ?? saved.closed_amount ?? "0.00",
+        ),
+        close_reason:
+            request.close_reason !== undefined
+                ? request.close_reason
+                : saved.close_reason,
+        closeReason:
+            request.closeReason !== undefined
+                ? request.closeReason
+                : saved.closeReason,
+        can_close: request.can_close ?? saved.can_close,
+        canClose: request.canClose ?? saved.canClose,
         work_item_id: request.work_item_id ?? saved.work_item_id,
         approval: request.approval ?? saved.approval,
     }

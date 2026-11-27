@@ -1093,6 +1093,9 @@ const outboundSchema = z.object({
     note: z
         .string()
         .max(NOTE_MAX_LENGTH, `出库备注不能超过 ${NOTE_MAX_LENGTH} 字`),
+    supplierConfirmation: z
+        .string()
+        .max(NOTE_MAX_LENGTH, `供应商确认凭据不能超过 ${NOTE_MAX_LENGTH} 字`),
 })
 
 export function OutboundPurchaseReturnOrderDialog({
@@ -1108,7 +1111,7 @@ export function OutboundPurchaseReturnOrderDialog({
     const [submitError, setSubmitError] = useState<string | null>(null)
 
     const form = useAppForm({
-        defaultValues: { note: "" },
+        defaultValues: { note: "", supplierConfirmation: "" },
         validators: { onChange: outboundSchema },
         onSubmit: async ({ value }) => {
             if (!target) return
@@ -1118,6 +1121,8 @@ export function OutboundPurchaseReturnOrderDialog({
                     id: target.purchaseReturnOrderId,
                     expectedVersion: target.version,
                     note: value.note.trim() || undefined,
+                    supplierConfirmation:
+                        value.supplierConfirmation.trim() || undefined,
                 })
                 onSucceeded?.(updated)
                 onClose()
@@ -1129,7 +1134,7 @@ export function OutboundPurchaseReturnOrderDialog({
 
     useEffect(() => {
         if (!target) return
-        form.reset({ note: "" })
+        form.reset({ note: "", supplierConfirmation: "" })
         setSubmitError(null)
     }, [target, form])
 
@@ -1174,6 +1179,28 @@ export function OutboundPurchaseReturnOrderDialog({
                 >
                     <DialogBody className="space-y-4">
                         <DetailFormGrid layout="stack">
+                            {target?.supplierConfirmation ? (
+                                <p className="rounded-md bg-surface-sunken px-3 py-2 text-xs text-muted-foreground wrap-anywhere">
+                                    已登记供应商确认凭据：
+                                    <span className="text-foreground">
+                                        {target.supplierConfirmation}
+                                    </span>
+                                </p>
+                            ) : (
+                                <form.AppField name="supplierConfirmation">
+                                    {(field) => (
+                                        <field.TextareaField
+                                            id="purchase-return-outbound-supplier-confirmation"
+                                            label="供应商确认凭据（如已产生超付则必填）"
+                                            rows={2}
+                                            maxLength={NOTE_MAX_LENGTH}
+                                            counterMode="chars"
+                                            disabled={busy}
+                                            placeholder="如：供应商签收单号、对账确认回执等（留空则暂不补录）"
+                                        />
+                                    )}
+                                </form.AppField>
+                            )}
                             <form.AppField name="note">
                                 {(field) => (
                                     <field.TextareaField

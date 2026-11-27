@@ -40,7 +40,7 @@ import {
     receivableTargetIds,
 } from "@/features/sales-orders/lib/sales-order-receivable"
 import { toAutomationIdSegment } from "@/lib/automation-id"
-import { sumFixed } from "@/lib/fixed-decimal"
+import { compareDecimal, sumFixed } from "@/lib/fixed-decimal"
 import { SalesOrderInvoiceRecords } from "./sales-order-invoice-records"
 
 /** 分区展示本单应收、回款或发票，保留各自的权限与记录预览。 */
@@ -65,8 +65,10 @@ export function SalesOrderCustomerFinancePanel({
         field:
             | "openTotal"
             | "settledTotal"
+            | "overSettledTotal"
             | "invoicedTotal"
-            | "openInvoiceableTotal",
+            | "openInvoiceableTotal"
+            | "overInvoicedTotal",
     ) => {
         if (!readableAccounts?.length) return undefined
         const amounts: string[] = []
@@ -77,6 +79,17 @@ export function SalesOrderCustomerFinancePanel({
         }
         return sumFixed(amounts, { maxScale: 2, outputScale: 2 })
     }
+    const overSettledTotal = total("overSettledTotal")
+    const overInvoicedTotal = total("overInvoicedTotal")
+    const hasOverSettled =
+        overSettledTotal !== undefined &&
+        compareDecimal(overSettledTotal, "0", 2) > 0
+    const hasOverInvoiced =
+        overInvoicedTotal !== undefined &&
+        compareDecimal(overInvoicedTotal, "0", 2) > 0
+    const summaryMetricColumns = (2 +
+        (hasOverSettled ? 1 : 0) +
+        (hasOverInvoiced ? 1 : 0)) as 2 | 3 | 4
     const summaryAmount = (value?: string) =>
         value === undefined ? (
             <span className="text-body-compact font-normal text-muted-foreground">
@@ -156,10 +169,12 @@ export function SalesOrderCustomerFinancePanel({
             {section !== "invoice" ? (
                 <DetailWorkspaceSection width="full">
                     <DetailWorkspaceMetrics
-                        columns={2}
+                        columns={summaryMetricColumns}
                         variant="inline"
                         ariaLabel="本单收款摘要"
-                        className="max-w-xl"
+                        className={
+                            summaryMetricColumns === 2 ? "max-w-xl" : undefined
+                        }
                     >
                         <DetailWorkspaceMetricItem
                             emphasis="primary"
@@ -184,6 +199,32 @@ export function SalesOrderCustomerFinancePanel({
                                     : order.receivedAmount,
                             )}
                         />
+                        {hasOverSettled ? (
+                            <DetailWorkspaceMetricItem
+                                label="超收待退"
+                                value={
+                                    <MoneyValue
+                                        value={overSettledTotal!}
+                                        inheritColor
+                                        className="text-warning-soft-foreground"
+                                    />
+                                }
+                                detail="已核销回款超过当前净应收，待退客户"
+                            />
+                        ) : null}
+                        {hasOverInvoiced ? (
+                            <DetailWorkspaceMetricItem
+                                label="超开待红票"
+                                value={
+                                    <MoneyValue
+                                        value={overInvoicedTotal!}
+                                        inheritColor
+                                        className="text-warning-soft-foreground"
+                                    />
+                                }
+                                detail="已开销项票超过当前可开票总额"
+                            />
+                        ) : null}
                     </DetailWorkspaceMetrics>
                 </DetailWorkspaceSection>
             ) : null}
@@ -289,42 +330,121 @@ export function SalesOrderCustomerFinancePanel({
                                                 待收金额
                                             </TableHead>
                                             <TableHead data-align="end">
+                                                超收待退
+                                            </TableHead>
+                                            <TableHead data-align="end">
+                                                超开待红票
+                                            </TableHead>
+                                            <TableHead data-align="end">
                                                 操作
                                             </TableHead>
                                         </TableRow>
                                     </TableHeader>
                                     <TableBody>
-                                        {readableAccounts.map((row) => (
-                                            <TableRow key={row.accountId}>
-                                                <TableCell className="num font-medium">
-                                                    子账 #{row.accountSeq}
-                                                </TableCell>
-                                                <TableCell>
-                                                    {row.counterpartyPartyName}
-                                                </TableCell>
-                                                <TableCell className="num text-muted-foreground">
-                                                    {row.dueDate || "未约定"}
-                                                </TableCell>
-                                                <TableCell>
-                                                    <StatusBadge
-                                                        label={row.statusLabel}
-                                                        tone={row.statusTone}
-                                                    />
-                                                </TableCell>
-                                                <TableCell data-align="end">
-                                                    <MoneyValue
-                                                        value={row.openTotal}
-                                                    />
-                                                </TableCell>
-                                                <TableCell data-align="end">
-                                                    {previewButton(
-                                                        "receivable",
-                                                        row.accountId,
-                                                        `应收子账${row.accountSeq}`,
-                                                    )}
-                                                </TableCell>
-                                            </TableRow>
-                                        ))}
+                                        {readableAccounts.map((row) => {
+                                            const rowOverSettled =
+                                                row.overSettledTotal != null &&
+                                                compareDecimal(
+                                                    row.overSettledTotal,
+                                                    "0",
+                                                    2,
+                                                ) > 0
+                                            const rowOverInvoiced =
+                                                row.overInvoicedTotal != null &&
+                                                compareDecimal(
+                                                    row.overInvoicedTotal,
+                                                    "0",
+                                                    2,
+                                                ) > 0
+                                            return (
+                                                <TableRow key={row.accountId}>
+                                                    <TableCell className="num font-medium">
+                                                        子账 #{row.accountSeq}
+                                                    </TableCell>
+                                                    <TableCell>
+                                                        {
+                                                            row.counterpartyPartyName
+                                                        }
+                                                    </TableCell>
+                                                    <TableCell className="num text-muted-foreground">
+                                                        {row.dueDate ||
+                                                            "未约定"}
+                                                    </TableCell>
+                                                    <TableCell>
+                                                        <StatusBadge
+                                                            label={
+                                                                row.statusLabel
+                                                            }
+                                                            tone={
+                                                                row.statusTone
+                                                            }
+                                                        />
+                                                    </TableCell>
+                                                    <TableCell data-align="end">
+                                                        <MoneyValue
+                                                            value={
+                                                                row.openTotal
+                                                            }
+                                                        />
+                                                    </TableCell>
+                                                    <TableCell data-align="end">
+                                                        {row.overSettledTotal ==
+                                                        null ? (
+                                                            <span className="text-xs text-muted-foreground">
+                                                                待确认
+                                                            </span>
+                                                        ) : rowOverSettled ? (
+                                                            <MoneyValue
+                                                                value={
+                                                                    row.overSettledTotal
+                                                                }
+                                                                inheritColor
+                                                                className="text-warning-soft-foreground"
+                                                            />
+                                                        ) : (
+                                                            <MoneyValue
+                                                                value={
+                                                                    row.overSettledTotal
+                                                                }
+                                                                inheritColor
+                                                                className="text-muted-foreground"
+                                                            />
+                                                        )}
+                                                    </TableCell>
+                                                    <TableCell data-align="end">
+                                                        {row.overInvoicedTotal ==
+                                                        null ? (
+                                                            <span className="text-xs text-muted-foreground">
+                                                                待确认
+                                                            </span>
+                                                        ) : rowOverInvoiced ? (
+                                                            <MoneyValue
+                                                                value={
+                                                                    row.overInvoicedTotal
+                                                                }
+                                                                inheritColor
+                                                                className="text-warning-soft-foreground"
+                                                            />
+                                                        ) : (
+                                                            <MoneyValue
+                                                                value={
+                                                                    row.overInvoicedTotal
+                                                                }
+                                                                inheritColor
+                                                                className="text-muted-foreground"
+                                                            />
+                                                        )}
+                                                    </TableCell>
+                                                    <TableCell data-align="end">
+                                                        {previewButton(
+                                                            "receivable",
+                                                            row.accountId,
+                                                            `应收子账${row.accountSeq}`,
+                                                        )}
+                                                    </TableCell>
+                                                </TableRow>
+                                            )
+                                        })}
                                     </TableBody>
                                 </Table>
                             </DetailInlineTable>

@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { format } from "date-fns"
 import { ArrowLeftIcon, ArrowUpRightIcon, ExternalLinkIcon } from "lucide-react"
@@ -18,11 +18,14 @@ import {
     DetailWorkspacePage,
     DetailWorkspaceSection,
     DetailWorkspaceSkeleton,
+    FormalActionConfirmDialog,
     MoneyValue,
     RateValue,
+    ReasonTextareaField,
     detailWorkspaceStyles,
     type DetailWorkspaceBackLink,
 } from "@/components/business"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
     Dialog,
@@ -47,7 +50,7 @@ import { useAccountProfileQuery } from "@/features/auth/hooks/queries"
 import { personDirectoryLabel } from "@/features/entity-selectors/api/person-directory"
 import { usePersonDirectorySelected } from "@/features/entity-selectors/hooks/person-directory"
 import { apiGet, type Page } from "@/lib/api"
-import { isNotFoundError } from "@/lib/api/errors"
+import { getErrorMessage, isNotFoundError } from "@/lib/api/errors"
 import { displayName } from "@/lib/display-name"
 import {
     clampZeroFixed,
@@ -57,9 +60,14 @@ import {
     multiplyFixed,
     subtractFixed,
 } from "@/lib/fixed-decimal"
+import {
+    FormalCommandKeyLedger,
+    isCommandOutcomeUnknown,
+} from "@/lib/formal-command"
 import { hasPermission } from "@/lib/permissions"
 import { queryKeyRoots } from "@/lib/query-key-roots"
 import { cn } from "@/lib/utils"
+import { utf8ByteLength } from "@/lib/validation/reason-length"
 import { buildWorkspaceDetailHref } from "@/lib/workspace-detail-href"
 import { WORKSPACE_QUEUE_ROUTES } from "@/lib/workspace-queue-routes"
 
@@ -103,6 +111,7 @@ const requestStatusTones: Record<InvoiceRequest["status"], StatusTone> = {
     in_approval: "warning",
     approved: "info",
     completed: "success",
+    closed: "neutral",
 }
 
 const remainingGuidance: Record<InvoiceRequest["status"], string> = {
@@ -111,6 +120,7 @@ const remainingGuidance: Record<InvoiceRequest["status"], string> = {
     in_approval: "审批通过后由财务开票",
     approved: "已批准 · 待财务登记开票",
     completed: "申请额度已全部开票完成",
+    closed: "申请已关闭 · 未开票额度已释放",
 }
 
 function textOrDash(value?: string | null): string {
@@ -185,6 +195,19 @@ function requestFacts(
     const data = request.data
     const amount = data?.amount || request.amount || "0.00"
     const invoiced = request.invoiced_amount || "0.00"
+    const rawClosedAmount =
+        request.closed_amount ?? request.closedAmount ?? "0.00"
+    const rawRemaining = safeRemaining(amount, invoiced)
+    const closedAmount =
+        request.status === "closed" &&
+        compareDecimal(rawClosedAmount, "0", 2) <= 0
+            ? clampZeroFixed(rawRemaining, { maxScale: 2, outputScale: 2 })
+            : rawClosedAmount
+    const closeReason = (
+        request.close_reason ??
+        request.closeReason ??
+        ""
+    ).trim()
     const approvalSource = request.approval
     let approval: DocumentApprovalView | undefined
     if (
@@ -203,7 +226,9 @@ function requestFacts(
     return {
         amount,
         invoiced,
-        remaining: safeRemaining(amount, invoiced),
+        closedAmount,
+        closeReason,
+        remaining: request.status === "closed" ? "0.00" : rawRemaining,
         title: textOrDash(data?.invoice_title),
         applicantId: request.created_by || request.applicant_user_id || "",
         approval,
@@ -293,6 +318,7 @@ function InvoiceRequestDetailBody({
     const permissions = useInvoiceRequestPermissions()
     const profile = useAccountProfileQuery().data
     const [cancelOpen, setCancelOpen] = useState(false)
+    const [closeOpen, setCloseOpen] = useState(false)
     const [reviseRejected, setReviseRejected] = useState(false)
     const request = query.data
     const isWorkspace = mode === "workspace"
@@ -540,7 +566,9 @@ function InvoiceRequestDetailBody({
         : undefined
     const canOpenTask = Boolean(
         request.work_item_id &&
-        (request.status === "approved" || request.status === "completed") &&
+        (request.status === "approved" ||
+            request.status === "completed" ||
+            request.status === "closed") &&
         hasPermission(profile?.permissions, "work_item:detail"),
     )
     const taskHref =
@@ -548,7 +576,7 @@ function InvoiceRequestDetailBody({
             ? buildWorkspaceDetailHref(
                   "tasks",
                   request.work_item_id,
-                  request.status === "completed"
+                  request.status === "completed" || request.status === "closed"
                       ? { returnTo: WORKSPACE_QUEUE_ROUTES.history.href }
                       : undefined,
               )
@@ -558,6 +586,11 @@ function InvoiceRequestDetailBody({
         request.version > 0 &&
         request.status === "in_approval" &&
         permissions.canCancel,
+    )
+    const canCloseRequest = Boolean(
+        request.status === "approved" &&
+        request.version > 0 &&
+        (request.can_close ?? request.canClose) === true,
     )
     const canEditRequest = Boolean(
         request.created_by === permissions.userId &&
@@ -640,6 +673,22 @@ function InvoiceRequestDetailBody({
                     }}
                 >
                     {isRejectedInApproval ? "修改原单" : "撤回申请"}
+                </Button>
+            ) : null}
+            {canCloseRequest ? (
+                <Button
+                    id="invoice-request-close"
+                    type="button"
+                    variant={isWorkspace || isEmbedded ? "ghost" : "outline"}
+                    size="sm"
+                    className={
+                        isWorkspace || isEmbedded
+                            ? detailWorkspaceStyles.quietDangerButton
+                            : undefined
+                    }
+                    onClick={() => setCloseOpen(true)}
+                >
+                    关闭开票申请
                 </Button>
             ) : null}
         </>
@@ -788,15 +837,25 @@ function InvoiceRequestDetailBody({
                 }
             />
             <DetailWorkspaceMetricItem
-                label="本次尚未开票"
+                label={
+                    request.status === "closed" ? "已关闭释放" : "本次尚未开票"
+                }
                 value={
                     <MoneyValue
-                        value={facts.remaining}
+                        value={
+                            request.status === "closed"
+                                ? facts.closedAmount
+                                : facts.remaining
+                        }
                         display="exact"
                         emphasis="strong"
-                        inheritColor={request.status === "completed"}
+                        inheritColor={
+                            request.status === "completed" ||
+                            request.status === "closed"
+                        }
                         className={
-                            request.status === "completed"
+                            request.status === "completed" ||
+                            request.status === "closed"
                                 ? "text-muted-foreground"
                                 : undefined
                         }
@@ -806,6 +865,47 @@ function InvoiceRequestDetailBody({
             />
         </DetailWorkspaceMetrics>
     )
+
+    const closedNotice =
+        request.status === "closed" ? (
+            <Alert variant="info" role="status">
+                <AlertTitle>开票申请已关闭</AlertTitle>
+                <AlertDescription className="space-y-1">
+                    <p>
+                        已关闭释放额度{" "}
+                        <MoneyValue
+                            value={facts.closedAmount}
+                            display="exact"
+                        />
+                        ，已开票记录继续保留。
+                    </p>
+                    {facts.closeReason ? (
+                        <p className="wrap-anywhere">
+                            关闭原因：{facts.closeReason}
+                        </p>
+                    ) : null}
+                </AlertDescription>
+            </Alert>
+        ) : null
+
+    const closeDialog = canCloseRequest ? (
+        <CloseRequestDialog
+            open={closeOpen}
+            onOpenChange={setCloseOpen}
+            request={request}
+            status={status}
+            remainingAmount={facts.remaining}
+            onCloseBlockedChange={onCloseBlockedChange}
+            onDone={async () => {
+                toast.add({
+                    type: "success",
+                    title: "开票申请已关闭",
+                    description: "剩余未开票额度已释放。",
+                })
+                await query.refetch()
+            }}
+        />
+    ) : null
 
     const cancelDialog = canCancelRequest ? (
         <CancelRequestDialog
@@ -864,6 +964,7 @@ function InvoiceRequestDetailBody({
                         />
                     </div>
                     <div className="border-y border-border/60">{metrics}</div>
+                    {closedNotice}
                     <ReworkRejectionEcho rejection={rejectionEcho} />
                     <div className="space-y-5">
                         {hasIssuedInvoices && prioritizeIssuedInvoices ? (
@@ -907,6 +1008,7 @@ function InvoiceRequestDetailBody({
                     {salesOrderHref ||
                     taskHref ||
                     canCancelRequest ||
+                    canCloseRequest ||
                     canEditRequest ? (
                         <div className="flex flex-wrap justify-end gap-2 border-t border-border/60 pt-4">
                             {secondaryActionButtons}
@@ -915,6 +1017,7 @@ function InvoiceRequestDetailBody({
                     ) : null}
                 </section>
                 {cancelDialog}
+                {closeDialog}
             </>
         )
     }
@@ -976,6 +1079,7 @@ function InvoiceRequestDetailBody({
                         </div>
                     </div>
                     <div className="border-b border-border/60">{metrics}</div>
+                    {closedNotice}
                     <ReworkRejectionEcho rejection={rejectionEcho} />
                     <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_300px]">
                         <div className="min-w-0 space-y-6">
@@ -1067,6 +1171,7 @@ function InvoiceRequestDetailBody({
                     </div>
                 </section>
                 {cancelDialog}
+                {closeDialog}
             </>
         )
     }
@@ -1104,7 +1209,12 @@ function InvoiceRequestDetailBody({
                     primaryAction={primaryActionButton}
                 />
                 <DetailWorkspaceBody
-                    alerts={<ReworkRejectionEcho rejection={rejectionEcho} />}
+                    alerts={
+                        <>
+                            {closedNotice}
+                            <ReworkRejectionEcho rejection={rejectionEcho} />
+                        </>
+                    }
                     summary={metrics}
                     sidebarTone="subtle"
                     sidebarLabel="办理与审批进度"
@@ -1182,6 +1292,7 @@ function InvoiceRequestDetailBody({
                 </DetailWorkspaceBody>
             </DetailWorkspacePage>
             {cancelDialog}
+            {closeDialog}
         </>
     )
 }
@@ -1260,6 +1371,224 @@ function CancelRequestDialog({
                 })
                 await onDone()
             }}
+        />
+    )
+}
+
+const CLOSE_REASON_MAX_BYTES = 512
+
+/** 关闭已批准开票申请确认弹窗：填写原因并沿用稳定幂等键释放剩余未开票额度。 */
+function CloseRequestDialog({
+    open,
+    onOpenChange,
+    request,
+    status,
+    remainingAmount,
+    onDone,
+    onCloseBlockedChange,
+}: {
+    open: boolean
+    onOpenChange: (open: boolean) => void
+    request: InvoiceRequest
+    status: { label: string; tone: StatusTone }
+    remainingAmount: string
+    onDone: () => void | Promise<void>
+    onCloseBlockedChange: (blocked: boolean) => void
+}) {
+    const { close } = useInvoiceRequestCommands()
+    const [reason, setReason] = useState("")
+    const [touched, setTouched] = useState(false)
+    const [submitError, setSubmitError] = useState<string | null>(null)
+    const [outcomeUnknown, setOutcomeUnknown] = useState(false)
+    const ledgerRef = useRef(new FormalCommandKeyLedger())
+    const attemptRef = useRef<{
+        id: string
+        expected_version: number
+        reason: string
+        idempotency_key: string
+    } | null>(null)
+
+    const trimmedReason = reason.trim()
+    const reasonError = !trimmedReason
+        ? "请填写关闭开票申请的原因"
+        : utf8ByteLength(trimmedReason) > CLOSE_REASON_MAX_BYTES
+          ? `关闭原因不能超过 ${CLOSE_REASON_MAX_BYTES} 字节`
+          : undefined
+
+    useEffect(() => {
+        onCloseBlockedChange(open && (close.isPending || outcomeUnknown))
+    }, [close.isPending, onCloseBlockedChange, open, outcomeUnknown])
+
+    useEffect(() => {
+        if (!open) {
+            setReason("")
+            setTouched(false)
+            setSubmitError(null)
+            setOutcomeUnknown(false)
+            attemptRef.current = null
+        }
+    }, [open])
+
+    const handleConfirm = async () => {
+        setTouched(true)
+        setSubmitError(null)
+        const slot = `invoice-request-close:${request.id}:v${request.version}`
+
+        if (attemptRef.current) {
+            try {
+                await close.mutateAsync(attemptRef.current)
+                ledgerRef.current.settle(slot, "succeeded")
+                attemptRef.current = null
+                setOutcomeUnknown(false)
+                onOpenChange(false)
+                await onDone()
+            } catch (error) {
+                const unknown = isCommandOutcomeUnknown(error)
+                setOutcomeUnknown(unknown)
+                if (!unknown) {
+                    ledgerRef.current.settle(slot, "failed")
+                    attemptRef.current = null
+                }
+                setSubmitError(
+                    getErrorMessage(
+                        error,
+                        unknown
+                            ? "暂未确认关闭结果，已锁定本次操作，请点击「核对关闭结果」重试。"
+                            : "关闭开票申请失败，请稍后重试。",
+                    ),
+                )
+                throw error
+            }
+            return
+        }
+
+        if (reasonError) {
+            setSubmitError(reasonError)
+            throw new Error(reasonError)
+        }
+
+        const identity = ledgerRef.current.acquire(
+            slot,
+            `close-${request.id}`,
+            {
+                id: request.id,
+                expected_version: request.version,
+                reason: trimmedReason,
+            },
+        )
+        const payload = {
+            ...identity.payload,
+            idempotency_key: identity.idempotencyKey,
+        }
+        attemptRef.current = payload
+        try {
+            await close.mutateAsync(payload)
+            ledgerRef.current.settle(slot, "succeeded")
+            attemptRef.current = null
+            setOutcomeUnknown(false)
+            onOpenChange(false)
+            await onDone()
+        } catch (error) {
+            const unknown = isCommandOutcomeUnknown(error)
+            setOutcomeUnknown(unknown)
+            if (!unknown) {
+                ledgerRef.current.settle(slot, "failed")
+                attemptRef.current = null
+            }
+            setSubmitError(
+                getErrorMessage(
+                    error,
+                    unknown
+                        ? "暂未确认关闭结果，已锁定本次操作，请点击「核对关闭结果」重试。"
+                        : "关闭开票申请失败，请稍后重试。",
+                ),
+            )
+            throw error
+        }
+    }
+
+    return (
+        <FormalActionConfirmDialog
+            idPrefix="invoice-request-close-dialog"
+            open={open}
+            onOpenChange={(next) => {
+                if (!next && (close.isPending || outcomeUnknown)) return
+                onOpenChange(next)
+            }}
+            pending={close.isPending}
+            title={`关闭开票申请 ${request.request_no || ""}`.trim()}
+            description="关闭后将释放本申请尚未开票的占用额度并结束对应开票任务，请填写关闭原因。"
+            actionLabel="关闭开票申请"
+            confirmLabel={outcomeUnknown ? "核对关闭结果" : "确认关闭开票申请"}
+            cancelLabel="返回详情"
+            actionVariant="destructive"
+            fromStatus={status}
+            toStatus={{ label: "已关闭", tone: "neutral" }}
+            summary={[
+                <span key="no">
+                    申请单号：
+                    <span className="num font-medium text-foreground">
+                        {request.request_no || "—"}
+                    </span>
+                </span>,
+                <span
+                    key="invoiced"
+                    className="inline-flex items-baseline gap-1"
+                >
+                    已开票金额：
+                    <MoneyValue
+                        value={request.invoiced_amount || "0.00"}
+                        display="exact"
+                    />
+                </span>,
+                <span
+                    key="remaining"
+                    className="inline-flex items-baseline gap-1"
+                >
+                    本次关闭释放：
+                    <MoneyValue value={remainingAmount} display="exact" />
+                </span>,
+            ]}
+            irreversibleEffects={[
+                "释放本申请剩余未开票额度占用，并终止对应的待办开票任务。",
+                "已登记的销项发票记录与原审批历史继续保留，关闭后不可撤销。",
+            ]}
+            confirmDisabled={!outcomeUnknown && Boolean(reasonError)}
+            onConfirm={handleConfirm}
+            onConfirmError={() => undefined}
+            formContent={
+                <div className="space-y-3">
+                    <ReasonTextareaField
+                        id="invoice-request-close-reason"
+                        mode="utf8-bytes"
+                        max={CLOSE_REASON_MAX_BYTES}
+                        label="关闭原因"
+                        placeholder="请说明关闭本次开票申请的原因（如销售退货后释放剩余开票额度）"
+                        required
+                        rows={3}
+                        value={reason}
+                        disabled={close.isPending || outcomeUnknown}
+                        invalid={touched && Boolean(reasonError)}
+                        error={touched ? reasonError : undefined}
+                        onChange={(next) => {
+                            setReason(next)
+                            if (submitError) setSubmitError(null)
+                        }}
+                        onBlur={() => setTouched(true)}
+                    />
+                    {submitError ? (
+                        <Alert
+                            variant={outcomeUnknown ? "warning" : "destructive"}
+                            role="alert"
+                        >
+                            <AlertTitle>
+                                {outcomeUnknown ? "关闭结果待确认" : "关闭失败"}
+                            </AlertTitle>
+                            <AlertDescription>{submitError}</AlertDescription>
+                        </Alert>
+                    ) : null}
+                </div>
+            }
         />
     )
 }

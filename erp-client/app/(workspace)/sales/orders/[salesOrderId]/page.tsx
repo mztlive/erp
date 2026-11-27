@@ -11,10 +11,8 @@ export const metadata: Metadata = {
 /**
  * SPA 壳：销售单详情由客户端取数。
  *
- * 实物/卡券销售单与销售变更单走通用审批区。
- * SalesReturnCase 为 NO_APPROVAL：本页不渲染销售退货绑定卡、运行摘要
- * 或决定弹窗；待仓储验收 / 待采购处理 / 待财务处理是履约分工态，
- * 不是审批复核。
+ * 实物/卡券销售单、销售变更单与销售退货/售后单均走通用 BPM 审批区；
+ * 售后单审批通过后流转至待仓储验收 / 待采购处理 / 待财务处理等履约分工态。
  */
 
 export default async function Page({

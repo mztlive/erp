@@ -69,12 +69,15 @@ import { WorkspaceTaskIdentityHeader } from "./workspace-task-identity-header"
 const NOTE_MAX_CHARS = 170
 const NOTE_MAX_BYTES = 512
 
-function validateOutboundNote(value: string): string | undefined {
+function validateOutboundNote(
+    value: string,
+    label = "出库备注",
+): string | undefined {
     if (
         Array.from(value).length > NOTE_MAX_CHARS ||
         utf8ByteLength(value) > NOTE_MAX_BYTES
     ) {
-        return `出库备注不能超过 ${NOTE_MAX_CHARS} 字（${NOTE_MAX_BYTES} 字节）。`
+        return `${label}不能超过 ${NOTE_MAX_CHARS} 字（${NOTE_MAX_BYTES} 字节）。`
     }
     return undefined
 }
@@ -193,10 +196,18 @@ export function WorkspacePurchaseReturnOutboundTask({
     )
 
     const form = useAppForm({
-        defaultValues: { note: "" },
+        defaultValues: { note: "", supplierConfirmation: "" },
         onSubmit: async ({ value }) => {
             if (!row || !canExecute || mutation.isPending) return
             setErrorMessage(null)
+            const confirmationErr = validateOutboundNote(
+                value.supplierConfirmation,
+                "供应商确认凭据",
+            )
+            if (confirmationErr) {
+                setErrorMessage(confirmationErr)
+                return
+            }
             const noteErr = validateOutboundNote(value.note)
             if (noteErr) {
                 setErrorMessage(noteErr)
@@ -207,6 +218,8 @@ export function WorkspacePurchaseReturnOutboundTask({
                     id: row.purchaseReturnOrderId,
                     expectedVersion: row.version,
                     note: value.note.trim() || undefined,
+                    supplierConfirmation:
+                        value.supplierConfirmation.trim() || undefined,
                 })
                 setCompleted(true)
                 toast.add({
@@ -240,7 +253,15 @@ export function WorkspacePurchaseReturnOutboundTask({
     })
 
     const noteValue = useStore(form.store, (state) => state.values.note)
+    const supplierConfirmationValue = useStore(
+        form.store,
+        (state) => state.values.supplierConfirmation,
+    )
     const noteError = validateOutboundNote(noteValue)
+    const supplierConfirmationError = validateOutboundNote(
+        supplierConfirmationValue,
+        "供应商确认凭据",
+    )
 
     useEffect(() => {
         if (!canExecute || mutation.isPending) return
@@ -344,7 +365,11 @@ export function WorkspacePurchaseReturnOutboundTask({
             form={`${idPrefix}-form`}
             size="sm"
             loading={mutation.isPending}
-            disabled={mutation.isPending || Boolean(noteError)}
+            disabled={
+                mutation.isPending ||
+                Boolean(noteError) ||
+                Boolean(supplierConfirmationError)
+            }
         >
             确认退货出库
         </LoadingButton>
@@ -622,6 +647,42 @@ export function WorkspacePurchaseReturnOutboundTask({
                                         <p className="text-xs text-muted-foreground">
                                             确认出库后将实时扣减对应仓库可用库存并登记采购退货出库流水。
                                         </p>
+                                        {row.supplierConfirmation ? (
+                                            <p className="rounded-md bg-surface-sunken px-3 py-2 text-xs text-muted-foreground wrap-anywhere">
+                                                已登记供应商确认凭据：
+                                                <span className="text-foreground">
+                                                    {row.supplierConfirmation}
+                                                </span>
+                                            </p>
+                                        ) : (
+                                            <ReasonTextareaField
+                                                id={`${idPrefix}-supplier-confirmation`}
+                                                mode="chars"
+                                                max={NOTE_MAX_CHARS}
+                                                label="供应商确认凭据（如已产生超付则必填）"
+                                                rows={2}
+                                                disabled={mutation.isPending}
+                                                value={
+                                                    supplierConfirmationValue
+                                                }
+                                                error={
+                                                    supplierConfirmationError
+                                                }
+                                                invalid={Boolean(
+                                                    supplierConfirmationError,
+                                                )}
+                                                onChange={(next) =>
+                                                    form.setFieldValue(
+                                                        "supplierConfirmation",
+                                                        next,
+                                                    )
+                                                }
+                                                onCtrlEnterSubmit={() =>
+                                                    void form.handleSubmit()
+                                                }
+                                                placeholder="如：供应商签收单号、对账确认回执等（留空则暂不补录）"
+                                            />
+                                        )}
                                         <ReasonTextareaField
                                             id={`${idPrefix}-note`}
                                             mode="chars"

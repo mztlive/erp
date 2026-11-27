@@ -18,6 +18,9 @@ export type ScopedInvoiceRequestWire = Readonly<{
     applicant_user_id: string
     handler_user_id: string | null
     amount: string
+    closed_amount?: string
+    close_reason?: string | null
+    can_close?: boolean
     data?: InvoiceRequestData
     work_item_id?: string | null
     permission_limited: boolean

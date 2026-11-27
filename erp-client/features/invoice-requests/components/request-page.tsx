@@ -72,6 +72,7 @@ const STATUS_TONES: Record<RequestStatus, StatusTone> = {
     in_approval: "warning",
     approved: "info",
     completed: "success",
+    closed: "neutral",
 }
 
 const STATUS_OPTIONS = (
@@ -644,10 +645,14 @@ function invoiceRequestColumns(
             meta: { width: "amount", align: "end", numeric: true },
             cell: ({ row }) => (
                 <MoneyValue
-                    value={safeRemaining(
-                        row.original.data?.amount,
-                        row.original.invoiced_amount,
-                    )}
+                    value={
+                        row.original.status === "closed"
+                            ? "0.00"
+                            : safeRemaining(
+                                  row.original.data?.amount,
+                                  row.original.invoiced_amount,
+                              )
+                    }
                     display="exact"
                 />
             ),
@@ -665,7 +670,11 @@ function invoiceRequestColumns(
                     context="list"
                     label={requestStatusLabels[status]}
                     tone={STATUS_TONES[status]}
-                    appearance={status === "completed" ? "quiet" : "badge"}
+                    appearance={
+                        status === "completed" || status === "closed"
+                            ? "quiet"
+                            : "badge"
+                    }
                 />
             ),
         },
