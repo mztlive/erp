@@ -203,32 +203,7 @@ export function SalesOrderCustomerFinancePanel({
             ) : null}
 
             {section === "invoice" ? (
-                <>
-                    {canRead("invoice:list") ? (
-                        <div className="flex flex-wrap items-center justify-end gap-2">
-                            <Button
-                                id="sales-order-invoice-open-customer-accounts"
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                render={
-                                    <Link
-                                        href={customerAccountsHref(
-                                            "sales_invoice",
-                                        )}
-                                    />
-                                }
-                            >
-                                {canRedInvoice
-                                    ? "前往客户往来办理红字发票 / 核销"
-                                    : "前往客户往来查看发票"}
-                                <ArrowUpRightIcon
-                                    data-icon="inline-end"
-                                    aria-hidden="true"
-                                />
-                            </Button>
-                        </div>
-                    ) : null}
+                <> 
                     <InvoiceRequestPanel
                         salesSummary={{
                             invoiced: summaryAmount(

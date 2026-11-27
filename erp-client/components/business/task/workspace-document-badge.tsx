@@ -88,6 +88,11 @@ const TYPE_BADGE_META: Readonly<Record<string, TypeBadgeMeta>> = {
         badgeLabel: "待客户验收",
         badgeVariant: "teal",
     },
+    PURCHASE_DIRECT_RETURN: {
+        label: "客户直退确认",
+        badgeLabel: "确认直退",
+        badgeVariant: "orange",
+    },
     PURCHASE_RETURN_REFUND: {
         label: "退货款处理",
         badgeLabel: "待处理款项",

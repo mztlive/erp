@@ -6,7 +6,6 @@ import { ArrowUpRightIcon, CheckIcon, CopyIcon, InfoIcon } from "lucide-react"
 
 import {
     BusinessStatusBadge,
-    DetailInlineTable,
     MaterialFileList,
     QuantityValue,
     QuickPreviewSheet,
@@ -395,143 +394,142 @@ export function SalesReturnCasePreviewSheet({
                         title={`退货 / 异常明细（${row.lines.length}）`}
                         divider
                     >
-                        <DetailInlineTable frame="scroll">
-                            <Table>
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead>商品明细</TableHead>
-                                        <TableHead data-align="end">
-                                            申请数量
-                                        </TableHead>
-                                        {showWarehouseColumns ? (
-                                            <>
-                                                <TableHead data-align="end">
-                                                    累计实退
-                                                </TableHead>
-                                                <TableHead>质检结论</TableHead>
-                                                <TableHead data-align="end">
-                                                    合格 / 不合格
-                                                </TableHead>
-                                            </>
-                                        ) : null}
-                                        {isReship ? (
+                        <Table
+                            aria-label="退货 / 异常明细"
+                            className="text-body-compact"
+                        >
+                            <TableHeader className="bg-transparent [&_th]:bg-surface-sunken [&_th]:hover:bg-surface-sunken [&_th:first-child]:rounded-l-md [&_th:last-child]:rounded-r-md [&_tr]:border-b-0">
+                                <TableRow>
+                                    <TableHead>商品明细</TableHead>
+                                    <TableHead data-align="end">
+                                        申请数量
+                                    </TableHead>
+                                    {showWarehouseColumns ? (
+                                        <>
                                             <TableHead data-align="end">
-                                                已补 / 待补
+                                                累计实退
                                             </TableHead>
-                                        ) : null}
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {row.lines.map((line, index) => {
-                                        const name =
-                                            line.productName ||
-                                            `商品明细 ${index + 1}`
-                                        const spec =
-                                            line.specification &&
-                                            line.specification !== "无规格"
-                                                ? line.specification
-                                                : undefined
-                                        const unit = line.unit ?? ""
-                                        return (
-                                            <TableRow key={line.id}>
-                                                <TableCell className="whitespace-normal">
-                                                    <div className="font-medium text-foreground">
-                                                        {name}
+                                            <TableHead>质检结论</TableHead>
+                                            <TableHead data-align="end">
+                                                合格 / 不合格
+                                            </TableHead>
+                                        </>
+                                    ) : null}
+                                    {isReship ? (
+                                        <TableHead data-align="end">
+                                            已补 / 待补
+                                        </TableHead>
+                                    ) : null}
+                                </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                                {row.lines.map((line, index) => {
+                                    const name =
+                                        line.productName ||
+                                        `商品明细 ${index + 1}`
+                                    const spec =
+                                        line.specification &&
+                                        line.specification !== "无规格"
+                                            ? line.specification
+                                            : undefined
+                                    const unit = line.unit ?? ""
+                                    return (
+                                        <TableRow key={line.id}>
+                                            <TableCell className="whitespace-normal">
+                                                <div className="font-medium text-foreground">
+                                                    {name}
+                                                </div>
+                                                {spec ? (
+                                                    <div className="num mt-0.5 text-xs text-muted-foreground">
+                                                        {spec}
                                                     </div>
-                                                    {spec ? (
-                                                        <div className="num mt-0.5 text-xs text-muted-foreground">
-                                                            {spec}
-                                                        </div>
-                                                    ) : null}
-                                                </TableCell>
-                                                <TableCell data-align="end">
-                                                    <QuantityValue
-                                                        value={
-                                                            line.requestedQuantity
-                                                        }
-                                                        unit={unit}
-                                                    />
-                                                </TableCell>
-                                                {showWarehouseColumns ? (
-                                                    <>
-                                                        <TableCell data-align="end">
-                                                            {line.receivedQuantity !=
-                                                            null ? (
-                                                                <QuantityValue
-                                                                    value={
-                                                                        line.receivedQuantity
-                                                                    }
-                                                                    unit={unit}
-                                                                />
-                                                            ) : (
-                                                                <TableEmptyCell />
-                                                            )}
-                                                        </TableCell>
-                                                        <TableCell>
-                                                            {line.qualityResult ? (
-                                                                <span>
-                                                                    {QUALITY_RESULT_LABEL[
-                                                                        line
-                                                                            .qualityResult
-                                                                    ] ??
-                                                                        line.qualityResult}
-                                                                </span>
-                                                            ) : (
-                                                                <TableEmptyCell />
-                                                            )}
-                                                        </TableCell>
-                                                        <TableCell data-align="end">
-                                                            {line.restockableQuantity !=
-                                                            null ? (
-                                                                <span className="inline-flex items-baseline justify-end gap-1">
-                                                                    <QuantityValue
-                                                                        value={
-                                                                            line.restockableQuantity
-                                                                        }
-                                                                        unit={
-                                                                            unit
-                                                                        }
-                                                                    />
-                                                                    {line.unqualifiedQuantity !=
-                                                                    null ? (
-                                                                        <span className="num text-xs text-muted-foreground">
-                                                                            /{" "}
-                                                                            {
-                                                                                line.unqualifiedQuantity
-                                                                            }
-                                                                        </span>
-                                                                    ) : null}
-                                                                </span>
-                                                            ) : (
-                                                                <TableEmptyCell />
-                                                            )}
-                                                        </TableCell>
-                                                    </>
                                                 ) : null}
-                                                {isReship ? (
+                                            </TableCell>
+                                            <TableCell data-align="end">
+                                                <QuantityValue
+                                                    value={
+                                                        line.requestedQuantity
+                                                    }
+                                                    unit={unit}
+                                                />
+                                            </TableCell>
+                                            {showWarehouseColumns ? (
+                                                <>
                                                     <TableCell data-align="end">
-                                                        <span className="inline-flex items-baseline justify-end gap-1">
+                                                        {line.receivedQuantity !=
+                                                        null ? (
                                                             <QuantityValue
                                                                 value={
-                                                                    line.reshippedQuantity
+                                                                    line.receivedQuantity
                                                                 }
                                                                 unit={unit}
                                                             />
-                                                            <span className="num text-xs text-muted-foreground">
-                                                                / 待补{" "}
-                                                                {
-                                                                    line.remainingReshipQuantity
-                                                                }
-                                                            </span>
-                                                        </span>
+                                                        ) : (
+                                                            <TableEmptyCell />
+                                                        )}
                                                     </TableCell>
-                                                ) : null}
-                                            </TableRow>
-                                        )
-                                    })}
-                                </TableBody>
-                            </Table>
-                        </DetailInlineTable>
+                                                    <TableCell>
+                                                        {line.qualityResult ? (
+                                                            <span>
+                                                                {QUALITY_RESULT_LABEL[
+                                                                    line
+                                                                        .qualityResult
+                                                                ] ??
+                                                                    line.qualityResult}
+                                                            </span>
+                                                        ) : (
+                                                            <TableEmptyCell />
+                                                        )}
+                                                    </TableCell>
+                                                    <TableCell data-align="end">
+                                                        {line.restockableQuantity !=
+                                                        null ? (
+                                                            <span className="inline-flex items-baseline justify-end gap-1">
+                                                                <QuantityValue
+                                                                    value={
+                                                                        line.restockableQuantity
+                                                                    }
+                                                                    unit={unit}
+                                                                />
+                                                                {line.unqualifiedQuantity !=
+                                                                null ? (
+                                                                    <span className="num text-xs text-muted-foreground">
+                                                                        /{" "}
+                                                                        {
+                                                                            line.unqualifiedQuantity
+                                                                        }
+                                                                    </span>
+                                                                ) : null}
+                                                            </span>
+                                                        ) : (
+                                                            <TableEmptyCell />
+                                                        )}
+                                                    </TableCell>
+                                                </>
+                                            ) : null}
+                                            {isReship ? (
+                                                <TableCell data-align="end">
+                                                    <span className="inline-flex items-baseline justify-end gap-1">
+                                                        <QuantityValue
+                                                            value={
+                                                                line.reshippedQuantity
+                                                            }
+                                                            unit={unit}
+                                                        />
+                                                        <span className="num text-xs text-muted-foreground">
+                                                            / 待补{" "}
+                                                            {
+                                                                line.remainingReshipQuantity
+                                                            }
+                                                        </span>
+                                                    </span>
+                                                </TableCell>
+                                            ) : null}
+                                        </TableRow>
+                                    )
+                                })}
+                            </TableBody>
+                        </Table>
                     </WorkspaceFactGroup>
 
                     {materialFiles.length > 0 ? (
@@ -543,6 +541,11 @@ export function SalesReturnCasePreviewSheet({
                                 files={materialFiles}
                                 idPrefix={`returns-workbench-preview-${seg}-evidence`}
                                 canPreview={() => true}
+                                downloadVariant="ghost"
+                                downloadButtonClassName={
+                                    detailWorkspaceStyles.subtleButton
+                                }
+                                className="[&>ul]:rounded-none [&>ul]:border-0 [&>ul]:bg-transparent [&>ul>li]:px-0 [&>ul>li]:py-2 [&>ul>li]:first:pt-0.5 [&>ul>li]:last:pb-0"
                                 onPreview={(file) => {
                                     setActiveFileId(file.id)
                                     setViewerOpen(true)

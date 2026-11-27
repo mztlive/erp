@@ -18,7 +18,6 @@ import { z } from "zod"
 import {
     BusinessFailureState,
     DecisionKpiBar,
-    DetailFormGrid,
     DetailWorkspaceMeta,
     MoneyValue,
     PaperDocumentViewport,
@@ -65,7 +64,12 @@ import {
 import { getErrorMessage } from "@/lib/api/errors"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { formatDateTime, unixSecondsToIsoOrEmpty } from "@/lib/datetime"
-import { compareDecimal, multiplyFixed, sumFixed } from "@/lib/fixed-decimal"
+import {
+    compactFixed,
+    compareDecimal,
+    multiplyFixed,
+    sumFixed,
+} from "@/lib/fixed-decimal"
 import { hasPermission } from "@/lib/permissions"
 import { queryKeyRoots } from "@/lib/query-key-roots"
 import { utf8ByteLength } from "@/lib/validation/reason-length"
@@ -87,6 +91,11 @@ const RECEIPT_MAX_CHARS = 500
 const RECEIPT_MAX_BYTES = 1500
 const AMOUNT_DECIMAL = { maxScale: 6, outputScale: 2 } as const
 const QUANTITY_DECIMAL = { maxScale: 6, outputScale: 6 } as const
+const RECEIPT_QUICK_PHRASES = [
+    "供应商已确认签收全部退回商品",
+    "已核对退货物流签收单号：",
+    "供应商仓库已收货并电话确认",
+] as const
 
 type DirectReturnRailTab = "purchase" | "evidence"
 
@@ -515,12 +524,16 @@ export function WorkspacePurchaseDirectReturnTask({
         )
         const singleUnit =
             distinctUnits.length === 1 ? distinctUnits[0] : undefined
-        const totalQuantity =
+        const totalQuantityRaw =
             singleUnit !== undefined
                 ? safeSumValues(
                       lineViews.map((entry) => entry.requestedQuantity),
                       QUANTITY_DECIMAL,
                   )
+                : undefined
+        const totalQuantity =
+            totalQuantityRaw !== undefined
+                ? compactFixed(totalQuantityRaw)
                 : undefined
         const hasPurchaseQty = lineViews.some(
             (entry) => entry.purchasedQuantity !== undefined,
@@ -1082,7 +1095,34 @@ export function WorkspacePurchaseDirectReturnTask({
                                     label="处置方式"
                                     value={row.resolutionModeLabel}
                                 />
+                                <WorkspaceFactItem
+                                    label="异常类型"
+                                    value={row.caseTypeLabel}
+                                />
+                                <WorkspaceFactItem
+                                    label="退货 / 异常说明"
+                                    value={row.reason.trim()}
+                                    span="full"
+                                />
                             </WorkspaceFactGrid>
+                            <WorkspaceReturnEvidence
+                                attachmentIds={row.evidenceAttachmentIds}
+                                returnNo={row.returnNo}
+                                idPrefix={idPrefix}
+                                title="异常凭证"
+                                layout="field"
+                                activeFileId={
+                                    useRail &&
+                                    railOpen &&
+                                    effectiveRailTab === "evidence"
+                                        ? (activeEvidenceId ??
+                                          evidenceFiles[0]?.id)
+                                        : undefined
+                                }
+                                onPreviewFile={(file) =>
+                                    handlePreviewEvidence(file.id)
+                                }
+                            />
                         </WorkspaceFactGroup>
 
                         <WorkspaceFactGroup
@@ -1264,114 +1304,80 @@ export function WorkspacePurchaseDirectReturnTask({
                             </Table>
                         </WorkspaceFactGroup>
 
-                        <WorkspaceFactGroup title="客户异常与凭证" divider>
-                            <WorkspaceFactGrid
-                                columns={3}
-                                ariaLabel="客户异常与凭证"
-                            >
-                                <WorkspaceFactItem
-                                    label="异常类型"
-                                    value={row.caseTypeLabel}
-                                />
-                                <WorkspaceFactItem
-                                    label="异常说明"
-                                    value={row.reason.trim()}
-                                    span="full"
-                                />
-                            </WorkspaceFactGrid>
-                            <WorkspaceReturnEvidence
-                                attachmentIds={row.evidenceAttachmentIds}
-                                returnNo={row.returnNo}
-                                idPrefix={idPrefix}
-                                title="异常凭证"
-                                layout="field"
-                                activeFileId={
-                                    useRail &&
-                                    railOpen &&
-                                    effectiveRailTab === "evidence"
-                                        ? (activeEvidenceId ??
-                                          evidenceFiles[0]?.id)
-                                        : undefined
-                                }
-                                onPreviewFile={(file) =>
-                                    handlePreviewEvidence(file.id)
-                                }
-                            />
-                        </WorkspaceFactGroup>
-
                         {(ready || unknown) && !confirmed ? (
-                            <WorkspaceFactGroup
-                                title="供应商收货登记"
-                                divider
-                                className="pt-5"
+                            <section
+                                aria-label="供应商收货登记"
+                                className="min-w-0 space-y-3 rounded-lg bg-surface-sunken px-4 py-3.5"
                             >
+                                <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                                    <h3 className="text-body-compact font-semibold text-foreground">
+                                        供应商收货登记
+                                    </h3>
+                                    <p className="text-xs text-muted-foreground">
+                                        核实上列商品全部签收后提交，售后单将转入改单与款票处理
+                                    </p>
+                                </div>
                                 <form
                                     id={`${idPrefix}-form`}
-                                    className="max-w-4xl"
+                                    className="space-y-3"
                                     onSubmit={(event) => {
                                         event.preventDefault()
                                         void form.handleSubmit()
                                     }}
                                 >
-                                    <DetailFormGrid
-                                        layout="stack"
-                                        className="space-y-3"
-                                    >
-                                        <p className="text-xs text-muted-foreground">
-                                            核实上列商品已全部签收后再提交。提交后，售后单将转入改单与款票处理。
-                                        </p>
-                                        <form.Field name="receipt">
-                                            {(field) => (
-                                                <ReasonTextareaField
-                                                    id={`${idPrefix}-receipt`}
-                                                    mode="chars"
-                                                    max={RECEIPT_MAX_CHARS}
-                                                    label="供应商收货凭据或核实说明"
-                                                    required
-                                                    rows={3}
-                                                    disabled={
-                                                        mutation.isPending ||
-                                                        unknown
-                                                    }
-                                                    value={field.state.value}
-                                                    error={
-                                                        field.state.meta
-                                                            .isTouched
-                                                            ? toFieldErrors(
-                                                                  field.state
-                                                                      .meta
-                                                                      .errors,
-                                                              )[0]?.message
-                                                            : undefined
-                                                    }
-                                                    onBlur={field.handleBlur}
-                                                    onChange={(next) =>
-                                                        field.handleChange(next)
-                                                    }
-                                                    onCtrlEnterSubmit={() =>
-                                                        void form.handleSubmit()
-                                                    }
-                                                    placeholder="填写签收单号，或供应商签收日期及确认人"
-                                                />
-                                            )}
-                                        </form.Field>
-                                        {failure?.disposition === "rejected" ? (
-                                            <Alert
-                                                variant="destructive"
-                                                role="alert"
-                                            >
-                                                <AlertCircleIcon aria-hidden="true" />
-                                                <AlertTitle>
-                                                    收货登记失败
-                                                </AlertTitle>
-                                                <AlertDescription>
-                                                    {failure.message}
-                                                </AlertDescription>
-                                            </Alert>
-                                        ) : null}
-                                    </DetailFormGrid>
+                                    <form.Field name="receipt">
+                                        {(field) => (
+                                            <ReasonTextareaField
+                                                id={`${idPrefix}-receipt`}
+                                                mode="chars"
+                                                max={RECEIPT_MAX_CHARS}
+                                                label="供应商收货凭据或核实说明"
+                                                required
+                                                rows={2}
+                                                disabled={
+                                                    mutation.isPending ||
+                                                    unknown
+                                                }
+                                                value={field.state.value}
+                                                error={
+                                                    field.state.meta.isTouched
+                                                        ? toFieldErrors(
+                                                              field.state.meta
+                                                                  .errors,
+                                                          )[0]?.message
+                                                        : undefined
+                                                }
+                                                quickPhrases={
+                                                    RECEIPT_QUICK_PHRASES
+                                                }
+                                                textareaClassName="bg-card"
+                                                onBlur={field.handleBlur}
+                                                onChange={(next) =>
+                                                    field.handleChange(next)
+                                                }
+                                                onCtrlEnterSubmit={() =>
+                                                    void form.handleSubmit()
+                                                }
+                                                placeholder="例如：顺丰签收单号 SF123456，供应商仓库张经理 11/27 确认已收货"
+                                            />
+                                        )}
+                                    </form.Field>
+                                    {failure?.disposition === "rejected" ? (
+                                        <Alert
+                                            variant="destructive"
+                                            role="alert"
+                                        >
+                                            <AlertCircleIcon aria-hidden="true" />
+                                            <AlertTitle>
+                                                收货登记失败
+                                            </AlertTitle>
+                                            <AlertDescription>
+                                                {failure.message}
+                                            </AlertDescription>
+                                        </Alert>
+                                    ) : null}
                                 </form>
-                            </WorkspaceFactGroup>
+                            </section>
                         ) : null}
                     </div>
                 )}
