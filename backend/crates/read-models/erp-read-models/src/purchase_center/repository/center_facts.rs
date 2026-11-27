@@ -11,7 +11,7 @@ use std::slice;
 
 use erp_core::ids::{
     PurchaseOrderId, PurchaseOrderRevisionId, PurchaseOrderRevisionLineId, PurchaseOrderSubmissionId,
-    SalesOrderId, SupplierAccountId,
+    PurchaseReturnOrderId, SalesOrderId, SupplierAccountId,
 };
 use erp_core::money::Amount;
 use erp_finance::entity::payable::PayableAccountStatus;
@@ -25,6 +25,8 @@ use erp_procurement::entity::purchase_order::{
 };
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_procurement::repository::prelude::*;
+use erp_returns::entity::returns::SupplierRefund;
+use erp_returns::repository::{PurchaseReturnOrderRepositoryExt, ReturnsExt, SupplierRefundRepositoryExt};
 use erp_sales::repository::SalesOrderExt;
 use erp_sales::repository::prelude::*;
 use mongodb::Database;
@@ -183,12 +185,25 @@ async fn load_payable(
     order_id: &PurchaseOrderId,
     executor: &mut dyn Executor,
 ) -> Result<Option<PurchasePayableFact>> {
-    let payable = db.payable_accounts().find_by_purchase_order(order_id, executor).await?;
-    Ok(payable.map(|account| PurchasePayableFact {
+    let Some(account) = db.payable_accounts().find_by_purchase_order(order_id, executor).await? else {
+        return Ok(None);
+    };
+    let available = if account.over_settled_total > Amount::zero() {
+        let returns = db.purchase_return_orders().find_by_purchase_order(order_id, executor).await?;
+        let return_ids =
+            returns.iter().map(|record| PurchaseReturnOrderId::new(&record.base.id)).collect::<Vec<_>>();
+        let pending = db.supplier_refunds().pending_for_purchase(order_id, &return_ids, executor).await?;
+        SupplierRefund::available_over_settled(account.over_settled_total, &pending, None)
+    } else {
+        Amount::zero()
+    };
+    Ok(Some(PurchasePayableFact {
+        id: account.base.id,
         status: account.stable.status,
         open_total: account.open_total,
         settled_total: account.settled_total,
         over_settled_total: account.over_settled_total,
+        return_refund_available_total: available,
         invoiced_total: account.invoiced_total,
         over_invoiced_total: account.over_invoiced_total,
     }))
@@ -501,6 +516,8 @@ mod isolation_tests {
 /// 采购中心消费的应付余额；账户不存在由外层 Option 表达。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PurchasePayableFact {
+    /// 应付账户身份。
+    pub id: String,
     /// 与核销金额在同一财务写入中更新的当前状态。
     pub status: PayableAccountStatus,
     /// 原应付账户未结余额。
@@ -509,6 +526,8 @@ pub struct PurchasePayableFact {
     pub settled_total: Amount,
     /// 应付账户超付待退金额。
     pub over_settled_total: Amount,
+    /// 扣除审批中退款及留抵后仍可登记的超付余额。
+    pub return_refund_available_total: Amount,
     /// 原应付账户已开票分摊累计。
     pub invoiced_total: Amount,
     /// 应付账户超收票待冲金额。

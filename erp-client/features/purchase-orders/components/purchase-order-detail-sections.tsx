@@ -9,10 +9,8 @@ import { PurchaseOrderDetailFulfillmentSection } from "@/features/purchase-order
 import { PurchaseOrderDetailOverviewSection } from "@/features/purchase-orders/components/purchase-order-detail-overview-section"
 import { PurchaseOrderDetailPayableSection } from "@/features/purchase-orders/components/purchase-order-detail-payable-section"
 import { PurchaseReturnOrderRelatedSection } from "@/features/purchase-orders/components/purchase-return-order-section"
-import { PurchaseSourceReturnPanel } from "@/features/purchase-orders/components/purchase-source-return-panel"
 import type { PurchaseOrderDetailResult } from "@/features/purchase-orders/hooks/use-purchase-order-detail-command-state"
 import { isPurchaseOrderApprovalInProgress } from "@/features/purchase-orders/lib/purchase-order-approval"
-import { sourceReturnProgress } from "@/features/purchase-orders/lib/source-return-progress"
 import {
     PURCHASE_ORDER_DETAIL_NAV,
     resolvePurchaseOrderDetailSection,
@@ -66,7 +64,7 @@ export function PurchaseOrderDetailSectionTabs({
 
 /**
  * 采购单详情子区内容。变更页签承接 PurchaseChangeOrder 通用审批区。
- * PurchaseReturnOrder 为 NO_APPROVAL，关联采购退货不接入审批区。
+ * 采购退货页签承接采购退货单与关联直退待办。
  */
 export function PurchaseOrderDetailSectionContent({
     order,
@@ -124,22 +122,10 @@ export function PurchaseOrderDetailSectionContent({
             )
         case "returns":
             return (
-                <>
-                    {order.sourceUpdate?.affected &&
-                    !order.sourceUpdate.awaitingSubmission ? (
-                        <PurchaseSourceReturnPanel
-                            order={order}
-                            showAction={
-                                !order.pendingDirectReturnNumbers?.length ||
-                                !sourceReturnProgress(order).physicalPending
-                            }
-                        />
-                    ) : null}
-                    <PurchaseReturnOrderRelatedSection
-                        purchaseOrderId={order.identity.purchaseOrderId}
-                        order={order}
-                    />
-                </>
+                <PurchaseReturnOrderRelatedSection
+                    purchaseOrderId={order.identity.purchaseOrderId}
+                    order={order}
+                />
             )
     }
 }

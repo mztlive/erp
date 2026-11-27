@@ -36,10 +36,7 @@ import type {
     PaymentRow,
     PurchaseInvoiceRow,
 } from "@/features/supplier-payables/types"
-import {
-    useWorkItemDetailQuery,
-    workItemKeys,
-} from "@/features/work-items/queries"
+import { useWorkItemDetailQuery } from "@/features/work-items/queries"
 import { getErrorMessage } from "@/lib/api"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import {
@@ -60,6 +57,7 @@ import {
     ReturnFinanceAmounts,
     ReturnFinanceSummary,
     ReturnFinanceTable,
+    ReturnOverageSummary,
     returnFinanceDecimal as decimal,
     type ReturnFinanceTableHandle,
     type ReturnFinanceTableRow,
@@ -80,15 +78,27 @@ export function WorkspaceReturnFinance({
     const id = `workspace-return-finance-${toAutomationIdSegment(item.workItemId)}`
     const purchaseHref = `/procurement/orders/${encodeURIComponent(item.businessObjectId)}`
     const profile = useAccountProfileQuery()
+    const permissions = profile.data?.permissions
     const canListReturns = hasPermission(
-        profile.data?.permissions,
+        permissions,
         "purchase_return_order:list",
+    )
+    const canReadSources = invoiceTask
+        ? hasPermission(permissions, "invoice:list") &&
+          hasPermission(permissions, "supplier:detail")
+        : hasPermission(permissions, "supplier_payment:list")
+    const canRegister = hasPermission(
+        permissions,
+        invoiceTask ? "invoice:reverse" : "supplier_refund:submit",
     )
     const queryClient = useQueryClient()
     const order = usePurchaseOrderCenterQuery(item.businessObjectId)
     const task = useWorkItemDetailQuery(item.workItemId)
     const supplierId = order.data?.header.supplierId
-    const sources = useReturnSourcesQuery(supplierId, invoiceTask)
+    const sources = useReturnSourcesQuery(
+        canReadSources ? supplierId : undefined,
+        invoiceTask,
+    )
     const canvas = useRef<HTMLDivElement>(null)
     const sourceTableRef = useRef<ReturnFinanceTableHandle>(null)
     const historyTableRef = useRef<ReturnFinanceTableHandle>(null)
@@ -153,31 +163,51 @@ export function WorkspaceReturnFinance({
     const progress = order.data ? sourceReturnProgress(order.data) : null
     const plan = progress?.plan
     const decision = plan?.settlement_decision
-    const accountId = plan?.payable_account_id
-    const decisionCurrent = progress?.decisionCurrent === true
-    const settlements = plan?.settlements ?? []
+    const payable = order.data?.payableSummary
+    const overpaid = payable?.overSettledTotal ?? "0.00"
+    const overInvoiced = payable?.overInvoicedTotal ?? "0.00"
+    const overage = invoiceTask ? overInvoiced : overpaid
+    const taskSubject = task.data?.subject_version ?? item.subjectVersion
+    const legacyTask =
+        plan?.sales_revision_id === taskSubject ||
+        decision?.sales_revision_id === taskSubject
+    const legacyPending = clampZeroFixed(
+        (invoiceTask ? progress?.redInvoice : progress?.refund) ?? "0",
+        decimal,
+    )
+    const decisionCurrent =
+        progress?.decisionCurrent === true &&
+        decision?.sales_revision_id === taskSubject
+    const useLegacyDecision =
+        legacyTask &&
+        (!positive(overage) || (decisionCurrent && positive(legacyPending)))
+    const accountId =
+        payable?.payableAccountId ??
+        (useLegacyDecision ? plan?.payable_account_id : undefined)
+    const physicalPending =
+        useLegacyDecision && progress?.physicalPending === true
+    const settlements = useLegacyDecision ? (plan?.settlements ?? []) : []
     const currentSettlements = settlements.filter(
         (row) => row.decision_key === decision?.idempotency_key,
     )
-    const refund = outstanding(
-        decision?.refund_amount,
-        currentSettlements
-            .filter((row) => row.method === "CASH_REFUND")
-            .map((row) => row.amount),
-    )
-    const credit = outstanding(
-        decision?.credit_amount,
-        currentSettlements
-            .filter((row) => row.method === "SUPPLIER_CREDIT")
-            .map((row) => row.amount),
-    )
-    const redInvoiceRemaining = clampZeroFixed(
-        progress?.redInvoice ?? "0",
-        decimal,
-    )
-    const pending = invoiceTask
-        ? redInvoiceRemaining
-        : clampZeroFixed(progress?.refund ?? "0", decimal)
+    const availableRefund = payable?.returnRefundAvailableTotal ?? overpaid
+    const refund = useLegacyDecision
+        ? outstanding(
+              decision?.refund_amount,
+              currentSettlements
+                  .filter((row) => row.method === "CASH_REFUND")
+                  .map((row) => row.amount),
+          )
+        : availableRefund
+    const credit = useLegacyDecision
+        ? outstanding(
+              decision?.credit_amount,
+              currentSettlements
+                  .filter((row) => row.method === "SUPPLIER_CREDIT")
+                  .map((row) => row.amount),
+          )
+        : availableRefund
+    const pending = useLegacyDecision ? legacyPending : overage
     const invoiceSources = accountId
         ? invoiceBalances(sources.data?.invoices ?? [], accountId)
         : []
@@ -192,23 +222,42 @@ export function WorkspaceReturnFinance({
         invoiceAvailable.map(({ remaining }) => remaining),
         decimal,
     )
+    const paymentBalance = sumFixed(
+        paymentSources.map(({ allocated }) => allocated),
+        decimal,
+    )
+    const available = canReadSources
+        ? minFixed(
+              invoiceTask ? pending : availableRefund,
+              invoiceTask ? blueBalance : paymentBalance,
+              decimal,
+          )
+        : undefined
+    const awaitingApproval = invoiceTask
+        ? undefined
+        : outstanding(overpaid, [availableRefund])
     const loading =
+        profile.isPending ||
         order.isPending ||
-        Boolean(supplierId && sources.isPending && !order.isError)
-    const readError = order.isError || (Boolean(supplierId) && sources.isError)
-    const refreshing = order.isFetching || sources.isFetching
-    const authorized = (
-        task.data?.allowed_actions ?? item.allowedActions
-    ).includes("PROCESS")
+        task.isPending ||
+        Boolean(
+            canReadSources && supplierId && sources.isPending && !order.isError,
+        )
+    const readError =
+        profile.isError || order.isError || task.isError || sources.isError
+    const refreshing = order.isFetching || task.isFetching || sources.isFetching
+    const authorized = task.data?.allowed_actions?.includes("PROCESS") === true
     const taskOpen = (task.data?.status ?? item.status) === "OPEN"
     const eligible =
         authorized &&
+        canReadSources &&
+        canRegister &&
         taskOpen &&
         !loading &&
         !readError &&
         !!accountId &&
-        decisionCurrent &&
-        !progress?.physicalPending &&
+        (!useLegacyDecision || decisionCurrent) &&
+        !physicalPending &&
         positive(pending)
     const canStart =
         eligible &&
@@ -217,60 +266,53 @@ export function WorkspaceReturnFinance({
         result?.status !== "unknown"
     const fileRefund = positive(refund)
     const fileCredit = positive(credit)
-    const showSourceActions =
+    const hasSourceActions =
         eligible &&
-        !inSheet &&
         (invoiceTask
             ? invoiceAvailable.length > 0
             : paymentSources.length > 0 && (fileRefund || fileCredit))
+    const showSourceActions = hasSourceActions && !inSheet
     const balances = invoiceTask
         ? [{ label: "蓝票可冲", value: blueBalance }]
         : [
               { label: "现金退款", value: refund },
               { label: "转留抵", value: credit },
           ]
-    const footerAmounts = invoiceTask
-        ? [{ label: "待冲红", value: pending }, ...balances]
+    const footerAmounts = useLegacyDecision
+        ? invoiceTask
+            ? [{ label: "待冲红", value: pending }, ...balances]
+            : balances
         : [
-              { label: "现金退款余额", value: refund },
-              { label: "转留抵余额", value: credit },
+              {
+                  label: invoiceTask ? "超收待红票" : "超付待退",
+                  value: pending,
+              },
+              ...(available !== undefined
+                  ? [
+                        {
+                            label: invoiceTask ? "可冲金额" : "可提交金额",
+                            value: available,
+                        },
+                    ]
+                  : []),
           ]
 
     async function refresh() {
         await Promise.all([
+            profile.isError ? profile.refetch() : undefined,
             order.refetch(),
-            supplierId ? sources.refetch() : undefined,
+            canReadSources && supplierId ? sources.refetch() : undefined,
             task.refetch(),
         ])
     }
 
     async function refreshAfterSuccess() {
-        const [nextOrder, , nextTask] = await Promise.all([
-            order.refetch(),
-            supplierId ? sources.refetch() : undefined,
-            task.refetch(),
+        await Promise.all([
+            refresh(),
             queryClient.invalidateQueries({
                 queryKey: queryKeyRoots.workspaceHome,
             }),
         ])
-        const nextProgress =
-            nextOrder.isSuccess && nextOrder.data?.payableSummary
-                ? sourceReturnProgress(nextOrder.data)
-                : null
-        if (
-            nextTask.data?.status === "COMPLETED" ||
-            (nextProgress?.plan &&
-                !(invoiceTask
-                    ? nextProgress.invoicePending
-                    : nextProgress.refundPending))
-        ) {
-            queryClient.setQueryData<typeof task.data>(
-                workItemKeys.detail(item.workItemId),
-                (current) =>
-                    current ? { ...current, status: "COMPLETED" } : current,
-            )
-            notifyCompleted()
-        }
     }
 
     async function handleRefundSubmit(reason: string, amount?: string) {
@@ -283,7 +325,7 @@ export function WorkspaceReturnFinance({
         allocated: string,
         method: "CASH_REFUND" | "SUPPLIER_CREDIT",
     ) {
-        if (!canStart || !decision) return
+        if (!canStart) return
         setResult(null)
         flow.setRefundRequest({
             supplierId: row.supplierId,
@@ -291,7 +333,9 @@ export function WorkspaceReturnFinance({
             sourcePaymentId: row.paymentId,
             sourcePaymentNo: row.paymentNo,
             sourcePurchaseOrderId: item.businessObjectId,
-            settlementDecisionKey: decision.idempotency_key,
+            settlementDecisionKey: useLegacyDecision
+                ? decision?.idempotency_key
+                : undefined,
             settlementMethod: method,
             amount: minFixed(
                 method === "CASH_REFUND" ? refund : credit,
@@ -311,14 +355,8 @@ export function WorkspaceReturnFinance({
         ({ row }) => row.invoiceId === invoice?.row.invoiceId,
     )
     const invoiceLimit =
-        authorized &&
-        invoice?.accountId === accountId &&
-        decisionCurrent &&
-        !progress?.physicalPending &&
-        !readError &&
-        taskOpen &&
-        selectedInvoice
-            ? minFixed(redInvoiceRemaining, selectedInvoice.remaining, decimal)
+        eligible && invoice?.accountId === accountId && selectedInvoice
+            ? minFixed(pending, selectedInvoice.remaining, decimal)
             : "0.00"
 
     const sourceTableId = `${id}-sources`
@@ -382,13 +420,13 @@ export function WorkspaceReturnFinance({
                 tone="destructive"
                 title="读取退货或款票依据失败"
                 detail={getErrorMessage(
-                    order.error ?? sources.error,
+                    profile.error ?? order.error ?? task.error ?? sources.error,
                     "请刷新后重试。",
                 )}
                 action={refreshButton("read-retry")}
             />
         )
-    } else if (!loading && progress?.physicalPending) {
+    } else if (!loading && physicalPending) {
         blocker = (
             <ReturnFinanceNotice
                 tone="warning"
@@ -408,13 +446,13 @@ export function WorkspaceReturnFinance({
                 }
             />
         )
-    } else if (!loading && !decisionCurrent) {
+    } else if (!loading && useLegacyDecision && !decisionCurrent) {
         blocker = (
             <ReturnFinanceNotice
                 tone="warning"
-                title={decision ? "采购确认方案已变更" : "缺少采购确认方案"}
-                detail="请联系采购负责人确认当前退货方案。"
-                action={orderLink("settlement-decision", "查看采购方案")}
+                title="历史退货方案已失效"
+                detail="请刷新任务，核对当前采购的退货款票余额。"
+                action={refreshButton("legacy-refresh")}
             />
         )
     } else if (!loading && (!supplierId || !accountId)) {
@@ -424,6 +462,18 @@ export function WorkspaceReturnFinance({
                 title="缺少供应商或应付依据"
                 detail="请核对采购单关联的供应商和应付记录。"
                 action={orderLink("account-basis", "查看采购单")}
+            />
+        )
+    } else if (!loading && !canReadSources) {
+        blocker = (
+            <ReturnFinanceNotice
+                tone="warning"
+                title="无权查看来源凭据"
+                detail={
+                    invoiceTask
+                        ? "请由具备蓝票查看权限的开票人员处理。"
+                        : "请由具备原付款查看权限的财务人员处理。"
+                }
             />
         )
     } else if (
@@ -452,9 +502,9 @@ export function WorkspaceReturnFinance({
         !fileRefund &&
         !fileCredit
     ) {
-        const inApproval = currentSettlements.some(
-            (row) => row.status === "in_approval",
-        )
+        const inApproval =
+            !useLegacyDecision ||
+            currentSettlements.some((row) => row.status === "in_approval")
         blocker = (
             <ReturnFinanceNotice
                 tone="warning"
@@ -465,7 +515,7 @@ export function WorkspaceReturnFinance({
                         : "请联系采购负责人核对剩余差额。"
                 }
                 action={
-                    inApproval ? (
+                    inApproval && useLegacyDecision ? (
                         <Button
                             id={`${id}-view-settlements`}
                             type="button"
@@ -476,7 +526,7 @@ export function WorkspaceReturnFinance({
                             查看办理记录
                         </Button>
                     ) : (
-                        orderLink("balance-decision", "查看采购方案")
+                        refreshButton("settlement-refresh")
                     )
                 }
             />
@@ -595,7 +645,7 @@ export function WorkspaceReturnFinance({
     }
     const footerSummary = <ReturnFinanceAmounts amounts={footerAmounts} />
     const footerActions =
-        inSheet && authorized && taskOpen && positive(pending) ? (
+        inSheet && hasSourceActions ? (
             <Link
                 id={`${id}-open-full-task`}
                 href={buildWorkspaceDetailHref("tasks", item.workItemId)}
@@ -829,87 +879,104 @@ export function WorkspaceReturnFinance({
                     ) : null}
                     {!loading && !readError && (
                         <>
-                            <ReturnFinanceSummary
-                                idPrefix={id}
-                                invoiceTask={invoiceTask}
-                                pending={pending}
-                                total={
-                                    invoiceTask
-                                        ? sumFixed(
-                                              invoiceSources.map(
-                                                  ({ applied }) => applied,
-                                              ),
-                                              decimal,
-                                          )
-                                        : sumFixed(
-                                              [
-                                                  decision?.refund_amount ??
-                                                      "0",
-                                                  decision?.credit_amount ??
-                                                      "0",
-                                              ],
-                                              decimal,
-                                          )
-                                }
-                                settled={
-                                    invoiceTask
-                                        ? sumFixed(
-                                              invoiceSources.map(
-                                                  ({ applied, remaining }) =>
-                                                      subtractFixed(
+                            {useLegacyDecision ? (
+                                <ReturnFinanceSummary
+                                    idPrefix={id}
+                                    invoiceTask={invoiceTask}
+                                    pending={pending}
+                                    total={
+                                        invoiceTask
+                                            ? sumFixed(
+                                                  invoiceSources.map(
+                                                      ({ applied }) => applied,
+                                                  ),
+                                                  decimal,
+                                              )
+                                            : sumFixed(
+                                                  [
+                                                      decision?.refund_amount ??
+                                                          "0",
+                                                      decision?.credit_amount ??
+                                                          "0",
+                                                  ],
+                                                  decimal,
+                                              )
+                                    }
+                                    settled={
+                                        invoiceTask
+                                            ? sumFixed(
+                                                  invoiceSources.map(
+                                                      ({
                                                           applied,
                                                           remaining,
-                                                          decimal,
-                                                      ),
-                                              ),
-                                              decimal,
-                                          )
-                                        : sumFixed(
-                                              currentSettlements
-                                                  .filter(
-                                                      (row) =>
-                                                          row.status ===
-                                                          "posted",
-                                                  )
-                                                  .map((row) => row.amount),
-                                              decimal,
-                                          )
-                                }
-                                balances={balances}
-                                physicalPending={
-                                    plan ? progress?.physicalPending : undefined
-                                }
-                                decisionStatus={
-                                    decisionCurrent
-                                        ? {
-                                              label: "方案已确认",
-                                              tone: "success",
-                                          }
-                                        : {
-                                              label: decision
-                                                  ? "方案待更新"
-                                                  : "方案待确认",
-                                              tone: "warning",
-                                          }
-                                }
-                                targetGross={plan?.target_gross}
-                                returnNumbers={plan?.return_numbers ?? []}
-                                confirmation={decision?.supplier_confirmation}
-                                refundPlan={
-                                    decision && !invoiceTask
-                                        ? [
-                                              {
-                                                  label: "方案现金退款",
-                                                  value: decision.refund_amount,
-                                              },
-                                              {
-                                                  label: "方案留抵",
-                                                  value: decision.credit_amount,
-                                              },
-                                          ]
-                                        : []
-                                }
-                            />
+                                                      }) =>
+                                                          subtractFixed(
+                                                              applied,
+                                                              remaining,
+                                                              decimal,
+                                                          ),
+                                                  ),
+                                                  decimal,
+                                              )
+                                            : sumFixed(
+                                                  currentSettlements
+                                                      .filter(
+                                                          (row) =>
+                                                              row.status ===
+                                                              "posted",
+                                                      )
+                                                      .map((row) => row.amount),
+                                                  decimal,
+                                              )
+                                    }
+                                    balances={balances}
+                                    physicalPending={
+                                        plan
+                                            ? progress?.physicalPending
+                                            : undefined
+                                    }
+                                    decisionStatus={
+                                        decisionCurrent
+                                            ? {
+                                                  label: "方案已确认",
+                                                  tone: "success",
+                                              }
+                                            : {
+                                                  label: decision
+                                                      ? "方案待更新"
+                                                      : "方案待确认",
+                                                  tone: "warning",
+                                              }
+                                    }
+                                    targetGross={plan?.target_gross}
+                                    returnNumbers={plan?.return_numbers ?? []}
+                                    confirmation={
+                                        decision?.supplier_confirmation
+                                    }
+                                    refundPlan={
+                                        decision && !invoiceTask
+                                            ? [
+                                                  {
+                                                      label: "方案现金退款",
+                                                      value: decision.refund_amount,
+                                                  },
+                                                  {
+                                                      label: "方案留抵",
+                                                      value: decision.credit_amount,
+                                                  },
+                                              ]
+                                            : []
+                                    }
+                                />
+                            ) : (
+                                <ReturnOverageSummary
+                                    idPrefix={id}
+                                    invoiceTask={invoiceTask}
+                                    pending={pending}
+                                    available={available}
+                                    awaitingApproval={awaitingApproval}
+                                />
+                            )}
                             {result?.status === "succeeded" && (
                                 <p
                                     role="status"
@@ -921,26 +988,32 @@ export function WorkspaceReturnFinance({
                                         : ""}
                                 </p>
                             )}
-                            <ReturnFinanceTable
-                                ref={sourceTableRef}
-                                id={sourceTableId}
-                                title={invoiceTask ? "来源蓝票" : "来源付款"}
-                                amountLabel={
-                                    invoiceTask
-                                        ? "本采购原分配"
-                                        : "本采购已分配"
-                                }
-                                balanceLabel={
-                                    invoiceTask ? "本采购可冲减" : undefined
-                                }
-                                showActions={showSourceActions}
-                                emptyText={
-                                    invoiceTask
-                                        ? "暂无关联蓝票。"
-                                        : "暂无关联付款。"
-                                }
-                                rows={invoiceTask ? invoiceRows : paymentRows}
-                            />
+                            {canReadSources && (
+                                <ReturnFinanceTable
+                                    ref={sourceTableRef}
+                                    id={sourceTableId}
+                                    title={
+                                        invoiceTask ? "来源蓝票" : "来源付款"
+                                    }
+                                    amountLabel={
+                                        invoiceTask
+                                            ? "本采购原分配"
+                                            : "本采购已分配"
+                                    }
+                                    balanceLabel={
+                                        invoiceTask ? "本采购可冲减" : undefined
+                                    }
+                                    showActions={showSourceActions}
+                                    emptyText={
+                                        invoiceTask
+                                            ? "暂无关联蓝票。"
+                                            : "暂无关联付款。"
+                                    }
+                                    rows={
+                                        invoiceTask ? invoiceRows : paymentRows
+                                    }
+                                />
+                            )}
                             {settlementRows.length > 0 && (
                                 <ReturnFinanceTable
                                     ref={historyTableRef}
@@ -1025,7 +1098,7 @@ function ReturnFinanceNotice({
     tone: "warning" | "destructive"
     title: string
     detail: string
-    action: React.ReactNode
+    action?: React.ReactNode
 }) {
     return (
         <div

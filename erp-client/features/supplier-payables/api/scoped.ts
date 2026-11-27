@@ -19,6 +19,8 @@ export type ScopedPayableAccountWire = Readonly<{
     gross_total: string | null
     settled_total: string | null
     open_total: string | null
+    over_settled_total: string | null
+    over_invoiced_total: string | null
     permission_limited: boolean
     procurement_owner_user_id: string | null
     business_org_unit_id: string | null
@@ -114,8 +116,8 @@ export type FundsScopedPaymentPageWire =
     FundsScopedPageWire<ScopedSupplierPaymentWire>
 export type FundsScopedPurchaseAllocationPageWire =
     FundsScopedPageWire<ScopedPurchaseInvoiceAllocationWire>
-export type FundsScopedPayableResultWire =
-    FundsScopedResultWire<ScopedPayableAccountWire>
+export type FundsScopedPayableResultWire = ScopedPayableAccountWire &
+    Omit<FundsScopedResultWire<ScopedPayableAccountWire>, "data">
 export type FundsScopedPaymentResultWire = ScopedSupplierPaymentWire &
     Omit<FundsScopedResultWire<ScopedSupplierPaymentWire>, "data"> &
     Readonly<{ effective_amount?: string }>

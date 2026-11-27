@@ -110,15 +110,15 @@ type SalesReturnFinanceMode = "customer_refund" | "red_invoice"
 
 const moneyScale = { maxScale: 2, outputScale: 2 }
 
-function positive(amount: string) {
-    return compareDecimal(amount, "0", 2) > 0
+function positive(amount: string | null) {
+    return amount !== null && compareDecimal(amount, "0", 2) > 0
 }
 
 function FinanceMoney({
     value,
     inheritColor,
 }: {
-    value: string
+    value: string | null
     inheritColor?: boolean
 }) {
     return (
@@ -416,6 +416,7 @@ export function WorkspaceSalesReturnFinanceTask({
     const taskQuery = useWorkItemDetailQuery(item.workItemId)
     const order = canReadSalesOrder ? orderQuery.data : undefined
     const row = salesReturn.data
+    const isPostedCredit = row?.creditPostedAt != null
 
     const salesOrderNo = row?.salesOrderNo || order?.documentNumber || undefined
     const customerName =
@@ -626,18 +627,28 @@ export function WorkspaceSalesReturnFinanceTask({
         }
     }
 
-    const orderAccountIds =
+    const receivableAccounts =
         canReadReceivables && receivablesQuery.isSuccess
-            ? new Set(receivablesQuery.data.map((account) => account.id))
-            : null
-    const orderEntryIds =
-        canReadReceivables && receivablesQuery.isSuccess
-            ? new Set(
-                  receivablesQuery.data.flatMap((account) =>
-                      account.entries.map((entry) => entry.id),
-                  ),
-              )
-            : null
+            ? receivablesQuery.data
+            : undefined
+    const primaryAccount = receivableAccounts?.find(
+        (account) => account.account_seq === 1,
+    )
+    const sourceAccounts = isPostedCredit
+        ? primaryAccount
+            ? [primaryAccount]
+            : []
+        : receivableAccounts
+    const orderAccountIds = sourceAccounts
+        ? new Set(sourceAccounts.map((account) => account.id))
+        : null
+    const orderEntryIds = sourceAccounts
+        ? new Set(
+              sourceAccounts.flatMap((account) =>
+                  (account.entries ?? []).map((entry) => entry.id),
+              ),
+          )
+        : null
 
     const projectedInvoices = (invoicesQuery.data ?? []).map((dto) => ({
         row: projectInvoice(dto, {
@@ -690,7 +701,12 @@ export function WorkspaceSalesReturnFinanceTask({
         projectCustomerRefund,
     )
     const receiptSources = computeReceiptSources(
-        projectedReceipts,
+        isPostedCredit
+            ? projectedReceipts.filter(
+                  (receipt) =>
+                      receipt.customerId === primaryAccount?.customer_id,
+              )
+            : projectedReceipts,
         orderEntryIds,
         projectedRefunds,
     )
@@ -724,36 +740,55 @@ export function WorkspaceSalesReturnFinanceTask({
     const expectedReturnGross =
         row?.expectedReturnGross ?? lineGrossTotal ?? "0.00"
 
+    const accountOverage =
+        (isRedInvoice
+            ? primaryAccount?.over_invoiced_total
+            : primaryAccount?.over_settled_total) ?? null
     const pendingAmount = isTaskDone
         ? "0.00"
-        : isRedInvoice
-          ? positive(expectedReturnGross)
-              ? minFixed(
-                    clampZeroFixed(
-                        subtractFixed(
-                            expectedReturnGross,
-                            redSinceCase,
+        : isPostedCredit
+          ? accountOverage
+          : isRedInvoice
+            ? positive(expectedReturnGross)
+                ? minFixed(
+                      clampZeroFixed(
+                          subtractFixed(
+                              expectedReturnGross,
+                              redSinceCase,
+                              moneyScale,
+                          ),
+                          moneyScale,
+                      ),
+                      blueAvailableTotal,
+                      moneyScale,
+                  )
+                : blueAvailableTotal
+            : positive(expectedReturnGross)
+              ? clampZeroFixed(
+                    subtractFixed(
+                        expectedReturnGross,
+                        sumFixed(
+                            [postedRefundTotal, inApprovalRefundTotal],
                             moneyScale,
                         ),
                         moneyScale,
                     ),
-                    blueAvailableTotal,
                     moneyScale,
                 )
-              : blueAvailableTotal
-          : positive(expectedReturnGross)
+              : refundAvailableTotal
+    const amountAvailableToSubmit =
+        isPostedCredit && !isRedInvoice && pendingAmount != null
             ? clampZeroFixed(
                   subtractFixed(
-                      expectedReturnGross,
-                      sumFixed(
-                          [postedRefundTotal, inApprovalRefundTotal],
-                          moneyScale,
-                      ),
+                      pendingAmount,
+                      inApprovalRefundTotal,
                       moneyScale,
                   ),
                   moneyScale,
               )
-            : refundAvailableTotal
+            : (pendingAmount ?? "0.00")
+    const capByPendingAmount = (sourceAmount: string) =>
+        minFixed(amountAvailableToSubmit, sourceAmount, moneyScale)
 
     const sourceLoading =
         (canReadReceivables && receivablesQuery.isPending) ||
@@ -799,7 +834,7 @@ export function WorkspaceSalesReturnFinanceTask({
         canExecuteAction &&
         !sourceLoading &&
         !sourceError &&
-        positive(pendingAmount)
+        positive(amountAvailableToSubmit)
     const canStart =
         eligible && !refreshing && submitResult?.status !== "unknown"
     const showSourceActions =
@@ -938,9 +973,27 @@ export function WorkspaceSalesReturnFinanceTask({
                 }
             />
         )
+    } else if (isPostedCredit && pendingAmount == null && !sourceLoading) {
+        notice = (
+            <SalesReturnFinanceNotice
+                tone="warning"
+                title="无法核对主应收余额"
+                detail={
+                    canReadReceivables
+                        ? "请核对主应收子账及查看范围，再刷新最新数据。"
+                        : "请由有权查看主应收子账的财务人员办理。"
+                }
+                action={
+                    canReadReceivables
+                        ? refreshAction("primary-receivable-retry")
+                        : undefined
+                }
+            />
+        )
     } else if (
         !sourceLoading &&
         isRedInvoice &&
+        positive(pendingAmount) &&
         invoiceAvailable.length === 0
     ) {
         notice = (
@@ -993,7 +1046,8 @@ export function WorkspaceSalesReturnFinanceTask({
     } else if (
         !sourceLoading &&
         !isRedInvoice &&
-        !positive(pendingAmount) &&
+        (!isPostedCredit || positive(pendingAmount)) &&
+        !positive(amountAvailableToSubmit) &&
         positive(inApprovalRefundTotal)
     ) {
         notice = (
@@ -1033,9 +1087,8 @@ export function WorkspaceSalesReturnFinanceTask({
         ? blueAvailableTotal
         : refundAvailableTotal
     const shortfall =
-        positive(pendingAmount) &&
-        compareDecimal(pendingAmount, availableTotal, 2) > 0
-            ? subtractFixed(pendingAmount, availableTotal, moneyScale)
+        compareDecimal(amountAvailableToSubmit, availableTotal, 2) > 0
+            ? subtractFixed(amountAvailableToSubmit, availableTotal, moneyScale)
             : null
 
     const invoiceTableRows: ReturnFinanceTableRow[] = invoiceSources.map(
@@ -1150,6 +1203,30 @@ export function WorkspaceSalesReturnFinanceTask({
     const [singleBlue] = invoiceAvailable.length === 1 ? invoiceAvailable : []
     const [singleReceipt] =
         receiptAvailable.length === 1 ? receiptAvailable : []
+    const activeRedInvoiceLimit = activeRedInvoice
+        ? isPostedCredit
+            ? capByPendingAmount(
+                  invoiceSources.find(
+                      ({ row }) =>
+                          row.invoiceId === activeRedInvoice.row.invoiceId,
+                  )?.remaining ?? "0.00",
+              )
+            : activeRedInvoice.maxAmount
+        : "0.00"
+    const activeRefundLimit = activeRefundReceipt
+        ? isPostedCredit
+            ? capByPendingAmount(
+                  receiptSources.find(
+                      ({ row }) =>
+                          row.receiptId === activeRefundReceipt.row.receiptId,
+                  )?.refundable ?? "0.00",
+              )
+            : activeRefundReceipt.maxAmount
+        : "0.00"
+    const suggestAmount = (maxAmount: string) =>
+        positive(amountAvailableToSubmit)
+            ? capByPendingAmount(maxAmount)
+            : maxAmount
 
     const primaryLabel = isRedInvoice
         ? singleBlue
@@ -1242,21 +1319,25 @@ export function WorkspaceSalesReturnFinanceTask({
             </div>
         ) : null
 
-    const footerSummary = row ? (
-        <ReturnFinanceAmounts
-            amounts={
-                isRedInvoice
-                    ? [
-                          { label: "待冲红", value: pendingAmount },
-                          { label: "蓝票可冲", value: blueAvailableTotal },
-                      ]
-                    : [
-                          { label: "待退款", value: pendingAmount },
-                          { label: "回款可退", value: refundAvailableTotal },
-                      ]
-            }
-        />
-    ) : undefined
+    const footerSummary =
+        row && pendingAmount != null ? (
+            <ReturnFinanceAmounts
+                amounts={
+                    isRedInvoice
+                        ? [
+                              { label: "待冲红", value: pendingAmount },
+                              { label: "蓝票可冲", value: blueAvailableTotal },
+                          ]
+                        : [
+                              { label: "待退款", value: pendingAmount },
+                              {
+                                  label: "回款可退",
+                                  value: refundAvailableTotal,
+                              },
+                          ]
+                }
+            />
+        ) : undefined
 
     const footerActions =
         inSheet && authorized && !isTaskDone ? (
@@ -1464,18 +1545,26 @@ export function WorkspaceSalesReturnFinanceTask({
                                     items={[
                                         {
                                             id: "pending",
-                                            label: isRedInvoice
-                                                ? "待冲红金额"
-                                                : "待退款金额",
+                                            label: isPostedCredit
+                                                ? isRedInvoice
+                                                    ? "超开待红票"
+                                                    : "超收待退款"
+                                                : isRedInvoice
+                                                  ? "待冲红金额"
+                                                  : "待退款金额",
                                             basis: "含税",
                                             emphasis: "primary",
                                             formulaTooltipId: `${idPrefix}-pending-formula`,
                                             formulaTooltipLabel: isRedInvoice
                                                 ? "待冲红金额计算口径"
                                                 : "待退款金额计算口径",
-                                            formulaTooltip: isRedInvoice
-                                                ? "待冲红金额 = min(蓝票可冲余额，max(0，本售后单预计退货含税额 − 售后发起后已冲红金额))；若无退货估值则取蓝票可冲余额。"
-                                                : "待退款金额 = max(0，本售后单预计应退含税额 − (已过账关联退款 + 审批中关联退款))；若无退货估值则取可退回款余额。",
+                                            formulaTooltip: isPostedCredit
+                                                ? isRedInvoice
+                                                    ? "主应收子账净已开票金额超出当前可开票金额的部分。"
+                                                    : "主应收子账已核销回款超出当前应收金额的部分。"
+                                                : isRedInvoice
+                                                  ? "待冲红金额 = min(蓝票可冲余额，max(0，本售后单预计退货含税额 − 售后发起后已冲红金额))；若无退货估值则取蓝票可冲余额。"
+                                                  : "待退款金额 = max(0，本售后单预计应退含税额 − (已过账关联退款 + 审批中关联退款))；若无退货估值则取可退回款余额。",
                                             value: (
                                                 <FinanceMoney
                                                     value={pendingAmount}
@@ -1483,80 +1572,99 @@ export function WorkspaceSalesReturnFinanceTask({
                                                 />
                                             ),
                                         },
-                                        {
-                                            id: "total",
-                                            label: isRedInvoice
-                                                ? "本单已开蓝票"
-                                                : "应退含税总额",
-                                            basis: isRedInvoice
-                                                ? "冲红进度"
-                                                : "退款进度",
-                                            emphasis: "secondary",
-                                            formulaTooltipId: `${idPrefix}-progress-formula`,
-                                            formulaTooltipLabel: isRedInvoice
-                                                ? "蓝票冲红进度口径"
-                                                : "退货退款进度口径",
-                                            formulaTooltip: isRedInvoice
-                                                ? "冲红进度 = 原蓝票本单已冲红总额 ÷ 原蓝票本单分配总额。"
-                                                : "退款进度 = 本售后单已过账退款 ÷ 预计应退含税总额。",
-                                            value: (
-                                                <FinanceMoney
-                                                    value={totalForProgress}
-                                                    inheritColor
-                                                />
-                                            ),
-                                            extra: (
-                                                <div className="space-y-1">
-                                                    <div
-                                                        className="h-1.5 overflow-hidden rounded-full bg-muted"
-                                                        aria-hidden="true"
-                                                    >
-                                                        <div
-                                                            className="h-full rounded-full bg-success"
-                                                            style={{
-                                                                width: `${progress.fill}%`,
-                                                            }}
-                                                        />
-                                                    </div>
-                                                    <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-                                                        <span className="inline-flex items-center gap-1">
-                                                            <span
-                                                                className="size-1.5 rounded-full bg-success"
-                                                                aria-hidden="true"
-                                                            />
-                                                            {isRedInvoice
-                                                                ? "已冲红"
-                                                                : "已过账"}{" "}
-                                                            <FinanceMoney
-                                                                value={
-                                                                    progress.safeSettled
-                                                                }
-                                                            />
-                                                        </span>
-                                                        {!isRedInvoice &&
-                                                        positive(
-                                                            inApprovalRefundTotal,
-                                                        ) ? (
-                                                            <span className="text-warning-soft-foreground">
-                                                                审批中{" "}
-                                                                <FinanceMoney
-                                                                    value={
-                                                                        inApprovalRefundTotal
-                                                                    }
-                                                                    inheritColor
-                                                                />
-                                                            </span>
-                                                        ) : null}
-                                                        <span className="num text-tiny">
-                                                            {
-                                                                progress.fillPercent
-                                                            }
-                                                            %
-                                                        </span>
-                                                    </p>
-                                                </div>
-                                            ),
-                                        },
+                                        isPostedCredit
+                                            ? {
+                                                  id: "posted-credit",
+                                                  label: "本次已过账红字",
+                                                  basis: "含税",
+                                                  emphasis: "secondary",
+                                                  value: (
+                                                      <FinanceMoney
+                                                          value={
+                                                              row.creditPostedAmount ??
+                                                              null
+                                                          }
+                                                          inheritColor
+                                                      />
+                                                  ),
+                                              }
+                                            : {
+                                                  id: "total",
+                                                  label: isRedInvoice
+                                                      ? "本单已开蓝票"
+                                                      : "应退含税总额",
+                                                  basis: isRedInvoice
+                                                      ? "冲红进度"
+                                                      : "退款进度",
+                                                  emphasis: "secondary",
+                                                  formulaTooltipId: `${idPrefix}-progress-formula`,
+                                                  formulaTooltipLabel:
+                                                      isRedInvoice
+                                                          ? "蓝票冲红进度口径"
+                                                          : "退货退款进度口径",
+                                                  formulaTooltip: isRedInvoice
+                                                      ? "冲红进度 = 原蓝票本单已冲红总额 ÷ 原蓝票本单分配总额。"
+                                                      : "退款进度 = 本售后单已过账退款 ÷ 预计应退含税总额。",
+                                                  value: (
+                                                      <FinanceMoney
+                                                          value={
+                                                              totalForProgress
+                                                          }
+                                                          inheritColor
+                                                      />
+                                                  ),
+                                                  extra: (
+                                                      <div className="space-y-1">
+                                                          <div
+                                                              className="h-1.5 overflow-hidden rounded-full bg-muted"
+                                                              aria-hidden="true"
+                                                          >
+                                                              <div
+                                                                  className="h-full rounded-full bg-success"
+                                                                  style={{
+                                                                      width: `${progress.fill}%`,
+                                                                  }}
+                                                              />
+                                                          </div>
+                                                          <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                                                              <span className="inline-flex items-center gap-1">
+                                                                  <span
+                                                                      className="size-1.5 rounded-full bg-success"
+                                                                      aria-hidden="true"
+                                                                  />
+                                                                  {isRedInvoice
+                                                                      ? "已冲红"
+                                                                      : "已过账"}{" "}
+                                                                  <FinanceMoney
+                                                                      value={
+                                                                          progress.safeSettled
+                                                                      }
+                                                                  />
+                                                              </span>
+                                                              {!isRedInvoice &&
+                                                              positive(
+                                                                  inApprovalRefundTotal,
+                                                              ) ? (
+                                                                  <span className="text-warning-soft-foreground">
+                                                                      审批中{" "}
+                                                                      <FinanceMoney
+                                                                          value={
+                                                                              inApprovalRefundTotal
+                                                                          }
+                                                                          inheritColor
+                                                                      />
+                                                                  </span>
+                                                              ) : null}
+                                                              <span className="num text-tiny">
+                                                                  {
+                                                                      progress.fillPercent
+                                                                  }
+                                                                  %
+                                                              </span>
+                                                          </p>
+                                                      </div>
+                                                  ),
+                                              },
                                         {
                                             id: "available",
                                             label: isRedInvoice
@@ -1570,44 +1678,51 @@ export function WorkspaceSalesReturnFinanceTask({
                                             formulaTooltipLabel:
                                                 "可用余额计算口径",
                                             formulaTooltip: isRedInvoice
-                                                ? "蓝票可冲余额 = 本销售单有效蓝票分配剩余可冲红含税金额之和。"
-                                                : "原单可退回款 = 原销售单已过账回款净核销金额 − 审批中关联退款。",
+                                                ? "各来源蓝票在目标应收子账上的可冲余额合计。"
+                                                : "各来源回款在目标应收子账上的净核销金额，扣除审批中的关联退款。",
                                             value: (
                                                 <FinanceMoney
                                                     value={availableTotal}
                                                     inheritColor
                                                 />
                                             ),
-                                            extra: (
-                                                <p
-                                                    className={cn(
-                                                        "num text-xs font-medium",
-                                                        !positive(pendingAmount)
-                                                            ? "text-success-soft-foreground"
-                                                            : shortfall
-                                                              ? "text-warning-soft-foreground"
-                                                              : "text-success-soft-foreground",
-                                                    )}
-                                                >
-                                                    {!positive(
-                                                        pendingAmount,
-                                                    ) ? (
-                                                        "已结清，无需再办"
-                                                    ) : shortfall ? (
-                                                        <>
-                                                            缺口{" "}
-                                                            <FinanceMoney
-                                                                value={
-                                                                    shortfall
-                                                                }
-                                                                inheritColor
-                                                            />
-                                                        </>
-                                                    ) : (
-                                                        "余额充足，可覆盖待办"
-                                                    )}
-                                                </p>
-                                            ),
+                                            extra:
+                                                pendingAmount != null ? (
+                                                    <p
+                                                        className={cn(
+                                                            "num text-xs font-medium",
+                                                            !positive(
+                                                                pendingAmount,
+                                                            )
+                                                                ? "text-success-soft-foreground"
+                                                                : shortfall
+                                                                  ? "text-warning-soft-foreground"
+                                                                  : "text-success-soft-foreground",
+                                                        )}
+                                                    >
+                                                        {!positive(
+                                                            pendingAmount,
+                                                        ) ? (
+                                                            "已结清，无需再办"
+                                                        ) : !positive(
+                                                              amountAvailableToSubmit,
+                                                          ) ? (
+                                                            "待退款审批"
+                                                        ) : shortfall ? (
+                                                            <>
+                                                                缺口{" "}
+                                                                <FinanceMoney
+                                                                    value={
+                                                                        shortfall
+                                                                    }
+                                                                    inheritColor
+                                                                />
+                                                            </>
+                                                        ) : (
+                                                            "余额充足，可覆盖待办"
+                                                        )}
+                                                    </p>
+                                                ) : undefined,
                                         },
                                         {
                                             id: "status",
@@ -1992,16 +2107,8 @@ export function WorkspaceSalesReturnFinanceTask({
                     receivableAccountId={activeRedInvoice.receivableAccountId}
                     salesReturnCaseId={caseId}
                     returnNo={row.returnNo}
-                    maxAmount={activeRedInvoice.maxAmount}
-                    suggestedAmount={
-                        positive(pendingAmount)
-                            ? minFixed(
-                                  pendingAmount,
-                                  activeRedInvoice.maxAmount,
-                                  moneyScale,
-                              )
-                            : activeRedInvoice.maxAmount
-                    }
+                    maxAmount={activeRedInvoiceLimit}
+                    suggestedAmount={suggestAmount(activeRedInvoiceLimit)}
                     refreshing={refreshing}
                     onRefresh={() => void refreshAll()}
                     onClose={() => setActiveRedInvoice(null)}
@@ -2016,16 +2123,8 @@ export function WorkspaceSalesReturnFinanceTask({
                     receipt={activeRefundReceipt.row}
                     salesReturnCaseId={caseId}
                     returnNo={row.returnNo}
-                    maxAmount={activeRefundReceipt.maxAmount}
-                    suggestedAmount={
-                        positive(pendingAmount)
-                            ? minFixed(
-                                  pendingAmount,
-                                  activeRefundReceipt.maxAmount,
-                                  moneyScale,
-                              )
-                            : activeRefundReceipt.maxAmount
-                    }
+                    maxAmount={activeRefundLimit}
+                    suggestedAmount={suggestAmount(activeRefundLimit)}
                     refreshing={refreshing}
                     onRefresh={() => void refreshAll()}
                     onClose={() => setActiveRefundReceipt(null)}

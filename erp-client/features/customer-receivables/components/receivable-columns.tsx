@@ -8,6 +8,7 @@ import {
     TableTextCell,
 } from "@/components/business"
 import type { ReceivableAccountRow } from "@/features/customer-receivables/types"
+import { scopeText } from "@/lib/ui-text"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 
 export type ReceivableColumnActions = {
@@ -95,6 +96,27 @@ export function createReceivableColumns(
             ),
         },
         {
+            id: "overSettled",
+            header: "超收待退",
+            meta: {
+                label: "超收待退",
+                width: "amount",
+                align: "end",
+                numeric: true,
+            },
+            cell: ({ row }) => (
+                <MoneyValue
+                    value={row.original.overSettledTotal}
+                    unavailableReason={
+                        row.original.permissionLimited
+                            ? scopeText.wholeRestricted
+                            : undefined
+                    }
+                    display="exact"
+                />
+            ),
+        },
+        {
             id: "openInvoiceable",
             header: "待开票",
             meta: {
@@ -123,6 +145,27 @@ export function createReceivableColumns(
                 <MoneyValue
                     display="exact"
                     value={row.original.invoicedTotal}
+                />
+            ),
+        },
+        {
+            id: "overInvoiced",
+            header: "超开待红票",
+            meta: {
+                label: "超开待红票",
+                width: "amount",
+                align: "end",
+                numeric: true,
+            },
+            cell: ({ row }) => (
+                <MoneyValue
+                    value={row.original.overInvoicedTotal}
+                    unavailableReason={
+                        row.original.permissionLimited
+                            ? scopeText.wholeRestricted
+                            : undefined
+                    }
+                    display="exact"
                 />
             ),
         },

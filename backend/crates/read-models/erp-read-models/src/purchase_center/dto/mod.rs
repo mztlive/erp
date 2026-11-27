@@ -36,18 +36,22 @@ mod wire_tests {
     #[test]
     fn payable_summary_preserves_exact_decimal_strings() {
         let value = PurchaseOrderPayableSummaryView {
+            payable_account_id: "payable-1".into(),
             payable_open_amount: Amount::from_str("9007199254740993.01").unwrap(),
             paid_allocated_amount: Amount::from_str("0.02").unwrap(),
             over_settled_total: Amount::zero(),
+            return_refund_available_total: Amount::zero(),
             purchase_invoice_allocated_amount: Amount::from_str("7.30").unwrap(),
             over_invoiced_total: Amount::from_str("1.01").unwrap(),
         };
         assert_eq!(
             serde_json::to_value(value).unwrap(),
             serde_json::json!({
+                "payable_account_id": "payable-1",
                 "payable_open_amount": "9007199254740993.01",
                 "paid_allocated_amount": "0.02",
                 "over_settled_total": "0.00",
+                "return_refund_available_total": "0.00",
                 "purchase_invoice_allocated_amount": "7.30",
                 "over_invoiced_total": "1.01"
             })

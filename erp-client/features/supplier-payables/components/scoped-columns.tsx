@@ -16,6 +16,10 @@ import type {
     ScopedPurchaseInvoiceAllocationWire,
     ScopedSupplierPaymentWire,
 } from "@/features/supplier-payables/api/scoped"
+import {
+    PAYABLE_STATUS_LABEL,
+    PAYABLE_STATUS_TONE,
+} from "@/features/supplier-payables/types"
 import { formatDateTime } from "@/lib/datetime"
 import { scopeText } from "@/lib/ui-text"
 import {
@@ -37,15 +41,25 @@ const statuses: Record<
     PARTIAL: { label: "部分结清", tone: "warning" },
     PARTIALLY_SETTLED: { label: "部分结清", tone: "warning" },
     SETTLED: { label: "已结清", tone: "success", appearance: "quiet" },
+    OVER_SETTLED: {
+        label: PAYABLE_STATUS_LABEL.OVER_SETTLED,
+        tone: PAYABLE_STATUS_TONE.OVER_SETTLED,
+    },
     DRAFT: { label: "草稿", tone: "neutral", appearance: "quiet" },
     POSTED: { label: "已过账", tone: "success", appearance: "quiet" },
     REVERSED: { label: "已冲正", tone: "void" },
 }
 
-function ScopeStatusCell({ status }: { status: string }) {
+export function ScopeStatusCell({
+    status,
+    context = "list",
+}: {
+    status: string
+    context?: BusinessStatusBadgeProps["context"]
+}) {
     return (
         <BusinessStatusBadge
-            context="list"
+            context={context}
             {...(statuses[status.toUpperCase()] ?? {
                 label: "状态待确认",
                 tone: "warning",
@@ -163,6 +177,48 @@ export function createSupplierScopedPayableColumns(): ColumnDef<ScopedPayableAcc
                     whole: row.original.gross_total,
                     permissionLimited: row.original.permission_limited,
                 }),
+        },
+        {
+            id: "overSettled",
+            header: "超付待退",
+            meta: {
+                label: "超付待退",
+                width: "amount",
+                align: "end",
+                numeric: true,
+            },
+            cell: ({ row }) => (
+                <MoneyValue
+                    value={row.original.over_settled_total}
+                    display="exact"
+                    unavailableReason={
+                        row.original.permission_limited
+                            ? scopeText.wholeRestricted
+                            : undefined
+                    }
+                />
+            ),
+        },
+        {
+            id: "overInvoiced",
+            header: "超收待进项红票",
+            meta: {
+                label: "超收待进项红票",
+                width: "amount",
+                align: "end",
+                numeric: true,
+            },
+            cell: ({ row }) => (
+                <MoneyValue
+                    value={row.original.over_invoiced_total}
+                    display="exact"
+                    unavailableReason={
+                        row.original.permission_limited
+                            ? scopeText.wholeRestricted
+                            : undefined
+                    }
+                />
+            ),
         },
         {
             id: "status",

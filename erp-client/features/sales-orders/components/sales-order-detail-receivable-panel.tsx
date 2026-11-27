@@ -67,21 +67,16 @@ export function SalesOrderCustomerFinancePanel({
             | "settledTotal"
             | "invoicedTotal"
             | "openInvoiceableTotal",
-    ) =>
-        readableAccounts?.length
-            ? (() => {
-                  const amounts = readableAccounts.map((row) => row[field])
-                  // 范围接口对未授权整单金额返回 null。缺任一金额时合计保持未知，不能把 null 送进小数求和。
-                  if (
-                      amounts.some(
-                          (amount) =>
-                              typeof amount !== "string" || amount === "",
-                      )
-                  )
-                      return undefined
-                  return sumFixed(amounts, { maxScale: 2, outputScale: 2 })
-              })()
-            : undefined
+    ) => {
+        if (!readableAccounts?.length) return undefined
+        const amounts: string[] = []
+        for (const row of readableAccounts) {
+            const amount = row[field]
+            if (amount == null || amount === "") return undefined
+            amounts.push(amount)
+        }
+        return sumFixed(amounts, { maxScale: 2, outputScale: 2 })
+    }
     const summaryAmount = (value?: string) =>
         value === undefined ? (
             <span className="text-body-compact font-normal text-muted-foreground">
@@ -155,8 +150,7 @@ export function SalesOrderCustomerFinancePanel({
         canRead("customer_refund:create") &&
         canRead("customer_refund:submit") &&
         canRead("customer_receipt:list")
-    const canRedInvoice =
-        canRead("invoice:red_issue") && canRead("invoice:list")
+    const canRedInvoice = canRead("invoice:reverse") && canRead("invoice:list")
     return (
         <>
             {section !== "invoice" ? (
@@ -185,7 +179,9 @@ export function SalesOrderCustomerFinancePanel({
                         <DetailWorkspaceMetricItem
                             label="已核销回款"
                             value={summaryAmount(
-                                total("settledTotal") ?? order.receivedAmount,
+                                readableAccounts?.length
+                                    ? total("settledTotal")
+                                    : order.receivedAmount,
                             )}
                         />
                     </DetailWorkspaceMetrics>
@@ -207,7 +203,9 @@ export function SalesOrderCustomerFinancePanel({
                     <InvoiceRequestPanel
                         salesSummary={{
                             invoiced: summaryAmount(
-                                total("invoicedTotal") ?? order.invoicedAmount,
+                                readableAccounts?.length
+                                    ? total("invoicedTotal")
+                                    : order.invoicedAmount,
                             ),
                             uninvoiced: summaryAmount(
                                 total("openInvoiceableTotal"),

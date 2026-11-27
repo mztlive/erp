@@ -6,7 +6,6 @@ import { useProductUnitNames } from "@/hooks/use-product-unit-names"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import { useScopedListQuery } from "@/lib/use-scoped-list-query"
-import { confirmDirectReturn, syncReturnFinance } from "../api/direct-returns"
 import { approvalKeys } from "@/features/approval-workflow/queries"
 import {
     acquireDraftEditToken,
@@ -113,7 +112,7 @@ export function usePurchaseOrdersQuery(
  * 读取采购修改原单或办理变更时可选的预计交付日上限与收件地址剩余量。
  *
  * @param purchaseOrderId 采购单 ID。
- * @param enabled 仅在编辑或变更对话框打开时读取。
+ * @param enabled 在采购依据核对、编辑或变更时读取。
  */
 export function usePurchaseDeliveryOptionsQuery(
     purchaseOrderId: string,
@@ -259,23 +258,6 @@ export function useCancelPurchaseOrderApprovalMutation() {
 /**
  * 登记维持原采购。成功后刷新采购、任务、工作台与销售单缓存。
  */
-export function useConfirmDirectReturnMutation() {
-    const queryClient = useQueryClient()
-    return useMutation({
-        mutationFn: confirmDirectReturn,
-        retry: false,
-        onSuccess: async () => {
-            await invalidatePurchaseOrderApprovalCaches(queryClient)
-            await queryClient.invalidateQueries({
-                queryKey: ["purchase-return-orders"],
-            })
-            await queryClient.invalidateQueries({
-                queryKey: ["sales-return-cases"],
-            })
-        },
-    })
-}
-
 export function useMaintainPurchaseSourceMutation() {
     const queryClient = useQueryClient()
     return useMutation({
@@ -443,39 +425,6 @@ export function useConfirmExpenseOccurrenceMutation(purchaseOrderId: string) {
                 }),
                 queryClient.invalidateQueries({
                     queryKey: queryKeyRoots.salesOrders,
-                }),
-            ])
-        },
-    })
-}
-
-export function useSyncReturnFinanceMutation() {
-    const queryClient = useQueryClient()
-    return useMutation({
-        mutationFn: syncReturnFinance,
-        onSuccess: async () => {
-            await Promise.all([
-                queryClient.invalidateQueries({
-                    queryKey: queryKeyRoots.workspaceHome,
-                }),
-                queryClient.invalidateQueries({
-                    queryKey: purchaseOrderKeys.all,
-                }),
-                queryClient.invalidateQueries({ queryKey: workItemKeys.all }),
-                queryClient.invalidateQueries({
-                    queryKey: queryKeyRoots.salesOrders,
-                }),
-                queryClient.invalidateQueries({
-                    queryKey: queryKeyRoots.salesReturnCases,
-                }),
-                queryClient.invalidateQueries({
-                    queryKey: queryKeyRoots.purchaseReturnOrders,
-                }),
-                queryClient.invalidateQueries({
-                    queryKey: queryKeyRoots.supplierPayables,
-                }),
-                queryClient.invalidateQueries({
-                    queryKey: ["document-timeline"],
                 }),
             ])
         },

@@ -1,11 +1,12 @@
 //! 采购详情有序读取与纯视图装配；全部事实沿已授权的原快照读取。
 
+use erp_core::ids::PurchaseOrderRevisionLineId;
 use erp_procurement::dto::purchase_order::{
     PurchaseChangeSummaryView, PurchaseOrderLineView, PurchaseSalesAllocationView, TotalsView,
 };
 use erp_procurement::entity::purchase_order::{
     FulfillmentResponsibility, ProgressStatus, PurchaseChangeOrder, PurchaseLineSalesAllocation,
-    PurchaseOrder,
+    PurchaseOrder, PurchaseOrderRevisionLine,
 };
 use erp_procurement::repository::purchase_expense::occurrences_by_orders;
 use erp_returns::entity::returns::SalesReturnCaseStatus;
@@ -29,8 +30,9 @@ use crate::purchase_center::dto::{
 };
 use crate::purchase_center::freight_follow_up::freight_follow_ups;
 use crate::purchase_center::repository::{PurchaseOrderCenterFacts, load_purchase_order_center_facts};
+use crate::purchase_center::return_quantities::returned_quantities_by_current_line;
 use crate::purchase_center::source_sales::source_sales;
-use crate::{Error, Result};
+use crate::{Error, OrderLineReturnQuantityView, Result};
 
 /// 当前采购事实中已经按原有校验顺序解析的展示身份。
 struct CenterIdentity {
@@ -77,6 +79,8 @@ impl PurchaseOrderReadService {
 
         let identity = center_identity(&order, &facts)?;
         let mut content = center_content(&facts);
+        let line_return_quantities =
+            load_line_return_quantities(&self.db, &order, &facts.revision_lines, executor).await?;
         attach_inquiry_number(&self.db, &order, &mut content.lines, executor).await?;
         let occurrences =
             occurrences_by_orders(&self.db, std::slice::from_ref(&order.base.id), executor).await?;
@@ -102,6 +106,7 @@ impl PurchaseOrderReadService {
                 .await?;
 
         let mut view = center_view(&order, identity, content, source, relations, approval);
+        view.line_return_quantities = line_return_quantities;
         view.target_warehouse_name = target_warehouse_name(&self.db, &order, executor).await?;
         view.source_update = purchase_source_update_view(&self.db, &order, executor).await?;
         view.pending_direct_return_numbers =
@@ -114,6 +119,27 @@ impl PurchaseOrderReadService {
         view.fulfillment_quantities = fulfillment_quantities;
         Ok(view)
     }
+}
+
+async fn load_line_return_quantities(
+    db: &Database,
+    order: &PurchaseOrder,
+    current_lines: &[PurchaseOrderRevisionLine],
+    executor: &mut dyn Executor,
+) -> Result<Vec<OrderLineReturnQuantityView>> {
+    if !current_lines.iter().any(|line| line.quantity.is_some()) {
+        return Ok(Vec::new());
+    }
+    let returned =
+        returned_quantities_by_current_line(db, std::slice::from_ref(order), current_lines, executor).await?;
+    current_lines
+        .iter()
+        .filter_map(|line| line.quantity.map(|ordered| (line.base.id.as_str(), ordered)))
+        .map(|(id, ordered)| {
+            let returned = returned.total.get(&PurchaseOrderRevisionLineId::new(id)).copied();
+            OrderLineReturnQuantityView::new(id, ordered, returned)
+        })
+        .collect()
 }
 
 async fn pending_direct_return_numbers(
@@ -260,9 +286,11 @@ fn center_relations(facts: PurchaseOrderCenterFacts) -> CenterRelations {
     let changes = change_views(facts.changes);
     let revision_no = facts.current_revision.as_ref().map(|revision| revision.revision.revision_no);
     let payable_summary = facts.payable.as_ref().map(|account| PurchaseOrderPayableSummaryView {
+        payable_account_id: account.id.clone(),
         payable_open_amount: account.open_total,
         paid_allocated_amount: account.settled_total,
         over_settled_total: account.over_settled_total,
+        return_refund_available_total: account.return_refund_available_total,
         purchase_invoice_allocated_amount: account.invoiced_total,
         over_invoiced_total: account.over_invoiced_total,
     });
@@ -333,6 +361,7 @@ fn center_view(
         revision_no: relations.revision_no,
         content_source: content.source,
         lines: content.lines,
+        line_return_quantities: Vec::new(),
         source_sales_order,
         source_update: None,
         pending_direct_return_numbers: Vec::new(),
@@ -382,10 +411,12 @@ mod tests {
         let amount = |value| Amount::from_str(value).unwrap();
         let facts = PurchaseOrderCenterFacts {
             payable: Some(PurchasePayableFact {
+                id: "payable-1".into(),
                 status: PayableAccountStatus::PartiallySettled,
                 open_total: amount("30"),
                 settled_total: amount("30"),
                 over_settled_total: Amount::zero(),
+                return_refund_available_total: Amount::zero(),
                 invoiced_total: Amount::zero(),
                 over_invoiced_total: Amount::zero(),
             }),
@@ -394,6 +425,7 @@ mod tests {
         let relations = center_relations(facts);
         assert_eq!(relations.payment_progress, ProgressStatus::Partial);
         let summary = relations.payable_summary.unwrap();
+        assert_eq!(summary.payable_account_id, "payable-1");
         assert_eq!(summary.paid_allocated_amount, amount("30"));
         assert_eq!(summary.payable_open_amount, amount("30"));
 
@@ -407,10 +439,12 @@ mod tests {
         let amount = |value| Amount::from_str(value).unwrap();
         let facts = PurchaseOrderCenterFacts {
             payable: Some(PurchasePayableFact {
+                id: "payable-2".into(),
                 status: PayableAccountStatus::OverSettled,
                 open_total: Amount::zero(),
                 settled_total: amount("60"),
                 over_settled_total: amount("30"),
+                return_refund_available_total: amount("25"),
                 invoiced_total: amount("40"),
                 over_invoiced_total: amount("10"),
             }),
@@ -422,6 +456,7 @@ mod tests {
         let summary = relations.payable_summary.unwrap();
         assert_eq!(summary.payable_open_amount, Amount::zero());
         assert_eq!(summary.over_settled_total, amount("30"));
+        assert_eq!(summary.return_refund_available_total, amount("25"));
         assert_eq!(summary.over_invoiced_total, amount("10"));
     }
 }

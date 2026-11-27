@@ -15,7 +15,7 @@ import {
     TableRow,
 } from "@/components/ui/table"
 import { toAutomationIdSegment } from "@/lib/automation-id"
-import { compactFixed, multiplyFixed, subtractFixed } from "@/lib/fixed-decimal"
+import { compactFixed, multiplyFixed } from "@/lib/fixed-decimal"
 import { cn } from "@/lib/utils"
 import type { PurchaseOrderCenterView } from "../types"
 import {
@@ -289,22 +289,7 @@ export function PurchaseSourceUpdateLines({
                             delta && pulsing
                                 ? "bg-info-soft/25 ring-1 ring-info-border ring-inset motion-safe:animate-pulse"
                                 : undefined
-                        const amountDelta =
-                            delta?.targetQuantity != null && !costMasked
-                                ? subtractFixed(
-                                      multiplyFixed(
-                                          delta.targetQuantity,
-                                          compactFixed(line.unitCostGross),
-                                          {
-                                              leftMaxScale: 6,
-                                              rightMaxScale: 4,
-                                              outputScale: 2,
-                                          },
-                                      ),
-                                      compactFixed(line.grossAmount),
-                                      { maxScale: 2, outputScale: 2 },
-                                  )
-                                : undefined
+                        const amountDelta = delta?.amountDelta
                         const lineRule = !delta && "border-b border-grid/75"
 
                         return (

@@ -8,6 +8,7 @@ import {
 import type { SupplierAccountsListView } from "@/features/supplier-payables/types"
 import { formatDateTime } from "@/lib/datetime"
 import { compareDecimal } from "@/lib/fixed-decimal"
+import { scopeText } from "@/lib/ui-text"
 import { cn } from "@/lib/utils"
 
 interface SupplierAccountsMetricsProps {
@@ -51,6 +52,11 @@ export function SupplierAccountsMetrics({
                                 display="compact"
                                 showHint={false}
                                 value={metrics.openPayableTotal}
+                                unavailableReason={
+                                    metrics.openPayableTotal === null
+                                        ? scopeText.wholeRestricted
+                                        : undefined
+                                }
                             />
                         </span>
                     }
@@ -73,11 +79,22 @@ export function SupplierAccountsMetrics({
                                 display="compact"
                                 showHint={false}
                                 value={metrics.overduePayableTotal}
+                                unavailableReason={
+                                    metrics.overduePayableTotal === null
+                                        ? scopeText.wholeRestricted
+                                        : undefined
+                                }
                                 inheritColor={overduePositive}
                             />
                         </span>
                     }
-                    detail={overduePositive ? "需优先安排付款" : "当前无逾期"}
+                    detail={
+                        metrics.overduePayableTotal === null
+                            ? undefined
+                            : overduePositive
+                              ? "需优先安排付款"
+                              : "当前无逾期"
+                    }
                 />
                 <DetailWorkspaceMetricItem
                     label="先款待付阻断"

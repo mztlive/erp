@@ -15,6 +15,7 @@ export type SourceImpactReasonWire = {
 
 /** 界面使用的影响原因。 */
 export type SourceImpactReasonView = {
+    salesOrderLineId: string
     lineNo: number
     itemName: string
     /** 用户可读的影响描述，不含行号与品名。 */
@@ -40,6 +41,7 @@ export function mapSourceImpactReasons(
     reasons: readonly SourceImpactReasonWire[] | undefined,
 ): SourceImpactReasonView[] {
     return (reasons ?? []).map((reason) => ({
+        salesOrderLineId: reason.sales_order_line_id,
         lineNo: reason.line_no,
         itemName: reason.item_name,
         description: describeSourceImpact(reason),

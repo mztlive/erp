@@ -118,7 +118,7 @@ export async function fetchReceivableScopeDetail(
             const result = await apiGet<FundsScopedReceivableResultWire>(
                 `/admin/receivable-accounts/${encodeURIComponent(id)}`,
             )
-            return { kind, receivable: result.data }
+            return { kind, receivable: result }
         }
         if (kind === "receipt") {
             const result = await apiGet<FundsScopedReceiptResultWire>(

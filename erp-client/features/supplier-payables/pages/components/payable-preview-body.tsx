@@ -12,6 +12,8 @@ import {
 import { Skeleton } from "@/components/ui/skeleton"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Progress, ProgressLabel } from "@/components/ui/progress"
+import { scopeText } from "@/lib/ui-text"
+import { compareDecimal } from "@/lib/fixed-decimal"
 import { formatDateTime } from "@/lib/datetime"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { decimalProgressPercent } from "@/features/supplier-payables/lib/decimal-progress"
@@ -66,6 +68,34 @@ export function PayablePreviewBody({
                     已付 <MoneyValue value={payable.settledTotal} />
                 </span>
             </PreviewAmount>
+            <PreviewSection title="待处理款票">
+                <dl className="grid gap-x-8 gap-y-3 sm:grid-cols-2">
+                    <PreviewFact label="超付待退（含税）">
+                        <MoneyValue
+                            value={payable.overSettledTotal}
+                            unavailableReason={
+                                payable.permissionLimited
+                                    ? scopeText.wholeRestricted
+                                    : undefined
+                            }
+                        />
+                    </PreviewFact>
+                    <PreviewFact label="超收待进项红票（含税）">
+                        <MoneyValue
+                            value={payable.overInvoicedTotal}
+                            unavailableReason={
+                                payable.permissionLimited
+                                    ? scopeText.wholeRestricted
+                                    : undefined
+                            }
+                        />
+                    </PreviewFact>
+                </dl>
+                {payable.overSettledTotal != null &&
+                compareDecimal(payable.overSettledTotal, "0", 2) > 0 ? (
+                    <PreviewNote>请核实供应商退款或留抵方式。</PreviewNote>
+                ) : null}
+            </PreviewSection>
             <PreviewSection title="结算进度">
                 <div className="grid gap-4 sm:grid-cols-2">
                     <ProgressTrackRow
@@ -208,8 +238,8 @@ function ProgressTrackRow({
 }: {
     label: string
     percent: number
-    allocated: string
-    total: string
+    allocated: string | null
+    total: string | null
     allocatedCaption: string
     totalCaption: string
 }) {

@@ -12,9 +12,10 @@ const MONEY_MAX_SCALE = 2
  * @param total 总额十进制字符串。
  */
 export function decimalProgressPercent(
-    allocated: string,
-    total: string,
+    allocated: string | null,
+    total: string | null,
 ): number {
+    if (allocated == null || total == null) return 0
     try {
         const part = parseDecimal(allocated, {
             maxScale: MONEY_MAX_SCALE,

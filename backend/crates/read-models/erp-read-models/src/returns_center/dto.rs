@@ -64,6 +64,19 @@ pub struct SalesReturnCaseApprovalView {
     pub inner: erp_returns::dto::SalesReturnCaseView,
     /// 统一只读审批结构。客户端不得据此选择定义或审批人。
     pub approval: DocumentApprovalView,
+    /// 当前操作者在详情快照中的售后处置资格。
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    pub disposition: Option<SalesReturnDispositionView>,
+}
+
+/// 仅在售后详情中返回，由写入命令复核资格与金额。
+#[derive(Debug, Clone, Serialize, PartialEq, Eq, Default)]
+pub struct SalesReturnDispositionView {
+    pub can_confirm_credit: bool,
+    pub can_keep_in_warehouse: bool,
+    /// 按实收计算且受审批金额限制的红字金额。缺失时需要人工核定。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_credit_amount: Option<Amount>,
 }
 
 // ---------------------------------------------------------------------------

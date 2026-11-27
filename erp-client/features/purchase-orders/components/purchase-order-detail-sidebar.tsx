@@ -29,6 +29,7 @@ function fulfillmentDisplay(raw: string): { label: string; tone: StatusTone } {
 function paymentDisplay(raw: string): { label: string; tone: StatusTone } {
     if (raw === "已付") return { label: "已付清", tone: "success" }
     if (raw === "部分付款") return { label: "部分付款", tone: "info" }
+    if (raw === "超付待退") return { label: raw, tone: "warning" }
     return { label: raw || "未付", tone: "neutral" }
 }
 
@@ -36,6 +37,7 @@ function invoiceDisplay(raw: string): { label: string; tone: StatusTone } {
     if (raw === "完成") return { label: "已收齐", tone: "success" }
     if (raw === "部分") return { label: "部分收票", tone: "info" }
     if (raw === "未收") return { label: "未收票", tone: "neutral" }
+    if (raw === "超收待进项红票") return { label: raw, tone: "warning" }
     return { label: raw || "未收票", tone: "neutral" }
 }
 
@@ -79,6 +81,7 @@ export function PurchaseOrderDetailSidebar({
     const fulfillment = fulfillmentDisplay(order.progress.fulfillment)
     const payment = paymentDisplay(order.progress.payment)
     const invoice = invoiceDisplay(order.progress.invoice)
+    const overSettled = order.progress.payment === "超付待退"
 
     const amount = (value?: string) =>
         costMasked ? "•••" : value == null ? "—" : <MoneyValue value={value} />
@@ -180,10 +183,16 @@ export function PurchaseOrderDetailSidebar({
                         />
                         {order.payableSummary ? (
                             <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-2 text-xs text-muted-foreground">
-                                <span>应付未结</span>
+                                <span>
+                                    {overSettled ? "待退金额" : "应付未结"}
+                                </span>
                                 <span className="num font-medium text-foreground">
                                     {amount(
-                                        order.payableSummary.payableOpenAmount,
+                                        overSettled
+                                            ? order.payableSummary
+                                                  .overSettledTotal
+                                            : order.payableSummary
+                                                  .payableOpenAmount,
                                     )}
                                 </span>
                             </div>

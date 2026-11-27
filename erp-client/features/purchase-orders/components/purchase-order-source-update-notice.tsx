@@ -1,7 +1,5 @@
 "use client"
 
-import { sourceReturnProgress } from "../lib/source-return-progress"
-
 import * as React from "react"
 import { useStore } from "@tanstack/react-form"
 import { z } from "zod"
@@ -86,7 +84,6 @@ export function PurchaseOrderSourceUpdateNotice({
     onRequestChange: () => void
     onViewReturns?: () => void
 }) {
-    const returnProgress = sourceReturnProgress(order)
     const update = order.sourceUpdate
     if (
         !update ||
@@ -151,13 +148,9 @@ export function PurchaseOrderSourceUpdateNotice({
                         {draft
                             ? "请修改原单：按新销售版本调整数量、预计交付日或收件分配后保存，再提交审批；无可采购数量的行填 0 即可移除。提交审批后才算处理完成。不再需要时可作废。"
                             : effective
-                              ? returnProgress.physicalPending
-                                  ? "请先核实供应商接收退回商品的结果。"
-                                  : returnProgress.blocksChange
-                                    ? "款票差额尚未处理，请向财务提供退货依据。"
-                                    : "请发起改单，按新销售版本调整数量、预计交付日或收件分配；已登记退回的数量会从履约下限中扣除。"
+                              ? "请通过采购变更调整尚未履约部分的数量、预计交付日或收件分配。已履约部分的退货通过售后单或采购退货单办理。"
                               : "请撤回审批后修改原单。"}
-                        {!returnProgress.hasOpenReturns
+                        {!update.returnHandling?.pending_settlement
                             ? "供应商无法调整时，可登记维持原采购。"
                             : null}
                         {update.blocksPayment
@@ -169,7 +162,8 @@ export function PurchaseOrderSourceUpdateNotice({
                 ) : null}
                 {showActions ? (
                     <div className="flex flex-wrap gap-2">
-                        {returnProgress.blocksChange && onViewReturns ? (
+                        {order.pendingDirectReturnNumbers?.length &&
+                        onViewReturns ? (
                             <Button
                                 id="procurement-orders-detail-source-update-returns"
                                 type="button"
@@ -189,9 +183,7 @@ export function PurchaseOrderSourceUpdateNotice({
                                 修改原单
                             </Button>
                         ) : null}
-                        {effective &&
-                        canChange &&
-                        !returnProgress.blocksChange ? (
+                        {effective && canChange ? (
                             <Button
                                 id="procurement-orders-detail-source-update-change"
                                 type="button"
@@ -212,7 +204,7 @@ export function PurchaseOrderSourceUpdateNotice({
                                 作废草稿
                             </Button>
                         ) : null}
-                        {!returnProgress.hasOpenReturns ? (
+                        {!update.returnHandling?.pending_settlement ? (
                             <MaintainSourceButton
                                 purchaseOrderId={order.identity.purchaseOrderId}
                                 update={update}

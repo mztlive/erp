@@ -199,12 +199,16 @@ export function SalesOrderDeliveryOverview({
                     />
                 ) : null}
                 <DetailInlineTable frame="scroll">
-                    <Table data-density="comfortable" className="min-w-[46rem]">
+                    <Table data-density="comfortable" className="min-w-[54rem]">
                         <TableHeader>
                             <TableRow>
                                 <TableHead>商品与交付要求</TableHead>
-                                <TableHead data-align="end">销售数量</TableHead>
-                                <TableHead data-align="end">含税金额</TableHead>
+                                <TableHead data-align="end">原订</TableHead>
+                                <TableHead data-align="end">已退</TableHead>
+                                <TableHead data-align="end">净有效</TableHead>
+                                <TableHead data-align="end">
+                                    原订含税金额
+                                </TableHead>
                                 <TableHead>交付与验收进度</TableHead>
                                 <TableHead>状态</TableHead>
                                 <TableHead data-align="end">交付批次</TableHead>
@@ -316,14 +320,13 @@ export function SalesOrderDeliveryOverview({
                                             {hasProcurementExcess &&
                                             procurementLine ? (
                                                 <p className="num mt-1 text-xs text-warning-soft-foreground">
-                                                    采购超出{" "}
+                                                    供给超出净需求{" "}
                                                     {qtyWithUnit(
                                                         procurementLine.excessQuantity,
                                                         procurementLine.unitName ??
                                                             line.unitName ??
                                                             "",
                                                     )}
-                                                    ，待调减
                                                 </p>
                                             ) : hasProcurementGap &&
                                               procurementLine ? (
@@ -347,6 +350,37 @@ export function SalesOrderDeliveryOverview({
                                                 value={line.quantity}
                                                 unit={line.unitName ?? ""}
                                             />
+                                        </TableCell>
+                                        <TableCell
+                                            data-align="end"
+                                            className="whitespace-nowrap"
+                                        >
+                                            {line.returnedQuantity == null ? (
+                                                "—"
+                                            ) : (
+                                                <QuantityValue
+                                                    value={
+                                                        line.returnedQuantity
+                                                    }
+                                                    unit={line.unitName ?? ""}
+                                                />
+                                            )}
+                                        </TableCell>
+                                        <TableCell
+                                            data-align="end"
+                                            className="whitespace-nowrap"
+                                        >
+                                            {line.netEffectiveQuantity ==
+                                            null ? (
+                                                "—"
+                                            ) : (
+                                                <QuantityValue
+                                                    value={
+                                                        line.netEffectiveQuantity
+                                                    }
+                                                    unit={line.unitName ?? ""}
+                                                />
+                                            )}
                                         </TableCell>
                                         <TableCell
                                             data-align="end"
@@ -542,7 +576,7 @@ function DeliveryOverviewMetrics({
                             <span className="num block">
                                 {singleUnit
                                     ? isPositiveQty(remainingQty)
-                                        ? `销售 ${qtyWithUnit(progress.requiredQuantity, unit)} · 未交 ${qtyWithUnit(remainingQty, unit)}`
+                                        ? `净应交 ${qtyWithUnit(progress.requiredQuantity, unit)} · 未交 ${qtyWithUnit(remainingQty, unit)}`
                                         : `共 ${qtyWithUnit(progress.requiredQuantity, unit)} · 已全部交付`
                                     : `已全部交付 ${deliveredLines} 项（多单位按项汇总）`}
                             </span>
@@ -602,7 +636,7 @@ function DeliveryOverviewMetrics({
                     }
                     detail={
                         attention.hasExcess
-                            ? "存在采购超出，待调减"
+                            ? "部分供给超出净需求"
                             : attention.hasGap
                               ? "部分商品待安排采购或出库"
                               : procurement.sourceChanged

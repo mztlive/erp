@@ -66,9 +66,7 @@ pub fn next_action_hint(work_item_type: WorkItemType) -> String {
         WorkItemType::PurchaseReturnOutbound => "核对退货商品、数量与退货仓库后，确认公司仓采购退货出库。",
         WorkItemType::PurchaseReturnRefund => "退货款待处理",
         WorkItemType::PurchaseReturnInvoice => "退货进项红票待登记",
-        WorkItemType::PurchaseReturnArrange => {
-            "核对已入仓退货商品与原采购单，按需创建公司仓退供应商单或发起采购减量。"
-        },
+        WorkItemType::PurchaseReturnArrange => "核对已入仓商品，创建关联售后单的采购退货单或确认留仓自售。",
         WorkItemType::SalesReturnCustomerRefund => "核对销售退货与客户已收款项，办理客户退款或确认无需退款。",
         WorkItemType::SalesReturnRedInvoice => "核对销售退货与已开销项发票，办理销项红字发票冲红。",
         WorkItemType::SupplierPaymentExecution => "核对收款账户、应付金额和银行回单后，登记付款并完成核销。",
@@ -191,7 +189,7 @@ fn default_reason_label(work_item_type: WorkItemType) -> &'static str {
         WorkItemType::PurchaseReturnOutbound => "公司仓采购退货待出库",
         WorkItemType::PurchaseReturnRefund => "退货款待处理",
         WorkItemType::PurchaseReturnInvoice => "退货进项红票待登记",
-        WorkItemType::PurchaseReturnArrange => "退货已入公司仓，待采购安排退供应商或采购变更",
+        WorkItemType::PurchaseReturnArrange => "退货已入公司仓，待采购安排退回供应商或确认留仓自售",
         WorkItemType::SalesReturnCustomerRefund => "销售退货待办理客户退款",
         WorkItemType::SalesReturnRedInvoice => "销售退货待办理销项红票",
         WorkItemType::SupplierPaymentExecution => "采购应付已确认，需要安排付款",
@@ -231,7 +229,7 @@ fn default_impact_summary(work_item_type: WorkItemType) -> &'static str {
         WorkItemType::PurchaseReturnOutbound => "不出库则库存不扣减且采购无法进入退货减量与款票结算",
         WorkItemType::PurchaseReturnRefund => "退货款待处理",
         WorkItemType::PurchaseReturnInvoice => "退货进项红票待登记",
-        WorkItemType::PurchaseReturnArrange => "不安排退供应商或采购减量则采购侧无法完成退货闭环",
+        WorkItemType::PurchaseReturnArrange => "安排退回供应商或确认留仓自售后，更新采购退货处理状态",
         WorkItemType::SalesReturnCustomerRefund => "不办理客户退款则销售退货无法完成资金结清",
         WorkItemType::SalesReturnRedInvoice => "不办理销项红票则销售退货无法完成发票冲红",
         WorkItemType::SupplierPaymentExecution => "不登记则应付无法完成付款核销",

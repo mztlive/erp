@@ -11,7 +11,7 @@ export type SupplierAccountsView =
 
 export type PayableSourceType = "PURCHASE_ORDER" | "SUPPLIER_SETTLEMENT"
 
-export type PayableStatus = "OPEN" | "PARTIAL" | "SETTLED"
+export type PayableStatus = "OPEN" | "PARTIAL" | "SETTLED" | "OVER_SETTLED"
 
 export type PaymentStatus = "DRAFT" | "POSTED" | "REVERSED"
 
@@ -107,13 +107,22 @@ export type PayableRow = Readonly<{
     entryLockVersion: number
     accountLockVersion: number
     paymentGuidance?: PaymentGuidance | null
-    grossTotal: string
-    settledTotal: string
-    openTotal: string
-    invoicedTotal: string
-    openInvoiceableTotal: string
+    grossTotal: string | null
+    settledTotal: string | null
+    openTotal: string | null
+    overSettledTotal: string | null
+    invoicedTotal: string | null
+    openInvoiceableTotal: string | null
+    overInvoicedTotal: string | null
+    permissionLimited: boolean
     dueDate: string
-    dueState: "not_due" | "due_today" | "overdue" | "unknown" | "settled"
+    dueState:
+        | "not_due"
+        | "due_today"
+        | "overdue"
+        | "unknown"
+        | "settled"
+        | "over_settled"
     dueStateLabel: string
     status: PayableStatus
     statusLabel: string
@@ -324,8 +333,8 @@ type SupplierOption = Readonly<{
 }>
 
 type SupplierAccountsMetrics = Readonly<{
-    openPayableTotal: string
-    overduePayableTotal: string
+    openPayableTotal: string | null
+    overduePayableTotal: string | null
     unallocatedPaymentTotal: string
     unallocatedInvoiceTotal: string
     prepayGateBlockedCount: number
@@ -534,6 +543,7 @@ export const ENTRY_TYPE_LABEL: Record<string, string> = {
     original: "原始应付",
     change_delta: "变更差额",
     supplier_refund: "供应商退款",
+    purchase_return_reduction: "采购退货红字冲减",
     reversal: "冲正",
     settlement_delta: "结算差额",
 }
@@ -547,12 +557,14 @@ export const PAYABLE_STATUS_LABEL: Record<PayableStatus, string> = {
     OPEN: "未结",
     PARTIAL: "部分结清",
     SETTLED: "已结清",
+    OVER_SETTLED: "超付待退",
 }
 
 export const PAYABLE_STATUS_TONE: Record<PayableStatus, StatusTone> = {
     OPEN: "neutral",
     PARTIAL: "info",
     SETTLED: "success",
+    OVER_SETTLED: "warning",
 }
 
 export const DUE_LABEL: Record<"not_due" | "due_today" | "overdue", string> = {

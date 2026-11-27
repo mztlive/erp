@@ -33,7 +33,7 @@ export function SalesOrderProcurementAlert({
                         <span>
                             {singleExcess ? (
                                 <>
-                                    {singleExcess.name}超出{" "}
+                                    {singleExcess.name}供给超出净需求{" "}
                                     <QuantityValue
                                         value={singleExcess.excessQuantity}
                                         unit={singleExcess.unitName}
@@ -41,11 +41,11 @@ export function SalesOrderProcurementAlert({
                                     />
                                 </>
                             ) : excessLines.length > 0 ? (
-                                `${excessLines.length} 项明细采购超出`
+                                `${excessLines.length} 项明细供给超出净需求`
                             ) : (
-                                "存在采购超出"
+                                "部分供给超出净需求"
                             )}
-                            ，待采购调减。
+                            。
                         </span>
                     ) : null}
                     {hasGap ? (

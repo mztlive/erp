@@ -70,7 +70,13 @@ export interface CustomerReceivablesUrlState {
 }
 
 function parseReceivableStatus(raw: string | null): ReceivableStatusFilter {
-    if (raw === "open" || raw === "partial" || raw === "settled") return raw
+    if (
+        raw === "open" ||
+        raw === "partial" ||
+        raw === "settled" ||
+        raw === "over_settled"
+    )
+        return raw
     return "all"
 }
 

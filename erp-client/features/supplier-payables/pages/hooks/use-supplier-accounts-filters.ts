@@ -21,6 +21,7 @@ import {
     SOURCE_TYPE_LABEL,
     TRACK_LABEL,
     type AllocationTrack,
+    type PayableStatus,
     type SupplierAccountsQuery,
     type SupplierAccountsView,
 } from "@/features/supplier-payables/types"
@@ -61,7 +62,8 @@ export function useSupplierAccountsFilters() {
     const status =
         statusParam === "OPEN" ||
         statusParam === "PARTIAL" ||
-        statusParam === "SETTLED"
+        statusParam === "SETTLED" ||
+        statusParam === "OVER_SETTLED"
             ? statusParam
             : undefined
     const due =
@@ -90,9 +92,9 @@ export function useSupplierAccountsFilters() {
     const [sourceTypeDraft, setSourceTypeDraft] = React.useState<
         "PURCHASE_ORDER" | "SUPPLIER_SETTLEMENT" | "all"
     >(sourceType ?? "all")
-    const [statusDraft, setStatusDraft] = React.useState<
-        "OPEN" | "PARTIAL" | "SETTLED" | "all"
-    >(status ?? "all")
+    const [statusDraft, setStatusDraft] = React.useState<PayableStatus | "all">(
+        status ?? "all",
+    )
     const [dueDraft, setDueDraft] = React.useState<
         "not_due" | "due_today" | "overdue" | "all"
     >(due ?? "all")
@@ -179,7 +181,9 @@ export function useSupplierAccountsFilters() {
                     id === "openTotal" ||
                     id === "grossTotal" ||
                     id === "settledTotal" ||
-                    id === "invoicedTotal"
+                    id === "overSettledTotal" ||
+                    id === "invoicedTotal" ||
+                    id === "overInvoicedTotal"
                 ) {
                     const a = left[id]
                     const b = right[id]

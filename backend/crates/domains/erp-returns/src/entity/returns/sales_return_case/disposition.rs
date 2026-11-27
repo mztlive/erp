@@ -52,15 +52,7 @@ impl SalesReturnCase {
         amount: Option<Amount>,
         adjustment_reason: Option<&str>,
     ) -> Result<Amount> {
-        if self.resolution_mode != ResolutionMode::ReturnRefund
-            || self.return_route != ReturnRoute::CompanyWarehouse
-            || self.stable.status() != SalesReturnCaseStatus::Processing
-            || self.credit_posted_at.is_some()
-            || self.credit_posted_amount.is_some()
-            || lines.is_empty()
-            || lines.iter().any(|line| !line.is_warehouse_inspected())
-            || lines.iter().all(SalesReturnLine::is_warehouse_fully_received)
-        {
+        if !self.has_unposted_warehouse_short_receipt(lines) {
             return Err(Error::from("只有已完成仓储验收且存在少收的待处理售后单可以确认红字金额"));
         }
         let approved = self.credit_amount.ok_or_else(|| Error::from("售后处理单缺少已审批红字金额"))?;
@@ -83,6 +75,30 @@ impl SalesReturnCase {
         Ok(confirmed)
     }
 
+    /// 判断售后单是否存在已验收、尚未确认红字的少收明细。
+    pub fn has_unposted_warehouse_short_receipt(&self, lines: &[SalesReturnLine]) -> bool {
+        self.resolution_mode == ResolutionMode::ReturnRefund
+            && self.return_route == ReturnRoute::CompanyWarehouse
+            && self.stable.status() == SalesReturnCaseStatus::Processing
+            && self.credit_posted_at.is_none()
+            && self.credit_posted_amount.is_none()
+            && lines.iter().all(SalesReturnLine::is_warehouse_inspected)
+            && lines.iter().any(|line| !line.is_warehouse_fully_received())
+    }
+
+    /// 判断路线与状态是否允许记录留仓处置，关联单据和验收待办需另行校验。
+    pub fn can_record_keep_in_warehouse(&self) -> bool {
+        self.resolution_mode == ResolutionMode::ReturnRefund
+            && self.return_route == ReturnRoute::CompanyWarehouse
+            && matches!(
+                self.stable.status(),
+                SalesReturnCaseStatus::Processing
+                    | SalesReturnCaseStatus::PendingProcurement
+                    | SalesReturnCaseStatus::PendingFinance
+            )
+            && self.keep_in_warehouse_confirmed_at.is_none()
+    }
+
     /// 记录仓储验收后留仓自售的处置决定。关联采购退货及仓储待办由调用方同事务核验。
     pub fn confirm_keep_in_warehouse(
         &mut self,
@@ -90,16 +106,7 @@ impl SalesReturnCase {
         confirmed_by: &str,
         note: Option<String>,
     ) -> Result<()> {
-        if self.resolution_mode != ResolutionMode::ReturnRefund
-            || self.return_route != ReturnRoute::CompanyWarehouse
-            || !matches!(
-                self.stable.status(),
-                SalesReturnCaseStatus::Processing
-                    | SalesReturnCaseStatus::PendingProcurement
-                    | SalesReturnCaseStatus::PendingFinance
-            )
-            || self.keep_in_warehouse_confirmed_at.is_some()
-        {
+        if !self.can_record_keep_in_warehouse() {
             return Err(Error::from("只有退公司仓且履约中的退货减量售后单可以确认留仓自售"));
         }
         self.keep_in_warehouse_note = normalize_optional_text(note, "留仓备注", REASON_MAX_LEN)?;

@@ -24,11 +24,10 @@ use erp_sales::repository::SalesOrderExt;
 use erp_sales::repository::prelude::*;
 use erp_warehouse::repository::prelude::*;
 use erp_warehouse::{WarehouseExt, WarehouseFulfillmentOperation};
-use erp_workflow::DocumentRegistryExt;
-use erp_workflow::WorkItemExt;
 use erp_workflow::entity::document_registry::DocumentType;
 use erp_workflow::entity::work_item::WorkItemType;
 use erp_workflow::repository::prelude::*;
+use erp_workflow::{DocumentRegistryExt, WorkItemExt};
 use mongodb::Database;
 use mongodb::bson::doc;
 use mongodb::options::FindOptions;
@@ -278,7 +277,7 @@ impl ReturnsReadService {
             .map(|inner| {
                 let binding = docs.get(&inner.id).and_then(|d| d.approval_binding.as_ref());
                 let approval = sales_return_case_approval_view(binding, None, inner.status);
-                SalesReturnCaseApprovalView { inner, approval }
+                SalesReturnCaseApprovalView { inner, approval, disposition: None }
             })
             .collect())
     }
@@ -290,18 +289,19 @@ impl ReturnsReadService {
         executor: &mut dyn Executor,
     ) -> Result<SalesReturnCaseApprovalView> {
         Self::ensure_command_snapshot(executor)?;
-        let mut views = vec![self.assemble_entity_detail_inner(id, executor).await?];
+        let (case, lines) = self.load_sales_return_case_facts(id, executor).await?;
+        let mut views = vec![self.assemble_entity_detail_inner(case, lines, executor).await?];
         views[0].can_view_sales_order = true;
         enrich_sales_return_case_views(&self.db, &mut views, executor).await?;
         let inner = views.pop().expect("单条详情视图必存在");
         self.wrap_sales_return_detail_approval(inner, executor).await
     }
 
-    async fn assemble_entity_detail_inner(
+    async fn load_sales_return_case_facts(
         &self,
         id: &str,
         executor: &mut dyn Executor,
-    ) -> Result<SalesReturnCaseView> {
+    ) -> Result<(SalesReturnCase, Vec<SalesReturnLine>)> {
         let case = self
             .db
             .sales_return_cases()
@@ -313,6 +313,15 @@ impl ReturnsReadService {
             .sales_return_lines()
             .find_lines_by_cases(&[SalesReturnCaseId::new(case.base.id.clone())], executor)
             .await?;
+        Ok((case, lines))
+    }
+
+    async fn assemble_entity_detail_inner(
+        &self,
+        case: SalesReturnCase,
+        lines: Vec<SalesReturnLine>,
+        executor: &mut dyn Executor,
+    ) -> Result<SalesReturnCaseView> {
         let valuation = evaluate_sales_return_gross_valuation(&self.db, &case, &lines, executor).await?;
         let mut view = sales_return_entity_view(case, lines);
         view.expected_return_gross = Some(valuation.expected_return_gross);
@@ -334,7 +343,7 @@ impl ReturnsReadService {
         let initial = sales_return_case_approval_view(binding.as_ref(), None, inner.status);
         let approval =
             load_runtime(&self.db, DocumentType::SalesReturnCase, &inner.id, initial, executor).await?;
-        Ok(SalesReturnCaseApprovalView { inner, approval })
+        Ok(SalesReturnCaseApprovalView { inner, approval, disposition: None })
     }
 
     async fn sales_return_case_detail_snapshot(
@@ -352,11 +361,15 @@ impl ReturnsReadService {
             )
             .await?;
         let can_view_sales_order = self.authorize_detail_scope(id, actor, executor).await?;
-        let mut views = vec![self.assemble_entity_detail_inner(id, executor).await?];
+        let (case, lines) = self.load_sales_return_case_facts(id, executor).await?;
+        let disposition = self.sales_return_disposition(&case, &lines, actor, executor).await?;
+        let mut views = vec![self.assemble_entity_detail_inner(case, lines, executor).await?];
         views[0].can_view_sales_order = can_view_sales_order;
         enrich_sales_return_case_views(&self.db, &mut views, executor).await?;
         let inner = views.pop().expect("单条详情视图必存在");
-        self.wrap_sales_return_detail_approval(inner, executor).await
+        let mut view = self.wrap_sales_return_detail_approval(inner, executor).await?;
+        view.disposition = Some(disposition);
+        Ok(view)
     }
 
     // 在同一快照事务内按独立读取阶段依次核验销售范围、采购范围与精确仓储/待办职责，避免多凭证互相覆盖读取阶段。

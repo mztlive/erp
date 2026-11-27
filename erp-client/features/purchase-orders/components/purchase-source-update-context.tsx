@@ -22,10 +22,13 @@ import { toAutomationIdSegment } from "@/lib/automation-id"
 import {
     compactFixed,
     compareDecimal,
+    minFixed,
+    multiplyFixed,
     subtractFixed,
     sumFixed,
 } from "@/lib/fixed-decimal"
 import { cn } from "@/lib/utils"
+import type { PurchaseDeliveryLineOption } from "../api/purchase-delivery-options"
 import type { SourceImpactReasonView } from "../lib/source-impact"
 import {
     FULFILLMENT_RESPONSIBILITY_LABEL,
@@ -58,69 +61,73 @@ export type PurchaseSourceLineImpact = Readonly<{
     reasons: readonly SourceImpactReasonView[]
     targetQuantity?: string
     quantityDelta?: string
+    amountDelta?: string
     destructive: boolean
 }>
 
 const QUANTITY_SCALE = { maxScale: 6, outputScale: 6 }
 const MONEY_SCALE = { maxScale: 2, outputScale: 2 }
 
-export function buildPurchaseSourceImpact(order: PurchaseOrderCenterView) {
+export function buildPurchaseSourceImpact(
+    order: PurchaseOrderCenterView,
+    deliveryOptions: readonly PurchaseDeliveryLineOption[] = [],
+) {
     const update = order.sourceUpdate
-    const { lines, costMasked, totals } = order.currentContent
-    const returnPlan = update?.returnHandling
-    const sourceSales = order.sourceSalesOrder
+    const { lines, costMasked, source } = order.currentContent
     const reasons = update?.reasons ?? []
     const matchedReasons = new Set<SourceImpactReasonView>()
     const byLine = new Map<string, PurchaseSourceLineImpact>()
-    const targetByLine = new Map(
-        returnPlan?.lines.map((line) => [line.purchase_line_id, line]),
+    const boundsBySalesLine = new Map(
+        deliveryOptions.map((line) => [
+            line.salesOrderLineId,
+            line.quantityBound,
+        ]),
     )
     const reasonsBySalesId = new Map<string, SourceImpactReasonView[]>()
-    const rowKey = (lineNo: number, itemName: string) =>
-        `${lineNo}\u0000${itemName}`
-    const sourceByRow = new Map<string, string | null>()
-    for (const line of sourceSales?.lines ?? []) {
-        const key = rowKey(line.lineNo, line.itemName)
-        sourceByRow.set(
-            key,
-            sourceByRow.has(key) ? null : line.salesOrderLineId,
+    const lineCountBySalesId = new Map<string, number>()
+    for (const line of lines) {
+        const salesLineId = line.salesOrderLineId
+        if (salesLineId == null || line.quantity == null) continue
+        lineCountBySalesId.set(
+            salesLineId,
+            (lineCountBySalesId.get(salesLineId) ?? 0) + 1,
         )
     }
 
-    // 影响摘要只提供销售行号与品名。仅在这两个字段能唯一对上关联版本时挂到采购行。
     for (const reason of reasons) {
-        const salesLineId = sourceByRow.get(
-            rowKey(reason.lineNo, reason.itemName),
-        )
-        if (!salesLineId) continue
-        const list = reasonsBySalesId.get(salesLineId) ?? []
+        const list = reasonsBySalesId.get(reason.salesOrderLineId) ?? []
         list.push(reason)
-        reasonsBySalesId.set(salesLineId, list)
+        reasonsBySalesId.set(reason.salesOrderLineId, list)
     }
 
     const quantityGroups = new Map<
         string,
         { unit?: string; values: string[] }
     >()
-    const removedGrossAmounts: string[] = []
+    const amountDeltas: string[] = []
     for (const line of lines) {
-        const target = targetByLine.get(line.lineId)
-        const lineReasons =
-            reasonsBySalesId.get(
-                line.salesOrderLineId ?? target?.sales_line_id ?? "",
-            ) ?? []
+        const salesLineId = line.salesOrderLineId ?? ""
+        const lineReasons = reasonsBySalesId.get(salesLineId) ?? []
+        if (lineReasons.length === 0 || line.quantity == null) continue
         const zeroed = lineReasons.some(
             (reason) => changeKind(reason) === "数量归零",
         )
-        if (!lineReasons.length && !target) continue
-
-        const targetQuantity =
-            (target ? compactFixed(target.target_quantity) : undefined) ??
-            (zeroed && !update?.awaitingSubmission && line.quantity != null
-                ? "0"
-                : undefined)
+        const bound =
+            lineCountBySalesId.get(salesLineId) === 1
+                ? boundsBySalesLine.get(salesLineId)
+                : undefined
+        const draftRemoval =
+            source !== "REVISION" && zeroed && !update?.awaitingSubmission
+        const targetQuantity = draftRemoval
+            ? "0"
+            : bound?.quantityAffected &&
+                compareDecimal(line.quantity, bound.minQuantity, 6) >= 0
+              ? compactFixed(
+                    minFixed(line.quantity, bound.maxQuantity, QUANTITY_SCALE),
+                )
+              : undefined
         const quantityDelta =
-            targetQuantity != null && line.quantity != null
+            targetQuantity != null
                 ? subtractFixed(
                       targetQuantity,
                       compactFixed(line.quantity),
@@ -129,12 +136,28 @@ export function buildPurchaseSourceImpact(order: PurchaseOrderCenterView) {
                 : undefined
         const quantityChanged =
             quantityDelta != null && compareDecimal(quantityDelta, "0", 6) !== 0
-        if (!lineReasons.length && !quantityChanged) continue
+        const amountDelta =
+            targetQuantity != null && quantityChanged && !costMasked
+                ? subtractFixed(
+                      multiplyFixed(
+                          targetQuantity,
+                          compactFixed(line.unitCostGross),
+                          {
+                              leftMaxScale: 6,
+                              rightMaxScale: 4,
+                              outputScale: 2,
+                          },
+                      ),
+                      compactFixed(line.grossAmount),
+                      MONEY_SCALE,
+                  )
+                : undefined
         lineReasons.forEach((reason) => matchedReasons.add(reason))
         byLine.set(line.lineId, {
             reasons: lineReasons,
             targetQuantity,
             quantityDelta,
+            amountDelta,
             destructive:
                 zeroed ||
                 (quantityDelta != null &&
@@ -150,14 +173,13 @@ export function buildPurchaseSourceImpact(order: PurchaseOrderCenterView) {
             group.values.push(quantityDelta)
             quantityGroups.set(unitKey, group)
         }
-        if (zeroed && targetQuantity === "0" && !costMasked)
-            removedGrossAmounts.push(compactFixed(line.grossAmount))
+        if (amountDelta != null) amountDeltas.push(amountDelta)
     }
 
     const unmatched = reasons.filter((reason) => !matchedReasons.has(reason))
     const unknownQuantity =
         Boolean(update?.awaitingSubmission) ||
-        Boolean(update?.affected && !reasons.length && !returnPlan) ||
+        Boolean(update?.affected && !reasons.length) ||
         unmatched.some(mayChangeQuantity) ||
         [...byLine.values()].some(
             (impact) =>
@@ -178,20 +200,12 @@ export function buildPurchaseSourceImpact(order: PurchaseOrderCenterView) {
             }),
         })),
         unknownQuantity,
-        amountDelta: costMasked
-            ? undefined
-            : returnPlan
-              ? subtractFixed(
-                    compactFixed(returnPlan.target_gross),
-                    compactFixed(totals.gross),
-                    MONEY_SCALE,
-                )
-              : !unknownQuantity
-                ? subtractFixed(
-                      "0",
-                      sumFixed(removedGrossAmounts, MONEY_SCALE),
-                      MONEY_SCALE,
-                  )
+        amountDelta:
+            !costMasked && !unknownQuantity
+                ? sumFixed(amountDeltas, {
+                      ...MONEY_SCALE,
+                      allowNegative: true,
+                  })
                 : undefined,
     }
 }

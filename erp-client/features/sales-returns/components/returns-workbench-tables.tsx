@@ -30,6 +30,7 @@ import { formatDateTime } from "@/lib/datetime"
 import { compactFixed, compareDecimal, sumFixed } from "@/lib/fixed-decimal"
 import {
     hasPendingWarehouseInspection,
+    isLegacySalesReturnCase,
     type SalesReturnWorkbenchRow,
 } from "../api/sales-returns-workbench"
 
@@ -315,6 +316,8 @@ export function buildSalesReturnColumns({
                     item.canViewSalesOrder &&
                     !isTerminal &&
                     !isUnapproved &&
+                    isLegacySalesReturnCase(item) &&
+                    (isReship || item.status !== "processing") &&
                     item.returnRoute !== "direct_to_supplier" &&
                     (item.returnRoute !== "company_warehouse" ||
                         !hasPendingInspect) &&
@@ -324,6 +327,8 @@ export function buildSalesReturnColumns({
                     item.canViewSalesOrder &&
                     !isTerminal &&
                     item.status !== "in_approval" &&
+                    item.creditPostedAt == null &&
+                    item.keepInWarehouseConfirmedAt == null &&
                     !hasAnyExecution &&
                     item.status !== "pending_finance"
 

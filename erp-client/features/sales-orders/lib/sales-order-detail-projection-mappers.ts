@@ -175,6 +175,9 @@ export function mapDetailToListItem(
               (revision) => revision.id === detail.current_revision_id,
           )?.revision_no ?? null)
         : null
+    const returnQuantities = new Map(
+        detail.line_return_quantities?.map((line) => [line.line_id, line]),
+    )
     return mapListItemFromBackend(
         {
             id: detail.id,
@@ -215,7 +218,14 @@ export function mapDetailToListItem(
             taxAmount: commercial.taxAmount,
             receivedAmount: detail.settled_total,
             invoicedAmount: detail.invoiced_total,
-            lineItems: mapWorkingCopyLines(commercial.lines),
+            lineItems: mapWorkingCopyLines(commercial.lines).map((line) => {
+                const quantities = returnQuantities.get(line.id)
+                return {
+                    ...line,
+                    returnedQuantity: quantities?.returned_quantity,
+                    netEffectiveQuantity: quantities?.net_effective_quantity,
+                }
+            }),
             ownerUserId: detail.owner_user_id || "",
             ownerName:
                 displayName(detail.owner_user_name, detail.owner_user_id) ||

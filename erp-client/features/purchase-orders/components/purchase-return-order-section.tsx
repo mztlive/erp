@@ -20,6 +20,7 @@ import {
     DetailFormGrid,
     DetailInlineTable,
     FormalActionConfirmDialog,
+    MoneyValue,
     OptionCombobox,
     QuickPreviewSheet,
     ReasonTextareaField,
@@ -92,7 +93,7 @@ import type { WorkItemDto } from "@/features/work-items/types"
 import { apiGet, type Page } from "@/lib/api"
 import { getErrorMessage } from "@/lib/api/errors"
 import { toAutomationIdSegment } from "@/lib/automation-id"
-import { formatDateTime } from "@/lib/datetime"
+import { formatDateTime, unixSecondsToIsoOrEmpty } from "@/lib/datetime"
 import {
     clampZeroFixed,
     compactFixed,
@@ -152,7 +153,8 @@ function canExecuteOutbound(row: PurchaseReturnOrderRow): boolean {
 function canCompleteReturn(row: PurchaseReturnOrderRow): boolean {
     return (
         row.returnMode === "company_warehouse_to_supplier" &&
-        row.status === "returned"
+        row.status === "returned" &&
+        row.debitPostedAt == null
     )
 }
 
@@ -2179,6 +2181,35 @@ export function PurchaseReturnOrderPreviewSheet({
                                 }
                             />
                         ) : null}
+                        {detail.debitPostedAmount != null ? (
+                            <WorkspaceFactItem
+                                label="已过账红字应付冲减"
+                                value={
+                                    <MoneyValue
+                                        value={detail.debitPostedAmount}
+                                    />
+                                }
+                            />
+                        ) : null}
+                        {detail.debitPostedAt != null ? (
+                            <WorkspaceFactItem
+                                label="红字过账时间"
+                                value={formatDateTime(
+                                    unixSecondsToIsoOrEmpty(
+                                        detail.debitPostedAt,
+                                    ),
+                                    "default",
+                                )}
+                                numeric
+                            />
+                        ) : null}
+                        {detail.status === "returned" &&
+                        detail.debitPostedAt != null ? (
+                            <WorkspaceFactItem
+                                label="结案"
+                                value="退货款票处理完成后自动结案"
+                            />
+                        ) : null}
                         {detail.amountAdjustmentReason ? (
                             <WorkspaceFactItem
                                 label="金额调整说明"
@@ -2331,6 +2362,7 @@ export function PurchaseReturnOrderSection({
             {returns.map((row) => {
                 const seg = toAutomationIdSegment(row.purchaseReturnOrderId)
                 const totalQty = summarizeReturnQuantity(row)
+                const debit = row.debitPostedAmount ?? row.debitAmount
                 const showEditDraft =
                     Boolean(onEditDraft) &&
                     canSubmit &&
@@ -2396,16 +2428,14 @@ export function PurchaseReturnOrderSection({
                             <p className="num text-xs text-muted-foreground">
                                 共 {row.lines.length} 条明细 · 退货数量{" "}
                                 {totalQty}
-                                {row.debitAmount
-                                    ? ` · 拟冲减 ${formatCurrencyFixed(
-                                          row.debitAmount,
-                                          {
-                                              maxScale: 2,
-                                              minimumFractionDigits: 2,
-                                              maximumFractionDigits: 2,
-                                          },
-                                      )}`
-                                    : ""}
+                                {debit != null ? (
+                                    <>
+                                        {row.debitPostedAmount != null
+                                            ? " · 已冲减 "
+                                            : " · 拟冲减 "}
+                                        <MoneyValue value={debit} />
+                                    </>
+                                ) : null}
                                 {row.createdAt
                                     ? ` · 创建于 ${formatDateTime(row.createdAt, "default")}`
                                     : ""}

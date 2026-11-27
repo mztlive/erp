@@ -28,16 +28,19 @@ export type BackendReceivableAccount = {
     customer_name: string
     counterparty_party_id: string
     counterparty_party_name?: string | null
-    gross_total: string
-    settled_total: string
-    open_total: string
-    invoiceable_total: string
-    invoiced_total: string
-    open_invoiceable_total: string
+    gross_total: string | null
+    settled_total: string | null
+    open_total: string | null
+    over_settled_total?: string | null
+    invoiceable_total: string | null
+    invoiced_total: string | null
+    open_invoiceable_total?: string | null
+    over_invoiced_total?: string | null
     status: string
     version: number
     created_at: number
-    entries: BackendReceivableEntry[]
+    permission_limited?: boolean
+    entries?: BackendReceivableEntry[]
 }
 
 export type BackendReceiptAllocation = {

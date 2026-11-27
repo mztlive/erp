@@ -168,6 +168,25 @@ function WorkspaceTaskSurfaceContent({
         )
     }
 
+    if (
+        canReadSensitive &&
+        item.workItemType === "PURCHASE_RETURN_ARRANGE" &&
+        item.businessObjectType === "purchase_order" &&
+        (item.allowedActions.includes("PROCESS") ||
+            hasPermission(
+                grantedPermissions,
+                "sales_return_case:keep_in_warehouse",
+            ))
+    ) {
+        return (
+            <WorkspacePurchaseReturnArrangeTask
+                key={item.workItemId}
+                item={item}
+                onTaskCompleted={onTaskCompleted}
+            />
+        )
+    }
+
     // 非执行者独立读取关联材料，避免挂载建单、确认或异常处理表单。
     if (
         item.workItemType !== "DOCUMENT_APPROVAL" &&
@@ -367,19 +386,6 @@ function WorkspaceTaskSurfaceContent({
                         ? "warehouse_inspection"
                         : "reship"
                 }
-                onTaskCompleted={onTaskCompleted}
-            />
-        )
-    }
-
-    if (
-        item.workItemType === "PURCHASE_RETURN_ARRANGE" &&
-        item.businessObjectType === "purchase_order"
-    ) {
-        return (
-            <WorkspacePurchaseReturnArrangeTask
-                key={item.workItemId}
-                item={item}
                 onTaskCompleted={onTaskCompleted}
             />
         )

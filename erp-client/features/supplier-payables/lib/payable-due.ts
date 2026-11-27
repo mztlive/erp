@@ -11,6 +11,9 @@ export function payableDue(
     if (status === "SETTLED") {
         return { dueState: "settled", dueStateLabel: "已结清" }
     }
+    if (status === "OVER_SETTLED") {
+        return { dueState: "over_settled", dueStateLabel: "无待付款" }
+    }
     if (!dueDate) {
         return { dueState: "unknown", dueStateLabel: "到期日待确认" }
     }

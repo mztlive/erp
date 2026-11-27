@@ -35,7 +35,7 @@ export function scopedReceivableOrderNo(row: ScopedReceivableAccountWire) {
     )
 }
 
-function receivableStatus(status: string) {
+export function receivableStatus(status: string) {
     switch (status) {
         case "open":
             return {
@@ -46,6 +46,11 @@ function receivableStatus(status: string) {
         case "partial":
             return {
                 label: RECEIVABLE_STATUS_LABEL.partial,
+                tone: "warning",
+            } as const
+        case "over_settled":
+            return {
+                label: RECEIVABLE_STATUS_LABEL.over_settled,
                 tone: "warning",
             } as const
         case "settled":
@@ -154,6 +159,48 @@ export function createScopedReceivableColumns(): ColumnDef<ScopedReceivableAccou
                         }
                     />
                 </div>
+            ),
+        },
+        {
+            id: "overSettled",
+            header: "超收待退",
+            meta: {
+                label: "超收待退",
+                width: "amount",
+                align: "end",
+                numeric: true,
+            },
+            cell: ({ row }) => (
+                <MoneyValue
+                    value={row.original.over_settled_total}
+                    display="exact"
+                    unavailableReason={
+                        row.original.permission_limited
+                            ? scopeText.wholeRestricted
+                            : undefined
+                    }
+                />
+            ),
+        },
+        {
+            id: "overInvoiced",
+            header: "超开待红票",
+            meta: {
+                label: "超开待红票",
+                width: "amount",
+                align: "end",
+                numeric: true,
+            },
+            cell: ({ row }) => (
+                <MoneyValue
+                    value={row.original.over_invoiced_total}
+                    display="exact"
+                    unavailableReason={
+                        row.original.permission_limited
+                            ? scopeText.wholeRestricted
+                            : undefined
+                    }
+                />
             ),
         },
         {

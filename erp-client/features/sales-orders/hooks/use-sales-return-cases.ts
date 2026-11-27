@@ -6,9 +6,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
     cancelSalesReturnCaseApproval,
     completeSalesReturnCase,
+    confirmSalesReturnCredit,
     createSalesReturnCase,
     fetchSalesReturnCase,
     fetchSalesReturnCases,
+    keepSalesReturnInWarehouse,
     reshipSalesReturnCase,
     submitSalesReturnCase,
     updateSalesReturnCaseDraft,
@@ -231,6 +233,26 @@ export function useCompleteSalesReturnCaseMutation() {
     const invalidate = useInvalidateAfterSalesReturnMutation()
     return useMutation({
         mutationFn: completeSalesReturnCase,
+        onSuccess: async (row) => {
+            await invalidate(row.salesOrderId)
+        },
+    })
+}
+
+export function useConfirmSalesReturnCreditMutation() {
+    const invalidate = useInvalidateAfterSalesReturnMutation()
+    return useMutation({
+        mutationFn: confirmSalesReturnCredit,
+        onSuccess: async (row) => {
+            await invalidate(row.salesOrderId)
+        },
+    })
+}
+
+export function useKeepSalesReturnInWarehouseMutation() {
+    const invalidate = useInvalidateAfterSalesReturnMutation()
+    return useMutation({
+        mutationFn: keepSalesReturnInWarehouse,
         onSuccess: async (row) => {
             await invalidate(row.salesOrderId)
         },

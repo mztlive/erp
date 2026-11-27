@@ -284,6 +284,9 @@ export function mapCenter(center: BackendCenter): PurchaseOrderCenterView {
             allocation.sales_order_revision_line_id,
         ]),
     )
+    const returnQuantitiesByLine = new Map(
+        center.line_return_quantities?.map((line) => [line.line_id, line]),
+    )
 
     const lines = (center.lines ?? []).map((line) => {
         const salesLineId =
@@ -291,6 +294,7 @@ export function mapCenter(center: BackendCenter): PurchaseOrderCenterView {
             salesLineIdsByPurchaseLine.get(line.line_id)
         const salesLine = salesLineId ? salesLines.get(salesLineId) : undefined
         const expense = mapExpenseDetail(line.expense)
+        const returnQuantities = returnQuantitiesByLine.get(line.line_id)
         return {
             lineId: line.line_id,
             lineType:
@@ -308,6 +312,8 @@ export function mapCenter(center: BackendCenter): PurchaseOrderCenterView {
             itemSku: line.specification ?? undefined,
             skuId: line.sku_id ?? undefined,
             quantity: line.quantity ?? undefined,
+            returnedQuantity: returnQuantities?.returned_quantity,
+            netEffectiveQuantity: returnQuantities?.net_effective_quantity,
             unit: line.base_unit_code ?? undefined,
             unitName: line.unit_name?.trim() || undefined,
             unitCostGross: line.unit_cost_gross ?? "0",
@@ -344,6 +350,23 @@ export function mapCenter(center: BackendCenter): PurchaseOrderCenterView {
     const fulfillmentOverview = resolveFulfillmentOverview(center)
     const fulfillmentLabel = fulfillmentOverview.progressLabel
     const approval = mapPurchaseOrderApproval(center.approval)
+    const summary = center.payable_summary
+    const payableSummary = summary
+        ? {
+              payableAccountId: summary.payable_account_id,
+              payableOpenAmount: summary.payable_open_amount,
+              paidAllocatedAmount: summary.paid_allocated_amount,
+              overSettledTotal: summary.over_settled_total ?? "0",
+              returnRefundAvailableTotal: summary.return_refund_available_total,
+              purchaseInvoiceAllocatedAmount:
+                  summary.purchase_invoice_allocated_amount,
+              overInvoicedTotal: summary.over_invoiced_total ?? "0",
+          }
+        : undefined
+    const overSettled =
+        compareDecimal(payableSummary?.overSettledTotal ?? "0", "0", 2) > 0
+    const overInvoiced =
+        compareDecimal(payableSummary?.overInvoicedTotal ?? "0", "0", 2) > 0
     const hasActiveChange = (center.changes ?? []).some(
         (change) =>
             change.status === "DRAFT" ||
@@ -404,8 +427,12 @@ export function mapCenter(center: BackendCenter): PurchaseOrderCenterView {
             creationBasisId: undefined,
         },
         progress: {
-            payment: progressDisplay(center.payment_progress, "payment"),
-            invoice: progressDisplay(center.invoice_progress, "invoice"),
+            payment: overSettled
+                ? "超付待退"
+                : progressDisplay(center.payment_progress, "payment"),
+            invoice: overInvoiced
+                ? "超收待进项红票"
+                : progressDisplay(center.invoice_progress, "invoice"),
             fulfillment: fulfillmentLabel,
             // 缺口：对象中心无 prepayment_gate 投影
             prepaymentGate: {
@@ -458,15 +485,7 @@ export function mapCenter(center: BackendCenter): PurchaseOrderCenterView {
                   })),
               }
             : undefined,
-        payableSummary: center.payable_summary
-            ? {
-                  payableOpenAmount: center.payable_summary.payable_open_amount,
-                  paidAllocatedAmount:
-                      center.payable_summary.paid_allocated_amount,
-                  purchaseInvoiceAllocatedAmount:
-                      center.payable_summary.purchase_invoice_allocated_amount,
-              }
-            : undefined,
+        payableSummary,
         fulfillmentSummary: {
             progressLabel: fulfillmentOverview.progressLabel,
             progressTone: fulfillmentOverview.progressTone,

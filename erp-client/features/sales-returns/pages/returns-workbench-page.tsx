@@ -49,6 +49,10 @@ import {
     SalesReturnVoidDialog,
     SalesReturnWarehouseInspectDialog,
 } from "@/features/sales-orders/components/sales-return-case-action-dialogs"
+import {
+    SalesReturnConfirmCreditDialog,
+    SalesReturnKeepInWarehouseDialog,
+} from "@/features/sales-orders/components/sales-return-case-disposition-dialogs"
 import { useRouter, useSearchParams } from "@/lib/navigation"
 import { hasPermission } from "@/lib/permissions"
 import { useSearchHotkey } from "@/lib/use-search-hotkey"
@@ -200,6 +204,14 @@ export function ReturnsWorkbenchPage({
     const canSalesComplete = hasPermission(
         permissions,
         "sales_return_case:complete",
+    )
+    const canKeepInWarehouse = hasPermission(
+        permissions,
+        "sales_return_case:keep_in_warehouse",
+    )
+    const canViewReceivable = hasPermission(
+        permissions,
+        "receivable_account:list",
     )
     const canSalesVoid = hasPermission(permissions, "sales_return_case:void")
     const canSalesSubmit = hasPermission(
@@ -462,6 +474,10 @@ export function ReturnsWorkbenchPage({
         null,
     )
     const [completeSalesTarget, setCompleteSalesTarget] =
+        useState<SalesReturnCaseRow | null>(null)
+    const [confirmCreditTarget, setConfirmCreditTarget] =
+        useState<SalesReturnCaseRow | null>(null)
+    const [keepInWarehouseTarget, setKeepInWarehouseTarget] =
         useState<SalesReturnCaseRow | null>(null)
     const [voidSalesTarget, setVoidSalesTarget] =
         useState<SalesReturnCaseRow | null>(null)
@@ -1024,6 +1040,8 @@ export function ReturnsWorkbenchPage({
                 canInspect={canSalesInspect}
                 canReship={canSalesReship}
                 canComplete={canSalesComplete}
+                canKeepInWarehouse={canKeepInWarehouse}
+                canViewReceivable={canViewReceivable}
                 canVoid={canSalesVoid}
                 canSubmit={canSalesSubmit}
                 canCancelApproval={canSalesCancelApproval}
@@ -1050,6 +1068,14 @@ export function ReturnsWorkbenchPage({
                 onComplete={(target) => {
                     setPreviewRowId(null)
                     setCompleteSalesTarget(target)
+                }}
+                onConfirmCredit={(target) => {
+                    setPreviewRowId(null)
+                    setConfirmCreditTarget(target)
+                }}
+                onKeepInWarehouse={(target) => {
+                    setPreviewRowId(null)
+                    setKeepInWarehouseTarget(target)
                 }}
                 onVoid={(target) => {
                     setPreviewRowId(null)
@@ -1200,6 +1226,18 @@ export function ReturnsWorkbenchPage({
                         description: `${row.returnNo} 已完成闭环。`,
                     })
                 }
+            />
+
+            <SalesReturnConfirmCreditDialog
+                idPrefix="returns-workbench-confirm-credit"
+                target={confirmCreditTarget}
+                onClose={() => setConfirmCreditTarget(null)}
+            />
+
+            <SalesReturnKeepInWarehouseDialog
+                idPrefix="returns-workbench-keep-in-warehouse"
+                target={keepInWarehouseTarget}
+                onClose={() => setKeepInWarehouseTarget(null)}
             />
 
             <SalesReturnVoidDialog

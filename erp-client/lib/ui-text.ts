@@ -13,6 +13,11 @@ export const tableActionText = {
     more: "更多",
 } as const
 
+export const salesReturnActionText = {
+    confirmCredit: "确认少收红字过账",
+    keepInWarehouse: "确认留仓自售",
+} as const
+
 export const comboboxText = {
     refresh: "刷新选项",
     refreshing: "正在刷新…",

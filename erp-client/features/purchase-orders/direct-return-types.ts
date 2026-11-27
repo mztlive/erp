@@ -21,11 +21,6 @@ export type DirectReturnPlan = {
         amount: string
         status: "in_approval" | "posted"
     }[]
-    finance_tasks?: {
-        kind: "PURCHASE_RETURN_REFUND" | "PURCHASE_RETURN_INVOICE"
-        owner_name: string
-        work_item_id: string
-    }[]
     lines: {
         purchase_line_id: string
         sales_line_id: string
@@ -38,11 +33,4 @@ export type DirectReturnPlan = {
         required_return: string
         max_direct_return: string
     }[]
-}
-export type DirectReturnRequest = {
-    expected_version: number
-    idempotency_key: string
-    reason: string
-    receipt_reference: string
-    lines: { purchase_line_id: string; quantity: string }[]
 }

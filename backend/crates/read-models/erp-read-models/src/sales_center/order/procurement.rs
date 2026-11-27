@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 
 use application_core::AuditActor;
-use erp_core::ids::SupplierAccountId;
+use erp_core::ids::{SalesOrderLineId, SupplierAccountId};
 use erp_core::money::{Quantity, Rate};
 use erp_identity::AccessControlExt;
 use erp_identity::repository::prelude::*;
@@ -24,10 +24,10 @@ use super::SalesOrderReadService;
 use super::dto::{
     SalesProcurementCoverageLineView, SalesProcurementCoverageView, SalesProcurementSourceUpdateView,
 };
-use crate::Result;
 use crate::purchase_center::repository::supplier_names::current_legal_names_by_account_ids;
 use crate::purchase_center::source_impact::{PurchaseSourceState, load_purchase_source_state};
 use crate::sales_center::purchase_visibility::can_list_purchases;
+use crate::{OrderLineReturnQuantityView, Result};
 
 /// 销售详情须逐张展示的采购：仍受影响，或草稿已修改待重新提交。
 struct PendingPurchase<'a> {
@@ -47,7 +47,8 @@ impl SalesOrderReadService {
     // 调用参数：
     // `order` 是已授权销售单；`actor` 为当前账号，内部调用时为空。
     //
-    // 返回逐行覆盖、受影响与待提交张数；具备采购列表权限时附带采购明细。
+    // 返回逐行覆盖、受影响与待提交张数，以及同一批退货事实的当前版本逐行净量。
+    // 具备采购列表权限时附带采购明细。
     //
     // 来源事实不完整、账号或权限查询失败时拒绝。
     pub(super) async fn sales_procurement_coverage(
@@ -55,9 +56,9 @@ impl SalesOrderReadService {
         order: &SalesOrder,
         actor: Option<&AuditActor>,
         executor: &mut dyn Executor,
-    ) -> Result<SalesProcurementCoverageView> {
+    ) -> Result<(SalesProcurementCoverageView, Vec<OrderLineReturnQuantityView>)> {
         if order.current_revision_id().is_none() {
-            return empty_coverage();
+            return Ok((empty_coverage()?, Vec::new()));
         }
 
         let state = load_purchase_source_state(&self.db, order, executor).await?;
@@ -72,7 +73,8 @@ impl SalesOrderReadService {
         } else {
             Vec::new()
         };
-        Ok(coverage_view(&state.coverage, (state.impacts.len(), awaiting), updates))
+        let return_quantities = line_return_quantities(&state.coverage, &state.facts.sales_returned)?;
+        Ok((coverage_view(&state.coverage, (state.impacts.len(), awaiting), updates), return_quantities))
     }
 
     // 处理销售供给覆盖与采购时，批量解析待处理采购的供应商与负责人名称。
@@ -91,6 +93,20 @@ impl SalesOrderReadService {
         let owners = self.db.accounts().names_by_ids(&owner_ids, executor).await?;
         Ok(pending.iter().map(|purchase| source_update_view(purchase, &suppliers, &owners)).collect())
     }
+}
+
+fn line_return_quantities(
+    coverage: &SalesProcurementCoverage,
+    returned: &HashMap<SalesOrderLineId, Quantity>,
+) -> Result<Vec<OrderLineReturnQuantityView>> {
+    coverage
+        .lines
+        .iter()
+        .map(|line| {
+            let id = &line.revision_line.sales_order_line_id;
+            OrderLineReturnQuantityView::new(id.as_ref(), line.goods_line.quantity, returned.get(id).copied())
+        })
+        .collect()
 }
 
 // 依据事实顺序列出受影响采购与等待重新提交的草稿。

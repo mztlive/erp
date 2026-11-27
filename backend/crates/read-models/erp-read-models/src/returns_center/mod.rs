@@ -9,6 +9,7 @@ pub use purchase_return::{PurchaseReturnListView, enrich_purchase_return_order_v
 mod receipt_reversal;
 mod repository;
 pub mod sales_return;
+pub mod sales_return_disposition;
 pub use sales_return::{enrich_sales_return_case_views, resolve_warehouse_handler};
 mod supplier_refund;
 use std::sync::Arc;

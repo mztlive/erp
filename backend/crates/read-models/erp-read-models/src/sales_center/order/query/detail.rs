@@ -23,13 +23,14 @@ use super::super::dto::{
 use super::super::status::{close_eligibility_view, compute_can_start_sales_change, stage_code_label_tone};
 use super::SalesOrderReadService;
 use crate::sales_center::access::SalesAccess;
-use crate::{Error, Result};
+use crate::{Error, OrderLineReturnQuantityView, Result};
 
 /// 已按当前操作人和业务事实计算的展示、审批及可执行动作。
 struct DetailPresentation {
     owner_user_name: Option<String>,
     stage: SalesOrderStageSummary,
     purchase_coverage: SalesProcurementCoverageView,
+    line_return_quantities: Vec<OrderLineReturnQuantityView>,
     purchase_creation_access: PurchaseCreationAccessView,
     freight_follow_ups: Vec<FreightFollowUpView>,
     can_start_sales_change_order: bool,
@@ -173,7 +174,8 @@ impl SalesOrderReadService {
         actor: Option<&AuditActor>,
         executor: &mut dyn Executor,
     ) -> Result<DetailPresentation> {
-        let purchase_coverage = self.sales_procurement_coverage(order, actor, executor).await?;
+        let (purchase_coverage, line_return_quantities) =
+            self.sales_procurement_coverage(order, actor, executor).await?;
         let purchase_creation_access =
             self.purchase_creation_access(order, &purchase_coverage, actor, executor).await?;
         let freight_follow_ups = self.freight_follow_ups(order, actor, executor).await?;
@@ -213,6 +215,7 @@ impl SalesOrderReadService {
             owner_user_name,
             stage,
             purchase_coverage,
+            line_return_quantities,
             purchase_creation_access,
             freight_follow_ups,
             can_start_sales_change_order,
@@ -312,6 +315,7 @@ impl SalesOrderDetailView {
             settled_total: facts.receivable_summary.settled_total,
             invoiced_total: facts.receivable_summary.invoiced_total,
             lines: facts.stable_lines,
+            line_return_quantities: presentation.line_return_quantities,
             working_copy: facts.working_copy_view,
             submissions: facts.submissions,
             revisions: facts.revisions,

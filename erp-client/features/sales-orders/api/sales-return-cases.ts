@@ -90,6 +90,12 @@ export type BackendSalesReturnCase = {
     amount_adjustment_reason?: string | null
     credit_posted_amount?: string | null
     credit_posted_at?: number | null
+    credit_posted_adjustment_reason?: string | null
+    keep_in_warehouse_confirmed_at?: number | null
+    keep_in_warehouse_note?: string | null
+    can_confirm_credit?: boolean
+    can_keep_in_warehouse?: boolean
+    default_credit_amount?: string | null
     approval?: DocumentApprovalViewDto | null
     lines: BackendSalesReturnLine[]
 }
@@ -150,6 +156,12 @@ export type SalesReturnCaseRow = Readonly<{
     amountAdjustmentReason?: string
     creditPostedAmount?: string
     creditPostedAt?: number
+    creditPostedAdjustmentReason?: string
+    keepInWarehouseConfirmedAt?: number
+    keepInWarehouseNote?: string
+    canConfirmCredit?: boolean
+    canKeepInWarehouse?: boolean
+    defaultCreditAmount?: string
     approval?: DocumentApprovalView
     allowedActions: readonly string[]
     lines: readonly SalesReturnLineRow[]
@@ -283,6 +295,15 @@ export function projectSalesReturnCase(
         ),
         creditPostedAmount: dto.credit_posted_amount ?? undefined,
         creditPostedAt: dto.credit_posted_at ?? undefined,
+        creditPostedAdjustmentReason: normalizeOptionalText(
+            dto.credit_posted_adjustment_reason,
+        ),
+        keepInWarehouseConfirmedAt:
+            dto.keep_in_warehouse_confirmed_at ?? undefined,
+        keepInWarehouseNote: normalizeOptionalText(dto.keep_in_warehouse_note),
+        canConfirmCredit: dto.can_confirm_credit,
+        canKeepInWarehouse: dto.can_keep_in_warehouse,
+        defaultCreditAmount: dto.default_credit_amount ?? undefined,
         approval: dto.approval
             ? mapDocumentApprovalViewDto(dto.approval)
             : undefined,
@@ -605,6 +626,38 @@ export type CompleteSalesReturnCaseInput = {
     expectedVersion: number
     note?: string
     idempotencyKey?: string
+}
+
+export type ConfirmSalesReturnCreditInput = {
+    caseId: string
+    idempotencyKey: string
+    creditAmount?: string
+    adjustmentReason?: string
+}
+
+export async function confirmSalesReturnCredit(
+    input: ConfirmSalesReturnCreditInput,
+): Promise<SalesReturnCaseRow> {
+    const updated = await apiPost<BackendSalesReturnCase>(
+        `/admin/sales-return-cases/${encodeURIComponent(input.caseId)}/confirm-credit`,
+        {
+            idempotency_key: input.idempotencyKey,
+            credit_amount: input.creditAmount?.trim() || undefined,
+            adjustment_reason: input.adjustmentReason?.trim() || undefined,
+        },
+    )
+    return projectSalesReturnCase(updated)
+}
+
+export async function keepSalesReturnInWarehouse(input: {
+    caseId: string
+    note?: string
+}): Promise<SalesReturnCaseRow> {
+    const updated = await apiPost<BackendSalesReturnCase>(
+        `/admin/sales-return-cases/${encodeURIComponent(input.caseId)}/keep-in-warehouse`,
+        { note: input.note?.trim() || undefined },
+    )
+    return projectSalesReturnCase(updated)
 }
 
 export async function completeSalesReturnCase(

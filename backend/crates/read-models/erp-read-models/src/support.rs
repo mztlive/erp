@@ -1,4 +1,4 @@
-//! Crate 内复用的纯查询与导出装配：深分页守卫、去重、范围错误与 CSV 编码。
+//! Crate 内复用的纯查询与导出装配。
 //!
 //! 只收敛本 crate 内复用的纯逻辑（分页守卫文案、保序/排序去重、
 //! 范围变化错误、CSV 编码），不改变任何过滤、排序、总数与回退语义；
@@ -8,9 +8,37 @@ use std::collections::HashSet;
 use std::hash::Hash;
 
 use application_core::{EmptyScopeVersion, ScopeVersion};
+use erp_core::money::Quantity;
 use rust_decimal::Decimal;
+use serde::Serialize;
 
 use crate::{Error, Result};
+
+/// 订单当前生效行的独立退货数量与净有效数量。
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct OrderLineReturnQuantityView {
+    /// 销售稳定行或采购当前版本行的身份。
+    pub line_id: String,
+    /// 当前订单版本之外，由已确认退货扣减的数量。
+    pub returned_quantity: Quantity,
+    /// 当前版本数量扣除已确认退货，最低为零。
+    pub net_effective_quantity: Quantity,
+}
+
+impl OrderLineReturnQuantityView {
+    pub(crate) fn new(line_id: &str, ordered: Quantity, returned: Option<Quantity>) -> Result<Self> {
+        let returned_quantity = returned.unwrap_or(Quantity::try_from(Decimal::ZERO)?);
+        let net = ordered
+            .to_decimal()
+            .checked_sub(returned_quantity.to_decimal())
+            .ok_or_else(|| Error::ValidationError("净有效数量计算溢出".into()))?;
+        Ok(Self {
+            line_id: line_id.to_owned(),
+            returned_quantity,
+            net_effective_quantity: Quantity::try_from(net.max(Decimal::ZERO))?,
+        })
+    }
+}
 
 // 核对读模型通用查询边界时，深分页必须携带范围版本，禁止不同授权页拼接。
 //
@@ -115,6 +143,30 @@ fn csv_cell(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn return_quantities_keep_exact_decimals_and_clamp_net_at_zero() {
+        let ordered = "1.000003".parse().unwrap();
+        let no_returns = OrderLineReturnQuantityView::new("unreturned", ordered, None).unwrap();
+        assert_eq!(no_returns.returned_quantity, "0".parse().unwrap());
+        assert_eq!(no_returns.net_effective_quantity, ordered);
+
+        let partially_returned =
+            OrderLineReturnQuantityView::new("partial", ordered, Some("0.000002".parse().unwrap())).unwrap();
+        assert_eq!(
+            serde_json::to_value(partially_returned).unwrap(),
+            serde_json::json!({
+                "line_id": "partial",
+                "returned_quantity": "0.000002",
+                "net_effective_quantity": "1.000001",
+            })
+        );
+
+        let returned = "2.1".parse().unwrap();
+        let entire_line = OrderLineReturnQuantityView::new("returned", ordered, Some(returned)).unwrap();
+        assert_eq!(entire_line.returned_quantity, returned);
+        assert_eq!(entire_line.net_effective_quantity, "0".parse().unwrap());
+    }
 
     #[test]
     fn deep_page_guard_accepts_first_page_and_versioned_later_pages() {

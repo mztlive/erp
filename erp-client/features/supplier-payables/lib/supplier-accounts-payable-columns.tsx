@@ -11,6 +11,7 @@ import {
     type TableRowAction,
 } from "@/components/business"
 import type { PayableRow } from "@/features/supplier-payables/types"
+import { scopeText } from "@/lib/ui-text"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { cn } from "@/lib/utils"
 
@@ -81,6 +82,27 @@ export function buildPayableColumns(input: {
             ),
         },
         {
+            accessorKey: "overSettledTotal",
+            header: "超付待退",
+            meta: {
+                label: "超付待退",
+                width: "amount",
+                align: "end",
+                numeric: true,
+            },
+            cell: ({ row }) => (
+                <MoneyValue
+                    value={row.original.overSettledTotal}
+                    unavailableReason={
+                        row.original.permissionLimited
+                            ? scopeText.wholeRestricted
+                            : undefined
+                    }
+                    display="exact"
+                />
+            ),
+        },
+        {
             accessorKey: "invoicedTotal",
             header: "已收票净额",
             meta: {
@@ -92,6 +114,27 @@ export function buildPayableColumns(input: {
             cell: ({ row }) => (
                 <MoneyValue
                     value={row.original.invoicedTotal}
+                    display="exact"
+                />
+            ),
+        },
+        {
+            accessorKey: "overInvoicedTotal",
+            header: "超收待进项红票",
+            meta: {
+                label: "超收待进项红票",
+                width: "amount",
+                align: "end",
+                numeric: true,
+            },
+            cell: ({ row }) => (
+                <MoneyValue
+                    value={row.original.overInvoicedTotal}
+                    unavailableReason={
+                        row.original.permissionLimited
+                            ? scopeText.wholeRestricted
+                            : undefined
+                    }
                     display="exact"
                 />
             ),

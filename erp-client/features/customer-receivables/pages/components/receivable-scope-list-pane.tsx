@@ -39,7 +39,14 @@ type Props = {
 
 const ORDER_PINNING = { left: ["order"] }
 const DOC_PINNING = { left: ["doc"] }
-const ORDER_COLUMNS = ["order", "visible", "whole", "status"]
+const ORDER_COLUMNS = [
+    "order",
+    "visible",
+    "whole",
+    "overSettled",
+    "overInvoiced",
+    "status",
+]
 const DOC_COLUMNS = ["doc", "visible", "whole", "status"]
 const EMPTY_COPY = {
     noScopeTitle: "暂无可查看的客户往来数据",

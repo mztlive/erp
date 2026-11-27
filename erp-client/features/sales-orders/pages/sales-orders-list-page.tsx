@@ -39,10 +39,7 @@ const SUMMARY_FILTER_OPTIONS: ReadonlyArray<{
     { value: "exception", label: "异常" },
 ]
 
-/**
- * 销售单列表。实物/卡券销售单走各自审批入口。
- * SalesReturnCase 为 NO_APPROVAL，列表不展示销售退货审批区或审批动作。
- */
+/** 销售单列表。实物与卡券销售单使用各自审批入口。 */
 export function SalesOrdersListPage() {
     const router = useRouter()
     const account = useAccountProfileQuery()

@@ -91,8 +91,17 @@ function computeRemainingReceiveQuantity(
 }
 
 export function hasPendingWarehouseInspection(
-    row: Pick<SalesReturnWorkbenchRow, "lines">,
+    row: SalesReturnWorkbenchRow,
 ): boolean {
+    if (
+        row.creditPostedAt != null ||
+        row.keepInWarehouseConfirmedAt != null ||
+        (row.resolutionMode === "return_refund" &&
+            (row.approvalSubjectVersion > 0 || row.creditAmount != null) &&
+            row.status !== "pending_warehouse_acceptance")
+    ) {
+        return false
+    }
     return row.lines.some((line) => {
         try {
             return compareDecimal(line.remainingReceiveQuantity, "0", 6) > 0
@@ -100,6 +109,10 @@ export function hasPendingWarehouseInspection(
             return line.receivedQuantity == null
         }
     })
+}
+
+export function isLegacySalesReturnCase(row: SalesReturnCaseRow): boolean {
+    return row.approvalSubjectVersion === 0 && row.creditAmount == null
 }
 
 function projectWorkbenchRow(

@@ -2,6 +2,7 @@
 
 import type { DocumentApprovalViewDto } from "@/features/approval-workflow/types"
 import { mapFinancialDocumentStatus } from "@/features/approval-workflow/financial-document"
+import { compareDecimal } from "@/lib/fixed-decimal"
 import { payableDue } from "@/features/supplier-payables/lib/payable-due"
 import type {
     PayableRow,
@@ -103,16 +104,18 @@ export type BackendPayableAccount = {
     supplier_no?: string | null
     supplier_name?: string | null
     source_type: string
-    gross_total: string
-    settled_total: string
-    open_total: string
-    invoiceable_total: string
-    invoiced_total: string
-    open_invoiceable_total: string
+    gross_total: string | null
+    settled_total: string | null
+    open_total: string | null
+    over_settled_total?: string | null
+    invoiced_total: string | null
+    open_invoiceable_total: string | null
+    over_invoiced_total?: string | null
     status: string
     version: number
     created_at: number
-    entries: BackendPayableEntry[]
+    permission_limited?: boolean
+    entries?: BackendPayableEntry[]
     payment_allocations?: BackendPaymentAllocation[]
     payment_guidance?: BackendPaymentGuidance | null
     payment_recipient?: BackendPaymentRecipient | null
@@ -274,6 +277,7 @@ function mapPaymentRecipient(
 
 export function mapPayableStatus(s: string): PayableRow["status"] {
     if (s === "settled") return "SETTLED"
+    if (s === "over_settled") return "OVER_SETTLED"
     if (s === "partially_settled" || s === "partial") return "PARTIAL"
     return "OPEN"
 }
@@ -348,16 +352,28 @@ export function projectPayable(a: BackendPayableAccount): PayableRow {
         grossTotal: a.gross_total,
         settledTotal: a.settled_total,
         openTotal: a.open_total,
+        overSettledTotal: a.over_settled_total ?? null,
         paymentGuidance: mapPaymentGuidance(a.payment_guidance),
         invoicedTotal: a.invoiced_total,
         openInvoiceableTotal: a.open_invoiceable_total,
+        overInvoicedTotal: a.over_invoiced_total ?? null,
+        permissionLimited: a.permission_limited === true,
         dueDate,
         ...payableDue(dueDate, status),
         status,
         statusLabel: PAYABLE_STATUS_LABEL[status],
         statusTone: PAYABLE_STATUS_TONE[status],
         paymentRecipient: mapPaymentRecipient(a.payment_recipient),
-        allowedActions: ["VIEW_DETAIL", "REGISTER_PAYMENT", "REGISTER_INVOICE"],
+        allowedActions: [
+            "VIEW_DETAIL",
+            ...(a.open_total != null && compareDecimal(a.open_total, "0", 2) > 0
+                ? ["REGISTER_PAYMENT"]
+                : []),
+            ...(a.open_invoiceable_total != null &&
+            compareDecimal(a.open_invoiceable_total, "0", 2) > 0
+                ? ["REGISTER_INVOICE"]
+                : []),
+        ],
         actionBlockers: [],
     }
 }

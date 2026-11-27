@@ -4,7 +4,6 @@ import * as React from "react"
 import { useAccountProfileQuery } from "@/features/auth/queries"
 import { hasPermission } from "@/lib/permissions"
 
-import { sourceReturnProgress } from "../lib/source-return-progress"
 import type { PurchaseOrderCenterView } from "@/features/purchase-orders/types"
 
 export type PurchaseOrderDetailPermissions = {
@@ -51,8 +50,7 @@ export function usePurchaseOrderDetailPermissions(
             ),
             canChange:
                 hasPermission(grants, "purchase_change_order:create") &&
-                !!order?.allowedActions.includes("START_CHANGE") &&
-                !sourceReturnProgress(order).blocksChange,
+                !!order?.allowedActions.includes("START_CHANGE"),
             canViewReturns:
                 hasPermission(grants, "purchase_return_order:list") ||
                 hasPermission(grants, "purchase_return_order:create") ||

@@ -99,31 +99,34 @@ export async function buildPool(
     }
     return {
         accounts: rows,
-        pool: rows
-            .filter(
-                (r) =>
-                    r.open_invoiceable_total &&
-                    r.open_invoiceable_total !== "0" &&
-                    r.open_invoiceable_total !== "0.00",
+        pool: rows.flatMap((r) => {
+            const openAmount = r.open_invoiceable_total
+            if (
+                openAmount == null ||
+                openAmount === "0" ||
+                openAmount === "0.00"
             )
-            .map((r) => {
-                const salesOrderNo = businessLabelOrPlaceholder(
-                    r.sales_order_no,
-                    r.sales_order_id,
-                    MISSING_SALES_ORDER_NO,
-                )
-                return {
+                return []
+
+            const salesOrderNo = businessLabelOrPlaceholder(
+                r.sales_order_no,
+                r.sales_order_id,
+                MISSING_SALES_ORDER_NO,
+            )
+            return [
+                {
                     targetId: r.id,
                     targetKind: "receivable_account" as const,
                     label: `应收款项 #${r.account_seq} · ${salesOrderNo}`,
                     salesOrderId: r.sales_order_id,
                     salesOrderNo,
-                    openAmount: r.open_invoiceable_total,
+                    openAmount,
                     dueDate: r.entries?.[0]?.due_date,
                     counterpartyPartyId: r.counterparty_party_id,
                     baselineVersion: r.version,
-                }
-            }),
+                },
+            ]
+        }),
     }
 }
 

@@ -7,6 +7,7 @@ use erp_procurement::entity::purchase_order::{
 use erp_sales::entity::sales_order::SalesDeliveryAllocation;
 
 use super::*;
+use crate::OrderLineReturnQuantityView;
 use crate::purchase_center::direct_return::DirectReturnPlan;
 use crate::sales_center::prices::SalesLinePrices;
 
@@ -61,6 +62,8 @@ pub struct PurchaseOrderCenterView {
     pub content_source: String,
     /// 当前内容行。
     pub lines: Vec<PurchaseOrderLineView>,
+    /// 当前生效明细的退货数量，按采购版本行身份关联；无生效版本时为空。
+    pub line_return_quantities: Vec<OrderLineReturnQuantityView>,
     /// 从本采购内容精确关联的销售版本读取；不授予普通销售单或合同详情资格。
     pub source_sales_order: Option<PurchaseSourceSalesOrderView>,
     /// 来源销售变更对本采购的影响；采购引用当前销售版本且无待处理记录时为空。
@@ -223,12 +226,16 @@ pub struct PurchaseSourceSalesLineView {
 /// 采购单应付往来子账汇总（按采购单维度，来自应付子账派生；未生效时为空）。
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct PurchaseOrderPayableSummaryView {
+    /// 关联应付子账，用于款票登记的账户选择。
+    pub payable_account_id: String,
     /// 应付未结（含税）。
     pub payable_open_amount: Amount,
     /// 已付并核销（含税）。
     pub paid_allocated_amount: Amount,
     /// 超付待退（含税）。
     pub over_settled_total: Amount,
+    /// 超付尚可登记退款或留抵金额（含税），扣除审批中占用。
+    pub return_refund_available_total: Amount,
     /// 已收票并核销（含税）。
     pub purchase_invoice_allocated_amount: Amount,
     /// 超收票待冲（含税）。

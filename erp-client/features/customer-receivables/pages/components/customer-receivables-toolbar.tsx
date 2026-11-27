@@ -34,12 +34,12 @@ const FOLDED_CHIP_KEYS = [
 ]
 const NON_RECEIVABLE_CHIP_KEYS = [...FOLDED_CHIP_KEYS, "status"]
 
-const STATUS_OPTIONS = (["open", "partial", "settled"] as const).map(
-    (value) => ({
-        value,
-        label: RECEIVABLE_STATUS_LABEL[value],
-    }),
-)
+const STATUS_OPTIONS = (
+    ["open", "partial", "settled", "over_settled"] as const
+).map((value) => ({
+    value,
+    label: RECEIVABLE_STATUS_LABEL[value],
+}))
 
 type CustomerReceivablesToolbarProps = {
     view: CustomerAccountsView

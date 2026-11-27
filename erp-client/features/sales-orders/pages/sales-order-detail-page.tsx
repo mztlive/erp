@@ -54,11 +54,7 @@ import { mapWorkItemDto } from "@/features/work-items/types"
 import { FormalCommandKeyLedger } from "@/lib/formal-command"
 import { hasPermission } from "@/lib/permissions"
 
-/**
- * 销售单详情。实物/卡券销售单与销售变更单走通用审批区。
- * SalesReturnCase 为 NO_APPROVAL，退货处理单不展示绑定卡、运行摘要或决定弹窗；
- * 待仓储验收 / 待采购处理 / 待财务处理是履约分工态，不是审批复核。
- */
+/** 销售单详情。售后在独立分区跟进审批、履约与款票。 */
 export function SalesOrderDetailPage({
     salesOrderId,
     section,

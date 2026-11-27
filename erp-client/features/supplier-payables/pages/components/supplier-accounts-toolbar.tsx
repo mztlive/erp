@@ -11,10 +11,12 @@ import {
     ListWorkspaceFilterField,
 } from "@/components/business/list-workspace"
 import { SupplierSearchCombobox } from "@/features/entity-selectors"
-import type {
-    AllocationTrack,
-    PayableSourceType,
-    SupplierAccountsView,
+import {
+    PAYABLE_STATUS_LABEL,
+    type AllocationTrack,
+    type PayableSourceType,
+    type PayableStatus,
+    type SupplierAccountsView,
 } from "@/features/supplier-payables/types"
 
 /** 可被单独移除的已生效条件。 */
@@ -59,13 +61,16 @@ const SOURCE_TYPE_OPTIONS: ReadonlyArray<{
 ]
 
 const STATUS_OPTIONS: ReadonlyArray<{
-    value: "OPEN" | "PARTIAL" | "SETTLED" | "all"
+    value: PayableStatus | "all"
     label: string
 }> = [
     { value: "all", label: "全部" },
-    { value: "OPEN", label: "未结" },
-    { value: "PARTIAL", label: "部分结清" },
-    { value: "SETTLED", label: "已结清" },
+    ...(["OPEN", "PARTIAL", "SETTLED", "OVER_SETTLED"] as const).map(
+        (value) => ({
+            value,
+            label: PAYABLE_STATUS_LABEL[value],
+        }),
+    ),
 ]
 
 const DUE_OPTIONS: ReadonlyArray<{
@@ -113,8 +118,8 @@ export interface SupplierAccountsToolbarProps {
     setSupplierDraft: (value: string | null) => void
     sourceTypeDraft: PayableSourceType | "all"
     setSourceTypeDraft: (value: PayableSourceType | "all") => void
-    statusDraft: "OPEN" | "PARTIAL" | "SETTLED" | "all"
-    setStatusDraft: (value: "OPEN" | "PARTIAL" | "SETTLED" | "all") => void
+    statusDraft: PayableStatus | "all"
+    setStatusDraft: (value: PayableStatus | "all") => void
     dueDraft: "not_due" | "due_today" | "overdue" | "all"
     setDueDraft: (value: "not_due" | "due_today" | "overdue" | "all") => void
     paymentGateDraft: "satisfied" | "unsatisfied" | "all"

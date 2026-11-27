@@ -11,7 +11,12 @@ export type CustomerAccountsView =
 export type DueFilter = "not_due" | "due_today" | "overdue" | "all"
 
 /** 应收台账状态筛选；"all" 只存在于草稿，写 URL 时转为参数缺省。 */
-export type ReceivableStatusFilter = "all" | "open" | "partial" | "settled"
+export type ReceivableStatusFilter =
+    | "all"
+    | "open"
+    | "partial"
+    | "settled"
+    | "over_settled"
 
 /** 可被单独移除的已生效条件（含深链来源锁定）。 */
 export type CustomerReceivablesFilterKey =
@@ -104,15 +109,18 @@ export type ReceivableAccountRow = Readonly<{
     salesOrderNo: string
     businessType: "card" | "physical_service" | "unknown"
     businessTypeLabel: string
-    grossTotal: string
-    settledTotal: string
-    openTotal: string
-    invoicedTotal: string
-    openInvoiceableTotal: string
+    grossTotal: string | null
+    settledTotal: string | null
+    openTotal: string | null
+    overSettledTotal: string | null
+    invoicedTotal: string | null
+    openInvoiceableTotal: string | null
+    overInvoicedTotal: string | null
+    permissionLimited: boolean
     dueDate: string
     dueState: "not_due" | "due_today" | "overdue" | "unknown"
     dueStateLabel: string
-    status: "open" | "partial" | "settled"
+    status: Exclude<ReceivableStatusFilter, "all">
     statusLabel: string
     statusTone: StatusTone
     baselineVersion: number
@@ -487,4 +495,5 @@ export const RECEIVABLE_STATUS_LABEL: Record<
     open: "未结",
     partial: "部分结清",
     settled: "已结清",
+    over_settled: "超收待退",
 }

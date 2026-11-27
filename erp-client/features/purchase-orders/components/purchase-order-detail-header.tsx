@@ -44,6 +44,7 @@ import {
 } from "@/features/purchase-orders/types"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { formatDateTime } from "@/lib/datetime"
+import { compareDecimal } from "@/lib/fixed-decimal"
 import { useRouter, useSearchParams } from "@/lib/navigation"
 import { hasPermission } from "@/lib/permissions"
 import { ExpensePurchaseStartDialog } from "./expense-purchase-start-dialog"
@@ -500,6 +501,11 @@ export function PurchaseOrderAmountSummary({
     order: PurchaseOrderCenterView
     costMasked: boolean
 }) {
+    const summary = order.payableSummary
+    const overSettled =
+        compareDecimal(summary?.overSettledTotal ?? "0", "0", 2) > 0
+    const overInvoiced =
+        compareDecimal(summary?.overInvoicedTotal ?? "0", "0", 2) > 0
     const amount = (value?: string) =>
         costMasked ? (
             <span className="num text-muted-foreground" aria-label="金额已隐藏">
@@ -519,7 +525,11 @@ export function PurchaseOrderAmountSummary({
         >
             <DetailWorkspaceMetricItem
                 emphasis="primary"
-                label="采购金额（含税）"
+                label={
+                    order.identity.revisionNo == null
+                        ? "采购金额（含税）"
+                        : "原采购金额（含税）"
+                }
                 value={amount(order.currentContent.totals.gross)}
                 detail={
                     costMasked ? (
@@ -550,20 +560,33 @@ export function PurchaseOrderAmountSummary({
             />
             <DetailWorkspaceMetricItem
                 label="已付并核销"
-                value={amount(order.payableSummary?.paidAllocatedAmount)}
+                value={amount(summary?.paidAllocatedAmount)}
             />
             <DetailWorkspaceMetricItem
-                label="待付余额"
-                value={amount(order.payableSummary?.payableOpenAmount)}
+                label={overSettled ? "超付待退" : "待付余额"}
+                value={amount(
+                    overSettled
+                        ? summary?.overSettledTotal
+                        : summary?.payableOpenAmount,
+                )}
                 detail={
-                    !order.payableSummary ? "审批通过后形成应付" : undefined
+                    !summary
+                        ? "审批通过后形成应付"
+                        : overSettled
+                          ? "待供应商退款或留抵"
+                          : undefined
                 }
             />
             <DetailWorkspaceMetricItem
                 label="已收票并核销"
-                value={amount(
-                    order.payableSummary?.purchaseInvoiceAllocatedAmount,
-                )}
+                value={amount(summary?.purchaseInvoiceAllocatedAmount)}
+                detail={
+                    overInvoiced ? (
+                        <span className="text-warning-soft-foreground">
+                            超收待进项红票 {amount(summary?.overInvoicedTotal)}
+                        </span>
+                    ) : undefined
+                }
             />
         </DetailWorkspaceMetrics>
     )

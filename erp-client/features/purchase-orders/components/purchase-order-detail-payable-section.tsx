@@ -31,6 +31,7 @@ function invoiceProgressBadge(raw: string): {
     label: string
     tone: StatusTone
 } {
+    if (raw === "超收待进项红票") return { label: raw, tone: "warning" }
     if (raw === "完成") return { label: "已收齐", tone: "success" }
     if (raw === "部分") return { label: "部分收票", tone: "info" }
     return { label: "未收票", tone: "neutral" }
@@ -80,6 +81,8 @@ export function PurchaseOrderDetailPayableSection({
     const amount = (value: string) =>
         costMasked ? "•••" : <MoneyValue value={value} />
     const invoiceStatus = invoiceProgressBadge(order.progress.invoice)
+    const overSettled = order.progress.payment === "超付待退"
+    const overInvoiced = order.progress.invoice === "超收待进项红票"
 
     return (
         <>
@@ -122,6 +125,22 @@ export function PurchaseOrderDetailPayableSection({
                         value="仅计已核销付款（审批中不计入）"
                         tone="muted"
                     />
+                    {overSettled ? (
+                        <WorkspaceFactItem
+                            label="超付待供应商退款或留抵"
+                            value={amount(summary.overSettledTotal)}
+                            tone="warning"
+                            numeric
+                        />
+                    ) : null}
+                    {overInvoiced ? (
+                        <WorkspaceFactItem
+                            label="超收待进项红票"
+                            value={amount(summary.overInvoicedTotal)}
+                            tone="warning"
+                            numeric
+                        />
+                    ) : null}
                 </WorkspaceFactGrid>
             </section>
 

@@ -392,6 +392,11 @@ export type BackendSalesOrderDetail = {
     settled_total: string
     invoiced_total: string
     lines: Array<{ id: string; line_no: number; line_status: string }>
+    line_return_quantities?: Array<{
+        line_id: string
+        returned_quantity: string
+        net_effective_quantity: string
+    }>
     working_copy?: BackendWorkingCopy | null
     submissions: BackendSubmission[]
     revisions: BackendRevision[]

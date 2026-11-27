@@ -1458,10 +1458,10 @@ export function SalesReturnCompleteDialog({
     const effects =
         target?.resolutionMode === "return_refund"
             ? [
-                  "需已完成销售减量改单生效和/或客户退款过账覆盖本单退货数量/金额，且关联采购退货单均已完结。",
+                  "请核对历史售后单的销售调整与已过账退款记录，确认本单退货已足额结算且关联采购退货单均已完结。",
                   "结案后状态变为「已完成」，不可再执行验收、补发或作废。",
               ]
-            : ["结案后状态变为「已完成」，不再允许补发、验收或作废。"]
+            : ["补发或重做须完成客户重新验收。", "结案后状态变为「已完成」。"]
 
     return (
         <FormalActionConfirmDialog

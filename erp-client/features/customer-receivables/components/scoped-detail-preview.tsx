@@ -12,6 +12,8 @@ import {
 } from "@/components/business"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
+import { ReceivableExcessBalances } from "./receivable-excess-balances"
+import { receivableStatus } from "./scoped-columns"
 import { PermissionGuard } from "@/features/auth/components/permission-guard"
 import { instantToIso } from "@/features/customer-receivables/api/mappers"
 import type { ReceivableScopeDetail } from "@/features/customer-receivables/api/scoped"
@@ -98,23 +100,33 @@ export function ReceivableScopeDetailPreview({
             title={title}
             identity={identity}
             summary={
-                !data || isError ? null : limited ? (
-                    <div className="flex items-center gap-2">
-                        <BusinessStatusBadge
-                            context="preview"
-                            label="部分受限"
-                            tone="warning"
-                        />
-                        <span className="text-xs text-muted-foreground">
-                            {scopeText.limitedOnlyVisibleShare}
-                        </span>
+                !data || isError ? null : (
+                    <div className="flex flex-wrap items-center gap-2">
+                        {data.kind === "receivable" ? (
+                            <BusinessStatusBadge
+                                context="preview"
+                                {...receivableStatus(data.receivable.status)}
+                            />
+                        ) : null}
+                        {limited ? (
+                            <>
+                                <BusinessStatusBadge
+                                    context="preview"
+                                    label="部分受限"
+                                    tone="warning"
+                                />
+                                <span className="text-xs text-muted-foreground">
+                                    {scopeText.limitedOnlyVisibleShare}
+                                </span>
+                            </>
+                        ) : (
+                            <BusinessStatusBadge
+                                context="preview"
+                                label="范围内"
+                                tone="success"
+                            />
+                        )}
                     </div>
-                ) : (
-                    <BusinessStatusBadge
-                        context="preview"
-                        label="范围内"
-                        tone="success"
-                    />
                 )
             }
             footer={
@@ -198,6 +210,13 @@ export function ReceivableScopeDetailPreview({
                             />
                         </span>
                     </PreviewAmount>
+                    <ReceivableExcessBalances
+                        idPrefix="customer-receivables-scope-preview"
+                        salesOrderId={data.receivable.sales_order_id}
+                        overSettledTotal={data.receivable.over_settled_total}
+                        overInvoicedTotal={data.receivable.over_invoiced_total}
+                        permissionLimited={limited}
+                    />
                     {limited ? (
                         <LimitedBadge id="customer-receivables-scope-preview-limited" />
                     ) : null}

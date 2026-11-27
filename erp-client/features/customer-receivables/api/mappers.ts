@@ -13,7 +13,10 @@ import type {
     ReceivableEntry,
     SalesInvoiceRow,
 } from "@/features/customer-receivables/types"
-import { DUE_LABEL } from "@/features/customer-receivables/types"
+import {
+    DUE_LABEL,
+    RECEIVABLE_STATUS_LABEL,
+} from "@/features/customer-receivables/types"
 import {
     customerReceiptStatusLabel,
     customerReceiptStatusTone,
@@ -37,6 +40,7 @@ import {
     receiptReversalStatusTone,
 } from "@/features/customer-receivables/lib/receipt-reversal-approval"
 import { mapFinancialDocumentStatus } from "@/features/approval-workflow/financial-document"
+import { compareDecimal } from "@/lib/fixed-decimal"
 
 import type {
     BackendCustomerReceipt,
@@ -63,7 +67,7 @@ function maskBank(raw?: string | null): string {
 }
 
 function mapReceivableStatus(s: string): ReceivableAccountRow["status"] {
-    if (s === "settled") return "settled"
+    if (s === "settled" || s === "over_settled") return s
     if (s === "partially_settled" || s === "partial") return "partial"
     return "open"
 }
@@ -72,11 +76,16 @@ function statusMeta(status: ReceivableAccountRow["status"]): {
     statusLabel: string
     statusTone: ReceivableAccountRow["statusTone"]
 } {
-    if (status === "settled")
-        return { statusLabel: "已结清", statusTone: "success" }
-    if (status === "partial")
-        return { statusLabel: "部分结清", statusTone: "warning" }
-    return { statusLabel: "未结", statusTone: "info" }
+    const tones = {
+        open: "info",
+        partial: "warning",
+        settled: "success",
+        over_settled: "warning",
+    } as const
+    return {
+        statusLabel: RECEIVABLE_STATUS_LABEL[status],
+        statusTone: tones[status],
+    }
 }
 
 function mapReceiptStatus(s: string): ReceiptRow["status"] {
@@ -149,11 +158,16 @@ export function projectReceivable(
 ): ReceivableAccountRow {
     const status = mapReceivableStatus(a.status)
     const meta = statusMeta(status)
-    const allowed: AllowedAction[] = [
-        "VIEW_DETAIL",
-        "REGISTER_RECEIPT",
-        "REGISTER_INVOICE",
-    ]
+    const allowed: AllowedAction[] = ["VIEW_DETAIL"]
+    if (a.open_total != null && compareDecimal(a.open_total, "0", 2) > 0) {
+        allowed.push("REGISTER_RECEIPT")
+    }
+    if (
+        a.open_invoiceable_total != null &&
+        compareDecimal(a.open_invoiceable_total, "0", 2) > 0
+    ) {
+        allowed.push("REGISTER_INVOICE")
+    }
     // 后端未返回业务性质与到期判定时保持未知，禁止伪造业务状态。
     return {
         accountId: a.id,
@@ -181,9 +195,12 @@ export function projectReceivable(
         grossTotal: a.gross_total,
         settledTotal: a.settled_total,
         openTotal: a.open_total,
+        overSettledTotal: a.over_settled_total ?? null,
         invoicedTotal: a.invoiced_total,
-        openInvoiceableTotal: a.open_invoiceable_total,
-        dueDate: a.entries[0]?.due_date ?? "",
+        openInvoiceableTotal: a.open_invoiceable_total ?? null,
+        overInvoicedTotal: a.over_invoiced_total ?? null,
+        permissionLimited: a.permission_limited === true,
+        dueDate: a.entries?.[0]?.due_date ?? "",
         dueState: "unknown",
         dueStateLabel: "到期状态待确认",
         status,

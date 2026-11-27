@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, type ReactNode } from "react"
+import Link from "next/link"
 import {
     BusinessEmptyState,
     BusinessFailureState,
@@ -12,12 +13,15 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { LoadingButton } from "@/components/ui/loading-button"
 import { toAutomationIdSegment } from "@/lib/automation-id"
-import { usePurchaseOrderCenterQuery } from "../hooks/queries"
+import {
+    usePurchaseDeliveryOptionsQuery,
+    usePurchaseOrderCenterQuery,
+} from "../hooks/queries"
 import { usePurchaseOrderDetailCommandState } from "../hooks/use-purchase-order-detail-command-state"
 import { usePurchaseOrderDetailEditActions } from "../hooks/use-purchase-order-detail-edit-actions"
 import { usePurchaseOrderDetailPermissions } from "../hooks/use-purchase-order-detail-permissions"
 import { purchaseChangeOrderApprovalPhase } from "../lib/purchase-change-order-approval"
-import { sourceReturnProgress } from "../lib/source-return-progress"
+import { purchaseOrderSectionHref } from "../pages/purchase-order-detail-helpers"
 import { MaintainSourceButton } from "./purchase-order-source-update-notice"
 import { PurchaseOrderDetailDialogs } from "./purchase-order-detail-dialogs"
 import { PurchaseChangeOrderEditDialog } from "./purchase-change-order-edit-dialog"
@@ -31,10 +35,6 @@ import {
     buildPurchaseSourceImpact,
     PurchaseSourceUpdateContext,
 } from "./purchase-source-update-context"
-import {
-    PurchaseSourceReturnAction,
-    PurchaseSourceReturnPanel,
-} from "./purchase-source-return-panel"
 
 /** 依据更新作业面：影响、原单明细、改单进度；处理入口固定在工作台底栏。 */
 export function PurchaseSourceUpdateWorkspace({
@@ -55,6 +55,10 @@ export function PurchaseSourceUpdateWorkspace({
     const query = usePurchaseOrderCenterQuery(purchaseOrderId)
     const order = query.data
     const permissions = usePurchaseOrderDetailPermissions(order)
+    const deliveryOptions = usePurchaseDeliveryOptionsQuery(
+        purchaseOrderId,
+        permissions.canChange && !!order?.sourceUpdate?.affected,
+    )
     const { commandLedger, result, setResult } =
         usePurchaseOrderDetailCommandState(purchaseOrderId)
     const [jump, setJump] = useState(0)
@@ -126,7 +130,6 @@ export function PurchaseSourceUpdateWorkspace({
     ) : null
     if (draft && inspectorMode) return renderSurface(draft)
 
-    const returnProgress = sourceReturnProgress(order)
     const update = order.sourceUpdate
     const activeChange = order.activeChangeOrder
     const phase = activeChange
@@ -158,7 +161,10 @@ export function PurchaseSourceUpdateWorkspace({
         })
     }
 
-    const impact = buildPurchaseSourceImpact(order)
+    const impact = buildPurchaseSourceImpact(
+        order,
+        deliveryOptions.isSuccess ? deliveryOptions.data : undefined,
+    )
     const uncertainVoid =
         result?.status === "unknown" && Boolean(commandLedger.peek("void"))
     const uncertainChange =
@@ -171,19 +177,14 @@ export function PurchaseSourceUpdateWorkspace({
         : update?.awaitingSubmission
           ? "已保存，待提交审批"
           : needsUpdate
-            ? returnProgress.physicalPending
-                ? "待登记供应商收货"
-                : returnProgress.blocksChange
-                  ? returnProgress.decisionCurrent
-                      ? "财务处理中"
-                      : "待确认款项处理方式"
-                  : continueChange
-                    ? "待提交采购改单"
-                    : "待调整采购"
+            ? continueChange
+                ? "待提交采购变更审批"
+                : "待调整采购"
             : update?.lastResolutionLabel || "当前无需调整"
     const canMaintain =
-        update?.affected && !returnProgress.hasOpenReturns && !awaitingApproval
-    const showReturnAction = returnProgress.blocksChange && !awaitingApproval
+        update?.affected &&
+        !update.returnHandling?.pending_settlement &&
+        !awaitingApproval
     const footerSummary = (
         <dl
             aria-live="polite"
@@ -254,12 +255,29 @@ export function PurchaseSourceUpdateWorkspace({
                     作废草稿
                 </Button>
             ) : null}
-            {showReturnAction ? (
-                <PurchaseSourceReturnAction
-                    order={order}
-                    disabled={writePending}
-                />
-            ) : permissions.canEdit ? (
+            {permissions.canViewReturns &&
+            Boolean(order.pendingDirectReturnNumbers?.length) ? (
+                <Button
+                    id={`${idPrefix}-returns`}
+                    size="sm"
+                    variant="outline"
+                    render={
+                        <Link
+                            href={purchaseOrderSectionHref(
+                                purchaseOrderId,
+                                "returns",
+                                new URLSearchParams({
+                                    from: "workspace",
+                                    returnTo,
+                                }),
+                            )}
+                        />
+                    }
+                >
+                    查看采购退货
+                </Button>
+            ) : null}
+            {permissions.canEdit ? (
                 <Button
                     id={`${idPrefix}-edit`}
                     variant="default"
@@ -354,16 +372,6 @@ export function PurchaseSourceUpdateWorkspace({
                         view={linesView}
                         onViewChange={setLinesView}
                     />
-                    {needsUpdate && showReturnAction ? (
-                        <div className="border-t border-border/60 pt-4">
-                            <PurchaseSourceReturnPanel
-                                order={order}
-                                embedded
-                                showAction={false}
-                                disabled={query.isError || recovering}
-                            />
-                        </div>
-                    ) : null}
                     {activeChange ? (
                         <div className="border-t border-border/60 pt-4">
                             <PurchaseChangeOrderApprovalSection

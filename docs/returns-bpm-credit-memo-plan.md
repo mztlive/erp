@@ -13,7 +13,7 @@
 | **阶段 1：BPM 审批接入** | `SalesReturnCase` / `PurchaseReturnOrder` 升级 `PROCESS_REQUIRED`、草稿/送审/撤回/微调金额、权限审计与前后端闭环 | **已完成并验收通过** | 共 136 个文件变更，前后端门禁全过；见 §三 契约快照 |
 | **阶段 2：红字分录与超收超付子账** | 红字减额分录、`over_settled_total` / `over_invoiced_total` / `OverSettled`、共享 Mongo 原子管道、改单差额叠加改造 | **已实现** | 阶段 3 在退货业务事务内调用 `post_sales_return_reduction` 与 `post_purchase_return_reduction` |
 | **阶段 3：退货驱动自动记账、结案与 A4 收口** | 退货自动红字过账、补发重新验收结案、留仓自售与少收确认、款票结案、改单履约下限、净履约与净供给进度 | **已实现** | 留仓权限按 §5.2 配置，验收执行 §7.1 |
-| **阶段 4：前端全量适配与合同文档收尾** | `erp-client` 净额/超收超付/留仓/少收 UI、清理旧“待改单”文案、更新 `docs/erp-phase-1.md` | **待开始** | 按 §六 文件清单实施并跑通阶段 4 门禁 |
+| **阶段 4：前端全量适配与合同文档收尾** | `erp-client` 净额/超收超付/留仓/少收 UI、清理旧“待改单”文案、更新 `docs/erp-phase-1.md` | **已实现** | 订单详情读取已确认退货量。款票待办按当前子账超额办理，历史待办沿用原处置依据。 |
 
 ---
 
@@ -311,6 +311,7 @@
      - 销售订单明细展示「原订 / 已退 / 净有效」；
      - 售后详情/抽屉展示 `creditPostedAmount` / `creditPostedAt`；
      - 补齐 `Processing` 状态下的「确认少收红字过账」（对接 `POST /admin/sales-return-cases/{id}/confirm-credit`）与采购侧「留仓自售确认」（对接 `POST /admin/sales-return-cases/{id}/keep-in-warehouse`）操作入口。
+     - 售后详情按当前操作者及单据状态返回 `can_confirm_credit`、`can_keep_in_warehouse` 和可计算的 `default_credit_amount`。提交时在业务事务内复验资格与金额。
 3. **采购单详情净额与旧入口清理**：
    - `erp-client/features/purchase-orders/`（`types.ts`、`components/purchase-order-execution-funds.tsx`、`components/purchase-source-update-workspace.tsx`、`components/purchase-order-detail-header.tsx` 等）：
      - 明细展示「原采 / 已退 / 净有效」，资金区适配 `over_settled` 状态；
@@ -318,6 +319,8 @@
 4. **全局过时文案清理**：
    - 修改 `erp-client/features/invoice-requests/components/request-detail.tsx`（原 `pending_finance: "待改单及款票"` 改为 `"待财务款票"`）；
    - 全量检索 `待改单`、`请先发起改单`、`returnSettlement` 等残留文本并按新流程口径清理。
+
+红字过账产生的款票待办使用子账超额余额。办理界面以对应超额和原收付款或蓝票可冲额度中的较小值作为单次金额上限。采购退款和留抵共用超付额度，并扣除审批中已占用的金额。
 
 ### 6.2 一期合同文档修订（`docs/erp-phase-1.md`）
 - `### 6.3 异常处理单据`：更新销售/采购变更单为履约前商业变更，`SalesReturnCase` 与 `PurchaseReturnOrder` 为 `PROCESS_REQUIRED`。

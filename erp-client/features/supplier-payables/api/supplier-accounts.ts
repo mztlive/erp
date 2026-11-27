@@ -226,10 +226,15 @@ export async function fetchSupplierAccounts(
     const openPayableAmounts: string[] = []
     const overduePayableAmounts: string[] = []
     let prepayGateBlockedCount = 0
+    let payableAmountsRestricted = false
     for (const payable of payables) {
-        openPayableAmounts.push(payable.openTotal)
-        if (payable.dueState === "overdue") {
-            overduePayableAmounts.push(payable.openTotal)
+        if (payable.openTotal == null) {
+            payableAmountsRestricted = true
+        } else {
+            openPayableAmounts.push(payable.openTotal)
+            if (payable.dueState === "overdue") {
+                overduePayableAmounts.push(payable.openTotal)
+            }
         }
         const gateBlocked =
             payable.paymentGateSummary?.state === "BLOCKED" ||
@@ -262,8 +267,12 @@ export async function fetchSupplierAccounts(
                   allowNegative: true,
               })
             : "0.00"
-    const openPayableTotal = sumMoney(openPayableAmounts)
-    const overduePayableTotal = sumMoney(overduePayableAmounts)
+    const openPayableTotal = payableAmountsRestricted
+        ? null
+        : sumMoney(openPayableAmounts)
+    const overduePayableTotal = payableAmountsRestricted
+        ? null
+        : sumMoney(overduePayableAmounts)
     const unallocatedPaymentTotal = sumMoney(unallocatedPaymentAmounts)
     const unallocatedInvoiceTotal = sumMoney(unallocatedInvoiceAmounts)
 
@@ -458,7 +467,18 @@ export async function fetchAllocationSession(input: {
     )
     const pool: AllocationSessionView["pool"][number][] = []
     for (const account of payPage.items ?? []) {
-        pool.push(await allocationPoolTarget(account))
+        if (
+            account.open_total == null ||
+            account.open_invoiceable_total == null
+        )
+            continue
+        pool.push(
+            await allocationPoolTarget(
+                account,
+                account.open_total,
+                account.open_invoiceable_total,
+            ),
+        )
     }
 
     let existingAmount: string | undefined
@@ -517,7 +537,11 @@ export async function fetchAllocationSession(input: {
 /**
  * 范围列表不带分录时，付款只能核销详情里的增加分录，不能把子账 id 当成 entry id。
  */
-async function allocationPoolTarget(account: BackendPayableAccount) {
+async function allocationPoolTarget(
+    account: BackendPayableAccount,
+    openTotal: string,
+    openInvoiceableTotal: string,
+) {
     let guidance = mapPaymentGuidance(account.payment_guidance)
     const listed = (account.entries ?? []).find(
         (entry) => entry.direction === "increase",
@@ -548,9 +572,9 @@ async function allocationPoolTarget(account: BackendPayableAccount) {
             missingSourceDocumentNo(sourceType),
         ),
         sourceDocumentId: account.source_document_id,
-        openTotal: account.open_total,
+        openTotal,
         paymentGuidance: guidance,
-        openInvoiceableTotal: account.open_invoiceable_total,
+        openInvoiceableTotal,
         dueDate,
         dueStateLabel: payableDue(dueDate, mapPayableStatus(account.status))
             .dueStateLabel,

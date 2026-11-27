@@ -7,6 +7,7 @@ import { ArrowUpRightIcon, CheckIcon, CopyIcon, InfoIcon } from "lucide-react"
 import {
     BusinessStatusBadge,
     MaterialFileList,
+    MoneyValue,
     QuantityValue,
     QuickPreviewSheet,
     TableEmptyCell,
@@ -39,19 +40,21 @@ import type {
     SalesReturnQualityResult,
 } from "@/features/sales-orders/api/sales-return-cases"
 import { useSalesReturnCaseQuery } from "@/features/sales-orders/hooks/use-sales-return-cases"
+import { isPositiveQty } from "@/features/sales-orders/lib/acceptance-model"
+import { toAutomationIdSegment } from "@/lib/automation-id"
+import { formatDateTime } from "@/lib/datetime"
+import { compareDecimal } from "@/lib/fixed-decimal"
+import { salesReturnActionText } from "@/lib/ui-text"
+import {
+    hasPendingWarehouseInspection,
+    isLegacySalesReturnCase,
+    type SalesReturnWorkbenchRow,
+} from "../api/sales-returns-workbench"
 
 const QUALITY_RESULT_LABEL: Record<SalesReturnQualityResult, string> = {
     qualified: "合格（可入库）",
     unqualified: "不合格（不可入库）",
 }
-import { isPositiveQty } from "@/features/sales-orders/lib/acceptance-model"
-import { toAutomationIdSegment } from "@/lib/automation-id"
-import { formatDateTime } from "@/lib/datetime"
-import { compareDecimal, formatCurrencyFixed } from "@/lib/fixed-decimal"
-import {
-    hasPendingWarehouseInspection,
-    type SalesReturnWorkbenchRow,
-} from "../api/sales-returns-workbench"
 
 export function SalesReturnCasePreviewSheet({
     row,
@@ -60,6 +63,8 @@ export function SalesReturnCasePreviewSheet({
     canInspect,
     canReship,
     canComplete,
+    canKeepInWarehouse,
+    canViewReceivable,
     canVoid,
     canSubmit = false,
     canCancelApproval = false,
@@ -69,6 +74,8 @@ export function SalesReturnCasePreviewSheet({
     onInspect,
     onReship,
     onComplete,
+    onConfirmCredit,
+    onKeepInWarehouse,
     onVoid,
 }: {
     row: SalesReturnWorkbenchRow | null
@@ -77,6 +84,8 @@ export function SalesReturnCasePreviewSheet({
     canInspect: boolean
     canReship: boolean
     canComplete: boolean
+    canKeepInWarehouse: boolean
+    canViewReceivable: boolean
     canVoid: boolean
     canSubmit?: boolean
     canCancelApproval?: boolean
@@ -86,6 +95,8 @@ export function SalesReturnCasePreviewSheet({
     onInspect: (row: SalesReturnCaseRow) => void
     onReship: (row: SalesReturnCaseRow) => void
     onComplete: (row: SalesReturnCaseRow) => void
+    onConfirmCredit: (row: SalesReturnCaseRow) => void
+    onKeepInWarehouse: (row: SalesReturnCaseRow) => void
     onVoid: (row: SalesReturnCaseRow) => void
 }) {
     const detailQuery = useSalesReturnCaseQuery(
@@ -196,14 +207,24 @@ export function SalesReturnCasePreviewSheet({
         detail.canViewSalesOrder &&
         !isTerminal &&
         !isUnapproved &&
+        isLegacySalesReturnCase(detail) &&
+        (isReship || detail.status !== "processing") &&
         detail.returnRoute !== "direct_to_supplier" &&
         (detail.returnRoute !== "company_warehouse" || !hasPendingInspect) &&
         (!isReship || !hasRemainingReship)
+    const showConfirmCredit =
+        canComplete && detailQuery.isSuccess && detail.canConfirmCredit === true
+    const showKeepInWarehouse =
+        canKeepInWarehouse &&
+        detailQuery.isSuccess &&
+        detail.canKeepInWarehouse === true
     const showVoid =
         canVoid &&
         detail.canViewSalesOrder &&
         !isTerminal &&
         detail.status !== "in_approval" &&
+        detail.creditPostedAt == null &&
+        detail.keepInWarehouseConfirmedAt == null &&
         !hasAnyExecution &&
         detail.status !== "pending_finance"
     const showWarehouseColumns =
@@ -241,6 +262,8 @@ export function SalesReturnCasePreviewSheet({
         showInspect ||
         showReship ||
         showComplete ||
+        showConfirmCredit ||
+        showKeepInWarehouse ||
         showVoid ? (
             <>
                 {showVoid ? (
@@ -300,6 +323,27 @@ export function SalesReturnCasePreviewSheet({
                         onClick={() => onComplete(detail)}
                     >
                         确认结案
+                    </Button>
+                ) : null}
+                {showKeepInWarehouse ? (
+                    <Button
+                        id={`returns-workbench-preview-${seg}-keep-in-warehouse`}
+                        type="button"
+                        size="sm"
+                        variant={showConfirmCredit ? "outline" : "default"}
+                        onClick={() => onKeepInWarehouse(detail)}
+                    >
+                        {salesReturnActionText.keepInWarehouse}
+                    </Button>
+                ) : null}
+                {showConfirmCredit ? (
+                    <Button
+                        id={`returns-workbench-preview-${seg}-confirm-credit`}
+                        type="button"
+                        size="sm"
+                        onClick={() => onConfirmCredit(detail)}
+                    >
+                        {salesReturnActionText.confirmCredit}
                     </Button>
                 ) : null}
                 {showInspect ? (
@@ -374,32 +418,14 @@ export function SalesReturnCasePreviewSheet({
                     {detail.status === "pending_finance" ? (
                         <Alert variant="info" role="status">
                             <InfoIcon aria-hidden="true" />
-                            <AlertTitle>待改单及客户款票处理</AlertTitle>
+                            <AlertTitle>待财务款票</AlertTitle>
                             <AlertDescription className="space-y-2">
                                 <p>
-                                    实物退货已核实，请跟进原销售单变更减量或客户退款
-                                    /
-                                    红字发票；款票与关联采购退货闭环后即可结案。
+                                    请跟进客户退款和红字发票，款票及相关退货处置完成后系统检查结案条件。
                                 </p>
-                                {detail.canViewSalesOrder ? (
+                                {detail.canViewSalesOrder &&
+                                canViewReceivable ? (
                                     <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                                        <Button
-                                            id={`returns-workbench-preview-${seg}-go-change`}
-                                            type="button"
-                                            size="xs"
-                                            variant="outline"
-                                            render={
-                                                <Link
-                                                    href={`/sales/orders/${encodeURIComponent(detail.salesOrderId)}?section=versions`}
-                                                />
-                                            }
-                                        >
-                                            前往销售改单
-                                            <ArrowUpRightIcon
-                                                data-icon="inline-end"
-                                                aria-hidden="true"
-                                            />
-                                        </Button>
                                         <Button
                                             id={`returns-workbench-preview-${seg}-go-receivable`}
                                             type="button"
@@ -422,6 +448,15 @@ export function SalesReturnCasePreviewSheet({
                                         </Button>
                                     </div>
                                 ) : null}
+                            </AlertDescription>
+                        </Alert>
+                    ) : null}
+                    {showConfirmCredit ? (
+                        <Alert variant="warning" role="status">
+                            <InfoIcon aria-hidden="true" />
+                            <AlertTitle>仓库实收少于申请数量</AlertTitle>
+                            <AlertDescription>
+                                请核对实退明细并确认冲减金额。
                             </AlertDescription>
                         </Alert>
                     ) : null}
@@ -465,20 +500,14 @@ export function SalesReturnCasePreviewSheet({
                                 label="退货路径"
                                 value={detail.returnRouteLabel}
                             />
-                            {detail.creditAmount ? (
+                            {detail.creditAmount != null ? (
                                 <WorkspaceFactItem
                                     label="拟红字冲减"
                                     value={
-                                        <span className="num">
-                                            {formatCurrencyFixed(
-                                                detail.creditAmount,
-                                                {
-                                                    maxScale: 2,
-                                                    minimumFractionDigits: 2,
-                                                    maximumFractionDigits: 2,
-                                                },
-                                            )}
-                                        </span>
+                                        <MoneyValue
+                                            value={detail.creditAmount}
+                                            display="exact"
+                                        />
                                     }
                                 />
                             ) : null}
@@ -486,6 +515,63 @@ export function SalesReturnCasePreviewSheet({
                                 <WorkspaceFactItem
                                     label="金额调整说明"
                                     value={detail.amountAdjustmentReason}
+                                />
+                            ) : null}
+                            {detail.creditPostedAmount != null ? (
+                                <WorkspaceFactItem
+                                    label="实冲红字金额"
+                                    value={
+                                        <MoneyValue
+                                            value={detail.creditPostedAmount}
+                                            display="exact"
+                                        />
+                                    }
+                                />
+                            ) : null}
+                            {detail.creditPostedAt != null ? (
+                                <WorkspaceFactItem
+                                    label="红字入账时间"
+                                    value={
+                                        <span className="num">
+                                            {formatDateTime(
+                                                new Date(
+                                                    detail.creditPostedAt *
+                                                        1000,
+                                                ).toISOString(),
+                                                "full",
+                                            )}
+                                        </span>
+                                    }
+                                />
+                            ) : null}
+                            {detail.creditPostedAdjustmentReason ? (
+                                <WorkspaceFactItem
+                                    label="核定金额说明"
+                                    value={detail.creditPostedAdjustmentReason}
+                                    span="full"
+                                />
+                            ) : null}
+                            {detail.keepInWarehouseConfirmedAt != null ? (
+                                <WorkspaceFactItem
+                                    label="留仓自售确认时间"
+                                    value={
+                                        <span className="num">
+                                            {formatDateTime(
+                                                new Date(
+                                                    detail.keepInWarehouseConfirmedAt *
+                                                        1000,
+                                                ).toISOString(),
+                                                "full",
+                                            )}
+                                        </span>
+                                    }
+                                />
+                            ) : null}
+                            {detail.keepInWarehouseNote ? (
+                                <WorkspaceFactItem
+                                    label="留仓备注"
+                                    value={detail.keepInWarehouseNote}
+                                    span="full"
                                 />
                             ) : null}
                             <WorkspaceFactItem

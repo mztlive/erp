@@ -18,7 +18,6 @@ import {
     PlusIcon,
     RefreshCwIcon,
     RotateCcwIcon,
-    TriangleAlertIcon,
 } from "lucide-react"
 
 import {
@@ -31,6 +30,7 @@ import {
     DetailWorkspaceFacts,
     DetailWorkspaceMeta,
     DetailWorkspaceSection,
+    MoneyValue,
     OptionCombobox,
     QuantityValue,
     TableEmptyCell,
@@ -333,7 +333,6 @@ function SalesReturnCasesPagination({
 
 function SalesReturnCaseItem({
     row,
-    order,
     lineMeta,
     showOrderLink,
     inOrderDetail,
@@ -353,10 +352,9 @@ function SalesReturnCaseItem({
     onComplete,
     onVoid,
     onOpenEvidenceViewer,
-    onNavigateSection,
+    onOpenReceivable,
 }: {
     row: SalesReturnCaseRow
-    order?: SalesOrderDetailView
     lineMeta: ReadonlyMap<string, SalesOrderLineMeta>
     showOrderLink: boolean
     inOrderDetail: boolean
@@ -379,7 +377,7 @@ function SalesReturnCaseItem({
         row: SalesReturnCaseRow,
         activeAssetId: string,
     ) => void
-    onNavigateSection?: (section: "versions" | "receivable") => void
+    onOpenReceivable?: () => void
 }) {
     const seg = toAutomationIdSegment(row.id)
     const isVoided = row.status === "voided"
@@ -393,8 +391,8 @@ function SalesReturnCaseItem({
     const hasRemainingReship = row.lines.some((line) =>
         isPositiveQty(line.remainingReshipQuantity),
     )
-    const hasUninspected = row.lines.some((line) =>
-        isPositiveQty(line.remainingReceiveQuantity),
+    const hasUninspected = row.lines.some(
+        (line) => line.receivedQuantity == null,
     )
     const hasAnyExecution = row.lines.some(
         (line) =>
@@ -419,16 +417,19 @@ function SalesReturnCaseItem({
         hasRemainingReship
     const showInspect =
         canInspect &&
-        !isTerminal &&
-        !isUnapproved &&
         row.returnRoute === "company_warehouse" &&
-        hasUninspected
-    // 严格对齐后端 ensure_completable 与 sales_order:detail 范围守卫。
+        row.status === "pending_warehouse_acceptance" &&
+        row.lines.some((line) => isPositiveQty(line.remainingReceiveQuantity))
+    const isLegacyCase =
+        row.approvalSubjectVersion === 0 && row.creditAmount == null
     const showComplete =
         canComplete &&
         canViewOrder &&
         !isTerminal &&
         !isUnapproved &&
+        isLegacyCase &&
+        row.creditPostedAt == null &&
+        row.status !== "processing" &&
         row.returnRoute !== "direct_to_supplier" &&
         (row.returnRoute !== "company_warehouse" || !hasUninspected) &&
         (!isReship || !hasRemainingReship)
@@ -439,6 +440,8 @@ function SalesReturnCaseItem({
         !isTerminal &&
         row.status !== "in_approval" &&
         !hasAnyExecution &&
+        row.creditPostedAt == null &&
+        row.keepInWarehouseConfirmedAt == null &&
         row.status !== "pending_finance"
     const hasPrimaryOperation = showInspect || showReship || showSubmit
     const hasActions =
@@ -460,41 +463,33 @@ function SalesReturnCaseItem({
         row.returnRoute === "direct_to_supplier" &&
         row.status === "pending_procurement" &&
         !isLegacyMissingDelivery
-    const isDirectPendingFinance =
-        row.returnRoute === "direct_to_supplier" &&
-        row.status === "pending_finance"
-    const needsReturnRefundClosureGuidance =
-        !isTerminal &&
-        !isUnapproved &&
+    const pendingFinance = row.status === "pending_finance"
+    const pendingWarehouseDisposition =
+        row.returnRoute === "company_warehouse" &&
         row.resolutionMode === "return_refund" &&
-        row.returnRoute !== "direct_to_supplier" &&
-        (row.returnRoute !== "company_warehouse" || !hasUninspected)
-    const activeChangeOrder = inOrderDetail ? order?.activeChangeOrder : null
+        row.status === "pending_procurement"
+    const needsShortReceiptPosting =
+        row.returnRoute === "company_warehouse" &&
+        row.resolutionMode === "return_refund" &&
+        row.status === "processing" &&
+        row.creditPostedAt == null &&
+        !hasUninspected
 
     const marker = getCaseMarker(row)
     const CaseIcon = marker.icon
 
     const renderOrderFinanceActions = () => {
         if (!canViewOrder) return null
-        if (inOrderDetail && onNavigateSection) {
+        if (inOrderDetail && onOpenReceivable) {
             return (
                 <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                    <Button
-                        id={`sales-return-case-${seg}-goto-versions`}
-                        type="button"
-                        size="xs"
-                        variant="outline"
-                        onClick={() => onNavigateSection("versions")}
-                    >
-                        前往销售改单
-                    </Button>
                     <Button
                         id={`sales-return-case-${seg}-goto-receivable`}
                         type="button"
                         size="xs"
                         variant="ghost"
                         className={detailWorkspaceStyles.inlineLinkButton}
-                        onClick={() => onNavigateSection("receivable")}
+                        onClick={onOpenReceivable}
                     >
                         查看客户款票
                     </Button>
@@ -503,17 +498,6 @@ function SalesReturnCaseItem({
         }
         return (
             <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-                <Link
-                    id={`sales-return-case-${seg}-goto-versions`}
-                    href={`/sales/orders/${encodeURIComponent(row.salesOrderId)}?section=versions`}
-                    className="inline-flex items-center gap-0.5 font-medium text-primary underline-offset-2 hover:underline"
-                >
-                    前往销售改单
-                    <ArrowUpRightIcon aria-hidden="true" className="size-3" />
-                </Link>
-                <span aria-hidden="true" className="text-border">
-                    ·
-                </span>
                 <Link
                     id={`sales-return-case-${seg}-goto-receivable`}
                     href={`/sales/orders/${encodeURIComponent(row.salesOrderId)}?section=receivable`}
@@ -736,7 +720,7 @@ function SalesReturnCaseItem({
                 />
                 {row.creditAmount ? (
                     <DetailWorkspaceFact
-                        label="拟红字冲减"
+                        label={isUnapproved ? "拟红字冲减" : "已审批红字金额"}
                         value={
                             <span className="num">
                                 {formatCurrencyFixed(row.creditAmount, {
@@ -746,6 +730,54 @@ function SalesReturnCaseItem({
                                 })}
                             </span>
                         }
+                    />
+                ) : null}
+                {row.creditPostedAmount != null ? (
+                    <DetailWorkspaceFact
+                        label="已过账红字金额"
+                        value={<MoneyValue value={row.creditPostedAmount} />}
+                    />
+                ) : null}
+                {row.creditPostedAt != null ? (
+                    <DetailWorkspaceFact
+                        label="红字过账时间"
+                        value={
+                            <span className="num">
+                                {formatDateTime(
+                                    unixSecondsToIsoOrEmpty(row.creditPostedAt),
+                                    "full",
+                                )}
+                            </span>
+                        }
+                    />
+                ) : null}
+                {row.creditPostedAdjustmentReason ? (
+                    <DetailWorkspaceFact
+                        label="过账调额说明"
+                        value={row.creditPostedAdjustmentReason}
+                        span="full"
+                    />
+                ) : null}
+                {row.keepInWarehouseConfirmedAt != null ? (
+                    <DetailWorkspaceFact
+                        label="留仓自售确认时间"
+                        value={
+                            <span className="num">
+                                {formatDateTime(
+                                    unixSecondsToIsoOrEmpty(
+                                        row.keepInWarehouseConfirmedAt,
+                                    ),
+                                    "full",
+                                )}
+                            </span>
+                        }
+                    />
+                ) : null}
+                {row.keepInWarehouseNote ? (
+                    <DetailWorkspaceFact
+                        label="留仓备注"
+                        value={row.keepInWarehouseNote}
+                        span="full"
                     />
                 ) : null}
                 <DetailWorkspaceFact
@@ -870,45 +902,43 @@ function SalesReturnCaseItem({
                     <InfoIcon aria-hidden="true" />
                     <AlertTitle>等待采购确认供应商收货</AlertTitle>
                     <AlertDescription>
-                        已派发「客户直退确认」待办给采购；供应商确认收货后将自动转入待财务/改单处理。
+                        采购确认供应商收货并提交采购退货审批。审批通过后，系统过账销售与采购退货红字，并按需派发款票待办。
                     </AlertDescription>
                 </Alert>
             ) : null}
 
-            {isDirectPendingFinance ? (
+            {needsShortReceiptPosting ? (
                 <Alert variant="info" role="status">
                     <InfoIcon aria-hidden="true" />
-                    <AlertTitle>待销售改单与款票闭环</AlertTitle>
+                    <AlertTitle>待确认少收红字</AlertTitle>
                     <AlertDescription>
-                        <p>
-                            供应商已确认收货。请完成销售减量改单及客户退款/红字发票，并跟进关联采购单退款或改单结案。
-                        </p>
-                        {renderOrderFinanceActions()}
+                        仓储实收少于申请量，待核对实收数量和本次红字冲减金额。
                     </AlertDescription>
                 </Alert>
             ) : null}
 
-            {needsReturnRefundClosureGuidance ? (
-                <Alert
-                    variant={activeChangeOrder ? "warning" : "info"}
-                    role="status"
-                >
-                    {activeChangeOrder ? (
-                        <TriangleAlertIcon aria-hidden="true" />
-                    ) : (
-                        <InfoIcon aria-hidden="true" />
-                    )}
-                    <AlertTitle>
-                        {activeChangeOrder
-                            ? "结案前置：在途销售改单待生效"
-                            : "结案前置条件提示"}
-                    </AlertTitle>
+            {pendingWarehouseDisposition ? (
+                <Alert variant="info" role="status">
+                    <InfoIcon aria-hidden="true" />
+                    <AlertTitle>待采购确认退货处置</AlertTitle>
                     <AlertDescription>
-                        <p>
-                            {row.returnRoute === "company_warehouse"
-                                ? "退回公司仓已验收完成。手动「确认结案」前，需先完成销售减量改单生效和/或客户退款过账（覆盖退货数量/金额），且如已建公司仓退供应商单须待其完结。"
-                                : "手动「确认结案」前，需先完成销售减量改单生效和/或客户退款过账（覆盖本单退货数量/金额），并确认关联采购变更安排已处理完毕。"}
-                        </p>
+                        采购根据实收结果确认留仓自售，或办理退回供应商。
+                    </AlertDescription>
+                </Alert>
+            ) : null}
+
+            {pendingFinance ? (
+                <Alert variant="info" role="status">
+                    <InfoIcon aria-hidden="true" />
+                    <AlertTitle>待财务款票</AlertTitle>
+                    <AlertDescription>
+                        {isLegacyCase ? (
+                            <p>请核对已有结算记录并完成待处理的款票事项。</p>
+                        ) : (
+                            <p>
+                                财务按待办处理客户退款和红字发票。款票与退货处置全部完成后，售后单自动结案。
+                            </p>
+                        )}
                         {renderOrderFinanceActions()}
                     </AlertDescription>
                 </Alert>
@@ -1109,7 +1139,7 @@ export function SalesReturnCasesSection({
     pageSize = 50,
     onPageChange,
     onPageSizeChange,
-    onNavigateSection,
+    onOpenReceivable,
 }: {
     /** 传入销售单详情时按本单过滤并展示「登记履约异常 / 售后」入口；不传时用于全局售后处理列表。 */
     order?: SalesOrderDetailView
@@ -1124,7 +1154,7 @@ export function SalesReturnCasesSection({
     pageSize?: number
     onPageChange?: (page: number) => void
     onPageSizeChange?: (pageSize: number) => void
-    onNavigateSection?: (section: "versions" | "receivable") => void
+    onOpenReceivable?: () => void
 }) {
     const profileQuery = useAccountProfileQuery()
     const permissions = profileQuery.data?.permissions
@@ -1302,7 +1332,6 @@ export function SalesReturnCasesSection({
                             <SalesReturnCaseItem
                                 key={row.id}
                                 row={row}
-                                order={order}
                                 lineMeta={lineMeta}
                                 showOrderLink={showOrderLink}
                                 inOrderDetail={Boolean(order)}
@@ -1327,7 +1356,7 @@ export function SalesReturnCasesSection({
                                 onComplete={setCompleteTarget}
                                 onVoid={setVoidTarget}
                                 onOpenEvidenceViewer={handleOpenEvidenceViewer}
-                                onNavigateSection={onNavigateSection}
+                                onOpenReceivable={onOpenReceivable}
                             />
                         ))}
                     </ul>
@@ -1483,7 +1512,7 @@ export function SalesReturnCasesSection({
                         id="sales-return-cases-rule-hint"
                         label="履约异常与售后处理规则"
                     >
-                        短少、拒收、退货与服务不通过独立建单；补发完成后自动唤醒客户验收，退回公司仓由仓储验收合格后重新入库。
+                        短少、拒收、退货与服务不通过独立建单并提交审批。退货根据实收或确认凭据过账红字，补发或重做由客户重新验收。
                     </DetailHint>
                 </div>
             }

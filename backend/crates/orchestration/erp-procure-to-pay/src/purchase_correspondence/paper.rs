@@ -294,6 +294,7 @@ mod tests {
             revision_no: Some(1),
             content_source: "REVISION".into(),
             lines: Vec::new(),
+            line_return_quantities: Vec::new(),
             source_sales_order: None,
             source_update: None,
             pending_direct_return_numbers: Vec::new(),

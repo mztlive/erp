@@ -110,7 +110,7 @@ export async function fetchSupplierScopeDetail(
             const result = await apiGet<FundsScopedPayableResultWire>(
                 `/admin/payable-accounts/${encodeURIComponent(id)}`,
             )
-            return { kind, payable: result.data }
+            return { kind, payable: result }
         }
         const result = await apiGet<FundsScopedPaymentResultWire>(
             `/admin/supplier-payments/${encodeURIComponent(id)}`,

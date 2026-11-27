@@ -9,6 +9,7 @@ use erp_workflow::service::work_item::{ProcessingBlockerView, ProcessingState, W
 use serde::Serialize;
 
 pub use super::current_work::SalesOrderCurrentWork;
+use crate::OrderLineReturnQuantityView;
 pub use crate::purchase_center::freight_follow_up::FreightFollowUpView;
 /// 销售单列表行视图（契约形状；金额以字符串序列化）。
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -325,6 +326,8 @@ pub struct SalesOrderDetailView {
     pub invoiced_total: Amount,
     /// 稳定明细行。
     pub lines: Vec<SalesOrderLineView>,
+    /// 当前生效明细的退货数量，按销售稳定行身份关联；无生效版本时为空。
+    pub line_return_quantities: Vec<OrderLineReturnQuantityView>,
     /// 有效草稿（首次提交目的）。
     pub working_copy: Option<WorkingCopyView>,
     /// 提交历史（新提交在前）。

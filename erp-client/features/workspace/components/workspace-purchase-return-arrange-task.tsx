@@ -43,10 +43,12 @@ import { useAccountProfileQuery } from "@/features/auth/queries"
 import { PurchaseOrderPaperDocument } from "@/features/purchase-orders/components/purchase-order-paper-document"
 import { usePurchaseOrderCenterQuery } from "@/features/purchase-orders/hooks/queries"
 import type { SalesReturnLineRow } from "@/features/sales-orders/api/sales-return-cases"
+import { SalesReturnKeepInWarehouseDialog } from "@/features/sales-orders/components/sales-return-case-disposition-dialogs"
 import { useSalesReturnCaseQuery } from "@/features/sales-orders/hooks/use-sales-return-cases"
 import { useWorkItemDetailQuery } from "@/features/work-items/queries"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { hasPermission } from "@/lib/permissions"
+import { salesReturnActionText } from "@/lib/ui-text"
 import { subscribeWorkspaceHotkeyAction } from "@/lib/workspace-hotkeys"
 import type { WorkspaceWorkItem } from "../types"
 import { WorkspaceDocumentPaperDialog } from "./workspace-document-paper-dialog"
@@ -74,7 +76,7 @@ function lineUnqualifiedQty(line: SalesReturnLineRow): string | undefined {
 
 /**
  * 采购退货安排工作面（`PURCHASE_RETURN_ARRANGE`）：
- * 销售退货入仓验收完成后触发，引导采购负责人评估是否发起公司仓退供应商或采购减量变更。
+ * 销售退货入仓验收完成后，引导采购负责人发起退供或确认留仓自售。
  */
 export function WorkspacePurchaseReturnArrangeTask({
     item,
@@ -90,9 +92,7 @@ export function WorkspacePurchaseReturnArrangeTask({
         profile.isSuccess && hasPermission(permissions, "purchase_order:detail")
     const canReadSalesReturnCase =
         profile.isSuccess &&
-        (hasPermission(permissions, "sales_return_case:detail") ||
-            hasPermission(permissions, "sales_return_case:list") ||
-            item.allowedActions.includes("PROCESS"))
+        hasPermission(permissions, "sales_return_case:detail")
     const canListSalesReturns =
         profile.isSuccess &&
         hasPermission(permissions, "sales_return_case:list")
@@ -105,9 +105,16 @@ export function WorkspacePurchaseReturnArrangeTask({
         canReadPurchaseOrder ? item.businessObjectId : "",
     )
     const taskQuery = useWorkItemDetailQuery(item.workItemId)
+    const canCreatePurchaseReturn =
+        canReadPurchaseOrder &&
+        hasPermission(permissions, "purchase_return_order:create") &&
+        (taskQuery.data?.allowed_actions ?? item.allowedActions).includes(
+            "PROCESS",
+        )
 
     const [railOpen, setRailOpen] = useState(false)
     const [narrowOpen, setNarrowOpen] = useState(false)
+    const [keepInWarehouseOpen, setKeepInWarehouseOpen] = useState(false)
     const [wide, setWide] = useState(false)
     const surfaceRef = useRef<HTMLDivElement>(null)
     const inspector = useWorkspaceInspectorMode()
@@ -151,6 +158,7 @@ export function WorkspacePurchaseReturnArrangeTask({
     }, [canReadPurchaseOrder, inspector, useRail])
 
     const row = salesReturn.data
+    const canKeepInWarehouse = row?.canKeepInWarehouse === true
     const purchaseOrder = canReadPurchaseOrder ? purchaseQuery.data : undefined
     const purchaseNo =
         purchaseOrder?.identity.purchaseNo || item.stableNumber || undefined
@@ -235,7 +243,7 @@ export function WorkspacePurchaseReturnArrangeTask({
 
     const footerSummary = row ? (
         <span className="num text-xs text-muted-foreground">
-            售后单 {row.returnNo} · 共 {row.lines.length} 行待评估采购退货或减量
+            售后单 {row.returnNo} · 共 {row.lines.length} 行
         </span>
     ) : undefined
 
@@ -252,7 +260,18 @@ export function WorkspacePurchaseReturnArrangeTask({
                 <RefreshCwIcon data-icon="inline-start" aria-hidden="true" />
                 刷新任务状态
             </Button>
-            {canReadPurchaseOrder ? (
+            {canKeepInWarehouse ? (
+                <Button
+                    id={`${idPrefix}-keep-in-warehouse`}
+                    type="button"
+                    size="sm"
+                    variant={canCreatePurchaseReturn ? "outline" : "default"}
+                    onClick={() => setKeepInWarehouseOpen(true)}
+                >
+                    {salesReturnActionText.keepInWarehouse}
+                </Button>
+            ) : null}
+            {canCreatePurchaseReturn ? (
                 <Button
                     id={`${idPrefix}-go-purchase-returns`}
                     size="sm"
@@ -388,11 +407,7 @@ export function WorkspacePurchaseReturnArrangeTask({
                     <BusinessFailureState
                         kind="permission"
                         title="无权查看关联售后处理单"
-                        error={
-                            new Error(
-                                "当前账号缺少售后处理单查看权限（sales_return_case:detail）。",
-                            )
-                        }
+                        error={new Error("请联系管理员开通售后单查看权限。")}
                     />
                 ) : !caseId || salesReturn.isError ? (
                     <BusinessFailureState
@@ -415,17 +430,28 @@ export function WorkspacePurchaseReturnArrangeTask({
                                 <CheckCircle2Icon aria-hidden="true" />
                                 <AlertTitle>采购退货安排已完成</AlertTitle>
                                 <AlertDescription>
-                                    本待办已完结，无需重复处理。
+                                    {row.keepInWarehouseConfirmedAt != null
+                                        ? "已确认留仓自售，采购应付继续按原采购单结算。"
+                                        : "本待办已完结。"}
                                 </AlertDescription>
                             </Alert>
                         ) : (
                             <Alert variant="info" role="status">
                                 <InfoIcon aria-hidden="true" />
                                 <AlertTitle>
-                                    退货已入仓验收，请安排供应商退货或库存消化
+                                    退货已入仓验收，请核对处置方式
                                 </AlertTitle>
                                 <AlertDescription>
-                                    请根据下方实退与质检结果前往原采购单：若需退回供应商请创建关联本售后单的采购退货单（不良品将优先从次品隔离库存出库），或按采购变更减量推进结算。
+                                    {canCreatePurchaseReturn
+                                        ? "退回供应商时，在原采购单新建采购退货单并关联本售后单。"
+                                        : null}
+                                    {canKeepInWarehouse
+                                        ? "商品留在公司仓时，确认留仓自售。"
+                                        : null}
+                                    {!canCreatePurchaseReturn &&
+                                    !canKeepInWarehouse
+                                        ? "请核对下方实收数量及质检结果。"
+                                        : null}
                                 </AlertDescription>
                             </Alert>
                         )}
@@ -612,6 +638,12 @@ export function WorkspacePurchaseReturnArrangeTask({
                     </div>
                 )}
             </WorkspaceProcessingPane>
+
+            <SalesReturnKeepInWarehouseDialog
+                target={keepInWarehouseOpen ? (row ?? null) : null}
+                idPrefix={`${idPrefix}-keep-disposition`}
+                onClose={() => setKeepInWarehouseOpen(false)}
+            />
 
             {canReadPurchaseOrder && !useRail && narrowOpen ? (
                 <WorkspaceDocumentPaperDialog

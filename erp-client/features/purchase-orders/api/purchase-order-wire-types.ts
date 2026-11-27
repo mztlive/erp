@@ -135,6 +135,11 @@ export type BackendCenter = {
         remaining_quantity: string | null
         blocker: string | null
     }>
+    line_return_quantities?: Array<{
+        line_id: string
+        returned_quantity: string
+        net_effective_quantity: string
+    }>
     current_submission_id?: string | null
     current_revision_id?: string | null
     revision_no?: number | null
@@ -175,9 +180,13 @@ export type BackendCenter = {
         created_at: number
     }>
     payable_summary?: {
+        payable_account_id?: string
         payable_open_amount: string
         paid_allocated_amount: string
+        over_settled_total?: string
+        return_refund_available_total?: string
         purchase_invoice_allocated_amount: string
+        over_invoiced_total?: string
     } | null
     approval?: DocumentApprovalViewDto | null
     created_at: number

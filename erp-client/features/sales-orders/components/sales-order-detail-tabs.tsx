@@ -460,7 +460,9 @@ export function SalesOrderDetailSectionContent({
                         <SalesReturnCasesSection
                             order={order}
                             hasHeaderPrimaryAction={hasHeaderPrimaryAction}
-                            onNavigateSection={(next) => onSelectSection(next)}
+                            onOpenReceivable={() =>
+                                onSelectSection("receivable")
+                            }
                         />
                         <DetailWorkspaceSection width="form">
                             <SalesTimeline

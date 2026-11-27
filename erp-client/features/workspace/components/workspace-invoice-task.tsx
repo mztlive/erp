@@ -245,9 +245,10 @@ function InvoiceExecutionWorkbench({
         : null
     const remainingPositive =
         amount !== null && compareDecimal(amount, "0", 2) > 0
-    const accountAmount = receivable
-        ? invoiceAmount(receivable.openInvoiceableTotal)
-        : null
+    const accountAmount =
+        receivable?.openInvoiceableTotal != null
+            ? invoiceAmount(receivable.openInvoiceableTotal)
+            : null
     const balanceMatches = Boolean(
         amount !== null &&
         accountAmount !== null &&

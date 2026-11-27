@@ -825,7 +825,7 @@ export function WorkspacePurchaseDirectReturnTask({
                       basis: "含税",
                       emphasis: "primary" as const,
                       formulaTooltip:
-                          "按原采购单含税单价 × 本次客户直退数量汇总，供核实收货与后续改单减量参考",
+                          "按原采购单含税单价 × 本次客户直退数量汇总，供核实收货及拟红字应付金额参考",
                       value: (
                           <MoneyValue
                               value={lineSummary.totalEstimatedAmount}
@@ -1030,7 +1030,7 @@ export function WorkspacePurchaseDirectReturnTask({
                                 <CheckCircle2Icon aria-hidden="true" />
                                 <AlertTitle>已登记供应商收货</AlertTitle>
                                 <AlertDescription>
-                                    本直退确认任务已完成，关联售后单已转入待改单及款票处理。
+                                    采购退货单已提交审批。审批通过后系统将自动冲减应收和应付，并按余额安排退款与红票。
                                 </AlertDescription>
                             </Alert>
                         ) : !ready && !unknown && !conflicted ? (

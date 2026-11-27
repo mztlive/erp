@@ -19,6 +19,8 @@ export type ScopedReceivableAccountWire = Readonly<{
     gross_total: string | null
     settled_total: string | null
     open_total: string | null
+    over_settled_total: string | null
+    over_invoiced_total: string | null
     permission_limited: boolean
     sales_owner_user_id: string | null
     business_org_unit_id: string | null
@@ -127,8 +129,8 @@ export type FundsScopedReceivablePageWire =
 export type FundsScopedReceiptPageWire =
     FundsScopedPageWire<ScopedCustomerReceiptWire>
 export type FundsScopedInvoicePageWire = FundsScopedPageWire<ScopedInvoiceWire>
-export type FundsScopedReceivableResultWire =
-    FundsScopedResultWire<ScopedReceivableAccountWire>
+export type FundsScopedReceivableResultWire = ScopedReceivableAccountWire &
+    Omit<FundsScopedResultWire<ScopedReceivableAccountWire>, "data">
 export type FundsScopedReceiptResultWire =
     FundsScopedResultWire<ScopedCustomerReceiptWire>
 export type FundsScopedInvoiceResultWire =

@@ -2,6 +2,7 @@
 
 import Link from "next/link"
 import { useQuery } from "@tanstack/react-query"
+import { ReceivableExcessBalances } from "./receivable-excess-balances"
 import { CustomerSourceDocuments } from "./customer-source-documents"
 import { ReceiptFiles } from "./receipt-files"
 import { ReceiptPendingAllocations } from "./receipt-pending-allocations"
@@ -42,6 +43,7 @@ const bodyClassName =
 const receivableEntryLabels: Record<string, string> = {
     original: "原始应收",
     sales_change_delta: "销售变更差额",
+    sales_return_reduction: "销售退货红字冲减",
     void_reduction: "作废冲减",
     refund: "退款",
     reversal: "冲正",
@@ -64,6 +66,13 @@ export function ReceivableDetailBody({
                     已核销回款 <MoneyValue value={row.settledTotal} />
                 </span>
             </PreviewAmount>
+            <ReceivableExcessBalances
+                idPrefix={`customer-receivables-detail-${toAutomationIdSegment(row.accountId)}`}
+                salesOrderId={row.salesOrderId}
+                overSettledTotal={row.overSettledTotal}
+                overInvoicedTotal={row.overInvoicedTotal}
+                permissionLimited={row.permissionLimited}
+            />
             <PreviewSection title="收款安排">
                 <dl className="grid gap-x-8 gap-y-3 sm:grid-cols-2">
                     <PreviewFact label="到期日">

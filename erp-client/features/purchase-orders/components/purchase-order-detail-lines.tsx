@@ -1,6 +1,11 @@
 "use client"
 
-import { MoneyValue, QuantityValue, RateValue } from "@/components/business"
+import {
+    MoneyValue,
+    QuantityValue,
+    RateValue,
+    TableEmptyCell,
+} from "@/components/business"
 import {
     Table,
     TableBody,
@@ -25,6 +30,7 @@ export function PurchaseOrderDetailLines({
     lines?: readonly LineRow[]
     costMasked: boolean
 }) {
+    const showNetQuantities = order.currentContent.source === "REVISION"
     const amount = (value: string, exact = false) =>
         costMasked ? (
             <span className="text-muted-foreground" aria-label="金额已隐藏">
@@ -43,15 +49,36 @@ export function PurchaseOrderDetailLines({
     }
 
     return (
-        <Table aria-label="采购明细" className="min-w-[760px]">
+        <Table
+            aria-label="采购明细"
+            className={showNetQuantities ? "min-w-[860px]" : "min-w-[760px]"}
+        >
             <TableHeader>
                 <TableRow>
                     <TableHead scope="col" className="min-w-56">
                         商品/服务
                     </TableHead>
-                    <TableHead scope="col" data-align="end" className="w-20">
-                        数量
+                    <TableHead scope="col" data-align="end" className="w-16">
+                        {showNetQuantities ? "原采" : "数量"}
                     </TableHead>
+                    {showNetQuantities ? (
+                        <>
+                            <TableHead
+                                scope="col"
+                                data-align="end"
+                                className="w-16"
+                            >
+                                已退
+                            </TableHead>
+                            <TableHead
+                                scope="col"
+                                data-align="end"
+                                className="w-16"
+                            >
+                                净有效
+                            </TableHead>
+                        </>
+                    ) : null}
                     <TableHead
                         scope="col"
                         data-align="end"
@@ -95,6 +122,13 @@ export function PurchaseOrderDetailLines({
                     const quoteTitle = quote
                         ? `需求 v${quote.requirement_version} · 反馈第 ${quote.feedback_round} 轮 · 实际报价 v${quote.quote_revision_no}`
                         : undefined
+                    const quantities = showNetQuantities
+                        ? [
+                              ["original", line.quantity],
+                              ["returned", line.returnedQuantity],
+                              ["net", line.netEffectiveQuantity],
+                          ]
+                        : [["original", line.quantity]]
 
                     return (
                         <TableRow key={line.lineId}>
@@ -170,20 +204,23 @@ export function PurchaseOrderDetailLines({
                                     </div>
                                 ) : null}
                             </TableCell>
-                            <TableCell
-                                data-align="end"
-                                className="py-3 align-top whitespace-nowrap"
-                            >
-                                {isFee ? (
-                                    "—"
-                                ) : (
-                                    <QuantityValue
-                                        value={line.quantity ?? "0"}
-                                        unit={line.unitName}
-                                        className="justify-end"
-                                    />
-                                )}
-                            </TableCell>
+                            {quantities.map(([key, value]) => (
+                                <TableCell
+                                    key={key}
+                                    data-align="end"
+                                    className="py-3 align-top whitespace-nowrap"
+                                >
+                                    {!isFee && value != null ? (
+                                        <QuantityValue
+                                            value={value}
+                                            unit={line.unitName}
+                                            className="justify-end"
+                                        />
+                                    ) : (
+                                        <TableEmptyCell />
+                                    )}
+                                </TableCell>
+                            ))}
                             <TableCell
                                 data-align="end"
                                 className="py-3 align-top whitespace-nowrap"

@@ -19,8 +19,10 @@ export function buildAccountsCsv(data: CustomerAccountsListView): string {
             "应收总额",
             "净已收",
             "待收金额",
+            "超收待退",
             "净已开票",
             "可开票",
+            "超开待红票",
             "状态",
         ]
         rows = data.receivables.map((row) => [
@@ -31,8 +33,10 @@ export function buildAccountsCsv(data: CustomerAccountsListView): string {
             row.grossTotal,
             row.settledTotal,
             row.openTotal,
+            row.overSettledTotal,
             row.invoicedTotal,
             row.openInvoiceableTotal,
+            row.overInvoicedTotal,
             row.statusLabel,
         ])
     } else if (data.view === "receipt") {

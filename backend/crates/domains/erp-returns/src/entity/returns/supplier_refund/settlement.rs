@@ -35,20 +35,31 @@ impl SupplierRefund {
     ///
     /// 调用方须按采购范围查出全部方案及结算方式的退款。已过账金额已体现在子账中。
     pub fn ensure_over_settled_limit(&self, over_settled: Amount, settlements: &[Self]) -> Result<()> {
-        let remaining = settlements
-            .iter()
-            .filter(|row| {
-                row.base.id != self.base.id
-                    && !row.base.is_deleted()
-                    && row.status == SupplierRefundStatus::InApproval
-            })
-            .fold(over_settled, |remaining, row| remaining.checked_sub(row.amount.min(remaining)));
+        let remaining = Self::available_over_settled(over_settled, settlements, Some(&self.base.id));
         if self.amount > remaining {
             return Err(Error::ConflictError(
                 "本次金额超过采购超付待退余额，审批中的退款或留抵已占用".into(),
             ));
         }
         Ok(())
+    }
+
+    /// 从采购超付余额中扣除审批中的现金退款与留抵。已过账金额已体现在子账中。
+    ///
+    /// 调用方须传入同采购的退款事实；核验正在审批的申请时排除当前申请占用。
+    pub fn available_over_settled(
+        over_settled: Amount,
+        settlements: &[Self],
+        excluded_id: Option<&str>,
+    ) -> Amount {
+        settlements
+            .iter()
+            .filter(|row| {
+                Some(row.base.id.as_str()) != excluded_id
+                    && !row.base.is_deleted()
+                    && row.status == SupplierRefundStatus::InApproval
+            })
+            .fold(over_settled, |remaining, row| remaining.checked_sub(row.amount.min(remaining)))
     }
 }
 

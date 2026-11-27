@@ -5,6 +5,7 @@ mod errors;
 mod support;
 
 pub use errors::{Error, Result};
+pub use support::OrderLineReturnQuantityView;
 
 pub mod contract_attachment;
 pub mod customer_center;

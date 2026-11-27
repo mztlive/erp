@@ -86,6 +86,69 @@ export function ReturnFinanceAmounts({
     )
 }
 
+export function ReturnOverageSummary({
+    idPrefix,
+    invoiceTask,
+    pending,
+    available,
+    awaitingApproval,
+}: {
+    idPrefix: string
+    invoiceTask: boolean
+    pending: string
+    available: string | undefined
+    awaitingApproval: string | undefined
+}) {
+    const pendingLabel = invoiceTask ? "超收待红票" : "超付待退"
+    const showApproval =
+        awaitingApproval !== undefined &&
+        compareDecimal(awaitingApproval, "0", 2) > 0
+
+    return (
+        <DecisionKpiBar
+            columns={3}
+            ariaLabel="退货款票余额"
+            items={[
+                {
+                    id: "pending",
+                    label: pendingLabel,
+                    basis: "含税",
+                    emphasis: "primary",
+                    formulaTooltipId: `${idPrefix}-amount-formula`,
+                    formulaTooltipLabel: `${pendingLabel}计算口径`,
+                    formulaTooltip: invoiceTask
+                        ? "取已收票额扣减红字过账后可收票额的正差额。"
+                        : "取已付款额扣减红字过账后应付款额的正差额。",
+                    value: <FinanceMoney value={pending} inheritColor />,
+                },
+                ...(showApproval
+                    ? [
+                          {
+                              id: "awaiting-approval",
+                              label: "审批中占用",
+                              emphasis: "secondary" as const,
+                              value: <FinanceMoney value={awaitingApproval} />,
+                          },
+                      ]
+                    : []),
+                ...(available !== undefined
+                    ? [
+                          {
+                              id: "available",
+                              label: invoiceTask ? "可冲金额" : "可提交金额",
+                              basis: invoiceTask
+                                  ? "按来源蓝票"
+                                  : "可退款或留抵",
+                              emphasis: "secondary" as const,
+                              value: <FinanceMoney value={available} />,
+                          },
+                      ]
+                    : []),
+            ]}
+        />
+    )
+}
+
 export function ReturnFinanceSummary({
     idPrefix,
     invoiceTask,

@@ -13,7 +13,9 @@ import {
 } from "@/components/business"
 import {
     PreviewAmount,
+    PreviewFact,
     PreviewNote,
+    PreviewSection,
 } from "@/components/business/financial-preview"
 import {
     ListDataTable,
@@ -43,6 +45,7 @@ import {
     createSupplierScopedPayableColumns,
     createSupplierScopedPaymentColumns,
     payableSourceNumber,
+    ScopeStatusCell,
 } from "@/features/supplier-payables/components/scoped-columns"
 import {
     useSupplierScopeDetailQuery,
@@ -262,7 +265,14 @@ export function SupplierScopePage() {
                 data={[...(data?.payables ?? [])]}
                 columns={payableColumns}
                 rowLabel={payableSourceNumber}
-                defaultColumnOrder={["source", "visible", "whole", "status"]}
+                defaultColumnOrder={[
+                    "source",
+                    "visible",
+                    "whole",
+                    "overSettled",
+                    "overInvoiced",
+                    "status",
+                ]}
                 defaultColumnPinning={{ left: ["source"] }}
                 onRowPreview={
                     canPreviewPayable
@@ -634,6 +644,14 @@ export function SupplierScopePage() {
                           ? "供应商付款"
                           : "往来记录")
                 }
+                summary={
+                    detail?.kind === "payable" ? (
+                        <ScopeStatusCell
+                            status={detail.payable.status}
+                            context="preview"
+                        />
+                    ) : null
+                }
                 footer={
                     <Button
                         id="supplier-payables-scope-preview-close"
@@ -696,6 +714,34 @@ export function SupplierScopePage() {
                                 />
                             </span>
                         </PreviewAmount>
+                        <PreviewSection title="待处理款票">
+                            <dl className="grid gap-x-8 gap-y-3 sm:grid-cols-2">
+                                <PreviewFact label="超付待退（含税）">
+                                    <MoneyValue
+                                        value={
+                                            detail.payable.over_settled_total
+                                        }
+                                        unavailableReason={
+                                            limited
+                                                ? scopeText.wholeRestricted
+                                                : undefined
+                                        }
+                                    />
+                                </PreviewFact>
+                                <PreviewFact label="超收待进项红票（含税）">
+                                    <MoneyValue
+                                        value={
+                                            detail.payable.over_invoiced_total
+                                        }
+                                        unavailableReason={
+                                            limited
+                                                ? scopeText.wholeRestricted
+                                                : undefined
+                                        }
+                                    />
+                                </PreviewFact>
+                            </dl>
+                        </PreviewSection>
                         {limited ? (
                             <PreviewNote>
                                 {scopeText.limitedOnlyVisibleShare}

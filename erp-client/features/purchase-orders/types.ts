@@ -137,6 +137,8 @@ type PurchaseOrderLineView = Readonly<{
     itemSku?: string
     skuId?: string
     quantity?: string
+    returnedQuantity?: string
+    netEffectiveQuantity?: string
     unit?: string
     unitName?: string
     unitCostGross: string
@@ -250,9 +252,13 @@ type PrepaymentGateView = Readonly<{
 }>
 
 type PayableSummaryView = Readonly<{
+    payableAccountId?: string
     payableOpenAmount: string
     paidAllocatedAmount: string
+    overSettledTotal: string
+    returnRefundAvailableTotal?: string
     purchaseInvoiceAllocatedAmount: string
+    overInvoicedTotal: string
 }>
 
 type FulfillmentSummaryView = Readonly<{

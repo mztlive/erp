@@ -87,7 +87,7 @@ const LINKED_RETURN_STATUS_LABELS: Record<string, string> = {
     pending_warehouse_acceptance: "待仓储验收",
     processing: "售后处理中",
     pending_procurement: "待采购确认",
-    pending_finance: "待改单及款票",
+    pending_finance: "待财务款票",
     completed: "已结案",
 }
 

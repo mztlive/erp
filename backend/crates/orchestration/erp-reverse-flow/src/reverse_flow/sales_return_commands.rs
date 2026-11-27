@@ -1,7 +1,5 @@
 //! 仓储退货验收后的红字核定与留仓处置命令。
 
-use std::collections::BTreeSet;
-
 use application_core::{AuditActor, CommandReceipt};
 use erp_audit::execution::{MongoAuditAttemptSink, finish_attempt, persist_log};
 use erp_audit::{AuditActorLogs, BusinessEventContext, registered_action};
@@ -11,18 +9,18 @@ use erp_core::validation::normalize_optional_text;
 use erp_identity::AccessTarget;
 use erp_permissions::{purchase_order, returns, sales_order};
 use erp_read_models::returns_center::enrich_sales_return_case_views;
+use erp_read_models::returns_center::sales_return_disposition::{
+    has_active_linked_purchase_return, purchase_return_disposition_purchase_ids,
+    warehouse_inspection_complete,
+};
 use erp_returns::dto::{
     ConfirmSalesReturnCreditRequest, KeepSalesReturnInWarehouseRequest, SalesReturnCaseView,
 };
-use erp_returns::entity::returns::{
-    PurchaseReturnStatus, SalesReturnCase, SalesReturnCaseStatus, SalesReturnLine,
-};
+use erp_returns::entity::returns::{SalesReturnCase, SalesReturnCaseStatus, SalesReturnLine};
 use erp_returns::repository::ReturnsExt;
 use erp_returns::repository::prelude::*;
 use erp_returns::service::command_receipt::ReturnsCommandReceiptService;
-use erp_workflow::WorkItemExt;
 use erp_workflow::entity::work_item::WorkItemType;
-use erp_workflow::repository::prelude::WorkItemRepositoryExt;
 use erp_workflow::service::approval::execution::idempotency::normalize_idempotency_key;
 use mongodb::Database;
 use persistence_core::{Executor, Transactional};
@@ -31,9 +29,7 @@ use validator::Validate;
 use super::ReturnsProcess;
 use super::return_closure::sync_sales_return_finance;
 use super::return_posting::{post_sales_credit, sync_posted_sales_credit};
-use super::return_tasks::{
-    assign_purchase_return_arrange_tasks, complete_sales_return_tasks, purchase_return_arrange_targets,
-};
+use super::return_tasks::{assign_purchase_return_arrange_tasks, complete_sales_return_tasks};
 use super::sales_return_execution::has_sales_order_detail_access;
 use crate::{Error, Result};
 
@@ -105,17 +101,8 @@ impl ReturnsProcess {
             )
             .await?;
         let (mut case, lines) = load_case_and_lines(&self.db, id, executor).await?;
-        let arrange_tasks = self
-            .db
-            .work_items()
-            .list_open_by_link(WorkItemType::PurchaseReturnArrange, CASE, id, executor)
-            .await?;
-        let purchase_ids: BTreeSet<_> = purchase_return_arrange_targets(&self.db, &case, &lines, executor)
-            .await?
-            .into_iter()
-            .map(|order| order.base.id)
-            .chain(arrange_tasks.into_iter().map(|task| task.business_object_id))
-            .collect();
+        let purchase_ids =
+            purchase_return_disposition_purchase_ids(&self.db, &case, &lines, executor).await?;
         let can_view_sales_order =
             has_sales_order_detail_access(&self.rbac, actor, case.sales_order_id.as_ref(), executor).await?;
         if purchase_ids.is_empty() && !can_view_sales_order {
@@ -132,15 +119,7 @@ impl ReturnsProcess {
         }
 
         ensure_inspected(&self.db, id, &lines, executor).await?;
-        let case_id = SalesReturnCaseId::new(id);
-        if self
-            .db
-            .purchase_return_orders()
-            .find_by_sales_return_case(&case_id, executor)
-            .await?
-            .iter()
-            .any(|order| order.stable.status() != PurchaseReturnStatus::Voided)
-        {
+        if has_active_linked_purchase_return(&self.db, id, executor).await? {
             return Err(Error::BusinessLogicError("已关联非作废采购退货单，不能确认留仓自售".into()));
         }
         case.confirm_keep_in_warehouse(Instant::now(), actor.id(), req.note)
@@ -250,14 +229,7 @@ async fn ensure_inspected(
     lines: &[SalesReturnLine],
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    if lines.is_empty()
-        || lines.iter().any(|line| !line.is_warehouse_inspected())
-        || !db
-            .work_items()
-            .list_open_by_link(WorkItemType::SalesReturnWarehouseInspection, CASE, id, executor)
-            .await?
-            .is_empty()
-    {
+    if !warehouse_inspection_complete(db, id, lines, executor).await? {
         return Err(Error::BusinessLogicError("请先完成全部退货明细的仓储验收".into()));
     }
     Ok(())

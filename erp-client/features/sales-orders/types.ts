@@ -125,8 +125,10 @@ export type SalesOrderLineItem = {
     name: string
     skuId?: string
     sku?: string
-    /** 数量，十进制字符串 */
+    /** 成交版本原订数量，十进制字符串 */
     quantity: string
+    returnedQuantity?: string
+    netEffectiveQuantity?: string
     unit: string
     unitName?: string
     /** 含税单价 */
@@ -164,7 +166,7 @@ export type SalesOrderProcurementCoverageLine = {
     quantity: string
     coveredQuantity: string
     remainingQuantity: string
-    /** 销售减量后覆盖超出目标的数量，等待采购调减。 */
+    /** 供给覆盖超出销售净需求的数量。 */
     excessQuantity: string
 }
 
