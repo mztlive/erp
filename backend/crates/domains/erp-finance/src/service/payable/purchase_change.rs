@@ -307,14 +307,14 @@ mod tests {
     }
 
     #[test]
-    fn reducing_below_settled_or_invoiced_facts_is_rejected_with_original_guard() {
+    fn reducing_below_settled_or_invoiced_facts_is_rejected() {
         for (settled, invoiced, target, message) in [
-            ("60", "0", "59.99", "已核销总额不得超过含税应付总额"),
-            ("0", "60", "59.99", "净已收票金额不得超过可收票总额"),
-            ("100", "0", "0", "已核销总额不得超过含税应付总额"),
+            ("60", "0", "59.99", "供应商退款"),
+            ("0", "60", "59.99", "进项红票"),
+            ("100", "0", "0", "供应商退款"),
         ] {
             let error = prepared("100", target).build_posting(Some(account(settled, invoiced))).unwrap_err();
-            assert!(matches!(error, Error::BusinessLogicError(ref actual) if actual == message));
+            assert!(matches!(error, Error::BusinessLogicError(ref actual) if actual.contains(message)));
         }
 
         let (updated, _) = prepared("100", "60").build_posting(Some(account("60", "60"))).unwrap();
@@ -324,7 +324,7 @@ mod tests {
     }
 
     #[test]
-    fn wrong_source_supplier_or_frozen_base_rejects_original_account() {
+    fn wrong_source_or_supplier_rejects_original_account() {
         let original = account("0", "0");
         let candidates = [
             PayableAccount { source_document_id: "other-po".into(), ..original.clone() },
@@ -336,9 +336,6 @@ mod tests {
             assert!(matches!(error, Error::BusinessLogicError(ref message)
                 if message == "采购变更应付来源或供应商不一致"));
         }
-        let error = prepared("99", "101").build_posting(Some(original)).unwrap_err();
-        assert!(matches!(error, Error::BusinessLogicError(ref message)
-            if message == "应付总额与采购变更基准版本不一致"));
     }
 
     #[test]
@@ -372,10 +369,41 @@ mod tests {
         assert_eq!(first.1.amount, second.1.amount);
         assert_eq!(first.1.due_date, second.1.due_date);
         assert_eq!(first.1.posted_at, second.1.posted_at);
+    }
 
-        let replay_on_changed = write.build_posting(Some(first.0)).unwrap_err();
-        assert!(matches!(replay_on_changed, Error::BusinessLogicError(ref message)
-            if message == "应付总额与采购变更基准版本不一致"));
+    #[test]
+    fn change_delta_applies_to_the_net_totals_after_a_return() {
+        for (target, net, direction) in
+            [("115", "95", EntryDirection::Increase), ("85", "65", EntryDirection::Decrease)]
+        {
+            let mut original = account("50", "60");
+            original.apply_purchase_return_reduction(amount("20"), "buyer").unwrap();
+            let (updated, entry) = prepared("100", target).build_posting(Some(original)).unwrap();
+            assert_eq!(updated.gross_total, amount(net));
+            assert_eq!(updated.invoiceable_total, amount(net));
+            assert_eq!(entry.amount, amount("15"));
+            assert_eq!(entry.direction, direction);
+        }
+    }
+
+    #[test]
+    fn increasing_an_oversettled_account_reduces_excess_and_decreasing_fails() {
+        let mut original = account("100", "100");
+        original.apply_purchase_return_reduction(amount("20"), "buyer").unwrap();
+        assert!(prepared("100", "99").build_posting(Some(original.clone())).is_err());
+
+        let (updated, _) = prepared("100", "115").build_posting(Some(original)).unwrap();
+        assert_eq!(updated.gross_total, amount("95"));
+        assert_eq!(updated.over_settled_total, amount("5"));
+        assert_eq!(updated.over_invoiced_total, amount("5"));
+        assert_eq!(updated.open_total, Amount::zero());
+        assert_eq!(updated.stable.status(), PayableAccountStatus::OverSettled);
+
+        let (updated, _) = prepared("115", "120").build_posting(Some(updated)).unwrap();
+        assert_eq!(updated.gross_total, amount("100"));
+        assert_eq!(updated.over_settled_total, Amount::zero());
+        assert_eq!(updated.over_invoiced_total, Amount::zero());
+        assert!(updated.is_settled());
     }
 
     #[test]

@@ -16,7 +16,10 @@ const DOCUMENT_ID_MAX_LEN: usize = 128;
 /// 来源修订 ID 最大长度。
 const REVISION_ID_MAX_LEN: usize = 128;
 
-/// 应付分录类型（数据模型 §6.9：原始应付、变更差额、供应商退款、冲正、结算差额）。
+pub(crate) const PURCHASE_RETURN_REDUCTION_SOURCE_FACT_TYPE: &str = "purchase_return_order";
+pub(crate) const PURCHASE_RETURN_REDUCTION_SOURCE_SEQUENCE: u32 = 1;
+
+/// 应付分录类型。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PayableEntryType {
@@ -24,6 +27,8 @@ pub enum PayableEntryType {
     Original,
     /// 变更差额。
     ChangeDelta,
+    /// 采购退货红字冲减。
+    PurchaseReturnReduction,
     /// 供应商退款。
     SupplierRefund,
     /// 冲正。
@@ -38,6 +43,7 @@ impl PayableEntryType {
         match self {
             Self::Original => "原始应付",
             Self::ChangeDelta => "变更差额",
+            Self::PurchaseReturnReduction => "采购退货红字冲减",
             Self::SupplierRefund => "供应商退款",
             Self::Reversal => "冲正",
             Self::SettlementDelta => "结算差额",
@@ -49,6 +55,7 @@ impl PayableEntryType {
         match self {
             Self::Original => "original",
             Self::ChangeDelta => "change_delta",
+            Self::PurchaseReturnReduction => "purchase_return_reduction",
             Self::SupplierRefund => "supplier_refund",
             Self::Reversal => "reversal",
             Self::SettlementDelta => "settlement_delta",
@@ -145,7 +152,7 @@ impl PayableEntry {
     /// 新增或纠正应付事实时构造一条分录，来源和方向必须符合业务类型。
     ///
     /// 完成来源文本的 trim/非空/长度校验、金额正数校验与「类型 ↔ 方向」一致性
-    /// 校验（原始应付必须是增加，供应商退款/冲正是减少，差额类双向均可）。
+    /// 校验（原始应付必须是增加，采购退货红字/供应商退款/冲正是减少，差额类双向均可）。
     /// 返回新建的分录实体。
     /// 当来源字段为空/超长、金额非正、来源序号为 0 或类型与方向矛盾时返回错误。
     ///
@@ -203,7 +210,7 @@ impl PayableEntry {
 
 // 校验分录类型与方向的一致性。
 //
-// 规则（数据模型 §6.9）：原始应付形成正向增加；供应商退款、冲正是冲减类，
+// 原始应付形成正向增加；采购退货红字、供应商退款、冲正是冲减类，
 // 必须是减少；变更差额与结算差额根据方向可增可减。
 // 结果：一致返回 `Ok(())`。
 // 类型与方向矛盾时返回错误。
@@ -214,7 +221,9 @@ impl PayableEntry {
 fn validate_direction_consistency(entry_type: PayableEntryType, direction: EntryDirection) -> Result<()> {
     let fixed = match entry_type {
         PayableEntryType::Original => Some(EntryDirection::Increase),
-        PayableEntryType::SupplierRefund | PayableEntryType::Reversal => Some(EntryDirection::Decrease),
+        PayableEntryType::PurchaseReturnReduction
+        | PayableEntryType::SupplierRefund
+        | PayableEntryType::Reversal => Some(EntryDirection::Decrease),
         PayableEntryType::ChangeDelta | PayableEntryType::SettlementDelta => None,
     };
     if let Some(fixed) = fixed
@@ -299,6 +308,24 @@ mod tests {
     fn formal_fact_rejects_update() {
         let mut entry = PayableEntry::new(PayableEntryId::new("pe-1"), data()).unwrap();
         assert!(entry.update(data(), "admin-2").is_err());
+    }
+
+    #[test]
+    fn purchase_return_reduction_requires_decrease() {
+        let entry_type = PayableEntryType::PurchaseReturnReduction;
+        assert!(
+            PayableEntry::new(PayableEntryId::new("pe-1"), PayableEntryData { entry_type, ..data() })
+                .is_err()
+        );
+
+        let entry = PayableEntry::new(
+            PayableEntryId::new("pe-2"),
+            PayableEntryData { entry_type, direction: EntryDirection::Decrease, ..data() },
+        )
+        .unwrap();
+        assert_eq!(serde_json::to_string(&entry.entry_type).unwrap(), "\"purchase_return_reduction\"");
+        assert_eq!(entry.entry_type.as_str(), "purchase_return_reduction");
+        assert_eq!(entry.entry_type.label(), "采购退货红字冲减");
     }
 
     #[test]

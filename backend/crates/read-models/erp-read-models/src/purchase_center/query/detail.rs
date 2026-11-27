@@ -262,7 +262,9 @@ fn center_relations(facts: PurchaseOrderCenterFacts) -> CenterRelations {
     let payable_summary = facts.payable.as_ref().map(|account| PurchaseOrderPayableSummaryView {
         payable_open_amount: account.open_total,
         paid_allocated_amount: account.settled_total,
+        over_settled_total: account.over_settled_total,
         purchase_invoice_allocated_amount: account.invoiced_total,
+        over_invoiced_total: account.over_invoiced_total,
     });
     CenterRelations { payment_progress, revision_no, allocations, changes, payable_summary }
 }
@@ -383,7 +385,9 @@ mod tests {
                 status: PayableAccountStatus::PartiallySettled,
                 open_total: amount("30"),
                 settled_total: amount("30"),
+                over_settled_total: Amount::zero(),
                 invoiced_total: Amount::zero(),
+                over_invoiced_total: Amount::zero(),
             }),
             ..Default::default()
         };
@@ -396,5 +400,28 @@ mod tests {
         let relations = center_relations(PurchaseOrderCenterFacts::default());
         assert_eq!(relations.payment_progress, ProgressStatus::None);
         assert!(relations.payable_summary.is_none());
+    }
+
+    #[test]
+    fn excess_payments_remain_incomplete_in_purchase_detail() {
+        let amount = |value| Amount::from_str(value).unwrap();
+        let facts = PurchaseOrderCenterFacts {
+            payable: Some(PurchasePayableFact {
+                status: PayableAccountStatus::OverSettled,
+                open_total: Amount::zero(),
+                settled_total: amount("60"),
+                over_settled_total: amount("30"),
+                invoiced_total: amount("40"),
+                over_invoiced_total: amount("10"),
+            }),
+            ..Default::default()
+        };
+
+        let relations = center_relations(facts);
+        assert_eq!(relations.payment_progress, ProgressStatus::Partial);
+        let summary = relations.payable_summary.unwrap();
+        assert_eq!(summary.payable_open_amount, Amount::zero());
+        assert_eq!(summary.over_settled_total, amount("30"));
+        assert_eq!(summary.over_invoiced_total, amount("10"));
     }
 }

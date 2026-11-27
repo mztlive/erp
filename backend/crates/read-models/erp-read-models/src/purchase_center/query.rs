@@ -293,7 +293,9 @@ fn map_list_items(
 fn payment_progress(status: Option<PayableAccountStatus>) -> ProgressStatus {
     match status {
         None | Some(PayableAccountStatus::Open) => ProgressStatus::None,
-        Some(PayableAccountStatus::PartiallySettled) => ProgressStatus::Partial,
+        Some(PayableAccountStatus::PartiallySettled | PayableAccountStatus::OverSettled) => {
+            ProgressStatus::Partial
+        },
         Some(PayableAccountStatus::Settled) => ProgressStatus::Completed,
     }
 }

@@ -1,5 +1,4 @@
 //! 客户退款的财务核销回冲与已收进度扣减；不改变原回款状态，不额外生成重复的应收减少分录。
-//! 应收总额调整统一由销售变更差额分录（`SalesChangeDelta`）承担，与供应商退款（`supplier_refund.rs`）保持对称。
 use std::collections::HashSet;
 
 use async_trait::async_trait;
@@ -204,7 +203,7 @@ async fn post_with_store(
     }
     Ok(())
 }
-// 按冲减块校验往来主体并回冲应收子账已核销进度；不额外写入重复的应收减少分录与抵销（应收总额调整统一由销售变更差额负责）。
+// 按冲减块校验往来主体并回冲已核销进度，应收总额由独立的退货红字或销售变更分录维护。
 // 分录缺失、跨主体或超额冲减时返回错误。
 async fn revert_settlements(
     store: &mut impl RefundStore,

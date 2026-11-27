@@ -227,6 +227,10 @@ pub struct PurchaseOrderPayableSummaryView {
     pub payable_open_amount: Amount,
     /// 已付并核销（含税）。
     pub paid_allocated_amount: Amount,
+    /// 超付待退（含税）。
+    pub over_settled_total: Amount,
     /// 已收票并核销（含税）。
     pub purchase_invoice_allocated_amount: Amount,
+    /// 超收票待冲（含税）。
+    pub over_invoiced_total: Amount,
 }

@@ -34,13 +34,14 @@ const EFFECT_STALE_SUFFIX: &str = "。请撤回改单，按最新情况修改后
 
 // 提交前预检改单目标的数量与交付安排。
 //
-// `order` 为已证明可写的来源采购单；`inputs` 为改单目标行；`new_gross` 为改后含税总额；沿用调用方的执行器。
+// `order` 为已证明可写的来源采购单；`inputs` 为改单目标行；`base_gross` 与 `new_gross` 分别为基准与目标版本含税总额。
 //
-// 金额、数量和交付安排均合规时返回 `Ok(())`。改后金额低于已付款或已收票、新增或遗漏原商品行、数量越界、交付日或收件分配不合规、事实读取失败时返回错误。
+// 金额、数量和交付安排均合规时返回 `Ok(())`。财务余额不足、新增或遗漏原商品行、数量越界、交付安排不合规或事实读取失败时返回错误。
 pub(super) async fn check_change_inputs(
     db: &Database,
     order: &PurchaseOrder,
     inputs: &[PurchaseLineInput],
+    base_gross: Amount,
     new_gross: Amount,
     executor: &mut dyn Executor,
 ) -> Result<()> {
@@ -48,7 +49,7 @@ pub(super) async fn check_change_inputs(
         db.payable_accounts().find_by_purchase_order(&PurchaseOrderId::new(&order.base.id), executor).await?
     {
         account
-            .ensure_purchase_change_amount(new_gross)
+            .ensure_purchase_change_amount(base_gross, new_gross)
             .map_err(|error| Error::BusinessLogicError(error.to_string()))?;
     }
 

@@ -17,7 +17,7 @@ pub use invoicing::ReceivableAccountInvoicingExt;
 pub use query::ReceivableAccountRepositoryExt;
 pub use settlement::ReceivableAccountSettlementExt;
 pub(crate) use write::ReceivableAccountWriteExt;
-pub(super) use write::{amount_bson, progress_pipeline};
+pub(super) use write::{AccountProgress, amount_bson, progress_pipeline};
 
 #[cfg(test)]
 mod tests;
@@ -44,12 +44,18 @@ pub struct ReceivableAccountRow {
     pub settled_total: Amount,
     /// 剩余开放含税余额。
     pub open_total: Amount,
+    /// 超收待退含税余额。
+    #[serde(default = "Amount::zero")]
+    pub over_settled_total: Amount,
     /// 可开票含税总额。
     pub invoiceable_total: Amount,
     /// 净已开含税总额。
     pub invoiced_total: Amount,
     /// 剩余可开票含税额度。
     pub open_invoiceable_total: Amount,
+    /// 超开待冲红含税金额。
+    #[serde(default = "Amount::zero")]
+    pub over_invoiced_total: Amount,
     /// 乐观锁版本（`BaseModel.version` ≡ 数据模型 `lock_version`）。
     pub version: u64,
     /// 创建时间（秒级时间戳）。

@@ -1,11 +1,14 @@
 use entity_core::NOT_DELETED_TIMESTAMP_BSON;
 use erp_core::common::time::BusinessDate;
-use erp_core::ids::{ReceivableAccountId, ReceivableEntryId};
+use erp_core::ids::{ReceivableAccountId, ReceivableEntryId, SalesReturnCaseId};
 use mongodb::bson::{Document, doc};
 use persistence_core::{Executor, Result, aggregate};
 use serde::Deserialize;
 
-use crate::entity::receivable::{ReceivableEntry, ReceivableEntryOffset};
+use crate::entity::receivable::{
+    ReceivableEntry, ReceivableEntryOffset, ReceivableEntryType, SALES_RETURN_REDUCTION_FACT_TYPE,
+    SALES_RETURN_REDUCTION_SOURCE_SEQUENCE,
+};
 
 /// 应收账户最早到期日聚合行。
 #[derive(Debug, Deserialize)]
@@ -19,6 +22,14 @@ struct AccountDueDateRow {
 
 #[allow(async_fn_in_trait)]
 pub trait ReceivableEntryRepositoryExt {
+    /// 按唯一过账身份读取销售退货红字分录，供同一事务核验重试。
+    async fn find_sales_return_reduction(
+        &self,
+        account_id: &ReceivableAccountId,
+        return_case_id: &SalesReturnCaseId,
+        executor: &mut dyn Executor,
+    ) -> Result<Option<ReceivableEntry>>;
+
     /// 按应收账户聚合最早正向分录到期日。
     /// 结果：每个存在 Increase 分录的账户至多返回一个最早到期日；Decrease 与无分录账户不上表。
     /// 传播数据库聚合或反序列化失败。
@@ -61,6 +72,27 @@ pub trait ReceivableEntryRepositoryExt {
 }
 
 impl ReceivableEntryRepositoryExt for persistence_core::Repository<'_, ReceivableEntry> {
+    async fn find_sales_return_reduction(
+        &self,
+        account_id: &ReceivableAccountId,
+        return_case_id: &SalesReturnCaseId,
+        executor: &mut dyn Executor,
+    ) -> Result<Option<ReceivableEntry>> {
+        let return_id = return_case_id.as_ref().trim();
+        self.find_one(
+            doc! {
+                "receivable_account_id": account_id.as_ref(),
+                "source_fact_type": SALES_RETURN_REDUCTION_FACT_TYPE,
+                "source_document_id": return_id,
+                "source_revision_id": return_id,
+                "entry_type": ReceivableEntryType::SalesReturnReduction.as_str(),
+                "source_sequence": i64::from(SALES_RETURN_REDUCTION_SOURCE_SEQUENCE),
+            },
+            executor,
+        )
+        .await
+    }
+
     async fn minimum_increase_due_dates_by_accounts(
         &self,
         account_ids: &[ReceivableAccountId],

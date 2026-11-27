@@ -2,13 +2,16 @@ use std::collections::HashMap;
 
 use entity_core::NOT_DELETED_TIMESTAMP_BSON;
 use erp_core::common::time::BusinessDate;
-use erp_core::ids::{PayableAccountId, PayableEntryId};
+use erp_core::ids::{PayableAccountId, PayableEntryId, PurchaseReturnOrderId};
 use mongodb::bson::{Document, doc};
 use mongodb::options::FindOptions;
 use persistence_core::{Executor, Result, aggregate, mongo_ops};
 use serde::Deserialize;
 
-use crate::entity::payable::{PayableEntry, PayableEntryOffset};
+use crate::entity::payable::{
+    PURCHASE_RETURN_REDUCTION_SOURCE_FACT_TYPE, PURCHASE_RETURN_REDUCTION_SOURCE_SEQUENCE, PayableEntry,
+    PayableEntryOffset, PayableEntryType,
+};
 
 /// 应付账户最早到期日聚合行。
 #[derive(Debug, Deserialize)]
@@ -29,6 +32,14 @@ struct IncreaseDueDateRow {
 
 #[allow(async_fn_in_trait)]
 pub trait PayableEntryRepositoryExt {
+    /// 按唯一过账身份读取采购退货红字分录，供同一事务核验重试。
+    async fn find_purchase_return_reduction(
+        &self,
+        account_id: &PayableAccountId,
+        return_order_id: &PurchaseReturnOrderId,
+        executor: &mut dyn Executor,
+    ) -> Result<Option<PayableEntry>>;
+
     /// 按应付账户聚合最早分录到期日。
     /// 结果：每个存在分录的账户至多返回一个最早到期日；无分录账户不上表。
     /// 传播数据库聚合或反序列化失败。
@@ -102,6 +113,27 @@ pub trait PayableEntryRepositoryExt {
 }
 
 impl PayableEntryRepositoryExt for persistence_core::Repository<'_, PayableEntry> {
+    async fn find_purchase_return_reduction(
+        &self,
+        account_id: &PayableAccountId,
+        return_order_id: &PurchaseReturnOrderId,
+        executor: &mut dyn Executor,
+    ) -> Result<Option<PayableEntry>> {
+        let return_id = return_order_id.as_ref().trim();
+        self.find_one(
+            doc! {
+                "payable_account_id": account_id.as_ref(),
+                "source_fact_type": PURCHASE_RETURN_REDUCTION_SOURCE_FACT_TYPE,
+                "source_document_id": return_id,
+                "source_revision_id": return_id,
+                "entry_type": PayableEntryType::PurchaseReturnReduction.as_str(),
+                "source_sequence": i64::from(PURCHASE_RETURN_REDUCTION_SOURCE_SEQUENCE),
+            },
+            executor,
+        )
+        .await
+    }
+
     async fn minimum_due_dates_by_accounts(
         &self,
         account_ids: &[PayableAccountId],

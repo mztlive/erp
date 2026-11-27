@@ -22,58 +22,58 @@ pub(super) fn amount_bson(amount: &Amount) -> Result<Bson> {
     Ok(Bson::Decimal128(amount.to_string().parse()?))
 }
 
-// 构建核销/收票进度条件更新管道。
-//
-// 在单条 MongoDB 原子更新内重算进度字段、开放余额与派生状态：
-// 增加方向 `progress = progress + amount`、`balance = total - progress`；
-// 减少方向 `progress = progress - amount`、`balance = total - progress`。
-// 状态仅由开放余额派生：增加后开放余额归零为 `settled`，减少后已核销归零为
-// `open`，其余为 `partially_settled`；收票/开票进度不派生状态。
-// 返回聚合管道更新文档。
-//
-// 输入约定：
-// - `progress_field`：进度字段名（`settled_total` 或 `invoiced_total`）
-// - `balance_field`：开放余额字段名（`open_total` 或 `open_invoiceable_total`）
-// - `amount`：本次金额（正数，Decimal128 形态）
-// - `increase`：`true` 为增加进度，`false` 为冲减进度
+#[derive(Clone, Copy)]
+pub(super) enum AccountProgress {
+    Settlement,
+    Invoicing,
+}
+
+// 按更新后的款票进度重算开放余额和超额，兼容缺少超额字段的存量文档。
+// 核销进度同时派生子账状态。开票和收票只更新票额。
 pub(super) fn progress_pipeline(
-    progress_field: &str,
-    balance_field: &str,
+    progress: AccountProgress,
     amount: &Bson,
     increase: bool,
     updated_by: &str,
 ) -> Vec<Document> {
-    let total_field = if progress_field == "settled_total" { "gross_total" } else { "invoiceable_total" };
-    let new_progress = if increase {
-        doc! { "$add": ["$" .to_owned() + progress_field, amount] }
-    } else {
-        doc! { "$subtract": ["$" .to_owned() + progress_field, amount] }
+    let (progress_field, total_field, open_field, over_field) = match progress {
+        AccountProgress::Settlement => ("settled_total", "$gross_total", "open_total", "over_settled_total"),
+        AccountProgress::Invoicing => {
+            ("invoiced_total", "$invoiceable_total", "open_invoiceable_total", "over_invoiced_total")
+        },
     };
-    let new_balance = doc! { "$subtract": ["$" .to_owned() + total_field, &new_progress] };
+    let progress_ref = format!("${progress_field}");
+    let new_progress = if increase {
+        doc! { "$add": [progress_ref, amount] }
+    } else {
+        doc! { "$subtract": [progress_ref, amount] }
+    };
+    let zero = doc! { "$toDecimal": "0" };
+    let non_negative = |raw: Document| doc! { "$cond": [{ "$gt": [&raw, &zero] }, &raw, &zero] };
+    let new_open = non_negative(doc! { "$subtract": [total_field, &new_progress] });
+    let new_over = non_negative(doc! { "$subtract": [&new_progress, total_field] });
 
     let mut set = doc! {
         progress_field: &new_progress,
-        balance_field: &new_balance,
+        open_field: &new_open,
+        over_field: &new_over,
         "updated_by": updated_by,
         "version": { "$add": ["$version", 1] },
         "updated_at": chrono::Local::now().timestamp(),
     };
 
-    if progress_field == "settled_total" {
+    if matches!(progress, AccountProgress::Settlement) {
         set.insert(
             "status",
             doc! {
-                "$cond": [
-                    { "$eq": [&new_balance, { "$toDecimal": "0" }] },
-                    "settled",
-                    {
-                        "$cond": [
-                            { "$eq": [&new_progress, { "$toDecimal": "0" }] },
-                            "open",
-                            "partially_settled",
-                        ]
-                    },
-                ],
+                "$switch": {
+                    "branches": [
+                        { "case": { "$gt": [&new_over, &zero] }, "then": "over_settled" },
+                        { "case": { "$eq": [&new_open, &zero] }, "then": "settled" },
+                        { "case": { "$eq": [&new_progress, &zero] }, "then": "open" },
+                    ],
+                    "default": "partially_settled",
+                },
             },
         );
     }
@@ -111,5 +111,39 @@ where
         let collection = self.collection();
         let result = mongo_ops::update_one_pipeline(&collection, filter, pipeline, executor).await?;
         Ok(result.matched_count == 1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settlement_reversal_recalculates_both_balances_and_prioritizes_excess() {
+        let amount = amount_bson(&"40.00".parse().unwrap()).unwrap();
+        let pipeline = progress_pipeline(AccountProgress::Settlement, &amount, false, "actor");
+        let set = pipeline[0].get_document("$set").unwrap();
+
+        let zero = doc! { "$toDecimal": "0" };
+        let remaining = doc! { "$subtract": ["$settled_total", &amount] };
+        let raw_open = doc! { "$subtract": ["$gross_total", &remaining] };
+        let raw_over = doc! { "$subtract": [&remaining, "$gross_total"] };
+        let open = doc! { "$cond": [{ "$gt": [&raw_open, &zero] }, raw_open, &zero] };
+        let over = doc! { "$cond": [{ "$gt": [&raw_over, &zero] }, raw_over, &zero] };
+
+        assert_eq!(set.get_document("settled_total").unwrap(), &remaining);
+        assert_eq!(set.get_document("open_total").unwrap(), &open);
+        assert_eq!(set.get_document("over_settled_total").unwrap(), &over);
+        assert_eq!(
+            set.get_document("status").unwrap(),
+            &doc! { "$switch": {
+                "branches": [
+                    { "case": { "$gt": [over, &zero] }, "then": "over_settled" },
+                    { "case": { "$eq": [open, &zero] }, "then": "settled" },
+                    { "case": { "$eq": [remaining, &zero] }, "then": "open" },
+                ],
+                "default": "partially_settled",
+            } }
+        );
     }
 }

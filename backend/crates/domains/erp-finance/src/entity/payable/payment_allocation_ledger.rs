@@ -16,8 +16,8 @@ use erp_core::money::Amount;
 use erp_core::{Error, Result};
 
 use crate::entity::payable::{
-    AllocationAction, PayableEntry, PaymentAllocation, PaymentAllocationData, PaymentAllocationSource,
-    PendingPaymentAllocation,
+    AllocationAction, EntryDirection, PayableEntry, PaymentAllocation, PaymentAllocationData,
+    PaymentAllocationSource, PendingPaymentAllocation,
 };
 use crate::entity::receivable::{checked_add_amount, zero_amount};
 
@@ -132,7 +132,7 @@ impl PaymentAllocationLedger {
 
     /// 按待过账行顺序逐行核销一条分录。
     ///
-    /// 校验传入行即冻结的 `pending[applied_count]`、分录事实与行身份一致、
+    /// 校验传入行即冻结的 `pending[applied_count]`、正向分录事实与行身份一致、
     /// 开放余额充足（既有占用 + 本次已过账行 + 本行不超过分录含税金额），
     /// 随后构造核销分配并按分录所属子账聚合增量。调用方必须按 `new` 时的
     /// `pending` 顺序逐行调用，且先完成分录/子账存在性与跨供应商一致性校验。
@@ -158,6 +158,9 @@ impl PaymentAllocationLedger {
         let seq = self.expected_seq(line)?;
         if entry.base.id != line.payable_entry_id.to_string() {
             return Err(Error::from("核销分录事实与付款行不一致"));
+        }
+        if entry.direction != EntryDirection::Increase {
+            return Err(Error::from("付款核销只能分配至增加方向的应付分录"));
         }
 
         let current = self.entry_allocated.get(entry.base.id.as_str()).copied().unwrap_or_else(zero_amount);
@@ -404,6 +407,23 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.to_string().contains("核销合计超过付款金额"));
+    }
+
+    #[test]
+    fn purchase_return_reduction_cannot_receive_a_payment_allocation() {
+        let decrease = PayableEntry {
+            entry_type: crate::entity::payable::PayableEntryType::PurchaseReturnReduction,
+            direction: EntryDirection::Decrease,
+            ..entry("pe-1", "acct-1", "100.00")
+        };
+        let pending = [pending_line("pe-1", "30.00")];
+        let mut ledger = build_ledger("30.00", &[], &pending);
+        let error = ledger
+            .apply(&pending[0], &decrease, PaymentAllocationId::new("pa-1"), Instant::from_unix_secs(1))
+            .unwrap_err();
+        assert!(error.to_string().contains("付款核销只能分配至增加方向的应付分录"));
+        assert!(ledger.new_allocations().is_empty());
+        assert!(ledger.account_settlement_deltas().is_empty());
     }
 
     #[test]

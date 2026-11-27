@@ -30,10 +30,14 @@ pub struct ScopedPayableAccountRow {
     pub settled_total: Option<Amount>,
     /// 未分配余额；部分授权为 null。
     pub open_total: Option<Amount>,
+    /// 超付待退款或留抵金额；部分授权为 null。
+    pub over_settled_total: Option<Amount>,
     /// 剩余可收票额度；部分授权为 null，整单资格返回真实余额。
     pub open_invoiceable_total: Option<Amount>,
     /// 已收票合计；部分授权为 null，整单资格返回真实已收票额。
     pub invoiced_total: Option<Amount>,
+    /// 超收待进项红票金额；部分授权为 null。
+    pub over_invoiced_total: Option<Amount>,
     /// 部分受限时为 true。
     pub permission_limited: bool,
     /// 来源采购单当前采购负责人。

@@ -14,16 +14,16 @@ use erp_finance::entity::receivable::{ReceiptAllocation, ReceivableEntry, Receiv
 // * `offsets` - 同批减少分录对应的冲减关系。
 // * `today` - 中国业务日期，到期当日不算逾期。
 //
-// 全部分录的逾期未收余额。
+// 按子账归集逾期未收余额，供汇总按各子账开放余额封顶。
 //
 // 失败边界：
 // 不返回错误，金额运算遵循 Amount 约定。
-pub(super) fn total(
-    entries: &[ReceivableEntry],
+pub(super) fn by_account<'entry>(
+    entries: &'entry [ReceivableEntry],
     allocations: &[ReceiptAllocation],
     offsets: &[ReceivableEntryOffset],
     today: BusinessDate,
-) -> Amount {
+) -> HashMap<&'entry str, Amount> {
     let mut settled = HashMap::<&str, Amount>::new();
     for allocation in allocations {
         let sum = settled.entry(allocation.receivable_entry_id.as_ref()).or_insert_with(Amount::zero);
@@ -36,11 +36,17 @@ pub(super) fn total(
         *sum = sum.checked_add(offset.offset_amount);
     }
 
-    entries.iter().fold(Amount::zero(), |sum, entry| {
-        sum.checked_add(entry.overdue_balance(
+    let mut totals = HashMap::new();
+    for entry in entries {
+        let overdue = entry.overdue_balance(
             today,
             settled.get(entry.base.id.as_str()).copied().unwrap_or_else(Amount::zero),
             reduced.get(entry.base.id.as_str()).copied().unwrap_or_else(Amount::zero),
-        ))
-    })
+        );
+        if overdue > Amount::zero() {
+            let total = totals.entry(entry.receivable_account_id.as_ref()).or_insert_with(Amount::zero);
+            *total = total.checked_add(overdue);
+        }
+    }
+    totals
 }

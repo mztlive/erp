@@ -17,6 +17,7 @@ use erp_approval_runtime::approver_directory::resolve_start_approvers;
 use erp_audit::AuditActorLogs;
 use erp_audit::execution::persist_log;
 use erp_core::common::time::Instant;
+use erp_core::money::Amount;
 use erp_procurement::dto::purchase_order::{
     CancelPurchaseChangeApprovalRequest, PurchaseChangeSubmitResult, SavePurchaseOrderLine,
     StartPurchaseChangeRequest, StartPurchaseChangeResult, SubmitPurchaseChangeRequest,
@@ -403,10 +404,12 @@ impl PurchaseOrderProcess {
             self.db.purchase_order().list_revision_lines(&change.base_revision_id, executor).await?;
         inherit_revision_sources(&mut inputs, &source_lines)?;
 
-        check_change_inputs(&self.db, order, &inputs, submission.gross_amount, executor).await?;
+        let base_gross = base_revision.gross_amount;
+        check_change_inputs(&self.db, order, &inputs, base_gross, submission.gross_amount, executor).await?;
 
         let lines = build_change_submission_lines(&submission.base.id.clone(), &inputs)?;
         Ok(FrozenChangeSubmission {
+            base_gross,
             submission,
             lines,
             content_hash: content_fingerprint(&normalized_request.lines),
@@ -682,6 +685,8 @@ struct ChangeStartDispatch<'a> {
 pub(super) struct FrozenChangeSubmission {
     command_identity: PurchaseCommandReceiptIdentity,
     request_fingerprint: String,
+    /// 冻结基准版本含税总额。
+    pub(super) base_gross: Amount,
     /// 已提交的不可变头。
     pub(super) submission: PurchaseChangeSubmission,
     /// 提交明细。

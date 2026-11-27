@@ -20,17 +20,23 @@ use crate::{Error, FinancePostingPorts, Result};
 pub enum SalesInvoiceTaskChange {
     /// 蓝票登记减少可开票额度。
     InvoicePosted,
-    /// 红票登记恢复可开票额度。
+    /// 红票登记冲减净已开票额，并恢复额度或减少超开金额。
     RedInvoiceIssued,
     /// 销售变更调整可开票总额。
     ReceivableChanged,
 }
 
+impl SalesInvoiceTaskChange {
+    fn requires_reserved_capacity(self) -> bool {
+        self != Self::RedInvoiceIssued
+    }
+}
+
 /// 在开票、红冲或应收金额变更事务内同步销项开票执行任务。
 ///
-/// `account_id` 为应收子账 ID；`change` 为调用方传入的额度变化来源；本函数不按该值分支；沿用原事务的执行器。
+/// 蓝票登记与应收变更要求当前额度覆盖已有申请。红票登记后保留申请授权，并按原事务中的子账版本同步任务。
 ///
-/// 占用额度未超限且已批准任务同步完成时无返回值。子账不存在、占用额度读取失败、已占用额度超过可开票金额，或已批准任务同步失败时返回错误。
+/// 子账不存在、任务同步失败，或需要校验的占用超过可开票额度时返回错误。
 pub async fn sync_sales_invoice_task(
     db: &mongodb::Database,
     account_id: &ReceivableAccountId,
@@ -42,8 +48,10 @@ pub async fn sync_sales_invoice_task(
         .find_by_id(account_id, executor)
         .await?
         .ok_or_else(|| Error::NotFound("应收往来子账不存在".to_string()))?;
-    let _ = change;
-    super::invoice_request::ensure_reserved_capacity(db, &account, executor).await?;
+    // 红冲只能减少净已开票额，可开票额度不会下降。退货后遗留的申请占用允许随红冲逐步恢复额度。
+    if change.requires_reserved_capacity() {
+        super::invoice_request::ensure_reserved_capacity(db, &account, executor).await?;
+    }
     super::invoice_request::sync_authorized_tasks(db, &account, executor).await
 }
 
@@ -121,4 +129,16 @@ fn ensure_task_identity(task: &WorkItem, account: &ReceivableAccount) -> Result<
         return Ok(());
     }
     Err(Error::BusinessLogicError("销项开票任务责任身份与应收子账不一致，请联系管理员修复后重试".to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SalesInvoiceTaskChange;
+
+    #[test]
+    fn red_invoice_can_recover_over_invoicing_before_blue_capacity_is_restored() {
+        assert!(!SalesInvoiceTaskChange::RedInvoiceIssued.requires_reserved_capacity());
+        assert!(SalesInvoiceTaskChange::InvoicePosted.requires_reserved_capacity());
+        assert!(SalesInvoiceTaskChange::ReceivableChanged.requires_reserved_capacity());
+    }
 }

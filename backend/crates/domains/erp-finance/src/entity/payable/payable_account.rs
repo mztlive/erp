@@ -42,10 +42,7 @@ impl PayableSourceType {
     }
 }
 
-/// 应付子账状态（数据模型 §6.9：未结、部分结清、已结清）。
-///
-/// 由开放余额派生：`open_total == 0` 为已结清，`settled_total == 0` 为未结，
-/// 其余为部分结清；过账事务通过 [`PayableAccount::sync_totals`] 维护。
+/// 应付子账结清状态，由已付与应付总额派生。超付款归零后才可结清。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PayableAccountStatus {
@@ -55,6 +52,8 @@ pub enum PayableAccountStatus {
     PartiallySettled,
     /// 已结清。
     Settled,
+    /// 超付待退。
+    OverSettled,
 }
 
 impl PayableAccountStatus {
@@ -64,6 +63,7 @@ impl PayableAccountStatus {
             Self::Open => "未结",
             Self::PartiallySettled => "部分结清",
             Self::Settled => "已结清",
+            Self::OverSettled => "超付待退",
         }
     }
 
@@ -73,6 +73,7 @@ impl PayableAccountStatus {
             Self::Open => "open",
             Self::PartiallySettled => "partially_settled",
             Self::Settled => "settled",
+            Self::OverSettled => "over_settled",
         }
     }
 }
@@ -112,7 +113,7 @@ impl PurchaseChangePayableDelta {
     // - `base_gross`：冻结基准版本金额
     // - `new_gross`：本次目标版本金额
     pub(crate) fn between(base_gross: Amount, new_gross: Amount) -> Result<Option<Self>> {
-        if base_gross.to_decimal().is_sign_negative() || new_gross.to_decimal().is_sign_negative() {
+        if base_gross < Amount::zero() || new_gross < Amount::zero() {
             return Err(Error::from("采购版本含税金额不得为负"));
         }
         let difference = new_gross.to_decimal() - base_gross.to_decimal();
@@ -123,12 +124,20 @@ impl PurchaseChangePayableDelta {
             if difference.is_sign_positive() { EntryDirection::Increase } else { EntryDirection::Decrease };
         Ok(Some(Self { direction, amount: Amount::try_from(difference.abs())? }))
     }
+
+    fn apply_to(self, current: Amount) -> Result<Amount> {
+        let total = match self.direction {
+            EntryDirection::Increase => current.to_decimal().checked_add(self.amount.to_decimal()),
+            EntryDirection::Decrease => current.to_decimal().checked_sub(self.amount.to_decimal()),
+        }
+        .ok_or_else(|| Error::from("采购变更后应付金额超出可表示范围"))?;
+        Amount::try_from(total)
+    }
 }
 
 /// 应付往来子账实体（稳定主表，数据模型 §6.9）。
 ///
-/// `(source_type, source_document_id)` 唯一；`open_total` / `open_invoiceable_total`
-/// 为派生汇总，均不得为负；`status` 由开放余额派生。
+/// `(source_type, source_document_id)` 唯一；开放余额和超额余额均为非负派生值。
 /// `StableBase` 是 P0 冻结基元且未派生 `PartialEq`，因此本实体手工实现
 /// `PartialEq`/`Eq`（全字段语义相等）。
 #[derive(Debug, Serialize, Deserialize, Clone, Entity)]
@@ -147,8 +156,11 @@ pub struct PayableAccount {
     pub gross_total: Amount,
     /// 已核销含税总额。
     pub settled_total: Amount,
-    /// 剩余开放含税余额（`gross_total - settled_total`）。
+    /// 剩余开放含税余额（`max(gross_total - settled_total, 0)`）。
     pub open_total: Amount,
+    /// 超付含税余额（`max(settled_total - gross_total, 0)`）。
+    #[serde(default = "Amount::zero")]
+    pub over_settled_total: Amount,
     /// 审批中及批准未付申请占用；与付款核销写入共享本账户事务保护。
     pub payment_request_reserved_total: Amount,
     /// 正式采购来源我方结算主体；API 结算来源不适用。
@@ -160,8 +172,11 @@ pub struct PayableAccount {
     pub invoiceable_total: Amount,
     /// 净已收票含税总额。
     pub invoiced_total: Amount,
-    /// 剩余可收票含税额度（`invoiceable_total - invoiced_total`）。
+    /// 剩余可收票含税额度（`max(invoiceable_total - invoiced_total, 0)`）。
     pub open_invoiceable_total: Amount,
+    /// 超收票含税余额（`max(invoiced_total - invoiceable_total, 0)`）。
+    #[serde(default = "Amount::zero")]
+    pub over_invoiced_total: Amount,
 }
 
 impl PartialEq for PayableAccount {
@@ -178,6 +193,7 @@ impl PartialEq for PayableAccount {
             && self.gross_total == other.gross_total
             && self.settled_total == other.settled_total
             && self.open_total == other.open_total
+            && self.over_settled_total == other.over_settled_total
             && self.payment_request_reserved_total == other.payment_request_reserved_total
             && self.settlement_party_id == other.settlement_party_id
             && self.settlement_party_name == other.settlement_party_name
@@ -185,6 +201,7 @@ impl PartialEq for PayableAccount {
             && self.invoiceable_total == other.invoiceable_total
             && self.invoiced_total == other.invoiced_total
             && self.open_invoiceable_total == other.open_invoiceable_total
+            && self.over_invoiced_total == other.over_invoiced_total
     }
 }
 
@@ -212,13 +229,20 @@ impl PayableAccount {
             DOCUMENT_ID_MAX_LEN,
             "来源单据ID过长",
         )?;
-        let (open_total, open_invoiceable) = validate_totals(
+        ensure_non_negative_totals(
             data.gross_total,
             data.settled_total,
             data.invoiceable_total,
             data.invoiced_total,
         )?;
-        let status = derive_status(open_total, data.settled_total);
+        ensure_progress_bounds(
+            data.settled_total,
+            data.gross_total,
+            data.invoiced_total,
+            data.invoiceable_total,
+        )?;
+        let open_total = data.gross_total.checked_sub(data.settled_total);
+        let status = derive_status(open_total, data.settled_total, Amount::zero());
 
         Ok(Self {
             base: BaseModel::new(id.to_string()),
@@ -229,21 +253,21 @@ impl PayableAccount {
             gross_total: data.gross_total,
             settled_total: data.settled_total,
             open_total,
+            over_settled_total: Amount::zero(),
             payment_request_reserved_total: Amount::zero(),
             settlement_party_id: None,
             settlement_party_name: None,
             purchase_revision_id: None,
             invoiceable_total: data.invoiceable_total,
             invoiced_total: data.invoiced_total,
-            open_invoiceable_total: open_invoiceable,
+            open_invoiceable_total: data.invoiceable_total.checked_sub(data.invoiced_total),
+            over_invoiced_total: Amount::zero(),
         })
     }
 
     /// 过账后同步汇总并派生状态。
     ///
-    /// 由付款/进项票分配过账事务在锁定子账后调用，重算 `open_total`、
-    /// `open_invoiceable_total` 并派生 `status`（数据模型 §6.9「事务内同步汇总」）。
-    /// 当金额为负或已核销/已收票超过对应总额时返回错误。
+    /// 已有超付或超收票可保持或回冲。新增进度须遵守应付及可收票总额。
     ///
     /// 输入约定：
     /// - `settled_total`：重算后的已核销含税总额
@@ -254,32 +278,24 @@ impl PayableAccount {
         invoiced_total: Amount,
         updated_by: impl Into<String>,
     ) -> Result<()> {
-        let (open_total, open_invoiceable) =
-            validate_totals(self.gross_total, settled_total, self.invoiceable_total, invoiced_total)?;
-
-        self.settled_total = settled_total;
-        self.invoiced_total = invoiced_total;
-        self.open_total = open_total;
-        self.open_invoiceable_total = open_invoiceable;
-        self.stable.status = derive_status(open_total, settled_total);
-        self.stable.touch(updated_by);
-        Ok(())
+        ensure_progress_bounds(
+            settled_total,
+            self.gross_total.max(self.settled_total),
+            invoiced_total,
+            self.invoiceable_total.max(self.invoiced_total),
+        )?;
+        self.recompute_totals_allowing_over(
+            self.gross_total,
+            settled_total,
+            self.invoiceable_total,
+            invoiced_total,
+            updated_by,
+        )
     }
 
-    /// 采购改单提交前检查改后含税总额能否覆盖已核销付款与已收票金额。低于已付款时须先退款；低于已收票时须先办理进项红票。该检查不修改子账。
-    pub fn ensure_purchase_change_amount(&self, new_gross: Amount) -> Result<()> {
-        if new_gross < self.settled_total {
-            return Err(Error::from(format!(
-                "改后含税总额 {new_gross} 低于已付款 {}，多付金额请办理供应商退款后再改单",
-                self.settled_total
-            )));
-        }
-        if new_gross < self.invoiced_total {
-            return Err(Error::from(format!(
-                "改后含税总额 {new_gross} 低于已收票 {}，请先办理进项红票后再改单",
-                self.invoiced_total
-            )));
-        }
+    /// 以冻结基准与目标版本的差额预检采购改单，减额后仍须覆盖付款、收票和付款申请占用。
+    pub fn ensure_purchase_change_amount(&self, base_gross: Amount, new_gross: Amount) -> Result<()> {
+        self.purchase_change_targets(base_gross, new_gross)?;
         Ok(())
     }
 
@@ -296,64 +312,139 @@ impl PayableAccount {
         {
             return Err(Error::from("采购变更应付来源或供应商不一致"));
         }
-        if self.gross_total != base_gross {
-            return Err(Error::from("应付总额与采购变更基准版本不一致"));
+        let (gross_total, invoiceable_total) = self.purchase_change_targets(base_gross, new_gross)?;
+        self.recompute_totals_allowing_over(
+            gross_total,
+            self.settled_total,
+            invoiceable_total,
+            self.invoiced_total,
+            "system",
+        )
+    }
+
+    fn purchase_change_targets(&self, base_gross: Amount, new_gross: Amount) -> Result<(Amount, Amount)> {
+        let Some(delta) = PurchaseChangePayableDelta::between(base_gross, new_gross)? else {
+            return Ok((self.gross_total, self.invoiceable_total));
+        };
+        let gross_total = delta.apply_to(self.gross_total)?;
+        let invoiceable_total = delta.apply_to(self.invoiceable_total)?;
+        if gross_total < Amount::zero() || invoiceable_total < Amount::zero() {
+            return Err(Error::from("采购变更后的应付净额和可收票净额不得为负"));
         }
 
-        let (open_total, open_invoiceable) =
-            validate_totals(new_gross, self.settled_total, new_gross, self.invoiced_total)?;
+        if delta.direction == EntryDirection::Decrease {
+            if gross_total < self.settled_total {
+                return Err(Error::from(format!(
+                    "改单后的含税应付净额 {gross_total} 低于已付款 {}，请办理供应商退款后再改单",
+                    self.settled_total
+                )));
+            }
+            if invoiceable_total < self.invoiced_total {
+                return Err(Error::from(format!(
+                    "改单后的可收票净额 {invoiceable_total} 低于已收票 {}，请办理进项红票后再改单",
+                    self.invoiced_total
+                )));
+            }
+            self.ensure_payment_reservation_covered(gross_total)?;
+        }
+        Ok((gross_total, invoiceable_total))
+    }
 
-        self.gross_total = new_gross;
-        self.invoiceable_total = new_gross;
-        self.open_total = open_total;
-        self.open_invoiceable_total = open_invoiceable;
-        self.stable.status = derive_status(open_total, self.settled_total);
-        self.stable.touch("system");
+    /// 将已确认采购退货从应付和可收票总额中冲减，保留付款与收票的净发生额。
+    pub(crate) fn apply_purchase_return_reduction(&mut self, amount: Amount, updated_by: &str) -> Result<()> {
+        if amount <= Amount::zero() {
+            return Err(Error::from("采购退货红字金额必须大于零"));
+        }
+        if amount > self.gross_total || amount > self.invoiceable_total {
+            return Err(Error::from("采购退货红字金额不得超过应付总额或可收票总额"));
+        }
+        let gross_total = self.gross_total.checked_sub(amount);
+        self.ensure_payment_reservation_covered(gross_total)?;
+        self.recompute_totals_allowing_over(
+            gross_total,
+            self.settled_total,
+            self.invoiceable_total.checked_sub(amount),
+            self.invoiced_total,
+            updated_by,
+        )
+    }
+
+    fn ensure_payment_reservation_covered(&self, gross_total: Amount) -> Result<()> {
+        let open_total = gross_total.checked_sub(self.settled_total).max(Amount::zero());
+        if open_total < self.payment_request_reserved_total {
+            return Err(Error::from("调整后未付余额不足以覆盖在途付款申请占用，请先释放或关闭在途付款申请"));
+        }
         Ok(())
     }
 
-    /// 判断应付子账是否已结清，仅开放余额为零时成立。
+    fn recompute_totals_allowing_over(
+        &mut self,
+        gross_total: Amount,
+        settled_total: Amount,
+        invoiceable_total: Amount,
+        invoiced_total: Amount,
+        updated_by: impl Into<String>,
+    ) -> Result<()> {
+        ensure_non_negative_totals(gross_total, settled_total, invoiceable_total, invoiced_total)?;
+        self.gross_total = gross_total;
+        self.settled_total = settled_total;
+        self.invoiceable_total = invoiceable_total;
+        self.invoiced_total = invoiced_total;
+        self.open_total = gross_total.checked_sub(settled_total).max(Amount::zero());
+        self.over_settled_total = settled_total.checked_sub(gross_total).max(Amount::zero());
+        self.open_invoiceable_total = invoiceable_total.checked_sub(invoiced_total).max(Amount::zero());
+        self.over_invoiced_total = invoiced_total.checked_sub(invoiceable_total).max(Amount::zero());
+        self.stable.status = derive_status(self.open_total, settled_total, self.over_settled_total);
+        self.stable.touch(updated_by);
+        Ok(())
+    }
+
+    /// 判断应付子账的未付余额和超付余额是否都已归零。
     pub fn is_settled(&self) -> bool {
         self.stable.status() == PayableAccountStatus::Settled
     }
 }
 
-// 校验子账汇总四金额并派生开放余额。
-// 返回 `(open_total, open_invoiceable_total)`，均不得为负。
-// 金额为负或已核销/已收票超过对应总额时返回错误。
-//
-// 输入约定：
-// - `gross_total`：含税总额
-// - `settled_total`：已核销总额
-// - `invoiceable_total`：可收票总额
-// - `invoiced_total`：净已收票总额
-fn validate_totals(
+fn ensure_non_negative_totals(
     gross_total: Amount,
     settled_total: Amount,
     invoiceable_total: Amount,
     invoiced_total: Amount,
-) -> Result<(Amount, Amount)> {
-    if gross_total.to_decimal().is_sign_negative()
-        || settled_total.to_decimal().is_sign_negative()
-        || invoiceable_total.to_decimal().is_sign_negative()
-        || invoiced_total.to_decimal().is_sign_negative()
+) -> Result<()> {
+    if [gross_total, settled_total, invoiceable_total, invoiced_total]
+        .into_iter()
+        .any(|amount| amount < Amount::zero())
     {
         return Err(Error::from("子账汇总金额不得为负"));
     }
-    if settled_total > gross_total {
-        return Err(Error::from("已核销总额不得超过含税应付总额"));
-    }
-    if invoiced_total > invoiceable_total {
-        return Err(Error::from("净已收票金额不得超过可收票总额"));
-    }
-    Ok((gross_total.checked_sub(settled_total), invoiceable_total.checked_sub(invoiced_total)))
+    Ok(())
 }
 
-// 在构造或更新应付子账时由金额派生结清状态：开放余额为零视为已结清；否则，已核销为零视为未结，其余为部分结清。
-fn derive_status(open_total: Amount, settled_total: Amount) -> PayableAccountStatus {
-    if open_total.to_decimal().is_zero() {
+fn ensure_progress_bounds(
+    settled_total: Amount,
+    settled_limit: Amount,
+    invoiced_total: Amount,
+    invoiced_limit: Amount,
+) -> Result<()> {
+    if settled_total > settled_limit {
+        return Err(Error::from("已核销总额不得超过含税应付总额"));
+    }
+    if invoiced_total > invoiced_limit {
+        return Err(Error::from("净已收票金额不得超过可收票总额"));
+    }
+    Ok(())
+}
+
+fn derive_status(
+    open_total: Amount,
+    settled_total: Amount,
+    over_settled_total: Amount,
+) -> PayableAccountStatus {
+    if over_settled_total > Amount::zero() {
+        PayableAccountStatus::OverSettled
+    } else if open_total == Amount::zero() {
         PayableAccountStatus::Settled
-    } else if settled_total.to_decimal().is_zero() {
+    } else if settled_total == Amount::zero() {
         PayableAccountStatus::Open
     } else {
         PayableAccountStatus::PartiallySettled
@@ -368,6 +459,10 @@ mod tests {
 
     use super::*;
 
+    fn amount(value: &str) -> Amount {
+        Amount::from_str(value).unwrap()
+    }
+
     fn data() -> PayableAccountData {
         PayableAccountData {
             source_document_id: " PO-2026-001 ".to_string(),
@@ -378,6 +473,15 @@ mod tests {
             invoiceable_total: Amount::from_str("1000.00").unwrap(),
             invoiced_total: Amount::from_str("0.00").unwrap(),
         }
+    }
+
+    fn account_with_progress(settled: &str, invoiced: &str) -> PayableAccount {
+        PayableAccount::new(
+            PayableAccountId::new("pa-1"),
+            PayableAccountData { settled_total: amount(settled), invoiced_total: amount(invoiced), ..data() },
+            "admin",
+        )
+        .unwrap()
     }
 
     #[test]
@@ -409,22 +513,12 @@ mod tests {
     // 回归检查：改后金额不得低于已付款和已收票金额，等于时允许。
     #[test]
     fn purchase_change_amount_must_cover_paid_and_invoiced() {
-        let account = PayableAccount::new(
-            PayableAccountId::new("pa-6"),
-            PayableAccountData {
-                settled_total: Amount::from_str("300.00").unwrap(),
-                invoiced_total: Amount::from_str("500.00").unwrap(),
-                ..data()
-            },
-            "admin",
-        )
-        .unwrap();
+        let account = account_with_progress("300", "500");
 
-        account.ensure_purchase_change_amount(Amount::from_str("500.00").unwrap()).unwrap();
-        let paid = account.ensure_purchase_change_amount(Amount::from_str("299.99").unwrap()).unwrap_err();
+        account.ensure_purchase_change_amount(amount("1000"), amount("500")).unwrap();
+        let paid = account.ensure_purchase_change_amount(amount("1000"), amount("299.99")).unwrap_err();
         assert!(paid.to_string().contains("供应商退款"));
-        let invoiced =
-            account.ensure_purchase_change_amount(Amount::from_str("499.99").unwrap()).unwrap_err();
+        let invoiced = account.ensure_purchase_change_amount(amount("1000"), amount("499.99")).unwrap_err();
         assert!(invoiced.to_string().contains("红票"));
     }
 
@@ -458,22 +552,14 @@ mod tests {
     // 回归检查：所有采购变更校验失败必须发生在账户字段修改之前。
     #[test]
     fn purchase_change_guard_failures_leave_original_account_unchanged() {
-        let original = PayableAccount::new(
-            PayableAccountId::new("pa-1"),
-            PayableAccountData {
-                settled_total: Amount::from_str("400").unwrap(),
-                invoiced_total: Amount::from_str("500").unwrap(),
-                ..data()
-            },
-            "admin-1",
-        )
-        .unwrap();
+        let mut original = account_with_progress("400", "500");
+        original.payment_request_reserved_total = amount("200");
         for (order, supplier, base, target, expected) in [
             ("other-po", "sup-1", "1000", "1100", "采购变更应付来源或供应商不一致"),
             ("PO-2026-001", "other-supplier", "1000", "1100", "采购变更应付来源或供应商不一致"),
-            ("PO-2026-001", "sup-1", "999", "1100", "应付总额与采购变更基准版本不一致"),
-            ("PO-2026-001", "sup-1", "1000", "399.99", "已核销总额不得超过含税应付总额"),
-            ("PO-2026-001", "sup-1", "1000", "499.99", "净已收票金额不得超过可收票总额"),
+            ("PO-2026-001", "sup-1", "1000", "399.99", "供应商退款"),
+            ("PO-2026-001", "sup-1", "1000", "499.99", "进项红票"),
+            ("PO-2026-001", "sup-1", "1000", "599.99", "在途付款申请占用"),
         ] {
             let mut candidate = original.clone();
             let error = candidate
@@ -484,9 +570,106 @@ mod tests {
                     Amount::from_str(target).unwrap(),
                 )
                 .unwrap_err();
-            assert_eq!(error.to_string(), expected);
+            assert!(error.to_string().contains(expected));
             assert_eq!(candidate, original);
         }
+    }
+
+    #[test]
+    fn return_reduction_derives_open_partial_settled_and_over_settled_accounts() {
+        for (settled, invoiced, status, open, over_settled, over_invoiced) in [
+            ("0", "0", PayableAccountStatus::Open, "800", "0", "0"),
+            ("500", "500", PayableAccountStatus::PartiallySettled, "300", "0", "0"),
+            ("800", "800", PayableAccountStatus::Settled, "0", "0", "0"),
+            ("1000", "1000", PayableAccountStatus::OverSettled, "0", "200", "200"),
+            ("800", "900", PayableAccountStatus::Settled, "0", "0", "100"),
+        ] {
+            let mut account = account_with_progress(settled, invoiced);
+            account.apply_purchase_return_reduction(amount("200"), "buyer").unwrap();
+            assert_eq!(account.gross_total, amount("800"));
+            assert_eq!(account.invoiceable_total, amount("800"));
+            assert_eq!(account.settled_total, amount(settled));
+            assert_eq!(account.invoiced_total, amount(invoiced));
+            assert_eq!(account.open_total, amount(open));
+            assert_eq!(account.over_settled_total, amount(over_settled));
+            assert_eq!(
+                account.open_invoiceable_total,
+                amount("800").checked_sub(amount(invoiced)).max(Amount::zero())
+            );
+            assert_eq!(account.over_invoiced_total, amount(over_invoiced));
+            assert_eq!(account.stable.status(), status);
+            assert_eq!(account.is_settled(), status == PayableAccountStatus::Settled);
+            assert_eq!(account.stable.updated_by, "buyer");
+        }
+    }
+
+    #[test]
+    fn return_reduction_leaves_account_untouched_when_it_would_break_caps_or_reservation() {
+        let mut account = PayableAccount::new(
+            PayableAccountId::new("pa-1"),
+            PayableAccountData { invoiceable_total: amount("900"), settled_total: amount("600"), ..data() },
+            "buyer",
+        )
+        .unwrap();
+        account.payment_request_reserved_total = amount("250");
+        let original = account.clone();
+        for (reduction, message) in [
+            ("0", "金额必须大于零"),
+            ("-1", "金额必须大于零"),
+            ("901", "不得超过应付总额或可收票总额"),
+            ("150.01", "在途付款申请占用"),
+        ] {
+            let error = account.apply_purchase_return_reduction(amount(reduction), "buyer").unwrap_err();
+            assert!(error.to_string().contains(message));
+            assert_eq!(account, original);
+        }
+        account.apply_purchase_return_reduction(amount("150"), "buyer").unwrap();
+        assert_eq!(account.open_total, account.payment_request_reserved_total);
+    }
+
+    #[test]
+    fn refund_and_red_invoice_recompute_without_blocking_the_other_overage() {
+        let mut account = account_with_progress("1000", "1000");
+        account.apply_purchase_return_reduction(amount("200"), "buyer").unwrap();
+
+        account.sync_totals(amount("900"), amount("1000"), "finance").unwrap();
+        assert_eq!(account.over_settled_total, amount("100"));
+        assert_eq!(account.over_invoiced_total, amount("200"));
+        assert_eq!(account.open_total, Amount::zero());
+        assert!(account.sync_totals(amount("901"), amount("1000"), "finance").is_err());
+
+        account.sync_totals(amount("900"), amount("800"), "finance").unwrap();
+        assert_eq!(account.over_invoiced_total, Amount::zero());
+        assert_eq!(account.open_invoiceable_total, Amount::zero());
+        assert!(account.sync_totals(amount("900"), amount("801"), "finance").is_err());
+
+        account.sync_totals(amount("800"), amount("800"), "finance").unwrap();
+        assert!(account.is_settled());
+        assert_eq!(account.over_settled_total, Amount::zero());
+        account.sync_totals(amount("790"), amount("790"), "finance").unwrap();
+        assert_eq!(account.open_total, amount("10"));
+        assert_eq!(account.open_invoiceable_total, amount("10"));
+    }
+
+    #[test]
+    fn preflight_uses_net_totals_and_the_same_reservation_threshold_as_posting() {
+        let mut account = account_with_progress("500", "600");
+        account.apply_purchase_return_reduction(amount("200"), "buyer").unwrap();
+        account.payment_request_reserved_total = amount("150");
+        assert!(account.ensure_purchase_change_amount(amount("1000"), amount("949.99")).is_ok());
+        assert!(account.ensure_purchase_change_amount(amount("1000"), amount("849.99")).is_err());
+        account.ensure_purchase_change_amount(amount("1000"), amount("850")).unwrap();
+        account
+            .apply_purchase_change(
+                &PurchaseOrderId::new("PO-2026-001"),
+                &SupplierAccountId::new("sup-1"),
+                amount("1000"),
+                amount("850"),
+            )
+            .unwrap();
+        assert_eq!(account.gross_total, amount("650"));
+        assert_eq!(account.invoiceable_total, amount("650"));
+        assert_eq!(account.open_total, amount("150"));
     }
 
     #[test]
@@ -501,6 +684,8 @@ mod tests {
         );
         assert_eq!(PayableSourceType::PurchaseOrder.label(), "采购单");
         assert_eq!(PayableAccountStatus::Settled.label(), "已结清");
+        assert_eq!(PayableAccountStatus::OverSettled.label(), "超付待退");
+        assert_eq!(PayableAccountStatus::OverSettled.as_str(), "over_settled");
         assert_eq!(PayableSourceType::SupplierSettlement.as_str(), "supplier_settlement");
     }
 }

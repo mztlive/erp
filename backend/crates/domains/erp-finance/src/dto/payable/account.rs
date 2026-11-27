@@ -138,12 +138,16 @@ pub struct PayableAccountSummaryView {
     pub settled_total: Amount,
     /// 剩余开放含税余额。
     pub open_total: Amount,
+    /// 超付待退含税余额。
+    pub over_settled_total: Amount,
     /// 可收票含税总额。
     pub invoiceable_total: Amount,
     /// 净已收票含税总额。
     pub invoiced_total: Amount,
     /// 剩余可收票含税额度。
     pub open_invoiceable_total: Amount,
+    /// 超收票待冲红含税金额。
+    pub over_invoiced_total: Amount,
     /// 子账状态。
     pub status: PayableAccountStatus,
     /// 乐观锁版本。
@@ -179,12 +183,16 @@ pub struct PayableAccountView {
     pub settled_total: Amount,
     /// 剩余开放含税余额。
     pub open_total: Amount,
+    /// 超付待退含税余额。
+    pub over_settled_total: Amount,
     /// 可收票含税总额。
     pub invoiceable_total: Amount,
     /// 净已收票含税总额。
     pub invoiced_total: Amount,
     /// 剩余可收票含税额度。
     pub open_invoiceable_total: Amount,
+    /// 超收票待冲红含税金额。
+    pub over_invoiced_total: Amount,
     /// 子账状态。
     pub status: PayableAccountStatus,
     /// 乐观锁版本。

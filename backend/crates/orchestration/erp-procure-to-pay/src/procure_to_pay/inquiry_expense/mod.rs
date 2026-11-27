@@ -3,12 +3,9 @@
 use std::collections::HashSet;
 
 use erp_core::common::time::Instant;
-use erp_core::ids::PurchaseOrderId;
 use erp_core::money::{Amount, Rate};
 use erp_finance::dto::inquiry_fee::InquiryFeeReference;
 use erp_finance::entity::cost::CostEntry;
-use erp_finance::repository::PayableExt;
-use erp_finance::repository::prelude::*;
 use erp_procurement::entity::purchase_order::{InquiryExpenseSource, PurchaseExpenseDetail, PurchaseOrder};
 use erp_sales::entity::sales_inquiry::{InquiryFeeReservation, InquiryReservationState, SalesInquiry};
 use erp_sales::service::sales_inquiry::SalesInquiryService;
@@ -85,19 +82,6 @@ pub(crate) async fn resize_purchase(
     let service = SalesInquiryService::new(db.clone());
     let mut inquiries = service.fee_sources(&order.base.id, executor).await?;
     validate_target_bindings(&inquiries, &order.base.id, order.sales_order_id.as_ref(), targets)?;
-
-    if !inquiries.is_empty() {
-        // 付款按采购单核销，没有逐费用付款归属；不能把整单每一费用都标成已发生。
-        // 同事务重验整单财务下限，来源仅随通过正式业务守卫的减额释放。
-        if let Some(account) = db
-            .payable_accounts()
-            .find_by_purchase_order(&PurchaseOrderId::new(&order.base.id), executor)
-            .await?
-        {
-            let total = targets.iter().fold(Amount::zero(), |sum, row| sum.checked_add(row.amount));
-            account.ensure_purchase_change_amount(total)?;
-        }
-    }
 
     for inquiry in &mut inquiries {
         resize_inquiry(db, inquiry, order, targets, actor_id, executor).await?;

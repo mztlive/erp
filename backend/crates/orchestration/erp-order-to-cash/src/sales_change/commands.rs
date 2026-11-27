@@ -13,6 +13,7 @@ use erp_core::common::time::Instant;
 use erp_core::ids::BusinessDocumentId;
 use erp_finance::repository::ReceivableExt;
 use erp_finance::repository::prelude::*;
+use erp_finance::service::receivable::sales_change::ensure_sales_change_receivable;
 use erp_identity::{AccessTarget, AuthorizationService};
 use erp_permissions::{sales_order, sales_review};
 use erp_read_models::sales_center::review::{SalesChangeOrderDetailView, SalesChangeReadService};
@@ -361,25 +362,20 @@ impl SalesChangeProcess {
             .prepare_submission(change_order, actor, executor)
             .await?;
         let submission = sales_write.submission();
-        // 提前核对应收已核销回款与已开票金额，避免多轮审批后在最终生效阶段才失败。
+        // 以冻结基准版本计算应收差额，提交预检与生效使用相同的净额约束。
         if let Some(account) = self
             .db
             .receivable_accounts()
-            .find_primary_by_sales_order(&sales_order.base.id.clone().into(), executor)
+            .find_primary_by_sales_order(&submission.sales_order_id, executor)
             .await?
         {
-            if submission.gross_amount < account.settled_total {
-                return Err(Error::BusinessLogicError(format!(
-                    "变更后含税总额（¥{}）低于已收款核销总额（¥{}），请先完成客户退款或回款冲正后再提交销售变更",
-                    submission.gross_amount, account.settled_total
-                )));
-            }
-            if submission.gross_amount < account.invoiced_total {
-                return Err(Error::BusinessLogicError(format!(
-                    "变更后含税总额（¥{}）低于已开票总额（¥{}），请先开具销项红字发票后再提交销售变更",
-                    submission.gross_amount, account.invoiced_total
-                )));
-            }
+            let base_revision = self
+                .db
+                .sales_order_revisions()
+                .find_by_id(submission.base_revision_id.as_ref(), executor)
+                .await?
+                .ok_or_else(|| Error::NotFound("销售单基准版本不存在".into()))?;
+            ensure_sales_change_receivable(&account, base_revision.gross_amount, submission.gross_amount)?;
         }
         let now = Instant::now();
         let snapshot = build_sales_change_snapshot(

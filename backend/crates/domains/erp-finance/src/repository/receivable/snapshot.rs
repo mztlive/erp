@@ -12,7 +12,7 @@ use erp_core::money::Amount;
 use mongodb::bson::{Bson, Document, doc};
 use persistence_core::{Executor, Result, mongo_ops};
 
-use super::account::{ReceivableAccountWriteExt, amount_bson, progress_pipeline};
+use super::account::{AccountProgress, ReceivableAccountWriteExt, amount_bson, progress_pipeline};
 use super::entry::ReceivableEntryRepositoryExt;
 use super::invoice::{InvoiceRepositoryExt, SalesInvoiceAllocationRepositoryExt};
 use super::receipt::{CustomerReceiptRepositoryExt, ReceiptAllocationRepositoryExt};
@@ -191,7 +191,7 @@ impl ReceivableAccountSnapshotExt for persistence_core::Repository<'_, Receivabl
             let hit = self
                 .conditional_update(
                     settlement_guard(id.as_ref(), &amount),
-                    progress_pipeline("settled_total", "open_total", &amount, true, updated_by),
+                    progress_pipeline(AccountProgress::Settlement, &amount, true, updated_by),
                     executor,
                 )
                 .await?;

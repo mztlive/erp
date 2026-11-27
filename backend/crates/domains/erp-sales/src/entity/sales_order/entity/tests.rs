@@ -144,15 +144,21 @@ fn progress_derivation_and_refresh_are_entity_owned() {
     let fifty = Amount::from_str("50").unwrap();
     let hundred = Amount::from_str("100").unwrap();
     assert_eq!(
-        CollectionProgress::from_receivable_balances([(hundred, zero)]),
+        CollectionProgress::from_receivable_balances([(hundred, zero, zero)]),
         CollectionProgress::NotCollected
     );
     assert_eq!(
-        CollectionProgress::from_receivable_balances([(fifty, fifty)]),
+        CollectionProgress::from_receivable_balances([(fifty, fifty, zero)]),
         CollectionProgress::PartiallyCollected
     );
-    assert_eq!(CollectionProgress::from_receivable_balances([(zero, hundred)]), CollectionProgress::Settled);
-    assert_eq!(CollectionProgress::from_receivable_balances([(zero, zero)]), CollectionProgress::Settled);
+    assert_eq!(
+        CollectionProgress::from_receivable_balances([(zero, hundred, zero)]),
+        CollectionProgress::Settled
+    );
+    assert_eq!(
+        CollectionProgress::from_receivable_balances([(zero, zero, zero)]),
+        CollectionProgress::Settled
+    );
     assert_eq!(CollectionProgress::from_receivable_balances([]), CollectionProgress::NotCollected);
 
     assert_eq!(

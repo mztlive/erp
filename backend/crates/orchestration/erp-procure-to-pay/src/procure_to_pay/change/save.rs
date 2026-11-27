@@ -109,7 +109,15 @@ async fn persist_save(
 
     let lines = input.target.lines.iter().map(SavePurchaseOrderLine::from).collect::<Vec<_>>();
     let inputs = SavePurchaseOrderLine::to_line_inputs(&lines)?;
-    check_change_inputs(db, &order, &inputs, input.target.submission.gross_amount, executor).await?;
+    check_change_inputs(
+        db,
+        &order,
+        &inputs,
+        input.target.base_gross,
+        input.target.submission.gross_amount,
+        executor,
+    )
+    .await?;
 
     current.save_draft_target(
         &input.target.submission,

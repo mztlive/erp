@@ -74,9 +74,11 @@ pub(super) fn receivable_page_rows(
                 gross_total: Some(row.gross_total),
                 settled_total: Some(row.settled_total),
                 open_total: Some(row.open_total),
+                over_settled_total: Some(row.over_settled_total),
                 invoiceable_total: Some(row.invoiceable_total),
                 invoiced_total: Some(row.invoiced_total),
                 open_invoiceable_total: Some(row.open_invoiceable_total),
+                over_invoiced_total: Some(row.over_invoiced_total),
                 permission_limited: false,
                 sales_owner_user_id: source.owner_user_id.clone(),
                 business_org_unit_id: Some(source.business_org_unit_id.clone()),
@@ -113,10 +115,11 @@ pub(super) fn receivable_summary(
     }
 
     let mut summary = build_summary(&triples, &owner_of, Some(whole_sum), version, false)?;
-    summary.balance_total = Some(
+    summary.balance_total = Some(rows.iter().fold(zero_amount(), |sum, row| sum.checked_add(row.open_total)));
+    // 红字总额冲减未指定到某笔分录时，逾期额仍不能超过该子账的开放余额。
+    summary.overdue_total = Some(
         rows.iter()
-            .fold(zero_amount(), |sum, row| sum.checked_add(row.gross_total.checked_sub(row.settled_total))),
+            .fold(zero_amount(), |sum, row| sum.checked_add(facts.overdue(&row.id).min(row.open_total))),
     );
-    summary.overdue_total = Some(facts.overdue_total);
     Ok(summary)
 }

@@ -16,7 +16,10 @@ const DOCUMENT_ID_MAX_LEN: usize = 128;
 /// 来源修订 ID 最大长度。
 const REVISION_ID_MAX_LEN: usize = 128;
 
-/// 应收分录类型（数据模型 §6.8：原始应收、销售变更差额、作废冲减、退款、冲正）。
+pub(crate) const SALES_RETURN_REDUCTION_FACT_TYPE: &str = "sales_return_case";
+pub(crate) const SALES_RETURN_REDUCTION_SOURCE_SEQUENCE: u32 = 1;
+
+/// 应收分录类型。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ReceivableEntryType {
@@ -24,6 +27,8 @@ pub enum ReceivableEntryType {
     Original,
     /// 销售变更差额。
     SalesChangeDelta,
+    /// 销售退货红字冲减。
+    SalesReturnReduction,
     /// 作废冲减。
     VoidReduction,
     /// 退款。
@@ -38,6 +43,7 @@ impl ReceivableEntryType {
         match self {
             Self::Original => "原始应收",
             Self::SalesChangeDelta => "销售变更差额",
+            Self::SalesReturnReduction => "销售退货红字冲减",
             Self::VoidReduction => "作废冲减",
             Self::Refund => "退款",
             Self::Reversal => "冲正",
@@ -49,6 +55,7 @@ impl ReceivableEntryType {
         match self {
             Self::Original => "original",
             Self::SalesChangeDelta => "sales_change_delta",
+            Self::SalesReturnReduction => "sales_return_reduction",
             Self::VoidReduction => "void_reduction",
             Self::Refund => "refund",
             Self::Reversal => "reversal",
@@ -218,7 +225,7 @@ impl ReceivableEntry {
 
 // 校验分录类型与方向的一致性。
 //
-// 规则（数据模型 §6.8）：原始应收形成正向增加；作废冲减、退款、冲正是冲减类，
+// 规则（数据模型 §6.8）：原始应收形成正向增加；退货红字、作废冲减、退款、冲正是冲减类，
 // 必须是减少；销售变更差额根据变更方向可增可减。
 // 结果：一致返回 `Ok(())`。
 // 类型与方向矛盾时返回错误。
@@ -229,9 +236,10 @@ impl ReceivableEntry {
 fn validate_direction_consistency(entry_type: ReceivableEntryType, direction: EntryDirection) -> Result<()> {
     let fixed = match entry_type {
         ReceivableEntryType::Original => Some(EntryDirection::Increase),
-        ReceivableEntryType::VoidReduction | ReceivableEntryType::Refund | ReceivableEntryType::Reversal => {
-            Some(EntryDirection::Decrease)
-        },
+        ReceivableEntryType::SalesReturnReduction
+        | ReceivableEntryType::VoidReduction
+        | ReceivableEntryType::Refund
+        | ReceivableEntryType::Reversal => Some(EntryDirection::Decrease),
         ReceivableEntryType::SalesChangeDelta => None,
     };
     if let Some(fixed) = fixed
@@ -311,6 +319,19 @@ mod tests {
             ..data()
         };
         assert!(ReceivableEntry::new(ReceivableEntryId::new("re-8"), delta_both).is_ok());
+    }
+
+    #[test]
+    fn sales_return_reduction_requires_decrease() {
+        let entry_type = ReceivableEntryType::SalesReturnReduction;
+        let mut input = ReceivableEntryData { entry_type, direction: EntryDirection::Increase, ..data() };
+        assert!(ReceivableEntry::new(ReceivableEntryId::new("re-return"), input.clone()).is_err());
+
+        input.direction = EntryDirection::Decrease;
+        assert!(ReceivableEntry::new(ReceivableEntryId::new("re-return"), input).is_ok());
+        assert_eq!(serde_json::to_string(&entry_type).unwrap(), "\"sales_return_reduction\"");
+        assert_eq!(entry_type.as_str(), "sales_return_reduction");
+        assert_eq!(entry_type.label(), "销售退货红字冲减");
     }
 
     #[test]

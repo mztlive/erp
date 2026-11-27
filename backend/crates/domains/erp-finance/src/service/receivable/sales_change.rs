@@ -67,13 +67,25 @@ impl SalesChangeReceivableWrite {
     }
 }
 
+/// 按新旧销售版本差额预检应收净额与款票边界，供启动审批前调用。
+pub fn ensure_sales_change_receivable(
+    account: &ReceivableAccount,
+    current_gross: Amount,
+    new_gross: Amount,
+) -> Result<()> {
+    if let Some(delta) = ReceivableDelta::try_from_gross(new_gross, current_gross)? {
+        account.ensure_sales_change_delta(delta).map_err(sales_change_balance_error)?;
+    }
+    Ok(())
+}
+
 /// 读取既有主应收子账，再计算差额，不启动事务。
 ///
 /// 子账必须先读取，即使新旧金额相等也保留原读取时点。零差额不产生分录；
 /// 非零差额而子账缺失表示正式事实链损坏，必须拒绝，不能补造兼容账户。
 /// 调用方显式提供原 NoTransaction 或已有 Executor，不暗中改变隔离边界。
 /// 结果：零差额返回 `None`；非零差额返回待在调用方事务内写入的账户与分录。
-/// 失败条件：保留原缺子账 BusinessLogicError、金额 Logic 及仓储错误。
+/// 失败条件：缺子账、调减超出款票边界或仓储写入失败。
 ///
 /// 输入约定：
 /// - `db`：财务领域数据库。
@@ -112,9 +124,7 @@ fn build_sales_change_receivable(
 
     let mut account = existing_account
         .ok_or_else(|| Error::BusinessLogicError("销售单缺少正式应收子账，不能生效销售变更".to_string()))?;
-    let account_update =
-        account.sales_change_delta_update(input.business_type, input.new_gross).map_err(Error::Logic)?;
-    account.update(account_update, &input.updated_by).map_err(Error::Logic)?;
+    account.apply_sales_change_delta(delta, &input.updated_by).map_err(sales_change_balance_error)?;
 
     let entry = ReceivableEntry::new(
         entry_id(),
@@ -135,6 +145,10 @@ fn build_sales_change_receivable(
     Ok(Some(SalesChangeReceivableWrite { account, entry }))
 }
 
+fn sales_change_balance_error(error: erp_core::Error) -> Error {
+    Error::BusinessLogicError(error.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
@@ -143,7 +157,10 @@ mod tests {
     use erp_core::ids::{CustomerAccountId, PartyId, ReceivableAccountId};
 
     use super::*;
-    use crate::entity::receivable::{AccountReviewStatus, EntryDirection, ReceivableAccountData};
+    use crate::entity::receivable::{
+        AccountReviewStatus, EntryDirection, ReceivableAccountData, ReceivableAccountStatus,
+        ReceivableAccountUpdate,
+    };
 
     fn amount(value: &str) -> Amount {
         Amount::from_str(value).unwrap()
@@ -217,6 +234,79 @@ mod tests {
             assert_eq!(write.account.gross_total, amount(gross));
             assert_eq!(write.account.invoiceable_total, amount(gross));
             assert_eq!(write.account.review_status, AccountReviewStatus::NotApplicable);
+        }
+    }
+
+    #[test]
+    fn changes_after_sales_return_preserve_each_net_total() {
+        let mut net_account = account(AccountReviewStatus::NotApplicable, "0.00");
+        net_account
+            .update(
+                ReceivableAccountUpdate { invoiceable_total: Some(amount("95.00")), ..Default::default() },
+                "sales",
+            )
+            .unwrap();
+        net_account.apply_sales_return_reduction(amount("20.00"), "finance").unwrap();
+
+        for (new_gross, net_gross, net_invoiceable) in
+            [("110.00", "90.00", "85.00"), ("90.00", "70.00", "65.00")]
+        {
+            let write =
+                build(input(SalesBusinessTypeFact::GoodsService, new_gross), Some(net_account.clone()))
+                    .unwrap()
+                    .unwrap();
+            assert_eq!(write.account.gross_total, amount(net_gross));
+            assert_eq!(write.account.invoiceable_total, amount(net_invoiceable));
+        }
+    }
+
+    #[test]
+    fn increase_absorbs_existing_excess_and_decrease_requests_refund_first() {
+        let mut net_account = account(AccountReviewStatus::NotApplicable, "100.00");
+        net_account.sync_totals(amount("100.00"), amount("100.00"), "finance").unwrap();
+        net_account.apply_sales_return_reduction(amount("20.00"), "finance").unwrap();
+
+        let write = build(input(SalesBusinessTypeFact::GoodsService, "110.00"), Some(net_account.clone()))
+            .unwrap()
+            .unwrap();
+        assert_eq!(write.account.gross_total, amount("90.00"));
+        assert_eq!(write.account.over_settled_total, amount("10.00"));
+        assert_eq!(write.account.over_invoiced_total, amount("10.00"));
+        assert_eq!(write.account.stable.status(), ReceivableAccountStatus::OverSettled);
+
+        let write = build(input(SalesBusinessTypeFact::GoodsService, "120.00"), Some(net_account.clone()))
+            .unwrap()
+            .unwrap();
+        assert!(write.account.is_settled());
+        assert_eq!(write.account.over_settled_total, Amount::zero());
+        assert_eq!(write.account.over_invoiced_total, Amount::zero());
+
+        let failed = build(input(SalesBusinessTypeFact::GoodsService, "99.00"), Some(net_account));
+        assert!(matches!(failed, Err(Error::BusinessLogicError(message)) if message.contains("先完成退款")));
+    }
+
+    #[test]
+    fn submission_and_posting_share_the_net_amount_guards() {
+        for (settled, invoiced, required_action) in
+            [("75.00", "0.00", "退款或回款冲正"), ("0.00", "75.00", "销项红字发票")]
+        {
+            let mut net_account = account(AccountReviewStatus::NotApplicable, invoiced);
+            net_account.sync_totals(amount(settled), amount(invoiced), "finance").unwrap();
+            net_account.apply_sales_return_reduction(amount("20.00"), "finance").unwrap();
+
+            let draft = input(SalesBusinessTypeFact::GoodsService, "90.00");
+            let preflight =
+                ensure_sales_change_receivable(&net_account, draft.current_gross, draft.new_gross)
+                    .unwrap_err();
+            let posting = build(draft, Some(net_account.clone())).unwrap_err();
+            assert_eq!(preflight.to_string(), posting.to_string());
+            assert!(
+                matches!(preflight, Error::BusinessLogicError(message) if message.contains(required_action))
+            );
+
+            let draft = input(SalesBusinessTypeFact::GoodsService, "95.00");
+            ensure_sales_change_receivable(&net_account, draft.current_gross, draft.new_gross).unwrap();
+            assert!(build(draft, Some(net_account)).unwrap().is_some());
         }
     }
 

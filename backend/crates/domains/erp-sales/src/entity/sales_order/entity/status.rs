@@ -209,25 +209,23 @@ impl CollectionProgress {
         }
     }
 
-    /// 从应收子账开放余额与已结清金额派生回款进度。
-    /// 结果：无子账时返回 `NotCollected`；全部子账开放余额清零（含退货/减量归零后的零额子账）
-    /// 时返回 `Settled`；仍有开放余额且存在已结清金额时返回 `PartiallyCollected`；否则返回 `NotCollected`。
+    /// 从应收子账开放余额、已核销金额和超收金额派生回款进度。
+    /// 存在子账且全部开放余额和超收金额为零时返回 `Settled`。
+    /// 其余情况下存在已核销金额时返回 `PartiallyCollected`，否则返回 `NotCollected`。
     ///
     /// 输入约定：
-    /// - `balances`：`(开放余额, 已结清金额)` 序列
+    /// - `balances`：`(开放余额, 已核销金额, 超收金额)` 序列
     pub fn from_receivable_balances<I>(balances: I) -> Self
     where
-        I: IntoIterator<Item = (Amount, Amount)>,
+        I: IntoIterator<Item = (Amount, Amount, Amount)>,
     {
         let mut has_account = false;
         let mut all_settled = true;
         let mut any_settled = false;
-        for (open_total, settled_total) in balances {
+        for (open_total, settled_total, over_settled_total) in balances {
             has_account = true;
-            let open_zero = open_total.to_decimal() == rust_decimal::Decimal::ZERO;
-            let settled = settled_total.to_decimal() > rust_decimal::Decimal::ZERO;
-            all_settled &= open_zero;
-            any_settled |= settled;
+            all_settled &= open_total == Amount::zero() && over_settled_total == Amount::zero();
+            any_settled |= settled_total > Amount::zero();
         }
 
         match (has_account, all_settled, any_settled) {

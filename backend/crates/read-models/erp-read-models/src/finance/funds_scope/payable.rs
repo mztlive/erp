@@ -320,9 +320,11 @@ impl FundsAccess {
                 gross_total: account.gross_total,
                 settled_total: account.settled_total,
                 open_total: account.open_total,
+                over_settled_total: account.over_settled_total,
                 invoiceable_total: account.invoiceable_total,
                 invoiced_total: account.invoiced_total,
                 open_invoiceable_total: account.open_invoiceable_total,
+                over_invoiced_total: account.over_invoiced_total,
                 version: account.base.version,
                 created_at: account.base.created_at,
             },
@@ -413,8 +415,10 @@ pub(super) fn cut_payable_account_row(
         gross_total: whole_amount(whole, row.gross_total),
         settled_total: whole_amount(whole, row.settled_total),
         open_total: whole_amount(whole, row.open_total),
+        over_settled_total: whole_amount(whole, row.over_settled_total),
         open_invoiceable_total: whole_amount(whole, row.open_invoiceable_total),
         invoiced_total: whole_amount(whole, row.invoiced_total),
+        over_invoiced_total: whole_amount(whole, row.over_invoiced_total),
         permission_limited: !whole,
         procurement_owner_user_id: fact.and_then(|order| order.owner_user_id.clone()),
         business_org_unit_id: fact.map(|order| order.business_org_unit_id.clone()),
@@ -454,9 +458,11 @@ mod tests {
             gross_total: amount("100.00"),
             settled_total: amount("20.00"),
             open_total: amount("80.00"),
+            over_settled_total: Amount::zero(),
             invoiceable_total: amount("100.00"),
             invoiced_total: amount("15.00"),
             open_invoiceable_total: amount("85.00"),
+            over_invoiced_total: Amount::zero(),
             version: 3,
             created_at: 1,
         }
@@ -490,6 +496,31 @@ mod tests {
         assert!(partial_json["open_invoiceable_total"].is_null());
         assert!(partial_json.get("invoiced_total").is_some());
         assert!(partial_json["invoiced_total"].is_null());
+    }
+
+    #[test]
+    fn payable_excess_totals_follow_whole_account_access() {
+        let mut row = sample_row();
+        row.stable = StableBase::new(PayableAccountStatus::OverSettled, "buyer");
+        row.gross_total = amount("10.00");
+        row.invoiceable_total = amount("10.00");
+        row.open_total = Amount::zero();
+        row.open_invoiceable_total = Amount::zero();
+        row.over_settled_total = amount("10.00");
+        row.over_invoiced_total = amount("5.00");
+
+        let whole = cut_payable_account_row(&row, None, true);
+        let json = serde_json::to_value(whole).unwrap();
+        assert_eq!(json["status"], "over_settled");
+        assert_eq!(json["over_settled_total"], "10.00");
+        assert_eq!(json["over_invoiced_total"], "5.00");
+
+        let partial = cut_payable_account_row(&row, None, false);
+        let json = serde_json::to_value(partial).unwrap();
+        assert_eq!(json["over_settled_total"], serde_json::Value::Null);
+        assert_eq!(json["over_invoiced_total"], serde_json::Value::Null);
+        assert!(json.get("over_settled_total").is_some());
+        assert!(json.get("over_invoiced_total").is_some());
     }
 
     // 验证应付子账：窄摘要与原列表汇总同口径；没有负责人时保留未知归属并保证可加总。

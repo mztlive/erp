@@ -11,7 +11,7 @@
 | 阶段 | 核心目标 | 当前状态 | 交接说明 |
 | --- | --- | --- | --- |
 | **阶段 1：BPM 审批接入** | `SalesReturnCase` / `PurchaseReturnOrder` 升级 `PROCESS_REQUIRED`、草稿/送审/撤回/微调金额、权限审计与前后端闭环 | **已完成并验收通过** | 共 136 个文件变更，前后端门禁全过；见 §三 契约快照 |
-| **阶段 2：红字分录与超收超付子账** | 红字减额分录、`over_settled_total` / `over_invoiced_total` / `OverSettled`、共享 Mongo 原子管道、改单差额叠加改造 | **待开始（下一步）** | 按 §四 精确规格实施并跑通阶段 2 门禁 |
+| **阶段 2：红字分录与超收超付子账** | 红字减额分录、`over_settled_total` / `over_invoiced_total` / `OverSettled`、共享 Mongo 原子管道、改单差额叠加改造 | **已实现** | 阶段 3 在退货业务事务内调用 `post_sales_return_reduction` 与 `post_purchase_return_reduction` |
 | **阶段 3：退货驱动自动记账、结案与 A4 收口** | 四条路线自动红字过账、留仓自售/少收确认接口、财务联动与全自动结案、销售/采购改单 A4 收口、净履约/净供给进度 | **待开始** | 按 §五 精确规格实施并跑通阶段 3 门禁 |
 | **阶段 4：前端全量适配与合同文档收尾** | `erp-client` 净额/超收超付/留仓/少收 UI、清理旧“待改单”文案、更新 `docs/erp-phase-1.md` | **待开始** | 按 §六 文件清单实施并跑通阶段 4 门禁 |
 
@@ -192,7 +192,7 @@
 ### 4.7 阶段 2 单元测试覆盖矩阵
 - 正常核销、逆向冲正、蓝票/红票流程回归；
 - 退货红字四场景：未收未付保持 `Open`、部分收付转为 `PartiallySettled` 或刚好清零 `Settled`、全额或超额收付转为 `OverSettled`（`open_total == 0 && over_settled_total > 0 && !is_settled()`）、超开超收票（`open_invoiceable_total == 0 && over_invoiced_total > 0`）；
-- `progress_pipeline` 并发守卫与优先回冲：`OverSettled` 拒绝 `apply_settlement` 与 `apply_invoicing`；`revert_settlement` / `revert_invoicing` 优先消减 `over_settled_total` / `over_invoiced_total` 并正确在归零时切换为 `"settled"`；
+- `progress_pipeline` 配合条件写入守卫，在超收或超付时拒绝 `apply_settlement`，在超开或超收票时拒绝 `apply_invoicing`。`revert_settlement` / `revert_invoicing` 分别优先冲减款项或票据超额。款项超额归零且开放余额为零时，子账状态切换为 `settled`；
 - 在途付款申请守卫：有占用且 `new_open < reserved` 时拒绝；`reserved == 0` 且已全额付款时允许过账并进入 `OverSettled`；
 - 退货红字后再发起销售/采购改单：差额叠加后不丢失之前退货红字；
 - 缺少 `over_settled_total` / `over_invoiced_total` 的存量 Mongo 文档反序列化及 `progress_pipeline` 兼容测试。

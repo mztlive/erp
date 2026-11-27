@@ -13,7 +13,7 @@ use crate::{Error, Result};
 
 /// 按应收子账事实刷新销售单回款/开票进度与关闭状态。
 ///
-/// 回款/开票进度从子账开放余额派生；关闭状态按 §9.3 判定：全部明细履约完成
+/// 回款进度计入子账开放余额与超收，开票进度沿用可开票余额。关闭状态按 §9.3 判定：全部明细履约完成
 /// 且客户应收结清后自动结案（开票完成不参与关闭判定）。任一字段变化时更新
 /// 销售单并写版本触及；无变化时不写。
 /// 失败条件：销售单不存在、销售读取、财务事实读取或仓储写入失败时返回原错误。
@@ -93,7 +93,9 @@ async fn refresh_money_progress(
 
     let accounts = port.receivable_balances(sales_order_id, executor).await?;
     let collection = CollectionProgress::from_receivable_balances(
-        accounts.iter().map(|account| (account.open_total, account.settled_total)),
+        accounts
+            .iter()
+            .map(|account| (account.open_total, account.settled_total, account.over_settled_total)),
     );
     let invoice = InvoiceProgress::from_receivable_balances(
         accounts.iter().map(|account| (account.open_invoiceable_total, account.invoiced_total)),
@@ -265,6 +267,7 @@ mod tests {
         ReceivableBalanceFact {
             open_total: Amount::from_str(open).unwrap(),
             settled_total: Amount::from_str(settled).unwrap(),
+            over_settled_total: Amount::zero(),
             open_invoiceable_total: Amount::from_str(invoiceable).unwrap(),
             invoiced_total: Amount::from_str(invoiced).unwrap(),
         }
@@ -288,6 +291,36 @@ mod tests {
         assert_eq!(saved.close_status, CloseStatus::Closed);
         assert_eq!(saved.closed_at, Some(at));
         assert_eq!(saved.stable.updated_by, "actor-1");
+    }
+
+    #[tokio::test]
+    async fn excess_receipt_prevents_collection_settlement_until_refunded() {
+        let mut over_settled = fact("0", "100", "0", "100");
+        over_settled.over_settled_total = Amount::from_str("20").unwrap();
+        let mut order = order();
+        order.fulfillment_progress = FulfillmentProgress::Completed;
+        order.collection_progress = CollectionProgress::Settled;
+        order.invoice_progress = InvoiceProgress::Completed;
+        order.close_status = CloseStatus::Closed;
+        order.closed_at = Some(Instant::from_unix_secs(100));
+        let fixture = Fixture::new(Some(order), vec![fact("0", "50", "0", "50"), over_settled]);
+
+        fixture.run(&mut ReadExecutor::default(), None, Instant::from_unix_secs(600)).await.unwrap();
+
+        let saved = fixture.stored();
+        assert_eq!(saved.collection_progress, CollectionProgress::PartiallyCollected);
+        assert_eq!(saved.invoice_progress, InvoiceProgress::Completed);
+        assert_eq!(saved.close_status, CloseStatus::Closeable);
+        assert_eq!(saved.closed_at, None);
+
+        fixture.0.lock().unwrap().facts[1] = fact("0", "80", "0", "100");
+        let refunded_at = Instant::from_unix_secs(700);
+        fixture.run(&mut ReadExecutor::default(), None, refunded_at).await.unwrap();
+
+        let saved = fixture.stored();
+        assert_eq!(saved.collection_progress, CollectionProgress::Settled);
+        assert_eq!(saved.close_status, CloseStatus::Closed);
+        assert_eq!(saved.closed_at, Some(refunded_at));
     }
 
     #[tokio::test]

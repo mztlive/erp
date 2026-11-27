@@ -40,6 +40,7 @@ impl SalesMoneyProgressPort for SalesMoneyProgressReader {
             .map(|fact| ReceivableBalanceFact {
                 open_total: fact.open_total,
                 settled_total: fact.settled_total,
+                over_settled_total: fact.over_settled_total,
                 open_invoiceable_total: fact.open_invoiceable_total,
                 invoiced_total: fact.invoiced_total,
             })

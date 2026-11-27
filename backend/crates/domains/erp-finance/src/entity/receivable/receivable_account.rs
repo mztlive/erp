@@ -17,10 +17,9 @@ const EVIDENCE_MAX_LEN: usize = 512;
 /// 复核人标识最大长度。
 const ACTOR_MAX_LEN: usize = 128;
 
-/// 往来子账状态（数据模型 §6.8：未结、部分结清、已结清）。
+/// 往来子账收款状态。
 ///
-/// 由开放余额派生：`open_total == 0` 为已结清，`settled_total == 0` 为未结，
-/// 其余为部分结清；过账事务通过 [`ReceivableAccount::sync_totals`] 维护。
+/// 优先判断超收，再按未收余额与实收总额判断结清状态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ReceivableAccountStatus {
@@ -30,6 +29,8 @@ pub enum ReceivableAccountStatus {
     PartiallySettled,
     /// 已结清。
     Settled,
+    /// 超收待退。
+    OverSettled,
 }
 
 impl ReceivableAccountStatus {
@@ -39,6 +40,7 @@ impl ReceivableAccountStatus {
             Self::Open => "未结",
             Self::PartiallySettled => "部分结清",
             Self::Settled => "已结清",
+            Self::OverSettled => "超收待退",
         }
     }
 
@@ -48,6 +50,7 @@ impl ReceivableAccountStatus {
             Self::Open => "open",
             Self::PartiallySettled => "partially_settled",
             Self::Settled => "settled",
+            Self::OverSettled => "over_settled",
         }
     }
 }
@@ -168,8 +171,7 @@ pub struct ReceivableAccountUpdate {
 
 /// 应收往来子账实体（稳定主表，数据模型 §6.8）。
 ///
-/// `sales_order_id + account_seq` 唯一；`open_total` / `open_invoiceable_total`
-/// 为派生汇总，均不得为负；`status` 由开放余额派生。
+/// `sales_order_id + account_seq` 唯一；未收、超收、未开与超开金额均为非负派生汇总。
 /// `StableBase` 是 P0 冻结基元且未派生 `PartialEq`，因此本实体手工实现
 /// `PartialEq`/`Eq`（全字段语义相等）。
 #[derive(Debug, Serialize, Deserialize, Clone, Entity)]
@@ -200,14 +202,20 @@ pub struct ReceivableAccount {
     pub gross_total: Amount,
     /// 已核销含税总额。
     pub settled_total: Amount,
-    /// 剩余开放含税余额（`gross_total - settled_total`）。
+    /// 剩余开放含税余额。
     pub open_total: Amount,
+    /// 超收待退款含税余额。
+    #[serde(default = "Amount::zero")]
+    pub over_settled_total: Amount,
     /// 可开票含税总额。
     pub invoiceable_total: Amount,
     /// 净已开含税总额。
     pub invoiced_total: Amount,
-    /// 剩余可开票含税额度（`invoiceable_total - invoiced_total`）。
+    /// 剩余可开票含税额度。
     pub open_invoiceable_total: Amount,
+    /// 超开待红冲含税余额。
+    #[serde(default = "Amount::zero")]
+    pub over_invoiced_total: Amount,
 }
 
 impl PartialEq for ReceivableAccount {
@@ -230,9 +238,11 @@ impl PartialEq for ReceivableAccount {
             && self.gross_total == other.gross_total
             && self.settled_total == other.settled_total
             && self.open_total == other.open_total
+            && self.over_settled_total == other.over_settled_total
             && self.invoiceable_total == other.invoiceable_total
             && self.invoiced_total == other.invoiced_total
             && self.open_invoiceable_total == other.open_invoiceable_total
+            && self.over_invoiced_total == other.over_invoiced_total
     }
 }
 
@@ -265,13 +275,21 @@ impl ReceivableAccount {
             return Err(Error::from("往来子账序号必须从 1 开始"));
         }
 
-        let (open_total, open_invoiceable) = validate_totals(
+        validate_non_negative_totals(
             data.gross_total,
             data.settled_total,
             data.invoiceable_total,
             data.invoiced_total,
         )?;
-        let status = derive_status(open_total, data.settled_total);
+        validate_progress_limits(
+            data.gross_total,
+            data.settled_total,
+            data.invoiceable_total,
+            data.invoiced_total,
+        )?;
+        let open_total = data.gross_total.checked_sub(data.settled_total);
+        let over_settled_total = Amount::zero();
+        let status = derive_status(open_total, data.settled_total, over_settled_total);
 
         Ok(Self {
             base: BaseModel::new(id.to_string()),
@@ -288,13 +306,15 @@ impl ReceivableAccount {
             gross_total: data.gross_total,
             settled_total: data.settled_total,
             open_total,
+            over_settled_total,
             invoiceable_total: data.invoiceable_total,
             invoiced_total: data.invoiced_total,
-            open_invoiceable_total: open_invoiceable,
+            open_invoiceable_total: data.invoiceable_total.checked_sub(data.invoiced_total),
+            over_invoiced_total: Amount::zero(),
         })
     }
 
-    /// 更新子账复核缓存字段。
+    /// 更新子账复核缓存和财务总额。调增总额可吸收已有超收或超开，调减须满足既有款票上限。
     ///
     /// 复核三件套（人/时间/证据）必须整体设置或整体省略；`reviewed_by` /
     /// `review_evidence_reference` 传入 `Some("")` 表示清除。
@@ -303,8 +323,7 @@ impl ReceivableAccount {
         let review_status = update.review_status.unwrap_or(self.review_status);
         let gross_total = update.gross_total.unwrap_or(self.gross_total);
         let invoiceable_total = update.invoiceable_total.unwrap_or(self.invoiceable_total);
-        let (open_total, open_invoiceable_total) =
-            validate_totals(gross_total, self.settled_total, invoiceable_total, self.invoiced_total)?;
+        self.ensure_total_update(gross_total, invoiceable_total)?;
 
         let (reviewed_by, reviewed_at, evidence) = if update.reviewed_by.is_none()
             && update.reviewed_at.is_none()
@@ -323,9 +342,7 @@ impl ReceivableAccount {
         self.review_status = review_status;
         self.gross_total = gross_total;
         self.invoiceable_total = invoiceable_total;
-        self.open_total = open_total;
-        self.open_invoiceable_total = open_invoiceable_total;
-        self.stable.status = derive_status(open_total, self.settled_total);
+        self.recompute_totals_allowing_over();
         self.reviewed_by = reviewed_by;
         self.reviewed_at = reviewed_at;
         self.review_evidence_reference = evidence;
@@ -333,11 +350,39 @@ impl ReceivableAccount {
         Ok(())
     }
 
-    /// 过账后同步汇总并派生状态。
-    ///
-    /// 由回款/发票分配过账事务在锁定子账后调用，重算 `open_total`、
-    /// `open_invoiceable_total` 并派生 `status`（数据模型 §6.8「事务内同步汇总」）。
-    /// 当金额为负或已核销/已开票超过对应总额时返回错误。
+    pub(super) fn ensure_total_update(&self, gross_total: Amount, invoiceable_total: Amount) -> Result<()> {
+        validate_non_negative_totals(
+            gross_total,
+            self.settled_total,
+            invoiceable_total,
+            self.invoiced_total,
+        )?;
+        if gross_total < self.gross_total && self.settled_total > gross_total {
+            let message = if self.settled_total > self.gross_total {
+                "应收子账超收待退，请先完成退款再调减应收金额".to_string()
+            } else {
+                format!(
+                    "变更后应收净额（¥{gross_total}）低于已收款核销总额（¥{}），请先完成客户退款或回款冲正",
+                    self.settled_total
+                )
+            };
+            return Err(Error::from(message));
+        }
+        if invoiceable_total < self.invoiceable_total && self.invoiced_total > invoiceable_total {
+            let message = if self.invoiced_total > self.invoiceable_total {
+                "应收子账超开待红冲，请先完成红票再调减可开票金额".to_string()
+            } else {
+                format!(
+                    "变更后可开票净额（¥{invoiceable_total}）低于已开票总额（¥{}），请先开具销项红字发票",
+                    self.invoiced_total
+                )
+            };
+            return Err(Error::from(message));
+        }
+        Ok(())
+    }
+
+    /// 同步款票净额与派生余额。正向增加受对应总额约束，回冲可逐笔减少已有超收或超开余额。
     ///
     /// 输入约定：
     /// - `settled_total`：重算后的已核销含税总额
@@ -348,21 +393,66 @@ impl ReceivableAccount {
         invoiced_total: Amount,
         updated_by: impl Into<String>,
     ) -> Result<()> {
-        let (open_total, open_invoiceable) =
-            validate_totals(self.gross_total, settled_total, self.invoiceable_total, invoiced_total)?;
+        validate_non_negative_totals(
+            self.gross_total,
+            settled_total,
+            self.invoiceable_total,
+            invoiced_total,
+        )?;
+        validate_progress_limits(
+            self.gross_total.max(self.settled_total),
+            settled_total,
+            self.invoiceable_total.max(self.invoiced_total),
+            invoiced_total,
+        )?;
 
         self.settled_total = settled_total;
         self.invoiced_total = invoiced_total;
-        self.open_total = open_total;
-        self.open_invoiceable_total = open_invoiceable;
-        self.stable.status = derive_status(open_total, settled_total);
+        self.recompute_totals_allowing_over();
         self.stable.touch(updated_by);
         Ok(())
     }
 
-    /// 判断应收子账是否已结清，仅开放余额为零时成立。
+    /// 按未收、超收均为零的收款状态判断应收是否结清。
     pub fn is_settled(&self) -> bool {
         self.stable.status() == ReceivableAccountStatus::Settled
+    }
+
+    /// 冲减退货红字的应收与可开票总额，保留实收、实开金额并重算待退款和红冲余额。
+    pub fn apply_sales_return_reduction(
+        &mut self,
+        reduction_amount: Amount,
+        updated_by: impl Into<String>,
+    ) -> Result<()> {
+        if reduction_amount <= Amount::zero() {
+            return Err(Error::from("销售退货红字冲减金额必须大于零"));
+        }
+        if reduction_amount > self.gross_total || reduction_amount > self.invoiceable_total {
+            return Err(Error::from("销售退货红字冲减金额超过当前应收或可开票总额"));
+        }
+
+        let gross_total = self.gross_total.checked_sub(reduction_amount);
+        let invoiceable_total = self.invoiceable_total.checked_sub(reduction_amount);
+        validate_non_negative_totals(
+            gross_total,
+            self.settled_total,
+            invoiceable_total,
+            self.invoiced_total,
+        )?;
+        self.gross_total = gross_total;
+        self.invoiceable_total = invoiceable_total;
+        self.recompute_totals_allowing_over();
+        self.stable.touch(updated_by);
+        Ok(())
+    }
+
+    fn recompute_totals_allowing_over(&mut self) {
+        let zero = Amount::zero();
+        self.open_total = self.gross_total.checked_sub(self.settled_total).max(zero);
+        self.over_settled_total = self.settled_total.checked_sub(self.gross_total).max(zero);
+        self.open_invoiceable_total = self.invoiceable_total.checked_sub(self.invoiced_total).max(zero);
+        self.over_invoiced_total = self.invoiced_total.checked_sub(self.invoiceable_total).max(zero);
+        self.stable.status = derive_status(self.open_total, self.settled_total, self.over_settled_total);
     }
 
     // 校验复核三件套与复核状态的一致性。
@@ -406,21 +496,12 @@ impl ReceivableAccount {
     }
 }
 
-// 校验子账汇总四金额并派生开放余额。
-// 返回 `(open_total, open_invoiceable_total)`，均不得为负。
-// 金额为负或已核销/已开票超过对应总额时返回错误。
-//
-// 输入约定：
-// - `gross_total`：含税总额
-// - `settled_total`：已核销总额
-// - `invoiceable_total`：可开票总额
-// - `invoiced_total`：净已开总额
-fn validate_totals(
+fn validate_non_negative_totals(
     gross_total: Amount,
     settled_total: Amount,
     invoiceable_total: Amount,
     invoiced_total: Amount,
-) -> Result<(Amount, Amount)> {
+) -> Result<()> {
     if gross_total.to_decimal().is_sign_negative()
         || settled_total.to_decimal().is_sign_negative()
         || invoiceable_total.to_decimal().is_sign_negative()
@@ -428,18 +509,32 @@ fn validate_totals(
     {
         return Err(Error::from("子账汇总金额不得为负"));
     }
-    if settled_total > gross_total {
-        return Err(Error::from("已核销总额不得超过含税应收总额"));
-    }
-    if invoiced_total > invoiceable_total {
-        return Err(Error::from("净已开金额不得超过可开票总额"));
-    }
-    Ok((gross_total.checked_sub(settled_total), invoiceable_total.checked_sub(invoiced_total)))
+    Ok(())
 }
 
-// 在构造或更新应收子账时由金额派生结清状态：开放余额为零视为已结清；否则，已核销为零视为未结，其余为部分结清。
-fn derive_status(open_total: Amount, settled_total: Amount) -> ReceivableAccountStatus {
-    if open_total.to_decimal().is_zero() {
+fn validate_progress_limits(
+    settlement_limit: Amount,
+    settled_total: Amount,
+    invoicing_limit: Amount,
+    invoiced_total: Amount,
+) -> Result<()> {
+    if settled_total > settlement_limit {
+        return Err(Error::from("已核销总额不得超过含税应收总额"));
+    }
+    if invoiced_total > invoicing_limit {
+        return Err(Error::from("净已开金额不得超过可开票总额"));
+    }
+    Ok(())
+}
+
+fn derive_status(
+    open_total: Amount,
+    settled_total: Amount,
+    over_settled_total: Amount,
+) -> ReceivableAccountStatus {
+    if over_settled_total > Amount::zero() {
+        ReceivableAccountStatus::OverSettled
+    } else if open_total.to_decimal().is_zero() {
         ReceivableAccountStatus::Settled
     } else if settled_total.to_decimal().is_zero() {
         ReceivableAccountStatus::Open
@@ -455,6 +550,10 @@ mod tests {
     use erp_core::money::Amount;
 
     use super::*;
+
+    fn amount(value: &str) -> Amount {
+        Amount::from_str(value).unwrap()
+    }
 
     fn data() -> ReceivableAccountData {
         ReceivableAccountData {
@@ -561,6 +660,98 @@ mod tests {
     }
 
     #[test]
+    fn sales_return_reduction_recomputes_open_and_over_amounts() {
+        use ReceivableAccountStatus::{Open, OverSettled, PartiallySettled, Settled};
+
+        for (settled, invoiced, status, open, over_settled, open_invoiceable, over_invoiced) in [
+            ("0", "0", Open, "600", "0", "600", "0"),
+            ("300", "500", PartiallySettled, "300", "0", "100", "0"),
+            ("600", "600", Settled, "0", "0", "0", "0"),
+            ("1000", "1000", OverSettled, "0", "400", "0", "400"),
+            ("0", "1000", Open, "600", "0", "0", "400"),
+        ] {
+            let mut account = ReceivableAccount::new(
+                ReceivableAccountId::new("ra-return"),
+                ReceivableAccountData {
+                    settled_total: amount(settled),
+                    invoiced_total: amount(invoiced),
+                    ..data()
+                },
+                "sales",
+            )
+            .unwrap();
+
+            account.apply_sales_return_reduction(amount("400"), "finance").unwrap();
+
+            assert_eq!(account.gross_total, amount("600"));
+            assert_eq!(account.invoiceable_total, amount("600"));
+            assert_eq!(account.settled_total, amount(settled));
+            assert_eq!(account.invoiced_total, amount(invoiced));
+            assert_eq!(account.open_total, amount(open));
+            assert_eq!(account.over_settled_total, amount(over_settled));
+            assert_eq!(account.open_invoiceable_total, amount(open_invoiceable));
+            assert_eq!(account.over_invoiced_total, amount(over_invoiced));
+            assert_eq!(account.stable.status(), status);
+            assert_eq!(account.is_settled(), status == Settled);
+        }
+    }
+
+    #[test]
+    fn sales_return_reduction_checks_both_caps_before_mutating() {
+        for (gross, invoiceable) in [("100", "200"), ("200", "100")] {
+            let mut account = ReceivableAccount::new(
+                ReceivableAccountId::new("ra-return"),
+                ReceivableAccountData {
+                    gross_total: amount(gross),
+                    invoiceable_total: amount(invoiceable),
+                    ..data()
+                },
+                "sales",
+            )
+            .unwrap();
+            let original = account.clone();
+
+            for invalid in ["-1", "0", "100.01"] {
+                assert!(account.apply_sales_return_reduction(amount(invalid), "finance").is_err());
+                assert_eq!(account, original);
+            }
+        }
+    }
+
+    #[test]
+    fn sync_totals_reverses_existing_excess_before_reopening_balances() {
+        let mut account = ReceivableAccount::new(
+            ReceivableAccountId::new("ra-return"),
+            ReceivableAccountData { settled_total: amount("1000"), invoiced_total: amount("1000"), ..data() },
+            "sales",
+        )
+        .unwrap();
+        account.apply_sales_return_reduction(amount("400"), "finance").unwrap();
+
+        account.sync_totals(amount("800"), amount("1000"), "finance").unwrap();
+        account.sync_totals(amount("800"), amount("700"), "finance").unwrap();
+        assert_eq!(account.stable.status(), ReceivableAccountStatus::OverSettled);
+        assert_eq!(account.over_settled_total, amount("200"));
+        assert_eq!(account.over_invoiced_total, amount("100"));
+        assert_eq!(account.open_total, Amount::zero());
+        assert_eq!(account.open_invoiceable_total, Amount::zero());
+        assert!(account.sync_totals(amount("800.01"), amount("700"), "finance").is_err());
+        assert!(account.sync_totals(amount("800"), amount("700.01"), "finance").is_err());
+
+        account.sync_totals(amount("600"), amount("600"), "finance").unwrap();
+        assert!(account.is_settled());
+        assert_eq!(account.over_settled_total, Amount::zero());
+        assert_eq!(account.over_invoiced_total, Amount::zero());
+        assert_eq!(account.open_total, Amount::zero());
+        assert_eq!(account.open_invoiceable_total, Amount::zero());
+
+        account.sync_totals(amount("590"), amount("550"), "finance").unwrap();
+        assert_eq!(account.stable.status(), ReceivableAccountStatus::PartiallySettled);
+        assert_eq!(account.open_total, amount("10"));
+        assert_eq!(account.open_invoiceable_total, amount("50"));
+    }
+
+    #[test]
     fn update_applies_review_cache_fields() {
         let mut account =
             ReceivableAccount::new(ReceivableAccountId::new("ra-1"), data(), "admin-1").unwrap();
@@ -614,6 +805,9 @@ mod tests {
         assert_eq!(ReceivableAccountStatus::Open.label(), "未结");
         assert_eq!(AccountReviewStatus::Reviewed.label(), "已复核");
         assert_eq!(ReceivableAccountStatus::Settled.as_str(), "settled");
+        assert_eq!(ReceivableAccountStatus::OverSettled.label(), "超收待退");
+        assert_eq!(ReceivableAccountStatus::OverSettled.as_str(), "over_settled");
+        assert_eq!(serde_json::to_string(&ReceivableAccountStatus::OverSettled).unwrap(), "\"over_settled\"");
         assert_eq!(AccountReviewStatus::OpeningPending.as_str(), "opening_pending");
     }
 

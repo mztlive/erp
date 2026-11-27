@@ -5,7 +5,7 @@ use erp_core::money::Amount;
 use mongodb::bson::{Bson, Document, doc};
 use persistence_core::{Executor, Result};
 
-use super::progress::{AccountProgressWrite, amount_bson, progress_pipeline};
+use super::progress::{AccountProgress, AccountProgressWrite, amount_bson, progress_pipeline};
 
 /// 开票进度的增加或红冲方向。
 #[derive(Clone, Copy)]
@@ -75,8 +75,7 @@ pub(super) async fn update(
         .conditional_update(
             direction.filter(id, &amount),
             progress_pipeline(
-                "invoiced_total",
-                "open_invoiceable_total",
+                AccountProgress::Invoicing,
                 &amount,
                 matches!(direction, InvoicingDirection::Apply),
                 updated_by,
@@ -195,6 +194,7 @@ mod tests {
             let set = call.pipeline[0].get_document("$set").unwrap();
             assert_eq!(set.get_str("updated_by").unwrap(), "actor");
             assert_eq!(set.get_document("invoiced_total").unwrap().get_array("$add").unwrap(), add);
+            assert!(set.contains_key("over_invoiced_total"));
             assert!(!set.contains_key("status"));
         }
     }
@@ -224,6 +224,19 @@ mod tests {
                 set.get_document("invoiced_total").unwrap().get_array("$subtract").unwrap(),
                 &expected
             );
+            let remaining = doc! { "$subtract": expected };
+            let zero = doc! { "$toDecimal": "0" };
+            let raw_open = doc! { "$subtract": ["$invoiceable_total", &remaining] };
+            let raw_over = doc! { "$subtract": [&remaining, "$invoiceable_total"] };
+            assert_eq!(
+                set.get_document("open_invoiceable_total").unwrap(),
+                &doc! { "$cond": [{ "$gt": [&raw_open, &zero] }, raw_open, &zero] }
+            );
+            assert_eq!(
+                set.get_document("over_invoiced_total").unwrap(),
+                &doc! { "$cond": [{ "$gt": [&raw_over, &zero] }, raw_over, &zero] }
+            );
+            assert!(!set.contains_key("status"));
         }
     }
 

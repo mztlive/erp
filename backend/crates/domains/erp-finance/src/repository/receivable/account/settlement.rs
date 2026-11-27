@@ -3,7 +3,7 @@ use erp_core::money::Amount;
 use mongodb::bson::doc;
 use persistence_core::{Executor, Result};
 
-use super::write::{ReceivableAccountWriteExt, amount_bson, progress_pipeline};
+use super::write::{AccountProgress, ReceivableAccountWriteExt, amount_bson, progress_pipeline};
 use crate::entity::receivable::ReceivableAccount;
 
 #[allow(async_fn_in_trait)]
@@ -72,7 +72,7 @@ impl ReceivableAccountSettlementExt for persistence_core::Repository<'_, Receiva
         };
         self.conditional_update(
             filter,
-            progress_pipeline("settled_total", "open_total", &amount, true, updated_by),
+            progress_pipeline(AccountProgress::Settlement, &amount, true, updated_by),
             executor,
         )
         .await
@@ -95,7 +95,7 @@ impl ReceivableAccountSettlementExt for persistence_core::Repository<'_, Receiva
         };
         self.conditional_update(
             filter,
-            progress_pipeline("settled_total", "open_total", &amount, false, updated_by),
+            progress_pipeline(AccountProgress::Settlement, &amount, false, updated_by),
             executor,
         )
         .await

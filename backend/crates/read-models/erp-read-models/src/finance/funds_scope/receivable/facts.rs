@@ -18,24 +18,19 @@ use super::super::authorization::FundsAccess;
 use super::super::receivable_display::entry_view;
 use crate::Result;
 
-/// 每个子账的净核销额；只有当前页保留分录视图以限制内存占用。
+/// 每个子账的净核销额和逾期额；只有当前页保留分录视图以限制内存占用。
+#[derive(Default)]
 pub(super) struct ReceivableFacts {
-    pub(super) overdue_total: Amount,
+    overdue_by_account: HashMap<String, Amount>,
     shares: HashMap<String, Amount>,
     entries: HashMap<String, Vec<ReceivableEntryView>>,
-}
-
-impl Default for ReceivableFacts {
-    fn default() -> Self {
-        Self { overdue_total: Amount::zero(), shares: HashMap::new(), entries: HashMap::new() }
-    }
 }
 
 impl ReceivableFacts {
     // 处理应收子账时，合并当前页之外的子账事实；调用方保证每个子账只装载一批。
     #[cfg(test)]
     pub(super) fn extend(&mut self, other: Self) {
-        self.overdue_total = self.overdue_total.checked_add(other.overdue_total);
+        self.overdue_by_account.extend(other.overdue_by_account);
         self.shares.extend(other.shares);
         self.entries.extend(other.entries);
     }
@@ -48,6 +43,10 @@ impl ReceivableFacts {
     // 已装载的净核销额；没有记录时返回零金额。
     pub(super) fn share(&self, account_id: &str) -> Amount {
         self.shares.get(account_id).copied().unwrap_or_else(Amount::zero)
+    }
+
+    pub(super) fn overdue(&self, account_id: &str) -> Amount {
+        self.overdue_by_account.get(account_id).copied().unwrap_or_else(Amount::zero)
     }
 
     // 处理应收子账时，取走当前页分录，沿用按来源序号稳定排序的展示口径。
@@ -162,8 +161,11 @@ impl FundsAccess {
                 .collect::<Vec<_>>();
             let offsets =
                 self.db.receivable_entry_offsets().find_offsets_by_decreases(&decreases, executor).await?;
-            facts.overdue_total =
-                facts.overdue_total.checked_add(overdue::total(&entries, &allocations, &offsets, today));
+            facts.overdue_by_account.extend(
+                overdue::by_account(&entries, &allocations, &offsets, today)
+                    .into_iter()
+                    .map(|(account, amount)| (account.to_owned(), amount)),
+            );
 
             let fallback = facts.append_batch_allocations(chunk, &entries, allocations);
             for account in chunk.iter().filter(|account| fallback.contains(*account)) {
@@ -245,9 +247,11 @@ mod tests {
             gross_total: gross.parse().unwrap(),
             settled_total: zero,
             open_total: gross.parse().unwrap(),
+            over_settled_total: zero,
             invoiceable_total: gross.parse().unwrap(),
             invoiced_total: zero,
             open_invoiceable_total: gross.parse().unwrap(),
+            over_invoiced_total: zero,
             version: 7,
             created_at: 1,
         }
@@ -361,6 +365,45 @@ mod tests {
             assert_eq!(response["open_invoiceable_total"], remaining);
             assert_eq!(response["open_total"], "200.00");
         }
+    }
+
+    #[test]
+    fn receivable_page_returns_excess_totals_and_return_reduction_entry() {
+        let mut row = account("a", "so-a", "60.00");
+        row.stable = StableBase::new(ReceivableAccountStatus::OverSettled, "register");
+        row.settled_total = "100.00".parse().unwrap();
+        row.open_total = Amount::zero();
+        row.over_settled_total = "40.00".parse().unwrap();
+        row.invoiced_total = "90.00".parse().unwrap();
+        row.open_invoiceable_total = Amount::zero();
+        row.over_invoiced_total = "30.00".parse().unwrap();
+
+        let source = AccountSource {
+            id: "so-a".into(),
+            owner_user_id: Some("owner".into()),
+            business_org_unit_id: "org".into(),
+            version: 1,
+            document_no: "SO-A".into(),
+        };
+        let reduction = ReceivableEntry {
+            entry_type: ReceivableEntryType::SalesReturnReduction,
+            direction: EntryDirection::Decrease,
+            amount: "40.00".parse().unwrap(),
+            source_fact_type: "sales_return_case".into(),
+            source_document_id: "return-a".into(),
+            source_revision_id: "return-a".into(),
+            ..entry("credit-a", "a", 1)
+        };
+        let mut facts = ReceivableFacts::default();
+        facts.append_entries(vec![reduction], &BTreeSet::from([row.id.clone()]));
+
+        let page = receivable_page_rows(&[AccountPageRow { row, source }], &mut facts);
+        let response = serde_json::to_value(&page[0]).unwrap();
+        assert_eq!(response["status"], "over_settled");
+        assert_eq!(response["over_settled_total"], "40.00");
+        assert_eq!(response["over_invoiced_total"], "30.00");
+        assert_eq!(response["entries"][0]["entry_type"], "sales_return_reduction");
+        assert_eq!(response["entries"][0]["source_document_id"], "return-a");
     }
 
     // 验证应收子账：单子账核销查询输入只含其完整分录，批量分录读取不合并核销边界。
@@ -549,13 +592,14 @@ mod tests {
             allocation("old", AllocationAction::Apply, "30"),
             allocation("old", AllocationAction::Reverse, "5"),
         ];
+        let entries = [old.clone(), current, future, decrease];
         assert_eq!(
-            overdue::total(&[old.clone(), current, future, decrease], &allocations, &offsets, today),
-            "64.99".parse().unwrap()
+            overdue::by_account(&entries, &allocations, &offsets, today),
+            HashMap::from([("account", "64.99".parse().unwrap())])
         );
         assert_eq!(old.overdue_balance(today, "100".parse().unwrap(), Amount::zero()), Amount::zero());
         assert_eq!(old.overdue_balance(today, "100".parse().unwrap(), "10".parse().unwrap()), Amount::zero());
-        assert_eq!(overdue::total(&[], &[], &[], today), Amount::zero());
+        assert!(overdue::by_account(&[], &[], &[], today).is_empty());
     }
 
     #[test]
@@ -577,8 +621,22 @@ mod tests {
                 settled_total: "5".parse().unwrap(),
                 open_total: "60".parse().unwrap(),
             },
+            AccountSummaryRow {
+                id: "over-settled".into(),
+                order_id: "order".into(),
+                owner_user_id: None,
+                gross_total: "20.00".parse().unwrap(),
+                settled_total: "25.00".parse().unwrap(),
+                open_total: Amount::zero(),
+            },
         ];
-        let facts = ReceivableFacts { overdue_total: "60".parse().unwrap(), ..ReceivableFacts::default() };
+        let facts = ReceivableFacts {
+            overdue_by_account: HashMap::from([
+                ("other-page".into(), "65.00".parse().unwrap()),
+                ("over-settled".into(), "20.00".parse().unwrap()),
+            ]),
+            ..ReceivableFacts::default()
+        };
         let result = receivable_summary(&rows, &facts, "v").unwrap();
         assert_eq!(result.balance_total, Some("140.01".parse().unwrap()));
         assert_eq!(result.overdue_total, Some("60".parse().unwrap()));

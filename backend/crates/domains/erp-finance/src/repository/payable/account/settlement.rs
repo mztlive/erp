@@ -5,7 +5,7 @@ use mongodb::bson::{Bson, Document, doc};
 use persistence_core::{Executor, Result};
 
 use super::SettlementBatchResult;
-use super::write::{PayableAccountWriteExt, amount_bson, progress_pipeline};
+use super::write::{AccountProgress, PayableAccountWriteExt, amount_bson, progress_pipeline};
 use crate::entity::payable::PayableAccount;
 
 #[allow(async_fn_in_trait)]
@@ -87,7 +87,7 @@ impl PayableAccountSettlementExt for persistence_core::Repository<'_, PayableAcc
         let filter = settlement_guard(id, &amount);
         self.conditional_update(
             filter,
-            progress_pipeline("settled_total", "open_total", &amount, true, updated_by),
+            progress_pipeline(AccountProgress::Settlement, &amount, true, updated_by),
             executor,
         )
         .await
@@ -107,7 +107,7 @@ impl PayableAccountSettlementExt for persistence_core::Repository<'_, PayableAcc
             let hit = self
                 .conditional_update(
                     filter,
-                    progress_pipeline("settled_total", "open_total", &amount, true, updated_by),
+                    progress_pipeline(AccountProgress::Settlement, &amount, true, updated_by),
                     executor,
                 )
                 .await?;
@@ -138,7 +138,7 @@ impl PayableAccountSettlementExt for persistence_core::Repository<'_, PayableAcc
         };
         self.conditional_update(
             filter,
-            progress_pipeline("settled_total", "open_total", &amount, false, updated_by),
+            progress_pipeline(AccountProgress::Settlement, &amount, false, updated_by),
             executor,
         )
         .await

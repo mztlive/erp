@@ -10,7 +10,7 @@ use erp_core::{Error, Result};
 use crate::entity::receivable::receivable_account::{
     AccountReviewStatus, ReceivableAccount, ReceivableAccountUpdate,
 };
-use crate::entity::receivable::{EntryDirection, SalesBusinessTypeFact as BusinessType};
+use crate::entity::receivable::{EntryDirection, checked_add_amount, checked_sub_amount};
 
 /// 销售变更应收差额 VO。
 ///
@@ -35,7 +35,7 @@ impl ReceivableDelta {
     /// - `new_gross`：新版本含税总额
     /// - `current_gross`：当前生效版本含税总额
     pub fn try_from_gross(new_gross: Amount, current_gross: Amount) -> Result<Option<Self>> {
-        let delta = new_gross.to_decimal() - current_gross.to_decimal();
+        let delta = checked_sub_amount(new_gross, current_gross)?.to_decimal();
         if delta.is_zero() {
             return Ok(None);
         }
@@ -44,9 +44,6 @@ impl ReceivableDelta {
         let absolute = delta.abs();
         let absolute_amount = Amount::try_from(absolute)
             .map_err(|_| Error::from(format!("差额绝对金额超出合法范围：{absolute}")))?;
-        if absolute_amount.to_decimal().is_zero() {
-            return Err(Error::from("差额绝对金额必须为正数"));
-        }
         Ok(Some(Self { direction, absolute_amount }))
     }
 
@@ -61,29 +58,41 @@ impl ReceivableDelta {
     pub fn absolute_amount(self) -> Amount {
         self.absolute_amount
     }
+
+    fn apply_to(self, total: Amount) -> Result<Amount> {
+        match self.direction {
+            EntryDirection::Increase => checked_add_amount(total, self.absolute_amount),
+            EntryDirection::Decrease => checked_sub_amount(total, self.absolute_amount),
+        }
+    }
 }
 
 impl ReceivableAccount {
-    /// 销售变更差额对应的完整账户更新（含新总额）。
-    /// 结果：含新总额的 `ReceivableAccountUpdate`，可直接用于 `ReceivableAccount::update`。
-    /// 新总额校验失败（由 `update` 完成）时返回错误。
-    /// 业务边界：该方法不判断账户存在性；仅对已加载账户计算确定性更新。
-    ///
-    /// 输入约定：
-    /// - `business_type`：销售单业务性质
-    /// - `new_gross`：新版本含税总额（将同时写入 `gross_total` 与 `invoiceable_total`）
-    pub fn sales_change_delta_update(
-        &self,
-        _business_type: BusinessType,
-        new_gross: Amount,
-    ) -> Result<ReceivableAccountUpdate> {
-        let mut update = ReceivableAccountUpdate {
-            review_status: Some(AccountReviewStatus::NotApplicable),
-            ..Default::default()
-        };
-        update.gross_total = Some(new_gross);
-        update.invoiceable_total = Some(new_gross);
-        Ok(update)
+    pub(crate) fn ensure_sales_change_delta(&self, delta: ReceivableDelta) -> Result<()> {
+        let (gross, invoiceable) = self.sales_change_totals(delta)?;
+        self.ensure_total_update(gross, invoiceable)
+    }
+
+    /// 将销售版本差额叠加到当前应收与可开票净额，并按款票边界校验更新。
+    pub(crate) fn apply_sales_change_delta(
+        &mut self,
+        delta: ReceivableDelta,
+        updated_by: impl Into<String>,
+    ) -> Result<()> {
+        let (gross, invoiceable) = self.sales_change_totals(delta)?;
+        self.update(
+            ReceivableAccountUpdate {
+                gross_total: Some(gross),
+                invoiceable_total: Some(invoiceable),
+                review_status: Some(AccountReviewStatus::NotApplicable),
+                ..Default::default()
+            },
+            updated_by,
+        )
+    }
+
+    fn sales_change_totals(&self, delta: ReceivableDelta) -> Result<(Amount, Amount)> {
+        Ok((delta.apply_to(self.gross_total)?, delta.apply_to(self.invoiceable_total)?))
     }
 }
 
@@ -138,21 +147,27 @@ mod tests {
     }
 
     #[test]
-    fn account_delta_update_sets_new_gross() {
-        let account = make_account(AccountReviewStatus::Reviewed);
-        let update = account.sales_change_delta_update(BusinessType::Voucher, amt("120.00")).unwrap();
-        assert_eq!(update.gross_total, Some(amt("120.00")));
-        assert_eq!(update.invoiceable_total, Some(amt("120.00")));
-        assert_eq!(update.review_status, Some(AccountReviewStatus::NotApplicable));
+    fn sales_change_delta_is_applied_to_each_current_total() {
+        let mut account = make_account(AccountReviewStatus::Reviewed);
+        account.apply_sales_return_reduction(amt("30.00"), "return-clerk").unwrap();
+        let delta = ReceivableDelta::try_from_gross(amt("120.00"), amt("100.00")).unwrap().unwrap();
+
+        account.apply_sales_change_delta(delta, "admin-2").unwrap();
+
+        assert_eq!(account.gross_total, amt("90.00"));
+        assert_eq!(account.invoiceable_total, amt("90.00"));
+        assert_eq!(account.review_status, AccountReviewStatus::NotApplicable);
     }
 
     #[test]
-    fn account_delta_update_goods_service_sets_gross_without_review() {
-        let account = make_account(AccountReviewStatus::NotApplicable);
-        let update = account.sales_change_delta_update(BusinessType::GoodsService, amt("200.00")).unwrap();
-        assert_eq!(update.gross_total, Some(amt("200.00")));
-        assert_eq!(update.invoiceable_total, Some(amt("200.00")));
-        assert_eq!(update.review_status, Some(AccountReviewStatus::NotApplicable));
+    fn sales_change_delta_rejects_negative_net_total() {
+        let mut account = make_account(AccountReviewStatus::NotApplicable);
+        account.apply_sales_return_reduction(amt("80.00"), "return-clerk").unwrap();
+        let delta = ReceivableDelta::try_from_gross(amt("70.00"), amt("100.00")).unwrap().unwrap();
+
+        assert!(account.apply_sales_change_delta(delta, "admin-2").is_err());
+        assert_eq!(account.gross_total, amt("20.00"));
+        assert_eq!(account.invoiceable_total, amt("20.00"));
     }
 
     fn make_account(status: AccountReviewStatus) -> ReceivableAccount {

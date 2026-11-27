@@ -186,9 +186,11 @@ fn payable_account_projection() -> Document {
         "gross_total": 1,
         "settled_total": 1,
         "open_total": 1,
+        "over_settled_total": 1,
         "invoiceable_total": 1,
         "invoiced_total": 1,
         "open_invoiceable_total": 1,
+        "over_invoiced_total": 1,
         "version": 1,
         "created_at": 1,
     }

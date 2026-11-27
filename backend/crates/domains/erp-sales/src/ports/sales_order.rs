@@ -13,6 +13,8 @@ pub struct ReceivableBalanceFact {
     pub open_total: Amount,
     /// Settled amount of this individual account.
     pub settled_total: Amount,
+    /// Excess settlement of this individual account.
+    pub over_settled_total: Amount,
     /// Remaining invoiceable amount of this individual account.
     pub open_invoiceable_total: Amount,
     /// Invoiced amount of this individual account.

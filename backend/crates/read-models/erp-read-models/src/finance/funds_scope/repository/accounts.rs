@@ -323,9 +323,9 @@ fn account_projection() -> Document {
     "created_by": 1, "updated_by": 1, "sales_order_id": 1, "account_seq": 1,
     "source_document_id": 1, "source_type": 1, "supplier_id": 1,
     "customer_id": 1, "counterparty_party_id": 1, "gross_total": 1,
-    "settled_total": 1, "open_total": 1, "invoiceable_total": 1,
-    "invoiced_total": 1, "open_invoiceable_total": 1, "version": 1,
-    "created_at": 1, "_source": 1 }
+    "settled_total": 1, "open_total": 1, "over_settled_total": 1, "invoiceable_total": 1,
+    "invoiced_total": 1, "open_invoiceable_total": 1, "over_invoiced_total": 1,
+    "version": 1, "created_at": 1, "_source": 1 }
 }
 
 // 组装应收与应付子账的聚合管道时，两种来源独立授权后按真实类型选择；未知类型保持不可见。
@@ -404,6 +404,13 @@ mod tests {
                 AccountVersion { id: "b".into(), version: 4, source_id: "so-b".into(), source_version: 5 },
             ],
         }
+    }
+
+    #[test]
+    fn account_page_projects_excess_totals() {
+        let projection = account_projection();
+        assert_eq!(projection.get_i32("over_settled_total").unwrap(), 1);
+        assert_eq!(projection.get_i32("over_invoiced_total").unwrap(), 1);
     }
 
     // 验证应收与应付子账：页外记录、来源交接、插入、删除和授权变化均使完整指纹失效。

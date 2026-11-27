@@ -4,6 +4,7 @@ mod account;
 mod invoice;
 pub mod purchase_change;
 pub mod purchase_initial;
+pub mod purchase_return_reduction;
 pub use invoice::{persist_purchase_invoice, prepare_purchase_invoice, prepare_purchase_invoice_allocations};
 mod payment;
 pub use account::prepare_payable_account;

@@ -188,7 +188,9 @@ async fn load_payable(
         status: account.stable.status,
         open_total: account.open_total,
         settled_total: account.settled_total,
+        over_settled_total: account.over_settled_total,
         invoiced_total: account.invoiced_total,
+        over_invoiced_total: account.over_invoiced_total,
     }))
 }
 
@@ -505,6 +507,10 @@ pub struct PurchasePayableFact {
     pub open_total: Amount,
     /// 原应付账户已付款分摊累计。
     pub settled_total: Amount,
+    /// 应付账户超付待退金额。
+    pub over_settled_total: Amount,
     /// 原应付账户已开票分摊累计。
     pub invoiced_total: Amount,
+    /// 应付账户超收票待冲金额。
+    pub over_invoiced_total: Amount,
 }

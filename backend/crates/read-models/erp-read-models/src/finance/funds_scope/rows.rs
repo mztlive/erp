@@ -73,6 +73,8 @@ pub struct ScopedReceivableAccountRow {
     pub settled_total: Option<Amount>,
     /// 未分配余额；按资金单据自身规则判定，部分授权为 null。
     pub open_total: Option<Amount>,
+    /// 超收待退金额；部分授权为 null。
+    pub over_settled_total: Option<Amount>,
     /// 部分受限时为 true，客户端必须提示权限限制与可见金额。
     pub permission_limited: bool,
     /// 关联销售单当前负责人。
@@ -104,6 +106,8 @@ pub struct ScopedReceivableAccountRow {
     /// 剩余可开票额度。部分授权为 null。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub open_invoiceable_total: Option<Amount>,
+    /// 超开待红票金额；部分授权为 null。
+    pub over_invoiced_total: Option<Amount>,
     /// 应收分录。回款核销池按增加分录建行。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub entries: Vec<erp_finance::dto::receivable::ReceivableEntryView>,
@@ -813,6 +817,7 @@ mod tests {
                 gross_total: Some(zero_amount()),
                 settled_total: Some(zero_amount()),
                 open_total: Some(zero_amount()),
+                over_settled_total: Some(zero_amount()),
                 permission_limited: false,
                 sales_owner_user_id: Some("sales-1".into()),
                 business_org_unit_id: Some("org-1".into()),
@@ -825,6 +830,7 @@ mod tests {
                 invoiceable_total: Some(zero_amount()),
                 invoiced_total: Some(zero_amount()),
                 open_invoiceable_total: Some(zero_amount()),
+                over_invoiced_total: Some(zero_amount()),
                 entries: Vec::new(),
             }],
             "current_sales_owner_and_register_operator",
@@ -854,8 +860,10 @@ mod tests {
                 gross_total: None,
                 settled_total: None,
                 open_total: None,
+                over_settled_total: None,
                 open_invoiceable_total: None,
                 invoiced_total: None,
+                over_invoiced_total: None,
                 permission_limited: true,
                 procurement_owner_user_id: Some("buyer-1".into()),
                 business_org_unit_id: Some("org-2".into()),
