@@ -4,13 +4,15 @@ use std::collections::{HashMap, HashSet};
 use application_core::{
     AuditActor, PageView, SortDir, normalize_sort, normalized_text, page_or_default, page_size_or_default,
 };
+use entity_core::NOT_DELETED_TIMESTAMP_BSON;
 use erp_core::ids::{CustomerAccountId, SalesOrderId, SalesOrderRevisionId, SalesReturnCaseId};
 use erp_customer::CustomerExt;
 use erp_customer::repository::prelude::*;
 use erp_identity::AccessTarget;
 use erp_party::PartyExt;
 use erp_permissions::{
-    purchase_order as purchase_order_permissions, returns, sales_order as sales_order_permissions,
+    internal, purchase_order as purchase_order_permissions, returns,
+    sales_order as sales_order_permissions,
 };
 use erp_procurement::repository::purchase_order::scope::PurchaseReadScope;
 use erp_returns::dto::{SalesReturnCaseListParams, SalesReturnCaseView, SalesReturnLineView};
@@ -22,8 +24,13 @@ use erp_sales::repository::SalesOrderExt;
 use erp_sales::repository::prelude::*;
 use erp_warehouse::repository::prelude::*;
 use erp_warehouse::{WarehouseExt, WarehouseFulfillmentOperation};
+use erp_workflow::WorkItemExt;
+use erp_workflow::entity::work_item::WorkItemType;
 use mongodb::Database;
-use persistence_core::{Executor, Transactional};
+use mongodb::bson::doc;
+use mongodb::options::FindOptions;
+use persistence_core::{Executor, Transactional, aggregate, mongo_ops};
+use serde::Deserialize;
 use validator::Validate;
 
 use super::ReturnsReadService;
@@ -91,10 +98,10 @@ impl ReturnsReadService {
             .authorization
             .has_permission(actor, &purchase_order_permissions::LIST, executor)
             .await?;
-        let warehouse_duty = self.has_warehouse_return_duty(actor, executor).await?;
+        let duty = self.resolve_return_duty_scope(actor, executor).await?;
 
         if has_sales && has_purchase {
-            let page = self.query_dual_scoped_list_rows(&filter, warehouse_duty, actor, executor).await?;
+            let page = self.query_dual_scoped_list_rows(&filter, &duty, actor, executor).await?;
             let mut views = self.assemble_row_views(page.items, executor).await?;
             enrich_sales_return_case_views(&self.db, &mut views, executor).await?;
             self.mark_sales_order_accessibility(&mut views, actor, executor).await?;
@@ -102,13 +109,27 @@ impl ReturnsReadService {
         }
 
         let (rows, total, sales_ctx, purchase_scope) = self
-            .query_single_scoped_list_rows(&filter, has_sales, has_purchase, warehouse_duty, actor, executor)
+            .query_single_scoped_list_rows(&filter, has_sales, has_purchase, &duty, actor, executor)
             .await?;
         let mut views = self.assemble_row_views(rows, executor).await?;
         enrich_sales_return_case_views(&self.db, &mut views, executor).await?;
         validate_return_read_scopes(sales_ctx.as_ref(), purchase_scope.as_ref(), executor).await?;
         self.mark_sales_order_accessibility(&mut views, actor, executor).await?;
         Ok(PageView { items: views, total, page: filter.page, page_size: filter.page_size })
+    }
+
+    /// 检查当前账号在原快照事务内是否可查看指定销售退货/异常处理单（供销售时间线与详情共享同一授权口径）。
+    pub async fn can_view_sales_return_case(
+        &self,
+        id: &str,
+        actor: &AuditActor,
+        executor: &mut dyn Executor,
+    ) -> Result<bool> {
+        match self.authorize_detail_scope(id, actor, executor).await {
+            Ok(_) => Ok(true),
+            Err(Error::NotFound(_) | Error::Forbidden(_)) => Ok(false),
+            Err(err) => Err(err),
+        }
     }
 
     // 在独立读取阶段按 `sales_order:detail` 校验当前页关联原销售单的可见性，避免前端向无权范围渲染 403 跳转链接。
@@ -149,7 +170,7 @@ impl ReturnsReadService {
         filter: &SalesReturnCaseFilter,
         has_sales: bool,
         has_purchase: bool,
-        warehouse_duty: bool,
+        duty: &repo::ReturnDutyScope,
         actor: &AuditActor,
         executor: &mut dyn Executor,
     ) -> Result<(
@@ -178,7 +199,7 @@ impl ReturnsReadService {
             filter,
             sales_resolved.as_ref().map(|(_, s)| s),
             purchase_scope.as_ref(),
-            warehouse_duty,
+            duty,
             executor,
         )
         .await?;
@@ -189,16 +210,19 @@ impl ReturnsReadService {
     async fn query_dual_scoped_list_rows(
         &self,
         filter: &SalesReturnCaseFilter,
-        warehouse_duty: bool,
+        duty: &repo::ReturnDutyScope,
         actor: &AuditActor,
         executor: &mut dyn Executor,
     ) -> Result<persistence_core::PageResult<SalesReturnCaseRow>> {
         let mut union_ids: HashSet<String> = HashSet::new();
+        let empty_duty = repo::ReturnDutyScope::default();
         {
             let access = SalesAccess::new(self.db.clone(), self.authorization.clone());
             let (sales_ctx, sales_scope) =
                 access.resolve(actor, &sales_order_permissions::LIST, executor).await?;
-            let ids = repo::authorized_ids(&self.db, filter, Some(&sales_scope), None, false, executor).await?;
+            let ids =
+                repo::authorized_ids(&self.db, filter, Some(&sales_scope), None, &empty_duty, executor)
+                    .await?;
             sales_ctx.validate(executor).await?;
             union_ids.extend(ids);
         }
@@ -212,7 +236,7 @@ impl ReturnsReadService {
                 filter,
                 None,
                 Some(&purchase_scope),
-                warehouse_duty,
+                duty,
                 executor,
             )
             .await?;
@@ -276,7 +300,7 @@ impl ReturnsReadService {
         Ok(views.pop().expect("单条详情视图必存在"))
     }
 
-    // 在同一快照事务内按独立读取阶段依次核验销售范围、采购范围与仓储职责，避免多凭证互相覆盖读取阶段。
+    // 在同一快照事务内按独立读取阶段依次核验销售范围、采购范围与精确仓储/待办职责，避免多凭证互相覆盖读取阶段。
     // 返回值表示当前账号是否具备原销售单的 `sales_order:detail` 查看资格。
     async fn authorize_detail_scope(
         &self,
@@ -292,14 +316,16 @@ impl ReturnsReadService {
             .authorization
             .has_permission(actor, &purchase_order_permissions::DETAIL, executor)
             .await?;
-        let warehouse_duty = self.has_warehouse_return_duty(actor, executor).await?;
+        let duty = self.resolve_return_duty_scope(actor, executor).await?;
+        let empty_duty = repo::ReturnDutyScope::default();
 
         if has_sales {
             let access = SalesAccess::new(self.db.clone(), self.authorization.clone());
             let (sales_ctx, sales_scope) =
                 access.resolve(actor, &sales_order_permissions::DETAIL, executor).await?;
             let visible =
-                repo::exists_authorized(&self.db, id, Some(&sales_scope), None, false, executor).await?;
+                repo::exists_authorized(&self.db, id, Some(&sales_scope), None, &empty_duty, executor)
+                    .await?;
             sales_ctx.validate(executor).await?;
             if visible {
                 return Ok(true);
@@ -315,7 +341,7 @@ impl ReturnsReadService {
                 id,
                 None,
                 Some(&purchase_scope),
-                warehouse_duty,
+                &duty,
                 executor,
             )
             .await?;
@@ -323,31 +349,97 @@ impl ReturnsReadService {
             if visible {
                 return Ok(false);
             }
-        } else if warehouse_duty
-            && repo::exists_authorized(&self.db, id, None, None, true, executor).await?
+        } else if !duty.is_empty()
+            && repo::exists_authorized(&self.db, id, None, None, &duty, executor).await?
         {
             return Ok(false);
         }
         Err(Error::NotFound("销售退货处理单不存在或无权查看".into()))
     }
 
-    async fn has_warehouse_return_duty(
+    /// 在独立读取阶段解析当前账号的精确仓库授权范围（仅当持有入仓验收权时生效）与明确指派的售后待办处理单范围。
+    async fn resolve_return_duty_scope(
         &self,
         actor: &AuditActor,
         executor: &mut dyn Executor,
-    ) -> Result<bool> {
-        let inspect = self
+    ) -> Result<repo::ReturnDutyScope> {
+        let mut authorized_warehouse_ids = Vec::new();
+        let has_inspect = self
             .authorization
             .has_permission(actor, &returns::SALES_RETURN_SALES_RETURN_CASE_INSPECT, executor)
             .await?;
-        if inspect {
-            return Ok(true);
+        if has_inspect
+            && self
+                .authorization
+                .has_permission(actor, &internal::INVENTORY_BALANCE_DETAIL_WAREHOUSES, executor)
+                .await?
+        {
+            let compiled = self
+                .authorization
+                .query(actor, &internal::INVENTORY_BALANCE_DETAIL_WAREHOUSES, executor)
+                .await?;
+            let mut pipeline = vec![doc! { "$match": { "deleted_at": NOT_DELETED_TIMESTAMP_BSON } }];
+            pipeline.extend_from_slice(compiled.stages());
+            pipeline.push(doc! { "$project": { "_id": 0, "id": 1 } });
+            let rows = aggregate::rows::<IdOnlyRow>(
+                &self.db.collection::<IdOnlyRow>(<Database as WarehouseExt>::WAREHOUSES),
+                pipeline,
+                executor,
+            )
+            .await?;
+            self.authorization.validate(&compiled, executor).await?;
+            authorized_warehouse_ids = rows.into_iter().map(|row| row.id).collect();
         }
-        Ok(self
-            .authorization
-            .has_permission(actor, &returns::SALES_RETURN_SALES_RETURN_CASE_RESHIP, executor)
-            .await?)
+
+        let assigned_rows: Vec<WorkItemLinksRow> = mongo_ops::find_many(
+            &self.db.collection::<WorkItemLinksRow>(<Database as WorkItemExt>::WORK_ITEMS),
+            doc! {
+                "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
+                "owner_user_id": actor.id(),
+                "work_item_type": {
+                    "$in": [
+                        WorkItemType::SalesReturnWarehouseInspection.as_str(),
+                        WorkItemType::SalesReturnReshipExecution.as_str(),
+                        WorkItemType::PurchaseDirectReturn.as_str(),
+                        WorkItemType::PurchaseReturnArrange.as_str(),
+                        WorkItemType::SalesReturnCustomerRefund.as_str(),
+                        WorkItemType::SalesReturnRedInvoice.as_str(),
+                    ]
+                }
+            },
+            FindOptions::builder().projection(doc! { "_id": 0, "links": 1 }).build(),
+            executor,
+        )
+        .await?;
+        let mut assigned_case_ids: Vec<String> = Vec::new();
+        let mut seen_cases: HashSet<String> = HashSet::new();
+        for row in assigned_rows {
+            for link in row.links {
+                if link.object_type == "sales_return_case" && seen_cases.insert(link.object_id.clone()) {
+                    assigned_case_ids.push(link.object_id);
+                }
+            }
+        }
+
+        Ok(repo::ReturnDutyScope { authorized_warehouse_ids, assigned_case_ids })
     }
+}
+
+#[derive(Deserialize)]
+struct IdOnlyRow {
+    id: String,
+}
+
+#[derive(Deserialize)]
+struct WorkItemLinksRow {
+    #[serde(default)]
+    links: Vec<WorkItemLinkItem>,
+}
+
+#[derive(Deserialize)]
+struct WorkItemLinkItem {
+    object_type: String,
+    object_id: String,
 }
 
 /// 批量为销售退货/异常处理单视图补齐销售单号、客户名称及逐行商品名称、规格与单位（零 N+1）。
@@ -412,6 +504,7 @@ fn apply_enriched_fields(
     for view in views {
         if let Some((order_no, customer_id)) = order_by_id.get(&view.sales_order_id) {
             view.sales_order_no = Some(order_no.clone());
+            view.customer_id = Some(customer_id.clone());
             view.customer_name = customer_names.get(customer_id).cloned();
         }
         for line in &mut view.lines {
@@ -489,6 +582,10 @@ fn build_sales_return_filter(params: &SalesReturnCaseListParams) -> Result<Sales
     Ok(SalesReturnCaseFilter {
         return_no: normalized_text(params.return_no.as_deref()),
         sales_order_id: params.sales_order_id.clone(),
+        customer_id: params.customer_id.clone(),
+        case_type: params.case_type,
+        resolution_mode: params.resolution_mode,
+        return_route: params.return_route,
         status: params.status,
         page: page_or_default(params.page),
         page_size: page_size_or_default(params.page_size),
@@ -501,6 +598,8 @@ fn map_return_lines(lines: Vec<SalesReturnLine>) -> Vec<SalesReturnLineView> {
     lines
         .into_iter()
         .map(|line| {
+            let unqualified_quantity = line.unqualified_quantity();
+            let remaining_receive_quantity = line.remaining_receive_quantity();
             let remaining_reship_quantity = line.remaining_reship_quantity();
             SalesReturnLineView {
                 id: line.base.id,
@@ -515,6 +614,8 @@ fn map_return_lines(lines: Vec<SalesReturnLine>) -> Vec<SalesReturnLineView> {
                 received_quantity: line.received_quantity,
                 quality_result: line.quality_result.map(|r| r.as_str().to_string()),
                 restockable_quantity: line.restockable_quantity,
+                unqualified_quantity,
+                remaining_receive_quantity,
                 warehouse_id: line.warehouse_id.map(|id| id.to_string()),
                 reshipped_quantity: line.reshipped_quantity,
                 remaining_reship_quantity,
@@ -529,6 +630,7 @@ fn sales_return_row_view(row: SalesReturnCaseRow, lines: Vec<SalesReturnLine>) -
         return_no: row.return_no,
         sales_order_id: row.sales_order_id,
         sales_order_no: None,
+        customer_id: None,
         customer_name: None,
         can_view_sales_order: false,
         acceptance_id: row.acceptance_id,
@@ -538,6 +640,9 @@ fn sales_return_row_view(row: SalesReturnCaseRow, lines: Vec<SalesReturnLine>) -
         discovered_at: erp_core::common::time::Instant::from_unix_secs(row.discovered_at as i64),
         return_route: row.return_route,
         evidence_attachment_ids: row.evidence_attachment_ids,
+        void_reason: row.void_reason,
+        inspection_note: row.inspection_note,
+        completion_note: row.completion_note,
         status: row.stable.status(),
         version: row.version,
         created_at: row.created_at,
@@ -551,6 +656,7 @@ fn sales_return_entity_view(case: SalesReturnCase, lines: Vec<SalesReturnLine>) 
         return_no: case.return_no,
         sales_order_id: case.sales_order_id.to_string(),
         sales_order_no: None,
+        customer_id: None,
         customer_name: None,
         can_view_sales_order: false,
         acceptance_id: case.acceptance_id.map(|id| id.to_string()),
@@ -560,6 +666,9 @@ fn sales_return_entity_view(case: SalesReturnCase, lines: Vec<SalesReturnLine>) 
         discovered_at: case.discovered_at,
         return_route: case.return_route,
         evidence_attachment_ids: case.evidence_attachment_ids.into_iter().map(|id| id.to_string()).collect(),
+        void_reason: case.void_reason,
+        inspection_note: case.inspection_note,
+        completion_note: case.completion_note,
         status: case.stable.status(),
         version: case.base.version,
         created_at: case.base.created_at,

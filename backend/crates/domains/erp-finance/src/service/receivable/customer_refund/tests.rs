@@ -6,14 +6,15 @@ use erp_core::ids::{CustomerAccountId, PartyId, ReceivableAccountId, SalesOrderI
 use persistence_core::ReadExecutor;
 
 use super::*;
-use crate::entity::receivable::{AccountReviewStatus, CustomerReceiptData, ReceivableAccountData};
+use crate::entity::receivable::{
+    AccountReviewStatus, CustomerReceiptData, EntryDirection as ReceivableEntryDirection,
+    ReceivableAccountData, ReceivableEntryData, ReceivableEntryType,
+};
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Call {
     Allocations,
     Facts,
     Settlement(String),
-    Offset(u32),
-    Decrease,
     Reverse(u32),
 }
 struct RecordingStore {
@@ -23,8 +24,7 @@ struct RecordingStore {
     settlement_false: bool,
     allocations: Vec<ReceiptAllocation>,
     facts: OffsetFacts<ReceivableEntry, ReceivableAccount>,
-    offsets: Vec<ReceivableEntryOffset>,
-    decrease: Option<ReceivableEntry>,
+    reverted: Vec<(String, Amount)>,
     reverses: Vec<ReceiptAllocation>,
 }
 impl RecordingStore {
@@ -44,8 +44,7 @@ impl RecordingStore {
                 entries: entries.into_iter().map(|e| (e.base.id.clone(), e)).collect(),
                 accounts: accounts.into_iter().map(|a| (a.base.id.clone(), a)).collect(),
             },
-            offsets: vec![],
-            decrease: None,
+            reverted: vec![],
             reverses: vec![],
         }
     }
@@ -71,7 +70,7 @@ impl RefundStore for RecordingStore {
     }
     async fn offset_facts(
         &mut self,
-        _chunks: &[ReceiptReverseChunk],
+        _entry_ids: &[ReceivableEntryId],
         ex: &mut dyn Executor,
     ) -> Result<OffsetFacts<ReceivableEntry, ReceivableAccount>> {
         self.visit(Call::Facts, ex)?;
@@ -87,22 +86,10 @@ impl RefundStore for RecordingStore {
         self.visit(Call::Settlement(entry.base.id.clone()), ex)?;
         assert_eq!(chunk.increase_entry_id.as_ref(), entry.base.id);
         assert_eq!(actor_id, "actor-1");
-        Ok(!self.settlement_false)
-    }
-    async fn offset(&mut self, offset: &ReceivableEntryOffset, ex: &mut dyn Executor) -> Result<()> {
-        self.visit(Call::Offset(offset.offset_sequence), ex)?;
-        assert!(self.decrease.is_none(), "原序要求抵销先于减少分录入库");
-        self.offsets.push(offset.clone());
-        Ok(())
-    }
-    async fn decrease_entry(&mut self, entry: &ReceivableEntry, ex: &mut dyn Executor) -> Result<()> {
-        self.visit(Call::Decrease, ex)?;
-        assert!(!self.offsets.is_empty());
-        for offset in &self.offsets {
-            assert_eq!(offset.decrease_entry_id.as_ref(), entry.base.id);
+        if !self.settlement_false {
+            self.reverted.push((entry.receivable_account_id.to_string(), chunk.amount));
         }
-        self.decrease = Some(entry.clone());
-        Ok(())
+        Ok(!self.settlement_false)
     }
     async fn reverse_allocation(
         &mut self,
@@ -110,7 +97,6 @@ impl RefundStore for RecordingStore {
         ex: &mut dyn Executor,
     ) -> Result<()> {
         self.visit(Call::Reverse(allocation.allocation_seq), ex)?;
-        assert!(self.decrease.is_some());
         self.reverses.push(allocation.clone());
         Ok(())
     }
@@ -193,6 +179,7 @@ fn allocation(id: &str, seq: u32, entry: &str, amount: &str) -> ReceiptAllocatio
 fn refund() -> CustomerRefundPosting {
     CustomerRefundPosting {
         refund_id: "refund-1".into(),
+        target_account_id: None,
         amount: a("50"),
         occurred_at: Instant::from_unix_secs(30),
     }
@@ -202,18 +189,15 @@ fn order() -> Vec<Call> {
         Call::Allocations,
         Call::Facts,
         Call::Settlement("entry-1".into()),
-        Call::Offset(1),
         Call::Settlement("entry-2".into()),
-        Call::Offset(2),
-        Call::Decrease,
         Call::Reverse(3),
         Call::Reverse(4),
     ]
 }
 
-// 回归检查：真实算法保持逐chunk抵销先写、唯一减少分录后写、反向核销最后写，原回款保持Posted。
+// 回归检查：客户退款只回冲已收进度与写入反向核销，不额外生成重复的应收减少分录，原回款保持 Posted。
 #[tokio::test]
-async fn refund_writes_offsets_before_decrease_then_reverse_allocations_with_frozen_facts() {
+async fn refund_reverts_settlements_then_writes_reverse_allocations_without_duplicate_decrease_entry() {
     let mut ex = ReadExecutor::default();
     let mut store = RecordingStore::new(&mut ex);
     let receipt = receipt();
@@ -222,22 +206,7 @@ async fn refund_writes_offsets_before_decrease_then_reverse_allocations_with_fro
     post_with_store(&mut store, &input, &receipt, "actor-1", &mut ex).await.unwrap();
     assert_eq!(store.calls, order());
     assert_eq!(receipt.status, CustomerReceiptStatus::Posted);
-
-    assert_eq!(store.offsets[0].offset_amount, a("40"));
-    assert_eq!(store.offsets[1].offset_amount, a("10"));
-    assert_eq!(store.offsets[0].increase_entry_id.as_ref(), "entry-1");
-    assert_eq!(store.offsets[1].increase_entry_id.as_ref(), "entry-2");
-
-    let decrease = store.decrease.unwrap();
-    assert_eq!(decrease.amount, input.amount);
-    assert_eq!(decrease.entry_type, ReceivableEntryType::Refund);
-    assert_eq!(decrease.direction, ReceivableEntryDirection::Decrease);
-    assert_eq!(decrease.receivable_account_id.as_ref(), "account-1");
-    assert_eq!(decrease.source_fact_type, "customer_refund");
-    assert_eq!(decrease.source_document_id, input.refund_id);
-    assert_eq!(decrease.source_revision_id, input.refund_id);
-    assert_eq!(decrease.source_sequence, 1);
-    assert_eq!(decrease.posted_at, input.occurred_at);
+    assert_eq!(store.reverted, vec![("account-1".into(), a("40")), ("account-2".into(), a("10"))]);
 
     for (index, allocation) in store.reverses.iter().enumerate() {
         assert_eq!(allocation.allocation_action, ReceivableAllocationAction::Reverse);
@@ -247,10 +216,48 @@ async fn refund_writes_offsets_before_decrease_then_reverse_allocations_with_fro
             allocation.reverses_allocation_id.as_ref().unwrap().as_ref(),
             format!("allocation-{}", index + 1)
         );
-        assert_ne!(allocation.base.id, decrease.base.id);
     }
 }
-// 回归检查：每个实际仓储失败保持原错误并停止其后全部步骤，包含第二chunk失败不写减少分录。
+
+// 核心回归（P0 #3）：同一回款单核销多笔销售单（SO-A/account-1 与 SO-B/account-2）时，
+// 指定 target_account_id = account-2 退款绝不得按 FIFO 误冲 SO-A，且超出 SO-B 有效分配时直接拒绝。
+#[tokio::test]
+async fn targeted_multi_order_refund_only_reverses_target_so_and_never_touches_other_so() {
+    let mut ex = ReadExecutor::default();
+    let mut store = RecordingStore::new(&mut ex);
+    let receipt = receipt();
+    let so_b_refund = CustomerRefundPosting {
+        refund_id: "refund-so-b".into(),
+        target_account_id: Some("account-2".into()),
+        amount: a("25"),
+        occurred_at: Instant::from_unix_secs(30),
+    };
+
+    post_with_store(&mut store, &so_b_refund, &receipt, "actor-1", &mut ex).await.unwrap();
+    assert_eq!(store.reverted, vec![("account-2".into(), a("25"))]);
+    assert_eq!(store.reverses.len(), 1);
+    assert_eq!(store.reverses[0].receivable_entry_id.as_ref(), "entry-2");
+    assert_eq!(store.reverses[0].reverses_allocation_id.as_ref().unwrap().as_ref(), "allocation-2");
+    assert_eq!(store.reverses[0].allocation_seq, 3);
+    assert_eq!(store.reverses[0].allocated_amount, a("25"));
+
+    // 尝试继续对 SO-B 退 ¥10（仅剩 ¥5），即使 SO-A 尚有 ¥40 核销也必须拒绝，严禁跨单溢出。
+    store.allocations.extend(store.reverses.clone());
+    store.reverted.clear();
+    store.reverses.clear();
+    let spill = CustomerRefundPosting {
+        refund_id: "refund-so-b-spill".into(),
+        target_account_id: Some("account-2".into()),
+        amount: a("10"),
+        occurred_at: Instant::from_unix_secs(40),
+    };
+    let err = post_with_store(&mut store, &spill, &receipt, "actor-1", &mut ex).await.unwrap_err();
+    assert!(err.to_string().contains("目标销售单对应的原回款有效分配不足"));
+    assert!(store.reverted.is_empty());
+    assert!(store.reverses.is_empty());
+}
+
+// 回归检查：每个实际仓储失败保持原错误并停止其后全部步骤。
 #[tokio::test]
 async fn refund_stops_at_each_repository_failure_with_same_executor() {
     let expected = order();
@@ -294,8 +301,6 @@ async fn refund_keeps_missing_cross_party_and_settlement_failure_order() {
             ),
         };
         assert_eq!(store.calls.len(), if case == 3 { 3 } else { 2 });
-        assert!(store.offsets.is_empty());
-        assert!(store.decrease.is_none());
         assert!(store.reverses.is_empty());
     }
 }
@@ -307,12 +312,12 @@ async fn refund_reloads_interleaved_reverse_facts_and_rejects_over_reversal() {
     post_with_store(&mut store, &refund(), &receipt(), "actor-1", &mut ex).await.unwrap();
     store.allocations.extend(store.reverses.clone());
     store.calls.clear();
-    store.offsets.clear();
-    store.decrease = None;
+    store.reverted.clear();
     store.reverses.clear();
 
     let second = CustomerRefundPosting {
         refund_id: "refund-2".into(),
+        target_account_id: None,
         amount: a("10"),
         occurred_at: Instant::from_unix_secs(40),
     };
@@ -326,6 +331,7 @@ async fn refund_reloads_interleaved_reverse_facts_and_rejects_over_reversal() {
     store.calls.clear();
     let excess = CustomerRefundPosting {
         refund_id: "refund-3".into(),
+        target_account_id: None,
         amount: a("11"),
         occurred_at: Instant::from_unix_secs(50),
     };

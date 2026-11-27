@@ -431,6 +431,24 @@ impl NormalizedWorkItemData {
             return Err(Error::from("采购退货出库任务必须绑定原采购单和采购退货单"));
         }
 
+        if self.work_item_type == WorkItemType::PurchaseReturnArrange
+            && (self.business_object_type != "purchase_order"
+                || self.owner_role != "role-procurement"
+                || !responsibility_key.is_some_and(|key| {
+                    key.strip_prefix("purchase_return_arrange:").is_some_and(|case_id| !case_id.is_empty())
+                }))
+        {
+            return Err(Error::from("采购退货安排任务必须绑定原采购单和售后处理单"));
+        }
+
+        if matches!(
+            self.work_item_type,
+            WorkItemType::SalesReturnCustomerRefund | WorkItemType::SalesReturnRedInvoice
+        ) && self.business_object_type != "sales_order"
+        {
+            return Err(Error::from("销售退货财务任务必须绑定原销售单"));
+        }
+
         if self.work_item_type == WorkItemType::PurchaseSourceUpdate
             && (self.business_object_type != "purchase_order"
                 || responsibility_key
@@ -462,6 +480,8 @@ impl NormalizedWorkItemData {
                 | WorkItemType::CustomerAcceptanceRegistration
                 | WorkItemType::PurchaseReturnRefund
                 | WorkItemType::PurchaseReturnInvoice
+                | WorkItemType::SalesReturnCustomerRefund
+                | WorkItemType::SalesReturnRedInvoice
                 | WorkItemType::SupplierPaymentExecution
                 | WorkItemType::SalesInvoiceExecution
         ) && responsibility_key.is_none()

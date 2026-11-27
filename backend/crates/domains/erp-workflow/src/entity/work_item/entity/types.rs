@@ -27,6 +27,12 @@ pub enum WorkItemType {
     PurchaseReturnRefund,
     /// 采购直退后的进项红票办理。
     PurchaseReturnInvoice,
+    /// 退公司仓质检完成后的采购退货安排。
+    PurchaseReturnArrange,
+    /// 销售退货/减量后的客户退款办理。
+    SalesReturnCustomerRefund,
+    /// 销售退货/减量后的销项红票办理。
+    SalesReturnRedInvoice,
     /// 入库、仓发、供应商直发、电子交付或线下服务的具体履约操作。
     FulfillmentOperation,
     /// 发货或交付完成后，由销售登记客户验收结果。
@@ -203,6 +209,21 @@ const WORK_ITEM_BRIEF_RELATIONS: &[WorkItemBriefRelation] = &[
         work_item_type: WorkItemType::PurchaseReturnRefund,
         business_object_type: "purchase_order",
         object_kind: WorkItemBriefObjectKind::PurchaseOrder,
+    },
+    WorkItemBriefRelation {
+        work_item_type: WorkItemType::PurchaseReturnArrange,
+        business_object_type: "purchase_order",
+        object_kind: WorkItemBriefObjectKind::PurchaseOrder,
+    },
+    WorkItemBriefRelation {
+        work_item_type: WorkItemType::SalesReturnCustomerRefund,
+        business_object_type: "sales_order",
+        object_kind: WorkItemBriefObjectKind::SalesOrder,
+    },
+    WorkItemBriefRelation {
+        work_item_type: WorkItemType::SalesReturnRedInvoice,
+        business_object_type: "sales_order",
+        object_kind: WorkItemBriefObjectKind::SalesOrder,
     },
     WorkItemBriefRelation {
         work_item_type: WorkItemType::PurchaseSourceUpdate,
@@ -436,6 +457,9 @@ impl WorkItemType {
             Self::PurchaseReturnOutbound => "采购退货出库",
             Self::PurchaseReturnRefund => "退货款处理",
             Self::PurchaseReturnInvoice => "退货进项红票",
+            Self::PurchaseReturnArrange => "采购退货安排",
+            Self::SalesReturnCustomerRefund => "销售退货退款",
+            Self::SalesReturnRedInvoice => "销售退货红票",
             Self::FulfillmentOperation => "履约处理",
             Self::CustomerAcceptanceRegistration => "客户验收登记",
             Self::SupplierPaymentExecution => "待执行采购付款",
@@ -473,6 +497,9 @@ impl WorkItemType {
             Self::PurchaseReturnOutbound => "PURCHASE_RETURN_OUTBOUND",
             Self::PurchaseReturnRefund => "PURCHASE_RETURN_REFUND",
             Self::PurchaseReturnInvoice => "PURCHASE_RETURN_INVOICE",
+            Self::PurchaseReturnArrange => "PURCHASE_RETURN_ARRANGE",
+            Self::SalesReturnCustomerRefund => "SALES_RETURN_CUSTOMER_REFUND",
+            Self::SalesReturnRedInvoice => "SALES_RETURN_RED_INVOICE",
             Self::FulfillmentOperation => "FULFILLMENT_OPERATION",
             Self::CustomerAcceptanceRegistration => "CUSTOMER_ACCEPTANCE_REGISTRATION",
             Self::SupplierPaymentExecution => "SUPPLIER_PAYMENT_EXECUTION",
@@ -534,7 +561,10 @@ impl WorkItemType {
             Self::SupplierPaymentExecution
             | Self::SalesInvoiceExecution
             | Self::PurchaseReturnRefund
-            | Self::PurchaseReturnInvoice => WorkItemAssignmentSeparationPolicy::RoleAndParticipation,
+            | Self::PurchaseReturnInvoice
+            | Self::PurchaseReturnArrange
+            | Self::SalesReturnCustomerRefund
+            | Self::SalesReturnRedInvoice => WorkItemAssignmentSeparationPolicy::RoleAndParticipation,
             Self::ImportBusinessConfirmation
             | Self::PurchaseOrderReview
             | Self::SalesChangeImpactReview

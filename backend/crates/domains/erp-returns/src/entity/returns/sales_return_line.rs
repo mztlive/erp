@@ -114,6 +114,12 @@ pub struct SalesReturnLine {
     pub quality_result: Option<QualityResult>,
     /// 可重新入库数量。
     pub restockable_quantity: Option<Quantity>,
+    /// 退回不合格数量（累计进入隔离区数量；历史文档缺失时由 `received - restockable` 推导）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unqualified_quantity: Option<Quantity>,
+    /// 累计仓储验收批次数（用于多包裹分批入仓验收）。
+    #[serde(default)]
+    pub inspection_count: u32,
     /// 退入仓库。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub warehouse_id: Option<WarehouseId>,
@@ -145,6 +151,15 @@ impl SalesReturnLine {
             data.requested_quantity,
         )?;
 
+        let unqualified_quantity = match (data.received_quantity, data.restockable_quantity) {
+            (Some(received), Some(restockable)) => {
+                let diff = (received.to_decimal() - restockable.to_decimal()).max(Decimal::ZERO);
+                Some(Quantity::try_from(diff)?)
+            },
+            _ => None,
+        };
+        let inspection_count = u32::from(data.received_quantity.is_some());
+
         Ok(Self {
             base: BaseModel::new(id.to_string()),
             sales_return_case_id: data.sales_return_case_id,
@@ -156,6 +171,8 @@ impl SalesReturnLine {
             received_quantity: data.received_quantity,
             quality_result: data.quality_result,
             restockable_quantity: data.restockable_quantity,
+            unqualified_quantity,
+            inspection_count,
             warehouse_id: data.warehouse_id,
             reshipped_quantity: data.reshipped_quantity,
         })
@@ -165,6 +182,27 @@ impl SalesReturnLine {
     pub fn remaining_reship_quantity(&self) -> Quantity {
         let remaining =
             (self.requested_quantity.to_decimal() - self.reshipped_quantity.to_decimal()).max(Decimal::ZERO);
+        Quantity::try_from(remaining).unwrap_or_else(|_| zero_quantity())
+    }
+
+    /// 累计退回不合格（隔离区）数量；历史文档未单独持久化时由 `received - restockable` 推导。
+    pub fn unqualified_quantity(&self) -> Option<Quantity> {
+        if let Some(qty) = self.unqualified_quantity {
+            return Some(qty);
+        }
+        match (self.received_quantity, self.restockable_quantity) {
+            (Some(received), Some(restockable)) => {
+                let diff = (received.to_decimal() - restockable.to_decimal()).max(Decimal::ZERO);
+                Some(Quantity::try_from(diff).unwrap_or_else(|_| zero_quantity()))
+            },
+            _ => None,
+        }
+    }
+
+    /// 剩余待仓储退回验收数量。
+    pub fn remaining_receive_quantity(&self) -> Quantity {
+        let received = self.received_quantity.map(|q| q.to_decimal()).unwrap_or(Decimal::ZERO);
+        let remaining = (self.requested_quantity.to_decimal() - received).max(Decimal::ZERO);
         Quantity::try_from(remaining).unwrap_or_else(|_| zero_quantity())
     }
 
@@ -185,34 +223,83 @@ impl SalesReturnLine {
         Ok(())
     }
 
-    /// 登记仓储退货入仓验收结果；每条明细仅允许验收一次。
+    /// 登记一次仓储退货入仓验收结果；支持多包裹分批累计验收，直至累计实退达到申请数量。
+    /// 返回 `(本次不合格入隔离区数量, 本次累计验收批次序号)`。
     pub fn record_warehouse_inspection(
         &mut self,
         warehouse_id: WarehouseId,
         received_quantity: Quantity,
         quality_result: QualityResult,
         restockable_quantity: Quantity,
-    ) -> Result<()> {
-        if self.received_quantity.is_some() {
-            return Err(Error::from("该退货明细已完成仓储验收，请勿重复验收"));
+    ) -> Result<(Quantity, u32)> {
+        let prev_received = self.received_quantity.map(|q| q.to_decimal()).unwrap_or(Decimal::ZERO);
+        let prev_restockable = self.restockable_quantity.map(|q| q.to_decimal()).unwrap_or(Decimal::ZERO);
+        let prev_unqualified = self.unqualified_quantity().map(|q| q.to_decimal()).unwrap_or(Decimal::ZERO);
+
+        if self.received_quantity.is_some() && prev_received >= self.requested_quantity.to_decimal() {
+            return Err(Error::from("该退货明细已足额完成仓储验收，请勿重复验收"));
+        }
+        if received_quantity.to_decimal().is_sign_negative() {
+            return Err(Error::from("实际退回数量不得为负"));
+        }
+        if self.received_quantity.is_some() && received_quantity.to_decimal().is_zero() {
+            return Err(Error::from("分批验收的本次实际退回数量必须大于 0"));
         }
         if restockable_quantity.to_decimal().is_sign_negative() {
             return Err(Error::from("可重新入库数量不得为负"));
         }
+        if restockable_quantity > received_quantity {
+            return Err(Error::from("可重新入库数量不得超过实际退回数量"));
+        }
         if quality_result == QualityResult::Unqualified && restockable_quantity.to_decimal() > Decimal::ZERO {
             return Err(Error::from("仅验收合格的商品可以重新入库"));
         }
+        if let Some(existing_wh) = self.warehouse_id.as_ref()
+            && prev_received > Decimal::ZERO
+            && existing_wh != &warehouse_id
+        {
+            return Err(Error::from("同一退货明细多次分批验收须退入同一仓库"));
+        }
+
+        let next_received_dec = prev_received
+            .checked_add(received_quantity.to_decimal())
+            .ok_or_else(|| Error::from("累计实际退回数量溢出"))?;
+        if next_received_dec > self.requested_quantity.to_decimal() {
+            return Err(Error::from("实际退回数量不得超过申请数量"));
+        }
+        let parcel_unqualified_dec =
+            (received_quantity.to_decimal() - restockable_quantity.to_decimal()).max(Decimal::ZERO);
+        let next_restockable_dec = prev_restockable
+            .checked_add(restockable_quantity.to_decimal())
+            .ok_or_else(|| Error::from("累计可入库数量溢出"))?;
+        let next_unqualified_dec = prev_unqualified
+            .checked_add(parcel_unqualified_dec)
+            .ok_or_else(|| Error::from("累计不合格数量溢出"))?;
+
+        let next_received = Quantity::try_from(next_received_dec)?;
+        let next_restockable = Quantity::try_from(next_restockable_dec)?;
+        let next_unqualified = Quantity::try_from(next_unqualified_dec)?;
+        let parcel_unqualified = Quantity::try_from(parcel_unqualified_dec)?;
+        let effective_quality = if next_restockable_dec > Decimal::ZERO {
+            QualityResult::Qualified
+        } else {
+            quality_result
+        };
+
         validate_receiving(
-            Some(received_quantity),
-            Some(quality_result),
-            Some(restockable_quantity),
+            Some(next_received),
+            Some(effective_quality),
+            Some(next_restockable),
             self.requested_quantity,
         )?;
+        let next_batch_seq = self.inspection_count.saturating_add(1);
         self.warehouse_id = Some(warehouse_id);
-        self.received_quantity = Some(received_quantity);
-        self.quality_result = Some(quality_result);
-        self.restockable_quantity = Some(restockable_quantity);
-        Ok(())
+        self.received_quantity = Some(next_received);
+        self.quality_result = Some(effective_quality);
+        self.restockable_quantity = Some(next_restockable);
+        self.unqualified_quantity = Some(next_unqualified);
+        self.inspection_count = next_batch_seq;
+        Ok((parcel_unqualified, next_batch_seq))
     }
 
     /// 更新退货明细的验收信息。
@@ -477,6 +564,53 @@ mod tests {
                 ..Default::default()
             })
             .is_err()
+        );
+    }
+
+    // 验证多包裹分批仓储退货验收：累加实退/合格/不合格数量，允许混合质检，满额后禁止超额或重复验收。
+    #[test]
+    fn multi_parcel_warehouse_inspection_accumulates_quantities_and_blocks_overflow() {
+        let mut line = SalesReturnLine::new(SalesReturnLineId::new("srl-mp"), data()).unwrap();
+        let wh = WarehouseId::new("wh-1");
+
+        // 第 1 包裹：收到 4 件，其中 3 件合格入库、1 件不合格入隔离区
+        let (unq1, seq1) = line
+            .record_warehouse_inspection(wh.clone(), qty("4"), QualityResult::Qualified, qty("3"))
+            .unwrap();
+        assert_eq!(unq1, qty("1"));
+        assert_eq!(seq1, 1);
+        assert_eq!(line.received_quantity, Some(qty("4")));
+        assert_eq!(line.restockable_quantity, Some(qty("3")));
+        assert_eq!(line.unqualified_quantity(), Some(qty("1")));
+        assert_eq!(line.remaining_receive_quantity(), qty("6"));
+        assert!(!line.is_warehouse_fully_received());
+
+        // 切换其他仓库二次验收被拒绝
+        assert!(
+            line.record_warehouse_inspection(
+                WarehouseId::new("wh-other"),
+                qty("2"),
+                QualityResult::Unqualified,
+                qty("0"),
+            )
+            .is_err()
+        );
+
+        // 第 2 包裹：收到 6 件，全部不合格（累计 10 件：3 合格 + 7 不合格）
+        let (unq2, seq2) = line
+            .record_warehouse_inspection(wh.clone(), qty("6"), QualityResult::Unqualified, qty("0"))
+            .unwrap();
+        assert_eq!(unq2, qty("6"));
+        assert_eq!(seq2, 2);
+        assert_eq!(line.received_quantity, Some(qty("10")));
+        assert_eq!(line.restockable_quantity, Some(qty("3")));
+        assert_eq!(line.unqualified_quantity(), Some(qty("7")));
+        assert_eq!(line.remaining_receive_quantity(), qty("0"));
+        assert!(line.is_warehouse_fully_received());
+
+        // 足额后禁止再次验收
+        assert!(
+            line.record_warehouse_inspection(wh, qty("1"), QualityResult::Qualified, qty("1")).is_err()
         );
     }
 }

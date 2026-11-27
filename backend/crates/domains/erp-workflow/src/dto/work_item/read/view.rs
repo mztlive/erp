@@ -120,8 +120,11 @@ impl WorkItemView {
         if matches!(
             inner.work_item_type,
             WorkItemType::PurchaseDirectReturn
+                | WorkItemType::PurchaseReturnArrange
                 | WorkItemType::SalesReturnWarehouseInspection
                 | WorkItemType::SalesReturnReshipExecution
+                | WorkItemType::SalesReturnCustomerRefund
+                | WorkItemType::SalesReturnRedInvoice
         ) {
             let case = inner
                 .links
@@ -189,9 +192,12 @@ impl WorkItemView {
                 if matches!(
                     inner.work_item_type,
                     WorkItemType::PurchaseDirectReturn
+                        | WorkItemType::PurchaseReturnArrange
                         | WorkItemType::SalesReturnWarehouseInspection
                         | WorkItemType::SalesReturnReshipExecution
                         | WorkItemType::PurchaseReturnOutbound
+                        | WorkItemType::SalesReturnCustomerRefund
+                        | WorkItemType::SalesReturnRedInvoice
                 ) {
                     inner.impact_summary.as_deref()
                 } else {
@@ -402,6 +408,27 @@ const FIXED_TASK_ROUTES: &[FixedRoute] = &[
         "purchase_return_invoice",
         "W12",
         "退货红票任务业务对象未注册",
+    ),
+    (
+        WorkItemType::PurchaseReturnArrange,
+        &["purchase_order"],
+        "purchase_return_arrange",
+        "W08",
+        "采购退货安排任务业务对象未注册",
+    ),
+    (
+        WorkItemType::SalesReturnCustomerRefund,
+        &["sales_order"],
+        "sales_return_customer_refund",
+        "W11",
+        "销售退货退款任务业务对象未注册",
+    ),
+    (
+        WorkItemType::SalesReturnRedInvoice,
+        &["sales_order"],
+        "sales_return_red_invoice",
+        "W11",
+        "销售退货红票任务业务对象未注册",
     ),
     (
         WorkItemType::SupplierPortalReview,

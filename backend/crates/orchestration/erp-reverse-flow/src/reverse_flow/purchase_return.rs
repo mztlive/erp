@@ -2,7 +2,7 @@
 use std::collections::{HashMap, HashSet};
 use std::str::FromStr;
 
-use application_core::AuditActor;
+use application_core::{AuditActor, CommandReceipt};
 use erp_audit::AuditActorLogs;
 use erp_audit::execution::persist_log;
 use erp_core::common::time::Instant;
@@ -24,11 +24,13 @@ use erp_returns::dto::{
     VoidPurchaseReturnOrderRequest,
 };
 use erp_returns::entity::returns::{
-    PurchaseReturnLine, PurchaseReturnOrder, ReturnMode, SalesReturnCaseStatus,
+    PurchaseReturnLine, PurchaseReturnOrder, PurchaseReturnStatus, ReturnMode, SalesReturnCaseStatus,
+    SalesReturnCaseUpdate,
 };
 use erp_returns::repository::ReturnsExt;
 use erp_returns::repository::direct_return::active_warehouse_returns;
 use erp_returns::repository::prelude::*;
+use erp_returns::service::command_receipt::ReturnsCommandReceiptService;
 use erp_returns::service::purchase_return::{
     build_purchase_return_order_and_lines, persist_purchase_return_order_with_lines,
 };
@@ -51,7 +53,8 @@ use validator::Validate;
 use super::ReturnsProcess;
 use super::return_cost::record_return_or_reship_cost;
 use super::return_tasks::{
-    assign_purchase_return_outbound_task, close_voided_purchase_return_outbound_tasks,
+    assign_purchase_return_outbound_task, assign_sales_return_finance_tasks,
+    close_voided_purchase_return_outbound_tasks, complete_purchase_return_arrange_task_for_po,
     complete_purchase_return_outbound_tasks,
 };
 use crate::{Error, Result, ReverseFlowPorts};
@@ -106,6 +109,7 @@ impl ReturnsProcess {
                         )
                         .await?;
 
+                    let command = build_outbound_pr_command_receipt(&order_id, &req, &actor)?;
                     let mut order = db
                         .purchase_return_orders()
                         .find_by_id(&order_id, executor)
@@ -119,6 +123,22 @@ impl ReturnsProcess {
                             executor,
                         )
                         .await?;
+                    if let Some(cmd) = command.as_ref()
+                        && let Some(committed_id) = ReturnsCommandReceiptService::new(db.clone())
+                            .committed_resource_id(cmd, executor)
+                            .await?
+                    {
+                        let current = db
+                            .purchase_return_orders()
+                            .find_by_id(&committed_id, executor)
+                            .await?
+                            .ok_or_else(|| Error::NotFound("采购退货单不存在".to_string()))?;
+                        let current_lines = db
+                            .purchase_return_lines()
+                            .find_lines_by_orders(&[PurchaseReturnOrderId::new(current.base.id.clone())], executor)
+                            .await?;
+                        return build_enriched_purchase_return_view(&db, current, current_lines, executor).await;
+                    }
                     order
                         .ensure_outbound_executable(req.expected_version)
                         .map_err(|err| Error::ConflictError(err.to_string()))?;
@@ -186,6 +206,7 @@ impl ReturnsProcess {
                                 warehouse_id,
                                 sku_id,
                                 quantity: line.return_quantity,
+                                prefer_defective_first: order.sales_return_case_id.is_some(),
                             },
                             now,
                             actor.id(),
@@ -223,9 +244,17 @@ impl ReturnsProcess {
                         }
                     }
 
-                    order.mark_returned(actor.id())?;
+                    order.mark_returned_with_note(actor.id(), req.note.as_deref())?;
                     db.purchase_return_orders().update(&mut order, executor).await?;
                     complete_purchase_return_outbound_tasks(&db, &order.base.id, actor.id(), executor).await?;
+                    advance_linked_sales_return_to_pending_finance(
+                        &db,
+                        &rbac,
+                        order.sales_return_case_id.as_ref(),
+                        actor.id(),
+                        executor,
+                    )
+                    .await?;
                     sync_return_finance(
                         &db,
                         rbac.finance_responsibility.as_ref(),
@@ -234,12 +263,18 @@ impl ReturnsProcess {
                     )
                     .await?;
 
-                    let audit = actor.clone().resource_log(
+                    let audit = actor.clone().resource_log_with_message(
                         "purchase_return_order.outbound",
                         "purchase_return_order",
                         order.base.id.clone(),
+                        req.note.clone(),
                     )?;
                     persist_log(&db, &audit, executor).await?;
+                    if let Some(cmd) = command.as_ref() {
+                        ReturnsCommandReceiptService::new(db.clone())
+                            .save_resource(cmd, order.base.id.clone(), audit.base.id.clone(), executor)
+                            .await?;
+                    }
 
                     build_enriched_purchase_return_view(&db, order, lines, executor).await
                 })
@@ -272,6 +307,7 @@ impl ReturnsProcess {
                         )
                         .await?;
 
+                    let command = build_complete_pr_command_receipt(&order_id, &req, &actor)?;
                     let mut order = db
                         .purchase_return_orders()
                         .find_by_id(&order_id, executor)
@@ -285,6 +321,22 @@ impl ReturnsProcess {
                             executor,
                         )
                         .await?;
+                    if let Some(cmd) = command.as_ref()
+                        && let Some(committed_id) = ReturnsCommandReceiptService::new(db.clone())
+                            .committed_resource_id(cmd, executor)
+                            .await?
+                    {
+                        let current = db
+                            .purchase_return_orders()
+                            .find_by_id(&committed_id, executor)
+                            .await?
+                            .ok_or_else(|| Error::NotFound("采购退货单不存在".to_string()))?;
+                        let current_lines = db
+                            .purchase_return_lines()
+                            .find_lines_by_orders(&[PurchaseReturnOrderId::new(current.base.id.clone())], executor)
+                            .await?;
+                        return build_enriched_purchase_return_view(&db, current, current_lines, executor).await;
+                    }
                     if order.return_mode == ReturnMode::DirectToSupplier {
                         return Err(Error::BusinessLogicError(
                             "客户直退供应商单须待关联采购变更单生效后自动结案，不能手动确认完成".into(),
@@ -319,15 +371,29 @@ impl ReturnsProcess {
                         ));
                     }
 
-                    order.mark_completed(actor.id())?;
+                    order.mark_completed_with_note(actor.id(), req.note.as_deref())?;
                     db.purchase_return_orders().update(&mut order, executor).await?;
+                    advance_linked_sales_return_to_pending_finance(
+                        &db,
+                        &rbac,
+                        order.sales_return_case_id.as_ref(),
+                        actor.id(),
+                        executor,
+                    )
+                    .await?;
 
-                    let audit = actor.clone().resource_log(
+                    let audit = actor.clone().resource_log_with_message(
                         "purchase_return_order.complete",
                         "purchase_return_order",
                         order.base.id.clone(),
+                        req.note.clone(),
                     )?;
                     persist_log(&db, &audit, executor).await?;
+                    if let Some(cmd) = command.as_ref() {
+                        ReturnsCommandReceiptService::new(db.clone())
+                            .save_resource(cmd, order.base.id.clone(), audit.base.id.clone(), executor)
+                            .await?;
+                    }
 
                     let lines = db
                         .purchase_return_lines()
@@ -364,6 +430,7 @@ impl ReturnsProcess {
                         )
                         .await?;
 
+                    let command = build_void_pr_command_receipt(&order_id, &req, &actor)?;
                     let mut order = db
                         .purchase_return_orders()
                         .find_by_id(&order_id, executor)
@@ -377,20 +444,42 @@ impl ReturnsProcess {
                             executor,
                         )
                         .await?;
+                    if let Some(cmd) = command.as_ref()
+                        && let Some(committed_id) = ReturnsCommandReceiptService::new(db.clone())
+                            .committed_resource_id(cmd, executor)
+                            .await?
+                    {
+                        let current = db
+                            .purchase_return_orders()
+                            .find_by_id(&committed_id, executor)
+                            .await?
+                            .ok_or_else(|| Error::NotFound("采购退货单不存在".to_string()))?;
+                        let current_lines = db
+                            .purchase_return_lines()
+                            .find_lines_by_orders(&[PurchaseReturnOrderId::new(current.base.id.clone())], executor)
+                            .await?;
+                        return build_enriched_purchase_return_view(&db, current, current_lines, executor).await;
+                    }
                     order
                         .ensure_voidable(req.expected_version)
                         .map_err(|err| Error::ConflictError(err.to_string()))?;
 
-                    order.mark_voided(actor.id())?;
+                    order.mark_voided_with_reason(actor.id(), Some(&req.reason))?;
                     db.purchase_return_orders().update(&mut order, executor).await?;
                     close_voided_purchase_return_outbound_tasks(&db, &order.base.id, &actor, executor).await?;
 
-                    let audit = actor.clone().resource_log(
+                    let audit = actor.clone().resource_log_with_message(
                         "purchase_return_order.void",
                         "purchase_return_order",
                         order.base.id.clone(),
+                        Some(req.reason.clone()),
                     )?;
                     persist_log(&db, &audit, executor).await?;
+                    if let Some(cmd) = command.as_ref() {
+                        ReturnsCommandReceiptService::new(db.clone())
+                            .save_resource(cmd, order.base.id.clone(), audit.base.id.clone(), executor)
+                            .await?;
+                    }
 
                     let lines = db
                         .purchase_return_lines()
@@ -401,6 +490,145 @@ impl ReturnsProcess {
             })
             .await
     }
+}
+
+async fn advance_linked_sales_return_to_pending_finance(
+    db: &Database,
+    rbac: &ReverseFlowPorts,
+    case_id: Option<&SalesReturnCaseId>,
+    actor_id: &str,
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    let Some(case_id) = case_id else {
+        return Ok(());
+    };
+    let Some(mut case) = db.sales_return_cases().find_by_id(case_id.as_ref(), executor).await? else {
+        return Ok(());
+    };
+    if case.stable.status() != SalesReturnCaseStatus::PendingProcurement {
+        return Ok(());
+    }
+    let linked = db.purchase_return_orders().find_by_sales_return_case(case_id, executor).await?;
+    let all_dispatched = !linked.is_empty()
+        && linked.iter().all(|pr| {
+            matches!(
+                pr.stable.status(),
+                PurchaseReturnStatus::Returned | PurchaseReturnStatus::Completed | PurchaseReturnStatus::Voided
+            )
+        });
+    if !all_dispatched {
+        return Ok(());
+    }
+    case.update(
+        SalesReturnCaseUpdate { status: Some(SalesReturnCaseStatus::PendingFinance), ..Default::default() },
+        actor_id,
+    )?;
+    db.sales_return_cases().update(&mut case, executor).await?;
+    if let Some(order) = db.sales_orders().find_by_id(case.sales_order_id.as_ref(), executor).await? {
+        let lines = db
+            .sales_return_lines()
+            .find_lines_by_cases(std::slice::from_ref(case_id), executor)
+            .await?;
+        assign_sales_return_finance_tasks(db, rbac, &order, &case, &lines, executor).await?;
+    }
+    Ok(())
+}
+
+fn build_create_pr_command_receipt(
+    req: &CreatePurchaseReturnOrderRequest,
+    actor: &AuditActor,
+) -> Result<Option<CommandReceipt>> {
+    let Some(key) = req.idempotency_key.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    let mut parts = vec![
+        req.purchase_return_no.clone().unwrap_or_default(),
+        req.sales_return_case_id.as_ref().map(ToString::to_string).unwrap_or_default(),
+        req.sales_return_no.clone().unwrap_or_default(),
+        req.return_mode.as_str().to_string(),
+    ];
+    for line in &req.lines {
+        parts.push(format!(
+            "{}:{}:{}",
+            line.purchase_order_revision_line_id,
+            line.return_quantity,
+            line.warehouse_id.as_ref().map(ToString::to_string).unwrap_or_default()
+        ));
+    }
+    CommandReceipt::from_resource_parts(
+        "pro-create-",
+        actor.id(),
+        "purchase_return_order.create",
+        "purchase_order",
+        req.purchase_order_id.as_ref(),
+        key,
+        parts,
+    )
+    .map(Some)
+    .map_err(Error::from)
+}
+
+fn build_outbound_pr_command_receipt(
+    order_id: &str,
+    req: &OutboundPurchaseReturnOrderRequest,
+    actor: &AuditActor,
+) -> Result<Option<CommandReceipt>> {
+    let Some(key) = req.idempotency_key.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    CommandReceipt::from_resource_parts(
+        "pro-outbound-",
+        actor.id(),
+        "purchase_return_order.outbound",
+        "purchase_return_order",
+        order_id,
+        key,
+        vec![req.expected_version.to_string(), req.note.clone().unwrap_or_default()],
+    )
+    .map(Some)
+    .map_err(Error::from)
+}
+
+fn build_complete_pr_command_receipt(
+    order_id: &str,
+    req: &CompletePurchaseReturnOrderRequest,
+    actor: &AuditActor,
+) -> Result<Option<CommandReceipt>> {
+    let Some(key) = req.idempotency_key.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    CommandReceipt::from_resource_parts(
+        "pro-complete-",
+        actor.id(),
+        "purchase_return_order.complete",
+        "purchase_return_order",
+        order_id,
+        key,
+        vec![req.expected_version.to_string(), req.note.clone().unwrap_or_default()],
+    )
+    .map(Some)
+    .map_err(Error::from)
+}
+
+fn build_void_pr_command_receipt(
+    order_id: &str,
+    req: &VoidPurchaseReturnOrderRequest,
+    actor: &AuditActor,
+) -> Result<Option<CommandReceipt>> {
+    let Some(key) = req.idempotency_key.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    CommandReceipt::from_resource_parts(
+        "pro-void-",
+        actor.id(),
+        "purchase_return_order.void",
+        "purchase_return_order",
+        order_id,
+        key,
+        vec![req.expected_version.to_string(), req.reason.clone()],
+    )
+    .map(Some)
+    .map_err(Error::from)
 }
 
 async fn build_enriched_purchase_return_view(
@@ -418,6 +646,9 @@ async fn build_enriched_purchase_return_view(
         sales_return_case_id: order.sales_return_case_id.map(|id| id.to_string()),
         sales_return_no: None,
         return_mode: order.return_mode,
+        void_reason: order.void_reason,
+        outbound_note: order.outbound_note,
+        completion_note: order.completion_note,
         status: order.stable.status(),
         version: order.base.version,
         created_at: order.base.created_at,
@@ -680,6 +911,17 @@ async fn persist_created_purchase_return_order(
         )
         .await?;
 
+    let command = build_create_pr_command_receipt(&req, &actor)?;
+    if let Some(cmd) = command.as_ref()
+        && let Some(committed_id) = ReturnsCommandReceiptService::new(db.clone())
+            .committed_resource_id(cmd, executor)
+            .await?
+    {
+        return Ok(ReturnsReadService::new(db.clone(), rbac.identity.clone())
+            .purchase_return_created_result(&committed_id, req.purchase_order_id.as_ref(), &actor, executor)
+            .await?);
+    }
+
     let mut po = db
         .purchase_orders()
         .find_by_id(req.purchase_order_id.as_ref(), executor)
@@ -823,7 +1065,22 @@ async fn persist_created_purchase_return_order(
     )?;
     let mut creation = MongoCreation { db, rbac, order: &order, lines: &lines, actor: &actor, audit: &audit };
     persist_creation(&mut creation, executor).await?;
+    if let Some(cmd) = command.as_ref() {
+        ReturnsCommandReceiptService::new(db.clone())
+            .save_resource(cmd, order.base.id.clone(), audit.base.id.clone(), executor)
+            .await?;
+    }
     assign_purchase_return_outbound_task(db, &po, &order, &lines, executor).await?;
+    if let Some(case_id) = order.sales_return_case_id.as_ref() {
+        complete_purchase_return_arrange_task_for_po(
+            db,
+            case_id.as_ref(),
+            &po.base.id,
+            actor.id(),
+            executor,
+        )
+        .await?;
+    }
 
     Ok(ReturnsReadService::new(db.clone(), rbac.identity.clone())
         .purchase_return_created_result(&order.base.id, order.purchase_order_id.as_ref(), &actor, executor)

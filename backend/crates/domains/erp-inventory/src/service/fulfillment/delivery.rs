@@ -302,6 +302,33 @@ mod tests {
             self.on_hand -= 2;
             Ok(true)
         }
+        async fn balance_defective(
+            &mut self,
+            _warehouse: &WarehouseId,
+            _sku: &SkuId,
+            executor: &mut dyn Executor,
+        ) -> Result<Option<(String, Quantity)>> {
+            self.visit(Call::Balance, executor)?;
+            Ok(None)
+        }
+        async fn increase_defective(
+            &mut self,
+            _id: &str,
+            _amount: Quantity,
+            executor: &mut dyn Executor,
+        ) -> Result<bool> {
+            self.visit(Call::Balance, executor)?;
+            Ok(false)
+        }
+        async fn deduct_defective(
+            &mut self,
+            _id: &str,
+            _amount: Quantity,
+            executor: &mut dyn Executor,
+        ) -> Result<bool> {
+            self.visit(Call::Deduct, executor)?;
+            Ok(false)
+        }
         async fn movement(&mut self, movement: &StockMovement, executor: &mut dyn Executor) -> Result<()> {
             self.visit(Call::Movement, executor)?;
             self.movement = Some(movement.clone());

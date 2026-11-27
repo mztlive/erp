@@ -40,15 +40,16 @@ use erp_returns::dto::{
     VoidSalesReturnCaseRequest, WarehouseInspectSalesReturnRequest,
 };
 use erp_returns::entity::returns::{
-    CaseType, PurchaseReturnStatus, ResolutionMode, ReturnMode, ReturnRoute, SalesReturnCase,
+    PurchaseReturnStatus, ResolutionMode, ReturnMode, ReturnRoute, SalesReturnCase,
     SalesReturnCaseStatus, SalesReturnLine,
 };
 use erp_returns::repository::ReturnsExt;
 use erp_returns::repository::prelude::*;
 use erp_returns::service::ReturnsService;
 use erp_returns::service::command_receipt::ReturnsCommandReceiptService;
+use erp_returns::service::direct_return_completion::evaluate_customer_settlement_coverage;
 use erp_sales::entity::sales_order::{BusinessType, FulfillmentProgress};
-use erp_sales::repository::{SalesOrderExt, SalesReviewExt};
+use erp_sales::repository::SalesOrderExt;
 use erp_sales::repository::prelude::*;
 use erp_sales::service::sales_order::progress::update_sales_order_money_progress;
 use erp_workflow::WorkItemExt;
@@ -65,7 +66,10 @@ use validator::Validate;
 
 use super::ReturnsProcess;
 use super::return_cost::{record_return_or_reship_cost, resolve_sales_line_unit_cost};
-use super::return_tasks::{close_voided_sales_return_tasks, complete_sales_return_tasks};
+use super::return_tasks::{
+    assign_purchase_return_arrange_tasks, assign_sales_return_finance_tasks,
+    close_voided_sales_return_tasks, complete_all_open_sales_return_tasks, complete_sales_return_tasks,
+};
 use super::sales_return::parse_fact_type;
 use crate::{Error, Result, ReverseFlowPorts};
 
@@ -141,6 +145,7 @@ impl ReturnsProcess {
                         let mut view = ReturnsService::new(db.clone())
                             .load_sales_return_case_view(&committed_id, executor)
                             .await?;
+                        view.can_view_sales_order = sales_order_authorized;
                         enrich_sales_return_case_views(&db, std::slice::from_mut(&mut view), executor)
                             .await?;
                         return Ok(view);
@@ -547,6 +552,7 @@ impl ReturnsProcess {
                     let mut view = ReturnsService::new(db.clone())
                         .load_sales_return_case_view(&case.base.id, executor)
                         .await?;
+                    view.can_view_sales_order = sales_order_authorized;
                     enrich_sales_return_case_views(&db, std::slice::from_mut(&mut view), executor).await?;
                     Ok(view)
                 })
@@ -554,7 +560,8 @@ impl ReturnsProcess {
             .await
     }
 
-    /// 仓储对「退公司仓」销售退货处理单执行收货质检；合格可重新入库数量原子写入 `SalesReturnIn` 库存流水与成本冲减。
+    /// 仓储对「退公司仓」销售退货处理单执行收货质检（支持分包裹累计收货）；
+    /// 合格可重入库数量入可用库存并写成本冲减，不合格品入残次/隔离区库存桶供后续采购退货出库优先扣减。
     pub async fn warehouse_inspect_sales_return_case(
         &self,
         id: &str,
@@ -587,18 +594,61 @@ impl ReturnsProcess {
                         )
                         .await?;
 
+                    let command = build_warehouse_inspect_command_receipt(&case_id, &req, &actor)?;
                     let mut case = db
                         .sales_return_cases()
                         .find_by_id(&case_id, executor)
                         .await?
                         .ok_or_else(|| Error::NotFound("销售异常/退货处理单不存在".to_string()))?;
-                    ensure_warehouse_inspect_preconditions(&case, req.expected_version)?;
 
                     let case_id_typed = SalesReturnCaseId::new(case.base.id.clone());
                     let mut lines = db
                         .sales_return_lines()
                         .find_lines_by_cases(std::slice::from_ref(&case_id_typed), executor)
                         .await?;
+
+                    // 同时核验来源发货仓库的数据范围，防止无权仓库操作他仓退货单。
+                    let mut checked_source_warehouses: HashSet<String> =
+                        HashSet::from([req.warehouse_id.to_string()]);
+                    for input in &req.lines {
+                        if let Some(line) =
+                            lines.iter().find(|l| l.base.id == input.sales_return_line_id.as_ref())
+                            && let Some(delivery_id) = line.source_delivery_id.as_deref()
+                            && let Some(delivery) = db.deliveries().find_by_id(delivery_id, executor).await?
+                            && let Some(src_wh) = delivery.warehouse_id
+                            && checked_source_warehouses.insert(src_wh.to_string())
+                        {
+                            rbac.identity
+                                .require(
+                                    &actor,
+                                    &internal::INVENTORY_BALANCE_DETAIL_WAREHOUSES,
+                                    AccessTarget::record(src_wh.as_ref())?,
+                                    executor,
+                                )
+                                .await?;
+                        }
+                    }
+
+                    let sales_order_authorized =
+                        has_sales_order_detail_access(&rbac, &actor, case.sales_order_id.as_ref(), executor)
+                            .await?;
+
+                    if let Some(cmd) = command.as_ref()
+                        && let Some(committed_id) = ReturnsCommandReceiptService::new(db.clone())
+                            .committed_resource_id(cmd, executor)
+                            .await?
+                    {
+                        let mut view = ReturnsService::new(db.clone())
+                            .load_sales_return_case_view(&committed_id, executor)
+                            .await?;
+                        view.can_view_sales_order = sales_order_authorized;
+                        enrich_sales_return_case_views(&db, std::slice::from_mut(&mut view), executor)
+                            .await?;
+                        return Ok(view);
+                    }
+
+                    ensure_warehouse_inspect_preconditions(&case, req.expected_version)?;
+
                     let sku_by_sales_line = load_sales_line_skus(&db, &case.sales_order_id, executor).await?;
                     let now = Instant::now();
                     let zero = Quantity::from_str("0").expect("字面量 0 必然合法");
@@ -613,19 +663,19 @@ impl ReturnsProcess {
                             .iter()
                             .position(|line| line.base.id == input.sales_return_line_id.as_ref())
                             .ok_or_else(|| Error::NotFound("退货明细行不存在".to_string()))?;
-                        lines[idx].record_warehouse_inspection(
+                        let (parcel_unqualified, batch_seq) = lines[idx].record_warehouse_inspection(
                             req.warehouse_id.clone(),
                             input.received_quantity,
                             input.quality_result,
                             input.restockable_quantity,
                         )?;
-                        if input.restockable_quantity > zero {
+                        if input.restockable_quantity > zero || parcel_unqualified > zero {
                             let sku_id = sku_by_sales_line
                                 .get(lines[idx].sales_order_line_id.as_ref())
                                 .cloned()
                                 .ok_or_else(|| {
                                     Error::ValidationError(
-                                        "销售明细缺少有效商品 SKU，无法执行退货重新入库".to_string(),
+                                        "销售明细缺少有效商品 SKU，无法执行退货入仓登记".to_string(),
                                     )
                                 })?;
                             post_sales_return_in_line(
@@ -637,19 +687,27 @@ impl ReturnsProcess {
                                     warehouse_id: req.warehouse_id.clone(),
                                     sku_id,
                                     quantity: input.restockable_quantity,
+                                    unqualified_quantity: parcel_unqualified,
+                                    inspection_batch_seq: Some(batch_seq),
                                 },
                                 now,
                                 actor.id(),
                             )
                             .await?;
-                            if let Some((unit_cost, rate, supplier_id)) = resolve_sales_line_unit_cost(
-                                &db,
-                                &case.sales_order_id,
-                                &lines[idx].sales_order_line_id,
-                                executor,
-                            )
-                            .await?
+                            if input.restockable_quantity > zero
+                                && let Some((unit_cost, rate, supplier_id)) = resolve_sales_line_unit_cost(
+                                    &db,
+                                    &case.sales_order_id,
+                                    &lines[idx].sales_order_line_id,
+                                    executor,
+                                )
+                                .await?
                             {
+                                let cost_line_id = if batch_seq > 1 {
+                                    format!("{}:parcel-{batch_seq}", lines[idx].base.id)
+                                } else {
+                                    lines[idx].base.id.clone()
+                                };
                                 record_return_or_reship_cost(
                                     &db,
                                     CostStage::Reduction,
@@ -662,7 +720,7 @@ impl ReturnsProcess {
                                     now,
                                     "sales_return_in",
                                     &case.base.id,
-                                    &lines[idx].base.id,
+                                    &cost_line_id,
                                     Some(format!("销售退货入仓成本冲减（{}）", case.return_no)),
                                     executor,
                                 )
@@ -678,12 +736,22 @@ impl ReturnsProcess {
                     let all_inspected = lines.iter().all(SalesReturnLine::is_warehouse_inspected);
                     let all_fully_received = lines.iter().all(SalesReturnLine::is_warehouse_fully_received);
                     let all_reshipped = lines.iter().all(SalesReturnLine::is_fully_reshipped);
-                    case.stable.status =
-                        case.derive_next_status_with_receipt(all_inspected, all_fully_received, all_reshipped);
+                    let has_covering_po = !db
+                        .purchase_orders()
+                        .find_covering_by_sales_order(&case.sales_order_id, executor)
+                        .await?
+                        .is_empty();
+                    case.record_inspection_note(req.note.as_deref())?;
+                    case.stable.status = case.derive_next_status_for_return(
+                        all_inspected,
+                        all_fully_received,
+                        all_reshipped,
+                        has_covering_po,
+                    );
                     case.stable.touch(actor.id());
                     db.sales_return_cases().update(&mut case, executor).await?;
 
-                    if all_inspected {
+                    if all_fully_received {
                         complete_sales_return_tasks(
                             &db,
                             WorkItemType::SalesReturnWarehouseInspection,
@@ -693,17 +761,36 @@ impl ReturnsProcess {
                         )
                         .await?;
                     }
+                    if case.stable.status == SalesReturnCaseStatus::PendingProcurement {
+                        assign_purchase_return_arrange_tasks(&db, &case, &lines, executor).await?;
+                    }
+                    if matches!(
+                        case.stable.status,
+                        SalesReturnCaseStatus::PendingProcurement | SalesReturnCaseStatus::PendingFinance
+                    ) && let Some(order) =
+                        db.sales_orders().find_by_id(case.sales_order_id.as_ref(), executor).await?
+                    {
+                        assign_sales_return_finance_tasks(&db, &rbac, &order, &case, &lines, executor)
+                            .await?;
+                    }
 
-                    let audit = actor.clone().resource_log(
+                    let audit = actor.clone().resource_log_with_message(
                         "sales_return_case.warehouse_inspect",
                         "sales_return_case",
                         case.base.id.clone(),
+                        req.note.clone(),
                     )?;
                     persist_log(&db, &audit, executor).await?;
+                    if let Some(cmd) = command.as_ref() {
+                        ReturnsCommandReceiptService::new(db.clone())
+                            .save_resource(cmd, case.base.id.clone(), audit.base.id.clone(), executor)
+                            .await?;
+                    }
 
                     let mut view = ReturnsService::new(db.clone())
                         .load_sales_return_case_view(&case.base.id, executor)
                         .await?;
+                    view.can_view_sales_order = sales_order_authorized;
                     enrich_sales_return_case_views(&db, std::slice::from_mut(&mut view), executor).await?;
                     Ok(view)
                 })
@@ -736,6 +823,7 @@ impl ReturnsProcess {
                         )
                         .await?;
 
+                    let command = build_complete_case_command_receipt(&case_id, &req, &actor)?;
                     let mut case = db
                         .sales_return_cases()
                         .find_by_id(&case_id, executor)
@@ -749,6 +837,21 @@ impl ReturnsProcess {
                             executor,
                         )
                         .await?;
+
+                    if let Some(cmd) = command.as_ref()
+                        && let Some(committed_id) = ReturnsCommandReceiptService::new(db.clone())
+                            .committed_resource_id(cmd, executor)
+                            .await?
+                    {
+                        let mut view = ReturnsService::new(db.clone())
+                            .load_sales_return_case_view(&committed_id, executor)
+                            .await?;
+                        view.can_view_sales_order = true;
+                        enrich_sales_return_case_views(&db, std::slice::from_mut(&mut view), executor)
+                            .await?;
+                        return Ok(view);
+                    }
+
                     let case_id_typed = SalesReturnCaseId::new(case.base.id.clone());
                     let lines = db
                         .sales_return_lines()
@@ -760,20 +863,29 @@ impl ReturnsProcess {
                         .await?;
 
                     ensure_completable(&case, req.expected_version, &lines, &linked_purchase_returns)?;
-                    ensure_return_refund_closure(&db, &case, executor).await?;
-                    case.mark_completed(actor.id())?;
+                    ensure_return_refund_closure(&db, &case, &lines, &linked_purchase_returns, executor)
+                        .await?;
+                    case.mark_completed_with_note(actor.id(), req.note.as_deref())?;
                     db.sales_return_cases().update(&mut case, executor).await?;
+                    complete_all_open_sales_return_tasks(&db, &case.base.id, actor.id(), executor).await?;
 
-                    let audit = actor.clone().resource_log(
+                    let audit = actor.clone().resource_log_with_message(
                         "sales_return_case.complete",
                         "sales_return_case",
                         case.base.id.clone(),
+                        req.note.clone(),
                     )?;
                     persist_log(&db, &audit, executor).await?;
+                    if let Some(cmd) = command.as_ref() {
+                        ReturnsCommandReceiptService::new(db.clone())
+                            .save_resource(cmd, case.base.id.clone(), audit.base.id.clone(), executor)
+                            .await?;
+                    }
 
                     let mut view = ReturnsService::new(db.clone())
                         .load_sales_return_case_view(&case.base.id, executor)
                         .await?;
+                    view.can_view_sales_order = true;
                     enrich_sales_return_case_views(&db, std::slice::from_mut(&mut view), executor).await?;
                     Ok(view)
                 })
@@ -806,6 +918,7 @@ impl ReturnsProcess {
                         )
                         .await?;
 
+                    let command = build_void_case_command_receipt(&case_id, &req, &actor)?;
                     let mut case = db
                         .sales_return_cases()
                         .find_by_id(&case_id, executor)
@@ -819,6 +932,21 @@ impl ReturnsProcess {
                             executor,
                         )
                         .await?;
+
+                    if let Some(cmd) = command.as_ref()
+                        && let Some(committed_id) = ReturnsCommandReceiptService::new(db.clone())
+                            .committed_resource_id(cmd, executor)
+                            .await?
+                    {
+                        let mut view = ReturnsService::new(db.clone())
+                            .load_sales_return_case_view(&committed_id, executor)
+                            .await?;
+                        view.can_view_sales_order = true;
+                        enrich_sales_return_case_views(&db, std::slice::from_mut(&mut view), executor)
+                            .await?;
+                        return Ok(view);
+                    }
+
                     let case_id_typed = SalesReturnCaseId::new(case.base.id.clone());
                     let lines = db
                         .sales_return_lines()
@@ -830,7 +958,7 @@ impl ReturnsProcess {
                         .await?;
 
                     ensure_voidable(&case, req.expected_version, &lines, &linked_purchase_returns)?;
-                    case.mark_voided(actor.id())?;
+                    case.mark_voided_with_reason(actor.id(), Some(&req.reason))?;
                     db.sales_return_cases().update(&mut case, executor).await?;
                     super::sales_return_direct::close_voided_task(&db, &case, &actor, executor).await?;
                     close_voided_sales_return_tasks(&db, &case.base.id, &actor, executor).await?;
@@ -845,16 +973,23 @@ impl ReturnsProcess {
                     )
                     .await?;
 
-                    let audit = actor.clone().resource_log(
+                    let audit = actor.clone().resource_log_with_message(
                         "sales_return_case.void",
                         "sales_return_case",
                         case.base.id.clone(),
+                        Some(req.reason.clone()),
                     )?;
                     persist_log(&db, &audit, executor).await?;
+                    if let Some(cmd) = command.as_ref() {
+                        ReturnsCommandReceiptService::new(db.clone())
+                            .save_resource(cmd, case.base.id.clone(), audit.base.id.clone(), executor)
+                            .await?;
+                    }
 
                     let mut view = ReturnsService::new(db.clone())
                         .load_sales_return_case_view(&case.base.id, executor)
                         .await?;
+                    view.can_view_sales_order = true;
                     enrich_sales_return_case_views(&db, std::slice::from_mut(&mut view), executor).await?;
                     Ok(view)
                 })
@@ -1126,45 +1261,131 @@ async fn authorize_reship_targets(
     Ok(())
 }
 
+fn build_warehouse_inspect_command_receipt(
+    case_id: &str,
+    req: &WarehouseInspectSalesReturnRequest,
+    actor: &AuditActor,
+) -> Result<Option<CommandReceipt>> {
+    let Some(key) = req.idempotency_key.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    let mut parts = vec![
+        req.expected_version.to_string(),
+        req.warehouse_id.to_string(),
+        req.note.clone().unwrap_or_default(),
+    ];
+    for line in &req.lines {
+        parts.push(format!(
+            "{}:{}:{}:{}",
+            line.sales_return_line_id,
+            line.received_quantity,
+            line.quality_result.as_str(),
+            line.restockable_quantity
+        ));
+    }
+    CommandReceipt::from_resource_parts(
+        "src-inspect-",
+        actor.id(),
+        "sales_return_case.warehouse_inspect",
+        "sales_return_case",
+        case_id,
+        key,
+        parts,
+    )
+    .map(Some)
+    .map_err(Error::from)
+}
+
+fn build_complete_case_command_receipt(
+    case_id: &str,
+    req: &CompleteSalesReturnCaseRequest,
+    actor: &AuditActor,
+) -> Result<Option<CommandReceipt>> {
+    let Some(key) = req.idempotency_key.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    CommandReceipt::from_resource_parts(
+        "src-complete-",
+        actor.id(),
+        "sales_return_case.complete",
+        "sales_return_case",
+        case_id,
+        key,
+        vec![req.expected_version.to_string(), req.note.clone().unwrap_or_default()],
+    )
+    .map(Some)
+    .map_err(Error::from)
+}
+
+fn build_void_case_command_receipt(
+    case_id: &str,
+    req: &VoidSalesReturnCaseRequest,
+    actor: &AuditActor,
+) -> Result<Option<CommandReceipt>> {
+    let Some(key) = req.idempotency_key.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    CommandReceipt::from_resource_parts(
+        "src-void-",
+        actor.id(),
+        "sales_return_case.void",
+        "sales_return_case",
+        case_id,
+        key,
+        vec![req.expected_version.to_string(), req.reason.clone()],
+    )
+    .map(Some)
+    .map_err(Error::from)
+}
+
+fn direct_return_purchase_side_settled(
+    case: &SalesReturnCase,
+    linked_purchase_returns: &[erp_returns::entity::returns::PurchaseReturnOrder],
+) -> bool {
+    case.stable.status() == SalesReturnCaseStatus::PendingFinance
+        && linked_purchase_returns.iter().any(|pr| {
+            pr.return_mode == ReturnMode::DirectToSupplier
+                && pr.stable.status() == PurchaseReturnStatus::Completed
+        })
+        && linked_purchase_returns.iter().all(|pr| {
+            matches!(pr.stable.status(), PurchaseReturnStatus::Completed | PurchaseReturnStatus::Voided)
+        })
+}
+
 async fn ensure_return_refund_closure(
     db: &Database,
     case: &SalesReturnCase,
+    lines: &[SalesReturnLine],
+    linked_purchase_returns: &[erp_returns::entity::returns::PurchaseReturnOrder],
     executor: &mut dyn Executor,
 ) -> Result<()> {
     if case.resolution_mode != ResolutionMode::ReturnRefund {
         return Ok(());
     }
-    // 直退供应商分支须在确认供应商收货并待采购改单生效后自动结案，禁止经手动 /complete 结案。
-    if case.return_route == ReturnRoute::DirectToSupplier {
+    // 直退供应商分支在关联采购退货单尚未随采购改单完成结案前禁止手动结案。
+    if case.return_route == ReturnRoute::DirectToSupplier
+        && !direct_return_purchase_side_settled(case, linked_purchase_returns)
+    {
         return Err(Error::BusinessLogicError(
             "客户直退供应商处理单须在确认供应商收货并待关联采购变更单生效后自动结案，不能手动结案".into(),
         ));
     }
 
-    // 「短少 + 退货减量 + 无实物退回」若仍存在未完结的采购依据更新，禁止绕过采购减量直接结案。
-    if case.case_type == CaseType::Shortage && case.return_route == ReturnRoute::NoPhysicalReturn {
-        let pos = db.purchase_orders().find_covering_by_sales_order(&case.sales_order_id, executor).await?;
-        for po in pos {
-            if find_open_for_purchase(db, &po.base.id, executor).await?.is_some() {
-                return Err(Error::BusinessLogicError(
-                    "关联采购单尚有未完成的采购依据更新，请先完成采购变更后再结案".into(),
-                ));
-            }
+    // 任意「退货/减量」路线若关联采购单仍存在未完结的采购依据更新，禁止绕过采购变更直接结案。
+    let pos = db.purchase_orders().find_covering_by_sales_order(&case.sales_order_id, executor).await?;
+    for po in pos {
+        if find_open_for_purchase(db, &po.base.id, executor).await?.is_some() {
+            return Err(Error::BusinessLogicError(
+                "关联采购单尚有未完成的采购依据更新，请先完成采购变更后再结案".into(),
+            ));
         }
     }
 
-    // 退货/减量单必须有对应的财务或变更闭环依据（生效的销售变更单或已过账的关联客户退款单）。
-    let has_effective_change = db
-        .sales_change_orders()
-        .has_effective_updated_since(&case.sales_order_id, case.base.created_at, executor)
-        .await?;
-
-    let has_posted_refund =
-        db.customer_refunds().has_posted_for_sales_return_case(&case.base.id, executor).await?;
-
-    if !has_effective_change && !has_posted_refund {
+    // 退货/减量单必须由客户侧真实足额结算覆盖（涉案销售行生效变更减量/减额，或已过账关联客户退款足额覆盖退货金额）。
+    let coverage = evaluate_customer_settlement_coverage(db, case, lines, executor).await?;
+    if !coverage.is_covered() {
         return Err(Error::BusinessLogicError(
-            "退货/减量处理单需先完成销售变更生效或已过账的关联客户退款后方可结案".into(),
+            "退货/减量处理单需先由生效销售变更实际足额减量/减额，或由已过账关联客户退款足额覆盖退货金额后方可结案".into(),
         ));
     }
     Ok(())
@@ -1281,7 +1502,9 @@ fn ensure_completable(
     linked_purchase_returns: &[erp_returns::entity::returns::PurchaseReturnOrder],
 ) -> Result<()> {
     case.ensure_mutable_version(expected_version).map_err(|err| Error::ConflictError(err.to_string()))?;
-    if case.return_route == ReturnRoute::DirectToSupplier {
+    if case.return_route == ReturnRoute::DirectToSupplier
+        && !direct_return_purchase_side_settled(case, linked_purchase_returns)
+    {
         return Err(Error::BusinessLogicError(
             "客户直退供应商处理单须在确认供应商收货并待关联采购变更单生效后自动结案，不能手动结案".into(),
         ));
@@ -1359,7 +1582,7 @@ mod tests {
     use erp_returns::dto::{ReshipSalesReturnCaseRequest, ReshipSalesReturnLineInput};
     use erp_returns::entity::returns::{
         CaseType, DirectReturnEvidence, DirectReturnLine, DirectReturnRequest, PurchaseReturnOrder,
-        PurchaseReturnOrderData, PurchaseReturnOrderUpdate, PurchaseReturnStatus, ResolutionMode,
+        PurchaseReturnOrderData, PurchaseReturnStatus, ResolutionMode,
         ReturnMode, ReturnRoute, SalesReturnCase, SalesReturnCaseData, SalesReturnCaseStatus,
         SalesReturnCaseUpdate, SalesReturnLine, SalesReturnLineData,
     };
@@ -1466,17 +1689,17 @@ mod tests {
             Err(crate::Error::BusinessLogicError(_))
         ));
 
-        // 即使存在 Completed 的直退单，也不能通过手动 /complete 绕过采购改单自动结案链路。
+        // 采购改单先行结案直退单而客户侧尚待结算（留在 PendingFinance）时，允许后续经手动 /complete 校验客户侧闭环并结案，避免死锁。
         let completed_po = sample_direct_purchase_return(PurchaseReturnStatus::Completed);
-        assert!(matches!(
+        assert!(
             ensure_completable(
                 &case,
                 case.base.version,
                 std::slice::from_ref(&line),
                 std::slice::from_ref(&completed_po)
-            ),
-            Err(crate::Error::BusinessLogicError(_))
-        ));
+            )
+            .is_ok()
+        );
     }
 
     #[test]

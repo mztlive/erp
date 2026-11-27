@@ -2,22 +2,32 @@
 use std::collections::{HashMap, HashSet};
 use std::str::FromStr;
 
-use application_core::AuditActor;
+use application_core::{AuditActor, CommandReceipt};
 use erp_audit::AuditActorLogs;
 use erp_audit::execution::persist_log;
+use erp_core::common::time::Instant;
 use erp_core::ids::SalesOrderId;
 use erp_core::money::Quantity;
-use erp_fulfillment::entity::fulfillment::{AcceptanceFulfillmentAllocation, FulfillmentFactType};
+use erp_finance::entity::cost::CostStage;
+use erp_fulfillment::entity::fulfillment::{
+    AcceptanceFulfillmentAllocation, CustomerAcceptanceState, DeliveryType, FulfillmentFactType,
+};
 use erp_fulfillment::repository::FulfillmentExt;
 use erp_identity::AccessTarget;
 use erp_permissions::{returns, sales_order};
+use erp_procurement::repository::PurchaseOrderExt;
+use erp_procurement::repository::prelude::PurchaseOrderRepositoryExt;
 use erp_read_models::fulfillment_center::repository::load_sales_return_quantity_by_fact;
 use erp_returns::dto::{CreateSalesReturnCaseRequest, SalesReturnCaseView};
-use erp_returns::entity::returns::{CaseType, ResolutionMode, ReturnRoute, SalesReturnCase, SalesReturnLine};
+use erp_returns::entity::returns::{
+    CaseType, ResolutionMode, ReturnRoute, SalesReturnCase, SalesReturnCaseStatus, SalesReturnLine,
+};
 use erp_returns::service::ReturnsService;
+use erp_returns::service::command_receipt::ReturnsCommandReceiptService;
 use erp_returns::service::sales_return::{
     build_sales_return_case_and_lines, persist_sales_return_case_with_lines,
 };
+use erp_sales::entity::sales_order::CommercialStatus;
 use erp_sales::repository::SalesOrderExt;
 use erp_sales::repository::prelude::*;
 use erp_workflow::entity::document_registry::business_document::ApprovalDefinitionBinding;
@@ -33,6 +43,8 @@ use persistence_core::{Executor, Transactional};
 use validator::Validate;
 
 use super::ReturnsProcess;
+use super::return_cost::{record_return_or_reship_cost, resolve_sales_line_unit_cost};
+use super::return_tasks::assign_sales_return_finance_tasks;
 use super::sales_return_execution::sync_sales_order_acceptance_after_return_change;
 use crate::{Error, Result, ReverseFlowPorts};
 
@@ -47,9 +59,50 @@ impl ReturnsProcess {
         actor: &AuditActor,
     ) -> Result<SalesReturnCaseView> {
         req.validate()?;
+        let command = build_create_case_command_receipt(&req, actor)?;
         let (case, lines) = build_sales_return_case_and_lines(req, actor.id())?;
-        persist_created_sales_return_case(&self.db, &self.rbac, case, lines, actor.clone()).await
+        persist_created_sales_return_case(&self.db, &self.rbac, case, lines, command, actor.clone()).await
     }
+}
+
+fn build_create_case_command_receipt(
+    req: &CreateSalesReturnCaseRequest,
+    actor: &AuditActor,
+) -> Result<Option<CommandReceipt>> {
+    let Some(key) = req.idempotency_key.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    let mut parts = vec![
+        req.return_no.clone().unwrap_or_default(),
+        req.acceptance_id.as_ref().map(ToString::to_string).unwrap_or_default(),
+        req.case_type.as_str().to_string(),
+        req.resolution_mode.as_str().to_string(),
+        req.return_route.as_str().to_string(),
+        req.reason.clone(),
+        req.discovered_at.unix_secs().to_string(),
+        req.evidence_attachment_ids.iter().map(ToString::to_string).collect::<Vec<_>>().join(","),
+    ];
+    for line in &req.lines {
+        parts.push(format!(
+            "{}:{}:{}:{}:{}",
+            line.sales_order_line_id,
+            line.source_fulfillment_fact_type.as_deref().unwrap_or(""),
+            line.source_fulfillment_line_id.as_deref().unwrap_or(""),
+            line.source_delivery_id.as_deref().unwrap_or(""),
+            line.requested_quantity
+        ));
+    }
+    CommandReceipt::from_resource_parts(
+        "src-create-",
+        actor.id(),
+        "sales_return_case.create",
+        "sales_order",
+        req.sales_order_id.as_ref(),
+        key,
+        parts,
+    )
+    .map(Some)
+    .map_err(Error::from)
 }
 
 // 销售退货创建必须跳过绑定：政策只能是 `NO_APPROVAL`。返回 `SkipNoApproval`。政策缺失或误登记为必须审批时返回部署不变量错误。
@@ -170,8 +223,9 @@ pub(super) async fn register_created_sales_return_document(
 async fn persist_created_sales_return_case(
     db: &Database,
     rbac: &ReverseFlowPorts,
-    case: SalesReturnCase,
+    mut case: SalesReturnCase,
     lines: Vec<SalesReturnLine>,
+    command: Option<CommandReceipt>,
     actor: AuditActor,
 ) -> Result<SalesReturnCaseView> {
     let audit =
@@ -200,7 +254,39 @@ async fn persist_created_sales_return_case(
                         executor,
                     )
                     .await?;
+
+                if let Some(cmd) = command.as_ref()
+                    && let Some(committed_id) = ReturnsCommandReceiptService::new(db.clone())
+                        .committed_resource_id(cmd, executor)
+                        .await?
+                {
+                    let mut view = ReturnsService::new(db.clone())
+                        .load_sales_return_case_view(&committed_id, executor)
+                        .await?;
+                    view.can_view_sales_order = true;
+                    erp_read_models::returns_center::enrich_sales_return_case_views(
+                        &db,
+                        std::slice::from_mut(&mut view),
+                        executor,
+                    )
+                    .await?;
+                    return Ok(view);
+                }
+
                 let order = validate_sales_return_case_sources(&db, &case, &lines, &actor, executor).await?;
+
+                // 无实物退回且无覆盖采购单时，直接进入待财务处理态，避免停留在待采购处理。
+                if case.resolution_mode == ResolutionMode::ReturnRefund
+                    && case.return_route == ReturnRoute::NoPhysicalReturn
+                {
+                    let covering_pos = db
+                        .purchase_orders()
+                        .find_covering_by_sales_order(&case.sales_order_id, executor)
+                        .await?;
+                    if covering_pos.is_empty() {
+                        case.stable.status = SalesReturnCaseStatus::PendingFinance;
+                    }
+                }
 
                 let mut creation = MongoCreation {
                     db: &db,
@@ -211,8 +297,52 @@ async fn persist_created_sales_return_case(
                     audit: &audit,
                 };
                 persist_creation(&mut creation, executor).await?;
+                if let Some(cmd) = command.as_ref() {
+                    ReturnsCommandReceiptService::new(db.clone())
+                        .save_resource(cmd, case.base.id.clone(), audit.base.id.clone(), executor)
+                        .await?;
+                }
                 super::sales_return_direct::assign(&db, &case, &lines, executor).await?;
                 super::return_tasks::assign_sales_return_tasks(&db, &order, &case, &lines, executor).await?;
+
+                if case.resolution_mode == ResolutionMode::ReturnRefund
+                    && case.return_route == ReturnRoute::NoPhysicalReturn
+                {
+                    let now = Instant::now();
+                    for line in &lines {
+                        let fact_type = parse_fact_type(line.source_fulfillment_fact_type.as_deref())?;
+                        if matches!(
+                            fact_type,
+                            FulfillmentFactType::ElectronicDelivery | FulfillmentFactType::ServiceFulfillment
+                        ) && let Some((unit_cost, rate, supplier_id)) = resolve_sales_line_unit_cost(
+                            &db,
+                            &case.sales_order_id,
+                            &line.sales_order_line_id,
+                            executor,
+                        )
+                        .await?
+                        {
+                            record_return_or_reship_cost(
+                                &db,
+                                CostStage::Reduction,
+                                supplier_id,
+                                &case.sales_order_id,
+                                Some(&line.sales_order_line_id),
+                                unit_cost,
+                                line.requested_quantity,
+                                rate,
+                                now,
+                                "sales_return_no_physical",
+                                &case.base.id,
+                                &line.base.id,
+                                Some(format!("无实物退回电子/服务成本冲减（{}）", case.return_no)),
+                                executor,
+                            )
+                            .await?;
+                        }
+                    }
+                    assign_sales_return_finance_tasks(&db, &rbac, &order, &case, &lines, executor).await?;
+                }
 
                 sync_sales_order_acceptance_after_return_change(
                     &db,
@@ -235,6 +365,7 @@ async fn persist_created_sales_return_case(
                 let mut view = ReturnsService::new(db.clone())
                     .load_sales_return_case_view(&case.base.id, executor)
                     .await?;
+                view.can_view_sales_order = true;
                 erp_read_models::returns_center::enrich_sales_return_case_views(
                     &db,
                     std::slice::from_mut(&mut view),
@@ -260,6 +391,24 @@ async fn validate_sales_return_case_sources(
         .find_by_id(case.sales_order_id.as_ref(), executor)
         .await?
         .ok_or_else(|| Error::NotFound("原销售单不存在".to_string()))?;
+    if order.commercial_status != CommercialStatus::Effective {
+        return Err(Error::BusinessLogicError(
+            "原销售单尚未生效或已作废，无法登记履约异常或退货".to_string(),
+        ));
+    }
+    if let Some(acceptance_id) = case.acceptance_id.as_ref() {
+        let acceptance = db
+            .customer_acceptances()
+            .find_by_id(acceptance_id.as_ref(), executor)
+            .await?
+            .ok_or_else(|| Error::NotFound("关联的客户验收单不存在".to_string()))?;
+        if acceptance.sales_order_id != case.sales_order_id {
+            return Err(Error::ValidationError("关联的客户验收单不属于当前销售单".to_string()));
+        }
+        if acceptance.status != CustomerAcceptanceState::Posted {
+            return Err(Error::ValidationError("关联的客户验收单必须处于已过账状态".to_string()));
+        }
+    }
     // 与验收过账、冲正和同批次售后建单竞争同一销售单写入。
     order.advance_procurement_guard(actor.id())?;
     db.sales_orders().update(&mut order, executor).await?;
@@ -279,17 +428,6 @@ async fn validate_sales_return_case_sources(
     }
 
     let after_acceptance = case.case_type == CaseType::Return;
-    if after_acceptance
-        && (case.resolution_mode != ResolutionMode::ReturnRefund
-            || case.return_route == ReturnRoute::NoPhysicalReturn)
-    {
-        return Err(Error::ValidationError("已验收商品退货须选择退货 / 减量和实物退回路线".into()));
-    }
-    if case.case_type == CaseType::Shortage && case.return_route != ReturnRoute::NoPhysicalReturn {
-        return Err(Error::ValidationError(
-            "短少未实际发出实物，不能选择退公司仓或直退供应商，请选择「不发生实物退回」".into(),
-        ));
-    }
     let already_requested =
         load_sales_return_quantity_by_fact(db, &case.sales_order_id, after_acceptance, executor).await?;
     let zero = Quantity::from_str("0").expect("字面量 0 必然合法");
@@ -301,23 +439,7 @@ async fn validate_sales_return_case_sources(
             .as_deref()
             .ok_or_else(|| Error::ValidationError("请选择实际发生拒收、短少或退货的原交付批次".into()))?;
         let fact_type = parse_fact_type(line.source_fulfillment_fact_type.as_deref())?;
-        if case.return_route == ReturnRoute::CompanyWarehouse
-            && matches!(
-                fact_type,
-                FulfillmentFactType::ElectronicDelivery | FulfillmentFactType::ServiceFulfillment
-            )
-        {
-            return Err(Error::ValidationError(
-                "电子交付或线下服务没有实物商品，不能选择「退公司仓」".into(),
-            ));
-        }
-        match (case.case_type, fact_type) {
-            (CaseType::Return | CaseType::Reject, FulfillmentFactType::Delivery)
-            | (CaseType::ServiceFailed, FulfillmentFactType::ServiceFulfillment)
-            | (CaseType::Shortage, _) => {},
-            _ => return Err(Error::ValidationError("处理类型与原交付批次不匹配".into())),
-        }
-        let net_successful = load_source_fact_quantity(
+        let (net_successful, delivery_type) = load_source_fact_quantity(
             db,
             fact_type,
             fact_id,
@@ -327,6 +449,13 @@ async fn validate_sales_return_case_sources(
             executor,
         )
         .await?;
+        validate_return_case_combination(
+            fact_type,
+            delivery_type,
+            case.case_type,
+            case.resolution_mode,
+            case.return_route,
+        )?;
 
         let allocations = db
             .fulfillment()
@@ -350,6 +479,62 @@ async fn validate_sales_return_case_sources(
         );
     }
     Ok(order)
+}
+
+/// 校验 `(来源履约类型, 发货方式, 处理类型, 处置方式, 退回路线)` 组合合法性：
+/// - `DELIVERY` (`WarehouseShip`)：`reject`/`shortage`/`return`；`shortage` 仅 `no_physical_return`；其余支持 `company_warehouse`/`no_physical_return`（禁用 `direct_to_supplier`）；支持 `return_refund`/`reship`；
+/// - `DELIVERY` (`SupplierDirect`)：`reject`/`shortage`/`return`；`shortage` 仅 `no_physical_return`；其余支持 `direct_to_supplier`/`company_warehouse`/`no_physical_return`；支持 `return_refund`/`reship`；
+/// - `ELECTRONIC_DELIVERY`：`reject`/`shortage`/`return`；仅 `no_physical_return`；支持 `return_refund`/`reship`；
+/// - `SERVICE_FULFILLMENT`：`service_failed`/`shortage`/`return`；仅 `no_physical_return`；支持 `return_refund`/`reship`。
+pub(super) fn validate_return_case_combination(
+    fact_type: FulfillmentFactType,
+    delivery_type: Option<DeliveryType>,
+    case_type: CaseType,
+    _resolution_mode: ResolutionMode,
+    return_route: ReturnRoute,
+) -> Result<()> {
+    if case_type == CaseType::Shortage && return_route != ReturnRoute::NoPhysicalReturn {
+        return Err(Error::ValidationError(
+            "短少未实际发出实物，不能选择退公司仓或直退供应商，请选择「不发生实物退回」".into(),
+        ));
+    }
+    match fact_type {
+        FulfillmentFactType::Delivery => {
+            if !matches!(case_type, CaseType::Reject | CaseType::Shortage | CaseType::Return) {
+                return Err(Error::ValidationError("实物发货批次仅支持拒收、短少或退货处理类型".into()));
+            }
+            if delivery_type == Some(DeliveryType::WarehouseShip)
+                && return_route == ReturnRoute::DirectToSupplier
+            {
+                return Err(Error::ValidationError(
+                    "公司仓发货批次不能选择「直退供应商」，请选择「退公司仓」或「不发生实物退回」".into(),
+                ));
+            }
+            Ok(())
+        },
+        FulfillmentFactType::ElectronicDelivery => {
+            if !matches!(case_type, CaseType::Reject | CaseType::Shortage | CaseType::Return) {
+                return Err(Error::ValidationError("电子交付批次仅支持拒收、短少或退货处理类型".into()));
+            }
+            if return_route != ReturnRoute::NoPhysicalReturn {
+                return Err(Error::ValidationError(
+                    "电子交付没有实物商品，退回路线只能选择「不发生实物退回」".into(),
+                ));
+            }
+            Ok(())
+        },
+        FulfillmentFactType::ServiceFulfillment => {
+            if !matches!(case_type, CaseType::ServiceFailed | CaseType::Shortage | CaseType::Return) {
+                return Err(Error::ValidationError("线下服务批次仅支持服务不通过、短少或退货处理类型".into()));
+            }
+            if return_route != ReturnRoute::NoPhysicalReturn {
+                return Err(Error::ValidationError(
+                    "线下服务没有实物商品，退回路线只能选择「不发生实物退回」".into(),
+                ));
+            }
+            Ok(())
+        },
+    }
 }
 
 fn validate_case_quantity(
@@ -390,7 +575,7 @@ async fn load_source_fact_quantity(
     sales_order_id: &SalesOrderId,
     sales_order_line_id: &erp_core::ids::SalesOrderLineId,
     executor: &mut dyn Executor,
-) -> Result<Quantity> {
+) -> Result<(Quantity, Option<DeliveryType>)> {
     match fact_type {
         FulfillmentFactType::Delivery => {
             let line = db
@@ -406,9 +591,11 @@ async fn load_source_fact_quantity(
             if source_delivery_id != Some(delivery.base.id.as_str()) {
                 return Err(Error::ValidationError("来源发货单与发货批次不匹配".into()));
             }
-            delivery
+            let delivery_type = delivery.delivery_type;
+            let qty = delivery
                 .acceptance_quantity(&line, sales_order_id, sales_order_line_id)
-                .map_err(|error| Error::ValidationError(error.to_string()))
+                .map_err(|error| Error::ValidationError(error.to_string()))?;
+            Ok((qty, Some(delivery_type)))
         },
         FulfillmentFactType::ElectronicDelivery => {
             if source_delivery_id.is_some() {
@@ -419,9 +606,10 @@ async fn load_source_fact_quantity(
                 .find_by_id(fact_id, executor)
                 .await?
                 .ok_or_else(|| Error::ValidationError("来源电子交付事实不存在".to_string()))?;
-            record
+            let qty = record
                 .acceptance_quantity(sales_order_line_id)
-                .map_err(|error| Error::ValidationError(error.to_string()))
+                .map_err(|error| Error::ValidationError(error.to_string()))?;
+            Ok((qty, None))
         },
         FulfillmentFactType::ServiceFulfillment => {
             if source_delivery_id.is_some() {
@@ -432,9 +620,10 @@ async fn load_source_fact_quantity(
                 .find_by_id(fact_id, executor)
                 .await?
                 .ok_or_else(|| Error::ValidationError("来源服务履约事实不存在".to_string()))?;
-            record
+            let qty = record
                 .acceptance_quantity(sales_order_line_id)
-                .map_err(|error| Error::ValidationError(error.to_string()))
+                .map_err(|error| Error::ValidationError(error.to_string()))?;
+            Ok((qty, None))
         },
     }
 }
@@ -649,5 +838,97 @@ mod quantity_tests {
             validate_case_quantity(CaseType::Reject, shipped, accepted, quantity("3")),
             Err(Error::ValidationError(_))
         ));
+    }
+
+    #[test]
+    fn return_case_combination_matrix_unblocks_electronic_service_and_post_acceptance_paths() {
+        use erp_fulfillment::entity::fulfillment::{DeliveryType, FulfillmentFactType};
+        use erp_returns::entity::returns::{ResolutionMode, ReturnRoute};
+
+        use super::validate_return_case_combination;
+
+        // 电子交付：允许 reject/shortage/return + no_physical_return + return_refund/reship；禁止实物退回路线。
+        for ct in [CaseType::Reject, CaseType::Shortage, CaseType::Return] {
+            for mode in [ResolutionMode::ReturnRefund, ResolutionMode::Reship] {
+                assert!(
+                    validate_return_case_combination(
+                        FulfillmentFactType::ElectronicDelivery,
+                        None,
+                        ct,
+                        mode,
+                        ReturnRoute::NoPhysicalReturn
+                    )
+                    .is_ok()
+                );
+            }
+            assert!(
+                validate_return_case_combination(
+                    FulfillmentFactType::ElectronicDelivery,
+                    None,
+                    ct,
+                    ResolutionMode::ReturnRefund,
+                    ReturnRoute::CompanyWarehouse
+                )
+                .is_err()
+            );
+        }
+
+        // 线下服务：允许 service_failed/shortage/return + no_physical_return + return_refund/reship。
+        for ct in [CaseType::ServiceFailed, CaseType::Shortage, CaseType::Return] {
+            for mode in [ResolutionMode::ReturnRefund, ResolutionMode::Reship] {
+                assert!(
+                    validate_return_case_combination(
+                        FulfillmentFactType::ServiceFulfillment,
+                        None,
+                        ct,
+                        mode,
+                        ReturnRoute::NoPhysicalReturn
+                    )
+                    .is_ok()
+                );
+            }
+        }
+
+        // 实物已验收退货允许折让无实物退回及换货补发；直发允许直退补发；仓发禁止直退供应商。
+        assert!(
+            validate_return_case_combination(
+                FulfillmentFactType::Delivery,
+                Some(DeliveryType::WarehouseShip),
+                CaseType::Return,
+                ResolutionMode::ReturnRefund,
+                ReturnRoute::NoPhysicalReturn
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_return_case_combination(
+                FulfillmentFactType::Delivery,
+                Some(DeliveryType::WarehouseShip),
+                CaseType::Return,
+                ResolutionMode::Reship,
+                ReturnRoute::CompanyWarehouse
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_return_case_combination(
+                FulfillmentFactType::Delivery,
+                Some(DeliveryType::SupplierDirect),
+                CaseType::Reject,
+                ResolutionMode::Reship,
+                ReturnRoute::DirectToSupplier
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_return_case_combination(
+                FulfillmentFactType::Delivery,
+                Some(DeliveryType::WarehouseShip),
+                CaseType::Return,
+                ResolutionMode::ReturnRefund,
+                ReturnRoute::DirectToSupplier
+            )
+            .is_err()
+        );
     }
 }

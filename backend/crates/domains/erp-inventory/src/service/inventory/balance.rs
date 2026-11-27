@@ -444,6 +444,8 @@ struct StockBalanceRef {
     reserved_quantity: Quantity,
     /// 可用数量。
     available_quantity: Quantity,
+    /// 不合格/退货隔离数量。
+    defective_quantity: Quantity,
     /// 乐观锁版本（十进制字符串）。
     version: String,
     /// 已应用最后流水。
@@ -460,6 +462,7 @@ impl From<StockBalanceRow> for StockBalanceRef {
             on_hand_quantity: row.on_hand_quantity,
             reserved_quantity: row.reserved_quantity,
             available_quantity: row.available_quantity,
+            defective_quantity: row.defective_quantity,
             version: row.version.to_string(),
             last_movement_id: row.last_movement_id.as_ref().map(ToString::to_string),
         }
@@ -476,6 +479,7 @@ impl From<&StockBalance> for StockBalanceRef {
             on_hand_quantity: balance.on_hand_quantity,
             reserved_quantity: balance.reserved_quantity,
             available_quantity: balance.available_quantity,
+            defective_quantity: balance.defective_quantity,
             version: balance.base.version.to_string(),
             last_movement_id: balance.last_movement_id.as_ref().map(ToString::to_string),
         }
@@ -514,6 +518,7 @@ fn enrich_balance_view(
         on_hand_quantity: balance.on_hand_quantity,
         reserved_quantity: balance.reserved_quantity,
         available_quantity: balance.available_quantity,
+        defective_quantity: balance.defective_quantity,
         version: balance.version,
         last_movement_id: balance.last_movement_id,
         last_movement_at: last_movement.map(|movement| movement.fact.occurred_at.unix_secs()),

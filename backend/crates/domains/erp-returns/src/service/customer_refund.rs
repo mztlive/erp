@@ -38,6 +38,11 @@ impl ReturnsService {
         actor_id: &str,
     ) -> Result<CustomerRefund> {
         req.validate()?;
+        if req.original_receivable_entry_id.is_some() {
+            return Err(Error::ValidationError(
+                "按原应收分录直接退款暂不支持审批过账，请选择已过账的原客户回款发起退款".to_string(),
+            ));
+        }
 
         let refund = CustomerRefund::new(
             CustomerRefundId::new(next_id()),
@@ -150,7 +155,7 @@ impl ReturnsService {
             .clone()
             .ok_or_else(|| Error::BusinessLogicError("按原应收分录退款由冲减分录完成".to_string()))
     }
-    /// 在确认原回款已过账后，沿原执行器累计同一原单已过账的客户退款金额（排除本单），加上本次与原金额比较；累计口径不含回款冲正。
+    /// 在确认原回款已过账后，沿原执行器累计同一原单已过账的客户退款金额（排除本单）与已过账回款冲正金额，加上本次与原金额比较。
     /// 超限返回 `BusinessLogicError`；传播聚合错误。
     pub async fn validate_customer_refund_amount(
         &self,
@@ -164,11 +169,25 @@ impl ReturnsService {
             .customer_refunds()
             .posted_refund_total_by_receipt(original_receipt_id, &refund.base.id, executor)
             .await?;
+        let reversals = self
+            .db
+            .receipt_reversals()
+            .find_reversals_by_receipts(std::slice::from_ref(original_receipt_id), executor)
+            .await?;
+        let reversed_before = reversals
+            .into_iter()
+            .filter(|rev| rev.status == crate::entity::returns::ReceiptReversalStatus::Posted)
+            .try_fold(Amount::zero(), |acc, rev| {
+                Amount::try_from(acc.to_decimal() + rev.amount.to_decimal())
+                    .map_err(|_| Error::BusinessLogicError("累计冲正金额超出精度".to_string()))
+            })?;
+        let consumed_before = Amount::try_from(refunded_before.to_decimal() + reversed_before.to_decimal())
+            .map_err(|_| Error::BusinessLogicError("累计退款与冲正金额超出精度".to_string()))?;
         ensure_cumulative_within(
             receipt_amount,
-            refunded_before,
+            consumed_before,
             refund.amount,
-            "累计退款金额不得超过原回款金额",
+            "累计退款与回款冲正金额不得超过原回款金额",
         )
     }
     /// 正式财务写入成功后，在原事务把审批中的客户退款单标记过账并以原版本 CAS 写回。

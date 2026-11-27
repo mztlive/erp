@@ -1,7 +1,7 @@
 //! 销售退货单域查询 DTO。
 use application_core::{SortDir, normalize_sort, normalized_text, page_or_default, page_size_or_default};
 use erp_core::common::time::Instant;
-use erp_core::ids::SalesOrderId;
+use erp_core::ids::{CustomerAccountId, SalesOrderId};
 use erp_core::money::Quantity;
 use serde::{Deserialize, Serialize};
 use validator::Validate;
@@ -46,6 +46,11 @@ pub struct SalesReturnLineView {
     pub quality_result: Option<String>,
     /// 可重新入库数量。
     pub restockable_quantity: Option<Quantity>,
+    /// 退回不合格（隔离区）数量。
+    #[serde(default)]
+    pub unqualified_quantity: Option<Quantity>,
+    /// 剩余待仓储退回验收数量。
+    pub remaining_receive_quantity: Quantity,
     /// 退入仓库（退公司仓验收后填写）。
     pub warehouse_id: Option<String>,
     /// 累计已补发/重做数量。
@@ -66,6 +71,9 @@ pub struct SalesReturnCaseView {
     /// 原销售单号（读取视图补齐，可选）。
     #[serde(default)]
     pub sales_order_no: Option<String>,
+    /// 客户主键（读取视图补齐，可选）。
+    #[serde(default)]
+    pub customer_id: Option<String>,
     /// 客户名称（读取视图补齐，可选）。
     #[serde(default)]
     pub customer_name: Option<String>,
@@ -86,6 +94,15 @@ pub struct SalesReturnCaseView {
     pub return_route: ReturnRoute,
     /// 异常凭证附件列表。
     pub evidence_attachment_ids: Vec<String>,
+    /// 作废原因（作废后持久化，可选）。
+    #[serde(default)]
+    pub void_reason: Option<String>,
+    /// 最近一次仓储验收备注（可选）。
+    #[serde(default)]
+    pub inspection_note: Option<String>,
+    /// 结案备注（可选）。
+    #[serde(default)]
+    pub completion_note: Option<String>,
     /// 处理单状态。
     pub status: SalesReturnCaseStatus,
     /// 乐观锁版本。
@@ -99,14 +116,22 @@ pub struct SalesReturnCaseView {
 /// 销售退货/拒收处理单列表查询参数。
 #[derive(Debug, Clone, Default, Serialize, Deserialize, Validate)]
 pub struct SalesReturnCaseListParams {
-    /// 跨页范围版本（可选）。
-    #[serde(default)]
-    #[validate(length(min = 1, max = 256, message = "无法继续查看销售退货处理单列表，请从第一页刷新后再翻页"))]
-    pub scope_version: Option<String>,
     /// 退货处理号模糊筛选。
     pub return_no: Option<String>,
     /// 原销售单筛选。
     pub sales_order_id: Option<SalesOrderId>,
+    /// 客户筛选（按关联销售单所属客户精确筛选）。
+    #[serde(default)]
+    pub customer_id: Option<CustomerAccountId>,
+    /// 处理类型筛选。
+    #[serde(default)]
+    pub case_type: Option<CaseType>,
+    /// 处置方式筛选。
+    #[serde(default)]
+    pub resolution_mode: Option<ResolutionMode>,
+    /// 退货路线筛选。
+    #[serde(default)]
+    pub return_route: Option<ReturnRoute>,
     /// 处理单状态筛选。
     pub status: Option<SalesReturnCaseStatus>,
     /// 页码（1 起）。
@@ -128,6 +153,14 @@ pub(crate) struct SalesReturnCaseListQuery {
     pub return_no: Option<String>,
     /// 原销售单筛选。
     pub sales_order_id: Option<SalesOrderId>,
+    /// 客户筛选。
+    pub customer_id: Option<CustomerAccountId>,
+    /// 处理类型筛选。
+    pub case_type: Option<CaseType>,
+    /// 处置方式筛选。
+    pub resolution_mode: Option<ResolutionMode>,
+    /// 退货路线筛选。
+    pub return_route: Option<ReturnRoute>,
     /// 处理单状态筛选。
     pub status: Option<SalesReturnCaseStatus>,
     /// 分页与排序参数。
@@ -143,6 +176,10 @@ impl SalesReturnCaseListParams {
         Ok(SalesReturnCaseListQuery {
             return_no: normalized_text(self.return_no.as_deref()),
             sales_order_id: self.sales_order_id.clone(),
+            customer_id: self.customer_id.clone(),
+            case_type: self.case_type,
+            resolution_mode: self.resolution_mode,
+            return_route: self.return_route,
             status: self.status,
             paging: SalesReturnPageParams {
                 page: page_or_default(self.page),

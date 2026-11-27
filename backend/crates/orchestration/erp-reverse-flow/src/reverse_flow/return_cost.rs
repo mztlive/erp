@@ -117,15 +117,18 @@ pub(super) async fn resolve_sales_line_unit_cost(
                 && unit_cost.to_decimal().is_sign_positive()
                 && !unit_cost.to_decimal().is_zero()
             {
-                let rate = line
-                    .input_tax_rate
-                    .unwrap_or_else(|| Rate::from_str("0").expect("零税率合法"));
+                let rate = match line.input_tax_rate {
+                    Some(rate) => rate,
+                    None => resolve_sales_line_tax_rate(db, sales_order_id, sales_order_line_id, executor)
+                        .await?
+                        .unwrap_or_else(|| Rate::from_str("0").expect("零税率合法")),
+                };
                 return Ok(Some((unit_cost, rate, Some(po.supplier_id))));
             }
         }
     }
 
-    // 2) 回退到销售生效版本的采购供给价（仓发既有库存场景）
+    // 2) 回退到销售生效版本的采购供给价（仓发既有库存或无关联采购单场景），并沿用销售明细实际税率（避免硬编码 0%）
     let Some(order) = db.sales_orders().find_by_id(sales_order_id.as_ref(), executor).await? else {
         return Ok(None);
     };
@@ -139,6 +142,7 @@ pub(super) async fn resolve_sales_line_unit_cost(
     let Some(rev_line) = rev_lines.into_iter().find(|l| &l.sales_order_line_id == sales_order_line_id) else {
         return Ok(None);
     };
+    let fallback_tax_rate = rev_line.sales_tax_rate;
     let goods_lines = db
         .sales_order_goods_service_line_revisions()
         .list_by_revision_line_ids(&[erp_core::ids::SalesOrderRevisionLineId::new(rev_line.base.id)], executor)
@@ -152,5 +156,43 @@ pub(super) async fn resolve_sales_line_unit_cost(
     if !unit_cost.to_decimal().is_sign_positive() || unit_cost.to_decimal().is_zero() {
         return Ok(None);
     }
-    Ok(Some((unit_cost, Rate::from_str("0").expect("零税率合法"), None)))
+    Ok(Some((unit_cost, fallback_tax_rate, None)))
+}
+
+async fn resolve_sales_line_tax_rate(
+    db: &Database,
+    sales_order_id: &SalesOrderId,
+    sales_order_line_id: &SalesOrderLineId,
+    executor: &mut dyn Executor,
+) -> Result<Option<Rate>> {
+    let Some(order) = db.sales_orders().find_by_id(sales_order_id.as_ref(), executor).await? else {
+        return Ok(None);
+    };
+    let Some(rev_id) = order.stable.current_revision_id.as_deref() else {
+        return Ok(None);
+    };
+    let rev_lines = db
+        .sales_order_revision_lines()
+        .list_lines_by_revision(&erp_core::ids::SalesOrderRevisionId::new(rev_id), executor)
+        .await?;
+    Ok(rev_lines
+        .into_iter()
+        .find(|line| &line.sales_order_line_id == sales_order_line_id)
+        .map(|line| line.sales_tax_rate))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn non_zero_fallback_tax_rate_splits_gross_into_net_and_tax() {
+        let unit_cost = UnitPrice::from_str("113.00").unwrap();
+        let qty = Quantity::from_str("2").unwrap();
+        let rate = Rate::from_str("0.13").unwrap();
+        let (gross, net, tax) = line_amounts(unit_cost, qty, rate);
+        assert_eq!(gross.to_string(), "226.00");
+        assert_eq!(net.to_string(), "196.62");
+        assert_eq!(tax.to_string(), "29.38");
+    }
 }

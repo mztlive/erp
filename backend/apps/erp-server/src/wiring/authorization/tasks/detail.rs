@@ -153,7 +153,15 @@ fn approval_lookup() -> Document {
 fn reference(key: &str) -> Result<Bson> {
     let not_approval = doc! { "$ne": ["$work_item_type", "DOCUMENT_APPROVAL"] };
     let return_execution_task = doc! {
-        "$in": ["$work_item_type", ["SALES_RETURN_WAREHOUSE_INSPECTION", "SALES_RETURN_RESHIP_EXECUTION"]]
+        "$in": [
+            "$work_item_type",
+            [
+                "SALES_RETURN_WAREHOUSE_INSPECTION",
+                "SALES_RETURN_RESHIP_EXECUTION",
+                "SALES_RETURN_CUSTOMER_REFUND",
+                "SALES_RETURN_RED_INVOICE"
+            ]
+        ]
     };
     let order_eligible = doc! { "$and": [not_approval.clone(), { "$not": [return_execution_task.clone()] }] };
     let value = match key {

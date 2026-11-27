@@ -52,6 +52,8 @@ fn list_filter(
     CustomerRefundFilter {
         refund_no: None,
         customer_id: customer_id.map(CustomerAccountId::new),
+        sales_return_case_id: None,
+        sales_order_id: None,
         status: None,
         page,
         page_size,

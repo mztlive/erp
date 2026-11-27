@@ -98,6 +98,7 @@ mod tests {
             sales_return_case_id: None,
             sales_return_no: None,
             return_mode: ReturnMode::CompanyWarehouseToSupplier,
+            idempotency_key: None,
             lines: vec![
                 CreatePurchaseReturnLineRequest {
                     purchase_order_revision_line_id: PurchaseOrderRevisionLineId::new("line-1"),

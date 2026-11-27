@@ -1,8 +1,9 @@
-//! 销售退货/履约异常处理单沿来源销售单、来源采购单或仓储职责范围执行统一查询。
+//! 销售退货/履约异常处理单沿来源销售单、来源采购单、授权仓库范围或明确指派待办执行统一查询。
 use entity_core::NOT_DELETED_TIMESTAMP_BSON;
+use erp_fulfillment::repository::FulfillmentExt;
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_procurement::repository::purchase_order::scope::PurchaseReadScope;
-use erp_returns::entity::returns::{ResolutionMode, ReturnRoute};
+use erp_returns::entity::returns::ReturnRoute;
 use erp_returns::repository::ReturnsExt;
 use erp_returns::repository::returns::{SalesReturnCaseFilter, SalesReturnCaseRow};
 use erp_sales::repository::SalesOrderExt;
@@ -14,23 +15,45 @@ use serde::Deserialize;
 
 use crate::{Error, Result};
 
+/// 仓储/执行岗位对销售退货单的精确数据范围：
+/// - `authorized_warehouse_ids`：调用方具备入仓验收权且在其仓库数据范围内的仓库 ID 列表（仅匹配关联该仓库的 `company_warehouse` 处理单）；
+/// - `assigned_case_ids`：指派给当前账号的开放或历史售后相关 W10 待办所关联的 `sales_return_case_id` 列表。
+/// 禁止任何全租户无条件 `company_warehouse` 或 `reship` 放行。
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(in crate::returns_center) struct ReturnDutyScope {
+    pub authorized_warehouse_ids: Vec<String>,
+    pub assigned_case_ids: Vec<String>,
+}
+
+impl ReturnDutyScope {
+    pub(in crate::returns_center) fn is_empty(&self) -> bool {
+        self.authorized_warehouse_ids.is_empty() && self.assigned_case_ids.is_empty()
+    }
+}
+
 #[derive(Deserialize)]
 struct CaseIdentity {
     id: String,
 }
 
-/// 按来源销售单范围、来源采购单范围与仓储退换货职责的并集分页查询销售退货/异常处理单。
+/// 按来源销售单范围、来源采购单范围与精确仓储/待办职责范围的并集分页查询销售退货/异常处理单。
 /// 调用方须确保单次调用仅携带一个活跃编译凭证（`sales_scope` 与 `purchase_scope` 不可在同一读取阶段同时传入）。
 pub(in crate::returns_center) async fn search_authorized(
     db: &Database,
     filter: &SalesReturnCaseFilter,
     sales_scope: Option<&SalesReadScope>,
     purchase_scope: Option<&PurchaseReadScope>,
-    warehouse_duty: bool,
+    duty: &ReturnDutyScope,
     executor: &mut dyn Executor,
 ) -> Result<PageResult<SalesReturnCaseRow>> {
     ensure_scopes_current(sales_scope, purchase_scope, executor)?;
-    let Some(prefix) = build_authorized_prefix(filter.to_doc(), sales_scope, purchase_scope, warehouse_duty) else {
+    let Some(prefix) = build_authorized_prefix(
+        filter.to_doc(),
+        filter.customer_id.as_deref(),
+        sales_scope,
+        purchase_scope,
+        duty,
+    ) else {
         return Ok(PageResult { items: Vec::new(), total: 0 });
     };
     let collection = db.collection::<SalesReturnCaseRow>(Database::SALES_RETURN_CASES);
@@ -47,13 +70,17 @@ pub(in crate::returns_center) async fn authorized_ids(
     filter: &SalesReturnCaseFilter,
     sales_scope: Option<&SalesReadScope>,
     purchase_scope: Option<&PurchaseReadScope>,
-    warehouse_duty: bool,
+    duty: &ReturnDutyScope,
     executor: &mut dyn Executor,
 ) -> Result<Vec<String>> {
     ensure_scopes_current(sales_scope, purchase_scope, executor)?;
-    let Some(mut pipeline) =
-        build_authorized_prefix(filter.to_doc(), sales_scope, purchase_scope, warehouse_duty)
-    else {
+    let Some(mut pipeline) = build_authorized_prefix(
+        filter.to_doc(),
+        filter.customer_id.as_deref(),
+        sales_scope,
+        purchase_scope,
+        duty,
+    ) else {
         return Ok(Vec::new());
     };
     pipeline.push(doc! { "$project": { "_id": 0, "id": 1 } });
@@ -89,18 +116,18 @@ pub(in crate::returns_center) async fn search_by_ids(
     Ok(PageResult { items, total })
 }
 
-/// 核验指定销售退货/异常处理单是否在调用方来源销售单范围、来源采购单范围或仓储职责范围内。
+/// 核验指定销售退货/异常处理单是否在调用方来源销售单范围、来源采购单范围或精确仓储/待办职责范围内。
 pub(in crate::returns_center) async fn exists_authorized(
     db: &Database,
     id: &str,
     sales_scope: Option<&SalesReadScope>,
     purchase_scope: Option<&PurchaseReadScope>,
-    warehouse_duty: bool,
+    duty: &ReturnDutyScope,
     executor: &mut dyn Executor,
 ) -> Result<bool> {
     ensure_scopes_current(sales_scope, purchase_scope, executor)?;
     let base = doc! { "id": id, "deleted_at": NOT_DELETED_TIMESTAMP_BSON };
-    let Some(mut pipeline) = build_authorized_prefix(base, sales_scope, purchase_scope, warehouse_duty) else {
+    let Some(mut pipeline) = build_authorized_prefix(base, None, sales_scope, purchase_scope, duty) else {
         return Ok(false);
     };
     pipeline.extend([doc! { "$limit": 1 }, doc! { "$project": { "_id": 0, "id": 1 } }]);
@@ -130,11 +157,35 @@ fn ensure_scopes_current(
 
 fn build_authorized_prefix(
     base_match: Document,
+    customer_id: Option<&str>,
     sales_scope: Option<&SalesReadScope>,
     purchase_scope: Option<&PurchaseReadScope>,
-    warehouse_duty: bool,
+    duty: &ReturnDutyScope,
 ) -> Option<Vec<Document>> {
     let mut stages = vec![doc! { "$match": base_match }];
+    if let Some(customer_id) = customer_id.map(str::trim).filter(|s| !s.is_empty()) {
+        stages.push(doc! {
+            "$lookup": {
+                "from": Database::SALES_ORDERS,
+                "let": { "sales_source_id": "$sales_order_id" },
+                "pipeline": [
+                    {
+                        "$match": {
+                            "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
+                            "customer_id": customer_id,
+                            "$expr": { "$eq": ["$id", "$$sales_source_id"] },
+                        }
+                    },
+                    { "$project": { "_id": 0, "id": 1 } },
+                    { "$limit": 1 }
+                ],
+                "as": "__filter_customer_so",
+            }
+        });
+        stages.push(doc! { "$match": { "__filter_customer_so.0": { "$exists": true } } });
+        stages.push(doc! { "$unset": "__filter_customer_so" });
+    }
+
     let mut or_clauses: Vec<Document> = Vec::new();
     let mut unset_fields: Vec<&'static str> = Vec::new();
 
@@ -175,9 +226,60 @@ fn build_authorized_prefix(
         unset_fields.push("__auth_purchase_source");
     }
 
-    if warehouse_duty {
-        or_clauses.push(doc! { "return_route": ReturnRoute::CompanyWarehouse.as_str() });
-        or_clauses.push(doc! { "resolution_mode": ResolutionMode::Reship.as_str() });
+    if !duty.authorized_warehouse_ids.is_empty() {
+        stages.push(doc! {
+            "$lookup": {
+                "from": Database::SALES_RETURN_LINES,
+                "let": { "case_id": "$id" },
+                "pipeline": [
+                    {
+                        "$match": {
+                            "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
+                            "$expr": { "$eq": ["$sales_return_case_id", "$$case_id"] },
+                        }
+                    },
+                    {
+                        "$lookup": {
+                            "from": <Database as FulfillmentExt>::DELIVERIES,
+                            "let": { "delivery_id": "$source_delivery_id" },
+                            "pipeline": [
+                                {
+                                    "$match": {
+                                        "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
+                                        "$expr": { "$eq": ["$id", "$$delivery_id"] },
+                                    }
+                                },
+                                { "$project": { "_id": 0, "warehouse_id": 1 } },
+                                { "$limit": 1 }
+                            ],
+                            "as": "__auth_src_delivery",
+                        }
+                    },
+                    {
+                        "$match": {
+                            "$or": [
+                                { "warehouse_id": { "$in": &duty.authorized_warehouse_ids } },
+                                { "__auth_src_delivery.warehouse_id": { "$in": &duty.authorized_warehouse_ids } },
+                            ]
+                        }
+                    },
+                    { "$project": { "_id": 0, "id": 1 } },
+                    { "$limit": 1 }
+                ],
+                "as": "__auth_warehouse_lines",
+            }
+        });
+        or_clauses.push(doc! {
+            "$and": [
+                { "return_route": ReturnRoute::CompanyWarehouse.as_str() },
+                { "__auth_warehouse_lines.0": { "$exists": true } },
+            ]
+        });
+        unset_fields.push("__auth_warehouse_lines");
+    }
+
+    if !duty.assigned_case_ids.is_empty() {
+        or_clauses.push(doc! { "id": { "$in": &duty.assigned_case_ids } });
     }
 
     if or_clauses.is_empty() {
@@ -220,6 +322,9 @@ fn page_pipeline(mut prefix: Vec<Document>, filter: &SalesReturnCaseFilter) -> R
                 "discovered_at": 1,
                 "return_route": 1,
                 "evidence_attachment_ids": 1,
+                "void_reason": 1,
+                "inspection_note": 1,
+                "completion_note": 1,
                 "version": 1,
                 "created_at": 1,
             }
@@ -233,12 +338,46 @@ mod tests {
     use super::*;
 
     #[test]
-    fn authorized_prefix_fails_closed_without_any_scope_and_includes_warehouse_clauses_when_enabled() {
-        assert!(build_authorized_prefix(doc! { "deleted_at": 0 }, None, None, false).is_none());
+    fn authorized_prefix_fails_closed_without_scope_or_duty() {
+        let empty = ReturnDutyScope::default();
+        assert!(build_authorized_prefix(doc! { "deleted_at": 0 }, None, None, None, &empty).is_none());
+    }
 
-        let stages = build_authorized_prefix(doc! { "deleted_at": 0 }, None, None, true).unwrap();
-        assert_eq!(stages.len(), 2);
-        let or = stages[1].get_document("$match").unwrap().get_array("$or").unwrap();
-        assert_eq!(or.len(), 2);
+    #[test]
+    fn warehouse_scope_restricts_company_warehouse_to_authorized_warehouse_ids_without_reship_bypass() {
+        let wh_duty = ReturnDutyScope {
+            authorized_warehouse_ids: vec!["wh-1".into()],
+            assigned_case_ids: vec![],
+        };
+        let stages =
+            build_authorized_prefix(doc! { "deleted_at": 0 }, None, None, None, &wh_duty).unwrap();
+        let serialized = serde_json::to_string(&stages).unwrap();
+        assert!(serialized.contains("wh-1"));
+        assert!(serialized.contains("__auth_warehouse_lines"));
+        // 绝不得放行全租户 reship 或无仓库过滤的 company_warehouse。
+        assert!(!serialized.contains("\"resolution_mode\":\"reship\""));
+        assert!(!serialized.contains("wh-2"));
+    }
+
+    #[test]
+    fn procurement_with_only_assigned_tasks_cannot_see_unassigned_cases_and_customer_filter_applies() {
+        let proc_duty = ReturnDutyScope {
+            authorized_warehouse_ids: vec![],
+            assigned_case_ids: vec!["src-assigned-1".into()],
+        };
+        let stages = build_authorized_prefix(
+            doc! { "deleted_at": 0 },
+            Some("cust-1"),
+            None,
+            None,
+            &proc_duty,
+        )
+        .unwrap();
+        let serialized = serde_json::to_string(&stages).unwrap();
+        assert!(serialized.contains("\"customer_id\":\"cust-1\""));
+        assert!(serialized.contains("src-assigned-1"));
+        assert!(!serialized.contains("__auth_warehouse_lines"));
+        assert!(!serialized.contains("\"resolution_mode\":\"reship\""));
+        assert!(!serialized.contains("\"return_route\":\"company_warehouse\""));
     }
 }

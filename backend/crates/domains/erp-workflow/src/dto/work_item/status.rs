@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 pub use crate::entity::work_item::WorkItemAllowedAction;
 use crate::entity::work_item::WorkItemType;
 
-pub const WORK_ITEM_TYPES: [WorkItemType; 21] = [
+pub const WORK_ITEM_TYPES: [WorkItemType; 24] = [
     WorkItemType::SalesInquiryProcessing,
     WorkItemType::DocumentApproval,
     WorkItemType::ApprovalRework,
@@ -11,11 +11,14 @@ pub const WORK_ITEM_TYPES: [WorkItemType; 21] = [
     WorkItemType::PurchaseSourceUpdate,
     WorkItemType::PurchasePaymentArrangement,
     WorkItemType::PurchaseDirectReturn,
+    WorkItemType::PurchaseReturnArrange,
     WorkItemType::SalesReturnWarehouseInspection,
     WorkItemType::SalesReturnReshipExecution,
     WorkItemType::PurchaseReturnOutbound,
     WorkItemType::PurchaseReturnRefund,
     WorkItemType::PurchaseReturnInvoice,
+    WorkItemType::SalesReturnCustomerRefund,
+    WorkItemType::SalesReturnRedInvoice,
     WorkItemType::FulfillmentOperation,
     WorkItemType::CustomerAcceptanceRegistration,
     WorkItemType::SupplierPaymentExecution,
@@ -117,6 +120,7 @@ pub fn family_of(work_item_type: WorkItemType) -> WorkItemFamily {
         WorkItemType::SalesInquiryProcessing
         | WorkItemType::ProcurementOrderCreation
         | WorkItemType::PurchaseDirectReturn
+        | WorkItemType::PurchaseReturnArrange
         | WorkItemType::PurchaseSourceUpdate
         | WorkItemType::PurchasePaymentArrangement
         | WorkItemType::SupplierPortalReview => WorkItemFamily::Procurement,
@@ -132,6 +136,8 @@ pub fn family_of(work_item_type: WorkItemType) -> WorkItemFamily {
         | WorkItemType::CardFundsDeltaReview
         | WorkItemType::PurchaseReturnRefund
         | WorkItemType::PurchaseReturnInvoice
+        | WorkItemType::SalesReturnCustomerRefund
+        | WorkItemType::SalesReturnRedInvoice
         | WorkItemType::SupplierPaymentExecution
         | WorkItemType::SalesInvoiceExecution
         | WorkItemType::PurchaseOrderReview

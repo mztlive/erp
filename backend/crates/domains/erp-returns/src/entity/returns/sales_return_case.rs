@@ -239,6 +239,15 @@ pub struct SalesReturnCase {
     /// 异常凭证附件。
     #[serde(default)]
     pub evidence_attachment_ids: Vec<FileAssetId>,
+    /// 作废原因（作废时落盘持久化，历史文档为空）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub void_reason: Option<String>,
+    /// 最近一次仓储验收备注（历史文档为空）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inspection_note: Option<String>,
+    /// 结案备注（人工结案时落盘持久化，历史文档为空）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub completion_note: Option<String>,
 }
 
 impl PartialEq for SalesReturnCase {
@@ -258,6 +267,9 @@ impl PartialEq for SalesReturnCase {
             && self.discovered_at == other.discovered_at
             && self.return_route == other.return_route
             && self.evidence_attachment_ids == other.evidence_attachment_ids
+            && self.void_reason == other.void_reason
+            && self.inspection_note == other.inspection_note
+            && self.completion_note == other.completion_note
     }
 }
 
@@ -296,6 +308,9 @@ impl SalesReturnCase {
             discovered_at: data.discovered_at,
             return_route: data.return_route,
             evidence_attachment_ids: data.evidence_attachment_ids,
+            void_reason: None,
+            inspection_note: None,
+            completion_note: None,
         })
     }
 
@@ -318,6 +333,23 @@ impl SalesReturnCase {
         all_warehouse_fully_received: bool,
         all_reshipped: bool,
     ) -> SalesReturnCaseStatus {
+        self.derive_next_status_for_return(
+            all_warehouse_inspected,
+            all_warehouse_fully_received,
+            all_reshipped,
+            true,
+        )
+    }
+
+    /// 根据处置方式、退回路线、仓储收货情况、补发进度与是否存在待采购处理环节推导目标状态。
+    /// 当 `ReturnRefund` 无需采购侧介入（如纯既有库存仓发或无关联采购单的 `NoPhysicalReturn`）时，直接进入 `PendingFinance`。
+    pub fn derive_next_status_for_return(
+        &self,
+        all_warehouse_inspected: bool,
+        all_warehouse_fully_received: bool,
+        all_reshipped: bool,
+        needs_procurement: bool,
+    ) -> SalesReturnCaseStatus {
         if self.return_route == ReturnRoute::CompanyWarehouse && !all_warehouse_inspected {
             return SalesReturnCaseStatus::PendingWarehouseAcceptance;
         }
@@ -331,7 +363,13 @@ impl SalesReturnCase {
                     SalesReturnCaseStatus::Processing
                 }
             },
-            ResolutionMode::ReturnRefund => SalesReturnCaseStatus::PendingProcurement,
+            ResolutionMode::ReturnRefund => {
+                if needs_procurement {
+                    SalesReturnCaseStatus::PendingProcurement
+                } else {
+                    SalesReturnCaseStatus::PendingFinance
+                }
+            },
         }
     }
 
@@ -346,10 +384,36 @@ impl SalesReturnCase {
         Ok(())
     }
 
+    /// 记录最近一次仓储验收说明（非空时截断/校验长度并持久化）。
+    pub fn record_inspection_note(&mut self, note: Option<&str>) -> Result<()> {
+        if let Some(trimmed) = note.map(str::trim).filter(|s| !s.is_empty()) {
+            if trimmed.len() > REASON_MAX_LEN {
+                return Err(Error::from("验收备注过长"));
+            }
+            self.inspection_note = Some(trimmed.to_string());
+        }
+        Ok(())
+    }
+
     /// 标记处理单已完成。
     pub fn mark_completed(&mut self, updated_by: impl Into<String>) -> Result<()> {
+        self.mark_completed_with_note(updated_by, None)
+    }
+
+    /// 标记处理单已完成并持久化结案备注。
+    pub fn mark_completed_with_note(
+        &mut self,
+        updated_by: impl Into<String>,
+        note: Option<&str>,
+    ) -> Result<()> {
         if self.stable.status().is_terminal() {
             return Err(Error::from("已完成或作废的处理单不可重复结案"));
+        }
+        if let Some(trimmed) = note.map(str::trim).filter(|s| !s.is_empty()) {
+            if trimmed.len() > REASON_MAX_LEN {
+                return Err(Error::from("结案备注过长"));
+            }
+            self.completion_note = Some(trimmed.to_string());
         }
         self.stable.status = SalesReturnCaseStatus::Completed;
         self.stable.touch(updated_by);
@@ -358,8 +422,23 @@ impl SalesReturnCase {
 
     /// 标记处理单已作废。
     pub fn mark_voided(&mut self, updated_by: impl Into<String>) -> Result<()> {
+        self.mark_voided_with_reason(updated_by, None)
+    }
+
+    /// 标记处理单已作废并持久化作废原因。
+    pub fn mark_voided_with_reason(
+        &mut self,
+        updated_by: impl Into<String>,
+        reason: Option<&str>,
+    ) -> Result<()> {
         if self.stable.status().is_terminal() {
             return Err(Error::from("已完成或作废的处理单不可作废"));
+        }
+        if let Some(trimmed) = reason.map(str::trim).filter(|s| !s.is_empty()) {
+            if trimmed.len() > REASON_MAX_LEN {
+                return Err(Error::from("作废原因过长"));
+            }
+            self.void_reason = Some(trimmed.to_string());
         }
         self.stable.status = SalesReturnCaseStatus::Voided;
         self.stable.touch(updated_by);

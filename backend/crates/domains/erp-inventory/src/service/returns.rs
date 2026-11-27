@@ -31,7 +31,7 @@ pub struct WarehouseReshipLine {
     pub quantity: Quantity,
 }
 
-/// 销售退回公司仓验收合格入库输入（增加目标仓现存与可用库存）。
+/// 销售退回公司仓验收结果入库输入（合格部分增加现存与可用库存；不合格部分进入隔离区 `defective_quantity`）。
 pub struct SalesReturnInLine {
     /// 销售退货处理单主键。
     pub sales_return_case_id: String,
@@ -41,11 +41,15 @@ pub struct SalesReturnInLine {
     pub warehouse_id: WarehouseId,
     /// 商品 SKU。
     pub sku_id: SkuId,
-    /// 合格可重新入库数量（正数）。
+    /// 合格可重新入库数量（>= 0；与 `unqualified_quantity` 之和须 > 0）。
     pub quantity: Quantity,
+    /// 不合格进入隔离区的数量（>= 0；不增加 `available_quantity`）。
+    pub unqualified_quantity: Quantity,
+    /// 多包裹分批验收时的批次序号（首次传 `None` 或 `Some(1)`；二次起传 `Some(2..)` 避免唯一流水键冲突）。
+    pub inspection_batch_seq: Option<u32>,
 }
 
-/// 采购退货出库输入（从公司仓可用库存扣减并写采购退货出库流水）。
+/// 采购退货出库输入（关联销售退货单时优先扣减不合格隔离区库存，余量再扣减可用库存并写采购退货出库流水）。
 pub struct PurchaseReturnOutLine {
     /// 采购退货单主键。
     pub purchase_return_order_id: String,
@@ -57,6 +61,8 @@ pub struct PurchaseReturnOutLine {
     pub sku_id: SkuId,
     /// 退货出库数量（正数）。
     pub quantity: Quantity,
+    /// 是否优先从不合格/退货隔离库存扣减（关联销售退货单时为 `true`）。
+    pub prefer_defective_first: bool,
 }
 
 /// 仓发补发出库：原子校验目标仓可用库存并扣减，写入 `WarehouseShipOut` 流水；库存不足直接阻断。
@@ -146,10 +152,24 @@ async fn post_sales_return_in_with_store(
     occurred_at: Instant,
     actor_id: &str,
 ) -> Result<()> {
-    ensure_positive(input.quantity, "入库数量必须大于 0")?;
+    let zero = rust_decimal::Decimal::ZERO;
+    let restock_dec = input.quantity.to_decimal();
+    let defective_dec = input.unqualified_quantity.to_decimal();
+    if restock_dec < zero || defective_dec < zero {
+        return Err(Error::ValidationError("入库与不合格隔离数量均不得为负".to_string()));
+    }
+    if restock_dec + defective_dec <= zero {
+        return Err(Error::ValidationError("入库数量必须大于 0".to_string()));
+    }
+
     let balance_id = match store.balance(&input.warehouse_id, &input.sku_id, executor).await? {
         Some(existing) => {
-            if !store.increase(&existing, input.quantity, executor).await? {
+            if restock_dec > zero && !store.increase(&existing, input.quantity, executor).await? {
+                return Err(Error::BusinessLogicError("库存余额行不存在".to_string()));
+            }
+            if defective_dec > zero
+                && !store.increase_defective(&existing, input.unqualified_quantity, executor).await?
+            {
                 return Err(Error::BusinessLogicError("库存余额行不存在".to_string()));
             }
             existing
@@ -166,35 +186,81 @@ async fn post_sales_return_in_with_store(
                     available_quantity: input.quantity,
                     last_movement_id: None,
                 },
-            )?;
+            )?
+            .with_defective_quantity(input.unqualified_quantity)?;
             store.create_balance(&balance, executor).await?;
             new_id.to_string()
         },
     };
 
-    let movement = StockMovement::new(
-        StockMovementId::new(next_id()),
-        StockMovementData {
-            warehouse_id: input.warehouse_id.clone(),
-            sku_id: input.sku_id.clone(),
-            movement_type: MovementType::SalesReturnIn,
-            direction: MovementDirection::Increase,
-            quantity: input.quantity,
-            source_document_id: input.sales_return_case_id.clone(),
-            source_line_id: Some(input.sales_return_line_id.clone()),
-            reversal_of_movement_id: None,
-            fact_no: next_id(),
-            occurred_at,
-            recorded_at: occurred_at,
-            recorded_by: actor_id.to_string(),
-            source_type: SourceType::Erp,
-            source_reference: None,
-            reason_code: None,
-            reason_text: None,
-        },
-    )?;
-    store.movement(&movement, executor).await?;
-    if !store.last_movement(&balance_id, &movement.base.id, executor).await? {
+    let batch_seq = input.inspection_batch_seq.unwrap_or(1);
+    let mut latest_movement_id: Option<String> = None;
+
+    if restock_dec > zero {
+        let source_line_id = if batch_seq <= 1 {
+            input.sales_return_line_id.clone()
+        } else {
+            format!("{}:parcel-{}", input.sales_return_line_id, batch_seq)
+        };
+        let movement = StockMovement::new(
+            StockMovementId::new(next_id()),
+            StockMovementData {
+                warehouse_id: input.warehouse_id.clone(),
+                sku_id: input.sku_id.clone(),
+                movement_type: MovementType::SalesReturnIn,
+                direction: MovementDirection::Increase,
+                quantity: input.quantity,
+                source_document_id: input.sales_return_case_id.clone(),
+                source_line_id: Some(source_line_id),
+                reversal_of_movement_id: None,
+                fact_no: next_id(),
+                occurred_at,
+                recorded_at: occurred_at,
+                recorded_by: actor_id.to_string(),
+                source_type: SourceType::Erp,
+                source_reference: None,
+                reason_code: None,
+                reason_text: None,
+            },
+        )?;
+        store.movement(&movement, executor).await?;
+        latest_movement_id = Some(movement.base.id);
+    }
+
+    if defective_dec > zero {
+        let source_line_id = if batch_seq <= 1 {
+            format!("{}:defective", input.sales_return_line_id)
+        } else {
+            format!("{}:defective:parcel-{}", input.sales_return_line_id, batch_seq)
+        };
+        let movement = StockMovement::new(
+            StockMovementId::new(next_id()),
+            StockMovementData {
+                warehouse_id: input.warehouse_id.clone(),
+                sku_id: input.sku_id.clone(),
+                movement_type: MovementType::SalesReturnIn,
+                direction: MovementDirection::Increase,
+                quantity: input.unqualified_quantity,
+                source_document_id: input.sales_return_case_id.clone(),
+                source_line_id: Some(source_line_id),
+                reversal_of_movement_id: None,
+                fact_no: next_id(),
+                occurred_at,
+                recorded_at: occurred_at,
+                recorded_by: actor_id.to_string(),
+                source_type: SourceType::Erp,
+                source_reference: None,
+                reason_code: Some("DEFECTIVE_QUARANTINE".to_string()),
+                reason_text: Some("销售退货不合格入隔离区".to_string()),
+            },
+        )?;
+        store.movement(&movement, executor).await?;
+        latest_movement_id = Some(movement.base.id);
+    }
+
+    if let Some(movement_id) = latest_movement_id
+        && !store.last_movement(&balance_id, &movement_id, executor).await?
+    {
         return Err(Error::BusinessLogicError("库存余额行不存在".to_string()));
     }
     Ok(())
@@ -208,13 +274,56 @@ async fn post_purchase_return_out_with_store(
     actor_id: &str,
 ) -> Result<()> {
     ensure_positive(input.quantity, "退货出库数量必须大于 0")?;
-    let balance = store
-        .balance(&input.warehouse_id, &input.sku_id, executor)
-        .await?
-        .ok_or_else(|| Error::BusinessLogicError("目标仓库库存余额不存在，无法执行采购退货出库".into()))?;
-    if !store.deduct_available(&balance, input.quantity, executor).await? {
-        return Err(Error::BusinessLogicError("目标仓库可用库存不足，无法执行采购退货出库".into()));
+    let zero = rust_decimal::Decimal::ZERO;
+    let (balance, defective_available) = if input.prefer_defective_first {
+        store
+            .balance_defective(&input.warehouse_id, &input.sku_id, executor)
+            .await?
+            .ok_or_else(|| Error::BusinessLogicError("目标仓库库存余额不存在，无法执行采购退货出库".into()))?
+    } else {
+        let id = store
+            .balance(&input.warehouse_id, &input.sku_id, executor)
+            .await?
+            .ok_or_else(|| Error::BusinessLogicError("目标仓库库存余额不存在，无法执行采购退货出库".into()))?;
+        (id, zero_quantity())
+    };
+
+    let total_dec = input.quantity.to_decimal();
+    let defective_take_dec = if input.prefer_defective_first && defective_available.to_decimal() > zero {
+        total_dec.min(defective_available.to_decimal())
+    } else {
+        zero
+    };
+    let available_take_dec = total_dec - defective_take_dec;
+
+    if defective_take_dec > zero {
+        let defective_take = Quantity::try_from(defective_take_dec)?;
+        if !store.deduct_defective(&balance, defective_take, executor).await? {
+            return Err(Error::BusinessLogicError(
+                "目标仓库不合格隔离库存不足，请刷新后重试采购退货出库".into(),
+            ));
+        }
     }
+    if available_take_dec > zero {
+        let available_take = Quantity::try_from(available_take_dec)?;
+        if !store.deduct_available(&balance, available_take, executor).await? {
+            return Err(Error::BusinessLogicError("目标仓库可用库存不足，无法执行采购退货出库".into()));
+        }
+    }
+
+    let (reason_code, reason_text) = if defective_take_dec > zero && available_take_dec > zero {
+        (
+            Some("MIXED_RETURN_OUT".to_string()),
+            Some(format!("采购退货出库（不合格隔离区 {defective_take_dec} + 可用库存 {available_take_dec}）")),
+        )
+    } else if defective_take_dec > zero {
+        (
+            Some("DEFECTIVE_RETURN_OUT".to_string()),
+            Some(format!("采购退货出库（不合格隔离区 {defective_take_dec}）")),
+        )
+    } else {
+        (None, None)
+    };
 
     let movement = StockMovement::new(
         StockMovementId::new(next_id()),
@@ -233,8 +342,8 @@ async fn post_purchase_return_out_with_store(
             recorded_by: actor_id.to_string(),
             source_type: SourceType::Erp,
             source_reference: None,
-            reason_code: None,
-            reason_text: None,
+            reason_code,
+            reason_text,
         },
     )?;
     store.movement(&movement, executor).await?;
@@ -265,9 +374,15 @@ mod tests {
     #[derive(Default)]
     struct StubStore {
         balance_id: Option<String>,
+        available: rust_decimal::Decimal,
+        defective: rust_decimal::Decimal,
         deduct_ok: bool,
         increase_ok: bool,
         created_balance: Option<StockBalance>,
+        increased_available: Vec<Quantity>,
+        increased_defective: Vec<Quantity>,
+        deducted_available: Vec<Quantity>,
+        deducted_defective: Vec<Quantity>,
         movements: Vec<StockMovement>,
         last_movements: Vec<(String, String)>,
     }
@@ -282,10 +397,17 @@ mod tests {
         ) -> Result<Option<String>> {
             Ok(self.balance_id.clone())
         }
-        async fn increase(&mut self, _: &str, _: Quantity, _: &mut dyn Executor) -> Result<bool> {
+        async fn increase(&mut self, _: &str, quantity: Quantity, _: &mut dyn Executor) -> Result<bool> {
+            if self.increase_ok {
+                self.available += quantity.to_decimal();
+                self.increased_available.push(quantity);
+            }
             Ok(self.increase_ok)
         }
         async fn create_balance(&mut self, balance: &StockBalance, _: &mut dyn Executor) -> Result<()> {
+            self.balance_id = Some(balance.base.id.clone());
+            self.available = balance.available_quantity.to_decimal();
+            self.defective = balance.defective_quantity.to_decimal();
             self.created_balance = Some(balance.clone());
             Ok(())
         }
@@ -324,8 +446,44 @@ mod tests {
         async fn release_reserved(&mut self, _: &str, _: Quantity, _: &mut dyn Executor) -> Result<bool> {
             Ok(true)
         }
-        async fn deduct_available(&mut self, _: &str, _: Quantity, _: &mut dyn Executor) -> Result<bool> {
-            Ok(self.deduct_ok)
+        async fn deduct_available(&mut self, _: &str, quantity: Quantity, _: &mut dyn Executor) -> Result<bool> {
+            if !self.deduct_ok {
+                return Ok(false);
+            }
+            if self.available > rust_decimal::Decimal::ZERO || !self.deducted_available.is_empty() {
+                if self.available < quantity.to_decimal() {
+                    return Ok(false);
+                }
+                self.available -= quantity.to_decimal();
+            }
+            self.deducted_available.push(quantity);
+            Ok(true)
+        }
+        async fn balance_defective(
+            &mut self,
+            _: &WarehouseId,
+            _: &SkuId,
+            _: &mut dyn Executor,
+        ) -> Result<Option<(String, Quantity)>> {
+            Ok(self
+                .balance_id
+                .clone()
+                .map(|id| (id, Quantity::try_from(self.defective).unwrap_or_else(|_| zero_quantity()))))
+        }
+        async fn increase_defective(&mut self, _: &str, quantity: Quantity, _: &mut dyn Executor) -> Result<bool> {
+            if self.increase_ok {
+                self.defective += quantity.to_decimal();
+                self.increased_defective.push(quantity);
+            }
+            Ok(self.increase_ok)
+        }
+        async fn deduct_defective(&mut self, _: &str, quantity: Quantity, _: &mut dyn Executor) -> Result<bool> {
+            if self.defective < quantity.to_decimal() {
+                return Ok(false);
+            }
+            self.defective -= quantity.to_decimal();
+            self.deducted_defective.push(quantity);
+            Ok(true)
         }
     }
 
@@ -371,6 +529,8 @@ mod tests {
             warehouse_id: WarehouseId::new("wh-1"),
             sku_id: SkuId::new("sku-1"),
             quantity: Quantity::from_str("3").unwrap(),
+            unqualified_quantity: zero_quantity(),
+            inspection_batch_seq: None,
         };
         let mut store = StubStore::default();
         post_sales_return_in_with_store(&mut store, &mut ex, &in_line, Instant::now(), "wh-user")
@@ -386,6 +546,7 @@ mod tests {
             warehouse_id: WarehouseId::new("wh-1"),
             sku_id: SkuId::new("sku-1"),
             quantity: Quantity::from_str("2").unwrap(),
+            prefer_defective_first: false,
         };
         let mut out_store =
             StubStore { balance_id: Some("bal-1".into()), deduct_ok: true, ..Default::default() };
@@ -394,5 +555,122 @@ mod tests {
             .unwrap();
         assert_eq!(out_store.movements[0].movement_type, MovementType::PurchaseReturnOut);
         assert_eq!(out_store.movements[0].direction, MovementDirection::Decrease);
+    }
+
+    // 验证全量不合格退货入隔离区，再退供应商时仅扣减隔离区库存，不触发可用库存不足死锁，也不窃取良品库存。
+    #[tokio::test]
+    async fn unqualified_only_return_records_defective_bucket_and_supplier_return_deducts_defective_only() {
+        let mut ex = ReadExecutor::default();
+        let mut store = StubStore {
+            balance_id: Some("bal-1".into()),
+            available: rust_decimal::Decimal::ZERO,
+            defective: rust_decimal::Decimal::ZERO,
+            increase_ok: true,
+            deduct_ok: true,
+            ..Default::default()
+        };
+
+        let in_line = SalesReturnInLine {
+            sales_return_case_id: "src-unq".into(),
+            sales_return_line_id: "srl-unq".into(),
+            warehouse_id: WarehouseId::new("wh-1"),
+            sku_id: SkuId::new("sku-1"),
+            quantity: zero_quantity(),
+            unqualified_quantity: Quantity::from_str("5").unwrap(),
+            inspection_batch_seq: Some(1),
+        };
+        post_sales_return_in_with_store(&mut store, &mut ex, &in_line, Instant::now(), "wh-user")
+            .await
+            .unwrap();
+        assert_eq!(store.available, rust_decimal::Decimal::ZERO);
+        assert_eq!(store.defective, rust_decimal::Decimal::from(5));
+        assert_eq!(store.movements.len(), 1);
+        assert_eq!(store.movements[0].source_line_id.as_deref(), Some("srl-unq:defective"));
+        assert_eq!(store.movements[0].fact.reason_code.as_deref(), Some("DEFECTIVE_QUARANTINE"));
+
+        // 即使可用库存为 0，关联售后单的采购退货出库仍从隔离区成功扣减 5 件
+        let out_line = PurchaseReturnOutLine {
+            purchase_return_order_id: "pro-unq".into(),
+            purchase_return_line_id: "prl-unq".into(),
+            warehouse_id: WarehouseId::new("wh-1"),
+            sku_id: SkuId::new("sku-1"),
+            quantity: Quantity::from_str("5").unwrap(),
+            prefer_defective_first: true,
+        };
+        post_purchase_return_out_with_store(&mut store, &mut ex, &out_line, Instant::now(), "wh-user")
+            .await
+            .unwrap();
+        assert_eq!(store.defective, rust_decimal::Decimal::ZERO);
+        assert_eq!(store.available, rust_decimal::Decimal::ZERO);
+        assert!(store.deducted_available.is_empty(), "全量次品退供应商不得扣减可用良品库存");
+        assert_eq!(store.deducted_defective, vec![Quantity::from_str("5").unwrap()]);
+        assert_eq!(store.movements.last().unwrap().fact.reason_code.as_deref(), Some("DEFECTIVE_RETURN_OUT"));
+    }
+
+    // 验证混合（良品 + 次品）退货入仓与退供应商出库：优先扣减次品隔离区，余量再扣减可用库存，且分批验收生成唯一流水行键。
+    #[tokio::test]
+    async fn mixed_restockable_and_defective_return_deducts_defective_first_then_available() {
+        let mut ex = ReadExecutor::default();
+        let mut store = StubStore {
+            balance_id: Some("bal-mix".into()),
+            available: rust_decimal::Decimal::from(10),
+            defective: rust_decimal::Decimal::ZERO,
+            increase_ok: true,
+            deduct_ok: true,
+            ..Default::default()
+        };
+
+        // 第 1 批退回：2 件合格可入库 + 3 件不合格入隔离区
+        let parcel_1 = SalesReturnInLine {
+            sales_return_case_id: "src-mix".into(),
+            sales_return_line_id: "srl-mix".into(),
+            warehouse_id: WarehouseId::new("wh-1"),
+            sku_id: SkuId::new("sku-1"),
+            quantity: Quantity::from_str("2").unwrap(),
+            unqualified_quantity: Quantity::from_str("3").unwrap(),
+            inspection_batch_seq: Some(1),
+        };
+        post_sales_return_in_with_store(&mut store, &mut ex, &parcel_1, Instant::now(), "wh-user")
+            .await
+            .unwrap();
+        assert_eq!(store.available, rust_decimal::Decimal::from(12));
+        assert_eq!(store.defective, rust_decimal::Decimal::from(3));
+        assert_eq!(store.movements.len(), 2);
+        assert_eq!(store.movements[0].source_line_id.as_deref(), Some("srl-mix"));
+        assert_eq!(store.movements[1].source_line_id.as_deref(), Some("srl-mix:defective"));
+
+        // 第 2 批分批退回：1 件不合格入隔离区（带 parcel-2 键不冲突）
+        let parcel_2 = SalesReturnInLine {
+            sales_return_case_id: "src-mix".into(),
+            sales_return_line_id: "srl-mix".into(),
+            warehouse_id: WarehouseId::new("wh-1"),
+            sku_id: SkuId::new("sku-1"),
+            quantity: zero_quantity(),
+            unqualified_quantity: Quantity::from_str("1").unwrap(),
+            inspection_batch_seq: Some(2),
+        };
+        post_sales_return_in_with_store(&mut store, &mut ex, &parcel_2, Instant::now(), "wh-user")
+            .await
+            .unwrap();
+        assert_eq!(store.defective, rust_decimal::Decimal::from(4));
+        assert_eq!(store.movements[2].source_line_id.as_deref(), Some("srl-mix:defective:parcel-2"));
+
+        // 退供应商 6 件：应先扣 4 件次品隔离区，再扣 2 件可用库存（原 10 件良品毫发无损）
+        let out_line = PurchaseReturnOutLine {
+            purchase_return_order_id: "pro-mix".into(),
+            purchase_return_line_id: "prl-mix".into(),
+            warehouse_id: WarehouseId::new("wh-1"),
+            sku_id: SkuId::new("sku-1"),
+            quantity: Quantity::from_str("6").unwrap(),
+            prefer_defective_first: true,
+        };
+        post_purchase_return_out_with_store(&mut store, &mut ex, &out_line, Instant::now(), "wh-user")
+            .await
+            .unwrap();
+        assert_eq!(store.defective, rust_decimal::Decimal::ZERO);
+        assert_eq!(store.available, rust_decimal::Decimal::from(10));
+        assert_eq!(store.deducted_defective, vec![Quantity::from_str("4").unwrap()]);
+        assert_eq!(store.deducted_available, vec![Quantity::from_str("2").unwrap()]);
+        assert_eq!(store.movements.last().unwrap().fact.reason_code.as_deref(), Some("MIXED_RETURN_OUT"));
     }
 }

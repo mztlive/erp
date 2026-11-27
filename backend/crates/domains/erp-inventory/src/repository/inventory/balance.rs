@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use super::shared::{
     authorized_projection_search, both_dec, both_inc, cross_inc, ids_to_strings, scoped_base_filter,
-    sort_doc, to_decimal128, with_id_tie_breaker,
+    single_dec, single_inc, sort_doc, to_decimal128, with_id_tie_breaker,
 };
 use super::{InventoryRepository, STOCK_BALANCES};
 use crate::entity::inventory::StockBalance;
@@ -35,6 +35,9 @@ pub struct StockBalanceRow {
     pub reserved_quantity: Quantity,
     /// 可用数量。
     pub available_quantity: Quantity,
+    /// 不合格/退货隔离数量。
+    #[serde(default = "crate::entity::inventory::zero_quantity")]
+    pub defective_quantity: Quantity,
     /// 已应用最后流水。
     pub last_movement_id: Option<StockMovementId>,
     /// 乐观锁版本。
@@ -151,6 +154,22 @@ pub trait StockBalanceRepositoryExt {
     /// 释放正数预占时原子检查 `reserved_quantity >= q`，再从预占转回可用量。
     /// 余额不存在或预占不足返回 `false`，不修改文档；传播写入错误，不同步调用方的内存实体。
     async fn release_reserved(
+        &self,
+        id: &str,
+        quantity: Quantity,
+        executor: &mut dyn Executor,
+    ) -> Result<bool>;
+
+    /// 退货质检不合格入隔离区时原子增加 `defective_quantity`（不影响可用库存）。
+    async fn increase_defective(
+        &self,
+        id: &str,
+        quantity: Quantity,
+        executor: &mut dyn Executor,
+    ) -> Result<bool>;
+
+    /// 采购退货出库时原子校验 `defective_quantity >= q` 并扣减隔离区次品库存。
+    async fn deduct_defective(
         &self,
         id: &str,
         quantity: Quantity,
@@ -317,6 +336,35 @@ impl StockBalanceRepositoryExt for Repository<'_, StockBalance> {
         Ok(result.matched_count > 0)
     }
 
+    async fn increase_defective(
+        &self,
+        id: &str,
+        quantity: Quantity,
+        executor: &mut dyn Executor,
+    ) -> Result<bool> {
+        let filter = doc! { "id": id, "deleted_at": NOT_DELETED_TIMESTAMP_BSON };
+        let update = single_inc(quantity, "defective_quantity")?;
+        let result = mongo_ops::update_one(&self.collection(), filter, update, false, executor).await?;
+        Ok(result.matched_count > 0)
+    }
+
+    async fn deduct_defective(
+        &self,
+        id: &str,
+        quantity: Quantity,
+        executor: &mut dyn Executor,
+    ) -> Result<bool> {
+        let quantity_bson = to_decimal128(quantity)?;
+        let filter = doc! {
+            "id": id,
+            "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
+            "defective_quantity": { "$gte": quantity_bson },
+        };
+        let update = single_dec(quantity_bson, "defective_quantity");
+        let result = mongo_ops::update_one(&self.collection(), filter, update, false, executor).await?;
+        Ok(result.matched_count > 0)
+    }
+
     #[tracing::instrument(
         name = "repository.inventory.apply_last_movement",
         skip_all,
@@ -453,6 +501,7 @@ fn stock_balance_projection() -> Document {
         "on_hand_quantity": 1,
         "reserved_quantity": 1,
         "available_quantity": 1,
+        "defective_quantity": 1,
         "last_movement_id": 1,
         "version": 1,
     }

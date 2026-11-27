@@ -244,6 +244,18 @@ impl ReceiptAllocation {
         allocations: &[Self],
         amount: Amount,
     ) -> Result<(Vec<ReceiptReversePlanRow>, Vec<ReceiptReverseChunk>)> {
+        Self::plan_reverse_scoped(allocations, amount, None)
+    }
+
+    /// 按原回款核销分配规划反向核销，支持限定目标应收分录集合（多订单合并回款时严格隔离单笔销售单）。
+    ///
+    /// 当 `allowed_entry_ids` 为 `Some(set)` 时，仅回冲集合内属于目标订单的 `APPLY` 分配，
+    /// 绝不越界回冲同一张回款单下其他销售单的核销分配；若目标订单有效分配不足，直接返回错误。
+    pub fn plan_reverse_scoped(
+        allocations: &[Self],
+        amount: Amount,
+        allowed_entry_ids: Option<&std::collections::HashSet<String>>,
+    ) -> Result<(Vec<ReceiptReversePlanRow>, Vec<ReceiptReverseChunk>)> {
         use std::collections::HashMap;
 
         if amount.to_decimal().is_zero() {
@@ -264,8 +276,14 @@ impl ReceiptAllocation {
             }
         }
 
-        let mut applies: Vec<&ReceiptAllocation> =
-            allocations.iter().filter(|a| a.allocation_action == AllocationAction::Apply).collect();
+        let mut applies: Vec<&ReceiptAllocation> = allocations
+            .iter()
+            .filter(|a| {
+                a.allocation_action == AllocationAction::Apply
+                    && allowed_entry_ids
+                        .is_none_or(|allowed| allowed.contains(a.receivable_entry_id.as_ref()))
+            })
+            .collect();
         applies
             .sort_by(|a, b| a.allocation_seq.cmp(&b.allocation_seq).then_with(|| a.base.id.cmp(&b.base.id)));
 
@@ -295,7 +313,11 @@ impl ReceiptAllocation {
         }
 
         if !remaining.to_decimal().is_zero() {
-            return Err(Error::from("原回款有效分配不足，无法全额反向"));
+            return Err(Error::from(if allowed_entry_ids.is_some() {
+                "目标销售单对应的原回款有效分配不足，无法按该订单全额退款"
+            } else {
+                "原回款有效分配不足，无法全额反向"
+            }));
         }
         Ok((rows, chunks))
     }

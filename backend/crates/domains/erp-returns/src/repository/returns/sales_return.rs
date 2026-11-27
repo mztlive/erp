@@ -2,7 +2,7 @@
 
 use entity_core::NOT_DELETED_TIMESTAMP_BSON;
 use erp_core::common::stable::StableBase;
-use erp_core::ids::{SalesOrderId, SalesReturnCaseId};
+use erp_core::ids::{CustomerAccountId, SalesOrderId, SalesReturnCaseId};
 use mongodb::bson::{Document, doc};
 use persistence_core::{
     Executor, PageResult, Pagination, QueryFilter, Repository, Result, insert_literal_regex_filter,
@@ -42,6 +42,15 @@ pub struct SalesReturnCaseRow {
     /// 异常凭证附件。
     #[serde(default)]
     pub evidence_attachment_ids: Vec<String>,
+    /// 作废原因。
+    #[serde(default)]
+    pub void_reason: Option<String>,
+    /// 最近一次仓储验收备注。
+    #[serde(default)]
+    pub inspection_note: Option<String>,
+    /// 结案备注。
+    #[serde(default)]
+    pub completion_note: Option<String>,
     /// 乐观锁版本。
     pub version: u64,
     /// 创建时间（秒级时间戳）。
@@ -55,6 +64,14 @@ pub struct SalesReturnCaseFilter {
     pub return_no: Option<String>,
     /// 原销售单；`None` 表示不筛选。
     pub sales_order_id: Option<SalesOrderId>,
+    /// 客户；`None` 表示不筛选（跨销售单过滤时由组合查询执行）。
+    pub customer_id: Option<CustomerAccountId>,
+    /// 处理类型；`None` 表示不筛选。
+    pub case_type: Option<CaseType>,
+    /// 处置方式；`None` 表示不筛选。
+    pub resolution_mode: Option<ResolutionMode>,
+    /// 退货路线；`None` 表示不筛选。
+    pub return_route: Option<ReturnRoute>,
     /// 处理单状态；`None` 表示不筛选。
     pub status: Option<SalesReturnCaseStatus>,
     /// 页码（1 起）。
@@ -73,6 +90,10 @@ impl Default for SalesReturnCaseFilter {
         Self {
             return_no: None,
             sales_order_id: None,
+            customer_id: None,
+            case_type: None,
+            resolution_mode: None,
+            return_route: None,
             status: None,
             page: 1,
             page_size: 20,
@@ -84,12 +105,21 @@ impl Default for SalesReturnCaseFilter {
 
 impl QueryFilter for SalesReturnCaseFilter {
     // 转换为 MongoDB 查询条件（自动追加未删除过滤）。
-    // `return_no` 为 `Some` 时做不区分大小写的字面量模糊匹配；`sales_order_id`、`status` 为 `Some` 时分别精确匹配对应字段。缺省字段不加入条件。
+    // `return_no` 为 `Some` 时做不区分大小写的字面量模糊匹配；`sales_order_id`、`case_type`、`resolution_mode`、`return_route`、`status` 为 `Some` 时精确匹配。
     fn to_doc(&self) -> Document {
         let mut filter = doc! { "deleted_at": NOT_DELETED_TIMESTAMP_BSON };
         insert_literal_regex_filter(&mut filter, "return_no", self.return_no.as_deref());
         if let Some(sales_order_id) = &self.sales_order_id {
             filter.insert("sales_order_id", sales_order_id.to_string());
+        }
+        if let Some(case_type) = self.case_type {
+            filter.insert("case_type", case_type.as_str());
+        }
+        if let Some(resolution_mode) = self.resolution_mode {
+            filter.insert("resolution_mode", resolution_mode.as_str());
+        }
+        if let Some(return_route) = self.return_route {
+            filter.insert("return_route", return_route.as_str());
         }
         if let Some(status) = self.status {
             filter.insert("status", status.as_str());
@@ -274,6 +304,9 @@ fn sales_return_case_projection() -> Document {
         "discovered_at": 1,
         "return_route": 1,
         "evidence_attachment_ids": 1,
+        "void_reason": 1,
+        "inspection_note": 1,
+        "completion_note": 1,
         "version": 1,
         "created_at": 1,
     }

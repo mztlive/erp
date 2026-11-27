@@ -73,6 +73,9 @@ pub struct StockBalanceView {
     pub reserved_quantity: Quantity,
     /// 可用数量。
     pub available_quantity: Quantity,
+    /// 不合格/退货隔离数量。
+    #[serde(default = "crate::entity::inventory::zero_quantity")]
+    pub defective_quantity: Quantity,
     /// 乐观锁版本（`BaseModel.version` ≡ 数据模型 `lock_version`）。
     pub version: String,
     /// 已应用最后流水。
@@ -946,6 +949,7 @@ mod tests {
             on_hand_quantity: quantity,
             reserved_quantity: quantity,
             available_quantity: quantity,
+            defective_quantity: crate::entity::inventory::zero_quantity(),
             version: "9007199254740993".to_string(),
             last_movement_id: None,
             last_movement_at: None,

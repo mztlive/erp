@@ -6,7 +6,7 @@
 
 use application_core::{normalized_text, page_or_default, page_size_or_default};
 use erp_core::common::time::Instant;
-use erp_core::ids::{CustomerAccountId, PurchaseOrderId};
+use erp_core::ids::{CustomerAccountId, PurchaseOrderId, SalesOrderId, SalesReturnCaseId};
 use erp_core::money::{Amount, Quantity};
 use erp_returns::entity::returns::{
     CustomerRefundStatus, PaymentReversalStatus, PurchaseReturnStatus, ReceiptReversalStatus, ReturnMode,
@@ -94,6 +94,15 @@ pub struct PurchaseReturnOrderView {
     pub sales_return_no: Option<String>,
     /// 退货模式。
     pub return_mode: ReturnMode,
+    /// 作废原因。
+    #[serde(default)]
+    pub void_reason: Option<String>,
+    /// 出库备注。
+    #[serde(default)]
+    pub outbound_note: Option<String>,
+    /// 结案备注。
+    #[serde(default)]
+    pub completion_note: Option<String>,
     /// 退货单状态。
     pub status: PurchaseReturnStatus,
     /// 乐观锁版本。
@@ -354,6 +363,10 @@ pub struct CustomerRefundListParams {
     pub refund_no: Option<String>,
     /// 客户筛选。
     pub customer_id: Option<CustomerAccountId>,
+    /// 关联销售退货/异常处理单筛选。
+    pub sales_return_case_id: Option<SalesReturnCaseId>,
+    /// 关联销售单筛选。
+    pub sales_order_id: Option<SalesOrderId>,
     /// 退款状态筛选。
     pub status: Option<CustomerRefundStatus>,
     /// 页码（1 起）。
@@ -375,6 +388,10 @@ pub(crate) struct CustomerRefundListQuery {
     pub refund_no: Option<String>,
     /// 客户筛选。
     pub customer_id: Option<CustomerAccountId>,
+    /// 关联销售退货/异常处理单筛选。
+    pub sales_return_case_id: Option<SalesReturnCaseId>,
+    /// 关联销售单筛选。
+    pub sales_order_id: Option<SalesOrderId>,
     /// 退款状态筛选。
     pub status: Option<CustomerRefundStatus>,
     /// 分页与排序参数。
@@ -392,6 +409,8 @@ impl CustomerRefundListParams {
         Ok(CustomerRefundListQuery {
             refund_no: normalized_text(self.refund_no.as_deref()),
             customer_id: self.customer_id.clone(),
+            sales_return_case_id: self.sales_return_case_id.clone(),
+            sales_order_id: self.sales_order_id.clone(),
             status: self.status,
             paging: PageParams {
                 page: page_or_default(self.page),

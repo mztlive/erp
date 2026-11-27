@@ -132,7 +132,8 @@ fn projection() -> Document {
     doc! {
         "id": 1, "status": 1, "current_revision_id": 1, "created_by": 1, "updated_by": 1,
         "purchase_return_no": 1, "purchase_order_id": 1, "sales_return_case_id": 1,
-        "return_mode": 1, "version": 1, "created_at": 1,
+        "return_mode": 1, "void_reason": 1, "outbound_note": 1, "completion_note": 1,
+        "version": 1, "created_at": 1,
     }
 }
 

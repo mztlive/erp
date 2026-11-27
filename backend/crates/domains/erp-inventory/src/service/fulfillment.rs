@@ -112,6 +112,22 @@ pub(crate) trait InventoryWriteStore: Send {
     // 传播写入错误。
     async fn deduct_available(&mut self, id: &str, quantity: Quantity, ex: &mut dyn Executor)
     -> Result<bool>;
+
+    // 按仓库与 SKU 读取未删除余额主键与不合格隔离数量。
+    async fn balance_defective(
+        &mut self,
+        warehouse: &WarehouseId,
+        sku: &SkuId,
+        ex: &mut dyn Executor,
+    ) -> Result<Option<(String, Quantity)>>;
+
+    // 原子增加不合格/退货隔离库存数量（不影响可用量）。
+    async fn increase_defective(&mut self, id: &str, quantity: Quantity, ex: &mut dyn Executor)
+    -> Result<bool>;
+
+    // 原子扣减不合格/退货隔离库存数量。
+    async fn deduct_defective(&mut self, id: &str, quantity: Quantity, ex: &mut dyn Executor)
+    -> Result<bool>;
 }
 
 pub(crate) struct MongoInventoryStore<'a>(pub(crate) &'a Database);
@@ -197,6 +213,35 @@ impl InventoryWriteStore for MongoInventoryStore<'_> {
         ex: &mut dyn Executor,
     ) -> Result<bool> {
         Ok(self.0.stock_balances().deduct_available(id, quantity, ex).await?)
+    }
+    async fn balance_defective(
+        &mut self,
+        warehouse: &WarehouseId,
+        sku: &SkuId,
+        ex: &mut dyn Executor,
+    ) -> Result<Option<(String, Quantity)>> {
+        Ok(self
+            .0
+            .stock_balances()
+            .find_by_dimensions(warehouse, sku, ex)
+            .await?
+            .map(|balance| (balance.base.id, balance.defective_quantity)))
+    }
+    async fn increase_defective(
+        &mut self,
+        id: &str,
+        quantity: Quantity,
+        ex: &mut dyn Executor,
+    ) -> Result<bool> {
+        Ok(self.0.stock_balances().increase_defective(id, quantity, ex).await?)
+    }
+    async fn deduct_defective(
+        &mut self,
+        id: &str,
+        quantity: Quantity,
+        ex: &mut dyn Executor,
+    ) -> Result<bool> {
+        Ok(self.0.stock_balances().deduct_defective(id, quantity, ex).await?)
     }
 }
 /// 入库库存增加所需的消费事实；不携带履约或采购实体。
@@ -512,6 +557,33 @@ mod receipt_store_tests {
             ex: &mut dyn Executor,
         ) -> Result<bool> {
             self.visit("deduct_available", ex)?;
+            Ok(false)
+        }
+        async fn balance_defective(
+            &mut self,
+            _warehouse: &WarehouseId,
+            _sku: &SkuId,
+            ex: &mut dyn Executor,
+        ) -> Result<Option<(String, Quantity)>> {
+            self.visit("balance_defective", ex)?;
+            Ok(None)
+        }
+        async fn increase_defective(
+            &mut self,
+            _id: &str,
+            _quantity: Quantity,
+            ex: &mut dyn Executor,
+        ) -> Result<bool> {
+            self.visit("increase_defective", ex)?;
+            Ok(false)
+        }
+        async fn deduct_defective(
+            &mut self,
+            _id: &str,
+            _quantity: Quantity,
+            ex: &mut dyn Executor,
+        ) -> Result<bool> {
+            self.visit("deduct_defective", ex)?;
             Ok(false)
         }
     }

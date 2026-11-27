@@ -42,6 +42,10 @@ pub struct CreateSalesReturnCaseRequest {
     /// 异常/退货明细行（1–200 行）。
     #[validate(length(min = 1, max = 200, message = "明细行数必须在1-200之间"))]
     pub lines: Vec<CreateSalesReturnLineRequest>,
+    /// 可选幂等提交标识（1–128 字符，省略时保持原无幂等键行为）。
+    #[serde(default)]
+    #[validate(length(min = 1, max = 128, message = "提交标识长度须在 1-128 之间"))]
+    pub idempotency_key: Option<String>,
 }
 
 /// 销售退货/异常明细创建请求行。
@@ -136,6 +140,10 @@ pub struct WarehouseInspectSalesReturnRequest {
     /// 仓储验收说明（可选）。
     #[serde(default)]
     pub note: Option<String>,
+    /// 可选幂等提交标识。
+    #[serde(default)]
+    #[validate(length(min = 1, max = 128, message = "提交标识长度须在 1-128 之间"))]
+    pub idempotency_key: Option<String>,
 }
 
 /// 销售确认退货/异常处理完成的请求。
@@ -147,6 +155,10 @@ pub struct CompleteSalesReturnCaseRequest {
     /// 结案备注（可选）。
     #[serde(default)]
     pub note: Option<String>,
+    /// 可选幂等提交标识。
+    #[serde(default)]
+    #[validate(length(min = 1, max = 128, message = "提交标识长度须在 1-128 之间"))]
+    pub idempotency_key: Option<String>,
 }
 
 /// 作废尚未执行的退货/异常处理单请求。
@@ -158,6 +170,10 @@ pub struct VoidSalesReturnCaseRequest {
     /// 作废原因。
     #[validate(custom(function = "non_blank", message = "作废原因不能为空"))]
     pub reason: String,
+    /// 可选幂等提交标识。
+    #[serde(default)]
+    #[validate(length(min = 1, max = 128, message = "提交标识长度须在 1-128 之间"))]
+    pub idempotency_key: Option<String>,
 }
 
 /// 仓储执行公司仓采购退货出库的请求。
@@ -169,6 +185,10 @@ pub struct OutboundPurchaseReturnOrderRequest {
     /// 出库备注（可选）。
     #[serde(default)]
     pub note: Option<String>,
+    /// 可选幂等提交标识。
+    #[serde(default)]
+    #[validate(length(min = 1, max = 128, message = "提交标识长度须在 1-128 之间"))]
+    pub idempotency_key: Option<String>,
 }
 
 /// 确认公司仓采购退货单完成的请求。
@@ -180,6 +200,10 @@ pub struct CompletePurchaseReturnOrderRequest {
     /// 结案备注（可选）。
     #[serde(default)]
     pub note: Option<String>,
+    /// 可选幂等提交标识。
+    #[serde(default)]
+    #[validate(length(min = 1, max = 128, message = "提交标识长度须在 1-128 之间"))]
+    pub idempotency_key: Option<String>,
 }
 
 /// 作废尚未出库的采购退货单请求。
@@ -191,6 +215,10 @@ pub struct VoidPurchaseReturnOrderRequest {
     /// 作废原因。
     #[validate(custom(function = "non_blank", message = "作废原因不能为空"))]
     pub reason: String,
+    /// 可选幂等提交标识。
+    #[serde(default)]
+    #[validate(length(min = 1, max = 128, message = "提交标识长度须在 1-128 之间"))]
+    pub idempotency_key: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -214,6 +242,10 @@ pub struct CreatePurchaseReturnOrderRequest {
     /// 退货明细行（1–200 行）。
     #[validate(length(min = 1, max = 200, message = "明细行数必须在1-200之间"))]
     pub lines: Vec<CreatePurchaseReturnLineRequest>,
+    /// 可选幂等提交标识。
+    #[serde(default)]
+    #[validate(length(min = 1, max = 128, message = "提交标识长度须在 1-128 之间"))]
+    pub idempotency_key: Option<String>,
 }
 
 /// 采购退货明细创建请求行。

@@ -1139,4 +1139,40 @@ async fn return_execution_tasks_authorize_warehouse_actor_without_sales_order_de
             Err(Error::Forbidden(_))
         ));
     }
+
+    // 销售退货财务任务（退款/红票）挂载于 sales_order，同样不强绑 sales_order:detail，出纳与开票员可直接办理。
+    for (task_type, required_perms) in [
+        (
+            "SALES_RETURN_CUSTOMER_REFUND",
+            vec![
+                work_item::DETAIL,
+                returns::SALES_RETURN_SALES_RETURN_CASE_DETAIL,
+                returns::CUSTOMER_REFUND_CUSTOMER_REFUND_LIST,
+                returns::CUSTOMER_REFUND_CUSTOMER_REFUND_SUBMIT,
+            ],
+        ),
+        (
+            "SALES_RETURN_RED_INVOICE",
+            vec![
+                work_item::DETAIL,
+                returns::SALES_RETURN_SALES_RETURN_CASE_DETAIL,
+                receivable::INVOICE_LIST,
+                receivable::INVOICE_DETAIL,
+                receivable::INVOICE_RED_ISSUE,
+            ],
+        ),
+    ] {
+        let task = ObjectFacts {
+            subject_type: FactValue::Known(task_type.into()),
+            subject_source_resource: FactValue::Known("sales_order".into()),
+            assignee_id: FactValue::Known(Some("user".into())),
+            completed: FactValue::Known(false),
+            ..object("work_item", "task", "user")
+        };
+        let h = AuthHarness::with_facts("work_item", vec![task]);
+        h.grants(&[("finance", required_perms.as_slice())]);
+        h.require_snap(&work_item::DETAIL, wi_task_target()).await.unwrap();
+        h.require_snap(&internal::WORK_ITEM_RECIPIENT, wi_task_target()).await.unwrap();
+        h.require_snap(&internal::WORK_ITEM_EXECUTE, wi_task_target()).await.unwrap();
+    }
 }

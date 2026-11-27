@@ -110,6 +110,17 @@ pub(super) fn both_inc(quantity: Quantity, field_a: &str, field_b: &str) -> Resu
     Ok(quantity_update(&[(field_a, quantity), (field_b, quantity)]))
 }
 
+// 构建单字段增加的原子 `$inc` 更新（含 `version` 与 `updated_at` 元数据）。
+pub(super) fn single_inc(quantity: Quantity, field: &str) -> Result<Document> {
+    let quantity = to_decimal128(quantity)?;
+    Ok(quantity_update(&[(field, quantity)]))
+}
+
+// 构建单字段减少的原子 `$inc` 更新（含 `version` 与 `updated_at` 元数据）。
+pub(super) fn single_dec(quantity: Decimal128, field: &str) -> Document {
+    quantity_update(&[(field, negate_decimal128(quantity))])
+}
+
 // 构建两个字段同向减少的原子 `$inc` 更新（含 `version` 与 `updated_at` 元数据）。
 // `quantity` 为已转换的减少数量，与原子条件复用同一 Decimal128；`field_a` 为减少字段一。
 // `field_b` 为减少字段二。

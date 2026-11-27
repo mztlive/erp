@@ -379,6 +379,27 @@ fn return_execution_work_items_expose_contract_wire_types_handlers_and_route_con
             "W08",
             WorkItemFamily::Fulfillment,
         ),
+        (
+            WorkItemType::PurchaseReturnArrange,
+            "purchase_order",
+            "purchase_return_arrange",
+            "W08",
+            WorkItemFamily::Procurement,
+        ),
+        (
+            WorkItemType::SalesReturnCustomerRefund,
+            "sales_order",
+            "sales_return_customer_refund",
+            "W11",
+            WorkItemFamily::Finance,
+        ),
+        (
+            WorkItemType::SalesReturnRedInvoice,
+            "sales_order",
+            "sales_return_red_invoice",
+            "W11",
+            WorkItemFamily::Finance,
+        ),
     ] {
         assert!(WORK_ITEM_TYPES.contains(&item_type));
         assert_eq!(family_of(item_type), expected_family);

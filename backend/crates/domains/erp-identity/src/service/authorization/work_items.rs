@@ -139,6 +139,37 @@ static TASK_REQUIREMENTS: &[TaskRequirements] = &[
             returns::DRAFT_UPDATE_SUPPLIER_REFUND_UPDATE,
         ],
     ),
+    (
+        "PURCHASE_RETURN_ARRANGE",
+        "purchase_order",
+        purchase_order::DETAIL,
+        &[
+            purchase_order::DETAIL,
+            returns::SALES_RETURN_SALES_RETURN_CASE_DETAIL,
+            returns::PURCHASE_RETURN_PURCHASE_RETURN_ORDER_CREATE,
+        ],
+    ),
+    (
+        "SALES_RETURN_CUSTOMER_REFUND",
+        "sales_order",
+        returns::SALES_RETURN_SALES_RETURN_CASE_DETAIL,
+        &[
+            returns::SALES_RETURN_SALES_RETURN_CASE_DETAIL,
+            returns::CUSTOMER_REFUND_CUSTOMER_REFUND_LIST,
+            returns::CUSTOMER_REFUND_CUSTOMER_REFUND_SUBMIT,
+        ],
+    ),
+    (
+        "SALES_RETURN_RED_INVOICE",
+        "sales_order",
+        returns::SALES_RETURN_SALES_RETURN_CASE_DETAIL,
+        &[
+            returns::SALES_RETURN_SALES_RETURN_CASE_DETAIL,
+            receivable::INVOICE_LIST,
+            receivable::INVOICE_DETAIL,
+            receivable::INVOICE_RED_ISSUE,
+        ],
+    ),
     ("PURCHASE_SOURCE_UPDATE", "purchase_order", purchase_order::DETAIL, &[]),
     (
         "FULFILLMENT_OPERATION",
@@ -544,7 +575,10 @@ impl AuthorizationService {
 pub(super) fn order_resource_for_task(work_item_type: &str, source: &str) -> Option<&'static str> {
     if matches!(
         work_item_type,
-        "SALES_RETURN_WAREHOUSE_INSPECTION" | "SALES_RETURN_RESHIP_EXECUTION"
+        "SALES_RETURN_WAREHOUSE_INSPECTION"
+            | "SALES_RETURN_RESHIP_EXECUTION"
+            | "SALES_RETURN_CUSTOMER_REFUND"
+            | "SALES_RETURN_RED_INVOICE"
     ) {
         return None;
     }

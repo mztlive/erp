@@ -1,7 +1,10 @@
-//! 客户退款的财务核销回冲、减少分录和抵销写入；不改变原回款状态。
+//! 客户退款的财务核销回冲与已收进度扣减；不改变原回款状态，不额外生成重复的应收减少分录。
+//! 应收总额调整统一由销售变更差额分录（`SalesChangeDelta`）承担，与供应商退款（`supplier_refund.rs`）保持对称。
+use std::collections::HashSet;
+
 use async_trait::async_trait;
 use erp_core::common::time::Instant;
-use erp_core::ids::{CustomerReceiptId, ReceiptAllocationId, ReceivableEntryId, ReceivableEntryOffsetId};
+use erp_core::ids::{CustomerReceiptId, ReceiptAllocationId, ReceivableEntryId};
 use erp_core::money::Amount;
 use id_generator::next_id;
 use mongodb::Database;
@@ -10,9 +13,7 @@ use persistence_core::Executor;
 use super::receipt_reversal::load_receivable_offset_facts;
 use crate::entity::receivable::{
     AllocationAction as ReceivableAllocationAction, CustomerReceipt, CustomerReceiptStatus,
-    EntryDirection as ReceivableEntryDirection, ReceiptAllocation, ReceiptAllocationData,
-    ReceiptReverseChunk, ReceivableAccount, ReceivableEntry, ReceivableEntryData, ReceivableEntryOffset,
-    ReceivableEntryOffsetData, ReceivableEntryType,
+    ReceiptAllocation, ReceiptAllocationData, ReceiptReverseChunk, ReceivableAccount, ReceivableEntry,
 };
 use crate::repository::ReceivableExt;
 use crate::repository::prelude::*;
@@ -28,7 +29,7 @@ trait RefundStore: Send {
     ) -> Result<Vec<ReceiptAllocation>>;
     async fn offset_facts(
         &mut self,
-        chunks: &[ReceiptReverseChunk],
+        entry_ids: &[ReceivableEntryId],
         ex: &mut dyn Executor,
     ) -> Result<OffsetFacts<ReceivableEntry, ReceivableAccount>>;
     async fn revert_settlement(
@@ -38,8 +39,6 @@ trait RefundStore: Send {
         actor_id: &str,
         ex: &mut dyn Executor,
     ) -> Result<bool>;
-    async fn offset(&mut self, offset: &ReceivableEntryOffset, ex: &mut dyn Executor) -> Result<()>;
-    async fn decrease_entry(&mut self, entry: &ReceivableEntry, ex: &mut dyn Executor) -> Result<()>;
     async fn reverse_allocation(
         &mut self,
         allocation: &ReceiptAllocation,
@@ -62,11 +61,10 @@ impl RefundStore for MongoRefundStore<'_> {
     }
     async fn offset_facts(
         &mut self,
-        chunks: &[ReceiptReverseChunk],
+        entry_ids: &[ReceivableEntryId],
         ex: &mut dyn Executor,
     ) -> Result<OffsetFacts<ReceivableEntry, ReceivableAccount>> {
-        load_receivable_offset_facts(self.0, chunks.iter().map(|chunk| chunk.increase_entry_id.clone()), ex)
-            .await
+        load_receivable_offset_facts(self.0, entry_ids.iter().cloned(), ex).await
     }
     async fn revert_settlement(
         &mut self,
@@ -81,14 +79,6 @@ impl RefundStore for MongoRefundStore<'_> {
             .revert_settlement(&entry.receivable_account_id, &chunk.amount, actor_id, ex)
             .await?)
     }
-    async fn offset(&mut self, offset: &ReceivableEntryOffset, ex: &mut dyn Executor) -> Result<()> {
-        self.0.receivable_entry_offsets().create(offset, ex).await?;
-        Ok(())
-    }
-    async fn decrease_entry(&mut self, entry: &ReceivableEntry, ex: &mut dyn Executor) -> Result<()> {
-        self.0.receivable_entries().create(entry, ex).await?;
-        Ok(())
-    }
     async fn reverse_allocation(
         &mut self,
         allocation: &ReceiptAllocation,
@@ -102,6 +92,8 @@ impl RefundStore for MongoRefundStore<'_> {
 pub struct CustomerRefundPosting {
     /// 退款事实身份，原来源单据/版本共用此值。
     pub refund_id: String,
+    /// 指定目标应收子账（关联销售退货/销售单时必填，防止多订单合并回款误冲其他销售单）；为空时沿原回款分配 FIFO 执行。
+    pub target_account_id: Option<String>,
     /// 本次退款总额。
     pub amount: Amount,
     /// 原退款发生时间。
@@ -164,7 +156,7 @@ pub async fn persist_refund_offsets_and_reversals(
 ) -> Result<()> {
     post_with_store(&mut MongoRefundStore(db), refund, receipt, actor_id, session).await
 }
-// 过账客户退款时依次编排应收抵销、减少分录和反向核销；生产仓储与测试替身共用该次序。
+// 过账客户退款时依次编排目标订单分配筛选、已收进度回冲与反向核销分配；生产仓储与测试替身共用该次序。
 async fn post_with_store(
     store: &mut impl RefundStore,
     refund: &CustomerRefundPosting,
@@ -173,13 +165,28 @@ async fn post_with_store(
     session: &mut dyn Executor,
 ) -> Result<()> {
     let allocations = store.allocations(receipt, session).await?;
-    let (reverse_rows, chunks) = ReceiptAllocation::plan_reverse(&allocations, refund.amount)?;
+    let (reverse_rows, chunks, preloaded_facts) = if let Some(target_account_id) =
+        refund.target_account_id.as_deref()
+    {
+        let entry_ids: Vec<ReceivableEntryId> =
+            allocations.iter().map(|line| line.receivable_entry_id.clone()).collect();
+        let facts = store.offset_facts(&entry_ids, session).await?;
+        let allowed_entries: HashSet<String> = facts
+            .entries
+            .values()
+            .filter(|entry| entry.receivable_account_id.as_ref() == target_account_id)
+            .map(|entry| entry.base.id.clone())
+            .collect();
+        let (rows, chunks) =
+            ReceiptAllocation::plan_reverse_scoped(&allocations, refund.amount, Some(&allowed_entries))?;
+        (rows, chunks, Some(facts))
+    } else {
+        let (rows, chunks) = ReceiptAllocation::plan_reverse(&allocations, refund.amount)?;
+        (rows, chunks, None)
+    };
     let seqs = ReceiptAllocation::next_allocation_seq_range(&allocations, reverse_rows.len())?;
 
-    let decrease_entry = create_decrease_offsets(store, refund, receipt, actor_id, &chunks, session).await?;
-    if let Some(entry) = decrease_entry {
-        store.decrease_entry(&entry, session).await?;
-    }
+    revert_settlements(store, receipt, actor_id, &chunks, preloaded_facts, session).await?;
 
     for (reverse, seq) in reverse_rows.into_iter().zip(seqs) {
         let allocation = ReceiptAllocation::new(
@@ -198,19 +205,25 @@ async fn post_with_store(
     }
     Ok(())
 }
-// 按冲减块写减少分录抵销并回冲已核销进度。
+// 按冲减块校验往来主体并回冲应收子账已核销进度；不额外写入重复的应收减少分录与抵销（应收总额调整统一由销售变更差额负责）。
 // 分录缺失、跨主体或超额冲减时返回错误。
-async fn create_decrease_offsets(
+async fn revert_settlements(
     store: &mut impl RefundStore,
-    refund: &CustomerRefundPosting,
     receipt: &crate::entity::receivable::CustomerReceipt,
     actor_id: &str,
     chunks: &[crate::entity::receivable::ReceiptReverseChunk],
+    preloaded_facts: Option<OffsetFacts<ReceivableEntry, ReceivableAccount>>,
     session: &mut dyn Executor,
-) -> Result<Option<ReceivableEntry>> {
-    let facts = store.offset_facts(chunks, session).await?;
-    let mut decrease_entry: Option<ReceivableEntry> = None;
-    for (offset_index, chunk) in chunks.iter().enumerate() {
+) -> Result<()> {
+    let facts = match preloaded_facts {
+        Some(facts) => facts,
+        None => {
+            let entry_ids: Vec<ReceivableEntryId> =
+                chunks.iter().map(|chunk| chunk.increase_entry_id.clone()).collect();
+            store.offset_facts(&entry_ids, session).await?
+        },
+    };
+    for chunk in chunks {
         let entry = facts
             .entries
             .get(chunk.increase_entry_id.as_ref())
@@ -224,13 +237,8 @@ async fn create_decrease_offsets(
         }
 
         revert_customer_refund_settlement(store, entry, chunk, actor_id, session).await?;
-        if decrease_entry.is_none() {
-            decrease_entry = Some(build_customer_refund_decrease_entry(refund, entry)?);
-        }
-        persist_customer_refund_decrease_offset(store, decrease_entry.as_ref(), chunk, offset_index, session)
-            .await?;
     }
-    Ok(decrease_entry)
+    Ok(())
 }
 // 原子回冲应收子账已核销进度。
 // 超额冲减或仓储失败时返回错误。
@@ -245,59 +253,6 @@ async fn revert_customer_refund_settlement(
     if !reverted {
         return Err(Error::BusinessLogicError("退款冲减超过已核销金额".to_string()));
     }
-    Ok(())
-}
-// 构造客户退款减少应收分录。
-// 分录字段校验失败时返回错误。
-fn build_customer_refund_decrease_entry(
-    refund: &CustomerRefundPosting,
-    entry: &ReceivableEntry,
-) -> Result<ReceivableEntry> {
-    Ok(ReceivableEntry::new(
-        ReceivableEntryId::new(next_id()),
-        ReceivableEntryData {
-            receivable_account_id: entry.receivable_account_id.clone(),
-            entry_type: ReceivableEntryType::Refund,
-            direction: ReceivableEntryDirection::Decrease,
-            amount: refund.amount,
-            due_date: erp_core::common::time::BusinessDate::today(),
-            source_fact_type: "customer_refund".to_string(),
-            source_document_id: refund.refund_id.clone(),
-            source_revision_id: refund.refund_id.clone(),
-            source_sequence: 1,
-            posted_at: refund.occurred_at,
-        },
-    )?)
-}
-// 写入一条客户退款减少分录抵销。
-// 减少分录缺失或仓储失败时返回错误。
-async fn persist_customer_refund_decrease_offset(
-    store: &mut impl RefundStore,
-    decrease_entry: Option<&ReceivableEntry>,
-    chunk: &crate::entity::receivable::ReceiptReverseChunk,
-    offset_index: usize,
-    session: &mut dyn Executor,
-) -> Result<()> {
-    let decrease_id = decrease_entry
-        .ok_or_else(|| Error::Internal("退款减少分录未创建".to_string()))?
-        .base
-        .id
-        .clone()
-        .into();
-    store
-        .offset(
-            &ReceivableEntryOffset::new(
-                ReceivableEntryOffsetId::new(next_id()),
-                ReceivableEntryOffsetData {
-                    decrease_entry_id: decrease_id,
-                    increase_entry_id: chunk.increase_entry_id.clone(),
-                    offset_sequence: offset_index as u32 + 1,
-                    offset_amount: chunk.amount,
-                },
-            )?,
-            session,
-        )
-        .await?;
     Ok(())
 }
 

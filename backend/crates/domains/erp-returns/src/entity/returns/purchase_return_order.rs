@@ -135,6 +135,15 @@ pub struct PurchaseReturnOrder {
     pub sales_return_case_id: Option<SalesReturnCaseId>,
     /// 退货模式。
     pub return_mode: ReturnMode,
+    /// 作废原因（作废时持久化，历史文档为空）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub void_reason: Option<String>,
+    /// 出库备注（仓库退货出库时持久化，历史文档为空）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outbound_note: Option<String>,
+    /// 结案备注（确认完成时持久化，历史文档为空）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub completion_note: Option<String>,
 }
 
 impl PartialEq for PurchaseReturnOrder {
@@ -150,6 +159,9 @@ impl PartialEq for PurchaseReturnOrder {
             && self.purchase_order_id == other.purchase_order_id
             && self.sales_return_case_id == other.sales_return_case_id
             && self.return_mode == other.return_mode
+            && self.void_reason == other.void_reason
+            && self.outbound_note == other.outbound_note
+            && self.completion_note == other.completion_note
     }
 }
 
@@ -181,6 +193,9 @@ impl PurchaseReturnOrder {
             purchase_order_id: data.purchase_order_id,
             sales_return_case_id: data.sales_return_case_id,
             return_mode: data.return_mode,
+            void_reason: None,
+            outbound_note: None,
+            completion_note: None,
         })
     }
 
@@ -239,11 +254,26 @@ impl PurchaseReturnOrder {
 
     /// 仓库出库后标记采购退货单为已退货。
     pub fn mark_returned(&mut self, updated_by: impl Into<String>) -> Result<()> {
+        self.mark_returned_with_note(updated_by, None)
+    }
+
+    /// 仓库出库后标记采购退货单为已退货并持久化出库备注。
+    pub fn mark_returned_with_note(
+        &mut self,
+        updated_by: impl Into<String>,
+        note: Option<&str>,
+    ) -> Result<()> {
         if !matches!(
             self.stable.status(),
             PurchaseReturnStatus::Draft | PurchaseReturnStatus::PendingExecution
         ) {
             return Err(Error::from("当前采购退货单状态不允许标记已退货"));
+        }
+        if let Some(trimmed) = note.map(str::trim).filter(|s| !s.is_empty()) {
+            if trimmed.len() > 512 {
+                return Err(Error::from("出库备注过长"));
+            }
+            self.outbound_note = Some(trimmed.to_string());
         }
         self.stable.status = PurchaseReturnStatus::Returned;
         self.stable.touch(updated_by);
@@ -289,8 +319,23 @@ impl PurchaseReturnOrder {
 
     /// 标记采购退货单已完成。
     pub fn mark_completed(&mut self, updated_by: impl Into<String>) -> Result<()> {
+        self.mark_completed_with_note(updated_by, None)
+    }
+
+    /// 标记采购退货单已完成并持久化结案备注。
+    pub fn mark_completed_with_note(
+        &mut self,
+        updated_by: impl Into<String>,
+        note: Option<&str>,
+    ) -> Result<()> {
         if self.stable.status() != PurchaseReturnStatus::Returned {
             return Err(Error::from("只有已退货状态的采购退货单可标记完成"));
+        }
+        if let Some(trimmed) = note.map(str::trim).filter(|s| !s.is_empty()) {
+            if trimmed.len() > 512 {
+                return Err(Error::from("结案备注过长"));
+            }
+            self.completion_note = Some(trimmed.to_string());
         }
         self.stable.status = PurchaseReturnStatus::Completed;
         self.stable.touch(updated_by);
@@ -299,12 +344,27 @@ impl PurchaseReturnOrder {
 
     /// 标记采购退货单已作废。
     pub fn mark_voided(&mut self, updated_by: impl Into<String>) -> Result<()> {
+        self.mark_voided_with_reason(updated_by, None)
+    }
+
+    /// 标记采购退货单已作废并持久化作废原因。
+    pub fn mark_voided_with_reason(
+        &mut self,
+        updated_by: impl Into<String>,
+        reason: Option<&str>,
+    ) -> Result<()> {
         if !matches!(
             self.stable.status(),
             PurchaseReturnStatus::Draft | PurchaseReturnStatus::PendingExecution
         ) || self.direct_return.is_some()
         {
             return Err(Error::from("当前采购退货单状态不允许作废"));
+        }
+        if let Some(trimmed) = reason.map(str::trim).filter(|s| !s.is_empty()) {
+            if trimmed.len() > 512 {
+                return Err(Error::from("作废原因过长"));
+            }
+            self.void_reason = Some(trimmed.to_string());
         }
         self.stable.status = PurchaseReturnStatus::Voided;
         self.stable.touch(updated_by);

@@ -63,6 +63,9 @@ pub struct StockBalance {
     pub reserved_quantity: Quantity,
     /// 可用数量。
     pub available_quantity: Quantity,
+    /// 不合格/退货隔离数量（独立于可用库存，不可用于销售预占或正常发货，优先用于退供应商出库）。
+    #[serde(default = "super::zero_quantity")]
+    pub defective_quantity: Quantity,
     /// 已应用最后流水。
     pub last_movement_id: Option<StockMovementId>,
 }
@@ -93,8 +96,18 @@ impl StockBalance {
             on_hand_quantity: data.on_hand_quantity,
             reserved_quantity: data.reserved_quantity,
             available_quantity: data.available_quantity,
+            defective_quantity: super::zero_quantity(),
             last_movement_id: data.last_movement_id,
         })
+    }
+
+    /// 设置初始不合格/退货隔离库存数量（不得为负）。
+    pub fn with_defective_quantity(mut self, defective_quantity: Quantity) -> Result<Self> {
+        if defective_quantity.to_decimal().is_sign_negative() {
+            return Err(Error::from("不合格隔离库存数量不得为负"));
+        }
+        self.defective_quantity = defective_quantity;
+        Ok(self)
     }
     /// 更新库存余额。
     /// 复用 `new` 的数量约束；`available_quantity` 由 `on_hand - reserved` 重算并校验非负（§8.2 第 4 条）。校验通过后才写入字段，失败不产生部分更新。
@@ -251,10 +264,16 @@ mod tests {
         assert!(!balance.matches_adjustment_dimensions(&adjustment, &[line]));
     }
 
-    // 验证JSON 稳定代码由仓储 BSON 往返补齐。
+    // 验证JSON 稳定代码由仓储 BSON 往返补齐，且历史文档缺省 `defective_quantity` 时默认反序列化为 0。
     #[test]
     fn serde_shapes_and_bson_roundtrip() {
         let balance = StockBalance::new(StockBalanceId::new("b-6"), data()).unwrap();
         assert_eq!(balance.base.id, "b-6");
+        assert_eq!(balance.defective_quantity, super::super::zero_quantity());
+
+        let mut json = serde_json::to_value(&balance).unwrap();
+        json.as_object_mut().unwrap().remove("defective_quantity");
+        let decoded: StockBalance = serde_json::from_value(json).unwrap();
+        assert_eq!(decoded.defective_quantity, super::super::zero_quantity());
     }
 }

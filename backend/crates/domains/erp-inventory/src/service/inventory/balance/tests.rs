@@ -257,6 +257,7 @@ fn balance_view_keeps_stock_facts_and_requires_existing_warehouse_for_action() {
                 on_hand_quantity: "5".parse().unwrap(),
                 reserved_quantity: "2".parse().unwrap(),
                 available_quantity: "3".parse().unwrap(),
+                defective_quantity: "0".parse().unwrap(),
                 version: 7,
                 last_movement_id: Some(StockMovementId::new("unresolved-movement")),
             }

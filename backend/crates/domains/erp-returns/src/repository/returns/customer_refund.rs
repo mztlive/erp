@@ -2,7 +2,9 @@
 
 use entity_core::NOT_DELETED_TIMESTAMP_BSON;
 use erp_core::common::time::Instant;
-use erp_core::ids::{CustomerAccountId, CustomerReceiptId, ReceivableEntryId};
+use erp_core::ids::{
+    CustomerAccountId, CustomerReceiptId, ReceivableEntryId, SalesOrderId, SalesReturnCaseId,
+};
 use erp_core::money::Amount;
 use mongodb::bson::{Document, doc};
 use persistence_core::{
@@ -57,6 +59,10 @@ pub struct CustomerRefundFilter {
     pub refund_no: Option<String>,
     /// 客户；`None` 表示不筛选。
     pub customer_id: Option<CustomerAccountId>,
+    /// 关联销售退货/异常处理单；`None` 表示不筛选。
+    pub sales_return_case_id: Option<SalesReturnCaseId>,
+    /// 关联销售单；`None` 表示不筛选（跨集合解析后由读取层过滤）。
+    pub sales_order_id: Option<SalesOrderId>,
     /// 退款状态；`None` 表示不筛选。
     pub status: Option<CustomerRefundStatus>,
     /// 页码（1 起）。
@@ -75,6 +81,8 @@ impl Default for CustomerRefundFilter {
         Self {
             refund_no: None,
             customer_id: None,
+            sales_return_case_id: None,
+            sales_order_id: None,
             status: None,
             page: 1,
             page_size: 20,
@@ -86,12 +94,14 @@ impl Default for CustomerRefundFilter {
 
 impl QueryFilter for CustomerRefundFilter {
     // 转换为 MongoDB 查询条件（自动追加未删除过滤）。
-    // `refund_no` 为 `Some` 时做不区分大小写的字面量模糊匹配；`customer_id`、`status` 为 `Some` 时分别精确匹配对应字段。缺省字段不加入条件。
     fn to_doc(&self) -> Document {
         let mut filter = doc! { "deleted_at": NOT_DELETED_TIMESTAMP_BSON };
         insert_literal_regex_filter(&mut filter, "refund_no", self.refund_no.as_deref());
         if let Some(customer_id) = &self.customer_id {
             filter.insert("customer_id", customer_id.to_string());
+        }
+        if let Some(sales_return_case_id) = &self.sales_return_case_id {
+            filter.insert("sales_return_case_id", sales_return_case_id.to_string());
         }
         if let Some(status) = self.status {
             filter.insert("status", status.as_str());
@@ -140,6 +150,13 @@ pub trait CustomerRefundRepositoryExt {
         sales_return_case_id: &str,
         executor: &mut dyn Executor,
     ) -> Result<bool>;
+
+    /// 汇总指定销售退货处理单已过账关联客户退款总额（用于校验退款实际覆盖退货金额）。
+    async fn posted_refund_total_for_sales_return_case(
+        &self,
+        sales_return_case_id: &str,
+        executor: &mut dyn Executor,
+    ) -> Result<Amount>;
 }
 
 impl CustomerRefundRepositoryExt for Repository<'_, CustomerRefund> {
@@ -177,6 +194,15 @@ impl CustomerRefundRepositoryExt for Repository<'_, CustomerRefund> {
         sales_return_case_id: &str,
         executor: &mut dyn Executor,
     ) -> Result<bool> {
+        let total = self.posted_refund_total_for_sales_return_case(sales_return_case_id, executor).await?;
+        Ok(total > Amount::zero())
+    }
+
+    async fn posted_refund_total_for_sales_return_case(
+        &self,
+        sales_return_case_id: &str,
+        executor: &mut dyn Executor,
+    ) -> Result<Amount> {
         let rows = self
             .find_many(
                 doc! {
@@ -187,7 +213,11 @@ impl CustomerRefundRepositoryExt for Repository<'_, CustomerRefund> {
                 executor,
             )
             .await?;
-        Ok(!rows.is_empty())
+        let mut total = Amount::zero();
+        for row in rows {
+            total = total.checked_add(row.amount);
+        }
+        Ok(total)
     }
 }
 

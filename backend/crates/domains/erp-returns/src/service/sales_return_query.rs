@@ -68,6 +68,10 @@ impl SalesReturnQueryService {
         let filter = SalesReturnCaseFilter {
             return_no: query.return_no,
             sales_order_id: query.sales_order_id,
+            customer_id: query.customer_id,
+            case_type: query.case_type,
+            resolution_mode: query.resolution_mode,
+            return_route: query.return_route,
             status: query.status,
             page: query.paging.page,
             page_size: query.paging.page_size,
@@ -151,6 +155,8 @@ impl ReturnsService {
             .into_iter()
             .map(|line| {
                 let remaining_reship_quantity = line.remaining_reship_quantity();
+                let unqualified_quantity = line.unqualified_quantity();
+                let remaining_receive_quantity = line.remaining_receive_quantity();
                 SalesReturnLineView {
                     id: line.base.id,
                     sales_order_line_id: line.sales_order_line_id.to_string(),
@@ -164,6 +170,8 @@ impl ReturnsService {
                     received_quantity: line.received_quantity,
                     quality_result: line.quality_result.map(|result| result.as_str().to_string()),
                     restockable_quantity: line.restockable_quantity,
+                    unqualified_quantity,
+                    remaining_receive_quantity,
                     warehouse_id: line.warehouse_id.map(|id| id.to_string()),
                     reshipped_quantity: line.reshipped_quantity,
                     remaining_reship_quantity,
@@ -176,6 +184,7 @@ impl ReturnsService {
             return_no: case.return_no,
             sales_order_id: case.sales_order_id.to_string(),
             sales_order_no: None,
+            customer_id: None,
             customer_name: None,
             can_view_sales_order: false,
             acceptance_id: case.acceptance_id.map(|id| id.to_string()),
@@ -189,6 +198,9 @@ impl ReturnsService {
                 .into_iter()
                 .map(|id| id.to_string())
                 .collect(),
+            void_reason: case.void_reason,
+            inspection_note: case.inspection_note,
+            completion_note: case.completion_note,
             status: case.stable.status(),
             version: case.base.version,
             created_at: case.base.created_at,

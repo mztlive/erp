@@ -29,6 +29,15 @@ pub struct PurchaseReturnOrderRow {
     pub sales_return_case_id: Option<String>,
     /// 退货模式。
     pub return_mode: ReturnMode,
+    /// 作废原因。
+    #[serde(default)]
+    pub void_reason: Option<String>,
+    /// 出库备注。
+    #[serde(default)]
+    pub outbound_note: Option<String>,
+    /// 结案备注。
+    #[serde(default)]
+    pub completion_note: Option<String>,
     /// 乐观锁版本。
     pub version: u64,
     /// 创建时间（秒级时间戳）。
@@ -225,6 +234,9 @@ fn purchase_return_order_projection() -> Document {
         "purchase_order_id": 1,
         "sales_return_case_id": 1,
         "return_mode": 1,
+        "void_reason": 1,
+        "outbound_note": 1,
+        "completion_note": 1,
         "version": 1,
         "created_at": 1,
     }

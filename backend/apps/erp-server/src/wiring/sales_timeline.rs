@@ -93,13 +93,15 @@ impl TimelineAccess {
         id: &str,
         executor: &mut dyn Executor,
     ) -> Result<bool> {
-        let Some(case) = self.db.sales_return_cases().find_by_id(id, executor).await? else {
-            return Ok(false);
-        };
-        SalesAccess::new(self.db.clone(), self.authorization.clone())
-            .require_object(actor, &sales_order::DETAIL, case.sales_order_id.as_ref(), executor)
-            .await?;
-        Ok(true)
+        let purchase_scope =
+            erp_procurement::PurchaseDataScope::shared(self.db.clone(), self.authorization.clone());
+        erp_read_models::returns_center::ReturnsReadService::new(
+            self.db.clone(),
+            self.authorization.clone(),
+        )
+        .with_purchase_scope(purchase_scope)
+        .can_view_sales_return_case(id, actor, executor)
+        .await
     }
 
     async fn purchase_return(

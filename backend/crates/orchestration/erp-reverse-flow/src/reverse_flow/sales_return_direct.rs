@@ -54,7 +54,8 @@ pub(super) async fn assign(
         return Ok(());
     }
     if case.resolution_mode != ResolutionMode::ReturnRefund {
-        return Err(Error::ValidationError("客户直退供应商须选择退货 / 减量".into()));
+        // 供应商直发补发/重做不产生采购减量直退任务，由 `return_tasks::assign_sales_return_tasks` 派发补发待办。
+        return Ok(());
     }
     let purchase_id = source_purchase_id(db, case, lines, executor).await?;
     let purchase = db
@@ -314,6 +315,8 @@ async fn confirm(
     task.complete_by_domain_command(actor.id(), now)?;
     db.work_items().update(&mut task, executor).await?;
 
+    super::return_tasks::assign_sales_return_finance_tasks(db, rbac, &sales, &case, &lines, executor)
+        .await?;
     sync_return_finance(db, rbac.finance_responsibility.as_ref(), &purchase_id, executor).await?;
     let audit = actor.clone().resource_log(
         "purchase_return_order.confirm_direct",

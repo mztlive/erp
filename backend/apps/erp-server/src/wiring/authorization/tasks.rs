@@ -97,7 +97,10 @@ impl TaskFacts {
             if OrderTaskSource::required_for(relation.object_kind)
                 && !matches!(
                     task.work_item_type,
-                    WorkItemType::SalesReturnWarehouseInspection | WorkItemType::SalesReturnReshipExecution
+                    WorkItemType::SalesReturnWarehouseInspection
+                        | WorkItemType::SalesReturnReshipExecution
+                        | WorkItemType::SalesReturnCustomerRefund
+                        | WorkItemType::SalesReturnRedInvoice
                 )
             {
                 let key = (relation.object_kind, task.business_object_id.clone());

@@ -507,9 +507,19 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
         counterparty_id: &str,
         executor: &mut dyn Executor,
     ) -> Result<ResolvedFinanceResponsibility> {
-        let operation = match task_type {
-            WorkItemType::PurchaseReturnRefund => FinanceResponsibilityOperation::SupplierPayment,
-            WorkItemType::PurchaseReturnInvoice => FinanceResponsibilityOperation::SalesInvoice,
+        let (operation, business_object_type) = match task_type {
+            WorkItemType::PurchaseReturnRefund => {
+                (FinanceResponsibilityOperation::SupplierPayment, "purchase_order")
+            },
+            WorkItemType::PurchaseReturnInvoice => {
+                (FinanceResponsibilityOperation::SalesInvoice, "purchase_order")
+            },
+            WorkItemType::SalesReturnCustomerRefund => {
+                (FinanceResponsibilityOperation::SupplierPayment, "sales_order")
+            },
+            WorkItemType::SalesReturnRedInvoice => {
+                (FinanceResponsibilityOperation::SalesInvoice, "sales_order")
+            },
             _ => return Err(Error::ValidationError("不是退货财务任务".into())),
         };
         let resolved = self.resolve_finance_responsibility(operation, counterparty_id, executor).await?;
@@ -518,7 +528,7 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
             resolved.owner_user_id.clone(),
             AccountKind::Admin,
         );
-        if !self.execution_qualified(&actor, task_type, "purchase_order", executor).await? {
+        if !self.execution_qualified(&actor, task_type, business_object_type, executor).await? {
             return Err(Error::BusinessLogicError(format!(
                 "{}负责人缺少退货处理权限，请调整财务责任配置",
                 operation.label()

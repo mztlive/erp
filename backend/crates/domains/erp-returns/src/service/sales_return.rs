@@ -125,6 +125,7 @@ mod tests {
                     requested_quantity: Quantity::from_str("1").unwrap(),
                 },
             ],
+            idempotency_key: None,
         };
         req.validate().unwrap();
         let (case, lines) = build_sales_return_case_and_lines(req, "actor").unwrap();

@@ -52,7 +52,10 @@ impl WorkItem {
         self.ensure_generic_mutation()?;
         if !matches!(
             self.work_item_type,
-            WorkItemType::PurchaseReturnRefund | WorkItemType::PurchaseReturnInvoice
+            WorkItemType::PurchaseReturnRefund
+                | WorkItemType::PurchaseReturnInvoice
+                | WorkItemType::SalesReturnCustomerRefund
+                | WorkItemType::SalesReturnRedInvoice
         ) {
             return Err(Error::from("只有退货财务任务可以按款票差额归零自动完成"));
         }
