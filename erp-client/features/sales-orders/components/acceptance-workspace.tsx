@@ -503,30 +503,32 @@ export function AcceptanceWorkspace({
         setDialogStep("edit")
         setRegisterMode(true)
     }
-    const registerButton = (
-        <div className="flex flex-wrap items-center gap-2">
-            {onReportException ? (
-                <Button
-                    id="sales-orders-acceptance-report-exception"
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => onReportException()}
-                >
-                    登记履约异常 / 售后
-                </Button>
-            ) : null}
+    const reportExceptionButton =
+        canCreateReturn &&
+        onReportException &&
+        progress.lines.some((line) => isPositiveQty(line.deliveredQuantity)) ? (
             <Button
-                id="sales-orders-acceptance-register-open"
+                id="sales-orders-acceptance-report-exception"
                 type="button"
                 size="sm"
-                className={!inWorkspaceTaskPane ? "px-3.5" : undefined}
-                disabled={!canPost}
-                onClick={openRegister}
+                variant="outline"
+                onClick={() => onReportException()}
             >
-                登记客户验收
+                <RotateCcwIcon data-icon="inline-start" aria-hidden="true" />
+                登记履约异常 / 售后
             </Button>
-        </div>
+        ) : null
+    const registerButton = (
+        <Button
+            id="sales-orders-acceptance-register-open"
+            type="button"
+            size="sm"
+            className={!inWorkspaceTaskPane ? "px-3.5" : undefined}
+            disabled={!canPost}
+            onClick={openRegister}
+        >
+            登记客户验收
+        </Button>
     )
     const confirmSelected = pendingPost
         ? pendingPostLinesRef.current
@@ -969,36 +971,22 @@ export function AcceptanceWorkspace({
                         showSummary={inWorkspaceTaskPane}
                         pendingHint={progressHint}
                         actions={
-                            !inWorkspaceTaskPane ? (
-                                <>
-                                    {canCreateReturn &&
-                                    onReportException &&
-                                    progress.lines.some((line) =>
-                                        isPositiveQty(line.deliveredQuantity),
-                                    ) ? (
-                                        <Button
-                                            id="sales-order-acceptance-report-exception"
-                                            type="button"
-                                            size="sm"
-                                            variant="outline"
-                                            onClick={() => onReportException()}
-                                        >
-                                            <RotateCcwIcon
-                                                data-icon="inline-start"
-                                                aria-hidden="true"
-                                            />
-                                            登记履约异常 / 售后
-                                        </Button>
-                                    ) : null}
+                            !inWorkspaceTaskPane &&
+                            (reportExceptionButton || canRegister) ? (
+                                <div className="flex flex-wrap items-center gap-2">
+                                    {reportExceptionButton}
                                     {canRegister ? registerButton : null}
-                                </>
+                                </div>
                             ) : undefined
                         }
                     />
 
                     {inWorkspaceTaskPane && canRegister ? (
                         <WorkspaceTaskFooter fallback={null}>
-                            {registerButton}
+                            <div className="flex flex-wrap items-center gap-2">
+                                {reportExceptionButton}
+                                {registerButton}
+                            </div>
                         </WorkspaceTaskFooter>
                     ) : null}
 

@@ -92,11 +92,12 @@ export function buildSalesReturnColumns({
         {
             id: "returnNo",
             header: "售后处理单",
-            meta: { label: "售后处理单", width: "reference" },
+            meta: { label: "售后处理单", width: "default" },
             cell: ({ row }) => {
                 const item = row.original
                 return (
                     <TableIdentityCell
+                        className="max-w-44"
                         primary={<span className="num">{item.returnNo}</span>}
                         primaryTitle={item.returnNo}
                         secondary={`${item.caseTypeLabel} · ${item.resolutionModeLabel}`}
@@ -105,9 +106,21 @@ export function buildSalesReturnColumns({
             },
         },
         {
+            id: "status",
+            header: "状态",
+            meta: { label: "状态", width: "status" },
+            cell: ({ row }) => (
+                <BusinessStatusBadge
+                    context="list"
+                    label={row.original.statusLabel}
+                    tone={row.original.statusTone}
+                />
+            ),
+        },
+        {
             id: "salesOrder",
             header: "原销售单 / 客户",
-            meta: { label: "原销售单 / 客户", width: "reference" },
+            meta: { label: "原销售单 / 客户", width: "default" },
             cell: ({ row }) => {
                 const item = row.original
                 const seg = toAutomationIdSegment(item.id)
@@ -130,9 +143,11 @@ export function buildSalesReturnColumns({
                 )
                 return (
                     <TableIdentityCell
+                        className="max-w-40"
                         primary={primary}
                         primaryTitle={item.salesOrderNo || undefined}
                         secondary={item.customerName || undefined}
+                        secondaryTitle={item.customerName || undefined}
                     />
                 )
             },
@@ -175,7 +190,7 @@ export function buildSalesReturnColumns({
         {
             id: "returnRoute",
             header: "退货路径",
-            meta: { label: "退货路径", width: "default" },
+            meta: { label: "退货路径", width: "rate" },
             cell: ({ row }) => (
                 <TableTextCell
                     value={row.original.returnRouteLabel}
@@ -188,7 +203,7 @@ export function buildSalesReturnColumns({
             header: "申请数量",
             meta: {
                 label: "申请数量",
-                width: "quantity",
+                width: "rate",
                 align: "end",
                 numeric: true,
             },
@@ -213,26 +228,14 @@ export function buildSalesReturnColumns({
             },
         },
         {
-            id: "status",
-            header: "状态",
-            meta: { label: "状态", width: "status" },
-            cell: ({ row }) => (
-                <BusinessStatusBadge
-                    context="list"
-                    label={row.original.statusLabel}
-                    tone={row.original.statusTone}
-                />
-            ),
-        },
-        {
             id: "discoveredAt",
             header: "发现时间",
-            meta: { label: "发现时间", width: "default", numeric: true },
+            meta: { label: "发现时间", width: "status", numeric: true },
             cell: ({ row }) => {
                 const ts = row.original.discoveredAt
                 if (!Number.isFinite(ts) || ts <= 0) return <TableEmptyCell />
                 return (
-                    <span className="num text-muted-foreground">
+                    <span className="num whitespace-nowrap text-xs text-muted-foreground">
                         {formatDateTime(
                             new Date(ts * 1000).toISOString(),
                             "default",
@@ -368,9 +371,10 @@ export function buildPurchaseReturnColumns({
         {
             id: "purchaseReturnNo",
             header: "采购退货单",
-            meta: { label: "采购退货单", width: "reference" },
+            meta: { label: "采购退货单", width: "default" },
             cell: ({ row }) => (
                 <TableIdentityCell
+                    className="max-w-44"
                     primary={
                         <span className="num">
                             {row.original.purchaseReturnNo}
@@ -378,6 +382,18 @@ export function buildPurchaseReturnColumns({
                     }
                     primaryTitle={row.original.purchaseReturnNo}
                     secondary={row.original.returnModeLabel || undefined}
+                />
+            ),
+        },
+        {
+            id: "status",
+            header: "状态",
+            meta: { label: "状态", width: "status" },
+            cell: ({ row }) => (
+                <BusinessStatusBadge
+                    context="list"
+                    label={row.original.statusLabel}
+                    tone={row.original.statusTone}
                 />
             ),
         },
@@ -407,6 +423,7 @@ export function buildPurchaseReturnColumns({
                         primary={primary}
                         primaryTitle={item.purchaseOrderNo || undefined}
                         secondary={item.supplierName || undefined}
+                        secondaryTitle={item.supplierName || undefined}
                     />
                 )
             },
@@ -414,7 +431,7 @@ export function buildPurchaseReturnColumns({
         {
             id: "salesReturn",
             header: "关联销售售后单",
-            meta: { label: "关联销售售后单", width: "reference" },
+            meta: { label: "关联销售售后单", width: "default" },
             cell: ({ row }) => {
                 const item = row.original
                 if (!item.salesReturnNo) return <TableEmptyCell />
@@ -422,6 +439,7 @@ export function buildPurchaseReturnColumns({
                 if (!canSalesReturns) {
                     return (
                         <TableTextCell
+                            className="max-w-40"
                             value={item.salesReturnNo}
                             clamp={1}
                             numeric
@@ -433,7 +451,7 @@ export function buildPurchaseReturnColumns({
                         id={`purchase-return-sales-case-link-${seg}`}
                         href={`/sales/returns?tab=sales&q=${encodeURIComponent(item.salesReturnNo)}`}
                         onClick={(event) => event.stopPropagation()}
-                        className="num block truncate text-primary underline-offset-2 hover:underline"
+                        className="num block max-w-40 truncate text-primary underline-offset-2 hover:underline"
                         title={item.salesReturnNo}
                     >
                         {item.salesReturnNo}
@@ -446,7 +464,7 @@ export function buildPurchaseReturnColumns({
             header: "退货数量",
             meta: {
                 label: "退货数量",
-                width: "quantity",
+                width: "rate",
                 align: "end",
                 numeric: true,
             },
@@ -466,24 +484,12 @@ export function buildPurchaseReturnColumns({
             },
         },
         {
-            id: "status",
-            header: "状态",
-            meta: { label: "状态", width: "status" },
-            cell: ({ row }) => (
-                <BusinessStatusBadge
-                    context="list"
-                    label={row.original.statusLabel}
-                    tone={row.original.statusTone}
-                />
-            ),
-        },
-        {
             id: "createdAt",
             header: "创建时间",
-            meta: { label: "创建时间", width: "default", numeric: true },
+            meta: { label: "创建时间", width: "status", numeric: true },
             cell: ({ row }) =>
                 row.original.createdAt ? (
-                    <span className="num text-muted-foreground">
+                    <span className="num whitespace-nowrap text-xs text-muted-foreground">
                         {formatDateTime(row.original.createdAt, "default")}
                     </span>
                 ) : (

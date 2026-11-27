@@ -105,9 +105,6 @@ const MAX_EVIDENCE_FILES = 10
 const REASON_MAX_CHARS = 170
 const REASON_MAX_BYTES = 512
 
-const SOFT_INPUT_SURFACE_CLASS =
-    "border-border/95 bg-muted/26 hover:border-primary/42 hover:bg-muted/42 focus-visible:border-primary focus-visible:bg-card"
-
 const reasonSchema = z
     .string()
     .refine((value) => value.trim().length > 0, "请填写异常或退货原因。")
@@ -330,7 +327,7 @@ function hasOpenComboboxPopup(): boolean {
     if (typeof document === "undefined") return false
     return Boolean(
         document.querySelector(
-            '[data-slot="combobox-content"][data-open], [role="listbox"]',
+            '[data-slot="combobox-content"][data-open], [data-slot="select-content"][data-open], [data-slot="popover-content"][data-open], [role="listbox"][data-open]',
         ),
     )
 }
@@ -600,8 +597,8 @@ export function SalesReturnCaseCreateDialog({
             event.stopPropagation()
             onOpenChange(false)
         }
-        document.addEventListener("keydown", onKeyDown)
-        return () => document.removeEventListener("keydown", onKeyDown)
+        window.addEventListener("keydown", onKeyDown, true)
+        return () => window.removeEventListener("keydown", onKeyDown, true)
     }, [busy, onOpenChange, open])
 
     const {
@@ -1299,7 +1296,7 @@ export function SalesReturnCaseCreateDialog({
                                         </FieldLabel>
                                         <Input
                                             id="sales-return-create-quantity"
-                                            className={`num text-right ${SOFT_INPUT_SURFACE_CLASS}`}
+                                            className="num text-right"
                                             inputMode="decimal"
                                             value={
                                                 primaryFact
