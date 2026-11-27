@@ -68,10 +68,19 @@ pub async fn sync_sales_return_finance(
                 }
             }
         }
-        if account.over_settled_total > Amount::zero()
-            || account.over_invoiced_total > Amount::zero()
-            || !sales_return_route_complete(db, &case, executor).await?
-        {
+        let has_finance_overage =
+            account.over_settled_total > Amount::zero() || account.over_invoiced_total > Amount::zero();
+        if has_finance_overage {
+            if should_advance_case_to_pending_finance(&case)
+                && sales_return_route_complete(db, &case, executor).await?
+            {
+                case.stable.status = SalesReturnCaseStatus::PendingFinance;
+                case.stable.touch(actor.id());
+                db.sales_return_cases().update(&mut case, executor).await?;
+            }
+            continue;
+        }
+        if !sales_return_route_complete(db, &case, executor).await? {
             continue;
         }
 
@@ -156,6 +165,13 @@ fn is_open_posted_sales_return(case: &SalesReturnCase) -> bool {
                 | SalesReturnCaseStatus::PendingFinance
                 | SalesReturnCaseStatus::Processing
         )
+}
+
+/// 采购退货安排全部闭环且已过账销售红字但仍待客户侧款票结清时，将主售后单从 `PendingProcurement` 推进至 `PendingFinance`。
+pub(super) fn should_advance_case_to_pending_finance(case: &SalesReturnCase) -> bool {
+    case.resolution_mode == ResolutionMode::ReturnRefund
+        && case.credit_posted_at.is_some()
+        && case.stable.status() == SalesReturnCaseStatus::PendingProcurement
 }
 
 async fn sales_return_route_complete(
@@ -320,6 +336,45 @@ mod tests {
             PurchaseReturnStatus::Completed,
         ] {
             assert!(approved_warehouse_purchase_return(&make(approved)), "{approved:?}");
+        }
+    }
+
+    #[test]
+    fn pending_procurement_posted_case_advances_to_pending_finance_while_awaiting_finance() {
+        use erp_returns::entity::returns::{CaseType, SalesReturnCaseData};
+
+        let mut case = SalesReturnCase::new(
+            SalesReturnCaseId::new("src-1"),
+            SalesReturnCaseData {
+                return_no: "SR-1".into(),
+                sales_order_id: SalesOrderId::new("so-1"),
+                acceptance_id: None,
+                case_type: CaseType::Shortage,
+                resolution_mode: ResolutionMode::ReturnRefund,
+                return_route: ReturnRoute::CompanyWarehouse,
+                reason: "客户退货".into(),
+                discovered_at: Instant::from_unix_secs(1_700_000_000),
+                evidence_attachment_ids: vec![],
+            },
+            "sales-1",
+        )
+        .unwrap();
+        case.stable.status = SalesReturnCaseStatus::PendingProcurement;
+        // 未过账销售红字时不得推进
+        assert!(!should_advance_case_to_pending_finance(&case));
+
+        // 过账销售红字后处于 PendingProcurement：最后一个采购退货安排关闭且仍有财务超额时应推进为 PendingFinance
+        case.credit_posted_at = Some(Instant::from_unix_secs(1_700_000_000));
+        assert!(should_advance_case_to_pending_finance(&case));
+
+        // 已处于 PendingFinance / Processing / Completed 时不重复推进
+        for other in [
+            SalesReturnCaseStatus::PendingFinance,
+            SalesReturnCaseStatus::Processing,
+            SalesReturnCaseStatus::Completed,
+        ] {
+            case.stable.status = other;
+            assert!(!should_advance_case_to_pending_finance(&case), "{other:?}");
         }
     }
 }

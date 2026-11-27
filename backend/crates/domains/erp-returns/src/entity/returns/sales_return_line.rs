@@ -257,9 +257,6 @@ impl SalesReturnLine {
         if received_quantity.to_decimal().is_sign_negative() {
             return Err(Error::from("实际退回数量不得为负"));
         }
-        if self.received_quantity.is_some() && received_quantity.to_decimal().is_zero() {
-            return Err(Error::from("分批验收的本次实际退回数量必须大于 0"));
-        }
         if restockable_quantity.to_decimal().is_sign_negative() {
             return Err(Error::from("可重新入库数量不得为负"));
         }
@@ -268,6 +265,11 @@ impl SalesReturnLine {
         }
         if quality_result == QualityResult::Unqualified && restockable_quantity.to_decimal() > Decimal::ZERO {
             return Err(Error::from("仅验收合格的商品可以重新入库"));
+        }
+        // 后续分批验收允许某行本次实退为 0（用于多行包裹仅部分行到货，或丢件后以 0 完结少收验收），
+        // 此时作为无变更空操作，完整保留原仓库与已累计验收事实。
+        if self.received_quantity.is_some() && received_quantity.to_decimal().is_zero() {
+            return Ok((zero_quantity(), self.inspection_count));
         }
         if let Some(existing_wh) = self.warehouse_id.as_ref()
             && prev_received > Decimal::ZERO
@@ -622,5 +624,52 @@ mod tests {
 
         // 足额后禁止再次验收
         assert!(line.record_warehouse_inspection(wh, qty("1"), QualityResult::Qualified, qty("1")).is_err());
+    }
+
+    // 回归验证（P2-5）：后续分批验收提交实退 0 时作为无变更空操作，保留原仓库与累计计数，且严格约束可入库数为 0。
+    #[test]
+    fn subsequent_zero_warehouse_inspection_is_noop_and_preserves_prior_facts() {
+        let mut line = SalesReturnLine::new(SalesReturnLineId::new("srl-lost"), data()).unwrap();
+        let wh1 = WarehouseId::new("wh-1");
+        let wh2 = WarehouseId::new("wh-2");
+
+        // 第 1 包裹收到 6/10（5 合格 + 1 不合格）
+        let (unq1, seq1) = line
+            .record_warehouse_inspection(wh1.clone(), qty("6"), QualityResult::Qualified, qty("5"))
+            .unwrap();
+        assert_eq!((unq1, seq1), (qty("1"), 1));
+        let snapshot = line.clone();
+
+        // 丢件完结或他行分批时本行实退 0：必须拒绝 restockable > 0
+        assert!(
+            line.record_warehouse_inspection(wh1.clone(), qty("0"), QualityResult::Qualified, qty("1"))
+                .is_err()
+        );
+        assert_eq!(line, snapshot);
+
+        // 实退 0、可入库 0：作为空操作返回 (0, 原批次号)，不改写原仓库或累计数量
+        let (unq_noop, seq_noop) =
+            line.record_warehouse_inspection(wh2, qty("0"), QualityResult::Unqualified, qty("0")).unwrap();
+        assert_eq!((unq_noop, seq_noop), (qty("0"), 1));
+        assert_eq!(line, snapshot);
+
+        // 多行退货第 1 包裹 L2 实退 0，第 2 包裹 L2 仍为 0 亦保持空操作；后续实到 4 件正常累加。
+        let mut l2 = SalesReturnLine::new(SalesReturnLineId::new("srl-l2"), data()).unwrap();
+        let (l2_unq1, l2_seq1) = l2
+            .record_warehouse_inspection(wh1.clone(), qty("0"), QualityResult::Qualified, qty("0"))
+            .unwrap();
+        assert_eq!((l2_unq1, l2_seq1), (qty("0"), 1));
+        let l2_after_p1 = l2.clone();
+        let (l2_unq2, l2_seq2) = l2
+            .record_warehouse_inspection(wh1.clone(), qty("0"), QualityResult::Qualified, qty("0"))
+            .unwrap();
+        assert_eq!((l2_unq2, l2_seq2), (qty("0"), 1));
+        assert_eq!(l2, l2_after_p1);
+
+        let (l2_unq3, l2_seq3) =
+            l2.record_warehouse_inspection(wh1, qty("4"), QualityResult::Qualified, qty("4")).unwrap();
+        assert_eq!((l2_unq3, l2_seq3), (qty("0"), 2));
+        assert_eq!(l2.received_quantity, Some(qty("4")));
+        assert_eq!(l2.restockable_quantity, Some(qty("4")));
     }
 }

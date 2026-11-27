@@ -654,25 +654,14 @@ impl ReturnsProcess {
                     let now = Instant::now();
                     let zero = Quantity::from_str("0").expect("字面量 0 必然合法");
 
-                    let mut seen: HashSet<&str> = HashSet::new();
-                    let mut updated_indices: Vec<usize> = Vec::with_capacity(req.lines.len());
-                    for input in &req.lines {
-                        if !seen.insert(input.sales_return_line_id.as_ref()) {
-                            return Err(Error::ValidationError("仓储验收明细不能重复提交同一行".to_string()));
-                        }
-                        let idx = lines
-                            .iter()
-                            .position(|line| line.base.id == input.sales_return_line_id.as_ref())
-                            .ok_or_else(|| Error::NotFound("退货明细行不存在".to_string()))?;
-                        let (parcel_unqualified, batch_seq) = lines[idx].record_warehouse_inspection(
-                            req.warehouse_id.clone(),
-                            input.received_quantity,
-                            input.quality_result,
-                            input.restockable_quantity,
-                        )?;
-                        if input.restockable_quantity > zero || parcel_unqualified > zero {
+                    let applied_lines = apply_warehouse_inspect_inputs(&mut lines, &req)?;
+                    for applied in &applied_lines {
+                        let line = &lines[applied.index];
+                        if applied.received_quantity > zero
+                            && (applied.restockable_quantity > zero || applied.parcel_unqualified > zero)
+                        {
                             let sku_id = sku_by_sales_line
-                                .get(lines[idx].sales_order_line_id.as_ref())
+                                .get(line.sales_order_line_id.as_ref())
                                 .cloned()
                                 .ok_or_else(|| {
                                     Error::ValidationError(
@@ -684,39 +673,39 @@ impl ReturnsProcess {
                                 executor,
                                 &SalesReturnInLine {
                                     sales_return_case_id: case.base.id.clone(),
-                                    sales_return_line_id: lines[idx].base.id.clone(),
+                                    sales_return_line_id: line.base.id.clone(),
                                     warehouse_id: req.warehouse_id.clone(),
                                     sku_id,
-                                    quantity: input.restockable_quantity,
-                                    unqualified_quantity: parcel_unqualified,
-                                    inspection_batch_seq: Some(batch_seq),
+                                    quantity: applied.restockable_quantity,
+                                    unqualified_quantity: applied.parcel_unqualified,
+                                    inspection_batch_seq: Some(applied.batch_seq),
                                 },
                                 now,
                                 actor.id(),
                             )
                             .await?;
-                            if input.restockable_quantity > zero
+                            if applied.restockable_quantity > zero
                                 && let Some((unit_cost, rate, supplier_id)) = resolve_sales_line_unit_cost(
                                     &db,
                                     &case.sales_order_id,
-                                    &lines[idx].sales_order_line_id,
+                                    &line.sales_order_line_id,
                                     executor,
                                 )
                                 .await?
                             {
-                                let cost_line_id = if batch_seq > 1 {
-                                    format!("{}:parcel-{batch_seq}", lines[idx].base.id)
+                                let cost_line_id = if applied.batch_seq > 1 {
+                                    format!("{}:parcel-{}", line.base.id, applied.batch_seq)
                                 } else {
-                                    lines[idx].base.id.clone()
+                                    line.base.id.clone()
                                 };
                                 record_return_or_reship_cost(
                                     &db,
                                     CostStage::Reduction,
                                     supplier_id,
                                     &case.sales_order_id,
-                                    Some(&lines[idx].sales_order_line_id),
+                                    Some(&line.sales_order_line_id),
                                     unit_cost,
-                                    input.restockable_quantity,
+                                    applied.restockable_quantity,
                                     rate,
                                     now,
                                     "sales_return_in",
@@ -728,11 +717,12 @@ impl ReturnsProcess {
                                 .await?;
                             }
                         }
-                        updated_indices.push(idx);
                     }
 
-                    for idx in updated_indices {
-                        db.sales_return_lines().update(&mut lines[idx], executor).await?;
+                    for applied in &applied_lines {
+                        if applied.mutated {
+                            db.sales_return_lines().update(&mut lines[applied.index], executor).await?;
+                        }
                     }
                     let all_inspected = lines.iter().all(SalesReturnLine::is_warehouse_inspected);
                     let all_fully_received = lines.iter().all(SalesReturnLine::is_warehouse_fully_received);
@@ -1295,6 +1285,68 @@ async fn authorize_reship_targets(
         }
     }
     Ok(())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct AppliedWarehouseInspectLine {
+    index: usize,
+    received_quantity: Quantity,
+    restockable_quantity: Quantity,
+    parcel_unqualified: Quantity,
+    batch_seq: u32,
+    mutated: bool,
+}
+
+fn apply_warehouse_inspect_inputs(
+    lines: &mut [SalesReturnLine],
+    req: &WarehouseInspectSalesReturnRequest,
+) -> Result<Vec<AppliedWarehouseInspectLine>> {
+    let zero = Quantity::from_str("0").expect("字面量 0 必然合法");
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut applied: Vec<AppliedWarehouseInspectLine> = Vec::with_capacity(req.lines.len());
+    let mut all_previously_inspected = !req.lines.is_empty();
+    let mut any_positive_received = false;
+
+    for input in &req.lines {
+        if !seen.insert(input.sales_return_line_id.as_ref()) {
+            return Err(Error::ValidationError("仓储验收明细不能重复提交同一行".to_string()));
+        }
+        let idx = lines
+            .iter()
+            .position(|line| line.base.id == input.sales_return_line_id.as_ref())
+            .ok_or_else(|| Error::NotFound("退货明细行不存在".to_string()))?;
+        let was_inspected = lines[idx].is_warehouse_inspected();
+        if !was_inspected {
+            all_previously_inspected = false;
+        }
+        let is_zero_delta = input.received_quantity == zero;
+        if !is_zero_delta {
+            any_positive_received = true;
+        }
+        let (parcel_unqualified, batch_seq) = lines[idx].record_warehouse_inspection(
+            req.warehouse_id.clone(),
+            input.received_quantity,
+            input.quality_result,
+            input.restockable_quantity,
+        )?;
+        applied.push(AppliedWarehouseInspectLine {
+            index: idx,
+            received_quantity: input.received_quantity,
+            restockable_quantity: input.restockable_quantity,
+            parcel_unqualified,
+            batch_seq,
+            mutated: !(was_inspected && is_zero_delta),
+        });
+    }
+
+    let all_inspected = lines.iter().all(SalesReturnLine::is_warehouse_inspected);
+    if all_previously_inspected && !any_positive_received && (req.expect_more_parcels || !all_inspected) {
+        return Err(Error::ValidationError(
+            "分批继续等待后续包裹时，本次至少须有一条明细实退数量大于 0；若不再等待后续包裹，请取消勾选以完结少收验收"
+                .into(),
+        ));
+    }
+    Ok(applied)
 }
 
 fn derive_warehouse_inspect_outcome(
@@ -2096,5 +2148,193 @@ mod tests {
             super::build_warehouse_inspect_command_receipt("src-1", &req_false, &actor).unwrap().unwrap();
         let r2 = super::build_warehouse_inspect_command_receipt("src-1", &req_true, &actor).unwrap().unwrap();
         assert_ne!(r1, r2);
+    }
+
+    // 回归验证（P2-5a）：第 1 包裹部分到货后若第 2 包裹丢件，允许以实退 0 且 expect_more_parcels=false 完结少收验收，
+    // 跳过库存/成本写入并关闭待办进入 Processing（解锁 confirm-credit），同时拒绝 expect_more_parcels=true 的全零后续批次。
+    #[test]
+    fn lost_second_parcel_zero_batch_finalizes_short_receipt_only_when_not_expecting_more() {
+        use erp_returns::dto::{WarehouseInspectSalesReturnLineInput, WarehouseInspectSalesReturnRequest};
+        use erp_returns::entity::returns::QualityResult;
+
+        let mut case = sample_case(ResolutionMode::ReturnRefund, ReturnRoute::CompanyWarehouse);
+        case.stable.status = SalesReturnCaseStatus::PendingWarehouseAcceptance;
+        case.approval_subject_version = 1;
+        case.credit_amount = Some("100.00".parse().unwrap());
+
+        let mut lines = vec![sample_line("srl-1", "10")];
+        let wh = WarehouseId::new("wh-1");
+
+        // 包裹 1：实退 6/10，勾选还有后续包裹
+        let parcel1 = WarehouseInspectSalesReturnRequest {
+            expected_version: 1,
+            warehouse_id: wh.clone(),
+            note: None,
+            expect_more_parcels: true,
+            idempotency_key: None,
+            lines: vec![WarehouseInspectSalesReturnLineInput {
+                sales_return_line_id: SalesReturnLineId::new("srl-1"),
+                received_quantity: Quantity::from_str("6").unwrap(),
+                quality_result: QualityResult::Qualified,
+                restockable_quantity: Quantity::from_str("6").unwrap(),
+            }],
+        };
+        let applied1 = super::apply_warehouse_inspect_inputs(&mut lines, &parcel1).unwrap();
+        assert_eq!(applied1.len(), 1);
+        assert!(applied1[0].mutated);
+        assert_eq!(lines[0].received_quantity, Some(Quantity::from_str("6").unwrap()));
+        assert_eq!(
+            super::derive_warehouse_inspect_outcome(
+                &case,
+                lines.iter().all(SalesReturnLine::is_warehouse_inspected),
+                lines.iter().all(SalesReturnLine::is_warehouse_fully_received),
+                true,
+                parcel1.expect_more_parcels,
+                true,
+            ),
+            (SalesReturnCaseStatus::PendingWarehouseAcceptance, false, false)
+        );
+
+        // 全零后续批次若仍勾选 expect_more_parcels=true，必须拒绝
+        let zero_wait = WarehouseInspectSalesReturnRequest {
+            expected_version: 2,
+            warehouse_id: wh.clone(),
+            note: None,
+            expect_more_parcels: true,
+            idempotency_key: None,
+            lines: vec![WarehouseInspectSalesReturnLineInput {
+                sales_return_line_id: SalesReturnLineId::new("srl-1"),
+                received_quantity: Quantity::from_str("0").unwrap(),
+                quality_result: QualityResult::Qualified,
+                restockable_quantity: Quantity::from_str("0").unwrap(),
+            }],
+        };
+        assert!(matches!(
+            super::apply_warehouse_inspect_inputs(&mut lines, &zero_wait),
+            Err(crate::Error::ValidationError(_))
+        ));
+
+        // 取消勾选 expect_more_parcels=false 提交 0：空操作保留已收 6 件与仓库，推进至 Processing 并关闭验收待办
+        let zero_finalize = WarehouseInspectSalesReturnRequest { expect_more_parcels: false, ..zero_wait };
+        let applied2 = super::apply_warehouse_inspect_inputs(&mut lines, &zero_finalize).unwrap();
+        assert_eq!(applied2.len(), 1);
+        assert!(!applied2[0].mutated);
+        assert_eq!(applied2[0].received_quantity, Quantity::from_str("0").unwrap());
+        assert_eq!(applied2[0].restockable_quantity, Quantity::from_str("0").unwrap());
+        assert_eq!(applied2[0].parcel_unqualified, Quantity::from_str("0").unwrap());
+        assert_eq!(lines[0].received_quantity, Some(Quantity::from_str("6").unwrap()));
+        assert_eq!(lines[0].warehouse_id.as_ref(), Some(&wh));
+        assert_eq!(
+            super::derive_warehouse_inspect_outcome(
+                &case,
+                lines.iter().all(SalesReturnLine::is_warehouse_inspected),
+                lines.iter().all(SalesReturnLine::is_warehouse_fully_received),
+                true,
+                zero_finalize.expect_more_parcels,
+                true,
+            ),
+            (SalesReturnCaseStatus::Processing, true, false)
+        );
+    }
+
+    // 回归验证（P2-5b）：两行退货（L1=5, L2=5）第 1 包裹 L1=3/L2=0，第 2 包裹 L1=2/L2=0 必须放行且跳过 L2 入库写入。
+    #[test]
+    fn multi_line_second_parcel_allows_zero_delta_line_and_skips_mutation() {
+        use erp_returns::dto::{WarehouseInspectSalesReturnLineInput, WarehouseInspectSalesReturnRequest};
+        use erp_returns::entity::returns::QualityResult;
+
+        let mut case = sample_case(ResolutionMode::ReturnRefund, ReturnRoute::CompanyWarehouse);
+        case.stable.status = SalesReturnCaseStatus::PendingWarehouseAcceptance;
+        case.approval_subject_version = 1;
+        case.credit_amount = Some("100.00".parse().unwrap());
+
+        let mut lines = vec![sample_line("srl-1", "5"), sample_line("srl-2", "5")];
+        let wh = WarehouseId::new("wh-1");
+
+        // 包裹 1：L1=3, L2=0, expect_more_parcels=true
+        let parcel1 = WarehouseInspectSalesReturnRequest {
+            expected_version: 1,
+            warehouse_id: wh.clone(),
+            note: None,
+            expect_more_parcels: true,
+            idempotency_key: None,
+            lines: vec![
+                WarehouseInspectSalesReturnLineInput {
+                    sales_return_line_id: SalesReturnLineId::new("srl-1"),
+                    received_quantity: Quantity::from_str("3").unwrap(),
+                    quality_result: QualityResult::Qualified,
+                    restockable_quantity: Quantity::from_str("3").unwrap(),
+                },
+                WarehouseInspectSalesReturnLineInput {
+                    sales_return_line_id: SalesReturnLineId::new("srl-2"),
+                    received_quantity: Quantity::from_str("0").unwrap(),
+                    quality_result: QualityResult::Qualified,
+                    restockable_quantity: Quantity::from_str("0").unwrap(),
+                },
+            ],
+        };
+        let applied1 = super::apply_warehouse_inspect_inputs(&mut lines, &parcel1).unwrap();
+        assert!(applied1[0].mutated);
+        assert!(applied1[1].mutated);
+        assert_eq!(lines[0].received_quantity, Some(Quantity::from_str("3").unwrap()));
+        assert_eq!(lines[1].received_quantity, Some(Quantity::from_str("0").unwrap()));
+
+        // 包裹 2：L1=2, L2=0, expect_more_parcels=true → 放行，L1 累计至 5 且变更，L2 保持 0 且跳过变更
+        let parcel2 = WarehouseInspectSalesReturnRequest {
+            expected_version: 2,
+            warehouse_id: wh.clone(),
+            note: None,
+            expect_more_parcels: true,
+            idempotency_key: None,
+            lines: vec![
+                WarehouseInspectSalesReturnLineInput {
+                    sales_return_line_id: SalesReturnLineId::new("srl-1"),
+                    received_quantity: Quantity::from_str("2").unwrap(),
+                    quality_result: QualityResult::Qualified,
+                    restockable_quantity: Quantity::from_str("2").unwrap(),
+                },
+                WarehouseInspectSalesReturnLineInput {
+                    sales_return_line_id: SalesReturnLineId::new("srl-2"),
+                    received_quantity: Quantity::from_str("0").unwrap(),
+                    quality_result: QualityResult::Qualified,
+                    restockable_quantity: Quantity::from_str("0").unwrap(),
+                },
+            ],
+        };
+        let applied2 = super::apply_warehouse_inspect_inputs(&mut lines, &parcel2).unwrap();
+        assert!(applied2[0].mutated);
+        assert!(!applied2[1].mutated);
+        assert_eq!(lines[0].received_quantity, Some(Quantity::from_str("5").unwrap()));
+        assert!(lines[0].is_warehouse_fully_received());
+        assert_eq!(lines[1].received_quantity, Some(Quantity::from_str("0").unwrap()));
+        assert_eq!(lines[1].inspection_count, 1);
+
+        // 随后确认 L2 不再寄回：仅提交剩余未满行 L2=0 且 expect_more_parcels=false，完结少收进入 Processing
+        let finalize_l2 = WarehouseInspectSalesReturnRequest {
+            expected_version: 3,
+            warehouse_id: wh,
+            note: None,
+            expect_more_parcels: false,
+            idempotency_key: None,
+            lines: vec![WarehouseInspectSalesReturnLineInput {
+                sales_return_line_id: SalesReturnLineId::new("srl-2"),
+                received_quantity: Quantity::from_str("0").unwrap(),
+                quality_result: QualityResult::Qualified,
+                restockable_quantity: Quantity::from_str("0").unwrap(),
+            }],
+        };
+        let applied3 = super::apply_warehouse_inspect_inputs(&mut lines, &finalize_l2).unwrap();
+        assert!(!applied3[0].mutated);
+        assert_eq!(
+            super::derive_warehouse_inspect_outcome(
+                &case,
+                lines.iter().all(SalesReturnLine::is_warehouse_inspected),
+                lines.iter().all(SalesReturnLine::is_warehouse_fully_received),
+                true,
+                finalize_l2.expect_more_parcels,
+                true,
+            ),
+            (SalesReturnCaseStatus::Processing, true, false)
+        );
     }
 }

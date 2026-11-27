@@ -1,5 +1,5 @@
 //! CustomerRefund 详情与分页视图装配（含记录级数据范围隔离与售后/销售单筛选）。
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use application_core::AuditActor;
 use entity_core::NOT_DELETED_TIMESTAMP_BSON;
@@ -27,7 +27,8 @@ use validator::Validate;
 
 use super::ReturnsReadService;
 use super::customer_refund_list::{
-    CustomerRefundListFacts, customer_refund_view_from_facts, map_customer_refund_list_page,
+    CustomerRefundListFacts, customer_refund_view_from_facts, enrich_customer_refund_sales_orders,
+    map_customer_refund_list_page,
 };
 use super::dto::{CustomerRefundListParams, CustomerRefundView, PageView, SortDir};
 use crate::sales_center::access::SalesAccess;
@@ -44,6 +45,12 @@ struct RefundIdRow {
 #[derive(Deserialize)]
 struct ReceiptIdRefRow {
     customer_receipt_id: String,
+}
+
+#[derive(Deserialize)]
+struct CaseSalesOrderRow {
+    id: String,
+    sales_order_id: String,
 }
 
 impl ReturnsReadService {
@@ -161,11 +168,18 @@ impl ReturnsReadService {
 
         let document_ids = rows.iter().map(|row| row.id.clone()).collect::<Vec<_>>();
         let documents = self.db.business_documents().find_documents_by_ids(&document_ids, executor).await?;
+        let case_ids = rows
+            .iter()
+            .filter_map(|row| row.sales_return_case_id.clone())
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect::<Vec<_>>();
+        let case_sales_orders = load_case_sales_order_ids(&self.db, &case_ids, executor).await?;
+        let mut facts: Vec<CustomerRefundListFacts> =
+            rows.into_iter().map(CustomerRefundListFacts::from).collect();
+        enrich_customer_refund_sales_orders(&mut facts, &case_sales_orders);
 
-        let items = map_customer_refund_list_page(
-            rows.into_iter().map(CustomerRefundListFacts::from).collect(),
-            documents,
-        );
+        let items = map_customer_refund_list_page(facts, documents);
         Ok(PageView { items, total, page: filter.page, page_size: filter.page_size })
     }
 
@@ -281,9 +295,14 @@ impl ReturnsReadService {
             .await?
             .ok_or_else(|| Error::NotFound("客户退款单不存在".to_string()))?;
         let binding = super::approval::optional_approval_binding(&self.db, &id, executor).await?;
+        let mut facts = CustomerRefundListFacts::from_refund(&refund);
+        if let Some(case_id) = refund.sales_return_case_id.as_ref() {
+            let case_sales_orders =
+                load_case_sales_order_ids(&self.db, &[case_id.to_string()], executor).await?;
+            enrich_customer_refund_sales_orders(std::slice::from_mut(&mut facts), &case_sales_orders);
+        }
 
-        let mut view =
-            customer_refund_view_from_facts(CustomerRefundListFacts::from_refund(&refund), binding.as_ref());
+        let mut view = customer_refund_view_from_facts(facts, binding.as_ref());
         view.approval = super::approval::load_runtime(
             &self.db,
             DocumentType::CustomerRefund,
@@ -294,6 +313,27 @@ impl ReturnsReadService {
         .await?;
         Ok(view)
     }
+}
+
+async fn load_case_sales_order_ids(
+    db: &Database,
+    case_ids: &[String],
+    executor: &mut dyn Executor,
+) -> Result<HashMap<String, String>> {
+    if case_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows: Vec<CaseSalesOrderRow> = mongo_ops::find_many(
+        &db.collection::<CaseSalesOrderRow>(Database::SALES_RETURN_CASES),
+        doc! {
+            "deleted_at": NOT_DELETED_TIMESTAMP_BSON,
+            "id": { "$in": case_ids },
+        },
+        FindOptions::builder().projection(doc! { "_id": 0, "id": 1, "sales_order_id": 1 }).build(),
+        executor,
+    )
+    .await?;
+    Ok(rows.into_iter().map(|row| (row.id, row.sales_order_id)).collect())
 }
 
 async fn build_sales_order_refund_filter(
@@ -449,8 +489,7 @@ async fn query_customer_refund_page(
         .filter(|field| ["occurred_at", "amount", "created_at"].contains(field))
         .unwrap_or("created_at");
     let skip = i64::try_from(filter.skip()).map_err(|_| Error::ValidationError("页码超出上限".into()))?;
-    let limit =
-        i64::try_from(filter.limit()).map_err(|_| Error::ValidationError("分页大小超出上限".into()))?;
+    let limit = filter.limit();
 
     let mut page_pipeline = prefix.clone();
     page_pipeline.extend([

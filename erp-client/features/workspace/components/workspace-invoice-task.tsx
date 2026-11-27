@@ -239,10 +239,12 @@ function InvoiceExecutionWorkbench({
         taskRequest?.status === "completed" ||
         taskRequest?.status === "closed"
     const amount = taskRequest
-        ? remainingApprovedInvoiceAmount(
-              taskRequest.data.amount,
-              taskRequest.invoiced_amount,
-          )
+        ? taskRequest.status === "closed"
+            ? "0.00"
+            : remainingApprovedInvoiceAmount(
+                  taskRequest.data.amount,
+                  taskRequest.invoiced_amount,
+              )
         : null
     const remainingPositive =
         amount !== null && compareDecimal(amount, "0", 2) > 0
@@ -713,7 +715,10 @@ function InvoiceKpiBand({
                     emphasis: "primary",
                     formulaTooltipId: `${idPrefix}-balance-formula`,
                     formulaTooltipLabel: "待开票余额计算公式",
-                    formulaTooltip: "批复开票总额 − 已登记开票金额",
+                    formulaTooltip:
+                        request.status === "closed"
+                            ? "开票申请已关闭，剩余未开票额度已释放"
+                            : "批复开票总额 − 已登记开票金额",
                     value: (
                         <MoneyValue
                             value={amount}

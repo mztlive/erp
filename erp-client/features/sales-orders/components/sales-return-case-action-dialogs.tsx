@@ -840,12 +840,14 @@ export function SalesReturnWarehouseInspectDialog({
         return {
             warehouseId:
                 inspectableLines.find((line) => line.warehouseId)
-                    ?.warehouseId ?? "",
+                    ?.warehouseId ??
+                target?.lines.find((line) => line.warehouseId)?.warehouseId ??
+                "",
             drafts,
             note: "",
             expectMoreParcels: false,
         }
-    }, [inspectableLines])
+    }, [inspectableLines, target])
 
     const busy = mutation.isPending
     useActiveIframeEscapeDismiss(Boolean(target), busy, onClose)
@@ -933,6 +935,21 @@ export function SalesReturnWarehouseInspectDialog({
             )
             const shortReceiptOnSubmit =
                 compareDecimal(enteredTotal, remainingTotal, 6) < 0
+            const allPreviouslyInspected =
+                inspectableLines.length > 0 &&
+                inspectableLines.every((line) => line.receivedQuantity != null)
+            const expectMoreOnSubmit =
+                shortReceiptOnSubmit && value.expectMoreParcels
+            if (
+                allPreviouslyInspected &&
+                compareDecimal(enteredTotal, "0", 6) === 0 &&
+                expectMoreOnSubmit
+            ) {
+                setErrorMessage(
+                    "勾选「还有后续包裹」时，本次分批验收至少须有一条明细实退数量大于 0；若后续包裹不再退回，请取消勾选以完结少收验收。",
+                )
+                return
+            }
 
             try {
                 const payloadBase: Omit<
@@ -943,8 +960,7 @@ export function SalesReturnWarehouseInspectDialog({
                     expectedVersion: target.version,
                     warehouseId: value.warehouseId,
                     note: value.note || undefined,
-                    expectMoreParcels:
-                        shortReceiptOnSubmit && value.expectMoreParcels,
+                    expectMoreParcels: expectMoreOnSubmit,
                     lines: payloadLines,
                 }
                 const identity = ledgerRef.current.acquire(
@@ -1015,8 +1031,10 @@ export function SalesReturnWarehouseInspectDialog({
         return map
     }, [inspectableLines, values.drafts])
 
-    const isShortReceipt = useMemo(() => {
-        if (inspectableLines.length === 0) return false
+    const { isShortReceipt, isAllZeroSubsequentBatch } = useMemo(() => {
+        if (inspectableLines.length === 0) {
+            return { isShortReceipt: false, isAllZeroSubsequentBatch: false }
+        }
         try {
             const enteredTotal = sumFixed(
                 inspectableLines.map(
@@ -1029,9 +1047,17 @@ export function SalesReturnWarehouseInspectDialog({
                 inspectableLines.map((line) => line.remainingReceiveQuantity),
                 { maxScale: 6, outputScale: 6 },
             )
-            return compareDecimal(enteredTotal, remainingTotal, 6) < 0
+            const allPrev = inspectableLines.every(
+                (line) => line.receivedQuantity != null,
+            )
+            return {
+                isShortReceipt:
+                    compareDecimal(enteredTotal, remainingTotal, 6) < 0,
+                isAllZeroSubsequentBatch:
+                    allPrev && compareDecimal(enteredTotal, "0", 6) === 0,
+            }
         } catch {
-            return false
+            return { isShortReceipt: false, isAllZeroSubsequentBatch: false }
         }
     }, [inspectableLines, values.drafts])
 
@@ -1404,7 +1430,9 @@ export function SalesReturnWarehouseInspectDialog({
                                             还有后续包裹，暂不完结入仓验收
                                         </span>
                                         <span className="block text-xs text-muted-foreground">
-                                            不勾选时将按本次实收数量完结入仓验收，并进入少收红字确认流程。
+                                            {isAllZeroSubsequentBatch
+                                                ? "本次各行实退均为 0：取消勾选将按已有累计实收数量完结少收验收，不再等待后续包裹。"
+                                                : "不勾选时将按累计实收数量完结入仓验收，并进入少收红字确认流程。"}
                                         </span>
                                     </span>
                                 </label>

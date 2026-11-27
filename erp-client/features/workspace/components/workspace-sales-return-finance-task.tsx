@@ -309,18 +309,53 @@ function computeRedInvoiceRecords(
     })
 }
 
+function isRefundForSalesOrder(
+    refund: CustomerRefundRow,
+    salesOrderId: string,
+    currentCaseId?: string,
+): boolean {
+    if (!refund.salesReturnCaseId) return true
+    if (refund.salesOrderId) return refund.salesOrderId === salesOrderId
+    return Boolean(currentCaseId && refund.salesReturnCaseId === currentCaseId)
+}
+
 function computeReceiptSources(
     receipts: readonly ReceiptRow[],
     orderEntryIds: Set<string> | null,
-    caseRefunds: readonly CustomerRefundRow[],
+    allRefunds: readonly CustomerRefundRow[],
+    salesOrderId: string,
+    currentCaseId?: string,
 ) {
-    const inApprovalByReceipt = new Map<string, string[]>()
-    for (const refund of caseRefunds) {
-        if (refund.status !== "in_approval" || !refund.originalReceiptId)
-            continue
-        const list = inApprovalByReceipt.get(refund.originalReceiptId)
-        if (list) list.push(refund.amount)
-        else inApprovalByReceipt.set(refund.originalReceiptId, [refund.amount])
+    const inApprovalForOrderByReceipt = new Map<string, string[]>()
+    const inApprovalAllByReceipt = new Map<string, string[]>()
+    const postedAllByReceipt = new Map<string, string[]>()
+    for (const refund of allRefunds) {
+        if (!refund.originalReceiptId) continue
+        if (refund.status === "in_approval") {
+            const allList = inApprovalAllByReceipt.get(refund.originalReceiptId)
+            if (allList) allList.push(refund.amount)
+            else
+                inApprovalAllByReceipt.set(refund.originalReceiptId, [
+                    refund.amount,
+                ])
+            if (isRefundForSalesOrder(refund, salesOrderId, currentCaseId)) {
+                const orderList = inApprovalForOrderByReceipt.get(
+                    refund.originalReceiptId,
+                )
+                if (orderList) orderList.push(refund.amount)
+                else
+                    inApprovalForOrderByReceipt.set(refund.originalReceiptId, [
+                        refund.amount,
+                    ])
+            }
+        } else if (refund.status === "posted") {
+            const postedList = postedAllByReceipt.get(refund.originalReceiptId)
+            if (postedList) postedList.push(refund.amount)
+            else
+                postedAllByReceipt.set(refund.originalReceiptId, [
+                    refund.amount,
+                ])
+        }
     }
 
     return receipts.flatMap((row) => {
@@ -344,15 +379,37 @@ function computeReceiptSources(
                   )
                 : clampZeroFixed(row.allocatedTotal, moneyScale)
         if (!positive(allocatedOnOrder)) return []
-        const inApprovalTotal = sumFixed(
-            inApprovalByReceipt.get(row.receiptId) ?? [],
+        const inApprovalForOrder = sumFixed(
+            inApprovalForOrderByReceipt.get(row.receiptId) ?? [],
             moneyScale,
         )
+        const inApprovalAll = sumFixed(
+            inApprovalAllByReceipt.get(row.receiptId) ?? [],
+            moneyScale,
+        )
+        const postedAll = sumFixed(
+            postedAllByReceipt.get(row.receiptId) ?? [],
+            moneyScale,
+        )
+        const availableOnOrder = clampZeroFixed(
+            subtractFixed(allocatedOnOrder, inApprovalForOrder, moneyScale),
+            moneyScale,
+        )
+        const receiptCap = positive(row.amount)
+            ? clampZeroFixed(
+                  subtractFixed(
+                      clampZeroFixed(
+                          subtractFixed(row.amount, postedAll, moneyScale),
+                          moneyScale,
+                      ),
+                      inApprovalAll,
+                      moneyScale,
+                  ),
+                  moneyScale,
+              )
+            : clampZeroFixed(row.allocatedTotal, moneyScale)
         const refundable = minFixed(
-            clampZeroFixed(
-                subtractFixed(allocatedOnOrder, inApprovalTotal, moneyScale),
-                moneyScale,
-            ),
+            minFixed(availableOnOrder, receiptCap, moneyScale),
             clampZeroFixed(row.allocatedTotal, moneyScale),
             moneyScale,
         )
@@ -705,14 +762,16 @@ export function WorkspaceSalesReturnFinanceTask({
             customerName,
         }),
     )
+    const salesOrderId = row?.salesOrderId || item.businessObjectId
     const projectedRefunds = (refundsQuery.data ?? []).map(
         projectCustomerRefund,
     )
+    const orderRefunds = projectedRefunds.filter((refund) =>
+        isRefundForSalesOrder(refund, salesOrderId, caseId),
+    )
     const caseRefunds = caseId
-        ? projectedRefunds.filter(
-              (refund) => refund.salesReturnCaseId === caseId,
-          )
-        : projectedRefunds
+        ? orderRefunds.filter((refund) => refund.salesReturnCaseId === caseId)
+        : orderRefunds
     const hasReceiptCustomer = (receipt: ReceiptRow) =>
         Boolean(receipt.customerId?.trim())
     const receiptSources = computeReceiptSources(
@@ -725,6 +784,8 @@ export function WorkspaceSalesReturnFinanceTask({
             : projectedReceipts,
         orderEntryIds,
         projectedRefunds,
+        salesOrderId,
+        caseId,
     )
     const receiptAvailable = receiptSources.filter(
         ({ row: receipt, refundable }) =>
@@ -738,13 +799,13 @@ export function WorkspaceSalesReturnFinanceTask({
                 !hasReceiptCustomer(receipt) && positive(refundable),
         )
     const orderInApprovalRefundTotal = sumFixed(
-        projectedRefunds
+        orderRefunds
             .filter((refund) => refund.status === "in_approval")
             .map((refund) => refund.amount),
         moneyScale,
     )
     const postedRefundTotal = sumFixed(
-        (isPostedCredit ? projectedRefunds : caseRefunds)
+        (isPostedCredit ? orderRefunds : caseRefunds)
             .filter((refund) => refund.status === "posted")
             .map((refund) => refund.amount),
         moneyScale,
@@ -1050,28 +1111,36 @@ export function WorkspaceSalesReturnFinanceTask({
         positive(pendingAmount) &&
         receiptAvailable.length === 0
     ) {
-        const hasInApproval = projectedRefunds.some(
+        const hasOrderInApproval = orderRefunds.some(
             (refund) => refund.status === "in_approval",
         )
+        const hasSharedOtherOrderInApproval =
+            !hasOrderInApproval &&
+            projectedRefunds.some((refund) => refund.status === "in_approval")
         notice = (
             <SalesReturnFinanceNotice
                 tone="warning"
                 title={
                     hasMissingCustomerReceiptOnly
                         ? "原回款未关联经营客户，不能退款"
-                        : hasInApproval
+                        : hasOrderInApproval
                           ? "退款已提交审批"
-                          : "未找到本销售单可用的已过账回款余额"
+                          : hasSharedOtherOrderInApproval
+                            ? "共享回款正被其他销售单在途退款占用"
+                            : "未找到本销售单可用的已过账回款余额"
                 }
                 detail={
                     hasMissingCustomerReceiptOnly
                         ? "请核对原回款关联的经营客户，或在客户往来中使用已关联经营客户的回款办理退款。"
-                        : hasInApproval
+                        : hasOrderInApproval
                           ? "现有在途退款审批通过并过账后，系统将自动更新本待办状态。"
-                          : "请核对原销售单回款核销与已发起退款记录后刷新。"
+                          : hasSharedOtherOrderInApproval
+                            ? "待共享回款上其他销售单的在途退款审批结案后，请刷新核对可用余额。"
+                            : "请核对原销售单回款核销与已发起退款记录后刷新。"
                 }
                 action={
-                    hasInApproval ? (
+                    !hasMissingCustomerReceiptOnly &&
+                    (hasOrderInApproval || hasSharedOtherOrderInApproval) ? (
                         <Button
                             id={`${idPrefix}-view-refunds`}
                             type="button"
@@ -1246,13 +1315,22 @@ export function WorkspaceSalesReturnFinanceTask({
 
     const refundRecordTableRows: ReturnFinanceTableRow[] = projectedRefunds.map(
         (refund) => {
+            const belongsToOrder = isRefundForSalesOrder(
+                refund,
+                salesOrderId,
+                caseId,
+            )
             const scopeTag = !refund.salesReturnCaseId
                 ? "独立退款"
                 : caseId && refund.salesReturnCaseId === caseId
                   ? "本售后单"
-                  : refund.salesReturnNo
-                    ? `关联售后 ${refund.salesReturnNo}`
-                    : "同销售单其他售后"
+                  : !belongsToOrder
+                    ? refund.salesReturnNo
+                        ? `同回款其他销售单（${refund.salesReturnNo}）`
+                        : "同回款其他销售单"
+                    : refund.salesReturnNo
+                      ? `关联售后 ${refund.salesReturnNo}`
+                      : "同销售单其他售后"
             return {
                 key: refund.refundId,
                 documentNo: refund.refundNo,

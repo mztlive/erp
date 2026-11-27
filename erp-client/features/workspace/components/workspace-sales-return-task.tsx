@@ -626,12 +626,16 @@ function WarehouseInspectionExecutionForm({
             }
         }
         return {
-            warehouseId: "",
+            warehouseId:
+                uninspectedLines.find((line) => line.warehouseId)
+                    ?.warehouseId ??
+                row.lines.find((line) => line.warehouseId)?.warehouseId ??
+                "",
             drafts,
             note: "",
             expectMoreParcels: false,
         }
-    }, [uninspectedLines])
+    }, [row.lines, uninspectedLines])
 
     const form = useAppForm({
         defaultValues: defaults,
@@ -685,6 +689,21 @@ function WarehouseInspectionExecutionForm({
             )
             const shortReceiptOnSubmit =
                 compareDecimal(enteredTotal, remainingTotal, 6) < 0
+            const allPreviouslyInspected =
+                uninspectedLines.length > 0 &&
+                uninspectedLines.every((line) => line.receivedQuantity != null)
+            const expectMoreOnSubmit =
+                shortReceiptOnSubmit && value.expectMoreParcels
+            if (
+                allPreviouslyInspected &&
+                compareDecimal(enteredTotal, "0", 6) === 0 &&
+                expectMoreOnSubmit
+            ) {
+                setErrorMessage(
+                    "勾选「还有后续包裹」时，本次分批验收至少须有一条明细实退数量大于 0；若后续包裹不再退回，请取消勾选以完结少收验收。",
+                )
+                return
+            }
 
             try {
                 const updated = await mutation.mutateAsync({
@@ -692,8 +711,7 @@ function WarehouseInspectionExecutionForm({
                     expectedVersion: row.version,
                     warehouseId: value.warehouseId,
                     note: value.note.trim() || undefined,
-                    expectMoreParcels:
-                        shortReceiptOnSubmit && value.expectMoreParcels,
+                    expectMoreParcels: expectMoreOnSubmit,
                     lines: payloadLines,
                 })
                 const stillPending =
@@ -703,8 +721,14 @@ function WarehouseInspectionExecutionForm({
                     )
                 toast.add({
                     type: "success",
-                    title: "仓储退货验收已完成",
-                    description: `${updated.returnNo} 合格数量已计入仓库可用库存。`,
+                    title: stillPending
+                        ? "已登记本批仓储退货验收"
+                        : "仓储退货验收已完成",
+                    description: stillPending
+                        ? `${updated.returnNo} 本批收货已记账，待后续包裹到达后继续验收。`
+                        : compareDecimal(enteredTotal, "0", 6) === 0
+                          ? `${updated.returnNo} 已按累计实收数量完结少收验收。`
+                          : `${updated.returnNo} 合格数量已计入仓库可用库存。`,
                 })
                 if (!stillPending) {
                     setCompleted(true)
@@ -723,8 +747,10 @@ function WarehouseInspectionExecutionForm({
 
     const values = useStore(form.store, (state) => state.values)
     const noteError = validateOptionalNote(values.note)
-    const isShortReceipt = useMemo(() => {
-        if (uninspectedLines.length === 0) return false
+    const { isShortReceipt, isAllZeroSubsequentBatch } = useMemo(() => {
+        if (uninspectedLines.length === 0) {
+            return { isShortReceipt: false, isAllZeroSubsequentBatch: false }
+        }
         try {
             const enteredTotal = sumFixed(
                 uninspectedLines.map(
@@ -737,9 +763,17 @@ function WarehouseInspectionExecutionForm({
                 uninspectedLines.map((line) => lineRemainingReceiveQty(line)),
                 { maxScale: 6, outputScale: 6 },
             )
-            return compareDecimal(enteredTotal, remainingTotal, 6) < 0
+            const allPrev = uninspectedLines.every(
+                (line) => line.receivedQuantity != null,
+            )
+            return {
+                isShortReceipt:
+                    compareDecimal(enteredTotal, remainingTotal, 6) < 0,
+                isAllZeroSubsequentBatch:
+                    allPrev && compareDecimal(enteredTotal, "0", 6) === 0,
+            }
         } catch {
-            return false
+            return { isShortReceipt: false, isAllZeroSubsequentBatch: false }
         }
     }, [uninspectedLines, values.drafts])
     const canExecute =
@@ -1103,7 +1137,9 @@ function WarehouseInspectionExecutionForm({
                                     还有后续包裹，暂不完结入仓验收
                                 </span>
                                 <span className="block text-xs text-muted-foreground">
-                                    不勾选时将按本次实收数量完结入仓验收，并进入少收红字确认流程。
+                                    {isAllZeroSubsequentBatch
+                                        ? "本次各行实退均为 0：取消勾选将按已有累计实收数量完结少收验收，不再等待后续包裹。"
+                                        : "不勾选时将按累计实收数量完结入仓验收，并进入少收红字确认流程。"}
                                 </span>
                             </span>
                         </label>

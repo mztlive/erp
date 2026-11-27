@@ -236,6 +236,9 @@ pub struct CustomerRefundView {
     pub status: CustomerRefundStatus,
     /// 销售退货/拒收处理单。
     pub sales_return_case_id: Option<String>,
+    /// 关联销售退货/拒收处理单所属销售单（独立退款为空）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sales_order_id: Option<String>,
     /// 客户。
     pub customer_id: String,
     /// 原回款。

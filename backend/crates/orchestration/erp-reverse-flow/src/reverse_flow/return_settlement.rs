@@ -15,11 +15,14 @@ use erp_procurement::repository::PurchaseOrderExt;
 use erp_procurement::repository::purchase_source_update::find_open_for_purchase;
 use erp_read_models::purchase_center::direct_return::direct_return_plan;
 use erp_returns::entity::returns::{
-    PurchaseReturnOrder, PurchaseReturnStatus, SupplierRefund, SupplierRefundStatus, SupplierSettlementMethod,
+    PaymentReversal, PaymentReversalStatus, PurchaseReturnOrder, PurchaseReturnStatus, SupplierRefund,
+    SupplierRefundStatus, SupplierSettlementMethod,
 };
 use erp_returns::repository::direct_return::purchase_settlements;
 use erp_returns::repository::prelude::*;
-use erp_returns::repository::{PurchaseReturnOrderRepositoryExt, ReturnsExt, SupplierRefundRepositoryExt};
+use erp_returns::repository::{
+    PaymentReversalRepositoryExt, PurchaseReturnOrderRepositoryExt, ReturnsExt, SupplierRefundRepositoryExt,
+};
 use erp_returns::service::supplier_refund::original_payment_id;
 use mongodb::Database;
 use persistence_core::Executor;
@@ -69,6 +72,20 @@ fn payment_in_approval_totals(
     (for_purchase, all_on_payment)
 }
 
+fn payment_remaining_capacity(
+    payment_amount: Amount,
+    posted_refunds: Amount,
+    reversals: &[PaymentReversal],
+    in_approval_all: Amount,
+) -> Amount {
+    let posted_reversals = reversals
+        .iter()
+        .filter(|rev| !rev.base.is_deleted() && rev.status == PaymentReversalStatus::Posted)
+        .fold(Amount::zero(), |acc, rev| acc.checked_add(rev.amount));
+    let total_used = posted_refunds.checked_add(posted_reversals).checked_add(in_approval_all);
+    payment_amount.checked_sub(total_used.min(payment_amount))
+}
+
 async fn ensure_payment_in_approval_capacity(
     db: &Database,
     refund: &SupplierRefund,
@@ -92,10 +109,15 @@ async fn ensure_payment_in_approval_capacity(
     );
     let posted_on_payment =
         db.supplier_refunds().posted_refund_total_by_payment(&payment_id, &refund.base.id, executor).await?;
-    let total_used = posted_on_payment.checked_add(in_approval_all).checked_add(refund.amount);
-    if total_used > payment.amount {
+    let reversals = db
+        .payment_reversals()
+        .find_reversals_by_payments(std::slice::from_ref(&payment_id), executor)
+        .await?;
+    let available_on_payment =
+        payment_remaining_capacity(payment.amount, posted_on_payment, &reversals, in_approval_all);
+    if refund.amount > available_on_payment {
         return Err(Error::ConflictError(
-            "累计退款（含审批中）金额超过原付款金额，请核对原付款剩余可退余额".into(),
+            "累计退款（含审批中与已冲正）金额超过原付款金额，请核对原付款剩余可退余额".into(),
         ));
     }
     if let Some(settlement) = settlement {
@@ -445,5 +467,62 @@ mod tests {
             payment_in_approval_totals(&pay_a, Some(&po_1), std::slice::from_ref(&ret_1), "self", &rows);
         assert_eq!(for_po, Amount::from_str("55.00").unwrap());
         assert_eq!(all_on_pay, Amount::from_str("80.00").unwrap());
+    }
+
+    #[test]
+    fn payment_remaining_capacity_subtracts_posted_reversals_and_ignores_non_posted() {
+        use erp_core::ids::PaymentReversalId;
+        use erp_returns::entity::returns::PaymentReversalData;
+
+        let make_rev = |id: &str, amt: &str, status: PaymentReversalStatus| {
+            let mut rev = PaymentReversal::new(
+                PaymentReversalId::new(id),
+                PaymentReversalData {
+                    reversal_no: format!("PRV-{id}"),
+                    original_supplier_payment_id: SupplierPaymentId::new("pay-1"),
+                    reason_code: None,
+                    reason_text: "付款冲正".into(),
+                    amount: Amount::from_str(amt).unwrap(),
+                    handled_by: "operator".into(),
+                    reviewed_by: "reviewer".into(),
+                    occurred_at: Instant::from_unix_secs(100),
+                    evidence_attachment_id: None,
+                },
+                "operator",
+            )
+            .unwrap();
+            rev.status = status;
+            rev
+        };
+
+        let mut deleted_posted = make_rev("rev-del", "15.00", PaymentReversalStatus::Posted);
+        deleted_posted.base.deleted_at = 1_700_000_001;
+
+        let reversals = vec![
+            make_rev("rev-posted-1", "25.00", PaymentReversalStatus::Posted),
+            make_rev("rev-posted-2", "10.00", PaymentReversalStatus::Posted),
+            make_rev("rev-draft", "40.00", PaymentReversalStatus::Draft),
+            make_rev("rev-in-approval", "30.00", PaymentReversalStatus::InApproval),
+            make_rev("rev-rejected", "20.00", PaymentReversalStatus::Rejected),
+            deleted_posted,
+        ];
+
+        // 原付款 100 - 已过账退款 20 - 已过账冲正 35 - 审批中退款 15 = 剩余可用 30
+        let remaining = payment_remaining_capacity(
+            Amount::from_str("100.00").unwrap(),
+            Amount::from_str("20.00").unwrap(),
+            &reversals,
+            Amount::from_str("15.00").unwrap(),
+        );
+        assert_eq!(remaining, Amount::from_str("30.00").unwrap());
+
+        // 超出总额时归零不溢出
+        let clamped = payment_remaining_capacity(
+            Amount::from_str("50.00").unwrap(),
+            Amount::from_str("30.00").unwrap(),
+            &reversals,
+            Amount::from_str("10.00").unwrap(),
+        );
+        assert_eq!(clamped, Amount::zero());
     }
 }

@@ -26,6 +26,8 @@ pub struct CustomerRefundListFacts {
     pub status: CustomerRefundStatus,
     /// 销售退货/拒收处理单。
     pub sales_return_case_id: Option<String>,
+    /// 关联销售退货/拒收处理单所属销售单（独立退款为空）。
+    pub sales_order_id: Option<String>,
     /// 客户。
     pub customer_id: String,
     /// 原回款。
@@ -58,6 +60,7 @@ impl From<CustomerRefundRow> for CustomerRefundListFacts {
             refund_no: row.refund_no,
             status: row.status,
             sales_return_case_id: row.sales_return_case_id,
+            sales_order_id: None,
             customer_id: row.customer_id,
             original_receipt_id: row.original_receipt_id,
             original_receivable_entry_id: row.original_receivable_entry_id,
@@ -90,6 +93,7 @@ impl CustomerRefundListFacts {
             refund_no: refund.refund_no.clone(),
             status: refund.status,
             sales_return_case_id: refund.sales_return_case_id.as_ref().map(ToString::to_string),
+            sales_order_id: None,
             customer_id: refund.customer_id.to_string(),
             original_receipt_id: refund.original_receipt_id.as_ref().map(ToString::to_string),
             original_receivable_entry_id: refund
@@ -151,6 +155,17 @@ pub fn map_customer_refund_list_page(
         .collect()
 }
 
+/// 按关联销售售后单映射回填每条退款事实所属的 `sales_order_id`（独立退款保持 `None`）。
+pub fn enrich_customer_refund_sales_orders(
+    facts: &mut [CustomerRefundListFacts],
+    case_sales_orders: &HashMap<String, String>,
+) {
+    for item in facts {
+        item.sales_order_id =
+            item.sales_return_case_id.as_deref().and_then(|case_id| case_sales_orders.get(case_id)).cloned();
+    }
+}
+
 /// 处理客户退款列表时，由退款事实与可选绑定装配客户退款视图。
 ///
 /// # 参数
@@ -177,6 +192,7 @@ pub fn customer_refund_view_from_facts(
         refund_no: facts.refund_no,
         status: facts.status,
         sales_return_case_id: facts.sales_return_case_id,
+        sales_order_id: facts.sales_order_id,
         customer_id: facts.customer_id,
         original_receipt_id: facts.original_receipt_id,
         original_receivable_entry_id: facts.original_receivable_entry_id,
@@ -215,6 +231,7 @@ mod tests {
             refund_no: "RF-1".into(),
             status: CustomerRefundStatus::Draft,
             sales_return_case_id: Some("src-1".into()),
+            sales_order_id: None,
             customer_id: "cust-1".into(),
             original_receipt_id: Some("cr-1".into()),
             original_receivable_entry_id: None,
@@ -278,6 +295,7 @@ mod tests {
             refund_no: refund.refund_no.clone(),
             status: refund.status,
             sales_return_case_id: refund.sales_return_case_id.as_ref().map(ToString::to_string),
+            sales_order_id: None,
             customer_id: refund.customer_id.to_string(),
             original_receipt_id: refund.original_receipt_id.as_ref().map(ToString::to_string),
             original_receivable_entry_id: refund
@@ -364,5 +382,26 @@ mod tests {
                 && view.approval.definition.is_none()
                 && view.approval.allowed_actions.is_empty()
         }));
+    }
+
+    #[test]
+    fn enrich_sales_order_id_populates_case_linked_refunds_and_omits_standalone_in_json() {
+        let linked = facts();
+        let mut standalone = facts();
+        standalone.id = "crf-standalone".into();
+        standalone.sales_return_case_id = None;
+
+        let mut list = vec![linked, standalone];
+        let case_orders = std::collections::HashMap::from([("src-1".to_string(), "so-1".to_string())]);
+        super::enrich_customer_refund_sales_orders(&mut list, &case_orders);
+
+        let views = map_customer_refund_list_page(list, Vec::new());
+        assert_eq!(views[0].sales_order_id.as_deref(), Some("so-1"));
+        assert!(views[1].sales_order_id.is_none());
+
+        let linked_json = serde_json::to_value(&views[0]).unwrap();
+        assert_eq!(linked_json["sales_order_id"], "so-1");
+        let standalone_json = serde_json::to_value(&views[1]).unwrap();
+        assert!(standalone_json.get("sales_order_id").is_none());
     }
 }

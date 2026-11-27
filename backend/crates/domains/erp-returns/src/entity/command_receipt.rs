@@ -89,6 +89,7 @@ impl ReturnsCommandReceipt {
                     | "payment_reversal.submit"
                     | "sales_return_case.update"
                     | "sales_return_case.submit"
+                    | "sales_return_case.cancel_approval"
                     | "sales_return_case.reship"
                     | "sales_return_case.warehouse_inspect"
                     | "sales_return_case.confirm_credit"
@@ -96,6 +97,7 @@ impl ReturnsCommandReceipt {
                     | "sales_return_case.void"
                     | "purchase_return_order.update"
                     | "purchase_return_order.submit"
+                    | "purchase_return_order.cancel_approval"
                     | "purchase_return_order.outbound"
                     | "purchase_return_order.complete"
                     | "purchase_return_order.void"
@@ -153,6 +155,7 @@ fn result_for_command(action: &str, resource_type: &str, id: String) -> Result<R
             "sales_return_case.create"
             | "sales_return_case.update"
             | "sales_return_case.submit"
+            | "sales_return_case.cancel_approval"
             | "sales_return_case.reship"
             | "sales_return_case.warehouse_inspect"
             | "sales_return_case.confirm_credit"
@@ -165,6 +168,7 @@ fn result_for_command(action: &str, resource_type: &str, id: String) -> Result<R
             | "purchase_return_order.confirm_direct"
             | "purchase_return_order.update"
             | "purchase_return_order.submit"
+            | "purchase_return_order.cancel_approval"
             | "purchase_return_order.outbound"
             | "purchase_return_order.complete"
             | "purchase_return_order.void",
@@ -301,11 +305,17 @@ mod tests {
         }
 
         for (action, resource_type) in [
+            ("sales_return_case.update", "sales_return_case"),
+            ("sales_return_case.submit", "sales_return_case"),
+            ("sales_return_case.cancel_approval", "sales_return_case"),
             ("sales_return_case.reship", "sales_return_case"),
             ("sales_return_case.warehouse_inspect", "sales_return_case"),
             ("sales_return_case.confirm_credit", "sales_return_case"),
             ("sales_return_case.complete", "sales_return_case"),
             ("sales_return_case.void", "sales_return_case"),
+            ("purchase_return_order.update", "purchase_return_order"),
+            ("purchase_return_order.submit", "purchase_return_order"),
+            ("purchase_return_order.cancel_approval", "purchase_return_order"),
             ("purchase_return_order.outbound", "purchase_return_order"),
             ("purchase_return_order.complete", "purchase_return_order"),
             ("purchase_return_order.void", "purchase_return_order"),
@@ -317,12 +327,25 @@ mod tests {
                 resource_type,
                 "doc-1",
                 "k-2",
-                ["1".to_string()],
+                ["1".to_string(), "撤回原因".to_string()],
             )
             .unwrap();
             let receipt =
                 ReturnsCommandReceipt::resource(&cmd, "doc-1".to_string(), "audit-2".to_string()).unwrap();
             assert_eq!(receipt.resource_id(&cmd).unwrap(), "doc-1");
+            let encoded = serde_json::to_string(&receipt).unwrap();
+            assert_eq!(serde_json::from_str::<ReturnsCommandReceipt>(&encoded).unwrap(), receipt);
+            let diff = CommandReceipt::from_resource_parts(
+                "ret-op-",
+                "actor",
+                action,
+                resource_type,
+                "doc-1",
+                "k-2",
+                ["2".to_string(), "其他原因".to_string()],
+            )
+            .unwrap();
+            assert!(matches!(receipt.resource_id(&diff), Err(Error::ConflictError(_))));
             assert!(
                 ReturnsCommandReceipt::resource(&cmd, "doc-other".to_string(), "audit-2".to_string())
                     .is_err()
