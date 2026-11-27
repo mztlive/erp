@@ -13,7 +13,10 @@ import { SalesTimeline } from "@/features/document-timeline/components/sales-tim
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { hasPermission } from "@/lib/permissions"
 import type { SalesOrderDetailView } from "../api/sales-orders"
-import type { AcceptanceEligibleFact } from "../lib/acceptance-types"
+import type {
+    AcceptanceEligibleFact,
+    AcceptanceHistoryItem,
+} from "../lib/acceptance-types"
 import { getProcurementAttention } from "../lib/procurement-attention"
 import {
     isSalesOrderApprovalInProgress,
@@ -41,7 +44,7 @@ import { ExtraCostPanel } from "./sales-order-extra-cost-panel"
 import { SalesOrderProcessPanel } from "./sales-order-process-panel"
 import { SalesReturnCaseCreateDialog } from "./sales-return-case-create-dialog"
 import { SalesReturnCasesSection } from "./sales-return-cases-section"
-import { useSalesReturnCasesQuery } from "../hooks/use-sales-return-cases"
+import { useSalesOrderOpenReturnsSummary } from "../hooks/use-sales-return-cases"
 
 export type SalesOrderVisibleNavItem = {
     id: NavSectionId
@@ -78,13 +81,11 @@ export function SalesOrderDetailSectionTabs({
     )
     const group = salesOrderSectionGroup(navSection)
     const isCard = order.nature === "card_voucher"
-    const returnCasesQuery = useSalesReturnCasesQuery(
-        { salesOrderId: order.id, page: 1, pageSize: 50 },
+    const returnsSummary = useSalesOrderOpenReturnsSummary(
+        order.id,
         canReadReturns && !isCard && order.currentRevisionNo != null,
     )
-    const openReturnCount = (returnCasesQuery.data?.items ?? []).filter(
-        (item) => item.status !== "completed" && item.status !== "voided",
-    ).length
+    const openReturnCount = returnsSummary.openCount
     const purchaseNeedsAttention =
         !isCard &&
         order.currentRevisionNo != null &&
@@ -113,18 +114,29 @@ export function SalesOrderDetailSectionTabs({
             Boolean(arrangement?.hasPending)
         const warningLabel = warning
             ? "异常"
-            : changing
-              ? "改单中"
-              : hasOpenReturns
-                ? `售后 ${openReturnCount}`
-                : arrangementNeedsCheck
-                  ? "待核对"
-                  : arrangementPending
-                    ? "待补地址"
-                    : undefined
+            : arrangementNeedsCheck
+              ? "待核对"
+              : arrangementPending
+                ? "待补地址"
+                : undefined
         const pending = item.id === "fulfillment" && canAccept
         const approving =
             item.id === "timeline" && isSalesOrderApprovalInProgress(order)
+        const versionBadges =
+            item.id === "versions" && (changing || hasOpenReturns) ? (
+                <span className="inline-flex items-center gap-1">
+                    {changing ? (
+                        <span className="rounded-sm bg-warning-soft px-1.5 py-0.5 text-tiny font-medium text-warning-soft-foreground">
+                            改单中
+                        </span>
+                    ) : null}
+                    {hasOpenReturns ? (
+                        <span className="num rounded-sm bg-warning-soft px-1.5 py-0.5 text-tiny font-medium text-warning-soft-foreground">
+                            售后 {openReturnCount}
+                        </span>
+                    ) : null}
+                </span>
+            ) : undefined
         return {
             ...item,
             label:
@@ -133,15 +145,17 @@ export function SalesOrderDetailSectionTabs({
                     : isCard && item.id === "versions"
                       ? "历史版本"
                       : item.label,
-            badge: warningLabel ? (
-                <span className="num rounded-sm bg-warning-soft px-1.5 py-0.5 text-tiny font-medium text-warning-soft-foreground">
-                    {warningLabel}
-                </span>
-            ) : pending || approving ? (
-                <span className="rounded-sm bg-info-soft px-1.5 py-0.5 text-tiny font-medium text-info-soft-foreground">
-                    {pending ? "待验收" : "审批中"}
-                </span>
-            ) : undefined,
+            badge:
+                versionBadges ??
+                (warningLabel ? (
+                    <span className="num rounded-sm bg-warning-soft px-1.5 py-0.5 text-tiny font-medium text-warning-soft-foreground">
+                        {warningLabel}
+                    </span>
+                ) : pending || approving ? (
+                    <span className="rounded-sm bg-info-soft px-1.5 py-0.5 text-tiny font-medium text-info-soft-foreground">
+                        {pending ? "待验收" : "审批中"}
+                    </span>
+                ) : undefined),
         }
     })
 
@@ -194,27 +208,43 @@ export function SalesOrderDetailSectionContent({
     onApprovalResult: (result: SalesOrderDetailActionResult) => void
 }) {
     const profileQuery = useAccountProfileQuery()
-    const canReadReturns = hasPermission(
-        profileQuery.data?.permissions,
-        "sales_return_case:list",
-    )
+    const permissions = profileQuery.data?.permissions
+    const canReadReturns = hasPermission(permissions, "sales_return_case:list")
     const canCreateReturnCase = hasPermission(
-        profileQuery.data?.permissions,
+        permissions,
         "sales_return_case:create",
     )
     const [exceptionDialogOpen, setExceptionDialogOpen] = useState(false)
     const [exceptionInitialFact, setExceptionInitialFact] =
         useState<AcceptanceEligibleFact | null>(null)
+    const [exceptionAcceptanceItem, setExceptionAcceptanceItem] =
+        useState<AcceptanceHistoryItem | null>(null)
+
+    const openReturnCreateDialog = (options?: {
+        fact?: AcceptanceEligibleFact | null
+        acceptanceItem?: AcceptanceHistoryItem | null
+    }) => {
+        setExceptionInitialFact(options?.fact ?? null)
+        setExceptionAcceptanceItem(options?.acceptanceItem ?? null)
+        setExceptionDialogOpen(true)
+    }
 
     const group = salesOrderSectionGroup(navSection)
     const isCard = order.nature === "card_voucher"
-    const returnCasesQuery = useSalesReturnCasesQuery(
-        { salesOrderId: order.id, page: 1, pageSize: 50 },
+    const returnsSummary = useSalesOrderOpenReturnsSummary(
+        order.id,
         canReadReturns && !isCard && order.currentRevisionNo != null,
     )
-    const openReturnCount = (returnCasesQuery.data?.items ?? []).filter(
-        (item) => item.status !== "completed" && item.status !== "voided",
-    ).length
+    const openReturnCount = returnsSummary.openCount
+    const activeReturnLineCounts = returnsSummary.openLineCounts
+    // 页头主按钮仅在「继续改单」（DRAFT 改单且可提交，且非总览/版本分区）时为实心主蓝。
+    const hasHeaderPrimaryAction = Boolean(
+        hasPermission(permissions, "sales_change_order:create") &&
+        order.activeChangeOrder?.statusCode === "DRAFT" &&
+        order.activeChangeOrder.approval?.allowedActions.includes("SUBMIT") &&
+        navSection !== "overview" &&
+        navSection !== "versions",
+    )
     const subitems = visibleNav.filter(
         (item) =>
             salesOrderSectionGroup(item.id) === group &&
@@ -324,6 +354,14 @@ export function SalesOrderDetailSectionContent({
                         onStartAcceptance={() =>
                             onSelectSection("acceptance", { mode: "register" })
                         }
+                        canReportException={
+                            canCreateReturnCase &&
+                            order.currentRevisionNo != null &&
+                            order.primaryStatus.code !== "voided"
+                        }
+                        onReportException={(fact) =>
+                            openReturnCreateDialog({ fact })
+                        }
                         onOpenExtraCost={
                             canViewExtraCost || canAddExpensePurchase
                                 ? () => onSelectSection("extra-cost")
@@ -354,12 +392,26 @@ export function SalesOrderDetailSectionContent({
                             salesOrderId={order.id}
                             ownerUserId={order.ownerUserId}
                             ownerName={order.ownerName}
+                            activeReturnLineCounts={activeReturnLineCounts}
+                            canCreateReturn={
+                                canCreateReturnCase &&
+                                order.currentRevisionNo != null &&
+                                order.primaryStatus.code !== "voided"
+                            }
                             onReportException={
                                 canCreateReturnCase
-                                    ? (fact) => {
-                                          setExceptionInitialFact(fact ?? null)
-                                          setExceptionDialogOpen(true)
-                                      }
+                                    ? (fact) =>
+                                          openReturnCreateDialog({
+                                              fact: fact ?? null,
+                                          })
+                                    : undefined
+                            }
+                            onCreateReturnFromAcceptance={
+                                canCreateReturnCase
+                                    ? (acceptanceItem) =>
+                                          openReturnCreateDialog({
+                                              acceptanceItem,
+                                          })
                                     : undefined
                             }
                             onPosted={({
@@ -378,7 +430,28 @@ export function SalesOrderDetailSectionContent({
                             }
                         />
                     ) : (
-                        <AcceptancePanel order={order} />
+                        <AcceptancePanel
+                            order={order}
+                            activeReturnLineCounts={activeReturnLineCounts}
+                            canCreateReturn={
+                                canCreateReturnCase &&
+                                order.currentRevisionNo != null &&
+                                order.primaryStatus.code !== "voided"
+                            }
+                            onReportException={
+                                canCreateReturnCase
+                                    ? () => openReturnCreateDialog()
+                                    : undefined
+                            }
+                            onCreateReturnFromAcceptance={
+                                canCreateReturnCase
+                                    ? (acceptanceItem) =>
+                                          openReturnCreateDialog({
+                                              acceptanceItem,
+                                          })
+                                    : undefined
+                            }
+                        />
                     )
                 ) : (
                     <DetailWorkspaceSection width="form">
@@ -416,9 +489,7 @@ export function SalesOrderDetailSectionContent({
                     <>
                         <SalesReturnCasesSection
                             order={order}
-                            hasHeaderPrimaryAction={
-                                canAccept || Boolean(order.activeChangeOrder)
-                            }
+                            hasHeaderPrimaryAction={hasHeaderPrimaryAction}
                             onNavigateSection={(next) => onSelectSection(next)}
                         />
                         <DetailWorkspaceSection width="form">
@@ -448,10 +519,15 @@ export function SalesOrderDetailSectionContent({
                     open={exceptionDialogOpen}
                     onOpenChange={(next) => {
                         setExceptionDialogOpen(next)
-                        if (!next) setExceptionInitialFact(null)
+                        if (!next) {
+                            setExceptionInitialFact(null)
+                            setExceptionAcceptanceItem(null)
+                        }
                     }}
                     order={order}
                     initialFact={exceptionInitialFact}
+                    acceptanceId={exceptionAcceptanceItem?.acceptanceId}
+                    initialAcceptanceItem={exceptionAcceptanceItem}
                     onCreated={(created) => {
                         onApprovalResult({
                             status: "succeeded",

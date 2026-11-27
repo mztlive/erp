@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import type { SalesArrangementState } from "@/features/delivery-arrangements/hooks/use-sales-arrangement"
 import type { SalesOrderDetailView } from "@/features/sales-orders/api/sales-orders"
 import { useSalesOrderDetailPermissions } from "@/features/sales-orders/hooks/use-sales-order-detail-permissions"
+import type { AcceptanceEligibleFact } from "@/features/sales-orders/lib/acceptance-types"
 import { hasPermission } from "@/lib/permissions"
 import {
     SalesOrderDeliveryOverview,
@@ -21,6 +22,8 @@ export function PurchasePanel({
     canReadDelivery,
     canAccept,
     onStartAcceptance,
+    canReportException,
+    onReportException,
     onOpenExtraCost,
 }: {
     order: SalesOrderDetailView
@@ -29,6 +32,8 @@ export function PurchasePanel({
     canReadDelivery: boolean
     canAccept?: boolean
     onStartAcceptance?: () => void
+    canReportException?: boolean
+    onReportException?: (fact: AcceptanceEligibleFact) => void
     onOpenExtraCost?: () => void
 }) {
     const permissions = useSalesOrderDetailPermissions()
@@ -49,6 +54,8 @@ export function PurchasePanel({
             canRead={canReadDelivery && order.currentRevisionNo != null}
             canAccept={canAccept}
             onStartAcceptance={onStartAcceptance}
+            canReportException={canReportException}
+            onReportException={onReportException}
             arrangement={arrangement}
             canEditArrangement={canEditArrangement}
             notice={

@@ -3,16 +3,18 @@
 import { DeliveryPackingDetails } from "../../components/delivery-packing-details"
 
 import Link from "next/link"
-import { ArrowRightIcon } from "lucide-react"
+import { ArrowRightIcon, RotateCcwIcon } from "lucide-react"
 
 import { FormalActionResult } from "@/components/business"
 import type { ResultState as SharedResultState } from "@/components/business/feedback"
 import { Button } from "@/components/ui/button"
 import { LoadingButton } from "@/components/ui/loading-button"
+import { useAccountProfileQuery } from "@/features/auth/queries"
 import { buildPostedFacts } from "@/features/fulfillment-operations/lib/validation"
 import type { FulfillmentFormalOutcome } from "@/features/fulfillment-operations/types"
 import { NOT_ACCEPTANCE_NOTICE } from "@/features/fulfillment-operations/types"
 import { acceptanceHref } from "@/features/fulfillment-operations/pages/lib/gate-copy"
+import { hasAnyPermission } from "@/lib/permissions"
 
 type ResultState = SharedResultState<FulfillmentFormalOutcome>
 
@@ -53,6 +55,11 @@ export function FulfillmentResultPanel({
     showNext = true,
     showUnknownActions = true,
 }: FulfillmentResultPanelProps) {
+    const profileQuery = useAccountProfileQuery()
+    const canAccessReturns = hasAnyPermission(profileQuery.data?.permissions, [
+        "sales_return_case:create",
+        "sales_return_case:list",
+    ])
     if (!lastResult) return null
 
     return (
@@ -175,6 +182,28 @@ export function FulfillmentResultPanel({
                                     />
                                 </Button>
                             )
+                        ) : null}
+                        {lastResult.outcome?.kind === "POSTED" &&
+                        lastResult.outcome.acceptanceRequired &&
+                        lastResult.outcome.salesOrderId &&
+                        canAccessReturns ? (
+                            <Button
+                                id="fulfillment-operations-result-go-returns"
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                render={
+                                    <Link
+                                        href={`/sales/orders/${encodeURIComponent(lastResult.outcome.salesOrderId)}?section=returns`}
+                                    />
+                                }
+                            >
+                                <RotateCcwIcon
+                                    aria-hidden="true"
+                                    data-icon="inline-start"
+                                />
+                                履约异常 / 售后
+                            </Button>
                         ) : null}
                         {!showNext ||
                         lastResult.stayOnItem === false ||

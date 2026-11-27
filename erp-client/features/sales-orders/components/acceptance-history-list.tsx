@@ -1,13 +1,18 @@
 "use client"
 
+import { useMemo, useState } from "react"
 import { useMutation } from "@tanstack/react-query"
-import { downloadAcceptanceEvidence } from "@/features/sales-orders/lib/acceptance-mutations"
+import {
+    downloadAcceptanceEvidence,
+    fetchAcceptanceEvidenceBlob,
+} from "@/features/sales-orders/lib/acceptance-mutations"
 
 import {
     BanIcon,
     CircleAlertIcon,
     CircleCheckIcon,
     DownloadIcon,
+    EyeIcon,
     type LucideIcon,
     RotateCcwIcon,
     UserRoundIcon,
@@ -16,9 +21,13 @@ import {
 import {
     BusinessStatusBadge,
     DetailWorkspaceSection,
+    QuantityValue,
+    UnifiedMaterialViewer,
     detailWorkspaceStyles,
+    type MaterialFileItem,
 } from "@/components/business"
 import { Button } from "@/components/ui/button"
+import { LoadingButton } from "@/components/ui/loading-button"
 import {
     statusToneMarkerClass,
     type StatusTone,
@@ -33,19 +42,20 @@ import {
     TimelineTitle,
 } from "@/components/ui/timeline"
 import {
-    formatOccurredAt,
     isPositiveQty,
-    qtyWithUnit,
     visibleAcceptanceNo,
 } from "@/features/sales-orders/lib/acceptance-model"
 import type { AcceptanceHistoryItem } from "@/features/sales-orders/lib/acceptance-types"
 import { toAutomationIdSegment } from "@/lib/automation-id"
+import { formatDateTime } from "@/lib/datetime"
 import { cn } from "@/lib/utils"
 
 export function AcceptanceHistoryList({
     history,
     canReverse,
     onReverse,
+    canCreateReturn = false,
+    onCreateReturn,
     surface = "task",
     className,
     showGuidance = true,
@@ -53,12 +63,47 @@ export function AcceptanceHistoryList({
     history: AcceptanceHistoryItem[]
     canReverse: boolean
     onReverse: (item: AcceptanceHistoryItem) => void
+    canCreateReturn?: boolean
+    onCreateReturn?: (item: AcceptanceHistoryItem) => void
     surface?: "task" | "detail"
     className?: string
     showGuidance?: boolean
 }) {
-    const ordered = [...history].sort(compareHistoryNewestFirst)
-    const byId = new Map(history.map((item) => [item.acceptanceId, item]))
+    const [previewAcceptanceId, setPreviewAcceptanceId] = useState<
+        string | null
+    >(null)
+    const ordered = useMemo(
+        () => [...history].sort(compareHistoryNewestFirst),
+        [history],
+    )
+    const byId = useMemo(
+        () => new Map(history.map((item) => [item.acceptanceId, item])),
+        [history],
+    )
+    const previewFiles = useMemo<readonly MaterialFileItem[]>(
+        () =>
+            ordered
+                .filter((item) => Boolean(item.evidenceAttachmentId))
+                .map((item) => {
+                    const no = visibleAcceptanceNo(item.acceptanceNo)
+                    const label = no ? `签收单凭证 · ${no}` : "签收单凭证"
+                    return {
+                        id: item.acceptanceId,
+                        name: label,
+                        loadPreview: (signal) =>
+                            fetchAcceptanceEvidenceBlob(
+                                item.acceptanceId,
+                                signal,
+                            ),
+                        onDownload: () =>
+                            downloadAcceptanceEvidence(
+                                item.acceptanceId,
+                                item.acceptanceNo,
+                            ),
+                    }
+                }),
+        [ordered],
+    )
     const guidance = showGuidance
         ? "已确认的验收记录不可修改；如有误录，可通过冲正新增一条反向记录。"
         : undefined
@@ -67,26 +112,44 @@ export function AcceptanceHistoryList({
         ordered.length === 0 ? (
             <p className="text-xs text-muted-foreground">还没有验收记录。</p>
         ) : (
-            <Timeline aria-label="验收记录时间线">
-                {ordered.map((item) => (
-                    <HistoryEntry
-                        key={item.acceptanceId}
-                        item={item}
-                        relatedOriginal={
-                            item.reversalOfAcceptanceId
-                                ? byId.get(item.reversalOfAcceptanceId)
-                                : undefined
-                        }
-                        relatedReversal={
-                            item.reversedByAcceptanceId
-                                ? byId.get(item.reversedByAcceptanceId)
-                                : undefined
-                        }
-                        canReverse={canReverse}
-                        onReverse={onReverse}
+            <>
+                <Timeline aria-label="验收记录时间线">
+                    {ordered.map((item) => (
+                        <HistoryEntry
+                            key={item.acceptanceId}
+                            item={item}
+                            relatedOriginal={
+                                item.reversalOfAcceptanceId
+                                    ? byId.get(item.reversalOfAcceptanceId)
+                                    : undefined
+                            }
+                            relatedReversal={
+                                item.reversedByAcceptanceId
+                                    ? byId.get(item.reversedByAcceptanceId)
+                                    : undefined
+                            }
+                            canReverse={canReverse}
+                            onReverse={onReverse}
+                            canCreateReturn={canCreateReturn}
+                            onCreateReturn={onCreateReturn}
+                            onPreviewEvidence={setPreviewAcceptanceId}
+                        />
+                    ))}
+                </Timeline>
+                {previewFiles.length > 0 ? (
+                    <UnifiedMaterialViewer
+                        mode="dialog"
+                        files={previewFiles}
+                        activeFileId={previewAcceptanceId ?? undefined}
+                        onActiveFileChange={setPreviewAcceptanceId}
+                        open={previewAcceptanceId !== null}
+                        onOpenChange={(next) => {
+                            if (!next) setPreviewAcceptanceId(null)
+                        }}
+                        idPrefix="sales-orders-acceptance-evidence-viewer"
                     />
-                ))}
-            </Timeline>
+                ) : null}
+            </>
         )
 
     if (surface === "detail") {
@@ -128,12 +191,18 @@ function HistoryEntry({
     relatedReversal,
     canReverse,
     onReverse,
+    canCreateReturn,
+    onCreateReturn,
+    onPreviewEvidence,
 }: {
     item: AcceptanceHistoryItem
     relatedOriginal?: AcceptanceHistoryItem
     relatedReversal?: AcceptanceHistoryItem
     canReverse: boolean
     onReverse: (item: AcceptanceHistoryItem) => void
+    canCreateReturn: boolean
+    onCreateReturn?: (item: AcceptanceHistoryItem) => void
+    onPreviewEvidence: (acceptanceId: string) => void
 }) {
     const download = useMutation({
         mutationFn: () =>
@@ -147,11 +216,16 @@ function HistoryEntry({
     const acceptanceNo = visibleAcceptanceNo(item.acceptanceNo)
     const relatedOriginalNo = visibleAcceptanceNo(relatedOriginal?.acceptanceNo)
     const relatedReversalNo = visibleAcceptanceNo(relatedReversal?.acceptanceNo)
-    const canReverseThis =
-        item.status === "POSTED" && !item.reversalOfAcceptanceId && canReverse
+    const isPostedNormal =
+        item.status === "POSTED" && !item.reversalOfAcceptanceId
+    const canReverseThis = isPostedNormal && canReverse
+    const canReturnThis =
+        isPostedNormal && canCreateReturn && Boolean(onCreateReturn)
     const showReversedBy =
         item.status === "REVERSED" && Boolean(relatedReversalNo)
-    const hasActions = Boolean(item.evidenceAttachmentId) || canReverseThis
+    const hasActions =
+        Boolean(item.evidenceAttachmentId) || canReturnThis || canReverseThis
+    const seg = toAutomationIdSegment(item.acceptanceId)
 
     return (
         <TimelineItem
@@ -177,8 +251,8 @@ function HistoryEntry({
                     />
                 </TimelineTitle>
                 {occurredAt ? (
-                    <TimelineTime dateTime={occurredAt}>
-                        {formatOccurredAt(occurredAt)}
+                    <TimelineTime dateTime={occurredAt} className="num">
+                        {formatDateTime(occurredAt, "full")}
                     </TimelineTime>
                 ) : null}
             </TimelineHeader>
@@ -234,29 +308,65 @@ function HistoryEntry({
                 {hasActions ? (
                     <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                         {item.evidenceAttachmentId ? (
+                            <>
+                                <Button
+                                    id={`sales-orders-acceptance-history-${seg}-preview`}
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    className={
+                                        detailWorkspaceStyles.inlineLinkButton
+                                    }
+                                    onClick={() =>
+                                        onPreviewEvidence(item.acceptanceId)
+                                    }
+                                >
+                                    <EyeIcon
+                                        data-icon="inline-start"
+                                        aria-hidden="true"
+                                    />
+                                    预览
+                                </Button>
+                                <LoadingButton
+                                    id={`sales-orders-acceptance-history-${seg}-download`}
+                                    type="button"
+                                    size="sm"
+                                    variant="ghost"
+                                    className={
+                                        detailWorkspaceStyles.inlineLinkButton
+                                    }
+                                    loading={download.isPending}
+                                    onClick={() => download.mutate()}
+                                >
+                                    <DownloadIcon
+                                        data-icon="inline-start"
+                                        aria-hidden="true"
+                                    />
+                                    {download.isPending
+                                        ? "下载中…"
+                                        : "下载签收单凭证"}
+                                </LoadingButton>
+                            </>
+                        ) : null}
+                        {canReturnThis ? (
                             <Button
-                                id={`sales-orders-acceptance-history-${toAutomationIdSegment(item.acceptanceId)}-download`}
+                                id={`sales-orders-acceptance-history-${seg}-return`}
                                 type="button"
                                 size="sm"
                                 variant="ghost"
-                                className={
-                                    detailWorkspaceStyles.inlineLinkButton
-                                }
-                                disabled={download.isPending}
-                                onClick={() => download.mutate()}
+                                className={detailWorkspaceStyles.subtleButton}
+                                onClick={() => onCreateReturn?.(item)}
                             >
-                                <DownloadIcon
+                                <RotateCcwIcon
                                     data-icon="inline-start"
                                     aria-hidden="true"
                                 />
-                                {download.isPending
-                                    ? "下载中…"
-                                    : "下载签收单凭证"}
+                                发起退货
                             </Button>
                         ) : null}
                         {canReverseThis ? (
                             <Button
-                                id={`sales-orders-acceptance-history-${toAutomationIdSegment(item.acceptanceId)}-reverse`}
+                                id={`sales-orders-acceptance-history-${seg}-reverse`}
                                 type="button"
                                 size="sm"
                                 variant="ghost"
@@ -295,8 +405,13 @@ function HistoryLineRow({
             </span>
             <span className="num flex shrink-0 flex-wrap items-center gap-x-2 text-xs">
                 {hasPass ? (
-                    <span className="font-medium text-success-soft-foreground">
-                        通过 {qtyWithUnit(line.acceptedQuantity, line.unitName)}
+                    <span className="inline-flex items-baseline gap-1 font-medium text-success-soft-foreground">
+                        <span>通过</span>
+                        <QuantityValue
+                            value={line.acceptedQuantity}
+                            unit={line.unitName}
+                            className="text-xs font-medium text-success-soft-foreground"
+                        />
                     </span>
                 ) : null}
             </span>

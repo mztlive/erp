@@ -52,6 +52,7 @@ import {
     type AcceptanceLineProgress,
     type AcceptanceOrderProgress,
 } from "../lib/acceptance-model"
+import type { AcceptanceEligibleFact } from "../lib/acceptance-types"
 import { getProcurementAttention } from "../lib/procurement-attention"
 import { SalesOrderDeliverySummary } from "./sales-order-delivery-summary"
 import { SalesOrderLineBatchesSheet } from "./sales-order-line-batches-sheet"
@@ -67,6 +68,8 @@ export function SalesOrderDeliveryOverview({
     canRead,
     canAccept,
     onStartAcceptance,
+    canReportException,
+    onReportException,
     arrangement,
     canEditArrangement = false,
     notice,
@@ -78,6 +81,8 @@ export function SalesOrderDeliveryOverview({
     canRead: boolean
     canAccept?: boolean
     onStartAcceptance?: () => void
+    canReportException?: boolean
+    onReportException?: (fact: AcceptanceEligibleFact) => void
     arrangement?: SalesArrangementState
     canEditArrangement?: boolean
     notice?: ReactNode
@@ -408,6 +413,12 @@ export function SalesOrderDeliveryOverview({
                                                     canAccept={canAccept}
                                                     onStartAcceptance={
                                                         onStartAcceptance
+                                                    }
+                                                    canReportException={
+                                                        canReportException
+                                                    }
+                                                    onReportException={
+                                                        onReportException
                                                     }
                                                 />
                                             ) : (

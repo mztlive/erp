@@ -150,15 +150,23 @@ export async function reverseCustomerAcceptanceWorkspace(
     }
 }
 
+/** 读取客户签收单凭证 Blob，供 `UnifiedMaterialViewer` 受控在线预览。 */
+export async function fetchAcceptanceEvidenceBlob(
+    acceptanceId: string,
+    signal?: AbortSignal,
+): Promise<Blob> {
+    return apiGetBlob(
+        `/admin/customer-acceptances/${encodeURIComponent(acceptanceId)}/evidence`,
+        { timeoutMs: 30_000, cache: "no-store", signal },
+    )
+}
+
 /** 沿签收单和销售单范围重新校验后下载签收凭证。 */
 export async function downloadAcceptanceEvidence(
     acceptanceId: string,
     acceptanceNo: string,
 ): Promise<void> {
-    const blob = await apiGetBlob(
-        `/admin/customer-acceptances/${encodeURIComponent(acceptanceId)}/evidence`,
-        { timeoutMs: 30_000, cache: "no-store" },
-    )
+    const blob = await fetchAcceptanceEvidenceBlob(acceptanceId)
     const extension =
         blob.type === "application/pdf"
             ? ".pdf"

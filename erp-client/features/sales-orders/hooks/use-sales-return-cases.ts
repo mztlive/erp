@@ -1,5 +1,6 @@
 "use client"
 
+import { useMemo } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import {
@@ -11,8 +12,17 @@ import {
     voidSalesReturnCase,
     warehouseInspectSalesReturnCase,
     type SalesReturnCaseListParams,
+    type SalesReturnCaseRow,
+    type SalesReturnCaseStatus,
 } from "@/features/sales-orders/api/sales-return-cases"
 import { queryKeyRoots } from "@/lib/query-key-roots"
+
+const OPEN_RETURN_STATUSES: readonly SalesReturnCaseStatus[] = [
+    "pending_warehouse_acceptance",
+    "pending_procurement",
+    "pending_finance",
+    "processing",
+]
 
 export const salesReturnCaseKeys = {
     all: queryKeyRoots.salesReturnCases,
@@ -20,6 +30,12 @@ export const salesReturnCaseKeys = {
         [...queryKeyRoots.salesReturnCases, "detail", id] as const,
     list: (params: SalesReturnCaseListParams) =>
         [...queryKeyRoots.salesReturnCases, "list", params] as const,
+    openSummary: (salesOrderId: string) =>
+        [
+            ...queryKeyRoots.salesReturnCases,
+            "open-summary",
+            salesOrderId,
+        ] as const,
 }
 
 export function useSalesReturnCasesQuery(
@@ -33,12 +49,79 @@ export function useSalesReturnCasesQuery(
     })
 }
 
-export function useSalesReturnCaseQuery(id: string) {
+export function useSalesReturnCaseQuery(id: string, enabled = true) {
     return useQuery({
         queryKey: salesReturnCaseKeys.detail(id),
         queryFn: () => fetchSalesReturnCase(id),
-        enabled: Boolean(id),
+        enabled: enabled && Boolean(id),
     })
+}
+
+/**
+ * 准确统计单张销售单下未完结（处理中）的售后处理单数量、行级覆盖与总单数：
+ * 分别按在途状态查询 total，避免 50 条历史单据截断掩盖在途售后。
+ */
+export function useSalesOrderOpenReturnsSummary(
+    salesOrderId: string,
+    enabled: boolean,
+) {
+    const query = useQuery({
+        queryKey: salesReturnCaseKeys.openSummary(salesOrderId),
+        enabled: enabled && Boolean(salesOrderId),
+        queryFn: async () => {
+            const [allPage, ...openPages] = await Promise.all([
+                fetchSalesReturnCases({
+                    salesOrderId,
+                    page: 1,
+                    pageSize: 1,
+                }),
+                ...OPEN_RETURN_STATUSES.map((status) =>
+                    fetchSalesReturnCases({
+                        salesOrderId,
+                        status,
+                        page: 1,
+                        pageSize: 100,
+                    }),
+                ),
+            ])
+            const openCount = openPages.reduce(
+                (sum, page) => sum + page.total,
+                0,
+            )
+            const openItems: SalesReturnCaseRow[] = openPages.flatMap(
+                (page) => page.items,
+            )
+            return {
+                totalCount: allPage.total,
+                openCount,
+                openItems,
+            }
+        },
+    })
+
+    const openLineCounts = useMemo(() => {
+        const counts = new Map<string, number>()
+        for (const item of query.data?.openItems ?? []) {
+            const seenInCase = new Set<string>()
+            for (const line of item.lines) {
+                if (seenInCase.has(line.salesOrderLineId)) continue
+                seenInCase.add(line.salesOrderLineId)
+                counts.set(
+                    line.salesOrderLineId,
+                    (counts.get(line.salesOrderLineId) ?? 0) + 1,
+                )
+            }
+        }
+        return counts
+    }, [query.data?.openItems])
+
+    return {
+        ...query,
+        totalCount: query.data?.totalCount ?? 0,
+        openCount: query.data?.openCount ?? 0,
+        openItems: query.data?.openItems ?? [],
+        openLineCounts,
+    }
 }
 
 function useInvalidateAfterSalesReturnMutation() {
@@ -57,6 +140,10 @@ function useInvalidateAfterSalesReturnMutation() {
                 queryKeyRoots.purchaseOrders,
                 queryKeyRoots.purchaseReturnOrders,
                 queryKeyRoots.fulfillmentOperations,
+                queryKeyRoots.customerReceivables,
+                queryKeyRoots.invoiceRequests,
+                queryKeyRoots.supplierPayables,
+                ["actual-profit-loss"] as const,
                 ["document-timeline"] as const,
                 ["inventory"] as const,
             ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),

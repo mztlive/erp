@@ -100,44 +100,66 @@ async function loadDetailExtras(
 async function loadCustomerDisplay(
     customerId: string,
     warnings: NonNullable<SalesOrderDetailView["loadWarnings"]>,
+    options: {
+        canReadContacts: boolean
+        fallbackCustomerName?: string
+    },
 ): Promise<{
     customerName?: string
     customerContact?: string
 }> {
+    if (!customerId.trim()) {
+        return { customerName: options.fallbackCustomerName }
+    }
     try {
         const customer = await apiGet<BackendCustomerDetail>(
             `/admin/customers/${customerId}`,
         )
-        const contacts = await apiGet<PageView<BackendPartyContact>>(
-            `/admin/parties/${customer.party_id}/contacts`,
-            {
-                status: "active",
-                page: 1,
-                page_size: 100,
-                sort_by: "created_at",
-                sort_dir: "desc",
-            },
-        ).catch((error: unknown) => {
-            warnings.push({
-                source: "客户联系人",
-                failure: getErrorPresentation(error),
-            })
-            return null
-        })
+        const contacts = options.canReadContacts
+            ? await apiGet<PageView<BackendPartyContact>>(
+                  `/admin/parties/${customer.party_id}/contacts`,
+                  {
+                      status: "active",
+                      page: 1,
+                      page_size: 100,
+                      sort_by: "created_at",
+                      sort_dir: "desc",
+                  },
+              ).catch((error: unknown) => {
+                  const apiErr = error as ApiError
+                  if (apiErr?.status !== 403 && apiErr?.status !== 404) {
+                      warnings.push({
+                          source: "客户联系人",
+                          failure: getErrorPresentation(error),
+                      })
+                  }
+                  return null
+              })
+            : null
         const contact =
             contacts?.items.find((item) => item.is_default) ??
             contacts?.items[0]
 
         return {
-            customerName: customer.legal_name || customer.customer_no,
+            customerName:
+                customer.legal_name ||
+                customer.customer_no ||
+                options.fallbackCustomerName,
             customerContact: contact?.contact_name,
         }
     } catch (error) {
+        const apiErr = error as ApiError
+        if (
+            options.fallbackCustomerName &&
+            (apiErr?.status === 403 || apiErr?.status === 404)
+        ) {
+            return { customerName: options.fallbackCustomerName }
+        }
         warnings.push({
             source: "客户资料",
             failure: getErrorPresentation(error),
         })
-        return {}
+        return { customerName: options.fallbackCustomerName }
     }
 }
 
@@ -181,6 +203,7 @@ export async function fetchSalesOrderDetail(
     changeOrderScopeVersion?: string,
     permissions?: readonly string[],
     expectedSubjectVersion?: string,
+    options?: { skipCustomerDisplay?: boolean },
 ): Promise<SalesOrderDetailView | null> {
     let detail: BackendSalesOrderDetail
     try {
@@ -197,11 +220,22 @@ export async function fetchSalesOrderDetail(
     const canReadCustomer =
         permissions === undefined ||
         hasPermission(permissions, "customer:detail")
+    const canReadPartyContacts =
+        permissions === undefined ||
+        hasPermission(permissions, "party_contact:list")
     const canReadAcceptance =
         permissions === undefined ||
         hasPermission(permissions, "customer_acceptance:list")
+    const commercialSource = pickSalesOrderCommercialSource(detail)
+    const fallbackCustomerName =
+        commercialSource?.customer_name?.trim() || undefined
+    const shouldFetchCustomer =
+        !options?.skipCustomerDisplay &&
+        canReadCustomer &&
+        Boolean(detail.customer_id?.trim()) &&
+        (!fallbackCustomerName || canReadPartyContacts)
     for (const [allowed, source] of [
-        [canReadCustomer, "客户资料"],
+        [canReadCustomer || Boolean(fallbackCustomerName), "客户资料"],
         [canReadAcceptance, "验收摘要"],
     ] as const) {
         if (!allowed)
@@ -215,7 +249,6 @@ export async function fetchSalesOrderDetail(
                 },
             })
     }
-    const commercialSource = pickSalesOrderCommercialSource(detail)
     if (
         expectedSubjectVersion &&
         (detail.id !== id ||
@@ -235,10 +268,13 @@ export async function fetchSalesOrderDetail(
         })
     }
     const [customerDisplay, contractDisplay, extras] = await Promise.all([
-        canReadCustomer
-            ? loadCustomerDisplay(detail.customer_id, loadWarnings)
+        shouldFetchCustomer
+            ? loadCustomerDisplay(detail.customer_id, loadWarnings, {
+                  canReadContacts: canReadPartyContacts,
+                  fallbackCustomerName,
+              })
             : Promise.resolve({
-                  customerName: commercialSource?.customer_name ?? undefined,
+                  customerName: fallbackCustomerName,
                   customerContact: undefined,
               }),
         loadContractDisplay(

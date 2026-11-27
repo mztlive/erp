@@ -14,7 +14,6 @@ import {
     CopyIcon,
     DownloadIcon,
     EyeIcon,
-    FileTextIcon,
     InfoIcon,
     PlusIcon,
     RefreshCwIcon,
@@ -33,18 +32,16 @@ import {
     DetailWorkspaceMeta,
     DetailWorkspaceSection,
     OptionCombobox,
+    QuantityValue,
+    TableEmptyCell,
+    TaskRiskSummaryBar,
+    UnifiedMaterialViewer,
     detailWorkspaceStyles,
+    type MaterialFileItem,
 } from "@/components/business"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import {
-    Dialog,
-    DialogBody,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from "@/components/ui/dialog"
+import { LoadingButton } from "@/components/ui/loading-button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { StatusBadge } from "@/components/ui/status-badge"
 import {
@@ -74,13 +71,10 @@ import {
 } from "@/features/sales-orders/components/sales-return-case-action-dialogs"
 import { SalesReturnCaseCreateDialog } from "@/features/sales-orders/components/sales-return-case-create-dialog"
 import { useSalesReturnCasesQuery } from "@/features/sales-orders/hooks/use-sales-return-cases"
-import {
-    formatOccurredAt,
-    isPositiveQty,
-    qtyWithUnit,
-} from "@/features/sales-orders/lib/acceptance-model"
+import { isPositiveQty } from "@/features/sales-orders/lib/acceptance-model"
 import { getErrorMessage } from "@/lib/api/errors"
 import { toAutomationIdSegment } from "@/lib/automation-id"
+import { formatDateTime, unixSecondsToIsoOrEmpty } from "@/lib/datetime"
 import { hasPermission } from "@/lib/permissions"
 import { cn } from "@/lib/utils"
 
@@ -90,13 +84,12 @@ type SalesOrderLineMeta = {
     unitName?: string
 }
 
-type EvidencePreviewTarget = {
-    assetId: string
-    label: string
-    fileName: string
+type EvidenceViewerState = {
+    files: readonly MaterialFileItem[]
+    activeFileId: string
 }
 
-const PAGE_SIZE_OPTIONS = [10, 20, 50] as const
+const PAGE_SIZE_OPTIONS = [20, 50, 100] as const
 
 function isEffectiveSalesOrder(order: SalesOrderDetailView): boolean {
     if (order.currentRevisionNo == null) return false
@@ -173,7 +166,7 @@ function CopyReturnNoButton({
             variant="ghost"
             aria-label={copied ? "已复制售后处理单号" : "复制售后处理单号"}
             title={copied ? "已复制" : "复制单号"}
-            className="size-5 text-muted-foreground/75 hover:text-foreground"
+            className="size-control-xs text-muted-foreground/75 hover:text-foreground"
             onClick={() => void handleCopy()}
         >
             {copied ? (
@@ -185,166 +178,10 @@ function CopyReturnNoButton({
     )
 }
 
-function ReturnEvidencePreviewDialog({
-    target,
-    onClose,
-}: {
-    target: EvidencePreviewTarget | null
-    onClose: () => void
-}) {
-    const [loading, setLoading] = useState(false)
-    const [downloading, setDownloading] = useState(false)
-    const [errorMessage, setErrorMessage] = useState<string | null>(null)
-    const [previewUrl, setPreviewUrl] = useState<string | null>(null)
-    const [mimeType, setMimeType] = useState<string>("")
-
-    useEffect(() => {
-        if (!target) {
-            setPreviewUrl(null)
-            setMimeType("")
-            setErrorMessage(null)
-            return
-        }
-        let cancelled = false
-        let createdUrl: string | null = null
-        setLoading(true)
-        setErrorMessage(null)
-        setPreviewUrl(null)
-        setMimeType("")
-
-        void fetchFileAssetPreviewBlob(target.assetId)
-            .then((blob) => {
-                if (cancelled) return
-                createdUrl = URL.createObjectURL(blob)
-                setPreviewUrl(createdUrl)
-                setMimeType(blob.type || "")
-            })
-            .catch((error: unknown) => {
-                if (cancelled) return
-                setErrorMessage(
-                    getErrorMessage(
-                        error,
-                        "凭证预览加载失败，请尝试直接下载。",
-                    ),
-                )
-            })
-            .finally(() => {
-                if (!cancelled) setLoading(false)
-            })
-
-        return () => {
-            cancelled = true
-            if (createdUrl) URL.revokeObjectURL(createdUrl)
-        }
-    }, [target])
-
-    const handleDownload = async () => {
-        if (!target || downloading) return
-        setDownloading(true)
-        try {
-            await downloadFileAsset(target.assetId, target.fileName)
-        } catch (error) {
-            toast.add({
-                type: "error",
-                title: "下载凭证失败",
-                description: getErrorMessage(error, "请稍后重试。"),
-            })
-        } finally {
-            setDownloading(false)
-        }
-    }
-
-    const isImage = mimeType.startsWith("image/")
-    const isPdf = mimeType === "application/pdf"
-
-    return (
-        <Dialog
-            open={Boolean(target)}
-            onOpenChange={(open) => {
-                if (!open) onClose()
-            }}
-        >
-            <DialogContent
-                size="xl"
-                scroll="body"
-                closeButtonId="sales-return-evidence-preview-close"
-            >
-                <DialogHeader>
-                    <DialogTitle>{target?.label ?? "售后凭证预览"}</DialogTitle>
-                    <DialogDescription>
-                        可在线核对客户异常凭证或直接下载留存。
-                    </DialogDescription>
-                </DialogHeader>
-                <DialogBody>
-                    {loading ? (
-                        <div className="space-y-3 py-4" aria-busy="true">
-                            <span className="sr-only">正在加载凭证预览…</span>
-                            <Skeleton className="h-72 w-full rounded-lg" />
-                        </div>
-                    ) : errorMessage ? (
-                        <div className="rounded-md border-l-2 border-l-destructive bg-destructive-soft/45 px-3 py-2.5 text-xs text-destructive-soft-foreground">
-                            {errorMessage}
-                        </div>
-                    ) : previewUrl && isImage ? (
-                        <div className="flex justify-center rounded-lg bg-surface-sunken/50 p-3">
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img
-                                src={previewUrl}
-                                alt={target?.label ?? "售后凭证"}
-                                className="max-h-96 w-auto rounded object-contain"
-                            />
-                        </div>
-                    ) : previewUrl && isPdf ? (
-                        <iframe
-                            src={previewUrl}
-                            title={target?.label ?? "PDF 售后凭证"}
-                            className="h-96 w-full rounded-lg border border-border/60"
-                        />
-                    ) : (
-                        <div className="flex flex-col items-center gap-2 py-10 text-center">
-                            <FileTextIcon
-                                aria-hidden="true"
-                                className="size-8 text-muted-foreground"
-                            />
-                            <p className="text-body-compact text-muted-foreground">
-                                当前文件类型暂不支持内嵌预览，请点击下方按钮下载查看。
-                            </p>
-                        </div>
-                    )}
-                </DialogBody>
-                <DialogFooter>
-                    <Button
-                        id="sales-return-evidence-preview-cancel"
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={onClose}
-                    >
-                        关闭
-                    </Button>
-                    <Button
-                        id="sales-return-evidence-preview-download"
-                        type="button"
-                        size="sm"
-                        disabled={!target || downloading}
-                        onClick={() => void handleDownload()}
-                    >
-                        <DownloadIcon
-                            data-icon="inline-start"
-                            aria-hidden="true"
-                        />
-                        {downloading ? "下载中…" : "下载凭证"}
-                    </Button>
-                </DialogFooter>
-            </DialogContent>
-        </Dialog>
-    )
-}
-
 function SalesReturnCasesSkeleton() {
     return (
         <div
-            className="divide-y divide-border/60 border-y border-border/60"
+            className="@container divide-y divide-border/60 border-y border-border/60"
             aria-busy="true"
         >
             <span className="sr-only">正在加载售后处理单…</span>
@@ -360,9 +197,9 @@ function SalesReturnCasesSkeleton() {
                         </div>
                         <Skeleton className="h-8 w-24 rounded-md" />
                     </div>
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <div className="grid grid-cols-1 gap-3 @sm:grid-cols-3">
                         <Skeleton className="h-9 w-full rounded-md" />
-                        <Skeleton className="h-9 w-full rounded-md sm:col-span-2" />
+                        <Skeleton className="h-9 w-full rounded-md @sm:col-span-2" />
                     </div>
                 </div>
             ))}
@@ -492,6 +329,7 @@ function SalesReturnCasesPagination({
 
 function SalesReturnCaseItem({
     row,
+    order,
     lineMeta,
     showOrderLink,
     inOrderDetail,
@@ -499,14 +337,17 @@ function SalesReturnCaseItem({
     canInspect,
     canComplete,
     canVoid,
+    downloadingAssetId,
+    onDownloadEvidence,
     onInspect,
     onReship,
     onComplete,
     onVoid,
-    onPreviewEvidence,
+    onOpenEvidenceViewer,
     onNavigateSection,
 }: {
     row: SalesReturnCaseRow
+    order?: SalesOrderDetailView
     lineMeta: ReadonlyMap<string, SalesOrderLineMeta>
     showOrderLink: boolean
     inOrderDetail: boolean
@@ -514,22 +355,28 @@ function SalesReturnCaseItem({
     canInspect: boolean
     canComplete: boolean
     canVoid: boolean
+    downloadingAssetId: string | null
+    onDownloadEvidence: (assetId: string, fileName: string) => void
     onInspect: (row: SalesReturnCaseRow) => void
     onReship: (row: SalesReturnCaseRow) => void
     onComplete: (row: SalesReturnCaseRow) => void
     onVoid: (row: SalesReturnCaseRow) => void
-    onPreviewEvidence: (target: EvidencePreviewTarget) => void
+    onOpenEvidenceViewer: (
+        row: SalesReturnCaseRow,
+        activeAssetId: string,
+    ) => void
     onNavigateSection?: (section: "versions" | "receivable") => void
 }) {
     const seg = toAutomationIdSegment(row.id)
     const isVoided = row.status === "voided"
     const isTerminal = row.status === "completed" || isVoided
     const isReship = row.resolutionMode === "reship"
+    const canViewOrder = inOrderDetail || row.canViewSalesOrder
     const hasRemainingReship = row.lines.some((line) =>
         isPositiveQty(line.remainingReshipQuantity),
     )
-    const hasUninspected = row.lines.some(
-        (line) => line.receivedQuantity == null,
+    const hasUninspected = row.lines.some((line) =>
+        isPositiveQty(line.remainingReceiveQuantity),
     )
     const hasAnyExecution = row.lines.some(
         (line) =>
@@ -543,16 +390,18 @@ function SalesReturnCaseItem({
         !isTerminal &&
         row.returnRoute === "company_warehouse" &&
         hasUninspected
-    // 严格对齐后端 ensure_completable 前置条件，避免在未验收/未补发/直退未完结时展示必败按钮。
+    // 严格对齐后端 ensure_completable 与 sales_order:detail 范围守卫。
     const showComplete =
         canComplete &&
+        canViewOrder &&
         !isTerminal &&
         row.returnRoute !== "direct_to_supplier" &&
         (row.returnRoute !== "company_warehouse" || !hasUninspected) &&
         (!isReship || !hasRemainingReship)
-    // 严格对齐后端 ensure_voidable：已执行仓储验收/补发或已进入直退待财务阶段不可作废。
+    // 严格对齐后端 ensure_voidable 与 sales_order:detail 范围守卫。
     const showVoid =
         canVoid &&
+        canViewOrder &&
         !isTerminal &&
         !hasAnyExecution &&
         row.status !== "pending_finance"
@@ -561,9 +410,78 @@ function SalesReturnCaseItem({
     const showWarehouseColumns =
         row.returnRoute === "company_warehouse" ||
         row.lines.some((line) => line.receivedQuantity != null)
+    const isLegacyMissingDelivery =
+        row.returnRoute === "direct_to_supplier" &&
+        row.status === "pending_procurement" &&
+        row.lines.some((line) => !line.sourceDeliveryId)
+    const isDirectPendingProcurement =
+        row.returnRoute === "direct_to_supplier" &&
+        row.status === "pending_procurement" &&
+        !isLegacyMissingDelivery
+    const isDirectPendingFinance =
+        row.returnRoute === "direct_to_supplier" &&
+        row.status === "pending_finance"
+    const needsReturnRefundClosureGuidance =
+        !isTerminal &&
+        row.resolutionMode === "return_refund" &&
+        row.returnRoute !== "direct_to_supplier" &&
+        (row.returnRoute !== "company_warehouse" || !hasUninspected)
+    const activeChangeOrder = inOrderDetail ? order?.activeChangeOrder : null
 
     const marker = getCaseMarker(row)
     const CaseIcon = marker.icon
+
+    const renderOrderFinanceActions = () => {
+        if (!canViewOrder) return null
+        if (inOrderDetail && onNavigateSection) {
+            return (
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                    <Button
+                        id={`sales-return-case-${seg}-goto-versions`}
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        onClick={() => onNavigateSection("versions")}
+                    >
+                        前往销售改单
+                    </Button>
+                    <Button
+                        id={`sales-return-case-${seg}-goto-receivable`}
+                        type="button"
+                        size="xs"
+                        variant="ghost"
+                        className={detailWorkspaceStyles.inlineLinkButton}
+                        onClick={() => onNavigateSection("receivable")}
+                    >
+                        查看客户款票
+                    </Button>
+                </div>
+            )
+        }
+        return (
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                <Link
+                    id={`sales-return-case-${seg}-goto-versions`}
+                    href={`/sales/orders/${encodeURIComponent(row.salesOrderId)}?section=versions`}
+                    className="inline-flex items-center gap-0.5 font-medium text-primary underline-offset-2 hover:underline"
+                >
+                    前往销售改单
+                    <ArrowUpRightIcon aria-hidden="true" className="size-3" />
+                </Link>
+                <span aria-hidden="true" className="text-border">
+                    ·
+                </span>
+                <Link
+                    id={`sales-return-case-${seg}-goto-receivable`}
+                    href={`/sales/orders/${encodeURIComponent(row.salesOrderId)}?section=receivable`}
+                    className="inline-flex items-center gap-0.5 font-medium text-primary underline-offset-2 hover:underline"
+                >
+                    查看客户款票
+                    <ArrowUpRightIcon aria-hidden="true" className="size-3" />
+                </Link>
+            </div>
+        )
+    }
 
     const metaItems: (React.ReactNode | false | null | undefined)[] = [
         <span
@@ -609,9 +527,20 @@ function SalesReturnCaseItem({
                 </span>
             ) : null
         ) : null,
+        inOrderDetail ? (
+            <Link
+                key="workbench-link"
+                id={`sales-return-case-${seg}-workbench-link`}
+                href={`/sales/returns?tab=sales&q=${encodeURIComponent(row.returnNo)}`}
+                className="inline-flex items-center gap-0.5 font-medium text-primary underline-offset-2 hover:underline"
+            >
+                在售后工作台查看
+                <ArrowUpRightIcon aria-hidden="true" className="size-3" />
+            </Link>
+        ) : null,
         <span key="discovered" className="num">
             发现于{" "}
-            {formatOccurredAt(new Date(row.discoveredAt * 1000).toISOString())}
+            {formatDateTime(unixSecondsToIsoOrEmpty(row.discoveredAt), "full")}
         </span>,
     ]
 
@@ -728,35 +657,95 @@ function SalesReturnCaseItem({
                     value={row.reason.trim() || "—"}
                     span={2}
                 />
+                {row.inspectionNote ? (
+                    <DetailWorkspaceFact
+                        label="仓储验收备注"
+                        value={row.inspectionNote}
+                        span="full"
+                    />
+                ) : null}
+                {row.completionNote ? (
+                    <DetailWorkspaceFact
+                        label="结案说明"
+                        value={row.completionNote}
+                        span="full"
+                    />
+                ) : null}
+                {row.voidReason ? (
+                    <DetailWorkspaceFact
+                        label="作废原因"
+                        value={row.voidReason}
+                        span="full"
+                    />
+                ) : null}
                 {row.evidenceAttachmentIds.length > 0 ? (
                     <DetailWorkspaceFact
                         label={`异常凭证（${row.evidenceAttachmentIds.length} 份）`}
                         span="full"
                         value={
-                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                            <div className="flex flex-wrap items-center gap-2 pt-0.5">
                                 {row.evidenceAttachmentIds.map(
-                                    (assetId, index) => (
-                                        <Button
-                                            key={assetId}
-                                            id={`sales-return-case-${seg}-evidence-${index + 1}`}
-                                            type="button"
-                                            size="xs"
-                                            variant="outline"
-                                            onClick={() =>
-                                                onPreviewEvidence({
-                                                    assetId,
-                                                    label: `${row.returnNo} · 异常凭证 ${index + 1}`,
-                                                    fileName: `${row.returnNo}-凭证-${index + 1}`,
-                                                })
-                                            }
-                                        >
-                                            <EyeIcon
-                                                data-icon="inline-start"
-                                                aria-hidden="true"
-                                            />
-                                            查看凭证 {index + 1}
-                                        </Button>
-                                    ),
+                                    (assetId, index) => {
+                                        const fileName = `${row.returnNo}-凭证-${index + 1}`
+                                        const isDownloading =
+                                            downloadingAssetId === assetId
+                                        return (
+                                            <span
+                                                key={assetId}
+                                                className="inline-flex items-center gap-1 rounded-md bg-muted/45 px-1.5 py-0.5"
+                                            >
+                                                <Button
+                                                    id={`sales-return-case-${seg}-evidence-${index + 1}`}
+                                                    type="button"
+                                                    size="xs"
+                                                    variant="ghost"
+                                                    className={
+                                                        detailWorkspaceStyles.inlineLinkButton
+                                                    }
+                                                    onClick={() =>
+                                                        onOpenEvidenceViewer(
+                                                            row,
+                                                            assetId,
+                                                        )
+                                                    }
+                                                >
+                                                    <EyeIcon
+                                                        data-icon="inline-start"
+                                                        aria-hidden="true"
+                                                    />
+                                                    预览凭证 {index + 1}
+                                                </Button>
+                                                <LoadingButton
+                                                    id={`sales-return-case-${seg}-evidence-${index + 1}-download`}
+                                                    type="button"
+                                                    size="xs"
+                                                    variant="ghost"
+                                                    className={
+                                                        detailWorkspaceStyles.quietButton
+                                                    }
+                                                    aria-label={`下载异常凭证 ${index + 1}`}
+                                                    loading={isDownloading}
+                                                    disabled={
+                                                        downloadingAssetId !==
+                                                            null &&
+                                                        !isDownloading
+                                                    }
+                                                    onClick={() =>
+                                                        onDownloadEvidence(
+                                                            assetId,
+                                                            fileName,
+                                                        )
+                                                    }
+                                                >
+                                                    <DownloadIcon
+                                                        data-icon="inline-start"
+                                                        aria-hidden="true"
+                                                    />
+                                                    下载
+                                                </LoadingButton>
+                                            </span>
+                                        )
+                                    },
                                 )}
                             </div>
                         }
@@ -764,98 +753,62 @@ function SalesReturnCaseItem({
                 ) : null}
             </DetailWorkspaceFacts>
 
-            {row.returnRoute === "direct_to_supplier" &&
-            row.status === "pending_procurement" &&
-            row.lines.some((line) => !line.sourceDeliveryId) ? (
-                <div
-                    role="status"
-                    className="flex items-start gap-2 rounded-md border-l-2 border-l-warning bg-warning-soft/45 px-3 py-2 text-xs text-warning-soft-foreground"
-                >
-                    <TriangleAlertIcon
-                        aria-hidden="true"
-                        className="mt-0.5 size-3.5 shrink-0"
-                    />
-                    <span>
-                        该处理单缺少原发货批次，采购无法自动匹配供应商直退单。请核对商品后作废并从对应发货批次重新登记。
-                    </span>
-                </div>
+            {isLegacyMissingDelivery ? (
+                <TaskRiskSummaryBar
+                    idPrefix={`sales-return-case-${seg}-orphan`}
+                    severity="warning"
+                    leadLabel="批次缺失"
+                    summary="该处理单缺少原发货批次，采购无法自动匹配供应商直退单。请核对商品后作废并从对应发货批次重新登记。"
+                />
             ) : null}
 
-            {row.returnRoute === "direct_to_supplier" &&
-            row.status === "pending_finance" ? (
-                <div
+            {isDirectPendingProcurement ? (
+                <Alert variant="info" role="status">
+                    <InfoIcon aria-hidden="true" />
+                    <AlertTitle>等待采购确认供应商收货</AlertTitle>
+                    <AlertDescription>
+                        已派发「客户直退确认」待办给采购；供应商确认收货后将自动转入待财务/改单处理。
+                    </AlertDescription>
+                </Alert>
+            ) : null}
+
+            {isDirectPendingFinance ? (
+                <Alert variant="info" role="status">
+                    <InfoIcon aria-hidden="true" />
+                    <AlertTitle>待销售改单与款票闭环</AlertTitle>
+                    <AlertDescription>
+                        <p>
+                            供应商已确认收货。请完成销售减量改单及客户退款/红字发票，并跟进关联采购单退款或改单结案。
+                        </p>
+                        {renderOrderFinanceActions()}
+                    </AlertDescription>
+                </Alert>
+            ) : null}
+
+            {needsReturnRefundClosureGuidance ? (
+                <Alert
+                    variant={activeChangeOrder ? "warning" : "info"}
                     role="status"
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-md border-l-2 border-l-info bg-info-soft/45 px-3 py-2 text-xs text-info-soft-foreground"
                 >
-                    <div className="flex min-w-0 items-start gap-2">
-                        <InfoIcon
-                            aria-hidden="true"
-                            className="mt-0.5 size-3.5 shrink-0"
-                        />
-                        <span>
-                            供应商已确认收货。请前往原销售单办理减量改单及客户退款/红票，并跟进关联采购单退款或改单结案。
-                        </span>
-                    </div>
-                    <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                        {inOrderDetail && onNavigateSection ? (
-                            <>
-                                <Button
-                                    id={`sales-return-case-${seg}-goto-versions`}
-                                    type="button"
-                                    size="xs"
-                                    variant="outline"
-                                    onClick={() =>
-                                        onNavigateSection("versions")
-                                    }
-                                >
-                                    前往销售改单
-                                </Button>
-                                <Button
-                                    id={`sales-return-case-${seg}-goto-receivable`}
-                                    type="button"
-                                    size="xs"
-                                    variant="ghost"
-                                    onClick={() =>
-                                        onNavigateSection("receivable")
-                                    }
-                                >
-                                    查看客户款票
-                                </Button>
-                            </>
-                        ) : (
-                            <>
-                                <Link
-                                    id={`sales-return-case-${seg}-goto-versions`}
-                                    href={`/sales/orders/${encodeURIComponent(row.salesOrderId)}?section=versions`}
-                                    className="inline-flex items-center gap-0.5 font-medium text-primary underline-offset-2 hover:underline"
-                                >
-                                    前往销售改单
-                                    <ArrowUpRightIcon
-                                        aria-hidden="true"
-                                        className="size-3"
-                                    />
-                                </Link>
-                                <span
-                                    aria-hidden="true"
-                                    className="text-border"
-                                >
-                                    ·
-                                </span>
-                                <Link
-                                    id={`sales-return-case-${seg}-goto-receivable`}
-                                    href={`/sales/orders/${encodeURIComponent(row.salesOrderId)}?section=receivable`}
-                                    className="inline-flex items-center gap-0.5 font-medium text-primary underline-offset-2 hover:underline"
-                                >
-                                    查看客户款票
-                                    <ArrowUpRightIcon
-                                        aria-hidden="true"
-                                        className="size-3"
-                                    />
-                                </Link>
-                            </>
-                        )}
-                    </div>
-                </div>
+                    {activeChangeOrder ? (
+                        <TriangleAlertIcon aria-hidden="true" />
+                    ) : (
+                        <InfoIcon aria-hidden="true" />
+                    )}
+                    <AlertTitle>
+                        {activeChangeOrder
+                            ? "结案前置：在途销售改单待生效"
+                            : "结案前置条件提示"}
+                    </AlertTitle>
+                    <AlertDescription>
+                        <p>
+                            {row.returnRoute === "company_warehouse"
+                                ? "退回公司仓已验收完成。手动「确认结案」前，需先完成销售减量改单生效和/或客户退款过账（覆盖退货数量/金额），且如已建公司仓退供应商单须待其完结。"
+                                : "手动「确认结案」前，需先完成销售减量改单生效和/或客户退款过账（覆盖本单退货数量/金额），并确认关联采购变更安排已处理完毕。"}
+                        </p>
+                        {renderOrderFinanceActions()}
+                    </AlertDescription>
+                </Alert>
             ) : null}
 
             {row.lines.length > 0 ? (
@@ -907,6 +860,10 @@ function SalesReturnCaseItem({
                                 const hasRemaining = isPositiveQty(
                                     line.remainingReshipQuantity,
                                 )
+                                const hasUnqualified = Boolean(
+                                    line.unqualifiedQuantity &&
+                                    isPositiveQty(line.unqualifiedQuantity),
+                                )
 
                                 return (
                                     <TableRow key={line.id}>
@@ -920,65 +877,60 @@ function SalesReturnCaseItem({
                                                 </div>
                                             ) : null}
                                         </TableCell>
-                                        <TableCell
-                                            data-align="end"
-                                            className="num font-medium text-foreground"
-                                        >
-                                            {qtyWithUnit(
-                                                line.requestedQuantity,
-                                                unitName,
-                                            )}
+                                        <TableCell data-align="end">
+                                            <QuantityValue
+                                                value={line.requestedQuantity}
+                                                unit={unitName}
+                                                className="font-medium text-foreground"
+                                            />
                                         </TableCell>
                                         {isReship ? (
                                             <>
-                                                <TableCell
-                                                    data-align="end"
-                                                    className="num text-muted-foreground"
-                                                >
-                                                    {qtyWithUnit(
-                                                        line.reshippedQuantity,
-                                                        unitName,
-                                                    )}
+                                                <TableCell data-align="end">
+                                                    <QuantityValue
+                                                        value={
+                                                            line.reshippedQuantity
+                                                        }
+                                                        unit={unitName}
+                                                        className="text-muted-foreground"
+                                                    />
                                                 </TableCell>
-                                                <TableCell
-                                                    data-align="end"
-                                                    className={cn(
-                                                        "num",
-                                                        hasRemaining
-                                                            ? "font-medium text-warning-soft-foreground"
-                                                            : "text-muted-foreground",
-                                                    )}
-                                                >
-                                                    {qtyWithUnit(
-                                                        line.remainingReshipQuantity,
-                                                        unitName,
-                                                    )}
+                                                <TableCell data-align="end">
+                                                    <QuantityValue
+                                                        value={
+                                                            line.remainingReshipQuantity
+                                                        }
+                                                        unit={unitName}
+                                                        className={
+                                                            hasRemaining
+                                                                ? "font-medium text-warning-soft-foreground"
+                                                                : "text-muted-foreground"
+                                                        }
+                                                    />
                                                 </TableCell>
                                             </>
                                         ) : null}
                                         {showWarehouseColumns ? (
                                             <>
-                                                <TableCell
-                                                    data-align="end"
-                                                    className={cn(
-                                                        "num",
-                                                        line.receivedQuantity !=
-                                                            null
-                                                            ? "text-foreground"
-                                                            : "text-muted-foreground",
-                                                    )}
-                                                >
+                                                <TableCell data-align="end">
                                                     {line.receivedQuantity !=
-                                                    null
-                                                        ? qtyWithUnit(
-                                                              line.receivedQuantity,
-                                                              unitName,
-                                                          )
-                                                        : "待验收"}
+                                                    null ? (
+                                                        <QuantityValue
+                                                            value={
+                                                                line.receivedQuantity
+                                                            }
+                                                            unit={unitName}
+                                                            className="text-foreground"
+                                                        />
+                                                    ) : (
+                                                        <span className="text-xs text-muted-foreground">
+                                                            待验收
+                                                        </span>
+                                                    )}
                                                 </TableCell>
                                                 <TableCell data-align="end">
                                                     {line.qualityResult ? (
-                                                        <span className="inline-flex items-center justify-end gap-2">
+                                                        <span className="inline-flex flex-wrap items-center justify-end gap-2">
                                                             <StatusBadge
                                                                 appearance="quiet"
                                                                 tone={
@@ -994,19 +946,40 @@ function SalesReturnCaseItem({
                                                                         : "不合格"
                                                                 }
                                                             />
-                                                            <span className="num text-xs text-muted-foreground">
-                                                                入库{" "}
-                                                                {qtyWithUnit(
-                                                                    line.restockableQuantity ??
-                                                                        "0",
-                                                                    unitName,
-                                                                )}
+                                                            <span className="inline-flex items-baseline gap-1 text-xs text-muted-foreground">
+                                                                <span>
+                                                                    入库
+                                                                </span>
+                                                                <QuantityValue
+                                                                    value={
+                                                                        line.restockableQuantity ??
+                                                                        "0"
+                                                                    }
+                                                                    unit={
+                                                                        unitName
+                                                                    }
+                                                                    className="text-xs text-muted-foreground"
+                                                                />
                                                             </span>
+                                                            {hasUnqualified ? (
+                                                                <span className="inline-flex items-baseline gap-1 text-xs text-warning-soft-foreground">
+                                                                    <span>
+                                                                        次品
+                                                                    </span>
+                                                                    <QuantityValue
+                                                                        value={
+                                                                            line.unqualifiedQuantity!
+                                                                        }
+                                                                        unit={
+                                                                            unitName
+                                                                        }
+                                                                        className="text-xs text-warning-soft-foreground"
+                                                                    />
+                                                                </span>
+                                                            ) : null}
                                                         </span>
                                                     ) : (
-                                                        <span className="text-xs text-muted-foreground">
-                                                            —
-                                                        </span>
+                                                        <TableEmptyCell />
                                                     )}
                                                 </TableCell>
                                             </>
@@ -1081,8 +1054,48 @@ export function SalesReturnCasesSection({
     const [voidTarget, setVoidTarget] = useState<SalesReturnCaseRow | null>(
         null,
     )
-    const [previewTarget, setPreviewTarget] =
-        useState<EvidencePreviewTarget | null>(null)
+    const [evidenceViewer, setEvidenceViewer] =
+        useState<EvidenceViewerState | null>(null)
+    const [downloadingAssetId, setDownloadingAssetId] = useState<string | null>(
+        null,
+    )
+
+    const handleDownloadEvidence = async (
+        assetId: string,
+        fileName: string,
+    ) => {
+        if (downloadingAssetId) return
+        setDownloadingAssetId(assetId)
+        try {
+            await downloadFileAsset(assetId, fileName)
+        } catch (error) {
+            toast.add({
+                type: "error",
+                title: "下载凭证失败",
+                description: getErrorMessage(error, "请稍后重试。"),
+            })
+        } finally {
+            setDownloadingAssetId(null)
+        }
+    }
+
+    const handleOpenEvidenceViewer = (
+        row: SalesReturnCaseRow,
+        activeAssetId: string,
+    ) => {
+        const files: MaterialFileItem[] = row.evidenceAttachmentIds.map(
+            (assetId, index) => {
+                const fileName = `${row.returnNo}-凭证-${index + 1}`
+                return {
+                    id: assetId,
+                    name: `${row.returnNo} · 异常凭证 ${index + 1}`,
+                    loadPreview: () => fetchFileAssetPreviewBlob(assetId),
+                    onDownload: () => downloadFileAsset(assetId, fileName),
+                }
+            },
+        )
+        setEvidenceViewer({ files, activeFileId: activeAssetId })
+    }
 
     const { lineLabels, lineMeta } = useMemo(() => {
         const labels = new Map<string, string>()
@@ -1174,6 +1187,7 @@ export function SalesReturnCasesSection({
                             <SalesReturnCaseItem
                                 key={row.id}
                                 row={row}
+                                order={order}
                                 lineMeta={lineMeta}
                                 showOrderLink={showOrderLink}
                                 inOrderDetail={Boolean(order)}
@@ -1181,11 +1195,18 @@ export function SalesReturnCasesSection({
                                 canInspect={canInspect}
                                 canComplete={canComplete}
                                 canVoid={canVoid}
+                                downloadingAssetId={downloadingAssetId}
+                                onDownloadEvidence={(assetId, fileName) =>
+                                    void handleDownloadEvidence(
+                                        assetId,
+                                        fileName,
+                                    )
+                                }
                                 onInspect={setInspectTarget}
                                 onReship={setReshipTarget}
                                 onComplete={setCompleteTarget}
                                 onVoid={setVoidTarget}
-                                onPreviewEvidence={setPreviewTarget}
+                                onOpenEvidenceViewer={handleOpenEvidenceViewer}
                                 onNavigateSection={onNavigateSection}
                             />
                         ))}
@@ -1267,10 +1288,23 @@ export function SalesReturnCasesSection({
                 }
             />
 
-            <ReturnEvidencePreviewDialog
-                target={previewTarget}
-                onClose={() => setPreviewTarget(null)}
-            />
+            {evidenceViewer ? (
+                <UnifiedMaterialViewer
+                    mode="dialog"
+                    files={evidenceViewer.files}
+                    activeFileId={evidenceViewer.activeFileId}
+                    onActiveFileChange={(nextId) =>
+                        setEvidenceViewer((prev) =>
+                            prev ? { ...prev, activeFileId: nextId } : null,
+                        )
+                    }
+                    open
+                    onOpenChange={(open) => {
+                        if (!open) setEvidenceViewer(null)
+                    }}
+                    idPrefix="sales-return-evidence-viewer"
+                />
+            ) : null}
         </>
     )
 
@@ -1298,17 +1332,46 @@ export function SalesReturnCasesSection({
                 </div>
             }
             actions={
-                canShowCreateButton ? (
-                    <Button
-                        id="sales-return-cases-open-create"
-                        type="button"
-                        size="sm"
-                        variant={hasHeaderPrimaryAction ? "outline" : "default"}
-                        onClick={() => setCreateOpen(true)}
-                    >
-                        <PlusIcon data-icon="inline-start" aria-hidden="true" />
-                        登记履约异常 / 售后
-                    </Button>
+                order ? (
+                    <>
+                        {totalCount > 0 ? (
+                            <Button
+                                id="sales-return-cases-open-workbench"
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                className={detailWorkspaceStyles.quietButton}
+                                render={
+                                    <Link href="/sales/returns?tab=sales" />
+                                }
+                            >
+                                售后工作台
+                                <ArrowUpRightIcon
+                                    data-icon="inline-end"
+                                    aria-hidden="true"
+                                />
+                            </Button>
+                        ) : null}
+                        {canShowCreateButton ? (
+                            <Button
+                                id="sales-return-cases-open-create"
+                                type="button"
+                                size="sm"
+                                variant={
+                                    hasHeaderPrimaryAction
+                                        ? "outline"
+                                        : "default"
+                                }
+                                onClick={() => setCreateOpen(true)}
+                            >
+                                <PlusIcon
+                                    data-icon="inline-start"
+                                    aria-hidden="true"
+                                />
+                                登记履约异常 / 售后
+                            </Button>
+                        ) : null}
+                    </>
                 ) : undefined
             }
         >

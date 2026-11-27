@@ -1,6 +1,7 @@
 import type { StatusTone } from "@/components/ui/status-badge"
 import { apiGet, apiPost } from "@/lib/api"
 import type { Page } from "@/lib/api/paging"
+import { clampZeroFixed, subtractFixed } from "@/lib/fixed-decimal"
 
 /** 销售退货/异常处理类型；与后端 `CaseType` snake_case 对齐。 */
 export type SalesReturnCaseType =
@@ -42,6 +43,8 @@ export type BackendSalesReturnLine = {
     received_quantity?: string | null
     quality_result?: SalesReturnQualityResult | null
     restockable_quantity?: string | null
+    unqualified_quantity?: string | null
+    remaining_receive_quantity?: string | null
     warehouse_id?: string | null
     reshipped_quantity?: string
     remaining_reship_quantity?: string
@@ -56,6 +59,7 @@ export type BackendSalesReturnCase = {
     return_no: string
     sales_order_id: string
     sales_order_no?: string | null
+    customer_id?: string | null
     customer_name?: string | null
     can_view_sales_order?: boolean
     acceptance_id?: string | null
@@ -65,6 +69,9 @@ export type BackendSalesReturnCase = {
     discovered_at: number
     return_route: SalesReturnRoute
     evidence_attachment_ids?: string[]
+    void_reason?: string | null
+    inspection_note?: string | null
+    completion_note?: string | null
     status: string
     version: number
     created_at: number
@@ -81,6 +88,8 @@ export type SalesReturnLineRow = Readonly<{
     receivedQuantity?: string
     qualityResult?: SalesReturnQualityResult
     restockableQuantity?: string
+    unqualifiedQuantity?: string
+    remainingReceiveQuantity: string
     warehouseId?: string
     reshippedQuantity: string
     remainingReshipQuantity: string
@@ -95,6 +104,7 @@ export type SalesReturnCaseRow = Readonly<{
     returnNo: string
     salesOrderId: string
     salesOrderNo?: string
+    customerId?: string
     customerName?: string
     canViewSalesOrder: boolean
     acceptanceId?: string
@@ -107,6 +117,9 @@ export type SalesReturnCaseRow = Readonly<{
     returnRoute: SalesReturnRoute
     returnRouteLabel: string
     evidenceAttachmentIds: readonly string[]
+    voidReason?: string
+    inspectionNote?: string
+    completionNote?: string
     status: SalesReturnCaseStatus
     statusLabel: string
     statusTone: StatusTone
@@ -177,6 +190,26 @@ function normalizeSpecText(value?: string | null): string | undefined {
     return trimmed
 }
 
+function computeRemainingReceiveQuantity(line: BackendSalesReturnLine): string {
+    if (line.remaining_receive_quantity != null) {
+        return line.remaining_receive_quantity
+    }
+    if (line.received_quantity == null) {
+        return line.requested_quantity
+    }
+    try {
+        return clampZeroFixed(
+            subtractFixed(line.requested_quantity, line.received_quantity, {
+                maxScale: 6,
+                outputScale: 6,
+            }),
+            { maxScale: 6, outputScale: 6 },
+        )
+    } catch {
+        return "0"
+    }
+}
+
 export function projectSalesReturnCase(
     dto: BackendSalesReturnCase,
 ): SalesReturnCaseRow {
@@ -188,6 +221,7 @@ export function projectSalesReturnCase(
         returnNo: dto.return_no,
         salesOrderId: dto.sales_order_id,
         salesOrderNo: normalizeOptionalText(dto.sales_order_no),
+        customerId: normalizeOptionalText(dto.customer_id),
         customerName: normalizeOptionalText(dto.customer_name),
         canViewSalesOrder: Boolean(dto.can_view_sales_order),
         acceptanceId: dto.acceptance_id ?? undefined,
@@ -202,6 +236,9 @@ export function projectSalesReturnCase(
         returnRouteLabel:
             SALES_RETURN_ROUTE_LABEL[dto.return_route] ?? dto.return_route,
         evidenceAttachmentIds: dto.evidence_attachment_ids ?? [],
+        voidReason: normalizeOptionalText(dto.void_reason),
+        inspectionNote: normalizeOptionalText(dto.inspection_note),
+        completionNote: normalizeOptionalText(dto.completion_note),
         status,
         statusLabel: SALES_RETURN_STATUS_LABEL[status] ?? dto.status,
         statusTone: salesReturnStatusTone(status),
@@ -220,6 +257,8 @@ export function projectSalesReturnCase(
             receivedQuantity: line.received_quantity ?? undefined,
             qualityResult: line.quality_result ?? undefined,
             restockableQuantity: line.restockable_quantity ?? undefined,
+            unqualifiedQuantity: line.unqualified_quantity ?? undefined,
+            remainingReceiveQuantity: computeRemainingReceiveQuantity(line),
             warehouseId: line.warehouse_id ?? undefined,
             reshippedQuantity: line.reshipped_quantity ?? "0",
             remainingReshipQuantity:
@@ -233,9 +272,12 @@ export function projectSalesReturnCase(
 
 export type SalesReturnCaseListParams = {
     salesOrderId?: string
+    customerId?: string
     status?: SalesReturnCaseStatus | ""
     returnNo?: string
-    scopeVersion?: string
+    caseType?: SalesReturnCaseType | ""
+    resolutionMode?: SalesReturnResolutionMode | ""
+    returnRoute?: SalesReturnRoute | ""
     page?: number
     pageSize?: number
 }
@@ -263,9 +305,12 @@ export async function fetchSalesReturnCases(
         "/admin/sales-return-cases",
         {
             sales_order_id: params.salesOrderId || undefined,
+            customer_id: params.customerId || undefined,
             status: params.status || undefined,
             return_no: params.returnNo?.trim() || undefined,
-            scope_version: params.scopeVersion || undefined,
+            case_type: params.caseType || undefined,
+            resolution_mode: params.resolutionMode || undefined,
+            return_route: params.returnRoute || undefined,
             page: params.page ?? 1,
             page_size: params.pageSize ?? 50,
             sort_by: "created_at",
@@ -289,6 +334,7 @@ export type CreateSalesReturnCaseInput = {
     reason: string
     discoveredAtSecs: number
     evidenceAttachmentIds?: string[]
+    idempotencyKey?: string
     lines: Array<{
         salesOrderLineId: string
         sourceFulfillmentFactType?: string
@@ -312,6 +358,7 @@ export async function createSalesReturnCase(
             reason: input.reason.trim(),
             discovered_at: input.discoveredAtSecs,
             evidence_attachment_ids: input.evidenceAttachmentIds ?? [],
+            idempotency_key: input.idempotencyKey || undefined,
             lines: input.lines.map((line) => ({
                 sales_order_line_id: line.salesOrderLineId,
                 source_fulfillment_fact_type:
@@ -368,6 +415,7 @@ export type WarehouseInspectSalesReturnInput = {
     expectedVersion: number
     warehouseId: string
     note?: string
+    idempotencyKey?: string
     lines: Array<{
         salesReturnLineId: string
         receivedQuantity: string
@@ -385,6 +433,7 @@ export async function warehouseInspectSalesReturnCase(
             expected_version: input.expectedVersion,
             warehouse_id: input.warehouseId,
             note: input.note?.trim() || null,
+            idempotency_key: input.idempotencyKey || undefined,
             lines: input.lines.map((line) => ({
                 sales_return_line_id: line.salesReturnLineId,
                 received_quantity: line.receivedQuantity,
@@ -396,31 +445,43 @@ export async function warehouseInspectSalesReturnCase(
     return projectSalesReturnCase(updated)
 }
 
-export async function completeSalesReturnCase(input: {
+export type CompleteSalesReturnCaseInput = {
     caseId: string
     expectedVersion: number
     note?: string
-}): Promise<SalesReturnCaseRow> {
+    idempotencyKey?: string
+}
+
+export async function completeSalesReturnCase(
+    input: CompleteSalesReturnCaseInput,
+): Promise<SalesReturnCaseRow> {
     const updated = await apiPost<BackendSalesReturnCase>(
         `/admin/sales-return-cases/${encodeURIComponent(input.caseId)}/complete`,
         {
             expected_version: input.expectedVersion,
             note: input.note?.trim() || null,
+            idempotency_key: input.idempotencyKey || undefined,
         },
     )
     return projectSalesReturnCase(updated)
 }
 
-export async function voidSalesReturnCase(input: {
+export type VoidSalesReturnCaseInput = {
     caseId: string
     expectedVersion: number
     reason: string
-}): Promise<SalesReturnCaseRow> {
+    idempotencyKey?: string
+}
+
+export async function voidSalesReturnCase(
+    input: VoidSalesReturnCaseInput,
+): Promise<SalesReturnCaseRow> {
     const updated = await apiPost<BackendSalesReturnCase>(
         `/admin/sales-return-cases/${encodeURIComponent(input.caseId)}/void`,
         {
             expected_version: input.expectedVersion,
             reason: input.reason.trim(),
+            idempotency_key: input.idempotencyKey || undefined,
         },
     )
     return projectSalesReturnCase(updated)

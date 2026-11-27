@@ -99,6 +99,22 @@ export function TimelineEvents({
     )
 }
 
+export function resolveTimelineEventHref(event: TimelineEvent): string | null {
+    const docNo = event.document_number.trim()
+    if (event.document_type === "sales_return_case") {
+        if (docNo) {
+            return `/sales/returns?tab=sales&q=${encodeURIComponent(docNo)}`
+        }
+        return "/sales/returns?tab=sales"
+    }
+    if (event.document_type === "purchase_return_order") {
+        if (docNo && (!event.href || event.href.includes("/sales/orders/"))) {
+            return `/sales/returns?tab=purchase&q=${encodeURIComponent(docNo)}`
+        }
+    }
+    return event.href ?? null
+}
+
 function TimelineEventList({
     events,
     idPrefix,
@@ -137,6 +153,7 @@ function TimelineEventList({
                         event.id.startsWith("allocation:") &&
                         event.actor_name === "未记录操作人"
                     )
+                const eventHref = resolveTimelineEventHref(event)
                 return (
                     <TimelineItem key={event.id} className="min-w-0 pb-6">
                         <TimelineMarker
@@ -230,10 +247,10 @@ function TimelineEventList({
                                 </ul>
                             </div>
                         )}
-                        {event.href && !isCurrentDocument && (
+                        {eventHref && !isCurrentDocument && (
                             <a
                                 id={`${idPrefix}-open-${toAutomationIdSegment(event.id)}`}
-                                href={event.href}
+                                href={eventHref}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="mt-2 inline-block text-xs text-primary underline-offset-4 hover:underline"

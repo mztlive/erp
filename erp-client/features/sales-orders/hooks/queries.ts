@@ -359,6 +359,9 @@ export function useStartSalesChangeOrderMutation() {
                     queryKey: salesOrderKeys.all,
                 }),
                 queryClient.invalidateQueries({
+                    queryKey: queryKeyRoots.salesReturnCases,
+                }),
+                queryClient.invalidateQueries({
                     queryKey: approvalKeys.all,
                 }),
             ])
@@ -380,6 +383,9 @@ export function useSubmitSalesChangeOrderMutation() {
                 }),
                 queryClient.invalidateQueries({
                     queryKey: salesOrderKeys.all,
+                }),
+                queryClient.invalidateQueries({
+                    queryKey: queryKeyRoots.salesReturnCases,
                 }),
                 queryClient.invalidateQueries({
                     queryKey: approvalKeys.all,
@@ -406,6 +412,9 @@ export function useVoidSalesChangeOrderMutation() {
                 }),
                 queryClient.invalidateQueries({
                     queryKey: salesOrderKeys.all,
+                }),
+                queryClient.invalidateQueries({
+                    queryKey: queryKeyRoots.salesReturnCases,
                 }),
                 queryClient.invalidateQueries({
                     queryKey: approvalKeys.all,

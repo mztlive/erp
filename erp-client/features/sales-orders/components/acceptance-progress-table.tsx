@@ -7,6 +7,7 @@ import {
     DetailWorkspaceMetricItem,
     DetailWorkspaceMetrics,
     DetailWorkspaceSection,
+    QuantityValue,
 } from "@/components/business"
 import { StatusBadge } from "@/components/ui/status-badge"
 import {
@@ -131,6 +132,7 @@ export function AcceptanceProgressTable({
     progress,
     pendingHint,
     actions,
+    activeReturnLineCounts,
     surface = "task",
     className,
     showSummary = true,
@@ -139,6 +141,8 @@ export function AcceptanceProgressTable({
     progress: AcceptanceOrderProgress
     pendingHint?: string
     actions?: ReactNode
+    /** 按销售行统计的未完结售后处理单数量，避免已验收但售后处理中的行仅显示「已完成」。 */
+    activeReturnLineCounts?: ReadonlyMap<string, number>
     surface?: "task" | "detail"
     className?: string
     showSummary?: boolean
@@ -185,6 +189,11 @@ export function AcceptanceProgressTable({
                         <ProgressRow
                             key={line.salesOrderLineId}
                             line={line}
+                            activeReturnCount={
+                                activeReturnLineCounts?.get(
+                                    line.salesOrderLineId,
+                                ) ?? 0
+                            }
                             compact={compact}
                         />
                     ))}
@@ -250,9 +259,11 @@ export function AcceptanceProgressTable({
 
 function ProgressRow({
     line,
+    activeReturnCount = 0,
     compact = false,
 }: {
     line: AcceptanceLineProgress
+    activeReturnCount?: number
     compact?: boolean
 }) {
     const unit = line.unitName
@@ -264,51 +275,88 @@ function ProgressRow({
                     {line.lineNo} · {line.itemSnapshot}
                 </div>
             </TableCell>
-            <TableCell data-align="end" className="num whitespace-nowrap">
-                {qtyWithUnit(line.requiredQuantity, unit)}
+            <TableCell data-align="end" className="whitespace-nowrap">
+                <QuantityValue value={line.requiredQuantity} unit={unit} />
             </TableCell>
-            <TableCell data-align="end" className="num whitespace-nowrap">
-                {qtyWithUnit(line.deliveredQuantity, unit)}
+            <TableCell data-align="end" className="whitespace-nowrap">
+                <QuantityValue value={line.deliveredQuantity} unit={unit} />
             </TableCell>
-            <TableCell data-align="end" className="num whitespace-nowrap">
-                {qtyWithUnit(line.acceptedQuantity, unit)}
+            <TableCell data-align="end" className="whitespace-nowrap">
+                <QuantityValue value={line.acceptedQuantity} unit={unit} />
             </TableCell>
-            <TableCell
-                data-align="end"
-                className={cn(
-                    "num whitespace-nowrap",
-                    hasPending && "font-medium text-primary",
-                )}
-            >
-                {qtyWithUnit(line.pendingQuantity, unit)}
+            <TableCell data-align="end" className="whitespace-nowrap">
+                <QuantityValue
+                    value={line.pendingQuantity}
+                    unit={unit}
+                    className={cn(hasPending && "font-medium text-primary")}
+                />
             </TableCell>
             <TableCell
                 className={compact ? "min-w-0" : "w-56 max-w-56 min-w-0"}
             >
-                <StuckCell line={line} />
+                <StuckCell line={line} activeReturnCount={activeReturnCount} />
             </TableCell>
         </TableRow>
     )
 }
 
-function StuckCell({ line }: { line: AcceptanceLineProgress }) {
+function StuckCell({
+    line,
+    activeReturnCount,
+}: {
+    line: AcceptanceLineProgress
+    activeReturnCount: number
+}) {
+    const hasOpenReturn = activeReturnCount > 0
     if (line.stuckKind === "done") {
+        if (hasOpenReturn) {
+            return (
+                <StatusBadge
+                    tone="warning"
+                    label={
+                        activeReturnCount > 1
+                            ? `已验收 · 售后中 (${activeReturnCount})`
+                            : "已验收 · 售后处理中"
+                    }
+                />
+            )
+        }
         return <StatusBadge tone="success" appearance="quiet" label="已完成" />
     }
+    const openReturnBadge =
+        hasOpenReturn && line.stuckKind !== "exception" ? (
+            <StatusBadge
+                tone="warning"
+                appearance="quiet"
+                label={
+                    activeReturnCount > 1
+                        ? `含售后 ${activeReturnCount} 单`
+                        : "售后处理中"
+                }
+            />
+        ) : null
     if (line.stuckKind === "accept" && line.pendingFacts.length === 1) {
         const fact = line.pendingFacts[0]
         if (!fact) {
-            return <StatusBadge tone="info" label={line.stuckLabel} />
+            return (
+                <div className="flex min-w-0 flex-wrap items-center gap-1">
+                    <StatusBadge tone="info" label={line.stuckLabel} />
+                    {openReturnBadge}
+                </div>
+            )
         }
         return (
             <div
                 className="flex min-w-0 flex-col items-start gap-0.5"
                 title={line.stuckLabel}
             >
-                <StatusBadge
-                    tone="info"
-                    label={`${FULFILLMENT_TYPE_LABEL[fact.fulfillmentFactType]} · 待验 ${qtyWithUnit(fact.eligibleQuantity, fact.unitName)}`}
-                />
+                <div className="flex min-w-0 flex-wrap items-center gap-1">
+                    <StatusBadge
+                        tone="info"
+                        label={`${FULFILLMENT_TYPE_LABEL[fact.fulfillmentFactType]} · 待验 ${qtyWithUnit(fact.eligibleQuantity, fact.unitName)}`}
+                    />
+                    {openReturnBadge}
+                </div>
                 <span
                     className="num max-w-full truncate text-xs text-muted-foreground"
                     title={fact.fulfillmentNo}
@@ -319,18 +367,26 @@ function StuckCell({ line }: { line: AcceptanceLineProgress }) {
         )
     }
     if (line.stuckKind === "accept") {
-        return <StatusBadge tone="info" label={line.stuckLabel} />
+        return (
+            <div className="flex min-w-0 flex-wrap items-center gap-1">
+                <StatusBadge tone="info" label={line.stuckLabel} />
+                {openReturnBadge}
+            </div>
+        )
     }
     if (line.stuckKind === "exception") {
         return <StatusBadge tone="warning" label={line.stuckLabel} />
     }
     return (
-        <StatusBadge
-            tone="neutral"
-            appearance="quiet"
-            label={line.stuckLabel}
-            title={line.stuckLabel}
-        />
+        <div className="flex min-w-0 flex-wrap items-center gap-1">
+            <StatusBadge
+                tone="neutral"
+                appearance="quiet"
+                label={line.stuckLabel}
+                title={line.stuckLabel}
+            />
+            {openReturnBadge}
+        </div>
     )
 }
 

@@ -10,7 +10,7 @@ import { formatDateTime } from "@/lib/datetime"
 import { approvalResultText } from "@/lib/ui-text"
 import { cn } from "@/lib/utils"
 import type { TimelineCategory, TimelineEvent } from "../types"
-import { TimelineEvents } from "./timeline-events"
+import { TimelineEvents, resolveTimelineEventHref } from "./timeline-events"
 
 const CATEGORY_LABELS: Record<TimelineCategory, string> = {
     sales: "销售",
@@ -203,7 +203,9 @@ function DocumentTimelineGroup({
 
     const isCurrentDoc = isSameDocument(currentDocument, latest)
     const documentHref = !isCurrentDoc
-        ? (items.find((item) => item.href)?.href ?? null)
+        ? (items
+              .map((item) => resolveTimelineEventHref(item))
+              .find((href): href is string => Boolean(href)) ?? null)
         : null
 
     const occurredIso = new Date(latest.occurred_at * 1000).toISOString()

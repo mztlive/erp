@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
+import { RotateCcwIcon, TriangleAlertIcon } from "lucide-react"
 
 import {
     BusinessEmptyState,
@@ -36,6 +37,7 @@ import {
     acceptanceFactUnit,
     buildDraftLines,
     buildOrderProgress,
+    isPositiveQty,
     pendingAsPassSelection,
     pendingFactsOf,
 } from "@/features/sales-orders/lib/acceptance-model"
@@ -79,6 +81,9 @@ export function AcceptanceWorkspace({
     renderTaskPane,
     onPosted,
     onReportException,
+    canCreateReturn = false,
+    activeReturnLineCounts,
+    onCreateReturnFromAcceptance,
 }: {
     id?: string
     idPrefix?: string
@@ -98,6 +103,9 @@ export function AcceptanceWorkspace({
         acceptanceNo: string
     }) => void
     onReportException?: (fact?: AcceptanceEligibleFact) => void
+    canCreateReturn?: boolean
+    activeReturnLineCounts?: ReadonlyMap<string, number>
+    onCreateReturnFromAcceptance?: (item: AcceptanceHistoryItem) => void
 }) {
     const {
         workItemId: urlWorkItemId,
@@ -756,6 +764,7 @@ export function AcceptanceWorkspace({
                         <AcceptanceProgressTable
                             surface="detail"
                             progress={progress}
+                            activeReturnLineCounts={activeReturnLineCounts}
                             showSummary={false}
                             compact
                         />
@@ -845,6 +854,11 @@ export function AcceptanceWorkspace({
                                 )
                             }
                             onReverse={openReverse}
+                            canCreateReturn={
+                                canCreateReturn &&
+                                Boolean(onCreateReturnFromAcceptance)
+                            }
+                            onCreateReturn={onCreateReturnFromAcceptance}
                         />
                     </details>
                 ) : null}
@@ -858,6 +872,7 @@ export function AcceptanceWorkspace({
                 inWorkspaceTaskPane ? (
                     <div className={insetClassName}>
                         <Alert variant="warning" role="alert">
+                            <TriangleAlertIcon aria-hidden="true" />
                             <AlertTitle>暂时不能从这条待办登记</AlertTitle>
                             <AlertDescription>
                                 {view.workItemConfigBlocker}
@@ -867,6 +882,7 @@ export function AcceptanceWorkspace({
                 ) : (
                     <DetailWorkspaceSection width="form">
                         <Alert variant="warning" role="alert">
+                            <TriangleAlertIcon aria-hidden="true" />
                             <AlertTitle>暂时不能从这条待办登记</AlertTitle>
                             <AlertDescription>
                                 {view.workItemConfigBlocker}
@@ -949,12 +965,34 @@ export function AcceptanceWorkspace({
                     <AcceptanceProgressTable
                         surface="detail"
                         progress={progress}
+                        activeReturnLineCounts={activeReturnLineCounts}
                         showSummary={inWorkspaceTaskPane}
                         pendingHint={progressHint}
                         actions={
-                            !inWorkspaceTaskPane && canRegister
-                                ? registerButton
-                                : undefined
+                            !inWorkspaceTaskPane ? (
+                                <>
+                                    {canCreateReturn &&
+                                    onReportException &&
+                                    progress.lines.some((line) =>
+                                        isPositiveQty(line.deliveredQuantity),
+                                    ) ? (
+                                        <Button
+                                            id="sales-order-acceptance-report-exception"
+                                            type="button"
+                                            size="sm"
+                                            variant="outline"
+                                            onClick={() => onReportException()}
+                                        >
+                                            <RotateCcwIcon
+                                                data-icon="inline-start"
+                                                aria-hidden="true"
+                                            />
+                                            登记履约异常 / 售后
+                                        </Button>
+                                    ) : null}
+                                    {canRegister ? registerButton : null}
+                                </>
+                            ) : undefined
                         }
                     />
 
@@ -971,6 +1009,11 @@ export function AcceptanceWorkspace({
                             "REVERSE_ACCEPTANCE",
                         )}
                         onReverse={openReverse}
+                        canCreateReturn={
+                            canCreateReturn &&
+                            Boolean(onCreateReturnFromAcceptance)
+                        }
+                        onCreateReturn={onCreateReturnFromAcceptance}
                     />
                 </>
             )}

@@ -5,20 +5,24 @@ import {
     BanknoteIcon,
     ChevronRightIcon,
     FileTextIcon,
+    RotateCcwIcon,
     TruckIcon,
 } from "lucide-react"
 
 import { MoneyValue } from "@/components/business"
 import { StatusBadge } from "@/components/ui/status-badge"
+import { useAccountProfileQuery } from "@/features/auth/queries"
 import type { SalesArrangementState } from "@/features/delivery-arrangements/hooks/use-sales-arrangement"
+import { hasPermission } from "@/lib/permissions"
 import type { SalesOrderDetailView } from "../api/sales-orders"
+import { useSalesOrderOpenReturnsSummary } from "../hooks/use-sales-return-cases"
 import { getProcurementAttention } from "../lib/procurement-attention"
 import type { NavSectionId } from "../lib/sales-order-detail-model"
 import { remainingReceivableAmount } from "../lib/sales-order-receivable"
 
 /**
  * 右侧摘要栏（无外框，由 DetailWorkspaceBody 的 1px 竖线与正文分栏）：
- * 汇总交付、回款、开票跟进入口及结案条件。
+ * 汇总交付、售后异常、回款、开票跟进入口及结案条件。
  */
 export function SalesOrderDetailSidebar({
     order,
@@ -29,11 +33,25 @@ export function SalesOrderDetailSidebar({
     arrangement?: SalesArrangementState
     onSelectSection: (section: NavSectionId) => void
 }) {
+    const profileQuery = useAccountProfileQuery()
+    const canReadReturns = hasPermission(
+        profileQuery.data?.permissions,
+        "sales_return_case:list",
+    )
     const progress = order.related.procurementProgress
     const needsAttention = getProcurementAttention(progress).needsAttention
     const effective =
         order.currentRevisionNo != null && order.primaryStatus.code !== "voided"
     const closed = order.primaryStatus.code === "closed"
+    const returnsSummary = useSalesOrderOpenReturnsSummary(
+        order.id,
+        canReadReturns && effective && order.nature === "physical_service",
+    )
+    const showReturnsFollowUp =
+        canReadReturns &&
+        effective &&
+        order.nature === "physical_service" &&
+        (returnsSummary.openCount > 0 || returnsSummary.totalCount > 0)
     return (
         <div className="min-w-0 space-y-5">
             <section className="min-w-0">
@@ -87,6 +105,37 @@ export function SalesOrderDetailSidebar({
                             </p>
                         ) : null}
                     </FollowUp>
+                    {showReturnsFollowUp ? (
+                        <FollowUp
+                            id="sales-order-follow-up-returns"
+                            icon={<RotateCcwIcon aria-hidden="true" />}
+                            title="履约异常 / 售后"
+                            onClick={() => onSelectSection("returns")}
+                        >
+                            <StatusBadge
+                                tone={
+                                    returnsSummary.openCount > 0
+                                        ? "warning"
+                                        : "neutral"
+                                }
+                                appearance={
+                                    returnsSummary.openCount > 0
+                                        ? "badge"
+                                        : "quiet"
+                                }
+                                label={
+                                    returnsSummary.openCount > 0
+                                        ? `处理中 ${returnsSummary.openCount} 单`
+                                        : `已记录 ${returnsSummary.totalCount} 单`
+                                }
+                            />
+                            <p className="num mt-1 text-xs text-muted-foreground">
+                                {returnsSummary.openCount > 0
+                                    ? `共 ${returnsSummary.totalCount} 条售后记录，请及时跟进处理`
+                                    : "当前无未完结异常，可查看历史售后记录"}
+                            </p>
+                        </FollowUp>
+                    ) : null}
                     <FollowUp
                         id="sales-order-follow-up-receivable"
                         icon={<BanknoteIcon aria-hidden="true" />}

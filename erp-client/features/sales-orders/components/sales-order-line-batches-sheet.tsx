@@ -1,10 +1,16 @@
 "use client"
 
 import { useState } from "react"
-import { ArrowUpRightIcon, ChevronRightIcon, PackageIcon } from "lucide-react"
+import {
+    ArrowUpRightIcon,
+    ChevronRightIcon,
+    PackageIcon,
+    RotateCcwIcon,
+} from "lucide-react"
 
 import {
     BusinessStatusBadge,
+    QuantityValue,
     QuickPreviewSheet,
     detailWorkspaceStyles,
 } from "@/components/business"
@@ -14,8 +20,8 @@ import { SheetClose, SheetTrigger } from "@/components/ui/sheet"
 import { DeliveryPackingDetails } from "@/features/fulfillment-operations/components/delivery-packing-details"
 import type { SalesOrderLineItem } from "@/features/sales-orders/types"
 import { toAutomationIdSegment } from "@/lib/automation-id"
+import { formatDateTime } from "@/lib/datetime"
 import {
-    formatOccurredAt,
     isPositiveQty,
     qtyWithUnit,
     type AcceptanceLineProgress,
@@ -31,11 +37,15 @@ export function SalesOrderLineBatchesSheet({
     progress,
     canAccept,
     onStartAcceptance,
+    canReportException,
+    onReportException,
 }: {
     line: SalesOrderLineItem
     progress?: AcceptanceLineProgress
     canAccept?: boolean
     onStartAcceptance?: () => void
+    canReportException?: boolean
+    onReportException?: (fact: AcceptanceEligibleFact) => void
 }) {
     const [open, setOpen] = useState(false)
     const facts = progress?.fulfillmentFacts ?? []
@@ -146,6 +156,15 @@ export function SalesOrderLineBatchesSheet({
                         key={fact.fulfillmentLineId}
                         fact={fact}
                         salesOrderLineId={line.id}
+                        canReportException={canReportException}
+                        onReportException={
+                            onReportException
+                                ? (selected) => {
+                                      setOpen(false)
+                                      onReportException(selected)
+                                  }
+                                : undefined
+                        }
                     />
                 ))}
             </ol>
@@ -156,15 +175,26 @@ export function SalesOrderLineBatchesSheet({
 function BatchItem({
     fact,
     salesOrderLineId,
+    canReportException,
+    onReportException,
 }: {
     fact: AcceptanceEligibleFact
     salesOrderLineId: string
+    canReportException?: boolean
+    onReportException?: (fact: AcceptanceEligibleFact) => void
 }) {
     const trackingEntries = (fact.trackingEntries ?? []).filter(
         (entry) => entry.salesOrderLineId === salesOrderLineId,
     )
     const pending = isPositiveQty(fact.eligibleQuantity)
     const accepted = isPositiveQty(fact.netAcceptedAllocatedQuantity)
+    const returnable = isPositiveQty(
+        fact.returnableQuantity ?? fact.netAcceptedAllocatedQuantity,
+    )
+    const canReportThisBatch = Boolean(
+        canReportException && onReportException && (pending || returnable),
+    )
+    const batchSeg = toAutomationIdSegment(fact.fulfillmentLineId)
     const batchStatus = pending
         ? {
               tone: "info" as const,
@@ -188,7 +218,7 @@ function BatchItem({
                     </div>
                     {fact.occurredAt ? (
                         <p className="num text-xs text-muted-foreground">
-                            {formatOccurredAt(fact.occurredAt)}
+                            {formatDateTime(fact.occurredAt, "full")}
                         </p>
                     ) : null}
                 </div>
@@ -202,32 +232,58 @@ function BatchItem({
             <dl className="grid grid-cols-3 gap-3 rounded-lg bg-muted/35 px-3 py-2 text-xs">
                 <div className="space-y-0.5">
                     <dt className="text-muted-foreground">本批交付</dt>
-                    <dd className="num font-medium text-foreground">
-                        {qtyWithUnit(fact.netSuccessfulQuantity, fact.unitName)}
+                    <dd>
+                        <QuantityValue
+                            value={fact.netSuccessfulQuantity}
+                            unit={fact.unitName}
+                            className="text-xs font-medium text-foreground"
+                        />
                     </dd>
                 </div>
                 <div className="space-y-0.5">
                     <dt className="text-muted-foreground">已通过验收</dt>
-                    <dd className="num font-medium text-foreground">
-                        {qtyWithUnit(
-                            fact.netAcceptedAllocatedQuantity,
-                            fact.unitName,
-                        )}
+                    <dd>
+                        <QuantityValue
+                            value={fact.netAcceptedAllocatedQuantity}
+                            unit={fact.unitName}
+                            className="text-xs font-medium text-foreground"
+                        />
                     </dd>
                 </div>
                 <div className="space-y-0.5">
                     <dt className="text-muted-foreground">待验收</dt>
-                    <dd
-                        className={
-                            pending
-                                ? "num font-medium text-primary"
-                                : "num text-muted-foreground"
-                        }
-                    >
-                        {qtyWithUnit(fact.eligibleQuantity, fact.unitName)}
+                    <dd>
+                        <QuantityValue
+                            value={fact.eligibleQuantity}
+                            unit={fact.unitName}
+                            className={
+                                pending
+                                    ? "text-xs font-medium text-primary"
+                                    : "text-xs text-muted-foreground"
+                            }
+                        />
                     </dd>
                 </div>
             </dl>
+
+            {canReportThisBatch ? (
+                <div className="flex justify-end">
+                    <Button
+                        id={`sales-order-line-batch-${batchSeg}-report-exception`}
+                        type="button"
+                        size="xs"
+                        variant="ghost"
+                        className={detailWorkspaceStyles.subtleButton}
+                        onClick={() => onReportException?.(fact)}
+                    >
+                        <RotateCcwIcon
+                            aria-hidden="true"
+                            data-icon="inline-start"
+                        />
+                        {pending ? "登记异常 / 短少拒收" : "发起售后退货"}
+                    </Button>
+                </div>
+            ) : null}
 
             {trackingEntries.length > 0 ? (
                 <div className="space-y-1 text-xs">

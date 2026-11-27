@@ -1,7 +1,8 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useStore } from "@tanstack/react-form"
+import { CircleAlertIcon, TriangleAlertIcon } from "lucide-react"
 import { z } from "zod"
 
 import {
@@ -9,6 +10,7 @@ import {
     DetailInlineTable,
     FormalActionConfirmDialog,
     OptionCombobox,
+    QuantityValue,
     ReasonTextareaField,
 } from "@/components/business"
 import { useAppForm } from "@/components/form"
@@ -44,9 +46,13 @@ import {
 import { WarehouseSearchCombobox } from "@/features/entity-selectors/components/warehouse-search-combobox"
 import { uploadEvidenceFileAsset } from "@/features/file-assets/api"
 import type {
+    CompleteSalesReturnCaseInput,
+    ReshipSalesReturnCaseInput,
     SalesReturnCaseRow,
     SalesReturnLineRow,
     SalesReturnQualityResult,
+    VoidSalesReturnCaseInput,
+    WarehouseInspectSalesReturnInput,
 } from "@/features/sales-orders/api/sales-return-cases"
 import {
     useCompleteSalesReturnCaseMutation,
@@ -56,12 +62,17 @@ import {
 } from "@/features/sales-orders/hooks/use-sales-return-cases"
 import {
     formatQty,
-    qtyWithUnit,
+    isPositiveQty,
 } from "@/features/sales-orders/lib/acceptance-model"
 import { getErrorMessage } from "@/lib/api/errors"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { compareDecimal, parseDecimal } from "@/lib/fixed-decimal"
+import {
+    FormalCommandKeyLedger,
+    isCommandOutcomeUnknown,
+} from "@/lib/formal-command"
 import { utf8ByteLength } from "@/lib/validation/reason-length"
+import { isWorkspaceFrameActive } from "@/lib/workspace-hotkeys"
 
 const MAX_EVIDENCE_BYTES = 5 * 1024 * 1024
 const NOTE_MAX_CHARS = 170
@@ -73,8 +84,61 @@ const optionalNoteSchema = z
         (value) =>
             Array.from(value).length <= NOTE_MAX_CHARS &&
             utf8ByteLength(value) <= NOTE_MAX_BYTES,
-        `说明内容不能超过 ${NOTE_MAX_CHARS} 字。`,
+        `说明内容不能超过 ${NOTE_MAX_CHARS} 字（${NOTE_MAX_BYTES} 字节）。`,
     )
+
+const requiredReasonSchema = z
+    .string()
+    .refine((value) => value.trim().length > 0, "请填写作废原因。")
+    .refine(
+        (value) =>
+            Array.from(value).length <= NOTE_MAX_CHARS &&
+            utf8ByteLength(value) <= NOTE_MAX_BYTES,
+        `作废原因不能超过 ${NOTE_MAX_CHARS} 字（${NOTE_MAX_BYTES} 字节）。`,
+    )
+
+function validateOptionalNote(raw: string): string | undefined {
+    const parsed = optionalNoteSchema.safeParse(raw)
+    return parsed.success
+        ? undefined
+        : (parsed.error.issues[0]?.message ?? "说明内容过长。")
+}
+
+function validateVoidReason(raw: string): string | undefined {
+    const parsed = requiredReasonSchema.safeParse(raw)
+    return parsed.success
+        ? undefined
+        : (parsed.error.issues[0]?.message ?? "请填写作废原因。")
+}
+
+function hasOpenComboboxPopup(): boolean {
+    if (typeof document === "undefined") return false
+    return Boolean(
+        document.querySelector(
+            '[data-slot="combobox-content"][data-open], [role="listbox"]',
+        ),
+    )
+}
+
+function useActiveIframeEscapeDismiss(
+    open: boolean,
+    busy: boolean,
+    onDismiss: () => void,
+) {
+    useEffect(() => {
+        if (!open) return
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key !== "Escape" || event.isComposing || busy) return
+            if (!isWorkspaceFrameActive()) return
+            if (hasOpenComboboxPopup()) return
+            event.preventDefault()
+            event.stopPropagation()
+            onDismiss()
+        }
+        document.addEventListener("keydown", onKeyDown)
+        return () => document.removeEventListener("keydown", onKeyDown)
+    }, [busy, onDismiss, open])
+}
 
 function resolveReturnLineDisplay(
     line: SalesReturnLineRow,
@@ -129,12 +193,14 @@ export function SalesReturnReshipDialog({
     const mutation = useReshipSalesReturnCaseMutation()
     const [uploading, setUploading] = useState(false)
     const [errorMessage, setErrorMessage] = useState<string | null>(null)
+    const [outcomeUnknown, setOutcomeUnknown] = useState(false)
+    const ledgerRef = useRef(new FormalCommandKeyLedger())
+    const attemptRef = useRef<ReshipSalesReturnCaseInput | null>(null)
 
     const pendingLines = useMemo(
         () =>
-            (target?.lines ?? []).filter(
-                (line) =>
-                    compareDecimal(line.remainingReshipQuantity, "0", 6) > 0,
+            (target?.lines ?? []).filter((line) =>
+                isPositiveQty(line.remainingReshipQuantity),
             ),
         [target],
     )
@@ -161,6 +227,7 @@ export function SalesReturnReshipDialog({
     }, [pendingLines])
 
     const busy = uploading || mutation.isPending
+    useActiveIframeEscapeDismiss(Boolean(target), busy, onClose)
 
     const form = useAppForm({
         defaultValues: defaults,
@@ -168,11 +235,40 @@ export function SalesReturnReshipDialog({
             if (!target || busy) return
             setErrorMessage(null)
 
-            const noteCheck = optionalNoteSchema.safeParse(value.note)
-            if (!noteCheck.success) {
-                setErrorMessage(
-                    noteCheck.error.issues[0]?.message ?? "说明内容过长。",
-                )
+            const slot = `sales-return-reship:${target.id}:v${target.version}`
+
+            if (attemptRef.current) {
+                try {
+                    const updated = await mutation.mutateAsync(
+                        attemptRef.current,
+                    )
+                    ledgerRef.current.settle(slot, "succeeded")
+                    attemptRef.current = null
+                    setOutcomeUnknown(false)
+                    onSucceeded?.(updated)
+                    onClose()
+                } catch (error) {
+                    const unknown = isCommandOutcomeUnknown(error)
+                    setOutcomeUnknown(unknown)
+                    if (!unknown) {
+                        ledgerRef.current.settle(slot, "failed")
+                        attemptRef.current = null
+                    }
+                    setErrorMessage(
+                        getErrorMessage(
+                            error,
+                            unknown
+                                ? "网络超时或结果未知，已锁定本次补发指令，请点击「核对提交结果」重试，避免重复出库。"
+                                : "执行补发 / 重做失败，请检查库存或稍后重试。",
+                        ),
+                    )
+                }
+                return
+            }
+
+            const noteError = validateOptionalNote(value.note)
+            if (noteError) {
+                setErrorMessage(noteError)
                 return
             }
 
@@ -207,7 +303,10 @@ export function SalesReturnReshipDialog({
                     )
                     evidenceAttachmentId = uploaded.id
                 }
-                const updated = await mutation.mutateAsync({
+                const payloadBase: Omit<
+                    ReshipSalesReturnCaseInput,
+                    "idempotencyKey"
+                > = {
                     caseId: target.id,
                     expectedVersion: target.version,
                     warehouseId: value.warehouseId || undefined,
@@ -216,15 +315,36 @@ export function SalesReturnReshipDialog({
                     note: value.note || undefined,
                     evidenceAttachmentId,
                     lines: payloadLines,
-                    idempotencyKey: `reship-${target.id}-${crypto.randomUUID()}`,
-                })
+                }
+                const identity = ledgerRef.current.acquire(
+                    slot,
+                    `reship-${target.id}`,
+                    payloadBase,
+                )
+                const requestPayload: ReshipSalesReturnCaseInput = {
+                    ...identity.payload,
+                    idempotencyKey: identity.idempotencyKey,
+                }
+                attemptRef.current = requestPayload
+                const updated = await mutation.mutateAsync(requestPayload)
+                ledgerRef.current.settle(slot, "succeeded")
+                attemptRef.current = null
+                setOutcomeUnknown(false)
                 onSucceeded?.(updated)
                 onClose()
             } catch (error) {
+                const unknown = isCommandOutcomeUnknown(error)
+                setOutcomeUnknown(unknown)
+                if (!unknown) {
+                    ledgerRef.current.settle(slot, "failed")
+                    attemptRef.current = null
+                }
                 setErrorMessage(
                     getErrorMessage(
                         error,
-                        "执行补发/重做失败，请检查库存或稍后重试。",
+                        unknown
+                            ? "网络超时或结果未知，已锁定本次补发指令，请点击「核对提交结果」重试，避免重复出库。"
+                            : "执行补发 / 重做失败，请检查库存或稍后重试。",
                     ),
                 )
             } finally {
@@ -234,12 +354,17 @@ export function SalesReturnReshipDialog({
     })
 
     useEffect(() => {
-        if (!target) return
+        attemptRef.current = null
+        setOutcomeUnknown(false)
         setErrorMessage(null)
+        if (!target) return
         form.reset(defaults)
     }, [defaults, form, target])
 
     const values = useStore(form.store, (state) => state.values)
+    const noteError =
+        values.note.length > 0 ? validateOptionalNote(values.note) : undefined
+    const locked = busy || outcomeUnknown
 
     const lineErrors = useMemo(() => {
         const map = new Map<string, string>()
@@ -274,7 +399,9 @@ export function SalesReturnReshipDialog({
                 <DialogHeader>
                     <DialogTitle>
                         执行补发 / 重做 ·{" "}
-                        <span className="num">{target?.returnNo}</span>
+                        <span className="num break-all">
+                            {target?.returnNo}
+                        </span>
                     </DialogTitle>
                     <DialogDescription>
                         仓发补发将校验目标仓可用库存并直接出库（库存不足会阻断）；供应商直发、电子交付或服务重做不改动自有库存与应付。补发完成后会唤醒销售的客户验收任务。
@@ -290,7 +417,10 @@ export function SalesReturnReshipDialog({
                     }}
                 >
                     <DialogBody>
-                        <DetailFormGrid layout="stack" className="space-y-4">
+                        <DetailFormGrid
+                            layout="stack"
+                            className="@container space-y-4"
+                        >
                             <div className="space-y-2">
                                 <FieldLabel>
                                     待补发明细
@@ -345,27 +475,33 @@ export function SalesReturnReshipDialog({
                                                                 </div>
                                                             ) : null}
                                                         </TableCell>
-                                                        <TableCell
-                                                            data-align="end"
-                                                            className="num text-muted-foreground"
-                                                        >
-                                                            {qtyWithUnit(
-                                                                line.requestedQuantity,
-                                                                meta.unit,
-                                                            )}{" "}
-                                                            /{" "}
-                                                            {formatQty(
-                                                                line.reshippedQuantity,
-                                                            )}
+                                                        <TableCell data-align="end">
+                                                            <span className="num inline-flex items-baseline justify-end gap-1 text-muted-foreground">
+                                                                <QuantityValue
+                                                                    value={
+                                                                        line.requestedQuantity
+                                                                    }
+                                                                    unit={
+                                                                        meta.unit
+                                                                    }
+                                                                    className="text-muted-foreground"
+                                                                />
+                                                                <span>/</span>
+                                                                <span>
+                                                                    {formatQty(
+                                                                        line.reshippedQuantity,
+                                                                    )}
+                                                                </span>
+                                                            </span>
                                                         </TableCell>
-                                                        <TableCell
-                                                            data-align="end"
-                                                            className="num font-medium text-warning-soft-foreground"
-                                                        >
-                                                            {qtyWithUnit(
-                                                                line.remainingReshipQuantity,
-                                                                meta.unit,
-                                                            )}
+                                                        <TableCell data-align="end">
+                                                            <QuantityValue
+                                                                value={
+                                                                    line.remainingReshipQuantity
+                                                                }
+                                                                unit={meta.unit}
+                                                                className="font-medium text-warning-soft-foreground"
+                                                            />
                                                         </TableCell>
                                                         <TableCell
                                                             data-align="end"
@@ -379,7 +515,7 @@ export function SalesReturnReshipDialog({
                                                                     className="num w-24 text-right"
                                                                     inputMode="decimal"
                                                                     disabled={
-                                                                        busy
+                                                                        locked
                                                                     }
                                                                     aria-invalid={
                                                                         Boolean(
@@ -412,7 +548,7 @@ export function SalesReturnReshipDialog({
                                                                     }
                                                                 />
                                                                 {qtyError ? (
-                                                                    <span className="text-tiny text-destructive">
+                                                                    <span className="text-xs text-destructive">
                                                                         {
                                                                             qtyError
                                                                         }
@@ -441,12 +577,12 @@ export function SalesReturnReshipDialog({
                                             next ?? "",
                                         )
                                     }
-                                    disabled={busy}
+                                    disabled={locked}
                                     placeholder="供应商直发/电子/服务可留空"
                                 />
                             </Field>
 
-                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <div className="grid grid-cols-1 gap-3 @sm:grid-cols-2">
                                 <Field>
                                     <FieldLabel htmlFor="sales-return-reship-carrier">
                                         物流公司（物理补发选填）
@@ -454,7 +590,7 @@ export function SalesReturnReshipDialog({
                                     <Input
                                         id="sales-return-reship-carrier"
                                         value={values.carrier}
-                                        disabled={busy}
+                                        disabled={locked}
                                         placeholder="如：顺丰、中通"
                                         onChange={(event) =>
                                             form.setFieldValue(
@@ -472,7 +608,7 @@ export function SalesReturnReshipDialog({
                                         id="sales-return-reship-tracking-no"
                                         className="num"
                                         value={values.trackingNo}
-                                        disabled={busy}
+                                        disabled={locked}
                                         placeholder="输入新包裹运单号"
                                         onChange={(event) =>
                                             form.setFieldValue(
@@ -495,7 +631,7 @@ export function SalesReturnReshipDialog({
                                     idPrefix="sales-return-reship-evidence"
                                     accept="application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp"
                                     density="compact"
-                                    disabled={busy}
+                                    disabled={locked}
                                     label="上传重做交付截图、服务确认单或物流底单"
                                     description="支持图片或 PDF（单份 ≤ 5 MB）"
                                     selectedFiles={
@@ -522,8 +658,9 @@ export function SalesReturnReshipDialog({
                                 max={NOTE_MAX_CHARS}
                                 label="补发 / 重做说明（选填）"
                                 rows={2}
-                                disabled={busy}
+                                disabled={locked}
                                 value={values.note}
+                                error={noteError}
                                 onChange={(next) =>
                                     form.setFieldValue("note", next)
                                 }
@@ -531,8 +668,24 @@ export function SalesReturnReshipDialog({
                             />
 
                             {errorMessage ? (
-                                <Alert variant="destructive" role="alert">
-                                    <AlertTitle>补发未完成</AlertTitle>
+                                <Alert
+                                    variant={
+                                        outcomeUnknown
+                                            ? "warning"
+                                            : "destructive"
+                                    }
+                                    role="alert"
+                                >
+                                    {outcomeUnknown ? (
+                                        <TriangleAlertIcon aria-hidden="true" />
+                                    ) : (
+                                        <CircleAlertIcon aria-hidden="true" />
+                                    )}
+                                    <AlertTitle>
+                                        {outcomeUnknown
+                                            ? "补发结果待核对"
+                                            : "补发未完成"}
+                                    </AlertTitle>
                                     <AlertDescription>
                                         {errorMessage}
                                     </AlertDescription>
@@ -559,12 +712,18 @@ export function SalesReturnReshipDialog({
                             loading={busy}
                             disabled={
                                 busy ||
-                                pendingLines.length === 0 ||
-                                lineErrors.size > 0 ||
-                                !hasPositiveEntry
+                                (!outcomeUnknown &&
+                                    (pendingLines.length === 0 ||
+                                        lineErrors.size > 0 ||
+                                        !hasPositiveEntry ||
+                                        Boolean(noteError)))
                             }
                         >
-                            {busy ? "提交中…" : "确认补发 / 重做"}
+                            {busy
+                                ? "提交中…"
+                                : outcomeUnknown
+                                  ? "核对提交结果"
+                                  : "确认补发 / 重做"}
                         </LoadingButton>
                     </DialogFooter>
                 </form>
@@ -581,7 +740,7 @@ type InspectDraft = {
 
 function validateInspectDraft(
     draft: InspectDraft,
-    requestedQuantity: string,
+    remainingQuantity: string,
 ): { receivedError?: string; restockError?: string } {
     let receivedError: string | undefined
     let restockError: string | undefined
@@ -592,11 +751,11 @@ function validateInspectDraft(
             compareDecimal(draft.receivedQuantity.trim(), "0", 6) < 0 ||
             compareDecimal(
                 draft.receivedQuantity.trim(),
-                requestedQuantity,
+                remainingQuantity,
                 6,
             ) > 0
         ) {
-            receivedError = `须在 0～${formatQty(requestedQuantity)} 之间`
+            receivedError = `须在 0～${formatQty(remainingQuantity)} 之间`
         }
     } catch {
         receivedError = "须为合法数字"
@@ -641,33 +800,40 @@ export function SalesReturnWarehouseInspectDialog({
 }) {
     const mutation = useWarehouseInspectSalesReturnCaseMutation()
     const [errorMessage, setErrorMessage] = useState<string | null>(null)
+    const [outcomeUnknown, setOutcomeUnknown] = useState(false)
     const [warehouseTouched, setWarehouseTouched] = useState(false)
+    const ledgerRef = useRef(new FormalCommandKeyLedger())
+    const attemptRef = useRef<WarehouseInspectSalesReturnInput | null>(null)
 
-    const uninspectedLines = useMemo(
+    const inspectableLines = useMemo(
         () =>
-            (target?.lines ?? []).filter(
-                (line) => line.receivedQuantity == null,
+            (target?.lines ?? []).filter((line) =>
+                isPositiveQty(line.remainingReceiveQuantity),
             ),
         [target],
     )
 
     const defaults = useMemo(() => {
         const drafts: Record<string, InspectDraft> = {}
-        for (const line of uninspectedLines) {
+        for (const line of inspectableLines) {
+            const qty = formatQty(line.remainingReceiveQuantity)
             drafts[line.id] = {
-                receivedQuantity: formatQty(line.requestedQuantity),
+                receivedQuantity: qty,
                 qualityResult: "qualified",
-                restockableQuantity: formatQty(line.requestedQuantity),
+                restockableQuantity: qty,
             }
         }
         return {
-            warehouseId: "",
+            warehouseId:
+                inspectableLines.find((line) => line.warehouseId)
+                    ?.warehouseId ?? "",
             drafts,
             note: "",
         }
-    }, [uninspectedLines])
+    }, [inspectableLines])
 
     const busy = mutation.isPending
+    useActiveIframeEscapeDismiss(Boolean(target), busy, onClose)
 
     const form = useAppForm({
         defaultValues: defaults,
@@ -676,31 +842,55 @@ export function SalesReturnWarehouseInspectDialog({
             setErrorMessage(null)
             setWarehouseTouched(true)
 
+            const slot = `sales-return-inspect:${target.id}:v${target.version}`
+
+            if (attemptRef.current) {
+                try {
+                    const updated = await mutation.mutateAsync(
+                        attemptRef.current,
+                    )
+                    ledgerRef.current.settle(slot, "succeeded")
+                    attemptRef.current = null
+                    setOutcomeUnknown(false)
+                    onSucceeded?.(updated)
+                    onClose()
+                } catch (error) {
+                    const unknown = isCommandOutcomeUnknown(error)
+                    setOutcomeUnknown(unknown)
+                    if (!unknown) {
+                        ledgerRef.current.settle(slot, "failed")
+                        attemptRef.current = null
+                    }
+                    setErrorMessage(
+                        getErrorMessage(
+                            error,
+                            unknown
+                                ? "提交结果暂无法确认，已锁定本次验收指令，请点击「核对提交结果」重试，避免重复入库。"
+                                : "提交仓储退货验收失败，请稍后重试。",
+                        ),
+                    )
+                }
+                return
+            }
+
             if (!value.warehouseId) {
                 setErrorMessage("请选择退货入仓的目标仓库。")
                 return
             }
 
-            const noteCheck = optionalNoteSchema.safeParse(value.note)
-            if (!noteCheck.success) {
-                setErrorMessage(
-                    noteCheck.error.issues[0]?.message ?? "备注内容过长。",
-                )
+            const noteError = validateOptionalNote(value.note)
+            if (noteError) {
+                setErrorMessage(noteError)
                 return
             }
 
-            const payloadLines: Array<{
-                salesReturnLineId: string
-                receivedQuantity: string
-                qualityResult: SalesReturnQualityResult
-                restockableQuantity: string
-            }> = []
-            for (const line of uninspectedLines) {
+            const payloadLines: WarehouseInspectSalesReturnInput["lines"] = []
+            for (const line of inspectableLines) {
                 const draft = value.drafts[line.id]
                 if (!draft) continue
                 const issues = validateInspectDraft(
                     draft,
-                    line.requestedQuantity,
+                    line.remainingReceiveQuantity,
                 )
                 if (issues.receivedError) {
                     setErrorMessage(`实退数量无效：${issues.receivedError}`)
@@ -719,20 +909,45 @@ export function SalesReturnWarehouseInspectDialog({
             }
 
             try {
-                const updated = await mutation.mutateAsync({
+                const payloadBase: Omit<
+                    WarehouseInspectSalesReturnInput,
+                    "idempotencyKey"
+                > = {
                     caseId: target.id,
                     expectedVersion: target.version,
                     warehouseId: value.warehouseId,
                     note: value.note || undefined,
                     lines: payloadLines,
-                })
+                }
+                const identity = ledgerRef.current.acquire(
+                    slot,
+                    `inspect-${target.id}`,
+                    payloadBase,
+                )
+                const requestPayload: WarehouseInspectSalesReturnInput = {
+                    ...identity.payload,
+                    idempotencyKey: identity.idempotencyKey,
+                }
+                attemptRef.current = requestPayload
+                const updated = await mutation.mutateAsync(requestPayload)
+                ledgerRef.current.settle(slot, "succeeded")
+                attemptRef.current = null
+                setOutcomeUnknown(false)
                 onSucceeded?.(updated)
                 onClose()
             } catch (error) {
+                const unknown = isCommandOutcomeUnknown(error)
+                setOutcomeUnknown(unknown)
+                if (!unknown) {
+                    ledgerRef.current.settle(slot, "failed")
+                    attemptRef.current = null
+                }
                 setErrorMessage(
                     getErrorMessage(
                         error,
-                        "提交仓储退货验收失败，请稍后重试。",
+                        unknown
+                            ? "提交结果暂无法确认，已锁定本次验收指令，请点击「核对提交结果」重试，避免重复入库。"
+                            : "提交仓储退货验收失败，请稍后重试。",
                     ),
                 )
             }
@@ -740,29 +955,37 @@ export function SalesReturnWarehouseInspectDialog({
     })
 
     useEffect(() => {
-        if (!target) return
+        attemptRef.current = null
+        setOutcomeUnknown(false)
         setErrorMessage(null)
         setWarehouseTouched(false)
+        if (!target) return
         form.reset(defaults)
     }, [defaults, form, target])
 
     const values = useStore(form.store, (state) => state.values)
+    const noteError =
+        values.note.length > 0 ? validateOptionalNote(values.note) : undefined
+    const locked = busy || outcomeUnknown
 
     const lineIssues = useMemo(() => {
         const map = new Map<
             string,
             { receivedError?: string; restockError?: string }
         >()
-        for (const line of uninspectedLines) {
+        for (const line of inspectableLines) {
             const draft = values.drafts[line.id]
             if (!draft) continue
-            const issue = validateInspectDraft(draft, line.requestedQuantity)
+            const issue = validateInspectDraft(
+                draft,
+                line.remainingReceiveQuantity,
+            )
             if (issue.receivedError || issue.restockError) {
                 map.set(line.id, issue)
             }
         }
         return map
-    }, [uninspectedLines, values.drafts])
+    }, [inspectableLines, values.drafts])
 
     return (
         <Dialog
@@ -780,11 +1003,12 @@ export function SalesReturnWarehouseInspectDialog({
                 <DialogHeader>
                     <DialogTitle>
                         仓储退货验收 ·{" "}
-                        <span className="num">{target?.returnNo}</span>
+                        <span className="num break-all">
+                            {target?.returnNo}
+                        </span>
                     </DialogTitle>
                     <DialogDescription>
-                        核对退回公司仓实物数量与质检结论；质检合格且可重新入库数量大于
-                        0 时，系统自动增加该仓库可用库存并登记销售退回入库流水。
+                        核对退回公司仓实物数量与质检结论（支持分批到仓累收）；合格可入库数增加目标仓可用库存，不合格数计入次品待退库存。
                     </DialogDescription>
                 </DialogHeader>
 
@@ -797,7 +1021,10 @@ export function SalesReturnWarehouseInspectDialog({
                     }}
                 >
                     <DialogBody>
-                        <DetailFormGrid layout="stack" className="space-y-4">
+                        <DetailFormGrid
+                            layout="stack"
+                            className="@container space-y-4"
+                        >
                             <Field
                                 data-invalid={
                                     warehouseTouched && !values.warehouseId
@@ -819,7 +1046,7 @@ export function SalesReturnWarehouseInspectDialog({
                                             next ?? "",
                                         )
                                     }}
-                                    disabled={busy}
+                                    disabled={locked}
                                     placeholder="搜索并选择退货入库仓库"
                                 />
                                 {warehouseTouched && !values.warehouseId ? (
@@ -836,7 +1063,7 @@ export function SalesReturnWarehouseInspectDialog({
                                         <RequiredMark />
                                     </FieldLabel>
                                     <FieldDescription>
-                                        合格入库将自动增加目标仓可用库存
+                                        合格入库计入可用库存，不合格计入待退次品库
                                     </FieldDescription>
                                 </div>
                                 <DetailInlineTable
@@ -848,13 +1075,13 @@ export function SalesReturnWarehouseInspectDialog({
                                             <TableRow>
                                                 <TableHead>商品明细</TableHead>
                                                 <TableHead data-align="end">
-                                                    申请退回
+                                                    申请 / 待收
                                                 </TableHead>
                                                 <TableHead
                                                     data-align="end"
                                                     className="w-28"
                                                 >
-                                                    实退数量
+                                                    本次实退
                                                 </TableHead>
                                                 <TableHead className="w-40">
                                                     质检结论
@@ -868,7 +1095,7 @@ export function SalesReturnWarehouseInspectDialog({
                                             </TableRow>
                                         </TableHeader>
                                         <TableBody>
-                                            {uninspectedLines.map(
+                                            {inspectableLines.map(
                                                 (line, index) => {
                                                     const seg =
                                                         toAutomationIdSegment(
@@ -880,19 +1107,19 @@ export function SalesReturnWarehouseInspectDialog({
                                                             lineLabels,
                                                             index,
                                                         )
+                                                    const remainingFormatted =
+                                                        formatQty(
+                                                            line.remainingReceiveQuantity,
+                                                        )
                                                     const draft = values.drafts[
                                                         line.id
                                                     ] ?? {
                                                         receivedQuantity:
-                                                            formatQty(
-                                                                line.requestedQuantity,
-                                                            ),
+                                                            remainingFormatted,
                                                         qualityResult:
                                                             "qualified" as const,
                                                         restockableQuantity:
-                                                            formatQty(
-                                                                line.requestedQuantity,
-                                                            ),
+                                                            remainingFormatted,
                                                     }
                                                     const issue =
                                                         lineIssues.get(line.id)
@@ -910,14 +1137,26 @@ export function SalesReturnWarehouseInspectDialog({
                                                                     </div>
                                                                 ) : null}
                                                             </TableCell>
-                                                            <TableCell
-                                                                data-align="end"
-                                                                className="num text-muted-foreground"
-                                                            >
-                                                                {qtyWithUnit(
-                                                                    line.requestedQuantity,
-                                                                    meta.unit,
-                                                                )}
+                                                            <TableCell data-align="end">
+                                                                <span className="num inline-flex items-baseline justify-end gap-1 text-muted-foreground">
+                                                                    <QuantityValue
+                                                                        value={
+                                                                            line.requestedQuantity
+                                                                        }
+                                                                        unit={
+                                                                            meta.unit
+                                                                        }
+                                                                        className="text-muted-foreground"
+                                                                    />
+                                                                    <span>
+                                                                        /
+                                                                    </span>
+                                                                    <span className="font-medium text-foreground">
+                                                                        {
+                                                                            remainingFormatted
+                                                                        }
+                                                                    </span>
+                                                                </span>
                                                             </TableCell>
                                                             <TableCell
                                                                 data-align="end"
@@ -931,7 +1170,7 @@ export function SalesReturnWarehouseInspectDialog({
                                                                         className="num w-24 text-right"
                                                                         inputMode="decimal"
                                                                         disabled={
-                                                                            busy
+                                                                            locked
                                                                         }
                                                                         aria-invalid={
                                                                             Boolean(
@@ -971,7 +1210,7 @@ export function SalesReturnWarehouseInspectDialog({
                                                                         }}
                                                                     />
                                                                     {issue?.receivedError ? (
-                                                                        <span className="text-tiny text-destructive">
+                                                                        <span className="text-xs text-destructive">
                                                                             {
                                                                                 issue.receivedError
                                                                             }
@@ -988,7 +1227,7 @@ export function SalesReturnWarehouseInspectDialog({
                                                                         false
                                                                     }
                                                                     disabled={
-                                                                        busy
+                                                                        locked
                                                                     }
                                                                     value={
                                                                         draft.qualityResult
@@ -1000,7 +1239,7 @@ export function SalesReturnWarehouseInspectDialog({
                                                                         },
                                                                         {
                                                                             value: "unqualified",
-                                                                            label: "不合格（不可入库）",
+                                                                            label: "不合格（计入次品）",
                                                                         },
                                                                     ]}
                                                                     onValueChange={(
@@ -1043,7 +1282,7 @@ export function SalesReturnWarehouseInspectDialog({
                                                                         className="num w-24 text-right"
                                                                         inputMode="decimal"
                                                                         disabled={
-                                                                            busy ||
+                                                                            locked ||
                                                                             draft.qualityResult ===
                                                                                 "unqualified"
                                                                         }
@@ -1078,7 +1317,7 @@ export function SalesReturnWarehouseInspectDialog({
                                                                         }
                                                                     />
                                                                     {issue?.restockError ? (
-                                                                        <span className="text-tiny text-destructive">
+                                                                        <span className="text-xs text-destructive">
                                                                             {
                                                                                 issue.restockError
                                                                             }
@@ -1101,8 +1340,9 @@ export function SalesReturnWarehouseInspectDialog({
                                 max={NOTE_MAX_CHARS}
                                 label="仓储验收备注（选填）"
                                 rows={2}
-                                disabled={busy}
+                                disabled={locked}
                                 value={values.note}
+                                error={noteError}
                                 onChange={(next) =>
                                     form.setFieldValue("note", next)
                                 }
@@ -1110,8 +1350,24 @@ export function SalesReturnWarehouseInspectDialog({
                             />
 
                             {errorMessage ? (
-                                <Alert variant="destructive" role="alert">
-                                    <AlertTitle>提交失败</AlertTitle>
+                                <Alert
+                                    variant={
+                                        outcomeUnknown
+                                            ? "warning"
+                                            : "destructive"
+                                    }
+                                    role="alert"
+                                >
+                                    {outcomeUnknown ? (
+                                        <TriangleAlertIcon aria-hidden="true" />
+                                    ) : (
+                                        <CircleAlertIcon aria-hidden="true" />
+                                    )}
+                                    <AlertTitle>
+                                        {outcomeUnknown
+                                            ? "验收结果待核对"
+                                            : "提交失败"}
+                                    </AlertTitle>
                                     <AlertDescription>
                                         {errorMessage}
                                     </AlertDescription>
@@ -1138,11 +1394,17 @@ export function SalesReturnWarehouseInspectDialog({
                             loading={busy}
                             disabled={
                                 busy ||
-                                uninspectedLines.length === 0 ||
-                                lineIssues.size > 0
+                                (!outcomeUnknown &&
+                                    (inspectableLines.length === 0 ||
+                                        lineIssues.size > 0 ||
+                                        Boolean(noteError)))
                             }
                         >
-                            {busy ? "提交中…" : "确认退货验收并入库"}
+                            {busy
+                                ? "提交中…"
+                                : outcomeUnknown
+                                  ? "核对提交结果"
+                                  : "确认退货验收并入库"}
                         </LoadingButton>
                     </DialogFooter>
                 </form>
@@ -1162,6 +1424,32 @@ export function SalesReturnCompleteDialog({
 }) {
     const mutation = useCompleteSalesReturnCaseMutation()
     const [note, setNote] = useState("")
+    const ledgerRef = useRef(new FormalCommandKeyLedger())
+    const noteError = note.length > 0 ? validateOptionalNote(note) : undefined
+
+    const summary = target
+        ? [
+              <span key="return-no">
+                  售后单号：
+                  <span className="num break-all font-medium text-foreground">
+                      {target.returnNo}
+                  </span>
+              </span>,
+              <span key="type-mode">
+                  类型与处置：{target.caseTypeLabel} ·{" "}
+                  {target.resolutionModeLabel}
+              </span>,
+              <span key="route">退货路径：{target.returnRouteLabel}</span>,
+          ]
+        : []
+
+    const effects =
+        target?.resolutionMode === "return_refund"
+            ? [
+                  "需已完成销售减量改单生效和/或客户退款过账覆盖本单退货数量/金额，且关联采购退货单均已完结。",
+                  "结案后状态变为「已完成」，不可再执行验收、补发或作废。",
+              ]
+            : ["结案后状态变为「已完成」，不再允许补发、验收或作废。"]
 
     return (
         <FormalActionConfirmDialog
@@ -1171,12 +1459,18 @@ export function SalesReturnCompleteDialog({
             open={Boolean(target)}
             onOpenChange={(open) => {
                 if (!open) {
+                    if (target) {
+                        ledgerRef.current.settle(
+                            `sales-return-complete:${target.id}:v${target.version}`,
+                            "failed",
+                        )
+                    }
                     setNote("")
                     onClose()
                 }
             }}
-            title={`确认结案 ${target?.returnNo ?? ""}？`}
-            description="结案后本异常处理单变为已完成状态，不再允许补发、验收或作废。"
+            title="确认结案售后处理单？"
+            description="请核对售后单号及前置结算条件，确认后再执行结案。"
             actionLabel="确认结案"
             confirmLabel="确认结案"
             fromStatus={{
@@ -1184,6 +1478,9 @@ export function SalesReturnCompleteDialog({
                 tone: target?.statusTone ?? "info",
             }}
             toStatus={{ label: "已完成", tone: "success" }}
+            summary={summary}
+            effects={effects}
+            confirmDisabled={Boolean(noteError)}
             formContent={
                 <ReasonTextareaField
                     id="sales-return-complete-note"
@@ -1192,20 +1489,43 @@ export function SalesReturnCompleteDialog({
                     label="结案说明（选填）"
                     rows={2}
                     value={note}
+                    error={noteError}
                     onChange={setNote}
                     placeholder="可补充售后处理结论"
                 />
             }
             onConfirm={async () => {
-                if (!target) return
-                const updated = await mutation.mutateAsync({
+                if (!target || noteError) return
+                const slot = `sales-return-complete:${target.id}:v${target.version}`
+                const payloadBase: Omit<
+                    CompleteSalesReturnCaseInput,
+                    "idempotencyKey"
+                > = {
                     caseId: target.id,
                     expectedVersion: target.version,
                     note: note || undefined,
-                })
-                onSucceeded?.(updated)
-                setNote("")
-                onClose()
+                }
+                const identity = ledgerRef.current.acquire(
+                    slot,
+                    `complete-${target.id}`,
+                    payloadBase,
+                )
+                try {
+                    const updated = await mutation.mutateAsync({
+                        ...identity.payload,
+                        idempotencyKey: identity.idempotencyKey,
+                    })
+                    ledgerRef.current.settle(slot, "succeeded")
+                    onSucceeded?.(updated)
+                    setNote("")
+                    onClose()
+                } catch (error) {
+                    ledgerRef.current.settle(
+                        slot,
+                        isCommandOutcomeUnknown(error) ? "unknown" : "failed",
+                    )
+                    throw error
+                }
             }}
         />
     )
@@ -1222,6 +1542,26 @@ export function SalesReturnVoidDialog({
 }) {
     const mutation = useVoidSalesReturnCaseMutation()
     const [reason, setReason] = useState("")
+    const ledgerRef = useRef(new FormalCommandKeyLedger())
+    const reasonError =
+        reason.length > 0 ? validateVoidReason(reason) : undefined
+    const isInvalid = !reason.trim() || Boolean(reasonError)
+
+    const summary = target
+        ? [
+              <span key="return-no">
+                  售后单号：
+                  <span className="num break-all font-medium text-foreground">
+                      {target.returnNo}
+                  </span>
+              </span>,
+              <span key="type-mode">
+                  类型与处置：{target.caseTypeLabel} ·{" "}
+                  {target.resolutionModeLabel}
+              </span>,
+              <span key="route">退货路径：{target.returnRouteLabel}</span>,
+          ]
+        : []
 
     return (
         <FormalActionConfirmDialog
@@ -1231,12 +1571,18 @@ export function SalesReturnVoidDialog({
             open={Boolean(target)}
             onOpenChange={(open) => {
                 if (!open) {
+                    if (target) {
+                        ledgerRef.current.settle(
+                            `sales-return-void:${target.id}:v${target.version}`,
+                            "failed",
+                        )
+                    }
                     setReason("")
                     onClose()
                 }
             }}
-            title={`作废 ${target?.returnNo ?? ""}？`}
-            description="仅未发生仓储验收、补发或关联有效采购退货的处理单可以作废。"
+            title="作废售后处理单？"
+            description="仅未发生仓储验收、补发或关联有效采购退货的处理单可以作废；作废原因将永久记录于处理单与审计日志。"
             actionLabel="作废"
             confirmLabel="确认作废"
             fromStatus={{
@@ -1244,7 +1590,8 @@ export function SalesReturnVoidDialog({
                 tone: target?.statusTone ?? "info",
             }}
             toStatus={{ label: "已作废", tone: "void" }}
-            confirmDisabled={!reason.trim()}
+            summary={summary}
+            confirmDisabled={isInvalid}
             formContent={
                 <ReasonTextareaField
                     id="sales-return-void-reason"
@@ -1254,20 +1601,43 @@ export function SalesReturnVoidDialog({
                     required
                     rows={2}
                     value={reason}
+                    error={reasonError}
                     onChange={setReason}
                     placeholder="说明取消原因"
                 />
             }
             onConfirm={async () => {
-                if (!target) return
-                const updated = await mutation.mutateAsync({
+                if (!target || isInvalid) return
+                const slot = `sales-return-void:${target.id}:v${target.version}`
+                const payloadBase: Omit<
+                    VoidSalesReturnCaseInput,
+                    "idempotencyKey"
+                > = {
                     caseId: target.id,
                     expectedVersion: target.version,
                     reason,
-                })
-                onSucceeded?.(updated)
-                setReason("")
-                onClose()
+                }
+                const identity = ledgerRef.current.acquire(
+                    slot,
+                    `void-${target.id}`,
+                    payloadBase,
+                )
+                try {
+                    const updated = await mutation.mutateAsync({
+                        ...identity.payload,
+                        idempotencyKey: identity.idempotencyKey,
+                    })
+                    ledgerRef.current.settle(slot, "succeeded")
+                    onSucceeded?.(updated)
+                    setReason("")
+                    onClose()
+                } catch (error) {
+                    ledgerRef.current.settle(
+                        slot,
+                        isCommandOutcomeUnknown(error) ? "unknown" : "failed",
+                    )
+                    throw error
+                }
             }}
         />
     )
