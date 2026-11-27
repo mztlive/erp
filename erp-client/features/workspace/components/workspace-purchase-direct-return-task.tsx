@@ -4,7 +4,14 @@ import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { useStore } from "@tanstack/react-form"
-import { FileTextIcon, PanelRightCloseIcon, XIcon } from "lucide-react"
+import {
+    AlertCircleIcon,
+    CheckCircle2Icon,
+    FileTextIcon,
+    PanelRightCloseIcon,
+    TriangleAlertIcon,
+    XIcon,
+} from "lucide-react"
 import { z } from "zod"
 
 import {
@@ -13,6 +20,7 @@ import {
     DetailInlineTable,
     DetailWorkspaceMeta,
     PaperDocumentViewport,
+    QuantityValue,
     ReasonTextareaField,
     WorkspaceFactGrid,
     WorkspaceFactGroup,
@@ -20,7 +28,6 @@ import {
     WorkspaceProcessingPane,
     WorkspaceTaskFooter,
     useWorkspaceInspectorMode,
-    useWorkspaceTaskPage,
 } from "@/components/business"
 import { useAppForm } from "@/components/form"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -46,30 +53,40 @@ import {
 import { PurchaseOrderPaperDocument } from "@/features/purchase-orders/components/purchase-order-paper-document"
 import { usePurchaseOrderCenterQuery } from "@/features/purchase-orders/hooks/queries"
 import { useSalesReturnCaseQuery } from "@/features/sales-orders/hooks/use-sales-return-cases"
-import { qtyWithUnit } from "@/features/sales-orders/lib/acceptance-model"
 import { commandFailureDisposition } from "@/lib/api/command-recovery"
 import { getErrorMessage } from "@/lib/api/errors"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { hasPermission } from "@/lib/permissions"
 import { queryKeyRoots } from "@/lib/query-key-roots"
-import { subscribeWorkspaceHotkeyAction } from "@/lib/workspace-hotkeys"
+import { utf8ByteLength } from "@/lib/validation/reason-length"
+import {
+    isWorkspaceFrameActive,
+    subscribeWorkspaceHotkeyAction,
+} from "@/lib/workspace-hotkeys"
 import type { WorkspaceWorkItem } from "../types"
 import { WorkspaceDocumentPaperDialog } from "./workspace-document-paper-dialog"
+import { WorkspaceReturnEvidence } from "./workspace-return-evidence"
 import { WorkspaceTaskIdentityHeader } from "./workspace-task-identity-header"
 
 const RECEIPT_MAX_CHARS = 500
+const RECEIPT_MAX_BYTES = 1500
 
 const receiptSchema = z
     .string()
     .trim()
     .min(1, "请填写供应商收货凭据或核实说明")
-    .max(RECEIPT_MAX_CHARS, `内容不能超过 ${RECEIPT_MAX_CHARS} 字`)
+    .refine(
+        (value) =>
+            Array.from(value).length <= RECEIPT_MAX_CHARS &&
+            utf8ByteLength(value) <= RECEIPT_MAX_BYTES,
+        `内容不能超过 ${RECEIPT_MAX_CHARS} 字`,
+    )
 
 function DirectReturnSkeleton() {
     return (
         <div className="space-y-5 py-2" aria-busy="true">
             <span className="sr-only">正在读取退货资料…</span>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 @sm/document:grid-cols-3">
                 <Skeleton className="h-10 w-full rounded-md" />
                 <Skeleton className="h-10 w-full rounded-md" />
                 <Skeleton className="h-10 w-full rounded-md" />
@@ -91,8 +108,15 @@ export function WorkspacePurchaseDirectReturnTask({
     const canReadPurchaseOrder =
         profile.isSuccess &&
         hasPermission(profile.data.permissions, "purchase_order:detail")
+    const canReadSalesReturnCase =
+        profile.isSuccess &&
+        (hasPermission(profile.data.permissions, "sales_return_case:detail") ||
+            hasPermission(profile.data.permissions, "sales_return_case:list") ||
+            item.allowedActions.includes("PROCESS"))
     const caseId = item.routeContext?.salesReturnCaseId ?? ""
-    const salesReturn = useSalesReturnCaseQuery(caseId)
+    const salesReturn = useSalesReturnCaseQuery(
+        canReadSalesReturnCase ? caseId : "",
+    )
     const purchase = usePurchaseOrderCenterQuery(
         canReadPurchaseOrder ? item.businessObjectId : "",
     )
@@ -111,7 +135,6 @@ export function WorkspacePurchaseDirectReturnTask({
     const [wide, setWide] = useState(false)
     const surfaceRef = useRef<HTMLDivElement>(null)
     const inspector = useWorkspaceInspectorMode()
-    const fullPage = useWorkspaceTaskPage()
     const useRail = wide && !inspector
 
     const idPrefix = `workspace-direct-return-${toAutomationIdSegment(item.workItemId)}`
@@ -231,6 +254,7 @@ export function WorkspacePurchaseDirectReturnTask({
         if (!canSubmit) return
         const onKeyDown = (event: KeyboardEvent) => {
             if (
+                !isWorkspaceFrameActive() ||
                 event.defaultPrevented ||
                 event.isComposing ||
                 event.repeat ||
@@ -371,7 +395,7 @@ export function WorkspacePurchaseDirectReturnTask({
                     <WorkspaceTaskIdentityHeader
                         item={item}
                         title="客户直退确认"
-                        compact={!fullPage}
+                        compact
                         subtitle={
                             <DetailWorkspaceMeta
                                 items={[
@@ -517,6 +541,12 @@ export function WorkspacePurchaseDirectReturnTask({
                             </WorkspaceFactGrid>
                         </WorkspaceFactGroup>
 
+                        <WorkspaceReturnEvidence
+                            attachmentIds={row.evidenceAttachmentIds}
+                            returnNo={row.returnNo}
+                            idPrefix={idPrefix}
+                        />
+
                         <WorkspaceFactGroup title="待确认退回商品" divider>
                             <DetailInlineTable frame="inline">
                                 <Table>
@@ -556,14 +586,14 @@ export function WorkspacePurchaseDirectReturnTask({
                                                             </div>
                                                         ) : null}
                                                     </TableCell>
-                                                    <TableCell
-                                                        data-align="end"
-                                                        className="num font-medium text-foreground"
-                                                    >
-                                                        {qtyWithUnit(
-                                                            line.requestedQuantity,
-                                                            unit,
-                                                        )}
+                                                    <TableCell data-align="end">
+                                                        <QuantityValue
+                                                            value={
+                                                                line.requestedQuantity
+                                                            }
+                                                            unit={unit ?? ""}
+                                                            className="font-medium text-foreground"
+                                                        />
                                                     </TableCell>
                                                 </TableRow>
                                             )
@@ -632,6 +662,11 @@ export function WorkspacePurchaseDirectReturnTask({
                                                 }
                                                 role="alert"
                                             >
+                                                {unknown ? (
+                                                    <TriangleAlertIcon aria-hidden="true" />
+                                                ) : (
+                                                    <AlertCircleIcon aria-hidden="true" />
+                                                )}
                                                 <AlertTitle>
                                                     {unknown
                                                         ? "提交结果待确认"
@@ -647,6 +682,7 @@ export function WorkspacePurchaseDirectReturnTask({
                             </WorkspaceFactGroup>
                         ) : confirmed ? (
                             <Alert variant="success" role="status">
+                                <CheckCircle2Icon aria-hidden="true" />
                                 <AlertTitle>已登记供应商收货</AlertTitle>
                                 <AlertDescription>
                                     本直退确认任务已完成，关联售后单已转入待改单及款票处理。

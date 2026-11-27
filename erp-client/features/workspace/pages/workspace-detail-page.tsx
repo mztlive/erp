@@ -16,6 +16,7 @@ import {
 } from "@/lib/workspace-queue-sequence"
 import { useAccountProfileQuery } from "@/features/auth/queries"
 import { hasPermission } from "@/lib/permissions"
+import { queryKeyRoots } from "@/lib/query-key-roots"
 import {
     BusinessFailureState,
     DetailWorkspaceBody,
@@ -53,6 +54,8 @@ const ACTION_HOTKEY_WORK_ITEM_TYPES = new Set([
     "CUSTOMER_ACCEPTANCE_REGISTRATION",
     "SALES_RETURN_WAREHOUSE_INSPECTION",
     "SALES_RETURN_RESHIP_EXECUTION",
+    "SALES_RETURN_CUSTOMER_REFUND",
+    "SALES_RETURN_RED_INVOICE",
     "PROCUREMENT_ORDER_CREATION",
     "SALES_INQUIRY_PROCESSING",
     "SUPPLIER_PAYMENT_EXECUTION",
@@ -60,6 +63,7 @@ const ACTION_HOTKEY_WORK_ITEM_TYPES = new Set([
     "PURCHASE_PAYMENT_ARRANGEMENT",
     "PURCHASE_SOURCE_UPDATE",
     "PURCHASE_DIRECT_RETURN",
+    "PURCHASE_RETURN_ARRANGE",
     "PURCHASE_RETURN_OUTBOUND",
     "PURCHASE_RETURN_REFUND",
     "PURCHASE_RETURN_INVOICE",
@@ -182,6 +186,12 @@ function WorkspaceDetailContent({
             }),
             queryClient.invalidateQueries({
                 queryKey: ["workspace-invoice-review"],
+            }),
+            queryClient.invalidateQueries({
+                queryKey: queryKeyRoots.salesReturnCases,
+            }),
+            queryClient.invalidateQueries({
+                queryKey: queryKeyRoots.purchaseReturnOrders,
             }),
         ])
     }, [detail, queryClient])

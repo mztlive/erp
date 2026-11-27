@@ -26,6 +26,7 @@ import {
 } from "@/features/purchase-orders/lib/purchase-change-order-approval"
 import { mapPurchaseOrderApproval } from "@/features/purchase-orders/lib/purchase-order-approval"
 import { mapSourceImpactReasons } from "@/features/purchase-orders/lib/source-impact"
+import { compactFixed, compareDecimal, sumFixed } from "@/lib/fixed-decimal"
 import { mapPurchaseSourceSalesOrder } from "./purchase-source-sales-mapping"
 import {
     deriveAllowedActions,
@@ -152,6 +153,108 @@ export function mapListItem(row: BackendListItem): PurchaseOrderListItem {
     }
 }
 
+function sumOptionalQuantities(
+    values: readonly (string | null | undefined)[],
+): string | undefined {
+    const present = values.filter(
+        (value): value is string =>
+            typeof value === "string" && value.trim().length > 0,
+    )
+    if (present.length === 0) return undefined
+    try {
+        return compactFixed(sumFixed(present, { maxScale: 6, outputScale: 6 }))
+    } catch {
+        return undefined
+    }
+}
+
+function isPositiveQtyText(value: string | null | undefined): boolean {
+    if (!value?.trim()) return false
+    try {
+        return compareDecimal(value.trim(), "0", 6) > 0
+    } catch {
+        return false
+    }
+}
+
+/**
+ * 结合采购单聚合 `fulfillment_progress` 与实际行级履约事实（含供应商直发已发/剩余数量）
+ * 推导准确的履约进度，避免直发履约已发货/已验收后仍误显「未开始」。
+ */
+function resolveFulfillmentOverview(center: BackendCenter): {
+    progressCode: string
+    progressLabel: string
+    progressTone: "success" | "info" | "neutral"
+    inboundQty: string
+    shippedQty: string
+    remainingQty: string
+} {
+    const quantities = center.fulfillment_quantities ?? []
+    const responsibility = mapFulfillment(
+        String(center.fulfillment_responsibility),
+    )
+    const inboundQty =
+        sumOptionalQuantities(
+            quantities.map((line) => line.inbound_quantity),
+        ) ?? "—"
+    const shippedQty =
+        sumOptionalQuantities(
+            quantities.map((line) => line.shipped_quantity),
+        ) ?? "—"
+    const remainingQty =
+        sumOptionalQuantities(
+            quantities.map((line) => line.remaining_quantity),
+        ) ?? "—"
+
+    let progressCode = (center.fulfillment_progress ?? "NONE").toUpperCase()
+    if (progressCode === "NONE" && quantities.length > 0) {
+        const progressed =
+            responsibility === "SUPPLIER_DIRECT"
+                ? quantities.some((line) =>
+                      isPositiveQtyText(line.shipped_quantity),
+                  )
+                : quantities.some(
+                      (line) =>
+                          isPositiveQtyText(line.inbound_quantity) ||
+                          isPositiveQtyText(line.shipped_quantity),
+                  )
+        if (progressed) {
+            const allCompleted = quantities.every((line) => {
+                if (!line.remaining_quantity?.trim()) return false
+                try {
+                    return (
+                        compareDecimal(
+                            line.remaining_quantity.trim(),
+                            "0",
+                            6,
+                        ) <= 0
+                    )
+                } catch {
+                    return false
+                }
+            })
+            progressCode = allCompleted ? "COMPLETED" : "PARTIAL"
+        }
+    }
+
+    const progressLabel = progressDisplay(progressCode, "fulfillment")
+    const progressTone =
+        progressCode === "COMPLETED"
+            ? "success"
+            : progressCode === "PARTIAL"
+              ? "info"
+              : "neutral"
+
+    return {
+        progressCode,
+        progressLabel,
+        progressTone,
+        inboundQty,
+        shippedQty,
+        remainingQty,
+    }
+}
+
 /**
  * 把对象中心 wire 转成详情视图，并映射只读审批投影。
  *
@@ -238,10 +341,8 @@ export function mapCenter(center: BackendCenter): PurchaseOrderCenterView {
         }
     })
 
-    const fulfillmentLabel = progressDisplay(
-        center.fulfillment_progress,
-        "fulfillment",
-    )
+    const fulfillmentOverview = resolveFulfillmentOverview(center)
+    const fulfillmentLabel = fulfillmentOverview.progressLabel
     const approval = mapPurchaseOrderApproval(center.approval)
     const hasActiveChange = (center.changes ?? []).some(
         (change) =>
@@ -367,16 +468,11 @@ export function mapCenter(center: BackendCenter): PurchaseOrderCenterView {
               }
             : undefined,
         fulfillmentSummary: {
-            progressLabel: fulfillmentLabel,
-            progressTone:
-                center.fulfillment_progress === "COMPLETED"
-                    ? "success"
-                    : center.fulfillment_progress === "PARTIAL"
-                      ? "info"
-                      : "neutral",
-            inboundQty: "—",
-            shippedQty: "—",
-            remainingQty: "—",
+            progressLabel: fulfillmentOverview.progressLabel,
+            progressTone: fulfillmentOverview.progressTone,
+            inboundQty: fulfillmentOverview.inboundQty,
+            shippedQty: fulfillmentOverview.shippedQty,
+            remainingQty: fulfillmentOverview.remainingQty,
         },
         apiExecutions: center.api_executions?.map((execution) => ({
             orderId: execution.order_id,

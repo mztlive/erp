@@ -3,7 +3,14 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { useStore } from "@tanstack/react-form"
-import { FileTextIcon, PanelRightCloseIcon, XIcon } from "lucide-react"
+import {
+    AlertCircleIcon,
+    CheckCircle2Icon,
+    FileTextIcon,
+    PanelRightCloseIcon,
+    TriangleAlertIcon,
+    XIcon,
+} from "lucide-react"
 
 import {
     BusinessFailureState,
@@ -12,14 +19,15 @@ import {
     DetailWorkspaceMeta,
     OptionCombobox,
     PaperDocumentViewport,
+    QuantityValue,
     ReasonTextareaField,
+    TableEmptyCell,
     WorkspaceFactGrid,
     WorkspaceFactGroup,
     WorkspaceFactItem,
     WorkspaceProcessingPane,
     WorkspaceTaskFooter,
     useWorkspaceInspectorMode,
-    useWorkspaceTaskPage,
 } from "@/components/business"
 import { useAppForm } from "@/components/form"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -50,6 +58,7 @@ import { useAccountProfileQuery } from "@/features/auth/queries"
 import { WarehouseSearchCombobox } from "@/features/entity-selectors/components/warehouse-search-combobox"
 import { uploadEvidenceFileAsset } from "@/features/file-assets/api"
 import type {
+    ReshipSalesReturnCaseInput,
     SalesReturnCaseRow,
     SalesReturnLineRow,
     SalesReturnQualityResult,
@@ -65,17 +74,31 @@ import {
 import {
     formatQty,
     isPositiveQty,
-    qtyWithUnit,
 } from "@/features/sales-orders/lib/acceptance-model"
 import { getErrorMessage } from "@/lib/api/errors"
 import { toAutomationIdSegment } from "@/lib/automation-id"
-import { compareDecimal, parseDecimal } from "@/lib/fixed-decimal"
+import {
+    clampZeroFixed,
+    compareDecimal,
+    parseDecimal,
+    subtractFixed,
+} from "@/lib/fixed-decimal"
+import {
+    FormalCommandKeyLedger,
+    isCommandOutcomeUnknown,
+} from "@/lib/formal-command"
 import { hasPermission } from "@/lib/permissions"
-import { subscribeWorkspaceHotkeyAction } from "@/lib/workspace-hotkeys"
+import { utf8ByteLength } from "@/lib/validation/reason-length"
+import {
+    isWorkspaceFrameActive,
+    subscribeWorkspaceHotkeyAction,
+} from "@/lib/workspace-hotkeys"
 import type { WorkspaceWorkItem } from "../types"
+import { WorkspaceReturnEvidence } from "./workspace-return-evidence"
 import { WorkspaceTaskIdentityHeader } from "./workspace-task-identity-header"
 
 const NOTE_MAX_CHARS = 170
+const NOTE_MAX_BYTES = 512
 const MAX_EVIDENCE_BYTES = 5 * 1024 * 1024
 
 type SalesReturnTaskMode = "warehouse_inspection" | "reship"
@@ -86,6 +109,107 @@ type InspectDraft = {
     restockableQuantity: string
 }
 
+type ReshipAttemptPayload = Omit<ReshipSalesReturnCaseInput, "idempotencyKey">
+
+function validateOptionalNote(value: string): string | undefined {
+    if (
+        Array.from(value).length > NOTE_MAX_CHARS ||
+        utf8ByteLength(value) > NOTE_MAX_BYTES
+    ) {
+        return `备注说明不能超过 ${NOTE_MAX_CHARS} 字（${NOTE_MAX_BYTES} 字节）。`
+    }
+    return undefined
+}
+
+function lineRemainingReceiveQty(line: SalesReturnLineRow): string {
+    const explicit = (
+        line as SalesReturnLineRow & { remainingReceiveQuantity?: string }
+    ).remainingReceiveQuantity
+    if (explicit != null && explicit.trim() !== "") return explicit
+    if (line.receivedQuantity == null) return line.requestedQuantity
+    try {
+        return clampZeroFixed(
+            subtractFixed(line.requestedQuantity, line.receivedQuantity, {
+                maxScale: 6,
+                outputScale: 6,
+            }),
+            { maxScale: 6, outputScale: 6 },
+        )
+    } catch {
+        return "0"
+    }
+}
+
+function validateInspectDraft(
+    draft: InspectDraft,
+    maxReceivable: string,
+): { receivedError?: string; restockError?: string } {
+    const received = draft.receivedQuantity.trim()
+    const restock = draft.restockableQuantity.trim()
+    let receivedError: string | undefined
+    let restockError: string | undefined
+    let receivedValid = false
+
+    if (!received) {
+        receivedError = "请填写本次实退数量"
+    } else {
+        try {
+            parseDecimal(received, { maxScale: 6 })
+            if (compareDecimal(received, "0", 6) < 0) {
+                receivedError = "实退数量不能为负"
+            } else if (compareDecimal(received, maxReceivable, 6) > 0) {
+                receivedError = `不能超过待收 ${formatQty(maxReceivable)}`
+            } else {
+                receivedValid = true
+            }
+        } catch {
+            receivedError = "请输入合法数量（最多 6 位小数）"
+        }
+    }
+
+    if (!restock) {
+        restockError = "请填写可重新入库数量"
+    } else {
+        try {
+            parseDecimal(restock, { maxScale: 6 })
+            if (compareDecimal(restock, "0", 6) < 0) {
+                restockError = "可入库数量不能为负"
+            } else if (
+                draft.qualityResult === "unqualified" &&
+                compareDecimal(restock, "0", 6) > 0
+            ) {
+                restockError = "不合格商品可入库必须为 0"
+            } else if (
+                receivedValid &&
+                compareDecimal(restock, received, 6) > 0
+            ) {
+                restockError = "不能超过本次实退数量"
+            }
+        } catch {
+            restockError = "请输入合法数量（最多 6 位小数）"
+        }
+    }
+
+    return { receivedError, restockError }
+}
+
+function validateReshipQty(raw: string, remaining: string): string | undefined {
+    const trimmed = raw.trim()
+    if (!trimmed) return undefined
+    try {
+        parseDecimal(trimmed, { maxScale: 6 })
+    } catch {
+        return "请输入合法数量（最多 6 位小数）"
+    }
+    if (compareDecimal(trimmed, "0", 6) <= 0) {
+        return "补发数量须大于 0"
+    }
+    if (compareDecimal(trimmed, remaining, 6) > 0) {
+        return `不能超过待补 ${formatQty(remaining)}`
+    }
+    return undefined
+}
+
 function lineDisplay(line: SalesReturnLineRow, index: number) {
     return {
         name: line.productName || `商品明细 ${index + 1}`,
@@ -93,7 +217,7 @@ function lineDisplay(line: SalesReturnLineRow, index: number) {
             line.specification && line.specification !== "无规格"
                 ? line.specification
                 : undefined,
-        unit: line.unit,
+        unit: line.unit ?? "",
     }
 }
 
@@ -101,7 +225,7 @@ function TaskSkeleton() {
     return (
         <div className="space-y-5 py-2" aria-busy="true">
             <span className="sr-only">正在读取售后处理单…</span>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 @sm/document:grid-cols-3">
                 <Skeleton className="h-10 w-full rounded-md" />
                 <Skeleton className="h-10 w-full rounded-md" />
                 <Skeleton className="h-10 w-full rounded-md" />
@@ -122,11 +246,24 @@ export function WorkspaceSalesReturnTask({
     onTaskCompleted?: (id: string) => void
 }) {
     const profile = useAccountProfileQuery()
-    const permissions = profile.data?.permissions
     const canReadSalesOrder =
-        profile.isSuccess && hasPermission(permissions, "sales_order:detail")
+        profile.isSuccess &&
+        hasPermission(profile.data.permissions, "sales_order:detail")
+    const canReadSalesReturnCase =
+        profile.isSuccess &&
+        (hasPermission(profile.data.permissions, "sales_return_case:detail") ||
+            hasPermission(profile.data.permissions, "sales_return_case:list") ||
+            hasPermission(
+                profile.data.permissions,
+                mode === "warehouse_inspection"
+                    ? "sales_return_case:inspect"
+                    : "sales_return_case:reship",
+            ) ||
+            item.allowedActions.includes("PROCESS"))
     const caseId = item.routeContext?.salesReturnCaseId ?? ""
-    const salesReturn = useSalesReturnCaseQuery(caseId)
+    const salesReturn = useSalesReturnCaseQuery(
+        canReadSalesReturnCase ? caseId : "",
+    )
     const orderQuery = useSalesOrderDetailQuery(
         canReadSalesOrder ? item.businessObjectId : "",
     )
@@ -137,7 +274,6 @@ export function WorkspaceSalesReturnTask({
     const [wide, setWide] = useState(false)
     const surfaceRef = useRef<HTMLDivElement>(null)
     const inspector = useWorkspaceInspectorMode()
-    const fullPage = useWorkspaceTaskPage()
     const useRail = wide && !inspector
 
     const idPrefix = `workspace-sales-return-${mode}-${toAutomationIdSegment(item.workItemId)}`
@@ -258,7 +394,7 @@ export function WorkspaceSalesReturnTask({
                     <WorkspaceTaskIdentityHeader
                         item={item}
                         title={title}
-                        compact={!fullPage}
+                        compact
                         subtitle={
                             <DetailWorkspaceMeta
                                 items={[
@@ -341,7 +477,17 @@ export function WorkspaceSalesReturnTask({
                 }
                 aria-label={title}
             >
-                {!caseId || salesReturn.isError ? (
+                {!profile.isPending && !canReadSalesReturnCase ? (
+                    <BusinessFailureState
+                        kind="permission"
+                        title="无权查看关联售后处理单"
+                        error={
+                            new Error(
+                                "当前账号缺少售后处理单详情查看权限（sales_return_case:detail）。",
+                            )
+                        }
+                    />
+                ) : !caseId || salesReturn.isError ? (
                     <BusinessFailureState
                         id={`${idPrefix}-retry`}
                         title="售后处理单读取失败"
@@ -353,7 +499,7 @@ export function WorkspaceSalesReturnTask({
                             if (caseId) void salesReturn.refetch()
                         }}
                     />
-                ) : salesReturn.isPending || !row ? (
+                ) : profile.isPending || salesReturn.isPending || !row ? (
                     <TaskSkeleton />
                 ) : (
                     <div className="space-y-5">
@@ -403,6 +549,12 @@ export function WorkspaceSalesReturnTask({
                             </WorkspaceFactGrid>
                         </WorkspaceFactGroup>
 
+                        <WorkspaceReturnEvidence
+                            attachmentIds={row.evidenceAttachmentIds}
+                            returnNo={row.returnNo}
+                            idPrefix={idPrefix}
+                        />
+
                         {mode === "warehouse_inspection" ? (
                             <WarehouseInspectionExecutionForm
                                 key={`${row.id}-${row.version}`}
@@ -450,20 +602,25 @@ function WarehouseInspectionExecutionForm({
     const mutation = useWarehouseInspectSalesReturnCaseMutation()
     const [errorMessage, setErrorMessage] = useState<string | null>(null)
     const [warehouseTouched, setWarehouseTouched] = useState(false)
+    const [submittedOnce, setSubmittedOnce] = useState(false)
     const [completed, setCompleted] = useState(false)
 
     const uninspectedLines = useMemo(
-        () => row.lines.filter((line) => line.receivedQuantity == null),
+        () =>
+            row.lines.filter((line) =>
+                isPositiveQty(lineRemainingReceiveQty(line)),
+            ),
         [row.lines],
     )
 
     const defaults = useMemo(() => {
         const drafts: Record<string, InspectDraft> = {}
         for (const line of uninspectedLines) {
+            const remaining = formatQty(lineRemainingReceiveQty(line))
             drafts[line.id] = {
-                receivedQuantity: formatQty(line.requestedQuantity),
+                receivedQuantity: remaining,
                 qualityResult: "qualified",
-                restockableQuantity: formatQty(line.requestedQuantity),
+                restockableQuantity: remaining,
             }
         }
         return { warehouseId: "", drafts, note: "" }
@@ -475,8 +632,14 @@ function WarehouseInspectionExecutionForm({
             if (mutation.isPending || completed) return
             setErrorMessage(null)
             setWarehouseTouched(true)
+            setSubmittedOnce(true)
             if (!value.warehouseId) {
                 setErrorMessage("请选择退货入仓的目标仓库。")
+                return
+            }
+            const noteErr = validateOptionalNote(value.note)
+            if (noteErr) {
+                setErrorMessage(noteErr)
                 return
             }
             const payloadLines: Array<{
@@ -488,47 +651,14 @@ function WarehouseInspectionExecutionForm({
             for (const line of uninspectedLines) {
                 const draft = value.drafts[line.id]
                 if (!draft) continue
-                try {
-                    parseDecimal(draft.receivedQuantity.trim(), { maxScale: 6 })
-                    parseDecimal(draft.restockableQuantity.trim(), {
-                        maxScale: 6,
-                    })
-                } catch {
+                const maxReceivable = lineRemainingReceiveQty(line)
+                const check = validateInspectDraft(draft, maxReceivable)
+                if (check.receivedError || check.restockError) {
                     setErrorMessage(
-                        "实退与可入库数量须为合法数字（最多 6 位小数）。",
+                        check.receivedError ??
+                            check.restockError ??
+                            "请核对明细实退与可重新入库数量。",
                     )
-                    return
-                }
-                if (
-                    compareDecimal(draft.receivedQuantity.trim(), "0", 6) < 0 ||
-                    compareDecimal(
-                        draft.receivedQuantity.trim(),
-                        line.requestedQuantity,
-                        6,
-                    ) > 0
-                ) {
-                    setErrorMessage("实退数量不能为负且不能超过申请退回数量。")
-                    return
-                }
-                if (
-                    compareDecimal(draft.restockableQuantity.trim(), "0", 6) <
-                        0 ||
-                    compareDecimal(
-                        draft.restockableQuantity.trim(),
-                        draft.receivedQuantity.trim(),
-                        6,
-                    ) > 0
-                ) {
-                    setErrorMessage(
-                        "可重新入库数量不能为负且不能超过实退数量。",
-                    )
-                    return
-                }
-                if (
-                    draft.qualityResult === "unqualified" &&
-                    compareDecimal(draft.restockableQuantity.trim(), "0", 6) > 0
-                ) {
-                    setErrorMessage("质检不合格的商品可重新入库数量必须为 0。")
                     return
                 }
                 payloadLines.push({
@@ -543,18 +673,19 @@ function WarehouseInspectionExecutionForm({
                     caseId: row.id,
                     expectedVersion: row.version,
                     warehouseId: value.warehouseId,
-                    note: value.note || undefined,
+                    note: value.note.trim() || undefined,
                     lines: payloadLines,
                 })
-                setCompleted(true)
+                const stillPending = updated.lines.some((line) =>
+                    isPositiveQty(lineRemainingReceiveQty(line)),
+                )
                 toast.add({
                     type: "success",
                     title: "仓储退货验收已完成",
                     description: `${updated.returnNo} 合格数量已计入仓库可用库存。`,
                 })
-                if (
-                    updated.lines.every((line) => line.receivedQuantity != null)
-                ) {
+                if (!stillPending) {
+                    setCompleted(true)
                     onTaskCompleted?.(item.workItemId)
                 }
             } catch (error) {
@@ -569,6 +700,7 @@ function WarehouseInspectionExecutionForm({
     })
 
     const values = useStore(form.store, (state) => state.values)
+    const noteError = validateOptionalNote(values.note)
     const canExecute =
         item.allowedActions.includes("PROCESS") &&
         uninspectedLines.length > 0 &&
@@ -578,6 +710,7 @@ function WarehouseInspectionExecutionForm({
         if (!canExecute || mutation.isPending) return
         const onKeyDown = (event: KeyboardEvent) => {
             if (
+                !isWorkspaceFrameActive() ||
                 event.defaultPrevented ||
                 event.isComposing ||
                 event.repeat ||
@@ -600,6 +733,7 @@ function WarehouseInspectionExecutionForm({
     if (completed || uninspectedLines.length === 0) {
         return (
             <Alert variant="success" role="status">
+                <CheckCircle2Icon aria-hidden="true" />
                 <AlertTitle>全部明细已完成仓储退货验收</AlertTitle>
                 <AlertDescription>
                     合格可重新入库数量已同步写入库存流水。
@@ -621,7 +755,7 @@ function WarehouseInspectionExecutionForm({
             form={`${idPrefix}-form`}
             size="sm"
             loading={mutation.isPending}
-            disabled={mutation.isPending}
+            disabled={mutation.isPending || Boolean(noteError)}
         >
             确认退货验收并入库
         </LoadingButton>
@@ -669,13 +803,13 @@ function WarehouseInspectionExecutionForm({
                                 <TableRow>
                                     <TableHead>商品明细</TableHead>
                                     <TableHead data-align="end">
-                                        申请退回
+                                        申请 / 已收
                                     </TableHead>
                                     <TableHead
                                         data-align="end"
                                         className="w-28"
                                     >
-                                        实退数量
+                                        本次实退
                                     </TableHead>
                                     <TableHead className="w-40">
                                         质检结论
@@ -692,15 +826,29 @@ function WarehouseInspectionExecutionForm({
                                 {uninspectedLines.map((line, index) => {
                                     const seg = toAutomationIdSegment(line.id)
                                     const meta = lineDisplay(line, index)
+                                    const maxReceivable =
+                                        lineRemainingReceiveQty(line)
                                     const draft = values.drafts[line.id] ?? {
-                                        receivedQuantity: formatQty(
-                                            line.requestedQuantity,
-                                        ),
+                                        receivedQuantity:
+                                            formatQty(maxReceivable),
                                         qualityResult: "qualified" as const,
-                                        restockableQuantity: formatQty(
-                                            line.requestedQuantity,
-                                        ),
+                                        restockableQuantity:
+                                            formatQty(maxReceivable),
                                     }
+                                    const cellErrors = validateInspectDraft(
+                                        draft,
+                                        maxReceivable,
+                                    )
+                                    const showReceivedErr =
+                                        (submittedOnce ||
+                                            draft.receivedQuantity !==
+                                                formatQty(maxReceivable)) &&
+                                        Boolean(cellErrors.receivedError)
+                                    const showRestockErr =
+                                        (submittedOnce ||
+                                            draft.restockableQuantity !==
+                                                formatQty(maxReceivable)) &&
+                                        Boolean(cellErrors.restockError)
                                     return (
                                         <TableRow key={line.id}>
                                             <TableCell className="whitespace-normal">
@@ -713,52 +861,85 @@ function WarehouseInspectionExecutionForm({
                                                     </div>
                                                 ) : null}
                                             </TableCell>
+                                            <TableCell data-align="end">
+                                                <div className="flex flex-col items-end">
+                                                    <QuantityValue
+                                                        value={
+                                                            line.requestedQuantity
+                                                        }
+                                                        unit={meta.unit}
+                                                    />
+                                                    {line.receivedQuantity !=
+                                                    null ? (
+                                                        <span className="num text-xs text-muted-foreground">
+                                                            已收{" "}
+                                                            {formatQty(
+                                                                line.receivedQuantity,
+                                                            )}
+                                                        </span>
+                                                    ) : (
+                                                        <TableEmptyCell
+                                                            label="待首次验收"
+                                                            variant="label"
+                                                        />
+                                                    )}
+                                                </div>
+                                            </TableCell>
                                             <TableCell
                                                 data-align="end"
-                                                className="num text-muted-foreground"
+                                                className="align-top whitespace-normal"
                                             >
-                                                {qtyWithUnit(
-                                                    line.requestedQuantity,
-                                                    meta.unit,
-                                                )}
+                                                <div className="flex flex-col items-end gap-1">
+                                                    <Input
+                                                        id={`${idPrefix}-received-${seg}`}
+                                                        aria-label={`${meta.name} 实退数量`}
+                                                        aria-invalid={
+                                                            showReceivedErr
+                                                                ? "true"
+                                                                : undefined
+                                                        }
+                                                        size="sm"
+                                                        className="num w-24 text-right"
+                                                        inputMode="decimal"
+                                                        disabled={
+                                                            mutation.isPending ||
+                                                            !canExecute
+                                                        }
+                                                        value={
+                                                            draft.receivedQuantity
+                                                        }
+                                                        onChange={(event) => {
+                                                            const received =
+                                                                event.target
+                                                                    .value
+                                                            form.setFieldValue(
+                                                                "drafts",
+                                                                (prev) => ({
+                                                                    ...prev,
+                                                                    [line.id]: {
+                                                                        ...draft,
+                                                                        receivedQuantity:
+                                                                            received,
+                                                                        restockableQuantity:
+                                                                            draft.qualityResult ===
+                                                                            "qualified"
+                                                                                ? received
+                                                                                : "0",
+                                                                    },
+                                                                }),
+                                                            )
+                                                        }}
+                                                    />
+                                                    {showReceivedErr ? (
+                                                        <span className="text-right text-xs text-destructive">
+                                                            {
+                                                                cellErrors.receivedError
+                                                            }
+                                                        </span>
+                                                    ) : null}
+                                                </div>
                                             </TableCell>
-                                            <TableCell data-align="end">
-                                                <Input
-                                                    id={`${idPrefix}-received-${seg}`}
-                                                    aria-label={`${meta.name} 实退数量`}
-                                                    size="sm"
-                                                    className="num w-24 text-right"
-                                                    inputMode="decimal"
-                                                    disabled={
-                                                        mutation.isPending ||
-                                                        !canExecute
-                                                    }
-                                                    value={
-                                                        draft.receivedQuantity
-                                                    }
-                                                    onChange={(event) => {
-                                                        const received =
-                                                            event.target.value
-                                                        form.setFieldValue(
-                                                            "drafts",
-                                                            (prev) => ({
-                                                                ...prev,
-                                                                [line.id]: {
-                                                                    ...draft,
-                                                                    receivedQuantity:
-                                                                        received,
-                                                                    restockableQuantity:
-                                                                        draft.qualityResult ===
-                                                                        "qualified"
-                                                                            ? received
-                                                                            : "0",
-                                                                },
-                                                            }),
-                                                        )
-                                                    }}
-                                                />
-                                            </TableCell>
-                                            <TableCell>
+                                            <TableCell className="align-top">
                                                 <OptionCombobox
                                                     id={`${idPrefix}-quality-${seg}`}
                                                     aria-label={`${meta.name} 质检结论`}
@@ -802,38 +983,55 @@ function WarehouseInspectionExecutionForm({
                                                     }}
                                                 />
                                             </TableCell>
-                                            <TableCell data-align="end">
-                                                <Input
-                                                    id={`${idPrefix}-restock-${seg}`}
-                                                    aria-label={`${meta.name} 可重新入库数量`}
-                                                    size="sm"
-                                                    className="num w-24 text-right"
-                                                    inputMode="decimal"
-                                                    disabled={
-                                                        mutation.isPending ||
-                                                        !canExecute ||
-                                                        draft.qualityResult ===
-                                                            "unqualified"
-                                                    }
-                                                    value={
-                                                        draft.restockableQuantity
-                                                    }
-                                                    onChange={(event) =>
-                                                        form.setFieldValue(
-                                                            "drafts",
-                                                            (prev) => ({
-                                                                ...prev,
-                                                                [line.id]: {
-                                                                    ...draft,
-                                                                    restockableQuantity:
-                                                                        event
-                                                                            .target
-                                                                            .value,
-                                                                },
-                                                            }),
-                                                        )
-                                                    }
-                                                />
+                                            <TableCell
+                                                data-align="end"
+                                                className="align-top whitespace-normal"
+                                            >
+                                                <div className="flex flex-col items-end gap-1">
+                                                    <Input
+                                                        id={`${idPrefix}-restock-${seg}`}
+                                                        aria-label={`${meta.name} 可重新入库数量`}
+                                                        aria-invalid={
+                                                            showRestockErr
+                                                                ? "true"
+                                                                : undefined
+                                                        }
+                                                        size="sm"
+                                                        className="num w-24 text-right"
+                                                        inputMode="decimal"
+                                                        disabled={
+                                                            mutation.isPending ||
+                                                            !canExecute ||
+                                                            draft.qualityResult ===
+                                                                "unqualified"
+                                                        }
+                                                        value={
+                                                            draft.restockableQuantity
+                                                        }
+                                                        onChange={(event) =>
+                                                            form.setFieldValue(
+                                                                "drafts",
+                                                                (prev) => ({
+                                                                    ...prev,
+                                                                    [line.id]: {
+                                                                        ...draft,
+                                                                        restockableQuantity:
+                                                                            event
+                                                                                .target
+                                                                                .value,
+                                                                    },
+                                                                }),
+                                                            )
+                                                        }
+                                                    />
+                                                    {showRestockErr ? (
+                                                        <span className="text-right text-xs text-destructive">
+                                                            {
+                                                                cellErrors.restockError
+                                                            }
+                                                        </span>
+                                                    ) : null}
+                                                </div>
                                             </TableCell>
                                         </TableRow>
                                     )
@@ -850,6 +1048,8 @@ function WarehouseInspectionExecutionForm({
                         rows={2}
                         disabled={mutation.isPending || !canExecute}
                         value={values.note}
+                        error={noteError}
+                        invalid={Boolean(noteError)}
                         onChange={(next) => form.setFieldValue("note", next)}
                         onCtrlEnterSubmit={() => void form.handleSubmit()}
                         placeholder="记录外包装或质检情况"
@@ -857,6 +1057,7 @@ function WarehouseInspectionExecutionForm({
 
                     {errorMessage ? (
                         <Alert variant="destructive" role="alert">
+                            <AlertCircleIcon aria-hidden="true" />
                             <AlertTitle>提交失败</AlertTitle>
                             <AlertDescription>{errorMessage}</AlertDescription>
                         </Alert>
@@ -893,8 +1094,12 @@ function ReshipExecutionForm({
     onTaskCompleted?: (id: string) => void
 }) {
     const mutation = useReshipSalesReturnCaseMutation()
+    const [ledger] = useState(() => new FormalCommandKeyLedger())
+    const ledgerSlot = `reship:${row.id}:v${row.version}`
     const [uploading, setUploading] = useState(false)
     const [errorMessage, setErrorMessage] = useState<string | null>(null)
+    const [outcomeUnknown, setOutcomeUnknown] = useState(false)
+    const [submittedOnce, setSubmittedOnce] = useState(false)
     const [completed, setCompleted] = useState(false)
 
     const pendingLines = useMemo(
@@ -932,52 +1137,86 @@ function ReshipExecutionForm({
         onSubmit: async ({ value }) => {
             if (busy || completed) return
             setErrorMessage(null)
-            const payloadLines: Array<{
-                salesReturnLineId: string
-                quantity: string
-            }> = []
-            for (const line of pendingLines) {
-                const raw = (value.quantities[line.id] ?? "").trim()
-                if (!raw) continue
-                try {
-                    parseDecimal(raw, { maxScale: 6 })
-                } catch {
-                    setErrorMessage("请填写合法的补发数量（最多 6 位小数）。")
+            setSubmittedOnce(true)
+
+            const locked = ledger.peek<ReshipAttemptPayload>(ledgerSlot)
+            let identity = locked
+            if (!identity) {
+                const noteErr = validateOptionalNote(value.note)
+                if (noteErr) {
+                    setErrorMessage(noteErr)
                     return
                 }
-                if (
-                    compareDecimal(raw, "0", 6) <= 0 ||
-                    compareDecimal(raw, line.remainingReshipQuantity, 6) > 0
-                ) {
-                    setErrorMessage("本次补发数量须大于 0 且不能超过剩余待补。")
+                const payloadLines: Array<{
+                    salesReturnLineId: string
+                    quantity: string
+                }> = []
+                for (const line of pendingLines) {
+                    const raw = (value.quantities[line.id] ?? "").trim()
+                    if (!raw) continue
+                    const qtyErr = validateReshipQty(
+                        raw,
+                        line.remainingReshipQuantity,
+                    )
+                    if (qtyErr) {
+                        setErrorMessage(qtyErr)
+                        return
+                    }
+                    payloadLines.push({
+                        salesReturnLineId: line.id,
+                        quantity: raw,
+                    })
+                }
+                if (payloadLines.length === 0) {
+                    setErrorMessage("请至少填写一条补发明细数量。")
                     return
                 }
-                payloadLines.push({ salesReturnLineId: line.id, quantity: raw })
-            }
-            if (payloadLines.length === 0) {
-                setErrorMessage("请至少填写一条补发明细数量。")
-                return
-            }
-            try {
+
                 let evidenceAttachmentId: string | undefined
                 if (value.evidenceFile) {
-                    setUploading(true)
-                    const uploaded = await uploadEvidenceFileAsset(
-                        value.evidenceFile,
-                    )
-                    evidenceAttachmentId = uploaded.id
+                    try {
+                        setUploading(true)
+                        const uploaded = await uploadEvidenceFileAsset(
+                            value.evidenceFile,
+                        )
+                        evidenceAttachmentId = uploaded.id
+                    } catch (uploadError) {
+                        setUploading(false)
+                        setErrorMessage(
+                            getErrorMessage(
+                                uploadError,
+                                "凭证上传失败，请稍后重试。",
+                            ),
+                        )
+                        return
+                    } finally {
+                        setUploading(false)
+                    }
                 }
+
+                identity = ledger.acquire<ReshipAttemptPayload>(
+                    ledgerSlot,
+                    `reship-${toAutomationIdSegment(row.id)}`,
+                    {
+                        caseId: row.id,
+                        expectedVersion: row.version,
+                        warehouseId: value.warehouseId || undefined,
+                        carrier: value.carrier.trim() || undefined,
+                        trackingNo: value.trackingNo.trim() || undefined,
+                        note: value.note.trim() || undefined,
+                        evidenceAttachmentId,
+                        lines: payloadLines,
+                    },
+                )
+            }
+
+            try {
                 const updated = await mutation.mutateAsync({
-                    caseId: row.id,
-                    expectedVersion: row.version,
-                    warehouseId: value.warehouseId || undefined,
-                    carrier: value.carrier || undefined,
-                    trackingNo: value.trackingNo || undefined,
-                    note: value.note || undefined,
-                    evidenceAttachmentId,
-                    lines: payloadLines,
-                    idempotencyKey: `reship-${row.id}-${crypto.randomUUID()}`,
+                    ...identity.payload,
+                    idempotencyKey: identity.idempotencyKey,
                 })
+                ledger.settle(ledgerSlot, "succeeded")
+                setOutcomeUnknown(false)
                 const remaining = updated.lines.some((line) =>
                     isPositiveQty(line.remainingReshipQuantity),
                 )
@@ -991,28 +1230,33 @@ function ReshipExecutionForm({
                     onTaskCompleted?.(item.workItemId)
                 }
             } catch (error) {
+                const unknown = isCommandOutcomeUnknown(error)
+                ledger.settle(ledgerSlot, unknown ? "unknown" : "failed")
+                setOutcomeUnknown(unknown)
                 setErrorMessage(
                     getErrorMessage(
                         error,
-                        "执行补发/重做失败，请检查库存或稍后重试。",
+                        unknown
+                            ? "网络响应超时或结果未知，已锁定本次补发幂等键，请点击「核对提交结果」安全重试。"
+                            : "执行补发/重做失败，请检查库存或稍后重试。",
                     ),
                 )
-            } finally {
-                setUploading(false)
             }
         },
     })
 
     const values = useStore(form.store, (state) => state.values)
+    const noteError = validateOptionalNote(values.note)
     const canExecute =
         item.allowedActions.includes("PROCESS") &&
-        pendingLines.length > 0 &&
+        (pendingLines.length > 0 || outcomeUnknown) &&
         !completed
 
     useEffect(() => {
         if (!canExecute || busy) return
         const onKeyDown = (event: KeyboardEvent) => {
             if (
+                !isWorkspaceFrameActive() ||
                 event.defaultPrevented ||
                 event.isComposing ||
                 event.repeat ||
@@ -1032,9 +1276,10 @@ function ReshipExecutionForm({
         return () => window.removeEventListener("keydown", onKeyDown)
     }, [busy, canExecute, form])
 
-    if (completed || pendingLines.length === 0) {
+    if (completed || (pendingLines.length === 0 && !outcomeUnknown)) {
         return (
             <Alert variant="success" role="status">
+                <CheckCircle2Icon aria-hidden="true" />
                 <AlertTitle>全部明细已完成补发 / 重做</AlertTitle>
                 <AlertDescription>
                     已唤醒销售的客户验收任务，等待客户对补发批次正向签收。
@@ -1043,9 +1288,13 @@ function ReshipExecutionForm({
         )
     }
 
+    const inputsLocked = busy || !canExecute || outcomeUnknown
+
     const footerSummary = (
         <span className="num text-xs text-muted-foreground">
-            待补发 {pendingLines.length} 行 · 完成后自动唤醒客户验收
+            {outcomeUnknown
+                ? "已锁定原补发幂等键，重试不会造成重复扣减"
+                : `待补发 ${pendingLines.length} 行 · 完成后自动唤醒客户验收`}
         </span>
     )
 
@@ -1056,9 +1305,9 @@ function ReshipExecutionForm({
             form={`${idPrefix}-form`}
             size="sm"
             loading={busy}
-            disabled={busy}
+            disabled={busy || (!outcomeUnknown && Boolean(noteError))}
         >
-            确认补发 / 重做
+            {outcomeUnknown ? "核对提交结果" : "确认补发 / 重做"}
         </LoadingButton>
     ) : null
 
@@ -1095,6 +1344,19 @@ function ReshipExecutionForm({
                                 {pendingLines.map((line, index) => {
                                     const seg = toAutomationIdSegment(line.id)
                                     const meta = lineDisplay(line, index)
+                                    const rawQty =
+                                        values.quantities[line.id] ?? ""
+                                    const qtyErr = validateReshipQty(
+                                        rawQty,
+                                        line.remainingReshipQuantity,
+                                    )
+                                    const showQtyErr =
+                                        (submittedOnce ||
+                                            rawQty !==
+                                                formatQty(
+                                                    line.remainingReshipQuantity,
+                                                )) &&
+                                        Boolean(qtyErr)
                                     return (
                                         <TableRow key={line.id}>
                                             <TableCell className="whitespace-normal">
@@ -1107,55 +1369,68 @@ function ReshipExecutionForm({
                                                     </div>
                                                 ) : null}
                                             </TableCell>
-                                            <TableCell
-                                                data-align="end"
-                                                className="num text-muted-foreground"
-                                            >
-                                                {qtyWithUnit(
-                                                    line.requestedQuantity,
-                                                    meta.unit,
-                                                )}{" "}
-                                                /{" "}
-                                                {formatQty(
-                                                    line.reshippedQuantity,
-                                                )}
-                                            </TableCell>
-                                            <TableCell
-                                                data-align="end"
-                                                className="num font-medium text-warning-soft-foreground"
-                                            >
-                                                {qtyWithUnit(
-                                                    line.remainingReshipQuantity,
-                                                    meta.unit,
-                                                )}
+                                            <TableCell data-align="end">
+                                                <div className="flex flex-col items-end">
+                                                    <QuantityValue
+                                                        value={
+                                                            line.requestedQuantity
+                                                        }
+                                                        unit={meta.unit}
+                                                    />
+                                                    <span className="num text-xs text-muted-foreground">
+                                                        已补{" "}
+                                                        {formatQty(
+                                                            line.reshippedQuantity,
+                                                        )}
+                                                    </span>
+                                                </div>
                                             </TableCell>
                                             <TableCell data-align="end">
-                                                <Input
-                                                    id={`${idPrefix}-qty-${seg}`}
-                                                    aria-label={`${meta.name} 本次补发数量`}
-                                                    size="sm"
-                                                    className="num w-24 text-right"
-                                                    inputMode="decimal"
-                                                    disabled={
-                                                        busy || !canExecute
-                                                    }
+                                                <QuantityValue
                                                     value={
-                                                        values.quantities[
-                                                            line.id
-                                                        ] ?? ""
+                                                        line.remainingReshipQuantity
                                                     }
-                                                    onChange={(event) =>
-                                                        form.setFieldValue(
-                                                            "quantities",
-                                                            (prev) => ({
-                                                                ...prev,
-                                                                [line.id]:
-                                                                    event.target
-                                                                        .value,
-                                                            }),
-                                                        )
-                                                    }
+                                                    unit={meta.unit}
+                                                    className="font-medium text-warning-soft-foreground"
                                                 />
+                                            </TableCell>
+                                            <TableCell
+                                                data-align="end"
+                                                className="align-top whitespace-normal"
+                                            >
+                                                <div className="flex flex-col items-end gap-1">
+                                                    <Input
+                                                        id={`${idPrefix}-qty-${seg}`}
+                                                        aria-label={`${meta.name} 本次补发数量`}
+                                                        aria-invalid={
+                                                            showQtyErr
+                                                                ? "true"
+                                                                : undefined
+                                                        }
+                                                        size="sm"
+                                                        className="num w-24 text-right"
+                                                        inputMode="decimal"
+                                                        disabled={inputsLocked}
+                                                        value={rawQty}
+                                                        onChange={(event) =>
+                                                            form.setFieldValue(
+                                                                "quantities",
+                                                                (prev) => ({
+                                                                    ...prev,
+                                                                    [line.id]:
+                                                                        event
+                                                                            .target
+                                                                            .value,
+                                                                }),
+                                                            )
+                                                        }
+                                                    />
+                                                    {showQtyErr ? (
+                                                        <span className="text-right text-xs text-destructive">
+                                                            {qtyErr}
+                                                        </span>
+                                                    ) : null}
+                                                </div>
                                             </TableCell>
                                         </TableRow>
                                     )
@@ -1174,7 +1449,7 @@ function ReshipExecutionForm({
                             onValueChange={(next) =>
                                 form.setFieldValue("warehouseId", next ?? "")
                             }
-                            disabled={busy || !canExecute}
+                            disabled={inputsLocked}
                             placeholder="供应商直发/电子/服务可留空"
                         />
                         <FieldDescription>
@@ -1182,7 +1457,7 @@ function ReshipExecutionForm({
                         </FieldDescription>
                     </Field>
 
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="grid grid-cols-1 gap-3 @sm/document:grid-cols-2">
                         <Field>
                             <FieldLabel htmlFor={`${idPrefix}-carrier`}>
                                 物流公司（物理补发选填）
@@ -1190,7 +1465,7 @@ function ReshipExecutionForm({
                             <Input
                                 id={`${idPrefix}-carrier`}
                                 value={values.carrier}
-                                disabled={busy || !canExecute}
+                                disabled={inputsLocked}
                                 placeholder="如：顺丰、中通"
                                 onChange={(event) =>
                                     form.setFieldValue(
@@ -1208,7 +1483,7 @@ function ReshipExecutionForm({
                                 id={`${idPrefix}-tracking-no`}
                                 className="num"
                                 value={values.trackingNo}
-                                disabled={busy || !canExecute}
+                                disabled={inputsLocked}
                                 placeholder="输入新包裹运单号"
                                 onChange={(event) =>
                                     form.setFieldValue(
@@ -1231,7 +1506,7 @@ function ReshipExecutionForm({
                             idPrefix={`${idPrefix}-evidence`}
                             accept="application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png,.webp"
                             density="compact"
-                            disabled={busy || !canExecute}
+                            disabled={inputsLocked}
                             label="上传重做交付截图、服务确认单或物流底单"
                             description="支持图片或 PDF（单份 ≤ 5 MB）"
                             selectedFiles={
@@ -1256,16 +1531,30 @@ function ReshipExecutionForm({
                         max={NOTE_MAX_CHARS}
                         label="补发 / 重做说明（选填）"
                         rows={2}
-                        disabled={busy || !canExecute}
+                        disabled={inputsLocked}
                         value={values.note}
+                        error={noteError}
+                        invalid={Boolean(noteError)}
                         onChange={(next) => form.setFieldValue("note", next)}
                         onCtrlEnterSubmit={() => void form.handleSubmit()}
                         placeholder="记录补发备注或重做交付说明"
                     />
 
                     {errorMessage ? (
-                        <Alert variant="destructive" role="alert">
-                            <AlertTitle>补发未完成</AlertTitle>
+                        <Alert
+                            variant={outcomeUnknown ? "warning" : "destructive"}
+                            role="alert"
+                        >
+                            {outcomeUnknown ? (
+                                <TriangleAlertIcon aria-hidden="true" />
+                            ) : (
+                                <AlertCircleIcon aria-hidden="true" />
+                            )}
+                            <AlertTitle>
+                                {outcomeUnknown
+                                    ? "补发提交结果待核对"
+                                    : "补发未完成"}
+                            </AlertTitle>
                             <AlertDescription>{errorMessage}</AlertDescription>
                         </Alert>
                     ) : null}

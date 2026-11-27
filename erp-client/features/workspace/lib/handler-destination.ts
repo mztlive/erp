@@ -78,6 +78,12 @@ export const HANDLER_REGISTRY: Readonly<Record<string, HandlerRegistration>> = {
         destinationWorkspaceId: "W08",
         baseHref: "/workspace",
     },
+    purchase_return_arrange: {
+        workItemTypeLabel: "采购退货安排",
+        family: "procurement",
+        destinationWorkspaceId: "W08",
+        baseHref: "/workspace",
+    },
     sales_return_warehouse_inspection: {
         workItemTypeLabel: "退货入仓验收",
         family: "fulfillment",
@@ -88,6 +94,18 @@ export const HANDLER_REGISTRY: Readonly<Record<string, HandlerRegistration>> = {
         workItemTypeLabel: "履约异常补发",
         family: "fulfillment",
         destinationWorkspaceId: "W01",
+        baseHref: "/workspace",
+    },
+    sales_return_customer_refund: {
+        workItemTypeLabel: "销售退货退款",
+        family: "finance",
+        destinationWorkspaceId: "W11",
+        baseHref: "/workspace",
+    },
+    sales_return_red_invoice: {
+        workItemTypeLabel: "销售退货红票",
+        family: "finance",
+        destinationWorkspaceId: "W11",
         baseHref: "/workspace",
     },
     purchase_return_outbound: {
@@ -452,9 +470,12 @@ export function buildHandlerHref(item: HandlerNavigationInput): string | null {
 
     if (
         item.handlerKey === "purchase_direct_return" ||
+        item.handlerKey === "purchase_return_arrange" ||
         item.handlerKey === "purchase_return_outbound" ||
         item.handlerKey === "sales_return_warehouse_inspection" ||
         item.handlerKey === "sales_return_reship_execution" ||
+        item.handlerKey === "sales_return_customer_refund" ||
+        item.handlerKey === "sales_return_red_invoice" ||
         item.handlerKey === "purchase_return_refund" ||
         item.handlerKey === "purchase_return_invoice"
     )

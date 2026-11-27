@@ -232,10 +232,14 @@ export function workspaceTaskListSource(
     if (
         item.workItemType === "SALES_RETURN_WAREHOUSE_INSPECTION" ||
         item.workItemType === "SALES_RETURN_RESHIP_EXECUTION" ||
-        item.workItemType === "PURCHASE_DIRECT_RETURN"
+        item.workItemType === "SALES_RETURN_CUSTOMER_REFUND" ||
+        item.workItemType === "SALES_RETURN_RED_INVOICE" ||
+        item.workItemType === "PURCHASE_DIRECT_RETURN" ||
+        item.workItemType === "PURCHASE_RETURN_ARRANGE"
     ) {
         return {
             canRead: (permissions) =>
+                hasPermission(permissions, "sales_return_case:detail") ||
                 hasPermission(permissions, "sales_return_case:list") ||
                 hasPermission(permissions, "sales_return_case:inspect") ||
                 hasPermission(permissions, "sales_return_case:reship") ||
@@ -458,7 +462,8 @@ async function loadSalesReturnTaskFacts(
             (error.status === 403 || error.status === 404)
         ) {
             if (
-                item.workItemType === "PURCHASE_DIRECT_RETURN" &&
+                (item.workItemType === "PURCHASE_DIRECT_RETURN" ||
+                    item.workItemType === "PURCHASE_RETURN_ARRANGE") &&
                 hasPermission(permissions, "purchase_order:detail")
             ) {
                 try {

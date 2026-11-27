@@ -29,6 +29,7 @@ export interface CustomerReceivablesUrlState {
     status: Exclude<ReceivableStatusFilter, "all"> | undefined
     focusId: string | undefined
     salesOrderId: string | undefined
+    salesReturnCaseId: string | undefined
     registerMode: "receipt" | "invoice" | undefined
     receivableAccountId: string | undefined
     returnTo: string | undefined
@@ -111,6 +112,8 @@ export function useCustomerReceivablesUrlState(
         options.fixedSalesOrderId ??
         searchParams.get("salesOrderId") ??
         undefined
+    const salesReturnCaseId =
+        searchParams.get("salesReturnCaseId")?.trim() || undefined
     const registerMode =
         registerParam === "invoice" || registerParam === "receipt"
             ? registerParam
@@ -352,6 +355,7 @@ export function useCustomerReceivablesUrlState(
         status,
         focusId,
         salesOrderId,
+        salesReturnCaseId,
         registerMode,
         receivableAccountId,
         returnTo,

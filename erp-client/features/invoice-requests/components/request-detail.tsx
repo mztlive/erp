@@ -2,6 +2,7 @@
 
 import Link from "next/link"
 import { useMemo, useState } from "react"
+import { useQuery } from "@tanstack/react-query"
 import { format } from "date-fns"
 import { ArrowLeftIcon, ArrowUpRightIcon, ExternalLinkIcon } from "lucide-react"
 
@@ -45,6 +46,7 @@ import {
 import { useAccountProfileQuery } from "@/features/auth/hooks/queries"
 import { personDirectoryLabel } from "@/features/entity-selectors/api/person-directory"
 import { usePersonDirectorySelected } from "@/features/entity-selectors/hooks/person-directory"
+import { apiGet, type Page } from "@/lib/api"
 import { isNotFoundError } from "@/lib/api/errors"
 import { displayName } from "@/lib/display-name"
 import {
@@ -56,6 +58,7 @@ import {
     subtractFixed,
 } from "@/lib/fixed-decimal"
 import { hasPermission } from "@/lib/permissions"
+import { queryKeyRoots } from "@/lib/query-key-roots"
 import { cn } from "@/lib/utils"
 import { buildWorkspaceDetailHref } from "@/lib/workspace-detail-href"
 import { WORKSPACE_QUEUE_ROUTES } from "@/lib/workspace-queue-routes"
@@ -75,7 +78,18 @@ import {
     invoiceLinesMismatch,
     resolveInvoiceRequestLines,
 } from "./request-details"
-import { InvoiceRequestIssuedInvoices } from "./request-issued-invoices"
+import {
+    InvoiceRequestIssuedInvoices,
+    type LinkedSalesReturnSummary,
+} from "./request-issued-invoices"
+
+const LINKED_RETURN_STATUS_LABELS: Record<string, string> = {
+    pending_warehouse_acceptance: "待仓储验收",
+    processing: "售后处理中",
+    pending_procurement: "待采购确认",
+    pending_finance: "待改单及款票",
+    completed: "已结案",
+}
 
 export type InvoiceRequestDetailPresentation =
     | "workspace"
@@ -330,6 +344,43 @@ function InvoiceRequestDetailBody({
     const amountsQuery = useInvoiceRequestAmounts(
         request?.receivable_account_id,
         canShowAmounts,
+    )
+    const canListSalesReturns = hasPermission(
+        profile?.permissions,
+        "sales_return_case:list",
+    )
+    const linkedReturnsQuery = useQuery({
+        queryKey: [
+            ...queryKeyRoots.salesReturnCases,
+            "invoice-request-link",
+            request?.sales_order_id ?? "",
+        ],
+        queryFn: () =>
+            apiGet<Page<{ id: string; return_no: string; status: string }>>(
+                "/admin/sales-return-cases",
+                {
+                    sales_order_id: request?.sales_order_id,
+                    page: 1,
+                    page_size: 20,
+                    sort_by: "created_at",
+                    sort_dir: "desc",
+                },
+            ),
+        enabled: Boolean(request?.sales_order_id && canListSalesReturns),
+        staleTime: 30_000,
+    })
+    const linkedSalesReturns = useMemo<LinkedSalesReturnSummary[]>(
+        () =>
+            (linkedReturnsQuery.data?.items ?? [])
+                .filter((entry) => entry.status !== "voided")
+                .map((entry) => ({
+                    id: entry.id,
+                    returnNo: entry.return_no,
+                    statusLabel:
+                        LINKED_RETURN_STATUS_LABELS[entry.status] ??
+                        entry.status,
+                })),
+        [linkedReturnsQuery.data?.items],
     )
 
     if (query.isPending) {
@@ -821,6 +872,7 @@ function InvoiceRequestDetailBody({
                                 enabled={permissions.canReadDetail}
                                 idPrefix={`invoice-request-dialog-${id}-issued`}
                                 canOpenInvoiceDetail={canOpenInvoiceDetail}
+                                linkedSalesReturns={linkedSalesReturns}
                                 variant="embedded"
                             />
                         ) : null}
@@ -840,6 +892,7 @@ function InvoiceRequestDetailBody({
                                 enabled={permissions.canReadDetail}
                                 idPrefix={`invoice-request-dialog-${id}-issued`}
                                 canOpenInvoiceDetail={canOpenInvoiceDetail}
+                                linkedSalesReturns={linkedSalesReturns}
                                 variant="embedded"
                                 className="border-t border-border/60 pt-5"
                             />
@@ -932,6 +985,7 @@ function InvoiceRequestDetailBody({
                                     enabled={permissions.canReadDetail}
                                     idPrefix={`invoice-request-embedded-${id}-issued`}
                                     canOpenInvoiceDetail={canOpenInvoiceDetail}
+                                    linkedSalesReturns={linkedSalesReturns}
                                     variant="embedded"
                                 />
                             ) : null}
@@ -981,6 +1035,7 @@ function InvoiceRequestDetailBody({
                                     enabled={permissions.canReadDetail}
                                     idPrefix={`invoice-request-embedded-${id}-issued`}
                                     canOpenInvoiceDetail={canOpenInvoiceDetail}
+                                    linkedSalesReturns={linkedSalesReturns}
                                     variant="embedded"
                                     className="border-t border-border/60 pt-5"
                                 />
@@ -999,6 +1054,7 @@ function InvoiceRequestDetailBody({
                                 handlerName={handlerName}
                                 salesOwnerName={salesOwnerName}
                                 salesOrderHref={salesOrderHref}
+                                linkedSalesReturns={linkedSalesReturns}
                                 taskHref={taskHref}
                                 invoicedAmount={facts.invoiced}
                                 showAmounts={false}
@@ -1062,6 +1118,7 @@ function InvoiceRequestDetailBody({
                             handlerName={handlerName}
                             salesOwnerName={salesOwnerName}
                             salesOrderHref={salesOrderHref}
+                            linkedSalesReturns={linkedSalesReturns}
                             taskHref={taskHref}
                             invoicedAmount={facts.invoiced}
                             showAmounts={canShowAmounts}
@@ -1078,6 +1135,7 @@ function InvoiceRequestDetailBody({
                             enabled={permissions.canReadDetail}
                             idPrefix="invoice-request-detail-issued"
                             canOpenInvoiceDetail={canOpenInvoiceDetail}
+                            linkedSalesReturns={linkedSalesReturns}
                             variant="section"
                         />
                     ) : null}
@@ -1117,6 +1175,7 @@ function InvoiceRequestDetailBody({
                             enabled={permissions.canReadDetail}
                             idPrefix="invoice-request-detail-issued"
                             canOpenInvoiceDetail={canOpenInvoiceDetail}
+                            linkedSalesReturns={linkedSalesReturns}
                             variant="section"
                         />
                     ) : null}

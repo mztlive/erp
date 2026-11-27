@@ -16,10 +16,12 @@ import { Button } from "@/components/ui/button"
 import type { StatusTone } from "@/components/ui/status-badge"
 import { ApprovalReadonly } from "@/features/approval-workflow/components/approval-readonly"
 import type { DocumentApprovalView } from "@/features/approval-workflow/types"
+import { toAutomationIdSegment } from "@/lib/automation-id"
 import { cn } from "@/lib/utils"
 
 import type { InvoiceRequest, RequestAmounts } from "../api"
 import { CopyValueButton } from "./copy-value-button"
+import type { LinkedSalesReturnSummary } from "./request-issued-invoices"
 
 type StepState = "done" | "active" | "info" | "destructive" | "pending"
 
@@ -92,6 +94,7 @@ export function InvoiceRequestDetailSidebar({
     handlerName,
     salesOwnerName,
     salesOrderHref,
+    linkedSalesReturns = [],
     taskHref,
     invoicedAmount,
     showAmounts,
@@ -108,6 +111,7 @@ export function InvoiceRequestDetailSidebar({
     handlerName?: string
     salesOwnerName?: string
     salesOrderHref?: string
+    linkedSalesReturns?: readonly LinkedSalesReturnSummary[]
     taskHref?: string
     invoicedAmount: string
     showAmounts: boolean
@@ -302,6 +306,29 @@ export function InvoiceRequestDetailSidebar({
                             </span>
                         )}
                     </SidebarMetaRow>
+                    {linkedSalesReturns.length > 0 ? (
+                        <SidebarMetaRow label="关联销售售后单">
+                            <div className="flex flex-col items-end gap-1">
+                                {linkedSalesReturns.map((ret) => (
+                                    <Link
+                                        key={ret.id}
+                                        id={`invoice-request-sidebar-return-${toAutomationIdSegment(ret.id)}`}
+                                        href={`/sales/returns?tab=sales&q=${encodeURIComponent(ret.returnNo)}`}
+                                        className="num inline-flex items-center gap-1 text-xs font-medium text-primary underline-offset-4 hover:underline"
+                                    >
+                                        <span>{ret.returnNo}</span>
+                                        <span className="text-muted-foreground">
+                                            ({ret.statusLabel})
+                                        </span>
+                                        <ArrowUpRightIcon
+                                            className="size-3 shrink-0"
+                                            aria-hidden="true"
+                                        />
+                                    </Link>
+                                ))}
+                            </div>
+                        </SidebarMetaRow>
+                    ) : null}
                     {applicantName ? (
                         <SidebarMetaRow label="申请人">
                             {applicantName}

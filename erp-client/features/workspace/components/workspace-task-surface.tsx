@@ -1,5 +1,7 @@
 "use client"
 
+import { AlertCircleIcon } from "lucide-react"
+
 import { WorkspaceProcessingPane } from "@/components/business"
 import { WorkspaceInspectorModeProvider } from "@/components/business/workspace-task-pane"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -17,9 +19,11 @@ import { WorkspaceProcurementTask } from "./workspace-procurement-task"
 import { WorkspacePurchasePaymentArrangementTask } from "./workspace-purchase-payment-arrangement-task"
 import { WorkspacePurchasePaymentRequestSurface } from "./workspace-purchase-payment-request-surface"
 import { WorkspacePurchaseDirectReturnTask } from "./workspace-purchase-direct-return-task"
+import { WorkspacePurchaseReturnArrangeTask } from "./workspace-purchase-return-arrange-task"
 import { WorkspacePurchaseReturnOutboundTask } from "./workspace-purchase-return-outbound-task"
 import { WorkspacePurchaseSourceUpdateTask } from "./workspace-purchase-source-update-task"
 import { WorkspaceReturnFinance } from "./workspace-return-finance"
+import { WorkspaceSalesReturnFinanceTask } from "./workspace-sales-return-finance-task"
 import { WorkspaceSalesReturnTask } from "./workspace-sales-return-task"
 import { WorkspaceSettlementTask } from "./workspace-settlement-task"
 import { WorkspaceSupplierInvestigationTask } from "./workspace-supplier-investigation-task"
@@ -369,6 +373,38 @@ function WorkspaceTaskSurfaceContent({
     }
 
     if (
+        item.workItemType === "PURCHASE_RETURN_ARRANGE" &&
+        item.businessObjectType === "purchase_order"
+    ) {
+        return (
+            <WorkspacePurchaseReturnArrangeTask
+                key={item.workItemId}
+                item={item}
+                onTaskCompleted={onTaskCompleted}
+            />
+        )
+    }
+
+    if (
+        (item.workItemType === "SALES_RETURN_CUSTOMER_REFUND" ||
+            item.workItemType === "SALES_RETURN_RED_INVOICE") &&
+        item.businessObjectType === "sales_order"
+    ) {
+        return (
+            <WorkspaceSalesReturnFinanceTask
+                key={item.workItemId}
+                item={item}
+                mode={
+                    item.workItemType === "SALES_RETURN_RED_INVOICE"
+                        ? "red_invoice"
+                        : "customer_refund"
+                }
+                onTaskCompleted={onTaskCompleted}
+            />
+        )
+    }
+
+    if (
         item.workItemType === "PURCHASE_RETURN_OUTBOUND" &&
         item.businessObjectType === "purchase_order"
     ) {
@@ -393,6 +429,7 @@ function WorkspaceTaskSurfaceContent({
                 aria-label="当前任务"
             >
                 <Alert variant="destructive">
+                    <AlertCircleIcon aria-hidden="true" />
                     <AlertTitle>暂不支持在工作台直接办理</AlertTitle>
                     <AlertDescription>
                         该事项暂不支持在当前面板直接处理，请前往对应业务模块办理，或联系管理员。

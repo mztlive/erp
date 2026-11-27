@@ -29,7 +29,13 @@ export const ROLE_WORKBENCHES = [
         name: "履约仓储工作台",
         view: "fulfillment",
         description: "收货入库、仓发直发与交付执行",
-        tasks: ["FULFILLMENT_OPERATION", "CUSTOMER_ACCEPTANCE_REGISTRATION"],
+        tasks: [
+            "FULFILLMENT_OPERATION",
+            "CUSTOMER_ACCEPTANCE_REGISTRATION",
+            "SALES_RETURN_WAREHOUSE_INSPECTION",
+            "SALES_RETURN_RESHIP_EXECUTION",
+            "PURCHASE_RETURN_OUTBOUND",
+        ],
         operations: [
             {
                 label: "收货与发货",
@@ -73,6 +79,8 @@ export const ROLE_WORKBENCHES = [
             "PURCHASE_PAYMENT_ARRANGEMENT",
             "PURCHASE_SOURCE_UPDATE",
             "PURCHASE_DIRECT_RETURN",
+            "PURCHASE_RETURN_ARRANGE",
+            "SALES_RETURN_RESHIP_EXECUTION",
         ],
         operations: [
             {
@@ -97,7 +105,13 @@ export const ROLE_WORKBENCHES = [
         name: "出纳工作台",
         view: "finance",
         description: "客户回款核销与供应商付款办理",
-        tasks: ["SUPPLIER_PAYMENT_EXECUTION", "PURCHASE_RETURN_REFUND"],
+        tasks: [
+            "SUPPLIER_PAYMENT_EXECUTION",
+            "PURCHASE_RETURN_REFUND",
+            "PURCHASE_RETURN_INVOICE",
+            "SALES_RETURN_CUSTOMER_REFUND",
+            "SALES_RETURN_RED_INVOICE",
+        ],
         operations: [
             {
                 label: "客户资金往来",

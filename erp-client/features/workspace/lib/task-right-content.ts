@@ -65,6 +65,11 @@ const POLICIES: Record<string, Policy> = {
         fields: ["退货行数", "退货数量", "售后单号"],
         status: "待核实收货",
     },
+    PURCHASE_RETURN_ARRANGE: {
+        metric: "退货范围",
+        fields: ["退货行数", "退货数量", "售后单号"],
+        status: "待安排退货",
+    },
     SALES_RETURN_WAREHOUSE_INSPECTION: {
         metric: "待验退货",
         fields: ["待验行数", "申请退回", "售后单号"],
@@ -74,6 +79,16 @@ const POLICIES: Record<string, Policy> = {
         metric: "待补发范围",
         fields: ["待补行数", "待补发数量", "售后单号"],
         status: "待补发",
+    },
+    SALES_RETURN_CUSTOMER_REFUND: {
+        metric: "退货退款",
+        fields: ["退货行数", "售后单号"],
+        status: "待退货退款",
+    },
+    SALES_RETURN_RED_INVOICE: {
+        metric: "退货红票",
+        fields: ["退货行数", "售后单号"],
+        status: "待开具红票",
     },
     PURCHASE_RETURN_OUTBOUND: {
         metric: "待出库范围",

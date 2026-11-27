@@ -1,26 +1,69 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useCallback, useMemo, useRef, useState } from "react"
+import type { PaginationState } from "@tanstack/react-table"
 
 import {
     BusinessEmptyState,
+    ListDataTable,
+    ListFilterSection,
+    ListFilterSections,
     ListSearchField,
     ListWorkspaceFilterBar,
+    ListWorkspaceFilterField,
     ListWorkspacePage,
     OptionCombobox,
     type ListWorkspaceFilterChip,
     type ListWorkspaceViewItem,
 } from "@/components/business"
+import { toast } from "@/components/ui/toast"
 import { useAccountProfileQuery } from "@/features/auth/queries"
-import { PurchaseReturnOrdersQueueSection } from "@/features/purchase-orders/components/purchase-return-order-section"
 import {
+    CompletePurchaseReturnOrderDialog,
+    OutboundPurchaseReturnOrderDialog,
+    VoidPurchaseReturnOrderDialog,
+} from "@/features/purchase-orders/components/purchase-return-order-section"
+import { usePurchaseReturnOrdersQueueQuery } from "@/features/purchase-orders/hooks/use-purchase-return-orders-query"
+import type { PurchaseReturnOrderRow } from "@/features/purchase-orders/types"
+import {
+    SALES_RETURN_CASE_TYPE_LABEL,
+    SALES_RETURN_RESOLUTION_MODE_LABEL,
+    SALES_RETURN_ROUTE_LABEL,
     SALES_RETURN_STATUS_LABEL,
+    type SalesReturnCaseRow,
     type SalesReturnCaseStatus,
+    type SalesReturnCaseType,
+    type SalesReturnResolutionMode,
+    type SalesReturnRoute,
 } from "@/features/sales-orders/api/sales-return-cases"
-import { SalesReturnCasesSection } from "@/features/sales-orders/components/sales-return-cases-section"
+import {
+    SalesReturnCompleteDialog,
+    SalesReturnReshipDialog,
+    SalesReturnVoidDialog,
+    SalesReturnWarehouseInspectDialog,
+} from "@/features/sales-orders/components/sales-return-case-action-dialogs"
+import { useRouter, useSearchParams } from "@/lib/navigation"
 import { hasPermission } from "@/lib/permissions"
+import { useSearchHotkey } from "@/lib/use-search-hotkey"
+import {
+    useSalesReturnsWorkbenchQuery,
+    type SalesReturnWorkbenchRow,
+} from "../api/sales-returns-workbench"
+import {
+    buildPurchaseReturnColumns,
+    buildSalesReturnColumns,
+} from "../components/returns-workbench-tables"
+import { SalesReturnCasePreviewSheet } from "../components/sales-return-case-preview-sheet"
 
 export type ReturnsWorkbenchTab = "sales" | "purchase"
+
+const DEFAULT_PAGE_SIZE = 50
+const ALLOWED_PAGE_SIZES = new Set([20, 50, 100])
+const SALES_MORE_CHIP_KEYS = [
+    "caseType",
+    "resolutionMode",
+    "returnRoute",
+] as const
 
 const SALES_STATUS_ORDER: readonly SalesReturnCaseStatus[] = [
     "pending_warehouse_acceptance",
@@ -31,12 +74,37 @@ const SALES_STATUS_ORDER: readonly SalesReturnCaseStatus[] = [
     "voided",
 ]
 
-const SALES_STATUS_OPTIONS: ReadonlyArray<{
-    value: SalesReturnCaseStatus
-    label: string
-}> = SALES_STATUS_ORDER.map((status) => ({
+const SALES_STATUS_OPTIONS = SALES_STATUS_ORDER.map((status) => ({
     value: status,
     label: SALES_RETURN_STATUS_LABEL[status],
+}))
+
+const SALES_CASE_TYPE_OPTIONS: ReadonlyArray<{
+    value: SalesReturnCaseType
+    label: string
+}> = (["reject", "shortage", "return", "service_failed"] as const).map(
+    (value) => ({
+        value,
+        label: SALES_RETURN_CASE_TYPE_LABEL[value],
+    }),
+)
+
+const SALES_RESOLUTION_OPTIONS: ReadonlyArray<{
+    value: SalesReturnResolutionMode
+    label: string
+}> = (["reship", "return_refund"] as const).map((value) => ({
+    value,
+    label: SALES_RETURN_RESOLUTION_MODE_LABEL[value],
+}))
+
+const SALES_ROUTE_OPTIONS: ReadonlyArray<{
+    value: SalesReturnRoute
+    label: string
+}> = (
+    ["company_warehouse", "direct_to_supplier", "no_physical_return"] as const
+).map((value) => ({
+    value,
+    label: SALES_RETURN_ROUTE_LABEL[value],
 }))
 
 const PURCHASE_STATUS_OPTIONS: ReadonlyArray<{
@@ -49,6 +117,50 @@ const PURCHASE_STATUS_OPTIONS: ReadonlyArray<{
     { value: "voided", label: "已作废" },
 ]
 
+function parsePositiveInt(raw: string | null, fallback: number): number {
+    if (!raw) return fallback
+    const parsed = Number.parseInt(raw, 10)
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback
+}
+
+function parsePageSize(raw: string | null): number {
+    const parsed = parsePositiveInt(raw, DEFAULT_PAGE_SIZE)
+    return ALLOWED_PAGE_SIZES.has(parsed) ? parsed : DEFAULT_PAGE_SIZE
+}
+
+function parseSalesStatus(raw: string | null): SalesReturnCaseStatus | "" {
+    if (!raw) return ""
+    return SALES_STATUS_ORDER.includes(raw as SalesReturnCaseStatus)
+        ? (raw as SalesReturnCaseStatus)
+        : ""
+}
+
+function parseCaseType(raw: string | null): SalesReturnCaseType | "" {
+    if (!raw) return ""
+    return raw in SALES_RETURN_CASE_TYPE_LABEL
+        ? (raw as SalesReturnCaseType)
+        : ""
+}
+
+function parseResolutionMode(
+    raw: string | null,
+): SalesReturnResolutionMode | "" {
+    if (!raw) return ""
+    return raw in SALES_RETURN_RESOLUTION_MODE_LABEL
+        ? (raw as SalesReturnResolutionMode)
+        : ""
+}
+
+function parseReturnRoute(raw: string | null): SalesReturnRoute | "" {
+    if (!raw) return ""
+    return raw in SALES_RETURN_ROUTE_LABEL ? (raw as SalesReturnRoute) : ""
+}
+
+function parsePurchaseStatus(raw: string | null): string {
+    if (!raw) return ""
+    return PURCHASE_STATUS_OPTIONS.some((item) => item.value === raw) ? raw : ""
+}
+
 export function ReturnsWorkbenchPage({
     initialTab,
     initialQuery,
@@ -56,37 +168,293 @@ export function ReturnsWorkbenchPage({
     initialTab?: ReturnsWorkbenchTab
     initialQuery?: string
 }) {
+    const router = useRouter()
+    const searchParams = useSearchParams()
+    const searchInputRef = useRef<HTMLInputElement>(null)
+    useSearchHotkey(searchInputRef)
+
     const profileQuery = useAccountProfileQuery()
     const permissions = profileQuery.data?.permissions
     const canSalesReturns = hasPermission(permissions, "sales_return_case:list")
+    const canSalesInspect = hasPermission(
+        permissions,
+        "sales_return_case:inspect",
+    )
+    const canSalesReship = hasPermission(
+        permissions,
+        "sales_return_case:reship",
+    )
+    const canSalesComplete = hasPermission(
+        permissions,
+        "sales_return_case:complete",
+    )
+    const canSalesVoid = hasPermission(permissions, "sales_return_case:void")
     const canPurchaseReturns = hasPermission(
         permissions,
         "purchase_return_order:list",
     )
-
-    const [selectedTab, setSelectedTab] = useState<ReturnsWorkbenchTab | null>(
-        null,
+    const canPurchaseDetail = hasPermission(
+        permissions,
+        "purchase_order:detail",
     )
+    const canPurchaseOutbound = hasPermission(
+        permissions,
+        "purchase_return_order:outbound",
+    )
+    const canPurchaseComplete = hasPermission(
+        permissions,
+        "purchase_return_order:complete",
+    )
+    const canPurchaseVoid = hasPermission(
+        permissions,
+        "purchase_return_order:void",
+    )
+
+    const urlTabRaw = searchParams.get("tab")
+    const requestedTab: ReturnsWorkbenchTab =
+        urlTabRaw === "purchase"
+            ? "purchase"
+            : urlTabRaw === "sales"
+              ? "sales"
+              : (initialTab ?? "sales")
+
     const currentTab: ReturnsWorkbenchTab = useMemo(() => {
-        const candidate = selectedTab ?? initialTab ?? "sales"
-        if (candidate === "purchase" && canPurchaseReturns) return "purchase"
-        if (candidate === "sales" && canSalesReturns) return "sales"
+        if (requestedTab === "purchase" && canPurchaseReturns) return "purchase"
+        if (requestedTab === "sales" && canSalesReturns) return "sales"
         if (canSalesReturns) return "sales"
         return "purchase"
-    }, [canPurchaseReturns, canSalesReturns, initialTab, selectedTab])
+    }, [canPurchaseReturns, canSalesReturns, requestedTab])
 
-    const [salesStatus, setSalesStatus] = useState<SalesReturnCaseStatus | "">(
-        "",
-    )
-    const [salesSearch, setSalesSearch] = useState(() =>
-        initialTab !== "purchase" ? (initialQuery ?? "") : "",
-    )
-    const [salesPage, setSalesPage] = useState(1)
-    const [salesPageSize, setSalesPageSize] = useState(20)
+    const urlQuery = searchParams.get("q") ?? initialQuery ?? ""
+    const urlPage = parsePositiveInt(searchParams.get("page"), 1)
+    const urlPageSize = parsePageSize(searchParams.get("page_size"))
 
-    const [purchaseStatus, setPurchaseStatus] = useState<string>("")
-    const [purchaseSearch, setPurchaseSearch] = useState(() =>
-        initialTab === "purchase" ? (initialQuery ?? "") : "",
+    const salesStatus =
+        currentTab === "sales"
+            ? parseSalesStatus(searchParams.get("status"))
+            : ""
+    const salesCaseType =
+        currentTab === "sales"
+            ? parseCaseType(searchParams.get("case_type"))
+            : ""
+    const salesResolution =
+        currentTab === "sales"
+            ? parseResolutionMode(searchParams.get("resolution_mode"))
+            : ""
+    const salesRoute =
+        currentTab === "sales"
+            ? parseReturnRoute(searchParams.get("return_route"))
+            : ""
+    const purchaseStatus =
+        currentTab === "purchase"
+            ? parsePurchaseStatus(searchParams.get("status"))
+            : ""
+
+    const searchSyncKey = `${currentTab}:${urlQuery}`
+    const [searchEdit, setSearchEdit] = useState<{
+        key: string
+        value: string
+    }>(() => ({ key: searchSyncKey, value: urlQuery }))
+    const searchDraft =
+        searchEdit.key === searchSyncKey ? searchEdit.value : urlQuery
+    const setSearchDraft = useCallback(
+        (value: string) => setSearchEdit({ key: searchSyncKey, value }),
+        [searchSyncKey],
+    )
+
+    const [moreOpen, setMoreOpen] = useState(false)
+    const salesFilterSyncKey = `${salesCaseType}|${salesResolution}|${salesRoute}`
+    const [moreDraftEdit, setMoreDraftEdit] = useState<{
+        key: string
+        caseType: SalesReturnCaseType | ""
+        resolutionMode: SalesReturnResolutionMode | ""
+        returnRoute: SalesReturnRoute | ""
+    }>(() => ({
+        key: salesFilterSyncKey,
+        caseType: salesCaseType,
+        resolutionMode: salesResolution,
+        returnRoute: salesRoute,
+    }))
+    const caseTypeDraft =
+        moreDraftEdit.key === salesFilterSyncKey
+            ? moreDraftEdit.caseType
+            : salesCaseType
+    const resolutionDraft =
+        moreDraftEdit.key === salesFilterSyncKey
+            ? moreDraftEdit.resolutionMode
+            : salesResolution
+    const routeDraft =
+        moreDraftEdit.key === salesFilterSyncKey
+            ? moreDraftEdit.returnRoute
+            : salesRoute
+
+    const updateMoreDraft = useCallback(
+        (patch: {
+            caseType?: SalesReturnCaseType | ""
+            resolutionMode?: SalesReturnResolutionMode | ""
+            returnRoute?: SalesReturnRoute | ""
+        }) => {
+            setMoreDraftEdit((prev) => {
+                const base =
+                    prev.key === salesFilterSyncKey
+                        ? prev
+                        : {
+                              key: salesFilterSyncKey,
+                              caseType: salesCaseType,
+                              resolutionMode: salesResolution,
+                              returnRoute: salesRoute,
+                          }
+                return { ...base, ...patch, key: salesFilterSyncKey }
+            })
+        },
+        [salesCaseType, salesFilterSyncKey, salesResolution, salesRoute],
+    )
+
+    const replaceUrl = useCallback(
+        (next: {
+            tab?: ReturnsWorkbenchTab
+            q?: string
+            status?: string
+            caseType?: SalesReturnCaseType | ""
+            resolutionMode?: SalesReturnResolutionMode | ""
+            returnRoute?: SalesReturnRoute | ""
+            page?: number
+            pageSize?: number
+        }) => {
+            const targetTab = next.tab ?? currentTab
+            const switchingTab = targetTab !== currentTab
+            const params = new URLSearchParams()
+            params.set("tab", targetTab)
+
+            const nextQ =
+                next.q !== undefined
+                    ? next.q.trim()
+                    : switchingTab
+                      ? ""
+                      : urlQuery.trim()
+            if (nextQ) params.set("q", nextQ)
+
+            const nextStatus =
+                next.status !== undefined
+                    ? next.status
+                    : switchingTab
+                      ? ""
+                      : targetTab === "sales"
+                        ? salesStatus
+                        : purchaseStatus
+            if (nextStatus) params.set("status", nextStatus)
+
+            if (targetTab === "sales") {
+                const nextCaseType =
+                    next.caseType !== undefined
+                        ? next.caseType
+                        : switchingTab
+                          ? ""
+                          : salesCaseType
+                const nextResolution =
+                    next.resolutionMode !== undefined
+                        ? next.resolutionMode
+                        : switchingTab
+                          ? ""
+                          : salesResolution
+                const nextRoute =
+                    next.returnRoute !== undefined
+                        ? next.returnRoute
+                        : switchingTab
+                          ? ""
+                          : salesRoute
+                if (nextCaseType) params.set("case_type", nextCaseType)
+                if (nextResolution)
+                    params.set("resolution_mode", nextResolution)
+                if (nextRoute) params.set("return_route", nextRoute)
+            }
+
+            const nextPage = next.page ?? (switchingTab ? 1 : urlPage)
+            const nextSize = next.pageSize ?? urlPageSize
+            if (nextPage > 1) params.set("page", String(nextPage))
+            if (nextSize !== DEFAULT_PAGE_SIZE) {
+                params.set("page_size", String(nextSize))
+            }
+
+            const qs = params.toString()
+            router.replace(qs ? `/sales/returns?${qs}` : "/sales/returns", {
+                scroll: false,
+            })
+        },
+        [
+            currentTab,
+            purchaseStatus,
+            router,
+            salesCaseType,
+            salesResolution,
+            salesRoute,
+            salesStatus,
+            urlPage,
+            urlPageSize,
+            urlQuery,
+        ],
+    )
+
+    const salesQuery = useSalesReturnsWorkbenchQuery(
+        {
+            status: salesStatus || undefined,
+            returnNo: urlQuery.trim() || undefined,
+            caseType: salesCaseType || undefined,
+            resolutionMode: salesResolution || undefined,
+            returnRoute: salesRoute || undefined,
+            page: urlPage,
+            pageSize: urlPageSize,
+        },
+        !profileQuery.isPending && canSalesReturns && currentTab === "sales",
+    )
+
+    const purchaseQuery = usePurchaseReturnOrdersQueueQuery(
+        {
+            status: purchaseStatus || undefined,
+            purchaseReturnNo: urlQuery.trim() || undefined,
+            page: urlPage,
+            pageSize: urlPageSize,
+        },
+        !profileQuery.isPending &&
+            canPurchaseReturns &&
+            currentTab === "purchase",
+    )
+
+    const [previewRowId, setPreviewRowId] = useState<string | null>(null)
+    const [inspectTarget, setInspectTarget] =
+        useState<SalesReturnCaseRow | null>(null)
+    const [reshipTarget, setReshipTarget] = useState<SalesReturnCaseRow | null>(
+        null,
+    )
+    const [completeSalesTarget, setCompleteSalesTarget] =
+        useState<SalesReturnCaseRow | null>(null)
+    const [voidSalesTarget, setVoidSalesTarget] =
+        useState<SalesReturnCaseRow | null>(null)
+
+    const [outboundTarget, setOutboundTarget] =
+        useState<PurchaseReturnOrderRow | null>(null)
+    const [completePurchaseTarget, setCompletePurchaseTarget] =
+        useState<PurchaseReturnOrderRow | null>(null)
+    const [voidPurchaseTarget, setVoidPurchaseTarget] =
+        useState<PurchaseReturnOrderRow | null>(null)
+
+    const salesRows = useMemo(
+        () => salesQuery.data?.rows ?? [],
+        [salesQuery.data?.rows],
+    )
+    const salesTotal = salesQuery.data?.total ?? 0
+    const purchaseRows = useMemo(
+        () => purchaseQuery.data?.rows ?? [],
+        [purchaseQuery.data?.rows],
+    )
+    const purchaseTotal = purchaseQuery.data?.total ?? 0
+
+    const previewRow = useMemo<SalesReturnWorkbenchRow | null>(
+        () =>
+            previewRowId
+                ? (salesRows.find((entry) => entry.id === previewRowId) ?? null)
+                : null,
+        [previewRowId, salesRows],
     )
 
     const viewItems = useMemo<ListWorkspaceViewItem[]>(() => {
@@ -96,7 +464,10 @@ export function ReturnsWorkbenchPage({
                 id: "returns-workbench-tab-sales",
                 label: "销售售后",
                 active: currentTab === "sales",
-                onClick: () => setSelectedTab("sales"),
+                onClick: () => {
+                    setMoreOpen(false)
+                    replaceUrl({ tab: "sales", page: 1 })
+                },
             })
         }
         if (canPurchaseReturns) {
@@ -104,76 +475,156 @@ export function ReturnsWorkbenchPage({
                 id: "returns-workbench-tab-purchase",
                 label: "采购退货",
                 active: currentTab === "purchase",
-                onClick: () => setSelectedTab("purchase"),
+                onClick: () => {
+                    setMoreOpen(false)
+                    replaceUrl({ tab: "purchase", page: 1 })
+                },
             })
         }
         return list
-    }, [canPurchaseReturns, canSalesReturns, currentTab])
+    }, [canPurchaseReturns, canSalesReturns, currentTab, replaceUrl])
 
-    const salesChips = useMemo<ListWorkspaceFilterChip[]>(() => {
+    // 仅将折叠在「更多筛选」里的条件计入已选 Chip（list-table-design-system §4.2.3 防重复计数）。
+    const salesFoldedChips = useMemo<ListWorkspaceFilterChip[]>(() => {
         const chips: ListWorkspaceFilterChip[] = []
-        if (salesStatus) {
+        if (salesCaseType) {
             chips.push({
-                key: "status",
-                label: `状态：${SALES_RETURN_STATUS_LABEL[salesStatus]}`,
-                onClear: () => {
-                    setSalesStatus("")
-                    setSalesPage(1)
-                },
+                key: "caseType",
+                label: `异常类型：${SALES_RETURN_CASE_TYPE_LABEL[salesCaseType]}`,
+                onClear: () => replaceUrl({ caseType: "", page: 1 }),
             })
         }
-        if (salesSearch.trim()) {
+        if (salesResolution) {
             chips.push({
-                key: "search",
-                label: `单号：${salesSearch.trim()}`,
-                onClear: () => {
-                    setSalesSearch("")
-                    setSalesPage(1)
-                },
+                key: "resolutionMode",
+                label: `处置方式：${SALES_RETURN_RESOLUTION_MODE_LABEL[salesResolution]}`,
+                onClear: () => replaceUrl({ resolutionMode: "", page: 1 }),
+            })
+        }
+        if (salesRoute) {
+            chips.push({
+                key: "returnRoute",
+                label: `退货路径：${SALES_RETURN_ROUTE_LABEL[salesRoute]}`,
+                onClear: () => replaceUrl({ returnRoute: "", page: 1 }),
             })
         }
         return chips
-    }, [salesSearch, salesStatus])
+    }, [replaceUrl, salesCaseType, salesResolution, salesRoute])
 
-    const purchaseChips = useMemo<ListWorkspaceFilterChip[]>(() => {
-        const chips: ListWorkspaceFilterChip[] = []
-        if (purchaseStatus) {
-            const label =
-                PURCHASE_STATUS_OPTIONS.find(
-                    (item) => item.value === purchaseStatus,
-                )?.label ?? purchaseStatus
-            chips.push({
-                key: "status",
-                label: `状态：${label}`,
-                onClear: () => setPurchaseStatus(""),
+    const salesColumns = useMemo(
+        () =>
+            buildSalesReturnColumns({
+                canInspect: canSalesInspect,
+                canReship: canSalesReship,
+                canComplete: canSalesComplete,
+                canVoid: canSalesVoid,
+                onPreview: (row) => setPreviewRowId(row.id),
+                onInspect: setInspectTarget,
+                onReship: setReshipTarget,
+                onComplete: setCompleteSalesTarget,
+                onVoid: setVoidSalesTarget,
+            }),
+        [canSalesComplete, canSalesInspect, canSalesReship, canSalesVoid],
+    )
+
+    const purchaseColumns = useMemo(
+        () =>
+            buildPurchaseReturnColumns({
+                canViewPurchaseOrder: canPurchaseDetail,
+                canSalesReturns,
+                canOutbound: canPurchaseOutbound,
+                canComplete: canPurchaseComplete,
+                canVoid: canPurchaseVoid,
+                onOutbound: setOutboundTarget,
+                onComplete: setCompletePurchaseTarget,
+                onVoid: setVoidPurchaseTarget,
+            }),
+        [
+            canPurchaseComplete,
+            canPurchaseDetail,
+            canPurchaseOutbound,
+            canPurchaseVoid,
+            canSalesReturns,
+        ],
+    )
+
+    const pagination = useMemo<PaginationState>(
+        () => ({
+            pageIndex: Math.max(0, urlPage - 1),
+            pageSize: urlPageSize,
+        }),
+        [urlPage, urlPageSize],
+    )
+
+    const handlePaginationChange = useCallback(
+        (
+            updater:
+                | PaginationState
+                | ((prev: PaginationState) => PaginationState),
+        ) => {
+            const next =
+                typeof updater === "function" ? updater(pagination) : updater
+            replaceUrl({
+                page: next.pageIndex + 1,
+                pageSize: next.pageSize,
             })
-        }
-        if (purchaseSearch.trim()) {
-            chips.push({
-                key: "search",
-                label: `单号：${purchaseSearch.trim()}`,
-                onClear: () => setPurchaseSearch(""),
-            })
-        }
-        return chips
-    }, [purchaseSearch, purchaseStatus])
+        },
+        [pagination, replaceUrl],
+    )
+
+    const hasSalesPendingChanges =
+        searchDraft.trim() !== urlQuery.trim() ||
+        caseTypeDraft !== salesCaseType ||
+        resolutionDraft !== salesResolution ||
+        routeDraft !== salesRoute
+
+    const hasPurchasePendingChanges = searchDraft.trim() !== urlQuery.trim()
+
+    const applySalesFilters = useCallback(() => {
+        setMoreOpen(false)
+        replaceUrl({
+            q: searchDraft,
+            caseType: caseTypeDraft,
+            resolutionMode: resolutionDraft,
+            returnRoute: routeDraft,
+            page: 1,
+        })
+    }, [caseTypeDraft, replaceUrl, resolutionDraft, routeDraft, searchDraft])
+
+    const applyPurchaseFilters = useCallback(() => {
+        replaceUrl({ q: searchDraft, page: 1 })
+    }, [replaceUrl, searchDraft])
+
+    const clearAllSalesFilters = useCallback(() => {
+        setMoreOpen(false)
+        setSearchDraft("")
+        updateMoreDraft({
+            caseType: "",
+            resolutionMode: "",
+            returnRoute: "",
+        })
+        replaceUrl({
+            q: "",
+            status: "",
+            caseType: "",
+            resolutionMode: "",
+            returnRoute: "",
+            page: 1,
+        })
+    }, [replaceUrl, setSearchDraft, updateMoreDraft])
+
+    const clearAllPurchaseFilters = useCallback(() => {
+        setSearchDraft("")
+        replaceUrl({ q: "", status: "", page: 1 })
+    }, [replaceUrl, setSearchDraft])
 
     if (profileQuery.isPending) {
-        return (
-            <ListWorkspacePage
-                title="售后与异常"
-                description="跟进销售短少、拒收、退货与服务不通过处理单，以及采购退货出库任务。"
-                loading
-            />
-        )
+        return <ListWorkspacePage eyebrow="" title="售后与异常" loading />
     }
 
     if (!canSalesReturns && !canPurchaseReturns) {
         return (
-            <ListWorkspacePage
-                title="售后与异常"
-                description="跟进销售短少、拒收、退货与服务不通过处理单，以及采购退货出库任务。"
-            >
+            <ListWorkspacePage eyebrow="" title="售后与异常">
                 <div className="px-(--scaffold-px) py-10">
                     <BusinessEmptyState
                         kind="no-data"
@@ -185,10 +636,19 @@ export function ReturnsWorkbenchPage({
         )
     }
 
+    const salesHasActiveFilters = Boolean(
+        urlQuery.trim() ||
+        salesStatus ||
+        salesCaseType ||
+        salesResolution ||
+        salesRoute,
+    )
+    const purchaseHasActiveFilters = Boolean(urlQuery.trim() || purchaseStatus)
+
     return (
         <ListWorkspacePage
+            eyebrow=""
             title="售后与异常"
-            description="跟进销售短少、拒收、退货与服务不通过处理单，以及采购退货出库任务。"
             views={
                 viewItems.length >= 2
                     ? {
@@ -198,124 +658,411 @@ export function ReturnsWorkbenchPage({
                     : undefined
             }
             viewsPlacement="inline"
+            resultsLabel={
+                currentTab === "sales"
+                    ? `销售售后处理单 · ${salesTotal} 条结果`
+                    : `采购退货单 · ${purchaseTotal} 条结果`
+            }
+            surface={
+                currentTab === "sales"
+                    ? {
+                          ariaLabel: "销售售后处理单列表",
+                          toolbar: (
+                              <ListWorkspaceFilterBar
+                                  idPrefix="returns-workbench-sales"
+                                  idConvention="standard"
+                                  formAriaLabel="筛选销售售后处理单"
+                                  onSubmit={applySalesFilters}
+                                  search={
+                                      <ListSearchField
+                                          id="returns-workbench-sales-search"
+                                          searchInputRef={searchInputRef}
+                                          aria-label="按售后处理单号筛选"
+                                          value={searchDraft}
+                                          placeholder="搜索售后处理单号…"
+                                          onChange={(next) => {
+                                              setSearchDraft(next)
+                                              if (next === "" && urlQuery) {
+                                                  replaceUrl({
+                                                      q: "",
+                                                      page: 1,
+                                                  })
+                                              }
+                                          }}
+                                      />
+                                  }
+                                  primaryFilters={
+                                      <OptionCombobox
+                                          id="returns-workbench-sales-status"
+                                          aria-label="按售后单状态筛选"
+                                          filterLabel="状态"
+                                          placeholder="全部"
+                                          allowClear
+                                          className="w-40 max-w-full min-w-0"
+                                          value={salesStatus || null}
+                                          options={SALES_STATUS_OPTIONS}
+                                          onValueChange={(next) =>
+                                              replaceUrl({
+                                                  status: next ?? "",
+                                                  page: 1,
+                                              })
+                                          }
+                                      />
+                                  }
+                                  moreOpen={moreOpen}
+                                  onToggleMore={() => {
+                                      setMoreOpen((open) => {
+                                          if (open) {
+                                              updateMoreDraft({
+                                                  caseType: salesCaseType,
+                                                  resolutionMode:
+                                                      salesResolution,
+                                                  returnRoute: salesRoute,
+                                              })
+                                          }
+                                          return !open
+                                      })
+                                  }}
+                                  onResetMore={() => {
+                                      updateMoreDraft({
+                                          caseType: "",
+                                          resolutionMode: "",
+                                          returnRoute: "",
+                                      })
+                                  }}
+                                  morePanel={
+                                      <ListFilterSections>
+                                          <ListFilterSection legend="业务属性">
+                                              <ListWorkspaceFilterField
+                                                  htmlFor="returns-workbench-sales-case-type"
+                                                  label="异常类型"
+                                              >
+                                                  <OptionCombobox
+                                                      id="returns-workbench-sales-case-type"
+                                                      className="w-full min-w-0"
+                                                      value={
+                                                          caseTypeDraft || null
+                                                      }
+                                                      options={
+                                                          SALES_CASE_TYPE_OPTIONS
+                                                      }
+                                                      placeholder="全部类型"
+                                                      allowClear
+                                                      onValueChange={(next) =>
+                                                          updateMoreDraft({
+                                                              caseType: (next ??
+                                                                  "") as
+                                                                  | SalesReturnCaseType
+                                                                  | "",
+                                                          })
+                                                      }
+                                                  />
+                                              </ListWorkspaceFilterField>
+                                              <ListWorkspaceFilterField
+                                                  htmlFor="returns-workbench-sales-resolution"
+                                                  label="处置方式"
+                                              >
+                                                  <OptionCombobox
+                                                      id="returns-workbench-sales-resolution"
+                                                      className="w-full min-w-0"
+                                                      value={
+                                                          resolutionDraft ||
+                                                          null
+                                                      }
+                                                      options={
+                                                          SALES_RESOLUTION_OPTIONS
+                                                      }
+                                                      placeholder="全部方式"
+                                                      allowClear
+                                                      onValueChange={(next) =>
+                                                          updateMoreDraft({
+                                                              resolutionMode:
+                                                                  (next ??
+                                                                      "") as
+                                                                      | SalesReturnResolutionMode
+                                                                      | "",
+                                                          })
+                                                      }
+                                                  />
+                                              </ListWorkspaceFilterField>
+                                              <ListWorkspaceFilterField
+                                                  htmlFor="returns-workbench-sales-route"
+                                                  label="退货路径"
+                                              >
+                                                  <OptionCombobox
+                                                      id="returns-workbench-sales-route"
+                                                      className="w-full min-w-0"
+                                                      value={routeDraft || null}
+                                                      options={
+                                                          SALES_ROUTE_OPTIONS
+                                                      }
+                                                      placeholder="全部路径"
+                                                      allowClear
+                                                      onValueChange={(next) =>
+                                                          updateMoreDraft({
+                                                              returnRoute:
+                                                                  (next ??
+                                                                      "") as
+                                                                      | SalesReturnRoute
+                                                                      | "",
+                                                          })
+                                                      }
+                                                  />
+                                              </ListWorkspaceFilterField>
+                                          </ListFilterSection>
+                                      </ListFilterSections>
+                                  }
+                                  chips={salesFoldedChips}
+                                  foldedChipKeys={SALES_MORE_CHIP_KEYS}
+                                  onClearAll={clearAllSalesFilters}
+                                  hasPendingChanges={hasSalesPendingChanges}
+                                  resultStatus={
+                                      salesQuery.isFetching
+                                          ? "查询中…"
+                                          : salesQuery.isError
+                                            ? "查询未完成"
+                                            : null
+                                  }
+                              />
+                          ),
+                          table: (
+                              <ListDataTable
+                                  id="returns-workbench-sales-table"
+                                  actionIdPrefix="returns-workbench-sales"
+                                  entityName="销售售后处理单"
+                                  data={salesRows}
+                                  columns={salesColumns}
+                                  defaultColumnPinning={{
+                                      left: ["returnNo"],
+                                      right: ["actions"],
+                                  }}
+                                  getRowId={(row) => row.id}
+                                  rowLabel={(row) =>
+                                      `${row.returnNo}（${row.caseTypeLabel} · ${row.statusLabel}）`
+                                  }
+                                  rowCount={salesTotal}
+                                  pagination={pagination}
+                                  onPaginationChange={handlePaginationChange}
+                                  pageSizeOptions={[20, 50, 100]}
+                                  loading={salesQuery.isFetching}
+                                  isError={salesQuery.isError}
+                                  error={salesQuery.error}
+                                  onRetry={() => void salesQuery.refetch()}
+                                  hasActiveFilters={salesHasActiveFilters}
+                                  onClearFilters={clearAllSalesFilters}
+                                  onRowPreview={(row) =>
+                                      setPreviewRowId(row.id)
+                                  }
+                                  emptyCopy={{
+                                      emptyTitle: "暂无销售售后处理单",
+                                      emptyDescription:
+                                          "登记拒收、短少、退货或服务不通过处理单后会汇总在此。",
+                                  }}
+                              />
+                          ),
+                      }
+                    : {
+                          ariaLabel: "采购退货单列表",
+                          toolbar: (
+                              <ListWorkspaceFilterBar
+                                  idPrefix="returns-workbench-purchase"
+                                  idConvention="standard"
+                                  formAriaLabel="筛选采购退货单"
+                                  onSubmit={applyPurchaseFilters}
+                                  search={
+                                      <ListSearchField
+                                          id="returns-workbench-purchase-search"
+                                          searchInputRef={searchInputRef}
+                                          aria-label="按采购退货单号筛选"
+                                          value={searchDraft}
+                                          placeholder="搜索采购退货单号…"
+                                          onChange={(next) => {
+                                              setSearchDraft(next)
+                                              if (next === "" && urlQuery) {
+                                                  replaceUrl({
+                                                      q: "",
+                                                      page: 1,
+                                                  })
+                                              }
+                                          }}
+                                      />
+                                  }
+                                  primaryFilters={
+                                      <OptionCombobox
+                                          id="returns-workbench-purchase-status"
+                                          aria-label="按采购退货状态筛选"
+                                          filterLabel="状态"
+                                          placeholder="全部"
+                                          allowClear
+                                          className="w-40 max-w-full min-w-0"
+                                          value={purchaseStatus || null}
+                                          options={PURCHASE_STATUS_OPTIONS}
+                                          onValueChange={(next) =>
+                                              replaceUrl({
+                                                  status: next ?? "",
+                                                  page: 1,
+                                              })
+                                          }
+                                      />
+                                  }
+                                  chips={[]}
+                                  onClearAll={clearAllPurchaseFilters}
+                                  hasPendingChanges={hasPurchasePendingChanges}
+                                  resultStatus={
+                                      purchaseQuery.isFetching
+                                          ? "查询中…"
+                                          : purchaseQuery.isError
+                                            ? "查询未完成"
+                                            : null
+                                  }
+                              />
+                          ),
+                          table: (
+                              <ListDataTable
+                                  id="returns-workbench-purchase-table"
+                                  actionIdPrefix="returns-workbench-purchase"
+                                  entityName="采购退货单"
+                                  data={purchaseRows}
+                                  columns={purchaseColumns}
+                                  defaultColumnPinning={{
+                                      left: ["purchaseReturnNo"],
+                                      right: ["actions"],
+                                  }}
+                                  getRowId={(row) => row.purchaseReturnOrderId}
+                                  rowLabel={(row) =>
+                                      `${row.purchaseReturnNo}（${row.statusLabel}）`
+                                  }
+                                  rowCount={purchaseTotal}
+                                  pagination={pagination}
+                                  onPaginationChange={handlePaginationChange}
+                                  pageSizeOptions={[20, 50, 100]}
+                                  loading={purchaseQuery.isFetching}
+                                  isError={purchaseQuery.isError}
+                                  error={purchaseQuery.error}
+                                  onRetry={() => void purchaseQuery.refetch()}
+                                  hasActiveFilters={purchaseHasActiveFilters}
+                                  onClearFilters={clearAllPurchaseFilters}
+                                  emptyCopy={{
+                                      emptyTitle: "暂无采购退货单",
+                                      emptyDescription:
+                                          "公司仓退供应商或客户直退供应商记录会汇总在此。",
+                                  }}
+                              />
+                          ),
+                      }
+            }
         >
-            <div className="flex min-h-0 flex-1 flex-col bg-card">
-                {currentTab === "sales" ? (
-                    <>
-                        <div className="border-b border-border/60 px-(--scaffold-px) py-3">
-                            <ListWorkspaceFilterBar
-                                reactive
-                                idPrefix="returns-workbench-sales"
-                                formAriaLabel="筛选销售售后处理单"
-                                onSubmit={() => setSalesPage(1)}
-                                search={
-                                    <ListSearchField
-                                        id="returns-workbench-sales-search"
-                                        aria-label="按售后处理单号筛选"
-                                        value={salesSearch}
-                                        placeholder="搜索售后处理单号…"
-                                        onChange={(next) => {
-                                            setSalesSearch(next)
-                                            setSalesPage(1)
-                                        }}
-                                    />
-                                }
-                                primaryFilters={
-                                    <OptionCombobox
-                                        id="returns-workbench-sales-status"
-                                        aria-label="按售后单状态筛选"
-                                        filterLabel="状态"
-                                        placeholder="全部"
-                                        size="sm"
-                                        allowClear
-                                        className="w-40"
-                                        value={salesStatus || null}
-                                        options={SALES_STATUS_OPTIONS}
-                                        onValueChange={(next) => {
-                                            setSalesStatus(
-                                                (next ?? "") as
-                                                    | SalesReturnCaseStatus
-                                                    | "",
-                                            )
-                                            setSalesPage(1)
-                                        }}
-                                    />
-                                }
-                                chips={salesChips}
-                                onClearAll={() => {
-                                    setSalesStatus("")
-                                    setSalesSearch("")
-                                    setSalesPage(1)
-                                }}
-                            />
-                        </div>
-                        <div className="min-w-0 flex-1 overflow-y-auto px-(--scaffold-px) py-2">
-                            <SalesReturnCasesSection
-                                embedded
-                                showOrderLink
-                                statusFilter={salesStatus}
-                                returnNoSearch={salesSearch.trim() || undefined}
-                                page={salesPage}
-                                pageSize={salesPageSize}
-                                onPageChange={setSalesPage}
-                                onPageSizeChange={(nextSize) => {
-                                    setSalesPageSize(nextSize)
-                                    setSalesPage(1)
-                                }}
-                            />
-                        </div>
-                    </>
-                ) : (
-                    <>
-                        <div className="border-b border-border/60 px-(--scaffold-px) py-3">
-                            <ListWorkspaceFilterBar
-                                reactive
-                                idPrefix="returns-workbench-purchase"
-                                formAriaLabel="筛选采购退货单"
-                                onSubmit={() => undefined}
-                                search={
-                                    <ListSearchField
-                                        id="returns-workbench-purchase-search"
-                                        aria-label="按采购退货单号筛选"
-                                        value={purchaseSearch}
-                                        placeholder="搜索采购退货单号…"
-                                        onChange={setPurchaseSearch}
-                                    />
-                                }
-                                primaryFilters={
-                                    <OptionCombobox
-                                        id="returns-workbench-purchase-status"
-                                        aria-label="按采购退货状态筛选"
-                                        filterLabel="状态"
-                                        placeholder="全部"
-                                        size="sm"
-                                        allowClear
-                                        className="w-40"
-                                        value={purchaseStatus || null}
-                                        options={PURCHASE_STATUS_OPTIONS}
-                                        onValueChange={(next) =>
-                                            setPurchaseStatus(next ?? "")
-                                        }
-                                    />
-                                }
-                                chips={purchaseChips}
-                                onClearAll={() => {
-                                    setPurchaseStatus("")
-                                    setPurchaseSearch("")
-                                }}
-                            />
-                        </div>
-                        <div className="min-w-0 flex-1 overflow-y-auto px-(--scaffold-px) py-2">
-                            <PurchaseReturnOrdersQueueSection
-                                statusFilter={purchaseStatus || undefined}
-                                purchaseReturnNoSearch={
-                                    purchaseSearch.trim() || undefined
-                                }
-                            />
-                        </div>
-                    </>
-                )}
-            </div>
+            <SalesReturnCasePreviewSheet
+                row={previewRow}
+                open={previewRow !== null}
+                onOpenChange={(nextOpen) => {
+                    if (!nextOpen) setPreviewRowId(null)
+                }}
+                canInspect={canSalesInspect}
+                canReship={canSalesReship}
+                canComplete={canSalesComplete}
+                canVoid={canSalesVoid}
+                onInspect={(target) => {
+                    setPreviewRowId(null)
+                    setInspectTarget(target)
+                }}
+                onReship={(target) => {
+                    setPreviewRowId(null)
+                    setReshipTarget(target)
+                }}
+                onComplete={(target) => {
+                    setPreviewRowId(null)
+                    setCompleteSalesTarget(target)
+                }}
+                onVoid={(target) => {
+                    setPreviewRowId(null)
+                    setVoidSalesTarget(target)
+                }}
+            />
+
+            <SalesReturnWarehouseInspectDialog
+                target={inspectTarget}
+                onClose={() => setInspectTarget(null)}
+                onSucceeded={(row) =>
+                    toast.add({
+                        type: "success",
+                        title: "仓储退货验收已完成",
+                        description: `${row.returnNo} 合格数量已计入仓库可用库存。`,
+                    })
+                }
+            />
+
+            <SalesReturnReshipDialog
+                target={reshipTarget}
+                onClose={() => setReshipTarget(null)}
+                onSucceeded={(row) =>
+                    toast.add({
+                        type: "success",
+                        title: "补发 / 重做已执行",
+                        description: `${row.returnNo} 已登记补发并唤醒客户验收。`,
+                    })
+                }
+            />
+
+            <SalesReturnCompleteDialog
+                target={completeSalesTarget}
+                onClose={() => setCompleteSalesTarget(null)}
+                onSucceeded={(row) =>
+                    toast.add({
+                        type: "success",
+                        title: "售后处理单已结案",
+                        description: `${row.returnNo} 已完成闭环。`,
+                    })
+                }
+            />
+
+            <SalesReturnVoidDialog
+                target={voidSalesTarget}
+                onClose={() => setVoidSalesTarget(null)}
+                onSucceeded={(row) =>
+                    toast.add({
+                        type: "success",
+                        title: "售后处理单已作废",
+                        description: `${row.returnNo} 已作废并恢复原验收状态。`,
+                    })
+                }
+            />
+
+            <OutboundPurchaseReturnOrderDialog
+                target={outboundTarget}
+                onClose={() => setOutboundTarget(null)}
+                onSucceeded={(row) =>
+                    toast.add({
+                        type: "success",
+                        title: "退货出库已完成",
+                        description: `${row.purchaseReturnNo} 已扣减仓库可用库存。`,
+                    })
+                }
+            />
+
+            <CompletePurchaseReturnOrderDialog
+                target={completePurchaseTarget}
+                onClose={() => setCompletePurchaseTarget(null)}
+                onSucceeded={(row) =>
+                    toast.add({
+                        type: "success",
+                        title: "采购退货单已完成",
+                        description: `${row.purchaseReturnNo} 已办结。`,
+                    })
+                }
+            />
+
+            <VoidPurchaseReturnOrderDialog
+                target={voidPurchaseTarget}
+                onClose={() => setVoidPurchaseTarget(null)}
+                onSucceeded={(row) =>
+                    toast.add({
+                        type: "success",
+                        title: "采购退货单已作废",
+                        description: `${row.purchaseReturnNo} 已作废。`,
+                    })
+                }
+            />
         </ListWorkspacePage>
     )
 }

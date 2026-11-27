@@ -1,11 +1,17 @@
 "use client"
 
+import Link from "next/link"
+import { ArrowUpRightIcon } from "lucide-react"
+
 import { DetailWorkspaceSection } from "@/components/business"
 import { StatusBadge } from "@/components/ui/status-badge"
+import { useAccountProfileQuery } from "@/features/auth/queries"
 import {
     FULFILLMENT_RESPONSIBILITY_LABEL,
     type PurchaseOrderCenterView,
 } from "@/features/purchase-orders/types"
+import { toAutomationIdSegment } from "@/lib/automation-id"
+import { hasPermission } from "@/lib/permissions"
 import { PurchaseOrderApiExecutions } from "./purchase-order-api-executions"
 import { PurchaseOrderDetailSection as DetailRecordSection } from "./purchase-order-detail-section"
 import { PurchaseOrderExecutionFunds } from "./purchase-order-execution-funds"
@@ -24,11 +30,18 @@ export function PurchaseOrderDetailFulfillmentSection({
     order: PurchaseOrderCenterView
     costMasked: boolean
 }) {
+    const profileQuery = useAccountProfileQuery()
+    const canViewSalesReturns = hasPermission(
+        profileQuery.data?.permissions,
+        "sales_return_case:list",
+    )
     const summary = order.fulfillmentSummary
+    const pendingDirectReturns = order.pendingDirectReturnNumbers ?? []
     const hasDetails =
         (order.fulfillmentQuantities?.length ?? 0) > 0 ||
         (order.apiExecutions?.length ?? 0) > 0 ||
         (!costMasked && (order.apiExecutionFunds?.length ?? 0) > 0) ||
+        pendingDirectReturns.length > 0 ||
         Boolean(summary.note)
     const isEffective = order.identity.revisionNo != null
 
@@ -77,6 +90,38 @@ export function PurchaseOrderDetailFulfillmentSection({
                             </dt>
                             <dd className="num text-body-compact text-foreground">
                                 {order.header.expectedDate}
+                            </dd>
+                        </div>
+                    ) : null}
+                    {pendingDirectReturns.length > 0 ? (
+                        <div className="min-w-0 space-y-1 sm:col-span-2 lg:col-span-4">
+                            <dt className="text-xs font-medium text-muted-foreground">
+                                待确认客户直退售后单
+                            </dt>
+                            <dd className="flex flex-wrap items-center gap-2 text-body-compact">
+                                {pendingDirectReturns.map((returnNo) =>
+                                    canViewSalesReturns ? (
+                                        <Link
+                                            key={returnNo}
+                                            id={`purchase-order-fulfillment-return-${toAutomationIdSegment(returnNo)}`}
+                                            href={`/sales/returns?tab=sales&q=${encodeURIComponent(returnNo)}`}
+                                            className="num inline-flex items-center gap-0.5 text-primary underline-offset-2 hover:underline"
+                                        >
+                                            <span>{returnNo}</span>
+                                            <ArrowUpRightIcon
+                                                className="size-3.5 shrink-0"
+                                                aria-hidden="true"
+                                            />
+                                        </Link>
+                                    ) : (
+                                        <span
+                                            key={returnNo}
+                                            className="num text-foreground"
+                                        >
+                                            {returnNo}
+                                        </span>
+                                    ),
+                                )}
                             </dd>
                         </div>
                     ) : null}

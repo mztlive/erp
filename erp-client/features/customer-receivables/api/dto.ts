@@ -91,6 +91,7 @@ export type BackendCustomerRefund = {
     refund_no: string
     status: string
     sales_return_case_id?: string | null
+    sales_return_no?: string | null
     customer_id: string
     original_receipt_id?: string | null
     original_receivable_entry_id?: string | null

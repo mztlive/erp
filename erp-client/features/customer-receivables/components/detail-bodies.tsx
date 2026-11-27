@@ -1,6 +1,7 @@
 "use client"
 
 import Link from "next/link"
+import { useQuery } from "@tanstack/react-query"
 import { CustomerSourceDocuments } from "./customer-source-documents"
 import { ReceiptFiles } from "./receipt-files"
 import { ReceiptPendingAllocations } from "./receipt-pending-allocations"
@@ -29,9 +30,11 @@ import type {
     ReceivableAccountRow,
     SalesInvoiceRow,
 } from "@/features/customer-receivables/types"
+import { apiGet } from "@/lib/api"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { formatDateTime } from "@/lib/datetime"
 import { hasPermission } from "@/lib/permissions"
+import { queryKeyRoots } from "@/lib/query-key-roots"
 
 const bodyClassName =
     "min-h-0 flex-1 space-y-6 overflow-auto px-sheet-inline py-5 text-body-compact"
@@ -265,6 +268,32 @@ export function CustomerRefundDetailBody({
         profileQuery.data?.permissions,
         "sales_return_case:list",
     )
+    const canReadSalesReturnDetail = hasPermission(
+        profileQuery.data?.permissions,
+        "sales_return_case:detail",
+    )
+    const linkedReturnCaseQuery = useQuery({
+        queryKey: [
+            ...queryKeyRoots.salesReturnCases,
+            "detail",
+            row.salesReturnCaseId ?? "",
+        ],
+        queryFn: () =>
+            apiGet<{ id: string; return_no: string }>(
+                `/admin/sales-return-cases/${encodeURIComponent(row.salesReturnCaseId ?? "")}`,
+            ),
+        enabled: Boolean(
+            row.salesReturnCaseId &&
+            !row.salesReturnNo &&
+            canReadSalesReturnDetail,
+        ),
+        staleTime: 60_000,
+    })
+    const resolvedReturnNo =
+        row.salesReturnNo ?? linkedReturnCaseQuery.data?.return_no
+    const returnDetailHref = resolvedReturnNo
+        ? `/sales/returns?tab=sales&q=${encodeURIComponent(resolvedReturnNo)}`
+        : "/sales/returns?tab=sales"
     const posted = row.status === "posted" || row.status === "reversed"
     return (
         <div className={className}>
@@ -277,13 +306,18 @@ export function CustomerRefundDetailBody({
                 </PreviewNote>
                 {row.salesReturnCaseId ? (
                     <p className="text-xs text-muted-foreground">
-                        已关联销售售后退货闭环
+                        已关联销售售后单
+                        {resolvedReturnNo ? (
+                            <span className="num ml-1 font-medium text-foreground">
+                                {resolvedReturnNo}
+                            </span>
+                        ) : null}
                         {canViewSalesReturns ? (
                             <>
                                 {" · "}
                                 <Link
                                     id={`customer-refund-detail-return-link-${toAutomationIdSegment(row.refundId)}`}
-                                    href="/sales/returns?tab=sales"
+                                    href={returnDetailHref}
                                     className="text-primary underline-offset-2 hover:underline"
                                 >
                                     前往售后与异常查看

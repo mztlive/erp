@@ -4,7 +4,13 @@ import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useStore } from "@tanstack/react-form"
-import { FileTextIcon, PanelRightCloseIcon, XIcon } from "lucide-react"
+import {
+    AlertCircleIcon,
+    CheckCircle2Icon,
+    FileTextIcon,
+    PanelRightCloseIcon,
+    XIcon,
+} from "lucide-react"
 
 import {
     BusinessFailureState,
@@ -12,6 +18,7 @@ import {
     DetailInlineTable,
     DetailWorkspaceMeta,
     PaperDocumentViewport,
+    QuantityValue,
     ReasonTextareaField,
     WorkspaceFactGrid,
     WorkspaceFactGroup,
@@ -19,7 +26,6 @@ import {
     WorkspaceProcessingPane,
     WorkspaceTaskFooter,
     useWorkspaceInspectorMode,
-    useWorkspaceTaskPage,
 } from "@/components/business"
 import { useAppForm } from "@/components/form"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -44,24 +50,40 @@ import {
 } from "@/features/purchase-orders/api/purchase-return-orders"
 import { PurchaseOrderPaperDocument } from "@/features/purchase-orders/components/purchase-order-paper-document"
 import { usePurchaseOrderCenterQuery } from "@/features/purchase-orders/hooks/queries"
-import { qtyWithUnit } from "@/features/sales-orders/lib/acceptance-model"
+import { useSalesReturnCaseQuery } from "@/features/sales-orders/hooks/use-sales-return-cases"
 import { getErrorMessage } from "@/lib/api/errors"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { formatDateTime } from "@/lib/datetime"
 import { hasPermission } from "@/lib/permissions"
 import { queryKeyRoots } from "@/lib/query-key-roots"
-import { subscribeWorkspaceHotkeyAction } from "@/lib/workspace-hotkeys"
+import { utf8ByteLength } from "@/lib/validation/reason-length"
+import {
+    isWorkspaceFrameActive,
+    subscribeWorkspaceHotkeyAction,
+} from "@/lib/workspace-hotkeys"
 import type { WorkspaceWorkItem } from "../types"
 import { WorkspaceDocumentPaperDialog } from "./workspace-document-paper-dialog"
+import { WorkspaceReturnEvidence } from "./workspace-return-evidence"
 import { WorkspaceTaskIdentityHeader } from "./workspace-task-identity-header"
 
 const NOTE_MAX_CHARS = 170
+const NOTE_MAX_BYTES = 512
+
+function validateOutboundNote(value: string): string | undefined {
+    if (
+        Array.from(value).length > NOTE_MAX_CHARS ||
+        utf8ByteLength(value) > NOTE_MAX_BYTES
+    ) {
+        return `出库备注不能超过 ${NOTE_MAX_CHARS} 字（${NOTE_MAX_BYTES} 字节）。`
+    }
+    return undefined
+}
 
 function OutboundTaskSkeleton() {
     return (
         <div className="space-y-5 py-2" aria-busy="true">
             <span className="sr-only">正在读取采购退货单…</span>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 @sm/document:grid-cols-3">
                 <Skeleton className="h-10 w-full rounded-md" />
                 <Skeleton className="h-10 w-full rounded-md" />
                 <Skeleton className="h-10 w-full rounded-md" />
@@ -83,6 +105,12 @@ export function WorkspacePurchaseReturnOutboundTask({
     const canReadPurchaseOrder =
         profile.isSuccess &&
         hasPermission(profile.data.permissions, "purchase_order:detail")
+    const canReadSalesReturnCase =
+        profile.isSuccess &&
+        hasPermission(profile.data.permissions, "sales_return_case:detail")
+    const canListSalesReturns =
+        profile.isSuccess &&
+        hasPermission(profile.data.permissions, "sales_return_case:list")
     const targetReturnId = item.routeContext?.purchaseReturnOrderId ?? ""
     const queryClient = useQueryClient()
 
@@ -108,6 +136,11 @@ export function WorkspacePurchaseReturnOutboundTask({
               (entry) => entry.purchaseReturnOrderId === targetReturnId,
           )
         : listQuery.data?.rows[0]
+    const linkedSalesReturnCaseId =
+        row?.salesReturnCaseId ?? item.routeContext?.salesReturnCaseId ?? ""
+    const linkedSalesReturn = useSalesReturnCaseQuery(
+        canReadSalesReturnCase ? linkedSalesReturnCaseId : "",
+    )
 
     const mutation = useMutation({
         mutationFn: outboundPurchaseReturnOrder,
@@ -120,7 +153,6 @@ export function WorkspacePurchaseReturnOutboundTask({
     const [wide, setWide] = useState(false)
     const surfaceRef = useRef<HTMLDivElement>(null)
     const inspector = useWorkspaceInspectorMode()
-    const fullPage = useWorkspaceTaskPage()
     const useRail = wide && !inspector
 
     const idPrefix = `workspace-purchase-return-outbound-${toAutomationIdSegment(item.workItemId)}`
@@ -165,6 +197,11 @@ export function WorkspacePurchaseReturnOutboundTask({
         onSubmit: async ({ value }) => {
             if (!row || !canExecute || mutation.isPending) return
             setErrorMessage(null)
+            const noteErr = validateOutboundNote(value.note)
+            if (noteErr) {
+                setErrorMessage(noteErr)
+                return
+            }
             try {
                 const updated = await mutation.mutateAsync({
                     id: row.purchaseReturnOrderId,
@@ -203,11 +240,13 @@ export function WorkspacePurchaseReturnOutboundTask({
     })
 
     const noteValue = useStore(form.store, (state) => state.values.note)
+    const noteError = validateOutboundNote(noteValue)
 
     useEffect(() => {
         if (!canExecute || mutation.isPending) return
         const onKeyDown = (event: KeyboardEvent) => {
             if (
+                !isWorkspaceFrameActive() ||
                 event.defaultPrevented ||
                 event.isComposing ||
                 event.repeat ||
@@ -305,7 +344,7 @@ export function WorkspacePurchaseReturnOutboundTask({
             form={`${idPrefix}-form`}
             size="sm"
             loading={mutation.isPending}
-            disabled={mutation.isPending}
+            disabled={mutation.isPending || Boolean(noteError)}
         >
             确认退货出库
         </LoadingButton>
@@ -340,7 +379,7 @@ export function WorkspacePurchaseReturnOutboundTask({
                     <WorkspaceTaskIdentityHeader
                         item={item}
                         title="采购退货出库"
-                        compact={!fullPage}
+                        compact
                         subtitle={
                             <DetailWorkspaceMeta
                                 items={[
@@ -487,8 +526,38 @@ export function WorkspacePurchaseReturnOutboundTask({
                                     }
                                     numeric
                                 />
+                                {row.salesReturnNo ? (
+                                    <WorkspaceFactItem
+                                        label="关联销售售后单"
+                                        value={
+                                            canListSalesReturns ? (
+                                                <Link
+                                                    id={`${idPrefix}-sales-return-link`}
+                                                    href={`/sales/returns?tab=sales&q=${encodeURIComponent(row.salesReturnNo)}`}
+                                                    className="num text-primary underline-offset-2 hover:underline"
+                                                >
+                                                    {row.salesReturnNo}
+                                                </Link>
+                                            ) : (
+                                                row.salesReturnNo
+                                            )
+                                        }
+                                        numeric
+                                    />
+                                ) : null}
                             </WorkspaceFactGrid>
                         </WorkspaceFactGroup>
+
+                        <WorkspaceReturnEvidence
+                            attachmentIds={
+                                linkedSalesReturn.data?.evidenceAttachmentIds
+                            }
+                            returnNo={
+                                linkedSalesReturn.data?.returnNo ??
+                                row.salesReturnNo
+                            }
+                            idPrefix={idPrefix}
+                        />
 
                         <WorkspaceFactGroup title="待退货出库明细" divider>
                             <DetailInlineTable frame="inline">
@@ -517,14 +586,17 @@ export function WorkspacePurchaseReturnOutboundTask({
                                                                 `采购明细 ${index + 1}`}
                                                         </div>
                                                     </TableCell>
-                                                    <TableCell
-                                                        data-align="end"
-                                                        className="num font-medium text-foreground"
-                                                    >
-                                                        {qtyWithUnit(
-                                                            line.returnQuantity,
-                                                            poLine?.unitName,
-                                                        )}
+                                                    <TableCell data-align="end">
+                                                        <QuantityValue
+                                                            value={
+                                                                line.returnQuantity
+                                                            }
+                                                            unit={
+                                                                poLine?.unitName ??
+                                                                ""
+                                                            }
+                                                            className="font-medium text-foreground"
+                                                        />
                                                     </TableCell>
                                                 </TableRow>
                                             )
@@ -558,6 +630,8 @@ export function WorkspacePurchaseReturnOutboundTask({
                                             rows={2}
                                             disabled={mutation.isPending}
                                             value={noteValue}
+                                            error={noteError}
+                                            invalid={Boolean(noteError)}
                                             onChange={(next) =>
                                                 form.setFieldValue("note", next)
                                             }
@@ -571,6 +645,7 @@ export function WorkspacePurchaseReturnOutboundTask({
                                                 variant="destructive"
                                                 role="alert"
                                             >
+                                                <AlertCircleIcon aria-hidden="true" />
                                                 <AlertTitle>
                                                     退货出库失败
                                                 </AlertTitle>
@@ -584,6 +659,7 @@ export function WorkspacePurchaseReturnOutboundTask({
                             </WorkspaceFactGroup>
                         ) : (
                             <Alert variant="success" role="status">
+                                <CheckCircle2Icon aria-hidden="true" />
                                 <AlertTitle>采购退货出库已处理</AlertTitle>
                                 <AlertDescription>
                                     当前采购退货单状态为「{row.statusLabel}

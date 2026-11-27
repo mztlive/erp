@@ -157,6 +157,7 @@ export type CustomerRefundRow = Readonly<{
     refundNo: string
     customerId: string
     salesReturnCaseId?: string
+    salesReturnNo?: string
     originalReceiptId?: string
     originalReceivableEntryId?: string
     reasonText: string

@@ -76,6 +76,7 @@ export function CustomerRefundRequestDialog({
                 "/admin/sales-return-cases",
                 {
                     sales_order_id: salesOrderId || undefined,
+                    customer_id: customerId || undefined,
                     page: 1,
                     page_size: 50,
                     sort_by: "created_at",
@@ -92,9 +93,7 @@ export function CustomerRefundRequestDialog({
             .filter(
                 (item) =>
                     item.status !== "voided" &&
-                    (!customerId ||
-                        !item.customer_id ||
-                        item.customer_id === customerId),
+                    (!customerId || item.customer_id === customerId),
             )
             .map((item) => {
                 const detailParts = [

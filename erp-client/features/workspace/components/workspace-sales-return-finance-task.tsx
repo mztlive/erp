@@ -1,0 +1,652 @@
+"use client"
+
+import { useCallback, useEffect, useRef, useState } from "react"
+import Link from "next/link"
+import {
+    ArrowUpRightIcon,
+    CheckCircle2Icon,
+    FileTextIcon,
+    InfoIcon,
+    PanelRightCloseIcon,
+    RefreshCwIcon,
+    XIcon,
+} from "lucide-react"
+
+import {
+    BusinessFailureState,
+    DetailInlineTable,
+    DetailWorkspaceMeta,
+    PaperDocumentViewport,
+    QuantityValue,
+    TableEmptyCell,
+    WorkspaceFactGrid,
+    WorkspaceFactGroup,
+    WorkspaceFactItem,
+    WorkspaceProcessingPane,
+    WorkspaceTaskFooter,
+    useWorkspaceInspectorMode,
+} from "@/components/business"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Spinner } from "@/components/ui/spinner"
+import { StatusBadge } from "@/components/ui/status-badge"
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from "@/components/ui/table"
+import { useAccountProfileQuery } from "@/features/auth/queries"
+import type { SalesReturnLineRow } from "@/features/sales-orders/api/sales-return-cases"
+import { SalesOrderPaperDocument } from "@/features/sales-orders/components/sales-order-paper-dialog"
+import { SalesOrderPaperPreviewDialog } from "@/features/sales-orders/components/sales-order-paper-preview-dialog"
+import { useSalesOrderDetailQuery } from "@/features/sales-orders/hooks/queries"
+import { useSalesReturnCaseQuery } from "@/features/sales-orders/hooks/use-sales-return-cases"
+import { useWorkItemDetailQuery } from "@/features/work-items/queries"
+import { toAutomationIdSegment } from "@/lib/automation-id"
+import { hasPermission } from "@/lib/permissions"
+import { buildWorkspaceDetailHref } from "@/lib/workspace-detail-href"
+import { subscribeWorkspaceHotkeyAction } from "@/lib/workspace-hotkeys"
+import type { WorkspaceWorkItem } from "../types"
+import { WorkspaceReturnEvidence } from "./workspace-return-evidence"
+import { WorkspaceTaskIdentityHeader } from "./workspace-task-identity-header"
+
+type SalesReturnFinanceMode = "customer_refund" | "red_invoice"
+
+function TaskSkeleton() {
+    return (
+        <div className="space-y-5 py-2" aria-busy="true">
+            <span className="sr-only">正在读取销售售后款票资料…</span>
+            <div className="grid grid-cols-1 gap-4 @sm/document:grid-cols-3">
+                <Skeleton className="h-10 w-full rounded-md" />
+                <Skeleton className="h-10 w-full rounded-md" />
+                <Skeleton className="h-10 w-full rounded-md" />
+            </div>
+            <Skeleton className="h-28 w-full rounded-md" />
+        </div>
+    )
+}
+
+function lineUnqualifiedQty(line: SalesReturnLineRow): string | undefined {
+    return (line as SalesReturnLineRow & { unqualifiedQuantity?: string })
+        .unqualifiedQuantity
+}
+
+/**
+ * 销售售后款票任务工作面：
+ * - `SALES_RETURN_CUSTOMER_REFUND`（出纳发起并跟进客户退款）
+ * - `SALES_RETURN_RED_INVOICE`（开票员跟进销项红字发票冲销）
+ */
+export function WorkspaceSalesReturnFinanceTask({
+    item,
+    mode,
+    onTaskCompleted,
+}: {
+    item: WorkspaceWorkItem
+    mode: SalesReturnFinanceMode
+    onTaskCompleted?: (id: string) => void
+}) {
+    const isRedInvoice = mode === "red_invoice"
+    const title = isRedInvoice ? "销售退货红票" : "销售退货退款"
+    const idPrefix = `workspace-sales-return-${mode}-${toAutomationIdSegment(item.workItemId)}`
+
+    const profile = useAccountProfileQuery()
+    const permissions = profile.data?.permissions
+    const canReadSalesOrder =
+        profile.isSuccess && hasPermission(permissions, "sales_order:detail")
+    const canReadSalesReturnCase =
+        profile.isSuccess &&
+        (hasPermission(permissions, "sales_return_case:detail") ||
+            hasPermission(permissions, "sales_return_case:list") ||
+            item.allowedActions.includes("PROCESS"))
+    const canListSalesReturns =
+        profile.isSuccess &&
+        hasPermission(permissions, "sales_return_case:list")
+    const canOpenFinanceAction =
+        profile.isSuccess &&
+        (isRedInvoice
+            ? hasPermission(permissions, "invoice:list") ||
+              hasPermission(permissions, "invoice:red_issue")
+            : hasPermission(permissions, "customer_receipt:list") ||
+              hasPermission(permissions, "customer_refund:create"))
+
+    const caseId = item.routeContext?.salesReturnCaseId ?? ""
+    const salesReturn = useSalesReturnCaseQuery(
+        canReadSalesReturnCase ? caseId : "",
+    )
+    const orderQuery = useSalesOrderDetailQuery(
+        canReadSalesOrder ? item.businessObjectId : "",
+    )
+    const taskQuery = useWorkItemDetailQuery(item.workItemId)
+    const order = canReadSalesOrder ? orderQuery.data : undefined
+    const row = salesReturn.data
+
+    const [railOpen, setRailOpen] = useState(false)
+    const [narrowOpen, setNarrowOpen] = useState(false)
+    const [wide, setWide] = useState(false)
+    const surfaceRef = useRef<HTMLDivElement>(null)
+    const inspector = useWorkspaceInspectorMode()
+    const useRail = wide && !inspector
+    const notified = useRef(false)
+
+    const notifyCompleted = useCallback(() => {
+        if (notified.current) return
+        notified.current = true
+        onTaskCompleted?.(item.workItemId)
+    }, [item.workItemId, onTaskCompleted])
+
+    const taskStatus = taskQuery.data?.status ?? item.status
+    const isTaskDone = taskStatus !== "OPEN"
+
+    useEffect(() => {
+        if (taskQuery.data?.status === "COMPLETED" && !taskQuery.isFetching) {
+            notifyCompleted()
+        }
+    }, [taskQuery.data?.status, taskQuery.isFetching, notifyCompleted])
+
+    useEffect(() => {
+        const surface = surfaceRef.current
+        if (!surface) return
+        const target = surface.closest<HTMLElement>("#main-content") ?? surface
+        const sync = () => setWide(target.clientWidth >= 960)
+        sync()
+        if (typeof ResizeObserver === "undefined") return
+        const observer = new ResizeObserver(sync)
+        observer.observe(target)
+        return () => observer.disconnect()
+    }, [])
+
+    useEffect(() => {
+        if (inspector || !canReadSalesOrder) return
+        return subscribeWorkspaceHotkeyAction((action) => {
+            if (action !== "toggle-rail") return
+            if (useRail) setRailOpen((open) => !open)
+            else setNarrowOpen((open) => !open)
+        })
+    }, [canReadSalesOrder, inspector, useRail])
+
+    const salesOrderNo = row?.salesOrderNo || order?.documentNumber || undefined
+    const customerName =
+        row?.customerName || order?.customerName || item.counterpartyName
+
+    const returnToTask = buildWorkspaceDetailHref("tasks", item.workItemId)
+    const financeParams = new URLSearchParams({
+        view: isRedInvoice ? "sales_invoice" : "receipt",
+        salesOrderId: item.businessObjectId,
+        returnTo: returnToTask,
+    })
+    if (caseId) financeParams.set("salesReturnCaseId", caseId)
+    const financeActionHref = `/finance/customer-accounts?${financeParams.toString()}`
+
+    const handleRefresh = () => {
+        void Promise.all([
+            taskQuery.refetch(),
+            caseId && canReadSalesReturnCase
+                ? salesReturn.refetch()
+                : undefined,
+            canReadSalesOrder ? orderQuery.refetch() : undefined,
+        ])
+    }
+
+    const referenceActive = useRail ? railOpen : narrowOpen
+    const referenceRail =
+        referenceActive && canReadSalesOrder ? (
+            <div className="flex h-full min-h-0 min-w-0 flex-col bg-card">
+                <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 py-2.5 pr-1">
+                    <div className="min-w-0">
+                        <h2 className="truncate text-body-compact font-semibold text-foreground">
+                            原销售单对照
+                        </h2>
+                        {salesOrderNo ? (
+                            <p className="num truncate text-xs text-muted-foreground select-all">
+                                {salesOrderNo}
+                            </p>
+                        ) : null}
+                    </div>
+                    <Button
+                        id={`${idPrefix}-reference-close`}
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label="收起原销售单对照栏"
+                        onClick={() => {
+                            setRailOpen(false)
+                            setNarrowOpen(false)
+                        }}
+                    >
+                        <XIcon aria-hidden="true" />
+                    </Button>
+                </div>
+                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-3">
+                    {orderQuery.isPending ? (
+                        <div className="flex min-h-48 items-center justify-center py-10">
+                            <p className="flex items-center gap-2 text-xs text-muted-foreground">
+                                <Spinner aria-hidden="true" />
+                                正在读取销售单…
+                            </p>
+                        </div>
+                    ) : orderQuery.isError ? (
+                        <BusinessFailureState
+                            id={`${idPrefix}-reference-retry`}
+                            title="销售单读取失败"
+                            error={orderQuery.error}
+                            onRetry={() => void orderQuery.refetch()}
+                        />
+                    ) : order ? (
+                        <PaperDocumentViewport
+                            id={`${idPrefix}-reference-paper`}
+                            fitMode="width"
+                            fitKey={item.businessObjectId}
+                            role="region"
+                            aria-label="销售单纸面"
+                            tabIndex={0}
+                            className="bg-transparent p-0"
+                        >
+                            <SalesOrderPaperDocument order={order} />
+                        </PaperDocumentViewport>
+                    ) : null}
+                </div>
+            </div>
+        ) : null
+
+    const footerSummary = row ? (
+        <span className="num text-xs text-muted-foreground">
+            售后单 {row.returnNo} · 共 {row.lines.length} 行 ·{" "}
+            {isRedInvoice
+                ? "红字发票登记后本待办自动完结"
+                : "退款审批过账后本待办自动完结"}
+        </span>
+    ) : undefined
+
+    const footerActions = !isTaskDone ? (
+        <div className="flex flex-wrap items-center gap-2">
+            <Button
+                id={`${idPrefix}-refresh-status`}
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={taskQuery.isFetching || salesReturn.isFetching}
+                onClick={handleRefresh}
+            >
+                <RefreshCwIcon data-icon="inline-start" aria-hidden="true" />
+                刷新任务状态
+            </Button>
+            {canOpenFinanceAction ? (
+                <Button
+                    id={`${idPrefix}-open-finance`}
+                    size="sm"
+                    variant="default"
+                    render={<Link href={financeActionHref} />}
+                >
+                    {isRedInvoice
+                        ? "前往客户往来开具红票"
+                        : "前往客户往来发起退款"}
+                    <ArrowUpRightIcon
+                        data-icon="inline-end"
+                        aria-hidden="true"
+                    />
+                </Button>
+            ) : null}
+        </div>
+    ) : undefined
+
+    return (
+        <div ref={surfaceRef} className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <WorkspaceProcessingPane
+                archetype="action"
+                className="@container/document"
+                idPrefix={idPrefix}
+                contextRail={
+                    useRail && canReadSalesOrder
+                        ? {
+                              collapsible: true,
+                              resizable: true,
+                              allowOnFullWidth: true,
+                              defaultWidthPercent: 38,
+                              minWidthPercent: 26,
+                              maxWidthPercent: 52,
+                              storageKey:
+                                  "erp.workspace.salesReturnFinanceRailWidth",
+                              collapsed: !railOpen,
+                              onCollapsedChange: (collapsed) =>
+                                  setRailOpen(!collapsed),
+                              label: "对照原销售单",
+                              content: referenceRail,
+                          }
+                        : undefined
+                }
+                header={
+                    <WorkspaceTaskIdentityHeader
+                        item={item}
+                        title={title}
+                        compact
+                        subtitle={
+                            <DetailWorkspaceMeta
+                                items={[
+                                    customerName,
+                                    salesOrderNo ? (
+                                        <span
+                                            key="so-no"
+                                            className="num select-all"
+                                        >
+                                            {salesOrderNo}
+                                        </span>
+                                    ) : null,
+                                    row?.returnNo ? (
+                                        <span
+                                            key="ret-no"
+                                            className="num select-all"
+                                        >
+                                            售后单 {row.returnNo}
+                                        </span>
+                                    ) : null,
+                                    item.dueAt && item.dueAtLabel ? (
+                                        <span key="due" className="num">
+                                            截止 {item.dueAtLabel}
+                                        </span>
+                                    ) : null,
+                                ]}
+                            />
+                        }
+                    >
+                        {canReadSalesOrder ? (
+                            <>
+                                <Button
+                                    id={`${idPrefix}-reference-toggle`}
+                                    type="button"
+                                    variant={
+                                        useRail && referenceActive
+                                            ? "secondary"
+                                            : "ghost"
+                                    }
+                                    size="sm"
+                                    aria-pressed={
+                                        useRail ? referenceActive : undefined
+                                    }
+                                    onClick={() => {
+                                        if (useRail)
+                                            setRailOpen((open) => !open)
+                                        else setNarrowOpen((open) => !open)
+                                    }}
+                                >
+                                    {useRail && referenceActive ? (
+                                        <PanelRightCloseIcon
+                                            aria-hidden="true"
+                                            data-icon="inline-start"
+                                        />
+                                    ) : (
+                                        <FileTextIcon
+                                            aria-hidden="true"
+                                            data-icon="inline-start"
+                                        />
+                                    )}
+                                    {useRail && referenceActive
+                                        ? "收起销售单"
+                                        : "对照销售单"}
+                                </Button>
+                                <Button
+                                    id={`${idPrefix}-open-order`}
+                                    size="sm"
+                                    variant="outline"
+                                    render={
+                                        <Link
+                                            href={`/sales/orders/${encodeURIComponent(item.businessObjectId)}?section=receivable`}
+                                        />
+                                    }
+                                >
+                                    打开原销售单
+                                </Button>
+                            </>
+                        ) : null}
+                        {canListSalesReturns && row?.returnNo ? (
+                            <Button
+                                id={`${idPrefix}-open-return`}
+                                size="sm"
+                                variant="ghost"
+                                render={
+                                    <Link
+                                        href={`/sales/returns?tab=sales&q=${encodeURIComponent(row.returnNo)}`}
+                                    />
+                                }
+                            >
+                                查看售后单
+                            </Button>
+                        ) : null}
+                    </WorkspaceTaskIdentityHeader>
+                }
+                aria-label={title}
+            >
+                {!profile.isPending && !canReadSalesReturnCase ? (
+                    <BusinessFailureState
+                        kind="permission"
+                        title="无权查看关联售后处理单"
+                        error={
+                            new Error(
+                                "当前账号缺少售后处理单查看权限（sales_return_case:detail）。",
+                            )
+                        }
+                    />
+                ) : !caseId || salesReturn.isError ? (
+                    <BusinessFailureState
+                        id={`${idPrefix}-retry`}
+                        title="售后处理单读取失败"
+                        error={
+                            salesReturn.error ??
+                            new Error("缺少关联售后单标识，请刷新任务。")
+                        }
+                        onRetry={() => {
+                            if (caseId) void salesReturn.refetch()
+                        }}
+                    />
+                ) : profile.isPending || salesReturn.isPending || !row ? (
+                    <TaskSkeleton />
+                ) : (
+                    <div className="space-y-5">
+                        {isTaskDone ? (
+                            <Alert variant="success" role="status">
+                                <CheckCircle2Icon aria-hidden="true" />
+                                <AlertTitle>
+                                    {isRedInvoice
+                                        ? "销售退货红票待办已完成"
+                                        : "销售退货退款待办已完成"}
+                                </AlertTitle>
+                                <AlertDescription>
+                                    关联款票处理已闭环，无需重复办理。
+                                </AlertDescription>
+                            </Alert>
+                        ) : (
+                            <Alert variant="info" role="status">
+                                <InfoIcon aria-hidden="true" />
+                                <AlertTitle>
+                                    {isRedInvoice
+                                        ? "请核对已开蓝票并办理销项红字发票"
+                                        : "请核对原客户回款并提交客户退款"}
+                                </AlertTitle>
+                                <AlertDescription>
+                                    {isRedInvoice
+                                        ? "点击下方入口前往客户资金往来定位原销售单已登记蓝票，发起对应红字发票冲销；冲销完成后本待办将自动完结。"
+                                        : "点击下方入口前往客户资金往来定位原销售单已入账回款，选择关联本售后单号发起退款审批；审批通过过账后本待办将自动完结。"}
+                                </AlertDescription>
+                            </Alert>
+                        )}
+
+                        <WorkspaceFactGroup
+                            title="售后单概要"
+                            actions={
+                                <StatusBadge
+                                    label={row.statusLabel}
+                                    tone={row.statusTone}
+                                />
+                            }
+                        >
+                            <WorkspaceFactGrid columns={3}>
+                                <WorkspaceFactItem
+                                    label="售后处理单号"
+                                    value={row.returnNo}
+                                    numeric
+                                    selectable
+                                />
+                                <WorkspaceFactItem
+                                    label="原销售单"
+                                    value={salesOrderNo}
+                                    numeric
+                                    selectable
+                                />
+                                <WorkspaceFactItem
+                                    label="客户"
+                                    value={customerName}
+                                />
+                                <WorkspaceFactItem
+                                    label="异常类型"
+                                    value={row.caseTypeLabel}
+                                />
+                                <WorkspaceFactItem
+                                    label="处置方式"
+                                    value={row.resolutionModeLabel}
+                                />
+                                <WorkspaceFactItem
+                                    label="退货路径"
+                                    value={row.returnRouteLabel}
+                                />
+                                <WorkspaceFactItem
+                                    label="异常说明"
+                                    value={row.reason.trim()}
+                                    span="full"
+                                />
+                            </WorkspaceFactGrid>
+                        </WorkspaceFactGroup>
+
+                        <WorkspaceReturnEvidence
+                            attachmentIds={row.evidenceAttachmentIds}
+                            returnNo={row.returnNo}
+                            idPrefix={idPrefix}
+                        />
+
+                        <WorkspaceFactGroup title="涉及退货商品明细" divider>
+                            <DetailInlineTable frame="inline">
+                                <Table>
+                                    <TableHeader>
+                                        <TableRow>
+                                            <TableHead>商品明细</TableHead>
+                                            <TableHead data-align="end">
+                                                申请退回
+                                            </TableHead>
+                                            <TableHead data-align="end">
+                                                实退数量
+                                            </TableHead>
+                                            <TableHead data-align="end">
+                                                合格 / 不合格
+                                            </TableHead>
+                                        </TableRow>
+                                    </TableHeader>
+                                    <TableBody>
+                                        {row.lines.map((line, index) => {
+                                            const name =
+                                                line.productName ||
+                                                `商品明细 ${index + 1}`
+                                            const spec =
+                                                line.specification &&
+                                                line.specification !== "无规格"
+                                                    ? line.specification
+                                                    : undefined
+                                            const unit = line.unit ?? ""
+                                            const unqualified =
+                                                lineUnqualifiedQty(line)
+                                            return (
+                                                <TableRow key={line.id}>
+                                                    <TableCell className="whitespace-normal">
+                                                        <div className="font-medium text-foreground">
+                                                            {name}
+                                                        </div>
+                                                        {spec ? (
+                                                            <div className="num mt-0.5 text-xs text-muted-foreground">
+                                                                {spec}
+                                                            </div>
+                                                        ) : null}
+                                                    </TableCell>
+                                                    <TableCell data-align="end">
+                                                        <QuantityValue
+                                                            value={
+                                                                line.requestedQuantity
+                                                            }
+                                                            unit={unit}
+                                                        />
+                                                    </TableCell>
+                                                    <TableCell data-align="end">
+                                                        {line.receivedQuantity !=
+                                                        null ? (
+                                                            <QuantityValue
+                                                                value={
+                                                                    line.receivedQuantity
+                                                                }
+                                                                unit={unit}
+                                                            />
+                                                        ) : (
+                                                            <TableEmptyCell />
+                                                        )}
+                                                    </TableCell>
+                                                    <TableCell data-align="end">
+                                                        {line.restockableQuantity !=
+                                                        null ? (
+                                                            <span className="inline-flex items-baseline justify-end gap-1">
+                                                                <QuantityValue
+                                                                    value={
+                                                                        line.restockableQuantity
+                                                                    }
+                                                                    unit={unit}
+                                                                />
+                                                                {unqualified !=
+                                                                null ? (
+                                                                    <span className="num text-xs text-muted-foreground">
+                                                                        /{" "}
+                                                                        {
+                                                                            unqualified
+                                                                        }
+                                                                    </span>
+                                                                ) : null}
+                                                            </span>
+                                                        ) : (
+                                                            <TableEmptyCell />
+                                                        )}
+                                                    </TableCell>
+                                                </TableRow>
+                                            )
+                                        })}
+                                    </TableBody>
+                                </Table>
+                            </DetailInlineTable>
+                        </WorkspaceFactGroup>
+
+                        <WorkspaceTaskFooter
+                            summary={footerSummary}
+                            fallback={
+                                footerActions ? (
+                                    <div className="flex w-full flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-3">
+                                        {footerSummary}
+                                        <div className="ml-auto">
+                                            {footerActions}
+                                        </div>
+                                    </div>
+                                ) : null
+                            }
+                        >
+                            {footerActions}
+                        </WorkspaceTaskFooter>
+                    </div>
+                )}
+            </WorkspaceProcessingPane>
+
+            {canReadSalesOrder && !useRail ? (
+                <SalesOrderPaperPreviewDialog
+                    salesOrderId={item.businessObjectId}
+                    title={salesOrderNo}
+                    open={narrowOpen}
+                    onOpenChange={setNarrowOpen}
+                />
+            ) : null}
+        </div>
+    )
+}

@@ -145,6 +145,13 @@ export function PurchaseOrderDetailSidebar({
                             label={fulfillment.label}
                             appearance="text"
                         />
+                        {order.pendingDirectReturnNumbers &&
+                        order.pendingDirectReturnNumbers.length > 0 ? (
+                            <p className="num mt-1 text-xs text-warning-soft-foreground">
+                                待确认直退{" "}
+                                {order.pendingDirectReturnNumbers.length} 单
+                            </p>
+                        ) : null}
                         {order.header.expectedDate ? (
                             <p className="num mt-1 text-xs text-muted-foreground">
                                 预计交期 {order.header.expectedDate}

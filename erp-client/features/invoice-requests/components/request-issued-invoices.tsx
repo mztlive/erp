@@ -2,7 +2,6 @@
 
 import Link from "next/link"
 import { useMemo } from "react"
-import { format } from "date-fns"
 import { ArrowUpRightIcon } from "lucide-react"
 
 import {
@@ -17,8 +16,15 @@ import type { InvoiceRequestIssuedInvoice } from "@/features/file-assets/api/bus
 import { FinancialFileList } from "@/features/file-assets/components/financial-file-list"
 import { useInvoiceRequestInvoices } from "@/features/file-assets/hooks/business-finance-files"
 import { toAutomationIdSegment } from "@/lib/automation-id"
+import { formatDateTime } from "@/lib/datetime"
 import { isResourceAuthorizationPending } from "@/lib/resource-authorization"
 import { cn } from "@/lib/utils"
+
+export type LinkedSalesReturnSummary = Readonly<{
+    id: string
+    returnNo: string
+    statusLabel: string
+}>
 
 function invoiceStatusTone(row: InvoiceRequestIssuedInvoice): StatusTone {
     if (row.invoice_kind === "red") return "warning"
@@ -32,7 +38,7 @@ function invoiceDisplayNumber(row: InvoiceRequestIssuedInvoice): string {
 
 function formatRegisteredAt(seconds: number): string | null {
     if (!Number.isFinite(seconds) || seconds <= 0) return null
-    return format(new Date(seconds * 1000), "yyyy-MM-dd HH:mm")
+    return formatDateTime(new Date(seconds * 1000).toISOString(), "default")
 }
 
 function invoiceDetailHref(invoiceId: string): string {
@@ -49,6 +55,7 @@ export function InvoiceRequestIssuedInvoices({
     enabled = true,
     idPrefix = "invoice-request-issued",
     canOpenInvoiceDetail = false,
+    linkedSalesReturns = [],
     variant = "section",
     className,
 }: {
@@ -56,6 +63,7 @@ export function InvoiceRequestIssuedInvoices({
     enabled?: boolean
     idPrefix?: string
     canOpenInvoiceDetail?: boolean
+    linkedSalesReturns?: readonly LinkedSalesReturnSummary[]
     variant?: "section" | "embedded" | "workspace"
     className?: string
 }) {
@@ -210,6 +218,27 @@ export function InvoiceRequestIssuedInvoices({
                                     <p className="text-xs text-warning-soft-foreground">
                                         该蓝票已红冲，对外发送前请核对关联红票或新开发票。
                                     </p>
+                                ) : null}
+                                {(row.invoice_kind === "red" ||
+                                    row.status === "red_invoiced") &&
+                                linkedSalesReturns.length > 0 ? (
+                                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                                        <span>关联销售售后单：</span>
+                                        {linkedSalesReturns.map((ret) => (
+                                            <Link
+                                                key={ret.id}
+                                                id={`${idPrefix}-invoice-${invoiceSegment}-return-${toAutomationIdSegment(ret.id)}`}
+                                                href={`/sales/returns?tab=sales&q=${encodeURIComponent(ret.returnNo)}`}
+                                                className="num inline-flex items-center gap-0.5 text-primary underline-offset-2 hover:underline"
+                                            >
+                                                <span>{ret.returnNo}</span>
+                                                <ArrowUpRightIcon
+                                                    className="size-3 shrink-0"
+                                                    aria-hidden="true"
+                                                />
+                                            </Link>
+                                        ))}
+                                    </div>
                                 ) : null}
                                 {row.files.length > 0 ? (
                                     <FinancialFileList

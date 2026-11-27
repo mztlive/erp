@@ -800,6 +800,7 @@ export function CustomerReceivablesWorkspace({
                 amount={reverseFlow.reverseConfirm?.amount}
                 customerId={reverseFlow.reverseConfirm?.customerId}
                 salesOrderId={urlState.salesOrderId}
+                defaultSalesReturnCaseId={urlState.salesReturnCaseId}
                 onOpenChange={(open) => {
                     if (!open) {
                         reverseFlow.setReverseConfirm(null)

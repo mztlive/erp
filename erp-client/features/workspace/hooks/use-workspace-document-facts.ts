@@ -29,7 +29,10 @@ export function useWorkspaceDocumentFacts(item: WorkspaceWorkItem) {
         item.workItemType === "FULFILLMENT_OPERATION" ||
         item.workItemType === "SALES_RETURN_WAREHOUSE_INSPECTION" ||
         item.workItemType === "SALES_RETURN_RESHIP_EXECUTION" ||
+        item.workItemType === "SALES_RETURN_CUSTOMER_REFUND" ||
+        item.workItemType === "SALES_RETURN_RED_INVOICE" ||
         item.workItemType === "PURCHASE_DIRECT_RETURN" ||
+        item.workItemType === "PURCHASE_RETURN_ARRANGE" ||
         item.workItemType === "PURCHASE_RETURN_OUTBOUND"
     const enabled =
         !skipGenericDocumentFacts &&

@@ -764,7 +764,7 @@ const outboundSchema = z.object({
         .max(NOTE_MAX_LENGTH, `出库备注不能超过 ${NOTE_MAX_LENGTH} 字`),
 })
 
-function OutboundPurchaseReturnOrderDialog({
+export function OutboundPurchaseReturnOrderDialog({
     target,
     onClose,
     onSucceeded,
@@ -894,7 +894,7 @@ function OutboundPurchaseReturnOrderDialog({
     )
 }
 
-function CompletePurchaseReturnOrderDialog({
+export function CompletePurchaseReturnOrderDialog({
     target,
     onClose,
     onSucceeded,
@@ -983,7 +983,7 @@ const voidReasonSchema = z.string().superRefine((raw, ctx) => {
     }
 })
 
-function VoidPurchaseReturnOrderDialog({
+export function VoidPurchaseReturnOrderDialog({
     target,
     onClose,
     onSucceeded,
@@ -1036,7 +1036,7 @@ function VoidPurchaseReturnOrderDialog({
                 label: target?.statusLabel ?? "待执行",
                 tone: target?.statusTone ?? "warning",
             }}
-            toStatus={{ label: "作废", tone: "neutral" }}
+            toStatus={{ label: "已作废", tone: "void" }}
             description={
                 target
                     ? `作废采购退货单 ${target.purchaseReturnNo}，作废后不可再执行退货出库。`
@@ -1100,6 +1100,7 @@ export function PurchaseReturnOrderSection({
     canComplete = false,
     canVoid = false,
     showPurchaseOrderLink = false,
+    canViewSalesReturns = false,
     onOutbound,
     onComplete,
     onVoid,
@@ -1109,6 +1110,7 @@ export function PurchaseReturnOrderSection({
     canComplete?: boolean
     canVoid?: boolean
     showPurchaseOrderLink?: boolean
+    canViewSalesReturns?: boolean
     onOutbound?: (row: PurchaseReturnOrderRow) => void
     onComplete?: (row: PurchaseReturnOrderRow) => void
     onVoid?: (row: PurchaseReturnOrderRow) => void
@@ -1163,9 +1165,19 @@ export function PurchaseReturnOrderSection({
                                     </Link>
                                 ) : null}
                                 {row.salesReturnNo ? (
-                                    <span className="num text-xs text-muted-foreground">
-                                        · 关联售后 {row.salesReturnNo}
-                                    </span>
+                                    canViewSalesReturns ? (
+                                        <Link
+                                            id={`purchase-return-sales-case-link-${seg}`}
+                                            href={`/sales/returns?tab=sales&q=${encodeURIComponent(row.salesReturnNo)}`}
+                                            className="num text-xs text-primary underline-offset-2 hover:underline"
+                                        >
+                                            · 关联售后 {row.salesReturnNo}
+                                        </Link>
+                                    ) : (
+                                        <span className="num text-xs text-muted-foreground">
+                                            · 关联售后 {row.salesReturnNo}
+                                        </span>
+                                    )
                                 ) : null}
                             </div>
                             <p className="num text-xs text-muted-foreground">
@@ -1440,6 +1452,10 @@ export function PurchaseReturnOrderRelatedSection({
                     canOutbound={canOutbound}
                     canComplete={canComplete}
                     canVoid={canVoid}
+                    canViewSalesReturns={hasPermission(
+                        permissions,
+                        "sales_return_case:list",
+                    )}
                     onOutbound={setOutboundTarget}
                     onComplete={setCompleteTarget}
                     onVoid={setVoidTarget}
@@ -1622,6 +1638,10 @@ export function PurchaseReturnOrdersQueueSection({
                         canComplete={canComplete}
                         canVoid={canVoid}
                         showPurchaseOrderLink
+                        canViewSalesReturns={hasPermission(
+                            permissions,
+                            "sales_return_case:list",
+                        )}
                         onOutbound={setOutboundTarget}
                         onComplete={setCompleteTarget}
                         onVoid={setVoidTarget}

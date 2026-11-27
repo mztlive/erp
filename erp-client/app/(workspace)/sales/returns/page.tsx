@@ -1,3 +1,4 @@
+import { Suspense } from "react"
 import type { Metadata } from "next"
 
 import { ReturnsWorkbenchPage } from "@/features/sales-returns"
@@ -18,9 +19,11 @@ export default async function SalesReturnsPage({
     const initialTab = params.tab === "purchase" ? "purchase" : "sales"
     const initialQuery = params.q?.trim() || undefined
     return (
-        <ReturnsWorkbenchPage
-            initialTab={initialTab}
-            initialQuery={initialQuery}
-        />
+        <Suspense fallback={null}>
+            <ReturnsWorkbenchPage
+                initialTab={initialTab}
+                initialQuery={initialQuery}
+            />
+        </Suspense>
     )
 }
