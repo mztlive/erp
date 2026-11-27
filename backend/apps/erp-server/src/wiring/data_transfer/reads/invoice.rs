@@ -122,8 +122,12 @@ pub(super) async fn request_enrichment(
 fn request_row(row: &ScopedInvoiceRequestRow) -> Result<Value> {
     let mut result = output(row)?;
     result["status_label"] = json!(row.status.label());
-    result["remaining_amount"] =
-        json!(row.amount.checked_sub(row.invoiced_amount).max(erp_core::money::Amount::zero()));
+    result["remaining_amount"] = json!(
+        row.amount
+            .checked_sub(row.invoiced_amount)
+            .checked_sub(row.closed_amount)
+            .max(erp_core::money::Amount::zero())
+    );
     for (index, line) in row.data.lines.iter().enumerate() {
         result["data"]["lines"][index]["line_amount"] = json!(line.gross_amount()?);
     }
@@ -597,6 +601,9 @@ mod tests {
                 "lines":[{"content":"服务", "quantity":"1", "unit_price":"12.345"}]}))
             .unwrap(),
             invoiced_amount: "0".parse().unwrap(),
+            closed_amount: "0".parse().unwrap(),
+            close_reason: None,
+            can_close: true,
             permission_limited: false,
             sales_owner_user_id: None,
             business_org_unit_id: None,
@@ -605,6 +612,16 @@ mod tests {
         assert_eq!(projection["data"]["lines"][0]["line_amount"], "12.34");
         assert_eq!(projection["data"]["lines"][0]["unit_price"], "12.345");
         assert_eq!(projection["data"]["tax_number"], "001");
+        assert_eq!(projection["remaining_amount"], "12.34");
+
+        let mut closed = row;
+        closed.status = InvoiceRequestStatus::Closed;
+        closed.closed_amount = "12.34".parse().unwrap();
+        closed.close_reason = Some("退货释放额度".into());
+        closed.can_close = false;
+        let closed_projection = request_row(&closed).unwrap();
+        assert_eq!(closed_projection["status_label"], "已关闭");
+        assert_eq!(closed_projection["remaining_amount"], "0.00");
     }
 
     #[test]

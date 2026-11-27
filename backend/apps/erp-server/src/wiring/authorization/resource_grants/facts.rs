@@ -149,7 +149,9 @@ impl Facts {
             approved: approval.approved,
             request_approved: matches!(
                 request.status,
-                InvoiceRequestStatus::Approved | InvoiceRequestStatus::Completed
+                InvoiceRequestStatus::Approved
+                    | InvoiceRequestStatus::Completed
+                    | InvoiceRequestStatus::Closed
             ),
             approval_kind: &approval.subject_kind,
             approval_request: &approval.subject_id,

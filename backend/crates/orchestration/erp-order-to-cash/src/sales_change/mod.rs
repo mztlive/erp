@@ -11,7 +11,7 @@ use erp_permissions::internal;
 use erp_read_models::sales_center::review::{SalesChangeOrderDetailView, SalesChangeReadService};
 use erp_sales::service::sales_review::SalesReviewService;
 use mongodb::Database;
-use persistence_core::{Executor, ReadExecutor, Transactional};
+use persistence_core::{Executor, Transactional};
 
 use crate::Result;
 use crate::services::SalesServices;
@@ -56,32 +56,14 @@ impl SalesChangeProcess {
         id: &str,
         actor: &AuditActor,
     ) -> Result<SalesChangeOrderDetailView> {
-        let service = SalesReviewService::new(self.db.clone());
-        let write = service.prepare_effective_change(id, actor, &mut ReadExecutor::default()).await?;
-        let delta = posting::prepare_receivable_delta(&self.db, &write, actor).await?;
-        let audit = actor.clone().resource_log(
-            "sales_change_order.effective",
-            "sales_change_order",
-            write.change_id().to_string(),
-        )?;
-
-        let db = self.db.clone();
-        let procurement_actor = actor.clone();
-        let services = self.services.clone();
+        let this = self.clone();
+        let id_owned = id.to_string();
+        let actor_owned = actor.clone();
         self.db
             .client()
             .with_transaction(move |executor| {
                 Box::pin(async move {
-                    persist_effective_writes(
-                        &db,
-                        &services,
-                        write,
-                        delta,
-                        &audit,
-                        &procurement_actor,
-                        executor,
-                    )
-                    .await
+                    this.apply_effective_change_apply(&id_owned, &actor_owned, executor).await.map(|_| ())
                 })
             })
             .await?;
@@ -105,7 +87,7 @@ impl SalesChangeProcess {
     ) -> Result<SalesOrderId> {
         let write =
             SalesReviewService::new(self.db.clone()).prepare_effective_change(id, actor, executor).await?;
-        let delta = posting::prepare_receivable_delta(&self.db, &write, actor).await?;
+        let delta = posting::prepare_receivable_delta(&self.db, &write, actor, executor).await?;
         let audit = actor.clone().resource_log(
             "sales_change_order.effective",
             "sales_change_order",

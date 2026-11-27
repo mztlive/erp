@@ -35,6 +35,14 @@ pub struct CancelInvoiceRequest {
     pub reason: String,
     pub idempotency_key: String,
 }
+/// 关闭已批准开票申请命令；保留同一载荷重试以恢复未知结果。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CloseInvoiceRequest {
+    pub expected_version: u64,
+    pub reason: String,
+    pub idempotency_key: String,
+}
 /// 申请列表筛选，账户和销售单条件与状态取交集。
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

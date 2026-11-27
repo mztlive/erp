@@ -58,13 +58,33 @@ pub async fn post_sales_return_reduction(
         return Ok(account);
     }
 
+    let reserved_total = db
+        .sales_invoice_requests()
+        .reserved_for_account(&account.base.id, executor)
+        .await?
+        .iter()
+        .fold(Amount::zero(), |sum, request| sum.checked_add(request.reserved()));
     account
         .apply_sales_return_reduction(input.reduction_amount, &input.updated_by)
         .map_err(|error| Error::BusinessLogicError(error.to_string()))?;
+    ensure_invoice_request_reservation_covered(account.open_invoiceable_total, reserved_total)?;
     let entry = build_entry(ReceivableEntryId::new(next_id()), account_id, &input, BusinessDate::today())?;
     entries.create(&entry, executor).await?;
     accounts.update(&mut account, executor).await?;
     Ok(account)
+}
+
+fn ensure_invoice_request_reservation_covered(
+    new_open_invoiceable: Amount,
+    reserved_total: Amount,
+) -> Result<()> {
+    if new_open_invoiceable < reserved_total {
+        return Err(Error::BusinessLogicError(
+            "退货红字冲减后的剩余可开票额度不足以覆盖在途或待开票的开票申请占用，请先撤回或关闭多余开票申请"
+                .into(),
+        ));
+    }
+    Ok(())
 }
 
 fn ensure_replay_amount(entry: &ReceivableEntry, reduction_amount: Amount) -> Result<()> {
@@ -134,5 +154,86 @@ mod tests {
             ensure_replay_amount(&entry, "79.99".parse().unwrap()),
             Err(Error::ConflictError(_))
         ));
+    }
+
+    #[test]
+    fn return_reduction_guard_blocks_when_open_invoiceable_falls_below_reserved_and_allows_after_close() {
+        use erp_core::ids::{CustomerAccountId, PartyId, SalesInvoiceRequestId, SalesOrderRevisionId};
+
+        use crate::entity::receivable::{
+            AccountReviewStatus, InvoiceRequestData, ReceivableAccountData, SalesInvoiceRequest,
+        };
+
+        let amt = |v: &str| v.parse::<Amount>().unwrap();
+        let make_account = |invoiced: &str| {
+            ReceivableAccount::new(
+                ReceivableAccountId::new("acc-1"),
+                ReceivableAccountData {
+                    sales_order_id: SalesOrderId::new("so-1"),
+                    account_seq: 1,
+                    customer_id: CustomerAccountId::new("cust-1"),
+                    counterparty_party_id: PartyId::new("party-1"),
+                    source_sales_order_revision_id: SalesOrderRevisionId::new("rev-1"),
+                    review_status: AccountReviewStatus::NotApplicable,
+                    reviewed_by: None,
+                    reviewed_at: None,
+                    review_evidence_reference: None,
+                    gross_total: amt("1000"),
+                    settled_total: Amount::zero(),
+                    invoiceable_total: amt("1000"),
+                    invoiced_total: amt(invoiced),
+                },
+                "sales",
+            )
+            .unwrap()
+        };
+
+        // 1. 尚有 600 已批准申请：红字冲减 400 后剩 600 >= 600，允许；冲减 401 后剩 599 < 600，拒绝。
+        let mut exact = make_account("0");
+        exact.apply_sales_return_reduction(amt("400"), "finance").unwrap();
+        assert!(ensure_invoice_request_reservation_covered(exact.open_invoiceable_total, amt("600")).is_ok());
+
+        let mut short = make_account("0");
+        short.apply_sales_return_reduction(amt("401"), "finance").unwrap();
+        assert!(matches!(
+            ensure_invoice_request_reservation_covered(short.open_invoiceable_total, amt("600")),
+            Err(Error::BusinessLogicError(_))
+        ));
+
+        // 2. 已开 800 + 待开申请 200：退货冲减 300 导致新可开票余量 0 < 200，须先关闭申请。
+        let mut req = SalesInvoiceRequest::new(
+            SalesInvoiceRequestId::new("req-1"),
+            &make_account("800"),
+            InvoiceRequestData {
+                amount: amt("200"),
+                invoice_title: "测试客户".into(),
+                tax_number: "TAX-1".into(),
+                seller_name: None,
+                seller_tax_number: None,
+                invoice_content: "货款".into(),
+                lines: Vec::new(),
+                reason: "申请开票".into(),
+            },
+            "sales",
+        )
+        .unwrap();
+        req.submit(amt("200")).unwrap();
+        req.approve().unwrap();
+
+        let mut over = make_account("800");
+        over.apply_sales_return_reduction(amt("300"), "finance").unwrap();
+        assert_eq!(over.open_invoiceable_total, Amount::zero());
+        assert_eq!(over.over_invoiced_total, amt("100"));
+        assert!(matches!(
+            ensure_invoice_request_reservation_covered(over.open_invoiceable_total, req.reserved()),
+            Err(Error::BusinessLogicError(_))
+        ));
+
+        // 关闭待开票申请后占用归零，允许完成退货红字冲减并进入超开待红票状态。
+        assert_eq!(req.close("退货释放开票占用").unwrap(), amt("200"));
+        assert_eq!(req.reserved(), Amount::zero());
+        assert!(
+            ensure_invoice_request_reservation_covered(over.open_invoiceable_total, req.reserved()).is_ok()
+        );
     }
 }

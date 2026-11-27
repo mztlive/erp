@@ -12,6 +12,7 @@ use crate::{Error, Result};
 
 pub(super) fn render(kind: TransferKind, input: &Value, rows: &[Value]) -> Result<(String, String)> {
     let (title, fields) = columns(kind, input)?;
+    let view = input["view"].as_str();
     let mut lines = vec![fields.iter().map(|(_, label)| cell(label)).collect::<Vec<_>>().join(",")];
     for row in rows {
         lines.push(
@@ -21,7 +22,7 @@ pub(super) fn render(kind: TransferKind, input: &Value, rows: &[Value]) -> Resul
                     cell(&if *key == "$scope" {
                         value(input, "scope_version")
                     } else {
-                        display(kind, row, key)
+                        display_with_view(kind, view, row, key)
                     })
                 })
                 .collect::<Vec<_>>()
@@ -39,7 +40,11 @@ fn value(row: &Value, key: &str) -> String {
         _ => value.to_string(),
     }
 }
+#[cfg(test)]
 fn display(kind: TransferKind, row: &Value, key: &str) -> String {
+    display_with_view(kind, None, row, key)
+}
+fn display_with_view(kind: TransferKind, view: Option<&str>, row: &Value, key: &str) -> String {
     if kind == TransferKind::Customers
         && key == "owner_user_name"
         && let Some(owners) = row["owners"].as_array().filter(|v| !v.is_empty())
@@ -54,27 +59,67 @@ fn display(kind: TransferKind, row: &Value, key: &str) -> String {
         let raw = key.split('.').fold(row, |v, p| &v[p]);
         return raw.as_str().map(str::to_owned).unwrap_or_else(|| date(raw));
     }
-    label(kind, row, key).unwrap_or_else(|| value(row, key))
+    label(kind, view, row, key).unwrap_or_else(|| value(row, key))
 }
-fn label(kind: TransferKind, row: &Value, key: &str) -> Option<String> {
+fn label(kind: TransferKind, view: Option<&str>, row: &Value, key: &str) -> Option<String> {
     use TransferKind::*;
     let value = &row[key];
-    match (kind, key) {
-        (Contracts, "status") => enum_label(value, ContractStatus::label),
-        (Customers, "status") => enum_label(value, CustomerAccountStatus::label),
-        (InventoryReservation, "status") => enum_label(value, ReservationStatus::label),
-        (InventoryAdjustment, "status") => enum_label(value, StockAdjustmentState::label),
-        (InventoryMovement, "movement_type") => enum_label(value, MovementType::label),
-        (PurchaseOrders, "status") => enum_label(value, PurchaseOrderStatus::label),
-        (PurchaseOrders, "purchase_type") => enum_label(value, PurchaseType::label),
-        (PurchaseOrders, "payment_progress" | "fulfillment_progress") => {
+    match (kind, view, key) {
+        (Contracts, _, "status") => enum_label(value, ContractStatus::label),
+        (Customers, _, "status") => enum_label(value, CustomerAccountStatus::label),
+        (InventoryReservation, _, "status") => enum_label(value, ReservationStatus::label),
+        (InventoryAdjustment, _, "status") => enum_label(value, StockAdjustmentState::label),
+        (InventoryMovement, _, "movement_type") => enum_label(value, MovementType::label),
+        (PurchaseOrders, _, "status") => enum_label(value, PurchaseOrderStatus::label),
+        (PurchaseOrders, _, "purchase_type") => enum_label(value, PurchaseType::label),
+        (PurchaseOrders, _, "payment_progress" | "fulfillment_progress") => {
             enum_label(value, ProgressStatus::label)
         },
-        (SupplierOrders, "fulfillment_status") => enum_label(value, FulfillmentStatus::label),
-        (SupplierOrders, "cancel_status") => enum_label(value, CancelStatus::label),
-        (SupplierOrders, "refund_status") => enum_label(value, RefundStatus::label),
-        (SalesOrders, "business_type") => Some(if value == "VOUCHER" { "卡券" } else { "实物及服务" }.into()),
-        (SalesOrders, "origin_system") => Some(if value == "ERP" { "ERP 手工" } else { "商城" }.into()),
+        (SupplierOrders, _, "fulfillment_status") => enum_label(value, FulfillmentStatus::label),
+        (SupplierOrders, _, "cancel_status") => enum_label(value, CancelStatus::label),
+        (SupplierOrders, _, "refund_status") => enum_label(value, RefundStatus::label),
+        (SalesOrders, _, "business_type") => {
+            Some(if value == "VOUCHER" { "卡券" } else { "实物及服务" }.into())
+        },
+        (SalesOrders, _, "origin_system") => Some(if value == "ERP" { "ERP 手工" } else { "商城" }.into()),
+        (InvoiceRequests, _, "status") => {
+            value.as_str().and_then(invoice_request_status_label).map(str::to_owned)
+        },
+        (Receivables, Some("receivable"), "status") => {
+            value.as_str().and_then(receivable_account_status_label).map(str::to_owned)
+        },
+        (SupplierPayables, Some("payable"), "status") => {
+            value.as_str().and_then(payable_account_status_label).map(str::to_owned)
+        },
+        _ => None,
+    }
+}
+fn receivable_account_status_label(status: &str) -> Option<&'static str> {
+    match status {
+        "open" => Some("未结"),
+        "partially_settled" => Some("部分结清"),
+        "settled" => Some("已结清"),
+        "over_settled" => Some("超收待退"),
+        _ => None,
+    }
+}
+fn payable_account_status_label(status: &str) -> Option<&'static str> {
+    match status {
+        "open" => Some("未结"),
+        "partially_settled" => Some("部分结清"),
+        "settled" => Some("已结清"),
+        "over_settled" => Some("超付待退"),
+        _ => None,
+    }
+}
+fn invoice_request_status_label(status: &str) -> Option<&'static str> {
+    match status {
+        "draft" => Some("草稿"),
+        "in_approval" => Some("审批中"),
+        "rejected" => Some("已驳回"),
+        "approved" => Some("待开票"),
+        "completed" => Some("已开票"),
+        "closed" => Some("已关闭"),
         _ => None,
     }
 }
@@ -307,6 +352,8 @@ const COLUMNS_13: Columns = (
         ("gross_total", "整单金额"),
         ("settled_total", "整单已核销"),
         ("open_total", "未分配"),
+        ("over_settled_total", "超收待退"),
+        ("over_invoiced_total", "超开待红票"),
         ("status", "状态"),
         ("$scope", "范围版本"),
     ],
@@ -343,6 +390,8 @@ const COLUMNS_16: Columns = (
         ("gross_total", "整单金额"),
         ("settled_total", "整单已核销"),
         ("open_total", "未分配"),
+        ("over_settled_total", "超付待退"),
+        ("over_invoiced_total", "超收待进项红票"),
         ("status", "状态"),
         ("$scope", "范围版本"),
     ],
@@ -373,5 +422,64 @@ mod scope_tests {
         assert!(csv.contains("\"R\",\"12.3400\",\"\",\"\",\"\""));
         assert!(csv.ends_with("\"scope-1\""));
         assert!(!csv.contains("\"0\""));
+    }
+
+    #[test]
+    fn receivable_payable_and_invoice_request_exports_map_status_labels_and_excess_columns() {
+        let (_, rec_csv) = render(
+            TransferKind::Receivables,
+            &json!({"view": "receivable", "scope_version": "sv-1"}),
+            &[json!({
+                "account_seq": 1,
+                "sales_order_id": "so-1",
+                "visible_settled_share": "120.00",
+                "gross_total": "100.00",
+                "settled_total": "120.00",
+                "open_total": "0.00",
+                "over_settled_total": "20.00",
+                "over_invoiced_total": "15.00",
+                "status": "over_settled"
+            })],
+        )
+        .unwrap();
+        assert!(rec_csv.contains("\"超收待退\",\"超开待红票\",\"状态\""));
+        assert!(rec_csv.contains("\"20.00\",\"15.00\",\"超收待退\",\"sv-1\""));
+        assert!(!rec_csv.contains("over_settled"));
+
+        let (_, pay_csv) = render(
+            TransferKind::SupplierPayables,
+            &json!({"view": "payable", "scope_version": "sv-2"}),
+            &[json!({
+                "id": "pa-1",
+                "source_document_id": "po-1",
+                "visible_settled_share": "120.00",
+                "gross_total": "100.00",
+                "settled_total": "120.00",
+                "open_total": "0.00",
+                "over_settled_total": "20.00",
+                "over_invoiced_total": "10.00",
+                "status": "over_settled"
+            })],
+        )
+        .unwrap();
+        assert!(pay_csv.contains("\"超付待退\",\"超收待进项红票\",\"状态\""));
+        assert!(pay_csv.contains("\"20.00\",\"10.00\",\"超付待退\",\"sv-2\""));
+        assert!(!pay_csv.contains("over_settled"));
+
+        let (_, req_csv) = render(
+            TransferKind::InvoiceRequests,
+            &json!({"scope_version": "sv-3"}),
+            &[json!({
+                "request_no": "KP-1",
+                "sales_order_no": "SO-1",
+                "amount": "100.00",
+                "applicant_user_id": "u-1",
+                "handler_user_id": "u-2",
+                "status": "closed"
+            })],
+        )
+        .unwrap();
+        assert!(req_csv.contains("\"已关闭\",\"sv-3\""));
+        assert!(!req_csv.contains("\"closed\""));
     }
 }

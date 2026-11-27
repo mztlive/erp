@@ -17,6 +17,8 @@ pub struct ReceivableMoneyProgressFact {
     pub open_invoiceable_total: Amount,
     /// Amount already invoiced.
     pub invoiced_total: Amount,
+    /// Excess invoicing awaiting a red invoice.
+    pub over_invoiced_total: Amount,
 }
 impl From<&ReceivableAccount> for ReceivableMoneyProgressFact {
     fn from(account: &ReceivableAccount) -> Self {
@@ -26,6 +28,7 @@ impl From<&ReceivableAccount> for ReceivableMoneyProgressFact {
             over_settled_total: account.over_settled_total,
             open_invoiceable_total: account.open_invoiceable_total,
             invoiced_total: account.invoiced_total,
+            over_invoiced_total: account.over_invoiced_total,
         }
     }
 }

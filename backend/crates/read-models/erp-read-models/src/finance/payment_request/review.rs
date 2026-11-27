@@ -3,7 +3,6 @@
 use std::collections::BTreeSet;
 
 use erp_core::ids::{PayableAccountId, PayableEntryId, SalesOrderId, SupplierPaymentId};
-use erp_core::money::Amount;
 use erp_finance::entity::payable::PurchasePaymentRequest;
 use erp_finance::entity::receivable::SalesOrderReceivableAmountSummary;
 use erp_finance::repository::prelude::*;
@@ -178,11 +177,8 @@ fn build_sales_summary(
     payment_term_name: Option<String>,
     summary: SalesOrderReceivableAmountSummary,
 ) -> PaymentRequestSalesSummaryView {
-    let receivable_open_total = if summary.gross_total >= summary.settled_total {
-        summary.gross_total.checked_sub(summary.settled_total)
-    } else {
-        Amount::zero()
-    };
+    // 直接使用逐账户 open_total 汇总，避免超收子账的盈余跨账户抵销另一开放子账的未收余额。
+    let receivable_open_total = summary.open_total;
     PaymentRequestSalesSummaryView {
         sales_order_id,
         sales_revision_id,
@@ -198,6 +194,8 @@ fn build_sales_summary(
 
 #[cfg(test)]
 mod tests {
+    use erp_core::money::Amount;
+
     use super::*;
 
     fn amt(value: &str) -> Amount {
@@ -252,5 +250,23 @@ mod tests {
             },
         );
         assert_eq!(over.receivable_open_total, Amount::zero());
+
+        // 账户 A 超收 20（gross=100, settled=120, open=0），账户 B 未收 100（gross=100, settled=0, open=100），
+        // 汇总 open_total=100 不得被账户 A 的超收额跨账户冲减为 80。
+        let mixed = build_sales_summary(
+            "so-4".into(),
+            "rev-4".into(),
+            None,
+            None,
+            SalesOrderReceivableAmountSummary {
+                account_count: 2,
+                gross_total: amt("200.00"),
+                settled_total: amt("120.00"),
+                invoiced_total: amt("100.00"),
+                open_total: amt("100.00"),
+                over_settled_total: amt("20.00"),
+            },
+        );
+        assert_eq!(mixed.receivable_open_total, amt("100.00"));
     }
 }

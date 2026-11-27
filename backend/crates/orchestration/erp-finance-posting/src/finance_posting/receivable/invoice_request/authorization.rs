@@ -11,11 +11,12 @@ use persistence_core::Executor;
 
 use crate::{Error, FinancePostingPorts, Result};
 
-/// 申请人的正式业务动作；保存沿用提交资格。
+/// 申请人的正式业务动作；保存沿用提交资格，关闭沿用撤回资格与来源范围。
 #[derive(Clone, Copy)]
 pub(super) enum RequestAction {
     Submit,
     Cancel,
+    Close,
 }
 impl RequestAction {
     // 从持久化命令目录识别动作，未知目录失败关闭。
@@ -23,20 +24,21 @@ impl RequestAction {
         match command.action() {
             "sales_invoice_request.submit" => Ok(Self::Submit),
             "sales_invoice_request.cancel" => Ok(Self::Cancel),
+            "sales_invoice_request.close" => Ok(Self::Close),
             _ => Err(Error::Internal("开票申请命令动作未登记".into())),
         }
     }
     fn permission(self) -> Permission {
         match self {
             Self::Submit => receivable::INVOICE_REQUEST_INVOICE_REQUEST_SUBMIT,
-            Self::Cancel => receivable::INVOICE_REQUEST_INVOICE_REQUEST_CANCEL,
+            Self::Cancel | Self::Close => receivable::INVOICE_REQUEST_INVOICE_REQUEST_CANCEL,
         }
     }
 
     fn source_permission(self) -> Permission {
         match self {
             Self::Submit => internal::INVOICE_REQUEST_SUBMIT_SOURCE,
-            Self::Cancel => internal::INVOICE_REQUEST_CANCEL_SOURCE,
+            Self::Cancel | Self::Close => internal::INVOICE_REQUEST_CANCEL_SOURCE,
         }
     }
 }
@@ -344,10 +346,21 @@ mod tests {
     async fn authorized_delegate_can_handle_the_request_but_source_denial_still_stops_access() {
         let port = RecordingAccess::new(false);
         let delegate = AuditActor::new("delegate".into(), "delegate".into(), AccountKind::Admin);
-        for action in [RequestAction::Submit, RequestAction::Cancel] {
+        for action in [RequestAction::Submit, RequestAction::Cancel, RequestAction::Close] {
             authorize_request(&port, &delegate, "request", action, &mut NoTransaction).await.unwrap();
             assert_eq!(port.calls(), vec!["action", "scope"]);
         }
+
+        let close_cmd = CommandReceipt::from_payload(
+            "invoice-request-close-",
+            "owner",
+            "sales_invoice_request.close",
+            "sales_invoice_request",
+            "close-key",
+            &1u64,
+        )
+        .unwrap();
+        assert!(matches!(RequestAction::from_command(&close_cmd).unwrap(), RequestAction::Close));
 
         port.allowed.store(false, Ordering::SeqCst);
         assert!(matches!(

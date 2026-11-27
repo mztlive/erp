@@ -376,7 +376,7 @@ impl SalesChangeProcess {
             )
             .await?;
         }
-        // 以冻结基准版本计算应收差额，提交预检与生效使用相同的净额约束。
+        // 以冻结基准版本计算应收差额，提交预检与生效使用相同的净额与开票申请占用约束。
         if let Some(account) = self
             .db
             .receivable_accounts()
@@ -390,6 +390,21 @@ impl SalesChangeProcess {
                 .await?
                 .ok_or_else(|| Error::NotFound("销售单基准版本不存在".into()))?;
             ensure_sales_change_receivable(&account, base_revision.gross_amount, submission.gross_amount)?;
+            if submission.gross_amount < base_revision.gross_amount {
+                let reserved = self
+                    .db
+                    .sales_invoice_requests()
+                    .reserved_for_account(&account.base.id, executor)
+                    .await?
+                    .iter()
+                    .fold(erp_core::money::Amount::zero(), |sum, req| sum.checked_add(req.reserved()));
+                ensure_sales_change_invoice_request_capacity(
+                    &account,
+                    base_revision.gross_amount,
+                    submission.gross_amount,
+                    reserved,
+                )?;
+            }
         }
         let now = Instant::now();
         let snapshot = build_sales_change_snapshot(
@@ -659,6 +674,29 @@ struct SalesChangeApprovalContext {
     organization_id: String,
 }
 
+// 调减销售变更提交前，预检变动后剩余可开票额度是否仍能覆盖在途及待开票的开票申请占用。
+fn ensure_sales_change_invoice_request_capacity(
+    account: &erp_finance::entity::receivable::ReceivableAccount,
+    base_gross: erp_core::money::Amount,
+    new_gross: erp_core::money::Amount,
+    reserved: erp_core::money::Amount,
+) -> Result<()> {
+    if new_gross >= base_gross {
+        return Ok(());
+    }
+    let decrease = base_gross.checked_sub(new_gross);
+    let new_invoiceable =
+        account.invoiceable_total.checked_sub(decrease).max(erp_core::money::Amount::zero());
+    let new_open_invoiceable =
+        new_invoiceable.checked_sub(account.invoiced_total).max(erp_core::money::Amount::zero());
+    if reserved > new_open_invoiceable {
+        return Err(Error::ConflictError(
+            "销售变更后的可开票金额不足以覆盖已有申请，请先处理占用额度的开票申请".into(),
+        ));
+    }
+    Ok(())
+}
+
 // 构造本次提交的工作流元数据；不承载状态迁移规则。
 fn submission_workflow_action(id: &str, actor: &AuditActor, owner_role: &str) -> Result<WorkflowAction> {
     WorkflowAction::new(
@@ -718,5 +756,66 @@ mod authorization_tests {
         .await
         .unwrap_err();
         assert!(matches!(error, Error::ValidationError(message) if message == "写入授权必须使用快照事务"));
+    }
+
+    #[test]
+    fn sales_change_submit_preflight_checks_invoice_request_capacity_only_on_decrease() {
+        use erp_core::ids::{
+            CustomerAccountId, PartyId, ReceivableAccountId, SalesOrderId, SalesOrderRevisionId,
+        };
+        use erp_core::money::Amount;
+        use erp_finance::entity::receivable::{
+            AccountReviewStatus, ReceivableAccount, ReceivableAccountData,
+        };
+
+        let amt = |v: &str| v.parse::<Amount>().unwrap();
+        let make_account = |invoiceable: &str, invoiced: &str| {
+            ReceivableAccount::new(
+                ReceivableAccountId::new("acc-1"),
+                ReceivableAccountData {
+                    sales_order_id: SalesOrderId::new("so-1"),
+                    account_seq: 1,
+                    customer_id: CustomerAccountId::new("cust-1"),
+                    counterparty_party_id: PartyId::new("party-1"),
+                    source_sales_order_revision_id: SalesOrderRevisionId::new("rev-1"),
+                    review_status: AccountReviewStatus::NotApplicable,
+                    reviewed_by: None,
+                    reviewed_at: None,
+                    review_evidence_reference: None,
+                    gross_total: amt("1000"),
+                    settled_total: Amount::zero(),
+                    invoiceable_total: amt(invoiceable),
+                    invoiced_total: amt(invoiced),
+                },
+                "sales",
+            )
+            .unwrap()
+        };
+
+        // 1. 调减 300 后新可开票余量 700 >= 占用 700 允许；占用 700.01 拒绝。
+        let account = make_account("1000", "0");
+        assert!(
+            ensure_sales_change_invoice_request_capacity(&account, amt("1000"), amt("700"), amt("700"))
+                .is_ok()
+        );
+        assert!(matches!(
+            ensure_sales_change_invoice_request_capacity(&account, amt("1000"), amt("700"), amt("700.01")),
+            Err(Error::ConflictError(_))
+        ));
+
+        // 2. 退货后产生超开状态时，正向调增变更不得被开票申请占用检查阻断。
+        let mut over_invoiced = make_account("1000", "900");
+        over_invoiced.apply_sales_return_reduction(amt("200"), "finance").unwrap();
+        assert_eq!(over_invoiced.open_invoiceable_total, Amount::zero());
+        assert_eq!(over_invoiced.over_invoiced_total, amt("100"));
+        assert!(
+            ensure_sales_change_invoice_request_capacity(
+                &over_invoiced,
+                amt("1000"),
+                amt("1100"),
+                amt("50"),
+            )
+            .is_ok()
+        );
     }
 }

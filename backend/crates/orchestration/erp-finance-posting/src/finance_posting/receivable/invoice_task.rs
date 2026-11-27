@@ -22,19 +22,23 @@ pub enum SalesInvoiceTaskChange {
     InvoicePosted,
     /// 红票登记冲减净已开票额，并恢复额度或减少超开金额。
     RedInvoiceIssued,
-    /// 销售变更调整可开票总额。
-    ReceivableChanged,
+    /// 销售变更调增可开票总额，不减少现有可开票额度。
+    ReceivableIncreased,
+    /// 销售变更调减可开票总额，须覆盖既有申请占用。
+    ReceivableDecreased,
+    /// 显式关闭已批准开票申请，释放占用额度。
+    RequestClosed,
 }
 
 impl SalesInvoiceTaskChange {
     fn requires_reserved_capacity(self) -> bool {
-        self != Self::RedInvoiceIssued
+        matches!(self, Self::InvoicePosted | Self::ReceivableDecreased)
     }
 }
 
-/// 在开票、红冲或应收金额变更事务内同步销项开票执行任务。
+/// 在开票、红冲、关闭申请或应收金额变更事务内同步销项开票执行任务。
 ///
-/// 蓝票登记与应收变更要求当前额度覆盖已有申请。红票登记后保留申请授权，并按原事务中的子账版本同步任务。
+/// 蓝票登记与应收调减要求当前额度覆盖已有申请；红票登记、应收调增和关闭申请不会降低可开票额度覆盖能力，按原事务中的子账版本同步任务。
 ///
 /// 子账不存在、任务同步失败，或需要校验的占用超过可开票额度时返回错误。
 pub async fn sync_sales_invoice_task(
@@ -48,7 +52,7 @@ pub async fn sync_sales_invoice_task(
         .find_by_id(account_id, executor)
         .await?
         .ok_or_else(|| Error::NotFound("应收往来子账不存在".to_string()))?;
-    // 红冲只能减少净已开票额，可开票额度不会下降。退货后遗留的申请占用允许随红冲逐步恢复额度。
+    // 只有蓝票登记与应收调减会压缩可开票额度；红冲、应收调增与关闭申请均不阻断退货后遗留超开状态的恢复。
     if change.requires_reserved_capacity() {
         super::invoice_request::ensure_reserved_capacity(db, &account, executor).await?;
     }
@@ -136,9 +140,11 @@ mod tests {
     use super::SalesInvoiceTaskChange;
 
     #[test]
-    fn red_invoice_can_recover_over_invoicing_before_blue_capacity_is_restored() {
+    fn red_invoice_and_non_shrinking_changes_skip_reserved_capacity_block() {
         assert!(!SalesInvoiceTaskChange::RedInvoiceIssued.requires_reserved_capacity());
+        assert!(!SalesInvoiceTaskChange::ReceivableIncreased.requires_reserved_capacity());
+        assert!(!SalesInvoiceTaskChange::RequestClosed.requires_reserved_capacity());
         assert!(SalesInvoiceTaskChange::InvoicePosted.requires_reserved_capacity());
-        assert!(SalesInvoiceTaskChange::ReceivableChanged.requires_reserved_capacity());
+        assert!(SalesInvoiceTaskChange::ReceivableDecreased.requires_reserved_capacity());
     }
 }

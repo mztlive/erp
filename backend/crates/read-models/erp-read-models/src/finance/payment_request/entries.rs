@@ -20,6 +20,12 @@ impl PurchasePaymentRequestReadService {
         account_id: &str,
         executor: &mut dyn Executor,
     ) -> Result<Vec<PaymentRequestPayableEntryView>> {
+        let account = self
+            .db
+            .payable_accounts()
+            .find_by_id(account_id, executor)
+            .await?
+            .ok_or_else(|| Error::ConflictError("付款申请来源应付不存在".into()))?;
         let entries = self
             .db
             .payable_entries()
@@ -32,7 +38,7 @@ impl PurchasePaymentRequestReadService {
             .collect::<Vec<_>>();
         let allocations = self.db.payment_allocations().find_allocations_by_entries(&ids, executor).await?;
         let offsets = self.db.payable_entry_offsets().find_offsets_by_increases(&ids, executor).await?;
-        entry_views(&entries, &allocations, &offsets)
+        entry_views(&entries, &allocations, &offsets, account.open_total)
     }
 }
 
@@ -40,6 +46,7 @@ fn entry_views(
     entries: &[PayableEntry],
     allocations: &[PaymentAllocation],
     offsets: &[PayableEntryOffset],
+    account_open_total: Amount,
 ) -> Result<Vec<PaymentRequestPayableEntryView>> {
     let mut settled = BTreeMap::new();
     let mut decreased = BTreeMap::new();
@@ -55,14 +62,17 @@ fn entry_views(
         add(&mut decreased, offset.increase_entry_id.as_ref(), offset.offset_amount)?;
     }
 
+    let account_open_cap = account_open_total.max(Amount::zero());
     let mut views = Vec::new();
     for entry in entries.iter().filter(|entry| entry.direction == EntryDirection::Increase) {
         let settled_total = settled.get(entry.base.id.as_str()).copied().unwrap_or_else(Amount::zero);
         let offset_total = decreased.get(entry.base.id.as_str()).copied().unwrap_or_else(Amount::zero);
-        let open_total = entry.amount.checked_sub(settled_total).checked_sub(offset_total);
-        if open_total < Amount::zero() || settled_total < Amount::zero() {
+        let raw_open = entry.amount.checked_sub(settled_total).checked_sub(offset_total);
+        if raw_open < Amount::zero() || settled_total < Amount::zero() {
             return Err(Error::ConflictError("付款申请来源分录余额异常".into()));
         }
+        // 未指定逐笔抵销的采购退货红字会下调子账未付总额，各增加分录可付余量不得超过子账当前未付总额。
+        let open_total = raw_open.min(account_open_cap);
         views.push(PaymentRequestPayableEntryView {
             id: entry.base.id.clone(),
             amount: entry.amount,
@@ -141,6 +151,7 @@ mod tests {
             ],
             &[allocation(AllocationAction::Apply, "60"), allocation(AllocationAction::Reverse, "20")],
             &[offset],
+            "150.00".parse().unwrap(),
         )
         .unwrap();
 
@@ -152,17 +163,36 @@ mod tests {
     }
 
     #[test]
+    fn entry_balances_cap_open_total_by_account_open_total_after_unoffset_return_reduction() {
+        let entries = [entry("e-1", EntryDirection::Increase)];
+        let partial = entry_views(
+            &entries,
+            &[allocation(AllocationAction::Apply, "20")],
+            &[],
+            "50.00".parse().unwrap(),
+        )
+        .unwrap();
+        assert_eq!(partial[0].settled_total, "20".parse().unwrap());
+        assert_eq!(partial[0].open_total, "50".parse().unwrap());
+
+        let over_settled =
+            entry_views(&entries, &[allocation(AllocationAction::Apply, "20")], &[], Amount::zero()).unwrap();
+        assert_eq!(over_settled[0].open_total, Amount::zero());
+    }
+
+    #[test]
     fn entry_balances_reject_negative_open_or_unmatched_reverse_instead_of_clamping() {
         let entries = [entry("e-1", EntryDirection::Increase)];
+        let cap: Amount = "100.00".parse().unwrap();
         assert!(matches!(
-            entry_views(&entries, &[allocation(AllocationAction::Apply, "101")], &[]),
+            entry_views(&entries, &[allocation(AllocationAction::Apply, "101")], &[], cap),
             Err(Error::ConflictError(_))
         ));
         assert!(matches!(
-            entry_views(&entries, &[allocation(AllocationAction::Reverse, "1")], &[]),
+            entry_views(&entries, &[allocation(AllocationAction::Reverse, "1")], &[], cap),
             Err(Error::ConflictError(_))
         ));
-        assert!(entry_views(&[], &[], &[]).unwrap().is_empty());
+        assert!(entry_views(&[], &[], &[], cap).unwrap().is_empty());
     }
 
     #[test]
@@ -171,7 +201,13 @@ mod tests {
         usage.source = PaymentAllocationSource::deposit_usage("usage").unwrap();
         let mut returned = allocation(AllocationAction::Reverse, "20");
         returned.source = usage.source.clone();
-        let views = entry_views(&[entry("e-1", EntryDirection::Increase)], &[usage, returned], &[]).unwrap();
+        let views = entry_views(
+            &[entry("e-1", EntryDirection::Increase)],
+            &[usage, returned],
+            &[],
+            "60.00".parse().unwrap(),
+        )
+        .unwrap();
         assert_eq!(views[0].settled_total, "40".parse().unwrap());
         assert_eq!(views[0].open_total, "60".parse().unwrap());
     }

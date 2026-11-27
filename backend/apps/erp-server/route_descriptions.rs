@@ -189,6 +189,7 @@ pub(crate) const DESCRIPTIONS: &[(&str, &str, &str)] = &[
     ("POST", "/customer-receipts/drafts", "保存回款登记草稿"),
     ("POST", "/customer-receipts/commit", "原子创建或提交客户回款审批"),
     ("GET", "/sales-invoice-requests/amounts/{id}", "查询可申请开票额度"),
+    ("POST", "/sales-invoice-requests/{id}/close", "关闭已批准开票申请"),
     ("POST", "/invoices/commit", "原子登记销项发票并分配"),
     ("POST", "/invoices/commit-with-files", "原子登记销项发票并分配"),
     ("POST", "/invoices/complete-with-files", "上传附件并完成开票"),

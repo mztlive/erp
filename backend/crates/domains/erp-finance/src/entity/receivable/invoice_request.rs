@@ -7,7 +7,7 @@ use erp_core::validation::{normalize_optional_text, normalize_required_text};
 use erp_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 
-/// 申请业务状态；审批驳回沿流程运行，业务撤回回到草稿。
+/// 申请业务状态；审批驳回沿流程运行，业务撤回回到草稿，待开票申请可显式关闭释放未开额度。
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum InvoiceRequestStatus {
@@ -16,6 +16,7 @@ pub enum InvoiceRequestStatus {
     Rejected,
     Approved,
     Completed,
+    Closed,
 }
 impl InvoiceRequestStatus {
     /// 将开票申请状态转成用于持久化和查询的稳定代码，与中文展示文案分开。
@@ -26,6 +27,7 @@ impl InvoiceRequestStatus {
             Self::Rejected => "rejected",
             Self::Approved => "approved",
             Self::Completed => "completed",
+            Self::Closed => "closed",
         }
     }
     /// 为界面或响应展示提供开票申请状态的中文名称；机器筛选和存储不使用该名称。
@@ -36,6 +38,7 @@ impl InvoiceRequestStatus {
             Self::Rejected => "已驳回",
             Self::Approved => "待开票",
             Self::Completed => "已开票",
+            Self::Closed => "已关闭",
         }
     }
 }
@@ -143,6 +146,10 @@ pub struct SalesInvoiceRequest {
     pub approval_subject_version: u32,
     pub data: InvoiceRequestData,
     pub invoiced_amount: Amount,
+    #[serde(default = "Amount::zero")]
+    pub closed_amount: Amount,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub close_reason: Option<String>,
     pub work_item_id: Option<String>,
 }
 impl SalesInvoiceRequest {
@@ -174,6 +181,8 @@ impl SalesInvoiceRequest {
             approval_subject_version: 0,
             data: data.normalize()?,
             invoiced_amount: Amount::zero(),
+            closed_amount: Amount::zero(),
+            close_reason: None,
             work_item_id: None,
         })
     }
@@ -191,17 +200,41 @@ impl SalesInvoiceRequest {
         Ok(())
     }
     /// 计算当前申请还可执行的授权或申请金额，供开票及额度展示使用。
-    /// 返回申请金额减去 `invoiced_amount` 的精确差。
+    /// 返回申请金额减去 `invoiced_amount` 与 `closed_amount` 的非负精确差。
     pub fn remaining(&self) -> Amount {
-        self.data.amount.checked_sub(self.invoiced_amount)
+        self.data.amount.checked_sub(self.invoiced_amount).checked_sub(self.closed_amount).max(Amount::zero())
     }
-    /// 分配应收可开票余额时计算申请实际占用额度，草稿和完成件不占额度。
+    /// 分配应收可开票余额时计算申请实际占用额度，草稿、驳回、完成和关闭件不占额度。
     /// 结果：`InApproval` 或 `Approved` 时返回 [`Self::remaining`]，其余状态返回零。
     pub fn reserved(&self) -> Amount {
         match self.status {
             InvoiceRequestStatus::InApproval | InvoiceRequestStatus::Approved => self.remaining(),
-            _ => Amount::zero(),
+            InvoiceRequestStatus::Draft
+            | InvoiceRequestStatus::Rejected
+            | InvoiceRequestStatus::Completed
+            | InvoiceRequestStatus::Closed => Amount::zero(),
         }
+    }
+    /// 判断申请当前是否处于待开票且尚有未开额度，可被显式关闭释放占用。
+    pub fn can_close(&self) -> bool {
+        self.status == InvoiceRequestStatus::Approved && self.remaining() > Amount::zero()
+    }
+    /// 显式关闭已批准但尚未开完的开票申请，保留已开金额并释放未开额度。
+    /// 结果：返回本次关闭释放的未开额度，状态转为 `Closed` 并记录关闭原因。
+    /// 失败条件：非 `Approved`、无剩余未开额度或关闭原因为空/超长时返回错误且不改变实体。
+    pub fn close(&mut self, reason: &str) -> Result<Amount> {
+        if self.status != InvoiceRequestStatus::Approved {
+            return Err(Error::from("只有待开票状态的开票申请可以关闭"));
+        }
+        let remaining = self.remaining();
+        if remaining <= Amount::zero() {
+            return Err(Error::from("开票申请没有可关闭的剩余额度"));
+        }
+        let reason = required(reason.to_owned(), "关闭原因", 512)?;
+        self.closed_amount = self.closed_amount.checked_add(remaining);
+        self.close_reason = Some(reason);
+        self.status = InvoiceRequestStatus::Closed;
+        Ok(remaining)
     }
     /// 申请进入开票审批时冻结本轮新版本，不以原草稿状态占用审批额度。
     /// 结果：无返回值。成功时状态变为 `InApproval`，且 `approval_subject_version` 加一。

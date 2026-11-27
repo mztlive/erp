@@ -9,8 +9,8 @@ use persistence_core::{Executor, Result, aggregate, mongo_ops};
 use serde::Deserialize;
 
 use crate::entity::payable::{
-    PURCHASE_RETURN_REDUCTION_SOURCE_FACT_TYPE, PURCHASE_RETURN_REDUCTION_SOURCE_SEQUENCE, PayableEntry,
-    PayableEntryOffset, PayableEntryType,
+    EntryDirection, PURCHASE_RETURN_REDUCTION_SOURCE_FACT_TYPE, PURCHASE_RETURN_REDUCTION_SOURCE_SEQUENCE,
+    PayableEntry, PayableEntryOffset, PayableEntryType,
 };
 
 /// 应付账户最早到期日聚合行。
@@ -143,7 +143,7 @@ impl PayableEntryRepositoryExt for persistence_core::Repository<'_, PayableEntry
             return Ok(HashMap::new());
         }
         let ids = account_ids.iter().map(ToString::to_string).collect::<Vec<_>>();
-        let pipeline = minimum_due_dates_pipeline("payable_account_id", ids, None);
+        let pipeline = minimum_due_dates_for_payable_accounts(ids);
         let rows =
             aggregate::rows(&self.collection().clone_with_type::<AccountDueDateRow>(), pipeline, executor)
                 .await?;
@@ -210,6 +210,11 @@ impl PayableEntryRepositoryExt for persistence_core::Repository<'_, PayableEntry
         .await?;
         Ok(rows.into_iter().next().map(|row| row.due_date))
     }
+}
+
+// 仅按增加分录计算应付账户最早到期日，避免退货红字等减少分录的入账日污染到期日。
+fn minimum_due_dates_for_payable_accounts(account_ids: Vec<String>) -> Vec<Document> {
+    minimum_due_dates_pipeline("payable_account_id", account_ids, Some(EntryDirection::Increase.as_str()))
 }
 
 // 组装按账户求最早到期日的聚合管道。
@@ -320,7 +325,7 @@ impl PayableEntryOffsetRepositoryExt for persistence_core::Repository<'_, Payabl
 mod tests {
     use mongodb::bson::doc;
 
-    use super::minimum_due_dates_pipeline;
+    use super::{minimum_due_dates_for_payable_accounts, minimum_due_dates_pipeline};
 
     #[test]
     fn minimum_due_date_pipeline_groups_one_row_per_account() {
@@ -335,5 +340,12 @@ mod tests {
         let group = pipeline[1].get_document("$group").unwrap();
         assert_eq!(group.get_str("_id").unwrap(), "$payable_account_id");
         assert_eq!(group.get_document("due_date").unwrap(), &doc! { "$min": "$due_date" });
+    }
+
+    #[test]
+    fn payable_minimum_due_dates_only_consider_increase_entries() {
+        let pipeline = minimum_due_dates_for_payable_accounts(vec!["pa-1".to_string()]);
+        let matched = pipeline[0].get_document("$match").unwrap();
+        assert_eq!(matched.get_str("direction").unwrap(), "increase");
     }
 }

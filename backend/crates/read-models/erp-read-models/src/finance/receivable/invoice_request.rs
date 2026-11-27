@@ -31,6 +31,7 @@ pub struct InvoiceRequestView {
     pub request: SalesInvoiceRequest,
     pub sales_order_no: String,
     pub created_by_name: Option<String>,
+    pub can_close: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub approval: Option<DocumentApprovalView>,
 }
@@ -204,10 +205,12 @@ impl ReceivableReadService {
             .into_iter()
             .next();
 
+        let can_close = request.can_close();
         Ok(InvoiceRequestView {
             request,
             sales_order_no: order.order_no,
             created_by_name: creator.map(|creator| creator.name),
+            can_close,
             approval: Some(approval),
         })
     }

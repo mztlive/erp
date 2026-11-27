@@ -1,6 +1,7 @@
 //! 开票申请正式用例；应收写锁串行化提交、撤回、审批与开票额度变更。
 mod authorization;
 mod cancel;
+mod close;
 mod command;
 mod execution;
 mod submit;

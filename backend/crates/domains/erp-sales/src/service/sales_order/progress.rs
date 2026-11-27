@@ -97,9 +97,9 @@ async fn refresh_money_progress(
             .iter()
             .map(|account| (account.open_total, account.settled_total, account.over_settled_total)),
     );
-    let invoice = InvoiceProgress::from_receivable_balances(
-        accounts.iter().map(|account| (account.open_invoiceable_total, account.invoiced_total)),
-    );
+    let invoice = InvoiceProgress::from_receivable_balances(accounts.iter().map(|account| {
+        (account.open_invoiceable_total, account.invoiced_total, account.over_invoiced_total)
+    }));
 
     let has_open_sales_returns = port.has_open_sales_returns(sales_order_id, executor).await?;
     if !order.refresh_progress(fulfillment, collection, invoice, has_open_sales_returns, now(), actor_id) {
@@ -283,7 +283,33 @@ mod tests {
             over_settled_total: Amount::zero(),
             open_invoiceable_total: Amount::from_str(invoiceable).unwrap(),
             invoiced_total: Amount::from_str(invoiced).unwrap(),
+            over_invoiced_total: Amount::zero(),
         }
+    }
+
+    #[tokio::test]
+    async fn excess_invoicing_prevents_invoice_progress_completion_until_red_invoiced() {
+        let mut over_invoiced = fact("0", "100", "0", "100");
+        over_invoiced.over_invoiced_total = Amount::from_str("20").unwrap();
+        let fixture = Fixture::new(Some(order()), vec![over_invoiced]);
+
+        fixture
+            .run(
+                &mut ReadExecutor::default(),
+                Some(FulfillmentProgress::Completed),
+                Instant::from_unix_secs(600),
+            )
+            .await
+            .unwrap();
+
+        let saved = fixture.stored();
+        assert_eq!(saved.invoice_progress, InvoiceProgress::PartiallyInvoiced);
+        assert_eq!(saved.collection_progress, CollectionProgress::Settled);
+        assert_eq!(saved.close_status, CloseStatus::Closed);
+
+        fixture.0.lock().unwrap().facts[0] = fact("0", "100", "0", "80");
+        fixture.run(&mut ReadExecutor::default(), None, Instant::from_unix_secs(700)).await.unwrap();
+        assert_eq!(fixture.stored().invoice_progress, InvoiceProgress::Completed);
     }
 
     #[tokio::test]

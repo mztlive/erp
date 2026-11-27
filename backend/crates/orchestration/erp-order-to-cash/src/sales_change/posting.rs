@@ -164,24 +164,33 @@ async fn write_receivable_delta(
     mut delta: SalesChangeReceivableWrite,
     executor: &mut dyn Executor,
 ) -> Result<()> {
+    let direction = delta.direction();
     delta.persist(db, executor).await?;
 
     let account = delta.account();
     let account_id = ReceivableAccountId::new(account.base.id.clone());
-    sync_sales_invoice_task(db, &account_id, SalesInvoiceTaskChange::ReceivableChanged, executor)
-        .await
-        .map_err(Error::from)
+    let change = match direction {
+        erp_finance::entity::receivable::EntryDirection::Increase => {
+            SalesInvoiceTaskChange::ReceivableIncreased
+        },
+        erp_finance::entity::receivable::EntryDirection::Decrease => {
+            SalesInvoiceTaskChange::ReceivableDecreased
+        },
+    };
+    sync_sales_invoice_task(db, &account_id, change, executor).await.map_err(Error::from)
 }
 
-// 在原销售准备完成后读取主应收子账，保持 NoTransaction 和财务取时位置。
+// 在原销售准备完成后读取主应收子账，沿用调用方事务执行器以保证读写快照一致。
 //
-// `write` 为已准备的生效写入；`actor` 为当前操作人，写入应收更新人。非零差额的应收写入。新旧金额相等时为 `None`，不产生分录。
+// `write` 为已准备的生效写入；`actor` 为当前操作人，写入应收更新人；`executor` 为调用方事务执行器。
+// 返回非零差额的应收写入。新旧金额相等时为 `None`，不产生分录。
 //
 // 生效事实无法读取、金额不合法、正式应收子账缺失或仓储读取失败时返回对应错误。
 pub(super) async fn prepare_receivable_delta(
     db: &Database,
     write: &EffectiveChangeWrite,
     actor: &application_core::AuditActor,
+    executor: &mut dyn Executor,
 ) -> Result<Option<SalesChangeReceivableWrite>> {
     let fact = write.revision_fact()?;
     let business_type = match fact.business_type {
@@ -204,7 +213,7 @@ pub(super) async fn prepare_receivable_delta(
             posted_at: fact.posted_at,
             updated_by: actor.id().to_string(),
         },
-        &mut persistence_core::NoTransaction,
+        executor,
     )
     .await?)
 }

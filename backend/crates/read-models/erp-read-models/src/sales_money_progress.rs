@@ -45,6 +45,7 @@ impl SalesMoneyProgressPort for SalesMoneyProgressReader {
                 over_settled_total: fact.over_settled_total,
                 open_invoiceable_total: fact.open_invoiceable_total,
                 invoiced_total: fact.invoiced_total,
+                over_invoiced_total: fact.over_invoiced_total,
             })
             .collect())
     }

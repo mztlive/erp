@@ -162,11 +162,18 @@ fn progress_derivation_and_refresh_are_entity_owned() {
     assert_eq!(CollectionProgress::from_receivable_balances([]), CollectionProgress::NotCollected);
 
     assert_eq!(
-        InvoiceProgress::from_receivable_balances([(fifty, fifty)]),
+        InvoiceProgress::from_receivable_balances([(fifty, fifty, zero)]),
         InvoiceProgress::PartiallyInvoiced
     );
-    assert_eq!(InvoiceProgress::from_receivable_balances([(zero, hundred)]), InvoiceProgress::Completed);
-    assert_eq!(InvoiceProgress::from_receivable_balances([(zero, zero)]), InvoiceProgress::Completed);
+    assert_eq!(
+        InvoiceProgress::from_receivable_balances([(zero, hundred, fifty)]),
+        InvoiceProgress::PartiallyInvoiced
+    );
+    assert_eq!(
+        InvoiceProgress::from_receivable_balances([(zero, hundred, zero)]),
+        InvoiceProgress::Completed
+    );
+    assert_eq!(InvoiceProgress::from_receivable_balances([(zero, zero, zero)]), InvoiceProgress::Completed);
     assert_eq!(InvoiceProgress::from_receivable_balances([]), InvoiceProgress::NotInvoiced);
 
     let mut order = SalesOrder::new(SalesOrderId::new("o-1"), data(), "admin-1").unwrap();

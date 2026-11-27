@@ -88,6 +88,14 @@ pub struct ScopedInvoiceRequestRow {
     pub data: InvoiceRequestData,
     /// 已使用的申请额度；实际开票后增加，批准申请本身不增加。
     pub invoiced_amount: Amount,
+    /// 已显式关闭释放的未开额度。
+    #[serde(default = "Amount::zero")]
+    pub closed_amount: Amount,
+    /// 显式关闭原因；未关闭时为空。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub close_reason: Option<String>,
+    /// 当前账号是否可关闭本申请（待开票、尚有未开额度且具备关闭资格与来源范围）。
+    pub can_close: bool,
     /// 部分受限时为 true。
     pub permission_limited: bool,
     /// 关联销售单当前负责人。

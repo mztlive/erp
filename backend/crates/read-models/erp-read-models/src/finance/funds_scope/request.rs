@@ -1,6 +1,6 @@
 //! 开票申请范围查询。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 
 use application_core::AuditActor;
@@ -8,7 +8,8 @@ use erp_core::ids::SalesOrderId;
 use erp_finance::entity::receivable::SalesInvoiceRequest;
 use erp_finance::repository::ReceivableExt;
 use erp_finance::repository::prelude::*;
-use erp_permissions::receivable as receivable_permissions;
+use erp_identity::{AccessTarget, Error as IdentityError};
+use erp_permissions::{internal, receivable as receivable_permissions};
 use erp_sales::repository::SalesOrderExt;
 use erp_sales::repository::prelude::*;
 use erp_workflow::ErrorCode;
@@ -176,13 +177,25 @@ impl FundsAccess {
         let candidates = self.request_candidates(query, &authorization, executor).await?;
         let snapshot = self.assemble_requests(candidates, executor).await?;
 
+        let (page, page_size, start, end) = request_page_bounds(query, snapshot.decided.len());
+        let has_cancel_perm = self
+            .rbac
+            .has_permission(actor, &receivable_permissions::INVOICE_REQUEST_INVOICE_REQUEST_CANCEL, executor)
+            .await?;
+        let mut closable_ids = HashSet::new();
+        for (row, _) in snapshot.decided.get(start..end).unwrap_or_default() {
+            if self.row_can_close(actor, has_cancel_perm, row, executor).await? {
+                closable_ids.insert(row.base.id.clone());
+            }
+        }
+
         let version = request_version(
             &authorization.context,
             snapshot.decided.iter().map(|(row, _)| row),
             &snapshot.facts,
         );
         authorization.deliver(executor).await?;
-        finish_requests(query, snapshot, authorization, version)
+        finish_requests(query, snapshot, authorization, version, page, page_size, start, end, &closable_ids)
     }
 
     // 生成开票申请视图时，仅水合已经通过数据库授权和业务筛选的申请，不再解释范围或重做条件裁剪。
@@ -360,7 +373,12 @@ impl FundsAccess {
             .await?;
         let handler = row.work_item_id.as_ref().and_then(|item| handlers.get(item).cloned());
         let row_facts = request_linked_facts(&row, fact, handler.as_deref());
-        let data = request_row(&row, handler, &facts, &order_nos);
+        let has_cancel_perm = self
+            .rbac
+            .has_permission(actor, &receivable_permissions::INVOICE_REQUEST_INVOICE_REQUEST_CANCEL, executor)
+            .await?;
+        let can_close = self.row_can_close(actor, has_cancel_perm, &row, executor).await?;
+        let data = request_row(&row, handler, &facts, &order_nos, can_close);
         let parts = vec![format!("{}:{}", row.base.id, row.base.version), row_facts.version_part()];
 
         authorization.deliver(executor).await?;
@@ -373,26 +391,68 @@ impl FundsAccess {
             ownership_basis: "linked_sales_owner_applicant_and_handler",
         })
     }
+
+    // 校验当前操作人是否具备关闭该笔已批准开票申请的功能权限和来源销售单范围。
+    async fn row_can_close(
+        &self,
+        actor: &AuditActor,
+        has_cancel_perm: bool,
+        row: &SalesInvoiceRequest,
+        executor: &mut dyn Executor,
+    ) -> Result<bool> {
+        if !has_cancel_perm || !row.can_close() {
+            return Ok(false);
+        }
+        match self
+            .rbac
+            .require(
+                actor,
+                &internal::INVOICE_REQUEST_CANCEL_SOURCE,
+                AccessTarget::record(&row.base.id)?,
+                executor,
+            )
+            .await
+        {
+            Ok(()) => Ok(true),
+            Err(IdentityError::Forbidden(_) | IdentityError::NotFound(_)) => Ok(false),
+            Err(error) => Err(error.into()),
+        }
+    }
+}
+
+fn request_page_bounds(
+    query: &erp_finance::dto::receivable::InvoiceRequestQuery,
+    total_len: usize,
+) -> (u64, u32, usize, usize) {
+    let page = query.page.unwrap_or(1).max(1);
+    let page_size = query.page_size.unwrap_or(20).clamp(1, 100);
+    let start = ((page - 1) as usize).saturating_mul(page_size as usize);
+    let end = start.saturating_add(page_size as usize).min(total_len);
+    (page, page_size, start, end)
 }
 
 // 处理开票申请时，只对已经确定的完整候选分页并汇总，不执行授权或数据库读取。
+#[allow(clippy::too_many_arguments)]
 fn finish_requests(
     query: &erp_finance::dto::receivable::InvoiceRequestQuery,
     snapshot: RequestSnapshot,
     authorization: FundsAuthorization,
     version: String,
+    page: u64,
+    page_size: u32,
+    start: usize,
+    end: usize,
+    closable_ids: &HashSet<String>,
 ) -> Result<FundsScopedPage<ScopedInvoiceRequestRow>> {
     let RequestSnapshot { decided, facts, order_nos } = snapshot;
     let total = decided.len() as u64;
-    let page = query.page.unwrap_or(1).max(1);
-    let page_size = query.page_size.unwrap_or(20).clamp(1, 100);
-    let start = ((page - 1) as usize).saturating_mul(page_size as usize);
-    let end = start.saturating_add(page_size as usize).min(decided.len());
     let items = decided
         .get(start..end)
         .unwrap_or_default()
         .iter()
-        .map(|(row, handler)| request_row(row, handler.clone(), &facts, &order_nos))
+        .map(|(row, handler)| {
+            request_row(row, handler.clone(), &facts, &order_nos, closable_ids.contains(&row.base.id))
+        })
         .collect();
 
     let triples = decided
@@ -488,6 +548,7 @@ fn request_row(
     handler: Option<String>,
     facts: &HashMap<String, LinkedSalesFact>,
     order_nos: &HashMap<String, String>,
+    can_close: bool,
 ) -> ScopedInvoiceRequestRow {
     let fact = facts.get(row.sales_order_id.as_ref());
     ScopedInvoiceRequestRow {
@@ -505,6 +566,9 @@ fn request_row(
         amount: row.data.amount,
         data: row.data.clone(),
         invoiced_amount: row.invoiced_amount,
+        closed_amount: row.closed_amount,
+        close_reason: row.close_reason.clone(),
+        can_close,
         permission_limited: false,
         sales_owner_user_id: fact.map(|order| order.owner_user_id.clone()),
         business_org_unit_id: fact.map(|order| order.business_org_unit_id.clone()),
@@ -565,6 +629,8 @@ mod tests {
                 reason: "reason".into(),
             },
             invoiced_amount: Amount::zero(),
+            closed_amount: Amount::zero(),
+            close_reason: None,
             work_item_id: work.map(str::to_string),
         }
     }
@@ -612,12 +678,15 @@ mod tests {
         assert_eq!(decided[0].1.as_deref(), Some("handler"));
         assert_eq!(decided[1].1, None);
 
-        let row = request_row(&decided[0].0, decided[0].1.clone(), &facts, &numbers);
+        let row = request_row(&decided[0].0, decided[0].1.clone(), &facts, &numbers, true);
         assert_eq!(row.sales_order_no, "SO-A");
         assert_eq!(row.sales_owner_user_id.as_deref(), Some("owner-a"));
         assert_eq!(row.business_org_unit_id.as_deref(), Some("org-a"));
         assert_eq!(row.applicant_user_id, "applicant");
         assert_eq!(row.handler_user_id.as_deref(), Some("handler"));
+        assert_eq!(row.closed_amount, Amount::zero());
+        assert_eq!(row.close_reason, None);
+        assert!(row.can_close);
         assert_eq!(row.amount, "9.99".parse().unwrap());
         assert!(!row.permission_limited);
 
@@ -636,7 +705,7 @@ mod tests {
         request.data.reason = "按合同开票".into();
         request.invoiced_amount = "3.25".parse().unwrap();
 
-        let row = request_row(&request, None, &HashMap::new(), &HashMap::new());
+        let row = request_row(&request, None, &HashMap::new(), &HashMap::new(), true);
         assert_eq!(row.data, request.data);
         assert_eq!(row.amount, request.data.amount);
         assert_eq!(row.invoiced_amount, request.invoiced_amount);
@@ -647,6 +716,8 @@ mod tests {
         assert_eq!(json["data"]["invoice_content"], "福利用品");
         assert_eq!(json["data"]["reason"], "按合同开票");
         assert_eq!(json["invoiced_amount"], "3.25");
+        assert_eq!(json["closed_amount"], "0.00");
+        assert_eq!(json["can_close"], true);
     }
 
     // 验证开票申请：开票使用当前申请版本，来源与任务身份不依赖浏览器提交缓存或任务负责人映射。
@@ -654,7 +725,7 @@ mod tests {
     fn scoped_request_keeps_command_version_and_bound_identity() {
         let mut request = request("invoice", "so-a", Some("work"));
         request.invoiced_amount = "3.25".parse().unwrap();
-        let row = request_row(&request, None, &HashMap::new(), &HashMap::new());
+        let row = request_row(&request, None, &HashMap::new(), &HashMap::new(), true);
         assert_eq!(row.version, 4);
         assert_eq!(row.receivable_account_id, "account");
         assert_eq!(row.work_item_id.as_deref(), Some("work"));
@@ -668,7 +739,7 @@ mod tests {
         request.base.version += 1;
         assert!(request.completion_amount(row.version).is_err());
         request.work_item_id = None;
-        let refreshed = request_row(&request, None, &HashMap::new(), &HashMap::new());
+        let refreshed = request_row(&request, None, &HashMap::new(), &HashMap::new(), false);
         assert_eq!(refreshed.version, 5);
         assert!(refreshed.work_item_id.is_none());
         assert_eq!(request.completion_amount(refreshed.version).unwrap(), "6.74".parse().unwrap());

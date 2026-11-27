@@ -19,6 +19,8 @@ pub struct ReceivableBalanceFact {
     pub open_invoiceable_total: Amount,
     /// Invoiced amount of this individual account.
     pub invoiced_total: Amount,
+    /// Excess invoiced amount awaiting a red invoice.
+    pub over_invoiced_total: Amount,
 }
 
 /// Supply settlement and open after-sales facts within the caller's transaction.

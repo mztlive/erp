@@ -61,18 +61,20 @@ impl FundsAccess {
 
         for row in rows {
             if !row.permission_limited && row.source_type == PayableSourceType::PurchaseOrder {
-                row.payment_guidance = by_order.get(row.source_document_id.as_str()).and_then(|revision| {
-                    Some(guidance(
-                        &revision.payment_term_snapshot,
-                        revision.gross_amount,
-                        row.settled_total?,
-                        row.open_total?,
-                    ))
-                });
+                row.payment_guidance = by_order
+                    .get(row.source_document_id.as_str())
+                    .and_then(|revision| row_guidance(&revision.payment_term_snapshot, row));
             }
         }
         Ok(())
     }
+}
+
+fn row_guidance(
+    snapshot: &PaymentTermSnapshot,
+    row: &ScopedPayableAccountRow,
+) -> Option<PaymentGuidanceView> {
+    Some(guidance(snapshot, row.gross_total?, row.settled_total?, row.open_total?))
 }
 
 fn guidance(
@@ -143,5 +145,41 @@ mod tests {
         let result = guidance(&term, "60".parse().unwrap(), "30".parse().unwrap(), "30".parse().unwrap());
         assert_eq!(result.prepayment_gap, Some(Amount::zero()));
         assert_eq!(result.suggested_amount, None);
+    }
+
+    #[test]
+    fn row_guidance_uses_reduced_payable_gross_total_instead_of_unreduced_revision() {
+        use erp_finance::entity::payable::PayableAccountStatus;
+
+        let term = snapshot("PREPAY_50", true, Some("0.5"));
+        // 采购单原修订 1000，退货红字后应付净总额 600，已付 100、待付 500：应按 600 * 50% = 300 计算预付要求，缺口 200。
+        let row = ScopedPayableAccountRow {
+            id: "pa-1".into(),
+            source_document_id: "po-1".into(),
+            source_type: PayableSourceType::PurchaseOrder,
+            supplier_id: "sup-1".into(),
+            status: PayableAccountStatus::PartiallySettled,
+            created_at: 1,
+            visible_settled_share: "100".parse().unwrap(),
+            gross_total: Some("600".parse().unwrap()),
+            settled_total: Some("100".parse().unwrap()),
+            open_total: Some("500".parse().unwrap()),
+            over_settled_total: Some(Amount::zero()),
+            open_invoiceable_total: Some("600".parse().unwrap()),
+            invoiced_total: Some(Amount::zero()),
+            over_invoiced_total: Some(Amount::zero()),
+            permission_limited: false,
+            procurement_owner_user_id: None,
+            business_org_unit_id: None,
+            payment_recipient: None,
+            payment_guidance: None,
+            entries: Vec::new(),
+            payment_allocations: Vec::new(),
+            source_document_no: None,
+            supplier_name: None,
+        };
+        let result = row_guidance(&term, &row).unwrap();
+        assert_eq!(result.required_prepayment, Some("300".parse().unwrap()));
+        assert_eq!(result.suggested_amount, Some("200".parse().unwrap()));
     }
 }

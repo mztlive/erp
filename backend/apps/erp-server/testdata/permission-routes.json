@@ -6013,6 +6013,18 @@
     ]
   },
   {
+    "method": "POST",
+    "path": "/sales-invoice-requests/{id}/close",
+    "handler": "receivable::invoice_request::invoice_request_close",
+    "code": "sales_invoice_request:cancel",
+    "group": "开票申请",
+    "group_desc": "开票申请与授权管理",
+    "description": "关闭已批准开票申请",
+    "guards": [
+      "sales_invoice_request:cancel"
+    ]
+  },
+  {
     "method": "PUT",
     "path": "/sales-invoice-requests/{id}",
     "handler": "receivable::invoice_request::invoice_request_update",

@@ -1607,6 +1607,16 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
             },
             {
                 module: "admin",
+                method: "POST",
+                path: "/admin/sales-invoice-requests/{id}/close",
+                description: "关闭已批准开票申请",
+                permission: {
+                    resource: "sales_invoice_request",
+                    action: "cancel",
+                },
+            },
+            {
+                module: "admin",
                 method: "PUT",
                 path: "/admin/sales-invoice-requests/{id}",
                 description: "保存可编辑开票申请",

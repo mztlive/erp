@@ -32,6 +32,13 @@ pub(super) const CANCEL: AuditAction = AuditAction {
     version: 1,
     allowed_fields: FIELDS,
 };
+pub(super) const CLOSE: AuditAction = AuditAction {
+    code: "sales_invoice_request.close",
+    resource_type: "sales_invoice_request",
+    label: "关闭开票申请",
+    version: 1,
+    allowed_fields: FIELDS,
+};
 
 // 只投影申请编号与金额，不记录请求体、原因原文或命令机器协议。
 //

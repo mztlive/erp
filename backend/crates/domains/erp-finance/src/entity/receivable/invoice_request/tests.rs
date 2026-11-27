@@ -264,3 +264,55 @@ fn invoice_line_totals_use_shared_rounding_and_match_the_request_amount() {
     data.lines = vec![line("服务", "79228162514264337593543950335", "2")];
     assert!(data.normalize().is_err());
 }
+
+#[test]
+fn approved_invoice_request_can_close_and_releases_remaining_reservation() {
+    assert_eq!(InvoiceRequestStatus::Closed.as_str(), "closed");
+    assert_eq!(InvoiceRequestStatus::Closed.label(), "已关闭");
+
+    let mut req = request("600");
+    assert!(!req.can_close());
+    assert!(req.close("草稿不可关闭").is_err());
+
+    req.submit(amount("1000")).unwrap();
+    assert!(!req.can_close());
+    assert!(req.close("审批中应撤回而非关闭").is_err());
+
+    req.approve().unwrap();
+    assert!(req.can_close());
+    req.record_invoice(amount("200")).unwrap();
+    assert_eq!(req.remaining(), amount("400"));
+    assert_eq!(req.reserved(), amount("400"));
+    assert!(req.can_close());
+
+    // 空白原因必须拒绝且不改写状态。
+    let before = req.clone();
+    assert!(req.close("   ").is_err());
+    assert_eq!(req, before);
+
+    // 显式关闭释放未开部分 400，保留已开 200，后续不能再开票或重复关闭。
+    assert_eq!(req.close("  销售退货需释放未开额度  ").unwrap(), amount("400"));
+    assert_eq!(req.status, InvoiceRequestStatus::Closed);
+    assert_eq!(req.invoiced_amount, amount("200"));
+    assert_eq!(req.closed_amount, amount("400"));
+    assert_eq!(req.close_reason.as_deref(), Some("销售退货需释放未开额度"));
+    assert_eq!(req.remaining(), Amount::zero());
+    assert_eq!(req.reserved(), Amount::zero());
+    assert!(!req.can_close());
+    assert!(req.record_invoice(amount("1")).is_err());
+    assert!(req.close("重复关闭").is_err());
+}
+
+#[test]
+fn legacy_invoice_request_without_close_fields_deserializes_with_defaults() {
+    let original = request("500");
+    let mut raw = serde_json::to_value(&original).unwrap();
+    let obj = raw.as_object_mut().unwrap();
+    obj.remove("closed_amount");
+    obj.remove("close_reason");
+
+    let decoded: SalesInvoiceRequest = serde_json::from_value(raw).unwrap();
+    assert_eq!(decoded.closed_amount, Amount::zero());
+    assert_eq!(decoded.close_reason, None);
+    assert_eq!(decoded.remaining(), amount("500"));
+}

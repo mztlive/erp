@@ -273,6 +273,13 @@ fn invoice_request_edit_routes() -> Router<HttpState> {
             ),
         )
         .route(
+            "/sales-invoice-requests/{id}/close",
+            permission_route(
+                post(receivable::invoice_request::invoice_request_close),
+                &permissions::receivable::INVOICE_REQUEST_INVOICE_REQUEST_CANCEL,
+            ),
+        )
+        .route(
             "/sales-invoice-requests/{id}",
             permission_route(
                 put(receivable::invoice_request::invoice_request_update),

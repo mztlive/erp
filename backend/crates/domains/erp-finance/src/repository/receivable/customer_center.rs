@@ -99,15 +99,31 @@ fn receivable_pipeline(customer_id: &str, account_ids: &[String], today: &str) -
     ]
 }
 
-// 计算客户逾期金额时，只展开已授权子账的到期分录并扣除已核销部分。
+// 计算客户逾期金额时，只展开有未结余额子账的到期增加分录，扣除已抵销部分后按单子账 open_total 封顶，
+// 避免未逐笔抵销的销售退货红字虚增逾期额或把已归零子账计入最早逾期日。
 fn overdue_pipeline(today: &str, zero: &Bson) -> Vec<Document> {
     vec![
+        doc! { "$match": { "open_total": { "$gt": zero } } },
         overdue_entries(today),
         doc! { "$unwind": "$_overdue_entries" },
         overdue_offsets(),
         doc! { "$set": { "_outstanding": { "$subtract": ["$_overdue_entries.amount", { "$ifNull": [{ "$arrayElemAt": ["$_offsets.offset_total", 0] }, zero] }] } } },
         doc! { "$match": { "_outstanding": { "$gt": zero } } },
-        doc! { "$group": { "_id": null, "overdue_amount": { "$sum": "$_outstanding" }, "earliest_overdue_date": { "$min": "$_overdue_entries.due_date" } } },
+        doc! { "$group": {
+            "_id": "$id",
+            "account_open_total": { "$first": "$open_total" },
+            "account_overdue_raw": { "$sum": "$_outstanding" },
+            "earliest_overdue_date": { "$min": "$_overdue_entries.due_date" },
+        } },
+        doc! { "$set": {
+            "account_overdue": { "$min": ["$account_overdue_raw", "$account_open_total"] },
+        } },
+        doc! { "$match": { "account_overdue": { "$gt": zero } } },
+        doc! { "$group": {
+            "_id": null,
+            "overdue_amount": { "$sum": "$account_overdue" },
+            "earliest_overdue_date": { "$min": "$earliest_overdue_date" },
+        } },
     ]
 }
 
@@ -153,5 +169,34 @@ mod tests {
         let group =
             lookup.get_array("pipeline").unwrap()[1].as_document().unwrap().get_document("$group").unwrap();
         assert_eq!(group.get_document("offset_total").unwrap().get_str("$sum").unwrap(), "$offset_amount");
+
+        let pipeline = receivable_pipeline("customer-1", &["account-1".into()], "2026-08-30");
+        let facet = pipeline[1].get_document("$facet").unwrap();
+        let overdue_stages = facet.get_array("overdue").unwrap();
+        // 1. 先排除 open_total <= 0 的子账，防止已归零子账计入逾期额或最早逾期日。
+        let open_match = overdue_stages[0].as_document().unwrap().get_document("$match").unwrap();
+        assert!(open_match.get_document("open_total").unwrap().contains_key("$gt"));
+        // 2. 逐子账汇总并按 account_open_total 封顶，避免未抵销红字虚增逾期。
+        let per_account_group = overdue_stages[6].as_document().unwrap().get_document("$group").unwrap();
+        assert_eq!(per_account_group.get_str("_id").unwrap(), "$id");
+        assert_eq!(
+            per_account_group.get_document("account_open_total").unwrap().get_str("$first").unwrap(),
+            "$open_total"
+        );
+        let cap_stage = overdue_stages[7].as_document().unwrap().get_document("$set").unwrap();
+        let min_args = cap_stage.get_document("account_overdue").unwrap().get_array("$min").unwrap();
+        assert_eq!(
+            min_args,
+            &vec![Bson::String("$account_overdue_raw".into()), Bson::String("$account_open_total".into())]
+        );
+        let final_group = overdue_stages[9].as_document().unwrap().get_document("$group").unwrap();
+        assert_eq!(
+            final_group.get_document("overdue_amount").unwrap().get_str("$sum").unwrap(),
+            "$account_overdue"
+        );
+        assert_eq!(
+            final_group.get_document("earliest_overdue_date").unwrap().get_str("$min").unwrap(),
+            "$earliest_overdue_date"
+        );
     }
 }

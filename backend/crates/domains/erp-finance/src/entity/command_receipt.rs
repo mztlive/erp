@@ -233,9 +233,10 @@ fn resource_for_command(action: &str, resource_type: &str, id: String) -> Result
         ("invoice.commit" | "invoice.red_issue", "invoice") => {
             FinanceCommandResource::Invoice(InvoiceId::new(id))
         },
-        ("sales_invoice_request.submit" | "sales_invoice_request.cancel", "sales_invoice_request") => {
-            FinanceCommandResource::SalesInvoiceRequest(SalesInvoiceRequestId::new(id))
-        },
+        (
+            "sales_invoice_request.submit" | "sales_invoice_request.cancel" | "sales_invoice_request.close",
+            "sales_invoice_request",
+        ) => FinanceCommandResource::SalesInvoiceRequest(SalesInvoiceRequestId::new(id)),
         (
             "purchase_payment_request.create"
             | "purchase_payment_request.submit"
@@ -313,6 +314,7 @@ mod tests {
             ("invoice.red_issue", "invoice"),
             ("sales_invoice_request.submit", "sales_invoice_request"),
             ("sales_invoice_request.cancel", "sales_invoice_request"),
+            ("sales_invoice_request.close", "sales_invoice_request"),
             ("purchase_payment_request.submit", "purchase_payment_request"),
             ("purchase_payment_request.withdraw", "purchase_payment_request"),
             ("purchase_payment_request.close", "purchase_payment_request"),

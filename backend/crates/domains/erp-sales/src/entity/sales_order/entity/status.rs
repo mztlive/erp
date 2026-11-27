@@ -267,25 +267,27 @@ impl InvoiceProgress {
         }
     }
 
-    /// 从应收子账可开票余额与已开票金额派生开票进度。
-    /// 结果：无子账时返回 `NotInvoiced`；全部子账可开票余额清零（含退货/红冲归零后的零额子账）
-    /// 时返回 `Completed`；仍有可开票余额且存在已开票金额时返回 `PartiallyInvoiced`；否则返回 `NotInvoiced`。
+    /// 从应收子账可开票余额、已开票金额和超开金额派生开票进度。
+    /// 结果：无子账时返回 `NotInvoiced`；全部子账可开票余额与超开待红冲余额均清零（含退货/红冲归零后的零额子账）
+    /// 时返回 `Completed`；存在已开票金额或超开待红冲余额时返回 `PartiallyInvoiced`；否则返回 `NotInvoiced`。
     ///
     /// 输入约定：
-    /// - `balances`：`(剩余可开票余额, 已开票金额)` 序列
+    /// - `balances`：`(剩余可开票余额, 已开票金额, 超开待红冲金额)` 序列
     pub fn from_receivable_balances<I>(balances: I) -> Self
     where
-        I: IntoIterator<Item = (Amount, Amount)>,
+        I: IntoIterator<Item = (Amount, Amount, Amount)>,
     {
         let mut has_account = false;
         let mut all_invoiced = true;
         let mut any_invoiced = false;
-        for (open_invoiceable_total, invoiced_total) in balances {
+        for (open_invoiceable_total, invoiced_total, over_invoiced_total) in balances {
             has_account = true;
             let open_zero = open_invoiceable_total.to_decimal() == rust_decimal::Decimal::ZERO;
+            let over_zero = over_invoiced_total.to_decimal() == rust_decimal::Decimal::ZERO;
             let invoiced = invoiced_total.to_decimal() > rust_decimal::Decimal::ZERO;
-            all_invoiced &= open_zero;
-            any_invoiced |= invoiced;
+            let over = over_invoiced_total.to_decimal() > rust_decimal::Decimal::ZERO;
+            all_invoiced &= open_zero && over_zero;
+            any_invoiced |= invoiced || over;
         }
 
         match (has_account, all_invoiced, any_invoiced) {

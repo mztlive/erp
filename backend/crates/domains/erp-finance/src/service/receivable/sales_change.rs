@@ -53,6 +53,11 @@ impl SalesChangeReceivableWrite {
         &self.entry.source_revision_id
     }
 
+    /// 本次差额的方向（增加或减少），供调用方决定是否校验既有开票申请占用。
+    pub fn direction(&self) -> crate::entity::receivable::EntryDirection {
+        self.entry.direction
+    }
+
     /// 按原顺序先创建差额分录，再 CAS 更新账户；复用调用方 Executor。
     /// 结果：分录创建且账户更新成功时无返回值。
     /// 失败条件：唯一键、CAS 与仓储错误保留原分类，由外层根事务回滚。
