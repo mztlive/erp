@@ -60,37 +60,29 @@ export function SubmissionRouteConfirmation({
 
     if (compact) {
         return (
-            <div className="flex items-start gap-2 text-xs">
+            <div className="flex items-center gap-2 text-xs">
                 <GitBranchIcon
                     aria-hidden="true"
-                    className="mt-0.5 size-3.5 shrink-0 text-primary"
+                    className="size-3.5 shrink-0 text-primary"
                 />
-                <div className="min-w-0 flex-1 space-y-0.5">
-                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                        <span className="font-medium text-foreground">
-                            审批路线
+                <div className="min-w-0 flex-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                    <span className="font-medium text-foreground">
+                        审批路线
+                    </span>
+                    <span className="text-foreground/90">{route}</span>
+                    {preview.loading ? (
+                        <span className="text-muted-foreground">
+                            正在确认组织负责人…
                         </span>
-                        <span className="text-foreground/90">{route}</span>
-                        {preview.loading ? (
-                            <span className="text-muted-foreground">
-                                正在确认组织负责人…
-                            </span>
-                        ) : null}
-                        {preview.error ? (
-                            <span className="text-destructive">
-                                {getErrorMessage(
-                                    preview.error,
-                                    "负责人查询失败，请重试",
-                                )}
-                            </span>
-                        ) : null}
-                    </div>
-                    <p className="text-muted-foreground">
-                        {definition.nodes.some((node) => node.assigneeSource)
-                            ? "负责人以提交时组织配置为准；"
-                            : null}
-                        任一节点驳回将退回提交人处理，填写说明后可重新提交。
-                    </p>
+                    ) : null}
+                    {preview.error ? (
+                        <span className="text-destructive">
+                            {getErrorMessage(
+                                preview.error,
+                                "负责人查询失败，请重试",
+                            )}
+                        </span>
+                    ) : null}
                 </div>
             </div>
         )

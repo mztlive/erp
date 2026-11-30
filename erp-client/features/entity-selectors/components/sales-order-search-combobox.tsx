@@ -13,10 +13,11 @@ import { useSearchInput } from "@/features/entity-selectors/hooks/use-search-inp
 export type SalesOrderSearchComboboxProps = SmartProps<
     SalesOrderComboboxProps,
     SalesOrderComboboxItem
->
+> & { effectiveGoodsServiceOnly?: boolean }
 
 export function SalesOrderSearchCombobox({
     purpose = "filter",
+    effectiveGoodsServiceOnly,
     selectedItem,
     onItemChange,
     emptyLabel,
@@ -26,7 +27,7 @@ export function SalesOrderSearchCombobox({
 }: SalesOrderSearchComboboxProps) {
     const search = useSearchInput()
     const query = useSalesOrderSelectorQuery(
-        { query: search.input, purpose },
+        { query: search.input, purpose, effectiveGoodsServiceOnly },
         value,
     )
     const {

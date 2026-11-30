@@ -343,6 +343,9 @@ export function SalesReturnCaseCreateDialog({
     open,
     onOpenChange,
     order,
+    canSubmit = true,
+    showSalesOrder = false,
+    finalFocus,
     initialFact,
     acceptanceId,
     initialAcceptanceItem,
@@ -351,6 +354,9 @@ export function SalesReturnCaseCreateDialog({
     open: boolean
     onOpenChange: (open: boolean) => void
     order: SalesOrderDetailView
+    canSubmit?: boolean
+    showSalesOrder?: boolean
+    finalFocus?: React.ComponentProps<typeof DialogContent>["finalFocus"]
     initialFact?: AcceptanceEligibleFact | null
     acceptanceId?: string
     /** 从已确认验收记录点击「发起退货」时传入，自动切换为「退货」并预选对应批次。 */
@@ -378,7 +384,7 @@ export function SalesReturnCaseCreateDialog({
     const batchQuery = useQuery({
         queryKey: salesOrderKeys.acceptance(order.id, {}),
         queryFn: () =>
-            fetchCustomerAcceptanceWorkspace({ salesOrderId: order.id }),
+            fetchCustomerAcceptanceWorkspace({ salesOrderId: order.id }, order),
         enabled: open && !initialFact,
     })
 
@@ -426,7 +432,8 @@ export function SalesReturnCaseCreateDialog({
     const form = useAppForm({
         defaultValues: defaults,
         onSubmit: async ({ value }) => {
-            if (busy) return
+            if (busy || (!canSubmit && submitModeRef.current === "submit"))
+                return
             setErrorMessage(null)
 
             const slot = `sales-return-create:${order.id}`
@@ -1028,6 +1035,7 @@ export function SalesReturnCaseCreateDialog({
                 scroll="body"
                 closeButtonId="sales-return-create-close"
                 showCloseButton={!busy}
+                finalFocus={finalFocus}
             >
                 <DialogHeader>
                     <DialogTitle>登记履约异常 / 售后处理单</DialogTitle>
@@ -1050,6 +1058,13 @@ export function SalesReturnCaseCreateDialog({
                             layout="stack"
                             className="@container space-y-4"
                         >
+                            {showSalesOrder ? (
+                                <ReadOnlyField
+                                    id="sales-return-create-sales-order"
+                                    label="来源销售单"
+                                    value={`${order.documentNumber} · ${order.customerName}`}
+                                />
+                            ) : null}
                             {effectiveAcceptanceId ? (
                                 <ReadOnlyField
                                     id="sales-return-create-acceptance"
@@ -1733,31 +1748,40 @@ export function SalesReturnCaseCreateDialog({
                                 保存草稿
                             </LoadingButton>
                         ) : null}
-                        <LoadingButton
-                            id="sales-return-create-submit"
-                            type="submit"
-                            size="sm"
-                            loading={busy && submitModeRef.current === "submit"}
-                            disabled={
-                                busy ||
-                                (!outcomeUnknown &&
-                                    (selectedFacts.length === 0 ||
-                                        lineErrors.size > 0 ||
-                                        !reason.trim() ||
-                                        Boolean(liveReasonError) ||
-                                        Boolean(creditAmountError) ||
-                                        Boolean(amountAdjustmentReasonError)))
-                            }
-                            onClick={() => {
-                                submitModeRef.current = "submit"
-                            }}
-                        >
-                            {busy
-                                ? "提交中…"
-                                : outcomeUnknown
-                                  ? "核对提交结果"
-                                  : "保存并提交审批"}
-                        </LoadingButton>
+                        {canSubmit || outcomeUnknown ? (
+                            <LoadingButton
+                                id="sales-return-create-submit"
+                                type="submit"
+                                size="sm"
+                                loading={
+                                    busy &&
+                                    (outcomeUnknown ||
+                                        submitModeRef.current === "submit")
+                                }
+                                disabled={
+                                    busy ||
+                                    (!outcomeUnknown &&
+                                        (selectedFacts.length === 0 ||
+                                            lineErrors.size > 0 ||
+                                            !reason.trim() ||
+                                            Boolean(liveReasonError) ||
+                                            Boolean(creditAmountError) ||
+                                            Boolean(
+                                                amountAdjustmentReasonError,
+                                            )))
+                                }
+                                onClick={() => {
+                                    if (!outcomeUnknown)
+                                        submitModeRef.current = "submit"
+                                }}
+                            >
+                                {busy
+                                    ? "提交中…"
+                                    : outcomeUnknown
+                                      ? "核对提交结果"
+                                      : "保存并提交审批"}
+                            </LoadingButton>
+                        ) : null}
                     </DialogFooter>
                 </form>
             </DialogContent>

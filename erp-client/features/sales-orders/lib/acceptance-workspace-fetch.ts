@@ -103,14 +103,17 @@ export async function fetchHasEligibleAcceptance(
 
 export async function fetchCustomerAcceptanceWorkspace(
     params: FetchAcceptanceWorkspaceParams,
+    sourceOrder?: Awaited<ReturnType<typeof fetchSalesOrderDetail>>,
 ): Promise<CustomerAcceptanceWorkspaceView | null> {
-    const order = await fetchSalesOrderDetail(
-        params.salesOrderId,
-        undefined,
-        undefined,
-        undefined,
-        { skipCustomerDisplay: true },
-    )
+    const order =
+        sourceOrder ??
+        (await fetchSalesOrderDetail(
+            params.salesOrderId,
+            undefined,
+            undefined,
+            undefined,
+            { skipCustomerDisplay: true },
+        ))
     if (!order) return null
 
     const taskContext = resolveAcceptanceTaskContext(params)

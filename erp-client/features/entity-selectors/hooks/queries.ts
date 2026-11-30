@@ -47,7 +47,7 @@ export const entitySelectorKeys = {
         [...entitySelectorKeys.all, "contract", input] as const,
     contractDetail: (id: string, input?: Omit<ContractSearch, "query">) =>
         [...entitySelectorKeys.all, "contract", "detail", id, input] as const,
-    salesOrder: (input: EntitySearch) =>
+    salesOrder: (input: SalesOrderSearch) =>
         [...entitySelectorKeys.all, "sales-order", input] as const,
     salesOrderDetail: (id: string) =>
         [...entitySelectorKeys.all, "sales-order", "detail", id] as const,
@@ -285,8 +285,10 @@ function salesOrderItem(row: SalesOrderSelectorDto): SalesOrderComboboxItem {
     }
 }
 
+type SalesOrderSearch = EntitySearch & { effectiveGoodsServiceOnly?: boolean }
+
 export function useSalesOrderSelectorQuery(
-    input: EntitySearch,
+    input: SalesOrderSearch,
     selectedId?: string,
 ) {
     const list = useQuery({
@@ -298,6 +300,12 @@ export function useSalesOrderSelectorQuery(
                     page: 1,
                     page_size: 30,
                     q: input.query.trim() || undefined,
+                    commercial_status: input.effectiveGoodsServiceOnly
+                        ? "EFFECTIVE"
+                        : undefined,
+                    business_type: input.effectiveGoodsServiceOnly
+                        ? "GOODS_SERVICE"
+                        : undefined,
                     sort_by: "created_at",
                     sort_dir: "desc",
                 },

@@ -74,7 +74,16 @@ type DirectDeliveryDetail = {
         version: number
         tracking_entries: Array<{ sales_order_line_id: string; tracking_no: string; carrier: string }>
     }
-    address_snapshot: { source_version: string; destinations: Array<{ key: string; recipient: string; phone: string; address: string }> }
+    address_snapshot: {
+        source_version: string
+        destinations: Array<{
+            key: string
+            recipient: string
+            phone: string
+            address: string
+            items: Array<{ delivery_line_id: string; quantity: string }>
+        }>
+    }
     packing: { packages: Array<{ destination_key: string; carrier: string; tracking_no: string; items: Array<{ delivery_line_id: string; quantity: string }> }> } | null
     lines: Array<{
         id: string
@@ -518,17 +527,23 @@ test("供应商直接发客户（代发）全流程", async ({ browser }) => {
         const [destination] = before.address_snapshot.destinations
         expect(destination).toMatchObject({ recipient: "李测", phone: "13800138001", address: expect.stringContaining("测试路 1 号") })
 
-        await form.getByRole("button", { name: "拆分包裹", exact: true }).click()
-        const split = workPage(page).getByRole("dialog", { name: /^拆分/ })
-        await split.getByLabel(new RegExp(`${SECOND_SKU_KEYWORD}.*拆出数量`)).fill("1")
-        await split.getByRole("button", { name: "确认拆分" }).click()
-        await expect(split).toBeHidden()
+        // 多商品同一地址默认按商品行各自填单号，同时支持一键合并为一个包裹与回切按商品分开发
+        await expect(form.getByRole("textbox", { name: "包裹1物流单号", exact: true })).toBeVisible()
+        await expect(form.getByRole("textbox", { name: "包裹2物流单号", exact: true })).toBeVisible()
+        await form.getByRole("button", { name: "合并为一个包裹", exact: true }).click()
+        await expect(form.getByRole("textbox", { name: "包裹2物流单号", exact: true })).toHaveCount(0)
+        await form.getByRole("button", { name: "按商品分开发", exact: true }).click()
+        await expect(form.getByRole("textbox", { name: "包裹2物流单号", exact: true })).toBeVisible()
+        const lineIndexById = new Map(
+            destination!.items.map((item, idx) => [item.delivery_line_id, idx]),
+        )
         const parcels = [
             { carrier: "顺丰速运", tracking_no: trackingNo, items: [{ delivery_line_id: lines[0]!.id, quantity: "1" }] },
             { carrier: "货拉拉", tracking_no: otherLineTrackingNo, items: [{ delivery_line_id: lines[1]!.id, quantity: "1" }] },
         ]
-        for (const [index, parcel] of parcels.entries()) {
-            const tracking = form.getByRole("textbox", { name: `包裹${index + 1}物流单号` })
+        for (const parcel of parcels) {
+            const parcelIndex = lineIndexById.get(parcel.items[0]!.delivery_line_id)!
+            const tracking = form.getByRole("textbox", { name: `包裹${parcelIndex + 1}物流单号`, exact: true })
             await tracking.fill(parcel.tracking_no)
             const prefix = (await tracking.getAttribute("id"))?.replace(/-tracking$/, "")
             expect(prefix).toBeTruthy()
@@ -546,7 +561,9 @@ test("供应商直接发客户（代发）全流程", async ({ browser }) => {
         const body = postedResponse.request().postDataJSON()
         expect(body).toMatchObject({ version: before.delivery.version, packing: { source_version: before.address_snapshot.source_version } })
         expect(body).not.toHaveProperty("tracking_entries")
-        const expectedPackages = parcels.map(parcel => ({ ...parcel, destination_key: destination!.key, id: expect.any(String) }))
+        const expectedPackages = [...parcels]
+            .sort((a, b) => lineIndexById.get(a.items[0]!.delivery_line_id)! - lineIndexById.get(b.items[0]!.delivery_line_id)!)
+            .map(parcel => ({ ...parcel, destination_key: destination!.key, id: expect.any(String) }))
         expect(body.packing.packages).toEqual(expectedPackages)
         const envelope = await postedResponse.json()
         expect(envelope.success).toBe(true)

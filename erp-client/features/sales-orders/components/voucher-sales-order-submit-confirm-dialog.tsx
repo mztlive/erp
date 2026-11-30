@@ -32,7 +32,6 @@ export function VoucherSalesOrderSubmitConfirmDialog({
             approval={approval}
             documentType="voucher_sales_order"
             resubmitting={resubmitting}
-            description="提交后按已绑定的审批流程办理；任一节点驳回将结束本次审批，退回提交人处理。"
             onOpenChange={onOpenChange}
             onConfirm={onConfirm}
         />

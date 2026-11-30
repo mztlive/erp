@@ -3,6 +3,8 @@
 import { useMemo } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
+import { fetchSalesOrderDetail } from "@/features/sales-orders/api/sales-orders"
+
 import {
     cancelSalesReturnCaseApproval,
     completeSalesReturnCase,
@@ -44,6 +46,21 @@ export const salesReturnCaseKeys = {
             "open-summary",
             salesOrderId,
         ] as const,
+}
+
+export function useSalesReturnSourceOrderQuery(salesOrderId: string) {
+    return useQuery({
+        queryKey: [...queryKeyRoots.salesOrders, "return-source", salesOrderId],
+        queryFn: () =>
+            fetchSalesOrderDetail(
+                salesOrderId,
+                undefined,
+                undefined,
+                undefined,
+                { sourceOnly: true },
+            ),
+        enabled: Boolean(salesOrderId),
+    })
 }
 
 export function useSalesReturnCasesQuery(

@@ -289,25 +289,43 @@ export function PurchaseComparisonRow({
                     ) : null}
                 </TableCell>
 
-                <TableCell data-align="end" className="py-3 align-top">
+                <TableCell
+                    data-align="end"
+                    className="py-3 align-top whitespace-nowrap"
+                >
                     <MoneyValue
                         display="exact"
-                        value={sales?.procurement_supply_price_gross}
+                        value={comparison.supplyGrossAmount}
                     />
-                    {sourceInsight &&
-                    (sourceInsight.priceBasisLabel ||
-                        sourceInsight.supplyAdjustment === "increased" ||
-                        sourceInsight.supplyAdjustment === "decreased") ? (
-                        <div className="mt-0.5 flex items-center justify-end gap-1 text-tiny text-muted-foreground">
-                            {sourceInsight.priceBasisLabel ? (
-                                <span>
-                                    {sourceInsight.priceBasisLabel ===
-                                    "一件代发"
-                                        ? "代发"
-                                        : sourceInsight.priceBasisLabel}
-                                </span>
+                    {sales?.procurement_supply_price_gross != null &&
+                    sales.procurement_supply_price_gross !== "" ? (
+                        <div className="mt-0.5 flex items-center justify-end gap-1 text-xs text-muted-foreground">
+                            <span>
+                                {sales.unitName ? null : "单价 "}
+                                <MoneyValue
+                                    display="exact"
+                                    value={sales.procurement_supply_price_gross}
+                                    inheritColor
+                                />
+                                {sales.unitName ? `/${sales.unitName}` : null}
+                            </span>
+                            {sourceInsight?.priceBasisLabel ? (
+                                <>
+                                    <span
+                                        aria-hidden="true"
+                                        className="text-muted-foreground/45"
+                                    >
+                                        ·
+                                    </span>
+                                    <span>
+                                        {sourceInsight.priceBasisLabel ===
+                                        "一件代发"
+                                            ? "代发"
+                                            : sourceInsight.priceBasisLabel}
+                                    </span>
+                                </>
                             ) : null}
-                            {sourceInsight.originalSupplyPrice &&
+                            {sourceInsight?.originalSupplyPrice &&
                             (sourceInsight.supplyAdjustment === "increased" ||
                                 sourceInsight.supplyAdjustment ===
                                     "decreased") ? (
@@ -346,11 +364,25 @@ export function PurchaseComparisonRow({
                     ) : null}
                 </TableCell>
 
-                <TableCell data-align="end" className="py-3 align-top">
+                <TableCell
+                    data-align="end"
+                    className="py-3 align-top whitespace-nowrap"
+                >
                     <MoneyValue
                         display="exact"
-                        value={sales?.unit_price_gross}
+                        value={comparison.salesLineGross}
                     />
+                    {sales?.unit_price_gross != null ? (
+                        <div className="mt-0.5 text-xs text-muted-foreground">
+                            {sales.unitName ? null : "单价 "}
+                            <MoneyValue
+                                display="exact"
+                                value={sales.unit_price_gross}
+                                inheritColor
+                            />
+                            {sales.unitName ? `/${sales.unitName}` : null}
+                        </div>
+                    ) : null}
                 </TableCell>
 
                 <TableCell data-align="end" className="py-3 align-top">

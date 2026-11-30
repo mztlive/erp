@@ -79,6 +79,7 @@ import {
 } from "@/features/sales-orders/components/sales-return-case-disposition-dialogs"
 import { useSalesReturnCasesQuery } from "@/features/sales-orders/hooks/use-sales-return-cases"
 import { isPositiveQty } from "@/features/sales-orders/lib/acceptance-model"
+import { canCreateSalesReturnForOrder } from "@/features/sales-orders/lib/sales-order-detail-permissions"
 import { getErrorMessage } from "@/lib/api/errors"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { formatDateTime, unixSecondsToIsoOrEmpty } from "@/lib/datetime"
@@ -99,17 +100,6 @@ type EvidenceViewerState = {
 }
 
 const PAGE_SIZE_OPTIONS = [20, 50, 100] as const
-
-function isEffectiveSalesOrder(order: SalesOrderDetailView): boolean {
-    if (order.currentRevisionNo == null) return false
-    const code = order.primaryStatus.code
-    return (
-        code !== "draft" &&
-        code !== "voided" &&
-        code !== "in_approval" &&
-        code !== "rejected"
-    )
-}
 
 function getCaseMarker(row: SalesReturnCaseRow) {
     if (row.status === "voided") {
@@ -1367,10 +1357,7 @@ export function SalesReturnCasesSection({
     const items = query.data?.items ?? []
     const totalCount = query.data?.total ?? items.length
     const canShowCreateButton = Boolean(
-        order &&
-        isEffectiveSalesOrder(order) &&
-        canCreate &&
-        order.nature === "physical_service",
+        order && canCreate && canCreateSalesReturnForOrder(order),
     )
 
     const body = (

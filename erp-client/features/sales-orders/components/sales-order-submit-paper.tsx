@@ -331,12 +331,7 @@ export function SalesOrderSubmitPaper({
                     emphasized: true,
                 },
             ]}
-            remarks={
-                snapshot.remark.trim() ||
-                (isCard
-                    ? "卡券履约在福利商城执行；本预览仅展示当前填写的销售数据。"
-                    : "本预览按当前填写内容生成，确认提交后进入审批。")
-            }
+            remarks={snapshot.remark.trim() || undefined}
             appendix={
                 !onInspectAddresses && deliverySummary.totalRows > 0 ? (
                     <DeliveryAllocationPrintAppendix lines={deliveryLines} />

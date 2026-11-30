@@ -216,16 +216,16 @@ export function WorkspacePurchaseComparisonTable({
                             <TableHead
                                 scope="col"
                                 data-align="end"
-                                className="w-24"
+                                className="w-28"
                             >
-                                采购供给单价
+                                采购供给金额
                             </TableHead>
                             <TableHead
                                 scope="col"
                                 data-align="end"
                                 className="w-28"
                             >
-                                销售单成交单价
+                                销售成交金额
                             </TableHead>
                             <TableHead
                                 scope="col"
@@ -347,23 +347,24 @@ export function WorkspacePurchaseComparisonTable({
                                         value={metrics.grossTotal}
                                     />
                                 </TableCell>
+                                <TableCell />
                                 <TableCell
                                     data-align="end"
-                                    className="py-2.5 align-top text-muted-foreground"
+                                    className="py-2.5 align-top font-semibold"
                                 >
-                                    —
+                                    <MoneyValue
+                                        display="exact"
+                                        value={metrics.purchaseMargin?.supply}
+                                    />
                                 </TableCell>
                                 <TableCell
                                     data-align="end"
-                                    className="py-2.5 align-top text-muted-foreground"
+                                    className="py-2.5 align-top font-semibold"
                                 >
-                                    —
-                                </TableCell>
-                                <TableCell
-                                    data-align="end"
-                                    className="py-2.5 align-top text-muted-foreground"
-                                >
-                                    —
+                                    <MoneyValue
+                                        display="exact"
+                                        value={metrics.correspondingSalesTotal}
+                                    />
                                 </TableCell>
                                 <TableCell
                                     data-align="end"

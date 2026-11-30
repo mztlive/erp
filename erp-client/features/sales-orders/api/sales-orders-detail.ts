@@ -203,7 +203,7 @@ export async function fetchSalesOrderDetail(
     changeOrderScopeVersion?: string,
     permissions?: readonly string[],
     expectedSubjectVersion?: string,
-    options?: { skipCustomerDisplay?: boolean },
+    options?: { skipCustomerDisplay?: boolean; sourceOnly?: boolean },
 ): Promise<SalesOrderDetailView | null> {
     let detail: BackendSalesOrderDetail
     try {
@@ -230,6 +230,7 @@ export async function fetchSalesOrderDetail(
     const fallbackCustomerName =
         commercialSource?.customer_name?.trim() || undefined
     const shouldFetchCustomer =
+        !options?.sourceOnly &&
         !options?.skipCustomerDisplay &&
         canReadCustomer &&
         Boolean(detail.customer_id?.trim()) &&
@@ -277,24 +278,28 @@ export async function fetchSalesOrderDetail(
                   customerName: fallbackCustomerName,
                   customerContact: undefined,
               }),
-        loadContractDisplay(
-            detail.contract_id,
-            commercialSource?.contract_revision_id,
-            loadWarnings,
-        ),
-        loadDetailExtras(
-            id,
-            mapNature(detail.business_type),
-            changeOrderScopeVersion,
-        ),
+        options?.sourceOnly
+            ? Promise.resolve(undefined)
+            : loadContractDisplay(
+                  detail.contract_id,
+                  commercialSource?.contract_revision_id,
+                  loadWarnings,
+              ),
+        options?.sourceOnly
+            ? Promise.resolve(undefined)
+            : loadDetailExtras(
+                  id,
+                  mapNature(detail.business_type),
+                  changeOrderScopeVersion,
+              ),
     ])
     const order = mapDetailToListItem(detail, {
         customerName:
-            contractDisplay.customerName ||
+            contractDisplay?.customerName ||
             customerDisplay.customerName ||
             "客户名称未提供",
-        contractNumber: contractDisplay.contractNumber,
-        contractRevisionLabel: contractDisplay.contractRevisionLabel,
+        contractNumber: contractDisplay?.contractNumber,
+        contractRevisionLabel: contractDisplay?.contractRevisionLabel,
         ownerUserId: detail.owner_user_id || "",
         ownerName: detail.owner_user_name || "—",
         customerContact: customerDisplay.customerContact,
@@ -303,7 +308,7 @@ export async function fetchSalesOrderDetail(
 
     // 最近验收摘要（可选）
     let acceptance: SalesOrderDetailView["acceptance"] = null
-    if (canReadAcceptance)
+    if (canReadAcceptance && !options?.sourceOnly)
         try {
             const accPage = await apiGet<
                 PageView<{
@@ -361,7 +366,7 @@ export async function fetchSalesOrderDetail(
         permissionVersion: PERMISSION_VERSION,
         sourceAsOf: queriedAt,
         queriedAt,
-        changeOrderEmptyReason: extras.changeOrderEmptyReason,
-        changeOrderScopeVersion: extras.changeOrderScopeVersion,
+        changeOrderEmptyReason: extras?.changeOrderEmptyReason,
+        changeOrderScopeVersion: extras?.changeOrderScopeVersion,
     }
 }

@@ -41,7 +41,7 @@ export function SalesOrderSubmitConfirmDialog({
     approval,
     documentType = "sales_order",
     resubmitting = false,
-    description = "提交后进入审批；任一节点驳回将结束本次审批，退回提交人处理。",
+    description,
     onOpenChange,
     onConfirm,
 }: {
@@ -139,7 +139,15 @@ export function SalesOrderSubmitConfirmDialog({
                                     共 {snapshot.lineCount} 项
                                 </Badge>
                             </div>
-                            <DialogDescription>{description}</DialogDescription>
+                            {description ? (
+                                <DialogDescription>
+                                    {description}
+                                </DialogDescription>
+                            ) : (
+                                <DialogDescription className="sr-only">
+                                    核对销售单内容后确认提交审批
+                                </DialogDescription>
+                            )}
                             <DetailWorkspaceMeta
                                 className="pt-0.5"
                                 items={[
@@ -259,7 +267,7 @@ export function SalesOrderSubmitConfirmDialog({
                         fallbackDescription={
                             approval
                                 ? undefined
-                                : "提交后将按当前已发布的销售单审批流程自动绑定审批人并启动审批；任一节点驳回将退回提交人修改重提。"
+                                : "按已发布审批流程自动匹配审批人"
                         }
                     />
                     {resubmitting ? rework.field : null}

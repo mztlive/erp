@@ -267,9 +267,17 @@ export function FulfillmentTaskKpis({
                 "统计当前批次已有的待履约余量，按计量单位分别汇总。",
             formulaTooltipId: `${task.id}-quantity-help`,
             formulaTooltipLabel: "待履约量统计口径",
-            footnote: quantities
-                ? `本次登记 ${quantities.total} · 预计余 ${quantities.remaining}`
-                : undefined,
+            footnote: quantities ? (
+                <span className="inline-flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+                    <span className="whitespace-nowrap">
+                        本次登记 {quantities.total}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span className="whitespace-nowrap">
+                        预计余 {quantities.remaining}
+                    </span>
+                </span>
+            ) : undefined,
         },
         {
             id: "progress",

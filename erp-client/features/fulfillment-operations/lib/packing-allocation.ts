@@ -5,11 +5,14 @@ import {
 } from "@/lib/fixed-decimal"
 import {
     packingSum,
+    type DeliveryPackage,
     type DeliveryPacking,
     type PackingItem,
 } from "./delivery-packing"
 
 const precision = { maxScale: 6, outputScale: 6 } as const
+const MAX_PACKAGES = 100
+const MAX_PACKAGE_ITEMS = 100
 export function normalizePackingQuantity(value: string): string {
     try {
         return compactFixed(value)
@@ -69,6 +72,169 @@ export function dispatchItems(
         .filter((item) => compareDecimal(item.quantity, "0", 6) > 0)
 }
 
+/**
+ * 为尚未保存包裹的地址生成默认虚拟包裹：
+ * - 单品地址：1 个包裹（保留 `initial-${address}` 兼容既有约定）；
+ * - 多品地址：默认按商品行各自生成独立包裹，用户可直接逐行填单号，也可一键合包；
+ *   若超出包裹上限则自动回退为单包裹。
+ */
+export function defaultDestinationPackages(
+    packing: DeliveryPacking,
+    address: string,
+    maxNewPackages: number = MAX_PACKAGES - packing.packages.length,
+): DeliveryPackage[] {
+    if (maxNewPackages <= 0) return []
+    const items = dispatchItems(packing, address)
+    if (!items.length) return []
+    if (items.length === 1 || items.length > maxNewPackages) {
+        return [
+            {
+                id: `initial-${address}`,
+                destination_key: address,
+                carrier: "",
+                tracking_no: "",
+                items,
+            },
+        ]
+    }
+    return items.map((item) => ({
+        id: `initial-${address}-${item.delivery_line_id}`,
+        destination_key: address,
+        carrier: "",
+        tracking_no: "",
+        items: [item],
+    }))
+}
+
+/** 该地址现有包裹是否全部为单品包裹（可按商品行水平对齐展示）。 */
+export function isPerItemDestination(
+    packing: DeliveryPacking,
+    address: string,
+): boolean {
+    const packages = packing.packages.filter(
+        (row) => row.destination_key === address,
+    )
+    return (
+        packages.length > 0 &&
+        packages.every((parcel) => parcel.items.length === 1)
+    )
+}
+
+/** 该地址当前是否为多商品合并发 1 个包裹。 */
+export function isMergedDestination(
+    packing: DeliveryPacking,
+    address: string,
+): boolean {
+    const packages = packing.packages.filter(
+        (row) => row.destination_key === address,
+    )
+    return packages.length === 1 && packages[0].items.length > 1
+}
+
+/** 将同一地址的所有本次发货商品合并为 1 个包裹，保留首个已填的物流公司和单号。 */
+export function mergeDestinationPackages(
+    packing: DeliveryPacking,
+    address: string,
+): DeliveryPacking {
+    const items = dispatchItems(packing, address)
+    if (!items.length) return packing
+    const current = packing.packages.filter(
+        (row) => row.destination_key === address,
+    )
+    const others = packing.packages.filter(
+        (row) => row.destination_key !== address,
+    )
+    const firstWithTracking = current.find(
+        (parcel) => parcel.tracking_no.trim() || parcel.carrier.trim(),
+    )
+    const firstWithCarrier = current.find((parcel) => parcel.carrier.trim())
+    const merged: DeliveryPackage = {
+        id: `merged-${address}`,
+        destination_key: address,
+        carrier: firstWithTracking?.carrier || firstWithCarrier?.carrier || "",
+        tracking_no: firstWithTracking?.tracking_no || "",
+        items,
+    }
+    const insertAt = packing.packages.findIndex(
+        (row) => row.destination_key === address,
+    )
+    if (insertAt < 0) {
+        return { ...packing, packages: [...others, merged] }
+    }
+    const before = packing.packages
+        .slice(0, insertAt)
+        .filter((row) => row.destination_key !== address)
+    const after = packing.packages
+        .slice(insertAt)
+        .filter((row) => row.destination_key !== address)
+    return { ...packing, packages: [...before, merged, ...after] }
+}
+
+/** 将同一地址按本次发货商品行拆分为每行 1 个独立包裹。 */
+export function splitDestinationByItems(
+    packing: DeliveryPacking,
+    address: string,
+): DeliveryPacking {
+    const items = dispatchItems(packing, address)
+    if (!items.length) return packing
+    const current = packing.packages.filter(
+        (row) => row.destination_key === address,
+    )
+    const others = packing.packages.filter(
+        (row) => row.destination_key !== address,
+    )
+    if (others.length + items.length > MAX_PACKAGES) return packing
+    const totalItemRows =
+        others.reduce((sum, row) => sum + row.items.length, 0) + items.length
+    if (totalItemRows > MAX_PACKAGE_ITEMS) return packing
+
+    const inheritedCarrier =
+        current.find((parcel) => parcel.carrier.trim())?.carrier ?? ""
+    const fallbackTracking = current.length === 1 ? current[0].tracking_no : ""
+    const usedTracking = new Set<string>()
+    const perItemPackages: DeliveryPackage[] = items.map((item, idx) => {
+        const dedicated = current.find(
+            (parcel) =>
+                parcel.items.length === 1 &&
+                parcel.items[0].delivery_line_id === item.delivery_line_id,
+        )
+        const carrier = dedicated?.carrier ?? inheritedCarrier
+        let trackingNo =
+            dedicated?.tracking_no ?? (idx === 0 ? fallbackTracking : "")
+        if (carrier.trim() && trackingNo.trim()) {
+            const key = `${carrier.trim()}:${trackingNo.trim()}`
+            if (usedTracking.has(key)) {
+                trackingNo = ""
+            } else {
+                usedTracking.add(key)
+            }
+        }
+        return {
+            id: dedicated?.id ?? `initial-${address}-${item.delivery_line_id}`,
+            destination_key: address,
+            carrier,
+            tracking_no: trackingNo,
+            items: [item],
+        }
+    })
+    const insertAt = packing.packages.findIndex(
+        (row) => row.destination_key === address,
+    )
+    if (insertAt < 0) {
+        return { ...packing, packages: [...others, ...perItemPackages] }
+    }
+    const before = packing.packages
+        .slice(0, insertAt)
+        .filter((row) => row.destination_key !== address)
+    const after = packing.packages
+        .slice(insertAt)
+        .filter((row) => row.destination_key !== address)
+    return {
+        ...packing,
+        packages: [...before, ...perItemPackages, ...after],
+    }
+}
+
 /** 只有完整承接本次数量的单包裹自动跟随；删包后未分配的商品须明确重新分配。 */
 export function automaticPackage(
     packing: DeliveryPacking,
@@ -95,7 +261,7 @@ export function automaticPackage(
     }
 }
 
-/** 上层数量变化只同步完整单包裹；多个包裹保留原分配，由界面提示差额。 */
+/** 上层数量变化同步完整单包裹或按商品独立包裹；手工拆成多包的明细保留原分配，由界面提示差额。 */
 export function changeDispatch(
     packing: DeliveryPacking,
     address: string,
@@ -103,7 +269,14 @@ export function changeDispatch(
     quantity: string,
     followSingle = automaticPackage(packing, address),
 ): DeliveryPacking {
-    const next = {
+    const previousDispatchRow = packing.dispatch.find(
+        (row) => row.destination_key === address,
+    )
+    const previousDispatchQty =
+        previousDispatchRow?.items.find(
+            (item) => item.delivery_line_id === line,
+        )?.quantity ?? "0"
+    const next: DeliveryPacking = {
         ...packing,
         dispatch: packing.dispatch.map((row) =>
             row.destination_key === address
@@ -118,23 +291,141 @@ export function changeDispatch(
                 : row,
         ),
     }
-    if (
-        !followSingle ||
-        packing.packages.filter((row) => row.destination_key === address)
-            .length !== 1
+    const destPackages = packing.packages.filter(
+        (row) => row.destination_key === address,
     )
-        return next
+    if (destPackages.length === 0) return next
+
+    const isSingleMergedOrSingleLine =
+        destPackages.length === 1 &&
+        (destPackages[0].items.length > 1 ||
+            destPackages[0].id === `initial-${address}` ||
+            destPackages[0].id === `merged-${address}` ||
+            (previousDispatchRow?.items.length ?? 0) <= 1)
+
+    let prevUnparseable = false
     try {
-        const items = dispatchItems(next, address)
-        return {
-            ...next,
-            packages: next.packages.map((row) =>
-                row.destination_key === address ? { ...row, items } : row,
-            ),
-        }
+        compareDecimal(previousDispatchQty, "0", 6)
     } catch {
-        return next
+        prevUnparseable = true
     }
+
+    if ((followSingle || prevUnparseable) && isSingleMergedOrSingleLine) {
+        try {
+            const items = dispatchItems(next, address)
+            if (!items.length) {
+                return {
+                    ...next,
+                    packages: next.packages.filter(
+                        (row) => row.destination_key !== address,
+                    ),
+                }
+            }
+            return {
+                ...next,
+                packages: next.packages.map((row) =>
+                    row.destination_key === address ? { ...row, items } : row,
+                ),
+            }
+        } catch {
+            return next
+        }
+    }
+
+    if (destPackages.every((parcel) => parcel.items.length === 1)) {
+        try {
+            const cmpZero = compareDecimal(quantity, "0", 6)
+            if (cmpZero < 0) return next
+            const normalized = compactFixed(quantity)
+            const owners = destPackages.filter(
+                (parcel) => parcel.items[0].delivery_line_id === line,
+            )
+            if (owners.length === 1) {
+                const owner = owners[0]
+                let wasAligned = prevUnparseable
+                if (!wasAligned) {
+                    try {
+                        wasAligned =
+                            compareDecimal(
+                                owner.items[0].quantity,
+                                previousDispatchQty,
+                                6,
+                            ) === 0
+                    } catch {
+                        wasAligned = true
+                    }
+                }
+                if (!wasAligned) return next
+                if (cmpZero === 0) {
+                    return {
+                        ...next,
+                        packages: next.packages.filter(
+                            (row) => row.id !== owner.id,
+                        ),
+                    }
+                }
+                return {
+                    ...next,
+                    packages: next.packages.map((row) =>
+                        row.id === owner.id
+                            ? {
+                                  ...row,
+                                  items: [
+                                      {
+                                          delivery_line_id: line,
+                                          quantity: normalized,
+                                      },
+                                  ],
+                              }
+                            : row,
+                    ),
+                }
+            }
+            if (owners.length === 0 && cmpZero > 0) {
+                let wasZero = false
+                try {
+                    wasZero = compareDecimal(previousDispatchQty, "0", 6) === 0
+                } catch {
+                    wasZero = false
+                }
+                if (
+                    wasZero &&
+                    next.packages.length < MAX_PACKAGES &&
+                    next.packages.reduce((s, p) => s + p.items.length, 0) <
+                        MAX_PACKAGE_ITEMS
+                ) {
+                    const candidateId = `initial-${address}-${line}`
+                    const id = next.packages.some(
+                        (row) => row.id === candidateId,
+                    )
+                        ? crypto.randomUUID()
+                        : candidateId
+                    return {
+                        ...next,
+                        packages: [
+                            ...next.packages,
+                            {
+                                id,
+                                destination_key: address,
+                                carrier: "",
+                                tracking_no: "",
+                                items: [
+                                    {
+                                        delivery_line_id: line,
+                                        quantity: normalized,
+                                    },
+                                ],
+                            },
+                        ],
+                    }
+                }
+            }
+        } catch {
+            return next
+        }
+    }
+
+    return next
 }
 
 export function changePackageItem(

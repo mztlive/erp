@@ -687,9 +687,8 @@ function SalesDecisionBand({
                         </div>
                     ) : (
                         <div className="num space-y-0.5">
-                            <p>毛利额＝已核算销售行含税小计 − 含税供给成本</p>
-                            <p>成本按供给价 × 数量汇总。</p>
-                            <p>毛利率＝毛利额 ÷ 已核算销售行含税小计</p>
+                            <p>毛利额＝含税收入 − 供给成本（供给价 × 数量）</p>
+                            <p>毛利率＝毛利额 ÷ 含税收入</p>
                             {metrics.coveredRevenue != null &&
                             metrics.estimatedCostTotal != null ? (
                                 <p>
@@ -704,6 +703,30 @@ function SalesDecisionBand({
                                         value={metrics.estimatedCostTotal}
                                         inheritColor
                                     />
+                                    {estimatedMargin ? (
+                                        <>
+                                            {" ＝ "}
+                                            <MoneyValue
+                                                display="exact"
+                                                value={estimatedMargin.amount}
+                                                inheritColor
+                                            />
+                                            {"（"}
+                                            <RateValue
+                                                value={estimatedMargin.percent}
+                                                precision={1}
+                                                inheritColor
+                                            />
+                                            {"）"}
+                                        </>
+                                    ) : null}
+                                </p>
+                            ) : null}
+                            {metrics.partialCostCoverage ? (
+                                <p>
+                                    仅统计已填供给价的{" "}
+                                    {metrics.costCoveredCount}/
+                                    {metrics.costExpectedCount} 项明细
                                 </p>
                             ) : null}
                         </div>

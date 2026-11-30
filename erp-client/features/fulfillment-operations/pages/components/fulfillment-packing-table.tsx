@@ -8,6 +8,7 @@ import {
     ChevronLeftIcon,
     ChevronRightIcon,
     EllipsisIcon,
+    LayersIcon,
     MapPinIcon,
     PencilIcon,
     PlusIcon,
@@ -64,9 +65,14 @@ import {
     automaticPackage,
     changeDispatch,
     changePackageItem,
+    defaultDestinationPackages,
     dispatchItems,
+    isMergedDestination,
+    isPerItemDestination,
+    mergeDestinationPackages,
     normalizePackingQuantity,
     packingQuantity,
+    splitDestinationByItems,
 } from "../../lib/packing-allocation"
 import { lineItemTitle } from "../../lib/readable-label"
 import type { FulfillmentDraft, FulfillmentOperation } from "../../types"
@@ -119,18 +125,12 @@ function buildEffectivePacking(
         ) {
             continue
         }
-        if (packing.packages.length + extraPackages.length >= 100) break
+        const budget = 100 - (packing.packages.length + extraPackages.length)
+        if (budget <= 0) break
         try {
-            const items = dispatchItems(packing, destination.key)
-            if (items.length > 0) {
-                extraPackages.push({
-                    id: `initial-${destination.key}`,
-                    destination_key: destination.key,
-                    carrier: "",
-                    tracking_no: "",
-                    items,
-                })
-            }
+            extraPackages.push(
+                ...defaultDestinationPackages(packing, destination.key, budget),
+            )
         } catch {
             // 数量未填妥时不自动生成虚拟包裹
         }
@@ -289,14 +289,33 @@ export function FulfillmentPackingTable({
         const map = new Map<string, number>()
         let nextNo = 1
         for (const destination of source.destinations) {
-            for (const parcel of effectivePacking.packages) {
-                if (parcel.destination_key === destination.key) {
+            const destParcels = effectivePacking.packages.filter(
+                (parcel) => parcel.destination_key === destination.key,
+            )
+            if (
+                destination.items.length > 1 &&
+                isPerItemDestination(effectivePacking, destination.key)
+            ) {
+                for (const item of destination.items) {
+                    for (const parcel of destParcels) {
+                        if (
+                            parcel.items[0]?.delivery_line_id ===
+                                item.delivery_line_id &&
+                            !map.has(parcel.id)
+                        ) {
+                            map.set(parcel.id, nextNo++)
+                        }
+                    }
+                }
+            }
+            for (const parcel of destParcels) {
+                if (!map.has(parcel.id)) {
                     map.set(parcel.id, nextNo++)
                 }
             }
         }
         return map
-    }, [effectivePacking.packages, source.destinations])
+    }, [effectivePacking, source.destinations])
 
     const destinationStates = useMemo(
         () =>
@@ -433,16 +452,34 @@ export function FulfillmentPackingTable({
         onChange({ ...draft, packing: nextPacking })
     }
 
+    function withMaterializedDestination(
+        destinationKey: string,
+    ): DeliveryPacking {
+        const hasSaved = packing.packages.some(
+            (row) => row.destination_key === destinationKey,
+        )
+        if (hasSaved) return packing
+        return {
+            ...packing,
+            packages: [
+                ...packing.packages,
+                ...effectivePacking.packages.filter(
+                    (row) => row.destination_key === destinationKey,
+                ),
+            ],
+        }
+    }
+
     function commitPackagePatch(
         destinationKey: string,
         parcelId: string,
         updater: (parcel: DeliveryPackage) => DeliveryPackage,
     ) {
-        const exists = packing.packages.some((row) => row.id === parcelId)
-        const basePackages = exists
-            ? packing.packages
+        const base = withMaterializedDestination(destinationKey)
+        const basePackages = base.packages.some((row) => row.id === parcelId)
+            ? base.packages
             : [
-                  ...packing.packages,
+                  ...base.packages,
                   ...effectivePacking.packages.filter(
                       (row) =>
                           row.destination_key === destinationKey &&
@@ -450,11 +487,25 @@ export function FulfillmentPackingTable({
                   ),
               ]
         applyPacking({
-            ...packing,
+            ...base,
             packages: basePackages.map((row) =>
                 row.id === parcelId ? updater(row) : row,
             ),
         })
+    }
+
+    function handleMergeDestination(destinationKey: string) {
+        setEditingParcels(new Set())
+        setSplittingParcelId(null)
+        const base = withMaterializedDestination(destinationKey)
+        applyPacking(mergeDestinationPackages(base, destinationKey))
+    }
+
+    function handleSplitByItems(destinationKey: string) {
+        setEditingParcels(new Set())
+        setSplittingParcelId(null)
+        const base = withMaterializedDestination(destinationKey)
+        applyPacking(splitDestinationByItems(base, destinationKey))
     }
 
     function applyBatchCarrier(keys: readonly string[], carrier: string) {
@@ -483,16 +534,47 @@ export function FulfillmentPackingTable({
                     }
                 }
             } else {
-                const virtual = effectivePacking.packages.find(
+                const virtuals = effectivePacking.packages.filter(
                     (parcel) => parcel.destination_key === destination.key,
                 )
-                if (virtual) {
+                for (const virtual of virtuals) {
                     nextPackages.push({ ...virtual, carrier })
                 }
             }
         }
         setLastCarrierUsed(carrier)
         applyPacking({ ...packing, packages: nextPackages })
+    }
+
+    function applyCarrierToEmptyParcels(carrier: string) {
+        if (!carrier.trim()) return
+        let next = packing
+        for (const destination of source.destinations) {
+            if (destination.pending_address) continue
+            const destParcels = effectivePacking.packages.filter(
+                (parcel) => parcel.destination_key === destination.key,
+            )
+            if (!destParcels.some((parcel) => !parcel.carrier.trim())) continue
+            const hasSaved = next.packages.some(
+                (row) => row.destination_key === destination.key,
+            )
+            const basePackages = hasSaved
+                ? next.packages
+                : [...next.packages, ...destParcels]
+            next = {
+                ...next,
+                packages: basePackages.map((parcel) =>
+                    parcel.destination_key === destination.key &&
+                    !parcel.carrier.trim()
+                        ? { ...parcel, carrier }
+                        : parcel,
+                ),
+            }
+        }
+        if (next !== packing) {
+            setLastCarrierUsed(carrier)
+            applyPacking(next)
+        }
     }
 
     function applyQuantitiesForDestinations(
@@ -543,23 +625,22 @@ export function FulfillmentPackingTable({
             }),
     )
 
-    const emptyCarrierKeys = useMemo(() => {
-        if (!multiAddress || !lastCarrierUsed) return []
-        return source.destinations
-            .filter((destination) => {
-                if (destination.pending_address) return false
-                const parcels = effectivePacking.packages.filter(
-                    (parcel) => parcel.destination_key === destination.key,
-                )
-                return parcels.some((parcel) => !parcel.carrier.trim())
-            })
-            .map((destination) => destination.key)
-    }, [
-        effectivePacking.packages,
-        lastCarrierUsed,
-        multiAddress,
-        source.destinations,
-    ])
+    const emptyCarrierParcelCount = useMemo(() => {
+        if (!lastCarrierUsed || effectivePacking.packages.length <= 1) return 0
+        let count = 0
+        for (const destination of source.destinations) {
+            if (destination.pending_address) continue
+            for (const parcel of effectivePacking.packages) {
+                if (
+                    parcel.destination_key === destination.key &&
+                    !parcel.carrier.trim()
+                ) {
+                    count += 1
+                }
+            }
+        }
+        return count
+    }, [effectivePacking.packages, lastCarrierUsed, source.destinations])
 
     useImperativeHandle(ref, () => ({
         reveal(targetId) {
@@ -613,7 +694,7 @@ export function FulfillmentPackingTable({
                     setEditingParcels(
                         (current) => new Set([...current, editParcel.id]),
                     )
-                    const firstItem = targetDest.items[0]
+                    const firstItem = editParcel.items[0] ?? targetDest.items[0]
                     if (firstItem) {
                         return `fulfillment-packing-package-${toAutomationIdSegment(editParcel.id)}-item-${toAutomationIdSegment(firstItem.delivery_line_id)}-quantity`
                     }
@@ -623,9 +704,16 @@ export function FulfillmentPackingTable({
                     targetId ===
                     `fulfillment-packing-address-${destSeg}-logistics`
                 ) {
-                    const parcel = effectivePacking.packages.find(
-                        (row) => row.destination_key === targetDest.key,
-                    )
+                    const parcel =
+                        effectivePacking.packages.find(
+                            (row) =>
+                                row.destination_key === targetDest.key &&
+                                (!row.carrier.trim() ||
+                                    !row.tracking_no.trim()),
+                        ) ??
+                        effectivePacking.packages.find(
+                            (row) => row.destination_key === targetDest.key,
+                        )
                     if (parcel) {
                         const parcelSeg = toAutomationIdSegment(parcel.id)
                         return !parcel.carrier.trim()
@@ -715,6 +803,410 @@ export function FulfillmentPackingTable({
 
     const colSpan = (showCheckboxes ? 1 : 0) + 3 + (inspectorMode ? 0 : 1)
 
+    function renderParcelInputs(
+        destination: DeliveryDestination,
+        parcel: DeliveryPackage,
+        parcelNo: number,
+        prefix: string,
+    ) {
+        const carrierInvalid =
+            messagesByTarget.has(`${prefix}-carrier`) || undefined
+        const trackingInvalid =
+            messagesByTarget.has(`${prefix}-tracking`) || undefined
+        return (
+            <div className="flex max-w-md flex-col gap-1.5 @[640px]/packing-table:flex-row @[640px]/packing-table:items-center">
+                <OptionCombobox
+                    id={`${prefix}-carrier`}
+                    size="sm"
+                    options={CARRIER_OPTIONS}
+                    value={parcel.carrier || null}
+                    disabled={disabled}
+                    placeholder="物流公司"
+                    aria-label={`包裹${parcelNo}物流公司`}
+                    aria-invalid={carrierInvalid}
+                    inputClassName="border-input/85 bg-surface-control shadow-none hover:border-primary/55"
+                    className="w-full @[640px]/packing-table:w-36 @[640px]/packing-table:shrink-0"
+                    onValueChange={(value) => {
+                        const nextCarrier = value ?? ""
+                        if (nextCarrier) {
+                            setLastCarrierUsed(nextCarrier)
+                        }
+                        commitPackagePatch(
+                            destination.key,
+                            parcel.id,
+                            (row) => ({
+                                ...row,
+                                carrier: nextCarrier,
+                            }),
+                        )
+                    }}
+                />
+                <Input
+                    id={`${prefix}-tracking`}
+                    size="sm"
+                    aria-label={`包裹${parcelNo}物流单号`}
+                    aria-invalid={trackingInvalid}
+                    placeholder="输入物流单号"
+                    disabled={disabled}
+                    value={parcel.tracking_no}
+                    className="num min-w-0 flex-1 border-input/85 bg-surface-control shadow-none hover:border-primary/55 focus-visible:border-primary"
+                    onChange={(event) =>
+                        commitPackagePatch(
+                            destination.key,
+                            parcel.id,
+                            (row) => ({
+                                ...row,
+                                tracking_no: event.target.value,
+                            }),
+                        )
+                    }
+                    onBlur={(event) => {
+                        const trimmed = event.target.value.trim()
+                        if (trimmed !== parcel.tracking_no) {
+                            commitPackagePatch(
+                                destination.key,
+                                parcel.id,
+                                (row) => ({
+                                    ...row,
+                                    tracking_no: trimmed,
+                                }),
+                            )
+                        }
+                    }}
+                />
+            </div>
+        )
+    }
+
+    function toggleParcelEditing(
+        destination: DeliveryDestination,
+        parcel: DeliveryPackage,
+        editingItems: boolean,
+    ) {
+        if (!editingItems) {
+            commitPackagePatch(destination.key, parcel.id, (row) => ({
+                ...row,
+                items: row.items.map((item) => ({
+                    ...item,
+                    quantity: normalizePackingQuantity(item.quantity),
+                })),
+            }))
+        }
+        setEditingParcels((current) => {
+            const next = new Set(current)
+            if (next.has(parcel.id)) {
+                next.delete(parcel.id)
+            } else {
+                next.add(parcel.id)
+            }
+            return next
+        })
+    }
+
+    function removeParcel(parcelId: string) {
+        setSplittingParcelId(null)
+        setEditingParcels((current) => {
+            const next = new Set(current)
+            next.delete(parcelId)
+            return next
+        })
+        applyPacking({
+            ...packing,
+            packages: packing.packages.filter((row) => row.id !== parcelId),
+        })
+    }
+
+    function renderLineParcelCell(
+        destination: DeliveryDestination,
+        destSeg: string,
+        item: DeliveryDestination["items"][number],
+        lineParcels: readonly DeliveryPackage[],
+        isFirstItem: boolean,
+    ) {
+        const dispatch = destinationDispatchItems(packing, destination)
+        const dispatchQty =
+            dispatch.find(
+                (entry) => entry.delivery_line_id === item.delivery_line_id,
+            )?.quantity ?? "0"
+        let lineIsZero = false
+        try {
+            lineIsZero = compareDecimal(dispatchQty, "0", 6) === 0
+        } catch {
+            lineIsZero = false
+        }
+        if (lineIsZero && lineParcels.length === 0) {
+            return (
+                <span className="text-xs text-muted-foreground">
+                    本次不发货
+                </span>
+            )
+        }
+
+        let lineRemaining: ReturnType<typeof unpackedItems>[number] | undefined
+        try {
+            lineRemaining = unpackedItems(
+                effectivePacking,
+                destination.key,
+            ).find((entry) => entry.delivery_line_id === item.delivery_line_id)
+        } catch {
+            lineRemaining = undefined
+        }
+
+        const itemSeg = toAutomationIdSegment(item.delivery_line_id)
+        const showHeaders =
+            lineParcels.length > 1 ||
+            Boolean(lineRemaining) ||
+            lineParcels.some((parcel) => editingParcels.has(parcel.id))
+        const allDestSaved = effectivePacking.packages
+            .filter((row) => row.destination_key === destination.key)
+            .every((row) =>
+                packing.packages.some((saved) => saved.id === row.id),
+            )
+
+        return (
+            <div className="min-w-0 space-y-2">
+                {lineParcels.map((parcel, idx) => {
+                    const parcelSeg = toAutomationIdSegment(parcel.id)
+                    const prefix = `fulfillment-packing-package-${parcelSeg}`
+                    const parcelNo = parcelGlobalIndex.get(parcel.id) ?? idx + 1
+                    const editingItems = editingParcels.has(parcel.id)
+                    const isSaved = packing.packages.some(
+                        (row) => row.id === parcel.id,
+                    )
+                    const qty =
+                        parcel.items.find(
+                            (row) =>
+                                row.delivery_line_id === item.delivery_line_id,
+                        )?.quantity ?? "0"
+                    const note = balanceNote(
+                        effectivePacking,
+                        destination.key,
+                        item.delivery_line_id,
+                    )
+                    const parcelCanSplit = canSplitParcel(destination, parcel)
+
+                    return (
+                        <div
+                            key={parcel.id}
+                            id={
+                                isFirstItem && idx === 0
+                                    ? `fulfillment-packing-address-${destSeg}-logistics`
+                                    : undefined
+                            }
+                            tabIndex={-1}
+                            className={cn(
+                                "min-w-0 space-y-1.5 outline-none",
+                                showHeaders &&
+                                    "rounded-md border border-border/65 bg-surface-sunken/25 p-2",
+                            )}
+                        >
+                            {showHeaders ? (
+                                <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs">
+                                    <span className="num font-medium text-foreground">
+                                        包裹 {parcelNo}
+                                        <span className="ml-1.5 font-normal text-muted-foreground">
+                                            ({packingQuantity(qty)}
+                                            {itemUnit(item.delivery_line_id)})
+                                        </span>
+                                    </span>
+                                    <div className="flex items-center gap-0.5">
+                                        {!inspectorMode && parcelCanSplit ? (
+                                            <Button
+                                                id={`${prefix}-split`}
+                                                type="button"
+                                                size="xs"
+                                                variant="ghost"
+                                                disabled={disabled}
+                                                onClick={() =>
+                                                    setSplittingParcelId(
+                                                        parcel.id,
+                                                    )
+                                                }
+                                            >
+                                                <ScissorsIcon aria-hidden="true" />
+                                                拆分
+                                            </Button>
+                                        ) : null}
+                                        {!inspectorMode ? (
+                                            <Button
+                                                id={`${prefix}-edit-items`}
+                                                type="button"
+                                                size="xs"
+                                                variant="ghost"
+                                                disabled={disabled}
+                                                onClick={() =>
+                                                    toggleParcelEditing(
+                                                        destination,
+                                                        parcel,
+                                                        editingItems,
+                                                    )
+                                                }
+                                            >
+                                                <PencilIcon aria-hidden="true" />
+                                                {editingItems
+                                                    ? "完成"
+                                                    : "调数量"}
+                                            </Button>
+                                        ) : null}
+                                        {isSaved ? (
+                                            <Button
+                                                id={`${prefix}-remove`}
+                                                type="button"
+                                                size="icon-xs"
+                                                variant="ghost"
+                                                aria-label={`移除包裹 ${parcelNo}`}
+                                                title={`移除包裹 ${parcelNo}`}
+                                                disabled={disabled}
+                                                onClick={() =>
+                                                    removeParcel(parcel.id)
+                                                }
+                                            >
+                                                <Trash2Icon aria-hidden="true" />
+                                            </Button>
+                                        ) : null}
+                                    </div>
+                                </div>
+                            ) : null}
+
+                            {renderParcelInputs(
+                                destination,
+                                parcel,
+                                parcelNo,
+                                prefix,
+                            )}
+
+                            {editingItems ? (
+                                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-surface-sunken p-2 text-xs">
+                                    <span className="text-muted-foreground">
+                                        本包裹数量
+                                    </span>
+                                    <div className="flex items-center gap-1.5">
+                                        <Input
+                                            id={`${prefix}-item-${itemSeg}-quantity`}
+                                            size="sm"
+                                            aria-label={`包裹${parcelNo}中${itemName(item.delivery_line_id)}数量`}
+                                            inputMode="decimal"
+                                            disabled={disabled}
+                                            value={qty}
+                                            className="num h-control-xs w-16 border-0 bg-card px-2 text-right shadow-none"
+                                            onFocus={(event) =>
+                                                event.currentTarget.select()
+                                            }
+                                            onChange={(event) =>
+                                                commitPackagePatch(
+                                                    destination.key,
+                                                    parcel.id,
+                                                    (row) => ({
+                                                        ...row,
+                                                        items: changePackageItem(
+                                                            row.items,
+                                                            item.delivery_line_id,
+                                                            event.target.value,
+                                                        ),
+                                                    }),
+                                                )
+                                            }
+                                            onBlur={() =>
+                                                commitPackagePatch(
+                                                    destination.key,
+                                                    parcel.id,
+                                                    (row) => {
+                                                        const cur =
+                                                            row.items.find(
+                                                                (entry) =>
+                                                                    entry.delivery_line_id ===
+                                                                    item.delivery_line_id,
+                                                            )
+                                                        if (!cur) return row
+                                                        return {
+                                                            ...row,
+                                                            items: changePackageItem(
+                                                                row.items,
+                                                                item.delivery_line_id,
+                                                                normalizePackingQuantity(
+                                                                    cur.quantity,
+                                                                ),
+                                                            ),
+                                                        }
+                                                    },
+                                                )
+                                            }
+                                        />
+                                        <span className="num text-tiny text-muted-foreground">
+                                            {itemUnit(item.delivery_line_id)}
+                                        </span>
+                                        {note ? (
+                                            <span className="num text-tiny text-warning-soft-foreground">
+                                                {note}
+                                            </span>
+                                        ) : null}
+                                    </div>
+                                </div>
+                            ) : null}
+                        </div>
+                    )
+                })}
+
+                {lineRemaining && allDestSaved ? (
+                    <div
+                        id={
+                            isFirstItem && !lineParcels.length
+                                ? `fulfillment-packing-address-${destSeg}-logistics`
+                                : undefined
+                        }
+                        tabIndex={-1}
+                        className="flex flex-wrap items-center gap-2 pt-0.5 outline-none"
+                    >
+                        <Button
+                            id={
+                                isFirstItem && !lineParcels.length
+                                    ? `fulfillment-packing-address-${destSeg}-add-package`
+                                    : `fulfillment-packing-address-${destSeg}-${itemSeg}-add-package`
+                            }
+                            type="button"
+                            size="xs"
+                            variant="outline"
+                            disabled={
+                                disabled || packing.packages.length >= 100
+                            }
+                            onClick={() => {
+                                const base = withMaterializedDestination(
+                                    destination.key,
+                                )
+                                applyPacking({
+                                    ...base,
+                                    packages: [
+                                        ...base.packages,
+                                        {
+                                            id: crypto.randomUUID(),
+                                            destination_key: destination.key,
+                                            carrier: "",
+                                            tracking_no: "",
+                                            items: [
+                                                {
+                                                    delivery_line_id:
+                                                        item.delivery_line_id,
+                                                    quantity: packingQuantity(
+                                                        lineRemaining.quantity,
+                                                    ),
+                                                },
+                                            ],
+                                        },
+                                    ],
+                                })
+                            }}
+                        >
+                            <PlusIcon aria-hidden="true" />
+                            {lineParcels.length
+                                ? `为剩余 ${packingQuantity(lineRemaining.quantity)}${itemUnit(item.delivery_line_id)} 建新包裹`
+                                : "登记物流"}
+                        </Button>
+                    </div>
+                ) : null}
+            </div>
+        )
+    }
+
     function renderParcelCell(
         destination: DeliveryDestination,
         destSeg: string,
@@ -749,7 +1241,12 @@ export function FulfillmentPackingTable({
         }
 
         const automatic = automaticPackage(effectivePacking, destination.key)
-        const showPackageHeader = parcels.length > 1 || !automatic
+        const isMergedCard =
+            destination.items.length > 1 &&
+            parcels.length === 1 &&
+            parcels[0].items.length > 1
+        const showPackageHeader =
+            parcels.length > 1 || !automatic || isMergedCard
         let remaining: ReturnType<typeof unpackedItems> = []
         try {
             remaining = unpackedItems(effectivePacking, destination.key)
@@ -767,10 +1264,9 @@ export function FulfillmentPackingTable({
                     const isSaved = packing.packages.some(
                         (row) => row.id === parcel.id,
                     )
-                    const carrierInvalid =
-                        messagesByTarget.has(`${prefix}-carrier`) || undefined
-                    const trackingInvalid =
-                        messagesByTarget.has(`${prefix}-tracking`) || undefined
+                    const parcelCanSplit = canSplitParcel(destination, parcel)
+                    const showCardFrame =
+                        isMergedCard || parcels.length > 1 || !automatic
 
                     return (
                         <div
@@ -783,18 +1279,55 @@ export function FulfillmentPackingTable({
                             tabIndex={-1}
                             className={cn(
                                 "min-w-0 space-y-1.5 outline-none",
-                                idx > 0 && "border-t border-border/50 pt-2",
+                                showCardFrame &&
+                                    (isMergedCard
+                                        ? "rounded-md border border-border/75 bg-surface-sunken/35 p-2.5"
+                                        : "rounded-md border border-border/65 bg-surface-sunken/25 p-2"),
                             )}
                         >
                             {showPackageHeader ? (
                                 <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs">
-                                    <span className="num font-medium text-foreground">
-                                        包裹 {parcelNo}
-                                        <span className="ml-1.5 font-normal text-muted-foreground">
-                                            ({parcel.items.length} 种商品)
+                                    <span className="num inline-flex items-center gap-1.5 font-medium text-foreground">
+                                        {isMergedCard ? (
+                                            <>
+                                                <LayersIcon
+                                                    aria-hidden="true"
+                                                    className="size-3.5 text-primary"
+                                                />
+                                                合包发货
+                                            </>
+                                        ) : (
+                                            `包裹 ${parcelNo}`
+                                        )}
+                                        <span className="font-normal text-muted-foreground">
+                                            (
+                                            {destination.items.length === 1 &&
+                                            parcel.items.length === 1
+                                                ? `${packingQuantity(parcel.items[0].quantity)}${itemUnit(parcel.items[0].delivery_line_id)}`
+                                                : `${parcel.items.length} 种商品`}
+                                            )
                                         </span>
                                     </span>
-                                    <div className="flex items-center gap-1">
+                                    <div className="flex items-center gap-0.5">
+                                        {!inspectorMode &&
+                                        !isMergedCard &&
+                                        parcelCanSplit ? (
+                                            <Button
+                                                id={`${prefix}-split`}
+                                                type="button"
+                                                size="xs"
+                                                variant="ghost"
+                                                disabled={disabled}
+                                                onClick={() =>
+                                                    setSplittingParcelId(
+                                                        parcel.id,
+                                                    )
+                                                }
+                                            >
+                                                <ScissorsIcon aria-hidden="true" />
+                                                拆分
+                                            </Button>
+                                        ) : null}
                                         {!inspectorMode ? (
                                             <Button
                                                 id={`${prefix}-edit-items`}
@@ -802,46 +1335,13 @@ export function FulfillmentPackingTable({
                                                 size="xs"
                                                 variant="ghost"
                                                 disabled={disabled}
-                                                onClick={() => {
-                                                    if (!editingItems) {
-                                                        commitPackagePatch(
-                                                            destination.key,
-                                                            parcel.id,
-                                                            (row) => ({
-                                                                ...row,
-                                                                items: row.items.map(
-                                                                    (item) => ({
-                                                                        ...item,
-                                                                        quantity:
-                                                                            normalizePackingQuantity(
-                                                                                item.quantity,
-                                                                            ),
-                                                                    }),
-                                                                ),
-                                                            }),
-                                                        )
-                                                    }
-                                                    setEditingParcels(
-                                                        (current) => {
-                                                            const next =
-                                                                new Set(current)
-                                                            if (
-                                                                next.has(
-                                                                    parcel.id,
-                                                                )
-                                                            ) {
-                                                                next.delete(
-                                                                    parcel.id,
-                                                                )
-                                                            } else {
-                                                                next.add(
-                                                                    parcel.id,
-                                                                )
-                                                            }
-                                                            return next
-                                                        },
+                                                onClick={() =>
+                                                    toggleParcelEditing(
+                                                        destination,
+                                                        parcel,
+                                                        editingItems,
                                                     )
-                                                }}
+                                                }
                                             >
                                                 <PencilIcon aria-hidden="true" />
                                                 {editingItems
@@ -849,7 +1349,7 @@ export function FulfillmentPackingTable({
                                                     : "调整商品"}
                                             </Button>
                                         ) : null}
-                                        {isSaved ? (
+                                        {isSaved && !isMergedCard ? (
                                             <Button
                                                 id={`${prefix}-remove`}
                                                 type="button"
@@ -858,28 +1358,9 @@ export function FulfillmentPackingTable({
                                                 aria-label={`移除包裹 ${parcelNo}`}
                                                 title={`移除包裹 ${parcelNo}`}
                                                 disabled={disabled}
-                                                onClick={() => {
-                                                    setSplittingParcelId(null)
-                                                    setEditingParcels(
-                                                        (current) => {
-                                                            const next =
-                                                                new Set(current)
-                                                            next.delete(
-                                                                parcel.id,
-                                                            )
-                                                            return next
-                                                        },
-                                                    )
-                                                    applyPacking({
-                                                        ...packing,
-                                                        packages:
-                                                            packing.packages.filter(
-                                                                (row) =>
-                                                                    row.id !==
-                                                                    parcel.id,
-                                                            ),
-                                                    })
-                                                }}
+                                                onClick={() =>
+                                                    removeParcel(parcel.id)
+                                                }
                                             >
                                                 <Trash2Icon aria-hidden="true" />
                                             </Button>
@@ -888,68 +1369,32 @@ export function FulfillmentPackingTable({
                                 </div>
                             ) : null}
 
-                            <div className="flex max-w-md flex-col gap-1.5 @[640px]/packing-table:flex-row @[640px]/packing-table:items-center">
-                                <OptionCombobox
-                                    id={`${prefix}-carrier`}
-                                    size="sm"
-                                    options={CARRIER_OPTIONS}
-                                    value={parcel.carrier || null}
+                            {renderParcelInputs(
+                                destination,
+                                parcel,
+                                parcelNo,
+                                prefix,
+                            )}
+
+                            {!inspectorMode &&
+                            destination.items.length === 1 &&
+                            parcels.length === 1 &&
+                            parcelCanSplit ? (
+                                <Button
+                                    id={`${prefix}-split`}
+                                    type="button"
+                                    size="xs"
+                                    variant="ghost"
+                                    className="h-6 px-1.5 text-xs text-muted-foreground hover:text-foreground"
                                     disabled={disabled}
-                                    placeholder="物流公司"
-                                    aria-label={`包裹${parcelNo}物流公司`}
-                                    aria-invalid={carrierInvalid}
-                                    inputClassName="border-input/85 bg-surface-control shadow-none hover:border-primary/55"
-                                    className="w-full @[640px]/packing-table:w-36 @[640px]/packing-table:shrink-0"
-                                    onValueChange={(value) => {
-                                        const nextCarrier = value ?? ""
-                                        if (nextCarrier) {
-                                            setLastCarrierUsed(nextCarrier)
-                                        }
-                                        commitPackagePatch(
-                                            destination.key,
-                                            parcel.id,
-                                            (row) => ({
-                                                ...row,
-                                                carrier: nextCarrier,
-                                            }),
-                                        )
-                                    }}
-                                />
-                                <Input
-                                    id={`${prefix}-tracking`}
-                                    size="sm"
-                                    aria-label={`包裹${parcelNo}物流单号`}
-                                    aria-invalid={trackingInvalid}
-                                    placeholder="输入物流单号"
-                                    disabled={disabled}
-                                    value={parcel.tracking_no}
-                                    className="num min-w-0 flex-1 border-input/85 bg-surface-control shadow-none hover:border-primary/55 focus-visible:border-primary"
-                                    onChange={(event) =>
-                                        commitPackagePatch(
-                                            destination.key,
-                                            parcel.id,
-                                            (row) => ({
-                                                ...row,
-                                                tracking_no: event.target.value,
-                                            }),
-                                        )
+                                    onClick={() =>
+                                        setSplittingParcelId(parcel.id)
                                     }
-                                    onBlur={(event) => {
-                                        const trimmed =
-                                            event.target.value.trim()
-                                        if (trimmed !== parcel.tracking_no) {
-                                            commitPackagePatch(
-                                                destination.key,
-                                                parcel.id,
-                                                (row) => ({
-                                                    ...row,
-                                                    tracking_no: trimmed,
-                                                }),
-                                            )
-                                        }
-                                    }}
-                                />
-                            </div>
+                                >
+                                    <PlusIcon aria-hidden="true" />
+                                    拆出新包裹（填多个单号）
+                                </Button>
+                            ) : null}
 
                             {editingItems ? (
                                 <div className="space-y-1.5 rounded-md bg-surface-sunken p-2 text-xs">
@@ -1051,7 +1496,7 @@ export function FulfillmentPackingTable({
                                     })}
                                 </div>
                             ) : showPackageHeader && parcel.items.length > 0 ? (
-                                <p className="num truncate text-tiny text-muted-foreground">
+                                <p className="num wrap-anywhere text-tiny text-muted-foreground">
                                     {parcel.items
                                         .map(
                                             (entry) =>
@@ -1246,6 +1691,14 @@ export function FulfillmentPackingTable({
     ) {
         if (!parcel || !parcel.items.length) return false
         if (effectivePacking.packages.length >= 100) return false
+        if (
+            effectivePacking.packages.reduce(
+                (sum, row) => sum + row.items.length,
+                0,
+            ) >= 100
+        ) {
+            return false
+        }
         if (
             destination.items.some(
                 (entry) =>
@@ -1490,7 +1943,7 @@ export function FulfillmentPackingTable({
                         </div>
 
                         <div className="flex flex-wrap items-center gap-1">
-                            {emptyCarrierKeys.length > 0 ? (
+                            {emptyCarrierParcelCount > 0 ? (
                                 <Button
                                     id={`${id}-sync-carrier`}
                                     type="button"
@@ -1499,17 +1952,16 @@ export function FulfillmentPackingTable({
                                     className="text-primary hover:text-primary"
                                     disabled={disabled}
                                     onClick={() =>
-                                        applyBatchCarrier(
-                                            emptyCarrierKeys,
+                                        applyCarrierToEmptyParcels(
                                             lastCarrierUsed,
                                         )
                                     }
                                 >
                                     其余{" "}
                                     <span className="num">
-                                        {emptyCarrierKeys.length}
+                                        {emptyCarrierParcelCount}
                                     </span>{" "}
-                                    个地址同用「{lastCarrierUsed}」
+                                    个包裹同用「{lastCarrierUsed}」
                                 </Button>
                             ) : null}
                             {canUndo && onUndo ? (
@@ -1598,10 +2050,10 @@ export function FulfillmentPackingTable({
                 <colgroup>
                     {showCheckboxes ? <col className="w-9" /> : null}
                     <col />
-                    <col className="w-36 @[760px]/packing-table:w-40" />
-                    <col className="w-[42%] @[900px]/packing-table:w-[40%]" />
+                    <col className="w-32 @[760px]/packing-table:w-36" />
+                    <col className="w-[41%] @[900px]/packing-table:w-[39%]" />
                     {!inspectorMode ? (
-                        <col className="w-20 @[760px]/packing-table:w-24" />
+                        <col className="w-24 @[760px]/packing-table:w-28" />
                     ) : null}
                 </colgroup>
                 <TableHeader className="bg-transparent [&_tr]:border-0">
@@ -1638,7 +2090,16 @@ export function FulfillmentPackingTable({
                         <TableHead className="whitespace-normal">
                             本次发货 / 待履约余量
                         </TableHead>
-                        <TableHead>物流公司与单号</TableHead>
+                        <TableHead>
+                            物流公司与单号
+                            <span
+                                className="ml-0.5 text-destructive"
+                                aria-hidden="true"
+                            >
+                                *
+                            </span>
+                            <span className="sr-only">（必填）</span>
+                        </TableHead>
                         {!inspectorMode ? (
                             <TableHead className="text-right">操作</TableHead>
                         ) : null}
@@ -1797,9 +2258,8 @@ export function FulfillmentPackingTable({
                                                         ? "补充地址"
                                                         : "调地址"}
                                                 </Button>
-                                                {splitAllowed ||
-                                                (multiAddress &&
-                                                    !destination.pending_address) ? (
+                                                {multiAddress &&
+                                                !destination.pending_address ? (
                                                     <DropdownMenu>
                                                         <DropdownMenuTrigger
                                                             id={`fulfillment-packing-address-${destSeg}-more`}
@@ -1808,7 +2268,7 @@ export function FulfillmentPackingTable({
                                                                     type="button"
                                                                     size="icon-xs"
                                                                     variant="ghost"
-                                                                    aria-label="更多地址与包裹操作"
+                                                                    aria-label="更多地址操作"
                                                                     disabled={
                                                                         disabled
                                                                     }
@@ -1818,35 +2278,19 @@ export function FulfillmentPackingTable({
                                                             <EllipsisIcon aria-hidden="true" />
                                                         </DropdownMenuTrigger>
                                                         <DropdownMenuContent align="end">
-                                                            {splitAllowed &&
-                                                            primaryParcel ? (
-                                                                <DropdownMenuItem
-                                                                    onClick={() =>
-                                                                        setSplittingParcelId(
-                                                                            primaryParcel.id,
-                                                                        )
-                                                                    }
-                                                                >
-                                                                    <ScissorsIcon aria-hidden="true" />
-                                                                    拆分包裹
-                                                                </DropdownMenuItem>
-                                                            ) : null}
-                                                            {multiAddress &&
-                                                            !destination.pending_address ? (
-                                                                <DropdownMenuItem
-                                                                    onClick={() =>
-                                                                        setAddressAction(
-                                                                            {
-                                                                                mode: "delete",
-                                                                                destination,
-                                                                            },
-                                                                        )
-                                                                    }
-                                                                >
-                                                                    <Trash2Icon aria-hidden="true" />
-                                                                    删除地址
-                                                                </DropdownMenuItem>
-                                                            ) : null}
+                                                            <DropdownMenuItem
+                                                                onClick={() =>
+                                                                    setAddressAction(
+                                                                        {
+                                                                            mode: "delete",
+                                                                            destination,
+                                                                        },
+                                                                    )
+                                                                }
+                                                            >
+                                                                <Trash2Icon aria-hidden="true" />
+                                                                删除地址
+                                                            </DropdownMenuItem>
                                                         </DropdownMenuContent>
                                                     </DropdownMenu>
                                                 ) : null}
@@ -1856,7 +2300,59 @@ export function FulfillmentPackingTable({
                                 </TableRow>,
                             )
                         } else {
-                            // 多品地址：分组头呈现唯一地址信息与拆包/调地址入口，下方商品行共享物流列
+                            // 多品地址：默认按商品行独立填单号（水平对齐），支持一键合包与回切分开发
+                            const activeDispatchCount = dispatch.filter(
+                                (entry) => {
+                                    try {
+                                        return (
+                                            compareDecimal(
+                                                entry.quantity,
+                                                "0",
+                                                6,
+                                            ) > 0
+                                        )
+                                    } catch {
+                                        return false
+                                    }
+                                },
+                            ).length
+                            const perItemMode =
+                                !destination.pending_address &&
+                                (parcels.length > 0
+                                    ? isPerItemDestination(
+                                          effectivePacking,
+                                          destination.key,
+                                      )
+                                    : isZeroDestination)
+                            const isMerged =
+                                !destination.pending_address &&
+                                isMergedDestination(
+                                    effectivePacking,
+                                    destination.key,
+                                )
+                            const otherPackageCount =
+                                effectivePacking.packages.filter(
+                                    (row) =>
+                                        row.destination_key !== destination.key,
+                                ).length
+                            const otherItemRows = effectivePacking.packages
+                                .filter(
+                                    (row) =>
+                                        row.destination_key !== destination.key,
+                                )
+                                .reduce((sum, row) => sum + row.items.length, 0)
+                            const canMerge =
+                                !destination.pending_address &&
+                                !isMerged &&
+                                activeDispatchCount > 1
+                            const canSplitByItem =
+                                !destination.pending_address &&
+                                !perItemMode &&
+                                activeDispatchCount > 1 &&
+                                otherPackageCount + activeDispatchCount <=
+                                    100 &&
+                                otherItemRows + activeDispatchCount <= 100
+
                             rows.push(
                                 <TableRow
                                     key={`${destination.key}-header`}
@@ -1887,7 +2383,7 @@ export function FulfillmentPackingTable({
                                         className="py-2 whitespace-normal"
                                     >
                                         <div className="flex flex-wrap items-center justify-between gap-2">
-                                            <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5 text-xs">
+                                            <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs">
                                                 <span className="inline-flex items-center gap-1 font-semibold text-foreground">
                                                     <MapPinIcon
                                                         aria-hidden="true"
@@ -1914,27 +2410,65 @@ export function FulfillmentPackingTable({
                                                     {destination.items.length}{" "}
                                                     种商品
                                                 </span>
+                                                {isMerged ? (
+                                                    <BusinessStatusBadge
+                                                        tone="info"
+                                                        label="已合包 · 1 个包裹"
+                                                    />
+                                                ) : null}
                                             </div>
                                             {!inspectorMode ? (
                                                 <div className="flex flex-wrap items-center gap-1">
-                                                    {primaryParcel ? (
+                                                    {canMerge ? (
+                                                        <Button
+                                                            id={`fulfillment-packing-address-${destSeg}-merge`}
+                                                            type="button"
+                                                            size="xs"
+                                                            variant="ghost"
+                                                            disabled={disabled}
+                                                            onClick={() =>
+                                                                handleMergeDestination(
+                                                                    destination.key,
+                                                                )
+                                                            }
+                                                        >
+                                                            <LayersIcon aria-hidden="true" />
+                                                            合并为一个包裹
+                                                        </Button>
+                                                    ) : null}
+                                                    {canSplitByItem ? (
+                                                        <Button
+                                                            id={`fulfillment-packing-address-${destSeg}-split-by-item`}
+                                                            type="button"
+                                                            size="xs"
+                                                            variant="ghost"
+                                                            disabled={disabled}
+                                                            onClick={() =>
+                                                                handleSplitByItems(
+                                                                    destination.key,
+                                                                )
+                                                            }
+                                                        >
+                                                            <ScissorsIcon aria-hidden="true" />
+                                                            按商品分开发
+                                                        </Button>
+                                                    ) : null}
+                                                    {isMerged &&
+                                                    primaryParcel &&
+                                                    splitAllowed ? (
                                                         <Button
                                                             id={`fulfillment-packing-package-${toAutomationIdSegment(primaryParcel.id)}-split`}
                                                             type="button"
                                                             size="xs"
                                                             variant="ghost"
-                                                            disabled={
-                                                                disabled ||
-                                                                !splitAllowed
-                                                            }
+                                                            disabled={disabled}
                                                             onClick={() =>
                                                                 setSplittingParcelId(
                                                                     primaryParcel.id,
                                                                 )
                                                             }
                                                         >
-                                                            <ScissorsIcon aria-hidden="true" />
-                                                            拆分包裹
+                                                            按数量拆分
                                                         </Button>
                                                     ) : null}
                                                     <Button
@@ -2002,11 +2536,49 @@ export function FulfillmentPackingTable({
                                     itemIdx,
                                 )
                                 const sku = itemSku(item.delivery_line_id)
+                                const lineParcels = perItemMode
+                                    ? parcels.filter(
+                                          (parcel) =>
+                                              parcel.items[0]
+                                                  ?.delivery_line_id ===
+                                              item.delivery_line_id,
+                                      )
+                                    : []
+                                const singleLineParcel =
+                                    lineParcels.length === 1
+                                        ? lineParcels[0]
+                                        : undefined
+                                const lineCanSplit =
+                                    Boolean(singleLineParcel) &&
+                                    canSplitParcel(
+                                        destination,
+                                        singleLineParcel,
+                                    )
+                                const lineDispatchQty =
+                                    dispatch.find(
+                                        (entry) =>
+                                            entry.delivery_line_id ===
+                                            item.delivery_line_id,
+                                    )?.quantity ?? "0"
+                                let lineZero = false
+                                try {
+                                    lineZero =
+                                        compareDecimal(
+                                            lineDispatchQty,
+                                            "0",
+                                            6,
+                                        ) === 0
+                                } catch {
+                                    lineZero = false
+                                }
+
                                 rows.push(
                                     <TableRow
                                         key={`${destination.key}:${item.delivery_line_id}`}
                                         className={cn(
-                                            isZeroDestination && "opacity-60",
+                                            (isZeroDestination ||
+                                                (perItemMode && lineZero)) &&
+                                                "opacity-60",
                                             isLast &&
                                                 hasDestError &&
                                                 "border-b-0",
@@ -2031,7 +2603,17 @@ export function FulfillmentPackingTable({
                                                 itemIdx,
                                             )}
                                         </TableCell>
-                                        {isFirst ? (
+                                        {perItemMode ? (
+                                            <TableCell className="align-top whitespace-normal">
+                                                {renderLineParcelCell(
+                                                    destination,
+                                                    destSeg,
+                                                    item,
+                                                    lineParcels,
+                                                    isFirst,
+                                                )}
+                                            </TableCell>
+                                        ) : isFirst ? (
                                             <TableCell
                                                 rowSpan={
                                                     destination.items.length
@@ -2045,21 +2627,66 @@ export function FulfillmentPackingTable({
                                                 )}
                                             </TableCell>
                                         ) : null}
-                                        {!inspectorMode && isFirst ? (
-                                            <TableCell
-                                                rowSpan={
-                                                    destination.items.length
-                                                }
-                                                className="align-top text-right whitespace-nowrap"
-                                            >
-                                                <span className="num text-xs text-muted-foreground">
-                                                    {parcels.length > 1
-                                                        ? `${parcels.length} 个包裹`
-                                                        : parcels.length === 1
-                                                          ? "共享包裹"
-                                                          : "—"}
-                                                </span>
-                                            </TableCell>
+                                        {!inspectorMode ? (
+                                            perItemMode ? (
+                                                <TableCell className="align-top text-right whitespace-nowrap">
+                                                    {lineCanSplit &&
+                                                    singleLineParcel ? (
+                                                        <Button
+                                                            id={`fulfillment-packing-package-${toAutomationIdSegment(singleLineParcel.id)}-split`}
+                                                            type="button"
+                                                            size="xs"
+                                                            variant="ghost"
+                                                            disabled={disabled}
+                                                            onClick={() =>
+                                                                setSplittingParcelId(
+                                                                    singleLineParcel.id,
+                                                                )
+                                                            }
+                                                        >
+                                                            <ScissorsIcon aria-hidden="true" />
+                                                            拆多单号
+                                                        </Button>
+                                                    ) : lineParcels.length >
+                                                      1 ? (
+                                                        <span className="num text-xs text-muted-foreground">
+                                                            {lineParcels.length}{" "}
+                                                            个包裹
+                                                        </span>
+                                                    ) : null}
+                                                </TableCell>
+                                            ) : isFirst ? (
+                                                <TableCell
+                                                    rowSpan={
+                                                        destination.items.length
+                                                    }
+                                                    className="align-top text-right whitespace-nowrap"
+                                                >
+                                                    {isMerged &&
+                                                    canSplitByItem ? (
+                                                        <Button
+                                                            id={`fulfillment-packing-address-${destSeg}-split-inline`}
+                                                            type="button"
+                                                            size="xs"
+                                                            variant="ghost"
+                                                            disabled={disabled}
+                                                            onClick={() =>
+                                                                handleSplitByItems(
+                                                                    destination.key,
+                                                                )
+                                                            }
+                                                        >
+                                                            改分开发
+                                                        </Button>
+                                                    ) : (
+                                                        <span className="num text-xs text-muted-foreground">
+                                                            {parcels.length > 1
+                                                                ? `${parcels.length} 个包裹`
+                                                                : "—"}
+                                                        </span>
+                                                    )}
+                                                </TableCell>
+                                            ) : null
                                         ) : null}
                                     </TableRow>,
                                 )
@@ -2199,7 +2826,9 @@ export function FulfillmentPackingTable({
             {!inspectorMode && splittingParcel ? (
                 <FulfillmentPackageSplit
                     key={splittingParcel.id}
-                    packing={effectivePacking}
+                    packing={withMaterializedDestination(
+                        splittingParcel.destination_key,
+                    )}
                     parcel={splittingParcel}
                     label={`包裹 ${splittingParcelNo}`}
                     itemName={(lineId) => itemName(lineId)}

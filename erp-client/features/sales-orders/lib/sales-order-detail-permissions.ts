@@ -1,6 +1,16 @@
 import { hasAnyPermission, hasPermission } from "@/lib/permissions"
 import type { SalesOrderDetailView } from "@/features/sales-orders/api/contracts"
 
+export function canCreateSalesReturnForOrder(order: SalesOrderDetailView) {
+    return (
+        order.nature === "physical_service" &&
+        order.currentRevisionNo != null &&
+        !["draft", "voided", "in_approval", "rejected"].includes(
+            order.primaryStatus.code,
+        )
+    )
+}
+
 /** 合同凭证入口与补录按钮共用资格；历史订单无需先有合同或凭证。 */
 export function canSupplementSalesOrderContract(
     order: Pick<

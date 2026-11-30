@@ -12,10 +12,12 @@ import Link from "next/link"
 import {
     ArrowUpRightIcon,
     ChevronRightIcon,
+    LayersIcon,
     Maximize2Icon,
     PlusIcon,
     PencilIcon,
     MapPinIcon,
+    ScissorsIcon,
     SearchIcon,
     Trash2Icon,
 } from "lucide-react"
@@ -57,9 +59,14 @@ import {
     automaticPackage,
     changeDispatch,
     changePackageItem,
+    defaultDestinationPackages,
     dispatchItems,
+    isMergedDestination,
+    isPerItemDestination,
+    mergeDestinationPackages,
     packingQuantity,
     normalizePackingQuantity,
+    splitDestinationByItems,
 } from "../../lib/packing-allocation"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import {
@@ -210,7 +217,7 @@ export function FulfillmentPackingForm({
         return state && !state.ready && !state.skipped
     })
     const multipleAddresses = source.destinations.length > 1
-    // 只为当前地址展示待填写包裹；切换地址不写草稿，已录入包裹始终保留。
+    // 只为当前地址展示待填写包裹（多品默认按商品行拆开，可一键合包）；切换地址不写草稿，已录入包裹始终保留。
     const formPacking = useMemo(() => {
         const destination = selectedDestination
         if (
@@ -225,20 +232,14 @@ export function FulfillmentPackingForm({
         )
             return packing
         try {
-            const items = dispatchItems(packing, destination.key)
-            if (!items.length) return packing
+            const generated = defaultDestinationPackages(
+                packing,
+                destination.key,
+            )
+            if (!generated.length) return packing
             return {
                 ...packing,
-                packages: [
-                    ...packing.packages,
-                    {
-                        id: `initial-${destination.key}`,
-                        destination_key: destination.key,
-                        carrier: "",
-                        tracking_no: "",
-                        items,
-                    },
-                ],
+                packages: [...packing.packages, ...generated],
             }
         } catch {
             return packing
@@ -631,6 +632,95 @@ export function FulfillmentPackingForm({
                                             </p>
                                         </div>
                                         <div className="flex flex-wrap items-center gap-1.5">
+                                            {!inspectorMode &&
+                                            destination.items.length > 1 &&
+                                            (() => {
+                                                let activeCount = 0
+                                                try {
+                                                    activeCount = dispatchItems(
+                                                        values,
+                                                        destination.key,
+                                                    ).length
+                                                } catch {
+                                                    activeCount = 0
+                                                }
+                                                return activeCount > 1
+                                            })() ? (
+                                                <>
+                                                    {!isMergedDestination(
+                                                        values,
+                                                        destination.key,
+                                                    ) ? (
+                                                        <Button
+                                                            id={`fulfillment-packing-address-${segment}-merge`}
+                                                            type="button"
+                                                            variant="ghost"
+                                                            size={
+                                                                embeddedInTask
+                                                                    ? "xs"
+                                                                    : "sm"
+                                                            }
+                                                            disabled={disabled}
+                                                            onClick={() => {
+                                                                following.current.delete(
+                                                                    destination.key,
+                                                                )
+                                                                setEditing(
+                                                                    new Set(),
+                                                                )
+                                                                setSplitting(
+                                                                    null,
+                                                                )
+                                                                apply(
+                                                                    mergeDestinationPackages(
+                                                                        values,
+                                                                        destination.key,
+                                                                    ),
+                                                                )
+                                                            }}
+                                                        >
+                                                            <LayersIcon aria-hidden="true" />
+                                                            合并为一个包裹
+                                                        </Button>
+                                                    ) : null}
+                                                    {!isPerItemDestination(
+                                                        values,
+                                                        destination.key,
+                                                    ) ? (
+                                                        <Button
+                                                            id={`fulfillment-packing-address-${segment}-split-by-item`}
+                                                            type="button"
+                                                            variant="ghost"
+                                                            size={
+                                                                embeddedInTask
+                                                                    ? "xs"
+                                                                    : "sm"
+                                                            }
+                                                            disabled={disabled}
+                                                            onClick={() => {
+                                                                following.current.delete(
+                                                                    destination.key,
+                                                                )
+                                                                setEditing(
+                                                                    new Set(),
+                                                                )
+                                                                setSplitting(
+                                                                    null,
+                                                                )
+                                                                apply(
+                                                                    splitDestinationByItems(
+                                                                        values,
+                                                                        destination.key,
+                                                                    ),
+                                                                )
+                                                            }}
+                                                        >
+                                                            <ScissorsIcon aria-hidden="true" />
+                                                            按商品分开发
+                                                        </Button>
+                                                    ) : null}
+                                                </>
+                                            ) : null}
                                             {arrangementAction}
                                             {singleCompactLayout &&
                                             !inspectorMode ? (
@@ -748,6 +838,30 @@ export function FulfillmentPackingForm({
                                                             1
                                                                 ? "物流"
                                                                 : `包裹 ${index + 1}`}
+                                                            {parcels.length >
+                                                                1 &&
+                                                            parcel.items
+                                                                .length ===
+                                                                1 ? (
+                                                                <span className="ml-2 text-xs font-normal text-muted-foreground">
+                                                                    {itemName(
+                                                                        parcel
+                                                                            .items[0]
+                                                                            .delivery_line_id,
+                                                                    )}{" "}
+                                                                    ×{" "}
+                                                                    {packingQuantity(
+                                                                        parcel
+                                                                            .items[0]
+                                                                            .quantity,
+                                                                    )}
+                                                                    {unit(
+                                                                        parcel
+                                                                            .items[0]
+                                                                            .delivery_line_id,
+                                                                    )}
+                                                                </span>
+                                                            ) : null}
                                                         </span>
                                                         <form.AppField
                                                             name={`packages[${index}].carrier`}

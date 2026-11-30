@@ -2,6 +2,7 @@
 
 import { useCallback, useMemo, useRef, useState } from "react"
 import type { PaginationState } from "@tanstack/react-table"
+import { PlusIcon } from "lucide-react"
 
 import {
     BusinessEmptyState,
@@ -65,9 +66,11 @@ import {
     buildSalesReturnColumns,
 } from "../components/returns-workbench-tables"
 import { SalesReturnCasePreviewSheet } from "../components/sales-return-case-preview-sheet"
+import { SalesReturnStartDialog } from "../components/sales-return-start-dialog"
 
 export type ReturnsWorkbenchTab = "sales" | "purchase"
 
+const START_SALES_RETURN_ID = "returns-workbench-create-sales-return"
 const DEFAULT_PAGE_SIZE = 50
 const ALLOWED_PAGE_SIZES = new Set([20, 50, 100])
 const SALES_MORE_CHIP_KEYS = [
@@ -461,6 +464,15 @@ export function ReturnsWorkbenchPage({
             currentTab === "purchase",
     )
 
+    const [startSalesReturnOpen, setStartSalesReturnOpen] = useState(false)
+    const canStartSalesReturn =
+        currentTab === "sales" &&
+        !profileQuery.isError &&
+        hasPermission(permissions, "sales_return_case:create") &&
+        hasPermission(permissions, "sales_order:list") &&
+        hasPermission(permissions, "sales_order:detail") &&
+        hasPermission(permissions, "customer_acceptance:list")
+
     const [previewRowId, setPreviewRowId] = useState<string | null>(null)
     const [editSalesTarget, setEditSalesTarget] =
         useState<SalesReturnCaseRow | null>(null)
@@ -737,6 +749,20 @@ export function ReturnsWorkbenchPage({
                     : undefined
             }
             viewsPlacement="inline"
+            actions={
+                canStartSalesReturn
+                    ? [
+                          {
+                              actionKey: "create-sales-return",
+                              id: START_SALES_RETURN_ID,
+                              label: "发起售后",
+                              icon: PlusIcon,
+                              tier: "primary",
+                              onClick: () => setStartSalesReturnOpen(true),
+                          },
+                      ]
+                    : undefined
+            }
             resultsLabel={
                 currentTab === "sales"
                     ? `销售售后处理单 · ${salesTotal} 条结果`
@@ -1082,6 +1108,15 @@ export function ReturnsWorkbenchPage({
                     setVoidSalesTarget(target)
                 }}
             />
+
+            {canStartSalesReturn ? (
+                <SalesReturnStartDialog
+                    open={startSalesReturnOpen}
+                    onOpenChange={setStartSalesReturnOpen}
+                    triggerId={START_SALES_RETURN_ID}
+                    canSubmit={canSalesSubmit}
+                />
+            ) : null}
 
             <SalesReturnDraftEditDialog
                 target={editSalesTarget}
