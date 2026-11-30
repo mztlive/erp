@@ -53,6 +53,8 @@ export type WorkspaceTaskPageLayout = {
     autoNext?: UnifiedTaskWorkbenchAutoNext
     footerLeading?: ReactNode
     footer?: ReactNode
+    guideUserId?: string
+    guideResetKey?: string
 }
 
 const WorkspaceTaskPageContext = createContext<WorkspaceTaskPageLayout | null>(
@@ -136,6 +138,8 @@ export type WorkspaceTaskPaneProps = {
     footer?: ReactNode
     children: ReactNode
     idPrefix?: string
+    guideUserId?: string
+    guideResetKey?: string
     className?: string
     "aria-label"?: string
 }
@@ -156,6 +160,8 @@ export function WorkspaceTaskPane({
     footer,
     children,
     idPrefix,
+    guideUserId,
+    guideResetKey,
     className,
     "aria-label": ariaLabel = "当前任务",
 }: WorkspaceTaskPaneProps) {
@@ -199,6 +205,8 @@ export function WorkspaceTaskPane({
                                 footerHostRef={setFooterHost}
                                 footerActions={footer}
                                 idPrefix={idPrefix}
+                                guideUserId={guideUserId}
+                                guideResetKey={guideResetKey}
                                 className={className}
                                 aria-label={ariaLabel}
                             >
@@ -299,6 +307,8 @@ export function WorkspaceTaskPane({
                         footerHostRef={setFooterHost}
                         footerActions={footer}
                         idPrefix={idPrefix}
+                        guideUserId={guideUserId ?? layout.guideUserId}
+                        guideResetKey={guideResetKey ?? layout.guideResetKey}
                         className={className}
                         aria-label={ariaLabel}
                     >

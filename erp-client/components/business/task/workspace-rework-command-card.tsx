@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 
 import { detailWorkspaceStyles } from "../detail-workspace-styles"
+import { ActionGuideCue } from "./task-guide-context"
 
 export type WorkspaceRejectionInfo = Readonly<{
     isRejected?: boolean
@@ -88,10 +89,28 @@ function TriageActionIcon({
 
 function ReworkTriageItemsList({
     items,
+    idPrefix,
+    highlightFirstAction = false,
 }: {
     items: readonly WorkspaceReworkTriageItem[]
+    idPrefix: string
+    highlightFirstAction?: boolean
 }) {
     if (items.length === 0) return null
+
+    let firstGuidedActionId: string | null = null
+    if (highlightFirstAction) {
+        for (const entry of items) {
+            const candidate = [
+                ...(entry.action ? [entry.action] : []),
+                ...(entry.actions ?? []),
+            ].find((action) => !action.disabled)
+            if (candidate) {
+                firstGuidedActionId = candidate.id
+                break
+            }
+        }
+    }
 
     return (
         <ul className="space-y-1.5">
@@ -100,6 +119,41 @@ function ReworkTriageItemsList({
                     ...(entry.action ? [entry.action] : []),
                     ...(entry.actions ?? []),
                 ]
+                const renderActionButton = (
+                    action: WorkspaceReworkTriageAction,
+                ) => {
+                    const button = (
+                        <Button
+                            id={action.id}
+                            type="button"
+                            variant={action.variant ?? "outline"}
+                            size="xs"
+                            disabled={action.disabled}
+                            onClick={action.onClick}
+                        >
+                            {action.label}
+                            <TriageActionIcon icon={action.icon} />
+                        </Button>
+                    )
+                    if (
+                        highlightFirstAction &&
+                        firstGuidedActionId === action.id
+                    ) {
+                        return (
+                            <ActionGuideCue
+                                key={action.id}
+                                active
+                                variant="pulse"
+                                tone="warning"
+                                resetKey={`${idPrefix}:needs_fix:${action.id}`}
+                            >
+                                {button}
+                            </ActionGuideCue>
+                        )
+                    }
+                    return button
+                }
+
                 return (
                     <li
                         key={entry.id}
@@ -140,32 +194,13 @@ function ReworkTriageItemsList({
                             </span>
                         </span>
                         {entryActions.length === 1 ? (
-                            <Button
-                                id={entryActions[0].id}
-                                type="button"
-                                variant={entryActions[0].variant ?? "outline"}
-                                size="xs"
-                                disabled={entryActions[0].disabled}
-                                onClick={entryActions[0].onClick}
-                            >
-                                {entryActions[0].label}
-                                <TriageActionIcon icon={entryActions[0].icon} />
-                            </Button>
+                            renderActionButton(entryActions[0])
                         ) : entryActions.length > 1 ? (
                             <div className="flex flex-wrap items-center gap-1.5">
                                 {entryActions.map((action) => (
-                                    <Button
-                                        key={action.id}
-                                        id={action.id}
-                                        type="button"
-                                        variant={action.variant ?? "outline"}
-                                        size="xs"
-                                        disabled={action.disabled}
-                                        onClick={action.onClick}
-                                    >
-                                        {action.label}
-                                        <TriageActionIcon icon={action.icon} />
-                                    </Button>
+                                    <span key={action.id} className="contents">
+                                        {renderActionButton(action)}
+                                    </span>
                                 ))}
                             </div>
                         ) : null}
@@ -200,12 +235,20 @@ export function WorkspaceReworkCommandCard({
     const hasDestructive =
         stance === "blocked" ||
         items.some((item) => item.tone === "destructive")
+    const blockedPrimaryEnabled = Boolean(
+        stance === "blocked" && primaryAction && !primaryAction.disabled,
+    )
+    const firstBlockedSecondaryId =
+        stance === "blocked" && !blockedPrimaryEnabled
+            ? secondaryActions.find((action) => !action.disabled)?.id
+            : undefined
 
     return (
         <section
             aria-label="驳回处理指引"
             data-slot="rework-command-card"
             data-rework-stance={stance}
+            data-guide-target="rework-command-card"
             className={cn(
                 "overflow-hidden rounded-lg border border-border/70 border-l-2 bg-card",
                 hasDestructive
@@ -324,45 +367,74 @@ export function WorkspaceReworkCommandCard({
                         onRefresh ? (
                             <div className="flex flex-wrap items-center gap-2 pt-0.5">
                                 {primaryAction ? (
-                                    <Button
-                                        id={primaryAction.id}
-                                        type="button"
-                                        variant={
-                                            primaryAction.variant ?? "default"
-                                        }
-                                        size="xs"
-                                        disabled={primaryAction.disabled}
-                                        onClick={primaryAction.onClick}
+                                    <ActionGuideCue
+                                        active={blockedPrimaryEnabled}
+                                        variant="pulse"
+                                        tone="destructive"
+                                        resetKey={`${idPrefix}:blocked`}
                                     >
-                                        {primaryAction.icon === "edit" ? (
-                                            <PencilLineIcon
-                                                data-icon="inline-start"
-                                                aria-hidden="true"
-                                            />
-                                        ) : null}
-                                        {primaryAction.label}
-                                        {primaryAction.icon === "external" ? (
-                                            <ArrowUpRightIcon
-                                                data-icon="inline-end"
-                                                aria-hidden="true"
-                                            />
-                                        ) : null}
-                                    </Button>
+                                        <Button
+                                            id={primaryAction.id}
+                                            type="button"
+                                            variant={
+                                                primaryAction.variant ??
+                                                "default"
+                                            }
+                                            size="xs"
+                                            disabled={primaryAction.disabled}
+                                            onClick={primaryAction.onClick}
+                                        >
+                                            {primaryAction.icon === "edit" ? (
+                                                <PencilLineIcon
+                                                    data-icon="inline-start"
+                                                    aria-hidden="true"
+                                                />
+                                            ) : null}
+                                            {primaryAction.label}
+                                            {primaryAction.icon ===
+                                            "external" ? (
+                                                <ArrowUpRightIcon
+                                                    data-icon="inline-end"
+                                                    aria-hidden="true"
+                                                />
+                                            ) : null}
+                                        </Button>
+                                    </ActionGuideCue>
                                 ) : null}
-                                {secondaryActions.map((action) => (
-                                    <Button
-                                        key={action.id}
-                                        id={action.id}
-                                        type="button"
-                                        variant={action.variant ?? "outline"}
-                                        size="xs"
-                                        disabled={action.disabled}
-                                        onClick={action.onClick}
-                                    >
-                                        {action.label}
-                                        <TriageActionIcon icon={action.icon} />
-                                    </Button>
-                                ))}
+                                {secondaryActions.map((action) => {
+                                    const button = (
+                                        <Button
+                                            key={action.id}
+                                            id={action.id}
+                                            type="button"
+                                            variant={
+                                                action.variant ?? "outline"
+                                            }
+                                            size="xs"
+                                            disabled={action.disabled}
+                                            onClick={action.onClick}
+                                        >
+                                            {action.label}
+                                            <TriageActionIcon
+                                                icon={action.icon}
+                                            />
+                                        </Button>
+                                    )
+                                    return firstBlockedSecondaryId ===
+                                        action.id ? (
+                                        <ActionGuideCue
+                                            key={action.id}
+                                            active
+                                            variant="pulse"
+                                            tone="destructive"
+                                            resetKey={`${idPrefix}:blocked`}
+                                        >
+                                            {button}
+                                        </ActionGuideCue>
+                                    ) : (
+                                        button
+                                    )
+                                })}
                                 {onRefresh ? (
                                     <Button
                                         id={`${idPrefix}-card-refresh`}
@@ -418,7 +490,11 @@ export function WorkspaceReworkCommandCard({
                             ) : null}
                         </div>
 
-                        <ReworkTriageItemsList items={items} />
+                        <ReworkTriageItemsList
+                            items={items}
+                            idPrefix={idPrefix}
+                            highlightFirstAction
+                        />
 
                         {description ? (
                             <p className="text-muted-foreground">
@@ -455,7 +531,10 @@ export function WorkspaceReworkCommandCard({
                                 </Button>
                             ) : null}
                         </div>
-                        <ReworkTriageItemsList items={items} />
+                        <ReworkTriageItemsList
+                            items={items}
+                            idPrefix={idPrefix}
+                        />
                         {description ? (
                             <div className="flex items-start gap-1.5 text-muted-foreground">
                                 <CheckCircle2Icon

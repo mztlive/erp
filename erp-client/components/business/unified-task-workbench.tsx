@@ -27,6 +27,8 @@ import { AUTO_NEXT_LABEL } from "@/lib/task-status-dictionary"
 import { cn } from "@/lib/utils"
 import { subscribeWorkspaceHotkeyAction } from "@/lib/workspace-hotkeys"
 
+import { WorkspaceTaskGuideHost } from "./task/workspace-task-guide-tour"
+
 export type UnifiedTaskWorkbenchAutoNext = Readonly<{
     /** 是否显示开关；默认 `true`（传 `false` 时不渲染任何 DOM）。 */
     visible?: boolean
@@ -94,6 +96,10 @@ export type UnifiedTaskWorkbenchProps = Readonly<{
     fullWidth?: boolean
     fillBody?: boolean
     idPrefix?: string
+    /** 当前登录用户 ID（用于按账号隔离引导偏好）。 */
+    guideUserId?: string
+    /** 任务切换标识（如 `workItemId`），变化时重评估引导与脉冲状态。 */
+    guideResetKey?: string
     className?: string
     "aria-label"?: string
     children: ReactNode
@@ -312,12 +318,27 @@ export function UnifiedTaskWorkbench({
     fullWidth = false,
     fillBody = false,
     idPrefix = "unified-task-workbench",
+    guideUserId,
+    guideResetKey,
     className,
     "aria-label": ariaLabel = "当前任务",
     children,
 }: UnifiedTaskWorkbenchProps) {
     const rootRef = useRef<HTMLElement>(null)
+    const footerActionsRef = useRef<HTMLDivElement | null>(null)
     const groupRef = useRef<GroupImperativeHandle | null>(null)
+    const mergedFooterHostRef = useCallback(
+        (node: HTMLDivElement | null) => {
+            footerActionsRef.current = node
+            if (typeof footerHostRef === "function") {
+                footerHostRef(node)
+            } else if (footerHostRef && typeof footerHostRef === "object") {
+                ;(footerHostRef as { current: HTMLDivElement | null }).current =
+                    node
+            }
+        },
+        [footerHostRef],
+    )
     const preAutoExpandPctRef = useRef<number | null>(null)
     const autoExpandedRef = useRef(false)
     const [uncontrolledCollapsed, setUncontrolledCollapsed] = useState(false)
@@ -601,171 +622,183 @@ export function UnifiedTaskWorkbench({
 
     return (
         <UnifiedTaskWorkbenchRailContext.Provider value={railControl}>
-            <section
-                ref={rootRef}
-                data-slot="unified-task-workbench"
-                data-archetype={archetype}
-                data-rail-collapsed={railCollapsed ? "true" : "false"}
-                className={cn(
-                    "flex h-full min-h-0 min-w-0 flex-col bg-card",
-                    className,
-                )}
-                aria-label={ariaLabel}
+            <WorkspaceTaskGuideHost
+                rootRef={rootRef}
+                footerActionsRef={footerActionsRef}
+                archetype={archetype}
+                framed={framed}
+                idPrefix={idPrefix}
+                userId={guideUserId}
+                resetKey={guideResetKey}
             >
-                {header || headerSupplement ? (
+                <section
+                    ref={rootRef}
+                    data-slot="unified-task-workbench"
+                    data-archetype={archetype}
+                    data-rail-collapsed={railCollapsed ? "true" : "false"}
+                    className={cn(
+                        "flex h-full min-h-0 min-w-0 flex-col bg-card",
+                        className,
+                    )}
+                    aria-label={ariaLabel}
+                >
+                    {header || headerSupplement ? (
+                        <div
+                            data-slot="workbench-header-chrome"
+                            className={cn(
+                                "shrink-0 bg-card empty:hidden",
+                                framed
+                                    ? "-mx-(--scaffold-px) px-(--scaffold-px)"
+                                    : header
+                                      ? cn(
+                                            workspaceTaskSurfacePadClassName,
+                                            "border-b border-border/60 py-1.5",
+                                        )
+                                      : undefined,
+                            )}
+                        >
+                            {header}
+                            {headerSupplement}
+                        </div>
+                    ) : null}
+
                     <div
-                        data-slot="workbench-header-chrome"
+                        data-slot="workbench-viewport"
                         className={cn(
-                            "shrink-0 bg-card empty:hidden",
-                            framed
-                                ? "-mx-(--scaffold-px) px-(--scaffold-px)"
-                                : header
-                                  ? cn(
-                                        workspaceTaskSurfacePadClassName,
-                                        "border-b border-border/60 py-1.5",
-                                    )
-                                  : undefined,
+                            "flex min-h-0 flex-1 flex-col bg-card",
+                            framed &&
+                                (isSplitLayout
+                                    ? "-mx-(--scaffold-px)"
+                                    : "-mx-(--scaffold-px) px-(--scaffold-px)"),
+                            showSplitResizable || fullWidth
+                                ? "overflow-hidden"
+                                : "overflow-y-auto overscroll-contain",
+                            fillBody && "@[960px]/workspace:overflow-hidden",
                         )}
                     >
-                        {header}
-                        {headerSupplement}
-                    </div>
-                ) : null}
-
-                <div
-                    data-slot="workbench-viewport"
-                    className={cn(
-                        "flex min-h-0 flex-1 flex-col bg-card",
-                        framed &&
-                            (isSplitLayout
-                                ? "-mx-(--scaffold-px)"
-                                : "-mx-(--scaffold-px) px-(--scaffold-px)"),
-                        showSplitResizable || fullWidth
-                            ? "overflow-hidden"
-                            : "overflow-y-auto overscroll-contain",
-                        fillBody && "@[960px]/workspace:overflow-hidden",
-                    )}
-                >
-                    {showSplitResizable ? (
-                        <ResizablePanelGroup
-                            id={`${idPrefix}-panel-group`}
-                            groupRef={groupRef}
-                            orientation="horizontal"
-                            onLayoutChanged={handleSplitLayoutChanged}
-                            className="min-h-0 flex-1"
-                        >
-                            <ResizablePanel
-                                id={mainPanelId}
-                                defaultSize={`${100 - initialRailPct}%`}
-                                minSize={`${100 - maxRailPct}%`}
-                                className="flex min-h-0 min-w-0 flex-col"
+                        {showSplitResizable ? (
+                            <ResizablePanelGroup
+                                id={`${idPrefix}-panel-group`}
+                                groupRef={groupRef}
+                                orientation="horizontal"
+                                onLayoutChanged={handleSplitLayoutChanged}
+                                className="min-h-0 flex-1"
+                            >
+                                <ResizablePanel
+                                    id={mainPanelId}
+                                    defaultSize={`${100 - initialRailPct}%`}
+                                    minSize={`${100 - maxRailPct}%`}
+                                    className="flex min-h-0 min-w-0 flex-col"
+                                >
+                                    <div
+                                        className={cn(
+                                            "min-h-0 flex-1 pr-4 @[1120px]/workspace:pr-6",
+                                            framed && "pl-(--scaffold-px)",
+                                            fullWidth
+                                                ? "flex flex-col overflow-hidden pr-0 @[1120px]/workspace:pr-0"
+                                                : "overflow-y-auto overscroll-contain",
+                                        )}
+                                    >
+                                        {mainCanvas}
+                                    </div>
+                                </ResizablePanel>
+                                <ResizableHandle
+                                    id={`${idPrefix}-resize-handle`}
+                                    withHandle
+                                    aria-label="拖拽调整单据画布与右侧对照栏宽度"
+                                    className="bg-border/60 transition-colors hover:bg-primary/40"
+                                />
+                                <ResizablePanel
+                                    id={railPanelId}
+                                    defaultSize={`${initialRailPct}%`}
+                                    minSize={`${minRailPct}%`}
+                                    maxSize={`${maxRailPct}%`}
+                                    className="flex min-h-0 min-w-0 flex-col bg-card"
+                                >
+                                    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-card px-4 @[1120px]/workspace:px-5">
+                                        {railContent}
+                                    </div>
+                                </ResizablePanel>
+                            </ResizablePanelGroup>
+                        ) : showSplitStatic ? (
+                            <div
+                                className={cn(
+                                    "grid min-h-0 flex-1 items-start gap-x-0 gap-y-0",
+                                    !resizable &&
+                                        "@[960px]/workspace:grid-cols-[minmax(0,1fr)_minmax(18rem,24%)] @[1120px]/workspace:grid-cols-[minmax(0,1fr)_minmax(19rem,24%)]",
+                                )}
                             >
                                 <div
                                     className={cn(
-                                        "min-h-0 flex-1 pr-4 @[1120px]/workspace:pr-6",
-                                        framed && "pl-(--scaffold-px)",
-                                        fullWidth
-                                            ? "flex flex-col overflow-hidden pr-0 @[1120px]/workspace:pr-0"
-                                            : "overflow-y-auto overscroll-contain",
+                                        "min-w-0",
+                                        framed && "px-(--scaffold-px)",
+                                        !resizable && "@[960px]/workspace:pr-6",
+                                        !framed &&
+                                            workspaceTaskSurfacePadClassName,
                                     )}
                                 >
                                     {mainCanvas}
                                 </div>
-                            </ResizablePanel>
-                            <ResizableHandle
-                                id={`${idPrefix}-resize-handle`}
-                                withHandle
-                                aria-label="拖拽调整单据画布与右侧对照栏宽度"
-                                className="bg-border/60 transition-colors hover:bg-primary/40"
-                            />
-                            <ResizablePanel
-                                id={railPanelId}
-                                defaultSize={`${initialRailPct}%`}
-                                minSize={`${minRailPct}%`}
-                                maxSize={`${maxRailPct}%`}
-                                className="flex min-h-0 min-w-0 flex-col bg-card"
-                            >
-                                <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-card px-4 @[1120px]/workspace:px-5">
+                                <div
+                                    className={cn(
+                                        "min-w-0 border-t border-border/60 bg-card py-4",
+                                        framed && "px-(--scaffold-px)",
+                                        !resizable &&
+                                            "@[960px]/workspace:self-stretch @[960px]/workspace:border-t-0 @[960px]/workspace:border-l @[960px]/workspace:px-5 @[960px]/workspace:py-0",
+                                        !framed &&
+                                            workspaceTaskSurfacePadClassName,
+                                    )}
+                                >
                                     {railContent}
                                 </div>
-                            </ResizablePanel>
-                        </ResizablePanelGroup>
-                    ) : showSplitStatic ? (
-                        <div
-                            className={cn(
-                                "grid min-h-0 flex-1 items-start gap-x-0 gap-y-0",
-                                !resizable &&
-                                    "@[960px]/workspace:grid-cols-[minmax(0,1fr)_minmax(18rem,24%)] @[1120px]/workspace:grid-cols-[minmax(0,1fr)_minmax(19rem,24%)]",
-                            )}
-                        >
+                            </div>
+                        ) : (
                             <div
                                 className={cn(
-                                    "min-w-0",
-                                    framed && "px-(--scaffold-px)",
-                                    !resizable && "@[960px]/workspace:pr-6",
+                                    "min-h-0 min-w-0 flex-1",
+                                    fullWidth &&
+                                        "flex flex-col items-stretch overflow-hidden",
+                                    fillBody &&
+                                        "@[960px]/workspace:flex @[960px]/workspace:flex-col @[960px]/workspace:items-stretch @[960px]/workspace:overflow-hidden",
                                     !framed && workspaceTaskSurfacePadClassName,
                                 )}
                             >
                                 {mainCanvas}
                             </div>
-                            <div
-                                className={cn(
-                                    "min-w-0 border-t border-border/60 bg-card py-4",
-                                    framed && "px-(--scaffold-px)",
-                                    !resizable &&
-                                        "@[960px]/workspace:self-stretch @[960px]/workspace:border-t-0 @[960px]/workspace:border-l @[960px]/workspace:px-5 @[960px]/workspace:py-0",
-                                    !framed && workspaceTaskSurfacePadClassName,
-                                )}
-                            >
-                                {railContent}
-                            </div>
-                        </div>
-                    ) : (
-                        <div
-                            className={cn(
-                                "min-h-0 min-w-0 flex-1",
-                                fullWidth &&
-                                    "flex flex-col items-stretch overflow-hidden",
-                                fillBody &&
-                                    "@[960px]/workspace:flex @[960px]/workspace:flex-col @[960px]/workspace:items-stretch @[960px]/workspace:overflow-hidden",
-                                !framed && workspaceTaskSurfacePadClassName,
-                            )}
-                        >
-                            {mainCanvas}
-                        </div>
-                    )}
-                </div>
-
-                <footer
-                    data-slot="workspace-task-footer"
-                    className={cn(
-                        "hidden min-h-12 w-auto min-w-0 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-t border-border/60 bg-card py-2 shadow-footer has-[>:not(:empty)]:flex",
-                        framed
-                            ? "-mx-(--scaffold-px) px-(--scaffold-px)"
-                            : workspaceTaskSurfacePadClassName,
-                    )}
-                >
-                    {autoNextControl}
-                    {footerLeading}
-                    {footerSummary}
-                    {footerSummaryHostRef ? (
-                        <div
-                            ref={footerSummaryHostRef}
-                            className={
-                                fillBody
-                                    ? "min-w-0 flex-1 empty:hidden"
-                                    : "min-w-0 flex-[1_1_16rem] empty:hidden"
-                            }
-                        />
-                    ) : null}
-                    <div
-                        ref={footerHostRef}
-                        className="ml-auto flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2 empty:hidden"
-                    >
-                        {footerActions}
+                        )}
                     </div>
-                </footer>
-            </section>
+
+                    <footer
+                        data-slot="workspace-task-footer"
+                        className={cn(
+                            "hidden min-h-12 w-auto min-w-0 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-t border-border/60 bg-card py-2 shadow-footer has-[>:not(:empty)]:flex",
+                            framed
+                                ? "-mx-(--scaffold-px) px-(--scaffold-px)"
+                                : workspaceTaskSurfacePadClassName,
+                        )}
+                    >
+                        {autoNextControl}
+                        {footerLeading}
+                        {footerSummary}
+                        {footerSummaryHostRef ? (
+                            <div
+                                ref={footerSummaryHostRef}
+                                className={
+                                    fillBody
+                                        ? "min-w-0 flex-1 empty:hidden"
+                                        : "min-w-0 flex-[1_1_16rem] empty:hidden"
+                                }
+                            />
+                        ) : null}
+                        <div
+                            ref={mergedFooterHostRef}
+                            className="ml-auto flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2 empty:hidden"
+                        >
+                            {footerActions}
+                        </div>
+                    </footer>
+                </section>
+            </WorkspaceTaskGuideHost>
         </UnifiedTaskWorkbenchRailContext.Provider>
     )
 }

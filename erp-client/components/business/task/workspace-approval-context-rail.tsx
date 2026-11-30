@@ -10,6 +10,7 @@ import {
     UnifiedMaterialViewer,
     type MaterialFileItem,
 } from "../unified-material-viewer"
+import { ActionGuideBeaconDot } from "./task-guide-context"
 
 export type ApprovalContextRailTab =
     | "trail"
@@ -143,7 +144,10 @@ export function WorkspaceApprovalContextRail({
                 }}
                 className="flex min-h-0 min-w-0 flex-1 flex-col gap-0"
             >
-                <div className="-mx-4 shrink-0 border-b border-border/60 px-4 @[1120px]/workspace:-mx-5 @[1120px]/workspace:px-5">
+                <div
+                    data-guide-target="approval-context-rail"
+                    className="-mx-4 shrink-0 border-b border-border/60 px-4 @[1120px]/workspace:-mx-5 @[1120px]/workspace:px-5"
+                >
                     <TabsList
                         variant="line"
                         aria-label={ariaLabel}
@@ -155,6 +159,7 @@ export function WorkspaceApprovalContextRail({
                         <TabsTrigger
                             id={`${resolvedPrefix}-tab-trail`}
                             value="trail"
+                            data-guide-target="approval-rail-trail"
                             className="shrink-0 text-xs"
                         >
                             {trailLabel}
@@ -162,6 +167,7 @@ export function WorkspaceApprovalContextRail({
                         <TabsTrigger
                             id={`${resolvedPrefix}-tab-materials`}
                             value="materials"
+                            data-guide-target="approval-rail-materials"
                             className="shrink-0 gap-1 text-xs"
                         >
                             <span>{materialsLabel}</span>
@@ -170,11 +176,20 @@ export function WorkspaceApprovalContextRail({
                                     ({materialFiles.length})
                                 </span>
                             ) : null}
+                            <ActionGuideBeaconDot
+                                active={
+                                    materialFiles.length > 0 &&
+                                    currentTab !== "materials"
+                                }
+                                tone="primary"
+                                placement="inline"
+                            />
                         </TabsTrigger>
                         {hasPaymentRecordsTab ? (
                             <TabsTrigger
                                 id={`${resolvedPrefix}-tab-payment-records`}
                                 value="payment-records"
+                                data-guide-target="approval-rail-payment-records"
                                 className="shrink-0 gap-1 text-xs"
                             >
                                 <span>{paymentRecordsLabel}</span>
@@ -193,12 +208,26 @@ export function WorkspaceApprovalContextRail({
                                         ({paymentRecordsCount})
                                     </span>
                                 ) : null}
+                                <ActionGuideBeaconDot
+                                    active={
+                                        paymentRecordsCount > 0 &&
+                                        paymentRecordsTone !== "muted" &&
+                                        currentTab !== "payment-records"
+                                    }
+                                    tone={
+                                        paymentRecordsTone === "destructive"
+                                            ? "destructive"
+                                            : "warning"
+                                    }
+                                    placement="inline"
+                                />
                             </TabsTrigger>
                         ) : null}
                         {hasSourceSalesTab ? (
                             <TabsTrigger
                                 id={`${resolvedPrefix}-tab-source-sales`}
                                 value="source-sales"
+                                data-guide-target="approval-rail-source-sales"
                                 className="shrink-0 gap-1 text-xs"
                             >
                                 <span>{sourceComparisonLabel}</span>
@@ -214,6 +243,18 @@ export function WorkspaceApprovalContextRail({
                                         ({sourceComparisonAttentionCount})
                                     </span>
                                 ) : null}
+                                <ActionGuideBeaconDot
+                                    active={
+                                        sourceComparisonAttentionCount > 0 &&
+                                        currentTab !== "source-sales"
+                                    }
+                                    tone={
+                                        sourceComparisonHasSevereAttention
+                                            ? "destructive"
+                                            : "warning"
+                                    }
+                                    placement="inline"
+                                />
                             </TabsTrigger>
                         ) : null}
                         {hasTimelineTab ? (

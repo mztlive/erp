@@ -12,6 +12,7 @@ import {
     BusinessFailureState,
     DetailWorkspaceFact,
     DetailWorkspaceFacts,
+    WorkspaceTaskGuideUserProvider,
 } from "@/components/business"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -635,14 +636,16 @@ export function WorkspaceTaskInspector({
                 <WorkspaceTaskSurfaceBoundary
                     workItemId={resolvedItem.workItemId}
                 >
-                    <WorkspaceTaskSurface
-                        item={resolvedItem}
-                        reworkTask={reworkTask}
-                        grantedPermissions={profile?.permissions ?? []}
-                        onDecisionApplied={handleDecisionApplied}
-                        onTaskCompleted={notifyQueueCompleted}
-                        inspectorMode
-                    />
+                    <WorkspaceTaskGuideUserProvider userId={profile?.userid}>
+                        <WorkspaceTaskSurface
+                            item={resolvedItem}
+                            reworkTask={reworkTask}
+                            grantedPermissions={profile?.permissions ?? []}
+                            onDecisionApplied={handleDecisionApplied}
+                            onTaskCompleted={notifyQueueCompleted}
+                            inspectorMode
+                        />
+                    </WorkspaceTaskGuideUserProvider>
                 </WorkspaceTaskSurfaceBoundary>
             </section>
         </div>

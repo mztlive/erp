@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { cn } from "@/lib/utils"
 
+import { ActionGuideCue } from "./task-guide-context"
+
 export type TaskRiskSeverity = "destructive" | "warning"
 
 export type TaskRiskSummaryItem = Readonly<{
@@ -59,6 +61,8 @@ export interface TaskRiskSummaryBarProps extends Omit<
     idPrefix?: string
     /** 自定义 `data-slot`，默认 `"task-risk-summary-bar"`。 */
     dataSlot?: string
+    /** 关闭风险聚合条首项入口的点击微引导脉冲（默认开启）。 */
+    disableGuideCue?: boolean
 }
 
 const severityContainerClass: Record<TaskRiskSeverity, string> = {
@@ -90,6 +94,7 @@ export function TaskRiskSummaryBar({
     actions,
     idPrefix,
     dataSlot = "task-risk-summary-bar",
+    disableGuideCue = false,
     className,
     ...props
 }: TaskRiskSummaryBarProps) {
@@ -143,11 +148,22 @@ export function TaskRiskSummaryBar({
     const effectiveHasSummary = hasSummary || fallbackSummary !== null
     const effectiveSummary = hasSummary ? summary : fallbackSummary
 
+    const firstEnabledAction = visibleActions.find((action) => !action.disabled)
+    const firstInteractiveItem = firstEnabledAction
+        ? undefined
+        : interactiveItems[0]
+    const cueKey = firstEnabledAction
+        ? `${idPrefix ?? dataSlot}:${resolvedSeverity}:action:${firstEnabledAction.id}`
+        : firstInteractiveItem
+          ? `${idPrefix ?? dataSlot}:${resolvedSeverity}:item:${firstInteractiveItem.id}`
+          : undefined
+
     return (
         <div
             role="alert"
             data-slot={dataSlot}
             data-severity={resolvedSeverity}
+            data-guide-target="task-risk-bar"
             title={tooltipTitle}
             className={cn(
                 "flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-md border-l-2 px-3 py-1.5 text-xs",
@@ -210,8 +226,8 @@ export function TaskRiskSummaryBar({
 
                 {interactiveItems.length > 0 ? (
                     <ul className="flex flex-wrap items-center gap-x-1 gap-y-0.5">
-                        {interactiveItems.map((item) => (
-                            <li key={item.id}>
+                        {interactiveItems.map((item) => {
+                            const button = (
                                 <Button
                                     id={
                                         item.buttonId ??
@@ -238,44 +254,76 @@ export function TaskRiskSummaryBar({
                                     </span>
                                     <ChevronRightIcon aria-hidden="true" />
                                 </Button>
-                            </li>
-                        ))}
+                            )
+                            return (
+                                <li key={item.id}>
+                                    {firstInteractiveItem?.id === item.id ? (
+                                        <ActionGuideCue
+                                            active={!disableGuideCue}
+                                            variant="pulse"
+                                            tone={resolvedSeverity}
+                                            resetKey={cueKey}
+                                        >
+                                            {button}
+                                        </ActionGuideCue>
+                                    ) : (
+                                        button
+                                    )}
+                                </li>
+                            )
+                        })}
                     </ul>
                 ) : null}
             </div>
 
             {visibleActions.length > 0 ? (
                 <div className="flex shrink-0 flex-wrap items-center gap-1">
-                    {visibleActions.map((action) => (
-                        <Button
-                            key={action.id}
-                            id={
-                                action.buttonId ??
-                                (idPrefix
-                                    ? `${idPrefix}-risk-action-${toAutomationIdSegment(action.id)}`
-                                    : undefined)
-                            }
-                            type="button"
-                            variant="ghost"
-                            size="xs"
-                            disabled={action.disabled}
-                            className={cn(
-                                "num h-control-xs shrink-0 gap-0.5 px-1.5 text-xs font-medium shadow-none",
-                                severityActionButtonClass[resolvedSeverity],
-                            )}
-                            onClick={action.onClick}
-                        >
-                            <span>
-                                {action.label}
-                                {action.count !== undefined
-                                    ? `（${action.count}）`
-                                    : null}
-                            </span>
-                            {action.showChevron !== false ? (
-                                <ChevronRightIcon aria-hidden="true" />
-                            ) : null}
-                        </Button>
-                    ))}
+                    {visibleActions.map((action) => {
+                        const button = (
+                            <Button
+                                id={
+                                    action.buttonId ??
+                                    (idPrefix
+                                        ? `${idPrefix}-risk-action-${toAutomationIdSegment(action.id)}`
+                                        : undefined)
+                                }
+                                type="button"
+                                variant="ghost"
+                                size="xs"
+                                disabled={action.disabled}
+                                className={cn(
+                                    "num h-control-xs shrink-0 gap-0.5 px-1.5 text-xs font-medium shadow-none",
+                                    severityActionButtonClass[resolvedSeverity],
+                                )}
+                                onClick={action.onClick}
+                            >
+                                <span>
+                                    {action.label}
+                                    {action.count !== undefined
+                                        ? `（${action.count}）`
+                                        : null}
+                                </span>
+                                {action.showChevron !== false ? (
+                                    <ChevronRightIcon aria-hidden="true" />
+                                ) : null}
+                            </Button>
+                        )
+                        return firstEnabledAction?.id === action.id ? (
+                            <ActionGuideCue
+                                key={action.id}
+                                active={!disableGuideCue}
+                                variant="pulse"
+                                tone={resolvedSeverity}
+                                resetKey={cueKey}
+                            >
+                                {button}
+                            </ActionGuideCue>
+                        ) : (
+                            <React.Fragment key={action.id}>
+                                {button}
+                            </React.Fragment>
+                        )
+                    })}
                 </div>
             ) : null}
         </div>

@@ -475,6 +475,7 @@ function WorkspaceDetailContent({
                 queueNavigation={queueNavigation}
                 onRefresh={handleRefresh}
                 refreshing={detail.isFetching}
+                guideUserId={userId}
             >
                 <WorkspaceTaskDetail
                     key={id}

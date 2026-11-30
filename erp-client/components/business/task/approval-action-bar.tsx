@@ -28,6 +28,7 @@ import { subscribeWorkspaceHotkeyAction } from "@/lib/workspace-hotkeys"
 import { ReasonTextareaField } from "../reason-textarea-field"
 import { FormalActionConfirmDialog } from "../workflow-actions"
 import { useWorkspaceTaskNavigation } from "../workspace-task-pane"
+import { ActionGuideCue } from "./task-guide-context"
 
 export type ApprovalActionDecision = "APPROVE" | "REJECT"
 
@@ -107,6 +108,8 @@ export type ApprovalActionBarProps<TResult = unknown> = Readonly<{
     externalDialogOpen?: boolean
     /** 展示承载形态：`"sheet"` 用于 768px 轻作业抽屉底栏，约束内联输入框与展开意见区宽度避免溢出。 */
     presentation?: "default" | "workspace" | "sheet"
+    /** 关闭当前审批栏的点击微引导脉冲（默认开启）。 */
+    disableGuideCue?: boolean
     id?: string
 }>
 
@@ -275,6 +278,7 @@ export function ApprovalActionBar<TResult = unknown>({
     dialogs,
     externalDialogOpen = false,
     presentation = "default",
+    disableGuideCue = false,
     id = "governance-approval-action-bar",
 }: ApprovalActionBarProps<TResult>) {
     const taskNavigation = useWorkspaceTaskNavigation()
@@ -672,6 +676,7 @@ export function ApprovalActionBar<TResult = unknown>({
     return (
         <div
             data-slot="approval-action-bar"
+            data-high-risk={effectiveHighRisk ? "true" : "false"}
             className={cn(
                 "flex min-w-0 max-w-full flex-col gap-2",
                 isSheet
@@ -686,19 +691,25 @@ export function ApprovalActionBar<TResult = unknown>({
                     <AlertDescription className="flex flex-wrap items-center justify-between gap-2 text-xs">
                         <span>{conflictMessage}</span>
                         {resolvedRefresh ? (
-                            <Button
-                                id={`${id}-conflict-refresh`}
-                                type="button"
-                                variant="outline"
-                                size="xs"
-                                onClick={() => {
-                                    setConflictMessage(null)
-                                    resolvedRefresh()
-                                }}
+                            <ActionGuideCue
+                                active={!disableGuideCue}
+                                tone="destructive"
+                                resetKey={`${workItemId ?? ""}:conflict`}
                             >
-                                <RefreshCwIcon aria-hidden="true" />
-                                刷新当前任务
-                            </Button>
+                                <Button
+                                    id={`${id}-conflict-refresh`}
+                                    type="button"
+                                    variant="outline"
+                                    size="xs"
+                                    onClick={() => {
+                                        setConflictMessage(null)
+                                        resolvedRefresh()
+                                    }}
+                                >
+                                    <RefreshCwIcon aria-hidden="true" />
+                                    刷新当前任务
+                                </Button>
+                            </ActionGuideCue>
                         ) : null}
                     </AlertDescription>
                 </Alert>
@@ -711,22 +722,28 @@ export function ApprovalActionBar<TResult = unknown>({
                             {unknownOutcome.message}
                         </span>
                         <div className="flex flex-wrap items-center gap-1.5">
-                            <LoadingButton
-                                id={`${id}-unknown-retry`}
-                                type="button"
-                                variant="outline"
-                                size="xs"
-                                loading={isSubmitting}
-                                disabled={isSubmitting}
-                                onClick={() =>
-                                    void executeDecision(
-                                        unknownOutcome.decision,
-                                        { retryLocked: true },
-                                    )
-                                }
+                            <ActionGuideCue
+                                active={!disableGuideCue && !isSubmitting}
+                                tone="warning"
+                                resetKey={`${workItemId ?? ""}:unknown`}
                             >
-                                重试/核对本次决定
-                            </LoadingButton>
+                                <LoadingButton
+                                    id={`${id}-unknown-retry`}
+                                    type="button"
+                                    variant="outline"
+                                    size="xs"
+                                    loading={isSubmitting}
+                                    disabled={isSubmitting}
+                                    onClick={() =>
+                                        void executeDecision(
+                                            unknownOutcome.decision,
+                                            { retryLocked: true },
+                                        )
+                                    }
+                                >
+                                    重试/核对本次决定
+                                </LoadingButton>
+                            </ActionGuideCue>
                             {resolvedRefresh ? (
                                 <Button
                                     id={`${id}-unknown-refresh`}
@@ -994,51 +1011,84 @@ export function ApprovalActionBar<TResult = unknown>({
 
                         <div className="flex shrink-0 items-center gap-2">
                             {showReject ? (
-                                <LoadingButton
-                                    id={`${id}-reject`}
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    loading={
-                                        isSubmitting &&
-                                        submittingDecision === "REJECT"
+                                <ActionGuideCue
+                                    active={
+                                        !disableGuideCue &&
+                                        composerOpen &&
+                                        composerIntent === "REJECT" &&
+                                        trimmedComment.length > 0 &&
+                                        !overByteLimit &&
+                                        !isSubmitting &&
+                                        !isUnknownOutcome
                                     }
-                                    disabled={isSubmitting || isUnknownApprove}
-                                    className="border-destructive-border text-destructive-soft-foreground hover:border-destructive/50 hover:bg-destructive-soft hover:text-destructive-soft-foreground"
-                                    onClick={handleRejectClick}
+                                    tone="destructive"
+                                    guideTarget="approval-reject"
+                                    resetKey={`${workItemId ?? ""}:confirm-reject`}
                                 >
-                                    {isUnknownReject
-                                        ? "重试/核对本次决定"
-                                        : composerOpen &&
-                                            composerIntent === "REJECT" &&
-                                            trimmedComment.length > 0
-                                          ? "确认驳回"
-                                          : "驳回"}
-                                </LoadingButton>
+                                    <LoadingButton
+                                        id={`${id}-reject`}
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        loading={
+                                            isSubmitting &&
+                                            submittingDecision === "REJECT"
+                                        }
+                                        disabled={
+                                            isSubmitting || isUnknownApprove
+                                        }
+                                        className="border-destructive-border text-destructive-soft-foreground hover:border-destructive/50 hover:bg-destructive-soft hover:text-destructive-soft-foreground"
+                                        onClick={handleRejectClick}
+                                    >
+                                        {isUnknownReject
+                                            ? "重试/核对本次决定"
+                                            : composerOpen &&
+                                                composerIntent === "REJECT" &&
+                                                trimmedComment.length > 0
+                                              ? "确认驳回"
+                                              : "驳回"}
+                                    </LoadingButton>
+                                </ActionGuideCue>
                             ) : null}
                             {showApprove ? (
-                                <LoadingButton
-                                    id={`${id}-approve`}
-                                    type="button"
-                                    variant="default"
-                                    size="sm"
-                                    loading={
-                                        isSubmitting &&
-                                        submittingDecision === "APPROVE"
+                                <ActionGuideCue
+                                    active={
+                                        !disableGuideCue &&
+                                        !effectiveHighRisk &&
+                                        !composerOpen &&
+                                        !hasAlerts &&
+                                        !isSubmitting &&
+                                        !isUnknownOutcome
                                     }
-                                    disabled={isSubmitting || isUnknownReject}
-                                    onClick={handleApproveClick}
+                                    tone="primary"
+                                    guideTarget="approval-approve"
+                                    resetKey={`${workItemId ?? ""}:approve`}
                                 >
-                                    {effectiveHighRisk ? (
-                                        <ShieldAlertIcon
-                                            data-icon="inline-start"
-                                            aria-hidden="true"
-                                        />
-                                    ) : null}
-                                    {isUnknownApprove
-                                        ? "重试/核对本次决定"
-                                        : "通过审批"}
-                                </LoadingButton>
+                                    <LoadingButton
+                                        id={`${id}-approve`}
+                                        type="button"
+                                        variant="default"
+                                        size="sm"
+                                        loading={
+                                            isSubmitting &&
+                                            submittingDecision === "APPROVE"
+                                        }
+                                        disabled={
+                                            isSubmitting || isUnknownReject
+                                        }
+                                        onClick={handleApproveClick}
+                                    >
+                                        {effectiveHighRisk ? (
+                                            <ShieldAlertIcon
+                                                data-icon="inline-start"
+                                                aria-hidden="true"
+                                            />
+                                        ) : null}
+                                        {isUnknownApprove
+                                            ? "重试/核对本次决定"
+                                            : "通过审批"}
+                                    </LoadingButton>
+                                </ActionGuideCue>
                             ) : null}
                         </div>
                     </div>

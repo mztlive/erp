@@ -47,6 +47,7 @@ import {
     WorkspaceDocumentBadge,
     type WorkspaceDocumentBadgeItem,
 } from "./workspace-document-badge"
+import { WorkspaceTaskGuideButton } from "./workspace-task-guide-tour"
 
 export type WorkspaceTaskProcessingState =
     | "READY"
@@ -452,6 +453,7 @@ export function WorkspaceTaskHeaderActions({
                     variant={contextVariant}
                 />
             ) : null}
+            {fullPage ? <WorkspaceTaskGuideButton /> : null}
             {!hideRailToggle ? <UnifiedTaskWorkbenchRailToggle /> : null}
         </div>
     )

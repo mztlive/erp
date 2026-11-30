@@ -62,6 +62,7 @@ export function WorkspaceProcessingLayout({
     queueNavigation,
     onRefresh,
     refreshing = false,
+    guideUserId,
 }: {
     item: WorkspaceWorkItem
     reworkTask?: WorkspaceWorkItem
@@ -73,6 +74,7 @@ export function WorkspaceProcessingLayout({
     queueNavigation?: ReactNode
     onRefresh?: () => void
     refreshing?: boolean
+    guideUserId?: string
 }) {
     const fulfillment = item.workItemType === "FULFILLMENT_OPERATION"
     const canProcessFulfillment =
@@ -156,6 +158,8 @@ export function WorkspaceProcessingLayout({
                     : undefined
             }
             footer={null}
+            guideUserId={guideUserId}
+            guideResetKey={item.workItemId}
         >
             {children}
         </WorkspaceTaskPageProvider>
