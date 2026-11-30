@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { flushSync } from "react-dom"
+import { TriangleAlertIcon } from "lucide-react"
 import {
     WorkspaceTaskFooter,
     type ValidationIssue,
@@ -12,6 +13,7 @@ import {
     FulfillmentDraftForm,
     FulfillmentDraftReadOnly,
 } from "../../components/forms/fulfillment-draft-form"
+import { buildEffectivePacking } from "../../lib/packing-allocation"
 import { buildPackingIndex } from "../../lib/packing-index"
 import { OPERATION_ACTION_LABEL, type FulfillmentDraft } from "../../types"
 import { useFulfillmentFieldLocation } from "../hooks/use-fulfillment-field-location"
@@ -26,10 +28,10 @@ import {
 import { FulfillmentTaskFields } from "./fulfillment-task-fields"
 import {
     FulfillmentBatchSummary,
-    FulfillmentPackingOverviewStrip,
     FulfillmentRiskStrip,
     FulfillmentSourceContext,
     FulfillmentTaskKpis,
+    isPendingEntryIssue,
     type FulfillmentTaskContext,
 } from "./fulfillment-task-overview"
 import { fulfillmentBatchQuantities } from "./fulfillment-task-quantities"
@@ -76,6 +78,11 @@ export function FulfillmentTaskWorkSurface({
         canExecute ? draft : operation.draft,
     )
     const fieldIssues = validationIssues.filter(({ id }) => id !== "gate")
+    const alertIssues = fieldIssues.filter(
+        (issue) => !isPendingEntryIssue(issue),
+    )
+    const firstAlertIssue =
+        alertIssues.find((issue) => issue.targetId) ?? alertIssues[0]
     const firstIssue =
         fieldIssues.find((issue) => issue.targetId) ?? fieldIssues[0]
     const editingDisabled = formalPending || resultUnknown
@@ -86,27 +93,49 @@ export function FulfillmentTaskWorkSurface({
     const pendingAddresses = destinations.filter(
         (destination) => destination.pending_address,
     ).length
-    const packingMeta = React.useMemo(() => {
-        if (!addressPacking || !draft.packing || !draft.addressSnapshot) {
+    const addressSnapshot = isDelivery ? draft.addressSnapshot : undefined
+    const effectivePacking = React.useMemo(() => {
+        if (
+            !(
+                (draft.type === "WAREHOUSE_SHIP" ||
+                    draft.type === "SUPPLIER_DIRECT") &&
+                draft.packing &&
+                draft.addressSnapshot
+            )
+        ) {
             return undefined
         }
-        const index = buildPackingIndex(draft.packing, draft.addressSnapshot)
+        return buildEffectivePacking(
+            draft.packing,
+            draft.addressSnapshot,
+            draft.legacyTrackingNeedsAllocation,
+        )
+    }, [draft])
+    const packingMeta = React.useMemo(() => {
+        if (!effectivePacking || !addressSnapshot) {
+            return undefined
+        }
+        const index = buildPackingIndex(effectivePacking, addressSnapshot)
         let ready = 0
-        for (const destination of draft.addressSnapshot.destinations) {
+        let missingTrackingParcels = 0
+        for (const destination of addressSnapshot.destinations) {
             if (destination.pending_address) continue
             const summary = index.destSummary.get(destination.key)
             if (summary?.ready) ready += 1
+            missingTrackingParcels += summary?.missingLogisticsCount ?? 0
         }
         return {
             addressProgress: {
                 ready,
-                total: draft.addressSnapshot.destinations.length,
+                total: addressSnapshot.destinations.length,
             },
             totalItemRows: index.totalItemRows,
-            totalPackages: draft.packing.packages.length,
+            totalPackages: effectivePacking.packages.length,
+            missingTrackingParcels,
         }
-    }, [addressPacking, draft])
+    }, [addressSnapshot, effectivePacking])
     const addressProgress = packingMeta?.addressProgress
+    const missingTrackingParcels = packingMeta?.missingTrackingParcels ?? 0
     const requireConfirmPreview = Boolean(
         packingMeta &&
         (packingMeta.totalItemRows > 10 || packingMeta.totalPackages > 5),
@@ -233,12 +262,38 @@ export function FulfillmentTaskWorkSurface({
             </>
         ) : canExecute ? (
             <div className="flex min-w-0 items-center justify-end gap-1.5">
-                {firstIssue ? (
+                {firstAlertIssue ? (
                     <Button
                         id={`${task.id}-locate`}
                         type="button"
                         size="sm"
-                        variant="ghost"
+                        variant="outline"
+                        className="border-destructive/40 bg-destructive-soft/50 text-destructive-soft-foreground hover:bg-destructive-soft"
+                        disabled={editingDisabled}
+                        onClick={() => focusIssue(firstAlertIssue)}
+                    >
+                        <TriangleAlertIcon aria-hidden="true" />
+                        {alertIssues.length} 处异常待修正 · 定位
+                    </Button>
+                ) : addressPacking && missingTrackingParcels > 0 ? (
+                    <Button
+                        id={`${task.id}-locate`}
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="border-warning-border bg-warning-soft/60 text-warning-soft-foreground hover:bg-warning-soft"
+                        disabled={editingDisabled}
+                        onClick={() => focusIssue()}
+                    >
+                        <TriangleAlertIcon aria-hidden="true" />
+                        {missingTrackingParcels} 个包裹待填单号 · 定位
+                    </Button>
+                ) : firstIssue ? (
+                    <Button
+                        id={`${task.id}-locate`}
+                        type="button"
+                        size="sm"
+                        variant="outline"
                         disabled={editingDisabled}
                         onClick={() => focusIssue(firstIssue)}
                     >
@@ -272,8 +327,8 @@ export function FulfillmentTaskWorkSurface({
                 ) : null}
                 {addressPacking &&
                 !firstIssue &&
-                draft.packing &&
-                draft.packing.packages.length > 0 ? (
+                effectivePacking &&
+                effectivePacking.packages.length > 0 ? (
                     <Button
                         id="fulfillment-operations-work-surface-preview"
                         type="button"
@@ -311,43 +366,81 @@ export function FulfillmentTaskWorkSurface({
         ) : (
             <p className="text-xs text-muted-foreground">{readOnlyNote}</p>
         )
-    const summary = (
-        <FulfillmentBatchSummary
-            quantities={quantities}
+    const summary =
+        addressPacking && packingMeta ? (
+            <p
+                className="num flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground"
+                aria-live="polite"
+                aria-label="本次登记汇总"
+            >
+                <span>
+                    共{" "}
+                    <strong className="font-medium text-foreground">
+                        {packingMeta.addressProgress.total}
+                    </strong>{" "}
+                    地址
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>
+                    <strong className="font-medium text-foreground">
+                        {packingMeta.totalPackages}
+                    </strong>{" "}
+                    包裹
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>
+                    本次发{" "}
+                    <strong className="font-medium text-foreground">
+                        {quantities.total}
+                    </strong>
+                    （余 {quantities.remaining}）
+                </span>
+            </p>
+        ) : (
+            <FulfillmentBatchSummary
+                quantities={quantities}
+                operation={operation}
+            />
+        )
+
+    const riskStrip = (
+        <FulfillmentRiskStrip
+            id={
+                firstIssue && !resultUnknown
+                    ? `${task.id}-first-issue`
+                    : undefined
+            }
+            task={task}
             operation={operation}
+            actionError={actionError}
+            pendingAddresses={pendingAddresses}
+            validationIssues={validationIssues}
+            onLocate={() => focusIssue()}
+            onLocateIssue={focusIssue}
         />
     )
 
     return (
-        <div className="flex min-h-full min-w-0 flex-1 flex-col gap-4 bg-card py-4">
-            <FulfillmentRiskStrip
-                id={
-                    firstIssue && !resultUnknown
-                        ? `${task.id}-first-issue`
-                        : undefined
-                }
-                task={task}
-                operation={operation}
-                actionError={actionError}
-                pendingAddresses={pendingAddresses}
-                validationIssues={validationIssues}
-                onLocate={() => focusIssue()}
-                onLocateIssue={focusIssue}
-            />
+        <div
+            className={
+                addressPacking
+                    ? "flex min-h-0 min-w-0 flex-1 flex-col gap-0 overflow-y-auto bg-card py-0 @[960px]/fulfillment-task:overflow-hidden"
+                    : "flex min-h-full min-w-0 flex-1 flex-col gap-4 bg-card py-4"
+            }
+        >
             {addressPacking ? (
-                <div className="flex min-w-0 flex-1 flex-col gap-3">
-                    <FulfillmentPackingOverviewStrip
-                        task={task}
-                        operation={operation}
-                        quantities={quantities}
-                        addressProgress={addressProgress}
-                        pendingAddresses={pendingAddresses}
-                        currentUrl={currentUrl}
-                    />
+                <div className="shrink-0 border-b border-border/60 py-2 empty:hidden">
+                    {riskStrip}
+                </div>
+            ) : (
+                riskStrip
+            )}
+            {addressPacking ? (
+                <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-0">
                     <div
                         id={`${task.id}-detail`}
                         tabIndex={-1}
-                        className="flex min-w-0 flex-col gap-3 outline-none"
+                        className="flex min-h-0 min-w-0 flex-1 flex-col gap-0 outline-none"
                     >
                         <h3
                             id={`${task.id}-detail-heading`}
@@ -498,13 +591,13 @@ export function FulfillmentTaskWorkSurface({
             {addressPacking &&
             (draft.type === "WAREHOUSE_SHIP" ||
                 draft.type === "SUPPLIER_DIRECT") &&
-            draft.packing &&
+            effectivePacking &&
             draft.addressSnapshot ? (
                 <PackingConfirmPreviewDialog
                     open={previewOpen}
                     onOpenChange={setPreviewOpen}
                     operation={operation}
-                    packing={draft.packing}
+                    packing={effectivePacking}
                     source={draft.addressSnapshot}
                     pending={formalPending}
                     actionLabel={

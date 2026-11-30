@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { OptionCombobox } from "@/components/business"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -39,6 +39,7 @@ export function PackingPasteTrackingDialog({
     source,
     targetDestKeys,
     parcelNumbers,
+    scopeLabel,
     disabled,
     onApply,
     onClose,
@@ -47,6 +48,7 @@ export function PackingPasteTrackingDialog({
     source: DeliveryAddressSnapshot
     targetDestKeys: readonly string[]
     parcelNumbers: ReadonlyMap<string, number>
+    scopeLabel?: string
     disabled?: boolean
     onApply: (next: DeliveryPacking) => void
     onClose: () => void
@@ -56,6 +58,8 @@ export function PackingPasteTrackingDialog({
     const [autoDetectCarrier, setAutoDetectCarrier] = useState(true)
     const [defaultCarrier, setDefaultCarrier] = useState("")
     const [matchMode, setMatchMode] = useState<BatchPasteMatchMode>("order")
+    const [manualModeSelected, setManualModeSelected] = useState(false)
+    const [autoSwitchedRecipient, setAutoSwitchedRecipient] = useState(false)
 
     const prefix = "fulfillment-packing-paste-tracking"
     const supportsRecipientMode = targetDestKeys.length > 1
@@ -97,6 +101,30 @@ export function PackingPasteTrackingDialog({
             ? `填入已匹配的 ${preview.rows.length} 个包裹`
             : "应用填充"
 
+    useEffect(() => {
+        if (!rawText.trim()) {
+            setAutoSwitchedRecipient(false)
+            return
+        }
+        if (
+            supportsRecipientMode &&
+            !manualModeSelected &&
+            matchMode === "order" &&
+            preview.looksLikeRecipientTable
+        ) {
+            setMatchMode("recipient")
+            setAutoSwitchedRecipient(true)
+        }
+    }, [
+        manualModeSelected,
+        matchMode,
+        preview.looksLikeRecipientTable,
+        rawText,
+        supportsRecipientMode,
+    ])
+
+    const scopePrefix = scopeLabel ? `作用范围：${scopeLabel}。` : ""
+
     return (
         <Dialog
             open
@@ -112,6 +140,7 @@ export function PackingPasteTrackingDialog({
                 <DialogHeader>
                     <DialogTitle>批量粘贴物流单号</DialogTitle>
                     <DialogDescription>
+                        {scopePrefix}
                         {effectiveMode === "recipient"
                             ? "每行输入「收货人或手机号 + 物流公司(可选) + 单号」（支持制表符、逗号或空格分隔）。未指定物流公司时将尝试按单号前缀自动识别。"
                             : "每行一个单号，或「物流公司 + 空格/制表符 + 单号」。未指定物流公司时将尝试按单号前缀自动识别。"}
@@ -135,7 +164,11 @@ export function PackingPasteTrackingDialog({
                                         ? "secondary"
                                         : "ghost"
                                 }
-                                onClick={() => setMatchMode("order")}
+                                onClick={() => {
+                                    setManualModeSelected(true)
+                                    setAutoSwitchedRecipient(false)
+                                    setMatchMode("order")
+                                }}
                             >
                                 按顺序填入
                             </Button>
@@ -150,9 +183,34 @@ export function PackingPasteTrackingDialog({
                                         ? "secondary"
                                         : "ghost"
                                 }
-                                onClick={() => setMatchMode("recipient")}
+                                onClick={() => {
+                                    setManualModeSelected(true)
+                                    setAutoSwitchedRecipient(false)
+                                    setMatchMode("recipient")
+                                }}
                             >
                                 按手机号或收货人匹配
+                            </Button>
+                        </div>
+                    ) : null}
+
+                    {autoSwitchedRecipient && effectiveMode === "recipient" ? (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-info-border/70 bg-info-soft/50 px-3 py-2 text-xs text-info-soft-foreground">
+                            <span>
+                                已自动按手机号或收货人智能匹配，也可切换为「按顺序填入」。
+                            </span>
+                            <Button
+                                id={`${prefix}-switch-order`}
+                                type="button"
+                                size="xs"
+                                variant="secondary"
+                                onClick={() => {
+                                    setManualModeSelected(true)
+                                    setAutoSwitchedRecipient(false)
+                                    setMatchMode("order")
+                                }}
+                            >
+                                切回按顺序填入
                             </Button>
                         </div>
                     ) : null}
@@ -168,7 +226,11 @@ export function PackingPasteTrackingDialog({
                                 type="button"
                                 size="xs"
                                 variant="secondary"
-                                onClick={() => setMatchMode("recipient")}
+                                onClick={() => {
+                                    setManualModeSelected(true)
+                                    setAutoSwitchedRecipient(false)
+                                    setMatchMode("recipient")
+                                }}
                             >
                                 切换匹配方式
                             </Button>

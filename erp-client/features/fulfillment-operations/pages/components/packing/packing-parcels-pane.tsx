@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react"
 import {
+    CheckIcon,
     ChevronDownIcon,
     ChevronRightIcon,
     ClipboardPasteIcon,
@@ -21,7 +22,6 @@ import {
     sourceAccentForIndex,
 } from "@/components/business"
 import { Button } from "@/components/ui/button"
-import { NativeCheckbox } from "@/components/ui/checkbox"
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -43,9 +43,9 @@ import {
     normalizePackingQuantity,
     packingQuantity,
 } from "../../../lib/packing-allocation"
-import type { PackingIndex } from "../../../lib/packing-index"
+import { packingLineKey, type PackingIndex } from "../../../lib/packing-index"
 
-/** 右箱栏：独立包裹列表、扫码回车跳格、箱并箱、同单号合并引导与未装箱收尾。 */
+/** 右箱栏：独立包裹列表、默认折叠商品明细、扫码回车跨地址连打单号与未装箱收尾。 */
 export function PackingParcelsPane({
     idPrefix,
     destination,
@@ -55,7 +55,8 @@ export function PackingParcelsPane({
     filterByParcelId,
     highlightedParcelId,
     highlightedItemLineId,
-    lastCarrierUsed,
+    forceExpandParcelId,
+    multiAddress = false,
     disabled,
     inspectorMode,
     itemName,
@@ -65,16 +66,15 @@ export function PackingParcelsPane({
     onRemoveParcelItem,
     onMoveParcelItem,
     onRemoveParcel,
-    onRemoveParcels,
     onMergeParcels,
     onAddEmptyParcel,
     onAddSelectedToParcel,
     onPackRemainingMerged,
     onPackRemainingIndividually,
-    onBatchSetCarrier,
     onOpenPasteTracking,
     onOpenSplitParcel,
     onToggleFilterByParcel,
+    onAdvanceAfterLastTracking,
 }: {
     idPrefix: string
     destination: DeliveryDestination
@@ -84,7 +84,9 @@ export function PackingParcelsPane({
     filterByParcelId: string | null
     highlightedParcelId: string | null
     highlightedItemLineId: string | null
-    lastCarrierUsed: string
+    forceExpandParcelId?: string | null
+    lastCarrierUsed?: string
+    multiAddress?: boolean
     disabled: boolean
     inspectorMode: boolean
     itemName: (lineId: string) => string
@@ -105,7 +107,6 @@ export function PackingParcelsPane({
         lineId: string,
     ) => void
     onRemoveParcel: (parcelId: string) => void
-    onRemoveParcels: (parcelIds: readonly string[]) => void
     onMergeParcels: (
         parcelIds: readonly string[],
         preferredPrimaryId?: string,
@@ -114,15 +115,12 @@ export function PackingParcelsPane({
     onAddSelectedToParcel: (parcelId: string) => void
     onPackRemainingMerged: () => void
     onPackRemainingIndividually: () => void
-    onBatchSetCarrier: (parcelIds: readonly string[], carrier: string) => void
     onOpenPasteTracking: () => void
     onOpenSplitParcel: (parcelId: string) => void
     onToggleFilterByParcel: (parcelId: string) => void
+    onAdvanceAfterLastTracking?: () => void
 }) {
     const [tab, setTab] = useState<"all" | "missing">("all")
-    const [selectedParcelIds, setSelectedParcelIds] = useState<Set<string>>(
-        () => new Set(),
-    )
     const [expandedMap, setExpandedMap] = useState<Record<string, boolean>>({})
     const [parcelSearchMap, setParcelSearchMap] = useState<
         Record<string, string>
@@ -142,16 +140,6 @@ export function PackingParcelsPane({
         return parcels
     }, [parcels, tab])
 
-    const validSelectedParcelIds = useMemo(() => {
-        const parcelSet = new Set(parcels.map((p) => p.id))
-        return [...selectedParcelIds].filter((id) => parcelSet.has(id))
-    }, [parcels, selectedParcelIds])
-
-    const emptyCarrierCount = useMemo(
-        () => parcels.filter((parcel) => !parcel.carrier.trim()).length,
-        [parcels],
-    )
-
     useEffect(() => {
         if (!highlightedParcelId) return
         setExpandedMap((current) => ({
@@ -166,27 +154,45 @@ export function PackingParcelsPane({
         })
     }, [highlightedParcelId])
 
+    useEffect(() => {
+        if (!forceExpandParcelId) return
+        setExpandedMap((current) => ({
+            ...current,
+            [forceExpandParcelId]: true,
+        }))
+    }, [forceExpandParcelId])
+
     const isExpanded = (parcel: DeliveryPackage) => {
         if (Object.hasOwn(expandedMap, parcel.id)) {
             return Boolean(expandedMap[parcel.id])
         }
-        return !(parcels.length > 3 && parcel.items.length > 3)
+        if (forceExpandParcelId === parcel.id) return true
+        if (highlightedParcelId === parcel.id) return true
+        if (parcel.items.length === 0) return true
+        return parcel.items.some((entry) => {
+            const bal = index.lineBalance.get(
+                packingLineKey(destination.key, entry.delivery_line_id),
+            )
+            return bal?.status === "overpacked" || bal?.status === "invalid"
+        })
     }
 
-    const focusNextEmptyTracking = (currentParcelId: string) => {
+    const focusNextEmptyTracking = (currentParcelId: string): boolean => {
         const currentIdx = parcels.findIndex((p) => p.id === currentParcelId)
         const ordered = [
             ...parcels.slice(currentIdx + 1),
             ...parcels.slice(0, Math.max(0, currentIdx)),
         ]
         const nextEmpty = ordered.find((p) => !p.tracking_no.trim())
-        if (!nextEmpty) return
+        if (!nextEmpty) return false
         const nextSeg = toAutomationIdSegment(nextEmpty.id)
         const target = document.getElementById(
             `fulfillment-packing-package-${nextSeg}-tracking`,
         ) as HTMLInputElement | null
-        target?.focus()
-        target?.select()
+        if (!target) return false
+        target.focus()
+        target.select()
+        return true
     }
 
     const allCollapsed =
@@ -196,202 +202,101 @@ export function PackingParcelsPane({
     return (
         <div
             aria-label="包裹与物流单号"
-            className="@container/parcels flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border/60 bg-card"
+            className="@container/parcels flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-surface-sunken/30"
         >
-            {/* 单行原地变形工具栏 */}
-            <div
-                className={cn(
-                    "flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5 transition-colors",
-                    validSelectedParcelIds.length > 0
-                        ? "border-info-border/70 bg-info-soft/50"
-                        : "border-border/60 bg-surface-sunken/40",
-                )}
-            >
-                {validSelectedParcelIds.length > 0 ? (
-                    <>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="num text-xs font-medium text-info-soft-foreground">
-                                已选 {validSelectedParcelIds.length} 个包裹
+            {/* 栏头 */}
+            <div className="flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-surface-sunken/45 px-4 py-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs font-semibold text-foreground">
+                        ② 包裹与物流
+                    </span>
+                    <span className="num text-tiny text-muted-foreground">
+                        · {parcels.length} 包
+                    </span>
+                    {missingCount > 0 || tab === "missing" ? (
+                        parcels.length > 1 ? (
+                            <Button
+                                id={`${idPrefix}-parcels-tab-missing`}
+                                type="button"
+                                size="xs"
+                                variant={
+                                    tab === "missing" ? "secondary" : "ghost"
+                                }
+                                className="h-5 px-1.5 text-tiny text-warning-soft-foreground hover:text-warning-soft-foreground"
+                                aria-pressed={tab === "missing"}
+                                onClick={() =>
+                                    setTab(
+                                        tab === "missing" ? "all" : "missing",
+                                    )
+                                }
+                            >
+                                （缺 <span className="num">{missingCount}</span>
+                                ）
+                            </Button>
+                        ) : (
+                            <span className="num text-tiny text-warning-soft-foreground">
+                                （缺 {missingCount}）
                             </span>
-                            <Button
-                                id={`${idPrefix}-parcels-clear-selection`}
-                                type="button"
-                                size="xs"
-                                variant="ghost"
-                                onClick={() => setSelectedParcelIds(new Set())}
-                            >
-                                取消
-                            </Button>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-1">
-                            {validSelectedParcelIds.length >= 2 &&
-                            !inspectorMode ? (
-                                <Button
-                                    id={`${idPrefix}-parcels-merge-selected`}
-                                    type="button"
-                                    size="xs"
-                                    variant="secondary"
-                                    disabled={disabled}
-                                    onClick={() => {
-                                        onMergeParcels(validSelectedParcelIds)
-                                        setSelectedParcelIds(new Set())
-                                    }}
-                                >
-                                    <LayersIcon aria-hidden="true" />
-                                    合并为一个包裹
-                                </Button>
-                            ) : null}
-                            <OptionCombobox
-                                id={`${idPrefix}-parcels-batch-carrier`}
-                                size="sm"
-                                options={CARRIER_OPTIONS}
-                                value={null}
-                                allowClear={false}
-                                disabled={disabled}
-                                placeholder="批量设物流"
-                                aria-label="为所选包裹设置物流公司"
-                                className="w-32"
-                                onValueChange={(value) => {
-                                    if (value) {
-                                        onBatchSetCarrier(
-                                            validSelectedParcelIds,
-                                            value,
-                                        )
-                                    }
-                                }}
-                            />
-                            {!inspectorMode ? (
-                                <Button
-                                    id={`${idPrefix}-parcels-remove-selected`}
-                                    type="button"
-                                    size="xs"
-                                    variant="ghost"
-                                    disabled={disabled}
-                                    onClick={() => {
-                                        onRemoveParcels(validSelectedParcelIds)
-                                        setSelectedParcelIds(new Set())
-                                    }}
-                                >
-                                    <Trash2Icon aria-hidden="true" />
-                                    移除
-                                </Button>
-                            ) : null}
-                        </div>
-                    </>
-                ) : (
-                    <>
-                        <div className="flex flex-wrap items-center gap-1">
-                            <Button
-                                id={`${idPrefix}-parcels-tab-all`}
-                                type="button"
-                                size="xs"
-                                variant={tab === "all" ? "secondary" : "ghost"}
-                                onClick={() => setTab("all")}
-                            >
-                                包裹{" "}
-                                <span className="num">{parcels.length}</span>
-                            </Button>
-                            {missingCount > 0 || tab === "missing" ? (
-                                <Button
-                                    id={`${idPrefix}-parcels-tab-missing`}
-                                    type="button"
-                                    size="xs"
-                                    variant={
-                                        tab === "missing"
-                                            ? "secondary"
-                                            : "ghost"
-                                    }
-                                    onClick={() =>
-                                        setTab(
-                                            tab === "missing"
-                                                ? "all"
-                                                : "missing",
-                                        )
-                                    }
-                                >
-                                    缺单号{" "}
-                                    <span className="num">{missingCount}</span>
-                                </Button>
-                            ) : null}
-                            {lastCarrierUsed && emptyCarrierCount > 0 ? (
-                                <Button
-                                    id={`${idPrefix}-parcels-sync-carrier`}
-                                    type="button"
-                                    size="xs"
-                                    variant="ghost"
-                                    className="text-primary hover:text-primary"
-                                    disabled={disabled}
-                                    onClick={() =>
-                                        onBatchSetCarrier(
-                                            parcels
-                                                .filter(
-                                                    (p) => !p.carrier.trim(),
-                                                )
-                                                .map((p) => p.id),
-                                            lastCarrierUsed,
-                                        )
-                                    }
-                                >
-                                    余 {emptyCarrierCount} 包用「
-                                    {lastCarrierUsed}」
-                                </Button>
-                            ) : null}
-                        </div>
+                        )
+                    ) : parcels.length > 0 ? (
+                        <span className="inline-flex items-center gap-1 text-tiny text-success">
+                            <CheckIcon aria-hidden="true" className="size-3" />
+                            已齐
+                        </span>
+                    ) : null}
+                </div>
 
-                        <div className="flex flex-wrap items-center gap-1">
-                            {parcels.length > 0 ? (
-                                <Button
-                                    id={`${idPrefix}-parcels-paste-tracking`}
-                                    type="button"
-                                    size="xs"
-                                    variant="outline"
-                                    disabled={disabled}
-                                    onClick={onOpenPasteTracking}
-                                >
-                                    <ClipboardPasteIcon aria-hidden="true" />
-                                    粘贴单号
-                                </Button>
-                            ) : null}
-                            {!inspectorMode ? (
-                                <Button
-                                    id={`${idPrefix}-parcels-add-empty`}
-                                    type="button"
-                                    size="xs"
-                                    variant="ghost"
-                                    disabled={disabled}
-                                    onClick={onAddEmptyParcel}
-                                >
-                                    <PlusIcon aria-hidden="true" />
-                                    空包
-                                </Button>
-                            ) : null}
-                            {visibleParcels.length > 1 ? (
-                                <Button
-                                    id={`${idPrefix}-parcels-toggle-expand`}
-                                    type="button"
-                                    size="xs"
-                                    variant="ghost"
-                                    onClick={() => {
-                                        const nextValue = allCollapsed
-                                        const nextMap: Record<string, boolean> =
-                                            {}
-                                        for (const parcel of parcels) {
-                                            nextMap[parcel.id] = nextValue
-                                        }
-                                        setExpandedMap(nextMap)
-                                    }}
-                                >
-                                    {allCollapsed ? "全展" : "全折"}
-                                </Button>
-                            ) : null}
-                        </div>
-                    </>
-                )}
+                <div className="flex flex-wrap items-center gap-1">
+                    {multiAddress && parcels.length > 1 ? (
+                        <Button
+                            id={`${idPrefix}-parcels-paste-tracking`}
+                            type="button"
+                            size="xs"
+                            variant="ghost"
+                            disabled={disabled}
+                            onClick={onOpenPasteTracking}
+                        >
+                            <ClipboardPasteIcon aria-hidden="true" />
+                            粘贴本地址
+                        </Button>
+                    ) : null}
+                    {!inspectorMode ? (
+                        <Button
+                            id={`${idPrefix}-parcels-add-empty`}
+                            type="button"
+                            size="xs"
+                            variant="ghost"
+                            disabled={disabled}
+                            onClick={onAddEmptyParcel}
+                        >
+                            <PlusIcon aria-hidden="true" />
+                            新增包裹
+                        </Button>
+                    ) : null}
+                    {visibleParcels.length > 1 ? (
+                        <Button
+                            id={`${idPrefix}-parcels-toggle-expand`}
+                            type="button"
+                            size="xs"
+                            variant="ghost"
+                            onClick={() => {
+                                const nextValue = allCollapsed
+                                const nextMap: Record<string, boolean> = {}
+                                for (const parcel of parcels) {
+                                    nextMap[parcel.id] = nextValue
+                                }
+                                setExpandedMap(nextMap)
+                            }}
+                        >
+                            {allCollapsed ? "展开明细" : "收起明细"}
+                        </Button>
+                    ) : null}
+                </div>
             </div>
 
             <div
                 ref={listRef}
-                className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain p-3"
+                className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain p-4"
             >
                 {visibleParcels.map((parcel, idx) => {
                     const parcelNo =
@@ -414,7 +319,6 @@ export function PackingParcelsPane({
                               ),
                           )
                         : "0"
-                    const cardChecked = selectedParcelIds.has(parcel.id)
                     const isHighlighted = highlightedParcelId === parcel.id
                     const isFiltering = filterByParcelId === parcel.id
                     const searchQuery = (parcelSearchMap[parcel.id] ?? "")
@@ -440,7 +344,7 @@ export function PackingParcelsPane({
                             id={`fulfillment-packing-parcel-card-${parcelSeg}`}
                             aria-label={`包裹 #${parcelNo}`}
                             className={cn(
-                                "space-y-2 rounded-lg border border-border/70 border-l-2 bg-card p-2.5 transition-colors",
+                                "space-y-2 rounded-lg border border-border/70 border-l-4 bg-card p-3 transition-colors",
                                 isDup
                                     ? "border-l-destructive bg-destructive-soft/20"
                                     : isFilled
@@ -453,101 +357,58 @@ export function PackingParcelsPane({
                             {/* 卡片顶栏 */}
                             <div className="flex items-center justify-between gap-1.5">
                                 <div className="flex min-w-0 items-center gap-1.5">
-                                    <NativeCheckbox
-                                        id={`${idPrefix}-parcel-check-${parcelSeg}`}
-                                        aria-label={`选择包裹 ${parcelNo}`}
-                                        checked={cardChecked}
-                                        disabled={disabled}
-                                        onCheckedChange={(checked) => {
-                                            setSelectedParcelIds((current) => {
-                                                const next = new Set(current)
-                                                if (checked) next.add(parcel.id)
-                                                else next.delete(parcel.id)
-                                                return next
-                                            })
-                                        }}
-                                    />
-                                    <button
-                                        id={`${idPrefix}-parcel-toggle-${parcelSeg}`}
-                                        type="button"
-                                        onClick={() =>
-                                            setExpandedMap((current) => ({
-                                                ...current,
-                                                [parcel.id]: !expanded,
-                                            }))
-                                        }
-                                        className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-foreground"
-                                    >
-                                        {expanded ? (
-                                            <ChevronDownIcon
-                                                aria-hidden="true"
-                                                className="size-3.5 text-muted-foreground"
-                                            />
-                                        ) : (
-                                            <ChevronRightIcon
-                                                aria-hidden="true"
-                                                className="size-3.5 text-muted-foreground"
-                                            />
+                                    <span
+                                        className={cn(
+                                            "num rounded border px-1.5 py-0.5 text-tiny whitespace-nowrap",
+                                            accent.chipClass,
                                         )}
-                                        <span
-                                            className={cn(
-                                                "num rounded border px-1.5 py-0.5 text-tiny whitespace-nowrap",
-                                                accent.chipClass,
-                                            )}
-                                        >
-                                            包裹 #{parcelNo}
-                                        </span>
-                                    </button>
+                                    >
+                                        包裹 #{parcelNo}
+                                    </span>
                                     <span className="num truncate text-tiny text-muted-foreground">
-                                        {parcel.items.length} 种 · 共 {totalQty}
+                                        {parcel.items.length} 种共 {totalQty}
                                     </span>
                                     {isDup ? (
                                         <BusinessStatusBadge
                                             tone="destructive"
                                             label="单号重复"
                                         />
+                                    ) : isFilled ? (
+                                        <span className="inline-flex items-center gap-0.5 text-tiny text-success">
+                                            <CheckIcon
+                                                aria-hidden="true"
+                                                className="size-3"
+                                            />
+                                        </span>
                                     ) : null}
                                 </div>
 
                                 <div className="flex shrink-0 items-center gap-0.5">
-                                    {parcel.items.length > 0 ? (
-                                        <Button
-                                            id={`${idPrefix}-parcel-filter-${parcelSeg}`}
-                                            type="button"
-                                            size="xs"
-                                            variant={
-                                                isFiltering
-                                                    ? "secondary"
-                                                    : "ghost"
-                                            }
-                                            title="在左侧只看此包裹内商品"
-                                            onClick={() =>
-                                                onToggleFilterByParcel(
-                                                    parcel.id,
-                                                )
-                                            }
-                                        >
-                                            <FilterIcon aria-hidden="true" />
-                                            筛商品
-                                        </Button>
-                                    ) : null}
-                                    {!inspectorMode &&
-                                    parcel.items.length > 0 ? (
-                                        <Button
-                                            id={`${fieldPrefix}-split`}
-                                            type="button"
-                                            size="xs"
-                                            variant="ghost"
-                                            disabled={disabled}
-                                            onClick={() =>
-                                                onOpenSplitParcel(parcel.id)
-                                            }
-                                        >
-                                            <ScissorsIcon aria-hidden="true" />
-                                            拆出
-                                        </Button>
-                                    ) : null}
-                                    {!inspectorMode ? (
+                                    <Button
+                                        id={`${idPrefix}-parcel-toggle-${parcelSeg}`}
+                                        type="button"
+                                        size="xs"
+                                        variant={
+                                            expanded ? "secondary" : "ghost"
+                                        }
+                                        aria-expanded={expanded}
+                                        onClick={() =>
+                                            setExpandedMap((current) => ({
+                                                ...current,
+                                                [parcel.id]: !expanded,
+                                            }))
+                                        }
+                                    >
+                                        {expanded ? "收起" : "明细"}
+                                        {expanded ? (
+                                            <ChevronDownIcon aria-hidden="true" />
+                                        ) : (
+                                            <ChevronRightIcon aria-hidden="true" />
+                                        )}
+                                    </Button>
+                                    {!inspectorMode ||
+                                    (parcel.items.length > 0 &&
+                                        parcels.length > 1) ? (
                                         <DropdownMenu>
                                             <DropdownMenuTrigger
                                                 id={`${idPrefix}-parcel-more-${parcelSeg}`}
@@ -564,43 +425,80 @@ export function PackingParcelsPane({
                                                 <EllipsisIcon aria-hidden="true" />
                                             </DropdownMenuTrigger>
                                             <DropdownMenuContent align="end">
-                                                {peerOptions.map((peer) => (
+                                                {parcel.items.length > 0 &&
+                                                parcels.length > 1 ? (
                                                     <DropdownMenuItem
-                                                        key={peer.id}
-                                                        id={`${idPrefix}-parcel-${parcelSeg}-merge-into-${toAutomationIdSegment(peer.id)}`}
+                                                        id={`${idPrefix}-parcel-filter-${parcelSeg}`}
                                                         onClick={() =>
-                                                            onMergeParcels(
-                                                                [
-                                                                    peer.id,
-                                                                    parcel.id,
-                                                                ],
-                                                                peer.id,
+                                                            onToggleFilterByParcel(
+                                                                parcel.id,
                                                             )
                                                         }
                                                     >
-                                                        <LayersIcon aria-hidden="true" />
-                                                        合并到 {peer.label}
+                                                        <FilterIcon aria-hidden="true" />
+                                                        {isFiltering
+                                                            ? "取消左侧商品筛选"
+                                                            : "在左侧筛出此包商品"}
                                                     </DropdownMenuItem>
-                                                ))}
-                                                <DropdownMenuItem
-                                                    id={`${idPrefix}-parcel-${parcelSeg}-remove`}
-                                                    onClick={() =>
-                                                        onRemoveParcel(
-                                                            parcel.id,
-                                                        )
-                                                    }
-                                                >
-                                                    <Trash2Icon aria-hidden="true" />
-                                                    移除此包裹
-                                                </DropdownMenuItem>
+                                                ) : null}
+                                                {!inspectorMode &&
+                                                parcel.items.length > 0 ? (
+                                                    <DropdownMenuItem
+                                                        id={`${fieldPrefix}-split`}
+                                                        onClick={() =>
+                                                            onOpenSplitParcel(
+                                                                parcel.id,
+                                                            )
+                                                        }
+                                                    >
+                                                        <ScissorsIcon aria-hidden="true" />
+                                                        拆分包裹
+                                                    </DropdownMenuItem>
+                                                ) : null}
+                                                {!inspectorMode
+                                                    ? peerOptions.map(
+                                                          (peer) => (
+                                                              <DropdownMenuItem
+                                                                  key={peer.id}
+                                                                  id={`${idPrefix}-parcel-${parcelSeg}-merge-into-${toAutomationIdSegment(peer.id)}`}
+                                                                  onClick={() =>
+                                                                      onMergeParcels(
+                                                                          [
+                                                                              peer.id,
+                                                                              parcel.id,
+                                                                          ],
+                                                                          peer.id,
+                                                                      )
+                                                                  }
+                                                              >
+                                                                  <LayersIcon aria-hidden="true" />
+                                                                  合并到{" "}
+                                                                  {peer.label}
+                                                              </DropdownMenuItem>
+                                                          ),
+                                                      )
+                                                    : null}
+                                                {!inspectorMode ? (
+                                                    <DropdownMenuItem
+                                                        id={`${idPrefix}-parcel-${parcelSeg}-remove`}
+                                                        onClick={() =>
+                                                            onRemoveParcel(
+                                                                parcel.id,
+                                                            )
+                                                        }
+                                                    >
+                                                        <Trash2Icon aria-hidden="true" />
+                                                        移除此包裹
+                                                    </DropdownMenuItem>
+                                                ) : null}
                                             </DropdownMenuContent>
                                         </DropdownMenu>
                                     ) : null}
                                 </div>
                             </div>
 
-                            {/* 物流公司 + 单号（回车跳下一个空单号 + 智能识别承运商） */}
-                            <div className="flex flex-col gap-1.5 @[420px]/parcels:flex-row @[420px]/parcels:items-center">
+                            {/* 物流公司 + 单号（回车跳下一个空单号 + 跨地址连打 + 智能识别承运商） */}
+                            <div className="flex flex-col gap-1.5 @[340px]/parcels:flex-row @[340px]/parcels:items-center">
                                 <OptionCombobox
                                     id={`${fieldPrefix}-carrier`}
                                     size="sm"
@@ -610,7 +508,7 @@ export function PackingParcelsPane({
                                     placeholder="物流公司"
                                     aria-label={`包裹${parcelNo}物流公司`}
                                     inputClassName="border-input/85 bg-surface-control shadow-none"
-                                    className="w-full @[420px]/parcels:w-36 @[420px]/parcels:shrink-0"
+                                    className="w-full @[340px]/parcels:w-32 @[340px]/parcels:shrink-0"
                                     onValueChange={(value) =>
                                         onPatchParcel(parcel.id, (row) => ({
                                             ...row,
@@ -622,7 +520,7 @@ export function PackingParcelsPane({
                                     id={`${fieldPrefix}-tracking`}
                                     size="sm"
                                     aria-label={`包裹${parcelNo}物流单号`}
-                                    placeholder="输入或扫码物流单号（回车跳下一包）"
+                                    placeholder="输入或扫码单号（回车跳下一包）"
                                     disabled={disabled}
                                     value={parcel.tracking_no}
                                     className="num min-w-0 flex-1 border-input/85 bg-surface-control shadow-none"
@@ -674,9 +572,15 @@ export function PackingParcelsPane({
                                                 carrier: guessed ?? row.carrier,
                                             }))
                                         }
-                                        requestAnimationFrame(() =>
-                                            focusNextEmptyTracking(parcel.id),
-                                        )
+                                        requestAnimationFrame(() => {
+                                            const moved =
+                                                focusNextEmptyTracking(
+                                                    parcel.id,
+                                                )
+                                            if (!moved) {
+                                                onAdvanceAfterLastTracking?.()
+                                            }
+                                        })
                                     }}
                                 />
                             </div>
@@ -916,6 +820,7 @@ export function PackingParcelsPane({
                                 )
                             ) : (
                                 <p className="num truncate text-tiny text-muted-foreground">
+                                    摘要：
                                     {parcel.items
                                         .map(
                                             (entry) =>

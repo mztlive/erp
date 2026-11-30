@@ -216,6 +216,8 @@ export type WorkspaceTaskIdentityHeaderProps = Readonly<{
     timelineAction?: ReactNode
     /** 当业务页头已提供专用右轨切换按钮时，隐藏末尾默认 `[◧]` 开关。 */
     hideRailToggle?: boolean
+    /** 当标题本身已明确表达单据/履约类型时，隐藏类型微标以避免重复。 */
+    hideDocumentBadge?: boolean
     /** 完全自定义右侧动作区；未传时默认渲染 `WorkspaceTaskHeaderActions`。 */
     actions?: ReactNode
     children?: ReactNode
@@ -233,6 +235,7 @@ export function WorkspaceTaskIdentityHeader({
     leadingActions,
     timelineAction,
     hideRailToggle = false,
+    hideDocumentBadge = false,
     actions,
     children,
 }: WorkspaceTaskIdentityHeaderProps) {
@@ -290,7 +293,9 @@ export function WorkspaceTaskIdentityHeader({
                 primaryStatus={badges == null ? taskStatus : undefined}
                 badges={
                     <>
-                        {!compact && <WorkspaceDocumentBadge item={item} />}
+                        {!compact && !hideDocumentBadge && (
+                            <WorkspaceDocumentBadge item={item} />
+                        )}
                         {badges}
                         {urgency}
                     </>
@@ -323,7 +328,9 @@ export function WorkspaceTaskIdentityHeader({
                     </h2>
                 )}
                 <div className="flex flex-wrap items-center gap-1.5">
-                    {!compact && <WorkspaceDocumentBadge item={item} />}
+                    {!compact && !hideDocumentBadge && (
+                        <WorkspaceDocumentBadge item={item} />
+                    )}
                     {badges ?? <StatusBadge {...taskStatus} />}
                     {urgency}
                 </div>

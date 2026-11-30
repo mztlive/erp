@@ -2,7 +2,13 @@
 
 import * as React from "react"
 import { useRouter } from "next/navigation"
-import { FileTextIcon, PanelRightCloseIcon, XIcon } from "lucide-react"
+import Link from "next/link"
+import {
+    ArrowUpRightIcon,
+    FileTextIcon,
+    PanelRightCloseIcon,
+    XIcon,
+} from "lucide-react"
 import {
     BusinessFailureState,
     DetailWorkspaceMeta,
@@ -23,6 +29,7 @@ import { OPERATION_TYPE_LABEL } from "@/features/fulfillment-operations/types"
 import { FulfillmentOperationsWorkspace } from "@/features/fulfillment-operations/pages/components/fulfillment-operations-workspace"
 import { FulfillmentPageStates } from "@/features/fulfillment-operations/pages/components/fulfillment-page-states"
 import { useFulfillmentOperationsController } from "@/features/fulfillment-operations/pages/hooks/use-fulfillment-operations-controller"
+import { salesOrderHref } from "@/features/fulfillment-operations/pages/lib/gate-copy"
 import { PurchaseOrderPaperDocument } from "@/features/purchase-orders/components/purchase-order-paper-document"
 import { usePurchaseOrderCenterQuery } from "@/features/purchase-orders/hooks/queries"
 import { SalesOrderPaperDocument } from "@/features/sales-orders/components/sales-order-paper-dialog"
@@ -195,9 +202,22 @@ export function WorkspaceFulfillmentTask({
 
     const typeLabel = operationType ? OPERATION_TYPE_LABEL[operationType] : ""
     const title = typeLabel || fulfillmentTaskTitle(item)
+    const isAddressPacking = Boolean(
+        operation &&
+        (operation.operationType === "WAREHOUSE_SHIP" ||
+            operation.operationType === "SUPPLIER_DIRECT") &&
+        operation.draft.type === operation.operationType &&
+        operation.draft.packing &&
+        operation.draft.addressSnapshot,
+    )
     const customerName =
         displayName(operation?.source.customerLabel) ||
         displayName(item.counterpartyName)
+    const supplierName = displayName(operation?.source.supplierLabel)
+    const warehouseName = displayText(
+        operation?.source.warehouseLabel,
+        operation?.source.warehouseId,
+    )
     const stableNo = displayText(
         stripDocumentNumberPrefix(item.stableNumber),
         item.businessObjectId,
@@ -222,6 +242,163 @@ export function WorkspaceFulfillmentTask({
                 looksLikeOrderNumber(value, excludedTokens),
             ),
         ),
+    ]
+    const showSupplierMeta =
+        Boolean(supplierName) && operationType !== "WAREHOUSE_SHIP"
+    const showWarehouseMeta =
+        Boolean(warehouseName) &&
+        warehouseName !== "不涉及仓库" &&
+        operationType === "WAREHOUSE_SHIP"
+    const addressPackingMetaEntries: Array<{
+        key: string
+        node: React.ReactNode
+    }> = []
+    if (customerName && customerName !== title) {
+        addressPackingMetaEntries.push({
+            key: "customer",
+            node: (
+                <span className="max-w-20 truncate" title={customerName}>
+                    {customerName}
+                </span>
+            ),
+        })
+    }
+    if (showSupplierMeta) {
+        addressPackingMetaEntries.push({
+            key: "supplier",
+            node: (
+                <span
+                    className="max-w-24 truncate"
+                    title={`供应商 ${supplierName}`}
+                >
+                    供应商 {supplierName}
+                </span>
+            ),
+        })
+    } else if (showWarehouseMeta) {
+        addressPackingMetaEntries.push({
+            key: "warehouse",
+            node: (
+                <span
+                    className="max-w-24 truncate"
+                    title={`仓库 ${warehouseName}`}
+                >
+                    仓库 {warehouseName}
+                </span>
+            ),
+        })
+    }
+    if (
+        looksLikeOrderNumber(batchNo, excludedTokens) &&
+        batchNo !== salesNo &&
+        batchNo !== purchaseNo
+    ) {
+        addressPackingMetaEntries.push({
+            key: "batch-no",
+            node: (
+                <span
+                    className="num max-w-24 truncate select-all"
+                    title={batchNo}
+                    data-workspace-document-number={batchNo}
+                >
+                    {batchNo}
+                </span>
+            ),
+        })
+    }
+    if (looksLikeOrderNumber(salesNo, excludedTokens)) {
+        addressPackingMetaEntries.push({
+            key: "sales-order",
+            node: sales ? (
+                <Link
+                    id={`${id}-header-sales`}
+                    href={salesOrderHref(sales.objectId, controller.currentUrl)}
+                    title={salesNo}
+                    className="num inline-flex shrink-0 items-center gap-0.5 text-primary hover:underline"
+                >
+                    销售 {salesNo}
+                    <ArrowUpRightIcon
+                        aria-hidden="true"
+                        className="size-3 shrink-0"
+                    />
+                </Link>
+            ) : (
+                <span className="num select-all" title={salesNo}>
+                    销售 {salesNo}
+                </span>
+            ),
+        })
+    }
+    if (looksLikeOrderNumber(purchaseNo, excludedTokens)) {
+        addressPackingMetaEntries.push({
+            key: "purchase-order",
+            node: purchase ? (
+                <Link
+                    id={`${id}-header-purchase`}
+                    href={`/procurement/orders/${encodeURIComponent(purchase.objectId)}`}
+                    title={purchaseNo}
+                    className="num inline-flex max-w-20 items-center gap-0.5 text-primary hover:underline"
+                    data-workspace-document-number={purchaseNo}
+                >
+                    <span className="truncate">采购 {purchaseNo}</span>
+                    <ArrowUpRightIcon
+                        aria-hidden="true"
+                        className="size-3 shrink-0"
+                    />
+                </Link>
+            ) : (
+                <span
+                    className="num max-w-20 truncate select-all"
+                    title={purchaseNo}
+                    data-workspace-document-number={purchaseNo}
+                >
+                    采购 {purchaseNo}
+                </span>
+            ),
+        })
+    }
+    if (purchase && operation) {
+        addressPackingMetaEntries.push({
+            key: "payment-link",
+            node: (
+                <Link
+                    id="fulfillment-operations-gate-view-payment"
+                    href={`/procurement/orders/${encodeURIComponent(purchase.objectId)}?section=payable`}
+                    className="inline-flex shrink-0 items-center gap-0.5 text-muted-foreground hover:text-primary hover:underline"
+                >
+                    采购付款
+                    <ArrowUpRightIcon
+                        aria-hidden="true"
+                        className="size-3 shrink-0"
+                    />
+                </Link>
+            ),
+        })
+    }
+    if (item.dueAt && item.dueAtLabel) {
+        addressPackingMetaEntries.push({
+            key: "deadline",
+            node: <span className="num">截止 {item.dueAtLabel}</span>,
+        })
+    }
+    const headerMetaItems: React.ReactNode[] = [
+        customerName && customerName !== title ? customerName : null,
+        ...numbers.map((number, index) => (
+            <span
+                key={number}
+                className="num select-all"
+                data-workspace-document-number={
+                    index === 0 ? number : undefined
+                }
+            >
+                {number}
+            </span>
+        )),
+        item.dueAt && item.dueAtLabel ? (
+            <span key="deadline" className="num">
+                截止 {item.dueAtLabel}
+            </span>
+        ) : null,
     ]
     const blockers = item.actionBlockers
         .filter(({ action }) => action === "PROCESS" || action === "POST")
@@ -299,30 +476,34 @@ export function WorkspaceFulfillmentTask({
                         compact={!fullPage}
                         title={title}
                         hideRailToggle={Boolean(target && showRail)}
+                        hideDocumentBadge={isAddressPacking}
                         subtitle={
-                            <DetailWorkspaceMeta
-                                items={[
-                                    customerName && customerName !== title
-                                        ? customerName
-                                        : null,
-                                    ...numbers.map((number, index) => (
-                                        <span
-                                            key={number}
-                                            className="num select-all"
-                                            data-workspace-document-number={
-                                                index === 0 ? number : undefined
-                                            }
-                                        >
-                                            {number}
-                                        </span>
-                                    )),
-                                    item.dueAt && item.dueAtLabel ? (
-                                        <span key="deadline" className="num">
-                                            截止 {item.dueAtLabel}
-                                        </span>
-                                    ) : null,
-                                ]}
-                            />
+                            isAddressPacking ? (
+                                addressPackingMetaEntries.length > 0 ? (
+                                    <span className="inline-flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
+                                        {addressPackingMetaEntries.map(
+                                            (entry, index) => (
+                                                <span
+                                                    key={entry.key}
+                                                    className="inline-flex min-w-0 items-center gap-1"
+                                                >
+                                                    {index > 0 ? (
+                                                        <span
+                                                            aria-hidden="true"
+                                                            className="select-none text-muted-foreground/40"
+                                                        >
+                                                            ·
+                                                        </span>
+                                                    ) : null}
+                                                    {entry.node}
+                                                </span>
+                                            ),
+                                        )}
+                                    </span>
+                                ) : null
+                            ) : (
+                                <DetailWorkspaceMeta items={headerMetaItems} />
+                            )
                         }
                     >
                         {target ? (
@@ -411,7 +592,13 @@ export function WorkspaceFulfillmentTask({
                         onRetry={() => void controller.queueQuery.refetch()}
                     />
                 ) : (
-                    <div className="@container/fulfillment-task flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain">
+                    <div
+                        className={
+                            isAddressPacking
+                                ? "@container/fulfillment-task flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain @[960px]/workspace:overflow-hidden"
+                                : "@container/fulfillment-task flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain"
+                        }
+                    >
                         <FulfillmentOperationsWorkspace
                             controller={controller}
                             headerDescription="当前任务"

@@ -212,19 +212,30 @@ export function PackingItemsPane({
 
     const activeTotal = summary?.activeItems ?? 0
     const balancedCount = summary?.balancedItems ?? 0
+    const showFilterTabs =
+        destination.items.length > 8 ||
+        (summary?.unpackedItems ?? 0) > 0 ||
+        (summary?.overpackedItems ?? 0) > 0 ||
+        (summary?.zeroItems ?? 0) > 0 ||
+        tab !== "all"
+    const showSearch = destination.items.length > 8 || Boolean(search.trim())
+    const showFooterBar =
+        destination.items.length > 5 ||
+        (summary?.unpackedItems ?? 0) > 0 ||
+        (summary?.overpackedItems ?? 0) > 0
 
     return (
         <div
             aria-label="商品配平清单"
-            className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border/60 bg-card"
+            className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-card"
         >
             {/* 单行原地变形工具栏 */}
             <div
                 className={cn(
-                    "flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3 py-1.5 transition-colors",
+                    "flex min-h-10 shrink-0 flex-wrap items-center justify-between gap-2 border-b px-4 py-2 transition-colors",
                     selectedList.length > 0
                         ? "border-info-border/70 bg-info-soft/50"
-                        : "border-border/60 bg-surface-sunken/40",
+                        : "border-border/60 bg-surface-sunken/20",
                 )}
             >
                 {selectedList.length > 0 ? (
@@ -337,100 +348,150 @@ export function PackingItemsPane({
                     </>
                 ) : (
                     <>
-                        <div className="flex min-w-0 flex-wrap items-center gap-1">
-                            <NativeCheckbox
-                                id={`${idPrefix}-items-check-all`}
-                                aria-label="勾选当前筛选商品"
-                                checked={
-                                    visibleItems.length > 0 &&
-                                    visibleSelectedCount === visibleItems.length
-                                }
-                                indeterminate={
-                                    visibleSelectedCount > 0 &&
-                                    visibleSelectedCount < visibleItems.length
-                                }
-                                disabled={disabled || visibleItems.length === 0}
-                                onCheckedChange={(checked) => {
-                                    const next = new Set(selectedLineIds)
-                                    for (const entry of visibleItems) {
-                                        if (checked) {
-                                            next.add(entry.delivery_line_id)
-                                        } else {
-                                            next.delete(entry.delivery_line_id)
-                                        }
-                                    }
-                                    onSelectLineIds(next)
-                                }}
-                            />
-                            {(
-                                [
-                                    {
-                                        key: "all",
-                                        label: `全部 ${destination.items.length}`,
-                                        show: true,
-                                    },
-                                    {
-                                        key: "unpacked",
-                                        label: `未装完 ${summary?.unpackedItems ?? 0}`,
-                                        show: true,
-                                    },
-                                    {
-                                        key: "balanced",
-                                        label: `已配平 ${summary?.balancedItems ?? 0}`,
-                                        show: true,
-                                    },
-                                    {
-                                        key: "overpacked",
-                                        label: `超装 ${summary?.overpackedItems ?? 0}`,
-                                        show:
-                                            (summary?.overpackedItems ?? 0) >
-                                                0 || tab === "overpacked",
-                                    },
-                                    {
-                                        key: "zero",
-                                        label: `不发 ${summary?.zeroItems ?? 0}`,
-                                        show:
-                                            (summary?.zeroItems ?? 0) > 0 ||
-                                            tab === "zero",
-                                    },
-                                ] as const
-                            )
-                                .filter((item) => item.show)
-                                .map((item) => (
-                                    <Button
-                                        key={item.key}
-                                        id={`${idPrefix}-items-tab-${item.key}`}
-                                        type="button"
-                                        size="xs"
-                                        variant={
-                                            tab === item.key
-                                                ? "secondary"
-                                                : "ghost"
-                                        }
-                                        aria-pressed={tab === item.key}
-                                        onClick={() => setTab(item.key)}
-                                    >
-                                        {item.label}
-                                    </Button>
-                                ))}
+                        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                            <span className="text-xs font-semibold text-foreground">
+                                ① 待发商品
+                            </span>
+                            {!showFilterTabs ? (
+                                (summary?.overpackedItems ?? 0) > 0 ? (
+                                    <span className="num text-tiny text-destructive">
+                                        · 超装 {summary!.overpackedItems} 种
+                                    </span>
+                                ) : (summary?.unpackedItems ?? 0) > 0 ? (
+                                    <span className="num text-tiny text-warning-soft-foreground">
+                                        · 未装 {summary!.unpackedItems} 种
+                                    </span>
+                                ) : activeTotal > 0 &&
+                                  balancedCount === activeTotal ? (
+                                    <span className="num text-tiny text-success">
+                                        · {destination.items.length}{" "}
+                                        种（全配平）
+                                    </span>
+                                ) : (
+                                    <span className="num text-tiny text-muted-foreground">
+                                        · {destination.items.length} 种
+                                    </span>
+                                )
+                            ) : null}
+                            {showFilterTabs
+                                ? (
+                                      [
+                                          {
+                                              key: "all",
+                                              label: `全部 ${destination.items.length}`,
+                                              show: true,
+                                          },
+                                          {
+                                              key: "unpacked",
+                                              label: `未装完 ${summary?.unpackedItems ?? 0}`,
+                                              show: true,
+                                          },
+                                          {
+                                              key: "balanced",
+                                              label: `已配平 ${summary?.balancedItems ?? 0}`,
+                                              show: true,
+                                          },
+                                          {
+                                              key: "overpacked",
+                                              label: `超装 ${summary?.overpackedItems ?? 0}`,
+                                              show:
+                                                  (summary?.overpackedItems ??
+                                                      0) > 0 ||
+                                                  tab === "overpacked",
+                                          },
+                                          {
+                                              key: "zero",
+                                              label: `不发 ${summary?.zeroItems ?? 0}`,
+                                              show:
+                                                  (summary?.zeroItems ?? 0) >
+                                                      0 || tab === "zero",
+                                          },
+                                      ] as const
+                                  )
+                                      .filter((item) => item.show)
+                                      .map((item) => (
+                                          <Button
+                                              key={item.key}
+                                              id={`${idPrefix}-items-tab-${item.key}`}
+                                              type="button"
+                                              size="xs"
+                                              variant={
+                                                  tab === item.key
+                                                      ? "secondary"
+                                                      : "ghost"
+                                              }
+                                              aria-pressed={tab === item.key}
+                                              onClick={() => setTab(item.key)}
+                                          >
+                                              {item.label}
+                                          </Button>
+                                      ))
+                                : null}
                         </div>
-                        <div className="relative min-w-28 flex-[1_1_9rem] max-w-52">
-                            <SearchIcon
-                                aria-hidden="true"
-                                className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground"
-                            />
-                            <Input
-                                id={`${idPrefix}-items-search`}
-                                type="search"
-                                size="sm"
-                                aria-label="搜索当前地址商品或SKU"
-                                placeholder="搜商品名 / SKU"
-                                value={search}
-                                onChange={(event) =>
-                                    setSearch(event.target.value)
-                                }
-                                className="pl-7"
-                            />
+                        <div className="flex flex-wrap items-center gap-2">
+                            {showSearch ? (
+                                <div className="relative min-w-28 max-w-52 flex-[1_1_9rem]">
+                                    <SearchIcon
+                                        aria-hidden="true"
+                                        className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground"
+                                    />
+                                    <Input
+                                        id={`${idPrefix}-items-search`}
+                                        type="search"
+                                        size="sm"
+                                        aria-label="搜索当前地址商品或SKU"
+                                        placeholder="搜商品名 / SKU"
+                                        value={search}
+                                        onChange={(event) =>
+                                            setSearch(event.target.value)
+                                        }
+                                        className="pl-7"
+                                    />
+                                </div>
+                            ) : null}
+                            {visibleItems.length > 1 ? (
+                                <label
+                                    htmlFor={`${idPrefix}-items-check-all`}
+                                    className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground select-none hover:text-foreground"
+                                >
+                                    <NativeCheckbox
+                                        id={`${idPrefix}-items-check-all`}
+                                        aria-label="勾选当前筛选商品"
+                                        checked={
+                                            visibleItems.length > 0 &&
+                                            visibleSelectedCount ===
+                                                visibleItems.length
+                                        }
+                                        indeterminate={
+                                            visibleSelectedCount > 0 &&
+                                            visibleSelectedCount <
+                                                visibleItems.length
+                                        }
+                                        disabled={
+                                            disabled ||
+                                            visibleItems.length === 0
+                                        }
+                                        onCheckedChange={(checked) => {
+                                            const next = new Set(
+                                                selectedLineIds,
+                                            )
+                                            for (const entry of visibleItems) {
+                                                if (checked) {
+                                                    next.add(
+                                                        entry.delivery_line_id,
+                                                    )
+                                                } else {
+                                                    next.delete(
+                                                        entry.delivery_line_id,
+                                                    )
+                                                }
+                                            }
+                                            onSelectLineIds(next)
+                                        }}
+                                    />
+                                    全选
+                                </label>
+                            ) : null}
                         </div>
                     </>
                 )}
@@ -496,7 +557,7 @@ export function PackingItemsPane({
                         <div
                             id={`fulfillment-packing-item-row-${destSeg}-${lineSeg}`}
                             className={cn(
-                                "flex flex-wrap items-start gap-2.5 px-3 py-2.5 transition-colors",
+                                "flex flex-wrap items-start gap-2.5 px-4 py-3 transition-colors",
                                 checked && "bg-info-soft/35",
                                 isZero && "opacity-60",
                                 isHighlighted &&
@@ -556,7 +617,7 @@ export function PackingItemsPane({
                                                             accent.chipClass,
                                                         )}
                                                     >
-                                                        包#{entry.parcelNo} ×
+                                                        包裹 {entry.parcelNo} ×
                                                         {packingQuantity(
                                                             entry.quantity,
                                                         )}
@@ -750,28 +811,30 @@ export function PackingItemsPane({
                 </p>
             ) : null}
 
-            <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border/60 bg-surface-sunken/35 px-3 py-2 text-xs">
-                <span className="num text-muted-foreground">
-                    配平进度 {balancedCount} / {activeTotal} 种
-                    {visibleIdSet.size !== destination.items.length
-                        ? ` · 当前显示 ${visibleIdSet.size} 项`
-                        : ""}
-                </span>
-                <CoverageRatioBar
-                    full={summary?.balancedItems ?? 0}
-                    over={summary?.overpackedItems ?? 0}
-                    uncovered={summary?.unpackedItems ?? 0}
-                    labels={{
-                        full: "已配平",
-                        over: "超装",
-                        uncovered: "未装完",
-                    }}
-                    showLegend={false}
-                    height="default"
-                    ariaLabel="商品装箱配平进度"
-                    className="w-32"
-                />
-            </div>
+            {showFooterBar ? (
+                <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border/60 bg-surface-sunken/35 px-4 py-2 text-xs">
+                    <span className="num text-muted-foreground">
+                        配平进度 {balancedCount} / {activeTotal} 种
+                        {visibleIdSet.size !== destination.items.length
+                            ? ` · 当前显示 ${visibleIdSet.size} 项`
+                            : ""}
+                    </span>
+                    <CoverageRatioBar
+                        full={summary?.balancedItems ?? 0}
+                        over={summary?.overpackedItems ?? 0}
+                        uncovered={summary?.unpackedItems ?? 0}
+                        labels={{
+                            full: "已配平",
+                            over: "超装",
+                            uncovered: "未装完",
+                        }}
+                        showLegend={false}
+                        height="default"
+                        ariaLabel="商品装箱配平进度"
+                        className="w-32"
+                    />
+                </div>
+            ) : null}
         </div>
     )
 }

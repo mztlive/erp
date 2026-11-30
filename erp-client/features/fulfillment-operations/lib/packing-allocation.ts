@@ -142,6 +142,53 @@ export function defaultDestinationPackages(
     }))
 }
 
+/** 为尚未保存包裹的地址生成默认虚拟包裹（<= 8 行按偏好展开，未填妥则跳过）。 */
+export function buildEffectivePacking(
+    packing: DeliveryPacking,
+    source: DeliveryAddressSnapshot,
+    legacyTrackingNeedsAllocation?: boolean,
+): DeliveryPacking {
+    if (
+        packing.source_version !== source.source_version ||
+        legacyTrackingNeedsAllocation
+    ) {
+        return packing
+    }
+    const preferMerged = shouldDefaultMergedForSnapshot(source)
+    const extraPackages: DeliveryPackage[] = []
+    for (const destination of source.destinations) {
+        if (destination.pending_address) continue
+        if (destination.items.length > 8) continue
+        if (
+            packing.packages.some(
+                (row) => row.destination_key === destination.key,
+            )
+        ) {
+            continue
+        }
+        const budget =
+            MAX_PACKAGES - (packing.packages.length + extraPackages.length)
+        if (budget <= 0) break
+        try {
+            extraPackages.push(
+                ...defaultDestinationPackages(
+                    packing,
+                    destination.key,
+                    budget,
+                    { preferMerged },
+                ),
+            )
+        } catch {
+            // 数量未填妥时不自动生成虚拟包裹
+        }
+    }
+    if (!extraPackages.length) return packing
+    return {
+        ...packing,
+        packages: [...packing.packages, ...extraPackages],
+    }
+}
+
 /** 该地址现有包裹是否全部为单品包裹（可按商品行水平对齐展示）。 */
 export function isPerItemDestination(
     packing: DeliveryPacking,

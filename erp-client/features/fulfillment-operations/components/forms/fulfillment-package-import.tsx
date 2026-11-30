@@ -41,24 +41,35 @@ type ImportProps = PackingImportContext & {
     disabled?: boolean
     size?: "sm" | "xs"
     variant?: "outline" | "ghost"
+    open?: boolean
+    onOpenChange?: (open: boolean) => void
+    hideTrigger?: boolean
     onApply: (packing: DeliveryPacking) => void
 }
 
 export function FulfillmentPackageImport(props: ImportProps) {
-    const [open, setOpen] = useState(false)
+    const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
+    const controlled = props.open !== undefined
+    const open = controlled ? Boolean(props.open) : uncontrolledOpen
+    const setOpen = (next: boolean) => {
+        if (!controlled) setUncontrolledOpen(next)
+        props.onOpenChange?.(next)
+    }
     return (
         <>
-            <Button
-                id="fulfillment-packing-import-open"
-                type="button"
-                variant={props.variant ?? "outline"}
-                size={props.size ?? "sm"}
-                disabled={props.disabled}
-                onClick={() => setOpen(true)}
-            >
-                <UploadIcon aria-hidden="true" />
-                Excel 批量覆盖包裹
-            </Button>
+            {!props.hideTrigger ? (
+                <Button
+                    id="fulfillment-packing-import-open"
+                    type="button"
+                    variant={props.variant ?? "outline"}
+                    size={props.size ?? "sm"}
+                    disabled={props.disabled}
+                    onClick={() => setOpen(true)}
+                >
+                    <UploadIcon aria-hidden="true" />
+                    Excel 批量覆盖包裹
+                </Button>
+            ) : null}
             {open && (
                 <PackageImportDialog
                     {...props}
