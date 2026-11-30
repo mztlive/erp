@@ -28,9 +28,12 @@ import type {
     DeliveryAddressSnapshot,
     DeliveryPacking,
 } from "../../../lib/delivery-packing"
-import { previewBatchPasteTracking } from "../../../lib/packing-allocation"
+import {
+    previewBatchPasteTracking,
+    type BatchPasteMatchMode,
+} from "../../../lib/packing-allocation"
 
-/** 批量粘贴物流单号弹窗：支持识别常见快递前缀、预览冲突并一步撤销。 */
+/** 批量粘贴物流单号弹窗：支持按顺序或按收货人/手机号匹配、识别常见快递前缀、预览冲突并一步撤销。 */
 export function PackingPasteTrackingDialog({
     packing,
     source,
@@ -52,8 +55,13 @@ export function PackingPasteTrackingDialog({
     const [onlyEmpty, setOnlyEmpty] = useState(true)
     const [autoDetectCarrier, setAutoDetectCarrier] = useState(true)
     const [defaultCarrier, setDefaultCarrier] = useState("")
+    const [matchMode, setMatchMode] = useState<BatchPasteMatchMode>("order")
 
     const prefix = "fulfillment-packing-paste-tracking"
+    const supportsRecipientMode = targetDestKeys.length > 1
+    const effectiveMode: BatchPasteMatchMode = supportsRecipientMode
+        ? matchMode
+        : "order"
 
     const preview = useMemo(
         () =>
@@ -67,11 +75,13 @@ export function PackingPasteTrackingDialog({
                     autoDetectCarrier,
                     defaultCarrier,
                     parcelNumbers,
+                    matchMode: effectiveMode,
                 },
             ),
         [
             autoDetectCarrier,
             defaultCarrier,
+            effectiveMode,
             onlyEmpty,
             packing,
             parcelNumbers,
@@ -82,6 +92,10 @@ export function PackingPasteTrackingDialog({
     )
 
     const hasConflict = preview.rows.some((row) => Boolean(row.conflict))
+    const confirmLabel =
+        preview.unmatchedEntries.length > 0
+            ? `填入已匹配的 ${preview.rows.length} 个包裹`
+            : "应用填充"
 
     return (
         <Dialog
@@ -98,11 +112,69 @@ export function PackingPasteTrackingDialog({
                 <DialogHeader>
                     <DialogTitle>批量粘贴物流单号</DialogTitle>
                     <DialogDescription>
-                        每行一个单号，或「物流公司 + 空格/制表符 +
-                        单号」。未指定物流公司时将尝试按单号前缀自动识别。
+                        {effectiveMode === "recipient"
+                            ? "每行输入「收货人或手机号 + 物流公司(可选) + 单号」（支持制表符、逗号或空格分隔）。未指定物流公司时将尝试按单号前缀自动识别。"
+                            : "每行一个单号，或「物流公司 + 空格/制表符 + 单号」。未指定物流公司时将尝试按单号前缀自动识别。"}
                     </DialogDescription>
                 </DialogHeader>
                 <DialogBody className="space-y-4">
+                    {supportsRecipientMode ? (
+                        <div
+                            role="tablist"
+                            aria-label="单号匹配方式"
+                            className="flex flex-wrap gap-1.5 rounded-md bg-surface-sunken p-1"
+                        >
+                            <Button
+                                id={`${prefix}-mode-order`}
+                                type="button"
+                                role="tab"
+                                aria-selected={effectiveMode === "order"}
+                                size="xs"
+                                variant={
+                                    effectiveMode === "order"
+                                        ? "secondary"
+                                        : "ghost"
+                                }
+                                onClick={() => setMatchMode("order")}
+                            >
+                                按顺序填入
+                            </Button>
+                            <Button
+                                id={`${prefix}-mode-recipient`}
+                                type="button"
+                                role="tab"
+                                aria-selected={effectiveMode === "recipient"}
+                                size="xs"
+                                variant={
+                                    effectiveMode === "recipient"
+                                        ? "secondary"
+                                        : "ghost"
+                                }
+                                onClick={() => setMatchMode("recipient")}
+                            >
+                                按手机号或收货人匹配
+                            </Button>
+                        </div>
+                    ) : null}
+
+                    {effectiveMode === "order" &&
+                    preview.looksLikeRecipientTable ? (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-info-border/70 bg-info-soft/50 px-3 py-2 text-xs text-info-soft-foreground">
+                            <span>
+                                检测到粘贴文本首列包含收货人或手机号，建议切换为按人或手机号自动匹配包裹。
+                            </span>
+                            <Button
+                                id={`${prefix}-switch-recipient`}
+                                type="button"
+                                size="xs"
+                                variant="secondary"
+                                onClick={() => setMatchMode("recipient")}
+                            >
+                                切换匹配方式
+                            </Button>
+                        </div>
+                    ) : null}
+
                     <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="flex flex-wrap items-center gap-4">
                             <Label
@@ -153,7 +225,9 @@ export function PackingPasteTrackingDialog({
                             id={`${prefix}-input`}
                             rows={5}
                             placeholder={
-                                "SF1234567890123\n中通快递\t75812345678901\nJD00123456789"
+                                effectiveMode === "recipient"
+                                    ? "13800138000\tSF1234567890123\n张三\t中通快递\t75812345678901\n李四 13900139000 JD00123456789"
+                                    : "SF1234567890123\n中通快递\t75812345678901\nJD00123456789"
                             }
                             value={rawText}
                             onChange={(event) => setRawText(event.target.value)}
@@ -162,13 +236,34 @@ export function PackingPasteTrackingDialog({
                         />
                     </div>
 
+                    {preview.unmatchedEntries.length > 0 ? (
+                        <div className="space-y-1.5 rounded-md border bg-surface-sunken p-2.5 text-xs">
+                            <p className="font-medium text-warning-soft-foreground">
+                                {preview.unmatchedEntries.length} 行未能匹配：
+                            </p>
+                            <div className="max-h-36 space-y-1 overflow-y-auto overscroll-contain pr-1">
+                                {preview.unmatchedEntries.map((entry) => (
+                                    <div
+                                        key={`${entry.lineNo}-${entry.rawLine}`}
+                                        className="flex flex-wrap items-baseline justify-between gap-2 text-muted-foreground"
+                                    >
+                                        <span className="num min-w-0 truncate">
+                                            第 {entry.lineNo} 行：
+                                            {entry.rawLine}
+                                        </span>
+                                        <span className="shrink-0 text-warning-soft-foreground">
+                                            {entry.reason}
+                                        </span>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    ) : null}
+
                     {preview.rows.length > 0 ? (
                         <div className="space-y-2">
                             <p className="num text-xs text-muted-foreground">
                                 即将填充 {preview.rows.length} 个包裹
-                                {preview.unmatchedLines > 0
-                                    ? `（另有 ${preview.unmatchedLines} 行超出可用包裹数，已忽略）`
-                                    : ""}
                             </p>
                             <div className="max-h-60 overflow-auto rounded-md border">
                                 <Table>
@@ -218,7 +313,8 @@ export function PackingPasteTrackingDialog({
                                 </Table>
                             </div>
                         </div>
-                    ) : rawText.trim() ? (
+                    ) : rawText.trim() &&
+                      preview.unmatchedEntries.length === 0 ? (
                         <p className="text-xs text-muted-foreground">
                             当前范围内没有可匹配的包裹，请检查单号或取消勾选「仅填入尚无单号的包裹」。
                         </p>
@@ -251,7 +347,7 @@ export function PackingPasteTrackingDialog({
                             onClose()
                         }}
                     >
-                        确认填入（{preview.rows.length} 个包裹）
+                        {confirmLabel}
                     </Button>
                 </DialogFooter>
             </DialogContent>

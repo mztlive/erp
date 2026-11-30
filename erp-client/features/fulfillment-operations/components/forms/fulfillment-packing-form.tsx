@@ -70,6 +70,7 @@ import {
 } from "../../lib/packing-allocation"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import {
+    MAX_PACKING_PACKAGES,
     packingIssues,
     unpackedItems,
     type DeliveryAddressSnapshot,
@@ -226,7 +227,7 @@ export function FulfillmentPackingForm({
             packing.packages.some(
                 (row) => row.destination_key === destination.key,
             ) ||
-            packing.packages.length >= 500 ||
+            packing.packages.length >= MAX_PACKING_PACKAGES ||
             packing.source_version !== source.source_version ||
             draft.legacyTrackingNeedsAllocation
         )
@@ -925,7 +926,7 @@ export function FulfillmentPackingForm({
                                                                         values
                                                                             .packages
                                                                             .length >=
-                                                                            500 ||
+                                                                            MAX_PACKING_PACKAGES ||
                                                                         destination.items.some(
                                                                             (
                                                                                 item,
@@ -1324,7 +1325,8 @@ export function FulfillmentPackingForm({
                                                             disabled ||
                                                             !remaining.length ||
                                                             values.packages
-                                                                .length >= 500
+                                                                .length >=
+                                                                MAX_PACKING_PACKAGES
                                                         }
                                                         onClick={() => {
                                                             following.current.delete(

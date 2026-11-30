@@ -1,3 +1,4 @@
+import { CARRIER_OPTIONS } from "@/lib/business-options"
 import {
     compactFixed,
     compareDecimal,
@@ -12,6 +13,7 @@ import {
     packingSum,
     unpackedItems,
     type DeliveryAddressSnapshot,
+    type DeliveryDestination,
     type DeliveryPackage,
     type DeliveryPacking,
     type PackingItem,
@@ -20,6 +22,28 @@ import {
 const precision = { maxScale: 6, outputScale: 6 } as const
 const MAX_PACKAGES = MAX_PACKING_PACKAGES
 const MAX_PACKAGE_ITEMS = MAX_PACKING_ITEM_LINKS
+const ZERO = BigInt(0)
+const ONE = BigInt(1)
+const TEN = BigInt(10)
+const SCALE_6 = 6
+
+export const MULTI_ADDRESS_DEFAULT_MERGE_THRESHOLD = 10
+export const TOTAL_ITEMS_DEFAULT_MERGE_THRESHOLD = 40
+
+/** 大单默认合包阈值：多地址且地址数 > 10 或总商品行 > 40 时默认合并为单包裹。 */
+export function shouldDefaultMergedForSnapshot(
+    source: DeliveryAddressSnapshot,
+): boolean {
+    if (source.destinations.length <= 1) return false
+    if (source.destinations.length > MULTI_ADDRESS_DEFAULT_MERGE_THRESHOLD) {
+        return true
+    }
+    const totalItems = source.destinations.reduce(
+        (sum, dest) => sum + dest.items.length,
+        0,
+    )
+    return totalItems > TOTAL_ITEMS_DEFAULT_MERGE_THRESHOLD
+}
 export function normalizePackingQuantity(value: string): string {
     try {
         return compactFixed(value)
@@ -81,7 +105,7 @@ export function dispatchItems(
 
 /**
  * 为尚未保存包裹的地址生成默认虚拟包裹：
- * - 单品地址：1 个包裹（保留 `initial-${address}` 兼容既有约定）；
+ * - 单品地址或显式合包偏好：1 个包裹（保留 `initial-${address}` 兼容既有约定）；
  * - 多品地址：默认按商品行各自生成独立包裹，用户可直接逐行填单号，也可一键合包；
  *   若超出包裹上限则自动回退为单包裹。
  */
@@ -89,11 +113,16 @@ export function defaultDestinationPackages(
     packing: DeliveryPacking,
     address: string,
     maxNewPackages: number = MAX_PACKAGES - packing.packages.length,
+    options?: { preferMerged?: boolean },
 ): DeliveryPackage[] {
     if (maxNewPackages <= 0) return []
     const items = dispatchItems(packing, address)
     if (!items.length) return []
-    if (items.length === 1 || items.length > maxNewPackages) {
+    if (
+        options?.preferMerged ||
+        items.length === 1 ||
+        items.length > maxNewPackages
+    ) {
         return [
             {
                 id: `initial-${address}`,
@@ -1113,6 +1142,391 @@ export function splitPackageToTarget(
     return current
 }
 
+/** 批量将指定多品收货地址按商品行拆分为独立包裹，并在超限前抛出明确中文错误。 */
+export function batchSplitDestinationsByItems(
+    packing: DeliveryPacking,
+    destKeys: readonly string[],
+): DeliveryPacking {
+    let current = packing
+    const seen = new Set<string>()
+    for (const destKey of destKeys) {
+        if (seen.has(destKey)) continue
+        seen.add(destKey)
+        const items = dispatchItems(current, destKey)
+        if (items.length <= 1) continue
+        const others = current.packages.filter(
+            (row) => row.destination_key !== destKey,
+        )
+        if (others.length + items.length > MAX_PACKAGES) {
+            throw new Error(`最多登记${MAX_PACKAGES}个包裹`)
+        }
+        const totalItemRows =
+            others.reduce((sum, row) => sum + row.items.length, 0) +
+            items.length
+        if (totalItemRows > MAX_PACKAGE_ITEMS) {
+            throw new Error(`包裹商品明细行数不能超过${MAX_PACKAGE_ITEMS}项`)
+        }
+        current = splitDestinationByItems(current, destKey)
+    }
+    return current
+}
+
+type ValidatedTemplate = {
+    templateParcels: DeliveryPackage[]
+    templateLineIds: Set<string>
+}
+
+function validatePackingTemplate(
+    packing: DeliveryPacking,
+    source: DeliveryAddressSnapshot,
+    templateDestKey: string,
+): ValidatedTemplate | null {
+    const templateDest = source.destinations.find(
+        (dest) => dest.key === templateDestKey,
+    )
+    if (templateDest?.pending_address) return null
+
+    const templateParcels = packing.packages.filter(
+        (row) =>
+            row.destination_key === templateDestKey && row.items.length > 0,
+    )
+    if (templateParcels.length === 0) return null
+
+    let activeItems: PackingItem[]
+    try {
+        activeItems = dispatchItems(packing, templateDestKey)
+    } catch {
+        return null
+    }
+    if (activeItems.length === 0) return null
+    if (activeItems.length < 2 && templateParcels.length < 2) return null
+
+    try {
+        if (unpackedItems(packing, templateDestKey).length > 0) return null
+    } catch {
+        return null
+    }
+
+    const activeLineIds = new Set(
+        activeItems.map((item) => item.delivery_line_id),
+    )
+    const templateLineIds = new Set<string>()
+    for (const parcel of templateParcels) {
+        for (const item of parcel.items) {
+            try {
+                if (compareDecimal(item.quantity, "0", SCALE_6) <= 0) {
+                    return null
+                }
+            } catch {
+                return null
+            }
+            templateLineIds.add(item.delivery_line_id)
+        }
+    }
+    if (templateLineIds.size !== activeLineIds.size) return null
+    for (const lineId of templateLineIds) {
+        if (!activeLineIds.has(lineId)) return null
+        try {
+            const balance = allocationBalance(packing, templateDestKey, lineId)
+            if (compareDecimal(balance.remaining, "0", SCALE_6) !== 0) {
+                return null
+            }
+        } catch {
+            return null
+        }
+    }
+
+    return { templateParcels, templateLineIds }
+}
+
+function hasExactLineIdSet(
+    items: readonly PackingItem[],
+    expectedLineIds: ReadonlySet<string>,
+): boolean {
+    if (items.length !== expectedLineIds.size) return false
+    const seen = new Set<string>()
+    for (const item of items) {
+        if (!expectedLineIds.has(item.delivery_line_id)) return false
+        seen.add(item.delivery_line_id)
+    }
+    return seen.size === expectedLineIds.size
+}
+
+/** 查找与模板地址同商品构成、已配齐信息且非待补地址的其他收货地址。 */
+export function findTemplateCompatibleDestinations(
+    packing: DeliveryPacking,
+    source: DeliveryAddressSnapshot,
+    templateDestKey: string,
+): DeliveryDestination[] {
+    const validated = validatePackingTemplate(packing, source, templateDestKey)
+    if (!validated) return []
+
+    const compatible: DeliveryDestination[] = []
+    for (const dest of source.destinations) {
+        if (dest.key === templateDestKey || dest.pending_address) continue
+        try {
+            const targetActiveItems = dispatchItems(packing, dest.key)
+            if (
+                hasExactLineIdSet(targetActiveItems, validated.templateLineIds)
+            ) {
+                compatible.push(dest)
+            }
+        } catch {
+            continue
+        }
+    }
+    return compatible
+}
+
+function toScale6Units(value: string): bigint {
+    const parsed = parseDecimal(value, { maxScale: SCALE_6 })
+    return parsed.scale === SCALE_6
+        ? parsed.unscaled
+        : parsed.unscaled * TEN ** BigInt(SCALE_6 - parsed.scale)
+}
+
+function allocateProportionalQuantities(
+    targetQty: string,
+    weights: readonly string[],
+): string[] {
+    if (weights.length === 0) return []
+    if (weights.length === 1) return [compactFixed(targetQty)]
+
+    const cleanTarget = compactFixed(targetQty)
+    const cleanWeights = weights.map((weight) => compactFixed(weight))
+    const targetParsed = parseDecimal(cleanTarget, { maxScale: SCALE_6 })
+    const weightParsed = cleanWeights.map((weight) =>
+        parseDecimal(weight, { maxScale: SCALE_6 }),
+    )
+    const allIntegers =
+        targetParsed.scale === 0 &&
+        weightParsed.every((entry) => entry.scale === 0)
+
+    const outputScale = allIntegers ? 0 : SCALE_6
+    const targetUnits = allIntegers
+        ? targetParsed.unscaled
+        : toScale6Units(cleanTarget)
+    const weightUnits = allIntegers
+        ? weightParsed.map((entry) => entry.unscaled)
+        : cleanWeights.map((weight) => toScale6Units(weight))
+    const totalWeight = weightUnits.reduce((sum, w) => sum + w, ZERO)
+    if (totalWeight <= ZERO) {
+        return weights.map(() => "0")
+    }
+
+    const allocated: bigint[] = []
+    const remainders: Array<{ index: number; remainder: bigint }> = []
+    let allocatedSum = ZERO
+
+    for (let index = 0; index < weightUnits.length; index += 1) {
+        const numerator = targetUnits * weightUnits[index]!
+        const base = numerator / totalWeight
+        const remainder = numerator % totalWeight
+        allocated.push(base)
+        remainders.push({ index, remainder })
+        allocatedSum += base
+    }
+
+    let leftover = targetUnits - allocatedSum
+    if (leftover > ZERO) {
+        remainders.sort((left, right) => {
+            if (left.remainder !== right.remainder) {
+                return left.remainder > right.remainder ? -1 : 1
+            }
+            return left.index - right.index
+        })
+        for (
+            let step = 0;
+            step < remainders.length && leftover > ZERO;
+            step += 1
+        ) {
+            const idx = remainders[step]!.index
+            allocated[idx] = allocated[idx]! + ONE
+            leftover -= ONE
+        }
+    }
+
+    return allocated.map((val) => compactFixed(formatScaled(val, outputScale)))
+}
+
+function resolveUniformTargetCarrier(
+    existingParcels: readonly DeliveryPackage[],
+): string {
+    if (existingParcels.length === 0) return ""
+    const first = existingParcels[0]!.carrier.trim()
+    if (!first) return ""
+    return existingParcels.every((parcel) => parcel.carrier.trim() === first)
+        ? first
+        : ""
+}
+
+/** 将模板地址的包裹分箱结构按比例套用到目标收货地址。 */
+export function applyPackingTemplateToDestinations(
+    packing: DeliveryPacking,
+    source: DeliveryAddressSnapshot,
+    templateDestKey: string,
+    targetDestKeys: readonly string[],
+    options?: { skipWithTracking?: boolean; copyCarrier?: boolean },
+): {
+    nextPacking: DeliveryPacking
+    appliedCount: number
+    skippedWithTrackingCount: number
+} {
+    const validated = validatePackingTemplate(packing, source, templateDestKey)
+    if (!validated) {
+        throw new Error("模板地址包裹尚未配平或不符合套用条件，请先核对包裹")
+    }
+
+    const skipWithTracking = options?.skipWithTracking ?? true
+    const copyCarrier = options?.copyCarrier ?? true
+
+    const { templateParcels, templateLineIds } = validated
+    // 汇总每个模板包裹中各商品行的数量权重，便于按比例分配。
+    const parcelLineWeights = templateParcels.map((parcel) => {
+        const map = new Map<string, string>()
+        for (const item of parcel.items) {
+            const prev = map.get(item.delivery_line_id)
+            map.set(
+                item.delivery_line_id,
+                prev
+                    ? compactFixed(sumFixed([prev, item.quantity], precision))
+                    : compactFixed(item.quantity),
+            )
+        }
+        return map
+    })
+
+    const holdersByLine = new Map<
+        string,
+        Array<{ parcelIdx: number; weight: string }>
+    >()
+    for (const lineId of templateLineIds) {
+        const holders: Array<{ parcelIdx: number; weight: string }> = []
+        for (
+            let parcelIdx = 0;
+            parcelIdx < parcelLineWeights.length;
+            parcelIdx += 1
+        ) {
+            const weight = parcelLineWeights[parcelIdx]!.get(lineId)
+            if (weight && compareDecimal(weight, "0", SCALE_6) > 0) {
+                holders.push({ parcelIdx, weight })
+            }
+        }
+        holdersByLine.set(lineId, holders)
+    }
+
+    const destByKey = new Map(
+        source.destinations.map((dest) => [dest.key, dest]),
+    )
+    let current = packing
+    let appliedCount = 0
+    let skippedWithTrackingCount = 0
+    const seenTargets = new Set<string>()
+
+    for (const destKey of targetDestKeys) {
+        if (destKey === templateDestKey || seenTargets.has(destKey)) continue
+        seenTargets.add(destKey)
+
+        const dest = destByKey.get(destKey)
+        if (!dest || dest.pending_address) continue
+
+        let targetActiveItems: PackingItem[]
+        try {
+            targetActiveItems = dispatchItems(current, destKey)
+        } catch {
+            continue
+        }
+        if (!hasExactLineIdSet(targetActiveItems, templateLineIds)) continue
+
+        const existingTargetParcels = current.packages.filter(
+            (parcel) => parcel.destination_key === destKey,
+        )
+        const hasTracking = existingTargetParcels.some(
+            (parcel) => parcel.tracking_no.trim() !== "",
+        )
+        if (skipWithTracking && hasTracking) {
+            skippedWithTrackingCount += 1
+            continue
+        }
+
+        const uniformCarrier = resolveUniformTargetCarrier(
+            existingTargetParcels,
+        )
+        const allocatedPerParcel: PackingItem[][] = templateParcels.map(
+            () => [],
+        )
+        const targetQtyByLine = new Map(
+            targetActiveItems.map((item) => [
+                item.delivery_line_id,
+                item.quantity,
+            ]),
+        )
+
+        for (const [lineId, holders] of holdersByLine.entries()) {
+            const targetQty = targetQtyByLine.get(lineId)
+            if (!targetQty) continue
+            const shares =
+                holders.length === 1
+                    ? [compactFixed(targetQty)]
+                    : allocateProportionalQuantities(
+                          targetQty,
+                          holders.map((holder) => holder.weight),
+                      )
+            for (let idx = 0; idx < holders.length; idx += 1) {
+                const share = shares[idx]!
+                if (compareDecimal(share, "0", SCALE_6) > 0) {
+                    allocatedPerParcel[holders[idx]!.parcelIdx]!.push({
+                        delivery_line_id: lineId,
+                        quantity: share,
+                    })
+                }
+            }
+        }
+
+        const clonedParcels: DeliveryPackage[] = []
+        for (
+            let parcelIdx = 0;
+            parcelIdx < templateParcels.length;
+            parcelIdx += 1
+        ) {
+            const items = allocatedPerParcel[parcelIdx]!
+            if (items.length === 0) continue
+            const templateCarrier = templateParcels[parcelIdx]!.carrier.trim()
+            const carrier =
+                copyCarrier && templateCarrier
+                    ? templateCarrier
+                    : uniformCarrier
+            clonedParcels.push({
+                id: crypto.randomUUID(),
+                destination_key: destKey,
+                carrier,
+                tracking_no: "",
+                items,
+            })
+        }
+
+        current = insertDestinationPackages(current, destKey, clonedParcels)
+        appliedCount += 1
+    }
+
+    if (current.packages.length > MAX_PACKAGES) {
+        throw new Error(`最多登记${MAX_PACKAGES}个包裹`)
+    }
+    const totalLinks = current.packages.reduce(
+        (sum, row) => sum + row.items.length,
+        0,
+    )
+    if (totalLinks > MAX_PACKAGE_ITEMS) {
+        throw new Error(`包裹商品明细行数不能超过${MAX_PACKAGE_ITEMS}项`)
+    }
+
+    return {
+        nextPacking: current,
+        appliedCount,
+        skippedWithTrackingCount,
+    }
+}
+
 /** 根据常见物流单号前缀/规则猜测承运商（返回 CARRIER_OPTIONS 的稳定 value）。 */
 export function guessCarrierFromTrackingNo(trackingNo: string): string | null {
     const code = trackingNo.trim().toUpperCase()
@@ -1127,6 +1541,14 @@ export function guessCarrierFromTrackingNo(trackingNo: string): string | null {
     return null
 }
 
+export type BatchPasteMatchMode = "order" | "recipient"
+
+export type BatchPasteUnmatchedEntry = {
+    lineNo: number
+    rawLine: string
+    reason: string
+}
+
 export type BatchPastePreviewRow = {
     parcelId: string
     parcelNo: number
@@ -1136,6 +1558,55 @@ export type BatchPastePreviewRow = {
     carrierGuessed: boolean
     trackingNo: string
     conflict?: string
+}
+
+const KNOWN_CARRIER_SET = new Set(
+    CARRIER_OPTIONS.flatMap((option) => [
+        option.value.trim().toLowerCase(),
+        option.label.trim().toLowerCase(),
+    ]),
+)
+
+function isKnownCarrierToken(token: string): boolean {
+    const trimmed = token.trim()
+    if (!trimmed) return false
+    if (KNOWN_CARRIER_SET.has(trimmed.toLowerCase())) return true
+    return /(?:快递|速运|物流|速递|快运|邮政|EMS)$/i.test(trimmed)
+}
+
+function normalizePastePhone(phone: string): string {
+    return phone
+        .trim()
+        .replace(/[\s-]+/g, "")
+        .replace(/^\+86/, "")
+}
+
+function splitPasteLineTokens(line: string): string[] {
+    const tabParts = line
+        .split(/[\t,，;；]+/)
+        .map((part) => part.trim())
+        .filter(Boolean)
+    if (tabParts.length >= 2) return tabParts
+    return line.split(/\s+/).filter(Boolean)
+}
+
+function expandLookupCandidates(lookupKeys: readonly string[]): string[] {
+    const expanded: string[] = []
+    const seen = new Set<string>()
+    const add = (value: string) => {
+        const trimmed = value.trim()
+        if (!trimmed || seen.has(trimmed)) return
+        seen.add(trimmed)
+        expanded.push(trimmed)
+    }
+    for (const key of lookupKeys) {
+        add(key)
+        const parts = key.split(/\s+/).filter(Boolean)
+        if (parts.length > 1) {
+            for (const part of parts) add(part)
+        }
+    }
+    return expanded
 }
 
 /** 解析批量粘贴的物流单号文本并预览填充结果。 */
@@ -1149,41 +1620,27 @@ export function previewBatchPasteTracking(
         autoDetectCarrier?: boolean
         defaultCarrier?: string
         parcelNumbers?: ReadonlyMap<string, number>
+        matchMode?: BatchPasteMatchMode
     },
 ): {
     rows: BatchPastePreviewRow[]
     nextPacking: DeliveryPacking
     unmatchedLines: number
+    unmatchedEntries: BatchPasteUnmatchedEntry[]
+    looksLikeRecipientTable: boolean
 } {
-    const lines = rawText
+    const rawLines = rawText
         .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter(Boolean)
-    const parsedEntries = lines.map((line) => {
-        const tabParts = line
-            .split(/[\t,，;；]+/)
-            .map((part) => part.trim())
-            .filter(Boolean)
-        if (tabParts.length >= 2) {
-            return {
-                explicitCarrier: tabParts[0]!,
-                trackingNo: tabParts[1]!,
-            }
-        }
-        const spaceParts = line.split(/\s+/).filter(Boolean)
-        if (spaceParts.length >= 2) {
-            return {
-                explicitCarrier: spaceParts[0]!,
-                trackingNo: spaceParts[1]!,
-            }
-        }
-        return {
-            explicitCarrier: "",
-            trackingNo: line,
-        }
-    })
+        .map((line, idx) => ({
+            lineNo: idx + 1,
+            rawLine: line.trim(),
+        }))
+        .filter((entry) => Boolean(entry.rawLine))
 
     const targetKeySet = new Set(destKeys)
+    const targetDestinations = source.destinations.filter((dest) =>
+        targetKeySet.has(dest.key),
+    )
     const recipientByDest = new Map(
         source.destinations.map((dest) => [
             dest.key,
@@ -1196,9 +1653,210 @@ export function previewBatchPasteTracking(
             (!options.onlyEmpty || !parcel.tracking_no.trim()),
     )
 
+    const matchMode: BatchPasteMatchMode = options.matchMode ?? "order"
+    const autoDetectCarrier = options.autoDetectCarrier ?? true
+
+    const assignments: Array<{
+        parcel: DeliveryPackage
+        explicitCarrier: string
+        trackingNo: string
+        fallbackOrderNo: number
+    }> = []
+    const unmatchedEntries: BatchPasteUnmatchedEntry[] = []
+    let looksLikeRecipientTable = false
+
+    if (matchMode === "recipient") {
+        const parcelsByDest = new Map<string, DeliveryPackage[]>()
+        for (const parcel of targetParcels) {
+            const list = parcelsByDest.get(parcel.destination_key)
+            if (list) list.push(parcel)
+            else parcelsByDest.set(parcel.destination_key, [parcel])
+        }
+        const cursorByDest = new Map<string, number>()
+
+        const destsByPhone = new Map<string, DeliveryDestination[]>()
+        const destsByRecipient = new Map<string, DeliveryDestination[]>()
+        for (const dest of targetDestinations) {
+            const phone = normalizePastePhone(dest.phone)
+            if (phone) {
+                const list = destsByPhone.get(phone)
+                if (list) list.push(dest)
+                else destsByPhone.set(phone, [dest])
+            }
+            const recipient = dest.recipient.trim().toLowerCase()
+            if (recipient) {
+                const list = destsByRecipient.get(recipient)
+                if (list) list.push(dest)
+                else destsByRecipient.set(recipient, [dest])
+            }
+        }
+
+        for (const entry of rawLines) {
+            const tokens = splitPasteLineTokens(entry.rawLine)
+            if (tokens.length < 2) {
+                unmatchedEntries.push({
+                    lineNo: entry.lineNo,
+                    rawLine: entry.rawLine,
+                    reason: "格式应包含收货人/手机号与单号",
+                })
+                continue
+            }
+
+            const trackingNo = tokens[tokens.length - 1]!
+            const preceding = tokens.slice(0, -1)
+            const lastPreceding = preceding[preceding.length - 1]!
+            const hasCarrier = isKnownCarrierToken(lastPreceding)
+            const explicitCarrier = hasCarrier ? lastPreceding : ""
+            const lookupKeys = hasCarrier ? preceding.slice(0, -1) : preceding
+            const candidates = expandLookupCandidates(lookupKeys)
+
+            let matchedDest: DeliveryDestination | undefined
+            let failureReason = "未找到匹配的收货人或手机号"
+
+            const phoneMatchedMap = new Map<string, DeliveryDestination>()
+            for (const candidate of candidates) {
+                const normalized = normalizePastePhone(candidate)
+                if (!normalized) continue
+                for (const dest of destsByPhone.get(normalized) ?? []) {
+                    phoneMatchedMap.set(dest.key, dest)
+                }
+            }
+            const phoneMatches = [...phoneMatchedMap.values()]
+
+            if (phoneMatches.length === 1) {
+                matchedDest = phoneMatches[0]
+            } else if (phoneMatches.length > 1) {
+                const recipientCandidateSet = new Set(
+                    candidates.map((candidate) =>
+                        candidate.trim().toLowerCase(),
+                    ),
+                )
+                const disambiguated = phoneMatches.filter((dest) =>
+                    recipientCandidateSet.has(
+                        dest.recipient.trim().toLowerCase(),
+                    ),
+                )
+                if (disambiguated.length === 1) {
+                    matchedDest = disambiguated[0]
+                } else {
+                    failureReason = "手机号匹配到多个地址，请补充收货人"
+                }
+            } else {
+                const recipientMatchedMap = new Map<
+                    string,
+                    DeliveryDestination
+                >()
+                for (const candidate of candidates) {
+                    const normalized = candidate.trim().toLowerCase()
+                    if (!normalized) continue
+                    for (const dest of destsByRecipient.get(normalized) ?? []) {
+                        recipientMatchedMap.set(dest.key, dest)
+                    }
+                }
+                const recipientMatches = [...recipientMatchedMap.values()]
+                if (recipientMatches.length === 1) {
+                    matchedDest = recipientMatches[0]
+                } else if (recipientMatches.length > 1) {
+                    failureReason = "存在同名收货人，请用手机号匹配"
+                }
+            }
+
+            if (!matchedDest) {
+                unmatchedEntries.push({
+                    lineNo: entry.lineNo,
+                    rawLine: entry.rawLine,
+                    reason: failureReason,
+                })
+                continue
+            }
+
+            const destParcels = parcelsByDest.get(matchedDest.key) ?? []
+            const cursor = cursorByDest.get(matchedDest.key) ?? 0
+            if (cursor >= destParcels.length) {
+                unmatchedEntries.push({
+                    lineNo: entry.lineNo,
+                    rawLine: entry.rawLine,
+                    reason: "该地址已无更多待填包裹",
+                })
+                continue
+            }
+
+            const parcel = destParcels[cursor]!
+            cursorByDest.set(matchedDest.key, cursor + 1)
+            assignments.push({
+                parcel,
+                explicitCarrier,
+                trackingNo,
+                fallbackOrderNo: assignments.length + 1,
+            })
+        }
+    } else {
+        const targetPhoneSet = new Set(
+            targetDestinations
+                .map((dest) => normalizePastePhone(dest.phone))
+                .filter(Boolean),
+        )
+        const targetRecipientSet = new Set(
+            targetDestinations
+                .map((dest) => dest.recipient.trim().toLowerCase())
+                .filter(Boolean),
+        )
+
+        const parsedEntries = rawLines.map((entry) => {
+            const tokens = splitPasteLineTokens(entry.rawLine)
+            if (
+                destKeys.length > 1 &&
+                tokens.length >= 2 &&
+                !isKnownCarrierToken(tokens[0]!)
+            ) {
+                const first = tokens[0]!
+                const firstPhone = normalizePastePhone(first)
+                const firstRecipient = first.trim().toLowerCase()
+                if (
+                    (firstPhone && targetPhoneSet.has(firstPhone)) ||
+                    (firstRecipient && targetRecipientSet.has(firstRecipient))
+                ) {
+                    looksLikeRecipientTable = true
+                }
+            }
+            if (tokens.length >= 2) {
+                return {
+                    ...entry,
+                    explicitCarrier: tokens[0]!,
+                    trackingNo: tokens[1]!,
+                }
+            }
+            return {
+                ...entry,
+                explicitCarrier: "",
+                trackingNo: entry.rawLine,
+            }
+        })
+
+        const limit = Math.min(targetParcels.length, parsedEntries.length)
+        for (let idx = 0; idx < limit; idx += 1) {
+            assignments.push({
+                parcel: targetParcels[idx]!,
+                explicitCarrier: parsedEntries[idx]!.explicitCarrier,
+                trackingNo: parsedEntries[idx]!.trackingNo,
+                fallbackOrderNo: idx + 1,
+            })
+        }
+        for (let idx = limit; idx < parsedEntries.length; idx += 1) {
+            unmatchedEntries.push({
+                lineNo: parsedEntries[idx]!.lineNo,
+                rawLine: parsedEntries[idx]!.rawLine,
+                reason: "超出可用包裹数，已忽略",
+            })
+        }
+    }
+
+    const patchedParcelIds = new Set(
+        assignments.map((assignment) => assignment.parcel.id),
+    )
     const existingKeys = new Set<string>()
     for (const parcel of packing.packages) {
-        if (targetParcels.some((t) => t.id === parcel.id)) continue
+        if (patchedParcelIds.has(parcel.id)) continue
         const c = parcel.carrier.trim()
         const t = parcel.tracking_no.trim()
         if (c && t) existingKeys.add(`${c}\0${t}`)
@@ -1208,25 +1866,21 @@ export function previewBatchPasteTracking(
     const patchMap = new Map<string, { carrier: string; tracking_no: string }>()
     const assignedKeys = new Set<string>()
 
-    const autoDetectCarrier = options.autoDetectCarrier ?? true
-    const limit = Math.min(targetParcels.length, parsedEntries.length)
-    for (let idx = 0; idx < limit; idx += 1) {
-        const parcel = targetParcels[idx]!
-        const entry = parsedEntries[idx]!
+    for (const assignment of assignments) {
+        const { parcel, explicitCarrier, trackingNo, fallbackOrderNo } =
+            assignment
         const guessed =
-            !entry.explicitCarrier &&
-            (autoDetectCarrier || !parcel.carrier.trim())
-                ? guessCarrierFromTrackingNo(entry.trackingNo)
+            !explicitCarrier && (autoDetectCarrier || !parcel.carrier.trim())
+                ? guessCarrierFromTrackingNo(trackingNo)
                 : null
         const carrier =
-            entry.explicitCarrier ||
+            explicitCarrier ||
             (autoDetectCarrier ? guessed : null) ||
             parcel.carrier.trim() ||
             guessed ||
             options.defaultCarrier?.trim() ||
             ""
-        const key =
-            carrier && entry.trackingNo ? `${carrier}\0${entry.trackingNo}` : ""
+        const key = carrier && trackingNo ? `${carrier}\0${trackingNo}` : ""
         let conflict: string | undefined
         if (!carrier) {
             conflict = "缺少物流公司"
@@ -1237,20 +1891,20 @@ export function previewBatchPasteTracking(
 
         rows.push({
             parcelId: parcel.id,
-            parcelNo: options.parcelNumbers?.get(parcel.id) ?? idx + 1,
+            parcelNo: options.parcelNumbers?.get(parcel.id) ?? fallbackOrderNo,
             destinationKey: parcel.destination_key,
             recipient:
                 recipientByDest.get(parcel.destination_key) ?? "收货地址",
             carrier,
             carrierGuessed: Boolean(
-                guessed && carrier === guessed && !entry.explicitCarrier,
+                guessed && carrier === guessed && !explicitCarrier,
             ),
-            trackingNo: entry.trackingNo,
+            trackingNo,
             conflict,
         })
         patchMap.set(parcel.id, {
             carrier,
-            tracking_no: entry.trackingNo,
+            tracking_no: trackingNo,
         })
     }
 
@@ -1265,9 +1919,8 @@ export function previewBatchPasteTracking(
     return {
         rows,
         nextPacking,
-        unmatchedLines: Math.max(
-            0,
-            parsedEntries.length - targetParcels.length,
-        ),
+        unmatchedLines: unmatchedEntries.length,
+        unmatchedEntries,
+        looksLikeRecipientTable,
     }
 }

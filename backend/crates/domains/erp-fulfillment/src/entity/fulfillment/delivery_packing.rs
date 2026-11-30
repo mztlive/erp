@@ -86,7 +86,7 @@ type Quantities = BTreeMap<(String, String), Decimal>;
 /// 单次发货允许的最多收货地址分组数。
 pub const MAX_PACKING_ADDRESSES: usize = 200;
 /// 单次发货允许的最多包裹数。
-pub const MAX_PACKING_PACKAGES: usize = 500;
+pub const MAX_PACKING_PACKAGES: usize = 1000;
 /// 单地址或单包裹允许的最多商品明细行数。
 pub const MAX_PACKING_ITEMS_PER_GROUP: usize = 500;
 /// 单次发货允许的最多「包裹-商品」关联明细总数。
@@ -110,7 +110,7 @@ impl DeliveryPacking {
             return Err(Error::from("一次发货最多200个收货地址"));
         }
         if self.packages.len() > MAX_PACKING_PACKAGES {
-            return Err(Error::from("一次发货最多登记500个包裹"));
+            return Err(Error::from("一次发货最多登记1000个包裹"));
         }
         if self.packages.iter().map(|row| row.items.len()).sum::<usize>() > MAX_PACKING_ITEM_LINKS {
             return Err(Error::from("包裹商品关联明细最多5000项，请减少拆包"));
@@ -539,6 +539,107 @@ pub(super) mod tests {
                 destination_key: "dest-1".into(),
                 carrier: "顺丰速运".into(),
                 tracking_no: format!("SF-{idx}"),
+                items: vec![item("line-1", "1")],
+            })
+            .collect();
+        assert!(too_many_packages.validate(&source, &lines, false).is_err());
+    }
+
+    #[test]
+    fn supports_one_hundred_addresses_with_five_items_each() {
+        let mut lines = Vec::with_capacity(500);
+        let mut destinations = Vec::with_capacity(100);
+        let mut dispatch = Vec::with_capacity(100);
+        let mut merged_packages = Vec::with_capacity(100);
+        let mut split_packages = Vec::with_capacity(550);
+
+        for addr_idx in 1..=100usize {
+            let dest_key = format!("dest-{addr_idx}");
+            let mut dest_items = Vec::with_capacity(5);
+            for item_idx in 1..=5usize {
+                let line_no = (addr_idx - 1) * 5 + item_idx;
+                let line_id = format!("line-{line_no}");
+                lines.push(
+                    DeliveryLine::new(
+                        DeliveryLineId::new(line_id.clone()),
+                        DeliveryLineData {
+                            delivery_id: DeliveryId::new("delivery-100x5"),
+                            line_no: line_no as u32,
+                            sales_order_line_id: SalesOrderLineId::new(format!("so-{line_no}")),
+                            quantity: "2".parse().unwrap(),
+                            stock_reservation_id: None,
+                            purchase_line_sales_allocation_id: Some(PurchaseLineSalesAllocationId::new(
+                                format!("alloc-{line_no}"),
+                            )),
+                        },
+                        DeliveryType::SupplierDirect,
+                    )
+                    .unwrap(),
+                );
+                dest_items.push(item(&line_id, "2"));
+
+                if addr_idx <= 50 && item_idx == 1 {
+                    for part in 1..=2 {
+                        split_packages.push(DeliveryPackage {
+                            id: format!("pkg-split-{line_no}-{part}"),
+                            destination_key: dest_key.clone(),
+                            carrier: "顺丰速运".into(),
+                            tracking_no: format!("SF-SPLIT-{line_no}-{part}"),
+                            items: vec![item(&line_id, "1")],
+                        });
+                    }
+                } else {
+                    split_packages.push(DeliveryPackage {
+                        id: format!("pkg-split-{line_no}"),
+                        destination_key: dest_key.clone(),
+                        carrier: "顺丰速运".into(),
+                        tracking_no: format!("SF-SPLIT-{line_no}"),
+                        items: vec![item(&line_id, "2")],
+                    });
+                }
+            }
+
+            destinations.push(DeliveryDestination {
+                key: dest_key.clone(),
+                recipient: format!("收件人{addr_idx}"),
+                phone: format!("1380013{addr_idx:04}"),
+                address: format!("测试地址{addr_idx}"),
+                items: dest_items.clone(),
+                pending_address: false,
+            });
+            dispatch.push(DeliveryDispatch { destination_key: dest_key.clone(), items: dest_items.clone() });
+            merged_packages.push(DeliveryPackage {
+                id: format!("pkg-merged-{addr_idx}"),
+                destination_key: dest_key,
+                carrier: "顺丰速运".into(),
+                tracking_no: format!("SF-MERGED-{addr_idx}"),
+                items: dest_items,
+            });
+        }
+
+        let source = DeliveryAddressSnapshot { source_version: "v-100x5".into(), destinations };
+        let merged_packing = DeliveryPacking {
+            source_version: "v-100x5".into(),
+            dispatch: dispatch.clone(),
+            packages: merged_packages,
+        };
+        assert_eq!(merged_packing.packages.len(), 100);
+        merged_packing.validate(&source, &lines, true).unwrap();
+        assert_eq!(merged_packing.tracking(&lines).unwrap().len(), 500);
+
+        let split_packing =
+            DeliveryPacking { source_version: "v-100x5".into(), dispatch, packages: split_packages };
+        assert_eq!(split_packing.packages.len(), 550);
+        split_packing.validate(&source, &lines, true).unwrap();
+        assert_eq!(split_packing.tracking(&lines).unwrap().len(), 550);
+
+        let mut too_many_packages = merged_packing;
+        too_many_packages.packages = (0..=MAX_PACKING_PACKAGES)
+            .map(|idx| DeliveryPackage {
+                id: format!("pkg-over-{idx}"),
+                destination_key: "dest-1".into(),
+                carrier: "顺丰速运".into(),
+                tracking_no: format!("SF-OVER-{idx}"),
                 items: vec![item("line-1", "1")],
             })
             .collect();

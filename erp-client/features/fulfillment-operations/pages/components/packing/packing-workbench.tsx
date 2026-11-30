@@ -55,6 +55,8 @@ export function PackingWorkbench({
     lastCarrierUsed,
     disabled,
     inspectorMode,
+    singleAddressMode = false,
+    compatibleTemplateCount,
     itemName,
     itemSku,
     itemUnit,
@@ -65,6 +67,7 @@ export function PackingWorkbench({
     onOpenSplitLine,
     onOpenSplitParcel,
     onOpenPasteTracking,
+    onOpenApplyTemplate,
 }: {
     idPrefix: string
     source: DeliveryAddressSnapshot
@@ -75,6 +78,8 @@ export function PackingWorkbench({
     lastCarrierUsed: string
     disabled: boolean
     inspectorMode: boolean
+    singleAddressMode?: boolean
+    compatibleTemplateCount?: number
     itemName: (lineId: string, idx?: number) => string
     itemSku: (lineId: string) => string
     itemUnit: (lineId: string) => string
@@ -95,6 +100,7 @@ export function PackingWorkbench({
     ) => void
     onOpenSplitParcel: (parcelId: string) => void
     onOpenPasteTracking: (destKey: string) => void
+    onOpenApplyTemplate?: (destKey: string) => void
 }) {
     const [addressSearch, setAddressSearch] = useState("")
     const [onlyMissingAddr, setOnlyMissingAddr] = useState(false)
@@ -122,6 +128,7 @@ export function PackingWorkbench({
     )
 
     const multiAddress = source.destinations.length > 1
+    const showMultiAddressRail = multiAddress && !singleAddressMode
     const visibleDestinations = useMemo(() => {
         const q = addressSearch.trim().toLocaleLowerCase()
         return source.destinations.filter((dest) => {
@@ -232,13 +239,13 @@ export function PackingWorkbench({
         <div
             className={cn(
                 "@container/packing-workbench grid min-h-0 min-w-0 flex-1 gap-3",
-                multiAddress
+                showMultiAddressRail
                     ? "@[960px]/packing-workbench:grid-cols-[15rem_minmax(0,1fr)]"
                     : "grid-cols-1",
             )}
         >
             {/* 多地址左侧导航 */}
-            {multiAddress ? (
+            {showMultiAddressRail ? (
                 <aside
                     aria-label="收货地址导航"
                     className="flex min-h-0 flex-col rounded-lg border border-border/60 bg-card p-2.5 @[960px]/packing-workbench:max-h-[42rem]"
@@ -457,6 +464,27 @@ export function PackingWorkbench({
                                 ) : null}
                             </>
                         ) : null}
+                        {!inspectorMode &&
+                        !selectedDestination.pending_address &&
+                        (compatibleTemplateCount ?? 0) > 0 &&
+                        onOpenApplyTemplate ? (
+                            <Button
+                                id={`${idPrefix}-wb-apply-template-${destSeg}`}
+                                type="button"
+                                size="xs"
+                                variant="outline"
+                                disabled={disabled}
+                                onClick={() =>
+                                    onOpenApplyTemplate(currentDestKey)
+                                }
+                            >
+                                套用到其余{" "}
+                                <span className="num">
+                                    {compatibleTemplateCount}
+                                </span>{" "}
+                                个同品地址
+                            </Button>
+                        ) : null}
                         {!inspectorMode ? (
                             <Button
                                 id={
@@ -485,7 +513,7 @@ export function PackingWorkbench({
                                     : "调整地址"}
                             </Button>
                         ) : null}
-                        {multiAddress && nextIncompleteAddress ? (
+                        {showMultiAddressRail && nextIncompleteAddress ? (
                             <Button
                                 id={`${idPrefix}-wb-next-address`}
                                 type="button"

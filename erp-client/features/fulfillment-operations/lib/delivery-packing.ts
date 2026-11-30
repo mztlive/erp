@@ -9,7 +9,7 @@ import { toAutomationIdSegment } from "@/lib/automation-id"
 
 export type PackingItem = { delivery_line_id: string; quantity: string }
 export const MAX_PACKING_ADDRESSES = 200
-export const MAX_PACKING_PACKAGES = 500
+export const MAX_PACKING_PACKAGES = 1000
 export const MAX_PACKING_ITEMS_PER_GROUP = 500
 export const MAX_PACKING_ITEM_LINKS = 5000
 
