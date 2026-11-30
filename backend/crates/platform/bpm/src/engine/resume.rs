@@ -60,7 +60,7 @@ pub fn resume(
         graph,
         node_key: &current.node_key,
         round_no: current.round_no,
-        participant: assignee.definition_assignee_participant_id.clone(),
+        participant: current.assignee_participant_id.clone(),
         eligibility: command.eligibility,
         execution_id: command.next_execution_id,
         execution_no: command.next_execution_no,
@@ -158,17 +158,17 @@ fn ensure_binding_eligibility_affinity(
     if assignee.node_key != current.node_key {
         return Err(EngineError::InvalidCommand("实例审批人绑定与受阻节点不一致"));
     }
-    if assignee.definition_assignee_participant_id != current.assignee_participant_id {
+    if assignee.definition_assignee_participant_id.as_ref() != Some(&current.assignee_participant_id) {
         return Err(EngineError::InvalidCommand("原审批人与旧受阻执行不一致"));
     }
-    if eligibility.participant_ref() != &assignee.definition_assignee_participant_id {
+    if eligibility.participant_ref() != &current.assignee_participant_id {
         return Err(EngineError::InvalidCommand("资格结果必须属于原审批人"));
     }
 
     let node = graph.node(&assignee.node_key).ok_or(EngineError::GraphCorrupted)?;
     if node.additional_assignees != assignee.additional_assignees
         || current.additional_assignees != assignee.additional_assignees
-        || *node.assignee()? != assignee.definition_assignee_participant_id
+        || node.assignee()? != &current.assignee_participant_id
     {
         return Err(EngineError::GraphCorrupted);
     }

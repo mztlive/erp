@@ -1,12 +1,12 @@
 use std::collections::HashMap;
 
 use application_core::AuditActor;
-use bpm::ParticipantId;
 use bpm::graph::{DefinitionGraph, NodeReplacementDraft, assignee_ids};
 use bpm::ids::{ApprovalNodeDefinitionId, ApprovalTransitionDefinitionId};
 use bpm::model::{ApprovalNodeDefinition, ApprovalParticipant, ApprovalProcessDefinition};
+use bpm::{ParticipantId, Timestamp};
 use erp_core::AccountKind;
-use erp_identity::{AccountSummary, AuthorizationService, SharedRbacService};
+use erp_identity::{AccountSummary, AuthorizationService};
 use erp_permissions::approval_process;
 use id_generator::next_id;
 use mongodb::Database;
@@ -16,6 +16,7 @@ use super::super::assignee_source::AssigneeSource;
 use super::super::definition_dto::{
     DefinitionDetailView, DefinitionNodeRequest, ReplaceDefinitionNodesRequest,
 };
+use super::super::process_kind::document_type_of;
 use super::ApprovalDefinitionService;
 use super::command::{
     DefinitionCommandResultRef, DefinitionResultExpectation, PreparedDefinitionIdentity, applied_definition,
@@ -25,6 +26,7 @@ use super::command::{
 use super::mapping::detail_with_copies;
 use crate::entity::approval_copy::ApprovalCopyRule;
 use crate::entity::approval_qualification::ApprovalQualification;
+use crate::entity::document_registry::DocumentType;
 use crate::error::{Error, ErrorCode, Result};
 use crate::repository::BpmExt;
 use crate::repository::approval_copy::ApprovalCopyExt;
@@ -176,9 +178,7 @@ async fn apply_replacement(
 ) -> Result<DefinitionDetailView> {
     let db = &service.db;
     let identity_service = &service.identity;
-    let prepared =
-        prepare_replacement(&service.authorization, db, identity_service, &graph, &request.nodes, executor)
-            .await?;
+    let prepared = prepare_replacement(&service.authorization, &graph, &request.nodes, executor).await?;
 
     let repository = db.approval_copies();
     let rules = match request.copy_rules {
@@ -226,27 +226,15 @@ fn preserve_copy_rules(
     ApprovalCopyRule::prepare(rules, next.len())
 }
 
-// 按请求构造替换后的草稿图。
-// Service 只转换 DTO、加载账号并编排校验，节点身份与图规则由 BPM 决定。
-//
-// 返回已刷新审批人快照并由 BPM 重建的草稿图。
-//
-// 审批人、权限、节点请求或 BPM 图规则失败时返回错误。
-//
-// `identity_service`：同一应用注入的共享身份与权限服务；`graph`：当前草稿图。
-// `session`：调用方事务执行器。
+// 在原事务内核验审批人和兜底人，再以冻结快照重建草稿图。
 async fn prepare_replacement(
     authorization: &AuthorizationService,
-    db: &Database,
-    identity_service: &SharedRbacService,
     graph: &DefinitionGraph,
     requests: &[DefinitionNodeRequest],
     session: &mut dyn Executor,
 ) -> Result<DefinitionGraph> {
-    let drafts = node_replacement_drafts(requests)?;
-    let planned = graph.plan_replacement_nodes(&drafts, now()?).map_err(map_model_error)?;
-    let snapshots =
-        validate_assignees(authorization, db, identity_service, &assignee_ids(&planned), session).await?;
+    let planned = plan_replacement(graph, requests, now()?)?;
+    let snapshots = validate_assignees(authorization, &planned, session).await?;
     let nodes = apply_snapshots(planned, &snapshots)?;
     rebuild_draft_graph(&graph.definition, nodes)
 }
@@ -300,6 +288,27 @@ pub(super) async fn replace_graph(
     })
 }
 
+// BPM 规划节点身份后，按已校验的展示顺序附上 ERP 动态来源配置。
+fn plan_replacement(
+    graph: &DefinitionGraph,
+    requests: &[DefinitionNodeRequest],
+    at: Timestamp,
+) -> Result<Vec<ApprovalNodeDefinition>> {
+    let drafts = node_replacement_drafts(document_type_of(graph.definition.process_kind), requests)?;
+    let mut nodes = graph.plan_replacement_nodes(&drafts, at).map_err(map_model_error)?;
+    let mut requests = requests.iter().collect::<Vec<_>>();
+    requests.sort_by_key(|request| request.display_order);
+    for (node, request) in nodes.iter_mut().zip(requests) {
+        node.missing_assignee_policy = request.missing_assignee_policy.map(|policy| policy.as_str().into());
+        node.fallback_assignee_participant_id = request
+            .fallback_assignee_user_id
+            .as_deref()
+            .map(|id| ParticipantId::new(id).map_err(map_bpm_error))
+            .transpose()?;
+    }
+    Ok(nodes)
+}
+
 // 将 Service 节点请求转换为 BPM 整组替换输入。
 // Service 只提供 ID，不判断节点顺序、已有身份归属或用途清理规则。
 //
@@ -308,10 +317,14 @@ pub(super) async fn replace_graph(
 // 审批人引用无效时返回校验错误。
 //
 // `requests`：客户端提交的完整节点列表。
-fn node_replacement_drafts(requests: &[DefinitionNodeRequest]) -> Result<Vec<NodeReplacementDraft>> {
+fn node_replacement_drafts(
+    document_type: DocumentType,
+    requests: &[DefinitionNodeRequest],
+) -> Result<Vec<NodeReplacementDraft>> {
     requests
         .iter()
         .map(|request| {
+            require_supported_assignee_source(document_type, request.assignee_source)?;
             let existing_node_id = request.node_id.as_deref().map(ApprovalNodeDefinitionId::new);
             let mut draft = NodeReplacementDraft::new(
                 existing_node_id,
@@ -341,21 +354,37 @@ fn node_replacement_drafts(requests: &[DefinitionNodeRequest]) -> Result<Vec<Nod
         })
         .collect()
 }
-// 在同一执行器内校验审批人并返回该次取证的账号摘要。
-// 已核验账号和同角色读写资格的显示资料，不再次查询账号目录。
-//
-// 账号失效返回校验错误，权限不足返回业务错误；基础设施失败原样传播。
-//
-// identity_service 为共享身份服务，user_ids 为 BPM 提取的有序账号，executor 为原事务。
+
+pub(super) fn require_supported_assignee_source(
+    document_type: DocumentType,
+    source: AssigneeSource,
+) -> Result<()> {
+    if !source.is_supported_for(document_type) {
+        return Err(Error::ValidationError("单据原采购负责人仅适用于销售售后单的审批流程".into()));
+    }
+    Ok(())
+}
+
+fn definition_assignee_ids(nodes: &[ApprovalNodeDefinition]) -> Vec<String> {
+    let mut ids = assignee_ids(nodes);
+    ids.extend(
+        nodes.iter().filter_map(|node| {
+            node.fallback_assignee_participant_id.as_ref().map(|id| id.as_str().to_owned())
+        }),
+    );
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
+// 兜底账号与指定人员在原事务内复用同一账号及同角色审批资格校验。
 pub(super) async fn validate_assignees(
     authorization: &AuthorizationService,
-    _db: &Database,
-    _identity_service: &SharedRbacService,
-    user_ids: &[String],
+    nodes: &[ApprovalNodeDefinition],
     executor: &mut dyn Executor,
 ) -> Result<HashMap<String, AccountSummary>> {
     let mut accounts = HashMap::new();
-    for user_id in user_ids {
+    for user_id in definition_assignee_ids(nodes) {
         let actor = AuditActor::new(user_id.clone(), user_id.clone(), AccountKind::Admin);
         let account = match approver_qualification(authorization, &actor, executor).await? {
             ApprovalQualification::Inactive => {
@@ -366,7 +395,7 @@ pub(super) async fn validate_assignees(
             },
             ApprovalQualification::Eligible(account) => account,
         };
-        accounts.insert(user_id.clone(), account);
+        accounts.insert(user_id, account);
     }
     Ok(accounts)
 }
@@ -390,6 +419,14 @@ pub(super) fn apply_snapshots(
             let source = AssigneeSource::from_rule(node.assignee_rule.as_deref())?;
             let mut node = node;
             node.assignee_label_snapshot = source.label().into();
+            if let Some(id) = &node.fallback_assignee_participant_id {
+                let account = accounts
+                    .get(id.as_str())
+                    .ok_or_else(|| Error::ValidationError("兜底审批人账号不存在、已停用或任职失效".into()))?;
+                let snapshot = ApprovalParticipant::new(id.clone(), account.display_name.clone())
+                    .map_err(map_model_error)?;
+                node.fallback_assignee_label_snapshot = Some(snapshot.name);
+            }
             refreshed.push(node);
             continue;
         }
@@ -476,10 +513,11 @@ pub(super) fn prepare_definition_nodes(
 
 #[cfg(test)]
 mod tests {
+    use bpm::ProcessKind;
     use bpm::ids::ApprovalProcessDefinitionId;
     use bpm::model::NewNodeDefinition;
-    use bpm::{ProcessKind, Timestamp};
 
+    use super::super::super::assignee_source::MissingAssigneePolicy;
     use super::super::test_support::draft_definition;
     use super::*;
     use crate::entity::approval_copy::CopyTrigger;
@@ -517,6 +555,103 @@ mod tests {
             .unwrap_err();
             assert!(matches!(error, Error::Internal(message) if message == "测试授权设施不可用"));
         }
+    }
+
+    fn procurement_fallback_request() -> DefinitionNodeRequest {
+        let mut request = DefinitionNodeRequest::new("采购复核".into(), String::new());
+        request.assignee_source = AssigneeSource::DocumentProcurementOwner;
+        request.missing_assignee_policy = Some(MissingAssigneePolicy::FallbackUser);
+        request.fallback_assignee_user_id = Some("fallback".into());
+        request.prepare().unwrap()
+    }
+
+    #[test]
+    fn replacement_accepts_procurement_owner_only_for_sales_returns() {
+        use crate::service::approval::process_kind::process_kind_of;
+
+        let at = Timestamp::from_unix_secs(1).unwrap();
+        let request = procurement_fallback_request();
+        for document_type in DocumentType::ALL {
+            let graph = DefinitionGraph {
+                definition: draft_definition(process_kind_of(document_type), "n1"),
+                nodes: vec![],
+                transitions: vec![],
+            };
+            let result = plan_replacement(&graph, std::slice::from_ref(&request), at);
+            if document_type == DocumentType::SalesReturnCase {
+                assert_eq!(result.unwrap()[0].assignee_rule.as_deref(), request.assignee_source.rule());
+            } else {
+                assert!(
+                    matches!(result, Err(Error::ValidationError(message)) if message.contains("仅适用于销售售后单"))
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn replacement_freezes_fallback_name_in_graph_and_view() {
+        use super::super::mapping::node_view;
+
+        let graph = DefinitionGraph {
+            definition: draft_definition(ProcessKind::SalesReturnCase, "n1"),
+            nodes: vec![],
+            transitions: vec![],
+        };
+        let at = Timestamp::from_unix_secs(1).unwrap();
+        let mut extra = DefinitionNodeRequest::new("终审".into(), "fallback".into());
+        extra.display_order = 2;
+        let nodes = plan_replacement(&graph, &[extra, procurement_fallback_request()], at).unwrap();
+        assert_eq!(definition_assignee_ids(&nodes), ["fallback"]);
+        assert!(apply_snapshots(nodes.clone(), &HashMap::new()).is_err());
+        let mut account = AccountSummary::new("fallback", AccountKind::Admin, true).with_display_name(" ");
+        assert!(
+            apply_snapshots(nodes.clone(), &HashMap::from([("fallback".into(), account.clone())])).is_err()
+        );
+
+        account = account.with_display_name(" 采购兜底人 ");
+        let nodes = apply_snapshots(nodes, &HashMap::from([("fallback".into(), account)])).unwrap();
+        let replaced = rebuild_draft_graph(&graph.definition, nodes).unwrap();
+        let node = &replaced.nodes[0];
+        assert!(node.assignee_participant_id.is_none());
+        let view = node_view(node).unwrap();
+        assert_eq!(view.assignee_name_snapshot, "单据原采购负责人");
+        assert_eq!(view.missing_assignee_policy, Some(MissingAssigneePolicy::FallbackUser));
+        assert_eq!(view.fallback_assignee_user_id.as_deref(), Some("fallback"));
+        assert_eq!(view.fallback_assignee_name_snapshot.as_deref(), Some("采购兜底人"));
+    }
+
+    #[tokio::test]
+    async fn fallback_account_requires_both_approval_permissions() {
+        use erp_identity::entity::access_control::ResolvedScope;
+        use erp_identity::testing::fixed_authorization;
+        use erp_permissions::approval_instance::{INSTANCE_LIST, SUBMIT_DECISION};
+        use persistence_core::testing::SnapshotExecutor;
+
+        let graph = DefinitionGraph {
+            definition: draft_definition(ProcessKind::SalesReturnCase, "n1"),
+            nodes: vec![],
+            transitions: vec![],
+        };
+        let nodes = plan_replacement(
+            &graph,
+            &[procurement_fallback_request()],
+            Timestamp::from_unix_secs(1).unwrap(),
+        )
+        .unwrap();
+        let scope = ResolvedScope { role_clauses: vec![], user_limit: None };
+        let mut executor = SnapshotExecutor::default();
+        for permission in [INSTANCE_LIST, SUBMIT_DECISION] {
+            let authorization = fixed_authorization(&[permission], scope.clone(), vec![], vec![]).unwrap();
+            assert!(matches!(
+                validate_assignees(&authorization, &nodes, &mut executor).await,
+                Err(Error::BusinessLogicError(_))
+            ));
+        }
+        let authorization =
+            fixed_authorization(&[INSTANCE_LIST, SUBMIT_DECISION], scope, vec![], vec![]).unwrap();
+        assert!(
+            validate_assignees(&authorization, &nodes, &mut executor).await.unwrap().contains_key("fallback")
+        );
     }
 
     #[test]

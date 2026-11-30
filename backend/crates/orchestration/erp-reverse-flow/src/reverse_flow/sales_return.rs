@@ -3,6 +3,7 @@ use std::collections::{HashMap, HashSet};
 use std::str::FromStr;
 
 use application_core::{AuditActor, CommandReceipt};
+use erp_approval_runtime::approver_directory::resolve_start_approvers_for_subject;
 use erp_audit::AuditActorLogs;
 use erp_audit::execution::persist_log;
 use erp_core::common::time::Instant;
@@ -70,8 +71,8 @@ use super::return_cost::{
 use super::return_posting::{post_sales_credit, sync_posted_sales_credit};
 use super::sales_return_execution::sync_sales_order_acceptance_after_return_change;
 use super::start_approval::{
-    SalesReturnStartPersistInput, build_sales_return_start_input, load_sales_return_start_receipt,
-    load_start_graph, persist_sales_return_start,
+    SalesReturnStartPersistInput, build_sales_return_start_input, load_bound_definition_graph_with_executor,
+    load_sales_return_start_receipt, persist_sales_return_start,
 };
 use crate::{Error, Result, ReverseFlowPorts};
 
@@ -962,12 +963,15 @@ async fn dispatch_sales_return_case_start(
         executor,
     )
     .await?;
-    let graph = load_start_graph(
+    let graph =
+        load_bound_definition_graph_with_executor(db, DocumentType::SalesReturnCase, &binding, executor)
+            .await?;
+    let graph = resolve_start_approvers_for_subject(
         db,
-        rbac,
-        DocumentType::SalesReturnCase,
-        &binding,
+        &rbac.identity,
+        graph,
         actor.id(),
+        subject.subject_id(),
         existing_receipt.as_ref(),
         executor,
     )

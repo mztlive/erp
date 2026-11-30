@@ -1,6 +1,6 @@
 //! BPM 定义图规则：节点规划、线性连线生成、发布图校验与运行期连线解析。
 
-mod assignment;
+pub(crate) mod assignment;
 pub mod linear;
 pub mod validator;
 
@@ -9,9 +9,11 @@ use std::collections::{HashMap, HashSet};
 pub use linear::{LinearTransitionDraft, build_linear_transitions, generate_linear_transitions};
 pub use validator::{ordered_nodes, validate_entry_node, validate_linear_graph, validate_transition};
 
+use crate::engine::{EngineError, EngineResult};
 use crate::ids::{ApprovalNodeDefinitionId, ApprovalProcessDefinitionId, ApprovalTransitionDefinitionId};
 use crate::model::types::{
     ApprovalDecision, ApprovalTransitionEvent, ModelError, ModelResult, NODE_KEY_MAX_LEN, normalize_required,
+    validate_skip_reason,
 };
 use crate::model::{
     ApprovalNodeDefinition, ApprovalParticipant, ApprovalProcessDefinition, ApprovalTransitionDefinition,
@@ -100,6 +102,11 @@ pub struct CopiedNodeIdentity {
 }
 
 impl DefinitionGraph {
+    pub(crate) fn validate_node_identities(&self) -> ModelResult<()> {
+        ensure_nodes_belong_to_definition(&self.nodes, &self.definition.base.id)?;
+        ensure_unique_node_identities(&self.nodes)
+    }
+
     /// 按定义内的稳定键定位入口、当前或后继节点；找不到时返回 `None`，由调用场景决定如何处理坏图。
     pub fn node(&self, node_key: &str) -> Option<&ApprovalNodeDefinition> {
         self.nodes.iter().find(|item| item.node_key == node_key)
@@ -132,6 +139,7 @@ impl DefinitionGraph {
         if !self.definition.is_published() {
             return Err(ModelError::InvalidStatus("只有已发布定义可以绑定"));
         }
+        ensure_definition_nodes(&self.nodes)?;
         self.validate_linear()
     }
 
@@ -158,6 +166,53 @@ impl DefinitionGraph {
         Ok(edge.to_node_key.clone())
     }
 
+    /// 沿通过边找到首个未跳过的后继节点；直达通过终态时返回 `None`。
+    pub fn next_effective_node_key(&self, from_node_key: &str) -> EngineResult<Option<String>> {
+        if self.node(from_node_key).is_none() {
+            return Err(EngineError::GraphCorrupted);
+        }
+        self.validate_skip_route()?;
+        let target = self.approve_target(from_node_key)?;
+        Ok(self.first_effective_node(target, |_, _| {})?.map(|node| node.node_key.clone()))
+    }
+
+    // 一旦有跳过节点，核对完整线性路线，防止损坏的通过边漏过人工审批。
+    pub(crate) fn validate_skip_route(&self) -> EngineResult<()> {
+        if self.nodes.iter().any(|node| node.resolved_skipped) {
+            self.validate_linear().map_err(|_| EngineError::GraphCorrupted)?;
+        }
+        Ok(())
+    }
+
+    // 通过边最多访问图中的节点数；未离开跳过链表示存在回路。
+    pub(crate) fn first_effective_node<'a>(
+        &'a self,
+        mut target: Option<&'a str>,
+        mut on_skip: impl FnMut(&str, &str),
+    ) -> EngineResult<Option<&'a ApprovalNodeDefinition>> {
+        for _ in 0..self.nodes.len() {
+            let Some(key) = target else { return Ok(None) };
+            let node = self
+                .node(key)
+                .ok_or(EngineError::Uncommittable("定义图缺少目标节点，无法形成合法阻塞快照"))?;
+            if !node.resolved_skipped {
+                return Ok(Some(node));
+            }
+            node.validate_assignment()?;
+            on_skip(&node.node_key, validate_skip_reason(node.skip_reason.as_deref())?);
+            target = self.approve_target(&node.node_key)?;
+        }
+        if target.is_some() { Err(EngineError::GraphCorrupted) } else { Ok(None) }
+    }
+
+    fn approve_target(&self, from_node_key: &str) -> EngineResult<Option<&str>> {
+        let edge = self
+            .unique_transition(from_node_key, ApprovalTransitionEvent::Approve)
+            .map_err(|_| EngineError::GraphCorrupted)?;
+        edge.validate_shape()?;
+        Ok(edge.to_node_key.as_deref())
+    }
+
     // 在解释决定前按来源节点和事件取唯一边；缺边与重复都返回错误，避免凭存储顺序选择路径。
     pub(crate) fn unique_transition(
         &self,
@@ -169,6 +224,9 @@ impl DefinitionGraph {
         let edge = matches.next().ok_or(ModelError::InvalidTransition("审批定义缺少决定连线"))?;
         if matches.next().is_some() {
             return Err(ModelError::InvalidTransition("审批定义存在重复决定连线"));
+        }
+        if edge.process_definition_id.as_ref() != self.definition.base.id {
+            return Err(ModelError::InvalidTransition("连线归属定义不一致"));
         }
         Ok(edge)
     }
@@ -221,6 +279,7 @@ impl DefinitionGraph {
         transition_ids: Vec<ApprovalTransitionDefinitionId>,
         at: Timestamp,
     ) -> ModelResult<Self> {
+        ensure_definition_nodes(&nodes)?;
         let ordered = ordered_nodes_for_definition(&nodes, &definition.base.id)?;
         let entry = ordered[0].node_key.clone();
         let mut definition = definition.clone();
@@ -321,25 +380,31 @@ pub fn copy_nodes_for_definition(
 
     let mut copied = Vec::with_capacity(ordered.len());
     for (node, identity) in ordered.into_iter().zip(identities) {
-        copied.push(
-            ApprovalNodeDefinition::new(NewNodeDefinition {
-                id: identity.node_id.clone(),
-                process_definition_id: definition_id.clone(),
-                node_key: identity.node_key.clone(),
-                node_name: node.node_name.clone(),
-                node_purpose: None,
-                display_order: node.display_order,
-                assignee_participant_id: node.assignee_participant_id.clone(),
-                assignee_label_snapshot: node.assignee_label_snapshot.clone(),
-                at,
-            })?
-            .with_additional_assignees(node.additional_assignees.clone())?
-            .with_rule(node.assignee_rule.clone())?,
-        );
+        let mut copy = ApprovalNodeDefinition::new(NewNodeDefinition {
+            id: identity.node_id.clone(),
+            process_definition_id: definition_id.clone(),
+            node_key: identity.node_key.clone(),
+            node_name: node.node_name.clone(),
+            node_purpose: None,
+            display_order: node.display_order,
+            assignee_participant_id: node.assignee_participant_id.clone(),
+            assignee_label_snapshot: node.assignee_label_snapshot.clone(),
+            at,
+        })?
+        .with_additional_assignees(node.additional_assignees.clone())?;
+        copy.copy_missing_assignee_policy_from(node);
+        copied.push(copy.with_rule(node.assignee_rule.clone())?);
     }
 
     ensure_unique_node_identities(&copied)?;
     Ok(copied)
+}
+
+fn ensure_definition_nodes(nodes: &[ApprovalNodeDefinition]) -> ModelResult<()> {
+    if nodes.iter().any(|node| node.resolved_skipped) {
+        return Err(ModelError::InvalidField("定义节点不能保存运行时跳过状态"));
+    }
+    Ok(())
 }
 
 // 定义节点和整组替换输入共用同一展示顺序规则：先限制数量为 1 至 `MAX_DEFINITION_NODES`，再按从 1 连续且不重复的顺序返回引用，否则报 `ModelError::InvalidField`。

@@ -1,16 +1,16 @@
-//! 通用启动计划构造：定义版本、入口与逐节点资格校验。
+//! 已指派节点的启动计划构造：定义版本、入口与逐节点资格校验。
 //!
 //! 本模块不读取账号、权限或仓储；调用方必须先按自身授权规则收敛每个节点的
 //! [`Eligibility`] 并注入绑定主键，再交给 [`plan_start`] 校验与组装。
 
 use std::collections::HashMap;
 
-use super::{Eligibility, EngineError, EngineResult, StartAssigneeBinding};
+use super::{Eligibility, EngineError, EngineResult, StartAssigneeBinding, StartBindingTarget};
 use crate::graph::DefinitionGraph;
 use crate::ids::ApprovalInstanceAssigneeId;
 use crate::model::ApprovalNodeDefinition;
 
-/// 单个节点的启动绑定输入：调用方已收敛授权资格并注入绑定主键。
+/// 已指派节点的启动绑定输入：调用方已收敛资格并注入绑定主键。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StartBindingInput {
     /// 定义内稳定节点键。
@@ -35,7 +35,7 @@ pub struct StartPlanInput<'a> {
 /// 通用启动计划。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StartPlan {
-    /// 与定义节点一一对应的启动绑定。
+    /// 与定义节点一一对应的指派绑定。
     pub bindings: Vec<StartAssigneeBinding>,
     /// 入口节点键。
     pub entry_node_key: String,
@@ -73,11 +73,12 @@ pub fn plan_start(input: StartPlanInput<'_>) -> EngineResult<StartPlan> {
     }
 
     let entry = graph.entry_node().map_err(|_| EngineError::InvalidCommand("审批定义缺少入口节点"))?;
-    let entry_eligibility = frozen
-        .iter()
-        .find(|item| item.node_key == entry.node_key)
-        .map(|item| item.eligibility.clone())
-        .ok_or(EngineError::InvalidCommand("入口节点缺少审批人绑定"))?;
+    let Some(StartBindingTarget::Assigned { eligibility, .. }) =
+        frozen.iter().find(|item| item.node_key == entry.node_key).map(|item| &item.target)
+    else {
+        return Err(EngineError::InvalidCommand("入口节点缺少审批人绑定"));
+    };
+    let entry_eligibility = eligibility.clone();
     Ok(StartPlan { bindings: frozen, entry_node_key: entry.node_key.clone(), entry_eligibility })
 }
 
@@ -92,7 +93,10 @@ fn freeze_binding(
             .iter()
             .find(|prior| prior.node_key == node.node_key)
             .ok_or(EngineError::InvalidCommand("节点审批人绑定缺失或重复"))?;
-        if prior.eligibility.participant_ref() != node.assignee()? {
+        let StartBindingTarget::Assigned { eligibility, .. } = &prior.target else {
+            return Err(EngineError::InvalidCommand("节点审批人绑定缺失或重复"));
+        };
+        if eligibility.participant_ref() != node.assignee()? {
             return Err(EngineError::InvalidCommand("资格结果必须属于定义审批人"));
         }
         return Err(EngineError::InvalidCommand("实例审批人绑定主键不得重复"));
@@ -106,13 +110,17 @@ fn freeze_binding(
     if frozen.iter().any(|prior| prior.id == assignee_id) {
         return Err(EngineError::InvalidCommand("实例审批人绑定主键不得重复"));
     }
-    Ok(StartAssigneeBinding { id: assignee_id, node_key, participant: node.assignee()?.clone(), eligibility })
+    Ok(StartAssigneeBinding {
+        id: assignee_id,
+        node_key,
+        target: StartBindingTarget::Assigned { participant: node.assignee()?.clone(), eligibility },
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::test_fixtures::{at, blocked, eligible, node, participant};
-    use super::{StartBindingInput, StartPlanInput, plan_start};
+    use super::{StartBindingInput, StartBindingTarget, StartPlanInput, plan_start};
     use crate::engine::{Eligibility, EngineError};
     use crate::graph::DefinitionGraph;
     use crate::ids::{
@@ -187,9 +195,15 @@ mod tests {
         assert_eq!(plan.entry_node_key, "n1");
         assert_eq!(plan.entry_eligibility.participant(), participant("u1"));
         assert_eq!(plan.bindings[0].node_key, "n1");
-        assert_eq!(plan.bindings[0].participant, participant("u1"));
+        assert!(matches!(
+            &plan.bindings[0].target,
+            StartBindingTarget::Assigned { participant: assignee, .. } if *assignee == participant("u1")
+        ));
         assert_eq!(plan.bindings[1].node_key, "n2");
-        assert_eq!(plan.bindings[1].participant, participant("u2"));
+        assert!(matches!(
+            &plan.bindings[1].target,
+            StartBindingTarget::Assigned { participant: assignee, .. } if *assignee == participant("u2")
+        ));
     }
 
     // 打乱调用方绑定顺序，验证匹配以节点键为准，输出仍跟随定义节点顺序。
@@ -391,15 +405,22 @@ mod tests {
             ],
         })
         .unwrap();
-        assert_eq!(
-            plan.bindings[0].eligibility.blocked_code(),
-            Some(ApprovalBlockerCode::ApproverCannotReadSubject)
-        );
+        assert!(matches!(
+            &plan.bindings[0].target,
+            StartBindingTarget::Assigned { eligibility, .. }
+                if eligibility.blocked_code() == Some(ApprovalBlockerCode::ApproverCannotReadSubject)
+        ));
         assert_eq!(
             plan.entry_eligibility.blocked_code(),
             Some(ApprovalBlockerCode::ApproverCannotReadSubject)
         );
-        assert_eq!(plan.bindings[1].eligibility, eligible("u2", "李四"));
+        assert_eq!(
+            plan.bindings[1].target,
+            StartBindingTarget::Assigned {
+                participant: participant("u2"),
+                eligibility: eligible("u2", "李四")
+            }
+        );
     }
 
     // 把计划生成的绑定交给启动入口，验证准备阶段与进入引擎使用同一份人员事实。

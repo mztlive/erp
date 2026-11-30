@@ -11,7 +11,7 @@ use crate::repository::BpmExt;
 
 impl<A: crate::ports::WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
     // 为销售类审批首页读取完整冻结路线。
-    // 销售单、卡券销售单和销售变更单返回本轮完整链条，其它类型返回空。
+    // 销售单、卡券销售单、销售变更单和销售售后单返回本轮完整链条。
     //
     // 冻结运行图缺失、不一致或数据库查询失败时返回错误。
     //
@@ -23,7 +23,10 @@ impl<A: crate::ports::WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
     ) -> Result<Option<RuntimeApprovalRoute>> {
         if !matches!(
             subject.document_type,
-            DocumentType::SalesOrder | DocumentType::VoucherSalesOrder | DocumentType::SalesChangeOrder
+            DocumentType::SalesOrder
+                | DocumentType::VoucherSalesOrder
+                | DocumentType::SalesChangeOrder
+                | DocumentType::SalesReturnCase
         ) {
             return Ok(None);
         }

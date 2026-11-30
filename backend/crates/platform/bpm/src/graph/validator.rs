@@ -1,6 +1,7 @@
 //! 审批定义图的节点顺序、入口、连线形状与完整线性模型校验。
 
 use super::{LinearTransitionDraft, generate_linear_transitions};
+use crate::model::node_definition::AUTO_SKIP;
 use crate::model::types::{ApprovalTransitionEvent, ModelError, ModelResult, NODE_KEY_MAX_LEN};
 use crate::model::{ApprovalNodeDefinition, ApprovalProcessDefinition, ApprovalTransitionDefinition};
 
@@ -45,6 +46,7 @@ pub fn validate_linear_graph(
     }
 
     let ordered = ordered_nodes(nodes)?;
+    ensure_required_approval_node(nodes)?;
     let keys = ordered.into_iter().map(|node| node.node_key.clone()).collect::<Vec<_>>();
     validate_entry_node(&definition.entry_node_key, &keys)?;
     if definition.entry_node_key.trim() != keys[0] {
@@ -55,6 +57,13 @@ pub fn validate_linear_graph(
     ensure_transitions_match(transitions, &expected, &definition.entry_node_key)?;
     for transition in transitions {
         validate_transition(transition)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn ensure_required_approval_node(nodes: &[ApprovalNodeDefinition]) -> ModelResult<()> {
+    if nodes.iter().all(|node| node.missing_assignee_policy.as_deref() == Some(AUTO_SKIP)) {
+        return Err(ModelError::InvalidField("至少一个审批节点不能配置自动跳过"));
     }
     Ok(())
 }

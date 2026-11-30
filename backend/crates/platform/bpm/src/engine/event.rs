@@ -6,8 +6,8 @@
 //! 如确需透出计划，请按需派生并同步更新本约定。
 
 use crate::ids::{ApprovalNodeExecutionId, ApprovalProcessInstanceId};
-use crate::model::ParticipantId;
 use crate::model::types::ApprovalBlockerCode;
+use crate::model::{ApprovalProcessInstance, ParticipantId};
 
 /// 中性领域事件种类。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,6 +16,8 @@ pub enum BpmEventKind {
     InstanceStarted,
     /// 令牌进入节点。
     NodeEntered,
+    /// 节点按冻结策略自动跳过。
+    NodeSkipped,
     /// 当前节点已通过。
     NodeApproved,
     /// 当前节点已驳回。
@@ -40,6 +42,7 @@ impl BpmEventKind {
         match self {
             Self::InstanceStarted => "INSTANCE_STARTED",
             Self::NodeEntered => "NODE_ENTERED",
+            Self::NodeSkipped => "NODE_SKIPPED",
             Self::NodeApproved => "NODE_APPROVED",
             Self::NodeRejected => "NODE_REJECTED",
             Self::RoundRestarted => "ROUND_RESTARTED",
@@ -87,6 +90,12 @@ impl BpmEvent {
             reason: None,
             blocker_code: None,
         }
+    }
+
+    pub(crate) fn node_skipped(instance: &ApprovalProcessInstance, node_key: &str, reason: &str) -> Self {
+        Self::new(BpmEventKind::NodeSkipped, instance.typed_id(), instance.current_round_no)
+            .with_node_key(node_key)
+            .with_reason(reason)
     }
 
     /// 为节点进入、决定或执行替换等事件写入执行 ID，便于消费者定位本轮中的具体执行记录。

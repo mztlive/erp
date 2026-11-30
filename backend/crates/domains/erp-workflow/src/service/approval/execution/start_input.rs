@@ -1,6 +1,6 @@
 //! 各单据启动审批共用的节点绑定与输入装配。
 
-use bpm::engine::{DefinitionGraph, StartAssigneeBinding};
+use bpm::engine::{DefinitionGraph, StartAssigneeBinding, StartBindingTarget};
 use bpm::ids::{
     ApprovalCommandReceiptId, ApprovalInstanceAssigneeId, ApprovalNodeExecutionId, ApprovalProcessInstanceId,
 };
@@ -37,7 +37,7 @@ pub struct StartInputContext<'a> {
 }
 
 /// 按定义顺序冻结节点绑定，使用调用方提供的对象读取资格。
-/// 返回保留定义顺序、审批人与资格的节点绑定。
+/// 返回按定义顺序排列的指派或跳过绑定；跳过节点不读取资格。
 ///
 /// 节点审批人或显示名非法时返回校验错误；空定义返回入口约定的冲突错误。
 ///
@@ -50,11 +50,26 @@ pub fn start_bindings(
 ) -> Result<Vec<StartAssigneeBinding>> {
     let mut bindings = Vec::with_capacity(graph.nodes.len());
     for node in &graph.nodes {
+        let target = if node.resolved_skipped {
+            StartBindingTarget::Skipped {
+                reason: node
+                    .skip_reason
+                    .clone()
+                    .ok_or_else(|| Error::ValidationError("自动跳过的审批节点缺少原因".into()))?,
+            }
+        } else {
+            StartBindingTarget::Assigned {
+                participant: node
+                    .assignee()
+                    .map_err(|error| Error::ValidationError(error.to_string()))?
+                    .clone(),
+                eligibility: converge_node_eligibility(node, &mut check)?,
+            }
+        };
         bindings.push(StartAssigneeBinding {
             id: ApprovalInstanceAssigneeId::new(next_id()),
             node_key: node.node_key.clone(),
-            participant: node.assignee().map_err(|error| Error::ValidationError(error.to_string()))?.clone(),
-            eligibility: converge_node_eligibility(node, &mut check)?,
+            target,
         });
     }
     if bindings.is_empty() {
@@ -76,10 +91,21 @@ pub fn assemble_start_input(
     context: StartInputContext<'_>,
 ) -> Result<StartExecutionInput> {
     let entry = graph.entry_node().map_err(|_| Error::ConflictError("审批定义缺少入口节点".to_string()))?;
+    let entry_key = if entry.resolved_skipped {
+        graph
+            .next_effective_node_key(&entry.node_key)
+            .map_err(|_| Error::ConflictError("审批定义缺少有效入口节点".into()))?
+            .ok_or_else(|| Error::ValidationError("审批流程没有有效节点，不能启动审批实例".into()))?
+    } else {
+        entry.node_key.clone()
+    };
     let entry_eligibility = bindings
         .iter()
-        .find(|item| item.node_key == entry.node_key)
-        .map(|item| item.eligibility.clone())
+        .find(|item| item.node_key == entry_key)
+        .and_then(|item| match &item.target {
+            StartBindingTarget::Assigned { eligibility, .. } => Some(eligibility.clone()),
+            StartBindingTarget::Skipped { .. } => None,
+        })
         .ok_or_else(|| Error::ConflictError("入口节点缺少审批人绑定".to_string()))?;
     Ok(StartExecutionInput {
         resubmission_reason: context.resubmission_reason,
@@ -194,6 +220,61 @@ mod tests {
         let mut replay = input;
         replay.command.receipt = Some(writes.receipt.clone());
         assert!(matches!(prepare_start(replay).unwrap(), PreparedExecution::Replay { .. }));
+    }
+
+    #[test]
+    fn skipped_entry_does_not_check_eligibility_or_create_a_task() {
+        use bpm::engine::BpmEventKind;
+        use bpm::model::types::ApprovalAssigneeBindingSource;
+
+        let mut graph = crate::service::approval::definition::test_support::two_node_publish_graph();
+        graph.definition.process_kind = bpm::ProcessKind::SalesReturnCase;
+        let entry = &mut graph.nodes[0];
+        entry.assignee_participant_id = None;
+        entry.assignee_rule = Some("DOCUMENT_PROCUREMENT_OWNER".into());
+        entry.missing_assignee_policy = Some("AUTO_SKIP".into());
+        entry.resolved_skipped = true;
+        entry.skip_reason = Some("没有原采购单".into());
+        let mut checked = Vec::new();
+        let bindings = start_bindings(
+            &graph,
+            |id| {
+                checked.push(id.to_owned());
+                None
+            },
+            "空定义",
+        )
+        .unwrap();
+        assert_eq!(checked, ["u2"]);
+        assert!(
+            matches!(&bindings[0].target, StartBindingTarget::Skipped { reason } if reason == "没有原采购单")
+        );
+        let StartBindingTarget::Assigned { eligibility, .. } = &bindings[1].target else {
+            panic!("有效入口需要审批资格");
+        };
+        let entry_eligibility = eligibility.clone();
+        let binding = ApprovalDefinitionBinding::new(
+            ApprovalProcessDefinitionId::new(&graph.definition.base.id),
+            1,
+            Instant::from_unix_secs(1),
+        )
+        .unwrap();
+        let mut context = context(&binding);
+        context.document_type = DocumentType::SalesReturnCase;
+        context.subject = SubjectRef::new("sales_return_case", "return-1").unwrap();
+        let input = assemble_start_input(graph, bindings, context).unwrap();
+        assert_eq!(input.command.current_eligibility, entry_eligibility);
+        assert_eq!(input.command.next_eligibility, entry_eligibility);
+        let PreparedExecution::Apply(writes) = prepare_start(input).unwrap() else {
+            panic!("首次启动必须产生写入计划");
+        };
+        assert_eq!(writes.created_executions.len(), 1);
+        assert_eq!(writes.created_executions[0].node_key, "n2");
+        assert_eq!(writes.create_tasks.len(), 1);
+        assert_eq!(writes.created_assignees[0].assignment_source, ApprovalAssigneeBindingSource::AutoSkipped);
+        assert!(writes.events.iter().any(|event| {
+            event.kind == BpmEventKind::NodeSkipped && event.node_key.as_deref() == Some("n1")
+        }));
     }
 
     #[test]

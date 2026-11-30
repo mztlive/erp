@@ -7,6 +7,7 @@ use erp_permissions::approval_process;
 use mongodb::Database;
 use persistence_core::{Executor, Transactional};
 
+use super::super::assignee_source::{AssigneeSource, MissingAssigneePolicy};
 use super::super::definition_dto::{DefinitionDetailView, PublishDefinitionRequest};
 use super::super::policy::{
     ProcessRequiredApprovalPolicy, ensure_actions_registered, validate_required_purposes,
@@ -20,10 +21,11 @@ use super::command::{
 };
 use super::mapping::detail_with_copies;
 use super::replace::{
-    apply_snapshots, ensure_draft_lock, rebuild_draft_graph, replace_graph, validate_assignees,
+    apply_snapshots, ensure_draft_lock, rebuild_draft_graph, replace_graph,
+    require_supported_assignee_source, validate_assignees,
 };
 use crate::entity::approval_copy::ApprovalCopyRule;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::repository::BpmExt;
 use crate::repository::approval_copy::ApprovalCopyExt;
 use crate::service::approval::copies::validate_recipients;
@@ -228,10 +230,8 @@ async fn publish_candidate(
     policy: &ProcessRequiredApprovalPolicy,
     executor: &mut dyn Executor,
 ) -> Result<DefinitionGraph> {
-    current.validate_linear().map_err(map_model_error)?;
-    validate_required_purposes(policy, &current.purpose_refs())?;
-    let snapshots =
-        validate_assignees(authorization, db, identity_service, &current.assignee_ids(), executor).await?;
+    validate_publish_graph(&current, policy)?;
+    let snapshots = validate_assignees(authorization, &current.nodes, executor).await?;
     ensure_actions_registered(policy)?;
 
     if let Some(config) = db.approval_copies().config(&current.definition.base.id, executor).await? {
@@ -243,13 +243,70 @@ async fn publish_candidate(
     rebuild_draft_graph(&current.definition, nodes)
 }
 
+fn validate_publish_graph(current: &DefinitionGraph, policy: &ProcessRequiredApprovalPolicy) -> Result<()> {
+    for node in &current.nodes {
+        let source = AssigneeSource::from_rule(node.assignee_rule.as_deref())?;
+        require_supported_assignee_source(policy.document_type, source)?;
+        let missing_policy = MissingAssigneePolicy::from_rule(node.missing_assignee_policy.as_deref())?;
+        if (source == AssigneeSource::DocumentProcurementOwner) != missing_policy.is_some() {
+            return Err(Error::ValidationError("仅原采购负责人节点必须配置审批人缺失策略".into()));
+        }
+    }
+    current.validate_linear().map_err(map_model_error)?;
+    validate_required_purposes(policy, &current.purpose_refs())
+}
+
 #[cfg(test)]
 mod tests {
     use persistence_core::testing::SnapshotExecutor;
 
     use super::super::test_support::unavailable_service;
     use super::*;
-    use crate::error::Error;
+
+    #[test]
+    fn publishing_rejects_procurement_source_outside_sales_returns() {
+        use bpm::ProcessKind;
+
+        use super::super::test_support::{draft_definition, two_node_publish_graph};
+
+        let mut graph = two_node_publish_graph();
+        let node = &mut graph.nodes[0];
+        node.assignee_rule = AssigneeSource::DocumentProcurementOwner.rule().map(str::to_owned);
+        node.assignee_participant_id = None;
+        node.missing_assignee_policy = Some(MissingAssigneePolicy::AutoSkip.as_str().into());
+        assert!(graph.validate_linear().is_ok());
+        let non_return = policy_for_definition(&graph.definition).unwrap();
+        assert!(
+            matches!(validate_publish_graph(&graph, &non_return), Err(Error::ValidationError(message)) if message.contains("仅适用于销售售后单"))
+        );
+
+        graph.definition = draft_definition(ProcessKind::SalesReturnCase, "n1");
+        let sales_return = policy_for_definition(&graph.definition).unwrap();
+        assert!(validate_publish_graph(&graph, &sales_return).is_ok());
+        graph.nodes[0].missing_assignee_policy = None;
+        assert!(validate_publish_graph(&graph, &sales_return).is_err());
+    }
+
+    #[test]
+    fn publishing_rejects_a_graph_with_only_auto_skip_nodes() {
+        use bpm::ProcessKind;
+
+        use super::super::test_support::{draft_definition, two_node_publish_graph};
+        use crate::error::ErrorCode;
+
+        let mut graph = two_node_publish_graph();
+        graph.definition = draft_definition(ProcessKind::SalesReturnCase, "n1");
+        for node in &mut graph.nodes {
+            node.assignee_rule = AssigneeSource::DocumentProcurementOwner.rule().map(str::to_owned);
+            node.assignee_participant_id = None;
+            node.missing_assignee_policy = Some(MissingAssigneePolicy::AutoSkip.as_str().into());
+        }
+        let policy = policy_for_definition(&graph.definition).unwrap();
+        assert_eq!(
+            validate_publish_graph(&graph, &policy).unwrap_err().code(),
+            Some(ErrorCode::ApprovalDefinitionInvalid)
+        );
+    }
 
     #[tokio::test]
     async fn authorization_failure_precedes_definition_facts_receipts_and_lock_checks() {

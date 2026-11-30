@@ -41,6 +41,13 @@ pub(in crate::service::approval::definition) fn replace_nodes_identity(
                         .collect(),
                 ));
             }
+            // 保持未配置兜底策略的 v3 载荷不变。
+            if let Some(policy) = node.missing_assignee_policy {
+                fields.push(CommandPayloadField::Text(policy.as_str()));
+            }
+            if let Some(user_id) = node.fallback_assignee_user_id.as_deref() {
+                fields.push(CommandPayloadField::Text(user_id));
+            }
             CommandPayloadField::Sequence(fields)
         })
         .collect();
@@ -71,9 +78,10 @@ pub(in crate::service::approval::definition) fn replace_nodes_identity(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::service::approval::assignee_source::{AssigneeSource, MissingAssigneePolicy};
+
     #[test]
     fn leader_source_changes_command_digest() {
-        use crate::service::approval::assignee_source::AssigneeSource;
         let key = IdempotencyKey::parse("leader-save").unwrap();
         let mut node = DefinitionNodeRequest::new("负责人审核".into(), String::new());
         node.assignee_source = AssigneeSource::ApplicantTeamLeader;
@@ -83,6 +91,33 @@ mod tests {
 
         assert_eq!(team.current.scope(), department.current.scope());
         assert_ne!(team.current.digest(), department.current.digest());
+    }
+
+    #[test]
+    fn procurement_policy_and_fallback_account_change_digest_but_not_scope() {
+        let key = IdempotencyKey::parse("procurement-save").unwrap();
+        let mut node = DefinitionNodeRequest::new("采购审核".into(), String::new());
+        node.assignee_source = AssigneeSource::DocumentProcurementOwner;
+        let identity = |node: DefinitionNodeRequest| {
+            replace_nodes_identity(key.clone(), "def", 1, &[node.prepare().unwrap()], None, "admin").unwrap()
+        };
+        let default_skip = identity(node.clone());
+        node.missing_assignee_policy = Some(MissingAssigneePolicy::AutoSkip);
+        node.fallback_assignee_user_id = Some("ignored".into());
+        assert_eq!(default_skip, identity(node.clone()));
+
+        node.missing_assignee_policy = Some(MissingAssigneePolicy::FallbackUser);
+        node.fallback_assignee_user_id = Some(" fallback-one ".into());
+        let fallback_one = identity(node.clone());
+        node.fallback_assignee_user_id = Some("fallback-one".into());
+        assert_eq!(fallback_one, identity(node.clone()));
+        node.fallback_assignee_user_id = Some("fallback-two".into());
+        let fallback_two = identity(node);
+
+        assert_eq!(default_skip.current.scope(), fallback_one.current.scope());
+        assert_eq!(fallback_one.current.scope(), fallback_two.current.scope());
+        assert_ne!(default_skip.current.digest(), fallback_one.current.digest());
+        assert_ne!(fallback_one.current.digest(), fallback_two.current.digest());
     }
 
     #[test]

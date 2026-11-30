@@ -232,13 +232,16 @@ impl ApprovalNodeExecutionStatus {
 pub enum ApprovalAssigneeBindingSource {
     /// 从已发布定义复制。
     Definition,
+    /// 按定义策略自动跳过。
+    AutoSkipped,
 }
 
 impl ApprovalAssigneeBindingSource {
-    /// 表示实例审批人绑定的稳定来源码，始终为 `DEFINITION`，不与执行恢复来源混用。
+    /// 表示实例审批人绑定的稳定来源码，不与执行恢复来源混用。
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Definition => "DEFINITION",
+            Self::AutoSkipped => "AUTO_SKIPPED",
         }
     }
 }
@@ -461,6 +464,10 @@ pub(crate) fn trim_required<'a>(
     Ok(trimmed)
 }
 
+pub(crate) fn validate_skip_reason(reason: Option<&str>) -> ModelResult<&str> {
+    trim_required(reason.unwrap_or_default(), "跳过原因不能为空", REASON_MAX_LEN, "跳过原因过长")
+}
+
 // 写入可选用途或意见时将缺省、空串和纯空白统一作 `None`，裁剪后依 UTF-8 字节上限拦截超长输入；无需裁剪时复用原字符串。
 pub(crate) fn normalize_optional(
     value: Option<String>,
@@ -491,17 +498,16 @@ mod tests {
 
     // 锁定绑定、执行和旧执行结束原因各自的编码，确保原人恢复只出现在执行历史中。
     #[test]
-    fn assignment_sources_only_allow_definition_and_assignee_recovery() {
-        let binding_sources = [ApprovalAssigneeBindingSource::Definition];
+    fn assignment_and_recovery_sources_have_distinct_codes() {
         let execution_sources = [
             ApprovalExecutionAssignmentSource::Definition,
             ApprovalExecutionAssignmentSource::AssigneeRecovery,
         ];
         let end_reasons = [ApprovalExecutionEndReason::AssigneeRecovered];
-        assert_eq!(binding_sources.len(), 1);
         assert_eq!(execution_sources.len(), 2);
         assert_eq!(end_reasons.len(), 1);
         assert_eq!(ApprovalAssigneeBindingSource::Definition.as_str(), "DEFINITION");
+        assert_eq!(ApprovalAssigneeBindingSource::AutoSkipped.as_str(), "AUTO_SKIPPED");
         assert_eq!(ApprovalExecutionAssignmentSource::AssigneeRecovery.as_str(), "ASSIGNEE_RECOVERY");
         assert_eq!(ApprovalExecutionEndReason::AssigneeRecovered.as_str(), "ASSIGNEE_RECOVERED");
     }

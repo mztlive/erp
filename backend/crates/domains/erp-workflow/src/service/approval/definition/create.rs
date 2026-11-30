@@ -1,7 +1,5 @@
 use application_core::AuditActor;
-use bpm::graph::{
-    CopiedNodeIdentity, DefinitionGraph, NewPopulatedDraftParams, assignee_ids, copy_nodes_for_definition,
-};
+use bpm::graph::{CopiedNodeIdentity, DefinitionGraph, NewPopulatedDraftParams, copy_nodes_for_definition};
 use bpm::ids::{ApprovalNodeDefinitionId, ApprovalProcessDefinitionId};
 use bpm::model::ApprovalProcessDefinition;
 use entity_core::BaseModel;
@@ -167,7 +165,7 @@ async fn create_draft_tx(
     }
 
     ensure_no_active_draft(db.bpm_workflow().find_active_draft(policy.process_kind, executor).await?)?;
-    let graph = build_new_draft(authorization, identity_service, db, &input, executor).await?;
+    let graph = build_new_draft(authorization, db, &input, executor).await?;
 
     let result_ref = DefinitionCommandResultRef::from_graph(&graph).encode();
     write_receipt(db, &identity.current, &result_ref, executor).await?;
@@ -194,7 +192,6 @@ async fn create_draft_tx(
 // 按命令选择空草稿或当前发布图的副本，供创建草稿事务统一保存。
 async fn build_new_draft(
     authorization: &AuthorizationService,
-    identity_service: &SharedRbacService,
     db: &Database,
     input: &CreateDraftTxInput<'_>,
     session: &mut dyn Executor,
@@ -203,7 +200,7 @@ async fn build_new_draft(
     match input.request.draft_source {
         DraftSource::Empty => empty_draft(input.policy, input.name, version, input.actor),
         DraftSource::CurrentPublished => {
-            copy_published_draft(authorization, identity_service, db, input, version, session).await
+            copy_published_draft(authorization, db, input, version, session).await
         },
     }
 }
@@ -235,11 +232,10 @@ fn empty_draft(
 //
 // 缺少发布源、审批人失效或 BPM 构图失败时返回错误。
 //
-// `identity_service`：同一应用注入的共享身份与权限服务；`input`：当前单据政策、已规范化名称及认证操作人。
+// `input`：当前单据政策、已规范化名称及认证操作人。
 // `version`：新草稿业务版本；`session`：调用方事务执行器。
 async fn copy_published_draft(
     authorization: &AuthorizationService,
-    identity_service: &SharedRbacService,
     db: &Database,
     input: &CreateDraftTxInput<'_>,
     version: u32,
@@ -256,7 +252,7 @@ async fn copy_published_draft(
     let identities = next_copied_node_identities(source.nodes.len());
     let nodes = copy_nodes_for_definition(&source.nodes, definition_id.clone(), &identities, at)
         .map_err(map_model_error)?;
-    validate_assignees(authorization, db, identity_service, &assignee_ids(&nodes), session).await?;
+    validate_assignees(authorization, &nodes, session).await?;
     let transition_ids = next_transition_ids(nodes.len());
     DefinitionGraph::new_populated_draft(NewPopulatedDraftParams {
         definition_id,

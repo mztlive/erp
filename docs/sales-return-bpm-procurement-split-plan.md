@@ -10,7 +10,7 @@
 
 | 阶段 | 核心目标 | 当前状态 | 交接说明 |
 | --- | --- | --- | --- |
-| **阶段 1：BPM 平台层与动态业务审批人扩展** | 扩展 `bpm` / `erp-workflow` / `erp-approval-runtime` / `erp-read-models`，支持 `DOCUMENT_PROCUREMENT_OWNER`、`AUTO_SKIP` / `FALLBACK_USER` 兜底及跳过事件、发布期/运行期 fail-closed 门禁 | **待实施** | 严守 `backend/scripts/check-bpm-boundaries.sh`；`erp-approval-runtime` 经 `erp-read-models` 读取采购归属，不新增 crate 依赖 |
+| **阶段 1：BPM 平台层与动态业务审批人扩展** | 扩展 `bpm` / `erp-workflow` / `erp-approval-runtime` / `erp-read-models`，支持 `DOCUMENT_PROCUREMENT_OWNER`、`AUTO_SKIP` / `FALLBACK_USER` 兜底及跳过事件、发布期/运行期 fail-closed 门禁 | **已实现，待验收** | 不新增 crate 依赖。先完成阶段 2 的来源写入及旧单处理，再启用原采购负责人节点。 |
 | **阶段 2：售后单实体扩展、单行溯源与自动拆单** | `SalesReturnCase` 扩展归属与批号字段、`EligibleFulfillmentFactView` 补齐采购来源、实现 `POST /admin/sales-return-cases/batch` 与草稿/提交单一来源不变式 | **待实施** | 单一事务完成拆单、绑定 BPM、批量启动审批与批级幂等回执；兼容存量历史草稿单 |
 | **阶段 3：三大逆向闭环补齐** | 无实物退回（`NoPhysicalReturn`）采购追偿待办与 `waive-supplier-recovery`、审批简报与审批人只读授权补齐、执行态 `procurement-return` 退回入口 | **待实施** | 同步更新 `return_closure.rs` 自动结案条件及 `PurchaseReturnOrder(NoPhysicalReturn)` 终审回调联动 |
 | **阶段 4：前端 `erp-client` 全量适配** | 审批流程配置器、审批路线跳过态渲染、售后创建弹窗按原采购单自动分组预览与分单独立调额、工作台与详情页适配 | **待实施** | 保持销售单窗口“一次勾选提交”体验；拆单结果逐单展示可跳转同批关联单 |
@@ -229,6 +229,7 @@ flowchart TD
    - `revalidate_assignments`（写入运行态前的二次事务复验）：
      - 对有 `resolution` 的节点，按 `AssigneeSource` 重新调用 `directory.resolve` 核对 `participant_id`、`source_id`、`assignment_id` 未漂移；
      - 对 `AutoSkipped` 节点，按节点对应规则重新调用 `directory.resolve` 确认在事务提交瞬间仍返回 `DynamicResolutionOutcome::Skipped`（防止并发编辑刚加上采购单后仍误跳过）。
+   - 验收边界：售后单版本写入可与同单并发编辑互斥；关联采购单、账号及角色沿同一事务快照读取。要保证快照建立后这些记录的独立事务变更也能阻止提交，还需要相应的写入守卫。
 
 4. **运行时启动绑定、决策预检与路线视图**
    - `execution/start_input.rs`：
@@ -247,7 +248,7 @@ flowchart TD
 
 1. **在 `erp-read-models/src/returns_center/sales_return.rs`（或子模块）新增只读解析函数**：
    - `resolve_sales_return_procurement_source(db: &Database, case_id: &str, executor: &mut dyn Executor) -> Result<Option<SalesReturnProcurementSource>>`
-   - 返回结构：`{ purchase_order_id: String, purchase_order_no: String, owner_user_id: Option<String> }`；若 `case.source_purchase_order_id` 为空返回 `Ok(None)`（表示业务上纯自有库存无原采购单）。
+   - 返回结构：`{ purchase_order_id: String, purchase_order_no: String, owner_user_id: Option<String> }`。来源字段为 BSON `null` 表示已确认纯自有库存，返回 `Ok(None)`；旧单缺少字段表示来源尚未确认，拒绝送审。阶段 2 须在送审前完成来源确认，并为已确认自有库存的单据显式写入 `null`。
 2. **在 `erp-approval-runtime/src/approver_directory.rs` 实现 `DocumentProcurementOwner` 解析矩阵（fail-closed）**：
 
 | 场景 | 条件 | 解析结果 |
@@ -265,8 +266,8 @@ flowchart TD
 ### 4.1 实体与索引扩展（`erp-returns`）
 
 1. **`SalesReturnCase`（`backend/crates/domains/erp-returns/src/entity/returns/sales_return_case.rs`）**
-   - 新增字段（全部 `#[serde(default, skip_serializing_if = "Option::is_none")]`，并同步更新手写 `PartialEq` 实现）：
-     - `pub source_purchase_order_id: Option<PurchaseOrderId>`：本售后单唯一归属的原采购单 ID（`None` 表示纯自有库存履约或历史旧单）。
+   - 新增可选字段并同步更新手写 `PartialEq` 实现。缺失字段采用 `#[serde(default)]` 兼容旧单；除采购来源外，`None` 使用 `skip_serializing_if` 省略：
+     - `pub source_purchase_order_id: Option<PurchaseOrderId>`：本售后单唯一归属的原采购单 ID。此字段的持久化需保留三态：采购单 ID、已确认自有库存的显式 `null`、旧单未确认来源的缺字段。送审前必须写入前两种状态；本字段例外处理 `None`，其余字段继续省略 `None`。
      - `pub application_batch_id: Option<String>`：一次跨多张采购单申请自动拆出的共享批次号（单组时为 `None`）。
      - `pub supplier_recovery_waived_at: Option<Instant>`：无实物退回确认免追偿/内部承担时间。
      - `pub supplier_recovery_waived_by: Option<String>`：免追偿确认人。

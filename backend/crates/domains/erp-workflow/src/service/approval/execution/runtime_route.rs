@@ -26,8 +26,11 @@ pub struct RuntimeApprovalRouteNode {
     pub node_name: String,
     /// 冻结的全部审批人显示名；或签人员以顿号连接并标注或签。
     pub assignee_name: String,
-    /// 执行状态；尚未进入时为 PENDING，实例结束后为 NOT_REACHED。
+    /// 执行状态；自动跳过为 SKIPPED，未进入为 PENDING 或 NOT_REACHED。
     pub result: String,
+    /// 自动跳过原因。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skip_reason: Option<String>,
     /// 本轮该节点最近一次执行；未进入时为空。
     pub execution: Option<RuntimeHistoryItem>,
 }
@@ -73,6 +76,17 @@ impl RuntimeApprovalRoute {
 impl RuntimeApprovalRouteNode {
     // 用冻结节点和其最近一次执行生成路线展示。尚未进入的节点根据当前审批实例是否仍开放确定显示状态。
     fn from_node(node: &ApprovalNodeDefinition, executions: &[ApprovalNodeExecution], pending: bool) -> Self {
+        if node.resolved_skipped {
+            return Self {
+                node_key: node.node_key.clone(),
+                node_name: node.node_name.clone(),
+                assignee_name: "系统自动跳过".into(),
+                result: "SKIPPED".into(),
+                skip_reason: node.skip_reason.clone(),
+                execution: None,
+            };
+        }
+
         let execution = executions
             .iter()
             .filter(|execution| execution.node_key == node.node_key)
@@ -91,6 +105,7 @@ impl RuntimeApprovalRouteNode {
                 .as_ref()
                 .map(|item| item.result.clone())
                 .unwrap_or_else(|| if pending { "PENDING" } else { "NOT_REACHED" }.into()),
+            skip_reason: None,
             execution,
         }
     }
@@ -300,6 +315,62 @@ mod tests {
             RuntimeApprovalRoute::from_runtime(&instance, &newer, &[]),
             Err(Error::ConflictError(_))
         ));
+    }
+
+    #[test]
+    fn frozen_skipped_node_has_reason_and_no_execution() {
+        let (mut instance, mut graph) = fixture();
+        instance.process_kind = ProcessKind::SalesReturnCase;
+        instance.subject = SubjectRef::new("sales_return_case", "return-1").unwrap();
+        graph.definition.process_kind = ProcessKind::SalesReturnCase;
+        graph.nodes[1].assignee_rule = Some("DOCUMENT_PROCUREMENT_OWNER".into());
+        graph.nodes[1].missing_assignee_policy = Some("AUTO_SKIP".into());
+        graph.nodes[1].assignee_participant_id = None;
+        let at = Timestamp::from_unix_secs(10).unwrap();
+        let bindings = graph
+            .nodes
+            .iter()
+            .enumerate()
+            .map(|(index, node)| {
+                let id = ApprovalInstanceAssigneeId::new(format!("binding{index}"));
+                if index == 1 {
+                    ApprovalInstanceAssignee::auto_skipped(
+                        id,
+                        instance.typed_id(),
+                        &node.node_key,
+                        "没有原采购单",
+                        at,
+                    )
+                } else {
+                    ApprovalInstanceAssignee::from_definition(
+                        id,
+                        instance.typed_id(),
+                        &node.node_key,
+                        node.assignee().unwrap().clone(),
+                        at,
+                    )
+                }
+                .unwrap()
+            })
+            .collect::<Vec<_>>();
+        let frozen = graph.with_frozen_assignees(&instance, &bindings).unwrap();
+        let route = RuntimeApprovalRoute::from_runtime(&instance, &frozen, &[]).unwrap();
+        let skipped = &route.nodes[1];
+        assert_eq!(skipped.result, "SKIPPED");
+        assert_eq!(skipped.assignee_name, "系统自动跳过");
+        assert_eq!(skipped.skip_reason.as_deref(), Some("没有原采购单"));
+        assert!(skipped.execution.is_none());
+        assert_eq!(serde_json::to_value(skipped).unwrap()["skip_reason"], "没有原采购单");
+    }
+
+    #[test]
+    fn legacy_route_node_without_skip_reason_round_trips() {
+        let legacy = serde_json::json!({
+            "node_key": "n1", "node_name": "复核", "assignee_name": "张三", "result": "PENDING", "execution": null
+        });
+        let parsed: RuntimeApprovalRouteNode = serde_json::from_value(legacy.clone()).unwrap();
+        assert_eq!(parsed.skip_reason, None);
+        assert_eq!(serde_json::to_value(parsed).unwrap(), legacy);
     }
 
     #[test]

@@ -92,7 +92,8 @@ pub enum PreparedExecution {
 #[cfg(test)]
 mod tests {
     use bpm::engine::{
-        BpmEventKind, CommitRequired, DefinitionGraph, Eligibility, StartAssigneeBinding, TaskCloseReason,
+        BpmEventKind, CommitRequired, DefinitionGraph, Eligibility, StartAssigneeBinding, StartBindingTarget,
+        TaskCloseReason,
     };
     use bpm::ids::{
         ApprovalCommandReceiptId, ApprovalInstanceAssigneeId, ApprovalNodeDefinitionId,
@@ -372,7 +373,10 @@ mod tests {
     #[test]
     fn execution_start_rejects_ineligible_assignee() {
         let mut input = start_input(eligible("u1", "张三"), None);
-        input.bindings[1].eligibility = blocked("u2", "李四", ApprovalBlockerCode::ApproverAccountInactive);
+        let StartBindingTarget::Assigned { eligibility, .. } = &mut input.bindings[1].target else {
+            panic!("非入口节点必须绑定审批人");
+        };
+        *eligibility = blocked("u2", "李四", ApprovalBlockerCode::ApproverAccountInactive);
         let error = prepare_start(input).unwrap_err();
         assert!(matches!(
             error,
@@ -641,14 +645,18 @@ mod tests {
                 StartAssigneeBinding {
                     id: ApprovalInstanceAssigneeId::new("a1"),
                     node_key: "n1".into(),
-                    participant: participant("u1"),
-                    eligibility: entry,
+                    target: StartBindingTarget::Assigned {
+                        participant: participant("u1"),
+                        eligibility: entry,
+                    },
                 },
                 StartAssigneeBinding {
                     id: ApprovalInstanceAssigneeId::new("a2"),
                     node_key: "n2".into(),
-                    participant: participant("u2"),
-                    eligibility: eligible("u2", "李四"),
+                    target: StartBindingTarget::Assigned {
+                        participant: participant("u2"),
+                        eligibility: eligible("u2", "李四"),
+                    },
                 },
             ],
         }

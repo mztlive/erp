@@ -22,7 +22,7 @@ pub use cancel_plan::{CancelPlan, CancelPlanInput, plan_cancel};
 pub use decision::{DecideCommand, block_current, decide, reject_terminal};
 pub use event::{BpmEvent, BpmEventKind};
 pub use resume::{ResumeCommand, resume};
-pub use start::{StartAssigneeBinding, StartCommand, start};
+pub use start::{StartAssigneeBinding, StartBindingTarget, StartCommand, start};
 pub use start_plan::{StartBindingInput, StartPlan, StartPlanInput, plan_start};
 pub use transition_plan::{CommitRequired, TaskCloseReason, TaskIntent, TransitionPlan};
 
@@ -183,8 +183,8 @@ mod tests {
     use super::test_fixtures::{at, blocked, eligible, node, participant};
     use super::{
         CancelCommand, CommitRequired, DecideCommand, DefinitionGraph, Eligibility, EngineError,
-        ResumeCommand, StartAssigneeBinding, StartCommand, TaskCloseReason, TaskIntent, block_current,
-        cancel, decide, reject_terminal, resume, start,
+        ResumeCommand, StartAssigneeBinding, StartBindingTarget, StartCommand, TaskCloseReason, TaskIntent,
+        block_current, cancel, decide, reject_terminal, resume, start,
     };
     use crate::ids::{
         ApprovalInstanceAssigneeId, ApprovalNodeExecutionId, ApprovalProcessDefinitionId,
@@ -253,14 +253,18 @@ mod tests {
                 StartAssigneeBinding {
                     id: ApprovalInstanceAssigneeId::new("a1"),
                     node_key: "n1".into(),
-                    participant: participant("u1"),
-                    eligibility: eligible("u1", "张三"),
+                    target: StartBindingTarget::Assigned {
+                        participant: participant("u1"),
+                        eligibility: eligible("u1", "张三"),
+                    },
                 },
                 StartAssigneeBinding {
                     id: ApprovalInstanceAssigneeId::new("a2"),
                     node_key: "n2".into(),
-                    participant: participant("u2"),
-                    eligibility: blocked("u2", "李四", ApprovalBlockerCode::ApproverAccountInactive),
+                    target: StartBindingTarget::Assigned {
+                        participant: participant("u2"),
+                        eligibility: blocked("u2", "李四", ApprovalBlockerCode::ApproverAccountInactive),
+                    },
                 },
             ],
         )
@@ -624,7 +628,7 @@ mod tests {
         );
         assert_eq!(
             plan.created_executions[0].assignee_participant_id,
-            assignee.definition_assignee_participant_id
+            assignee.definition_assignee_participant_id.clone().unwrap()
         );
 
         assert!(plan.created_assignees.is_empty());
@@ -709,7 +713,7 @@ mod tests {
         let mut corrupted = Vec::new();
 
         let mut changed_current = binding.clone();
-        changed_current.current_assignee_participant_id = participant("u9");
+        changed_current.current_assignee_participant_id = Some(participant("u9"));
         corrupted.push(changed_current);
 
         let mut changed_by = binding.clone();
@@ -936,14 +940,18 @@ mod tests {
                 StartAssigneeBinding {
                     id: ApprovalInstanceAssigneeId::new("a1"),
                     node_key: "n1".into(),
-                    participant: participant("u1"),
-                    eligibility: entry,
+                    target: StartBindingTarget::Assigned {
+                        participant: participant("u1"),
+                        eligibility: entry,
+                    },
                 },
                 StartAssigneeBinding {
                     id: ApprovalInstanceAssigneeId::new("a2"),
                     node_key: "n2".into(),
-                    participant: participant("u2"),
-                    eligibility: second,
+                    target: StartBindingTarget::Assigned {
+                        participant: participant("u2"),
+                        eligibility: second,
+                    },
                 },
             ],
         )
@@ -964,8 +972,7 @@ mod tests {
             &[StartAssigneeBinding {
                 id: ApprovalInstanceAssigneeId::new("a1"),
                 node_key: "n1".into(),
-                participant: participant("u1"),
-                eligibility: entry,
+                target: StartBindingTarget::Assigned { participant: participant("u1"), eligibility: entry },
             }],
         )
         .unwrap()
@@ -1082,8 +1089,8 @@ mod or_sign_tests {
     //! 或签执行的完整状态与兼容性回归。
     use super::test_fixtures::{at, blocked, eligible, node, participant};
     use super::{
-        CommitRequired, DecideCommand, DefinitionGraph, Eligibility, StartAssigneeBinding, StartCommand,
-        TaskIntent, decide, reject_terminal, start,
+        CommitRequired, DecideCommand, DefinitionGraph, Eligibility, StartAssigneeBinding,
+        StartBindingTarget, StartCommand, TaskIntent, decide, reject_terminal, start,
     };
     use crate::graph::build_linear_transitions;
     use crate::ids::{
@@ -1174,21 +1181,25 @@ mod or_sign_tests {
                 StartAssigneeBinding {
                     id: ApprovalInstanceAssigneeId::new("a1"),
                     node_key: "n1".into(),
-                    participant: participant("u1"),
-                    eligibility: group(),
+                    target: StartBindingTarget::Assigned {
+                        participant: participant("u1"),
+                        eligibility: group(),
+                    },
                 },
                 StartAssigneeBinding {
                     id: ApprovalInstanceAssigneeId::new("a2"),
                     node_key: "n2".into(),
-                    participant: participant("u3"),
-                    eligibility: Eligibility::any_of(
-                        graph.nodes[1]
-                            .participants()
-                            .iter()
-                            .map(|person| eligible(person.participant_id.as_str(), &person.name))
-                            .collect(),
-                    )
-                    .unwrap(),
+                    target: StartBindingTarget::Assigned {
+                        participant: participant("u3"),
+                        eligibility: Eligibility::any_of(
+                            graph.nodes[1]
+                                .participants()
+                                .iter()
+                                .map(|person| eligible(person.participant_id.as_str(), &person.name))
+                                .collect(),
+                        )
+                        .unwrap(),
+                    },
                 },
             ],
         )

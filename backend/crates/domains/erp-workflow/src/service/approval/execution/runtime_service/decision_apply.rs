@@ -14,9 +14,7 @@ use std::sync::Arc;
 use application_core::AuditActor;
 use bpm::engine::{CommitRequired, TaskCloseReason};
 use bpm::ids::{ApprovalNodeExecutionId, ApprovalProcessInstanceId};
-use bpm::model::types::{
-    ApprovalDecision, ApprovalNodeExecutionStatus, ApprovalProcessInstanceStatus, ModelError,
-};
+use bpm::model::types::{ApprovalDecision, ApprovalNodeExecutionStatus};
 use bpm::model::{ApprovalCommandReceipt, ApprovalNodeExecution, IdempotencyKey, ParticipantId};
 use decision_persist::{PersistDecisionWrites, persist_decision_writes};
 use decision_prepare::{
@@ -322,10 +320,8 @@ async fn replay_terminal_receipt_view(
         executor,
     )
     .await?;
-    Ok(Some(RuntimeDecisionOutcome {
-        blocked: view.instance_status == ApprovalProcessInstanceStatus::Blocked.as_str(),
-        view,
-    }))
+    // A blocked successor does not undo the completed decision on the original task.
+    Ok(Some(RuntimeDecisionOutcome { blocked: item.status == WorkItemStatus::Closed, view }))
 }
 
 // 在一个事务中执行决定的完整前置、授权、领域动作与运行时写入。
@@ -727,7 +723,7 @@ pub(super) fn map_approval_task_error(error: ApprovalDecisionTaskError) -> Error
 // 本方法只执行错误分类转换。
 //
 // `error`：BPM 图模型返回的决定连线错误。
-pub(super) fn map_runtime_graph_error(error: ModelError) -> Error {
+pub(super) fn map_runtime_graph_error(error: bpm::engine::EngineError) -> Error {
     tracing::debug!(%error, "无法读取后续审批节点");
     Error::ConflictError("审批流程设置不完整，无法确定下一环节，请联系审批管理员".into())
 }

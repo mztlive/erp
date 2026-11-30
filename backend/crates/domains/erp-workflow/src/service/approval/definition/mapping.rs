@@ -5,7 +5,7 @@ use bpm::model::{ApprovalNodeDefinition, ApprovalProcessDefinition};
 use mongodb::Database;
 use persistence_core::Executor;
 
-use super::super::assignee_source::AssigneeSource;
+use super::super::assignee_source::{AssigneeSource, MissingAssigneePolicy};
 use super::super::definition_dto::{
     ApprovalRequirementView, DefinitionAllowedAction, DefinitionCatalogItem, DefinitionConfigurationStatus,
     DefinitionDetailView, DefinitionNodeView, DefinitionVersionItem,
@@ -177,6 +177,12 @@ pub(super) fn node_view(node: &ApprovalNodeDefinition) -> Result<DefinitionNodeV
         assignee_source: AssigneeSource::from_rule(node.assignee_rule.as_deref())?,
         additional_assignees: node.additional_assignees.clone(),
         assignee_name_snapshot: node.assignee_label_snapshot.clone(),
+        missing_assignee_policy: MissingAssigneePolicy::from_rule(node.missing_assignee_policy.as_deref())?,
+        fallback_assignee_user_id: node
+            .fallback_assignee_participant_id
+            .as_ref()
+            .map(|id| id.as_str().to_owned()),
+        fallback_assignee_name_snapshot: node.fallback_assignee_label_snapshot.clone(),
     })
 }
 

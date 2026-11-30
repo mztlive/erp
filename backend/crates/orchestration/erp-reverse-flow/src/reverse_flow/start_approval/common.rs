@@ -249,7 +249,10 @@ mod tests {
             assert_eq!(built.command.now, Timestamp::from_unix_secs(10).unwrap());
 
             assert_eq!(built.bindings.len(), 1);
-            assert_eq!(built.bindings[0].participant.as_str(), "reviewer");
+            assert!(matches!(
+                &built.bindings[0].target,
+                bpm::engine::StartBindingTarget::Assigned { participant, .. } if participant.as_str() == "reviewer"
+            ));
             assert_eq!(built.command.current_eligibility.participant().as_str(), "reviewer");
         }
     }

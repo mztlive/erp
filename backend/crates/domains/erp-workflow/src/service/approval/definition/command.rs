@@ -847,6 +847,8 @@ mod tests {
             DefinitionNodeRequest {
                 assignee_source: Default::default(),
                 additional_assignee_user_ids: Vec::new(),
+                missing_assignee_policy: None,
+                fallback_assignee_user_id: None,
                 node_id: None,
                 node_name: " 财务 ".to_string(),
                 display_order: 2,
@@ -855,6 +857,8 @@ mod tests {
             DefinitionNodeRequest {
                 assignee_source: Default::default(),
                 additional_assignee_user_ids: Vec::new(),
+                missing_assignee_policy: None,
+                fallback_assignee_user_id: None,
                 node_id: Some(" node-1 ".to_string()),
                 node_name: " 仓储复核 ".to_string(),
                 display_order: 1,
@@ -925,6 +929,8 @@ mod tests {
         let literal_null_nodes = prepare_definition_nodes(vec![DefinitionNodeRequest {
             assignee_source: Default::default(),
             additional_assignee_user_ids: Vec::new(),
+            missing_assignee_policy: None,
+            fallback_assignee_user_id: None,
             node_id: Some("NULL".to_string()),
             node_name: "审批".to_string(),
             display_order: 1,
@@ -934,6 +940,8 @@ mod tests {
         let absent_nodes = prepare_definition_nodes(vec![DefinitionNodeRequest {
             assignee_source: Default::default(),
             additional_assignee_user_ids: Vec::new(),
+            missing_assignee_policy: None,
+            fallback_assignee_user_id: None,
             node_id: None,
             node_name: "审批".to_string(),
             display_order: 1,

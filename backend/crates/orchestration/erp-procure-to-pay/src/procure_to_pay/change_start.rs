@@ -524,7 +524,10 @@ mod tests {
         let built = build_purchase_change_start_input(input(graph, &binding(1), "org-1")).unwrap();
         assert_eq!(built.bindings.len(), 2);
         assert_eq!(built.bindings[0].node_key, "n1");
-        assert_eq!(built.bindings[0].participant.as_str(), "u1");
+        assert!(matches!(
+            &built.bindings[0].target,
+            bpm::engine::StartBindingTarget::Assigned { participant, .. } if participant.as_str() == "u1"
+        ));
         assert_eq!(built.command.current_eligibility.participant().as_str(), "u1");
         assert_eq!(built.process_kind, process_kind_of(DocumentType::PurchaseChangeOrder));
         assert_eq!(built.definition_version, 1);

@@ -49,6 +49,9 @@ pub(crate) fn plan_enter_node(mut input: EnterNodeInput<'_>) -> EngineResult<Tra
         }));
     };
 
+    if node.resolved_skipped {
+        return Err(EngineError::InvalidCommand("跳过节点不能创建执行"));
+    }
     let assignee = node.assignee()?;
     if input.participant != *assignee || input.eligibility.participant_ref() != assignee {
         return Err(EngineError::InvalidCommand("节点责任人必须匹配定义审批人"));

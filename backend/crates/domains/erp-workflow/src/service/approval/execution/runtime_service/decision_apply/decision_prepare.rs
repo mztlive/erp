@@ -1,5 +1,7 @@
 //! 决定 Fresh 路径的加载、资格重验与写入计划。
 
+use std::future::Future;
+
 use application_core::AuditActor;
 use bpm::engine::{CommitRequired, DefinitionGraph, Eligibility};
 use bpm::ids::{ApprovalCommandReceiptId, ApprovalNodeExecutionId, ApprovalProcessInstanceId};
@@ -252,7 +254,7 @@ fn ensure_decision_binding(
     binding.ensure_unchanged_from_definition().map_err(|error| {
         Error::ConflictError(crate::service::approval::execution::bpm_model_message(&error).into())
     })?;
-    if binding.current_assignee_participant_id != execution.assignee_participant_id
+    if binding.current_assignee_participant_id.as_ref() != Some(&execution.assignee_participant_id)
         || binding.additional_assignees != execution.additional_assignees
         || !binding.has_participant(actor_id)
     {
@@ -344,24 +346,36 @@ async fn revalidate_decision_eligibilities(
     )
     .await?;
 
-    if command.decision == ApprovalDecision::Reject {
-        return Ok((graph, current_eligibility.clone(), current_eligibility));
-    }
-
-    let decision_target = graph
-        .decision_target_node_key(&loaded.execution.node_key, command.decision)
-        .map_err(map_runtime_graph_error)?;
-    let next_eligibility = match decision_target {
-        Some(node_key) => match graph.node(&node_key) {
-            Some(node) => {
-                revalidate_node_eligibility(authorization, db, identity_service, rbac, loaded, node, executor)
-                    .await?
-            },
-            None => return Err(Error::ConflictError("审批定义缺少目标节点".to_string())),
-        },
-        None => current_eligibility.clone(),
-    };
+    let next_eligibility = revalidate_next_decision_eligibility(
+        &graph,
+        &loaded.execution.node_key,
+        command.decision,
+        &current_eligibility,
+        |node| revalidate_node_eligibility(authorization, db, identity_service, rbac, loaded, node, executor),
+    )
+    .await?;
     Ok((graph, current_eligibility, next_eligibility))
+}
+
+async fn revalidate_next_decision_eligibility<'a, F: Future<Output = Result<Eligibility>>>(
+    graph: &'a DefinitionGraph,
+    current_node_key: &str,
+    decision: ApprovalDecision,
+    current_eligibility: &Eligibility,
+    revalidate: impl FnOnce(&'a ApprovalNodeDefinition) -> F,
+) -> Result<Eligibility> {
+    if decision == ApprovalDecision::Reject {
+        return Ok(current_eligibility.clone());
+    }
+    let target = graph.next_effective_node_key(current_node_key).map_err(map_runtime_graph_error)?;
+    match target {
+        Some(key) => {
+            let node =
+                graph.node(&key).ok_or_else(|| Error::ConflictError("审批定义缺少目标节点".to_string()))?;
+            revalidate(node).await
+        },
+        None => Ok(current_eligibility.clone()),
+    }
 }
 
 async fn revalidate_node_eligibility(
@@ -565,4 +579,135 @@ fn decision_audit(
             command.work_item_id
         )),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use bpm::ProcessKind;
+    use bpm::engine::{BpmEventKind, DecideCommand, StartCommand, decide, start};
+    use bpm::graph::build_linear_transitions;
+    use bpm::ids::{ApprovalNodeDefinitionId, ApprovalTransitionDefinitionId};
+    use bpm::model::SubjectRef;
+    use bpm::model::types::{ApprovalBlockerCode, ApprovalProcessInstanceStatus};
+
+    use super::*;
+    use crate::service::approval::definition::test_support::two_node_publish_graph;
+    use crate::service::approval::execution::start_input::start_bindings;
+    use crate::service::approval::execution::{AuthorizationFailure, converge_node_eligibility};
+
+    fn graph_with_skipped_middle() -> DefinitionGraph {
+        let mut graph = two_node_publish_graph();
+        graph.definition.process_kind = ProcessKind::SalesReturnCase;
+        let mut last = graph.nodes[1].clone();
+        last.base.id = ApprovalNodeDefinitionId::new("id4").to_string();
+        last.node_key = "n4".into();
+        last.display_order = 4;
+        graph.nodes[1].assignee_participant_id = None;
+        graph.nodes[1].assignee_rule = Some("DOCUMENT_PROCUREMENT_OWNER".into());
+        graph.nodes[1].missing_assignee_policy = Some("AUTO_SKIP".into());
+        graph.nodes[1].resolved_skipped = true;
+        graph.nodes[1].skip_reason = Some("没有原采购单".into());
+        let mut skipped = graph.nodes[1].clone();
+        skipped.base.id = ApprovalNodeDefinitionId::new("id3").to_string();
+        skipped.node_key = "n3".into();
+        skipped.display_order = 3;
+        graph.nodes.extend([skipped, last]);
+        graph.transitions = build_linear_transitions(
+            &graph.nodes[0].process_definition_id,
+            &graph.nodes,
+            (1..=8).map(|i| ApprovalTransitionDefinitionId::new(format!("t{i}"))).collect(),
+            Timestamp::from_unix_secs(1).unwrap(),
+        )
+        .unwrap();
+        graph
+    }
+
+    #[tokio::test]
+    async fn approval_preflight_t8_revalidates_only_the_next_effective_node() {
+        let graph = graph_with_skipped_middle();
+        let mut checked = Vec::new();
+        let current = converge_node_eligibility(&graph.nodes[0], |_| None).unwrap();
+        let next =
+            revalidate_next_decision_eligibility(&graph, "n1", ApprovalDecision::Approve, &current, |node| {
+                assert_eq!(node.node_key, "n4");
+                std::future::ready(converge_node_eligibility(node, |id| {
+                    checked.push(id.to_owned());
+                    Some(AuthorizationFailure::NotEligible)
+                }))
+            })
+            .await
+            .unwrap();
+        assert_eq!(checked, ["u2"]);
+        assert_eq!(next.blocked_code(), Some(ApprovalBlockerCode::ApproverNotEligible));
+
+        let started = start(
+            StartCommand {
+                instance_id: ApprovalProcessInstanceId::new("instance"),
+                process_kind: ProcessKind::SalesReturnCase,
+                subject: SubjectRef::new("sales_return_case", "return-1").unwrap(),
+                subject_version: 1,
+                started_by: ParticipantId::new("applicant").unwrap(),
+                entry_execution_id: ApprovalNodeExecutionId::new("first-execution"),
+                now: Timestamp::from_unix_secs(2).unwrap(),
+            },
+            &graph,
+            &start_bindings(&graph, |_| None, "空定义").unwrap(),
+        )
+        .unwrap();
+        let plan = decide(
+            started.instance,
+            started.created_executions[0].clone(),
+            &graph,
+            DecideCommand {
+                decision: ApprovalDecision::Approve,
+                reason: None,
+                actor: ParticipantId::new("u1").unwrap(),
+                current_eligibility: current,
+                next_eligibility: next,
+                next_execution_id: ApprovalNodeExecutionId::new("next-execution"),
+                next_execution_no: 2,
+                now: Timestamp::from_unix_secs(3).unwrap(),
+            },
+        )
+        .unwrap();
+        assert_eq!(plan.instance.status, ApprovalProcessInstanceStatus::Blocked);
+        assert_eq!(plan.created_executions.len(), 1);
+        assert_eq!(plan.created_executions[0].node_key, "n4");
+        assert!(
+            !plan
+                .task_intents
+                .iter()
+                .any(|task| matches!(task, bpm::engine::TaskIntent::HumanTaskRequested { .. }))
+        );
+        let skipped = plan
+            .events
+            .iter()
+            .filter(|event| event.kind == BpmEventKind::NodeSkipped)
+            .map(|event| event.node_key.as_deref().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(skipped, ["n2", "n3"]);
+    }
+
+    #[tokio::test]
+    async fn terminal_approval_and_rejection_do_not_revalidate_a_next_node() {
+        let mut graph = graph_with_skipped_middle();
+        graph.nodes.pop();
+        graph.transitions = build_linear_transitions(
+            &graph.nodes[0].process_definition_id,
+            &graph.nodes,
+            (1..=6).map(|i| ApprovalTransitionDefinitionId::new(format!("t{i}"))).collect(),
+            Timestamp::from_unix_secs(1).unwrap(),
+        )
+        .unwrap();
+        let current = converge_node_eligibility(&graph.nodes[0], |_| None).unwrap();
+        for decision in [ApprovalDecision::Approve, ApprovalDecision::Reject] {
+            let unused = |_: &ApprovalNodeDefinition| -> std::future::Ready<Result<Eligibility>> {
+                panic!("终态决定不读取下一节点资格");
+            };
+            assert_eq!(
+                revalidate_next_decision_eligibility(&graph, "n1", decision, &current, unused).await.unwrap(),
+                current
+            );
+        }
+    }
 }

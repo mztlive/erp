@@ -1,12 +1,29 @@
-//! 动态审批消费的人员来源端口，组合层实现组织及账号读取。
+//! 动态审批消费的人员来源端口，组合层实现业务来源、组织及账号读取。
 use std::future::Future;
 
 use bpm::model::{ApprovalParticipant, AssigneeResolution, ParticipantId};
 use erp_core::common::time::Instant;
 use persistence_core::Executor;
 
-use crate::service::approval::assignee_source::AssigneeSource;
+use crate::entity::document_registry::DocumentType;
+use crate::service::approval::assignee_source::{AssigneeSource, MissingAssigneePolicy};
 use crate::{Error, Result};
+
+/// 本次动态节点解析使用的申请人、单据与缺失策略。
+#[derive(Debug, Clone, Copy)]
+pub struct ApproverResolutionContext<'a> {
+    pub applicant: &'a str,
+    pub document_type: DocumentType,
+    pub subject_id: &'a str,
+    pub missing_policy: Option<MissingAssigneePolicy>,
+    pub fallback_user_id: Option<&'a str>,
+}
+
+/// 合格审批人，或节点依缺失策略自动跳过的原因。
+pub enum DynamicResolutionOutcome {
+    Resolved(ResolvedApprover),
+    Skipped { reason: String },
+}
 
 /// 同一读取时点已验证账号、角色及审批权限的负责人。
 pub struct ResolvedApprover {
@@ -28,21 +45,16 @@ impl ResolvedApprover {
     }
 }
 
-/// 组织负责人窄接口，不查询业务单据或创建事务。
+/// 动态审批人窄接口，复用调用方事务。
 pub trait ApproverDirectory {
-    /// 解析申请人最近团队或部门的负责人及审批资格。
-    /// 返回唯一合格负责人及来源依据。
-    ///
-    /// 组织或负责人缺失、资格失败及读取错误时拒绝。
-    ///
-    /// 申请人、来源、解析时点、调用方执行器。
+    /// 按组织或单据来源解析合格审批人及依据；仅缺失策略允许时返回跳过。
     fn resolve(
         &self,
-        applicant: &str,
+        context: ApproverResolutionContext<'_>,
         source: AssigneeSource,
         at: Instant,
         ex: &mut dyn Executor,
-    ) -> impl Future<Output = Result<ResolvedApprover>> + Send;
+    ) -> impl Future<Output = Result<DynamicResolutionOutcome>> + Send;
 }
 
 #[cfg(test)]

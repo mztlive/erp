@@ -215,6 +215,8 @@ fn approval_nodes(spec: &ApprovalSpec, accounts: &PreparedAccounts) -> Result<Ve
 
             Ok(DefinitionNodeRequest {
                 assignee_source: Default::default(),
+                missing_assignee_policy: None,
+                fallback_assignee_user_id: None,
                 additional_assignee_user_ids: Vec::new(),
                 node_id: None,
                 node_name: node.name.clone(),

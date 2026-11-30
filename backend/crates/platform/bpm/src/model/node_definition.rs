@@ -9,8 +9,12 @@ use crate::ids::{ApprovalNodeDefinitionId, ApprovalProcessDefinitionId};
 use crate::model::types::{
     ApprovalNodeType, LABEL_MAX_LEN, ModelError, ModelResult, NAME_MAX_LEN, NODE_KEY_MAX_LEN,
     PURPOSE_MAX_LEN, base_model_at, normalize_optional, normalize_required, trim_required,
+    validate_skip_reason,
 };
 use crate::model::{ApprovalParticipant, AssigneeResolution, ParticipantId, Timestamp};
+
+pub(crate) const AUTO_SKIP: &str = "AUTO_SKIP";
+const FALLBACK_USER: &str = "FALLBACK_USER";
 
 /// 创建人工审批节点所需的身份与责任快照。
 pub struct NewNodeDefinition {
@@ -58,6 +62,21 @@ pub struct ApprovalNodeDefinition {
     /// 不透明的动态指派规则；解析由调用方完成。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub assignee_rule: Option<String>,
+    /// 动态指派缺失时的处理策略。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missing_assignee_policy: Option<String>,
+    /// 定义指定的兜底审批人。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback_assignee_participant_id: Option<ParticipantId>,
+    /// 定义冻结的兜底审批人显示名。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback_assignee_label_snapshot: Option<String>,
+    /// 仅运行图使用，定义中恒为 `false`。
+    #[serde(default)]
+    pub resolved_skipped: bool,
+    /// 运行图中的跳过原因。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skip_reason: Option<String>,
     /// 动态规则的本次解析依据，仅运行内存图使用。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resolution: Option<AssigneeResolution>,
@@ -74,8 +93,7 @@ impl ApprovalNodeDefinition {
         Ok(self)
     }
 
-    /// 校验草稿定义或已解析运行图的指派：指定人员必须有身份且没有解析依据，动态规则则允许尚未解析。
-    /// 动态节点不能混入或签人员；已解析事实须匹配规则和显示名，且申请人、来源与指派标识齐全。
+    /// 校验指定人员、未解析动态规则及已解析动态规则（指派或跳过）的互斥形态。
     pub fn validate_assignment(&self) -> ModelResult<()> {
         trim_required(
             &self.assignee_label_snapshot,
@@ -84,23 +102,61 @@ impl ApprovalNodeDefinition {
             "审批人显示名过长",
         )?;
 
-        if let Some(rule) = &self.assignee_rule {
-            if rule.trim().is_empty()
-                || rule.len() > 64
-                || !self.additional_assignees.is_empty()
-                || self.assignee_participant_id.is_some() != self.resolution.is_some()
-                || self.resolution.as_ref().is_some_and(|r| {
-                    &r.rule != rule
-                        || r.subject_id.is_empty()
-                        || r.source_id.is_empty()
-                        || r.assignment_id.is_empty()
-                        || r.participant_name != self.assignee_label_snapshot
-                })
-            {
-                return Err(ModelError::InvalidField("动态指派规则与解析结果不匹配"));
+        let Some(rule) = &self.assignee_rule else {
+            if self.assignee_participant_id.is_none() || self.resolution.is_some() {
+                return Err(ModelError::InvalidField("指定审批人不能为空"));
             }
-        } else if self.assignee_participant_id.is_none() || self.resolution.is_some() {
-            return Err(ModelError::InvalidField("指定审批人不能为空"));
+            if self.missing_assignee_policy.is_some()
+                || self.fallback_assignee_participant_id.is_some()
+                || self.fallback_assignee_label_snapshot.is_some()
+                || self.resolved_skipped
+                || self.skip_reason.is_some()
+            {
+                return Err(ModelError::InvalidField("指定审批人节点不能设置兜底或跳过"));
+            }
+            return Ok(());
+        };
+
+        self.validate_fallback()?;
+        if rule.trim().is_empty() || rule.len() > 64 || !self.additional_assignees.is_empty() {
+            return Err(ModelError::InvalidField("动态指派规则与解析结果不匹配"));
+        }
+        if self.resolved_skipped {
+            if self.missing_assignee_policy.as_deref() != Some(AUTO_SKIP)
+                || self.assignee_participant_id.is_some()
+                || self.resolution.is_some()
+            {
+                return Err(ModelError::InvalidField("跳过节点必须配置自动跳过且不能指派人员"));
+            }
+            validate_skip_reason(self.skip_reason.as_deref())?;
+        } else if self.skip_reason.is_some()
+            || self.assignee_participant_id.is_some() != self.resolution.is_some()
+            || self.resolution.as_ref().is_some_and(|r| {
+                &r.rule != rule
+                    || r.subject_id.is_empty()
+                    || r.source_id.is_empty()
+                    || r.assignment_id.is_empty()
+                    || r.participant_name != self.assignee_label_snapshot
+            })
+        {
+            return Err(ModelError::InvalidField("动态指派规则与解析结果不匹配"));
+        }
+        Ok(())
+    }
+
+    fn validate_fallback(&self) -> ModelResult<()> {
+        if self.missing_assignee_policy.as_deref() == Some(FALLBACK_USER) {
+            let Some(label) = &self.fallback_assignee_label_snapshot else {
+                return Err(ModelError::InvalidField("兜底审批人显示名不能为空"));
+            };
+            if self.fallback_assignee_participant_id.is_none() {
+                return Err(ModelError::InvalidField("兜底审批人不能为空"));
+            }
+            trim_required(label, "兜底审批人显示名不能为空", LABEL_MAX_LEN, "兜底审批人显示名过长")?;
+        } else if self.fallback_assignee_participant_id.is_some()
+            || self.fallback_assignee_label_snapshot.is_some()
+        {
+            return Err(ModelError::InvalidField("非指定兜底策略不能设置兜底审批人"));
         }
         Ok(())
     }
@@ -169,6 +225,11 @@ impl ApprovalNodeDefinition {
             display_order: input.display_order,
             additional_assignees: Vec::new(),
             assignee_rule: None,
+            missing_assignee_policy: None,
+            fallback_assignee_participant_id: None,
+            fallback_assignee_label_snapshot: None,
+            resolved_skipped: false,
+            skip_reason: None,
             resolution: None,
             assignee_participant_id: input.assignee_participant_id,
             assignee_label_snapshot: normalize_required(
@@ -187,7 +248,7 @@ impl ApprovalNodeDefinition {
         assignee_label_snapshot: impl Into<String>,
         at: Timestamp,
     ) -> ModelResult<Self> {
-        Self::new(NewNodeDefinition {
+        let mut node = Self::new(NewNodeDefinition {
             id: ApprovalNodeDefinitionId::new(self.base.id.clone()),
             process_definition_id: self.process_definition_id.clone(),
             node_key: self.node_key.clone(),
@@ -198,8 +259,14 @@ impl ApprovalNodeDefinition {
             assignee_label_snapshot: assignee_label_snapshot.into(),
             at,
         })?
-        .with_additional_assignees(self.additional_assignees.clone())?
-        .with_rule(self.assignee_rule.clone())
+        .with_additional_assignees(self.additional_assignees.clone())?;
+        node.copy_missing_assignee_policy_from(self);
+        node.with_rule(self.assignee_rule.clone())
+    }
+    pub(crate) fn copy_missing_assignee_policy_from(&mut self, source: &Self) {
+        self.missing_assignee_policy = source.missing_assignee_policy.clone();
+        self.fallback_assignee_participant_id = source.fallback_assignee_participant_id.clone();
+        self.fallback_assignee_label_snapshot = source.fallback_assignee_label_snapshot.clone();
     }
 }
 
@@ -265,6 +332,70 @@ mod tests {
         assert_eq!(refreshed.node_key, node.node_key);
         assert_eq!(refreshed.assignee_label_snapshot, "李四");
         assert!(node.with_assignee_label_snapshot("   ", Timestamp::from_unix_secs(2).unwrap()).is_err());
+    }
+
+    #[test]
+    fn dynamic_policy_requires_valid_fallback_or_skip_state() {
+        let mut node = super::ApprovalNodeDefinition::new(super::NewNodeDefinition {
+            id: ApprovalNodeDefinitionId::new("n-id"),
+            process_definition_id: ApprovalProcessDefinitionId::new("def"),
+            node_key: "n1".into(),
+            node_name: "动态审批".into(),
+            node_purpose: None,
+            display_order: 1,
+            assignee_participant_id: None,
+            assignee_label_snapshot: "动态来源".into(),
+            at: Timestamp::from_unix_secs(1).unwrap(),
+        })
+        .unwrap()
+        .with_rule(Some("SOURCE".into()))
+        .unwrap();
+        node.missing_assignee_policy = Some(super::FALLBACK_USER.into());
+        assert!(node.validate_assignment().is_err());
+        node.fallback_assignee_participant_id = Some(ParticipantId::new("fallback").unwrap());
+        node.fallback_assignee_label_snapshot = Some(" ".into());
+        assert!(node.validate_assignment().is_err());
+        node.fallback_assignee_label_snapshot = Some("兜底审批人".into());
+        node.validate_assignment().unwrap();
+        let refreshed =
+            node.with_assignee_label_snapshot("动态来源", Timestamp::from_unix_secs(2).unwrap()).unwrap();
+        assert_eq!(refreshed.missing_assignee_policy, node.missing_assignee_policy);
+        assert_eq!(refreshed.fallback_assignee_participant_id, node.fallback_assignee_participant_id);
+        assert_eq!(refreshed.fallback_assignee_label_snapshot, node.fallback_assignee_label_snapshot);
+
+        node.missing_assignee_policy = Some(super::AUTO_SKIP.into());
+        assert!(node.validate_assignment().is_err());
+        node.fallback_assignee_participant_id = None;
+        node.fallback_assignee_label_snapshot = None;
+        node.resolved_skipped = true;
+        assert!(node.validate_assignment().is_err());
+        node.skip_reason = Some("a".repeat(crate::model::types::REASON_MAX_LEN + 1));
+        assert!(node.validate_assignment().is_err());
+        node.skip_reason = Some("没有适用的动态来源".into());
+        node.validate_assignment().unwrap();
+        node.assignee_participant_id = Some(ParticipantId::new("u1").unwrap());
+        assert!(node.validate_assignment().is_err());
+    }
+
+    #[test]
+    fn legacy_node_decodes_without_skip_or_fallback_fields() {
+        let node = ApprovalNodeDefinition::new(super::NewNodeDefinition {
+            id: ApprovalNodeDefinitionId::new("n-id"),
+            process_definition_id: ApprovalProcessDefinitionId::new("def"),
+            node_key: "n1".into(),
+            node_name: "审批".into(),
+            node_purpose: None,
+            display_order: 1,
+            assignee_participant_id: Some(ParticipantId::new("u1").unwrap()),
+            assignee_label_snapshot: "审批人".into(),
+            at: Timestamp::from_unix_secs(1).unwrap(),
+        })
+        .unwrap();
+        let mut document = bson::serialize_to_document(&node).unwrap();
+        assert_eq!(document.remove("resolved_skipped"), Some(bson::Bson::Boolean(false)));
+        let decoded: ApprovalNodeDefinition = bson::deserialize_from_document(document).unwrap();
+        assert_eq!(decoded, node);
+        decoded.validate_assignment().unwrap();
     }
 
     // 检查公开名称规范化的裁剪和 UTF-8 字节边界，使命令摘要能与模型中落下的名称保持一致。

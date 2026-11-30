@@ -117,23 +117,26 @@ fn apply_approve(
     approve_edge: &ApprovalTransitionDefinition,
     mut command: DecideCommand,
 ) -> EngineResult<TransitionPlan> {
+    graph.validate_skip_route()?;
     current.record_approve(command.actor.clone(), command.reason.take(), command.now)?;
     let mut plan =
         completed_current_plan(instance, current, command.actor.clone(), BpmEventKind::NodeApproved);
 
-    if approve_edge.terminal_result == Some(ApprovalTerminalResult::Approved) {
-        plan.instance.complete_approved(command.now)?;
-        plan.commit = CommitRequired::TerminalApproved;
-        plan.events.push(BpmEvent::new(
-            BpmEventKind::InstanceApproved,
-            plan.instance.typed_id(),
-            plan.instance.current_round_no,
-        ));
-        return Ok(plan);
+    let next = graph.first_effective_node(approve_edge.to_node_key.as_deref(), |key, reason| {
+        plan.events.push(BpmEvent::node_skipped(&plan.instance, key, reason));
+    })?;
+    if let Some(node) = next {
+        return enter_after_decision(plan, graph, &node.node_key, command);
     }
 
-    let next_key = approve_edge.to_node_key.as_deref().ok_or(EngineError::GraphCorrupted)?;
-    enter_after_decision(plan, graph, next_key, command)
+    plan.instance.complete_approved(command.now)?;
+    plan.commit = CommitRequired::TerminalApproved;
+    plan.events.push(BpmEvent::new(
+        BpmEventKind::InstanceApproved,
+        plan.instance.typed_id(),
+        plan.instance.current_round_no,
+    ));
+    Ok(plan)
 }
 
 // 在驳回路径校验事由和冻结连线后结束当前执行与实例，不重启轮次，也不改写提交版本。

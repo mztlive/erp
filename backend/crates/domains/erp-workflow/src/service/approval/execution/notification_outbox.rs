@@ -51,7 +51,9 @@ fn map_one(event: &BpmEvent) -> Option<NotificationIntent> {
         BpmEventKind::InstanceApproved => {
             (ApprovalNotificationEventKind::Completed, format!("completed:{instance_id}"))
         },
-        BpmEventKind::RoundRestarted | BpmEventKind::ExecutionSuperseded => return None,
+        BpmEventKind::NodeSkipped | BpmEventKind::RoundRestarted | BpmEventKind::ExecutionSuperseded => {
+            return None;
+        },
     };
     Some(NotificationIntent { dedup_key, event_kind })
 }

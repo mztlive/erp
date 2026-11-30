@@ -2,6 +2,9 @@
 mod approval_subject_facts;
 pub mod approver_directory;
 pub use approval_subject_facts::ApprovalSubjectFactsPort;
+pub use approver_directory::{
+    ApproverDirectory, ApproverResolutionContext, DynamicResolutionOutcome, ResolvedApprover,
+};
 
 mod audit;
 mod authorization;

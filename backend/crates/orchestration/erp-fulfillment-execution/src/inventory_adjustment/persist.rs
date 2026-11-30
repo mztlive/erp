@@ -355,16 +355,14 @@ fn validate_start_execution(
             !writes.created_assignees.iter().any(|assignee| {
                 assignee.process_instance_id.as_ref() == writes.instance.base.id
                     && assignee.node_key == node.node_key
-                    && Some(&assignee.definition_assignee_participant_id)
-                        == node.assignee_participant_id.as_ref()
-                    && Some(&assignee.current_assignee_participant_id)
-                        == node.assignee_participant_id.as_ref()
+                    && assignee.definition_assignee_participant_id == node.assignee_participant_id
+                    && assignee.current_assignee_participant_id == node.assignee_participant_id
                     && assignee.additional_assignees == node.additional_assignees
             })
         })
         || !writes.created_assignees.iter().any(|assignee| {
             assignee.node_key == first.node_key
-                && assignee.current_assignee_participant_id == first.assignee_participant_id
+                && assignee.current_assignee_participant_id.as_ref() == Some(&first.assignee_participant_id)
         })
         || !writes.updated_executions.is_empty()
         || !writes.complete_tasks.is_empty()

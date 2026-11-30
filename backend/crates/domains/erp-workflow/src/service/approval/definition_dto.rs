@@ -8,7 +8,7 @@ use bpm::model::{ApprovalNodeDefinition, ApprovalParticipant, ModelError, ModelR
 use bpm::{Error as BpmError, ParticipantId};
 use serde::{Deserialize, Serialize};
 
-use super::assignee_source::AssigneeSource;
+use super::assignee_source::{AssigneeSource, MissingAssigneePolicy};
 use crate::entity::approval_copy::ApprovalCopyRule;
 use crate::entity::document_registry::DocumentType;
 
@@ -47,7 +47,7 @@ pub struct CreateDefinitionDraftRequest {
     pub idempotency_key: String,
 }
 
-/// 草稿节点写请求。只允许定位、名称、顺序和指定审批人。
+/// 草稿节点写请求。只允许定位、名称、顺序和审批人指派配置。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct DefinitionNodeRequest {
@@ -67,6 +67,12 @@ pub struct DefinitionNodeRequest {
     /// 同节点的其他或签审批人账号。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub additional_assignee_user_ids: Vec<String>,
+    /// 原采购单缺失时的策略；原采购负责人节点缺省时自动跳过。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missing_assignee_policy: Option<MissingAssigneePolicy>,
+    /// 仅兜底人员策略使用的账号。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback_assignee_user_id: Option<String>,
 }
 
 impl DefinitionNodeRequest {
@@ -82,6 +88,8 @@ impl DefinitionNodeRequest {
             assignee_user_id,
             assignee_source: Default::default(),
             additional_assignee_user_ids: Vec::new(),
+            missing_assignee_policy: None,
+            fallback_assignee_user_id: None,
         }
     }
 
@@ -96,6 +104,21 @@ impl DefinitionNodeRequest {
     pub fn prepare(mut self) -> ModelResult<Self> {
         self.node_id = self.node_id.map(|value| value.trim().to_string()).filter(|value| !value.is_empty());
         self.node_name = ApprovalNodeDefinition::normalize_name(self.node_name)?;
+
+        if self.assignee_source == AssigneeSource::DocumentProcurementOwner {
+            let policy = self.missing_assignee_policy.unwrap_or_default();
+            self.missing_assignee_policy = Some(policy);
+            self.fallback_assignee_user_id = match policy {
+                MissingAssigneePolicy::AutoSkip => None,
+                MissingAssigneePolicy::FallbackUser => {
+                    let id = self.fallback_assignee_user_id.as_deref().unwrap_or_default().trim();
+                    ParticipantId::new(id).map_err(|_| ModelError::InvalidField("兜底审批人账号无效"))?;
+                    Some(id.to_owned())
+                },
+            };
+        } else if self.missing_assignee_policy.is_some() || self.fallback_assignee_user_id.is_some() {
+            return Err(ModelError::InvalidField("仅原采购负责人节点可配置缺失策略或兜底审批人"));
+        }
 
         if self.assignee_source != AssigneeSource::Specified {
             if !self.assignee_user_id.trim().is_empty() || !self.additional_assignee_user_ids.is_empty() {
@@ -262,6 +285,15 @@ pub struct DefinitionNodeView {
     pub assignee_name_snapshot: String,
     /// 同节点其他参与人的姓名快照。
     pub additional_assignees: Vec<ApprovalParticipant>,
+    /// 原采购单缺失时的处理策略。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missing_assignee_policy: Option<MissingAssigneePolicy>,
+    /// 兜底审批人账号。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback_assignee_user_id: Option<String>,
+    /// 冻结的兜底审批人显示名。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback_assignee_name_snapshot: Option<String>,
 }
 
 /// 定义详情。
@@ -433,6 +465,8 @@ mod tests {
         let prepared = DefinitionNodeRequest {
             assignee_source: Default::default(),
             additional_assignee_user_ids: Vec::new(),
+            missing_assignee_policy: None,
+            fallback_assignee_user_id: None,
             node_id: Some("  node-1  ".to_string()),
             node_name: " 仓储复核 ".to_string(),
             display_order: 1,
@@ -447,6 +481,8 @@ mod tests {
         let blank_id = DefinitionNodeRequest {
             assignee_source: Default::default(),
             additional_assignee_user_ids: Vec::new(),
+            missing_assignee_policy: None,
+            fallback_assignee_user_id: None,
             node_id: Some("   ".to_string()),
             node_name: "财务".to_string(),
             display_order: 2,
@@ -460,6 +496,8 @@ mod tests {
             DefinitionNodeRequest {
                 assignee_source: Default::default(),
                 additional_assignee_user_ids: Vec::new(),
+                missing_assignee_policy: None,
+                fallback_assignee_user_id: None,
                 node_id: None,
                 node_name: "   ".to_string(),
                 display_order: 1,
@@ -472,6 +510,8 @@ mod tests {
             DefinitionNodeRequest {
                 assignee_source: Default::default(),
                 additional_assignee_user_ids: Vec::new(),
+                missing_assignee_policy: None,
+                fallback_assignee_user_id: None,
                 node_id: None,
                 node_name: "仓储".to_string(),
                 display_order: 1,
@@ -480,6 +520,67 @@ mod tests {
             .prepare()
             .is_err()
         );
+    }
+
+    #[test]
+    fn procurement_source_defaults_to_auto_skip_and_clears_fallback() {
+        let request: DefinitionNodeRequest = serde_json::from_value(serde_json::json!({
+            "node_name": "采购审批",
+            "display_order": 1,
+            "assignee_source": "DOCUMENT_PROCUREMENT_OWNER",
+            "fallback_assignee_user_id": "unused"
+        }))
+        .unwrap();
+        assert_eq!(request.assignee_source.rule(), Some("DOCUMENT_PROCUREMENT_OWNER"));
+        let default = request.clone().prepare().unwrap();
+        assert_eq!(default.missing_assignee_policy, Some(MissingAssigneePolicy::AutoSkip));
+        assert!(default.fallback_assignee_user_id.is_none());
+
+        let mut explicit = request;
+        explicit.missing_assignee_policy = Some(MissingAssigneePolicy::AutoSkip);
+        assert_eq!(explicit.prepare().unwrap(), default);
+        let encoded = serde_json::to_value(default).unwrap();
+        assert_eq!(encoded["missing_assignee_policy"], "AUTO_SKIP");
+        assert!(encoded.get("fallback_assignee_user_id").is_none());
+    }
+
+    #[test]
+    fn procurement_fallback_requires_a_valid_normalized_account() {
+        let mut request: DefinitionNodeRequest = serde_json::from_value(serde_json::json!({
+            "node_name": "采购审批",
+            "display_order": 1,
+            "assignee_source": "DOCUMENT_PROCUREMENT_OWNER",
+            "missing_assignee_policy": "FALLBACK_USER",
+            "fallback_assignee_user_id": " fallback "
+        }))
+        .unwrap();
+        assert_eq!(request.clone().prepare().unwrap().fallback_assignee_user_id.as_deref(), Some("fallback"));
+        for id in [None, Some("  ".into()), Some("a".repeat(1024))] {
+            request.fallback_assignee_user_id = id;
+            assert!(request.clone().prepare().is_err());
+        }
+        request.fallback_assignee_user_id = Some("fallback".into());
+        request.assignee_user_id = "another-approver".into();
+        assert!(request.prepare().is_err());
+    }
+
+    #[test]
+    fn other_sources_reject_procurement_fallback_fields() {
+        for source in [
+            AssigneeSource::Specified,
+            AssigneeSource::ApplicantTeamLeader,
+            AssigneeSource::ApplicantDepartmentLeader,
+        ] {
+            let assignee = if source == AssigneeSource::Specified { "approver" } else { "" };
+            let mut request = DefinitionNodeRequest::new("审批".into(), assignee.into());
+            request.assignee_source = source;
+            assert!(request.clone().prepare().is_ok());
+            request.missing_assignee_policy = Some(MissingAssigneePolicy::AutoSkip);
+            assert!(request.clone().prepare().is_err());
+            request.missing_assignee_policy = None;
+            request.fallback_assignee_user_id = Some("fallback".into());
+            assert!(request.prepare().is_err());
+        }
     }
 
     #[test]

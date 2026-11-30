@@ -1,6 +1,7 @@
-//! 审批人来源与组织负责人解析合同。
+//! 审批人来源与缺失时的处理策略。
 use serde::{Deserialize, Serialize};
 
+use crate::entity::document_registry::DocumentType;
 use crate::{Error, Result};
 
 /// 定义阶段的审批人来源，人员列表仅用于指定人员。
@@ -11,6 +12,7 @@ pub enum AssigneeSource {
     Specified,
     ApplicantTeamLeader,
     ApplicantDepartmentLeader,
+    DocumentProcurementOwner,
 }
 impl AssigneeSource {
     /// 返回写入 BPM 的不透明规则键。
@@ -20,6 +22,7 @@ impl AssigneeSource {
             Self::Specified => None,
             Self::ApplicantTeamLeader => Some("APPLICANT_TEAM_LEADER"),
             Self::ApplicantDepartmentLeader => Some("APPLICANT_DEPARTMENT_LEADER"),
+            Self::DocumentProcurementOwner => Some("DOCUMENT_PROCUREMENT_OWNER"),
         }
     }
     /// 从持久化规则读取受支持来源。
@@ -33,6 +36,7 @@ impl AssigneeSource {
             None => Ok(Self::Specified),
             Some("APPLICANT_TEAM_LEADER") => Ok(Self::ApplicantTeamLeader),
             Some("APPLICANT_DEPARTMENT_LEADER") => Ok(Self::ApplicantDepartmentLeader),
+            Some("DOCUMENT_PROCUREMENT_OWNER") => Ok(Self::DocumentProcurementOwner),
             _ => Err(Error::ValidationError("审批人来源不受支持，请检查流程配置".into())),
         }
     }
@@ -43,6 +47,41 @@ impl AssigneeSource {
             Self::Specified => "指定人员",
             Self::ApplicantTeamLeader => "申请人的团队负责人",
             Self::ApplicantDepartmentLeader => "申请人的部门负责人",
+            Self::DocumentProcurementOwner => "单据原采购负责人",
+        }
+    }
+
+    /// 原采购负责人来源仅适用于销售售后单。
+    pub fn is_supported_for(self, doc_type: DocumentType) -> bool {
+        self != Self::DocumentProcurementOwner || doc_type == DocumentType::SalesReturnCase
+    }
+}
+
+/// 销售售后单没有原采购单时的审批人处理策略。
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum MissingAssigneePolicy {
+    #[default]
+    AutoSkip,
+    FallbackUser,
+}
+
+impl MissingAssigneePolicy {
+    /// 返回写入 BPM 与命令摘要的稳定键。
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::AutoSkip => "AUTO_SKIP",
+            Self::FallbackUser => "FALLBACK_USER",
+        }
+    }
+
+    /// 从定义存储读取策略，拒绝未知键。
+    pub fn from_rule(rule: Option<&str>) -> Result<Option<Self>> {
+        match rule {
+            None => Ok(None),
+            Some("AUTO_SKIP") => Ok(Some(Self::AutoSkip)),
+            Some("FALLBACK_USER") => Ok(Some(Self::FallbackUser)),
+            _ => Err(Error::ValidationError("审批人缺失策略不受支持，请检查流程配置".into())),
         }
     }
 }
