@@ -226,7 +226,7 @@ export function FulfillmentPackingForm({
             packing.packages.some(
                 (row) => row.destination_key === destination.key,
             ) ||
-            packing.packages.length >= 100 ||
+            packing.packages.length >= 500 ||
             packing.source_version !== source.source_version ||
             draft.legacyTrackingNeedsAllocation
         )
@@ -925,7 +925,7 @@ export function FulfillmentPackingForm({
                                                                         values
                                                                             .packages
                                                                             .length >=
-                                                                            100 ||
+                                                                            500 ||
                                                                         destination.items.some(
                                                                             (
                                                                                 item,
@@ -1324,7 +1324,7 @@ export function FulfillmentPackingForm({
                                                             disabled ||
                                                             !remaining.length ||
                                                             values.packages
-                                                                .length >= 100
+                                                                .length >= 500
                                                         }
                                                         onClick={() => {
                                                             following.current.delete(

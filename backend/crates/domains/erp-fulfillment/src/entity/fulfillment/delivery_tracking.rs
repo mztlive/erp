@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use super::DeliveryLine;
 
 /// 一次发货最多登记的包裹明细关联数量。
-pub const TRACKING_ENTRIES_MAX: usize = 100;
+pub const TRACKING_ENTRIES_MAX: usize = 5000;
 /// 每个物流单号的字符数上限。
 pub const TRACKING_NO_MAX_LEN: usize = 128;
 /// 每个包裹承运商的字符数上限。
@@ -70,10 +70,10 @@ impl DeliveryTrackingEntries {
     /// 校验和规范化包裹关联；相同编号关联不同明细时均保留。
     /// 返回按明细、物流号、承运商三元组去重的完整集合。
     /// `entries` 为原始包裹明细关联。
-    /// 超过100条、空身份/单号或字段超长时拒绝。
+    /// 超过5000条、空身份/单号或字段超长时拒绝。
     pub fn new(entries: Vec<DeliveryTrackingEntry>) -> Result<Self> {
         if entries.len() > TRACKING_ENTRIES_MAX {
-            return Err(Error::from("包裹明细关联最多允许100条"));
+            return Err(Error::from("包裹明细关联最多允许5000条"));
         }
 
         let mut normalized = Vec::with_capacity(entries.len());
@@ -214,8 +214,8 @@ mod tests {
         assert!(entry("line", "A", Some(&"货".repeat(65))).normalized().is_err());
         assert!(entry(&"x".repeat(129), "A", None).normalized().is_err());
 
-        assert!(DeliveryTrackingEntries::new(vec![entry("line", "A", None); 100]).is_ok());
-        assert!(DeliveryTrackingEntries::new(vec![entry("line", "A", None); 101]).is_err());
+        assert!(DeliveryTrackingEntries::new(vec![entry("line", "A", None); 5000]).is_ok());
+        assert!(DeliveryTrackingEntries::new(vec![entry("line", "A", None); 5001]).is_err());
     }
 
     // 验证关联的未知字段失败关闭。

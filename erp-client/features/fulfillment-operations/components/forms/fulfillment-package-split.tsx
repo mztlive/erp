@@ -2,7 +2,9 @@
 
 import { useState } from "react"
 import { useAppForm } from "@/components/form"
+import { OptionCombobox } from "@/components/business"
 import { Button } from "@/components/ui/button"
+import { NativeCheckbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
@@ -15,20 +17,26 @@ import {
     DialogFooter,
 } from "@/components/ui/dialog"
 import { toAutomationIdSegment } from "@/lib/automation-id"
-import { packingQuantity, splitPackage } from "../../lib/packing-allocation"
+import { compactFixed, compareDecimal, divideFixed } from "@/lib/fixed-decimal"
+import {
+    packingQuantity,
+    splitPackageToTarget,
+} from "../../lib/packing-allocation"
 import type {
     DeliveryPacking,
     DeliveryPackage,
     PackingItem,
 } from "../../lib/delivery-packing"
 
-/** 拆分作为独立事务式编辑；确认前不修改原包裹，也不创建空包裹。 */
+/** 拆分/转移作为独立事务式编辑；支持拆出为新包裹或直接移入同地址已有包裹。 */
 export function FulfillmentPackageSplit({
     packing,
     parcel,
     label,
     itemName,
     unit,
+    destinationParcels = [],
+    parcelNumbers,
     disabled,
     onApply,
     onClose,
@@ -38,18 +46,45 @@ export function FulfillmentPackageSplit({
     label: string
     itemName: (id: string) => string
     unit: (id: string) => string
+    destinationParcels?: readonly DeliveryPackage[]
+    parcelNumbers?: ReadonlyMap<string, number>
     disabled?: boolean
     onApply: (packing: DeliveryPacking) => void
     onClose: () => void
 }) {
     const [search, setSearch] = useState("")
+    const peerParcels = destinationParcels.filter(
+        (candidate) =>
+            candidate.destination_key === parcel.destination_key &&
+            candidate.id !== parcel.id,
+    )
+    const [targetMode, setTargetMode] = useState<"new" | "existing">("new")
+    const [targetParcelId, setTargetParcelId] = useState<string>(
+        peerParcels[0]?.id ?? "",
+    )
     const matches = (id: string) =>
         itemName(id)
             .toLocaleLowerCase()
             .includes(search.trim().toLocaleLowerCase())
-    const error = (items: PackingItem[]) => {
+    const targetOptions = peerParcels.map((candidate, idx) => {
+        const no = parcelNumbers?.get(candidate.id) ?? idx + 1
+        const tracking = candidate.tracking_no.trim()
+        return {
+            value: candidate.id,
+            label: `包裹 #${no}${tracking ? ` · ${tracking}` : ` · ${candidate.items.length} 种商品`}`,
+        }
+    })
+
+    const validateMove = (items: PackingItem[]) => {
         try {
-            splitPackage(packing, parcel.id, items, "preview")
+            splitPackageToTarget(
+                packing,
+                parcel.id,
+                items,
+                targetMode === "existing" && targetParcelId
+                    ? { mode: "existing", targetParcelId }
+                    : { mode: "new", newId: "preview" },
+            )
             return undefined
         } catch (reason) {
             return reason instanceof Error &&
@@ -63,17 +98,23 @@ export function FulfillmentPackageSplit({
             items: parcel.items.map((item) => ({ ...item, quantity: "0" })),
         },
         validators: {
-            onChange: ({ value }) => error(value.items),
-            onSubmit: ({ value }) => error(value.items),
+            onChange: ({ value }) => validateMove(value.items),
+            onSubmit: ({ value }) => validateMove(value.items),
         },
         onSubmit: ({ value }) => {
             if (disabled) return
             onApply(
-                splitPackage(
+                splitPackageToTarget(
                     packing,
                     parcel.id,
                     value.items,
-                    crypto.randomUUID(),
+                    targetMode === "existing" && targetParcelId
+                        ? { mode: "existing", targetParcelId }
+                        : {
+                              mode: "new",
+                              newId: crypto.randomUUID(),
+                              carrier: parcel.carrier,
+                          },
                 ),
             )
             onClose()
@@ -88,14 +129,14 @@ export function FulfillmentPackageSplit({
             }}
         >
             <DialogContent
-                size="md"
+                size="lg"
                 scroll="body"
                 closeButtonId={`${prefix}-close`}
             >
                 <DialogHeader>
-                    <DialogTitle>拆分{label}</DialogTitle>
+                    <DialogTitle>拆分 / 转移 {label}</DialogTitle>
                     <DialogDescription>
-                        填写移到新包裹的数量。原包裹自动扣减，原物流号保留；新包裹需另外登记物流。
+                        勾选整项或填写移出数量。原包裹保留物流单号；拆出为新包裹时需随后登记新单号。
                     </DialogDescription>
                 </DialogHeader>
                 <form
@@ -111,18 +152,143 @@ export function FulfillmentPackageSplit({
                         {(values) => (
                             <>
                                 <DialogBody className="space-y-4">
-                                    {parcel.items.length > 5 && (
-                                        <Input
-                                            id={`${prefix}-search`}
-                                            aria-label="搜索要拆分的商品"
-                                            placeholder="搜索要拆分的商品"
-                                            value={search}
-                                            onChange={(event) =>
-                                                setSearch(event.target.value)
-                                            }
-                                        />
-                                    )}
-                                    <div className="space-y-3">
+                                    {peerParcels.length > 0 ? (
+                                        <div className="flex flex-wrap items-center gap-2 rounded-md bg-surface-sunken p-2.5">
+                                            <Button
+                                                id={`${prefix}-target-new`}
+                                                type="button"
+                                                size="xs"
+                                                variant={
+                                                    targetMode === "new"
+                                                        ? "secondary"
+                                                        : "ghost"
+                                                }
+                                                onClick={() =>
+                                                    setTargetMode("new")
+                                                }
+                                            >
+                                                拆出为新包裹
+                                            </Button>
+                                            <Button
+                                                id={`${prefix}-target-existing`}
+                                                type="button"
+                                                size="xs"
+                                                variant={
+                                                    targetMode === "existing"
+                                                        ? "secondary"
+                                                        : "ghost"
+                                                }
+                                                onClick={() =>
+                                                    setTargetMode("existing")
+                                                }
+                                            >
+                                                移入同地址已有包裹
+                                            </Button>
+                                            {targetMode === "existing" ? (
+                                                <OptionCombobox
+                                                    id={`${prefix}-target-select`}
+                                                    size="sm"
+                                                    options={targetOptions}
+                                                    value={
+                                                        targetParcelId || null
+                                                    }
+                                                    allowClear={false}
+                                                    placeholder="选择目标包裹"
+                                                    className="min-w-52 flex-1"
+                                                    onValueChange={(value) =>
+                                                        setTargetParcelId(
+                                                            value ?? "",
+                                                        )
+                                                    }
+                                                />
+                                            ) : null}
+                                        </div>
+                                    ) : null}
+
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        {parcel.items.length > 5 ? (
+                                            <Input
+                                                id={`${prefix}-search`}
+                                                aria-label="搜索要拆分的商品"
+                                                placeholder="搜索要拆分的商品"
+                                                value={search}
+                                                onChange={(event) =>
+                                                    setSearch(
+                                                        event.target.value,
+                                                    )
+                                                }
+                                                className="min-w-44 flex-1"
+                                            />
+                                        ) : (
+                                            <span className="text-xs text-muted-foreground">
+                                                共 {parcel.items.length} 种商品
+                                            </span>
+                                        )}
+                                        <div className="flex items-center gap-1">
+                                            <Button
+                                                id={`${prefix}-select-all`}
+                                                type="button"
+                                                size="xs"
+                                                variant="ghost"
+                                                disabled={disabled}
+                                                onClick={() => {
+                                                    form.setFieldValue(
+                                                        "items",
+                                                        values.items.map(
+                                                            (row) => {
+                                                                if (
+                                                                    !matches(
+                                                                        row.delivery_line_id,
+                                                                    )
+                                                                ) {
+                                                                    return row
+                                                                }
+                                                                const original =
+                                                                    parcel.items.find(
+                                                                        (o) =>
+                                                                            o.delivery_line_id ===
+                                                                            row.delivery_line_id,
+                                                                    )
+                                                                        ?.quantity ??
+                                                                    "0"
+                                                                return {
+                                                                    ...row,
+                                                                    quantity:
+                                                                        packingQuantity(
+                                                                            original,
+                                                                        ),
+                                                                }
+                                                            },
+                                                        ),
+                                                    )
+                                                }}
+                                            >
+                                                全选移出
+                                            </Button>
+                                            <Button
+                                                id={`${prefix}-clear-all`}
+                                                type="button"
+                                                size="xs"
+                                                variant="ghost"
+                                                disabled={disabled}
+                                                onClick={() => {
+                                                    form.setFieldValue(
+                                                        "items",
+                                                        values.items.map(
+                                                            (row) => ({
+                                                                ...row,
+                                                                quantity: "0",
+                                                            }),
+                                                        ),
+                                                    )
+                                                }}
+                                            >
+                                                清空
+                                            </Button>
+                                        </div>
+                                    </div>
+
+                                    <div className="divide-y divide-border/60">
                                         {values.items.map((item, index) => {
                                             const id = `${prefix}-${toAutomationIdSegment(item.delivery_line_id)}`
                                             const original =
@@ -131,6 +297,17 @@ export function FulfillmentPackageSplit({
                                                         row.delivery_line_id ===
                                                         item.delivery_line_id,
                                                 )?.quantity ?? "0"
+                                            let isChecked = false
+                                            try {
+                                                isChecked =
+                                                    compareDecimal(
+                                                        item.quantity,
+                                                        "0",
+                                                        6,
+                                                    ) > 0
+                                            } catch {
+                                                isChecked = false
+                                            }
                                             return (
                                                 <div
                                                     key={item.delivery_line_id}
@@ -139,16 +316,39 @@ export function FulfillmentPackageSplit({
                                                             item.delivery_line_id,
                                                         )
                                                     }
-                                                    className="space-y-1.5"
+                                                    className="flex flex-wrap items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
                                                 >
-                                                    <Label htmlFor={id}>
-                                                        {itemName(
-                                                            item.delivery_line_id,
-                                                        )}
-                                                    </Label>
-                                                    <div className="flex flex-wrap items-center gap-3">
-                                                        <span className="text-xs text-muted-foreground">
-                                                            原包裹{" "}
+                                                    <div className="flex min-w-44 flex-1 items-center gap-2">
+                                                        <NativeCheckbox
+                                                            id={`${id}-check`}
+                                                            aria-label={`选择移出 ${itemName(item.delivery_line_id)}`}
+                                                            checked={isChecked}
+                                                            disabled={disabled}
+                                                            onCheckedChange={(
+                                                                checked,
+                                                            ) => {
+                                                                form.setFieldValue(
+                                                                    `items[${index}].quantity`,
+                                                                    checked
+                                                                        ? packingQuantity(
+                                                                              original,
+                                                                          )
+                                                                        : "0",
+                                                                )
+                                                            }}
+                                                        />
+                                                        <Label
+                                                            htmlFor={id}
+                                                            className="cursor-pointer font-medium"
+                                                        >
+                                                            {itemName(
+                                                                item.delivery_line_id,
+                                                            )}
+                                                        </Label>
+                                                    </div>
+                                                    <div className="flex flex-wrap items-center gap-2">
+                                                        <span className="num text-xs text-muted-foreground">
+                                                            原包{" "}
                                                             {packingQuantity(
                                                                 original,
                                                             )}{" "}
@@ -164,7 +364,7 @@ export function FulfillmentPackageSplit({
                                                                     id={id}
                                                                     aria-label={`${itemName(item.delivery_line_id)}拆出数量`}
                                                                     inputMode="decimal"
-                                                                    className="w-24"
+                                                                    className="num w-24 text-right"
                                                                     value={
                                                                         field
                                                                             .state
@@ -185,9 +385,55 @@ export function FulfillmentPackageSplit({
                                                                 />
                                                             )}
                                                         </form.Field>
-                                                        <span className="text-xs text-muted-foreground">
-                                                            移到新包裹
-                                                        </span>
+                                                        <Button
+                                                            id={`${id}-half`}
+                                                            type="button"
+                                                            size="xs"
+                                                            variant="ghost"
+                                                            disabled={disabled}
+                                                            onClick={() => {
+                                                                try {
+                                                                    const half =
+                                                                        compactFixed(
+                                                                            divideFixed(
+                                                                                original,
+                                                                                "2",
+                                                                                {
+                                                                                    numeratorMaxScale: 6,
+                                                                                    denominatorMaxScale: 0,
+                                                                                    outputScale: 0,
+                                                                                },
+                                                                            ),
+                                                                        )
+                                                                    const fallback =
+                                                                        compareDecimal(
+                                                                            half,
+                                                                            "0",
+                                                                            6,
+                                                                        ) > 0
+                                                                            ? half
+                                                                            : compactFixed(
+                                                                                  divideFixed(
+                                                                                      original,
+                                                                                      "2",
+                                                                                      {
+                                                                                          numeratorMaxScale: 6,
+                                                                                          denominatorMaxScale: 0,
+                                                                                          outputScale: 6,
+                                                                                      },
+                                                                                  ),
+                                                                              )
+                                                                    form.setFieldValue(
+                                                                        `items[${index}].quantity`,
+                                                                        fallback,
+                                                                    )
+                                                                } catch {
+                                                                    /* ignore */
+                                                                }
+                                                            }}
+                                                        >
+                                                            移一半
+                                                        </Button>
                                                     </div>
                                                 </div>
                                             )
@@ -203,15 +449,17 @@ export function FulfillmentPackageSplit({
                                     {parcel.items.length > 5 && (
                                         <p className="text-xs text-muted-foreground">
                                             共 {parcel.items.length}{" "}
-                                            种商品；搜索不清空已填数量，确认时一并拆出。
+                                            种商品；搜索不清空已填数量，确认时一并处理。
                                         </p>
                                     )}
                                     <p
                                         role="status"
                                         className="text-xs text-muted-foreground"
                                     >
-                                        {error(values.items) ||
-                                            "确认后同步更新两个包裹的商品数量。"}
+                                        {validateMove(values.items) ||
+                                            (targetMode === "existing"
+                                                ? "确认后将所选商品移入目标包裹。"
+                                                : "确认后同步更新两个包裹的商品数量。")}
                                     </p>
                                 </DialogBody>
                                 <DialogFooter>
@@ -227,10 +475,13 @@ export function FulfillmentPackageSplit({
                                         id={`${prefix}-confirm`}
                                         type="submit"
                                         disabled={
-                                            disabled || !!error(values.items)
+                                            disabled ||
+                                            !!validateMove(values.items)
                                         }
                                     >
-                                        确认拆分
+                                        {targetMode === "existing"
+                                            ? "确认转移"
+                                            : "确认拆分"}
                                     </Button>
                                 </DialogFooter>
                             </>

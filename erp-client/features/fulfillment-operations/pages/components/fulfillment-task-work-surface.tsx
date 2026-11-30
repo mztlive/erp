@@ -8,12 +8,11 @@ import {
 } from "@/components/business"
 import { Button } from "@/components/ui/button"
 import { LoadingButton } from "@/components/ui/loading-button"
-import { compareDecimal } from "@/lib/fixed-decimal"
 import {
     FulfillmentDraftForm,
     FulfillmentDraftReadOnly,
 } from "../../components/forms/fulfillment-draft-form"
-import { packingIssues } from "../../lib/delivery-packing"
+import { buildPackingIndex } from "../../lib/packing-index"
 import { OPERATION_ACTION_LABEL, type FulfillmentDraft } from "../../types"
 import { useFulfillmentFieldLocation } from "../hooks/use-fulfillment-field-location"
 import {
@@ -27,6 +26,7 @@ import {
 import { FulfillmentTaskFields } from "./fulfillment-task-fields"
 import {
     FulfillmentBatchSummary,
+    FulfillmentPackingOverviewStrip,
     FulfillmentRiskStrip,
     FulfillmentSourceContext,
     FulfillmentTaskKpis,
@@ -34,6 +34,7 @@ import {
 } from "./fulfillment-task-overview"
 import { fulfillmentBatchQuantities } from "./fulfillment-task-quantities"
 import type { FulfillmentWorkSurfaceProps } from "./fulfillment-work-surface"
+import { PackingConfirmPreviewDialog } from "./packing/packing-confirm-preview-dialog"
 
 export function FulfillmentTaskWorkSurface({
     operation,
@@ -62,6 +63,7 @@ export function FulfillmentTaskWorkSurface({
     const packingTableRef = React.useRef<FulfillmentPackingTableHandle>(null)
     const { deliveryRef, locateIssue } = useFulfillmentFieldLocation()
     const [undoStack, setUndoStack] = React.useState<FulfillmentDraft[]>([])
+    const [previewOpen, setPreviewOpen] = React.useState(false)
     const highlight = React.useRef<{ timer: number; element: HTMLElement }>(
         null,
     )
@@ -84,55 +86,31 @@ export function FulfillmentTaskWorkSurface({
     const pendingAddresses = destinations.filter(
         (destination) => destination.pending_address,
     ).length
-    const addressProgress = React.useMemo(() => {
+    const packingMeta = React.useMemo(() => {
         if (!addressPacking || !draft.packing || !draft.addressSnapshot) {
             return undefined
         }
-        const packing = draft.packing
-        const source = draft.addressSnapshot
+        const index = buildPackingIndex(draft.packing, draft.addressSnapshot)
         let ready = 0
-        for (const destination of source.destinations) {
+        for (const destination of draft.addressSnapshot.destinations) {
             if (destination.pending_address) continue
-            const dispatch = packing.dispatch.filter(
-                (row) => row.destination_key === destination.key,
-            )
-            const packages = packing.packages.filter(
-                (row) => row.destination_key === destination.key,
-            )
-            let skipped = false
-            try {
-                skipped =
-                    packages.length === 0 &&
-                    Boolean(dispatch[0]?.items.length) &&
-                    dispatch[0].items.every(
-                        (item) => compareDecimal(item.quantity, "0", 6) === 0,
-                    )
-            } catch {
-                skipped = false
-            }
-            const duplicateTracking = packages.some(
-                (parcel) =>
-                    parcel.carrier.trim() &&
-                    parcel.tracking_no.trim() &&
-                    packing.packages.some(
-                        (other) =>
-                            other.id !== parcel.id &&
-                            other.carrier.trim() === parcel.carrier.trim() &&
-                            other.tracking_no.trim() ===
-                                parcel.tracking_no.trim(),
-                    ),
-            )
-            if (
-                skipped ||
-                (!duplicateTracking &&
-                    packingIssues({ ...packing, dispatch, packages }, source)
-                        .length === 0)
-            ) {
-                ready += 1
-            }
+            const summary = index.destSummary.get(destination.key)
+            if (summary?.ready) ready += 1
         }
-        return { ready, total: source.destinations.length }
+        return {
+            addressProgress: {
+                ready,
+                total: draft.addressSnapshot.destinations.length,
+            },
+            totalItemRows: index.totalItemRows,
+            totalPackages: draft.packing.packages.length,
+        }
     }, [addressPacking, draft])
+    const addressProgress = packingMeta?.addressProgress
+    const requireConfirmPreview = Boolean(
+        packingMeta &&
+        (packingMeta.totalItemRows > 10 || packingMeta.totalPackages > 5),
+    )
 
     React.useEffect(() => {
         if (!dirty) setUndoStack([])
@@ -254,7 +232,7 @@ export function FulfillmentTaskWorkSurface({
                 </LoadingButton>
             </>
         ) : canExecute ? (
-            <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+            <div className="flex min-w-0 items-center justify-end gap-1.5">
                 {firstIssue ? (
                     <Button
                         id={`${task.id}-locate`}
@@ -292,6 +270,21 @@ export function FulfillmentTaskWorkSurface({
                         保存草稿
                     </LoadingButton>
                 ) : null}
+                {addressPacking &&
+                !firstIssue &&
+                draft.packing &&
+                draft.packing.packages.length > 0 ? (
+                    <Button
+                        id="fulfillment-operations-work-surface-preview"
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={editingDisabled || savePending}
+                        onClick={() => setPreviewOpen(true)}
+                    >
+                        核对预览
+                    </Button>
+                ) : null}
                 <LoadingButton
                     id="fulfillment-operations-work-surface-confirm"
                     type="button"
@@ -304,7 +297,13 @@ export function FulfillmentTaskWorkSurface({
                             ? `${task.id}-first-issue`
                             : undefined
                     }
-                    onClick={onConfirm}
+                    onClick={() => {
+                        if (requireConfirmPreview) {
+                            setPreviewOpen(true)
+                        } else {
+                            onConfirm()
+                        }
+                    }}
                 >
                     {OPERATION_ACTION_LABEL[operation.operationType]}
                 </LoadingButton>
@@ -335,22 +334,30 @@ export function FulfillmentTaskWorkSurface({
                 onLocate={() => focusIssue()}
                 onLocateIssue={focusIssue}
             />
-            <div className="grid min-w-0 flex-1 grid-cols-1 gap-y-5 @[1020px]/fulfillment-task:grid-cols-[minmax(0,1fr)_21rem] @[1020px]/fulfillment-task:gap-x-0 @[1280px]/fulfillment-task:grid-cols-[minmax(0,1fr)_23rem]">
-                <div
-                    id={`${task.id}-detail`}
-                    tabIndex={-1}
-                    className="flex min-w-0 flex-col gap-3 outline-none @[1020px]/fulfillment-task:pr-6"
-                >
-                    <h3
-                        id={`${task.id}-detail-heading`}
+            {addressPacking ? (
+                <div className="flex min-w-0 flex-1 flex-col gap-3">
+                    <FulfillmentPackingOverviewStrip
+                        task={task}
+                        operation={operation}
+                        quantities={quantities}
+                        addressProgress={addressProgress}
+                        pendingAddresses={pendingAddresses}
+                        currentUrl={currentUrl}
+                    />
+                    <div
+                        id={`${task.id}-detail`}
                         tabIndex={-1}
-                        ref={headingRef}
-                        className="sr-only"
+                        className="flex min-w-0 flex-col gap-3 outline-none"
                     >
-                        {OPERATION_ACTION_LABEL[operation.operationType]}
-                    </h3>
-                    {canExecute ? (
-                        addressPacking &&
+                        <h3
+                            id={`${task.id}-detail-heading`}
+                            tabIndex={-1}
+                            ref={headingRef}
+                            className="sr-only"
+                        >
+                            {OPERATION_ACTION_LABEL[operation.operationType]}
+                        </h3>
+                        {canExecute &&
                         (draft.type === "WAREHOUSE_SHIP" ||
                             draft.type === "SUPPLIER_DIRECT") &&
                         draft.packing &&
@@ -368,92 +375,155 @@ export function FulfillmentTaskWorkSurface({
                                 canUndo={undoStack.length > 0}
                                 onUndo={handleUndo}
                                 inspectorMode={task.inspectorMode}
+                                dirty={dirty}
                                 fullPageHref={task.fullPageHref}
                                 onChange={handleDraftChange}
-                            />
-                        ) : isDelivery ? (
-                            <FulfillmentDraftForm
-                                deliveryRef={deliveryRef}
-                                operation={operation}
-                                draft={draft}
-                                onChange={handleDraftChange}
-                                disabled={editingDisabled}
-                                embeddedInTask
-                                inspectorMode={task.inspectorMode}
-                                fullPageHref={task.fullPageHref}
                             />
                         ) : (
-                            <section
-                                aria-label={
-                                    draft.type === "RECEIPT"
-                                        ? "入库表单"
-                                        : draft.type === "ELECTRONIC"
-                                          ? "电子交付表单"
-                                          : "线下服务表单"
-                                }
-                                className="space-y-4"
+                            <FulfillmentDraftReadOnly
+                                operation={operation}
+                                draft={operation.draft}
+                            />
+                        )}
+                        {saveMessage ? (
+                            <p
+                                role="status"
+                                className="text-xs text-muted-foreground"
                             >
-                                <FulfillmentBatchTable
-                                    id={tableId}
-                                    ref={table}
-                                    operation={operation}
-                                    draft={draft}
-                                    quantities={quantities}
-                                    disabled={editingDisabled}
-                                    issues={fieldIssues}
-                                    canUndo={undoStack.length > 0}
-                                    onUndo={handleUndo}
-                                    onChange={handleDraftChange}
-                                />
-                                <FulfillmentTaskFields
-                                    operation={operation}
-                                    draft={draft}
-                                    onChange={handleDraftChange}
-                                    disabled={editingDisabled}
-                                />
-                            </section>
-                        )
-                    ) : (
-                        <FulfillmentDraftReadOnly
-                            operation={operation}
-                            draft={operation.draft}
-                        />
-                    )}
-                    {saveMessage ? (
-                        <p
-                            role="status"
-                            className="text-xs text-muted-foreground"
-                        >
-                            {saveMessage}
-                        </p>
-                    ) : null}
-                </div>
-
-                <aside
-                    aria-label="履约概览与来源单据"
-                    className="min-w-0 border-t border-border/60 pt-4 @[1020px]/fulfillment-task:border-t-0 @[1020px]/fulfillment-task:border-l @[1020px]/fulfillment-task:pt-0 @[1020px]/fulfillment-task:pl-6"
-                >
-                    <div className="space-y-4 @[1020px]/fulfillment-task:sticky @[1020px]/fulfillment-task:top-4">
-                        <FulfillmentTaskKpis
-                            task={task}
-                            operation={operation}
-                            pending={quantities.pending}
-                            progress={quantities.progress}
-                            quantities={quantities}
-                            addressProgress={addressProgress}
-                            pendingAddresses={pendingAddresses}
-                            sidebar
-                        />
-                        <FulfillmentSourceContext
-                            operation={operation}
-                            currentUrl={currentUrl}
-                            customerInTitle
-                            task={task}
-                            sidebar
-                        />
+                                {saveMessage}
+                            </p>
+                        ) : null}
                     </div>
-                </aside>
-            </div>
+                </div>
+            ) : (
+                <div className="grid min-w-0 flex-1 grid-cols-1 gap-y-5 @[1020px]/fulfillment-task:grid-cols-[minmax(0,1fr)_21rem] @[1020px]/fulfillment-task:gap-x-0 @[1280px]/fulfillment-task:grid-cols-[minmax(0,1fr)_23rem]">
+                    <div
+                        id={`${task.id}-detail`}
+                        tabIndex={-1}
+                        className="flex min-w-0 flex-col gap-3 outline-none @[1020px]/fulfillment-task:pr-6"
+                    >
+                        <h3
+                            id={`${task.id}-detail-heading`}
+                            tabIndex={-1}
+                            ref={headingRef}
+                            className="sr-only"
+                        >
+                            {OPERATION_ACTION_LABEL[operation.operationType]}
+                        </h3>
+                        {canExecute ? (
+                            isDelivery ? (
+                                <FulfillmentDraftForm
+                                    deliveryRef={deliveryRef}
+                                    operation={operation}
+                                    draft={draft}
+                                    onChange={handleDraftChange}
+                                    disabled={editingDisabled}
+                                    embeddedInTask
+                                    inspectorMode={task.inspectorMode}
+                                    fullPageHref={task.fullPageHref}
+                                />
+                            ) : (
+                                <section
+                                    aria-label={
+                                        draft.type === "RECEIPT"
+                                            ? "入库表单"
+                                            : draft.type === "ELECTRONIC"
+                                              ? "电子交付表单"
+                                              : "线下服务表单"
+                                    }
+                                    className="space-y-4"
+                                >
+                                    <FulfillmentBatchTable
+                                        id={tableId}
+                                        ref={table}
+                                        operation={operation}
+                                        draft={draft}
+                                        quantities={quantities}
+                                        disabled={editingDisabled}
+                                        issues={fieldIssues}
+                                        canUndo={undoStack.length > 0}
+                                        onUndo={handleUndo}
+                                        onChange={handleDraftChange}
+                                    />
+                                    <FulfillmentTaskFields
+                                        operation={operation}
+                                        draft={draft}
+                                        onChange={handleDraftChange}
+                                        disabled={editingDisabled}
+                                    />
+                                </section>
+                            )
+                        ) : (
+                            <FulfillmentDraftReadOnly
+                                operation={operation}
+                                draft={operation.draft}
+                            />
+                        )}
+                        {saveMessage ? (
+                            <p
+                                role="status"
+                                className="text-xs text-muted-foreground"
+                            >
+                                {saveMessage}
+                            </p>
+                        ) : null}
+                    </div>
+
+                    <aside
+                        aria-label="履约概览与来源单据"
+                        className="min-w-0 border-t border-border/60 pt-4 @[1020px]/fulfillment-task:border-t-0 @[1020px]/fulfillment-task:border-l @[1020px]/fulfillment-task:pt-0 @[1020px]/fulfillment-task:pl-6"
+                    >
+                        <div className="space-y-4 @[1020px]/fulfillment-task:sticky @[1020px]/fulfillment-task:top-4">
+                            <FulfillmentTaskKpis
+                                task={task}
+                                operation={operation}
+                                pending={quantities.pending}
+                                progress={quantities.progress}
+                                quantities={quantities}
+                                addressProgress={addressProgress}
+                                pendingAddresses={pendingAddresses}
+                                sidebar
+                            />
+                            <FulfillmentSourceContext
+                                operation={operation}
+                                currentUrl={currentUrl}
+                                customerInTitle
+                                task={task}
+                                sidebar
+                            />
+                        </div>
+                    </aside>
+                </div>
+            )}
+            {addressPacking &&
+            (draft.type === "WAREHOUSE_SHIP" ||
+                draft.type === "SUPPLIER_DIRECT") &&
+            draft.packing &&
+            draft.addressSnapshot ? (
+                <PackingConfirmPreviewDialog
+                    open={previewOpen}
+                    onOpenChange={setPreviewOpen}
+                    operation={operation}
+                    packing={draft.packing}
+                    source={draft.addressSnapshot}
+                    pending={formalPending}
+                    actionLabel={
+                        OPERATION_ACTION_LABEL[operation.operationType]
+                    }
+                    onLocateTarget={(targetId) =>
+                        focusIssue({
+                            id: "preview-locate",
+                            label: "核对回改",
+                            message: "",
+                            targetId,
+                        })
+                    }
+                    onConfirmPost={() => {
+                        setPreviewOpen(false)
+                        onConfirm()
+                    }}
+                />
+            ) : null}
             <WorkspaceTaskFooter
                 summary={summary}
                 fallback={

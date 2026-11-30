@@ -83,6 +83,15 @@ pub struct DeliveryPacking {
 
 type Quantities = BTreeMap<(String, String), Decimal>;
 
+/// 单次发货允许的最多收货地址分组数。
+pub const MAX_PACKING_ADDRESSES: usize = 200;
+/// 单次发货允许的最多包裹数。
+pub const MAX_PACKING_PACKAGES: usize = 500;
+/// 单地址或单包裹允许的最多商品明细行数。
+pub const MAX_PACKING_ITEMS_PER_GROUP: usize = 500;
+/// 单次发货允许的最多「包裹-商品」关联明细总数。
+pub const MAX_PACKING_ITEM_LINKS: usize = 5000;
+
 impl DeliveryPacking {
     /// 校验地址、明细、数量、包裹归属和确认前的覆盖关系。
     /// 草稿允许尚未登记物流；正式确认要求每项本次数量恰好分配到包裹。
@@ -97,11 +106,14 @@ impl DeliveryPacking {
         if self.source_version != source.source_version {
             return Err(Error::from("来源交付安排已变化，请刷新后重新核对"));
         }
-        if self.packages.len() > 100
-            || self.dispatch.len() > 100
-            || self.packages.iter().map(|row| row.items.len()).sum::<usize>() > 100
-        {
-            return Err(Error::from("一次发货最多100个地址、包裹或包裹商品关联"));
+        if self.dispatch.len() > MAX_PACKING_ADDRESSES {
+            return Err(Error::from("一次发货最多200个收货地址"));
+        }
+        if self.packages.len() > MAX_PACKING_PACKAGES {
+            return Err(Error::from("一次发货最多登记500个包裹"));
+        }
+        if self.packages.iter().map(|row| row.items.len()).sum::<usize>() > MAX_PACKING_ITEM_LINKS {
+            return Err(Error::from("包裹商品关联明细最多5000项，请减少拆包"));
         }
 
         source.ensure_lines(lines)?;
@@ -241,8 +253,8 @@ fn dispatch_quantities(dispatch: &[DeliveryDispatch], allowed: &Quantities) -> R
     let mut values = BTreeMap::new();
     let mut addresses = HashSet::new();
     for row in dispatch {
-        if !addresses.insert(&row.destination_key) || row.items.len() > 200 {
-            return Err(Error::from("收货地址重复或明细超过200项"));
+        if !addresses.insert(&row.destination_key) || row.items.len() > MAX_PACKING_ITEMS_PER_GROUP {
+            return Err(Error::from("收货地址重复或单地址商品明细超过500项"));
         }
         for item in &row.items {
             let key = (row.destination_key.clone(), item.delivery_line_id.clone());
@@ -271,7 +283,10 @@ fn package_quantities(
 
         let carrier = package.carrier.trim();
         let number = package.tracking_no.trim();
-        if carrier.chars().count() > 64 || number.chars().count() > 128 || package.items.len() > 200 {
+        if carrier.chars().count() > 64
+            || number.chars().count() > 128
+            || package.items.len() > MAX_PACKING_ITEMS_PER_GROUP
+        {
             return Err(Error::from("包裹物流或商品明细超过限制"));
         }
         if posting && (carrier.is_empty() || number.is_empty() || package.items.is_empty()) {
@@ -454,5 +469,79 @@ pub(super) mod tests {
         for secret in ["13800000001", "地址甲", "recipient"] {
             assert!(!debug.contains(secret));
         }
+    }
+
+    #[test]
+    fn supports_over_one_hundred_items_with_mixed_split_and_merge() {
+        let items: Vec<PackingItem> = (1..=150).map(|idx| item(&format!("line-{idx}"), "4")).collect();
+        let lines: Vec<DeliveryLine> = (1..=150)
+            .map(|idx| {
+                DeliveryLine::new(
+                    DeliveryLineId::new(format!("line-{idx}")),
+                    DeliveryLineData {
+                        delivery_id: DeliveryId::new("delivery-bulk"),
+                        line_no: idx as u32,
+                        sales_order_line_id: SalesOrderLineId::new(format!("so-{idx}")),
+                        quantity: "4".parse().unwrap(),
+                        stock_reservation_id: None,
+                        purchase_line_sales_allocation_id: Some(PurchaseLineSalesAllocationId::new(format!(
+                            "alloc-{idx}"
+                        ))),
+                    },
+                    DeliveryType::SupplierDirect,
+                )
+                .unwrap()
+            })
+            .collect();
+        let source = DeliveryAddressSnapshot {
+            source_version: "v-bulk".into(),
+            destinations: vec![DeliveryDestination {
+                key: "dest-1".into(),
+                recipient: "收件人".into(),
+                phone: "13800138000".into(),
+                address: "上海市浦东新区".into(),
+                items: items.clone(),
+                pending_address: false,
+            }],
+        };
+
+        // 第1个商品拆成2个包裹，第2..150个商品合并进1个包裹（总关联明细 151 > 100）。
+        let mut merged_items = vec![item("line-1", "1")];
+        merged_items.extend(items[1..].iter().cloned());
+        let packing = DeliveryPacking {
+            source_version: "v-bulk".into(),
+            dispatch: vec![DeliveryDispatch { destination_key: "dest-1".into(), items }],
+            packages: vec![
+                DeliveryPackage {
+                    id: "pkg-split".into(),
+                    destination_key: "dest-1".into(),
+                    carrier: "顺丰速运".into(),
+                    tracking_no: "SF-BULK-1".into(),
+                    items: vec![item("line-1", "3")],
+                },
+                DeliveryPackage {
+                    id: "pkg-merged".into(),
+                    destination_key: "dest-1".into(),
+                    carrier: "顺丰速运".into(),
+                    tracking_no: "SF-BULK-2".into(),
+                    items: merged_items,
+                },
+            ],
+        };
+
+        packing.validate(&source, &lines, true).unwrap();
+        assert_eq!(packing.tracking(&lines).unwrap().len(), 151);
+
+        let mut too_many_packages = packing.clone();
+        too_many_packages.packages = (0..=MAX_PACKING_PACKAGES)
+            .map(|idx| DeliveryPackage {
+                id: format!("pkg-{idx}"),
+                destination_key: "dest-1".into(),
+                carrier: "顺丰速运".into(),
+                tracking_no: format!("SF-{idx}"),
+                items: vec![item("line-1", "1")],
+            })
+            .collect();
+        assert!(too_many_packages.validate(&source, &lines, false).is_err());
     }
 }

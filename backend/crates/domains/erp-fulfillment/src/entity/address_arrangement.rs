@@ -86,17 +86,22 @@ pub struct ArrangementCapacity {
     pub unit: String,
 }
 
+/// 单次收货安排允许的最多商品行数。
+pub const MAX_ARRANGEMENT_LINES: usize = 500;
+/// 单次收货安排允许的最多地址分配条数。
+pub const MAX_ARRANGEMENT_ALLOCATIONS: usize = 2000;
+
 /// 校验所有商品的地址分配；未分配数量保留为待补地址。
 /// 规范化地址后成功。
 /// `lines` 是完整输入，`capacities` 是真实来源商品与数量。
 /// 非法身份、重复、超量或不完整商品集合时拒绝。
 pub fn validate_arrangement(lines: &mut [ArrangementLine], capacities: &[ArrangementCapacity]) -> Result<()> {
-    if lines.len() != capacities.len() || lines.len() > 200 {
+    if lines.len() != capacities.len() || lines.len() > MAX_ARRANGEMENT_LINES {
         return Err(Error::from("商品范围已变化，请刷新后补充地址"));
     }
     let mut seen = HashSet::new();
-    if lines.iter().map(|line| line.allocations.len()).sum::<usize>() > 100 {
-        return Err(Error::from("一次最多登记100条地址分配"));
+    if lines.iter().map(|line| line.allocations.len()).sum::<usize>() > MAX_ARRANGEMENT_ALLOCATIONS {
+        return Err(Error::from("一次最多登记2000条地址分配"));
     }
 
     for line in lines {

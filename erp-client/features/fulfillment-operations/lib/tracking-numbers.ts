@@ -1,5 +1,5 @@
 /** 物流单号上限，与发货接口保持一致。 */
-export const MAX_TRACKING_NUMBERS = 100
+export const MAX_TRACKING_NUMBERS = 5000
 export const MAX_TRACKING_NUMBER_LENGTH = 128
 
 /** 将逐行录入或粘贴的物流单号按原顺序去重，忽略空项。 */

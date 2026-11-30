@@ -24,11 +24,16 @@ import {
 } from "@/components/ui/table"
 import {
     createPackingWorkbook,
+    PackingImportValidationError,
     readPackingWorkbook,
     type PackingImportContext,
+    type PackingImportErrorItem,
     type PackingImportPreview,
 } from "../../lib/packing-import"
-import type { DeliveryPacking } from "../../lib/delivery-packing"
+import {
+    MAX_PACKING_ITEM_LINKS,
+    type DeliveryPacking,
+} from "../../lib/delivery-packing"
 import { downloadBlob } from "@/lib/download-blob"
 
 type ImportProps = PackingImportContext & {
@@ -64,13 +69,14 @@ export function FulfillmentPackageImport(props: ImportProps) {
     )
 }
 
-/** 文件读取只生成预览；确认时校验页面未发生变化，再一次性替换本地录入。 */
+/** 文件读取只生成预览；支持箱号分组先导入草稿与全量错误清单展示。 */
 function PackageImportDialog({
     onClose,
     ...props
 }: ImportProps & { onClose: () => void }) {
     const [busy, setBusy] = useState(false)
     const [error, setError] = useState("")
+    const [errorItems, setErrorItems] = useState<PackingImportErrorItem[]>([])
     const [preview, setPreview] = useState<{
         result: PackingImportPreview
         snapshot: string
@@ -98,6 +104,7 @@ function PackageImportDialog({
         const request = ++generation.current
         setBusy(true)
         setError("")
+        setErrorItems([])
         try {
             const blob = await createPackingWorkbook(props)
             if (request !== generation.current) return
@@ -115,13 +122,22 @@ function PackageImportDialog({
         const request = ++generation.current
         setBusy(true)
         setError("")
+        setErrorItems([])
         setPreview(null)
         try {
             const result = await readPackingWorkbook(file, props)
-            if (request === generation.current)
+            if (request === generation.current) {
                 setPreview({ result, snapshot, filename: file.name })
+            }
         } catch (reason) {
-            if (request === generation.current) setError(message(reason))
+            if (request === generation.current) {
+                if (reason instanceof PackingImportValidationError) {
+                    setError(reason.message)
+                    setErrorItems(reason.errors)
+                } else {
+                    setError(message(reason))
+                }
+            }
         } finally {
             if (request === generation.current) setBusy(false)
         }
@@ -142,7 +158,7 @@ function PackageImportDialog({
                     <DialogTitle>Excel 批量覆盖包裹</DialogTitle>
                     <DialogDescription>
                         只替换 Excel
-                        中出现的地址的全部包裹，其他地址保留。收货地址和本次发货数量不变。
+                        中出现的地址的全部包裹，其他地址保留。支持先填「包裹分组（箱号）」导入分箱方案，再回页面扫码补单号。
                     </DialogDescription>
                 </DialogHeader>
                 <DialogBody className="space-y-4">
@@ -158,7 +174,7 @@ function PackageImportDialog({
                             下载当前任务模板
                         </Button>
                         <p className="text-xs text-muted-foreground">
-                            修改包裹数量、物流公司和单号。不需要覆盖的地址请整行删除；拆包请复制完整商品行，同一包裹的不同商品填写相同单号。每个地址须包含本次发货的全部商品，数量合计须与页面一致。
+                            修改包裹数量、包裹分组（箱号）、物流公司和单号。不需要覆盖的地址请整行删除；拆包请复制完整商品行。单号留空时将按同地址同箱号归组导入，回页面扫码补录单号。
                         </p>
                         <div className="space-y-2">
                             <Label htmlFor={`${prefix}-file`}>
@@ -180,8 +196,9 @@ function PackageImportDialog({
                                 id={`${prefix}-help`}
                                 className="text-xs text-muted-foreground"
                             >
-                                仅支持 .xlsx，最多5
-                                MB、100行包裹商品。物流单号须为文本格式。
+                                仅支持 .xlsx，最多 5 MB、
+                                {MAX_PACKING_ITEM_LINKS}{" "}
+                                行包裹商品。物流单号须为文本格式。
                             </p>
                         </div>
                     </div>
@@ -194,12 +211,42 @@ function PackageImportDialog({
                         </p>
                     )}
                     {error && (
-                        <p
-                            role="alert"
-                            className="text-body-compact text-destructive"
-                        >
-                            {error}
-                        </p>
+                        <div className="space-y-2">
+                            <p
+                                role="alert"
+                                className="text-body-compact text-destructive"
+                            >
+                                {error}
+                            </p>
+                            {errorItems.length > 0 ? (
+                                <div className="max-h-52 overflow-auto rounded-md border border-destructive/40">
+                                    <Table>
+                                        <TableHeader>
+                                            <TableRow>
+                                                <TableHead>位置</TableHead>
+                                                <TableHead>原因</TableHead>
+                                            </TableRow>
+                                        </TableHeader>
+                                        <TableBody>
+                                            {errorItems.map((item, idx) => (
+                                                <TableRow
+                                                    key={`${item.row ?? "addr"}-${idx}`}
+                                                >
+                                                    <TableCell className="num whitespace-nowrap">
+                                                        {item.row
+                                                            ? `第 ${item.row} 行 · ${item.location}`
+                                                            : item.location}
+                                                    </TableCell>
+                                                    <TableCell className="text-destructive">
+                                                        {item.message}
+                                                    </TableCell>
+                                                </TableRow>
+                                            ))}
+                                        </TableBody>
+                                    </Table>
+                                </div>
+                            ) : null}
+                        </div>
                     )}
                     {stale && (
                         <p
@@ -218,6 +265,9 @@ function PackageImportDialog({
                                 {props.source.destinations.length -
                                     preview.result.addresses.length}{" "}
                                 个地址保留。
+                                {preview.result.pendingTrackingCount > 0
+                                    ? ` 其中 ${preview.result.pendingTrackingCount} 个包裹待补单号。`
+                                    : ""}
                             </p>
                             <div className="max-h-[40dvh] overflow-auto rounded-md border">
                                 <Table>
@@ -245,7 +295,7 @@ function PackageImportDialog({
                                                     )
                                                 return (
                                                     <TableRow key={entry.key}>
-                                                        <TableCell className="min-w-44 whitespace-normal align-top">
+                                                        <TableCell className="min-w-44 align-top whitespace-normal">
                                                             <p>
                                                                 {
                                                                     destination.recipient
@@ -261,11 +311,11 @@ function PackageImportDialog({
                                                                 }
                                                             </p>
                                                         </TableCell>
-                                                        <TableCell className="whitespace-nowrap align-top">
+                                                        <TableCell className="align-top whitespace-nowrap">
                                                             {entry.before} →{" "}
                                                             {entry.after}
                                                         </TableCell>
-                                                        <TableCell className="min-w-52 space-y-2 whitespace-normal align-top">
+                                                        <TableCell className="min-w-52 space-y-2 align-top whitespace-normal">
                                                             {parcels.map(
                                                                 (parcel) => (
                                                                     <div
@@ -274,13 +324,11 @@ function PackageImportDialog({
                                                                         }
                                                                     >
                                                                         <p className="break-all">
-                                                                            {
-                                                                                parcel.carrier
-                                                                            }{" "}
+                                                                            {parcel.carrier ||
+                                                                                "待选物流"}{" "}
                                                                             ·{" "}
-                                                                            {
-                                                                                parcel.tracking_no
-                                                                            }
+                                                                            {parcel.tracking_no ||
+                                                                                "待补单号"}
                                                                         </p>
                                                                         <p className="text-xs text-muted-foreground">
                                                                             {parcel.items
@@ -306,7 +354,7 @@ function PackageImportDialog({
                                 </Table>
                             </div>
                             <p className="text-xs text-muted-foreground">
-                                确认覆盖后更新页面录入；请再保存草稿或确认发货。
+                                确认覆盖后更新页面录入；请再补齐单号、保存草稿或确认发货。
                             </p>
                         </div>
                     )}
@@ -325,8 +373,9 @@ function PackageImportDialog({
                         type="button"
                         disabled={!preview || stale || busy || props.disabled}
                         onClick={() => {
-                            if (!preview || stale || busy || props.disabled)
+                            if (!preview || stale || busy || props.disabled) {
                                 return
+                            }
                             props.onApply(preview.result.packing)
                             onClose()
                         }}
