@@ -2,6 +2,7 @@
 mod acceptance_eligibility;
 pub mod access;
 pub mod dto;
+pub mod purchase_source;
 pub mod repository;
 pub mod sales_change_floor;
 use dto::CommitCustomerAcceptanceView;

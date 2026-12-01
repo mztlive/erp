@@ -1,5 +1,7 @@
 //! 退货逆向拥有的独立成功命令回执，保留原对象当前视图的恢复语义。
 
+use std::collections::HashSet;
+
 use application_core::{CommandReceipt, StructuredCommandReceipt, StructuredReceiptMatch};
 use entity_core::BaseModel;
 use entity_macros::Entity;
@@ -25,20 +27,45 @@ pub enum ReturnsCommandResult {
     PaymentReversal(PaymentReversalId),
     /// SalesReturnCase 结果引用（创建、补发、仓储验收、结案、作废等幂等执行）。
     SalesReturnCase(SalesReturnCaseId),
+    /// 销售售后批量创建结果，分单 ID 顺序与首次响应一致。
+    SalesReturnCaseBatch(SalesReturnCaseBatchResult),
     /// PurchaseReturnOrder 结果引用（创建、退货出库、结案、作废等幂等执行）。
     PurchaseReturnOrder(PurchaseReturnOrderId),
 }
 impl ReturnsCommandResult {
     // 返回正式结果对象 ID。
-    fn id(&self) -> &str {
-        match self {
+    fn id(&self) -> Option<&str> {
+        Some(match self {
             Self::CustomerRefund(id) => id.as_ref(),
             Self::SupplierRefund(id) => id.as_ref(),
             Self::ReceiptReversal(id) => id.as_ref(),
             Self::PaymentReversal(id) => id.as_ref(),
             Self::SalesReturnCase(id) => id.as_ref(),
             Self::PurchaseReturnOrder(id) => id.as_ref(),
+            Self::SalesReturnCaseBatch(_) => return None,
+        })
+    }
+}
+
+/// 批量建单首次提交时冻结的完整、有序结果引用。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SalesReturnCaseBatchResult {
+    pub application_batch_id: Option<String>,
+    pub case_ids: Vec<SalesReturnCaseId>,
+}
+
+impl SalesReturnCaseBatchResult {
+    fn validate(&self) -> Result<()> {
+        let unique_ids = self.case_ids.iter().collect::<HashSet<_>>();
+        if !(1..=50).contains(&self.case_ids.len())
+            || unique_ids.len() != self.case_ids.len()
+            || self.case_ids.iter().any(|id| id.as_ref().trim().is_empty())
+            || (self.case_ids.len() > 1) != self.application_batch_id.is_some()
+            || self.application_batch_id.as_ref().is_some_and(|id| id.trim().is_empty())
+        {
+            return Err(corrupted());
         }
+        Ok(())
     }
 }
 
@@ -71,6 +98,23 @@ impl ReturnsCommandReceipt {
         Ok(value)
     }
 
+    /// 构造一条与全部分单同事务写入的批量回执。
+    pub fn sales_return_batch(
+        command: &CommandReceipt,
+        result: SalesReturnCaseBatchResult,
+        audit_event_id: String,
+    ) -> Result<Self> {
+        let receipt = Self {
+            base: BaseModel::new(command.id().to_string()),
+            command: StructuredCommandReceipt::from_command(command)?,
+            result_schema_version: 1,
+            result: ReturnsCommandResult::SalesReturnCaseBatch(result),
+            audit_event_id,
+        };
+        receipt.validate()?;
+        Ok(receipt)
+    }
+
     /// 构造或回放时核对命令身份、结果模式版本、动作/资源/结果类型和审计关联。
     /// 有原单作用域时必须与结果身份一致，提交命令必须显式绑定原退款单或冲正单；软删除或关联损坏均按内部错误处理。
     pub fn validate(&self) -> Result<()> {
@@ -80,7 +124,22 @@ impl ReturnsCommandReceipt {
             || self.base.id != self.command.command_id
             || self.base.is_deleted()
             || self.audit_event_id.trim().is_empty()
-            || self.command.scope_id.as_deref().is_some_and(|id| id != self.result.id())
+        {
+            return Err(corrupted());
+        }
+
+        if let ReturnsCommandResult::SalesReturnCaseBatch(result) = &self.result {
+            if self.command.action != "sales_return_case.create_batch"
+                || self.command.resource_type != "sales_return_case"
+                || self.command.scope_id.is_some()
+            {
+                return Err(corrupted());
+            }
+            return result.validate();
+        }
+
+        let result_id = self.result.id().ok_or_else(corrupted)?;
+        if self.command.scope_id.as_deref().is_some_and(|id| id != result_id)
             || (matches!(
                 self.command.action.as_str(),
                 "customer_refund.submit"
@@ -101,12 +160,9 @@ impl ReturnsCommandReceipt {
                     | "purchase_return_order.outbound"
                     | "purchase_return_order.complete"
                     | "purchase_return_order.void"
-            ) && self.command.scope_id.as_deref() != Some(self.result.id()))
-            || result_for_command(
-                &self.command.action,
-                &self.command.resource_type,
-                self.result.id().to_string(),
-            )? != self.result
+            ) && self.command.scope_id.as_deref() != Some(result_id))
+            || result_for_command(&self.command.action, &self.command.resource_type, result_id.to_string())?
+                != self.result
         {
             return Err(corrupted());
         }
@@ -116,9 +172,23 @@ impl ReturnsCommandReceipt {
     /// 回放时先校验持久化回执，再与同一命令身份下的请求载荷比对。
     /// 匹配时只返回结果对象 ID，由调用方完成当前授权和视图读取；同键异载荷返回冲突，身份或结果损坏返回内部错误。
     pub fn resource_id(&self, command: &CommandReceipt) -> Result<String> {
+        self.validate_replay(command)?;
+        self.result.id().map(str::to_owned).ok_or_else(corrupted)
+    }
+
+    /// 校验同键载荷一致性后返回完整批量结果引用。
+    pub fn batch_result(&self, command: &CommandReceipt) -> Result<SalesReturnCaseBatchResult> {
+        self.validate_replay(command)?;
+        match &self.result {
+            ReturnsCommandResult::SalesReturnCaseBatch(result) => Ok(result.clone()),
+            _ => Err(corrupted()),
+        }
+    }
+
+    fn validate_replay(&self, command: &CommandReceipt) -> Result<()> {
         self.validate()?;
         match command.match_structured(&self.command) {
-            StructuredReceiptMatch::SamePayload => Ok(self.result.id().to_string()),
+            StructuredReceiptMatch::SamePayload => Ok(()),
             StructuredReceiptMatch::DifferentPayload => {
                 Err(Error::ConflictError("同一操作号已用于不同提交，请重新发起操作".to_string()))
             },

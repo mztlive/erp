@@ -331,6 +331,7 @@ const REGISTERED_ACTIONS: &[AuditAction] = &[
     action("sales_return_case.cancel_approval", "sales_return_case", "撤回审批销售退货单"),
     action("sales_return_case.confirm_credit", "sales_return_case", "确认销售退货少收红字过账"),
     action("sales_return_case.create", "sales_return_case", "创建销售退货单"),
+    action("sales_return_case.create_batch", "sales_return_case", "批量创建销售售后单"),
     action("sales_return_case.keep_in_warehouse", "sales_return_case", "确认销售退货留仓自售"),
     action("sales_return_case.reship", "sales_return_case", "执行履约异常补发或重做"),
     action("sales_return_case.warehouse_inspect", "sales_return_case", "执行销售退货入仓验收"),

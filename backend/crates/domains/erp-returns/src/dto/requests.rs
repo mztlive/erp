@@ -58,6 +58,43 @@ pub struct CreateSalesReturnCaseRequest {
     pub idempotency_key: Option<String>,
 }
 
+/// 同一张销售单按原采购来源创建并可同时送审的请求。
+#[derive(Debug, Clone, Serialize, Deserialize, Validate)]
+#[serde(deny_unknown_fields)]
+pub struct BatchCreateSalesReturnCasesRequest {
+    pub sales_order_id: SalesOrderId,
+    pub acceptance_id: Option<CustomerAcceptanceId>,
+    pub case_type: CaseType,
+    #[serde(default)]
+    pub resolution_mode: ResolutionMode,
+    #[validate(custom(function = "non_blank", message = "原因不能为空"))]
+    pub reason: String,
+    pub discovered_at: Instant,
+    pub return_route: ReturnRoute,
+    #[serde(default)]
+    pub evidence_attachment_ids: Vec<FileAssetId>,
+    #[serde(default)]
+    pub submit_for_approval: bool,
+    #[validate(length(min = 1, max = 128, message = "提交标识长度须在 1-128 之间"))]
+    pub idempotency_key: String,
+    /// 每个采购来源只能声明一次，服务端逐行复核来源。
+    #[validate(length(min = 1, max = 50, message = "拆单组数必须在 1-50 之间"), nested)]
+    pub groups: Vec<CreateSalesReturnGroupRequest>,
+}
+
+/// 一张拟生成售后单的明细和独立红字金额。
+#[derive(Debug, Clone, Serialize, Deserialize, Validate)]
+#[serde(deny_unknown_fields)]
+pub struct CreateSalesReturnGroupRequest {
+    pub source_purchase_order_id: Option<PurchaseOrderId>,
+    pub return_no: Option<String>,
+    #[validate(length(min = 1, max = 200, message = "明细行数必须在 1-200 之间"))]
+    pub lines: Vec<CreateSalesReturnLineRequest>,
+    pub credit_amount: Option<Amount>,
+    #[validate(length(max = 500, message = "金额调整说明不能超过500个字符"))]
+    pub amount_adjustment_reason: Option<String>,
+}
+
 /// 销售退货/异常明细创建请求行。
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
 pub struct CreateSalesReturnLineRequest {

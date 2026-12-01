@@ -44,6 +44,13 @@ fn sales_return_routes() -> Router<HttpState> {
             ),
         )
         .route(
+            "/sales-return-cases/batch",
+            permission_route(
+                post(returns::sales_return::sales_return_case_create_batch),
+                &permissions::returns::SALES_RETURN_SALES_RETURN_CASE_CREATE,
+            ),
+        )
+        .route(
             "/sales-return-cases/{id}",
             permission_route(
                 get(returns::sales_return::sales_return_case_detail),

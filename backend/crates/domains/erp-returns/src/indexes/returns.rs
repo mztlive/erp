@@ -60,6 +60,8 @@ fn sales_return_case_indexes() -> Vec<IndexModel> {
         unique_index("uk_sales_return_cases_no", doc! { "return_no": 1 }),
         named_index("idx_sales_return_cases_order_status", doc! { "sales_order_id": 1, "status": 1 }),
         named_index("idx_sales_return_cases_status", doc! { "status": 1 }),
+        named_index("idx_sales_return_cases_source_po", doc! { "source_purchase_order_id": 1 }),
+        named_index("idx_sales_return_cases_batch_id", doc! { "application_batch_id": 1 }),
     ]
 }
 
@@ -245,13 +247,15 @@ mod tests {
             super::receipt_reversal_indexes(),
             super::payment_reversal_indexes(),
         ];
-        assert_eq!(groups.each_ref().map(Vec::len), [4, 3, 4, 3, 6, 7, 3, 3]);
+        assert_eq!(groups.each_ref().map(Vec::len), [6, 3, 4, 3, 6, 7, 3, 3]);
 
         let expected = [
             ("uk_sales_return_cases_id", doc! { "id": 1 }, true),
             ("uk_sales_return_cases_no", doc! { "return_no": 1 }, true),
             ("idx_sales_return_cases_order_status", doc! { "sales_order_id": 1, "status": 1 }, false),
             ("idx_sales_return_cases_status", doc! { "status": 1 }, false),
+            ("idx_sales_return_cases_source_po", doc! { "source_purchase_order_id": 1 }, false),
+            ("idx_sales_return_cases_batch_id", doc! { "application_batch_id": 1 }, false),
             ("uk_sales_return_lines_id", doc! { "id": 1 }, true),
             ("idx_sales_return_lines_case", doc! { "sales_return_case_id": 1 }, false),
             ("idx_sales_return_lines_order_line", doc! { "sales_order_line_id": 1 }, false),

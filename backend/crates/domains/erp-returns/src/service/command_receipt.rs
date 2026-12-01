@@ -3,7 +3,7 @@ use application_core::CommandReceipt;
 use mongodb::Database;
 use persistence_core::{Error as PersistenceError, Executor};
 
-use crate::entity::command_receipt::ReturnsCommandReceipt;
+use crate::entity::command_receipt::{ReturnsCommandReceipt, SalesReturnCaseBatchResult};
 use crate::indexes::COMMAND_RECEIPT_ID_INDEX;
 use crate::repository::ReturnsCommandExt;
 use crate::{Error, Result};
@@ -38,6 +38,29 @@ impl ReturnsCommandReceiptService {
         executor: &mut dyn Executor,
     ) -> Result<()> {
         let receipt = ReturnsCommandReceipt::resource(command, resource_id, audit_event_id)?;
+        self.db.command_receipts().create(&receipt, executor).await.map_err(receipt_write_error)?;
+        Ok(())
+    }
+
+    /// 查询批量建单回执，返回首次提交的有序分单引用。
+    pub async fn committed_sales_return_batch(
+        &self,
+        command: &CommandReceipt,
+        executor: &mut dyn Executor,
+    ) -> Result<Option<SalesReturnCaseBatchResult>> {
+        let receipt = self.db.command_receipts().find_by_id_including_deleted(command.id(), executor).await?;
+        receipt.map(|receipt| receipt.batch_result(command)).transpose()
+    }
+
+    /// 复用原事务保存批量建单的全部结果引用。
+    pub async fn save_sales_return_batch(
+        &self,
+        command: &CommandReceipt,
+        result: SalesReturnCaseBatchResult,
+        audit_event_id: String,
+        executor: &mut dyn Executor,
+    ) -> Result<()> {
+        let receipt = ReturnsCommandReceipt::sales_return_batch(command, result, audit_event_id)?;
         self.db.command_receipts().create(&receipt, executor).await.map_err(receipt_write_error)?;
         Ok(())
     }

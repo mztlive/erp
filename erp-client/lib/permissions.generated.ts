@@ -5549,6 +5549,16 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
             },
             {
                 module: "admin",
+                method: "POST",
+                path: "/admin/sales-return-cases/batch",
+                description: "建立销售退货处理单",
+                permission: {
+                    resource: "sales_return_case",
+                    action: "create",
+                },
+            },
+            {
+                module: "admin",
                 method: "GET",
                 path: "/admin/sales-return-cases/{id}",
                 description: "查询销售退货处理单详情",

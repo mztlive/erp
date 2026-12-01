@@ -28,6 +28,18 @@ pub struct SalesReturnCaseRow {
     pub return_no: String,
     /// 原销售单。
     pub sales_order_id: String,
+    #[serde(default)]
+    pub source_purchase_order_id: Option<String>,
+    #[serde(default)]
+    pub application_batch_id: Option<String>,
+    #[serde(default)]
+    pub supplier_recovery_waived_at: Option<Instant>,
+    #[serde(default)]
+    pub supplier_recovery_waived_by: Option<String>,
+    #[serde(default)]
+    pub supplier_recovery_waived_note: Option<String>,
+    #[serde(default)]
+    pub procurement_return_reason: Option<String>,
     /// 验收依据。
     pub acceptance_id: Option<String>,
     /// 处理类型。
@@ -346,6 +358,12 @@ fn sales_return_case_projection() -> Document {
         "updated_by": 1,
         "return_no": 1,
         "sales_order_id": 1,
+        "source_purchase_order_id": 1,
+        "application_batch_id": 1,
+        "supplier_recovery_waived_at": 1,
+        "supplier_recovery_waived_by": 1,
+        "supplier_recovery_waived_note": 1,
+        "procurement_return_reason": 1,
         "acceptance_id": 1,
         "case_type": 1,
         "resolution_mode": 1,

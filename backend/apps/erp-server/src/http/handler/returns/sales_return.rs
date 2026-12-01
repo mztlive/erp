@@ -5,12 +5,12 @@ use axum::Extension;
 use axum::extract::{Path, State};
 use erp_procurement::PurchaseDataScope;
 use erp_read_models::returns_center::ReturnsReadService;
-use erp_read_models::returns_center::dto::SalesReturnCaseApprovalView;
+use erp_read_models::returns_center::dto::{BatchCreateSalesReturnCasesView, SalesReturnCaseApprovalView};
 use erp_returns::dto::{
-    CancelSalesReturnCaseApprovalRequest, CompleteSalesReturnCaseRequest, ConfirmSalesReturnCreditRequest,
-    CreateSalesReturnCaseRequest, KeepSalesReturnInWarehouseRequest, ReshipSalesReturnCaseRequest,
-    SalesReturnCaseListParams, SalesReturnCaseView, SubmitSalesReturnCaseRequest, VoidSalesReturnCaseRequest,
-    WarehouseInspectSalesReturnRequest,
+    BatchCreateSalesReturnCasesRequest, CancelSalesReturnCaseApprovalRequest, CompleteSalesReturnCaseRequest,
+    ConfirmSalesReturnCreditRequest, CreateSalesReturnCaseRequest, KeepSalesReturnInWarehouseRequest,
+    ReshipSalesReturnCaseRequest, SalesReturnCaseListParams, SalesReturnCaseView,
+    SubmitSalesReturnCaseRequest, VoidSalesReturnCaseRequest, WarehouseInspectSalesReturnRequest,
 };
 use erp_reverse_flow::reverse_flow::ReturnsProcess;
 
@@ -69,6 +69,21 @@ pub async fn sales_return_case_create(
     .create_sales_return_case(req, &actor)
     .await?;
 
+    Ok(ApiResponse::ok_with_data(view))
+}
+
+/// 按原采购来源原子拆分售后申请，并按请求送审。
+pub async fn sales_return_case_create_batch(
+    State(state): State<HttpState>,
+    Extension(actor): Extension<AuditActor>,
+    Json(req): Json<BatchCreateSalesReturnCasesRequest>,
+) -> Result<BatchCreateSalesReturnCasesView> {
+    let view = ReturnsProcess::new(
+        state.application().db(),
+        local_reverse_flow_ports(state.application().db(), state.application().authorization()),
+    )
+    .create_sales_return_cases_batch(req, &actor)
+    .await?;
     Ok(ApiResponse::ok_with_data(view))
 }
 

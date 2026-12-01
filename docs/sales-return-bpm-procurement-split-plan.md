@@ -11,7 +11,7 @@
 | 阶段 | 核心目标 | 当前状态 | 交接说明 |
 | --- | --- | --- | --- |
 | **阶段 1：BPM 平台层与动态业务审批人扩展** | 扩展 `bpm` / `erp-workflow` / `erp-approval-runtime` / `erp-read-models`，支持 `DOCUMENT_PROCUREMENT_OWNER`、`AUTO_SKIP` / `FALLBACK_USER` 兜底及跳过事件、发布期/运行期 fail-closed 门禁 | **已实现，待验收** | 不新增 crate 依赖。先完成阶段 2 的来源写入及旧单处理，再启用原采购负责人节点。 |
-| **阶段 2：售后单实体扩展、单行溯源与自动拆单** | `SalesReturnCase` 扩展归属与批号字段、`EligibleFulfillmentFactView` 补齐采购来源、实现 `POST /admin/sales-return-cases/batch` 与草稿/提交单一来源不变式 | **待实施** | 单一事务完成拆单、绑定 BPM、批量启动审批与批级幂等回执；兼容存量历史草稿单 |
+| **阶段 2：售后单实体扩展、单行溯源与自动拆单** | `SalesReturnCase` 扩展归属与批号字段、`EligibleFulfillmentFactView` 补齐采购来源、实现 `POST /admin/sales-return-cases/batch` 与草稿/提交单一来源不变式 | **已完成（单测与真库事务验收通过）** | 验收时核对整批回滚、并发重放与旧草稿回填。启用原采购负责人节点前须核对采购账号资格。 |
 | **阶段 3：三大逆向闭环补齐** | 无实物退回（`NoPhysicalReturn`）采购追偿待办与 `waive-supplier-recovery`、审批简报与审批人只读授权补齐、执行态 `procurement-return` 退回入口 | **待实施** | 同步更新 `return_closure.rs` 自动结案条件及 `PurchaseReturnOrder(NoPhysicalReturn)` 终审回调联动 |
 | **阶段 4：前端 `erp-client` 全量适配** | 审批流程配置器、审批路线跳过态渲染、售后创建弹窗按原采购单自动分组预览与分单独立调额、工作台与详情页适配 | **待实施** | 保持销售单窗口“一次勾选提交”体验；拆单结果逐单展示可跳转同批关联单 |
 | **阶段 5：权限/审计同步、存量兼容与门禁验收** | 注册新权限码与内置角色模板、跑通权限同步/漂移检查、执行存量兼容核验、全量单测/集成测试/E2E 与质量门禁 | **待实施** | 含 `check-bpm-boundaries.sh`、Rust 全测、前端 lint/build 与 E2E 回归 |
@@ -294,6 +294,7 @@ flowchart TD
    - `pub source_procurement_owner_user_id: Option<String>`
    - `pub source_procurement_owner_name: Option<String>`
 2. 在 `acceptance_eligibility.rs` 批量加载 `StockReservation`、`PurchaseLineSalesAllocation`、`PurchaseOrder`、`SupplierAccount` 及账号显示名（严格零 N+1），使前端弹窗在打开阶段即可零额外请求完成分组预览。
+3. 验收视图通过 `source_purchase_resolution_error` 返回单行采购溯源错误，保留该行的验收资格。售后选择器须拦截带此字段的行；创建、编辑和送审命令遇到该类行须返回 `BusinessLogicError`。
 
 ### 4.3 自动拆单写接口与单据校验（`erp-returns`、`erp-reverse-flow`、`erp-server`）
 

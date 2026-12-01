@@ -3,7 +3,7 @@
 use application_core::{AuditActor, CommandReceipt};
 use bpm::model::SubjectRef;
 use erp_approval_runtime::approval_start::{StartTaskContext, persist_start_runtime, persist_start_tasks};
-use erp_audit::AuditActorLogs;
+use erp_audit::{AuditActorLogs, AuditLog};
 use erp_core::common::time::Instant;
 use erp_returns::entity::returns::SalesReturnCase;
 use erp_returns::repository::ReturnsExt;
@@ -54,6 +54,7 @@ pub fn build_sales_return_start_input(input: ReverseStartInput<'_>) -> Result<St
 pub struct SalesReturnStartPersistInput {
     pub command_receipt: Option<CommandReceipt>,
     pub resubmission_reason: Option<String>,
+    pub audit: Option<AuditLog>,
     pub case: SalesReturnCase,
     pub actor: AuditActor,
     pub id: String,
@@ -79,6 +80,7 @@ pub async fn persist_sales_return_start(
     let SalesReturnStartPersistInput {
         command_receipt,
         resubmission_reason,
+        audit,
         mut case,
         actor,
         id,
@@ -92,7 +94,10 @@ pub async fn persist_sales_return_start(
         return Err(Error::ConflictError("原提交记录缺少当时的单据版本，请刷新后先核对审批状态".into()));
     };
 
-    let audit = actor.resource_log("sales_return_case.submit", "sales_return_case", id.clone())?;
+    let audit = match audit {
+        Some(audit) => audit,
+        None => actor.resource_log("sales_return_case.submit", "sales_return_case", id.clone())?,
+    };
     persist_start_guard(db, DocumentType::SalesReturnCase, &writes, now, executor).await?;
     db.sales_return_cases().update(&mut case, executor).await?;
 

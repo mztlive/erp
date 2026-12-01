@@ -192,3 +192,87 @@ mod wire {
         ]);
     }
 }
+
+mod sales_return {
+    use application_core::CommandReceipt;
+    use erp_core::common::time::Instant;
+    use erp_core::ids::{PurchaseOrderId, SalesOrderId, SalesReturnCaseId};
+
+    use crate::Error;
+    use crate::entity::command_receipt::{ReturnsCommandReceipt, SalesReturnCaseBatchResult};
+    use crate::entity::returns::{
+        CaseType, ResolutionMode, ReturnRoute, SalesReturnCase, SalesReturnCaseData,
+    };
+
+    fn batch_command(payload: u8) -> CommandReceipt {
+        CommandReceipt::from_payload(
+            "receipt-",
+            "actor",
+            "sales_return_case.create_batch",
+            "sales_return_case",
+            "key",
+            &payload,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn purchase_source_roundtrips_missing_null_and_id() {
+        use mongodb::bson::{Bson, deserialize_from_document, serialize_to_document};
+
+        let mut case = SalesReturnCase::new(
+            SalesReturnCaseId::new("src-1"),
+            SalesReturnCaseData {
+                return_no: "SR-1".into(),
+                sales_order_id: SalesOrderId::new("sales-order"),
+                acceptance_id: None,
+                case_type: CaseType::Return,
+                resolution_mode: ResolutionMode::ReturnRefund,
+                reason: "商品破损".into(),
+                discovered_at: Instant::from_unix_secs(1_700_000_000),
+                return_route: ReturnRoute::CompanyWarehouse,
+                evidence_attachment_ids: Vec::new(),
+            },
+            "seller",
+        )
+        .unwrap();
+        let historical = serialize_to_document(&case).unwrap();
+        assert!(!historical.contains_key("source_purchase_order_id"));
+        let restored: SalesReturnCase = deserialize_from_document(historical).unwrap();
+        assert_eq!(restored.confirmed_purchase_source(), None);
+
+        case.set_source_purchase_order(None);
+        let own_stock = serialize_to_document(&case).unwrap();
+        assert_eq!(own_stock.get("source_purchase_order_id"), Some(&Bson::Null));
+        let restored: SalesReturnCase = deserialize_from_document(own_stock).unwrap();
+        assert_eq!(restored.confirmed_purchase_source(), Some(None));
+
+        let purchase = PurchaseOrderId::new("po-1");
+        case.set_source_purchase_order(Some(purchase.clone()));
+        let linked = serialize_to_document(&case).unwrap();
+        assert_eq!(linked.get_str("source_purchase_order_id").unwrap(), "po-1");
+        let restored: SalesReturnCase = deserialize_from_document(linked).unwrap();
+        assert_eq!(restored.source_purchase_order_id(), Some(&purchase));
+    }
+
+    #[test]
+    fn sales_return_batch_replays_all_ids_in_original_order_and_rejects_conflicts() {
+        let command = batch_command(1);
+        let result = SalesReturnCaseBatchResult {
+            application_batch_id: Some("SRB-1".into()),
+            case_ids: vec![SalesReturnCaseId::new("case-z"), SalesReturnCaseId::new("case-a")],
+        };
+        let receipt =
+            ReturnsCommandReceipt::sales_return_batch(&command, result.clone(), "audit".into()).unwrap();
+        let document = mongodb::bson::serialize_to_document(&receipt).unwrap();
+        let decoded: ReturnsCommandReceipt = mongodb::bson::deserialize_from_document(document).unwrap();
+        assert_eq!(decoded.batch_result(&command).unwrap(), result);
+
+        let changed = batch_command(2);
+        assert!(matches!(decoded.batch_result(&changed), Err(Error::ConflictError(_))));
+        assert!(matches!(decoded.resource_id(&command), Err(Error::Internal(_))));
+        let duplicate =
+            SalesReturnCaseBatchResult { case_ids: vec![SalesReturnCaseId::new("case-z"); 2], ..result };
+        assert!(ReturnsCommandReceipt::sales_return_batch(&command, duplicate, "audit".into()).is_err());
+    }
+}

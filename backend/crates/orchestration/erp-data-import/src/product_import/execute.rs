@@ -1,9 +1,9 @@
 //! 领取并执行商品导入后台任务。
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use application_core::AuditActor;
+use application_core::{AuditActor, ValidationIssues};
 use async_trait::async_trait;
 use background_runtime::{BackgroundTaskAdapter, TaskResult};
 use erp_core::AccountKind;
@@ -386,9 +386,8 @@ fn record_row_outcome(outcome: Result<super::row::RowImportOutcome>) -> Recorded
                 Error::Forbidden(_) | Error::Unauthenticated(_) => {
                     "当前账号不能导入这行商品，请由有权限的同事核对".into()
                 },
-                Error::InvalidInput(_) | Error::Logic(_) => {
-                    "这行商品资料不符合导入要求，请核对商品、规格和供应商资料".into()
-                },
+                Error::InvalidInput(issues) => summarize_field_issues(&issues),
+                Error::Logic(erp_core::Error::Validation { message, .. }) => message,
                 Error::OutcomeUnknown(_) | Error::CommittedResultUnavailable(_) => {
                     "这行商品的处理结果暂时无法读取，请先核对商品列表，不要重复导入".into()
                 },
@@ -396,6 +395,28 @@ fn record_row_outcome(outcome: Result<super::row::RowImportOutcome>) -> Recorded
             };
             recorded(ItemStatus::Failed, Some("import_failed"), message, None)
         },
+    }
+}
+
+fn summarize_field_issues(issues: &ValidationIssues) -> String {
+    // 明细摘要最多保存 512 个字符。逐条加入完整规则，避免因摘要过长使整个任务无法继续。
+    const MAX_SUMMARY_CHARS: usize = 512;
+    let messages = issues.fields().values().map(|message| message.trim()).collect::<BTreeSet<_>>();
+    let mut summary = String::new();
+    let mut count = 0;
+    for message in messages.into_iter().filter(|message| !message.is_empty()) {
+        let separator = if summary.is_empty() { "" } else { "；" };
+        let next_count = count + separator.chars().count() + message.chars().count();
+        if next_count <= MAX_SUMMARY_CHARS {
+            summary.push_str(separator);
+            summary.push_str(message);
+            count = next_count;
+        }
+    }
+    if summary.is_empty() {
+        "这行商品未能完成字段校验，请联系管理员核对".into()
+    } else {
+        summary
     }
 }
 
@@ -415,6 +436,52 @@ fn recorded(
         None => (None, None),
     };
     RecordedOutcome { status, code: code.map(str::to_string), summary: Some(summary), object_type, object_id }
+}
+
+#[cfg(test)]
+mod outcome_tests {
+    use erp_catalog::PRODUCT_IMPORT_HEADERS;
+
+    use super::*;
+    use crate::product_import::supply_input::SupplyImportInput;
+
+    #[test]
+    fn joint_import_records_all_missing_required_columns() {
+        let mut cells = vec![String::new(); PRODUCT_IMPORT_HEADERS.len()];
+        cells[10] = "140".into();
+        cells[13] = "SUP-001".into();
+        cells[14] = "ORDER-001".into();
+        cells[15] = "13".into();
+        let today = "2026-12-01".parse().unwrap();
+
+        for (order_code, expected) in [
+            ("ORDER-001", "J 列「供应商代发成本价（含税，元）」不能为空"),
+            ("", "J 列「供应商代发成本价（含税，元）」不能为空；O 列「供应商订货编码」不能为空"),
+        ] {
+            cells[14] = order_code.into();
+            let Err(error) = SupplyImportInput::from_cells(&cells, today) else {
+                panic!("代发成本价为空的行应校验失败");
+            };
+            let outcome = record_row_outcome(Err(error));
+            assert_eq!(outcome.status, ItemStatus::Failed);
+            assert_eq!(outcome.code.as_deref(), Some("import_failed"));
+            assert_eq!(outcome.summary.as_deref(), Some(expected));
+        }
+    }
+
+    #[test]
+    fn row_result_displays_public_validation_reason() {
+        let issues = ValidationIssues::field("skus[0].name", "SKU名称不能为空");
+        let outcome = record_row_outcome(Err(Error::InvalidInput(issues)));
+        assert_eq!(outcome.summary.as_deref(), Some("SKU名称不能为空"));
+    }
+
+    #[test]
+    fn row_result_does_not_copy_unstructured_internal_detail() {
+        let outcome =
+            record_row_outcome(Err(erp_core::Error::from("storage endpoint private.example").into()));
+        assert!(!outcome.summary.unwrap().contains("private.example"));
+    }
 }
 
 /// 本轮导入的行来源与字典缓存；执行和保存由逐行编排统一控制。

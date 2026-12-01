@@ -1,9 +1,12 @@
 //! 销售退货/履约异常处理单沿来源销售单、来源采购单、授权仓库范围或明确指派待办执行统一查询。
+use std::collections::HashSet;
+
 use entity_core::NOT_DELETED_TIMESTAMP_BSON;
 use erp_core::ids::PurchaseOrderId;
 use erp_fulfillment::repository::FulfillmentExt;
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_procurement::repository::purchase_order::scope::PurchaseReadScope;
+use erp_returns::dto::SalesReturnSiblingCaseSummary;
 use erp_returns::entity::returns::ReturnRoute;
 use erp_returns::repository::ReturnsExt;
 use erp_returns::repository::returns::{SalesReturnCaseFilter, SalesReturnCaseRow};
@@ -185,6 +188,67 @@ pub(in crate::returns_center) async fn exists_authorized(
     Ok(!hit.is_empty())
 }
 
+#[derive(Deserialize)]
+pub(in crate::returns_center) struct BatchMember {
+    pub sales_order_id: String,
+    pub application_batch_id: String,
+    #[serde(flatten)]
+    pub summary: SalesReturnSiblingCaseSummary,
+}
+
+pub(in crate::returns_center) async fn batch_members(
+    db: &Database,
+    groups: HashSet<(String, String)>,
+    executor: &mut dyn Executor,
+) -> Result<Vec<BatchMember>> {
+    if groups.is_empty() {
+        return Ok(Vec::new());
+    }
+    let groups: Vec<_> = groups
+        .into_iter()
+        .map(|(id, sales)| {
+            doc! { "application_batch_id": id, "sales_order_id": sales }
+        })
+        .collect();
+    Ok(aggregate::rows(
+        &db.collection::<BatchMember>(Database::SALES_RETURN_CASES),
+        vec![
+            doc! { "$match": { "deleted_at": NOT_DELETED_TIMESTAMP_BSON, "$or": groups } },
+            doc! { "$sort": { "return_no": 1, "id": 1 } },
+            doc! { "$project": {
+                "_id": 0, "id": 1, "sales_order_id": 1, "application_batch_id": 1, "return_no": 1,
+                "status": 1, "source_purchase_order_id": 1
+            } },
+        ],
+        executor,
+    )
+    .await?)
+}
+
+// 查询受限身份能打开的同批单据，只遍历候选 ID。
+pub(in crate::returns_center) async fn authorized_batch_member_ids(
+    db: &Database,
+    ids: &[String],
+    purchase_scope: Option<&PurchaseReadScope>,
+    duty: &ReturnDutyScope,
+    executor: &mut dyn Executor,
+) -> Result<Vec<String>> {
+    ensure_scopes_current(None, purchase_scope, executor)?;
+    let base = doc! { "id": { "$in": ids }, "deleted_at": NOT_DELETED_TIMESTAMP_BSON };
+    let Some(mut pipeline) = build_authorized_prefix(base, None, None, purchase_scope, duty) else {
+        return Ok(Vec::new());
+    };
+    pipeline.push(doc! { "$project": { "_id": 0, "id": 1 } });
+    let rows = aggregate::rows::<CaseIdentity>(
+        &db.collection::<CaseIdentity>(Database::SALES_RETURN_CASES),
+        pipeline,
+        executor,
+    )
+    .await?;
+    ensure_scopes_current(None, purchase_scope, executor)?;
+    Ok(rows.into_iter().map(|row| row.id).collect())
+}
+
 fn ensure_scopes_current(
     sales_scope: Option<&SalesReadScope>,
     purchase_scope: Option<&PurchaseReadScope>,
@@ -360,6 +424,12 @@ fn page_pipeline(mut prefix: Vec<Document>, filter: &SalesReturnCaseFilter) -> R
                 "updated_by": 1,
                 "return_no": 1,
                 "sales_order_id": 1,
+                "source_purchase_order_id": 1,
+                "application_batch_id": 1,
+                "supplier_recovery_waived_at": 1,
+                "supplier_recovery_waived_by": 1,
+                "supplier_recovery_waived_note": 1,
+                "procurement_return_reason": 1,
                 "acceptance_id": 1,
                 "case_type": 1,
                 "resolution_mode": 1,

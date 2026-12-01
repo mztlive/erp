@@ -22,6 +22,19 @@ pub struct EligibleFulfillmentFactView {
     pub fulfillment_fact_type: FulfillmentFactType,
     /// 发货类型（仅发货事实；仓发/直发展示区分用，其他事实为空）。
     pub delivery_type: Option<DeliveryType>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_purchase_order_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_purchase_order_no: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_supplier_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_procurement_owner_user_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_procurement_owner_name: Option<String>,
+    /// 批次采购来源无法确认时返回原因，供售后选择时拦截，验收资格保持独立。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_purchase_resolution_error: Option<String>,
     /// 履约单号（发货单号/履约记录号）。
     pub fulfillment_no: String,
     /// 销售稳定明细。

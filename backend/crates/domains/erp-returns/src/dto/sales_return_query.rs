@@ -71,6 +71,15 @@ pub struct SalesReturnLineView {
     pub line_credit_amount: Option<Amount>,
 }
 
+/// 同批次内可见的其他销售售后处理单摘要。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SalesReturnSiblingCaseSummary {
+    pub id: String,
+    pub return_no: String,
+    pub status: SalesReturnCaseStatus,
+    pub source_purchase_order_id: Option<String>,
+}
+
 /// 销售退货/履约异常处理单响应视图。
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct SalesReturnCaseView {
@@ -92,6 +101,28 @@ pub struct SalesReturnCaseView {
     /// 当前账号是否具备该原销售单的详情查看范围（供前端决定是否渲染可点击跳转链接）。
     #[serde(default)]
     pub can_view_sales_order: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_purchase_order_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_purchase_order_no: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_supplier_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_procurement_owner_user_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_procurement_owner_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub application_batch_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub supplier_recovery_waived_at: Option<Instant>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub supplier_recovery_waived_by: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub supplier_recovery_waived_note: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub procurement_return_reason: Option<String>,
+    /// 同批次且在查询授权范围内的其他售后单。
+    pub sibling_cases: Vec<SalesReturnSiblingCaseSummary>,
     /// 验收依据。
     pub acceptance_id: Option<String>,
     /// 处理类型。

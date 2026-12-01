@@ -15,7 +15,10 @@ use erp_permissions::{
 };
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_procurement::repository::purchase_order::scope::PurchaseReadScope;
-use erp_returns::dto::{SalesReturnCaseListParams, SalesReturnCaseView, SalesReturnLineView};
+use erp_returns::dto::{
+    SalesReturnCaseListParams, SalesReturnCaseView, SalesReturnLineView, SalesReturnSiblingCaseSummary,
+};
+use erp_returns::entity::command_receipt::SalesReturnCaseBatchResult;
 use erp_returns::entity::returns::{SalesReturnCase, SalesReturnLine};
 use erp_returns::repository::ReturnsExt;
 use erp_returns::repository::prelude::*;
@@ -38,8 +41,9 @@ use validator::Validate;
 
 use super::ReturnsReadService;
 use super::approval::{load_runtime, optional_approval_binding, sales_return_case_approval_view};
-use super::dto::SalesReturnCaseApprovalView;
+use super::dto::{BatchCreateSalesReturnCasesView, SalesReturnCaseApprovalView};
 use super::repository::sales_return as repo;
+use crate::fulfillment_center::purchase_source::load_purchase_source_summaries;
 use crate::sales_center::access::SalesAccess;
 use crate::{Error, Result};
 
@@ -135,6 +139,7 @@ impl ReturnsReadService {
             let mut views = self.assemble_row_views(page.items, executor).await?;
             enrich_sales_return_case_views(&self.db, &mut views, executor).await?;
             self.mark_sales_order_accessibility(&mut views, actor, executor).await?;
+            self.attach_batch_siblings(&mut views, Some(actor), executor).await?;
             let items = self.attach_sales_return_list_approvals(views, executor).await?;
             return Ok(PageView { items, total: page.total, page: filter.page, page_size: filter.page_size });
         }
@@ -146,6 +151,7 @@ impl ReturnsReadService {
         enrich_sales_return_case_views(&self.db, &mut views, executor).await?;
         validate_return_read_scopes(sales_ctx.as_ref(), purchase_scope.as_ref(), executor).await?;
         self.mark_sales_order_accessibility(&mut views, actor, executor).await?;
+        self.attach_batch_siblings(&mut views, Some(actor), executor).await?;
         let items = self.attach_sales_return_list_approvals(views, executor).await?;
         Ok(PageView { items, total, page: filter.page, page_size: filter.page_size })
     }
@@ -323,8 +329,144 @@ impl ReturnsReadService {
         let mut views = vec![self.assemble_entity_detail_inner(case, lines, executor).await?];
         views[0].can_view_sales_order = true;
         enrich_sales_return_case_views(&self.db, &mut views, executor).await?;
+        self.attach_batch_siblings(&mut views, None, executor).await?;
         let inner = views.pop().expect("单条详情视图必存在");
         self.wrap_sales_return_detail_approval(inner, executor).await
+    }
+
+    /// 依据已授权的批量回执装配有序分单，检查结果仍属于该销售单及批次。
+    pub async fn load_sales_return_batch_approval_view(
+        &self,
+        result: &SalesReturnCaseBatchResult,
+        sales_order_id: &SalesOrderId,
+        executor: &mut dyn Executor,
+    ) -> Result<BatchCreateSalesReturnCasesView> {
+        Self::ensure_command_snapshot(executor)?;
+        let case_ids: Vec<String> = result.case_ids.iter().map(ToString::to_string).collect();
+        let mut cases_by_id: HashMap<_, _> = self
+            .db
+            .sales_return_cases()
+            .list_active_by_ids(&case_ids, executor)
+            .await?
+            .into_iter()
+            .map(|case| (case.base.id.clone(), case))
+            .collect();
+        let mut lines_by_case = HashMap::<_, Vec<_>>::new();
+        for line in self.db.sales_return_lines().find_lines_by_cases(&result.case_ids, executor).await? {
+            lines_by_case.entry(line.sales_return_case_id.clone()).or_default().push(line);
+        }
+
+        let mut views = Vec::with_capacity(case_ids.len());
+        for id in &result.case_ids {
+            let case = cases_by_id
+                .remove(id.as_ref())
+                .filter(|case| {
+                    &case.sales_order_id == sales_order_id
+                        && case.application_batch_id == result.application_batch_id
+                })
+                .ok_or_else(|| Error::Internal("售后批量建单回执与分单记录不一致".into()))?;
+            let lines = lines_by_case.remove(id).unwrap_or_default();
+            let mut view = self.assemble_entity_detail_inner(case, lines, executor).await?;
+            view.can_view_sales_order = true;
+            views.push(view);
+        }
+        enrich_sales_return_case_views(&self.db, &mut views, executor).await?;
+        let summaries: Vec<_> = views
+            .iter()
+            .map(|view| SalesReturnSiblingCaseSummary {
+                id: view.id.clone(),
+                return_no: view.return_no.clone(),
+                status: view.status,
+                source_purchase_order_id: view.source_purchase_order_id.clone(),
+            })
+            .collect();
+        let mut cases = Vec::with_capacity(views.len());
+        for mut view in views {
+            view.sibling_cases = summaries.iter().filter(|summary| summary.id != view.id).cloned().collect();
+            cases.push(self.wrap_sales_return_detail_approval(view, executor).await?);
+        }
+        Ok(BatchCreateSalesReturnCasesView {
+            application_batch_id: result.application_batch_id.clone(),
+            cases,
+        })
+    }
+
+    // 对命令结果和用户查询沿用已核验的来源范围。执行职责只能交付在详情范围内的同批单据。
+    async fn attach_batch_siblings(
+        &self,
+        views: &mut [SalesReturnCaseView],
+        actor: Option<&AuditActor>,
+        executor: &mut dyn Executor,
+    ) -> Result<()> {
+        let groups: HashSet<_> = views
+            .iter()
+            .filter_map(|view| {
+                view.application_batch_id.as_ref().map(|id| (id.clone(), view.sales_order_id.clone()))
+            })
+            .collect();
+        if groups.is_empty() {
+            return Ok(());
+        }
+        if let Some(actor) = actor
+            && !self
+                .authorization
+                .has_permission(actor, &returns::SALES_RETURN_SALES_RETURN_CASE_DETAIL, executor)
+                .await?
+        {
+            return Ok(());
+        }
+
+        let members = repo::batch_members(&self.db, groups, executor).await?;
+        let visible_sales: HashSet<_> = views
+            .iter()
+            .filter(|view| view.can_view_sales_order)
+            .map(|view| view.sales_order_id.clone())
+            .collect();
+        let restricted_ids: Vec<_> = members
+            .iter()
+            .filter(|member| !visible_sales.contains(&member.sales_order_id))
+            .map(|member| member.summary.id.clone())
+            .collect();
+        let authorized_members = match actor {
+            Some(actor) if !restricted_ids.is_empty() => {
+                self.load_authorized_batch_members(&restricted_ids, actor, executor).await?
+            },
+            _ => HashSet::new(),
+        };
+        assign_batch_siblings(views, members, &visible_sales, &authorized_members);
+        Ok(())
+    }
+
+    async fn load_authorized_batch_members(
+        &self,
+        restricted_ids: &[String],
+        actor: &AuditActor,
+        executor: &mut dyn Executor,
+    ) -> Result<HashSet<String>> {
+        let duty = self.resolve_return_duty_scope(actor, executor).await?;
+        let purchase_scope = if self
+            .authorization
+            .has_permission(actor, &purchase_order_permissions::DETAIL, executor)
+            .await?
+        {
+            let (_, scope) =
+                self.purchase_access().resolve(actor, &purchase_order_permissions::DETAIL, executor).await?;
+            Some(scope)
+        } else {
+            None
+        };
+        let authorized = repo::authorized_batch_member_ids(
+            &self.db,
+            restricted_ids,
+            purchase_scope.as_ref(),
+            &duty,
+            executor,
+        )
+        .await?;
+        if let Some(scope) = purchase_scope {
+            scope.validate(executor).await?;
+        }
+        Ok(authorized.into_iter().collect())
     }
 
     async fn load_sales_return_case_facts(
@@ -396,6 +538,7 @@ impl ReturnsReadService {
         let mut views = vec![self.assemble_entity_detail_inner(case, lines, executor).await?];
         views[0].can_view_sales_order = can_view_sales_order;
         enrich_sales_return_case_views(&self.db, &mut views, executor).await?;
+        self.attach_batch_siblings(&mut views, Some(actor), executor).await?;
         let inner = views.pop().expect("单条详情视图必存在");
         let mut view = self.wrap_sales_return_detail_approval(inner, executor).await?;
         view.disposition = Some(disposition);
@@ -531,6 +674,30 @@ struct WorkItemLinkItem {
     object_id: String,
 }
 
+fn assign_batch_siblings(
+    views: &mut [SalesReturnCaseView],
+    members: Vec<repo::BatchMember>,
+    visible_sales: &HashSet<String>,
+    authorized_members: &HashSet<String>,
+) {
+    let mut members_by_group = HashMap::<_, Vec<_>>::new();
+    for member in members {
+        if visible_sales.contains(&member.sales_order_id) || authorized_members.contains(&member.summary.id) {
+            members_by_group
+                .entry((member.application_batch_id, member.sales_order_id))
+                .or_default()
+                .push(member.summary);
+        }
+    }
+    for view in views {
+        if let Some(id) = &view.application_batch_id
+            && let Some(members) = members_by_group.get(&(id.clone(), view.sales_order_id.clone()))
+        {
+            view.sibling_cases = members.iter().filter(|member| member.id != view.id).cloned().collect();
+        }
+    }
+}
+
 /// 批量为销售退货/异常处理单视图补齐销售单号、客户名称及逐行商品名称、规格与单位（零 N+1）。
 pub async fn enrich_sales_return_case_views(
     db: &Database,
@@ -561,6 +728,25 @@ pub async fn enrich_sales_return_case_views(
     let customer_names = load_customer_names_direct(db, &customer_ids, executor).await?;
     let line_meta = load_revision_line_meta(db, &revision_ids, executor).await?;
     apply_enriched_fields(views, &order_by_id, &customer_names, &line_meta);
+
+    let purchase_ids =
+        crate::support::dedup_ordered(views.iter().filter_map(|view| view.source_purchase_order_id.clone()));
+    let purchase_orders = db
+        .purchase_orders()
+        .list_active_by_ids(&purchase_ids, executor)
+        .await?
+        .into_iter()
+        .map(|order| (order.base.id.clone(), order))
+        .collect();
+    let summaries = load_purchase_source_summaries(db, purchase_orders, executor).await?;
+    for view in views {
+        if let Some(summary) = view.source_purchase_order_id.as_ref().and_then(|id| summaries.get(id)) {
+            view.source_purchase_order_no = Some(summary.purchase_order_no.clone());
+            view.source_supplier_name = summary.supplier_name.clone();
+            view.source_procurement_owner_user_id = summary.owner_user_id.clone();
+            view.source_procurement_owner_name = summary.owner_name.clone();
+        }
+    }
     Ok(())
 }
 
@@ -727,6 +913,17 @@ fn sales_return_row_view(row: SalesReturnCaseRow, lines: Vec<SalesReturnLine>) -
         customer_id: None,
         customer_name: None,
         can_view_sales_order: false,
+        source_purchase_order_id: row.source_purchase_order_id,
+        source_purchase_order_no: None,
+        source_supplier_name: None,
+        source_procurement_owner_user_id: None,
+        source_procurement_owner_name: None,
+        application_batch_id: row.application_batch_id,
+        supplier_recovery_waived_at: row.supplier_recovery_waived_at,
+        supplier_recovery_waived_by: row.supplier_recovery_waived_by,
+        supplier_recovery_waived_note: row.supplier_recovery_waived_note,
+        procurement_return_reason: row.procurement_return_reason,
+        sibling_cases: Vec::new(),
         acceptance_id: row.acceptance_id,
         case_type: row.case_type,
         resolution_mode: row.resolution_mode,
@@ -755,6 +952,7 @@ fn sales_return_row_view(row: SalesReturnCaseRow, lines: Vec<SalesReturnLine>) -
 }
 
 fn sales_return_entity_view(case: SalesReturnCase, lines: Vec<SalesReturnLine>) -> SalesReturnCaseView {
+    let source_purchase_order_id = case.source_purchase_order_id().map(ToString::to_string);
     SalesReturnCaseView {
         id: case.base.id,
         return_no: case.return_no,
@@ -763,6 +961,17 @@ fn sales_return_entity_view(case: SalesReturnCase, lines: Vec<SalesReturnLine>) 
         customer_id: None,
         customer_name: None,
         can_view_sales_order: false,
+        source_purchase_order_id,
+        source_purchase_order_no: None,
+        source_supplier_name: None,
+        source_procurement_owner_user_id: None,
+        source_procurement_owner_name: None,
+        application_batch_id: case.application_batch_id,
+        supplier_recovery_waived_at: case.supplier_recovery_waived_at,
+        supplier_recovery_waived_by: case.supplier_recovery_waived_by,
+        supplier_recovery_waived_note: case.supplier_recovery_waived_note,
+        procurement_return_reason: case.procurement_return_reason,
+        sibling_cases: Vec::new(),
         acceptance_id: case.acceptance_id.map(|id| id.to_string()),
         case_type: case.case_type,
         resolution_mode: case.resolution_mode,
@@ -787,5 +996,80 @@ fn sales_return_entity_view(case: SalesReturnCase, lines: Vec<SalesReturnLine>) 
         created_at: case.base.created_at,
         expected_return_gross: None,
         lines: map_return_lines(lines),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use erp_core::common::time::Instant;
+    use erp_returns::entity::returns::{CaseType, ResolutionMode, ReturnRoute, SalesReturnCaseData};
+
+    use super::*;
+
+    fn sample_view(id: &str, sales_order_id: &str, batch_id: Option<&str>, can_view: bool) -> SalesReturnCaseView {
+        let mut case = SalesReturnCase::new(
+            SalesReturnCaseId::new(id),
+            SalesReturnCaseData {
+                return_no: format!("SR-{id}"),
+                sales_order_id: SalesOrderId::new(sales_order_id),
+                acceptance_id: None,
+                case_type: CaseType::Return,
+                resolution_mode: ResolutionMode::ReturnRefund,
+                reason: "质量问题".into(),
+                discovered_at: Instant::from_unix_secs(1_700_000_000),
+                return_route: ReturnRoute::NoPhysicalReturn,
+                evidence_attachment_ids: Vec::new(),
+            },
+            "seller",
+        )
+        .unwrap();
+        case.application_batch_id = batch_id.map(str::to_owned);
+        let mut view = sales_return_entity_view(case, Vec::new());
+        view.can_view_sales_order = can_view;
+        view
+    }
+
+    fn batch_member(
+        id: &str,
+        sales_order_id: &str,
+        batch_id: &str,
+        po: Option<&str>,
+    ) -> repo::BatchMember {
+        repo::BatchMember {
+            sales_order_id: sales_order_id.into(),
+            application_batch_id: batch_id.into(),
+            summary: SalesReturnSiblingCaseSummary {
+                id: id.into(),
+                return_no: format!("SR-{id}"),
+                status: erp_returns::entity::returns::SalesReturnCaseStatus::InApproval,
+                source_purchase_order_id: po.map(str::to_owned),
+            },
+        }
+    }
+
+    #[test]
+    fn assign_batch_siblings_respects_sales_order_visibility_and_authorized_members() {
+        let make_members = || {
+            vec![
+                batch_member("a", "so-1", "SRB-1", Some("po-1")),
+                batch_member("b", "so-1", "SRB-1", Some("po-2")),
+                batch_member("d", "so-1", "SRB-1", None),
+                batch_member("e", "so-1", "SRB-2", Some("po-1")),
+                batch_member("c", "so-2", "SRB-1", Some("po-1")),
+            ]
+        };
+
+        let mut visible_views = vec![sample_view("a", "so-1", Some("SRB-1"), true)];
+        let visible_sales = HashSet::from(["so-1".to_string()]);
+        assign_batch_siblings(&mut visible_views, make_members(), &visible_sales, &HashSet::new());
+        let ids: Vec<_> = visible_views[0].sibling_cases.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids, vec!["b", "d"]);
+
+        let mut restricted_views = vec![sample_view("a", "so-1", Some("SRB-1"), false)];
+        let authorized_members = HashSet::from(["d".to_string()]);
+        assign_batch_siblings(&mut restricted_views, make_members(), &HashSet::new(), &authorized_members);
+        let restricted_ids: Vec<_> =
+            restricted_views[0].sibling_cases.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(restricted_ids, vec!["d"]);
     }
 }

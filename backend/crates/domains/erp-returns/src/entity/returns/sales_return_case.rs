@@ -8,7 +8,7 @@ use entity_core::BaseModel;
 use entity_macros::Entity;
 use erp_core::common::stable::StableBase;
 use erp_core::common::time::Instant;
-use erp_core::ids::{CustomerAcceptanceId, FileAssetId, SalesOrderId, SalesReturnCaseId};
+use erp_core::ids::{CustomerAcceptanceId, FileAssetId, PurchaseOrderId, SalesOrderId, SalesReturnCaseId};
 use erp_core::money::Amount;
 use erp_core::validation::{normalize_optional_text, normalize_required_text};
 use erp_core::{Error, Result};
@@ -235,6 +235,16 @@ pub struct SalesReturnCaseUpdate {
     pub status: Option<SalesReturnCaseStatus>,
 }
 
+// An explicit null is a confirmed source. A missing field is a historical case without a source decision.
+fn deserialize_purchase_source<'de, D>(
+    deserializer: D,
+) -> std::result::Result<Option<Option<PurchaseOrderId>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Option::deserialize(deserializer).map(Some)
+}
+
 /// 销售退货/拒收处理单实体（处理单主表类，数据模型 §6.11）。
 #[derive(Debug, Serialize, Deserialize, Clone, Entity)]
 pub struct SalesReturnCase {
@@ -246,6 +256,28 @@ pub struct SalesReturnCase {
     pub return_no: String,
     /// 原销售单。
     pub sales_order_id: SalesOrderId,
+    /// 原采购来源。缺字段表示未确认，显式 null 表示已确认自有库存。
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_purchase_source"
+    )]
+    source_purchase_order_id: Option<Option<PurchaseOrderId>>,
+    /// 同批拆单关联号。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub application_batch_id: Option<String>,
+    /// 免供应商追偿确认时间。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supplier_recovery_waived_at: Option<Instant>,
+    /// 免供应商追偿确认人。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supplier_recovery_waived_by: Option<String>,
+    /// 免供应商追偿说明。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supplier_recovery_waived_note: Option<String>,
+    /// 执行态采购异常退回原因。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub procurement_return_reason: Option<String>,
     /// 验收依据。
     pub acceptance_id: Option<CustomerAcceptanceId>,
     /// 处理类型。
@@ -310,6 +342,12 @@ impl PartialEq for SalesReturnCase {
             && self.stable.updated_by == other.stable.updated_by
             && self.return_no == other.return_no
             && self.sales_order_id == other.sales_order_id
+            && self.source_purchase_order_id == other.source_purchase_order_id
+            && self.application_batch_id == other.application_batch_id
+            && self.supplier_recovery_waived_at == other.supplier_recovery_waived_at
+            && self.supplier_recovery_waived_by == other.supplier_recovery_waived_by
+            && self.supplier_recovery_waived_note == other.supplier_recovery_waived_note
+            && self.procurement_return_reason == other.procurement_return_reason
             && self.acceptance_id == other.acceptance_id
             && self.case_type == other.case_type
             && self.resolution_mode == other.resolution_mode
@@ -355,6 +393,12 @@ impl SalesReturnCase {
             stable: StableBase::new(SalesReturnCaseStatus::Draft, created_by),
             return_no,
             sales_order_id: data.sales_order_id,
+            source_purchase_order_id: None,
+            application_batch_id: None,
+            supplier_recovery_waived_at: None,
+            supplier_recovery_waived_by: None,
+            supplier_recovery_waived_note: None,
+            procurement_return_reason: None,
             acceptance_id: data.acceptance_id,
             case_type: data.case_type,
             resolution_mode: data.resolution_mode,
@@ -375,6 +419,21 @@ impl SalesReturnCase {
             inspection_note: None,
             completion_note: None,
         })
+    }
+
+    /// 返回已确认的采购来源，外层为空表示历史单尚未确认。
+    pub fn confirmed_purchase_source(&self) -> Option<Option<&PurchaseOrderId>> {
+        self.source_purchase_order_id.as_ref().map(Option::as_ref)
+    }
+
+    /// 返回已确认的原采购单 ID。
+    pub fn source_purchase_order_id(&self) -> Option<&PurchaseOrderId> {
+        self.confirmed_purchase_source().flatten()
+    }
+
+    /// 保存服务端溯源结果，自有库存持久化为显式 null。
+    pub fn set_source_purchase_order(&mut self, po_id: Option<PurchaseOrderId>) {
+        self.source_purchase_order_id = Some(po_id);
     }
 
     /// 根据处置方式、退回路线与补发重新验收进度推导目标状态。

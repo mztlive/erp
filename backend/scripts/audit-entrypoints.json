@@ -6087,6 +6087,50 @@
       "reason": "用例 persist_created_sales_return_case 在自身事务或已声明 run_audited 边界通过 .resource_log 构造/委托审计；事务内业务和审计沿原 Executor 执行，原命令重放由拥有领域控制，不在此登记推断真实回滚或并发结果。"
     },
     {
+      "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/sales_return/batch.rs",
+      "function": "batch_audit",
+      "policy": "Audited",
+      "stage": "MetadataFactory",
+      "boundaries": [
+        ".resource_log"
+      ],
+      "call_counts": {
+        ".resource_log": 1
+      },
+      "location_count": 1,
+      "reason": "按已校验命令身份及有序事件序号构造售后分单与整批成功事件。"
+    },
+    {
+      "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/sales_return/batch.rs",
+      "function": "create_sales_return_batch_in_transaction",
+      "policy": "Audited",
+      "stage": "Command",
+      "boundaries": [
+        "persist_log"
+      ],
+      "call_counts": {
+        "persist_log": 1
+      },
+      "location_count": 1,
+      "reason": "全部分单、审批与批级回执在原 Executor 上写入。整批成功事件与分单事件共享服务端命令 ID。"
+    },
+    {
+      "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/sales_return/batch.rs",
+      "function": "create_sales_return_cases_batch",
+      "policy": "Audited",
+      "stage": "Transaction",
+      "boundaries": [
+        "BusinessEventContext::new",
+        "finish_attempt"
+      ],
+      "call_counts": {
+        "BusinessEventContext::new": 1,
+        "finish_attempt": 1
+      },
+      "location_count": 1,
+      "reason": "整批命令完成原事务及原键查证后，单独记录失败、拒绝或未知提交尝试。成功重放不写审计。"
+    },
+    {
       "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/sales_return_commands.rs",
       "function": "attempt_context",
       "policy": "Audited",

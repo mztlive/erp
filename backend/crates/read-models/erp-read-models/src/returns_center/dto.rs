@@ -69,6 +69,13 @@ pub struct SalesReturnCaseApprovalView {
     pub disposition: Option<SalesReturnDispositionView>,
 }
 
+/// 按采购单号排序的整批创建结果，自有库存分单排在最后。
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct BatchCreateSalesReturnCasesView {
+    pub application_batch_id: Option<String>,
+    pub cases: Vec<SalesReturnCaseApprovalView>,
+}
+
 /// 仅在售后详情中返回，由写入命令复核资格与金额。
 #[derive(Debug, Clone, Serialize, PartialEq, Eq, Default)]
 pub struct SalesReturnDispositionView {

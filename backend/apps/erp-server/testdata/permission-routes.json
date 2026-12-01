@@ -6337,6 +6337,18 @@
     ]
   },
   {
+    "method": "POST",
+    "path": "/sales-return-cases/batch",
+    "handler": "returns::sales_return::sales_return_case_create_batch",
+    "code": "sales_return_case:create",
+    "group": "退货退款",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "description": "建立销售退货处理单",
+    "guards": [
+      "sales_return_case:create"
+    ]
+  },
+  {
     "method": "GET",
     "path": "/sales-return-cases/{id}",
     "handler": "returns::sales_return::sales_return_case_detail",

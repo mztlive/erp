@@ -4,8 +4,8 @@ use std::collections::HashSet;
 use super::DefinitionGraph;
 use crate::model::node_definition::AUTO_SKIP;
 use crate::model::{
-    ApprovalAssigneeBindingSource, ApprovalInstanceAssignee, ApprovalProcessInstance, AssigneeResolution,
-    ModelError, ModelResult,
+    ApprovalAssigneeBindingSource, ApprovalInstanceAssignee, ApprovalNodeDefinition,
+    ApprovalProcessInstance, AssigneeResolution, ModelError, ModelResult,
 };
 
 impl DefinitionGraph {
@@ -35,44 +35,49 @@ impl DefinitionGraph {
             if binding.process_instance_id != instance_id {
                 return Err(ModelError::InvalidField("实例指派归属不一致"));
             }
-
             if !seen_ids.insert(binding.base.id.as_str()) {
                 return Err(ModelError::InvalidField("实例审批人绑定主键不得重复"));
             }
-
-            if binding.assignment_source == ApprovalAssigneeBindingSource::AutoSkipped {
-                if node.assignee_rule.is_none() || node.missing_assignee_policy.as_deref() != Some(AUTO_SKIP)
-                {
-                    return Err(ModelError::InvalidField("定义节点不允许自动跳过"));
-                }
-                node.assignee_participant_id = None;
-                node.resolution = None;
-                node.resolved_skipped = true;
-                node.skip_reason.clone_from(&binding.skip_reason);
-            } else if let Some(rule) = &node.assignee_rule {
-                let resolution = binding
-                    .resolution
-                    .as_ref()
-                    .filter(|r| &r.rule == rule && resolution_matches_instance(r, instance))
-                    .ok_or(ModelError::InvalidField("动态指派冻结依据缺失或不一致"))?;
-                node.assignee_participant_id.clone_from(&binding.current_assignee_participant_id);
-                node.assignee_label_snapshot.clone_from(&resolution.participant_name);
-                node.resolution = Some(resolution.clone());
-                node.resolved_skipped = false;
-                node.skip_reason = None;
-            } else if binding.resolution.is_some()
-                || Some(node.assignee()?) != binding.current_assignee_participant_id.as_ref()
-            {
-                return Err(ModelError::InvalidField("指定审批人与实例绑定不一致"));
-            }
-
-            if node.additional_assignees != binding.additional_assignees {
-                return Err(ModelError::InvalidField("实例审批人集合不一致"));
-            }
-            node.validate_assignment()?;
+            apply_frozen_node_binding(node, binding, instance)?;
         }
         Ok(self)
     }
+}
+
+fn apply_frozen_node_binding(
+    node: &mut ApprovalNodeDefinition,
+    binding: &ApprovalInstanceAssignee,
+    instance: &ApprovalProcessInstance,
+) -> ModelResult<()> {
+    if binding.assignment_source == ApprovalAssigneeBindingSource::AutoSkipped {
+        if node.assignee_rule.is_none() || node.missing_assignee_policy.as_deref() != Some(AUTO_SKIP) {
+            return Err(ModelError::InvalidField("定义节点不允许自动跳过"));
+        }
+        node.assignee_participant_id = None;
+        node.resolution = None;
+        node.resolved_skipped = true;
+        node.skip_reason.clone_from(&binding.skip_reason);
+    } else if let Some(rule) = &node.assignee_rule {
+        let resolution = binding
+            .resolution
+            .as_ref()
+            .filter(|r| &r.rule == rule && resolution_matches_instance(r, instance))
+            .ok_or(ModelError::InvalidField("动态指派冻结依据缺失或不一致"))?;
+        node.assignee_participant_id.clone_from(&binding.current_assignee_participant_id);
+        node.assignee_label_snapshot.clone_from(&resolution.participant_name);
+        node.resolution = Some(resolution.clone());
+        node.resolved_skipped = false;
+        node.skip_reason = None;
+    } else if binding.resolution.is_some()
+        || Some(node.assignee()?) != binding.current_assignee_participant_id.as_ref()
+    {
+        return Err(ModelError::InvalidField("指定审批人与实例绑定不一致"));
+    }
+
+    if node.additional_assignees != binding.additional_assignees {
+        return Err(ModelError::InvalidField("实例审批人集合不一致"));
+    }
+    node.validate_assignment()
 }
 
 pub(crate) fn resolution_matches_instance(

@@ -183,6 +183,7 @@ impl ReturnsService {
             })
             .collect();
 
+        let source_purchase_order_id = case.source_purchase_order_id().map(ToString::to_string);
         Ok(SalesReturnCaseView {
             id: case.base.id,
             return_no: case.return_no,
@@ -191,6 +192,17 @@ impl ReturnsService {
             customer_id: None,
             customer_name: None,
             can_view_sales_order: false,
+            source_purchase_order_id,
+            source_purchase_order_no: None,
+            source_supplier_name: None,
+            source_procurement_owner_user_id: None,
+            source_procurement_owner_name: None,
+            application_batch_id: case.application_batch_id,
+            supplier_recovery_waived_at: case.supplier_recovery_waived_at,
+            supplier_recovery_waived_by: case.supplier_recovery_waived_by,
+            supplier_recovery_waived_note: case.supplier_recovery_waived_note,
+            procurement_return_reason: case.procurement_return_reason,
+            sibling_cases: Vec::new(),
             acceptance_id: case.acceptance_id.map(|id| id.to_string()),
             case_type: case.case_type,
             resolution_mode: case.resolution_mode,

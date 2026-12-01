@@ -2,7 +2,7 @@
 
 use erp_core::common::time::Instant;
 use erp_core::money::{Amount, round_to_cent};
-use erp_core::validation::normalize_optional_text;
+use erp_core::validation::{normalize_optional_text, normalize_required_text};
 use erp_core::{Error, Result};
 
 use super::{
@@ -12,6 +12,57 @@ use super::{
 use crate::entity::returns::SalesReturnLine;
 
 impl SalesReturnCase {
+    /// 记录无实物退回的免追偿凭据。调用方在同一事务核验有效采购退货和待办。
+    pub fn confirm_waive_supplier_recovery(
+        &mut self,
+        at: Instant,
+        actor: &str,
+        note: Option<String>,
+    ) -> Result<()> {
+        if self.resolution_mode != ResolutionMode::ReturnRefund
+            || self.return_route != ReturnRoute::NoPhysicalReturn
+            || self.stable.status() != SalesReturnCaseStatus::PendingProcurement
+            || self.source_purchase_order_id().is_none()
+            || self.supplier_recovery_waived_at.is_some()
+        {
+            return Err(Error::from("当前销售售后处理单不能确认免供应商追偿"));
+        }
+        self.supplier_recovery_waived_note = normalize_optional_text(note, "免追偿说明", REASON_MAX_LEN)?;
+        self.supplier_recovery_waived_at = Some(at);
+        self.supplier_recovery_waived_by = Some(actor.to_owned());
+        self.stable.touch(actor);
+        Ok(())
+    }
+
+    /// 将尚未过账的直退或补发单退回。调用方在同一事务核验全部明细及关联履约、采购事实。
+    pub fn return_by_procurement(&mut self, actor: &str, reason: &str) -> Result<()> {
+        let status = self.stable.status();
+        let can_return = match self.resolution_mode {
+            ResolutionMode::ReturnRefund => {
+                self.return_route == ReturnRoute::DirectToSupplier
+                    && status == SalesReturnCaseStatus::PendingProcurement
+            },
+            ResolutionMode::Reship => matches!(
+                status,
+                SalesReturnCaseStatus::PendingProcurement
+                    | SalesReturnCaseStatus::PendingWarehouseAcceptance
+                    | SalesReturnCaseStatus::Processing
+            ),
+        };
+        if !can_return || self.credit_posted_at.is_some() || self.credit_posted_amount.is_some() {
+            return Err(Error::from("当前销售售后处理单不能由采购退回"));
+        }
+        self.procurement_return_reason = Some(normalize_required_text(
+            reason.into(),
+            "采购退回原因不能为空",
+            REASON_MAX_LEN,
+            "采购退回原因过长",
+        )?);
+        self.stable.status = SalesReturnCaseStatus::Rejected;
+        self.stable.touch(actor);
+        Ok(())
+    }
+
     /// 记录同一事务内的红字过账凭据。零额确认只记录凭据，调用方无需写财务分录。
     pub fn record_credit_posting(&mut self, amount: Amount, posted_at: Instant) -> Result<()> {
         if self.resolution_mode != ResolutionMode::ReturnRefund
@@ -242,5 +293,109 @@ mod tests {
         assert_eq!(case.keep_in_warehouse_confirmed_by.as_deref(), Some("buyer"));
         assert_eq!(case.keep_in_warehouse_note.as_deref(), Some("留仓销售"));
         assert!(case.confirm_keep_in_warehouse(now, "buyer-2", None).is_err());
+    }
+
+    #[test]
+    fn waive_supplier_recovery_requires_linked_no_physical_pending_procurement() {
+        use super::super::SalesReturnCaseData;
+
+        let now = Instant::from_unix_secs(1_700_000_001);
+        let po = erp_core::ids::PurchaseOrderId::new("po-1");
+        let make_case = |route: ReturnRoute, mode: ResolutionMode, status: SalesReturnCaseStatus| {
+            let mut case = SalesReturnCase::new(
+                SalesReturnCaseId::new("src-waive"),
+                SalesReturnCaseData { return_route: route, resolution_mode: mode, ..data() },
+                "sales",
+            )
+            .unwrap();
+            case.stable.status = status;
+            case
+        };
+
+        let mut unconfirmed =
+            make_case(ReturnRoute::NoPhysicalReturn, ResolutionMode::ReturnRefund, SalesReturnCaseStatus::PendingProcurement);
+        assert!(unconfirmed.confirm_waive_supplier_recovery(now, "buyer", None).is_err());
+
+        let mut own_stock =
+            make_case(ReturnRoute::NoPhysicalReturn, ResolutionMode::ReturnRefund, SalesReturnCaseStatus::PendingProcurement);
+        own_stock.set_source_purchase_order(None);
+        assert!(own_stock.confirm_waive_supplier_recovery(now, "buyer", None).is_err());
+
+        for (route, mode, status) in [
+            (ReturnRoute::CompanyWarehouse, ResolutionMode::ReturnRefund, SalesReturnCaseStatus::PendingProcurement),
+            (ReturnRoute::NoPhysicalReturn, ResolutionMode::Reship, SalesReturnCaseStatus::PendingProcurement),
+            (ReturnRoute::NoPhysicalReturn, ResolutionMode::ReturnRefund, SalesReturnCaseStatus::PendingFinance),
+        ] {
+            let mut bad = make_case(route, mode, status);
+            bad.set_source_purchase_order(Some(po.clone()));
+            assert!(bad.confirm_waive_supplier_recovery(now, "buyer", None).is_err());
+        }
+
+        let mut valid =
+            make_case(ReturnRoute::NoPhysicalReturn, ResolutionMode::ReturnRefund, SalesReturnCaseStatus::PendingProcurement);
+        valid.set_source_purchase_order(Some(po));
+        assert!(valid.confirm_waive_supplier_recovery(now, "buyer", Some("x".repeat(513))).is_err());
+        valid
+            .confirm_waive_supplier_recovery(now, "buyer", Some(" 内部承担 ".into()))
+            .unwrap();
+        assert_eq!(valid.supplier_recovery_waived_at, Some(now));
+        assert_eq!(valid.supplier_recovery_waived_by.as_deref(), Some("buyer"));
+        assert_eq!(valid.supplier_recovery_waived_note.as_deref(), Some("内部承担"));
+        assert!(valid.confirm_waive_supplier_recovery(now, "buyer-2", None).is_err());
+    }
+
+    #[test]
+    fn return_by_procurement_guards_route_status_credit_posting_and_reason() {
+        use super::super::SalesReturnCaseData;
+
+        let make_case = |route: ReturnRoute, mode: ResolutionMode, status: SalesReturnCaseStatus| {
+            let mut case = SalesReturnCase::new(
+                SalesReturnCaseId::new("src-ret"),
+                SalesReturnCaseData { return_route: route, resolution_mode: mode, ..data() },
+                "sales",
+            )
+            .unwrap();
+            case.stable.status = status;
+            case
+        };
+
+        let mut direct = make_case(
+            ReturnRoute::DirectToSupplier,
+            ResolutionMode::ReturnRefund,
+            SalesReturnCaseStatus::PendingProcurement,
+        );
+        assert!(direct.return_by_procurement("buyer", "   ").is_err());
+        assert!(direct.return_by_procurement("buyer", &"r".repeat(513)).is_err());
+        direct.return_by_procurement("buyer", " 供应商不同意直退 ").unwrap();
+        assert_eq!(direct.stable.status(), SalesReturnCaseStatus::Rejected);
+        assert_eq!(direct.procurement_return_reason.as_deref(), Some("供应商不同意直退"));
+
+        for status in [
+            SalesReturnCaseStatus::PendingProcurement,
+            SalesReturnCaseStatus::PendingWarehouseAcceptance,
+            SalesReturnCaseStatus::Processing,
+        ] {
+            let mut reship = make_case(ReturnRoute::NoPhysicalReturn, ResolutionMode::Reship, status);
+            reship.return_by_procurement("buyer", "供应商断货").unwrap();
+            assert_eq!(reship.stable.status(), SalesReturnCaseStatus::Rejected);
+        }
+
+        for (route, mode, status) in [
+            (ReturnRoute::CompanyWarehouse, ResolutionMode::ReturnRefund, SalesReturnCaseStatus::PendingProcurement),
+            (ReturnRoute::NoPhysicalReturn, ResolutionMode::ReturnRefund, SalesReturnCaseStatus::PendingProcurement),
+            (ReturnRoute::DirectToSupplier, ResolutionMode::ReturnRefund, SalesReturnCaseStatus::Processing),
+            (ReturnRoute::NoPhysicalReturn, ResolutionMode::Reship, SalesReturnCaseStatus::Draft),
+        ] {
+            assert!(make_case(route, mode, status).return_by_procurement("buyer", "原因").is_err());
+        }
+
+        let mut posted = make_case(
+            ReturnRoute::DirectToSupplier,
+            ResolutionMode::ReturnRefund,
+            SalesReturnCaseStatus::PendingProcurement,
+        );
+        posted.set_credit_plan(Some("10".parse().unwrap()), None).unwrap();
+        posted.record_credit_posting("10".parse().unwrap(), Instant::from_unix_secs(10)).unwrap();
+        assert!(posted.return_by_procurement("buyer", "已过账不能退回").is_err());
     }
 }

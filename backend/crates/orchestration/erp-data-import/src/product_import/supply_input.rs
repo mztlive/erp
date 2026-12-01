@@ -1,14 +1,18 @@
 //! 商品与供给联合导入的输入 DTO；采购成本与公司销售参考价分开解释。
 
 use erp_core::common::time::BusinessDate;
-use erp_core::money::Rate;
+use erp_core::money::{Quantity, Rate, UnitPrice};
 use erp_supply::dto::supplier_offering::{CreateSupplierOfferingRequest, SupplierOfferingTermsWrite};
-use erp_supply::entity::supplier_offering::write_data::{parse_minimum_order_quantity, parse_unit_price};
 use erp_supply::entity::supplier_offering::{AvailabilityStatus, OfferingSourceType};
 use rust_decimal::Decimal;
 
 use super::identity::stable_code;
 use crate::{Error, Result};
+
+const DROPSHIP_COST: &str = "J 列「供应商代发成本价（含税，元）」";
+const BULK_COST: &str = "K 列「供应商集采成本价（含税，元）」";
+const BULK_MINIMUM: &str = "L 列「供应商集采起订量」";
+const INPUT_TAX: &str = "P 列「进项税率（%）」";
 
 /// 当前导入行的供应商身份与已校验条款。
 pub(super) struct SupplyImportInput {
@@ -21,31 +25,38 @@ impl SupplyImportInput {
     // 从联合模板读取供应商采购条款；空起订量默认为 1，税率以百分数填写。
     pub(super) fn from_cells(cells: &[String], today: BusinessDate) -> Result<Self> {
         let cell = |index: usize| cells.get(index).map(|value| value.trim()).unwrap_or("");
-        for (index, label) in [(13, "供应商编号"), (14, "供应商订货编码"), (15, "进项税率（%）")]
-        {
-            if cell(index).is_empty() {
-                return Err(Error::ValidationError(format!("{label}不能为空")));
-            }
+        let missing = [
+            (9, DROPSHIP_COST),
+            (10, BULK_COST),
+            (13, "N 列「供应商编号」"),
+            (14, "O 列「供应商订货编码」"),
+            (15, INPUT_TAX),
+        ]
+        .into_iter()
+        .filter(|(index, _)| cell(*index).is_empty())
+        .map(|(_, label)| format!("{label}不能为空"))
+        .collect::<Vec<_>>();
+        if !missing.is_empty() {
+            return Err(Error::ValidationError(missing.join("；")));
         }
 
-        let dropship = parse_unit_price(cell(9), "供应商代发成本价")?;
-        let bulk = parse_unit_price(cell(10), "供应商集采成本价")?;
-        if dropship.to_decimal() < Decimal::ZERO || bulk.to_decimal() < Decimal::ZERO {
-            return Err(Error::ValidationError("供应商成本价不能为负数".into()));
-        }
-        let minimum = parse_minimum_order_quantity(if cell(11).is_empty() { "1" } else { cell(11) })?;
+        let dropship = parse_cost(cell(9), DROPSHIP_COST)?;
+        let bulk = parse_cost(cell(10), BULK_COST)?;
+        let minimum = if cell(11).is_empty() { "1" } else { cell(11) }.parse::<Quantity>().map_err(|_| {
+            Error::ValidationError(format!("{BULK_MINIMUM}须填写有效数量，最多保留 6 位小数"))
+        })?;
         if minimum.to_decimal() <= Decimal::ZERO {
-            return Err(Error::ValidationError("供应商集采起订量必须大于 0".into()));
+            return Err(Error::ValidationError(format!("{BULK_MINIMUM}必须大于 0")));
         }
 
-        let percent =
-            cell(15).trim_end_matches('%').trim().parse::<Decimal>().map_err(|_| {
-                Error::ValidationError("进项税率须填写 0–100 的百分数，例如 13 表示 13%".into())
-            })?;
+        let percent = cell(15).trim_end_matches('%').trim().parse::<Decimal>().map_err(|_| {
+            Error::ValidationError(format!("{INPUT_TAX}须填写 0 到 100 之间的数字，如 13 表示 13%"))
+        })?;
         if percent < Decimal::ZERO || percent > Decimal::from(100) {
-            return Err(Error::ValidationError("进项税率须在 0–100 之间".into()));
+            return Err(Error::ValidationError(format!("{INPUT_TAX}须在 0 到 100 之间")));
         }
-        let rate = Rate::try_from(percent / Decimal::from(100))?;
+        let rate = Rate::try_from(percent / Decimal::from(100))
+            .map_err(|_| Error::ValidationError(format!("{INPUT_TAX}最多保留 4 位小数")))?;
 
         Ok(Self {
             supplier_no: cell(13).to_string(),
@@ -79,6 +90,16 @@ impl SupplyImportInput {
             idempotency_key: stable_code("IMPORT-SUPPLY", &[supplier_id, &self.supplier_sku_code, sku_id]),
         }
     }
+}
+
+fn parse_cost(value: &str, label: &str) -> Result<UnitPrice> {
+    let price = value
+        .parse::<UnitPrice>()
+        .map_err(|_| Error::ValidationError(format!("{label}须填写有效金额，最多保留 4 位小数")))?;
+    if price.to_decimal() < Decimal::ZERO {
+        return Err(Error::ValidationError(format!("{label}不能为负数")));
+    }
+    Ok(price)
 }
 
 #[cfg(test)]
@@ -116,25 +137,29 @@ mod tests {
 
     #[test]
     fn missing_identity_prices_tax_and_invalid_quantities_fail() {
-        for (index, value) in [
-            (13, ""),
-            (14, ""),
-            (9, ""),
-            (10, ""),
-            (15, ""),
-            (9, "-1"),
-            (10, "1.00001"),
-            (11, "0"),
-            (11, "-1"),
-            (15, "101"),
-            (15, "-1"),
-            (15, "bad"),
-            (15, "0.00001"),
+        for (index, value, expected) in [
+            (13, "", "N 列「供应商编号」不能为空"),
+            (14, "", "O 列「供应商订货编码」不能为空"),
+            (9, " ", "J 列「供应商代发成本价（含税，元）」不能为空"),
+            (10, "", "K 列「供应商集采成本价（含税，元）」不能为空"),
+            (15, "", "P 列「进项税率（%）」不能为空"),
+            (9, "-1", "J 列「供应商代发成本价（含税，元）」不能为负数"),
+            (10, "1.00001", "K 列「供应商集采成本价（含税，元）」须填写有效金额，最多保留 4 位小数"),
+            (11, "0", "L 列「供应商集采起订量」必须大于 0"),
+            (11, "-1", "L 列「供应商集采起订量」必须大于 0"),
+            (11, "无效输入", "L 列「供应商集采起订量」须填写有效数量，最多保留 6 位小数"),
+            (15, "101", "P 列「进项税率（%）」须在 0 到 100 之间"),
+            (15, "-1", "P 列「进项税率（%）」须在 0 到 100 之间"),
+            (15, "bad", "P 列「进项税率（%）」须填写 0 到 100 之间的数字，如 13 表示 13%"),
+            (15, "0.00001", "P 列「进项税率（%）」最多保留 4 位小数"),
         ] {
             let mut row = cells();
             row[index] = value.into();
             assert!(
-                SupplyImportInput::from_cells(&row, "2026-10-26".parse().unwrap()).is_err(),
+                matches!(
+                    SupplyImportInput::from_cells(&row, "2026-10-26".parse().unwrap()),
+                    Err(Error::ValidationError(message)) if message == expected
+                ),
                 "{index}: {value}"
             );
         }

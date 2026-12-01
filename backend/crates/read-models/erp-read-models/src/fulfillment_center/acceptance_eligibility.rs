@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::str::FromStr;
 
-use erp_core::ids::{DeliveryId, SalesOrderId, SalesOrderLineId, SalesOrderRevisionLineId};
+use erp_core::ids::{DeliveryId, PurchaseOrderId, SalesOrderId, SalesOrderLineId, SalesOrderRevisionLineId};
 use erp_core::money::Quantity;
 use erp_fulfillment::entity::fulfillment::{
     AcceptanceFactEligibility, AcceptanceFulfillmentAllocation, AcceptanceLineEligibility, Delivery,
@@ -14,6 +14,10 @@ use persistence_core::{Executor, NoTransaction};
 
 use super::FulfillmentReadService;
 use super::dto::{AcceptanceEligibilityView, AcceptanceSalesLineGroupView, EligibleFulfillmentFactView};
+use super::purchase_source::{
+    FulfillmentPurchaseSource, PurchaseSourceSummary, load_purchase_source_summaries,
+    resolve_lines_purchase_sources,
+};
 use super::repository::load_for_sales_order;
 use crate::{Error, Result};
 
@@ -155,6 +159,7 @@ impl FulfillmentReadService {
         let mut lines = build_line_eligibilities(&sources)?;
         returned.apply_to_acceptance(&mut lines)?;
         let mut groups = build_eligibility_views(&sources, &lines);
+        enrich_purchase_sources(&self.db, &sources, &mut groups, executor).await?;
         for fact in groups.iter_mut().flat_map(|group| &mut group.fulfillment_facts) {
             let reserved = returned
                 .reserved_after_acceptance
@@ -171,6 +176,74 @@ impl FulfillmentReadService {
             history: history.into_iter().map(Into::into).collect(),
         })
     }
+}
+
+async fn enrich_purchase_sources(
+    db: &mongodb::Database,
+    sources: &EligibilityGroupSources<'_>,
+    groups: &mut [AcceptanceSalesLineGroupView],
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    let delivery_by_id: HashMap<_, _> =
+        sources.deliveries.iter().map(|delivery| (delivery.base.id.as_str(), delivery)).collect();
+    let mut facts = HashMap::<_, HashMap<_, _>>::new();
+    for line in sources.delivery_lines {
+        if let Some(delivery) = delivery_by_id.get(line.delivery_id.as_ref()) {
+            facts
+                .entry(FulfillmentFactType::Delivery)
+                .or_default()
+                .insert(line.base.id.as_str(), FulfillmentPurchaseSource::delivery(delivery, line));
+        }
+    }
+    for fact in sources.electronic {
+        facts.entry(FulfillmentFactType::ElectronicDelivery).or_default().insert(
+            fact.base.id.as_str(),
+            FulfillmentPurchaseSource::PurchaseOrder(fact.purchase_order_id.clone()),
+        );
+    }
+    for fact in sources.service {
+        facts.entry(FulfillmentFactType::ServiceFulfillment).or_default().insert(
+            fact.base.id.as_str(),
+            FulfillmentPurchaseSource::PurchaseOrder(fact.purchase_order_id.clone()),
+        );
+    }
+    let mut views = Vec::new();
+    let mut references = Vec::new();
+    for view in groups.iter_mut().flat_map(|group| &mut group.fulfillment_facts) {
+        let reference = facts
+            .get_mut(&view.fulfillment_fact_type)
+            .and_then(|by_id| by_id.remove(view.fulfillment_line_id.as_str()))
+            .ok_or_else(|| Error::BusinessLogicError("可验收履约批次缺少来源记录".into()))?;
+        references.push(reference);
+        views.push(view);
+    }
+    let resolved = resolve_lines_purchase_sources(db, &references, executor).await?;
+    let summaries = load_purchase_source_summaries(db, resolved.orders, executor).await?;
+    apply_resolved_purchase_sources(&mut views, resolved.line_sources, &summaries)
+}
+
+fn apply_resolved_purchase_sources(
+    views: &mut [&mut EligibleFulfillmentFactView],
+    line_sources: Vec<Result<Option<PurchaseOrderId>>>,
+    summaries: &HashMap<String, PurchaseSourceSummary>,
+) -> Result<()> {
+    for (view, source) in views.iter_mut().zip(line_sources) {
+        match source {
+            Ok(Some(id)) => {
+                if let Some(summary) = summaries.get(id.as_ref()) {
+                    view.source_purchase_order_no = Some(summary.purchase_order_no.clone());
+                    view.source_supplier_name = summary.supplier_name.clone();
+                    view.source_procurement_owner_user_id = summary.owner_user_id.clone();
+                    view.source_procurement_owner_name = summary.owner_name.clone();
+                }
+                view.source_purchase_order_id = Some(id.to_string());
+            },
+            Ok(None) => {},
+            Err(Error::BusinessLogicError(reason)) => view.source_purchase_resolution_error = Some(reason),
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
 }
 
 // 定位客户验收工作台关联时，取当前生效版本行涉及的销售稳定明细 ID 集合。
@@ -347,6 +420,12 @@ fn delivery_fact_view(
         fulfillment_line_id: fact.fulfillment_line_id.clone(),
         fulfillment_fact_type: FulfillmentFactType::Delivery,
         delivery_type: delivery.map(|row| row.delivery_type),
+        source_purchase_order_id: None,
+        source_purchase_order_no: None,
+        source_supplier_name: None,
+        source_procurement_owner_user_id: None,
+        source_procurement_owner_name: None,
+        source_purchase_resolution_error: None,
         fulfillment_no: delivery.map(|row| row.delivery_no.clone()).unwrap_or_default(),
         sales_order_line_id: line.sales_order_line_id.to_string(),
         line_no: line.line_no,
@@ -402,6 +481,12 @@ fn non_delivery_fact_view(
         fulfillment_line_id: fact.fulfillment_line_id.clone(),
         fulfillment_fact_type: kind,
         delivery_type: None,
+        source_purchase_order_id: None,
+        source_purchase_order_no: None,
+        source_supplier_name: None,
+        source_procurement_owner_user_id: None,
+        source_procurement_owner_name: None,
+        source_purchase_resolution_error: None,
         fulfillment_no: number.clone(),
         sales_order_line_id: line.sales_order_line_id.clone(),
         line_no: meta.0,
@@ -1058,5 +1143,80 @@ mod acceptance_eligibility_rule_source_tests {
         let progress = AcceptanceProgress::derive(&lines).unwrap();
         assert_eq!(progress.progress, FulfillmentProgress::PartiallyFulfilled);
         assert!(!progress.has_remaining_eligible);
+    }
+
+    #[test]
+    fn apply_resolved_purchase_sources_populates_fields_keeps_own_stock_and_records_row_errors() {
+        let revision_lines = vec![revision_line("rl-1", 1, "so-line-1")];
+        let goods_service_lines = vec![goods_line("rl-1", "6", "箱")];
+        let deliveries = vec![delivery("dlv-1", "DLV-2026-001")];
+        let delivery_lines = vec![
+            delivery_line("dl-1", "dlv-1", 1, "so-line-1", "2"),
+            delivery_line("dl-2", "dlv-1", 2, "so-line-1", "2"),
+            delivery_line("dl-3", "dlv-1", 3, "so-line-1", "2"),
+        ];
+        let empty_exceptions = HashMap::new();
+        let sources = EligibilityGroupSources {
+            revision_lines: &revision_lines,
+            goods_service_lines: &goods_service_lines,
+            deliveries: &deliveries,
+            delivery_lines: &delivery_lines,
+            electronic: &[],
+            service: &[],
+            delivery_allocations: &[],
+            electronic_allocations: &[],
+            service_allocations: &[],
+            exception_released_by_fact: &empty_exceptions,
+        };
+        let lines = build_line_eligibilities(&sources).unwrap();
+        let mut groups = build_eligibility_views(&sources, &lines);
+        let original_eligible: Vec<_> =
+            groups[0].fulfillment_facts.iter().map(|fact| fact.eligible_quantity).collect();
+        let mut fact_refs: Vec<_> = groups[0].fulfillment_facts.iter_mut().collect();
+        let summaries = HashMap::from([(
+            "po-1".to_string(),
+            super::PurchaseSourceSummary {
+                purchase_order_no: "PO-2026-001".into(),
+                supplier_name: Some("甲供应商".into()),
+                owner_user_id: Some("buyer-1".into()),
+                owner_name: Some("张采购".into()),
+            },
+        )]);
+
+        super::apply_resolved_purchase_sources(
+            &mut fact_refs,
+            vec![
+                Ok(Some(erp_core::ids::PurchaseOrderId::new("po-1"))),
+                Ok(None),
+                Err(crate::Error::BusinessLogicError("仓发行缺少有效库存预占".into())),
+            ],
+            &summaries,
+        )
+        .unwrap();
+
+        let facts = &groups[0].fulfillment_facts;
+        assert_eq!(facts[0].source_purchase_order_id.as_deref(), Some("po-1"));
+        assert_eq!(facts[0].source_purchase_order_no.as_deref(), Some("PO-2026-001"));
+        assert_eq!(facts[0].source_supplier_name.as_deref(), Some("甲供应商"));
+        assert_eq!(facts[0].source_procurement_owner_user_id.as_deref(), Some("buyer-1"));
+        assert_eq!(facts[0].source_procurement_owner_name.as_deref(), Some("张采购"));
+        assert_eq!(facts[0].source_purchase_resolution_error, None);
+
+        assert_eq!(facts[1].source_purchase_order_id, None);
+        assert_eq!(facts[1].source_purchase_order_no, None);
+        assert_eq!(facts[1].source_purchase_resolution_error, None);
+
+        assert_eq!(facts[2].source_purchase_order_id, None);
+        assert_eq!(facts[2].source_purchase_resolution_error.as_deref(), Some("仓发行缺少有效库存预占"));
+        assert_eq!(facts[2].eligible_quantity, original_eligible[2]);
+
+        let mut single_ref = vec![&mut groups[0].fulfillment_facts[0]];
+        let err = super::apply_resolved_purchase_sources(
+            &mut single_ref,
+            vec![Err(crate::Error::Internal("db down".into()))],
+            &summaries,
+        )
+        .unwrap_err();
+        assert!(matches!(err, crate::Error::Internal(msg) if msg == "db down"));
     }
 }

@@ -1,21 +1,25 @@
 //! `SalesReturnCase` 审批绑定、草稿创建与编辑、提交、撤回、终审与审计的原子流程。
+mod batch;
+mod sources;
+
 use std::collections::{HashMap, HashSet};
 use std::str::FromStr;
 
 use application_core::{AuditActor, CommandReceipt};
 use erp_approval_runtime::approver_directory::resolve_start_approvers_for_subject;
-use erp_audit::AuditActorLogs;
 use erp_audit::execution::persist_log;
+use erp_audit::{AuditActorLogs, AuditLog};
 use erp_core::common::time::Instant;
-use erp_core::ids::{SalesOrderId, SalesReturnCaseId, SalesReturnLineId};
+use erp_core::ids::{PurchaseOrderId, SalesOrderId, SalesReturnCaseId, SalesReturnLineId};
 use erp_core::money::{Amount, Quantity};
 use erp_finance::entity::cost::CostStage;
-use erp_fulfillment::entity::fulfillment::{
-    AcceptanceFulfillmentAllocation, CustomerAcceptanceState, DeliveryType, FulfillmentFactType,
-};
+use erp_fulfillment::entity::fulfillment::{CustomerAcceptanceState, DeliveryType, FulfillmentFactType};
 use erp_fulfillment::repository::FulfillmentExt;
 use erp_identity::AccessTarget;
 use erp_permissions::{returns, sales_order};
+use erp_read_models::fulfillment_center::purchase_source::{
+    FulfillmentPurchaseSource, resolve_lines_purchase_sources,
+};
 use erp_read_models::fulfillment_center::repository::load_sales_return_quantity_by_fact;
 use erp_read_models::returns_center::ReturnsReadService;
 use erp_read_models::returns_center::dto::SalesReturnCaseApprovalView;
@@ -75,6 +79,7 @@ use super::start_approval::{
     load_sales_return_start_receipt, persist_sales_return_start,
 };
 use crate::{Error, Result, ReverseFlowPorts};
+use sources::{SourceLine, SourceRecords, load_net_accepted_quantities};
 
 impl ReturnsProcess {
     /// 建立销售异常/退货处理单与全部明细行（跨集合事务写入），绑定 BPM 审批定义；
@@ -171,6 +176,18 @@ impl ReturnsProcess {
                         .as_ref()
                         .is_some_and(|line_reqs| line_reqs.iter().any(|lr| lr.line_credit_amount.is_some()));
                     let reallocate_lines_to_header = req.credit_amount.is_some() && !any_line_credit_explicit;
+                    if replacing_lines && case.confirmed_purchase_source().is_none() {
+                        let original_facts =
+                            collect_line_purchase_facts(&db, &case, &existing_lines, executor).await?;
+                        confirm_case_purchase_source(
+                            &db,
+                            &mut case,
+                            &original_facts,
+                            HISTORICAL_MIXED_SOURCE,
+                            executor,
+                        )
+                        .await?;
+                    }
                     let mut lines = if let Some(line_reqs) = req.lines {
                         let mut built = Vec::with_capacity(line_reqs.len());
                         for lr in line_reqs {
@@ -229,8 +246,16 @@ impl ReturnsProcess {
                         case.set_credit_plan(None, case.amount_adjustment_reason.clone())?;
                     }
 
-                    let _order =
+                    let validated =
                         validate_sales_return_case_sources(&db, &case, &lines, &actor, executor).await?;
+                    confirm_case_purchase_source(
+                        &db,
+                        &mut case,
+                        &validated.facts,
+                        HISTORICAL_MIXED_SOURCE,
+                        executor,
+                    )
+                    .await?;
                     apply_sales_return_pricing(
                         &db,
                         &mut case,
@@ -336,24 +361,40 @@ impl ReturnsProcess {
                         .sales_return_lines()
                         .find_lines_by_cases(std::slice::from_ref(&case_id_typed), executor)
                         .await?;
-                    let order =
+                    let validated =
                         validate_sales_return_case_sources(&db, &case, &lines, &actor, executor).await?;
+                    let needs_source_backfill = case.confirmed_purchase_source().is_none();
+                    confirm_case_purchase_source(
+                        &db,
+                        &mut case,
+                        &validated.facts,
+                        HISTORICAL_MIXED_SOURCE,
+                        executor,
+                    )
+                    .await?;
                     apply_sales_return_pricing(&db, &mut case, &mut lines, false, executor).await?;
                     for line in &mut lines {
                         db.sales_return_lines().update(line, executor).await?;
                     }
 
+                    if needs_source_backfill {
+                        // 动态审批人在准备启动时从原事务读取已确认的来源。
+                        db.sales_return_cases().update(&mut case, executor).await?;
+                    }
                     start_sales_return_case_approval(&mut case)?;
                     dispatch_sales_return_case_start(
                         &db,
                         &rbac,
                         case,
                         &lines,
-                        &order,
+                        &validated.order,
                         &actor,
-                        Some(cmd_receipt),
-                        &idempotency_key,
-                        req.resubmission_reason,
+                        SalesReturnStartOptions {
+                            command_receipt: Some(cmd_receipt),
+                            idempotency_key: &idempotency_key,
+                            resubmission_reason: req.resubmission_reason,
+                            audit: None,
+                        },
                         executor,
                     )
                     .await?;
@@ -518,7 +559,8 @@ pub(super) async fn apply_sales_return_case_final_approve(
     if lines.is_empty() {
         return Err(Error::BusinessLogicError("销售售后处理单缺少明细，不能终审生效".into()));
     }
-    let order = validate_sales_return_case_sources(db, &case, &lines, actor, executor).await?;
+    let validated = validate_sales_return_case_sources(db, &case, &lines, actor, executor).await?;
+    let order = validated.order;
 
     let post_credit = case.resolution_mode == ResolutionMode::ReturnRefund
         && case.return_route == ReturnRoute::NoPhysicalReturn;
@@ -926,6 +968,13 @@ pub(super) async fn register_created_sales_return_document(
     persist_bound_sales_return_document(db, rbac, document, &bind_command, actor, executor).await
 }
 
+struct SalesReturnStartOptions<'a> {
+    command_receipt: Option<CommandReceipt>,
+    idempotency_key: &'a str,
+    resubmission_reason: Option<String>,
+    audit: Option<AuditLog>,
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn dispatch_sales_return_case_start(
     db: &Database,
@@ -934,11 +983,10 @@ async fn dispatch_sales_return_case_start(
     lines: &[SalesReturnLine],
     order: &SalesOrder,
     actor: &AuditActor,
-    command_receipt: Option<CommandReceipt>,
-    idempotency_key: &str,
-    resubmission_reason: Option<String>,
+    options: SalesReturnStartOptions<'_>,
     executor: &mut dyn Executor,
 ) -> Result<()> {
+    let SalesReturnStartOptions { command_receipt, idempotency_key, resubmission_reason, audit } = options;
     let adapter = sales_return_adapter()?;
     let id = case.base.id.clone();
     let binding = find_approval_binding(db, &id, executor).await?;
@@ -996,6 +1044,7 @@ async fn dispatch_sales_return_case_start(
         SalesReturnStartPersistInput {
             command_receipt,
             resubmission_reason,
+            audit,
             case,
             actor: actor.clone(),
             id,
@@ -1008,6 +1057,32 @@ async fn dispatch_sales_return_case_start(
         executor,
     )
     .await
+}
+
+async fn require_sales_return_creation(
+    rbac: &ReverseFlowPorts,
+    actor: &AuditActor,
+    sales_order_id: &SalesOrderId,
+    submit_for_approval: bool,
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    rbac.identity
+        .require(actor, &returns::SALES_RETURN_SALES_RETURN_CASE_CREATE, AccessTarget::Operation, executor)
+        .await?;
+    rbac.identity
+        .require(actor, &sales_order::DETAIL, AccessTarget::record(sales_order_id.as_ref())?, executor)
+        .await?;
+    if submit_for_approval {
+        rbac.identity
+            .require(
+                actor,
+                &returns::SALES_RETURN_SALES_RETURN_CASE_SUBMIT,
+                AccessTarget::Operation,
+                executor,
+            )
+            .await?;
+    }
+    Ok(())
 }
 
 // 在创建事务内校验销售单与来源履约事实、绑定 BPM、写入草稿单和全部明细，按需直接发起审批。
@@ -1032,34 +1107,14 @@ async fn persist_created_sales_return_case(
     client
         .with_transaction(move |executor| {
             Box::pin(async move {
-                rbac.identity
-                    .require(
-                        &actor,
-                        &returns::SALES_RETURN_SALES_RETURN_CASE_CREATE,
-                        AccessTarget::Operation,
-                        executor,
-                    )
-                    .await?;
-
-                rbac.identity
-                    .require(
-                        &actor,
-                        &sales_order::DETAIL,
-                        AccessTarget::record(case.sales_order_id.as_ref())?,
-                        executor,
-                    )
-                    .await?;
-
-                if submit_for_approval {
-                    rbac.identity
-                        .require(
-                            &actor,
-                            &returns::SALES_RETURN_SALES_RETURN_CASE_SUBMIT,
-                            AccessTarget::Operation,
-                            executor,
-                        )
-                        .await?;
-                }
+                require_sales_return_creation(
+                    &rbac,
+                    &actor,
+                    &case.sales_order_id,
+                    submit_for_approval,
+                    executor,
+                )
+                .await?;
 
                 if let Some(cmd) = command.as_ref()
                     && let Some(committed_id) = ReturnsCommandReceiptService::new(db.clone())
@@ -1071,7 +1126,11 @@ async fn persist_created_sales_return_case(
                         .await?);
                 }
 
-                let order = validate_sales_return_case_sources(&db, &case, &lines, &actor, executor).await?;
+                let validated =
+                    validate_sales_return_case_sources(&db, &case, &lines, &actor, executor).await?;
+                confirm_case_purchase_source(&db, &mut case, &validated.facts, CREATE_MIXED_SOURCE, executor)
+                    .await?;
+                let order = validated.order;
                 apply_sales_return_pricing(&db, &mut case, &mut lines, reallocate_lines_to_header, executor)
                     .await?;
 
@@ -1116,9 +1175,12 @@ async fn persist_created_sales_return_case(
                         &lines,
                         &order,
                         &actor,
-                        None,
-                        &normalized,
-                        None,
+                        SalesReturnStartOptions {
+                            command_receipt: None,
+                            idempotency_key: &normalized,
+                            resubmission_reason: None,
+                            audit: None,
+                        },
                         executor,
                     )
                     .await?;
@@ -1133,13 +1195,13 @@ async fn persist_created_sales_return_case(
 }
 
 // 校验退货/异常处理单关联的销售单、销售明细及可选来源履约事实数量上限。
-async fn validate_sales_return_case_sources(
+async fn validate_sales_return_case_sources<'a>(
     db: &Database,
     case: &SalesReturnCase,
-    lines: &[SalesReturnLine],
+    lines: impl IntoIterator<Item = &'a SalesReturnLine> + Send,
     actor: &AuditActor,
     executor: &mut dyn Executor,
-) -> Result<erp_sales::entity::sales_order::SalesOrder> {
+) -> Result<ValidatedReturnSources> {
     let mut order = db
         .sales_orders()
         .find_by_id(case.sales_order_id.as_ref(), executor)
@@ -1175,64 +1237,105 @@ async fn validate_sales_return_case_sources(
     let valid_sales_lines: HashSet<&str> =
         revision_lines.iter().map(|line| line.sales_order_line_id.as_ref()).collect();
 
-    for line in lines {
-        if !valid_sales_lines.contains(line.sales_order_line_id.as_ref()) {
-            return Err(Error::ValidationError("异常或退货明细不属于当前销售单生效版本".to_string()));
-        }
+    let source_lines = lines.into_iter().map(SourceLine::new).collect::<Result<Vec<_>>>()?;
+    if source_lines.iter().any(|source| !valid_sales_lines.contains(source.line.sales_order_line_id.as_ref()))
+    {
+        return Err(Error::ValidationError("异常或退货明细不属于当前销售单生效版本".into()));
     }
-
+    let records = SourceRecords::load(db, &source_lines, executor).await?;
+    let accepted = load_net_accepted_quantities(db, &source_lines, executor).await?;
     let after_acceptance = case.case_type == CaseType::Return;
     let already_requested =
         load_sales_return_quantity_by_fact(db, &case.sales_order_id, after_acceptance, executor).await?;
     let zero = Quantity::from_str("0").expect("字面量 0 必然合法");
-    let mut batch_requested_by_fact: HashMap<String, Quantity> = HashMap::new();
+    let mut batch_requested_by_fact = HashMap::new();
+    let mut facts = Vec::with_capacity(source_lines.len());
 
-    for line in lines {
-        let fact_id = line
-            .source_fulfillment_line_id
-            .as_deref()
-            .ok_or_else(|| Error::ValidationError("请选择实际发生拒收、短少或退货的原交付批次".into()))?;
-        let fact_type = parse_fact_type(line.source_fulfillment_fact_type.as_deref())?;
-        let (net_successful, delivery_type) = load_source_fact_quantity(
-            db,
-            fact_type,
-            fact_id,
-            line.source_delivery_id.as_deref(),
-            &case.sales_order_id,
-            &line.sales_order_line_id,
-            executor,
-        )
-        .await?;
+    for source in source_lines {
+        let validated = records.validate(&source, &case.sales_order_id)?;
         validate_return_case_combination(
-            fact_type,
-            delivery_type,
+            source.kind,
+            validated.delivery_type,
             case.case_type,
             case.resolution_mode,
             case.return_route,
         )?;
 
-        let allocations = db
-            .fulfillment()
-            .allocations_by_fulfillment_fact(fact_type, &[fact_id.to_string()], executor)
-            .await?;
-        let net_accepted = AcceptanceFulfillmentAllocation::net_quantity_for_fact(&allocations, fact_id)?;
-        let already_released = already_requested.get(fact_id).copied().unwrap_or(zero);
-        let in_request = batch_requested_by_fact.get(fact_id).copied().unwrap_or(zero);
-        let proposed_total =
-            already_released.to_decimal() + in_request.to_decimal() + line.requested_quantity.to_decimal();
+        let net_accepted = accepted.get(&(source.kind, source.id)).copied().unwrap_or(zero);
+        let already_released = already_requested.get(source.id).copied().unwrap_or(zero);
+        let in_request = batch_requested_by_fact.get(source.id).copied().unwrap_or(zero);
+        let requested = in_request.to_decimal() + source.line.requested_quantity.to_decimal();
 
         validate_case_quantity(
             case.case_type,
-            net_successful,
+            validated.quantity,
             net_accepted,
-            Quantity::try_from(proposed_total)?,
+            Quantity::try_from(already_released.to_decimal() + requested)?,
         )?;
-        batch_requested_by_fact.insert(
-            fact_id.to_string(),
-            Quantity::try_from(in_request.to_decimal() + line.requested_quantity.to_decimal())?,
-        );
+        facts.push(validated.purchase_source);
+        batch_requested_by_fact.insert(source.id, Quantity::try_from(requested)?);
     }
-    Ok(order)
+    Ok(ValidatedReturnSources { order, facts })
+}
+
+struct ValidatedReturnSources {
+    pub order: SalesOrder,
+    pub facts: Vec<FulfillmentPurchaseSource>,
+}
+
+const CREATE_MIXED_SOURCE: &str = "所选明细涉及多个原采购单或混合自有库存，请使用批量拆单接口提交";
+const HISTORICAL_MIXED_SOURCE: &str = "该历史草稿混合了多个原采购单的商品，请作废后重新发起以自动拆单";
+
+async fn confirm_case_purchase_source(
+    db: &Database,
+    case: &mut SalesReturnCase,
+    facts: &[FulfillmentPurchaseSource],
+    mixed_source_error: &str,
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    let resolved = resolve_lines_purchase_sources(db, facts, executor).await?;
+    let line_sources = resolved.line_sources.into_iter().collect::<erp_read_models::Result<Vec<_>>>()?;
+    let mut sources = line_sources.into_iter();
+    let source = sources.next().ok_or_else(|| Error::ValidationError("至少提供一条异常或退货明细".into()))?;
+    ensure_case_purchase_source(
+        case.confirmed_purchase_source(),
+        source.as_ref(),
+        sources,
+        mixed_source_error,
+    )?;
+    case.set_source_purchase_order(source);
+    Ok(())
+}
+
+fn ensure_case_purchase_source(
+    confirmed: Option<Option<&PurchaseOrderId>>,
+    first: Option<&PurchaseOrderId>,
+    remaining: impl IntoIterator<Item = Option<PurchaseOrderId>>,
+    mixed_source_error: &str,
+) -> Result<()> {
+    let mixed = remaining.into_iter().any(|source| source.as_ref() != first);
+    match confirmed {
+        Some(stored) if mixed || stored != first => {
+            return Err(Error::BusinessLogicError("明细的原采购来源必须与本售后单已确认的来源一致".into()));
+        },
+        None if mixed => return Err(Error::BusinessLogicError(mixed_source_error.into())),
+        _ => {},
+    }
+    Ok(())
+}
+
+async fn collect_line_purchase_facts(
+    db: &Database,
+    case: &SalesReturnCase,
+    lines: &[SalesReturnLine],
+    executor: &mut dyn Executor,
+) -> Result<Vec<FulfillmentPurchaseSource>> {
+    let source_lines = lines.iter().map(SourceLine::new).collect::<Result<Vec<_>>>()?;
+    let records = SourceRecords::load(db, &source_lines, executor).await?;
+    source_lines
+        .iter()
+        .map(|source| records.match_source(source, &case.sales_order_id).map(|fact| fact.purchase_source()))
+        .collect()
 }
 
 /// 校验 `(来源履约类型, 发货方式, 处理类型, 处置方式, 退回路线)` 组合合法性：
@@ -1320,67 +1423,6 @@ pub(super) fn parse_fact_type(raw: Option<&str>) -> Result<FulfillmentFactType> 
         "ELECTRONIC_DELIVERY" | "electronic_delivery" => Ok(FulfillmentFactType::ElectronicDelivery),
         "SERVICE_FULFILLMENT" | "service_fulfillment" => Ok(FulfillmentFactType::ServiceFulfillment),
         other => Err(Error::ValidationError(format!("不支持的来源履约事实类型：{other}"))),
-    }
-}
-
-async fn load_source_fact_quantity(
-    db: &Database,
-    fact_type: FulfillmentFactType,
-    fact_id: &str,
-    source_delivery_id: Option<&str>,
-    sales_order_id: &SalesOrderId,
-    sales_order_line_id: &erp_core::ids::SalesOrderLineId,
-    executor: &mut dyn Executor,
-) -> Result<(Quantity, Option<DeliveryType>)> {
-    match fact_type {
-        FulfillmentFactType::Delivery => {
-            let line = db
-                .delivery_lines()
-                .find_by_id(fact_id, executor)
-                .await?
-                .ok_or_else(|| Error::ValidationError("来源发货事实不存在".to_string()))?;
-            let delivery = db
-                .deliveries()
-                .find_by_id(line.delivery_id.as_ref(), executor)
-                .await?
-                .ok_or_else(|| Error::ValidationError("来源发货单不存在".to_string()))?;
-            if source_delivery_id != Some(delivery.base.id.as_str()) {
-                return Err(Error::ValidationError("来源发货单与发货批次不匹配".into()));
-            }
-            let delivery_type = delivery.delivery_type;
-            let qty = delivery
-                .acceptance_quantity(&line, sales_order_id, sales_order_line_id)
-                .map_err(|error| Error::ValidationError(error.to_string()))?;
-            Ok((qty, Some(delivery_type)))
-        },
-        FulfillmentFactType::ElectronicDelivery => {
-            if source_delivery_id.is_some() {
-                return Err(Error::ValidationError("电子交付不能关联实物发货单".into()));
-            }
-            let record = db
-                .electronic_deliveries()
-                .find_by_id(fact_id, executor)
-                .await?
-                .ok_or_else(|| Error::ValidationError("来源电子交付事实不存在".to_string()))?;
-            let qty = record
-                .acceptance_quantity(sales_order_line_id)
-                .map_err(|error| Error::ValidationError(error.to_string()))?;
-            Ok((qty, None))
-        },
-        FulfillmentFactType::ServiceFulfillment => {
-            if source_delivery_id.is_some() {
-                return Err(Error::ValidationError("服务履约不能关联实物发货单".into()));
-            }
-            let record = db
-                .service_fulfillments()
-                .find_by_id(fact_id, executor)
-                .await?
-                .ok_or_else(|| Error::ValidationError("来源服务履约事实不存在".to_string()))?;
-            let qty = record
-                .acceptance_quantity(sales_order_line_id)
-                .map_err(|error| Error::ValidationError(error.to_string()))?;
-            Ok((qty, None))
-        },
     }
 }
 
@@ -1491,6 +1533,36 @@ mod sales_return_case_approval_binding_tests {
             "admin-1",
         )
         .expect("销售单必须可构造")
+    }
+
+    #[test]
+    fn case_source_is_immutable_and_historical_mixed_sources_are_rejected() {
+        use super::{HISTORICAL_MIXED_SOURCE, PurchaseOrderId, ensure_case_purchase_source};
+
+        let po = PurchaseOrderId::new("po-1");
+        let other_po = PurchaseOrderId::new("po-2");
+        assert!(
+            ensure_case_purchase_source(None, Some(&po), [Some(po.clone())], HISTORICAL_MIXED_SOURCE).is_ok()
+        );
+        assert!(ensure_case_purchase_source(None, None, [None], HISTORICAL_MIXED_SOURCE).is_ok());
+        assert!(matches!(
+            ensure_case_purchase_source(None, Some(&po), [None], HISTORICAL_MIXED_SOURCE),
+            Err(crate::Error::BusinessLogicError(reason)) if reason == HISTORICAL_MIXED_SOURCE
+        ));
+        assert!(ensure_case_purchase_source(Some(None), Some(&po), [], HISTORICAL_MIXED_SOURCE).is_err());
+        assert!(
+            ensure_case_purchase_source(Some(Some(&po)), Some(&other_po), [], HISTORICAL_MIXED_SOURCE)
+                .is_err()
+        );
+        assert!(
+            ensure_case_purchase_source(
+                Some(Some(&po)),
+                Some(&po),
+                [Some(other_po)],
+                HISTORICAL_MIXED_SOURCE
+            )
+            .is_err()
+        );
     }
 
     #[test]
