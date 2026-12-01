@@ -66,6 +66,7 @@ import type {
 } from "@/features/sales-orders/api/sales-return-cases"
 import { SalesOrderPaperDocument } from "@/features/sales-orders/components/sales-order-paper-dialog"
 import { SalesOrderPaperPreviewDialog } from "@/features/sales-orders/components/sales-order-paper-preview-dialog"
+import { SalesReturnProcurementReturnDialog } from "@/features/sales-orders/components/sales-return-case-disposition-dialogs"
 import { useSalesOrderDetailQuery } from "@/features/sales-orders/hooks/queries"
 import {
     useReshipSalesReturnCaseMutation,
@@ -90,6 +91,7 @@ import {
     isCommandOutcomeUnknown,
 } from "@/lib/formal-command"
 import { hasPermission } from "@/lib/permissions"
+import { salesReturnActionText } from "@/lib/ui-text"
 import { utf8ByteLength } from "@/lib/validation/reason-length"
 import {
     isWorkspaceFrameActive,
@@ -251,6 +253,13 @@ export function WorkspaceSalesReturnTask({
     const canReadSalesOrder =
         profile.isSuccess &&
         hasPermission(profile.data.permissions, "sales_order:detail")
+    const canProcurementReturn =
+        mode === "reship" &&
+        profile.isSuccess &&
+        hasPermission(
+            profile.data.permissions,
+            "sales_return_case:procurement_return",
+        )
     const canReadSalesReturnCase =
         profile.isSuccess &&
         (hasPermission(profile.data.permissions, "sales_return_case:detail") ||
@@ -571,6 +580,12 @@ export function WorkspaceSalesReturnTask({
                                 row={row}
                                 item={item}
                                 idPrefix={idPrefix}
+                                canProcurementReturn={canProcurementReturn}
+                                onRefetchCase={() => {
+                                    if (caseId && canReadSalesReturnCase) {
+                                        void salesReturn.refetch()
+                                    }
+                                }}
                                 onTaskCompleted={onTaskCompleted}
                             />
                         )}
@@ -1191,11 +1206,15 @@ function ReshipExecutionForm({
     row,
     item,
     idPrefix,
+    canProcurementReturn,
+    onRefetchCase,
     onTaskCompleted,
 }: {
     row: SalesReturnCaseRow
     item: WorkspaceWorkItem
     idPrefix: string
+    canProcurementReturn: boolean
+    onRefetchCase?: () => void
     onTaskCompleted?: (id: string) => void
 }) {
     const mutation = useReshipSalesReturnCaseMutation()
@@ -1206,6 +1225,8 @@ function ReshipExecutionForm({
     const [outcomeUnknown, setOutcomeUnknown] = useState(false)
     const [submittedOnce, setSubmittedOnce] = useState(false)
     const [completed, setCompleted] = useState(false)
+    const [returnedToSales, setReturnedToSales] = useState(false)
+    const [procurementReturnOpen, setProcurementReturnOpen] = useState(false)
 
     const pendingLines = useMemo(
         () =>
@@ -1352,10 +1373,30 @@ function ReshipExecutionForm({
 
     const values = useStore(form.store, (state) => state.values)
     const noteError = validateOptionalNote(values.note)
+    const hasAnyExecution = row.lines.some(
+        (line) =>
+            (line.receivedQuantity != null &&
+                compareDecimal(line.receivedQuantity, "0", 6) > 0) ||
+            isPositiveQty(line.reshippedQuantity),
+    )
+    const showProcurementReturn =
+        canProcurementReturn &&
+        item.allowedActions.includes("PROCESS") &&
+        Boolean(row.sourcePurchaseOrderId) &&
+        !["draft", "in_approval", "rejected", "completed", "voided"].includes(
+            row.status,
+        ) &&
+        row.creditPostedAt == null &&
+        !hasAnyExecution &&
+        !outcomeUnknown &&
+        !returnedToSales &&
+        !completed
+
     const canExecute =
         item.allowedActions.includes("PROCESS") &&
         (pendingLines.length > 0 || outcomeUnknown) &&
-        !completed
+        !completed &&
+        !returnedToSales
 
     useEffect(() => {
         if (!canExecute || busy) return
@@ -1381,6 +1422,18 @@ function ReshipExecutionForm({
         return () => window.removeEventListener("keydown", onKeyDown)
     }, [busy, canExecute, form])
 
+    if (returnedToSales) {
+        return (
+            <Alert variant="success" role="status">
+                <CheckCircle2Icon aria-hidden="true" />
+                <AlertTitle>已退回给销售处理</AlertTitle>
+                <AlertDescription>
+                    关联售后处理单已退回给销售修改或作废，当前补发待办已完结。
+                </AlertDescription>
+            </Alert>
+        )
+    }
+
     if (completed || (pendingLines.length === 0 && !outcomeUnknown)) {
         return (
             <Alert variant="success" role="status">
@@ -1403,18 +1456,37 @@ function ReshipExecutionForm({
         </span>
     )
 
-    const footerActions = canExecute ? (
-        <LoadingButton
-            id={`${idPrefix}-submit`}
-            type="submit"
-            form={`${idPrefix}-form`}
-            size="sm"
-            loading={busy}
-            disabled={busy || (!outcomeUnknown && Boolean(noteError))}
-        >
-            {outcomeUnknown ? "核对提交结果" : "确认补发 / 重做"}
-        </LoadingButton>
-    ) : null
+    const footerActions =
+        canExecute || showProcurementReturn ? (
+            <div className="flex flex-wrap items-center gap-2">
+                {showProcurementReturn ? (
+                    <Button
+                        id={`${idPrefix}-procurement-return`}
+                        type="button"
+                        size="sm"
+                        variant="destructive"
+                        disabled={busy}
+                        onClick={() => setProcurementReturnOpen(true)}
+                    >
+                        {salesReturnActionText.procurementReturn}
+                    </Button>
+                ) : null}
+                {canExecute ? (
+                    <LoadingButton
+                        id={`${idPrefix}-submit`}
+                        type="submit"
+                        form={`${idPrefix}-form`}
+                        size="sm"
+                        loading={busy}
+                        disabled={
+                            busy || (!outcomeUnknown && Boolean(noteError))
+                        }
+                    >
+                        {outcomeUnknown ? "核对提交结果" : "确认补发 / 重做"}
+                    </LoadingButton>
+                ) : null}
+            </div>
+        ) : null
 
     return (
         <WorkspaceFactGroup title="执行补发 / 重做" divider>
@@ -1679,6 +1751,17 @@ function ReshipExecutionForm({
             >
                 {footerActions}
             </WorkspaceTaskFooter>
+
+            <SalesReturnProcurementReturnDialog
+                target={procurementReturnOpen ? row : null}
+                idPrefix={`${idPrefix}-procurement-return-dialog`}
+                onClose={() => setProcurementReturnOpen(false)}
+                onSucceeded={() => {
+                    setReturnedToSales(true)
+                    onRefetchCase?.()
+                    onTaskCompleted?.(item.workItemId)
+                }}
+            />
         </WorkspaceFactGroup>
     )
 }

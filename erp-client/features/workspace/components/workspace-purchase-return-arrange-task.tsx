@@ -43,7 +43,10 @@ import { useAccountProfileQuery } from "@/features/auth/queries"
 import { PurchaseOrderPaperDocument } from "@/features/purchase-orders/components/purchase-order-paper-document"
 import { usePurchaseOrderCenterQuery } from "@/features/purchase-orders/hooks/queries"
 import type { SalesReturnLineRow } from "@/features/sales-orders/api/sales-return-cases"
-import { SalesReturnKeepInWarehouseDialog } from "@/features/sales-orders/components/sales-return-case-disposition-dialogs"
+import {
+    SalesReturnKeepInWarehouseDialog,
+    SalesReturnWaiveSupplierRecoveryDialog,
+} from "@/features/sales-orders/components/sales-return-case-disposition-dialogs"
 import { useSalesReturnCaseQuery } from "@/features/sales-orders/hooks/use-sales-return-cases"
 import { useWorkItemDetailQuery } from "@/features/work-items/queries"
 import { toAutomationIdSegment } from "@/lib/automation-id"
@@ -96,6 +99,9 @@ export function WorkspacePurchaseReturnArrangeTask({
     const canListSalesReturns =
         profile.isSuccess &&
         hasPermission(permissions, "sales_return_case:list")
+    const canWaiveSupplierRecovery =
+        profile.isSuccess &&
+        hasPermission(permissions, "sales_return_case:waive_supplier_recovery")
 
     const caseId = item.routeContext?.salesReturnCaseId ?? ""
     const salesReturn = useSalesReturnCaseQuery(
@@ -115,6 +121,7 @@ export function WorkspacePurchaseReturnArrangeTask({
     const [railOpen, setRailOpen] = useState(false)
     const [narrowOpen, setNarrowOpen] = useState(false)
     const [keepInWarehouseOpen, setKeepInWarehouseOpen] = useState(false)
+    const [waiveRecoveryOpen, setWaiveRecoveryOpen] = useState(false)
     const [wide, setWide] = useState(false)
     const surfaceRef = useRef<HTMLDivElement>(null)
     const inspector = useWorkspaceInspectorMode()
@@ -158,7 +165,10 @@ export function WorkspacePurchaseReturnArrangeTask({
     }, [canReadPurchaseOrder, inspector, useRail])
 
     const row = salesReturn.data
+    const isNoPhysicalReturn = row?.returnRoute === "no_physical_return"
     const canKeepInWarehouse = row?.canKeepInWarehouse === true
+    const showWaiveSupplierRecovery =
+        canWaiveSupplierRecovery && row?.canWaiveSupplierRecovery === true
     const purchaseOrder = canReadPurchaseOrder ? purchaseQuery.data : undefined
     const purchaseNo =
         purchaseOrder?.identity.purchaseNo || item.stableNumber || undefined
@@ -269,6 +279,17 @@ export function WorkspacePurchaseReturnArrangeTask({
                     onClick={() => setKeepInWarehouseOpen(true)}
                 >
                     {salesReturnActionText.keepInWarehouse}
+                </Button>
+            ) : null}
+            {showWaiveSupplierRecovery ? (
+                <Button
+                    id={`${idPrefix}-waive-supplier-recovery`}
+                    type="button"
+                    size="sm"
+                    variant={canCreatePurchaseReturn ? "outline" : "default"}
+                    onClick={() => setWaiveRecoveryOpen(true)}
+                >
+                    {salesReturnActionText.waiveSupplierRecovery}
                 </Button>
             ) : null}
             {canCreatePurchaseReturn ? (
@@ -430,9 +451,32 @@ export function WorkspacePurchaseReturnArrangeTask({
                                 <CheckCircle2Icon aria-hidden="true" />
                                 <AlertTitle>采购退货安排已完成</AlertTitle>
                                 <AlertDescription>
-                                    {row.keepInWarehouseConfirmedAt != null
-                                        ? "已确认留仓自售，采购应付继续按原采购单结算。"
-                                        : "本待办已完结。"}
+                                    {row.supplierRecoveryWaivedAt != null
+                                        ? row.supplierRecoveryWaivedNote?.trim()
+                                            ? `已确认无需向供应商追偿（内部承担）：${row.supplierRecoveryWaivedNote.trim()}`
+                                            : "已确认无需向供应商追偿（内部承担）"
+                                        : row.keepInWarehouseConfirmedAt != null
+                                          ? "已确认留仓自售，采购应付继续按原采购单结算。"
+                                          : "本待办已完结。"}
+                                </AlertDescription>
+                            </Alert>
+                        ) : isNoPhysicalReturn ? (
+                            <Alert variant="info" role="status">
+                                <InfoIcon aria-hidden="true" />
+                                <AlertTitle>
+                                    无实物退回售后已通过审批，请核对供应商追偿安排
+                                </AlertTitle>
+                                <AlertDescription>
+                                    {canCreatePurchaseReturn
+                                        ? "如需向供应商追偿，请在原采购单新建采购退货单（无实物退回模式）并关联本售后单。"
+                                        : null}
+                                    {showWaiveSupplierRecovery
+                                        ? `如无需向供应商追偿，请点击「${salesReturnActionText.waiveSupplierRecovery}」确认内部承担。`
+                                        : null}
+                                    {!canCreatePurchaseReturn &&
+                                    !showWaiveSupplierRecovery
+                                        ? "请核对下方售后商品明细。"
+                                        : null}
                                 </AlertDescription>
                             </Alert>
                         ) : (
@@ -510,24 +554,37 @@ export function WorkspacePurchaseReturnArrangeTask({
                             idPrefix={idPrefix}
                         />
 
-                        <WorkspaceFactGroup title="已验收退回商品明细" divider>
+                        <WorkspaceFactGroup
+                            title={
+                                isNoPhysicalReturn
+                                    ? "售后商品明细"
+                                    : "已验收退回商品明细"
+                            }
+                            divider
+                        >
                             <DetailInlineTable frame="inline">
                                 <Table>
                                     <TableHeader>
                                         <TableRow>
                                             <TableHead>商品明细</TableHead>
                                             <TableHead data-align="end">
-                                                申请退回
+                                                {isNoPhysicalReturn
+                                                    ? "申请数量"
+                                                    : "申请退回"}
                                             </TableHead>
-                                            <TableHead data-align="end">
-                                                实退数量
-                                            </TableHead>
-                                            <TableHead data-align="end">
-                                                合格入库
-                                            </TableHead>
-                                            <TableHead data-align="end">
-                                                不合格（待退）
-                                            </TableHead>
+                                            {!isNoPhysicalReturn ? (
+                                                <>
+                                                    <TableHead data-align="end">
+                                                        实退数量
+                                                    </TableHead>
+                                                    <TableHead data-align="end">
+                                                        合格入库
+                                                    </TableHead>
+                                                    <TableHead data-align="end">
+                                                        不合格（待退）
+                                                    </TableHead>
+                                                </>
+                                            ) : null}
                                         </TableRow>
                                     </TableHeader>
                                     <TableBody>
@@ -573,45 +630,56 @@ export function WorkspacePurchaseReturnArrangeTask({
                                                             unit={unit}
                                                         />
                                                     </TableCell>
-                                                    <TableCell data-align="end">
-                                                        {line.receivedQuantity !=
-                                                        null ? (
-                                                            <QuantityValue
-                                                                value={
-                                                                    line.receivedQuantity
-                                                                }
-                                                                unit={unit}
-                                                            />
-                                                        ) : (
-                                                            <TableEmptyCell />
-                                                        )}
-                                                    </TableCell>
-                                                    <TableCell data-align="end">
-                                                        {line.restockableQuantity !=
-                                                        null ? (
-                                                            <QuantityValue
-                                                                value={
-                                                                    line.restockableQuantity
-                                                                }
-                                                                unit={unit}
-                                                            />
-                                                        ) : (
-                                                            <TableEmptyCell />
-                                                        )}
-                                                    </TableCell>
-                                                    <TableCell data-align="end">
-                                                        {unqualified != null ? (
-                                                            <QuantityValue
-                                                                value={
-                                                                    unqualified
-                                                                }
-                                                                unit={unit}
-                                                                className="text-warning-soft-foreground"
-                                                            />
-                                                        ) : (
-                                                            <TableEmptyCell />
-                                                        )}
-                                                    </TableCell>
+                                                    {!isNoPhysicalReturn ? (
+                                                        <>
+                                                            <TableCell data-align="end">
+                                                                {line.receivedQuantity !=
+                                                                null ? (
+                                                                    <QuantityValue
+                                                                        value={
+                                                                            line.receivedQuantity
+                                                                        }
+                                                                        unit={
+                                                                            unit
+                                                                        }
+                                                                    />
+                                                                ) : (
+                                                                    <TableEmptyCell />
+                                                                )}
+                                                            </TableCell>
+                                                            <TableCell data-align="end">
+                                                                {line.restockableQuantity !=
+                                                                null ? (
+                                                                    <QuantityValue
+                                                                        value={
+                                                                            line.restockableQuantity
+                                                                        }
+                                                                        unit={
+                                                                            unit
+                                                                        }
+                                                                    />
+                                                                ) : (
+                                                                    <TableEmptyCell />
+                                                                )}
+                                                            </TableCell>
+                                                            <TableCell data-align="end">
+                                                                {unqualified !=
+                                                                null ? (
+                                                                    <QuantityValue
+                                                                        value={
+                                                                            unqualified
+                                                                        }
+                                                                        unit={
+                                                                            unit
+                                                                        }
+                                                                        className="text-warning-soft-foreground"
+                                                                    />
+                                                                ) : (
+                                                                    <TableEmptyCell />
+                                                                )}
+                                                            </TableCell>
+                                                        </>
+                                                    ) : null}
                                                 </TableRow>
                                             )
                                         })}
@@ -643,6 +711,19 @@ export function WorkspacePurchaseReturnArrangeTask({
                 target={keepInWarehouseOpen ? (row ?? null) : null}
                 idPrefix={`${idPrefix}-keep-disposition`}
                 onClose={() => setKeepInWarehouseOpen(false)}
+            />
+
+            <SalesReturnWaiveSupplierRecoveryDialog
+                target={waiveRecoveryOpen ? (row ?? null) : null}
+                idPrefix={`${idPrefix}-waive-recovery`}
+                onClose={() => setWaiveRecoveryOpen(false)}
+                onSucceeded={() => {
+                    void taskQuery.refetch()
+                    if (caseId && canReadSalesReturnCase) {
+                        void salesReturn.refetch()
+                    }
+                    notifyCompleted()
+                }}
             />
 
             {canReadPurchaseOrder && !useRail && narrowOpen ? (

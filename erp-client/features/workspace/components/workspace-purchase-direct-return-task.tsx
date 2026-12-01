@@ -58,7 +58,9 @@ import {
 } from "@/features/purchase-orders/api/purchase-return-orders"
 import { PurchaseOrderPaperDocument } from "@/features/purchase-orders/components/purchase-order-paper-document"
 import { usePurchaseOrderCenterQuery } from "@/features/purchase-orders/hooks/queries"
+import { SalesReturnProcurementReturnDialog } from "@/features/sales-orders/components/sales-return-case-disposition-dialogs"
 import { useSalesReturnCaseQuery } from "@/features/sales-orders/hooks/use-sales-return-cases"
+import { isPositiveQty } from "@/features/sales-orders/lib/acceptance-model"
 import {
     commandFailureDisposition,
     type CommandFailureDisposition,
@@ -76,6 +78,7 @@ import {
 } from "@/lib/fixed-decimal"
 import { hasPermission } from "@/lib/permissions"
 import { queryKeyRoots } from "@/lib/query-key-roots"
+import { salesReturnActionText } from "@/lib/ui-text"
 import { utf8ByteLength } from "@/lib/validation/reason-length"
 import {
     isWorkspaceFrameActive,
@@ -207,6 +210,9 @@ export function WorkspacePurchaseDirectReturnTask({
     const canListSalesReturns =
         profile.isSuccess &&
         hasPermission(permissions, "sales_return_case:list")
+    const canProcurementReturn =
+        profile.isSuccess &&
+        hasPermission(permissions, "sales_return_case:procurement_return")
     const canReadSalesReturnCase =
         profile.isSuccess &&
         (hasPermission(permissions, "sales_return_case:detail") ||
@@ -238,6 +244,8 @@ export function WorkspacePurchaseDirectReturnTask({
     const unknown = failure?.disposition === "unknown"
     const conflicted = failure?.disposition === "conflict"
     const [confirmed, setConfirmed] = useState(false)
+    const [returnedToSales, setReturnedToSales] = useState(false)
+    const [procurementReturnOpen, setProcurementReturnOpen] = useState(false)
     const [railOpen, setRailOpen] = useState(false)
     const [railTab, setRailTab] = useState<DirectReturnRailTab>("purchase")
     const [activeEvidenceId, setActiveEvidenceId] = useState<
@@ -291,6 +299,23 @@ export function WorkspacePurchaseDirectReturnTask({
         !isLoading &&
         row.status === "pending_procurement" &&
         canProcess,
+    )
+    const isTaskFinished = confirmed || returnedToSales
+    const hasAnyExecution = row
+        ? row.lines.some(
+              (line) =>
+                  (line.receivedQuantity != null &&
+                      compareDecimal(line.receivedQuantity, "0", 6) > 0) ||
+                  isPositiveQty(line.reshippedQuantity),
+          )
+        : false
+    const canShowProcurementReturn = Boolean(
+        canProcurementReturn &&
+        ready &&
+        !isTaskFinished &&
+        row &&
+        row.creditPostedAt == null &&
+        !hasAnyExecution,
     )
 
     useLayoutEffect(() => {
@@ -367,7 +392,7 @@ export function WorkspacePurchaseDirectReturnTask({
         onSubmit: async ({ value }) => {
             if (
                 submitting.current ||
-                confirmed ||
+                isTaskFinished ||
                 conflicted ||
                 (!ready && !attempt.current)
             )
@@ -468,9 +493,9 @@ export function WorkspacePurchaseDirectReturnTask({
     const receiptValue = useStore(form.store, (state) => state.values.receipt)
 
     useEffect(() => {
-        if (confirmed) return
+        if (isTaskFinished) return
         writeStoredDraft(item.workItemId, receiptValue)
-    }, [confirmed, item.workItemId, receiptValue])
+    }, [isTaskFinished, item.workItemId, receiptValue])
 
     useEffect(() => {
         if (typeof window === "undefined") return
@@ -488,7 +513,7 @@ export function WorkspacePurchaseDirectReturnTask({
 
     const canSubmit =
         (ready || unknown) &&
-        !confirmed &&
+        !isTaskFinished &&
         !conflicted &&
         !mutation.isPending &&
         (unknown || Boolean(receiptValue.trim()))
@@ -745,7 +770,7 @@ export function WorkspacePurchaseDirectReturnTask({
         ) : null
 
     const footerSummary =
-        row && ready && !unknown && !conflicted && !confirmed ? (
+        row && ready && !unknown && !conflicted && !isTaskFinished ? (
             <span className="num inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
                 <span>待核实 {row.lines.length} 行商品</span>
                 {lineSummary.totalEstimatedAmount ? (
@@ -767,7 +792,7 @@ export function WorkspacePurchaseDirectReturnTask({
         ) : undefined
 
     const recoveryNotice =
-        (unknown || conflicted) && !confirmed ? (
+        (unknown || conflicted) && !isTaskFinished ? (
             <Alert variant="warning" role="alert">
                 <TriangleAlertIcon aria-hidden="true" />
                 <AlertTitle>
@@ -791,18 +816,32 @@ export function WorkspacePurchaseDirectReturnTask({
         >
             刷新最新数据
         </LoadingButton>
-    ) : (ready || unknown) && !confirmed ? (
-        <LoadingButton
-            id={`${idPrefix}-submit`}
-            type={unknown ? "button" : "submit"}
-            form={unknown ? undefined : `${idPrefix}-form`}
-            size="sm"
-            loading={mutation.isPending}
-            disabled={!canSubmit}
-            onClick={unknown ? () => void form.handleSubmit() : undefined}
-        >
-            {unknown ? "核对提交结果" : "确认供应商已收货"}
-        </LoadingButton>
+    ) : (ready || unknown) && !isTaskFinished ? (
+        <div className="flex flex-wrap items-center gap-2">
+            {canShowProcurementReturn && !unknown ? (
+                <Button
+                    id={`${idPrefix}-procurement-return`}
+                    type="button"
+                    size="sm"
+                    variant="destructive"
+                    disabled={mutation.isPending}
+                    onClick={() => setProcurementReturnOpen(true)}
+                >
+                    {salesReturnActionText.procurementReturn}
+                </Button>
+            ) : null}
+            <LoadingButton
+                id={`${idPrefix}-submit`}
+                type={unknown ? "button" : "submit"}
+                form={unknown ? undefined : `${idPrefix}-form`}
+                size="sm"
+                loading={mutation.isPending}
+                disabled={!canSubmit}
+                onClick={unknown ? () => void form.handleSubmit() : undefined}
+            >
+                {unknown ? "核对提交结果" : "确认供应商已收货"}
+            </LoadingButton>
+        </div>
     ) : undefined
 
     const purchaseHref = `/procurement/orders/${encodeURIComponent(item.businessObjectId)}`
@@ -1025,7 +1064,15 @@ export function WorkspacePurchaseDirectReturnTask({
                     <DirectReturnSkeleton />
                 ) : (
                     <div className="space-y-5 py-4">
-                        {confirmed ? (
+                        {returnedToSales ? (
+                            <Alert variant="success" role="status">
+                                <CheckCircle2Icon aria-hidden="true" />
+                                <AlertTitle>已退回给销售处理</AlertTitle>
+                                <AlertDescription>
+                                    关联售后处理单已退回给销售修改或作废，当前采购执行待办已完结。
+                                </AlertDescription>
+                            </Alert>
+                        ) : confirmed ? (
                             <Alert variant="success" role="status">
                                 <CheckCircle2Icon aria-hidden="true" />
                                 <AlertTitle>已登记供应商收货</AlertTitle>
@@ -1361,7 +1408,7 @@ export function WorkspacePurchaseDirectReturnTask({
                             </Table>
                         </WorkspaceFactGroup>
 
-                        {(ready || unknown) && !confirmed ? (
+                        {(ready || unknown) && !isTaskFinished ? (
                             <section
                                 aria-label="供应商收货登记"
                                 className="min-w-0 space-y-3 rounded-lg bg-surface-sunken px-4 py-3.5"
@@ -1552,6 +1599,22 @@ export function WorkspacePurchaseDirectReturnTask({
                     idPrefix={`${idPrefix}-evidence-viewer`}
                 />
             ) : null}
+            <SalesReturnProcurementReturnDialog
+                target={procurementReturnOpen ? (row ?? null) : null}
+                idPrefix={`${idPrefix}-procurement-return-dialog`}
+                onClose={() => setProcurementReturnOpen(false)}
+                onSucceeded={() => {
+                    clearStoredDraft(item.workItemId)
+                    setReturnedToSales(true)
+                    void Promise.all([
+                        taskDetail.refetch(),
+                        caseId && canReadSalesReturnCase
+                            ? salesReturn.refetch()
+                            : undefined,
+                    ])
+                    onTaskCompleted?.(item.workItemId)
+                }}
+            />
         </div>
     )
 }
