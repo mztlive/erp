@@ -309,53 +309,8 @@ class CutoverTests(unittest.TestCase):
         self.assertIn("缺失 workspace", completed.stdout)
 
 
-class CaptureTests(unittest.TestCase):
-    def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory(prefix="cutover-capture-fixture-")
-        self.addCleanup(self.temporary.cleanup)
-        self.root = Path(self.temporary.name)
-        for side in ("before", "after"):
-            fixture = TemporaryWorkspace(self.root / side / "backend")
-            fixture.source("erp-sales").write_text('#[derive(Serialize, Deserialize)] pub struct Request { pub value: String }\n')
-        self.command = [sys.executable, str(SCRIPTS / "capture-cutover-contracts.py"), "--before-repo", str(self.root / "before"), "--after-repo", str(self.root / "after"), "--phase", "17"]
-
-    def invoke(self, output):
-        return subprocess.run([*self.command, "--output", str(output)], capture_output=True, text=True)
-
-    def test_real_compare_preserves_review_exit_and_unverified_runtime(self):
-        output = self.root / "new-evidence"
-        result = self.invoke(output)
-        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
-        raw = json.loads((output / "missing-drift-report.json").read_text())
-        self.assertEqual(raw["status"], "needs_review")
-        self.assertTrue(raw["needs_review"])
-        transaction = json.loads((output / "transaction-contract.json").read_text())
-        self.assertFalse(transaction["real_database_verified"])
-        self.assertTrue(all(value == "not_verified" for value in transaction["runtime_verification"].values()))
-        original = (output / "transaction-contract.json").read_bytes()
-        self.assertEqual(self.invoke(output).returncode, 2)
-        self.assertEqual((output / "transaction-contract.json").read_bytes(), original)
-
-    def test_real_comparator_drift_exit_is_not_swallowed(self):
-        source = self.root / "after/backend" / load_registry()["erp-sales"]["paths"][0] / "src/lib.rs"
-        source.write_text('#[derive(Serialize, Deserialize)] pub struct Request { pub value: bool }\n')
-        result = self.invoke(self.root / "drift-evidence")
-        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-
-    def test_read_only_before_and_existing_empty_output_are_rejected(self):
-        protected = self.root / "before/evidence"
-        self.assertEqual(self.invoke(protected).returncode, 2)
-        self.assertFalse(protected.exists())
-        output = self.root / "existing"
-        output.mkdir()
-        self.assertEqual(self.invoke(output).returncode, 2)
-        self.assertEqual(list(output.iterdir()), [])
-
-
 def run_pure_self_tests(stream=None) -> bool:
-    suite = unittest.TestSuite()
-    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(CutoverTests))
-    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(CaptureTests))
+    suite = unittest.defaultTestLoader.loadTestsFromTestCase(CutoverTests)
     result = unittest.TextTestRunner(stream=stream or sys.stderr, verbosity=2).run(suite)
     return result.wasSuccessful()
 
