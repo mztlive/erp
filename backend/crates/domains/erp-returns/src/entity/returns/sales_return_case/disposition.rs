@@ -12,6 +12,15 @@ use super::{
 use crate::entity::returns::SalesReturnLine;
 
 impl SalesReturnCase {
+    /// 判断是否满足无实物免追偿的前提条件（有效采购退货单和待办需由调用方同事务核验）。
+    pub fn can_waive_supplier_recovery(&self) -> bool {
+        self.resolution_mode == ResolutionMode::ReturnRefund
+            && self.return_route == ReturnRoute::NoPhysicalReturn
+            && self.stable.status() == SalesReturnCaseStatus::PendingProcurement
+            && self.source_purchase_order_id().is_some()
+            && self.supplier_recovery_waived_at.is_none()
+    }
+
     /// 记录无实物退回的免追偿凭据。调用方在同一事务核验有效采购退货和待办。
     pub fn confirm_waive_supplier_recovery(
         &mut self,
@@ -19,12 +28,7 @@ impl SalesReturnCase {
         actor: &str,
         note: Option<String>,
     ) -> Result<()> {
-        if self.resolution_mode != ResolutionMode::ReturnRefund
-            || self.return_route != ReturnRoute::NoPhysicalReturn
-            || self.stable.status() != SalesReturnCaseStatus::PendingProcurement
-            || self.source_purchase_order_id().is_none()
-            || self.supplier_recovery_waived_at.is_some()
-        {
+        if !self.can_waive_supplier_recovery() {
             return Err(Error::from("当前销售售后处理单不能确认免供应商追偿"));
         }
         self.supplier_recovery_waived_note = normalize_optional_text(note, "免追偿说明", REASON_MAX_LEN)?;
@@ -314,11 +318,13 @@ mod tests {
 
         let mut unconfirmed =
             make_case(ReturnRoute::NoPhysicalReturn, ResolutionMode::ReturnRefund, SalesReturnCaseStatus::PendingProcurement);
+        assert!(!unconfirmed.can_waive_supplier_recovery());
         assert!(unconfirmed.confirm_waive_supplier_recovery(now, "buyer", None).is_err());
 
         let mut own_stock =
             make_case(ReturnRoute::NoPhysicalReturn, ResolutionMode::ReturnRefund, SalesReturnCaseStatus::PendingProcurement);
         own_stock.set_source_purchase_order(None);
+        assert!(!own_stock.can_waive_supplier_recovery());
         assert!(own_stock.confirm_waive_supplier_recovery(now, "buyer", None).is_err());
 
         for (route, mode, status) in [
@@ -328,16 +334,20 @@ mod tests {
         ] {
             let mut bad = make_case(route, mode, status);
             bad.set_source_purchase_order(Some(po.clone()));
+            assert!(!bad.can_waive_supplier_recovery());
             assert!(bad.confirm_waive_supplier_recovery(now, "buyer", None).is_err());
         }
 
         let mut valid =
             make_case(ReturnRoute::NoPhysicalReturn, ResolutionMode::ReturnRefund, SalesReturnCaseStatus::PendingProcurement);
         valid.set_source_purchase_order(Some(po));
+        assert!(valid.can_waive_supplier_recovery());
         assert!(valid.confirm_waive_supplier_recovery(now, "buyer", Some("x".repeat(513))).is_err());
+        assert!(valid.can_waive_supplier_recovery());
         valid
             .confirm_waive_supplier_recovery(now, "buyer", Some(" 内部承担 ".into()))
             .unwrap();
+        assert!(!valid.can_waive_supplier_recovery());
         assert_eq!(valid.supplier_recovery_waived_at, Some(now));
         assert_eq!(valid.supplier_recovery_waived_by.as_deref(), Some("buyer"));
         assert_eq!(valid.supplier_recovery_waived_note.as_deref(), Some("内部承担"));

@@ -107,6 +107,20 @@ fn sales_return_routes() -> Router<HttpState> {
             ),
         )
         .route(
+            "/sales-return-cases/{id}/waive-supplier-recovery",
+            permission_route(
+                post(returns::sales_return::sales_return_case_waive_supplier_recovery),
+                &permissions::returns::SALES_RETURN_SALES_RETURN_CASE_WAIVE_SUPPLIER_RECOVERY,
+            ),
+        )
+        .route(
+            "/sales-return-cases/{id}/procurement-return",
+            permission_route(
+                post(returns::sales_return::sales_return_case_procurement_return),
+                &permissions::returns::SALES_RETURN_SALES_RETURN_CASE_PROCUREMENT_RETURN,
+            ),
+        )
+        .route(
             "/sales-return-cases/{id}/void",
             permission_route(
                 post(returns::sales_return::sales_return_case_void),

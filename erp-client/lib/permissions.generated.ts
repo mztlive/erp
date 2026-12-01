@@ -5640,6 +5640,26 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
             {
                 module: "admin",
                 method: "POST",
+                path: "/admin/sales-return-cases/{id}/waive-supplier-recovery",
+                description: "确认无实物销售售后免供应商追偿",
+                permission: {
+                    resource: "sales_return_case",
+                    action: "waive_supplier_recovery",
+                },
+            },
+            {
+                module: "admin",
+                method: "POST",
+                path: "/admin/sales-return-cases/{id}/procurement-return",
+                description: "执行态采购异常退回销售售后单",
+                permission: {
+                    resource: "sales_return_case",
+                    action: "procurement_return",
+                },
+            },
+            {
+                module: "admin",
+                method: "POST",
                 path: "/admin/sales-return-cases/{id}/void",
                 description: "作废销售退货或异常处理单",
                 permission: {

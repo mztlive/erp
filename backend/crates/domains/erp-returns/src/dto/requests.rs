@@ -246,6 +246,40 @@ pub struct KeepSalesReturnInWarehouseRequest {
     pub note: Option<String>,
 }
 
+/// 采购确认无实物退回销售售后单免除向供应商追偿。
+#[derive(Debug, Clone, Serialize, Deserialize, Validate)]
+#[serde(deny_unknown_fields)]
+pub struct WaiveSupplierRecoveryRequest {
+    /// 期望的处理单乐观锁版本。
+    #[validate(range(min = 1, message = "处理单版本无效，请刷新后重试"))]
+    pub expected_version: u64,
+    /// 免追偿说明（可选）。
+    #[serde(default)]
+    #[validate(length(max = 512, message = "免追偿说明不能超过512个字符"))]
+    pub note: Option<String>,
+    /// 幂等提交标识。
+    #[validate(custom(function = "non_blank", message = "提交标识不能为空"))]
+    #[validate(length(min = 1, max = 128, message = "提交标识长度须在 1-128 之间"))]
+    pub idempotency_key: String,
+}
+
+/// 执行态采购异常退回销售售后单的命令请求。
+#[derive(Debug, Clone, Serialize, Deserialize, Validate)]
+#[serde(deny_unknown_fields)]
+pub struct ProcurementReturnSalesReturnCaseRequest {
+    /// 期望的处理单乐观锁版本。
+    #[validate(range(min = 1, message = "处理单版本无效，请刷新后重试"))]
+    pub expected_version: u64,
+    /// 采购退回原因（必填）。
+    #[validate(custom(function = "non_blank", message = "采购退回原因不能为空"))]
+    #[validate(length(min = 1, max = 512, message = "采购退回原因不能超过512个字符"))]
+    pub reason: String,
+    /// 幂等提交标识。
+    #[validate(custom(function = "non_blank", message = "提交标识不能为空"))]
+    #[validate(length(min = 1, max = 128, message = "提交标识长度须在 1-128 之间"))]
+    pub idempotency_key: String,
+}
+
 /// 仓库少收后确认本次应冲减的客户应收。
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
 #[serde(deny_unknown_fields)]
@@ -750,4 +784,76 @@ pub struct CancelPaymentReversalApprovalRequest {
     /// 业务请求幂等键。
     #[validate(length(min = 1, max = 128, message = "本次操作缺少提交标识，请刷新页面后重新操作"))]
     pub idempotency_key: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use validator::Validate;
+
+    use super::*;
+
+    #[test]
+    fn waive_supplier_recovery_request_validates_fields_and_denies_unknown_fields() {
+        let valid = WaiveSupplierRecoveryRequest {
+            expected_version: 1,
+            note: Some("供应商免追偿".into()),
+            idempotency_key: "key-1".into(),
+        };
+        assert!(valid.validate().is_ok());
+
+        let no_note = WaiveSupplierRecoveryRequest { note: None, ..valid.clone() };
+        assert!(no_note.validate().is_ok());
+
+        let bad_version = WaiveSupplierRecoveryRequest { expected_version: 0, ..valid.clone() };
+        assert!(bad_version.validate().is_err());
+
+        let long_note = WaiveSupplierRecoveryRequest { note: Some("a".repeat(513)), ..valid.clone() };
+        assert!(long_note.validate().is_err());
+
+        let blank_key = WaiveSupplierRecoveryRequest { idempotency_key: "   ".into(), ..valid.clone() };
+        assert!(blank_key.validate().is_err());
+
+        let long_key = WaiveSupplierRecoveryRequest { idempotency_key: "k".repeat(129), ..valid };
+        assert!(long_key.validate().is_err());
+
+        let unknown = serde_json::from_str::<WaiveSupplierRecoveryRequest>(
+            r#"{"expected_version":1,"idempotency_key":"k1","extra":true}"#,
+        );
+        assert!(unknown.is_err());
+    }
+
+    #[test]
+    fn procurement_return_sales_return_case_request_validates_fields_and_denies_unknown_fields() {
+        let valid = ProcurementReturnSalesReturnCaseRequest {
+            expected_version: 2,
+            reason: "供应商无法承接直退".into(),
+            idempotency_key: "key-2".into(),
+        };
+        assert!(valid.validate().is_ok());
+
+        let bad_version =
+            ProcurementReturnSalesReturnCaseRequest { expected_version: 0, ..valid.clone() };
+        assert!(bad_version.validate().is_err());
+
+        let blank_reason =
+            ProcurementReturnSalesReturnCaseRequest { reason: "  ".into(), ..valid.clone() };
+        assert!(blank_reason.validate().is_err());
+
+        let long_reason =
+            ProcurementReturnSalesReturnCaseRequest { reason: "r".repeat(513), ..valid.clone() };
+        assert!(long_reason.validate().is_err());
+
+        let blank_key =
+            ProcurementReturnSalesReturnCaseRequest { idempotency_key: "\t".into(), ..valid.clone() };
+        assert!(blank_key.validate().is_err());
+
+        let long_key =
+            ProcurementReturnSalesReturnCaseRequest { idempotency_key: "k".repeat(129), ..valid };
+        assert!(long_key.validate().is_err());
+
+        let unknown = serde_json::from_str::<ProcurementReturnSalesReturnCaseRequest>(
+            r#"{"expected_version":1,"reason":"原因","idempotency_key":"k1","extra":1}"#,
+        );
+        assert!(unknown.is_err());
+    }
 }

@@ -33,10 +33,23 @@ impl ReturnsReadService {
         executor: &mut dyn Executor,
     ) -> Result<SalesReturnDispositionView> {
         let mut view = SalesReturnDispositionView::default();
+        self.evaluate_warehouse_disposition(case, lines, actor, &mut view, executor).await?;
+        view.can_waive_supplier_recovery = self.can_waive_supplier_recovery(case, actor, executor).await?;
+        Ok(view)
+    }
+
+    async fn evaluate_warehouse_disposition(
+        &self,
+        case: &SalesReturnCase,
+        lines: &[SalesReturnLine],
+        actor: &AuditActor,
+        view: &mut SalesReturnDispositionView,
+        executor: &mut dyn Executor,
+    ) -> Result<()> {
         let confirm_credit = case.credit_amount.is_some() && case.has_unposted_warehouse_short_receipt(lines);
         let keep_in_warehouse = case.can_record_keep_in_warehouse();
         if !confirm_credit && !keep_in_warehouse {
-            return Ok(view);
+            return Ok(());
         }
 
         let can_confirm = confirm_credit
@@ -60,7 +73,7 @@ impl ReturnsReadService {
         if (!can_confirm && !can_keep)
             || !warehouse_inspection_complete(&self.db, &case.base.id, lines, executor).await?
         {
-            return Ok(view);
+            return Ok(());
         }
 
         if can_confirm && self.can_view_disposition_sales_order(case, actor, executor).await? {
@@ -91,7 +104,44 @@ impl ReturnsReadService {
                 }
             }
         }
-        Ok(view)
+        Ok(())
+    }
+
+    async fn can_waive_supplier_recovery(
+        &self,
+        case: &SalesReturnCase,
+        actor: &AuditActor,
+        executor: &mut dyn Executor,
+    ) -> Result<bool> {
+        if !case.can_waive_supplier_recovery() {
+            return Ok(false);
+        }
+        let Some(po_id) = case.source_purchase_order_id() else {
+            return Ok(false);
+        };
+        if !allows(
+            &self.authorization,
+            actor,
+            &returns::SALES_RETURN_SALES_RETURN_CASE_WAIVE_SUPPLIER_RECOVERY,
+            AccessTarget::Operation,
+            executor,
+        )
+        .await?
+        {
+            return Ok(false);
+        }
+        if !allows(
+            &self.authorization,
+            actor,
+            &purchase_order::DETAIL,
+            AccessTarget::record(po_id.as_ref())?,
+            executor,
+        )
+        .await?
+        {
+            return Ok(false);
+        }
+        Ok(!has_active_linked_purchase_return(&self.db, &case.base.id, executor).await?)
     }
 
     async fn can_view_disposition_sales_order(
@@ -147,12 +197,13 @@ pub async fn has_active_linked_purchase_return(
     id: &str,
     executor: &mut dyn Executor,
 ) -> Result<bool> {
-    Ok(db
-        .purchase_return_orders()
-        .find_by_sales_return_case(&SalesReturnCaseId::new(id), executor)
-        .await?
-        .iter()
-        .any(|order| order.stable.status() != PurchaseReturnStatus::Voided))
+    let orders =
+        db.purchase_return_orders().find_by_sales_return_case(&SalesReturnCaseId::new(id), executor).await?;
+    Ok(any_active_purchase_return(&orders))
+}
+
+fn any_active_purchase_return(orders: &[erp_returns::entity::returns::PurchaseReturnOrder]) -> bool {
+    orders.iter().any(|order| order.stable.status() != PurchaseReturnStatus::Voided)
 }
 
 /// 汇总留仓处置需逐单授权的采购来源，保留已派发待办的来源。
@@ -227,4 +278,169 @@ pub async fn purchase_return_arrange_targets(
         })
         .collect();
     Ok(targets)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::str::FromStr;
+    use std::sync::Arc;
+
+    use erp_core::AccountKind;
+    use erp_core::common::time::Instant;
+    use erp_core::ids::{
+        PurchaseOrderId, PurchaseReturnOrderId, SalesOrderId, SalesOrderLineId, SalesReturnLineId,
+    };
+    use erp_core::money::Quantity;
+    use erp_identity::entity::access_control::{ResolvedScope, ScopeClause};
+    use erp_identity::entity::authorization::{FactValue, ObjectFacts};
+    use erp_identity::testing::{fixed_authorization, unavailable_authorization};
+    use erp_procurement::authorization::PurchaseMapping;
+    use erp_returns::entity::returns::{
+        CaseType, PurchaseReturnOrder, PurchaseReturnOrderData, ResolutionMode, ReturnMode, ReturnRoute,
+        SalesReturnCaseData, SalesReturnCaseStatus, SalesReturnLineData,
+    };
+    use persistence_core::testing::SnapshotExecutor;
+
+    use super::*;
+
+    fn sample_no_physical_case(po_id: Option<&str>, status: SalesReturnCaseStatus) -> SalesReturnCase {
+        let mut case = SalesReturnCase::new(
+            SalesReturnCaseId::new("src-1"),
+            SalesReturnCaseData {
+                return_no: "SR-1".into(),
+                sales_order_id: SalesOrderId::new("so-1"),
+                acceptance_id: None,
+                case_type: CaseType::Shortage,
+                resolution_mode: ResolutionMode::ReturnRefund,
+                reason: "少收无实物".into(),
+                discovered_at: Instant::from_unix_secs(1_700_000_000),
+                return_route: ReturnRoute::NoPhysicalReturn,
+                evidence_attachment_ids: Vec::new(),
+            },
+            "seller-1",
+        )
+        .unwrap();
+        case.set_source_purchase_order(po_id.map(PurchaseOrderId::new));
+        case.stable.status = status;
+        case
+    }
+
+    fn sample_uninspected_line() -> SalesReturnLine {
+        SalesReturnLine::new(
+            SalesReturnLineId::new("srl-1"),
+            SalesReturnLineData {
+                sales_return_case_id: SalesReturnCaseId::new("src-1"),
+                sales_order_line_id: SalesOrderLineId::new("sol-1"),
+                source_fulfillment_fact_type: None,
+                source_fulfillment_line_id: None,
+                source_delivery_id: None,
+                requested_quantity: Quantity::from_str("2").unwrap(),
+                received_quantity: None,
+                quality_result: None,
+                restockable_quantity: None,
+                warehouse_id: None,
+                reshipped_quantity: Quantity::from_str("0").unwrap(),
+            },
+        )
+        .unwrap()
+    }
+
+    fn sample_purchase_return(status: PurchaseReturnStatus) -> PurchaseReturnOrder {
+        let mut order = PurchaseReturnOrder::new(
+            PurchaseReturnOrderId::new("pr-1"),
+            PurchaseReturnOrderData {
+                purchase_return_no: "PR-1".into(),
+                purchase_order_id: PurchaseOrderId::new("po-1"),
+                sales_return_case_id: Some(SalesReturnCaseId::new("src-1")),
+                return_mode: ReturnMode::NoPhysicalReturn,
+            },
+            "buyer-1",
+        )
+        .unwrap();
+        order.stable.status = status;
+        order
+    }
+
+    #[tokio::test]
+    async fn no_physical_return_bypasses_warehouse_inspection_and_checks_waive_permissions() {
+        let client =
+            mongodb::Client::with_uri_str("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=1").await.unwrap();
+        let db = client.database("sales_return_disposition_test");
+        let actor = AuditActor::new("buyer-1".into(), "buyer-1".into(), AccountKind::Admin);
+        let lines = vec![sample_uninspected_line()];
+
+        // 1. Ineligible case preconditions fail closed before touching authorization or warehouse inspection.
+        let ineligible_service = ReturnsReadService::new(db.clone(), unavailable_authorization());
+        for case in [
+            sample_no_physical_case(None, SalesReturnCaseStatus::PendingProcurement),
+            sample_no_physical_case(Some("po-1"), SalesReturnCaseStatus::PendingFinance),
+            {
+                let mut waived = sample_no_physical_case(Some("po-1"), SalesReturnCaseStatus::PendingProcurement);
+                waived.supplier_recovery_waived_at = Some(Instant::from_unix_secs(1_700_000_100));
+                waived
+            },
+        ] {
+            let view = ineligible_service
+                .sales_return_disposition(&case, &lines, &actor, &mut SnapshotExecutor::default())
+                .await
+                .unwrap();
+            assert_eq!(view, SalesReturnDispositionView::default());
+        }
+
+        // 2. Eligible NoPhysicalReturn without waive permission returns false without touching warehouse inspection.
+        let eligible_case = sample_no_physical_case(Some("po-1"), SalesReturnCaseStatus::PendingProcurement);
+        let no_perm_auth = fixed_authorization(
+            &[purchase_order::DETAIL],
+            ResolvedScope {
+                role_clauses: vec![ScopeClause { company: true, ..Default::default() }],
+                user_limit: None,
+            },
+            vec![],
+            vec![(purchase_order::DETAIL, Arc::new(PurchaseMapping::new("purchase_order").unwrap()))],
+        )
+        .unwrap();
+        let no_perm_view = ReturnsReadService::new(db.clone(), no_perm_auth)
+            .sales_return_disposition(&eligible_case, &lines, &actor, &mut SnapshotExecutor::default())
+            .await
+            .unwrap();
+        assert!(!no_perm_view.can_waive_supplier_recovery);
+        assert!(!no_perm_view.can_confirm_credit);
+        assert!(!no_perm_view.can_keep_in_warehouse);
+
+        // 3. With waive permission but without PO record access, disposition returns false cleanly.
+        let po_denied_auth = fixed_authorization(
+            &[returns::SALES_RETURN_SALES_RETURN_CASE_WAIVE_SUPPLIER_RECOVERY, purchase_order::DETAIL],
+            ResolvedScope {
+                role_clauses: vec![ScopeClause { self_owned: true, ..Default::default() }],
+                user_limit: None,
+            },
+            vec![ObjectFacts {
+                resource: "purchase_order".into(),
+                id: "po-1".into(),
+                version: "1".into(),
+                owner_id: FactValue::Known(Some("other-buyer".into())),
+                org_unit_id: FactValue::Known(Some("org-1".into())),
+                history_participants: FactValue::Known(BTreeSet::new()),
+                ..Default::default()
+            }],
+            vec![(purchase_order::DETAIL, Arc::new(PurchaseMapping::new("purchase_order").unwrap()))],
+        )
+        .unwrap();
+        let po_denied_view = ReturnsReadService::new(db, po_denied_auth)
+            .sales_return_disposition(&eligible_case, &lines, &actor, &mut SnapshotExecutor::default())
+            .await
+            .unwrap();
+        assert!(!po_denied_view.can_waive_supplier_recovery);
+    }
+
+    #[test]
+    fn any_active_purchase_return_ignores_voided_orders_only() {
+        assert!(!any_active_purchase_return(&[]));
+        assert!(!any_active_purchase_return(&[sample_purchase_return(PurchaseReturnStatus::Voided)]));
+        assert!(any_active_purchase_return(&[
+            sample_purchase_return(PurchaseReturnStatus::Voided),
+            sample_purchase_return(PurchaseReturnStatus::Draft),
+        ]));
+        assert!(any_active_purchase_return(&[sample_purchase_return(PurchaseReturnStatus::Completed)]));
+    }
 }

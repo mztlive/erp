@@ -31,6 +31,7 @@ mod sales_return;
 mod sales_return_commands;
 mod sales_return_direct;
 mod sales_return_execution;
+mod sales_return_procurement;
 mod start_approval;
 mod supplier_refund;
 

@@ -164,6 +164,14 @@ pub const SALES_RETURN_SALES_RETURN_CASE_INSPECT: Permission =
 pub const SALES_RETURN_SALES_RETURN_CASE_KEEP_IN_WAREHOUSE: Permission =
     Permission::new(resources::SALES_RETURN_CASE, "keep_in_warehouse");
 
+/// 确认无实物销售售后免供应商追偿。
+pub const SALES_RETURN_SALES_RETURN_CASE_WAIVE_SUPPLIER_RECOVERY: Permission =
+    Permission::new(resources::SALES_RETURN_CASE, "waive_supplier_recovery");
+
+/// 执行态采购异常退回销售售后单。
+pub const SALES_RETURN_SALES_RETURN_CASE_PROCUREMENT_RETURN: Permission =
+    Permission::new(resources::SALES_RETURN_CASE, "procurement_return");
+
 /// 确认销售退货或异常处理完成。
 pub const SALES_RETURN_SALES_RETURN_CASE_COMPLETE: Permission =
     Permission::new(resources::SALES_RETURN_CASE, "complete");
@@ -451,6 +459,22 @@ pub const ENTRIES: &[(&str, PermissionDef)] = &[
             permission: &SALES_RETURN_SALES_RETURN_CASE_KEEP_IN_WAREHOUSE,
             group: groups::RETURNS,
             description: "确认销售退货留仓自售",
+        },
+    ),
+    (
+        "SALES_RETURN_SALES_RETURN_CASE_WAIVE_SUPPLIER_RECOVERY",
+        PermissionDef {
+            permission: &SALES_RETURN_SALES_RETURN_CASE_WAIVE_SUPPLIER_RECOVERY,
+            group: groups::RETURNS,
+            description: "确认无实物销售售后免供应商追偿",
+        },
+    ),
+    (
+        "SALES_RETURN_SALES_RETURN_CASE_PROCUREMENT_RETURN",
+        PermissionDef {
+            permission: &SALES_RETURN_SALES_RETURN_CASE_PROCUREMENT_RETURN,
+            group: groups::RETURNS,
+            description: "执行态采购异常退回销售售后单",
         },
     ),
     (

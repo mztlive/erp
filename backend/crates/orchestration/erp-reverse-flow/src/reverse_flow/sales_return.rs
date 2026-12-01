@@ -564,7 +564,8 @@ pub(super) async fn apply_sales_return_case_final_approve(
 
     let post_credit = case.resolution_mode == ResolutionMode::ReturnRefund
         && case.return_route == ReturnRoute::NoPhysicalReturn;
-    case.stable.status = case.derive_next_status_for_return(false, false, false, !post_credit);
+    let needs_procurement = if post_credit { case.source_purchase_order_id().is_some() } else { true };
+    case.stable.status = case.derive_next_status_for_return(false, false, false, needs_procurement);
     case.stable.touch(actor.id());
     if post_credit {
         let now = Instant::now();
@@ -603,6 +604,9 @@ pub(super) async fn apply_sales_return_case_final_approve(
 
     super::sales_return_direct::assign(db, &case, &lines, executor).await?;
     super::return_tasks::assign_sales_return_tasks(db, &order, &case, &lines, executor).await?;
+    if post_credit && case.source_purchase_order_id().is_some() {
+        super::return_tasks::assign_no_physical_purchase_return_arrange_task(db, &case, executor).await?;
+    }
     let audit =
         actor.clone().resource_log("sales_return_case.approve", "sales_return_case", case.base.id.clone())?;
     persist_log(db, &audit, executor).await?;

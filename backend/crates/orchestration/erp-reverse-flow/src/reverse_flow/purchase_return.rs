@@ -385,6 +385,18 @@ impl ReturnsProcess {
                     }
 
                     conflict_if_stale_version(order.matches_version(req.expected_version))?;
+                    if let Some(case_id) = order.sales_return_case_id.as_ref() {
+                        let case = db
+                            .sales_return_cases()
+                            .find_by_id(case_id.as_ref(), executor)
+                            .await?
+                            .ok_or_else(|| Error::NotFound("关联的销售售后处理单不存在".to_string()))?;
+                        if case.supplier_recovery_waived_at.is_some() {
+                            return Err(Error::BusinessLogicError(
+                                "关联无实物售后单已确认免向供应商追偿，不能再创建或提交采购退货单".into(),
+                            ));
+                        }
+                    }
                     let mut po = db
                         .purchase_orders()
                         .find_by_id(order.purchase_order_id.as_ref(), executor)
@@ -1520,6 +1532,8 @@ pub(super) async fn apply_purchase_return_order_final_approve(
                 .await?;
                 if order.return_mode == ReturnMode::DirectToSupplier {
                     post_confirmed_direct_sales_credit(db, rbac, case_id, &po, actor, executor).await?;
+                } else if order.return_mode == ReturnMode::NoPhysicalReturn {
+                    sync_sales_return_finance(db, &po.sales_order_id, actor, executor).await?;
                 }
             }
             sync_posted_purchase_debit(db, rbac, &order, &po, actor, executor).await?;
@@ -2026,6 +2040,11 @@ async fn persist_created_purchase_return_order(
         }
         if case.keep_in_warehouse_confirmed_at.is_some() {
             return Err(Error::BusinessLogicError("售后退货已确认留仓自售，不能再创建关联采购退货单".into()));
+        }
+        if case.supplier_recovery_waived_at.is_some() {
+            return Err(Error::BusinessLogicError(
+                "关联无实物售后单已确认免向供应商追偿，不能再创建或提交采购退货单".into(),
+            ));
         }
         if case.return_route == ReturnRoute::DirectToSupplier {
             return Err(Error::BusinessLogicError(

@@ -6446,6 +6446,30 @@
   },
   {
     "method": "POST",
+    "path": "/sales-return-cases/{id}/waive-supplier-recovery",
+    "handler": "returns::sales_return::sales_return_case_waive_supplier_recovery",
+    "code": "sales_return_case:waive_supplier_recovery",
+    "group": "退货退款",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "description": "确认无实物销售售后免供应商追偿",
+    "guards": [
+      "sales_return_case:waive_supplier_recovery"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/sales-return-cases/{id}/procurement-return",
+    "handler": "returns::sales_return::sales_return_case_procurement_return",
+    "code": "sales_return_case:procurement_return",
+    "group": "退货退款",
+    "group_desc": "销售退货/拒收、采购退货与退款冲正管理（W05/W09/W11/W12）",
+    "description": "执行态采购异常退回销售售后单",
+    "guards": [
+      "sales_return_case:procurement_return"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/sales-return-cases/{id}/void",
     "handler": "returns::sales_return::sales_return_case_void",
     "code": "sales_return_case:void",

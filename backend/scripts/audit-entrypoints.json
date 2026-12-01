@@ -6289,6 +6289,70 @@
       "reason": "仓储验收同时写入库存、成本和实收结果，足额时完成红字过账与待办同步，成功审计使用同一事务。"
     },
     {
+      "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/sales_return_procurement.rs",
+      "function": "apply_procurement_return",
+      "policy": "Audited",
+      "stage": "Command",
+      "boundaries": [
+        ".resource_log_with_message",
+        "persist_log"
+      ],
+      "call_counts": {
+        ".resource_log_with_message": 1,
+        "persist_log": 1
+      },
+      "location_count": 1,
+      "reason": "执行态采购异常退回售后单、关闭开放待办、回滚待客户验收额度、写入成功审计与幂等回执，复用调用方 Executor。"
+    },
+    {
+      "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/sales_return_procurement.rs",
+      "function": "procurement_return_sales_return_case",
+      "policy": "Audited",
+      "stage": "Transaction",
+      "boundaries": [
+        "attempt_context",
+        "finish_attempt"
+      ],
+      "call_counts": {
+        "attempt_context": 1,
+        "finish_attempt": 1
+      },
+      "location_count": 1,
+      "reason": "采购异常退回售后单事务结束后以 finish_attempt 记录失败、拒绝或提交结果未知的尝试。"
+    },
+    {
+      "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/sales_return_procurement.rs",
+      "function": "waive_recovery",
+      "policy": "Audited",
+      "stage": "Command",
+      "boundaries": [
+        ".resource_log",
+        "persist_log"
+      ],
+      "call_counts": {
+        ".resource_log": 1,
+        "persist_log": 1
+      },
+      "location_count": 1,
+      "reason": "确认无实物退回售后单免向供应商追偿、关闭采购安排待办、推进财务闭环并写入成功审计与幂等回执，复用调用方 Executor。"
+    },
+    {
+      "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/sales_return_procurement.rs",
+      "function": "waive_supplier_recovery",
+      "policy": "Audited",
+      "stage": "Transaction",
+      "boundaries": [
+        "attempt_context",
+        "finish_attempt"
+      ],
+      "call_counts": {
+        "attempt_context": 1,
+        "finish_attempt": 1
+      },
+      "location_count": 1,
+      "reason": "确认无实物免供应商追偿事务结束后以 finish_attempt 记录失败、拒绝或提交结果未知的尝试。"
+    },
+    {
       "path": "crates/orchestration/erp-reverse-flow/src/reverse_flow/start_approval/customer_refund.rs",
       "function": "persist_customer_refund_start",
       "policy": "Audited",

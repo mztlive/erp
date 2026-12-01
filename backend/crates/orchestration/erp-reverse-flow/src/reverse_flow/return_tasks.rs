@@ -5,6 +5,7 @@ use application_core::AuditActor;
 use erp_core::common::time::Instant;
 use erp_core::ids::{SalesReturnCaseId, WorkItemId};
 use erp_core::money::Amount;
+use erp_core::validation::normalize_required_text;
 use erp_finance::repository::ReceivableExt;
 use erp_finance::repository::prelude::*;
 use erp_fulfillment::entity::fulfillment::{DeliveryType, FulfillmentFactType};
@@ -32,7 +33,7 @@ use persistence_core::Executor;
 
 use super::return_closure::sales_finance_summary;
 use super::sales_return::parse_fact_type;
-use crate::{Result, ReverseFlowPorts};
+use crate::{Error, Result, ReverseFlowPorts};
 
 /// 销售退货/异常处理单创建后，按退回路线与处置方式扇出仓储退货验收与补发/重做待办（覆盖多仓库、多采购责任人）。
 pub(super) async fn assign_sales_return_tasks(
@@ -174,36 +175,122 @@ pub(super) async fn assign_purchase_return_arrange_tasks(
         if existing_po_ids.contains(&po.base.id) {
             continue;
         }
-        let Some(owner_user_id) = po.owner_user_id else {
+        let Some(owner_user_id) = po.owner_user_id.clone() else {
             continue;
         };
-        let task = WorkItem::new_with_responsibility_key(
-            WorkItemId::new(next_id()),
-            WorkItemData {
-                work_item_type: WorkItemType::PurchaseReturnArrange,
-                business_object_type: "purchase_order".into(),
-                business_object_id: po.base.id.clone(),
-                subject_version: case.base.version.to_string(),
-                owner_role: "role-procurement".into(),
-                owner_organization_id: po.business_org_unit_id,
-                owner_user_id,
-                assignment_source: AssignmentSource::SystemRule,
-                priority: WorkItemPriority::Normal,
-                due_at: None,
-                reason_code: Some("PURCHASE_RETURN_ARRANGE_REQUIRED".into()),
-                impact_summary: Some(format!(
-                    "售后处理单 {} 已退回公司仓，请安排退回供应商或确认留仓自售",
-                    case.return_no
-                )),
-            },
-            format!("purchase_return_arrange:{}:{}", case.base.id, po.base.id),
-        )?
-        .with_link("sales_order", case.sales_order_id.to_string())?
-        .with_link("sales_return_case", case.base.id.clone())?
-        .with_link("purchase_order", po.base.id.clone())?;
+        let task = build_purchase_return_arrange_task(
+            case,
+            &po,
+            owner_user_id,
+            format!("售后处理单 {} 已退回公司仓，请安排退回供应商或确认留仓自售", case.return_no),
+        )?;
         db.work_items().create(&task, executor).await?;
     }
     Ok(())
+}
+
+/// 无实物退回终审通过且存在原采购单时，派发采购无实物退回追偿待办（防重复）。
+pub(super) async fn assign_no_physical_purchase_return_arrange_task(
+    db: &Database,
+    case: &SalesReturnCase,
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    if case.resolution_mode != ResolutionMode::ReturnRefund
+        || case.return_route != ReturnRoute::NoPhysicalReturn
+    {
+        return Ok(());
+    }
+    let Some(po_id) = case.source_purchase_order_id() else {
+        return Ok(());
+    };
+    if case.supplier_recovery_waived_at.is_some()
+        || has_existing_arrange_or_purchase_return(db, &case.base.id, po_id.as_ref(), executor).await?
+    {
+        return Ok(());
+    }
+
+    let po = db
+        .purchase_orders()
+        .find_by_id(po_id.as_ref(), executor)
+        .await?
+        .ok_or_else(|| Error::NotFound("原采购单不存在".into()))?;
+    let owner_user_id = po
+        .owner_user_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+        .ok_or_else(|| Error::BusinessLogicError("原采购单缺少负责人，请先分配采购负责人".into()))?;
+
+    let task = build_purchase_return_arrange_task(
+        case,
+        &po,
+        owner_user_id,
+        format!("无实物售后单 {} 已通过，请发起采购无实物退回追偿或确认内部承担", case.return_no),
+    )?;
+    db.work_items().create(&task, executor).await?;
+    Ok(())
+}
+
+async fn has_existing_arrange_or_purchase_return(
+    db: &Database,
+    case_id: &str,
+    po_id: &str,
+    executor: &mut dyn Executor,
+) -> Result<bool> {
+    if db
+        .work_items()
+        .list_open_by_link(WorkItemType::PurchaseReturnArrange, "sales_return_case", case_id, executor)
+        .await?
+        .into_iter()
+        .any(|task| task.business_object_id == po_id)
+    {
+        return Ok(true);
+    }
+    let case_id = SalesReturnCaseId::new(case_id);
+    Ok(db
+        .purchase_return_orders()
+        .find_by_sales_return_case(&case_id, executor)
+        .await?
+        .into_iter()
+        .any(|order| {
+            order.purchase_order_id.as_ref() == po_id
+                && matches!(
+                    order.stable.status(),
+                    PurchaseReturnStatus::PendingExecution
+                        | PurchaseReturnStatus::Returned
+                        | PurchaseReturnStatus::Completed
+                )
+        }))
+}
+
+fn build_purchase_return_arrange_task(
+    case: &SalesReturnCase,
+    po: &PurchaseOrder,
+    owner_user_id: String,
+    impact_summary: String,
+) -> Result<WorkItem> {
+    Ok(WorkItem::new_with_responsibility_key(
+        WorkItemId::new(next_id()),
+        WorkItemData {
+            work_item_type: WorkItemType::PurchaseReturnArrange,
+            business_object_type: "purchase_order".into(),
+            business_object_id: po.base.id.clone(),
+            subject_version: case.base.version.to_string(),
+            owner_role: "role-procurement".into(),
+            owner_organization_id: po.business_org_unit_id.clone(),
+            owner_user_id,
+            assignment_source: AssignmentSource::SystemRule,
+            priority: WorkItemPriority::Normal,
+            due_at: None,
+            reason_code: Some("PURCHASE_RETURN_ARRANGE_REQUIRED".into()),
+            impact_summary: Some(impact_summary),
+        },
+        format!("purchase_return_arrange:{}:{}", case.base.id, po.base.id),
+    )?
+    .with_link("sales_order", case.sales_order_id.to_string())?
+    .with_link("sales_return_case", case.base.id.clone())?
+    .with_link("purchase_order", po.base.id.clone())?)
 }
 
 /// 采购针对指定销售退货处理单创建采购退货单后，自动完成该采购单上的采购退货安排待办。
@@ -410,6 +497,26 @@ pub(super) async fn close_voided_sales_return_tasks(
         let tasks = db.work_items().list_open_by_link(kind, "sales_return_case", case_id, executor).await?;
         for mut task in tasks {
             task.close(actor.id(), WorkItemCloseData { close_reason: "销售售后处理单已作废".into() }, now)?;
+            db.work_items().update(&mut task, executor).await?;
+        }
+    }
+    Ok(())
+}
+
+/// 采购执行态异常退回销售售后单时，关闭关联的开放直退与补发执行待办。
+pub(super) async fn close_procurement_returned_tasks(
+    db: &Database,
+    case_id: &str,
+    actor_id: &str,
+    reason: &str,
+    executor: &mut dyn Executor,
+) -> Result<()> {
+    let close_reason = normalize_required_text(reason.to_owned(), "关闭原因不能为空", 512, "关闭原因过长")?;
+    let now = Instant::now();
+    for kind in [WorkItemType::PurchaseDirectReturn, WorkItemType::SalesReturnReshipExecution] {
+        let tasks = db.work_items().list_open_by_link(kind, "sales_return_case", case_id, executor).await?;
+        for mut task in tasks {
+            task.close(actor_id, WorkItemCloseData { close_reason: close_reason.clone() }, now)?;
             db.work_items().update(&mut task, executor).await?;
         }
     }

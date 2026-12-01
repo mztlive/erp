@@ -81,6 +81,7 @@ pub struct BatchCreateSalesReturnCasesView {
 pub struct SalesReturnDispositionView {
     pub can_confirm_credit: bool,
     pub can_keep_in_warehouse: bool,
+    pub can_waive_supplier_recovery: bool,
     /// 按实收计算且受审批金额限制的红字金额。缺失时需要人工核定。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default_credit_amount: Option<Amount>,

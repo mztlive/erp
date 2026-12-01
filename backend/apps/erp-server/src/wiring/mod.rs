@@ -183,6 +183,8 @@ pub use offering_data_scope::{offering_access, scoped_offering_process, scoped_o
 mod supplier_composition_tests;
 #[cfg(test)]
 mod sales_return_stage2_tests;
+#[cfg(test)]
+mod sales_return_stage3_tests;
 
 mod scope_target_validation;
 pub use scope_target_validation::scope_configuration;

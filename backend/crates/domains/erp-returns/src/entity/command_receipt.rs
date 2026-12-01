@@ -152,6 +152,8 @@ impl ReturnsCommandReceipt {
                     | "sales_return_case.reship"
                     | "sales_return_case.warehouse_inspect"
                     | "sales_return_case.confirm_credit"
+                    | "sales_return_case.waive_supplier_recovery"
+                    | "sales_return_case.procurement_return"
                     | "sales_return_case.complete"
                     | "sales_return_case.void"
                     | "purchase_return_order.update"
@@ -229,6 +231,8 @@ fn result_for_command(action: &str, resource_type: &str, id: String) -> Result<R
             | "sales_return_case.reship"
             | "sales_return_case.warehouse_inspect"
             | "sales_return_case.confirm_credit"
+            | "sales_return_case.waive_supplier_recovery"
+            | "sales_return_case.procurement_return"
             | "sales_return_case.complete"
             | "sales_return_case.void",
             "sales_return_case",
@@ -381,6 +385,8 @@ mod tests {
             ("sales_return_case.reship", "sales_return_case"),
             ("sales_return_case.warehouse_inspect", "sales_return_case"),
             ("sales_return_case.confirm_credit", "sales_return_case"),
+            ("sales_return_case.waive_supplier_recovery", "sales_return_case"),
+            ("sales_return_case.procurement_return", "sales_return_case"),
             ("sales_return_case.complete", "sales_return_case"),
             ("sales_return_case.void", "sales_return_case"),
             ("purchase_return_order.update", "purchase_return_order"),

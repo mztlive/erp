@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use entity_core::NOT_DELETED_TIMESTAMP_BSON;
 use erp_core::ids::{
     CustomerAccountId, PurchaseOrderRevisionId, PurchaseReturnOrderId, SalesOrderRevisionId,
     SalesReturnCaseId, SupplierAccountId,
@@ -11,22 +12,26 @@ use erp_customer::repository::prelude::*;
 use erp_party::PartyExt;
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_procurement::repository::prelude::*;
+use erp_returns::entity::returns::SalesReturnCase;
 use erp_returns::repository::ReturnsExt;
 use erp_returns::repository::prelude::*;
 use erp_sales::repository::SalesOrderExt;
 use erp_sales::repository::prelude::*;
 use erp_supplier::SupplierExt;
 use erp_supplier::repository::prelude::*;
-use persistence_core::{Executor, Repository};
+use mongodb::bson::doc;
+use persistence_core::{Executor, Repository, aggregate};
+use serde::Deserialize;
 
 use super::authority::returns::{purchase_return_order_fact, sales_return_case_fact};
 use super::brief::{
-    BRIEF_LINE_LIMIT, BriefLine, ObjectBriefSource, format_quantity, join_list_summary, non_empty,
-    push_document_section, push_section,
+    BRIEF_LINE_LIMIT, BriefLine, BriefSection, ObjectBriefSource, format_quantity, join_list_summary,
+    non_empty, push_document_section, push_section,
 };
 use super::presentation::format_yuan;
 use super::{ObjectKind, WorkbenchFactsReader, WorkbenchObjectFact, WorkbenchObjectFactMap, object_ids};
 use crate::errors::Result;
+use crate::fulfillment_center::purchase_source::{PurchaseSourceSummary, load_purchase_source_summaries};
 
 impl WorkbenchFactsReader<'_> {
     pub(super) async fn load_sales_return_case_facts(
@@ -82,6 +87,22 @@ impl WorkbenchFactsReader<'_> {
             lines_by_case.entry(line.sales_return_case_id.to_string()).or_default().push(line);
         }
 
+        let po_ids = crate::support::dedup_ordered(
+            cases.iter().filter_map(|c| c.source_purchase_order_id().map(ToString::to_string)),
+        );
+        let purchase_orders: HashMap<String, _> = if po_ids.is_empty() {
+            HashMap::new()
+        } else {
+            self.facts_reader()
+                .read_purchase_orders(&po_ids, executor)
+                .await?
+                .into_iter()
+                .map(|o| (o.base.id.clone(), o))
+                .collect()
+        };
+        let po_summaries = load_purchase_source_summaries(self.db, purchase_orders, executor).await?;
+        let batch_counts = load_sales_return_batch_counts(self.db, &cases, executor).await?;
+
         for case in cases {
             let so = orders.get(case.sales_order_id.as_ref());
             let customer_name = so.and_then(|o| customer_names.get(o.customer_id.as_ref())).cloned();
@@ -124,6 +145,7 @@ impl WorkbenchFactsReader<'_> {
                 case.amount_adjustment_reason.as_deref().and_then(non_empty).as_deref(),
                 false,
             );
+            append_sales_return_procurement_sections(&mut sections, &case, &po_summaries, &batch_counts);
 
             let amount_label = case.credit_amount.map(|a| format_yuan(&a));
             let source = ObjectBriefSource {
@@ -282,5 +304,202 @@ impl WorkbenchFactsReader<'_> {
             facts.insert((ObjectKind::PurchaseReturnOrder, order.base.id.clone()), fact);
         }
         Ok(())
+    }
+}
+
+#[derive(Deserialize)]
+struct BatchCountRow {
+    #[serde(rename = "_id")]
+    key: BatchCountKey,
+    total: u64,
+}
+
+#[derive(Deserialize)]
+struct BatchCountKey {
+    application_batch_id: String,
+    sales_order_id: String,
+}
+
+async fn load_sales_return_batch_counts(
+    db: &mongodb::Database,
+    cases: &[SalesReturnCase],
+    executor: &mut dyn Executor,
+) -> Result<HashMap<(String, String), u64>> {
+    let groups: HashSet<(String, String)> = cases
+        .iter()
+        .filter_map(|case| {
+            case.application_batch_id
+                .as_deref()
+                .and_then(non_empty)
+                .map(|batch_id| (batch_id, case.sales_order_id.to_string()))
+        })
+        .collect();
+    if groups.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let or_filters: Vec<_> = groups
+        .into_iter()
+        .map(|(batch_id, sales_order_id)| {
+            doc! { "application_batch_id": batch_id, "sales_order_id": sales_order_id }
+        })
+        .collect();
+    let rows = aggregate::rows::<BatchCountRow>(
+        &db.collection::<BatchCountRow>(<mongodb::Database as ReturnsExt>::SALES_RETURN_CASES),
+        vec![
+            doc! { "$match": { "deleted_at": NOT_DELETED_TIMESTAMP_BSON, "$or": or_filters } },
+            doc! {
+                "$group": {
+                    "_id": {
+                        "application_batch_id": "$application_batch_id",
+                        "sales_order_id": "$sales_order_id",
+                    },
+                    "total": { "$sum": 1_i64 },
+                }
+            },
+        ],
+        executor,
+    )
+    .await?;
+    Ok(rows.into_iter().map(|row| ((row.key.application_batch_id, row.key.sales_order_id), row.total)).collect())
+}
+
+fn append_sales_return_procurement_sections(
+    sections: &mut Vec<BriefSection>,
+    case: &SalesReturnCase,
+    po_summaries: &HashMap<String, PurchaseSourceSummary>,
+    batch_counts: &HashMap<(String, String), u64>,
+) {
+    if let Some(po_id) = case.source_purchase_order_id()
+        && let Some(summary) = po_summaries.get(po_id.as_ref())
+    {
+        push_document_section(
+            sections,
+            "来源采购单",
+            Some(summary.purchase_order_no.as_str()),
+            Some(po_id.as_ref()),
+        );
+        push_section(sections, "供应商", summary.supplier_name.as_deref(), false);
+        let owner_label = summary
+            .owner_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or_else(|| summary.owner_user_id.as_deref().map(str::trim).filter(|s| !s.is_empty()));
+        push_section(sections, "原采购负责人", owner_label, false);
+    }
+    if let Some(batch_id) = case.application_batch_id.as_deref().and_then(non_empty) {
+        let total =
+            batch_counts.get(&(batch_id.clone(), case.sales_order_id.to_string())).copied().unwrap_or(1);
+        let label = if total >= 2 { format!("共 {total} 张（批次 {batch_id}）") } else { batch_id };
+        push_section(sections, "同批拆分单", Some(&label), false);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use erp_core::common::time::Instant;
+    use erp_core::ids::{PurchaseOrderId, SalesOrderId};
+    use erp_returns::entity::returns::{CaseType, ResolutionMode, ReturnRoute, SalesReturnCaseData};
+
+    use super::*;
+
+    fn sample_case(po_id: Option<&str>, batch_id: Option<&str>) -> SalesReturnCase {
+        let mut case = SalesReturnCase::new(
+            SalesReturnCaseId::new("src-1"),
+            SalesReturnCaseData {
+                return_no: "SR-1".into(),
+                sales_order_id: SalesOrderId::new("so-1"),
+                acceptance_id: None,
+                case_type: CaseType::Return,
+                resolution_mode: ResolutionMode::ReturnRefund,
+                reason: "质量问题".into(),
+                discovered_at: Instant::from_unix_secs(1_700_000_000),
+                return_route: ReturnRoute::NoPhysicalReturn,
+                evidence_attachment_ids: Vec::new(),
+            },
+            "seller",
+        )
+        .unwrap();
+        case.set_source_purchase_order(po_id.map(PurchaseOrderId::new));
+        case.application_batch_id = batch_id.map(str::to_owned);
+        case
+    }
+
+    #[test]
+    fn procurement_and_batch_sections_render_expected_labels_and_fallbacks() {
+        let case = sample_case(Some("po-1"), Some("SRB-1"));
+        let summaries = HashMap::from([(
+            "po-1".to_string(),
+            PurchaseSourceSummary {
+                purchase_order_no: "PO-2026-001".into(),
+                supplier_name: Some("华东纸业".into()),
+                owner_user_id: Some("buyer-1".into()),
+                owner_name: Some("陈国平".into()),
+            },
+        )]);
+        let batch_counts = HashMap::from([(("SRB-1".to_string(), "so-1".to_string()), 3)]);
+        let mut sections = Vec::new();
+        append_sales_return_procurement_sections(&mut sections, &case, &summaries, &batch_counts);
+
+        assert_eq!(
+            sections,
+            vec![
+                BriefSection {
+                    label: "来源采购单".into(),
+                    value: "PO-2026-001".into(),
+                    numeric: false,
+                    object_id: Some("po-1".into()),
+                },
+                BriefSection {
+                    label: "供应商".into(),
+                    value: "华东纸业".into(),
+                    numeric: false,
+                    object_id: None,
+                },
+                BriefSection {
+                    label: "原采购负责人".into(),
+                    value: "陈国平".into(),
+                    numeric: false,
+                    object_id: None,
+                },
+                BriefSection {
+                    label: "同批拆分单".into(),
+                    value: "共 3 张（批次 SRB-1）".into(),
+                    numeric: false,
+                    object_id: None,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn procurement_sections_fall_back_to_owner_user_id_and_single_batch_id() {
+        let case = sample_case(Some("po-2"), Some("SRB-SINGLE"));
+        let summaries = HashMap::from([(
+            "po-2".to_string(),
+            PurchaseSourceSummary {
+                purchase_order_no: "PO-2026-002".into(),
+                supplier_name: None,
+                owner_user_id: Some("buyer-fallback".into()),
+                owner_name: Some("   ".into()),
+            },
+        )]);
+        let batch_counts = HashMap::from([(("SRB-SINGLE".to_string(), "so-1".to_string()), 1)]);
+        let mut sections = Vec::new();
+        append_sales_return_procurement_sections(&mut sections, &case, &summaries, &batch_counts);
+
+        assert_eq!(sections.len(), 3);
+        assert_eq!(sections[1].label, "原采购负责人");
+        assert_eq!(sections[1].value, "buyer-fallback");
+        assert_eq!(sections[2].label, "同批拆分单");
+        assert_eq!(sections[2].value, "SRB-SINGLE");
+    }
+
+    #[test]
+    fn own_stock_case_without_batch_adds_no_procurement_or_batch_sections() {
+        let case = sample_case(None, None);
+        let mut sections = Vec::new();
+        append_sales_return_procurement_sections(&mut sections, &case, &HashMap::new(), &HashMap::new());
+        assert!(sections.is_empty());
     }
 }

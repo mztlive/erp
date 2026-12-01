@@ -202,7 +202,7 @@ impl ReturnsProcess {
         self.return_command_view(id, true, executor).await
     }
 
-    async fn return_command_view(
+    pub(super) async fn return_command_view(
         &self,
         id: &str,
         can_view_sales_order: bool,
@@ -215,7 +215,7 @@ impl ReturnsProcess {
     }
 }
 
-async fn load_case_and_lines(
+pub(super) async fn load_case_and_lines(
     db: &Database,
     id: &str,
     executor: &mut dyn Executor,
@@ -272,7 +272,7 @@ fn credit_receipt(
     )?)
 }
 
-fn attempt_context(
+pub(super) fn attempt_context(
     actor: &AuditActor,
     action: &str,
     id: &str,

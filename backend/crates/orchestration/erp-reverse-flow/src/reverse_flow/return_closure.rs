@@ -184,7 +184,20 @@ async fn sales_return_route_complete(
     }
     let case_id = SalesReturnCaseId::new(&case.base.id);
     match case.return_route {
-        ReturnRoute::NoPhysicalReturn => Ok(true),
+        ReturnRoute::NoPhysicalReturn => {
+            if case.source_purchase_order_id().is_none() {
+                return Ok(true);
+            }
+            if has_open_sales_task(db, case, WorkItemType::PurchaseReturnArrange, executor).await? {
+                return Ok(false);
+            }
+            if case.supplier_recovery_waived_at.is_some() {
+                return Ok(true);
+            }
+            let purchase_returns =
+                db.purchase_return_orders().find_by_sales_return_case(&case_id, executor).await?;
+            Ok(purchase_returns.iter().any(approved_no_physical_purchase_return))
+        },
         ReturnRoute::CompanyWarehouse => {
             if has_open_sales_task(db, case, WorkItemType::PurchaseReturnArrange, executor).await? {
                 return Ok(false);
@@ -221,6 +234,16 @@ pub(super) fn approved_warehouse_purchase_return(order: &PurchaseReturnOrder) ->
 fn approved_direct_purchase_return(order: &PurchaseReturnOrder) -> bool {
     order.return_mode == ReturnMode::DirectToSupplier
         && matches!(order.stable.status(), PurchaseReturnStatus::Returned | PurchaseReturnStatus::Completed)
+}
+
+pub(super) fn approved_no_physical_purchase_return(order: &PurchaseReturnOrder) -> bool {
+    order.return_mode == ReturnMode::NoPhysicalReturn
+        && matches!(
+            order.stable.status(),
+            PurchaseReturnStatus::PendingExecution
+                | PurchaseReturnStatus::Returned
+                | PurchaseReturnStatus::Completed
+        )
 }
 
 async fn has_open_sales_task(
@@ -336,6 +359,51 @@ mod tests {
             PurchaseReturnStatus::Completed,
         ] {
             assert!(approved_warehouse_purchase_return(&make(approved)), "{approved:?}");
+        }
+    }
+
+    #[test]
+    fn no_physical_closure_requires_approved_no_physical_purchase_return() {
+        let make = |return_mode: ReturnMode, status: PurchaseReturnStatus| {
+            let mut order = PurchaseReturnOrder::new(
+                PurchaseReturnOrderId::new("pro-1"),
+                PurchaseReturnOrderData {
+                    purchase_return_no: "PR-1".into(),
+                    purchase_order_id: PurchaseOrderId::new("po-1"),
+                    sales_return_case_id: Some(SalesReturnCaseId::new("src-1")),
+                    return_mode,
+                },
+                "buyer-1",
+            )
+            .unwrap();
+            order.stable.status = status;
+            order
+        };
+
+        for unapproved in [
+            PurchaseReturnStatus::Draft,
+            PurchaseReturnStatus::InApproval,
+            PurchaseReturnStatus::Rejected,
+            PurchaseReturnStatus::Voided,
+        ] {
+            assert!(
+                !approved_no_physical_purchase_return(&make(ReturnMode::NoPhysicalReturn, unapproved)),
+                "{unapproved:?}"
+            );
+        }
+        assert!(!approved_no_physical_purchase_return(&make(
+            ReturnMode::CompanyWarehouseToSupplier,
+            PurchaseReturnStatus::Returned
+        )));
+        for approved in [
+            PurchaseReturnStatus::PendingExecution,
+            PurchaseReturnStatus::Returned,
+            PurchaseReturnStatus::Completed,
+        ] {
+            assert!(
+                approved_no_physical_purchase_return(&make(ReturnMode::NoPhysicalReturn, approved)),
+                "{approved:?}"
+            );
         }
     }
 

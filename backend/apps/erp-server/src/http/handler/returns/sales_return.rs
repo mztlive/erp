@@ -9,8 +9,9 @@ use erp_read_models::returns_center::dto::{BatchCreateSalesReturnCasesView, Sale
 use erp_returns::dto::{
     BatchCreateSalesReturnCasesRequest, CancelSalesReturnCaseApprovalRequest, CompleteSalesReturnCaseRequest,
     ConfirmSalesReturnCreditRequest, CreateSalesReturnCaseRequest, KeepSalesReturnInWarehouseRequest,
-    ReshipSalesReturnCaseRequest, SalesReturnCaseListParams, SalesReturnCaseView,
-    SubmitSalesReturnCaseRequest, VoidSalesReturnCaseRequest, WarehouseInspectSalesReturnRequest,
+    ProcurementReturnSalesReturnCaseRequest, ReshipSalesReturnCaseRequest, SalesReturnCaseListParams,
+    SalesReturnCaseView, SubmitSalesReturnCaseRequest, VoidSalesReturnCaseRequest,
+    WaiveSupplierRecoveryRequest, WarehouseInspectSalesReturnRequest,
 };
 use erp_reverse_flow::reverse_flow::ReturnsProcess;
 
@@ -219,6 +220,47 @@ pub async fn sales_return_case_void(
     )
     .void_sales_return_case(&id, req, &actor)
     .await?;
+
+    Ok(ApiResponse::ok_with_data(view))
+}
+
+/// 确认无实物退回售后单免向供应商追偿（内部承担）。
+pub async fn sales_return_case_waive_supplier_recovery(
+    State(state): State<HttpState>,
+    Extension(actor): Extension<AuditActor>,
+    Path(id): Path<String>,
+    Json(req): Json<WaiveSupplierRecoveryRequest>,
+) -> Result<SalesReturnCaseView> {
+    let view = ReturnsProcess::new(
+        state.application().db(),
+        local_reverse_flow_ports(state.application().db(), state.application().authorization()),
+    )
+    .waive_supplier_recovery(&id, req, &actor)
+    .await?;
+
+    Ok(ApiResponse::ok_with_data(view))
+}
+
+/// 采购负责人凭开放直退或补发执行待办将售后单异常退回给销售，并发送站内提醒。
+pub async fn sales_return_case_procurement_return(
+    State(state): State<HttpState>,
+    Extension(actor): Extension<AuditActor>,
+    Path(id): Path<String>,
+    Json(req): Json<ProcurementReturnSalesReturnCaseRequest>,
+) -> Result<SalesReturnCaseView> {
+    let view = ReturnsProcess::new(
+        state.application().db(),
+        local_reverse_flow_ports(state.application().db(), state.application().authorization()),
+    )
+    .procurement_return_sales_return_case(&id, req, &actor)
+    .await?;
+
+    crate::wiring::notification::notify_sales_return_procurement_return(
+        state.application(),
+        &view,
+        &actor,
+    )
+    .await;
 
     Ok(ApiResponse::ok_with_data(view))
 }
