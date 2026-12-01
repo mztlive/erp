@@ -18,6 +18,7 @@ import {
     PlusIcon,
     RefreshCwIcon,
     RotateCcwIcon,
+    TriangleAlertIcon,
 } from "lucide-react"
 
 import {
@@ -40,6 +41,7 @@ import {
     type MaterialFileItem,
 } from "@/components/business"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { LoadingButton } from "@/components/ui/loading-button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -76,6 +78,7 @@ import { SalesReturnCaseCreateDialog } from "@/features/sales-orders/components/
 import {
     SalesReturnConfirmCreditDialog,
     SalesReturnKeepInWarehouseDialog,
+    SalesReturnWaiveSupplierRecoveryDialog,
 } from "@/features/sales-orders/components/sales-return-case-disposition-dialogs"
 import { useSalesReturnCasesQuery } from "@/features/sales-orders/hooks/use-sales-return-cases"
 import { isPositiveQty } from "@/features/sales-orders/lib/acceptance-model"
@@ -337,6 +340,8 @@ function SalesReturnCaseItem({
     canVoid,
     canSubmit,
     canCancelApproval,
+    canViewPurchaseOrder,
+    canWaiveSupplierRecovery,
     downloadingAssetId,
     onDownloadEvidence,
     onEditDraft,
@@ -346,6 +351,7 @@ function SalesReturnCaseItem({
     onReship,
     onConfirmCredit,
     onKeepInWarehouse,
+    onWaiveSupplierRecovery,
     onComplete,
     onVoid,
     onOpenEvidenceViewer,
@@ -361,6 +367,8 @@ function SalesReturnCaseItem({
     canVoid: boolean
     canSubmit: boolean
     canCancelApproval: boolean
+    canViewPurchaseOrder: boolean
+    canWaiveSupplierRecovery: boolean
     downloadingAssetId: string | null
     onDownloadEvidence: (assetId: string, fileName: string) => void
     onEditDraft: (row: SalesReturnCaseRow) => void
@@ -370,6 +378,7 @@ function SalesReturnCaseItem({
     onReship: (row: SalesReturnCaseRow) => void
     onConfirmCredit: (row: SalesReturnCaseRow) => void
     onKeepInWarehouse: (row: SalesReturnCaseRow) => void
+    onWaiveSupplierRecovery: (row: SalesReturnCaseRow) => void
     onComplete: (row: SalesReturnCaseRow) => void
     onVoid: (row: SalesReturnCaseRow) => void
     onOpenEvidenceViewer: (
@@ -444,12 +453,18 @@ function SalesReturnCaseItem({
         row.status !== "pending_finance"
     const showConfirmCredit = Boolean(row.canConfirmCredit)
     const showKeepInWarehouse = Boolean(row.canKeepInWarehouse)
+    const showWaiveSupplierRecovery =
+        canWaiveSupplierRecovery &&
+        row.canWaiveSupplierRecovery === true &&
+        row.returnRoute === "no_physical_return" &&
+        row.status === "pending_procurement"
     const hasPrimaryOperation =
         showInspect ||
         showReship ||
         showSubmit ||
         showConfirmCredit ||
-        showKeepInWarehouse
+        showKeepInWarehouse ||
+        showWaiveSupplierRecovery
     const hasActions =
         showEditDraft ||
         showSubmit ||
@@ -458,6 +473,7 @@ function SalesReturnCaseItem({
         showReship ||
         showConfirmCredit ||
         showKeepInWarehouse ||
+        showWaiveSupplierRecovery ||
         showComplete ||
         showVoid
     const showWarehouseColumns =
@@ -471,6 +487,9 @@ function SalesReturnCaseItem({
         row.returnRoute === "direct_to_supplier" &&
         row.status === "pending_procurement" &&
         !isLegacyMissingDelivery
+    const pendingNoPhysicalProcurement =
+        row.returnRoute === "no_physical_return" &&
+        row.status === "pending_procurement"
     const pendingFinance = row.status === "pending_finance"
     const pendingWarehouseDisposition =
         row.returnRoute === "company_warehouse" &&
@@ -616,6 +635,21 @@ function SalesReturnCaseItem({
                                 label={row.statusLabel}
                                 tone={row.statusTone}
                             />
+                            {row.applicationBatchId ? (
+                                <StatusBadge
+                                    tone="info"
+                                    label={
+                                        row.siblingCases.length > 0
+                                            ? `同批 ${row.siblingCases.length + 1} 单`
+                                            : "同批拆单"
+                                    }
+                                />
+                            ) : null}
+                            {row.sourceProcurementOwnerName ? (
+                                <Badge variant="neutral">
+                                    原采购：{row.sourceProcurementOwnerName}
+                                </Badge>
+                            ) : null}
                         </div>
 
                         <DetailWorkspaceMeta items={metaItems} />
@@ -707,6 +741,17 @@ function SalesReturnCaseItem({
                                 {salesReturnActionText.keepInWarehouse}
                             </Button>
                         ) : null}
+                        {showWaiveSupplierRecovery ? (
+                            <Button
+                                id={`sales-return-case-${seg}-waive-supplier-recovery`}
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => onWaiveSupplierRecovery(row)}
+                            >
+                                {salesReturnActionText.waiveSupplierRecovery}
+                            </Button>
+                        ) : null}
                         {showComplete ? (
                             <Button
                                 id={`sales-return-case-${seg}-complete`}
@@ -748,6 +793,80 @@ function SalesReturnCaseItem({
                     label="退货路径"
                     value={row.returnRouteLabel}
                 />
+                <DetailWorkspaceFact
+                    label="采购来源"
+                    value={
+                        row.sourcePurchaseOrderId ||
+                        row.sourcePurchaseOrderNo ? (
+                            canViewPurchaseOrder &&
+                            row.sourcePurchaseOrderId ? (
+                                <Link
+                                    id={`sales-return-case-${seg}-po-link`}
+                                    href={`/procurement/orders/${encodeURIComponent(row.sourcePurchaseOrderId)}`}
+                                    className="num inline-flex items-center gap-0.5 font-medium text-primary underline-offset-2 hover:underline"
+                                >
+                                    <span>
+                                        {row.sourcePurchaseOrderNo ||
+                                            "查看原采购单"}
+                                    </span>
+                                    <ArrowUpRightIcon
+                                        aria-hidden="true"
+                                        className="size-3"
+                                    />
+                                </Link>
+                            ) : (
+                                <span className="num">
+                                    {row.sourcePurchaseOrderNo || "关联采购单"}
+                                </span>
+                            )
+                        ) : (
+                            "公司自有库存"
+                        )
+                    }
+                />
+                {row.sourceSupplierName ? (
+                    <DetailWorkspaceFact
+                        label="供应商"
+                        value={row.sourceSupplierName}
+                    />
+                ) : null}
+                {row.sourceProcurementOwnerName ? (
+                    <DetailWorkspaceFact
+                        label="原采购负责人"
+                        value={row.sourceProcurementOwnerName}
+                    />
+                ) : null}
+                {row.siblingCases.length > 0 ? (
+                    <DetailWorkspaceFact
+                        label="同批拆单关联单据"
+                        span="full"
+                        value={
+                            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                                {row.siblingCases.map((sibling) => (
+                                    <Link
+                                        key={sibling.id}
+                                        id={`sales-return-case-${seg}-sibling-${toAutomationIdSegment(sibling.id)}`}
+                                        href={`/sales/returns?tab=sales&q=${encodeURIComponent(sibling.returnNo)}`}
+                                        className="inline-flex items-center gap-1.5 rounded-md border border-border/70 bg-background px-2 py-1 text-xs font-medium text-foreground transition-colors hover:bg-muted/60"
+                                    >
+                                        <span className="num text-primary">
+                                            {sibling.returnNo}
+                                        </span>
+                                        <BusinessStatusBadge
+                                            context="list"
+                                            label={sibling.statusLabel}
+                                            tone={sibling.statusTone}
+                                        />
+                                        <ArrowUpRightIcon
+                                            aria-hidden="true"
+                                            className="size-3 text-muted-foreground"
+                                        />
+                                    </Link>
+                                ))}
+                            </div>
+                        }
+                    />
+                ) : null}
                 {row.creditAmount ? (
                     <DetailWorkspaceFact
                         label={isUnapproved ? "拟红字冲减" : "已审批红字金额"}
@@ -917,6 +1036,67 @@ function SalesReturnCaseItem({
                     />
                 ) : null}
             </DetailWorkspaceFacts>
+
+            {row.procurementReturnReason ? (
+                <Alert variant="destructive" role="alert">
+                    <TriangleAlertIcon aria-hidden="true" />
+                    <AlertTitle>采购异常退回</AlertTitle>
+                    <AlertDescription>
+                        {row.procurementReturnReason}
+                    </AlertDescription>
+                </Alert>
+            ) : null}
+
+            {row.supplierRecoveryWaivedAt != null ? (
+                <Alert variant="success" role="status">
+                    <CircleCheckIcon aria-hidden="true" />
+                    <AlertTitle>已确认无需向供应商追偿</AlertTitle>
+                    <AlertDescription className="space-y-1">
+                        <p className="num">
+                            确认时间：
+                            {formatDateTime(
+                                unixSecondsToIsoOrEmpty(
+                                    row.supplierRecoveryWaivedAt,
+                                ),
+                                "full",
+                            )}
+                        </p>
+                        {row.supplierRecoveryWaivedNote ? (
+                            <p>说明：{row.supplierRecoveryWaivedNote}</p>
+                        ) : null}
+                    </AlertDescription>
+                </Alert>
+            ) : null}
+
+            {pendingNoPhysicalProcurement ? (
+                <Alert variant="info" role="status">
+                    <InfoIcon aria-hidden="true" />
+                    <AlertTitle>待采购确认供应商追偿</AlertTitle>
+                    <AlertDescription>
+                        <p>
+                            无实物退回售后单已进入采购处理阶段，请安排无实物采购退货单或确认无需向供应商追偿。
+                        </p>
+                        {showWaiveSupplierRecovery ? (
+                            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                                <Button
+                                    id={`sales-return-case-${seg}-alert-waive-supplier-recovery`}
+                                    type="button"
+                                    size="xs"
+                                    variant="ghost"
+                                    className={
+                                        detailWorkspaceStyles.inlineLinkButton
+                                    }
+                                    onClick={() => onWaiveSupplierRecovery(row)}
+                                >
+                                    {
+                                        salesReturnActionText.waiveSupplierRecovery
+                                    }
+                                </Button>
+                            </div>
+                        ) : null}
+                    </AlertDescription>
+                </Alert>
+            ) : null}
 
             {isLegacyMissingDelivery ? (
                 <TaskRiskSummaryBar
@@ -1233,6 +1413,14 @@ export function SalesReturnCasesSection({
     const canInspect = hasPermission(permissions, "sales_return_case:inspect")
     const canComplete = hasPermission(permissions, "sales_return_case:complete")
     const canVoid = hasPermission(permissions, "sales_return_case:void")
+    const canViewPurchaseOrder = hasPermission(
+        permissions,
+        "purchase_order:detail",
+    )
+    const canWaiveSupplierRecovery = hasPermission(
+        permissions,
+        "sales_return_case:waive_supplier_recovery",
+    )
 
     const query = useSalesReturnCasesQuery(
         {
@@ -1261,6 +1449,8 @@ export function SalesReturnCasesSection({
     const [confirmCreditTarget, setConfirmCreditTarget] =
         useState<SalesReturnCaseRow | null>(null)
     const [keepInWarehouseTarget, setKeepInWarehouseTarget] =
+        useState<SalesReturnCaseRow | null>(null)
+    const [waiveSupplierRecoveryTarget, setWaiveSupplierRecoveryTarget] =
         useState<SalesReturnCaseRow | null>(null)
     const [completeTarget, setCompleteTarget] =
         useState<SalesReturnCaseRow | null>(null)
@@ -1406,6 +1596,10 @@ export function SalesReturnCasesSection({
                                 canVoid={canVoid}
                                 canSubmit={canSubmit}
                                 canCancelApproval={canCancelApproval}
+                                canViewPurchaseOrder={canViewPurchaseOrder}
+                                canWaiveSupplierRecovery={
+                                    canWaiveSupplierRecovery
+                                }
                                 downloadingAssetId={downloadingAssetId}
                                 onDownloadEvidence={(assetId, fileName) =>
                                     void handleDownloadEvidence(
@@ -1420,6 +1614,9 @@ export function SalesReturnCasesSection({
                                 onReship={setReshipTarget}
                                 onConfirmCredit={setConfirmCreditTarget}
                                 onKeepInWarehouse={setKeepInWarehouseTarget}
+                                onWaiveSupplierRecovery={
+                                    setWaiveSupplierRecoveryTarget
+                                }
                                 onComplete={setCompleteTarget}
                                 onVoid={setVoidTarget}
                                 onOpenEvidenceViewer={handleOpenEvidenceViewer}
@@ -1488,6 +1685,11 @@ export function SalesReturnCasesSection({
             <SalesReturnKeepInWarehouseDialog
                 target={keepInWarehouseTarget}
                 onClose={() => setKeepInWarehouseTarget(null)}
+            />
+
+            <SalesReturnWaiveSupplierRecoveryDialog
+                target={waiveSupplierRecoveryTarget}
+                onClose={() => setWaiveSupplierRecoveryTarget(null)}
             />
 
             <SalesReturnCompleteDialog

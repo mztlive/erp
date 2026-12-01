@@ -53,6 +53,7 @@ import {
 import {
     SalesReturnConfirmCreditDialog,
     SalesReturnKeepInWarehouseDialog,
+    SalesReturnWaiveSupplierRecoveryDialog,
 } from "@/features/sales-orders/components/sales-return-case-disposition-dialogs"
 import { useRouter, useSearchParams } from "@/lib/navigation"
 import { hasPermission } from "@/lib/permissions"
@@ -211,6 +212,10 @@ export function ReturnsWorkbenchPage({
     const canKeepInWarehouse = hasPermission(
         permissions,
         "sales_return_case:keep_in_warehouse",
+    )
+    const canWaiveSupplierRecovery = hasPermission(
+        permissions,
+        "sales_return_case:waive_supplier_recovery",
     )
     const canViewReceivable = hasPermission(
         permissions,
@@ -491,6 +496,9 @@ export function ReturnsWorkbenchPage({
         useState<SalesReturnCaseRow | null>(null)
     const [keepInWarehouseTarget, setKeepInWarehouseTarget] =
         useState<SalesReturnCaseRow | null>(null)
+    const [waiveTarget, setWaiveTarget] = useState<SalesReturnCaseRow | null>(
+        null,
+    )
     const [voidSalesTarget, setVoidSalesTarget] =
         useState<SalesReturnCaseRow | null>(null)
 
@@ -591,6 +599,7 @@ export function ReturnsWorkbenchPage({
                 canVoid: canSalesVoid,
                 canSubmit: canSalesSubmit,
                 canCancelApproval: canSalesCancelApproval,
+                canViewPurchaseOrder: canPurchaseDetail,
                 onPreview: (row) => setPreviewRowId(row.id),
                 onEditDraft: setEditSalesTarget,
                 onSubmitApproval: setSubmitSalesTarget,
@@ -601,6 +610,7 @@ export function ReturnsWorkbenchPage({
                 onVoid: setVoidSalesTarget,
             }),
         [
+            canPurchaseDetail,
             canSalesCancelApproval,
             canSalesComplete,
             canSalesInspect,
@@ -1059,7 +1069,8 @@ export function ReturnsWorkbenchPage({
         >
             <SalesReturnCasePreviewSheet
                 row={previewRow}
-                open={previewRow !== null}
+                rowId={previewRowId}
+                open={previewRowId !== null}
                 onOpenChange={(nextOpen) => {
                     if (!nextOpen) setPreviewRowId(null)
                 }}
@@ -1071,6 +1082,8 @@ export function ReturnsWorkbenchPage({
                 canVoid={canSalesVoid}
                 canSubmit={canSalesSubmit}
                 canCancelApproval={canSalesCancelApproval}
+                canViewPurchaseOrder={canPurchaseDetail}
+                canWaiveSupplierRecovery={canWaiveSupplierRecovery}
                 onEditDraft={(target) => {
                     setPreviewRowId(null)
                     setEditSalesTarget(target)
@@ -1102,6 +1115,13 @@ export function ReturnsWorkbenchPage({
                 onKeepInWarehouse={(target) => {
                     setPreviewRowId(null)
                     setKeepInWarehouseTarget(target)
+                }}
+                onWaiveSupplierRecovery={(target) => {
+                    setPreviewRowId(null)
+                    setWaiveTarget(target)
+                }}
+                onSelectSiblingCase={(siblingId) => {
+                    setPreviewRowId(siblingId)
                 }}
                 onVoid={(target) => {
                     setPreviewRowId(null)
@@ -1273,6 +1293,12 @@ export function ReturnsWorkbenchPage({
                 idPrefix="returns-workbench-keep-in-warehouse"
                 target={keepInWarehouseTarget}
                 onClose={() => setKeepInWarehouseTarget(null)}
+            />
+
+            <SalesReturnWaiveSupplierRecoveryDialog
+                idPrefix="returns-workbench-waive-supplier-recovery"
+                target={waiveTarget}
+                onClose={() => setWaiveTarget(null)}
             />
 
             <SalesReturnVoidDialog
