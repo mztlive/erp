@@ -34,6 +34,12 @@ export type AcceptanceEligibleFact = {
     isReship: boolean
     /** 若为补发批次，指向来源异常/退货处理单 */
     reshipReturnCaseId?: string
+    sourcePurchaseOrderId?: string
+    sourcePurchaseOrderNo?: string
+    sourceSupplierName?: string
+    sourceProcurementOwnerUserId?: string
+    sourceProcurementOwnerName?: string
+    sourcePurchaseResolutionError?: string
     trackingEntries?: Array<{
         salesOrderLineId: string
         trackingNo: string

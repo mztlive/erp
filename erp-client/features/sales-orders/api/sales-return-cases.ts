@@ -63,6 +63,22 @@ export type BackendSalesReturnLine = {
     line_credit_amount?: string | null
 }
 
+export type BackendSalesReturnSiblingCaseSummary = {
+    id: string
+    return_no: string
+    status: string
+    source_purchase_order_id?: string | null
+}
+
+export type SalesReturnSiblingCaseSummary = Readonly<{
+    id: string
+    returnNo: string
+    status: SalesReturnCaseStatus
+    statusLabel: string
+    statusTone: StatusTone
+    sourcePurchaseOrderId?: string
+}>
+
 export type BackendSalesReturnCase = {
     id: string
     return_no: string
@@ -71,6 +87,18 @@ export type BackendSalesReturnCase = {
     customer_id?: string | null
     customer_name?: string | null
     can_view_sales_order?: boolean
+    source_purchase_order_id?: string | null
+    source_purchase_order_no?: string | null
+    source_supplier_name?: string | null
+    source_procurement_owner_user_id?: string | null
+    source_procurement_owner_name?: string | null
+    application_batch_id?: string | null
+    sibling_cases?: BackendSalesReturnSiblingCaseSummary[]
+    supplier_recovery_waived_at?: number | null
+    supplier_recovery_waived_by?: string | null
+    supplier_recovery_waived_note?: string | null
+    procurement_return_reason?: string | null
+    can_waive_supplier_recovery?: boolean
     acceptance_id?: string | null
     case_type: SalesReturnCaseType
     resolution_mode?: SalesReturnResolutionMode
@@ -132,6 +160,18 @@ export type SalesReturnCaseRow = Readonly<{
     customerId?: string
     customerName?: string
     canViewSalesOrder: boolean
+    sourcePurchaseOrderId?: string
+    sourcePurchaseOrderNo?: string
+    sourceSupplierName?: string
+    sourceProcurementOwnerUserId?: string
+    sourceProcurementOwnerName?: string
+    applicationBatchId?: string
+    siblingCases: readonly SalesReturnSiblingCaseSummary[]
+    supplierRecoveryWaivedAt?: number
+    supplierRecoveryWaivedBy?: string
+    supplierRecoveryWaivedNote?: string
+    procurementReturnReason?: string
+    canWaiveSupplierRecovery?: boolean
     acceptanceId?: string
     caseType: SalesReturnCaseType
     caseTypeLabel: string
@@ -267,6 +307,46 @@ export function projectSalesReturnCase(
         customerId: normalizeOptionalText(dto.customer_id),
         customerName: normalizeOptionalText(dto.customer_name),
         canViewSalesOrder: Boolean(dto.can_view_sales_order),
+        sourcePurchaseOrderId: normalizeOptionalText(
+            dto.source_purchase_order_id,
+        ),
+        sourcePurchaseOrderNo: normalizeOptionalText(
+            dto.source_purchase_order_no,
+        ),
+        sourceSupplierName: normalizeOptionalText(dto.source_supplier_name),
+        sourceProcurementOwnerUserId: normalizeOptionalText(
+            dto.source_procurement_owner_user_id,
+        ),
+        sourceProcurementOwnerName: normalizeOptionalText(
+            dto.source_procurement_owner_name,
+        ),
+        applicationBatchId: normalizeOptionalText(dto.application_batch_id),
+        siblingCases: (dto.sibling_cases ?? []).map((sibling) => {
+            const siblingStatus = (sibling.status ||
+                "draft") as SalesReturnCaseStatus
+            return {
+                id: sibling.id,
+                returnNo: sibling.return_no,
+                status: siblingStatus,
+                statusLabel:
+                    SALES_RETURN_STATUS_LABEL[siblingStatus] ?? sibling.status,
+                statusTone: salesReturnStatusTone(siblingStatus),
+                sourcePurchaseOrderId: normalizeOptionalText(
+                    sibling.source_purchase_order_id,
+                ),
+            }
+        }),
+        supplierRecoveryWaivedAt: dto.supplier_recovery_waived_at ?? undefined,
+        supplierRecoveryWaivedBy: normalizeOptionalText(
+            dto.supplier_recovery_waived_by,
+        ),
+        supplierRecoveryWaivedNote: normalizeOptionalText(
+            dto.supplier_recovery_waived_note,
+        ),
+        procurementReturnReason: normalizeOptionalText(
+            dto.procurement_return_reason,
+        ),
+        canWaiveSupplierRecovery: dto.can_waive_supplier_recovery,
         acceptanceId: dto.acceptance_id ?? undefined,
         caseType: dto.case_type,
         caseTypeLabel:
@@ -393,6 +473,26 @@ export async function fetchSalesReturnCases(
     }
 }
 
+export type SalesReturnCaseLineInput = {
+    salesOrderLineId: string
+    sourceFulfillmentFactType?: string
+    sourceFulfillmentLineId?: string
+    sourceDeliveryId?: string
+    requestedQuantity: string
+    lineCreditAmount?: string
+}
+
+function mapCreateSalesReturnLine(line: SalesReturnCaseLineInput) {
+    return {
+        sales_order_line_id: line.salesOrderLineId,
+        source_fulfillment_fact_type: line.sourceFulfillmentFactType ?? null,
+        source_fulfillment_line_id: line.sourceFulfillmentLineId ?? null,
+        source_delivery_id: line.sourceDeliveryId ?? null,
+        requested_quantity: line.requestedQuantity,
+        line_credit_amount: line.lineCreditAmount?.trim() || undefined,
+    }
+}
+
 export type CreateSalesReturnCaseInput = {
     salesOrderId: string
     acceptanceId?: string
@@ -406,14 +506,7 @@ export type CreateSalesReturnCaseInput = {
     creditAmount?: string
     amountAdjustmentReason?: string
     idempotencyKey?: string
-    lines: Array<{
-        salesOrderLineId: string
-        sourceFulfillmentFactType?: string
-        sourceFulfillmentLineId?: string
-        sourceDeliveryId?: string
-        requestedQuantity: string
-        lineCreditAmount?: string
-    }>
+    lines: SalesReturnCaseLineInput[]
 }
 
 export async function createSalesReturnCase(
@@ -435,19 +528,78 @@ export async function createSalesReturnCase(
             amount_adjustment_reason:
                 input.amountAdjustmentReason?.trim() || undefined,
             idempotency_key: input.idempotencyKey || undefined,
-            lines: input.lines.map((line) => ({
-                sales_order_line_id: line.salesOrderLineId,
-                source_fulfillment_fact_type:
-                    line.sourceFulfillmentFactType ?? null,
-                source_fulfillment_line_id:
-                    line.sourceFulfillmentLineId ?? null,
-                source_delivery_id: line.sourceDeliveryId ?? null,
-                requested_quantity: line.requestedQuantity,
-                line_credit_amount: line.lineCreditAmount?.trim() || undefined,
-            })),
+            lines: input.lines.map(mapCreateSalesReturnLine),
         },
     )
     return projectSalesReturnCase(created)
+}
+
+export type BatchCreateSalesReturnGroupInput = {
+    sourcePurchaseOrderId?: string | null
+    returnNo?: string
+    creditAmount?: string
+    amountAdjustmentReason?: string
+    lines: SalesReturnCaseLineInput[]
+}
+
+export type BatchCreateSalesReturnCasesInput = {
+    salesOrderId: string
+    acceptanceId?: string
+    caseType: SalesReturnCaseType
+    resolutionMode: SalesReturnResolutionMode
+    returnRoute: SalesReturnRoute
+    reason: string
+    discoveredAtSecs: number
+    evidenceAttachmentIds?: string[]
+    submitForApproval?: boolean
+    idempotencyKey: string
+    groups: BatchCreateSalesReturnGroupInput[]
+}
+
+export type BatchCreateSalesReturnCasesResult = {
+    applicationBatchId?: string
+    cases: SalesReturnCaseRow[]
+}
+
+type BackendBatchCreateSalesReturnCasesView = {
+    application_batch_id?: string | null
+    cases: BackendSalesReturnCase[]
+}
+
+export async function createSalesReturnCasesBatch(
+    input: BatchCreateSalesReturnCasesInput,
+): Promise<BatchCreateSalesReturnCasesResult> {
+    const created = await apiPost<BackendBatchCreateSalesReturnCasesView>(
+        "/admin/sales-return-cases/batch",
+        {
+            sales_order_id: input.salesOrderId,
+            acceptance_id: input.acceptanceId || null,
+            case_type: input.caseType,
+            resolution_mode: input.resolutionMode,
+            reason: input.reason.trim(),
+            discovered_at: input.discoveredAtSecs,
+            return_route: input.returnRoute,
+            evidence_attachment_ids: input.evidenceAttachmentIds ?? [],
+            submit_for_approval: input.submitForApproval ?? false,
+            idempotency_key: input.idempotencyKey,
+            groups: input.groups.map((group) => ({
+                source_purchase_order_id:
+                    group.sourcePurchaseOrderId?.trim() || null,
+                return_no:
+                    input.groups.length === 1
+                        ? group.returnNo?.trim() || null
+                        : null,
+                lines: group.lines.map(mapCreateSalesReturnLine),
+                credit_amount: group.creditAmount?.trim() || null,
+                amount_adjustment_reason:
+                    group.amountAdjustmentReason?.trim() || null,
+            })),
+        },
+    )
+    return {
+        applicationBatchId: normalizeOptionalText(created.application_batch_id),
+        cases: (created.cases ?? []).map(projectSalesReturnCase),
+    }
 }
 
 export type UpdateSalesReturnCaseDraftInput = {
@@ -692,6 +844,48 @@ export async function voidSalesReturnCase(
             expected_version: input.expectedVersion,
             reason: input.reason.trim(),
             idempotency_key: input.idempotencyKey || undefined,
+        },
+    )
+    return projectSalesReturnCase(updated)
+}
+
+export type WaiveSupplierRecoveryInput = {
+    caseId: string
+    expectedVersion: number
+    note?: string
+    idempotencyKey: string
+}
+
+export async function waiveSupplierRecovery(
+    input: WaiveSupplierRecoveryInput,
+): Promise<SalesReturnCaseRow> {
+    const updated = await apiPost<BackendSalesReturnCase>(
+        `/admin/sales-return-cases/${encodeURIComponent(input.caseId)}/waive-supplier-recovery`,
+        {
+            expected_version: input.expectedVersion,
+            note: input.note?.trim() || undefined,
+            idempotency_key: input.idempotencyKey,
+        },
+    )
+    return projectSalesReturnCase(updated)
+}
+
+export type ProcurementReturnSalesReturnCaseInput = {
+    caseId: string
+    expectedVersion: number
+    reason: string
+    idempotencyKey: string
+}
+
+export async function procurementReturnSalesReturnCase(
+    input: ProcurementReturnSalesReturnCaseInput,
+): Promise<SalesReturnCaseRow> {
+    const updated = await apiPost<BackendSalesReturnCase>(
+        `/admin/sales-return-cases/${encodeURIComponent(input.caseId)}/procurement-return`,
+        {
+            expected_version: input.expectedVersion,
+            reason: input.reason.trim(),
+            idempotency_key: input.idempotencyKey,
         },
     )
     return projectSalesReturnCase(updated)

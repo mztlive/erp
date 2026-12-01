@@ -10,13 +10,16 @@ import {
     completeSalesReturnCase,
     confirmSalesReturnCredit,
     createSalesReturnCase,
+    createSalesReturnCasesBatch,
     fetchSalesReturnCase,
     fetchSalesReturnCases,
     keepSalesReturnInWarehouse,
+    procurementReturnSalesReturnCase,
     reshipSalesReturnCase,
     submitSalesReturnCase,
     updateSalesReturnCaseDraft,
     voidSalesReturnCase,
+    waiveSupplierRecovery,
     warehouseInspectSalesReturnCase,
     type SalesReturnCaseListParams,
     type SalesReturnCaseRow,
@@ -196,6 +199,18 @@ export function useCreateSalesReturnCaseMutation() {
     })
 }
 
+export function useCreateSalesReturnCasesBatchMutation() {
+    const invalidate = useInvalidateAfterSalesReturnMutation()
+    return useMutation({
+        mutationFn: createSalesReturnCasesBatch,
+        onSuccess: async (result, input) => {
+            await invalidate(
+                input.salesOrderId || result.cases[0]?.salesOrderId,
+            )
+        },
+    })
+}
+
 export function useUpdateSalesReturnCaseDraftMutation() {
     const invalidate = useInvalidateAfterSalesReturnMutation()
     return useMutation({
@@ -280,6 +295,26 @@ export function useVoidSalesReturnCaseMutation() {
     const invalidate = useInvalidateAfterSalesReturnMutation()
     return useMutation({
         mutationFn: voidSalesReturnCase,
+        onSuccess: async (row) => {
+            await invalidate(row.salesOrderId)
+        },
+    })
+}
+
+export function useWaiveSupplierRecoveryMutation() {
+    const invalidate = useInvalidateAfterSalesReturnMutation()
+    return useMutation({
+        mutationFn: waiveSupplierRecovery,
+        onSuccess: async (row) => {
+            await invalidate(row.salesOrderId)
+        },
+    })
+}
+
+export function useProcurementReturnSalesReturnCaseMutation() {
+    const invalidate = useInvalidateAfterSalesReturnMutation()
+    return useMutation({
+        mutationFn: procurementReturnSalesReturnCase,
         onSuccess: async (row) => {
             await invalidate(row.salesOrderId)
         },
