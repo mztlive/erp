@@ -16,6 +16,8 @@ export const tableActionText = {
 export const salesReturnActionText = {
     confirmCredit: "确认少收红字过账",
     keepInWarehouse: "确认留仓自售",
+    waiveSupplierRecovery: "确认无需向供应商追偿",
+    procurementReturn: "异常退回给销售",
 } as const
 
 export const comboboxText = {

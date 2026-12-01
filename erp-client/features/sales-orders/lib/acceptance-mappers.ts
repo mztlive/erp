@@ -34,6 +34,12 @@ export type BackendEligibleFact = {
     returnable_quantity?: string | null
     is_reship?: boolean
     reship_return_case_id?: string | null
+    source_purchase_order_id?: string | null
+    source_purchase_order_no?: string | null
+    source_supplier_name?: string | null
+    source_procurement_owner_user_id?: string | null
+    source_procurement_owner_name?: string | null
+    source_purchase_resolution_error?: string | null
     tracking_entries?: Array<{
         sales_order_line_id: string
         tracking_no: string
@@ -96,6 +102,11 @@ export function formatInstant(secs?: number | null): string {
     return new Date(secs * 1000).toISOString()
 }
 
+function normalizeOptionalText(value?: string | null): string | undefined {
+    const trimmed = value?.trim()
+    return trimmed ? trimmed : undefined
+}
+
 export function mapFactType(
     code: string,
     deliveryType?: string | null,
@@ -153,6 +164,22 @@ export function mapEligibleFact(
         returnableQuantity: f.returnable_quantity ?? undefined,
         isReship: Boolean(f.is_reship),
         reshipReturnCaseId: f.reship_return_case_id ?? undefined,
+        sourcePurchaseOrderId: normalizeOptionalText(
+            f.source_purchase_order_id,
+        ),
+        sourcePurchaseOrderNo: normalizeOptionalText(
+            f.source_purchase_order_no,
+        ),
+        sourceSupplierName: normalizeOptionalText(f.source_supplier_name),
+        sourceProcurementOwnerUserId: normalizeOptionalText(
+            f.source_procurement_owner_user_id,
+        ),
+        sourceProcurementOwnerName: normalizeOptionalText(
+            f.source_procurement_owner_name,
+        ),
+        sourcePurchaseResolutionError: normalizeOptionalText(
+            f.source_purchase_resolution_error,
+        ),
         trackingEntries: (f.tracking_entries ?? [])
             .filter(
                 (entry) => entry.sales_order_line_id === f.sales_order_line_id,

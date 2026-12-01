@@ -1,6 +1,11 @@
 "use client"
 
-import { useState, type FormEventHandler, type ReactNode } from "react"
+import {
+    useState,
+    type ComponentProps,
+    type FormEventHandler,
+    type ReactNode,
+} from "react"
 import { z } from "zod"
 
 import { DetailFormGrid, MoneyValue } from "@/components/business"
@@ -25,15 +30,19 @@ import {
 import { salesReturnActionText } from "@/lib/ui-text"
 import type {
     ConfirmSalesReturnCreditInput,
+    ProcurementReturnSalesReturnCaseInput,
     SalesReturnCaseRow,
+    WaiveSupplierRecoveryInput,
 } from "../api/sales-return-cases"
 import {
     useConfirmSalesReturnCreditMutation,
     useKeepSalesReturnInWarehouseMutation,
+    useProcurementReturnSalesReturnCaseMutation,
+    useWaiveSupplierRecoveryMutation,
 } from "../hooks/use-sales-return-cases"
 
 const ADJUSTMENT_REASON_LIMIT = 500
-const WAREHOUSE_NOTE_LIMIT = 512
+const DISPOSITION_NOTE_LIMIT = 512
 
 type DispositionDialogProps = {
     target: SalesReturnCaseRow | null
@@ -294,8 +303,8 @@ function SalesReturnKeepInWarehouseForm({
         .string()
         .trim()
         .refine(
-            (value) => Array.from(value).length <= WAREHOUSE_NOTE_LIMIT,
-            `留仓备注不能超过 ${WAREHOUSE_NOTE_LIMIT} 个字符。`,
+            (value) => Array.from(value).length <= DISPOSITION_NOTE_LIMIT,
+            `留仓备注不能超过 ${DISPOSITION_NOTE_LIMIT} 个字符。`,
         )
 
     const form = useAppForm({
@@ -337,7 +346,7 @@ function SalesReturnKeepInWarehouseForm({
                         id={`${formId}-note`}
                         label="留仓备注"
                         counterMode="chars"
-                        counterMax={WAREHOUSE_NOTE_LIMIT}
+                        counterMax={DISPOSITION_NOTE_LIMIT}
                         rows={3}
                         disabled={mutation.isPending || retrying}
                     />
@@ -359,11 +368,272 @@ function SalesReturnKeepInWarehouseForm({
     )
 }
 
+type WaiveRecoveryPayload = Omit<WaiveSupplierRecoveryInput, "idempotencyKey">
+
+export function SalesReturnWaiveSupplierRecoveryDialog({
+    target,
+    ...props
+}: DispositionDialogProps) {
+    const [ledger] = useState(() => new FormalCommandKeyLedger())
+    return target ? (
+        <SalesReturnWaiveSupplierRecoveryForm
+            key={target.id}
+            target={target}
+            ledger={ledger}
+            {...props}
+        />
+    ) : null
+}
+
+function SalesReturnWaiveSupplierRecoveryForm({
+    target,
+    idPrefix = "sales-return-waive-supplier-recovery",
+    onClose,
+    onSucceeded,
+    ledger,
+}: DispositionFormProps & { ledger: FormalCommandKeyLedger }) {
+    const mutation = useWaiveSupplierRecoveryMutation()
+    const [previousAttempt] = useState(() =>
+        ledger.peek<WaiveRecoveryPayload>(target.id),
+    )
+    const [retrying, setRetrying] = useState(Boolean(previousAttempt))
+    const formId = `${idPrefix}-${toAutomationIdSegment(target.id)}`
+
+    const noteSchema = z
+        .string()
+        .trim()
+        .refine(
+            (value) => Array.from(value).length <= DISPOSITION_NOTE_LIMIT,
+            `免追偿说明不能超过 ${DISPOSITION_NOTE_LIMIT} 个字符。`,
+        )
+
+    const form = useAppForm({
+        defaultValues: {
+            note: previousAttempt?.payload.note ?? "",
+        },
+        validators: { onSubmit: z.object({ note: noteSchema }) },
+        onSubmit: async ({ value }) => {
+            const identity = ledger.acquire<WaiveRecoveryPayload>(
+                target.id,
+                "sales-return-waive-recovery",
+                {
+                    caseId: target.id,
+                    expectedVersion: target.version,
+                    note: value.note.trim() || undefined,
+                },
+            )
+            let row: SalesReturnCaseRow
+            try {
+                row = await mutation.mutateAsync({
+                    ...identity.payload,
+                    idempotencyKey: identity.idempotencyKey,
+                })
+            } catch (error) {
+                const unknown = isCommandOutcomeUnknown(error)
+                ledger.settle(target.id, unknown ? "unknown" : "failed")
+                setRetrying(unknown)
+                if (!unknown) throw error
+                return
+            }
+            ledger.settle(target.id, "succeeded")
+            toast.add({
+                type: "success",
+                title: "已确认无需向供应商追偿",
+                description: row.returnNo,
+            })
+            onSucceeded?.(row)
+            onClose()
+        },
+    })
+
+    return (
+        <DispositionDialog
+            id={formId}
+            title={salesReturnActionText.waiveSupplierRecovery}
+            description={`${target.returnNo} 将按内部承担处理、不再向供应商追偿，并关闭对应采购退货安排待办。`}
+            submitLabel={
+                retrying
+                    ? "重试原操作"
+                    : salesReturnActionText.waiveSupplierRecovery
+            }
+            pending={mutation.isPending}
+            onClose={onClose}
+            onSubmit={(event) => {
+                event.preventDefault()
+                void form.handleSubmit().catch(() => undefined)
+            }}
+        >
+            <form.AppField name="note">
+                {(field) => (
+                    <field.TextareaField
+                        id={`${formId}-note`}
+                        label="免追偿说明"
+                        description="选填；记录内部承担原因或与供应商的沟通结论。"
+                        counterMode="chars"
+                        counterMax={DISPOSITION_NOTE_LIMIT}
+                        rows={3}
+                        disabled={mutation.isPending || retrying}
+                    />
+                )}
+            </form.AppField>
+            {retrying ? (
+                <p
+                    role="status"
+                    className="text-body-compact text-warning-soft-foreground"
+                >
+                    暂未收到免追偿确认结果。重试会沿用本次填写的说明。
+                </p>
+            ) : (
+                <form.AppForm>
+                    <form.FormError />
+                </form.AppForm>
+            )}
+        </DispositionDialog>
+    )
+}
+
+type ProcurementReturnPayload = Omit<
+    ProcurementReturnSalesReturnCaseInput,
+    "idempotencyKey"
+>
+
+export function SalesReturnProcurementReturnDialog({
+    target,
+    ...props
+}: DispositionDialogProps) {
+    const [ledger] = useState(() => new FormalCommandKeyLedger())
+    return target ? (
+        <SalesReturnProcurementReturnForm
+            key={target.id}
+            target={target}
+            ledger={ledger}
+            {...props}
+        />
+    ) : null
+}
+
+function SalesReturnProcurementReturnForm({
+    target,
+    idPrefix = "sales-return-procurement-return",
+    onClose,
+    onSucceeded,
+    ledger,
+}: DispositionFormProps & { ledger: FormalCommandKeyLedger }) {
+    const mutation = useProcurementReturnSalesReturnCaseMutation()
+    const [previousAttempt] = useState(() =>
+        ledger.peek<ProcurementReturnPayload>(target.id),
+    )
+    const [retrying, setRetrying] = useState(Boolean(previousAttempt))
+    const formId = `${idPrefix}-${toAutomationIdSegment(target.id)}`
+
+    const reasonSchema = z
+        .string()
+        .trim()
+        .refine(
+            (value) => Array.from(value).length >= 1,
+            "请填写异常退回原因。",
+        )
+        .refine(
+            (value) => Array.from(value).length <= DISPOSITION_NOTE_LIMIT,
+            `异常退回原因不能超过 ${DISPOSITION_NOTE_LIMIT} 个字符。`,
+        )
+
+    const form = useAppForm({
+        defaultValues: {
+            reason: previousAttempt?.payload.reason ?? "",
+        },
+        validators: { onSubmit: z.object({ reason: reasonSchema }) },
+        onSubmit: async ({ value }) => {
+            const identity = ledger.acquire<ProcurementReturnPayload>(
+                target.id,
+                "sales-return-procurement-return",
+                {
+                    caseId: target.id,
+                    expectedVersion: target.version,
+                    reason: value.reason.trim(),
+                },
+            )
+            let row: SalesReturnCaseRow
+            try {
+                row = await mutation.mutateAsync({
+                    ...identity.payload,
+                    idempotencyKey: identity.idempotencyKey,
+                })
+            } catch (error) {
+                const unknown = isCommandOutcomeUnknown(error)
+                ledger.settle(target.id, unknown ? "unknown" : "failed")
+                setRetrying(unknown)
+                if (!unknown) throw error
+                return
+            }
+            ledger.settle(target.id, "succeeded")
+            toast.add({
+                type: "success",
+                title: "已退回给销售处理",
+                description: row.returnNo,
+            })
+            onSucceeded?.(row)
+            onClose()
+        },
+    })
+
+    return (
+        <DispositionDialog
+            id={formId}
+            title={salesReturnActionText.procurementReturn}
+            description={`${target.returnNo} 将退回给销售修改或作废，并释放当前占用的待处理数量。`}
+            submitLabel={
+                retrying
+                    ? "重试原操作"
+                    : salesReturnActionText.procurementReturn
+            }
+            submitVariant="destructive"
+            pending={mutation.isPending}
+            onClose={onClose}
+            onSubmit={(event) => {
+                event.preventDefault()
+                void form.handleSubmit().catch(() => undefined)
+            }}
+        >
+            <p className="rounded-md border border-warning-border bg-warning-soft/75 px-3 py-2 text-body-compact text-warning-soft-foreground">
+                退回后将关闭当前采购执行待办并通知原提交人；若需继续处理，须由销售修改后重新送审。
+            </p>
+            <form.AppField name="reason">
+                {(field) => (
+                    <field.TextareaField
+                        id={`${formId}-reason`}
+                        label="退回原因"
+                        description="必填；说明采购无法按原方案执行的具体原因。"
+                        counterMode="chars"
+                        counterMax={DISPOSITION_NOTE_LIMIT}
+                        rows={3}
+                        required
+                        disabled={mutation.isPending || retrying}
+                    />
+                )}
+            </form.AppField>
+            {retrying ? (
+                <p
+                    role="status"
+                    className="text-body-compact text-warning-soft-foreground"
+                >
+                    暂未收到异常退回结果。重试会沿用本次退回原因。
+                </p>
+            ) : (
+                <form.AppForm>
+                    <form.FormError />
+                </form.AppForm>
+            )}
+        </DispositionDialog>
+    )
+}
+
 function DispositionDialog({
     id,
     title,
     description,
     submitLabel,
+    submitVariant = "default",
     pending,
     onClose,
     onSubmit,
@@ -373,6 +643,7 @@ function DispositionDialog({
     title: string
     description: string
     submitLabel: string
+    submitVariant?: ComponentProps<typeof LoadingButton>["variant"]
     pending: boolean
     onClose: () => void
     onSubmit: FormEventHandler<HTMLFormElement>
@@ -413,6 +684,7 @@ function DispositionDialog({
                         <LoadingButton
                             id={`${id}-submit`}
                             type="submit"
+                            variant={submitVariant}
                             loading={pending}
                         >
                             {submitLabel}
