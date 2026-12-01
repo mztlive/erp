@@ -69,7 +69,7 @@
 ## 数据发布与回滚
 
 1. 目标数据库须支持变更流，API 数据库账号须具备目标数据库的 `find`、`changeStream` 权限；部署前核对权限。订阅失败可见于服务日志和 SSE 错误。反向代理须关闭响应缓冲，保留 `text/event-stream` 和 `X-Accel-Buffering: no`，空闲超时大于 75 秒。
-2. 先部署后端，由[启动索引登记](../../../apps/erp-server/src/indexes.rs)调用本域索引入口，或执行[通知索引迁移](../../../scripts/migrations/20261104-notifications.mongosh.js)。索引冲突须停止上线并核对数据，不得自动删除冲突记录。刷新流本身不增加集合、索引或业务字段。
+2. 先部署后端，由[启动索引登记](../../../apps/erp-server/src/indexes.rs)调用本域索引入口。索引冲突须停止上线并核对数据，不得自动删除冲突记录。刷新流本身不增加集合、索引或业务字段。
 3. 索引就绪后启动新版 `erp-worker`，再部署前端。worker 会消费仍可投递的历史 `Pending` 审批通知，首次上线可能出现历史消息，不得擅自清理 outbox。
 4. 回滚时停止新版 worker，再恢复旧后端和前端。保留 `notifications` 集合、索引及历史数据，不改审批 outbox 结构，不重置或删除已 `Delivered` 的记录。
 

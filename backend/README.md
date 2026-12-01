@@ -86,9 +86,8 @@ Build ERP HTTP and CLI entrypoints from domain crates, named processes, and read
 - Format and lint: `cargo fmt --all` and `cargo clippy --workspace --all-targets --all-features`.
 - Tests: `env -u ERP_TEST_MONGO_URI cargo test --workspace --lib --locked`. Preserve existing ignored tests; do not run historical `tests/`, `--test`, `--include-ignored`, MongoDB or external-service tests.
 - Boundaries: run `./scripts/check-bpm-boundaries.sh`, `./scripts/check-domain-boundaries.sh --cutover` and `./scripts/check-permissions-drift.sh`. Legacy crate sources, manifests, and dependency edges must remain absent.
-- Docker: `docker-compose.yml` builds the local Web API; production uses
-  digest-pinned images through `docker-compose.production.yml` and `Jenkinsfile`.
-  See `DEPLOY.md` for local build, Jenkins parameters, deployment, and rollback.
+- Containers: follow the [local Compose instructions](DEPLOY.md#本地-compose) to build and run the Web API locally.
+  Deploy test and production through [Jenkins and Helm](../deploy/jenkins/README.md).
 
 ## Implementation Contract
 

@@ -28,7 +28,7 @@
 
 ## 发布与回滚
 
-1. 在目标库检查并执行 `backend/scripts/migrations/20261106-brand-import-name-index.mongosh.js`；显式设置 `APPLY_BRAND_IMPORT_INDEX=1` 才创建品牌名称索引。既有后台任务及明细索引继续复用，不新增任务集合。
+1. 后端启动后在目标库核对 `idx_product_brands_name` 已登记。既有后台任务及明细索引继续复用。
 2. 同步发布后端 API、`erp-worker` 和前端；检查 worker 已注册 `BrandImportProcess`，对象存储与敏感数据编解码配置可用。本地已执行索引不代表生产库已执行。
 3. 回滚前停止接收新品牌导入并排空或取消现存品牌任务。不得只回滚 worker 后遗留无人消费的任务。保留已导入品牌、任务、结果和源文件。
 4. 品牌名称索引为 `{name:1,deleted_at:1}` 非唯一索引，不回填、不修改历史品牌。回滚应用时保留该索引；需要删除时须先停止导入流量。

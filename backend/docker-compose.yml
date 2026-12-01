@@ -1,5 +1,4 @@
-# Local/container integration stack. Production deployment uses
-# docker-compose.production.yml and digest-pinned images.
+# Local/container integration stack.
 #
 # 本地 MongoDB 单节点副本集（集成测试）两种启动方式：
 #   1) docker compose --profile test up -d mongo

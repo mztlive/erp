@@ -159,7 +159,7 @@
 3. `POST /admin/supplier-fulfillment-orders/{id}/refund-facts` 必须同时具备原退款事实登记权限及订单退款范围；API 订单的 `source_event_id` 必须取原 `action_id`，自动来源的版本必须取详情的 `receipt_version`（内容指纹，不声明供应商单调版本），人工来源按第9项提交核实凭证版本。金额、时间、数量及逐行财务归属必须一致。原不含订单参数的 `/admin/supplier-refund-facts` 无法满足 handler 合同，移除；仓库不存在业务客户端调用方，权限清单由构建生成。
 4. 连接详情新增 `settlement_scan` 和 `settlement_evidence`。首次未采集为 `null`；`UNSUPPORTED` 表示缺少能力；`BLOCKED` 表示原窗口受阻。待关联流水一次最多50项，其 `reference_id` 可在既有结算来源录入的逐行 `evidence_reference_ids` 中使用。关联必须核对供应商、连接、原订单、期间及费用；退款流水还必须匹配正式退款号、金额与事实。
 5. 结算来源采集与退款恢复必须由售后后台循环运行，与新建订单、凭据续期分开。停用新增下单不得阻止原售后调查；`ConnectorPurpose::AfterSales` 只授予技术绑定，不能授予付款或新增下单资格。
-6. 新增 `supplier_api_refunds`、`supplier_api_settlement_scans`、`supplier_api_settlement_evidence` 三个集合。应用索引入口及 `backend/scripts/migrations/20261031-supplier-after-sales.mongosh.js` 必须一致；上线前建立唯一与有界查询索引。迁移脚本默认只读，不得在单元验证阶段连接真实 MongoDB。
+6. `supplier_api_refunds`、`supplier_api_settlement_scans`、`supplier_api_settlement_evidence` 的唯一索引和有界查询索引由应用启动时登记。上线时核对索引登记成功。单元验证不得连接真实 MongoDB。
 7. 回滚前停止新售后任务领取。三个集合全空时才允许移除新增索引；一旦存在动作或来源证据，必须保留数据及唯一身份索引，并保留能够查询原未知退款的兼容 worker。不得通过删除意图、重置状态或重换动作身份回滚。
 8. 不支持的供应商仅提供明确待人工状态和既有人工售后/对账路径，不伪造协议成功。新接口字段为增量扩展；本轮不新增前端操作页面。财务分配及结算审核沿既有流程，真实供应商协议验收与 Mongo 事务并发验收必须单独执行。
 9. 未支持退款的人工接管复用同一退款事实登记入口：必须提供 `manual_evidence_reference`、真实外部退款号及凭证版本，并保留操作人。只允许原状态 `UNSUPPORTED`；`UNKNOWN/ACCEPTED` 禁止通过该入口覆盖。人工核实仍重验原申请累计数量、金额、成本、应付和付款归属，并将 `manual_evidence` 随订单详情返回。自动来源的证据版本须取收据指纹，人工来源的版本须取核实凭证版本，二者不得混用。

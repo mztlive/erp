@@ -1,4 +1,4 @@
-// ERP TKE 发布入口；从仓库根运行，旧 backend/Jenkinsfile 保持独立。
+// ERP TKE 发布入口，从仓库根运行。
 pipeline {
     agent { label 'selfhost' }
     options {

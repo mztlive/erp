@@ -23,7 +23,7 @@ ERP 的生产、测试环境统一使用 `deploy/helm/erp` Chart，由根目录 
 
 同一命名空间仅允许一个 `erp` release。生产资源名称、Service 端口与 Deployment selector 保持现有值：后端 `erp-api`、前端 `erp-client`、Ingress 与 TkeServiceConfig `erp`。Chart 管理 API、前端的 ServiceAccount、Deployment、NodePort Service、PDB，以及 Ingress 和 TkeServiceConfig；启用 Worker 后增加 `erp-worker` ServiceAccount、Deployment 与内部 ClusterIP Service，共 13 个资源。Worker 不提供公网入口。
 
-Chart 不管理 Namespace、MongoDB、S3、应用配置 Secret、证书 Secret、镜像拉取 Secret、共享 CLB 本身或集群 CRD。旧 `backend/Jenkinsfile` 与 Compose 链路保持独立，不得与 Helm 同时发布相同的 Kubernetes 工作负载。
+Chart 不管理 Namespace、MongoDB、S3、应用配置 Secret、证书 Secret、镜像拉取 Secret、共享 CLB 本身或集群 CRD。
 
 ## 2. 环境准备
 

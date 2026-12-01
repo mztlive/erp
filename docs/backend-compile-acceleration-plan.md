@@ -6,7 +6,6 @@
 
 - [后端开发规则](../backend/AGENTS.md)
 - [后端 Crate 边界登记表](../backend/scripts/crate-layers.json) 与 [分层校验规则](../backend/scripts/crate_layers.py)
-- [增量编译测量脚本](../backend/scripts/measure-incremental.py) 与 [性能评估门禁](../backend/scripts/evaluate-domain-performance.py)
 - [生产构建镜像定义](../deploy/jenkins/Dockerfile.web-api)
 
 ---
@@ -173,7 +172,7 @@ flowchart TD
 | 约束维度 | 红线要求 |
 | --- | --- |
 | **生产与 Docker 100% 兼容** | `backend/Dockerfile` 与 `deploy/jenkins/Dockerfile.web-api` 使用 `rust:1.97-slim-bookworm`（stable），仅复制 `Cargo.toml`、`Cargo.lock`、`apps`、`config`、`crates`。因此 **`backend/Cargo.toml` 与源码严禁写入仅 nightly 可解析的语法或配置**；nightly / Cranelift / `-Zthreads` 仅允许放在不进入镜像的本地配置层。 |
-| **严格遵守分层与边界门禁** | 新增或拆分任何 crate 必须同步登记 `backend/scripts/crate-layers.json`，并通过 `./scripts/check-domain-boundaries.sh --cutover`、`./scripts/check-bpm-boundaries.sh`、`./scripts/check-audit-boundaries.sh`、`./scripts/check-org-data-scope.sh`。 |
+| **严格遵守分层与边界门禁** | 新增或拆分任何 crate 必须同步登记 `backend/scripts/crate-layers.json`，并通过 `./scripts/check-domain-boundaries.sh --cutover`、`./scripts/check-bpm-boundaries.sh`、`./scripts/check-audit-boundaries.sh`。 |
 | **路由权限与审计目录零漂移** | 路由组织或提取器调整不得破坏 `apps/erp-server/build.rs` 对 `permission_route` 的静态扫描契约，改动后必须通过 `python3 scripts/generate-permissions.py` 与 `./scripts/check-permissions-drift.sh`。 |
 | **业务协议与事务语义不变** | `BoxFuture` / `Arc<dyn Port>` 改造必须完整保留 `Executor` 借用生命周期（`'a`）、MongoDB 会话传递、幂等回执及 HTTP JSON 响应信封，不改变任何外部行为。 |
 
@@ -289,10 +288,9 @@ flowchart TD
   - `tower-http` / `hyper` / `h2` / `rustls`（检查 `nacos-sdk`、`opentelemetry-otlp`、`reqwest`、`axum` 之间的 HTTP/TLS 版本跨度，在兼容范围内升级统一）；
   - 定期运行 `cargo tree -d` 审计新增重复包。
 
-#### 3.3 巨型 Crate 内联单测模块治理与编译回归基准
+#### 3.3 巨型 Crate 内联单测模块治理
 
-- 对 `src/` 下超过 1,000 行的独立测试文件（如 `erp-identity` 7,086 行、`erp-read-models` 3,552 行、`erp-finance` 3,048 行），确保全部置于明确的 `#[cfg(test)] mod tests;` 文件级条件编译门后（避免非 test 构建解析测试模块文件本身）；
-- 利用仓库现有的 `backend/scripts/measure-incremental.py` 在关键重构节点采集 `customer` / `sales` / `finance` 三个探针场景的 `check` 与 `build` 中位数耗时，防止后续演进出现编译性能回退。
+- 对 `src/` 下超过 1,000 行的独立测试文件（如 `erp-identity` 7,086 行、`erp-read-models` 3,552 行、`erp-finance` 3,048 行），确保全部置于明确的 `#[cfg(test)] mod tests;` 文件级条件编译门后（避免非 test 构建解析测试模块文件本身）。
 
 ---
 
@@ -302,5 +300,5 @@ flowchart TD
 | --- | --- | --- |
 | **阶段 0**<br/>缓存隔离、`build.rs` 幂等、本地加速配置 | `backend/apps/erp-server/build.rs`<br/>`scripts/start-dev.sh`<br/>`scripts/restart-backend.sh`<br/>`.gitignore` / 本地未跟踪 Cargo 配置 | 1. 连续两次运行 `cargo build -p erp-server --bin web-api`，确认 `debug/incremental/` 生成各工作区 crate 增量会话目录；<br/>2. `touch backend/apps/erp-server/src/http/routes/returns.rs`（不改路由签名）后构建，验证 `OUT_DIR/permission_references.rs` 的 mtime 不变；<br/>3. 运行 `./scripts/check-permissions-drift.sh` 通过。 |
 | **阶段 1**<br/>阻断跨库单态化下沉 & HTTP 提取器瘦身 | `backend/crates/domains/erp-workflow/src/service/approval/execution/runtime_service.rs`<br/>`backend/crates/orchestration/*/src/**`<br/>高频领域 `repository/` 公开扩展 Trait<br/>`backend/apps/erp-server/src/http/{extractor,response,routes}/**`<br/>`backend/apps/erp-server/src/wiring/**` | 1. 对比改造前后 `liberp_server-*.rlib` 体积（目标 `< 120 MB`）与 `xcrun nm -g` 定义符号数（验证 `bson::de` 下沉符号大幅清零、转移至所属领域 `.rlib`）；<br/>2. `cargo build -p erp-server --timings` 验证 `erp-server` 单包耗时降至 `< 22s`；<br/>3. 运行受影响 crate 的 `cargo clippy`、`cargo test --lib` 及 `./scripts/check-domain-boundaries.sh --cutover` 全部通过。 |
-| **阶段 2**<br/>`erp-read-models` 拆分与编排层解耦 | `backend/Cargo.toml`<br/>`backend/crates/read-models/*`<br/>`backend/crates/orchestration/*/Cargo.toml`<br/>`backend/scripts/crate-layers.json` | 1. `./scripts/check-domain-boundaries.sh --cutover`、`./scripts/check-bpm-boundaries.sh`、`./scripts/check-audit-boundaries.sh`、`./scripts/check-org-data-scope.sh` 全部零错误；<br/>2. 运行 `python3 backend/scripts/measure-incremental.py` 对比拆分前后 `customer` / `sales` / `finance` 探针增量耗时显著下降。 |
+| **阶段 2**<br/>`erp-read-models` 拆分与编排层解耦 | `backend/Cargo.toml`<br/>`backend/crates/read-models/*`<br/>`backend/crates/orchestration/*/Cargo.toml`<br/>`backend/scripts/crate-layers.json` | `./scripts/check-domain-boundaries.sh --cutover`、`./scripts/check-bpm-boundaries.sh`、`./scripts/check-audit-boundaries.sh` 全部零错误。 |
 | **阶段 3**<br/>依赖去重与可选化治理 | `backend/Cargo.toml`<br/>`backend/Cargo.lock`<br/>`backend/crates/platform/storage/Cargo.toml`<br/>`backend/crates/adapters/erp-contract-recognition/Cargo.toml` | 1. `cargo tree -d` 重复包组数显著下降；<br/>2. 验证生产 Release 构建命令 `cargo build --locked --release -p erp-server --bin web-api --bin erp-worker` 在 stable 工具链下正常通过。 |

@@ -37,9 +37,9 @@
 
 ## 上线与回滚
 
-1. 发布前执行 `backend/scripts/migrations/20261105-fulfillment-address-arrangements.mongosh.js` 默认只读核对；批准发布后设置 `APPLY_MIGRATION=true` 创建唯一索引。禁止回填历史收件资料。
+1. 后端启动后核对目标库已登记 `uk_fulfillment_address_arrangements_id`。禁止回填历史收件资料。
 2. 新字段 `DeliveryDestination.pending_address` 缺省为 false，旧完整地址快照保持可读。
-3. 前后端配套发布。开发验证不连接真实 MongoDB，不运行迁移。
+3. 前后端配套发布。开发验证不得连接真实 MongoDB。
 4. 产生独立收货安排或待补地址快照后，禁止回退到忽略这些资料的旧写入端。回滚只能停写并前向修复，或先提供兼容读取、数量保护及地址校验版本；禁止删除安排或历史来模拟回滚。
 
 ## 验收
