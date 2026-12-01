@@ -3,7 +3,7 @@
 import { cn } from "@/lib/utils"
 
 import {
-    displayActorName,
+    displayDefinitionNodeAssignee,
     displayProcessVersion,
     displayReadableName,
 } from "../display"
@@ -74,7 +74,7 @@ export function DefinitionBindingCard({
             ) : (
                 <ol className="divide-y divide-border/60 border-t border-border/60 text-body-compact">
                     {nodes.map((node, index) => {
-                        const assigneeName = displayActorName(node.assigneeName)
+                        const assigneeName = displayDefinitionNodeAssignee(node)
                         return (
                             <li
                                 key={node.key}

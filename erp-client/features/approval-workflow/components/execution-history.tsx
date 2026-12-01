@@ -86,6 +86,8 @@ function HistoryEntry({ item }: { item: ApprovalHistoryItem }) {
                         />
                         <span>{actor}</span>
                     </p>
+                ) : item.result === "SKIPPED" ? (
+                    <p className="text-muted-foreground">系统自动跳过</p>
                 ) : current ? (
                     <p>等待办理</p>
                 ) : null}

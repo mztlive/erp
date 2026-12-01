@@ -25,6 +25,7 @@ import { useReplaceDefinitionNodesMutation } from "../queries"
 import { definitionEditorSchema } from "../schema"
 import type {
     DefinitionDetailView,
+    EditorNode,
     ReplaceDefinitionNodesCommand,
 } from "../types"
 import {
@@ -40,7 +41,25 @@ import {
     type NodeInsertionResult,
 } from "./flow-node-insertion"
 
-const INCOMPLETE_DRAFT_MESSAGE = "请补全每个节点的名称和审批人后再保存。"
+const INCOMPLETE_DRAFT_MESSAGE =
+    "请补全每个节点的名称、审批人及兜底审批人后再保存。"
+const ALL_AUTO_SKIP_MESSAGE =
+    "不能将全部审批节点都设为自动跳过，请至少保留一个有效人工审批节点。"
+
+const isNodeIncomplete = (node: EditorNode): boolean =>
+    !node.node_name.trim() ||
+    (node.assignee_source === "SPECIFIED" && !node.assignee_user_id) ||
+    (node.assignee_source === "DOCUMENT_PROCUREMENT_OWNER" &&
+        node.missing_assignee_policy === "FALLBACK_USER" &&
+        !node.fallback_assignee_user_id.trim())
+
+const isAllAutoSkipNodes = (nodes: readonly EditorNode[]): boolean =>
+    nodes.length > 0 &&
+    nodes.every(
+        (node) =>
+            node.assignee_source === "DOCUMENT_PROCUREMENT_OWNER" &&
+            node.missing_assignee_policy !== "FALLBACK_USER",
+    )
 
 /** 流程图内展开当前节点配置，所有修改由同一草稿表单保存。 */
 export function DefinitionEditor({
@@ -92,15 +111,20 @@ export function DefinitionEditor({
             onSubmit: definitionEditorSchema,
         },
         onSubmitInvalid: () => {
-            setSubmitError(INCOMPLETE_DRAFT_MESSAGE)
+            const currentNodes = form.state.values.nodes
+            const invalid = currentNodes.find(isNodeIncomplete)
+            if (invalid) {
+                setSubmitError(INCOMPLETE_DRAFT_MESSAGE)
+                setSelectedNodeId(invalid.client_id)
+            } else if (isAllAutoSkipNodes(currentNodes)) {
+                setSubmitError(ALL_AUTO_SKIP_MESSAGE)
+                if (currentNodes[0]) {
+                    setSelectedNodeId(currentNodes[0].client_id)
+                }
+            } else {
+                setSubmitError(INCOMPLETE_DRAFT_MESSAGE)
+            }
             setSaveState("failed")
-            const invalid = form.state.values.nodes.find(
-                (node) =>
-                    !node.node_name.trim() ||
-                    (node.assignee_source === "SPECIFIED" &&
-                        !node.assignee_user_id),
-            )
-            if (invalid) setSelectedNodeId(invalid.client_id)
         },
         onSubmit: async ({ value }) => {
             if (readOnly) return
@@ -455,21 +479,20 @@ export function DefinitionEditor({
                             }
                         >
                             {([dirty, nodes]) => {
-                                const incomplete = nodes.filter(
-                                    (node) =>
-                                        !node.node_name.trim() ||
-                                        (node.assignee_source === "SPECIFIED" &&
-                                            !node.assignee_user_id),
-                                ).length
+                                const incomplete =
+                                    nodes.filter(isNodeIncomplete).length
+                                const allAutoSkip = isAllAutoSkipNodes(nodes)
                                 return (
                                     <span className="text-xs text-muted-foreground">
                                         {nodes.length === 0
                                             ? "请添加至少一个审批步骤"
                                             : incomplete
                                               ? `${incomplete} 个步骤待补全，点击画布节点或右侧面板编辑`
-                                              : dirty
-                                                ? "有未保存的修改，保存后方可发布"
-                                                : "草稿已保存，尚未发布；当前生效流程不受影响"}
+                                              : allAutoSkip
+                                                ? ALL_AUTO_SKIP_MESSAGE
+                                                : dirty
+                                                  ? "有未保存的修改，保存后方可发布"
+                                                  : "草稿已保存，尚未发布；当前生效流程不受影响"}
                                     </span>
                                 )
                             }}
@@ -532,7 +555,10 @@ export function DefinitionEditor({
                 onOpenChange={setCopyOpen}
                 replacesNodes={form.state.values.nodes.length > 0}
                 onCopy={(source) => {
-                    const nodes = copyDraftNodes(source.nodes)
+                    const nodes = copyDraftNodes(
+                        source.nodes,
+                        detail.document_type,
+                    )
                     form.setFieldValue("nodes", nodes)
                     form.setFieldValue(
                         "copyRules",

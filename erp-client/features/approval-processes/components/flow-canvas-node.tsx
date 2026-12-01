@@ -11,6 +11,7 @@ import {
 import { UserRoundIcon, XIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
+import { ASSIGNEE_SOURCE_LABEL, missingAssigneePolicySummary } from "../labels"
 import type { DocumentType, EditorNode } from "../types"
 import type { CanvasKind, FlowDirection } from "./flow-canvas-model"
 import { PersonPicker } from "./node-assignee-group"
@@ -191,13 +192,29 @@ export function FlowCanvasNode({
                             ) : (
                                 <span className="flex items-center gap-2 px-3 py-2 text-body-compact">
                                     <UserRoundIcon className="size-3.5 shrink-0" />
-                                    {node.assignee_source ===
-                                    "APPLICANT_TEAM_LEADER"
-                                        ? "申请人的团队负责人"
-                                        : "申请人的部门负责人"}
+                                    {
+                                        ASSIGNEE_SOURCE_LABEL[
+                                            node.assignee_source
+                                        ]
+                                    }
                                 </span>
                             )}
                         </div>
+                        {node.assignee_source ===
+                        "DOCUMENT_PROCUREMENT_OWNER" ? (
+                            <p
+                                className={cn(
+                                    "text-xs",
+                                    node.missing_assignee_policy ===
+                                        "FALLBACK_USER" &&
+                                        !node.fallback_assignee_user_id
+                                        ? "text-warning-soft-foreground"
+                                        : "text-muted-foreground",
+                                )}
+                            >
+                                {missingAssigneePolicySummary(node)}
+                            </p>
+                        ) : null}
                     </div>
                 </>
             ) : (

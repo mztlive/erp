@@ -13,13 +13,17 @@ export function FlowStepHeader({ data }: { data: CanvasNode["data"] }) {
     if (!node) return null
     const people = nodePeople(node)
     const specified = node.assignee_source === "SPECIFIED"
-    const modeCopy = !specified
-        ? "组织负责人"
-        : people.length === 0
-          ? "待添加审批人"
-          : people.length > 1
-            ? "或签 · 任一人通过"
-            : "单人审批"
+    const procurementOwner =
+        node.assignee_source === "DOCUMENT_PROCUREMENT_OWNER"
+    const modeCopy = procurementOwner
+        ? "单据原采购负责人"
+        : !specified
+          ? "组织负责人"
+          : people.length === 0
+            ? "待添加审批人"
+            : people.length > 1
+              ? "或签 · 任一人通过"
+              : "单人审批"
     return (
         <div
             id={`${data.domId}-drag`}
@@ -35,11 +39,13 @@ export function FlowStepHeader({ data }: { data: CanvasNode["data"] }) {
             <span
                 className="shrink-0 rounded-full bg-card/80 px-2 py-0.5 text-xs font-medium text-info-soft-foreground ring-1 ring-info-border"
                 title={
-                    specified
-                        ? people.length > 1
-                            ? "任一人通过后进入下一步"
-                            : "由指定人员审批"
-                        : "按申请人所属组织确定负责人"
+                    procurementOwner
+                        ? "关联原采购单时由原采购负责人审批；无原采购单时按策略自动跳过或转交兜底人"
+                        : specified
+                          ? people.length > 1
+                              ? "任一人通过后进入下一步"
+                              : "由指定人员审批"
+                          : "按申请人所属组织确定负责人"
                 }
             >
                 {modeCopy}

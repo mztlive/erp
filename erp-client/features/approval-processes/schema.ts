@@ -21,12 +21,18 @@ const editorNodeSchema = z
             "SPECIFIED",
             "APPLICANT_TEAM_LEADER",
             "APPLICANT_DEPARTMENT_LEADER",
+            "DOCUMENT_PROCUREMENT_OWNER",
         ]),
         assignee_user_id: z.string(),
         assignee_name: z.string(),
         additional_assignees: z
             .array(z.object({ user_id: z.string().min(1), name: z.string() }))
             .max(49, "每个节点最多 50 名审批人"),
+        missing_assignee_policy: z
+            .enum(["AUTO_SKIP", "FALLBACK_USER"])
+            .nullable(),
+        fallback_assignee_user_id: z.string(),
+        fallback_assignee_name: z.string(),
         node_purpose: z.string().nullable(),
         unsaved_purpose_slot: z.boolean(),
     })
@@ -45,8 +51,15 @@ const editorNodeSchema = z
             node.additional_assignees.length + 1,
         "同一节点审批人不能重复",
     )
+    .refine(
+        (node) =>
+            node.assignee_source !== "DOCUMENT_PROCUREMENT_OWNER" ||
+            node.missing_assignee_policy !== "FALLBACK_USER" ||
+            Boolean(node.fallback_assignee_user_id.trim()),
+        "请选择无原采购单时的兜底审批人",
+    )
 
-/** 草稿编辑器校验：至少一个节点，每个节点至少一位审批人，多人按或签处理。 */
+/** 草稿编辑器校验：至少一个节点，每个节点至少一位审批人，多人按或签处理，且不可全设为自动跳过。 */
 export const definitionEditorSchema = z.object({
     copyRules: z
         .array(
@@ -75,5 +88,15 @@ export const definitionEditorSchema = z.object({
     nodes: z
         .array(editorNodeSchema)
         .min(1, "至少需要一个审批节点")
-        .max(20, "最多配置 20 个审批节点"),
+        .max(20, "最多配置 20 个审批节点")
+        .refine(
+            (nodes) =>
+                nodes.length === 0 ||
+                nodes.some(
+                    (node) =>
+                        node.assignee_source !== "DOCUMENT_PROCUREMENT_OWNER" ||
+                        node.missing_assignee_policy === "FALLBACK_USER",
+                ),
+            "不能将全部审批节点都设为自动跳过，请至少保留一个有效人工审批节点",
+        ),
 })

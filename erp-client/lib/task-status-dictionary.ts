@@ -32,6 +32,7 @@ export type ApprovalNodeStatusKey =
     | "CANCELLED"
     | "PENDING"
     | "SUPERSEDED"
+    | "SKIPPED"
 
 export type WorkItemStatusKey =
     | "OPEN"
@@ -60,6 +61,7 @@ export const APPROVAL_NODE_STATUS_META: Readonly<
     CANCELLED: { label: "已撤回", tone: "void" },
     PENDING: { label: "未开始", tone: "neutral" },
     SUPERSEDED: { label: "往轮已替代", tone: "neutral" },
+    SKIPPED: { label: "已跳过", tone: "neutral" },
 }
 
 export const WORK_ITEM_STATUS_META: Readonly<

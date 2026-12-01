@@ -11,6 +11,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { toAutomationIdSegment } from "@/lib/automation-id"
 import { cn } from "@/lib/utils"
+import { ASSIGNEE_SOURCE_LABEL, missingAssigneePolicySummary } from "../labels"
 import type { EditorCopyRule, EditorNode } from "../types"
 import { isOrSign } from "./flow-canvas-model"
 import { OrSignPreview } from "./or-sign-preview"
@@ -141,13 +142,17 @@ export function DefinitionFlowchart({
                                         {node.node_name.trim() || "未命名节点"}
                                     </span>
                                     <span className="shrink-0 rounded bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-                                        {node.assignee_source !== "SPECIFIED"
-                                            ? "组织负责人"
-                                            : node.additional_assignees.length
-                                              ? "或签"
-                                              : overview
-                                                ? "单人审批"
-                                                : "单人"}
+                                        {node.assignee_source ===
+                                        "DOCUMENT_PROCUREMENT_OWNER"
+                                            ? "单据原采购负责人"
+                                            : node.assignee_source !==
+                                                "SPECIFIED"
+                                              ? "组织负责人"
+                                              : node.additional_assignees.length
+                                                ? "或签"
+                                                : overview
+                                                  ? "单人审批"
+                                                  : "单人"}
                                     </span>
                                 </div>
                                 {isOrSign(node) ? (
@@ -182,14 +187,43 @@ export function DefinitionFlowchart({
                                         ) : (
                                             <span className="flex items-center gap-2">
                                                 <UserRoundIcon className="size-3.5 shrink-0" />
-                                                {people
-                                                    .map(
-                                                        (person) => person.name,
-                                                    )
-                                                    .join("、") ||
-                                                    "待设置审批人"}
+                                                {node.assignee_source !==
+                                                "SPECIFIED"
+                                                    ? people
+                                                          .map(
+                                                              (person) =>
+                                                                  person.name,
+                                                          )
+                                                          .join("、") ||
+                                                      ASSIGNEE_SOURCE_LABEL[
+                                                          node.assignee_source
+                                                      ]
+                                                    : people
+                                                          .map(
+                                                              (person) =>
+                                                                  person.name,
+                                                          )
+                                                          .join("、") ||
+                                                      "待设置审批人"}
                                             </span>
                                         )}
+                                        {node.assignee_source ===
+                                        "DOCUMENT_PROCUREMENT_OWNER" ? (
+                                            <p
+                                                className={cn(
+                                                    "text-xs",
+                                                    node.missing_assignee_policy ===
+                                                        "FALLBACK_USER" &&
+                                                        !node.fallback_assignee_user_id
+                                                        ? "text-warning-soft-foreground"
+                                                        : "text-muted-foreground",
+                                                )}
+                                            >
+                                                {missingAssigneePolicySummary(
+                                                    node,
+                                                )}
+                                            </p>
+                                        ) : null}
                                         {!overview && people.length > 4 && (
                                             <p>共 {people.length} 人</p>
                                         )}
@@ -203,6 +237,11 @@ export function DefinitionFlowchart({
                                 ? "border-primary ring-2 ring-primary/15"
                                 : (node.assignee_source === "SPECIFIED" &&
                                         !node.assignee_user_id) ||
+                                    (node.assignee_source ===
+                                        "DOCUMENT_PROCUREMENT_OWNER" &&
+                                        node.missing_assignee_policy ===
+                                            "FALLBACK_USER" &&
+                                        !node.fallback_assignee_user_id) ||
                                     !node.node_name.trim()
                                   ? "border-warning-border"
                                   : "border-border",
