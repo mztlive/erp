@@ -234,6 +234,7 @@ export type ApprovalRouteDto = Readonly<{
         node_name: string
         assignee_name: string
         result: string
+        skip_reason?: string | null
         execution?: ApprovalHistoryItemDto | null
     }>[]
 }>
@@ -245,6 +246,7 @@ export type ApprovalRoute = Readonly<{
         name: string
         assigneeName: string
         result: string
+        skipReason?: string
         execution?: ApprovalHistoryItem
     }>[]
 }>
@@ -256,6 +258,7 @@ export const mapApprovalRouteDto = (dto: ApprovalRouteDto): ApprovalRoute => ({
         name: node.node_name,
         assigneeName: node.assignee_name,
         result: node.result,
+        skipReason: optionalText(node.skip_reason),
         execution: node.execution
             ? mapHistoryItemDto(node.execution)
             : undefined,

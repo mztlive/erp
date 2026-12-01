@@ -57,6 +57,14 @@ export function SubmissionRouteConfirmation({
     }
 
     const route = displayRoute(preview.nodes)
+    const hasOrgLeader = definition.nodes.some(
+        (node) =>
+            node.assigneeSource === "APPLICANT_TEAM_LEADER" ||
+            node.assigneeSource === "APPLICANT_DEPARTMENT_LEADER",
+    )
+    const hasProcurementOwner = definition.nodes.some(
+        (node) => node.assigneeSource === "DOCUMENT_PROCUREMENT_OWNER",
+    )
 
     if (compact) {
         return (
@@ -102,9 +110,12 @@ export function SubmissionRouteConfirmation({
                         )}
                     </p>
                 )}
-                {definition.nodes.some((node) => node.assigneeSource) && (
+                {hasOrgLeader && (
+                    <p>负责人以提交时的组织配置为准，审批开始后保持不变。</p>
+                )}
+                {hasProcurementOwner && (
                     <p>
-                        负责人以正式提交时的组织配置为准，审批开始后保持不变。
+                        原采购负责人以关联采购单为准，无原采购单时按流程配置自动跳过或转交兜底审批人。
                     </p>
                 )}
                 <p className="mt-2">

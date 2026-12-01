@@ -151,7 +151,10 @@ export function CreateDraftDialog({
                     current.copyCommand ??= buildStableReplaceNodesCommand(
                         detail.definition_id,
                         lockVersionText(detail.definition_lock_version),
-                        copyDraftNodes(current.source.nodes),
+                        copyDraftNodes(
+                            current.source.nodes,
+                            item.document_type,
+                        ),
                         null,
                         () => newCommandKey("copy-flow"),
                         current.source.copy_rules ?? [],

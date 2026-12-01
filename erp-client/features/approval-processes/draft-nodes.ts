@@ -21,6 +21,9 @@ export const emptyEditorNode = (): EditorNode => ({
     assignee_user_id: "",
     assignee_name: "",
     additional_assignees: [],
+    missing_assignee_policy: null,
+    fallback_assignee_user_id: "",
+    fallback_assignee_name: "",
     node_purpose: null,
     unsaved_purpose_slot: false,
 })
@@ -38,20 +41,38 @@ export const defaultSalesOrderNode = (): EditorNode => ({
  *
  * @param node 服务端节点
  */
-export const toEditorNode = (node: DefinitionNodeView): EditorNode => ({
-    client_id: node.node_id,
-    node_id: node.node_id,
-    node_name: node.node_name,
-    assignee_source: node.assignee_source ?? "SPECIFIED",
-    assignee_user_id: node.assignee_user_id,
-    assignee_name: node.assignee_name_snapshot,
-    additional_assignees: (node.additional_assignees ?? []).map((person) => ({
-        user_id: person.participant_id,
-        name: person.name,
-    })),
-    node_purpose: node.node_purpose,
-    unsaved_purpose_slot: false,
-})
+export const toEditorNode = (node: DefinitionNodeView): EditorNode => {
+    const assigneeSource = node.assignee_source ?? "SPECIFIED"
+    const missingPolicy =
+        assigneeSource === "DOCUMENT_PROCUREMENT_OWNER"
+            ? (node.missing_assignee_policy ?? "AUTO_SKIP")
+            : null
+    return {
+        client_id: node.node_id,
+        node_id: node.node_id,
+        node_name: node.node_name,
+        assignee_source: assigneeSource,
+        assignee_user_id: node.assignee_user_id,
+        assignee_name: node.assignee_name_snapshot,
+        additional_assignees: (node.additional_assignees ?? []).map(
+            (person) => ({
+                user_id: person.participant_id,
+                name: person.name,
+            }),
+        ),
+        missing_assignee_policy: missingPolicy,
+        fallback_assignee_user_id:
+            missingPolicy === "FALLBACK_USER"
+                ? (node.fallback_assignee_user_id ?? "")
+                : "",
+        fallback_assignee_name:
+            missingPolicy === "FALLBACK_USER"
+                ? (node.fallback_assignee_name_snapshot ?? "")
+                : "",
+        node_purpose: node.node_purpose,
+        unsaved_purpose_slot: false,
+    }
+}
 
 /**
  * 按单据类型播种草稿节点。
@@ -84,16 +105,35 @@ export const orderNodesForSave = (
     nodes: readonly EditorNode[],
 ): EditorNode[] => [...nodes]
 
-/** 跨流程只复制可编辑内容，禁止复用来源节点身份或内部用途。 */
+/** 跨流程只复制可编辑内容，禁止复用来源节点身份或内部用途；非售后单不保留原采购负责人节点。 */
 export const copyDraftNodes = (
     nodes: readonly DefinitionNodeView[],
+    targetDocumentType?: DocumentType,
 ): EditorNode[] =>
     [...nodes]
         .sort((a, b) => a.display_order - b.display_order)
-        .map((node) => ({
-            ...toEditorNode(node),
-            client_id: nextClientId(),
-            node_id: null,
-            node_purpose: null,
-            unsaved_purpose_slot: false,
-        }))
+        .map((node) => {
+            const mapped = toEditorNode(node)
+            const dropProcurementOwner =
+                targetDocumentType !== undefined &&
+                targetDocumentType !== "sales_return_case" &&
+                mapped.assignee_source === "DOCUMENT_PROCUREMENT_OWNER"
+            return {
+                ...mapped,
+                ...(dropProcurementOwner
+                    ? {
+                          assignee_source: "SPECIFIED" as const,
+                          assignee_user_id: "",
+                          assignee_name: "",
+                          additional_assignees: [],
+                          missing_assignee_policy: null,
+                          fallback_assignee_user_id: "",
+                          fallback_assignee_name: "",
+                      }
+                    : {}),
+                client_id: nextClientId(),
+                node_id: null,
+                node_purpose: null,
+                unsaved_purpose_slot: false,
+            }
+        })

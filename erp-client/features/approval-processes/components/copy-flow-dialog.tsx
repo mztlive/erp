@@ -215,6 +215,14 @@ function SourceFlowPicker({
                     ? "带入后将替换当前编辑内容，点击保存草稿后才生效。"
                     : "来源流程保持不变，复制后可继续调整。"}
             </p>
+            {targetType !== "sales_return_case" &&
+            source?.nodes.some(
+                (node) => node.assignee_source === "DOCUMENT_PROCUREMENT_OWNER",
+            ) ? (
+                <p className="text-xs text-warning-soft-foreground">
+                    来源流程包含「单据原采购负责人」节点，带入当前流程后将转为指定人员，请重新选择审批人。
+                </p>
+            ) : null}
             <DialogFooter>
                 <Button
                     id={`${id}-cancel`}

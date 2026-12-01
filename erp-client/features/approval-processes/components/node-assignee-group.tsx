@@ -21,6 +21,8 @@ export function PersonPicker({
     disabled,
     onChoose,
     compact = false,
+    addLabel = "添加审批人",
+    replaceLabel = "更换审批人",
 }: {
     id: string
     documentType: DocumentType
@@ -29,8 +31,11 @@ export function PersonPicker({
     disabled: boolean
     onChoose: (person: EligibleAssignee) => void
     compact?: boolean
+    addLabel?: string
+    replaceLabel?: string
 }) {
     const [open, setOpen] = useState(false)
+    const triggerLabel = person ? `${replaceLabel}${person.name}` : addLabel
     return (
         <Popover open={open && !disabled} onOpenChange={setOpen}>
             <PopoverTrigger
@@ -39,15 +44,13 @@ export function PersonPicker({
                 render={
                     <button
                         type="button"
-                        aria-label={
-                            person ? `更换审批人${person.name}` : "添加审批人"
-                        }
+                        aria-label={triggerLabel}
                         title={
                             person
-                                ? `更换审批人${person.name}`
+                                ? triggerLabel
                                 : people.length >= 50
                                   ? "每个节点最多 50 名审批人"
-                                  : "添加审批人"
+                                  : addLabel
                         }
                         className={cn(
                             "rounded-md outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60",
@@ -57,7 +60,7 @@ export function PersonPicker({
                         )}
                     />
                 }
-                aria-label={person ? `更换审批人${person.name}` : "添加审批人"}
+                aria-label={triggerLabel}
             >
                 {person ? (
                     <UserRoundIcon className="size-3.5 shrink-0" />
@@ -65,7 +68,7 @@ export function PersonPicker({
                     <PlusIcon className="size-3.5 shrink-0" />
                 )}
                 <span className={compact ? "sr-only" : "min-w-0 break-words"}>
-                    {person?.name || (person ? "待确认人员" : "添加审批人")}
+                    {person?.name || (person ? "待确认人员" : addLabel)}
                 </span>
             </PopoverTrigger>
             <PopoverContent
@@ -75,7 +78,7 @@ export function PersonPicker({
             >
                 <div className="flex items-center justify-between gap-2">
                     <PopoverTitle className="text-section-title font-semibold tracking-tight">
-                        {person ? "更换审批人" : "添加审批人"}
+                        {person ? replaceLabel : addLabel}
                     </PopoverTitle>
                     <Button
                         id={`${id}-close`}

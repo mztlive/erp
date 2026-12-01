@@ -2,6 +2,10 @@ export type AssigneeSource =
     | "SPECIFIED"
     | "APPLICANT_TEAM_LEADER"
     | "APPLICANT_DEPARTMENT_LEADER"
+    | "DOCUMENT_PROCUREMENT_OWNER"
+
+/** 原采购单缺失时的节点处理策略（仅 DOCUMENT_PROCUREMENT_OWNER 使用）。 */
+export type MissingAssigneePolicy = "AUTO_SKIP" | "FALLBACK_USER"
 
 /**
  * 审批流程配置（W24）与阶段 06 HTTP DTO 对齐的线协议类型。
@@ -143,6 +147,9 @@ export type DefinitionNodeView = {
     assignee_user_id: string
     assignee_name_snapshot: string
     additional_assignees?: { participant_id: string; name: string }[]
+    missing_assignee_policy?: MissingAssigneePolicy | null
+    fallback_assignee_user_id?: string | null
+    fallback_assignee_name_snapshot?: string | null
 }
 
 /** 定义详情。 */
@@ -189,6 +196,8 @@ export type DefinitionNodeWrite = {
     display_order: number
     assignee_source: AssigneeSource
     assignee_user_id: string
+    missing_assignee_policy?: MissingAssigneePolicy
+    fallback_assignee_user_id?: string
 }
 
 /** 整组替换草稿节点的 HTTP 请求体。 */
@@ -220,6 +229,9 @@ export type EditorNode = {
     assignee_user_id: string
     assignee_name: string
     additional_assignees: EligibleAssignee[]
+    missing_assignee_policy: MissingAssigneePolicy | null
+    fallback_assignee_user_id: string
+    fallback_assignee_name: string
     node_purpose: string | null
     unsaved_purpose_slot: boolean
 }

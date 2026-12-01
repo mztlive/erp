@@ -6,8 +6,10 @@ import {
     CircleAlertIcon,
     Clock3Icon,
     MinusIcon,
+    SkipForwardIcon,
 } from "lucide-react"
 
+import { StatusBadge } from "@/components/ui/status-badge"
 import { cn } from "@/lib/utils"
 import {
     displayActorName,
@@ -38,6 +40,7 @@ export function ApprovalRoute({
                 const current =
                     node.result === "ACTIVE" || node.result === "BLOCKED"
                 const approved = node.result === "APPROVED"
+                const skipped = node.result === "SKIPPED"
                 const failed =
                     node.result === "REJECTED" || node.result === "BLOCKED"
                 const Icon = approved
@@ -46,7 +49,9 @@ export function ApprovalRoute({
                       ? CircleAlertIcon
                       : current
                         ? Clock3Icon
-                        : MinusIcon
+                        : skipped
+                          ? SkipForwardIcon
+                          : MinusIcon
                 const status =
                     node.result === "NOT_REACHED"
                         ? "未执行"
@@ -63,6 +68,9 @@ export function ApprovalRoute({
                             horizontal &&
                                 current &&
                                 "border-warning-border bg-warning-soft/40",
+                            horizontal &&
+                                skipped &&
+                                "border-border/70 bg-muted/30",
                         )}
                     >
                         {index < route.nodes.length - 1 ? (
@@ -88,7 +96,9 @@ export function ApprovalRoute({
                                       ? "border-destructive-border bg-destructive/10 text-destructive"
                                       : current
                                         ? "border-warning-border bg-warning-soft text-warning-soft-foreground ring-4 ring-warning/5"
-                                        : "border-border bg-background text-muted-foreground",
+                                        : skipped
+                                          ? "border-neutral-border bg-neutral-soft text-neutral-soft-foreground"
+                                          : "border-border bg-background text-muted-foreground",
                             )}
                         >
                             <Icon className="size-4" />
@@ -97,25 +107,56 @@ export function ApprovalRoute({
                             className={cn(
                                 "text-body-compact wrap-anywhere",
                                 current ? "font-semibold" : "font-medium",
+                                skipped && "text-muted-foreground",
                             )}
                         >
                             {displayReadableName(node.name, node.key) ||
                                 "审批节点未标注"}
                         </span>
-                        <span
-                            className={cn(
-                                "col-start-2 text-xs wrap-anywhere",
-                                approved
-                                    ? "text-success-soft-foreground"
-                                    : failed
-                                      ? "text-destructive"
-                                      : "text-muted-foreground",
-                            )}
-                        >
-                            {displayActorName(node.assigneeName) ||
-                                "审批人未标注"}{" "}
-                            · {status}
-                        </span>
+                        {skipped ? (
+                            <div
+                                className={cn(
+                                    "flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground wrap-anywhere",
+                                    !horizontal && "col-start-2",
+                                )}
+                            >
+                                <span>
+                                    {displayActorName(node.assigneeName) ||
+                                        "系统自动跳过"}
+                                </span>
+                                <StatusBadge
+                                    tone="neutral"
+                                    label={status}
+                                    title={node.skipReason || status}
+                                />
+                            </div>
+                        ) : (
+                            <span
+                                className={cn(
+                                    "col-start-2 text-xs wrap-anywhere",
+                                    approved
+                                        ? "text-success-soft-foreground"
+                                        : failed
+                                          ? "text-destructive"
+                                          : "text-muted-foreground",
+                                )}
+                            >
+                                {displayActorName(node.assigneeName) ||
+                                    "审批人未标注"}{" "}
+                                · {status}
+                            </span>
+                        )}
+                        {skipped && node.skipReason ? (
+                            <p
+                                title={node.skipReason}
+                                className={cn(
+                                    "text-xs text-muted-foreground whitespace-pre-wrap break-words",
+                                    !horizontal && "col-start-2",
+                                )}
+                            >
+                                {node.skipReason}
+                            </p>
+                        ) : null}
                         {node.execution?.decidedAt ? (
                             <time
                                 className={cn(

@@ -40,6 +40,7 @@ export const EXECUTION_STATUS_LABEL: Record<string, string> = {
     BLOCKED: APPROVAL_NODE_STATUS_META.BLOCKED.label,
     PENDING: APPROVAL_NODE_STATUS_META.PENDING.label,
     SUPERSEDED: APPROVAL_NODE_STATUS_META.SUPERSEDED.label,
+    SKIPPED: APPROVAL_NODE_STATUS_META.SKIPPED.label,
 }
 
 export const RECOVERY_ACTION_LABEL: Record<RecoveryOption, string> = {
@@ -176,16 +177,37 @@ export const displayProcessVersion = (input: {
     return version ? `${name} v${version}` : name
 }
 
+const DEFINITION_ASSIGNEE_SOURCE_LABEL: Record<string, string> = {
+    APPLICANT_TEAM_LEADER: "申请人的团队负责人",
+    APPLICANT_DEPARTMENT_LEADER: "申请人的部门负责人",
+    DOCUMENT_PROCUREMENT_OWNER: "单据原采购负责人",
+}
+
+/** 解析定义绑定节点的审批人展示文案，兼容动态来源缺省快照。 */
+export const displayDefinitionNodeAssignee = (node: {
+    assigneeName?: string
+    assigneeSource?: string
+}): string | undefined =>
+    displayActorName(node.assigneeName) ||
+    (node.assigneeSource
+        ? DEFINITION_ASSIGNEE_SOURCE_LABEL[node.assigneeSource]
+        : undefined)
+
 /**
  * 有序节点路线，如「张三 → 李四 → 王五」。
  */
 export const displayRoute = (
-    nodes: readonly { key?: string; name: string; assigneeName?: string }[],
+    nodes: readonly {
+        key?: string
+        name: string
+        assigneeName?: string
+        assigneeSource?: string
+    }[],
 ): string =>
     nodes
         .map(
             (node) =>
-                displayActorName(node.assigneeName) ||
+                displayDefinitionNodeAssignee(node) ||
                 displayReadableName(node.name, node.key) ||
                 "审批节点未标注",
         )

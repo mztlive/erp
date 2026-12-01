@@ -3,9 +3,12 @@ import { versionText } from "@/lib/ui-text"
 
 import type {
     ApprovalRequirement,
+    AssigneeSource,
     ConfigurationStatus,
     DefinitionStatus,
     DocumentType,
+    EditorNode,
+    MissingAssigneePolicy,
 } from "./types"
 
 /** 合同 §4.3 单据类型中文名；目录优先使用服务端 document_type_label。 */
@@ -153,3 +156,43 @@ export const REJECT_END_COPY =
     "任一节点驳回将结束本次审批，退回原提交人处理；填写重新提交说明后可重新发起审批。"
 
 export const rejectionPolicyCopy = (): string => REJECT_END_COPY
+
+/** 审批人来源中文。 */
+export const ASSIGNEE_SOURCE_LABEL: Record<AssigneeSource, string> = {
+    SPECIFIED: "指定人员",
+    APPLICANT_TEAM_LEADER: "申请人的团队负责人",
+    APPLICANT_DEPARTMENT_LEADER: "申请人的部门负责人",
+    DOCUMENT_PROCUREMENT_OWNER: "单据原采购负责人",
+}
+
+/** 原采购单缺失时的节点处理策略中文。 */
+export const MISSING_ASSIGNEE_POLICY_LABEL: Record<
+    MissingAssigneePolicy,
+    string
+> = {
+    AUTO_SKIP: "自动跳过该节点（仅自有库存无采购单时跳过）",
+    FALLBACK_USER: "转交指定兜底审批人",
+}
+
+export const assigneeSourceLabel = (source: AssigneeSource): string =>
+    ASSIGNEE_SOURCE_LABEL[source]
+
+/** 返回单据原采购负责人节点的缺失策略摘要，其它来源返回 null。 */
+export const missingAssigneePolicySummary = (
+    node: Pick<
+        EditorNode,
+        | "assignee_source"
+        | "missing_assignee_policy"
+        | "fallback_assignee_user_id"
+        | "fallback_assignee_name"
+    >,
+): string | null => {
+    if (node.assignee_source !== "DOCUMENT_PROCUREMENT_OWNER") return null
+    if ((node.missing_assignee_policy ?? "AUTO_SKIP") === "FALLBACK_USER") {
+        if (!node.fallback_assignee_user_id) {
+            return "无原采购单时：待选择兜底审批人"
+        }
+        return `无原采购单时：转交 ${node.fallback_assignee_name || "已指定兜底审批人"}`
+    }
+    return "无原采购单时：自动跳过"
+}

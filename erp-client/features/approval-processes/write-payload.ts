@@ -36,16 +36,29 @@ export const buildNodeWrites = (
     nodes: readonly EditorNode[],
 ): DefinitionNodeWrite[] =>
     nodes.map((node, index) => {
+        const isSpecified = node.assignee_source === "SPECIFIED"
         const write: DefinitionNodeWrite = {
             node_name: node.node_name.trim(),
             display_order: index + 1,
             assignee_source: node.assignee_source,
-            assignee_user_id: node.assignee_user_id,
+            assignee_user_id: isSpecified ? node.assignee_user_id : "",
         }
-        if (node.additional_assignees.length)
+        if (isSpecified && node.additional_assignees.length) {
             write.additional_assignee_user_ids = node.additional_assignees.map(
                 (person) => person.user_id,
             )
+        }
+        if (node.assignee_source === "DOCUMENT_PROCUREMENT_OWNER") {
+            const policy = node.missing_assignee_policy ?? "AUTO_SKIP"
+            write.missing_assignee_policy = policy
+            if (
+                policy === "FALLBACK_USER" &&
+                node.fallback_assignee_user_id.trim()
+            ) {
+                write.fallback_assignee_user_id =
+                    node.fallback_assignee_user_id.trim()
+            }
+        }
         if (node.node_id) write.node_id = node.node_id
         return write
     })
@@ -88,6 +101,9 @@ const sameNodeWrites = (
             node.display_order === other.display_order &&
             node.assignee_source === other.assignee_source &&
             node.assignee_user_id === other.assignee_user_id &&
+            node.missing_assignee_policy === other.missing_assignee_policy &&
+            node.fallback_assignee_user_id ===
+                other.fallback_assignee_user_id &&
             JSON.stringify(node.additional_assignee_user_ids ?? []) ===
                 JSON.stringify(other.additional_assignee_user_ids ?? [])
         )

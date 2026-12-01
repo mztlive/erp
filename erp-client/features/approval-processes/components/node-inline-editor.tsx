@@ -11,12 +11,15 @@ import { OptionCombobox } from "@/components/business/option-combobox"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { toAutomationIdSegment } from "@/lib/automation-id"
+import { ASSIGNEE_SOURCE_LABEL, MISSING_ASSIGNEE_POLICY_LABEL } from "../labels"
 import type {
     AssigneeSource,
     DocumentType,
     EditorNode,
     EligibleAssignee,
+    MissingAssigneePolicy,
 } from "../types"
 import { nodePeople } from "./flow-canvas-model"
 import { PersonPicker } from "./node-assignee-group"
@@ -44,6 +47,18 @@ export function NodeInlineEditor({
     const index = nodes.findIndex((item) => item.client_id === node.client_id)
     const segment = toAutomationIdSegment(node.client_id)
     const people = nodePeople(node)
+    const showProcurementOwner =
+        documentType === "sales_return_case" ||
+        node.assignee_source === "DOCUMENT_PROCUREMENT_OWNER"
+    const missingPolicy: MissingAssigneePolicy =
+        node.missing_assignee_policy ?? "AUTO_SKIP"
+    const fallbackPerson: EligibleAssignee | undefined =
+        node.fallback_assignee_user_id
+            ? {
+                  user_id: node.fallback_assignee_user_id,
+                  name: node.fallback_assignee_name,
+              }
+            : undefined
     const update = (patch: Partial<EditorNode>) =>
         onChange(
             nodes.map((item) =>
@@ -152,7 +167,7 @@ export function NodeInlineEditor({
                     />
                 </div>
                 <div className="space-y-2">
-                    <Label htmlFor={`${id}-node-${segment}-source`}>
+                    <Label htmlFor={`${id}-node-${segment}-source-trigger`}>
                         审批人来源
                     </Label>
                     <OptionCombobox
@@ -161,30 +176,50 @@ export function NodeInlineEditor({
                         value={node.assignee_source}
                         allowClear={false}
                         options={[
-                            { value: "SPECIFIED", label: "指定人员" },
+                            {
+                                value: "SPECIFIED",
+                                label: ASSIGNEE_SOURCE_LABEL.SPECIFIED,
+                            },
                             {
                                 value: "APPLICANT_TEAM_LEADER",
-                                label: "申请人的团队负责人",
+                                label: ASSIGNEE_SOURCE_LABEL.APPLICANT_TEAM_LEADER,
                             },
                             {
                                 value: "APPLICANT_DEPARTMENT_LEADER",
-                                label: "申请人的部门负责人",
+                                label: ASSIGNEE_SOURCE_LABEL.APPLICANT_DEPARTMENT_LEADER,
                             },
+                            ...(showProcurementOwner
+                                ? [
+                                      {
+                                          value: "DOCUMENT_PROCUREMENT_OWNER",
+                                          label: ASSIGNEE_SOURCE_LABEL.DOCUMENT_PROCUREMENT_OWNER,
+                                      },
+                                  ]
+                                : []),
                         ]}
                         onValueChange={(value) => {
                             if (!value || value === node.assignee_source) return
                             const source = value as AssigneeSource
+                            const isProcurementOwner =
+                                source === "DOCUMENT_PROCUREMENT_OWNER"
                             update({
                                 assignee_source: source,
                                 assignee_user_id: "",
                                 additional_assignees: [],
                                 assignee_name:
-                                    source === "APPLICANT_TEAM_LEADER"
-                                        ? "申请人的团队负责人"
-                                        : source ===
-                                            "APPLICANT_DEPARTMENT_LEADER"
-                                          ? "申请人的部门负责人"
-                                          : "",
+                                    source === "SPECIFIED"
+                                        ? ""
+                                        : ASSIGNEE_SOURCE_LABEL[source],
+                                missing_assignee_policy: isProcurementOwner
+                                    ? (node.missing_assignee_policy ??
+                                      "AUTO_SKIP")
+                                    : null,
+                                fallback_assignee_user_id: isProcurementOwner
+                                    ? node.fallback_assignee_user_id
+                                    : "",
+                                fallback_assignee_name: isProcurementOwner
+                                    ? node.fallback_assignee_name
+                                    : "",
                             })
                         }}
                     />
@@ -263,6 +298,150 @@ export function NodeInlineEditor({
                                 任一人通过后进入下一步。
                             </p>
                         ) : null}
+                    </div>
+                ) : node.assignee_source === "DOCUMENT_PROCUREMENT_OWNER" ? (
+                    <div className="space-y-3">
+                        <div className="space-y-2">
+                            <Label
+                                id={`${id}-node-${segment}-missing-policy-label`}
+                            >
+                                无原采购单时处理策略
+                            </Label>
+                            <RadioGroup
+                                id={`${id}-node-${segment}-missing-policy`}
+                                aria-labelledby={`${id}-node-${segment}-missing-policy-label`}
+                                value={missingPolicy}
+                                disabled={readOnly}
+                                className="gap-2"
+                                onValueChange={(value) => {
+                                    if (
+                                        value !== "AUTO_SKIP" &&
+                                        value !== "FALLBACK_USER"
+                                    ) {
+                                        return
+                                    }
+                                    update({
+                                        missing_assignee_policy: value,
+                                        ...(value === "AUTO_SKIP"
+                                            ? {
+                                                  fallback_assignee_user_id: "",
+                                                  fallback_assignee_name: "",
+                                              }
+                                            : {}),
+                                    })
+                                }}
+                            >
+                                {(
+                                    [
+                                        {
+                                            value: "AUTO_SKIP",
+                                            suffix: "auto-skip",
+                                            label: MISSING_ASSIGNEE_POLICY_LABEL.AUTO_SKIP,
+                                        },
+                                        {
+                                            value: "FALLBACK_USER",
+                                            suffix: "fallback-user",
+                                            label: MISSING_ASSIGNEE_POLICY_LABEL.FALLBACK_USER,
+                                        },
+                                    ] as const
+                                ).map((option) => (
+                                    <Label
+                                        key={option.value}
+                                        htmlFor={`${id}-node-${segment}-missing-policy-${option.suffix}`}
+                                        className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border p-2.5 text-body-compact font-normal has-[[data-checked]]:border-primary/50 has-[[data-checked]]:bg-accent/40"
+                                    >
+                                        <RadioGroupItem
+                                            id={`${id}-node-${segment}-missing-policy-${option.suffix}`}
+                                            value={option.value}
+                                            disabled={readOnly}
+                                            className="mt-0.5"
+                                            nativeButton
+                                            render={
+                                                <button
+                                                    type="button"
+                                                    aria-label={option.label}
+                                                />
+                                            }
+                                        />
+                                        <span>{option.label}</span>
+                                    </Label>
+                                ))}
+                            </RadioGroup>
+                        </div>
+                        {missingPolicy === "FALLBACK_USER" ? (
+                            <div className="space-y-1.5">
+                                <Label
+                                    htmlFor={`${id}-node-${segment}-fallback-person-trigger`}
+                                >
+                                    兜底审批人{" "}
+                                    <span className="text-destructive">*</span>
+                                </Label>
+                                <div className="flex items-center gap-1 rounded-lg border border-border bg-card px-2 py-1">
+                                    <PersonPicker
+                                        id={`${id}-node-${segment}-fallback-person`}
+                                        documentType={documentType}
+                                        people={
+                                            fallbackPerson
+                                                ? [fallbackPerson]
+                                                : []
+                                        }
+                                        person={fallbackPerson}
+                                        disabled={readOnly}
+                                        addLabel="选择兜底审批人"
+                                        replaceLabel="更换兜底审批人"
+                                        onChoose={(chosen) => {
+                                            update({
+                                                fallback_assignee_user_id:
+                                                    chosen.user_id,
+                                                fallback_assignee_name:
+                                                    chosen.name,
+                                            })
+                                            requestAnimationFrame(() =>
+                                                document
+                                                    .getElementById(
+                                                        `${id}-node-${segment}-fallback-person-trigger`,
+                                                    )
+                                                    ?.focus({
+                                                        preventScroll: true,
+                                                    }),
+                                            )
+                                        }}
+                                    />
+                                    {fallbackPerson ? (
+                                        <Button
+                                            id={`${id}-node-${segment}-fallback-person-remove`}
+                                            type="button"
+                                            size="icon-xs"
+                                            variant="ghost"
+                                            className="shrink-0"
+                                            aria-label={`移除兜底审批人${fallbackPerson.name}`}
+                                            disabled={readOnly}
+                                            onClick={() => {
+                                                update({
+                                                    fallback_assignee_user_id:
+                                                        "",
+                                                    fallback_assignee_name: "",
+                                                })
+                                                requestAnimationFrame(() =>
+                                                    document
+                                                        .getElementById(
+                                                            `${id}-node-${segment}-fallback-person-trigger`,
+                                                        )
+                                                        ?.focus({
+                                                            preventScroll: true,
+                                                        }),
+                                                )
+                                            }}
+                                        >
+                                            <XIcon />
+                                        </Button>
+                                    ) : null}
+                                </div>
+                            </div>
+                        ) : null}
+                        <p className="text-xs text-muted-foreground">
+                            关联原采购单时，必须由原采购单采购负责人审批，不会跳过或转交；仅当关联自有库存（无原采购单）时按上述策略处理。
+                        </p>
                     </div>
                 ) : (
                     <p className="text-xs text-muted-foreground">
