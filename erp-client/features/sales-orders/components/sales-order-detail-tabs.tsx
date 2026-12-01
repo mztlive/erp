@@ -508,6 +508,17 @@ export function SalesOrderDetailSectionContent({
                             reference: created.returnNo,
                         })
                     }}
+                    onBatchCreated={(result) => {
+                        const returnNos = result.cases
+                            .map((item) => item.returnNo)
+                            .join("、")
+                        onApprovalResult({
+                            status: "succeeded",
+                            title: `已自动拆分为 ${result.cases.length} 张售后处理单`,
+                            description: `已按来源采购单自动生成 ${result.cases.length} 张处理单（${returnNos}）。${canReadReturns ? "可在「售后」中跟进各自审批、补发、退货入库或结案。" : ""}`,
+                            reference: returnNos,
+                        })
+                    }}
                 />
             ) : null}
         </>

@@ -83,6 +83,8 @@ export function SalesReturnStartDialog({
                             description: `处理单号 ${row.returnNo}（${row.resolutionModeLabel}）。`,
                         })
                     }
+                    // SalesReturnCaseCreateDialog 内部已弹出拆单汇总 toast 并切入多单结果视图，这里不再重复弹 toast
+                    onBatchCreated={() => undefined}
                 />
             ) : null}
         </>
