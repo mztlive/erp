@@ -59,7 +59,7 @@ const SCOPE_OPTIONS = [
     { value: "managed", label: "范围内待办" },
 ]
 
-/** 13 类必审单据，用于审批视图单据类型筛选的稳定兜底选项与展示名称。 */
+/** 15 类必审单据，用于审批视图单据类型筛选的稳定兜底选项与展示名称。 */
 const APPROVAL_DOCUMENT_OPTIONS: readonly WorkspaceSearchOption[] = [
     { value: "approval:sales_order", label: "销售单审批" },
     { value: "approval:voucher_sales_order", label: "卡券销售单审批" },
@@ -77,6 +77,8 @@ const APPROVAL_DOCUMENT_OPTIONS: readonly WorkspaceSearchOption[] = [
     { value: "approval:supplier_refund", label: "供应商退款审批" },
     { value: "approval:receipt_reversal", label: "回款冲正审批" },
     { value: "approval:payment_reversal", label: "付款冲正审批" },
+    { value: "approval:sales_return_case", label: "销售售后单审批" },
+    { value: "approval:purchase_return_order", label: "采购退货单审批" },
 ]
 
 const APPROVAL_STATUS_OPTIONS: readonly WorkspaceSearchOption[] = [

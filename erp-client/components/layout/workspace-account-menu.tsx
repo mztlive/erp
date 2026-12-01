@@ -2,7 +2,12 @@
 
 import Link from "next/link"
 import { useQueryClient } from "@tanstack/react-query"
-import { ChevronDownIcon, ListChecksIcon, LogOutIcon } from "lucide-react"
+import {
+    ChevronDownIcon,
+    KeyRoundIcon,
+    ListChecksIcon,
+    LogOutIcon,
+} from "lucide-react"
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
@@ -31,7 +36,8 @@ function displayInitial(
 export function WorkspaceAccountMenu() {
     const router = useRouter()
     const queryClient = useQueryClient()
-    const { profile: profileQuery } = useWorkspaceShellBridge()
+    const { profile: profileQuery, openChangePassword } =
+        useWorkspaceShellBridge()
 
     const canViewBackgroundJobs = hasPermission(
         profileQuery.data?.permissions,
@@ -126,6 +132,16 @@ export function WorkspaceAccountMenu() {
                         >
                             我的文件任务
                         </DropdownMenuItem>
+                        {openChangePassword ? (
+                            <DropdownMenuItem
+                                id="workspace-topbar-account-password"
+                                onClick={openChangePassword}
+                            >
+                                <KeyRoundIcon aria-hidden="true" />
+                                修改密码
+                            </DropdownMenuItem>
+                        ) : null}
+                        <DropdownMenuSeparator />
                         <DropdownMenuItem
                             id="workspace-topbar-account-logout"
                             variant="destructive"

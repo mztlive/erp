@@ -38,9 +38,11 @@ pub async fn authenticate(State(state): State<HttpState>, mut request: Request, 
         Ok(identity) => identity,
         Err(response) => return response.into_response(),
     };
-    if let Err(response) = attach_identity(&mut request, payload, Some(identity.name().to_string())) {
+    let actor_name_snapshot = Some(identity.name().to_string());
+    if let Err(response) = attach_identity(&mut request, payload, actor_name_snapshot) {
         return response.into_response();
     }
+    request.extensions_mut().insert(identity);
 
     info!("Authorization success");
     next.run(request).await

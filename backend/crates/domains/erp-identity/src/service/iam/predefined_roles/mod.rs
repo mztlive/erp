@@ -656,6 +656,8 @@ mod tests {
 
         let procurement = perms_of("role-procurement");
         for code in [
+            "approval_instance:read",
+            "approval_instance:decide",
             "sales_return_case:list",
             "sales_return_case:detail",
             "sales_return_case:reship",

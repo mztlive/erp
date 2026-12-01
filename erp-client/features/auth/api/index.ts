@@ -20,6 +20,11 @@ export type LoginResult = {
     token: string
 }
 
+export type ChangePasswordInput = {
+    old_password: string
+    new_password: string
+}
+
 /**
  * 当前登录账号资料（对齐 services::iam::AccountProfile）。
  * permissions 为 Casbin 隐式权限字符串，含通配如 `customer:*` / `*:*`。
@@ -69,4 +74,17 @@ export async function login(input: LoginInput): Promise<LoginResult> {
  */
 export async function fetchAccountProfile(): Promise<AccountProfile> {
     return apiGet<AccountProfile>("/account/profile")
+}
+
+/**
+ * 当前后台已登录账号自助修改登录密码。
+ * 密码保留首尾空格，原封不动提交给服务端校验。
+ */
+export async function changePassword(
+    input: ChangePasswordInput,
+): Promise<void> {
+    await apiPost<null>("/account/password", {
+        old_password: input.old_password,
+        new_password: input.new_password,
+    })
 }

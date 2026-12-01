@@ -1,4 +1,5 @@
 pub mod login;
+pub mod password;
 pub mod profile;
 
 use std::net::IpAddr;

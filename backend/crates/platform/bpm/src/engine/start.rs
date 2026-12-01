@@ -560,4 +560,66 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn legacy_running_instance_without_skip_or_fallback_fields_completes_cleanly() {
+        use crate::model::{ApprovalInstanceAssignee, ApprovalNodeDefinition};
+
+        let mut base = graph(&[false, false]);
+        let started = start(start_command(), &base, &bindings(&base)).unwrap();
+
+        let legacy_nodes: Vec<ApprovalNodeDefinition> = base
+            .nodes
+            .iter()
+            .map(|item| {
+                let mut value = serde_json::to_value(item).unwrap();
+                let obj = value.as_object_mut().unwrap();
+                for field in [
+                    "missing_assignee_policy",
+                    "fallback_assignee_participant_id",
+                    "fallback_assignee_label_snapshot",
+                    "resolved_skipped",
+                    "skip_reason",
+                ] {
+                    obj.remove(field);
+                }
+                serde_json::from_value(value).unwrap()
+            })
+            .collect();
+        base.nodes = legacy_nodes;
+
+        let legacy_assignees: Vec<ApprovalInstanceAssignee> = started
+            .created_assignees
+            .iter()
+            .map(|item| {
+                let mut value = serde_json::to_value(item).unwrap();
+                let obj = value.as_object_mut().unwrap();
+                assert!(obj.get("definition_assignee_participant_id").is_some_and(|v| v.is_string()));
+                assert!(obj.get("current_assignee_participant_id").is_some_and(|v| v.is_string()));
+                obj.remove("skip_reason");
+                serde_json::from_value(value).unwrap()
+            })
+            .collect();
+
+        let frozen = base.with_frozen_assignees(&started.instance, &legacy_assignees).unwrap();
+        let step1 = decide(
+            started.instance,
+            started.created_executions[0].clone(),
+            &frozen,
+            decision_command(ApprovalDecision::Approve, "u1", "u2", 2),
+        )
+        .unwrap();
+        assert_eq!(step1.commit, CommitRequired::Proceed);
+        assert_eq!(step1.created_executions[0].node_key, "n2");
+
+        let step2 = decide(
+            step1.instance,
+            step1.created_executions[0].clone(),
+            &frozen,
+            decision_command(ApprovalDecision::Approve, "u2", "unused", 3),
+        )
+        .unwrap();
+        assert_eq!(step2.commit, CommitRequired::TerminalApproved);
+        assert_eq!(step2.instance.status, ApprovalProcessInstanceStatus::Approved);
+    }
 }

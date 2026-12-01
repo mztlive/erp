@@ -9,6 +9,7 @@ use crate::entity::auth::LoginAccount;
 use crate::error::{Error, Result};
 use crate::repository::prelude::*;
 
+mod change_password;
 pub(crate) mod password;
 
 /// 后台登录或会话重验通过后交付的身份快照，不携带密码哈希。
@@ -188,11 +189,11 @@ mod login_failure_class_tests {
 }
 
 // 会话重验失败时统一报告身份失效，不披露账号当前状态。
-fn invalid_session() -> Error {
+pub(super) fn invalid_session() -> Error {
     Error::Unauthenticated("认证已失效".to_string())
 }
 
-pub use crate::dto::{AuthRequest, AuthResponse};
+pub use crate::dto::{AuthRequest, AuthResponse, ChangePasswordRequest};
 
 #[cfg(test)]
 mod tests {

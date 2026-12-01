@@ -671,13 +671,22 @@ export function startedInstanceToWorkItem(
 /** 按单据类型解析“我发起的”记录应回到的正式工作面。 */
 function approvalDestination(documentType: string): WorkspaceId {
     if (
-        ["sales_order", "voucher_sales_order", "sales_change_order"].includes(
-            documentType,
-        )
+        [
+            "sales_order",
+            "voucher_sales_order",
+            "sales_change_order",
+            "sales_return_case",
+        ].includes(documentType)
     ) {
         return "W05"
     }
-    if (["purchase_order", "purchase_change_order"].includes(documentType)) {
+    if (
+        [
+            "purchase_order",
+            "purchase_change_order",
+            "purchase_return_order",
+        ].includes(documentType)
+    ) {
         return "W08"
     }
     if (documentType === "stock_adjustment") return "W10"

@@ -85,6 +85,7 @@ const REGISTERED_ACTIONS: &[AuditAction] = &[
     action("approval_definition.publish", "approval_process_definition", "发布审批定义"),
     action("approval_definition.replace_nodes", "approval_process_definition", "修改审批定义节点"),
     action("approval_definition.retire", "approval_process_definition", "停用审批定义"),
+    action("auth.change_password", "auth", "修改个人登录密码"),
     action("auth.login", "auth", "登录系统"),
     action("background_job.cancel", "background_job", "取消后台任务"),
     action("background_job.cancel_all", "background_job", "取消后台任务全部待处理事项"),
@@ -335,7 +336,11 @@ const REGISTERED_ACTIONS: &[AuditAction] = &[
     action("sales_return_case.keep_in_warehouse", "sales_return_case", "确认销售退货留仓自售"),
     action("sales_return_case.procurement_return", "sales_return_case", "执行态采购异常退回销售售后单"),
     action("sales_return_case.reship", "sales_return_case", "执行履约异常补发或重做"),
-    action("sales_return_case.waive_supplier_recovery", "sales_return_case", "确认无实物销售售后免供应商追偿"),
+    action(
+        "sales_return_case.waive_supplier_recovery",
+        "sales_return_case",
+        "确认无实物销售售后免供应商追偿",
+    ),
     action("sales_return_case.warehouse_inspect", "sales_return_case", "执行销售退货入仓验收"),
     action("sales_return_case.complete", "sales_return_case", "确认销售退货或异常处理完成"),
     action("sales_return_case.reject", "sales_return_case", "驳回销售退货单审批"),
@@ -760,6 +765,8 @@ mod tests {
     #[test]
     fn return_workflow_audit_actions_are_registered_with_expected_resources() {
         for (code, resource) in [
+            ("sales_return_case.create", "sales_return_case"),
+            ("sales_return_case.create_batch", "sales_return_case"),
             ("sales_return_case.approve", "sales_return_case"),
             ("sales_return_case.auto_complete", "sales_return_case"),
             ("sales_return_case.cancel_approval", "sales_return_case"),
@@ -794,5 +801,18 @@ mod tests {
             assert_eq!(prepared.resource_type, resource);
             assert!(registered_action(code, "wrong_resource").is_err());
         }
+    }
+
+    #[test]
+    fn auth_change_password_action_is_registered_with_expected_label() {
+        let action = registered_action("auth.change_password", "auth").unwrap();
+        assert_eq!(action.label, "修改个人登录密码");
+        assert!(registered_action("auth.change_password", "admin").is_err());
+
+        let log = finance_actor().resource_log("auth.change_password", "auth", "admin-1".into()).unwrap();
+        let prepared = crate::prepare_business_log(&log).unwrap();
+        assert_eq!(prepared.action, "auth.change_password");
+        assert_eq!(prepared.resource_type, "auth");
+        assert_eq!(prepared.resource_id.as_deref(), Some("admin-1"));
     }
 }

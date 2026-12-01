@@ -116,6 +116,8 @@ mod tests {
             "supplier_refund",
             "receipt_reversal",
             "payment_reversal",
+            "sales_return_case",
+            "purchase_return_order",
         ] {
             let mut item = task();
             item.business_object_type = document_type.to_owned();

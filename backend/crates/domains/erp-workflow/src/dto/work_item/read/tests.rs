@@ -261,6 +261,32 @@ fn document_approval_maps_to_signed_workspace_and_approval_family() {
         Some("stock_adjustment")
     );
 
+    let sales_return = handler_route(
+        WorkItemType::DocumentApproval,
+        "sales_return_case",
+        "sales_return_case_approver",
+    )
+    .unwrap();
+    assert_eq!(sales_return.handler_key, "document_approval");
+    assert_eq!(sales_return.destination_workspace_id, "W05");
+    assert_eq!(
+        sales_return.route_context.and_then(|context| context.document_type).as_deref(),
+        Some("sales_return_case")
+    );
+
+    let purchase_return = handler_route(
+        WorkItemType::DocumentApproval,
+        "purchase_return_order",
+        "purchase_return_order_approver",
+    )
+    .unwrap();
+    assert_eq!(purchase_return.handler_key, "document_approval");
+    assert_eq!(purchase_return.destination_workspace_id, "W08");
+    assert_eq!(
+        purchase_return.route_context.and_then(|context| context.document_type).as_deref(),
+        Some("purchase_return_order")
+    );
+
     let missing = handler_route(WorkItemType::DocumentApproval, "unknown_type", "approver");
     match missing {
         Err(error) => assert!(error.to_string().contains("APPROVAL_DOCUMENT_ROUTE_UNMAPPED")),

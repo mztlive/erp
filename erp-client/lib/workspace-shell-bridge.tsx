@@ -72,6 +72,7 @@ export type WorkspaceShellBridgeValue = Readonly<{
         params: WorkspaceQuickSearchTaskParams,
     ) => Promise<readonly WorkspaceQuickSearchTaskItem[]>
     inboxComponent?: React.ComponentType
+    openChangePassword?: () => void
 }>
 
 export const EMPTY_WORKSPACE_NAV_BADGE_COUNTS: WorkspaceNavBadgeCounts = {
@@ -98,6 +99,7 @@ const EMPTY_WORKSPACE_SHELL_BRIDGE: WorkspaceShellBridgeValue = {
     },
     searchQuickTasks: async () => [],
     inboxComponent: undefined,
+    openChangePassword: undefined,
 }
 
 const WorkspaceShellBridgeContext =

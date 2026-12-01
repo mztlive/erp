@@ -3,8 +3,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 
 import {
+    changePassword,
     fetchAccountProfile,
     login,
+    type ChangePasswordInput,
     type LoginInput,
 } from "@/features/auth/api"
 import { isAuthenticated } from "@/lib/api/session"
@@ -42,5 +44,15 @@ export function useLoginMutation() {
             // 新会话：丢弃可能残留的匿名/旧用户缓存
             queryClient.clear()
         },
+    })
+}
+
+/**
+ * 当前已登录用户自助修改自己密码 mutation。
+ */
+export function useChangePasswordMutation() {
+    return useMutation({
+        mutationFn: (input: ChangePasswordInput) => changePassword(input),
+        meta: { suppressErrorToast: true },
     })
 }

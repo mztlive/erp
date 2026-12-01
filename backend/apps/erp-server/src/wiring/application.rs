@@ -9,7 +9,7 @@ use erp_customer::CustomerAccess;
 use erp_data_import::contract_import::{ContractImportProcess, ContractImportServices, RecognitionProviders};
 use erp_data_import::product_import::ProductImportServices;
 use erp_data_import::sales_inquiry_import::SalesInquiryImportProcess;
-use erp_identity::{AuthorizationService, SharedRbacService};
+use erp_identity::{AuthorizationService, IdentityAuditPort, SharedRbacService};
 use erp_integration::IntegrationAccess;
 use erp_integration::ports::evidence::IntegrationEvidenceAuthority;
 use erp_notification::NotificationService;
@@ -251,6 +251,11 @@ impl Application {
     /// 返回共享 RBAC 服务。
     pub fn rbac(&self) -> SharedRbacService {
         Arc::clone(&self.rbac)
+    }
+
+    /// 返回身份域使用的共享审计端口，供认证与账号用例在同一事务写入业务审计。
+    pub fn identity_audit(&self) -> Arc<dyn IdentityAuditPort> {
+        crate::wiring::identity_audit::MongoIdentityAudit::shared(self.db())
     }
 
     /// 装配询价命令及当前授权依赖。

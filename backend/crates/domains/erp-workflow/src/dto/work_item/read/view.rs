@@ -571,8 +571,12 @@ fn w18_confirmation_scope(owner_role: &str) -> Option<&'static str> {
 // `business_object_type`：WorkItem 中的 DocumentType 稳定代码。
 fn document_approval_route(business_object_type: &str) -> Result<(&'static str, &'static str)> {
     match business_object_type {
-        "sales_order" | "voucher_sales_order" | "sales_change_order" => Ok(("document_approval", "W05")),
-        "purchase_order" | "purchase_change_order" => Ok(("document_approval", "W08")),
+        "sales_order" | "voucher_sales_order" | "sales_change_order" | "sales_return_case" => {
+            Ok(("document_approval", "W05"))
+        },
+        "purchase_order" | "purchase_change_order" | "purchase_return_order" => {
+            Ok(("document_approval", "W08"))
+        },
         "stock_adjustment" => Ok(("document_approval", "W10")),
         "sales_invoice_request" | "customer_receipt" | "customer_refund" | "receipt_reversal" => {
             Ok(("document_approval", "W11"))
@@ -607,8 +611,10 @@ mod payment_request_tests {
             ("sales_order", "W05"),
             ("voucher_sales_order", "W05"),
             ("sales_change_order", "W05"),
+            ("sales_return_case", "W05"),
             ("purchase_order", "W08"),
             ("purchase_change_order", "W08"),
+            ("purchase_return_order", "W08"),
             ("stock_adjustment", "W10"),
             ("sales_invoice_request", "W11"),
             ("customer_receipt", "W11"),
@@ -748,6 +754,8 @@ pub fn role_label(role: &str) -> String {
         "supplier_refund_approver" => "供应商退款审批人",
         "receipt_reversal_approver" => "回款冲正审批人",
         "payment_reversal_approver" => "付款冲正审批人",
+        "sales_return_case_approver" => "销售售后单审批人",
+        "purchase_return_order_approver" => "采购退货单审批人",
         "approval_submitter" => "原提交人",
         "approver" => "审批人",
         _ => "责任人",
@@ -764,6 +772,8 @@ mod role_name_tests {
         assert_eq!(role_label("role-warehouse"), "仓储");
         assert_eq!(role_label("role-sysadmin"), "系统管理员");
         assert_eq!(role_label("role-cashier"), "出纳");
+        assert_eq!(role_label("sales_return_case_approver"), "销售售后单审批人");
+        assert_eq!(role_label("purchase_return_order_approver"), "采购退货单审批人");
         assert_eq!(role_label("unknown-internal-role"), "责任人");
     }
 }

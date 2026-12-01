@@ -23,7 +23,9 @@ pub use {
         portal::{PortalBindingRepository, PortalBindingRepositoryExt, PortalIdentityExt},
     },
     service::{
-        auth::{AuthRequest, AuthResponse, BackofficeAuthResult, BackofficeAuthService},
+        auth::{
+            AuthRequest, AuthResponse, BackofficeAuthResult, BackofficeAuthService, ChangePasswordRequest,
+        },
         directory::AccountDirectoryService,
         organization_directory::OrganizationDirectoryService,
         portal::{PortalIdentityService, PreparedPortalAccount, PreparedPortalPassword},

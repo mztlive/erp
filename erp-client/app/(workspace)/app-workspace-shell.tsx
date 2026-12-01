@@ -4,6 +4,7 @@ import * as React from "react"
 
 import { WorkspaceShell } from "@/components/layout/workspace-shell"
 import { useCopies } from "@/features/approval-copies/queries"
+import { ChangePasswordDialog } from "@/features/auth/components/change-password-dialog"
 import { useAccountProfileQuery } from "@/features/auth/queries"
 import { useBackgroundJobActiveCountQuery } from "@/features/background-jobs/queries"
 import { InboxPopover } from "@/features/notifications/components/inbox-popover"
@@ -80,6 +81,11 @@ function WorkspaceHostBridgeProvider({
 }) {
     const profileQuery = useAccountProfileQuery()
     const permissions = profileQuery.data?.permissions
+    const [changePasswordOpen, setChangePasswordOpen] = React.useState(false)
+    const openChangePassword = React.useCallback(
+        () => setChangePasswordOpen(true),
+        [],
+    )
 
     const navigationCounts = useWorkspaceNavigationCounts(profileQuery.data)
     const copyCountQuery = useCopies()
@@ -192,13 +198,22 @@ function WorkspaceHostBridgeProvider({
             navBadges,
             searchQuickTasks: searchWorkspaceQuickTasks,
             inboxComponent: InboxPopover,
+            openChangePassword,
         }),
-        [navBadges, profile],
+        [navBadges, openChangePassword, profile],
     )
 
     return (
         <WorkspaceShellBridgeProvider value={value}>
             {children}
+            {changePasswordOpen ? (
+                <ChangePasswordDialog
+                    open={changePasswordOpen}
+                    onOpenChange={setChangePasswordOpen}
+                    displayName={profileQuery.data?.name}
+                    account={profileQuery.data?.account}
+                />
+            ) : null}
         </WorkspaceShellBridgeProvider>
     )
 }

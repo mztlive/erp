@@ -19,8 +19,8 @@ use erp_core::ids::{
     ProcurementConfirmationLineId, ProductId, PurchaseLineSalesAllocationId, PurchaseOrderId,
     PurchaseOrderRevisionId, PurchaseOrderRevisionLineId, PurchaseReturnOrderId, ReceivableAccountId,
     SalesOrderGoodsServiceLineRevisionId, SalesOrderId, SalesOrderLineId, SalesOrderRevisionId,
-    SalesOrderRevisionLineId, SalesReturnCaseId, SkuId, SkuRevisionId, StockReservationId, SupplierAccountId,
-    SupplierCommercialProfileRevisionId, UnitOfMeasureId, WarehouseId, WorkItemId,
+    SalesOrderRevisionLineId, SalesReturnCaseId, SalesReturnLineId, SkuId, SkuRevisionId, StockReservationId,
+    SupplierAccountId, SupplierCommercialProfileRevisionId, UnitOfMeasureId, WarehouseId, WorkItemId,
 };
 use erp_core::money::{Amount, Quantity, Rate, UnitPrice};
 use erp_customer::CustomerExt;
@@ -52,11 +52,12 @@ use erp_read_models::returns_center::ReturnsReadService;
 use erp_returns::dto::{
     BatchCreateSalesReturnCasesRequest, CreatePurchaseReturnLineRequest, CreatePurchaseReturnOrderRequest,
     CreateSalesReturnGroupRequest, CreateSalesReturnLineRequest, ProcurementReturnSalesReturnCaseRequest,
-    SalesReturnCaseListParams, SubmitPurchaseReturnOrderRequest, WaiveSupplierRecoveryRequest,
+    SalesReturnCaseListParams, SubmitPurchaseReturnOrderRequest, SubmitSalesReturnCaseRequest,
+    WaiveSupplierRecoveryRequest,
 };
 use erp_returns::entity::returns::{
     CaseType, PurchaseReturnOrder, PurchaseReturnOrderData, ResolutionMode, ReturnMode, ReturnRoute,
-    SalesReturnCaseStatus,
+    SalesReturnCaseStatus, SalesReturnLine, SalesReturnLineData,
 };
 use erp_returns::repository::ReturnsExt;
 use erp_reverse_flow::Error as ReverseFlowError;
@@ -1977,6 +1978,252 @@ async fn t15_procurement_return_direct_and_reship_guards_rollback_and_notify() {
                 .unwrap()
                 .is_empty()
         );
+
+        fixture.cleanup().await.unwrap();
+    });
+}
+
+#[tokio::test]
+#[ignore = "需要 ERP_TEST_MONGO_URI 指向 MongoDB 副本集"]
+async fn stage5_legacy_no_physical_pending_finance_rejected_resubmit_and_indexes() {
+    require_mongo!(async {
+        let (fixture, harness) =
+            setup_harness("s5-compat", MissingAssigneePolicy::AutoSkip, None).await;
+        let now = Instant::now();
+        seed_standard_scenario(&harness.db, "s5f", "2000", now).await;
+        seed_standard_scenario(&harness.db, "s5r", "0", now).await;
+
+        // 1. 存量 PendingFinance 无实物退回旧单（缺省全部新字段）经财务核销后应直接自动结案，不被追偿条件阻塞
+        let legacy_pf_id = create_and_approve_sales_return_case(
+            &harness,
+            "s5f",
+            "own",
+            2,
+            None,
+            ResolutionMode::ReturnRefund,
+            ReturnRoute::NoPhysicalReturn,
+            "2",
+            "s5f",
+        )
+        .await;
+        let legacy_pf = harness
+            .db
+            .sales_return_cases()
+            .find_by_id(&legacy_pf_id, &mut NoTransaction)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(legacy_pf.stable.status(), SalesReturnCaseStatus::PendingFinance);
+        assert!(legacy_pf.credit_posted_at.is_some());
+
+        harness
+            .db
+            .collection::<Document>("sales_return_cases")
+            .update_one(
+                doc! { "id": &legacy_pf_id },
+                doc! {
+                    "$unset": {
+                        "source_purchase_order_id": "",
+                        "application_batch_id": "",
+                        "supplier_recovery_waived_at": "",
+                        "supplier_recovery_waived_by": "",
+                        "supplier_recovery_waived_note": "",
+                        "procurement_return_reason": "",
+                    }
+                },
+            )
+            .await
+            .unwrap();
+
+        let zero_bson = mongodb::bson::serialize_to_bson(&Amount::zero()).unwrap();
+        harness
+            .db
+            .collection::<Document>("receivable_accounts")
+            .update_one(
+                doc! { "sales_order_id": "s5f-so" },
+                doc! {
+                    "$set": {
+                        "over_settled_total": zero_bson.clone(),
+                        "over_invoiced_total": zero_bson,
+                    }
+                },
+            )
+            .await
+            .unwrap();
+
+        erp_reverse_flow::reverse_flow::sync_sales_return_finance(
+            &harness.db,
+            &SalesOrderId::new("s5f-so"),
+            &harness.seller,
+            &mut NoTransaction,
+        )
+        .await
+        .unwrap();
+
+        let completed_pf = harness
+            .db
+            .sales_return_cases()
+            .find_by_id(&legacy_pf_id, &mut NoTransaction)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(completed_pf.stable.status(), SalesReturnCaseStatus::Completed);
+
+        // 2. 在已包含缺字段旧单的集合上调用索引初始化，核对二级索引创建成功
+        erp_returns::indexes::ensure(&harness.db).await.unwrap();
+        let index_names = harness
+            .db
+            .collection::<Document>("sales_return_cases")
+            .list_index_names()
+            .await
+            .unwrap();
+        assert!(index_names.iter().any(|name| name == "idx_sales_return_cases_source_po"));
+        assert!(index_names.iter().any(|name| name == "idx_sales_return_cases_batch_id"));
+
+        // 3. 存量 Rejected 旧单重新送审：单一来源自动回填 source_purchase_order_id，多来源被明确阻断
+        let single_draft = harness
+            .returns_process
+            .create_sales_return_cases_batch(
+                BatchCreateSalesReturnCasesRequest {
+                    sales_order_id: SalesOrderId::new("s5r-so"),
+                    acceptance_id: None,
+                    case_type: CaseType::Reject,
+                    resolution_mode: ResolutionMode::ReturnRefund,
+                    reason: "存量单来源驳回单".to_owned(),
+                    discovered_at: Instant::now(),
+                    return_route: ReturnRoute::NoPhysicalReturn,
+                    evidence_attachment_ids: Vec::new(),
+                    submit_for_approval: false,
+                    idempotency_key: "s5r-single-create".to_owned(),
+                    groups: vec![CreateSalesReturnGroupRequest {
+                        source_purchase_order_id: Some(PurchaseOrderId::new("s5r-po-a")),
+                        return_no: None,
+                        lines: vec![CreateSalesReturnLineRequest {
+                            sales_order_line_id: SalesOrderLineId::new("s5r-sol-1"),
+                            source_fulfillment_fact_type: Some("DELIVERY".to_owned()),
+                            source_fulfillment_line_id: Some("s5r-dl-a".to_owned()),
+                            source_delivery_id: Some("s5r-dlv-a".to_owned()),
+                            requested_quantity: "1".parse().unwrap(),
+                            line_credit_amount: None,
+                        }],
+                        credit_amount: None,
+                        amount_adjustment_reason: None,
+                    }],
+                },
+                &harness.seller,
+            )
+            .await
+            .unwrap();
+        let single_id = single_draft.cases[0].inner.id.clone();
+        let single_ver = single_draft.cases[0].inner.version;
+
+        let mixed_draft = harness
+            .returns_process
+            .create_sales_return_cases_batch(
+                BatchCreateSalesReturnCasesRequest {
+                    sales_order_id: SalesOrderId::new("s5r-so"),
+                    acceptance_id: None,
+                    case_type: CaseType::Reject,
+                    resolution_mode: ResolutionMode::ReturnRefund,
+                    reason: "存量多来源驳回单".to_owned(),
+                    discovered_at: Instant::now(),
+                    return_route: ReturnRoute::NoPhysicalReturn,
+                    evidence_attachment_ids: Vec::new(),
+                    submit_for_approval: false,
+                    idempotency_key: "s5r-mixed-create".to_owned(),
+                    groups: vec![CreateSalesReturnGroupRequest {
+                        source_purchase_order_id: Some(PurchaseOrderId::new("s5r-po-a")),
+                        return_no: None,
+                        lines: vec![CreateSalesReturnLineRequest {
+                            sales_order_line_id: SalesOrderLineId::new("s5r-sol-1"),
+                            source_fulfillment_fact_type: Some("DELIVERY".to_owned()),
+                            source_fulfillment_line_id: Some("s5r-dl-a".to_owned()),
+                            source_delivery_id: Some("s5r-dlv-a".to_owned()),
+                            requested_quantity: "1".parse().unwrap(),
+                            line_credit_amount: None,
+                        }],
+                        credit_amount: None,
+                        amount_adjustment_reason: None,
+                    }],
+                },
+                &harness.seller,
+            )
+            .await
+            .unwrap();
+        let mixed_id = mixed_draft.cases[0].inner.id.clone();
+        let mixed_ver = mixed_draft.cases[0].inner.version;
+
+        let extra_line = SalesReturnLine::new(
+            SalesReturnLineId::new("s5r-extra-own"),
+            SalesReturnLineData {
+                sales_return_case_id: SalesReturnCaseId::new(&mixed_id),
+                sales_order_line_id: SalesOrderLineId::new("s5r-sol-2"),
+                source_fulfillment_fact_type: Some("DELIVERY".to_owned()),
+                source_fulfillment_line_id: Some("s5r-dl-own".to_owned()),
+                source_delivery_id: Some("s5r-dlv-own".to_owned()),
+                requested_quantity: "1".parse().unwrap(),
+                received_quantity: None,
+                quality_result: None,
+                restockable_quantity: None,
+                warehouse_id: None,
+                reshipped_quantity: "0".parse().unwrap(),
+            },
+        )
+        .unwrap();
+        harness.db.sales_return_lines().create(&extra_line, &mut NoTransaction).await.unwrap();
+
+        for case_id in [&single_id, &mixed_id] {
+            harness
+                .db
+                .collection::<Document>("sales_return_cases")
+                .update_one(
+                    doc! { "id": case_id },
+                    doc! {
+                        "$set": { "status": "rejected" },
+                        "$unset": { "source_purchase_order_id": "" },
+                    },
+                )
+                .await
+                .unwrap();
+        }
+
+        let resubmitted_single = harness
+            .returns_process
+            .submit_sales_return_case(
+                &single_id,
+                SubmitSalesReturnCaseRequest {
+                    resubmission_reason: Some("存量单来源重提".to_owned()),
+                    expected_version: single_ver,
+                    idempotency_key: "s5r-single-resubmit".to_owned(),
+                },
+                &harness.seller,
+            )
+            .await
+            .unwrap();
+        assert_eq!(resubmitted_single.inner.status, SalesReturnCaseStatus::InApproval);
+        assert_eq!(resubmitted_single.inner.source_purchase_order_id.as_deref(), Some("s5r-po-a"));
+
+        let blocked_mixed = harness
+            .returns_process
+            .submit_sales_return_case(
+                &mixed_id,
+                SubmitSalesReturnCaseRequest {
+                    resubmission_reason: Some("存量多来源重提".to_owned()),
+                    expected_version: mixed_ver,
+                    idempotency_key: "s5r-mixed-resubmit".to_owned(),
+                },
+                &harness.seller,
+            )
+            .await;
+        match blocked_mixed {
+            Err(ReverseFlowError::BusinessLogicError(msg)) => {
+                assert!(
+                    msg.contains("该历史草稿混合了多个原采购单的商品，请作废后重新发起以自动拆单"),
+                    "actual: {msg}"
+                );
+            },
+            other => panic!("期望混单驳回旧单被阻断，实际为: {other:?}"),
+        }
 
         fixture.cleanup().await.unwrap();
     });

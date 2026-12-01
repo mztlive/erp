@@ -1541,6 +1541,22 @@
       "reason": "授权文件逐项写入与身份 audit_events 成功事件共用调用方 Executor；事务失败整体回滚，无差异和已提交重放不产生新成功事件。"
     },
     {
+      "path": "crates/domains/erp-identity/src/service/auth/change_password.rs",
+      "function": "change_password",
+      "policy": "Audited",
+      "stage": "Command",
+      "boundaries": [
+        ".resource_log",
+        "audit.persist"
+      ],
+      "call_counts": {
+        ".resource_log": 1,
+        "audit.persist": 1
+      },
+      "location_count": 1,
+      "reason": "当前后台账号自助改密在事务外校验原密码并计算新密码哈希，在单一写事务内重验账号会话与版本、更新凭证并通过 IdentityAuditPort 原子写入 auth.change_password 审计；密码明文与哈希不进入审计记录。"
+    },
+    {
       "path": "crates/domains/erp-identity/src/service/iam/account/admin.rs",
       "function": "create_admin",
       "policy": "Audited",
