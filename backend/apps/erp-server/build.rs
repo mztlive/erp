@@ -67,16 +67,13 @@ fn main() {
     let groups = build_catalog::groups(&prefix, &route_handlers).expect("路由必须引用有效的显式权限定义");
     write_policy_catalog(&groups).expect("权限目录必须随运行版本生成");
     let contract = build_catalog::route_contract(&route_handlers).expect("路由权限合同必须可生成");
-    fs::write(
-        PathBuf::from(env::var_os("OUT_DIR").expect("Cargo provides OUT_DIR")).join("permission_routes.json"),
-        contract,
-    )
-    .expect("必须写入路由权限合同");
+    let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo provides OUT_DIR"));
+    write_if_changed(&out_dir.join("permission_routes.json"), contract)
+        .expect("必须写入路由权限合同");
 
     #[cfg(not(test))]
-    fs::write(
-        PathBuf::from(env::var_os("OUT_DIR").expect("Cargo provides OUT_DIR"))
-            .join("permission_references.rs"),
+    write_if_changed(
+        &out_dir.join("permission_references.rs"),
         build_catalog::compiled_references().expect("权限引用必须可枚举"),
     )
     .expect("必须写入权限常量引用");
@@ -86,6 +83,20 @@ fn main() {
     let client_output_path = client_output_dir.join("permissions.generated.ts");
     write_generated_file(&client_output_path, &groups, client_permission_item_source())
         .expect("必须生成前端权限目录");
+}
+
+// 内容完全一致时跳过写入，避免无谓刷新 OUT_DIR 与前端生成物的时间戳导致重复编译。
+pub(crate) fn write_if_changed(path: &Path, content: impl AsRef<[u8]>) -> io::Result<()> {
+    let content = content.as_ref();
+    if let Ok(existing) = fs::read(path)
+        && existing == content
+    {
+        return Ok(());
+    }
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(path, content)
 }
 
 // 只将存在的源码路径登记为 Cargo 构建依赖，避免缺少独立文件的领域让构建一直失效。新增路由模块仍会通过已监听的路由目录与模块入口触发重建。
@@ -202,17 +213,7 @@ fn write_generated_file(
 
     content.push_str("]\n");
 
-    if let Some(parent) = output_path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-
-    if let Ok(existing) = fs::read_to_string(output_path)
-        && existing == content
-    {
-        return Ok(());
-    }
-
-    fs::write(output_path, content)
+    write_if_changed(output_path, content)
 }
 
 // 在写出权限目录的 TypeScript 字符串字面量前转义内容，避免描述中的特殊字符改变生成源码。
@@ -249,8 +250,5 @@ fn generate_audit_actions(backend_root: &Path, client_output_dir: &Path) -> io::
     }
     output.push_str("] as const\n");
     let target = client_output_dir.join("audit-actions.generated.ts");
-    if fs::read_to_string(&target).ok().as_deref() != Some(output.as_str()) {
-        fs::write(target, output)?;
-    }
-    Ok(())
+    write_if_changed(&target, output)
 }

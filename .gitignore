@@ -27,5 +27,9 @@
 
 /.worktrees/
 
+/.cargo/config.toml
+/backend/.cargo/config.local.toml
+/backend/rust-toolchain.toml
+
 __pycache__/
 *.py[cod]

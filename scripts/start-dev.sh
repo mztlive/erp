@@ -114,8 +114,15 @@ if [[ "${START_FRONT}" == 1 && ! -d "${CLIENT_DIR}/node_modules" ]]; then
     exit 1
 fi
 if [[ "${START_API}" == 1 || "${START_WORKER}" == 1 ]]; then
-    echo "编译本地 API 和 Worker……"
-    (cd "${BACKEND_DIR}" && cargo build -p erp-server --bin web-api --bin erp-worker)
+    BUILD_BINS=()
+    if [[ "${START_API}" == 1 ]]; then
+        BUILD_BINS+=(--bin web-api)
+    fi
+    if [[ "${START_WORKER}" == 1 ]]; then
+        BUILD_BINS+=(--bin erp-worker)
+    fi
+    echo "编译本地后端（${BUILD_BINS[*]}）……"
+    (cd "${BACKEND_DIR}" && cargo build -p erp-server "${BUILD_BINS[@]}")
     TARGET_DIR="$(cd "${BACKEND_DIR}" && cargo metadata --format-version 1 --no-deps | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')"
 fi
 

@@ -25,13 +25,13 @@ if pgrep -f "${WEB_API_BIN}" >/dev/null 2>&1; then
 fi
 
 if [[ "${1:-}" == "--build" ]]; then
-    echo "构建 web-api（cargo build -p erp-server）..."
-    (cd "${BACKEND_DIR}" && cargo build -p erp-server)
+    echo "构建 web-api（cargo build -p erp-server --bin web-api）..."
+    (cd "${BACKEND_DIR}" && cargo build -p erp-server --bin web-api)
 fi
 
 if [[ ! -x "${WEB_API_BIN}" ]]; then
     echo "未找到 ${WEB_API_BIN}，先构建..."
-    (cd "${BACKEND_DIR}" && cargo build -p erp-server)
+    (cd "${BACKEND_DIR}" && cargo build -p erp-server --bin web-api)
 fi
 
 if [[ ! -x "${WEB_API_BIN}" ]]; then
