@@ -22,6 +22,7 @@ import {
     TableTextCell,
     type TableRowAction,
 } from "@/components/business"
+import { StatusBadge } from "@/components/ui/status-badge"
 import type { PurchaseReturnOrderRow } from "@/features/purchase-orders/types"
 import type { SalesReturnCaseRow } from "@/features/sales-orders/api/sales-return-cases"
 import { isPositiveQty } from "@/features/sales-orders/lib/acceptance-model"
@@ -78,6 +79,7 @@ export function buildSalesReturnColumns({
     canVoid,
     canSubmit = false,
     canCancelApproval = false,
+    canViewPurchaseOrder = false,
     onPreview,
     onEditDraft,
     onSubmitApproval,
@@ -93,6 +95,7 @@ export function buildSalesReturnColumns({
     canVoid: boolean
     canSubmit?: boolean
     canCancelApproval?: boolean
+    canViewPurchaseOrder?: boolean
     onPreview: (row: SalesReturnWorkbenchRow) => void
     onEditDraft?: (row: SalesReturnCaseRow) => void
     onSubmitApproval?: (row: SalesReturnCaseRow) => void
@@ -109,11 +112,33 @@ export function buildSalesReturnColumns({
             meta: { label: "售后处理单", width: "default" },
             cell: ({ row }) => {
                 const item = row.original
+                const batchLabel = item.applicationBatchId
+                    ? item.siblingCases.length > 0
+                        ? `同批 ${item.siblingCases.length + 1} 单`
+                        : "同批拆单"
+                    : null
                 return (
                     <TableIdentityCell
-                        className="max-w-44"
-                        primary={<span className="num">{item.returnNo}</span>}
-                        primaryTitle={item.returnNo}
+                        className="max-w-52"
+                        primary={
+                            <span className="inline-flex min-w-0 items-center gap-1.5">
+                                <span className="num truncate">
+                                    {item.returnNo}
+                                </span>
+                                {batchLabel ? (
+                                    <StatusBadge
+                                        tone="info"
+                                        label={batchLabel}
+                                        className="shrink-0"
+                                    />
+                                ) : null}
+                            </span>
+                        }
+                        primaryTitle={
+                            batchLabel
+                                ? `${item.returnNo}（${batchLabel}）`
+                                : item.returnNo
+                        }
                         secondary={`${item.caseTypeLabel} · ${item.resolutionModeLabel}`}
                     />
                 )
@@ -162,6 +187,61 @@ export function buildSalesReturnColumns({
                         primaryTitle={item.salesOrderNo || undefined}
                         secondary={item.customerName || undefined}
                         secondaryTitle={item.customerName || undefined}
+                    />
+                )
+            },
+        },
+        {
+            id: "procurementSource",
+            header: "采购来源",
+            meta: { label: "采购来源", width: "default" },
+            cell: ({ row }) => {
+                const item = row.original
+                if (
+                    !item.sourcePurchaseOrderId &&
+                    !item.sourcePurchaseOrderNo
+                ) {
+                    return (
+                        <TableIdentityCell
+                            className="max-w-40"
+                            primary={
+                                <span className="text-muted-foreground">
+                                    自有库存
+                                </span>
+                            }
+                            primaryTitle="自有库存"
+                        />
+                    )
+                }
+                const seg = toAutomationIdSegment(item.id)
+                const primary =
+                    canViewPurchaseOrder && item.sourcePurchaseOrderId ? (
+                        <Link
+                            id={`sales-return-case-${seg}-po-link`}
+                            href={`/procurement/orders/${encodeURIComponent(item.sourcePurchaseOrderId)}`}
+                            onClick={(event) => event.stopPropagation()}
+                            className="num text-primary underline-offset-2 hover:underline"
+                        >
+                            {item.sourcePurchaseOrderNo || "查看原采购单"}
+                        </Link>
+                    ) : (
+                        <span
+                            id={`sales-return-case-${seg}-po-no`}
+                            className="num text-foreground/90"
+                        >
+                            {item.sourcePurchaseOrderNo || "关联采购单"}
+                        </span>
+                    )
+                const ownerOrSupplier = item.sourceProcurementOwnerName
+                    ? `采购：${item.sourceProcurementOwnerName}`
+                    : item.sourceSupplierName || undefined
+                return (
+                    <TableIdentityCell
+                        className="max-w-40"
+                        primary={primary}
+                        primaryTitle={item.sourcePurchaseOrderNo || undefined}
+                        secondary={ownerOrSupplier}
+                        secondaryTitle={ownerOrSupplier}
                     />
                 )
             },

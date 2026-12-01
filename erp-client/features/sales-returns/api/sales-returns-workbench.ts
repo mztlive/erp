@@ -94,6 +94,7 @@ export function hasPendingWarehouseInspection(
     row: SalesReturnWorkbenchRow,
 ): boolean {
     if (
+        row.returnRoute !== "company_warehouse" ||
         row.creditPostedAt != null ||
         row.keepInWarehouseConfirmedAt != null ||
         (row.resolutionMode === "return_refund" &&

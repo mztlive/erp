@@ -2,7 +2,14 @@
 
 import { useMemo, useState } from "react"
 import Link from "next/link"
-import { ArrowUpRightIcon, CheckIcon, CopyIcon, InfoIcon } from "lucide-react"
+import {
+    ArrowUpRightIcon,
+    CheckCircle2Icon,
+    CheckIcon,
+    CopyIcon,
+    InfoIcon,
+    TriangleAlertIcon,
+} from "lucide-react"
 
 import {
     BusinessStatusBadge,
@@ -20,6 +27,7 @@ import {
 } from "@/components/business"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { StatusBadge } from "@/components/ui/status-badge"
 import {
     Table,
     TableBody,
@@ -58,6 +66,7 @@ const QUALITY_RESULT_LABEL: Record<SalesReturnQualityResult, string> = {
 
 export function SalesReturnCasePreviewSheet({
     row,
+    rowId,
     open,
     onOpenChange,
     canInspect,
@@ -68,6 +77,8 @@ export function SalesReturnCasePreviewSheet({
     canVoid,
     canSubmit = false,
     canCancelApproval = false,
+    canViewPurchaseOrder = false,
+    canWaiveSupplierRecovery = false,
     onEditDraft,
     onSubmitApproval,
     onCancelApproval,
@@ -76,9 +87,12 @@ export function SalesReturnCasePreviewSheet({
     onComplete,
     onConfirmCredit,
     onKeepInWarehouse,
+    onWaiveSupplierRecovery,
+    onSelectSiblingCase,
     onVoid,
 }: {
     row: SalesReturnWorkbenchRow | null
+    rowId?: string | null
     open: boolean
     onOpenChange: (open: boolean) => void
     canInspect: boolean
@@ -89,6 +103,8 @@ export function SalesReturnCasePreviewSheet({
     canVoid: boolean
     canSubmit?: boolean
     canCancelApproval?: boolean
+    canViewPurchaseOrder?: boolean
+    canWaiveSupplierRecovery?: boolean
     onEditDraft?: (row: SalesReturnCaseRow) => void
     onSubmitApproval?: (row: SalesReturnCaseRow) => void
     onCancelApproval?: (row: SalesReturnCaseRow) => void
@@ -97,24 +113,31 @@ export function SalesReturnCasePreviewSheet({
     onComplete: (row: SalesReturnCaseRow) => void
     onConfirmCredit: (row: SalesReturnCaseRow) => void
     onKeepInWarehouse: (row: SalesReturnCaseRow) => void
+    onWaiveSupplierRecovery?: (row: SalesReturnCaseRow) => void
+    onSelectSiblingCase?: (siblingId: string) => void
     onVoid: (row: SalesReturnCaseRow) => void
 }) {
+    const activeRowId = rowId ?? row?.id ?? ""
     const detailQuery = useSalesReturnCaseQuery(
-        row?.id ?? "",
-        open && Boolean(row?.id),
+        activeRowId,
+        open && Boolean(activeRowId),
     )
     const [copied, setCopied] = useState(false)
     const [viewerOpen, setViewerOpen] = useState(false)
     const [activeFileId, setActiveFileId] = useState<string | undefined>()
 
     const detail = useMemo<SalesReturnWorkbenchRow | null>(() => {
-        if (!row) return null
         const live = detailQuery.data
-        if (!live) return row
+        const matchingRow =
+            row && (!activeRowId || row.id === activeRowId) ? row : null
+        if (!live) return matchingRow
+        if (!matchingRow || matchingRow.id !== live.id) {
+            return live
+        }
         return {
-            ...row,
+            ...matchingRow,
             ...live,
-            lines: row.lines.map((existingLine) => {
+            lines: matchingRow.lines.map((existingLine) => {
                 const liveLine = live.lines.find(
                     (candidate) => candidate.id === existingLine.id,
                 )
@@ -123,7 +146,7 @@ export function SalesReturnCasePreviewSheet({
                     : existingLine
             }),
         }
-    }, [detailQuery.data, row])
+    }, [activeRowId, detailQuery.data, row])
 
     const materialFiles = useMemo<MaterialFileItem[]>(() => {
         if (!detail) return []
@@ -149,8 +172,25 @@ export function SalesReturnCasePreviewSheet({
                 size="detail"
                 title="售后处理单详情"
             >
-                <div className="px-sheet-inline py-6 text-xs text-muted-foreground">
-                    请选择一条售后处理单查看详情。
+                <div className="space-y-3 px-sheet-inline py-6 text-xs text-muted-foreground">
+                    {activeRowId && detailQuery.isError ? (
+                        <>
+                            <p>售后处理单详情加载失败，请重试。</p>
+                            <Button
+                                id="returns-workbench-preview-retry"
+                                type="button"
+                                size="xs"
+                                variant="outline"
+                                onClick={() => void detailQuery.refetch()}
+                            >
+                                重试
+                            </Button>
+                        </>
+                    ) : activeRowId && detailQuery.isPending ? (
+                        <p>正在加载售后处理单详情…</p>
+                    ) : (
+                        <p>请选择一条售后处理单查看详情。</p>
+                    )}
                 </div>
             </QuickPreviewSheet>
         )
@@ -218,6 +258,13 @@ export function SalesReturnCasePreviewSheet({
         canKeepInWarehouse &&
         detailQuery.isSuccess &&
         detail.canKeepInWarehouse === true
+    const showWaiveSupplierRecovery =
+        Boolean(onWaiveSupplierRecovery) &&
+        canWaiveSupplierRecovery &&
+        detailQuery.isSuccess &&
+        detail.canWaiveSupplierRecovery === true &&
+        detail.returnRoute === "no_physical_return" &&
+        detail.status === "pending_procurement"
     const showVoid =
         canVoid &&
         detail.canViewSalesOrder &&
@@ -264,6 +311,7 @@ export function SalesReturnCasePreviewSheet({
         showComplete ||
         showConfirmCredit ||
         showKeepInWarehouse ||
+        showWaiveSupplierRecovery ||
         showVoid ? (
             <>
                 {showVoid ? (
@@ -334,6 +382,17 @@ export function SalesReturnCasePreviewSheet({
                         onClick={() => onKeepInWarehouse(detail)}
                     >
                         {salesReturnActionText.keepInWarehouse}
+                    </Button>
+                ) : null}
+                {showWaiveSupplierRecovery && onWaiveSupplierRecovery ? (
+                    <Button
+                        id={`returns-workbench-preview-${seg}-waive-supplier-recovery`}
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => onWaiveSupplierRecovery(detail)}
+                    >
+                        {salesReturnActionText.waiveSupplierRecovery}
                     </Button>
                 ) : null}
                 {showConfirmCredit ? (
@@ -408,6 +467,16 @@ export function SalesReturnCasePreviewSheet({
                             label={detail.statusLabel}
                             tone={detail.statusTone}
                         />
+                        {detail.applicationBatchId ? (
+                            <StatusBadge
+                                tone="info"
+                                label={
+                                    detail.siblingCases.length > 0
+                                        ? `同批 ${detail.siblingCases.length + 1} 单`
+                                        : "同批拆单"
+                                }
+                            />
+                        ) : null}
                         <span>{detail.returnRouteLabel}</span>
                         <span className="num">发现于 {discoveredAtLabel}</span>
                     </div>
@@ -415,6 +484,39 @@ export function SalesReturnCasePreviewSheet({
                 footer={footerActions}
             >
                 <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-sheet-inline py-5">
+                    {detail.procurementReturnReason ? (
+                        <Alert variant="destructive" role="alert">
+                            <TriangleAlertIcon aria-hidden="true" />
+                            <AlertTitle>采购异常退回</AlertTitle>
+                            <AlertDescription>
+                                {detail.procurementReturnReason}
+                            </AlertDescription>
+                        </Alert>
+                    ) : null}
+                    {detail.supplierRecoveryWaivedAt != null ? (
+                        <Alert variant="success" role="status">
+                            <CheckCircle2Icon aria-hidden="true" />
+                            <AlertTitle>已确认无需向供应商追偿</AlertTitle>
+                            <AlertDescription className="space-y-1">
+                                <p className="num">
+                                    确认时间：
+                                    {formatDateTime(
+                                        new Date(
+                                            detail.supplierRecoveryWaivedAt *
+                                                1000,
+                                        ).toISOString(),
+                                        "full",
+                                    )}
+                                </p>
+                                {detail.supplierRecoveryWaivedNote ? (
+                                    <p>
+                                        说明：
+                                        {detail.supplierRecoveryWaivedNote}
+                                    </p>
+                                ) : null}
+                            </AlertDescription>
+                        </Alert>
+                    ) : null}
                     {detail.status === "pending_finance" ? (
                         <Alert variant="info" role="status">
                             <InfoIcon aria-hidden="true" />
@@ -500,6 +602,141 @@ export function SalesReturnCasePreviewSheet({
                                 label="退货路径"
                                 value={detail.returnRouteLabel}
                             />
+                            <WorkspaceFactItem
+                                label="来源采购单"
+                                value={
+                                    detail.sourcePurchaseOrderId ||
+                                    detail.sourcePurchaseOrderNo ? (
+                                        canViewPurchaseOrder &&
+                                        detail.sourcePurchaseOrderId ? (
+                                            <Link
+                                                id={`returns-workbench-preview-${seg}-po`}
+                                                href={`/procurement/orders/${encodeURIComponent(detail.sourcePurchaseOrderId)}`}
+                                                className="num inline-flex items-center gap-1 font-medium text-primary underline-offset-2 hover:underline"
+                                            >
+                                                <span>
+                                                    {detail.sourcePurchaseOrderNo ||
+                                                        "查看原采购单"}
+                                                </span>
+                                                <ArrowUpRightIcon
+                                                    className="size-3.5 shrink-0"
+                                                    aria-hidden="true"
+                                                />
+                                            </Link>
+                                        ) : (
+                                            <span className="num">
+                                                {detail.sourcePurchaseOrderNo ||
+                                                    "关联采购单"}
+                                            </span>
+                                        )
+                                    ) : (
+                                        "公司自有库存"
+                                    )
+                                }
+                            />
+                            {detail.sourcePurchaseOrderId ||
+                            detail.sourceSupplierName ? (
+                                <WorkspaceFactItem
+                                    label="供应商"
+                                    value={detail.sourceSupplierName}
+                                />
+                            ) : null}
+                            {detail.sourcePurchaseOrderId ||
+                            detail.sourceProcurementOwnerName ? (
+                                <WorkspaceFactItem
+                                    label="原采购负责人"
+                                    value={detail.sourceProcurementOwnerName}
+                                />
+                            ) : null}
+                            {detail.applicationBatchId ||
+                            detail.siblingCases.length > 0 ? (
+                                <WorkspaceFactItem
+                                    label="同批拆单关联单据"
+                                    span="full"
+                                    value={
+                                        detail.siblingCases.length > 0 ? (
+                                            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                                                {detail.siblingCases.map(
+                                                    (sibling) => {
+                                                        const siblingSeg =
+                                                            toAutomationIdSegment(
+                                                                sibling.id,
+                                                            )
+                                                        const siblingId = `returns-workbench-preview-${seg}-sibling-${siblingSeg}`
+                                                        if (
+                                                            onSelectSiblingCase
+                                                        ) {
+                                                            return (
+                                                                <Button
+                                                                    key={
+                                                                        sibling.id
+                                                                    }
+                                                                    id={
+                                                                        siblingId
+                                                                    }
+                                                                    type="button"
+                                                                    size="xs"
+                                                                    variant="outline"
+                                                                    className="h-auto gap-1.5 py-1"
+                                                                    onClick={() =>
+                                                                        onSelectSiblingCase(
+                                                                            sibling.id,
+                                                                        )
+                                                                    }
+                                                                >
+                                                                    <span className="num text-primary">
+                                                                        {
+                                                                            sibling.returnNo
+                                                                        }
+                                                                    </span>
+                                                                    <BusinessStatusBadge
+                                                                        context="list"
+                                                                        label={
+                                                                            sibling.statusLabel
+                                                                        }
+                                                                        tone={
+                                                                            sibling.statusTone
+                                                                        }
+                                                                    />
+                                                                </Button>
+                                                            )
+                                                        }
+                                                        return (
+                                                            <Link
+                                                                key={sibling.id}
+                                                                id={siblingId}
+                                                                href={`/sales/returns?tab=sales&q=${encodeURIComponent(sibling.returnNo)}`}
+                                                                className="inline-flex items-center gap-1.5 rounded-md border border-border/70 bg-background px-2 py-1 text-xs font-medium text-foreground transition-colors hover:bg-muted/60"
+                                                            >
+                                                                <span className="num text-primary">
+                                                                    {
+                                                                        sibling.returnNo
+                                                                    }
+                                                                </span>
+                                                                <BusinessStatusBadge
+                                                                    context="list"
+                                                                    label={
+                                                                        sibling.statusLabel
+                                                                    }
+                                                                    tone={
+                                                                        sibling.statusTone
+                                                                    }
+                                                                />
+                                                                <ArrowUpRightIcon
+                                                                    className="size-3 text-muted-foreground"
+                                                                    aria-hidden="true"
+                                                                />
+                                                            </Link>
+                                                        )
+                                                    },
+                                                )}
+                                            </div>
+                                        ) : (
+                                            "同批拆单（暂无其他关联分单）"
+                                        )
+                                    }
+                                />
+                            ) : null}
                             {detail.creditAmount != null ? (
                                 <WorkspaceFactItem
                                     label="拟红字冲减"
