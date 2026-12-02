@@ -9,6 +9,19 @@ import {
 } from "@/features/regions/lib/region-index"
 import { compactFixed, compareDecimal } from "@/lib/fixed-decimal"
 import { createWorkbook, workbookBlob } from "@/lib/xlsx"
+import {
+    EXCEL_FONT_FAMILY,
+    EXCEL_NUM_FMT,
+    EXCEL_PALETTE,
+    adaptiveColumnWidth,
+    applyColumnWidths,
+    applySheetChrome,
+    estimateRowHeight,
+    styleDataRow,
+    styleHeaderRow,
+    styleNoticeRow,
+    type DataColumnSpec,
+} from "@/lib/xlsx-style"
 
 export const addressColumns = [
     ["收货人", "收件人", "收货人姓名", "收件人姓名"],
@@ -123,18 +136,22 @@ export async function digestJson(value: unknown): Promise<string> {
 export function setStyledSheetColumns(
     sheet: Worksheet,
     headers: readonly string[],
-    widths: number[],
+    widths: readonly number[],
 ) {
     sheet.addRow([...headers])
     sheet.columns.forEach((column, index) => {
-        column.width = widths[index]
-        column.numFmt = "@"
-        column.font = { name: "Microsoft YaHei", size: 11 }
+        column.width = widths[index] ?? 16
+        column.numFmt = EXCEL_NUM_FMT.text
+        column.font = { name: EXCEL_FONT_FAMILY, size: 10 }
     })
-    sheet.getRow(1).height = 24
-    sheet.getRow(1).font = { name: "Microsoft YaHei", size: 11, bold: true }
-    sheet.getRow(1).alignment = { vertical: "middle" }
-    sheet.views = [{ state: "frozen", ySplit: 1, showGridLines: false }]
+    styleHeaderRow(sheet, 1, headers.length)
+    applySheetChrome(sheet, {
+        ySplit: 1,
+        showGridLines: false,
+        tabColor: EXCEL_PALETTE.navyDark,
+        orientation: "landscape",
+        printTitlesRow: "1:1",
+    })
 }
 
 export function readWorkbookCell(cell: Cell, allowNumber = false): string {
@@ -273,17 +290,93 @@ export function diffLineAllocations<T extends DeliveryAllocationCore>(
     return changes
 }
 
+const ISSUE_WIDTH_BOUNDS: readonly (readonly [number, number])[] = [
+    [10, 14],
+    [20, 36],
+    [12, 20],
+    [15, 22],
+    [10, 16],
+    [10, 16],
+    [10, 18],
+    [26, 46],
+    [12, 16],
+    [34, 64],
+]
+
+const ISSUE_COL_SPECS: readonly DataColumnSpec[] = [
+    { align: "center", emphasis: "muted", numFmt: EXCEL_NUM_FMT.integer },
+    { align: "left", emphasis: "primary", numFmt: EXCEL_NUM_FMT.text },
+    { align: "left", emphasis: "body", numFmt: EXCEL_NUM_FMT.text },
+    { align: "left", emphasis: "body", numFmt: EXCEL_NUM_FMT.text },
+    { align: "left", emphasis: "body", numFmt: EXCEL_NUM_FMT.text },
+    { align: "left", emphasis: "body", numFmt: EXCEL_NUM_FMT.text },
+    { align: "left", emphasis: "body", numFmt: EXCEL_NUM_FMT.text },
+    { align: "left", emphasis: "body", numFmt: EXCEL_NUM_FMT.text },
+    { align: "right", emphasis: "body", numFmt: EXCEL_NUM_FMT.text },
+    { align: "left", emphasis: "danger", numFmt: EXCEL_NUM_FMT.text },
+]
+
 export async function createDeliveryIssueWorkbook(
     issues: readonly DeliveryImportIssueCore[],
 ): Promise<Blob> {
     const workbook = await createWorkbook()
     const sheet = workbook.addWorksheet("问题行")
-    setStyledSheetColumns(
-        sheet,
-        ["原表行号", "商品明细", ...addressHeaders, "问题"],
-        [13, 27, 16, 20, 15, 15, 15, 42, 14, 60],
-    )
-    for (const issue of issues)
-        sheet.addRow([issue.row, issue.label, ...issue.cells, issue.message])
+    const issueHeaders = ["原表行号", "商品明细", ...addressHeaders, "问题"]
+    const normalizedRows = issues.map((issue) => [
+        issue.row,
+        issue.label,
+        ...addressHeaders.map((_, index) => issue.cells[index] ?? ""),
+        issue.message,
+    ])
+    const widths = issueHeaders.map((header, colIndex) => {
+        const [minWidth, maxWidth] = ISSUE_WIDTH_BOUNDS[colIndex] ?? [14, 32]
+        return adaptiveColumnWidth(
+            header,
+            normalizedRows.map((row) => row[colIndex]),
+            minWidth,
+            maxWidth,
+        )
+    })
+
+    sheet.addRow(issueHeaders)
+    applyColumnWidths(sheet, widths)
+    sheet.columns.forEach((column, index) => {
+        column.numFmt = index === 0 ? EXCEL_NUM_FMT.integer : EXCEL_NUM_FMT.text
+    })
+    styleHeaderRow(sheet, 1, issueHeaders.length, {
+        dangerCols: [issueHeaders.length],
+    })
+
+    if (normalizedRows.length === 0) {
+        styleNoticeRow(sheet, 2, issueHeaders.length, "当前没有待处理的问题行")
+    } else {
+        normalizedRows.forEach((values, index) => {
+            const row = sheet.addRow(values)
+            styleDataRow(row, issueHeaders.length, {
+                colSpecs: ISSUE_COL_SPECS,
+                isAlt: index % 2 === 1,
+                isLastRow: index === normalizedRows.length - 1,
+                height: estimateRowHeight(values, widths, {
+                    minHeight: 26,
+                    maxHeight: 160,
+                }),
+                defaultNumFmt: EXCEL_NUM_FMT.text,
+            })
+        })
+    }
+
+    applySheetChrome(sheet, {
+        ySplit: 1,
+        showGridLines: false,
+        tabColor: EXCEL_PALETTE.dangerTab,
+        orientation: "landscape",
+        printTitlesRow: "1:1",
+        autoFilter: {
+            headerRow: 1,
+            colCount: issueHeaders.length,
+            lastRow: Math.max(1, normalizedRows.length + 1),
+        },
+    })
+
     return workbookBlob(workbook)
 }

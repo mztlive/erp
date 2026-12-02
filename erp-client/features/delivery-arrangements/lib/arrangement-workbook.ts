@@ -8,6 +8,18 @@ import { clipboardRows } from "@/lib/clipboard-rows"
 import { compactFixed, compareDecimal } from "@/lib/fixed-decimal"
 import { createWorkbook, loadWorkbookFromFile, workbookBlob } from "@/lib/xlsx"
 import {
+    EXCEL_NUM_FMT,
+    EXCEL_PALETTE,
+    adaptiveColumnWidth,
+    applyColumnWidths,
+    applySheetChrome,
+    estimateRowHeight,
+    styleDataRow,
+    styleGuideSheet,
+    styleHeaderRow,
+    type DataColumnSpec,
+} from "@/lib/xlsx-style"
+import {
     MAX_ARRANGEMENT_ALLOCATIONS,
     getLineAllocationStatus,
     getShippedFloor,
@@ -35,7 +47,6 @@ import {
     readAddressCells,
     readWorkbookCell,
     sameAllocationQuantity,
-    setStyledSheetColumns,
     validateAddressHeader,
     type DeliveryChangeCore,
     type DeliveryImportIssueCore,
@@ -131,6 +142,83 @@ export function arrangementWorkbookSnapshot(
     ])
 }
 
+const ARRANGEMENT_VISIBLE_COL_COUNT = headers.length - 1
+const ARRANGEMENT_EDITABLE_COLS = [5, 6, 7, 8, 9, 10, 11] as const
+const ARRANGEMENT_WIDTH_BOUNDS: readonly (readonly [number, number])[] = [
+    [10, 14],
+    [24, 38],
+    [9, 12],
+    [12, 16],
+    [14, 22],
+    [18, 24],
+    [14, 18],
+    [14, 18],
+    [15, 20],
+    [36, 52],
+    [13, 18],
+    [16, 20],
+]
+
+const ARRANGEMENT_EDITABLE_COL_SPECS: readonly DataColumnSpec[] = [
+    { align: "center", emphasis: "navy", numFmt: EXCEL_NUM_FMT.text },
+    { align: "left", emphasis: "primary", numFmt: EXCEL_NUM_FMT.text },
+    { align: "center", emphasis: "muted", numFmt: EXCEL_NUM_FMT.text },
+    { align: "right", emphasis: "primary", numFmt: EXCEL_NUM_FMT.text },
+    { align: "left", editable: true, numFmt: EXCEL_NUM_FMT.text },
+    { align: "left", editable: true, numFmt: EXCEL_NUM_FMT.text },
+    { align: "left", editable: true, numFmt: EXCEL_NUM_FMT.text },
+    { align: "left", editable: true, numFmt: EXCEL_NUM_FMT.text },
+    { align: "left", editable: true, numFmt: EXCEL_NUM_FMT.text },
+    { align: "left", editable: true, numFmt: EXCEL_NUM_FMT.text },
+    { align: "right", editable: true, numFmt: EXCEL_NUM_FMT.text },
+    { align: "right", emphasis: "muted", numFmt: EXCEL_NUM_FMT.text },
+]
+
+const ARRANGEMENT_SHIPPED_COL_SPECS: readonly DataColumnSpec[] = [
+    { align: "center", emphasis: "navy", numFmt: EXCEL_NUM_FMT.text },
+    { align: "left", emphasis: "primary", numFmt: EXCEL_NUM_FMT.text },
+    { align: "center", emphasis: "muted", numFmt: EXCEL_NUM_FMT.text },
+    { align: "right", emphasis: "primary", numFmt: EXCEL_NUM_FMT.text },
+    {
+        align: "left",
+        emphasis: "body",
+        bgColor: EXCEL_PALETTE.bannerMetaBg,
+        numFmt: EXCEL_NUM_FMT.text,
+    },
+    {
+        align: "left",
+        emphasis: "body",
+        bgColor: EXCEL_PALETTE.bannerMetaBg,
+        numFmt: EXCEL_NUM_FMT.text,
+    },
+    {
+        align: "left",
+        emphasis: "muted",
+        bgColor: EXCEL_PALETTE.bannerMetaBg,
+        numFmt: EXCEL_NUM_FMT.text,
+    },
+    {
+        align: "left",
+        emphasis: "muted",
+        bgColor: EXCEL_PALETTE.bannerMetaBg,
+        numFmt: EXCEL_NUM_FMT.text,
+    },
+    {
+        align: "left",
+        emphasis: "muted",
+        bgColor: EXCEL_PALETTE.bannerMetaBg,
+        numFmt: EXCEL_NUM_FMT.text,
+    },
+    {
+        align: "left",
+        emphasis: "body",
+        bgColor: EXCEL_PALETTE.bannerMetaBg,
+        numFmt: EXCEL_NUM_FMT.text,
+    },
+    { align: "right", editable: true, numFmt: EXCEL_NUM_FMT.text },
+    { align: "right", emphasis: "warning", numFmt: EXCEL_NUM_FMT.text },
+]
+
 export async function createArrangementWorkbook(
     context: ArrangementWorkbookContext,
     regions: RegionIndex,
@@ -138,43 +226,37 @@ export async function createArrangementWorkbook(
     if (!context.lines.length) throw new Error("当前没有可导出的商品明细")
     const workbook = await createWorkbook()
     const sheet = workbook.addWorksheet(sheetName)
-    setStyledSheetColumns(
-        sheet,
-        headers,
-        [12, 32, 10, 14, 16, 20, 16, 17, 17, 46, 14, 16, 12],
-    )
-    sheet.views = [
-        { state: "frozen", xSplit: 2, ySplit: 1, showGridLines: false },
-    ]
-    sheet.getColumn(headers.length).hidden = true
-    sheet.autoFilter = { from: "A1", to: "L1" }
-    sheet.getColumn(6).alignment = { horizontal: "left" }
-    sheet.getRow(1).eachCell((cell, index) => {
-        cell.fill = {
-            type: "pattern",
-            pattern: "solid",
-            fgColor: {
-                argb: index <= 4 || index === 12 ? "FFF1F3F5" : "FFDDEDEB",
-            },
-        }
-    })
+    sheet.addRow([...headers])
 
     const notes = workbook.addWorksheet("填写说明")
-    notes.getColumn(1).width = 104
-    notes.addRow([
-        "填写收货人至配送数量。同一商品需要多个地址时，复制该商品整行（保留前 4 列商品信息）后填写。",
-    ])
-    notes.addRow([
-        "「已发数量（只读）」列仅供核对：已发货的地址不可删除或改址，且配送数量不得低于该已发数量。",
-    ])
-    notes.addRow([
-        "若某已发地址仅发了部分数量，想把剩余数量改发其他地址：将原行数量改回「已发数量」，再新增一行填写新地址和剩余数量。",
-    ])
-    notes.addRow([
-        "允许保留部分未分配数量（待补）；但每个商品各地址配送数量合计不得超过「商品数量」，全单累计不超过 2,000 条。",
-    ])
-    notes.addRow(["联系电话请使用文本格式，避免科学计数法。"])
-    notes.getColumn(1).font = { name: "Microsoft YaHei", size: 11 }
+    styleGuideSheet(notes, {
+        title: "收货安排编辑 · 填写说明",
+        subtitle:
+            "深海蓝列为只读商品与已发基线，暖琥珀列为可编辑收货地址区；已发货行的地址列置灰锁定，仅可按规则调整配送数量。",
+        entries: [
+            [
+                "填写与拆行",
+                "填写收货人至配送数量。同一商品需要多个地址时，复制该商品整行（保留前 4 列商品信息）后填写。",
+            ],
+            [
+                "已发地址锁定",
+                "「已发数量（只读）」列仅供核对：已发货的地址不可删除或改址，且配送数量不得低于该已发数量。",
+            ],
+            [
+                "部分发货改址",
+                "若某已发地址仅发了部分数量，想把剩余数量改发其他地址：将原行数量改回「已发数量」，再新增一行填写新地址和剩余数量。",
+            ],
+            [
+                "数量与上限",
+                "允许保留部分未分配数量（待补）；但每个商品各地址配送数量合计不得超过「商品数量」，全单累计不超过 2,000 条。",
+            ],
+            ["文本格式", "联系电话请使用文本格式，避免科学计数法。"],
+        ],
+        labelWidth: 18,
+        contentWidth: 88,
+        tabColor: EXCEL_PALETTE.guideTab,
+        orientation: "portrait",
+    })
 
     const metadata = workbook.addWorksheet(metadataName, {
         state: "veryHidden",
@@ -184,6 +266,14 @@ export async function createArrangementWorkbook(
     const baselines = await Promise.all(
         context.lines.map((line) => arrangementLineBaseline(line)),
     )
+
+    type ArrangementRowRecord = {
+        lineIndex: number
+        isGroupStart: boolean
+        hasShipped: boolean
+        values: string[]
+    }
+    const rowRecords: ArrangementRowRecord[] = []
 
     context.lines.forEach((line, index) => {
         const displayId = String(index + 1)
@@ -198,7 +288,12 @@ export async function createArrangementWorkbook(
         ])
 
         if (!line.allocations.length) {
-            sheet.addRow([...displayCells, quantity])
+            rowRecords.push({
+                lineIndex: index,
+                isGroupStart: true,
+                hasShipped: false,
+                values: [...displayCells, quantity],
+            })
             return
         }
 
@@ -215,29 +310,82 @@ export async function createArrangementWorkbook(
             const shippedDisplay = isPositiveDecimal(floor)
                 ? compactFixed(floor)
                 : ""
-            const row = sheet.addRow([
-                ...displayCells,
-                quantity,
-                allocation.recipient,
-                allocation.phone,
-                province?.name ?? "",
-                city?.name ?? "",
-                district?.name ?? "",
-                allocation.address,
-                compactFixed(allocation.quantity),
-                shippedDisplay,
-                String(addressIndex + 1),
-            ])
-            if (shippedDisplay) {
-                row.eachCell((cell) => {
-                    cell.fill = {
-                        type: "pattern",
-                        pattern: "solid",
-                        fgColor: { argb: "FFF7F8FA" },
-                    }
-                })
-            }
+            rowRecords.push({
+                lineIndex: index,
+                isGroupStart: addressIndex === 0,
+                hasShipped: Boolean(shippedDisplay),
+                values: [
+                    ...displayCells,
+                    quantity,
+                    allocation.recipient,
+                    allocation.phone,
+                    province?.name ?? "",
+                    city?.name ?? "",
+                    district?.name ?? "",
+                    allocation.address,
+                    compactFixed(allocation.quantity),
+                    shippedDisplay,
+                    String(addressIndex + 1),
+                ],
+            })
         })
+    })
+
+    const visibleWidths = headers
+        .slice(0, ARRANGEMENT_VISIBLE_COL_COUNT)
+        .map((header, colIndex) => {
+            const [minWidth, maxWidth] = ARRANGEMENT_WIDTH_BOUNDS[colIndex] ?? [
+                14, 32,
+            ]
+            return adaptiveColumnWidth(
+                header,
+                rowRecords.map((record) => record.values[colIndex]),
+                minWidth,
+                maxWidth,
+            )
+        })
+
+    applyColumnWidths(sheet, [...visibleWidths, 14])
+    sheet.columns.forEach((column) => {
+        column.numFmt = EXCEL_NUM_FMT.text
+    })
+    sheet.getColumn(headers.length).hidden = true
+    styleHeaderRow(sheet, 1, ARRANGEMENT_VISIBLE_COL_COUNT, {
+        editableCols: ARRANGEMENT_EDITABLE_COLS,
+    })
+
+    rowRecords.forEach((record, index) => {
+        const row = sheet.addRow(record.values)
+        styleDataRow(row, ARRANGEMENT_VISIBLE_COL_COUNT, {
+            colSpecs: record.hasShipped
+                ? ARRANGEMENT_SHIPPED_COL_SPECS
+                : ARRANGEMENT_EDITABLE_COL_SPECS,
+            isAlt: record.lineIndex % 2 === 1,
+            useGroupStripe: true,
+            isGroupStart: record.isGroupStart,
+            isLastRow: index === rowRecords.length - 1,
+            zoneBoundaryBeforeCol: 5,
+            height: estimateRowHeight(
+                record.values.slice(0, ARRANGEMENT_VISIBLE_COL_COUNT),
+                visibleWidths,
+                { minHeight: 24, maxHeight: 140 },
+            ),
+            defaultNumFmt: EXCEL_NUM_FMT.text,
+        })
+    })
+
+    applySheetChrome(sheet, {
+        xSplit: 2,
+        ySplit: 1,
+        showGridLines: false,
+        tabColor: EXCEL_PALETTE.navyDark,
+        orientation: "landscape",
+        printTitlesRow: "1:1",
+        autoFilter: {
+            headerRow: 1,
+            colCount: headers.length,
+            lastRow: Math.max(1, rowRecords.length + 1),
+        },
     })
 
     return workbookBlob(workbook)

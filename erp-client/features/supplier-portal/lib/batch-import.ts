@@ -1,5 +1,14 @@
 import { downloadBlob } from "@/lib/download-blob"
-import { loadWorkbookFromFile, workbookBlob } from "@/lib/xlsx"
+import { createWorkbook, loadWorkbookFromFile, workbookBlob } from "@/lib/xlsx"
+import {
+    EXCEL_NUM_FMT,
+    EXCEL_PALETTE,
+    adaptiveColumnWidth,
+    applyColumnWidths,
+    applySheetChrome,
+    styleGuideSheet,
+    styleHeaderRow,
+} from "@/lib/xlsx-style"
 import type { PortalBatchMode } from "../types"
 import {
     batchColumns,
@@ -214,45 +223,146 @@ export function pastePortalCells(
     )
     return editBatchValues(rows, updates, mode)
 }
+const PORTAL_COLUMN_WIDTHS: Record<BatchField, number> = {
+    skuNo: 20,
+    groupCode: 18,
+    productName: 30,
+    productKind: 14,
+    brandRaw: 18,
+    categoryRaw: 20,
+    model: 18,
+    description: 34,
+    skuName: 22,
+    specs: 26,
+    unitRaw: 24,
+    barcode: 20,
+    orderingCode: 22,
+    dropshipPrice: 20,
+    bulkPrice: 20,
+    taxPercentage: 14,
+    minimumQuantity: 16,
+    validFrom: 16,
+    validTo: 16,
+    quantity: 14,
+    availability: 14,
+    reason: 30,
+}
+
 export async function downloadPortalBatchTemplate(mode: PortalBatchMode) {
-    const { Workbook } = await import("exceljs")
-    const workbook = new Workbook()
+    const workbook = await createWorkbook()
+    const columns = batchColumns(mode)
+    const required = new Set(requiredColumns(mode))
+    const requiredCols = columns.flatMap((item, index) =>
+        required.has(item.key) ? [index + 1] : [],
+    )
     const sheet = workbook.addWorksheet(batchModeLabels[mode])
-    sheet.addRow(batchColumns(mode).map((item) => item.label))
+    sheet.addRow(columns.map((item) => item.label))
+    applyColumnWidths(
+        sheet,
+        columns.map((item) => {
+            const minWidth = PORTAL_COLUMN_WIDTHS[item.key]
+            return adaptiveColumnWidth(
+                item.label,
+                [],
+                minWidth,
+                Math.max(minWidth, 38),
+            )
+        }),
+    )
     sheet.columns.forEach((item) => {
-        item.width = 24
-        item.numFmt = "@"
+        item.numFmt = EXCEL_NUM_FMT.text
     })
-    sheet.getRow(1).font = { bold: true }
+    styleHeaderRow(sheet, 1, columns.length, {
+        editableCols: requiredCols,
+        height: 34,
+    })
+    applySheetChrome(sheet, {
+        ySplit: 1,
+        showGridLines: false,
+        tabColor: EXCEL_PALETTE.navyDark,
+        orientation: mode === "availability" ? "portrait" : "landscape",
+        fitToWidth: 1,
+        fitToHeight: 0,
+        printTitlesRow: "1:1",
+        autoFilter: { headerRow: 1, colCount: columns.length },
+    })
+
     const notes = workbook.addWorksheet("填写说明")
-    const common = [
-        "每批最多100条商品或供货数据，文件不超过5 MB。此模板只用于标题对应的操作。",
-        "编号、订货编码、条码按文本填写，保留前导零；供应商订货编码须使用自己的真实编码。",
-        "价格、数量、税率按十进制数字填写；税率填百分数，如13；可供数量空白表示未提供，0表示明确为零。",
-        "日期使用YYYY-MM-DD；失效日期留空表示长期有效。",
-        "只接受UTF-8 CSV；Excel公式须先粘贴为值。导入和校验不会创建申请或更新可供。",
+    const common: (readonly [string, string])[] = [
+        [
+            "批量上限与用途",
+            "每批最多100条商品或供货数据，文件不超过5 MB。此模板只用于标题对应的操作。",
+        ],
+        [
+            "编码文本格式",
+            "编号、订货编码、条码按文本填写，保留前导零；供应商订货编码须使用自己的真实编码。",
+        ],
+        [
+            "价格数量与税率",
+            "价格、数量、税率按十进制数字填写；税率填百分数，如13；可供数量空白表示未提供，0表示明确为零。",
+        ],
+        ["日期格式", "日期使用YYYY-MM-DD；失效日期留空表示长期有效。"],
+        [
+            "文件与公式要求",
+            "只接受UTF-8 CSV；Excel公式须先粘贴为值。导入和校验不会创建申请或更新可供。",
+        ],
     ]
-    const specific =
+    const specific: (readonly [string, string])[] =
         mode === "new_product"
             ? [
-                  "每行填写一个商品规格，同一商品的所有行使用同一商品组编号；商品名称、类型、品牌、分类、型号及说明在组内必须一致。",
-                  "商品类型：实物、虚拟、线下服务、卡券。品牌和分类可填写供采购方协助匹配的名称，但不能缺失；未知品牌与确实无品牌须如实区分。",
-                  "计量单位须包含单位名称及包装规格含义。规格属性按规格名=取值填写，多个用分号分隔。",
-                  "新品按整商品组保存草稿；每组成功后可打开原草稿补充图片并提交采购确认，无需重新建单。保存草稿不会自动进入审核。",
-                  "图片不随表格导入，保存后在原草稿上传。提交并通过采购确认后，采购方将完成建档与后续合作上架。",
+                  [
+                      "商品组规则",
+                      "每行填写一个商品规格，同一商品的所有行使用同一商品组编号；商品名称、类型、品牌、分类、型号及说明在组内必须一致。",
+                  ],
+                  [
+                      "类型品牌分类",
+                      "商品类型：实物、虚拟、线下服务、卡券。品牌和分类可填写供采购方协助匹配的名称，但不能缺失；未知品牌与确实无品牌须如实区分。",
+                  ],
+                  [
+                      "单位与规格属性",
+                      "计量单位须包含单位名称及包装规格含义。规格属性按规格名=取值填写，多个用分号分隔。",
+                  ],
+                  [
+                      "草稿保存方式",
+                      "新品按整商品组保存草稿；每组成功后可打开原草稿补充图片并提交采购确认，无需重新建单。保存草稿不会自动进入审核。",
+                  ],
+                  [
+                      "图片上传说明",
+                      "图片不随表格导入，保存后在原草稿上传。提交并通过采购确认后，采购方将完成建档与后续合作上架。",
+                  ],
               ]
             : mode === "availability"
               ? [
-                    "必须同时精确填写您的公司商品编号和供应商订货编码。可供状态仅允许有货或临时缺货。",
-                    "提交后直接更新可供情况；若处于暂停或停止供货状态，仅更新库存不会自动恢复供货。",
+                    [
+                        "编码与可供状态",
+                        "必须同时精确填写您的公司商品编号和供应商订货编码。可供状态仅允许有货或临时缺货。",
+                    ],
+                    [
+                        "生效说明",
+                        "提交后直接更新可供情况；若处于暂停或停止供货状态，仅更新库存不会自动恢复供货。",
+                    ],
                 ]
               : [
-                    "已有商品报价只匹配采购向本供应商开放的商品规格；已有供货商品调价只匹配您的供货商品。",
-                    "报价的可供状态仅允许有货或临时缺货。申请原因必填。",
-                    "提交成功表示申请已创建、待采购确认；确认前价格及当前条款继续有效。",
+                    [
+                        "匹配范围",
+                        "已有商品报价只匹配采购向本供应商开放的商品规格；已有供货商品调价只匹配您的供货商品。",
+                    ],
+                    [
+                        "状态与原因",
+                        "报价的可供状态仅允许有货或临时缺货。申请原因必填。",
+                    ],
+                    [
+                        "生效说明",
+                        "提交成功表示申请已创建、待采购确认；确认前价格及当前条款继续有效。",
+                    ],
                 ]
-    for (const note of [...common, ...specific]) notes.addRow([note])
-    notes.getColumn(1).width = 110
+    styleGuideSheet(notes, {
+        title: `${batchModeLabels[mode]}填写说明`,
+        subtitle: `琥珀色表头为必填列，深海蓝表头为选填列；请在「${batchModeLabels[mode]}」工作表第 2 行起填写并保留第 1 行表头。`,
+        entries: [...common, ...specific],
+        labelWidth: 20,
+        contentWidth: 92,
+    })
     downloadBlob(
         await workbookBlob(workbook),
         `${batchModeLabels[mode]}模板.xlsx`,

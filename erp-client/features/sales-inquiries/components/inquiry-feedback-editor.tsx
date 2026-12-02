@@ -936,145 +936,139 @@ function FeedbackEditorContent({
                             disabled={disabled}
                             quoteWorkbookActions={quoteWorkbookActions}
                             extraCostsFooter={
-                                <div className="space-y-2 border-b border-border/70 py-3">
-                                    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-                                        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-                                            <span className="inline-flex items-center gap-1.5 text-body-compact font-medium text-foreground">
-                                                <ReceiptTextIcon
-                                                    aria-hidden="true"
-                                                    className="size-3.5 text-muted-foreground"
-                                                />
-                                                额外成本
+                                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                                        <span className="inline-flex items-center gap-1.5 text-body-compact font-medium text-foreground">
+                                            <ReceiptTextIcon
+                                                aria-hidden="true"
+                                                className="size-3.5 text-muted-foreground"
+                                            />
+                                            额外成本
+                                        </span>
+                                        {values.fees.length === 0 ? (
+                                            <span className="text-xs text-muted-foreground">
+                                                暂无运费、包装、打样等整单费用
                                             </span>
-                                            {values.fees.length === 0 ? (
-                                                <span className="text-xs text-muted-foreground">
-                                                    暂无运费、包装、打样等整单费用
-                                                </span>
-                                            ) : (
-                                                <div className="flex flex-wrap items-center gap-1.5">
-                                                    {values.fees.map((fee) => {
-                                                        const hasFeeIssue =
-                                                            feedbackFeeIssues([
-                                                                fee,
-                                                            ]).length > 0
-                                                        return (
-                                                            <button
-                                                                key={fee.fee_id}
-                                                                id={`procurement-feedback-fee-chip-${toAutomationIdSegment(fee.fee_id)}`}
-                                                                type="button"
-                                                                disabled={
-                                                                    command.isPending ||
-                                                                    !command.ready
-                                                                }
-                                                                className={cn(
-                                                                    "inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-md border px-2 text-xs transition-colors",
-                                                                    hasFeeIssue
-                                                                        ? "border-warning-border bg-warning-soft text-warning-soft-foreground hover:bg-warning-soft/80"
-                                                                        : "border-border/70 bg-muted/50 text-foreground/85 hover:border-primary/35 hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground",
-                                                                )}
-                                                                onClick={() => {
-                                                                    focusFee(
-                                                                        fee,
-                                                                    )
-                                                                    setFeesOpen(
-                                                                        true,
-                                                                    )
-                                                                }}
-                                                            >
-                                                                <span className="max-w-36 truncate font-medium">
-                                                                    {fee.name.trim() ||
-                                                                        "未命名费用"}
-                                                                </span>
-                                                                {fee.amount_gross.trim() ? (
-                                                                    <span className="text-muted-foreground">
-                                                                        <MoneyValue
-                                                                            value={fee.amount_gross.trim()}
-                                                                            display="exact"
-                                                                            showHint={
-                                                                                false
-                                                                            }
-                                                                            inheritColor
-                                                                        />
-                                                                    </span>
-                                                                ) : (
-                                                                    <span className="text-warning-soft-foreground">
-                                                                        待填金额
-                                                                    </span>
-                                                                )}
-                                                            </button>
-                                                        )
-                                                    })}
-                                                </div>
-                                            )}
-                                            <Button
-                                                id="procurement-feedback-fees-open"
-                                                ref={feesTrigger}
-                                                type="button"
-                                                variant="ghost"
-                                                size="xs"
-                                                className={cn(
-                                                    detailWorkspaceStyles.inlineLinkButton,
-                                                    "h-6 px-1.5 text-xs",
-                                                )}
-                                                disabled={
-                                                    command.isPending ||
-                                                    !command.ready
-                                                }
-                                                onClick={() => {
-                                                    feeFocus.current = null
-                                                    setFeesOpen(true)
-                                                }}
-                                            >
-                                                <PlusIcon
-                                                    aria-hidden="true"
-                                                    className="size-3"
-                                                />
-                                                {values.fees.length > 0
-                                                    ? `管理费用 (${values.fees.length})`
-                                                    : "登记额外成本"}
-                                            </Button>
-                                        </div>
-
-                                        <div className="flex shrink-0 items-baseline gap-6 text-right">
-                                            <div className="flex items-baseline gap-2">
-                                                <span className="text-xs text-muted-foreground">
-                                                    额外成本合计
-                                                </span>
-                                                <span className="num min-w-24 font-medium text-foreground">
-                                                    {summary.feesTotal !==
-                                                    null ? (
-                                                        <MoneyValue
-                                                            value={
-                                                                summary.feesTotal
+                                        ) : (
+                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                {values.fees.map((fee) => {
+                                                    const hasFeeIssue =
+                                                        feedbackFeeIssues([fee])
+                                                            .length > 0
+                                                    return (
+                                                        <button
+                                                            key={fee.fee_id}
+                                                            id={`procurement-feedback-fee-chip-${toAutomationIdSegment(fee.fee_id)}`}
+                                                            type="button"
+                                                            disabled={
+                                                                command.isPending ||
+                                                                !command.ready
                                                             }
-                                                            display="exact"
-                                                            showHint={false}
-                                                        />
-                                                    ) : (
-                                                        <span className="font-normal text-muted-foreground/60">
-                                                            —
-                                                        </span>
-                                                    )}
+                                                            className={cn(
+                                                                "inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-md border px-2 text-xs transition-colors",
+                                                                hasFeeIssue
+                                                                    ? "border-warning-border bg-warning-soft text-warning-soft-foreground hover:bg-warning-soft/80"
+                                                                    : "border-border/70 bg-muted/50 text-foreground/85 hover:border-primary/35 hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground",
+                                                            )}
+                                                            onClick={() => {
+                                                                focusFee(fee)
+                                                                setFeesOpen(
+                                                                    true,
+                                                                )
+                                                            }}
+                                                        >
+                                                            <span className="max-w-36 truncate font-medium">
+                                                                {fee.name.trim() ||
+                                                                    "未命名费用"}
+                                                            </span>
+                                                            {fee.amount_gross.trim() ? (
+                                                                <span className="text-muted-foreground">
+                                                                    <MoneyValue
+                                                                        value={fee.amount_gross.trim()}
+                                                                        display="exact"
+                                                                        showHint={
+                                                                            false
+                                                                        }
+                                                                        inheritColor
+                                                                    />
+                                                                </span>
+                                                            ) : (
+                                                                <span className="text-warning-soft-foreground">
+                                                                    待填金额
+                                                                </span>
+                                                            )}
+                                                        </button>
+                                                    )
+                                                })}
+                                            </div>
+                                        )}
+                                        <Button
+                                            id="procurement-feedback-fees-open"
+                                            ref={feesTrigger}
+                                            type="button"
+                                            variant="ghost"
+                                            size="xs"
+                                            className={cn(
+                                                detailWorkspaceStyles.inlineLinkButton,
+                                                "h-6 px-1.5 text-xs",
+                                            )}
+                                            disabled={
+                                                command.isPending ||
+                                                !command.ready
+                                            }
+                                            onClick={() => {
+                                                feeFocus.current = null
+                                                setFeesOpen(true)
+                                            }}
+                                        >
+                                            <PlusIcon
+                                                aria-hidden="true"
+                                                className="size-3"
+                                            />
+                                            {values.fees.length > 0
+                                                ? `管理费用 (${values.fees.length})`
+                                                : "登记额外成本"}
+                                        </Button>
+                                    </div>
+
+                                    <div className="flex shrink-0 items-baseline gap-5 text-right">
+                                        <div className="flex items-baseline gap-3 whitespace-nowrap">
+                                            <span className="text-xs text-muted-foreground">
+                                                额外成本合计
+                                            </span>
+                                            <span className="num text-body-compact font-medium text-foreground">
+                                                {summary.feesTotal !== null ? (
+                                                    <MoneyValue
+                                                        value={
+                                                            summary.feesTotal
+                                                        }
+                                                        display="exact"
+                                                        showHint={false}
+                                                    />
+                                                ) : (
+                                                    <span className="font-normal text-muted-foreground/60">
+                                                        —
+                                                    </span>
+                                                )}
+                                            </span>
+                                        </div>
+                                        {summary.feesTotal !== null &&
+                                        summary.grandTotal !== null ? (
+                                            <div className="flex items-baseline gap-3 border-l border-border/60 pl-5 whitespace-nowrap">
+                                                <span className="text-xs text-muted-foreground">
+                                                    含税总计
+                                                </span>
+                                                <span className="num text-body-compact font-semibold text-foreground">
+                                                    <MoneyValue
+                                                        value={
+                                                            summary.grandTotal
+                                                        }
+                                                        display="exact"
+                                                        showHint={false}
+                                                    />
                                                 </span>
                                             </div>
-                                            {summary.feesTotal !== null &&
-                                            summary.grandTotal !== null ? (
-                                                <div className="flex items-baseline gap-2 border-l border-border/60 pl-5">
-                                                    <span className="text-xs text-muted-foreground">
-                                                        含税总计
-                                                    </span>
-                                                    <span className="num min-w-24 font-semibold text-foreground">
-                                                        <MoneyValue
-                                                            value={
-                                                                summary.grandTotal
-                                                            }
-                                                            display="exact"
-                                                            showHint={false}
-                                                        />
-                                                    </span>
-                                                </div>
-                                            ) : null}
-                                        </div>
+                                        ) : null}
                                     </div>
                                 </div>
                             }

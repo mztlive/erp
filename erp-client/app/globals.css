@@ -88,6 +88,7 @@
     --color-warning-soft: var(--warning-soft);
     --color-warning-soft-foreground: var(--warning-soft-foreground);
     --color-warning-border: var(--warning-border);
+    --color-tooltip-warning: var(--tooltip-warning);
 
     --color-info: var(--info);
     --color-info-foreground: var(--info-foreground);
@@ -304,6 +305,7 @@
     --warning-soft: oklch(0.972 0.02 72);
     --warning-soft-foreground: oklch(0.455 0.105 56);
     --warning-border: oklch(0.895 0.052 70);
+    --tooltip-warning: oklch(0.88 0.07 68);
 
     --info: oklch(0.562 0.212 261); /* #1f6aee 与飞书蓝同源 */
     --info-foreground: oklch(1 0 0);
@@ -455,6 +457,7 @@
     --warning-soft: oklch(0.27 0.045 68);
     --warning-soft-foreground: oklch(0.88 0.07 68);
     --warning-border: oklch(0.38 0.06 68);
+    --tooltip-warning: oklch(0.455 0.105 56);
 
     --info: oklch(0.66 0.18 260);
     --info-foreground: oklch(1 0 0);

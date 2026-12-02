@@ -10,7 +10,6 @@ import {
     productHeaders,
     readAddressCells,
     readWorkbookCell,
-    setStyledSheetColumns,
     validateAddressHeader,
 } from "@/features/delivery-arrangements/lib/delivery-sheet-codec"
 import {
@@ -20,6 +19,18 @@ import {
 import { clipboardRows } from "@/lib/clipboard-rows"
 import { compactFixed } from "@/lib/fixed-decimal"
 import { createWorkbook, loadWorkbookFromFile, workbookBlob } from "@/lib/xlsx"
+import {
+    EXCEL_NUM_FMT,
+    EXCEL_PALETTE,
+    adaptiveColumnWidth,
+    applyColumnWidths,
+    applySheetChrome,
+    estimateRowHeight,
+    styleDataRow,
+    styleGuideSheet,
+    styleHeaderRow,
+    type DataColumnSpec,
+} from "@/lib/xlsx-style"
 import type { SalesOrderDraftLineInput } from "../types"
 import {
     allocationBaseline,
@@ -65,61 +76,104 @@ function productCells(
     ]
 }
 
+const SALES_VISIBLE_COL_COUNT = headers.length - 1
+const SALES_EDITABLE_COLS = [6, 7, 8, 9, 10, 11, 12] as const
+const SALES_WIDTH_BOUNDS: readonly (readonly [number, number])[] = [
+    [10, 14],
+    [24, 38],
+    [18, 28],
+    [9, 12],
+    [12, 16],
+    [14, 22],
+    [18, 24],
+    [14, 18],
+    [14, 18],
+    [15, 20],
+    [36, 52],
+    [13, 18],
+]
+const SALES_COL_SPECS: readonly DataColumnSpec[] = [
+    { align: "center", emphasis: "navy", numFmt: EXCEL_NUM_FMT.text },
+    { align: "left", emphasis: "primary", numFmt: EXCEL_NUM_FMT.text },
+    { align: "left", emphasis: "muted", numFmt: EXCEL_NUM_FMT.text },
+    { align: "center", emphasis: "muted", numFmt: EXCEL_NUM_FMT.text },
+    { align: "right", emphasis: "primary", numFmt: EXCEL_NUM_FMT.text },
+    { align: "left", editable: true, numFmt: EXCEL_NUM_FMT.text },
+    { align: "left", editable: true, numFmt: EXCEL_NUM_FMT.text },
+    { align: "left", editable: true, numFmt: EXCEL_NUM_FMT.text },
+    { align: "left", editable: true, numFmt: EXCEL_NUM_FMT.text },
+    { align: "left", editable: true, numFmt: EXCEL_NUM_FMT.text },
+    { align: "left", editable: true, numFmt: EXCEL_NUM_FMT.text },
+    { align: "right", editable: true, numFmt: EXCEL_NUM_FMT.text },
+]
+
 export async function createSalesDeliveryWorkbook(
     context: DeliveryWorkbookContext,
     regions: RegionIndex,
 ) {
-    const workbook = await createWorkbook()
-    const sheet = workbook.addWorksheet(sheetName)
-    setStyledSheetColumns(
-        sheet,
-        headers,
-        [12, 30, 23, 10, 14, 16, 20, 16, 17, 17, 46, 14, 14],
-    )
-    sheet.views = [
-        { state: "frozen", xSplit: 2, ySplit: 1, showGridLines: false },
-    ]
-    sheet.getColumn(headers.length).hidden = true
-    sheet.autoFilter = { from: "A1", to: "L1" }
-    sheet.getColumn(7).alignment = { horizontal: "left" }
-    sheet.getRow(1).eachCell((cell, index) => {
-        cell.fill = {
-            type: "pattern",
-            pattern: "solid",
-            fgColor: { argb: index <= 5 ? "FFF1F3F5" : "FFDDEDEB" },
-        }
-    })
-    const notes = workbook.addWorksheet("填写说明")
-    notes.getColumn(1).width = 100
-    notes.addRow([
-        "填写收货人至配送数量。同一商品需要多个地址时，复制该商品整行后填写。",
-    ])
-    notes.addRow([
-        "更改原地址时直接编辑所在行。导回后按商品替换本表填写的地址，删除的地址会在预览中列出。",
-    ])
-    notes.addRow([
-        "整项商品跳过时删除该商品的全部行，或使用没有填写地址的原始空行。",
-    ])
-    notes.addRow([
-        "联系电话使用文本格式。各地址的配送数量合计须等于该商品的销售数量。",
-    ])
-    if (!context.scope.startsWith("draft:")) {
-        notes.addRow([
-            "新建页面导出的文件请在当前页面导回。需要稍后导入时，先保存并打开草稿，再从草稿导出。",
-        ])
-    }
-    notes.getColumn(1).font = { name: "Microsoft YaHei", size: 11 }
-    const metadata = workbook.addWorksheet(metadataName, {
-        state: "veryHidden",
-    })
-    metadata.addRow([version, await workbookScope(context)])
     const products = context.lines
         .map((line, index) => ({ line, index }))
         .filter(({ line }) => isWorkbookProduct(line))
     if (!products.length) throw new Error("请先选择商品")
+
+    const workbook = await createWorkbook()
+    const sheet = workbook.addWorksheet(sheetName)
+    sheet.addRow([...headers])
+
+    const notes = workbook.addWorksheet("填写说明")
+    const noteEntries: (readonly [string, string])[] = [
+        [
+            "填写范围",
+            "填写收货人至配送数量。同一商品需要多个地址时，复制该商品整行后填写。",
+        ],
+        [
+            "修改与删除",
+            "更改原地址时直接编辑所在行。导回后按商品替换本表填写的地址，删除的地址会在预览中列出。",
+        ],
+        [
+            "跳过商品",
+            "整项商品跳过时删除该商品的全部行，或使用没有填写地址的原始空行。",
+        ],
+        [
+            "格式与合计",
+            "联系电话使用文本格式。各地址的配送数量合计须等于该商品的销售数量。",
+        ],
+        ...(!context.scope.startsWith("draft:")
+            ? ([
+                  [
+                      "导回范围",
+                      "新建页面导出的文件请在当前页面导回。需要稍后导入时，先保存并打开草稿，再从草稿导出。",
+                  ],
+              ] as const)
+            : []),
+    ]
+    styleGuideSheet(notes, {
+        title: "销售单收货安排 · 填写说明",
+        subtitle:
+            "深海蓝列为只读商品基准（请勿修改），暖琥珀列为可编辑收货地址区；请勿改动第 1 行表头及隐藏列。",
+        entries: noteEntries,
+        labelWidth: 18,
+        contentWidth: 84,
+        tabColor: EXCEL_PALETTE.guideTab,
+        orientation: "portrait",
+    })
+
+    const metadata = workbook.addWorksheet(metadataName, {
+        state: "veryHidden",
+    })
+    metadata.addRow([version, await workbookScope(context)])
+
     const baselines = await Promise.all(
         products.map(({ line }) => allocationBaseline(line)),
     )
+
+    type TemplateRowRecord = {
+        productIndex: number
+        isGroupStart: boolean
+        values: string[]
+    }
+    const rowRecords: TemplateRowRecord[] = []
+
     products.forEach(({ line, index }, productIndex) => {
         const cells = productCells(
             line,
@@ -135,26 +189,93 @@ export async function createSalesDeliveryWorkbook(
             ...cells.slice(1),
         ])
         const allocations = line.deliveryAllocations ?? []
-        if (!allocations.length) sheet.addRow([...cells, quantity])
+        if (!allocations.length) {
+            rowRecords.push({
+                productIndex,
+                isGroupStart: true,
+                values: [...cells, quantity],
+            })
+            return
+        }
         allocations.forEach((allocation, addressIndex) => {
             const [province, city, district] = regionPath(
                 regions,
                 allocation.region_code,
             )
-            sheet.addRow([
-                ...cells,
-                quantity,
-                allocation.recipient,
-                allocation.phone,
-                province?.name ?? "",
-                city?.name ?? "",
-                district?.name ?? "",
-                allocation.address,
-                compactFixed(allocation.quantity),
-                String(addressIndex + 1),
-            ])
+            rowRecords.push({
+                productIndex,
+                isGroupStart: addressIndex === 0,
+                values: [
+                    ...cells,
+                    quantity,
+                    allocation.recipient,
+                    allocation.phone,
+                    province?.name ?? "",
+                    city?.name ?? "",
+                    district?.name ?? "",
+                    allocation.address,
+                    compactFixed(allocation.quantity),
+                    String(addressIndex + 1),
+                ],
+            })
         })
     })
+
+    const visibleWidths = headers
+        .slice(0, SALES_VISIBLE_COL_COUNT)
+        .map((header, colIndex) => {
+            const [minWidth, maxWidth] = SALES_WIDTH_BOUNDS[colIndex] ?? [
+                14, 32,
+            ]
+            return adaptiveColumnWidth(
+                header,
+                rowRecords.map((record) => record.values[colIndex]),
+                minWidth,
+                maxWidth,
+            )
+        })
+
+    applyColumnWidths(sheet, [...visibleWidths, 14])
+    sheet.columns.forEach((column) => {
+        column.numFmt = EXCEL_NUM_FMT.text
+    })
+    sheet.getColumn(headers.length).hidden = true
+    styleHeaderRow(sheet, 1, SALES_VISIBLE_COL_COUNT, {
+        editableCols: SALES_EDITABLE_COLS,
+    })
+
+    rowRecords.forEach((record, index) => {
+        const row = sheet.addRow(record.values)
+        styleDataRow(row, SALES_VISIBLE_COL_COUNT, {
+            colSpecs: SALES_COL_SPECS,
+            isAlt: record.productIndex % 2 === 1,
+            useGroupStripe: true,
+            isGroupStart: record.isGroupStart,
+            isLastRow: index === rowRecords.length - 1,
+            zoneBoundaryBeforeCol: 6,
+            height: estimateRowHeight(
+                record.values.slice(0, SALES_VISIBLE_COL_COUNT),
+                visibleWidths,
+                { minHeight: 24, maxHeight: 140 },
+            ),
+            defaultNumFmt: EXCEL_NUM_FMT.text,
+        })
+    })
+
+    applySheetChrome(sheet, {
+        xSplit: 2,
+        ySplit: 1,
+        showGridLines: false,
+        tabColor: EXCEL_PALETTE.navyDark,
+        orientation: "landscape",
+        printTitlesRow: "1:1",
+        autoFilter: {
+            headerRow: 1,
+            colCount: headers.length,
+            lastRow: Math.max(1, rowRecords.length + 1),
+        },
+    })
+
     return workbookBlob(workbook)
 }
 

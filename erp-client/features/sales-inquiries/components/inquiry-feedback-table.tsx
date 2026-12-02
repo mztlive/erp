@@ -1294,8 +1294,9 @@ export function InquiryFeedbackTable({
     // 编辑态列：复选框 + 商品 + 要求交付 | 结论 + 可供/需求 + (供应商参考?) + 单价 + (税率?) + 小计
     // 只读态列：商品与交付 + 结论 + 可供/需求 + 单价 + 税率 + 小计
     const columnCount = editable
-        ? 6 + (hasQuoteColumn ? 1 : 0) + (taxVisible ? 1 : 0)
+        ? 7 + (hasQuoteColumn ? 1 : 0) + (taxVisible ? 1 : 0)
         : 6
+    const footerSummaryColSpan = editable && taxVisible ? 3 : 2
     const pageCheckedCount = visibleRows.filter(({ value }) =>
         checkedIds.has(value.line_id),
     ).length
@@ -2402,7 +2403,10 @@ export function InquiryFeedbackTable({
                                     >
                                         <TableRow className="hover:bg-transparent">
                                             <TableCell
-                                                colSpan={columnCount - 2}
+                                                colSpan={
+                                                    columnCount -
+                                                    footerSummaryColSpan
+                                                }
                                                 className="py-2.5 text-muted-foreground"
                                             >
                                                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
@@ -2492,7 +2496,7 @@ export function InquiryFeedbackTable({
                                                 </div>
                                             </TableCell>
                                             <TableCell
-                                                colSpan={2}
+                                                colSpan={footerSummaryColSpan}
                                                 data-align="end"
                                                 className="py-2.5 text-right"
                                             >
@@ -2524,10 +2528,21 @@ export function InquiryFeedbackTable({
                             </Table>
                         </DetailInlineTable>
 
+                        {extraCostsFooter && (
+                            <div
+                                className={cn(
+                                    "border-b border-border/70 py-2.5",
+                                    compact ? "mt-1 px-2" : "px-3",
+                                )}
+                            >
+                                {extraCostsFooter}
+                            </div>
+                        )}
+
                         {editable && allRows.length > 0 && (
                             <nav
                                 aria-label="采购商品反馈分页"
-                                className="flex flex-wrap items-center justify-between gap-2 pt-2 text-xs"
+                                className="flex flex-wrap items-center justify-between gap-2 pt-2.5 text-xs"
                             >
                                 <div className="flex items-center gap-2 text-muted-foreground">
                                     <span>每页</span>
@@ -2598,8 +2613,6 @@ export function InquiryFeedbackTable({
                                 </div>
                             </nav>
                         )}
-
-                        {extraCostsFooter}
                     </div>
                 </section>
             </TableToolbarScope>

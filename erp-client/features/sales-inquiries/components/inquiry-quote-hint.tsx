@@ -299,7 +299,7 @@ export function InquiryQuoteHint({
                                 已有 {uniqueSuppliers} 家报价暂不可比：
                                 {exclusionText}
                             </p>
-                            <p className="text-muted-foreground">
+                            <p className="text-background/80">
                                 点击查看或调整供应商报价
                             </p>
                         </div>
@@ -365,14 +365,13 @@ export function InquiryQuoteHint({
                                 <p
                                     className={cn(
                                         "num",
-                                        hint.below &&
-                                            "text-warning-soft-foreground",
+                                        hint.below && "text-tooltip-warning",
                                     )}
                                 >
                                     {hint.message}
                                 </p>
                             ) : null}
-                            <p className="text-muted-foreground">
+                            <p className="text-background/80">
                                 点击查看或比选全部供应商报价（仅采购可见）
                             </p>
                         </div>

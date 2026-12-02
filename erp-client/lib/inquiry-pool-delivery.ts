@@ -6,6 +6,15 @@ import {
     INQUIRY_DELIVERY_CHECK_HEADERS,
     INQUIRY_DELIVERY_HELPER_HEADERS,
 } from "@/lib/inquiry-delivery-checks"
+import {
+    EXCEL_NUM_FMT,
+    EXCEL_PALETTE,
+    applyColumnWidths,
+    applySheetChrome,
+    styleDataRow,
+    styleHeaderRow,
+    type DataColumnSpec,
+} from "@/lib/xlsx-style"
 
 export const INQUIRY_POOL_TABLE = "InquirySelection"
 export const INQUIRY_POOL_LINK_HEADER = "配送关联"
@@ -24,6 +33,12 @@ export const INQUIRY_POOL_DELIVERY_HEADERS = [
     "交付条件",
 ] as const
 
+const POOL_DELIVERY_WIDTHS = [
+    30, 22, 22, 16, 20, 14, 14, 14, 38, 15, 18, 28, 14, 14, 14, 22, 16, 24,
+] as const
+
+const POOL_DELIVERY_VISIBLE_COLS = 16
+
 /** 固定关联键随选品表行一起排序；配送地址不会因增减选品重新分配。 */
 export function inquiryPoolDeliveryFormula(key: string, field: string): string {
     const escaped = key.replaceAll('"', '""')
@@ -36,50 +51,41 @@ export function appendPoolDeliverySheet(
     workbook: Workbook,
     products: readonly InquiryCustomerWorkbookProduct[],
 ) {
-    const sheet = workbook.addWorksheet("配送需求", {
-        views: [{ state: "frozen", ySplit: 1, xSplit: 3 }],
-    })
-    const widths = [
-        30, 24, 24, 18, 22, 16, 16, 16, 38, 16, 20, 28, 16, 16, 16, 24, 16, 24,
-    ]
+    const sheet = workbook.addWorksheet("配送需求")
     const headers = [
         ...INQUIRY_POOL_DELIVERY_HEADERS,
         ...INQUIRY_DELIVERY_CHECK_HEADERS,
         ...INQUIRY_DELIVERY_HELPER_HEADERS,
     ]
-    sheet.addRow(headers)
-    sheet.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } }
-    sheet.getRow(1).height = 30
-    headers.forEach((_, index) => {
-        sheet.getColumn(index + 1).width = widths[index]
-        sheet.getColumn(index + 1).numFmt = "@"
-        sheet.getCell(1, index + 1).fill = {
-            type: "pattern",
-            pattern: "solid",
-            fgColor: { argb: "FF334155" },
-        }
+
+    applyColumnWidths(sheet, POOL_DELIVERY_WIDTHS)
+    for (let col = 1; col <= headers.length; col += 1) {
+        sheet.getColumn(col).numFmt =
+            col <= 12 ? EXCEL_NUM_FMT.text : EXCEL_NUM_FMT.general
+    }
+
+    // 严守解析器契约：表头固定在第 1 行，18 列名称与序位完全一致，17/18 列为隐藏核对辅助列。
+    styleHeaderRow(sheet, 1, headers.length, {
+        headers,
+        editableCols: [4, 5, 6, 7, 8, 9, 10, 11, 12],
+        height: 30,
+        fontSize: 10.5,
     })
     sheet.getColumn(17).hidden = true
     sheet.getColumn(18).hidden = true
-    for (const product of products) {
-        if (product.inquiry_supported === false) continue
+
+    const eligibleProducts = products.filter(
+        (product) => product.inquiry_supported !== false,
+    )
+    const lastIdx = eligibleProducts.length - 1
+
+    for (const [index, product] of eligibleProducts.entries()) {
         if (!product.delivery_key)
             throw new Error(
                 "部分商品的收货地址信息不完整，请刷新页面核对后重新导出",
             )
+
         const row = sheet.addRow(Array<string>(18).fill(""))
-        row.height = 28
-        row.alignment = { vertical: "top", wrapText: true }
-        row.eachCell((cell) => {
-            cell.border = {
-                top: {
-                    style: "medium",
-                    color: {
-                        argb: "FF94A3B8",
-                    },
-                },
-            }
-        })
         for (const [column, field] of [
             [1, "商品名称"],
             [2, "SKU 编号"],
@@ -93,18 +99,85 @@ export function appendPoolDeliverySheet(
                 ),
                 result: "",
             }
-            row.getCell(column).fill = {
-                type: "pattern",
-                pattern: "solid",
-                fgColor: { argb: "FFF2F2F2" },
-            }
         }
-        // 配送数量允许手动拆分，用输入底色区分于只读商品资料。
-        row.getCell(10).fill = {
-            type: "pattern",
-            pattern: "solid",
-            fgColor: { argb: "FFFFFBEB" },
-        }
+
+        // 先写入 13..18 列核对公式，再对可见 1..16 列套用统一视觉样式并保留其公式与 General 格式。
+        addDeliveryChecks(sheet, row.number)
+
+        const isAlt = index % 2 === 1
+        const readonlyBg = isAlt
+            ? EXCEL_PALETTE.groupAltBg
+            : EXCEL_PALETTE.bannerMetaBg
+
+        const colSpecs: readonly DataColumnSpec[] = [
+            {
+                align: "left",
+                emphasis: "primary",
+                bgColor: readonlyBg,
+                numFmt: EXCEL_NUM_FMT.text,
+            },
+            {
+                align: "left",
+                emphasis: "body",
+                bgColor: readonlyBg,
+                numFmt: EXCEL_NUM_FMT.text,
+            },
+            {
+                align: "left",
+                emphasis: "muted",
+                bgColor: readonlyBg,
+                numFmt: EXCEL_NUM_FMT.text,
+            },
+            { align: "left", editable: true, numFmt: EXCEL_NUM_FMT.text },
+            { align: "left", editable: true, numFmt: EXCEL_NUM_FMT.text },
+            { align: "left", editable: true, numFmt: EXCEL_NUM_FMT.text },
+            { align: "left", editable: true, numFmt: EXCEL_NUM_FMT.text },
+            { align: "left", editable: true, numFmt: EXCEL_NUM_FMT.text },
+            { align: "left", editable: true, numFmt: EXCEL_NUM_FMT.text },
+            // 配送数量允许手动拆分，使用可编辑黄底与右对齐区分于只读商品资料。
+            {
+                align: "right",
+                emphasis: "primary",
+                editable: true,
+                numFmt: EXCEL_NUM_FMT.text,
+            },
+            { align: "center", editable: true, numFmt: EXCEL_NUM_FMT.text },
+            { align: "left", editable: true, numFmt: EXCEL_NUM_FMT.text },
+            {
+                align: "right",
+                emphasis: "body",
+                bgColor: readonlyBg,
+                numFmt: EXCEL_NUM_FMT.general,
+            },
+            {
+                align: "right",
+                emphasis: "body",
+                bgColor: readonlyBg,
+                numFmt: EXCEL_NUM_FMT.general,
+            },
+            {
+                align: "right",
+                emphasis: "body",
+                bgColor: readonlyBg,
+                numFmt: EXCEL_NUM_FMT.general,
+            },
+            {
+                align: "center",
+                emphasis: "primary",
+                bgColor: readonlyBg,
+                numFmt: EXCEL_NUM_FMT.general,
+            },
+        ]
+
+        styleDataRow(row, POOL_DELIVERY_VISIBLE_COLS, {
+            colSpecs,
+            isAlt,
+            isGroupStart: index > 0,
+            isLastRow: index === lastIdx,
+            zoneBoundaryBeforeCol: 4,
+            height: 30,
+        })
+
         row.getCell(10).dataValidation = {
             type: "custom",
             allowBlank: true,
@@ -125,12 +198,22 @@ export function appendPoolDeliverySheet(
             promptTitle: "一个收件地址填写一行",
             prompt: "每个商品默认一行。需要多个地址时，复制该商品整行到表末，分别填写收件信息和配送数量。",
         }
-        addDeliveryChecks(sheet, row.number)
     }
-    sheet.autoFilter = {
-        from: { row: 1, column: 1 },
-        to: { row: sheet.rowCount, column: 16 },
-    }
+
+    applySheetChrome(sheet, {
+        ySplit: 1,
+        xSplit: 3,
+        showGridLines: false,
+        tabColor: EXCEL_PALETTE.deliveryTab,
+        orientation: "landscape",
+        printTitlesRow: "1:1",
+        autoFilter: {
+            headerRow: 1,
+            colCount: POOL_DELIVERY_VISIBLE_COLS,
+            lastRow: Math.max(1, sheet.rowCount),
+        },
+    })
+
     colorDeliveryChecks(sheet)
     workbook.calcProperties.fullCalcOnLoad = true
 }

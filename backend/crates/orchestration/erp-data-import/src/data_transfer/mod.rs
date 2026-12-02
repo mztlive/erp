@@ -5,6 +5,7 @@ mod context;
 mod context_input;
 mod context_view;
 mod csv;
+mod excel_style;
 mod execute;
 mod imports;
 mod invoice_export;

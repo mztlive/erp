@@ -1,6 +1,22 @@
 import type { CellValue, Workbook } from "exceljs"
 import { multiplyFixed, compactFixed } from "@/lib/fixed-decimal"
-import { downloadWorkbook, loadWorkbookFromFile } from "@/lib/xlsx"
+import {
+    createWorkbook,
+    downloadWorkbook,
+    loadWorkbookFromFile,
+} from "@/lib/xlsx"
+import {
+    EXCEL_NUM_FMT,
+    EXCEL_PALETTE,
+    adaptiveColumnWidth,
+    applyColumnWidths,
+    applySheetChrome,
+    estimateRowHeight,
+    styleDataRow,
+    styleGuideSheet,
+    styleHeaderRow,
+    type DataColumnSpec,
+} from "@/lib/xlsx-style"
 
 const LEGACY_SUPPLIER_IMPORT_HEADERS = [
     "供应商编号",
@@ -205,72 +221,224 @@ export const readSupplierFile = async (file: File) => {
     return supplierWorkbookRows(await loadWorkbookFromFile(file))
 }
 
+/** 必填列号（1-based）：供应商全称、签约/付款主体（至少填一项）、结算方式、发票类型。 */
+const SUPPLIER_REQUIRED_COLUMNS = [2, 8, 9, 10, 19] as const
+
+const SUPPLIER_COLUMN_WIDTHS = [
+    18, 34, 14, 18, 26, 28, 34, 26, 26, 14, 20, 20, 16, 16, 16, 16, 18, 20, 14,
+    16, 20, 14, 20, 18,
+] as const
+
 /** 失败清单含原数据，保存为文本单元格，避免公式执行和长账号精度丢失。 */
 export const supplierFailuresWorkbook = async (
     rows: SupplierImportRow[],
     results: SupplierImportResult[],
 ) => {
-    const { Workbook } = await import("exceljs")
-    const workbook = new Workbook()
+    const workbook = await createWorkbook()
     const sheet = workbook.addWorksheet("失败行")
     const headers = rows.some(
         (row) => row.cells.length >= ROUTING_NUMBER_COLUMN,
     )
         ? SUPPLIER_IMPORT_HEADERS
         : LEGACY_SUPPLIER_IMPORT_HEADERS
-    sheet.addRow([
+    const allHeaders = [
         ...headers,
         ORIGINAL_ROW_HEADER,
         "失败原因",
         UNRESOLVED_ERRORS_HEADER,
-    ])
+    ]
+    sheet.addRow(allHeaders)
+
+    const rowValues: string[][] = []
     for (const result of results.filter((row) => row.status === "failed")) {
         const row = rows.find((row) => row.row_number === result.row_number)
-        if (row)
-            sheet.addRow([
+        if (row) {
+            const values = [
                 ...headers.map((_, index) => row.cells[index] ?? ""),
                 String(row.row_number),
                 [...row.parse_errors, result.message].join("；"),
                 row.parse_errors.join("；"),
-            ])
+            ]
+            rowValues.push(values)
+            sheet.addRow(values)
+        }
     }
-    sheet.columns.forEach((column) => {
-        column.width = 22
-        column.numFmt = "@"
+
+    const widths = allHeaders.map((header, colIndex) => {
+        const values = rowValues.map((item) => item[colIndex])
+        if (colIndex < headers.length) {
+            const baseWidth = SUPPLIER_COLUMN_WIDTHS[colIndex] ?? 20
+            return adaptiveColumnWidth(
+                header,
+                values,
+                Math.min(baseWidth, 16),
+                Math.max(baseWidth + 8, 38),
+            )
+        }
+        if (colIndex === headers.length) {
+            return adaptiveColumnWidth(header, values, 12, 16)
+        }
+        if (colIndex === headers.length + 1) {
+            return adaptiveColumnWidth(header, values, 32, 60)
+        }
+        return adaptiveColumnWidth(header, values, 30, 56)
     })
-    sheet.getRow(1).font = { bold: true }
+    applyColumnWidths(sheet, widths)
+    sheet.columns.forEach((column) => {
+        column.numFmt = EXCEL_NUM_FMT.text
+    })
+
+    const reasonCol = headers.length + 2
+    const unresolvedCol = headers.length + 3
+    styleHeaderRow(sheet, 1, allHeaders.length, {
+        editableCols: SUPPLIER_REQUIRED_COLUMNS,
+        dangerCols: [reasonCol, unresolvedCol],
+        height: 38,
+    })
+
+    rowValues.forEach((values, index) => {
+        const unresolvedText = values[headers.length + 2] ?? ""
+        const colSpecs: DataColumnSpec[] = [
+            ...headers.map((_, colIndex): DataColumnSpec => {
+                const cellText = values[colIndex] ?? ""
+                if (cellText.startsWith(UNRESOLVED_CELL_PREFIX)) {
+                    return {
+                        align: "left",
+                        emphasis: "danger",
+                        numFmt: EXCEL_NUM_FMT.text,
+                    }
+                }
+                if (colIndex === 1) {
+                    return {
+                        align: "left",
+                        emphasis: "primary",
+                        numFmt: EXCEL_NUM_FMT.text,
+                    }
+                }
+                if (colIndex === 9 || colIndex === 18 || colIndex === 21) {
+                    return {
+                        align: "center",
+                        emphasis: "body",
+                        numFmt: EXCEL_NUM_FMT.text,
+                    }
+                }
+                return {
+                    align: "left",
+                    emphasis: "body",
+                    numFmt: EXCEL_NUM_FMT.text,
+                }
+            }),
+            {
+                align: "center",
+                emphasis: "muted",
+                numFmt: EXCEL_NUM_FMT.text,
+            },
+            {
+                align: "left",
+                emphasis: "danger",
+                bold: false,
+                numFmt: EXCEL_NUM_FMT.text,
+            },
+            {
+                align: "left",
+                emphasis: unresolvedText ? "danger" : "muted",
+                bold: false,
+                numFmt: EXCEL_NUM_FMT.text,
+            },
+        ]
+        styleDataRow(sheet.getRow(index + 2), allHeaders.length, {
+            colSpecs,
+            isAlt: index % 2 === 1,
+            isLastRow: index === rowValues.length - 1,
+            height: estimateRowHeight(values, widths, {
+                minHeight: 24,
+                maxHeight: 160,
+            }),
+        })
+    })
+
+    applySheetChrome(sheet, {
+        ySplit: 1,
+        showGridLines: false,
+        tabColor: EXCEL_PALETTE.dangerTab,
+        orientation: "landscape",
+        fitToWidth: 1,
+        fitToHeight: 0,
+        printTitlesRow: "1:1",
+        autoFilter: {
+            headerRow: 1,
+            colCount: allHeaders.length,
+            lastRow: Math.max(1, rowValues.length + 1),
+        },
+    })
     return workbook
 }
 
 /** 生成与导入解析器共用表头的空白模板，说明不进入数据行。 */
 export const supplierTemplateWorkbook = async () => {
-    const { Workbook } = await import("exceljs")
-    const workbook = new Workbook()
+    const workbook = await createWorkbook()
     const sheet = workbook.addWorksheet("供应商")
     sheet.addRow([...SUPPLIER_IMPORT_HEADERS])
+    applyColumnWidths(sheet, SUPPLIER_COLUMN_WIDTHS)
     sheet.columns.forEach((column) => {
-        column.width = 24
-        column.numFmt = "@"
+        column.numFmt = EXCEL_NUM_FMT.text
     })
-    sheet.getRow(1).font = { bold: true }
-    sheet.views = [{ state: "frozen", ySplit: 1 }]
+    styleHeaderRow(sheet, 1, SUPPLIER_IMPORT_HEADERS.length, {
+        editableCols: SUPPLIER_REQUIRED_COLUMNS,
+        height: 36,
+    })
+    applySheetChrome(sheet, {
+        ySplit: 1,
+        showGridLines: false,
+        tabColor: EXCEL_PALETTE.navyDark,
+        orientation: "landscape",
+        fitToWidth: 1,
+        fitToHeight: 0,
+        printTitlesRow: "1:1",
+        autoFilter: { headerRow: 1, colCount: SUPPLIER_IMPORT_HEADERS.length },
+    })
+
     const guide = workbook.addWorksheet("填写说明")
-    for (const instruction of [
-        "在「供应商」工作表从第 2 行起填写，每行一个供应商，每次 1–500 行，文件不超过 10 MB。保留第 1 行的全部表头和列顺序。",
-        "供应商全称、结算方式、发票类型必须填写。「公司签约主体」（我方签约公司）和「公司付款主体」（我方付款公司）至少填写一项，使用系统中已维护的公司全称、简称或别名。",
-        "联系人与联系方式必须同时填写；对公银行账号与开户行必须同时填写。联行号选填，填写时须同时提供银行账号与开户行，并按文本填写 12 位数字，保留前导零。",
-        "结算方式填写：预付款、现结、周结、月结、季结、半年结或年结。发票类型填写：专票、普票或电子发票。",
-        "编号、联系方式和银行账号按文本填写，保留前导零。所有单元格只填写值，不使用公式。",
-        "合同文件、授权书文件、授权书有效期、食品经营许可证、供应商法人身份证列留空，导入后在供应商资料中上传和登记；不要在模板中嵌入图片或填写文件名。",
-        "合同有效期按 YYYY-MM-DD 填写，并同时填写合同编号；不明确的有效期留空。",
-        "提交后在「批量任务记录」查看进度和逐行结果，下载待处理行并修正后重新导入。",
-    ]) {
-        guide.addRow([instruction])
-    }
-    guide.getColumn(1).width = 100
-    guide.getColumn(1).alignment = { wrapText: true, vertical: "middle" }
-    guide.eachRow((row) => {
-        row.height = 48
+    styleGuideSheet(guide, {
+        title: "供应商批量导入填写说明",
+        subtitle:
+            "琥珀色表头为必填列（公司签约主体与公司付款主体至少填一项），深海蓝表头为选填或留空列；请在「供应商」工作表第 2 行起填写。",
+        entries: [
+            [
+                "填写范围",
+                "在「供应商」工作表从第 2 行起填写，每行一个供应商，每次 1–500 行，文件不超过 10 MB。保留第 1 行的全部表头和列顺序。",
+            ],
+            [
+                "必填列要求",
+                "供应商全称、结算方式、发票类型必须填写。「公司签约主体」（我方签约公司）和「公司付款主体」（我方付款公司）至少填写一项，使用系统中已维护的公司全称、简称或别名。",
+            ],
+            [
+                "成对与银行信息",
+                "联系人与联系方式必须同时填写；对公银行账号与开户行必须同时填写。联行号选填，填写时须同时提供银行账号与开户行，并按文本填写 12 位数字，保留前导零。",
+            ],
+            [
+                "结算与发票取值",
+                "结算方式填写：预付款、现结、周结、月结、季结、半年结或年结。发票类型填写：专票、普票或电子发票。",
+            ],
+            [
+                "文本与公式要求",
+                "编号、联系方式和银行账号按文本填写，保留前导零。所有单元格只填写值，不使用公式。",
+            ],
+            [
+                "附件列留空",
+                "合同文件、授权书文件、授权书有效期、食品经营许可证、供应商法人身份证列留空，导入后在供应商资料中上传和登记；不要在模板中嵌入图片或填写文件名。",
+            ],
+            [
+                "合同有效期",
+                "合同有效期按 YYYY-MM-DD 填写，并同时填写合同编号；不明确的有效期留空。",
+            ],
+            [
+                "结果与重导",
+                "提交后在「批量任务记录」查看进度和逐行结果，下载待处理行并修正后重新导入。",
+            ],
+        ],
+        labelWidth: 20,
+        contentWidth: 92,
     })
     return workbook
 }

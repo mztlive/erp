@@ -8,6 +8,19 @@ import {
     downloadWorkbook,
     loadWorkbookFromFile,
 } from "@/lib/xlsx"
+import {
+    EXCEL_NUM_FMT,
+    EXCEL_PALETTE,
+    adaptiveColumnWidth,
+    applyColumnWidths,
+    applySheetChrome,
+    estimateRowHeight,
+    styleDataRow,
+    styleGuideSheet,
+    styleHeaderRow,
+    type CellEmphasis,
+    type DataColumnSpec,
+} from "@/lib/xlsx-style"
 
 const SHEET_NAME = "客户"
 const MAX_ROWS = 1000
@@ -192,14 +205,18 @@ export async function readCustomerImportWorkbook(
     return rows
 }
 
+function resultStatusEmphasis(label: string): CellEmphasis {
+    if (label === "未成功" || label === "执行失败") return "danger"
+    if (label === "已写入") return "success"
+    return "warning"
+}
+
 function customerSheet(
     workbook: Workbook,
     fields: CustomerColumn[],
     includeResults = false,
 ) {
-    const sheet = workbook.addWorksheet(SHEET_NAME, {
-        views: [{ state: "frozen", ySplit: 1 }],
-    })
+    const sheet = workbook.addWorksheet(SHEET_NAME)
     sheet.addRow([
         ...fields.map(({ label }) => label),
         ...(includeResults ? ["原 Excel 行号", "处理结果", "处理说明"] : []),
@@ -207,47 +224,96 @@ function customerSheet(
     fields.forEach(({ width }, index) => {
         const column = sheet.getColumn(index + 1)
         column.width = width
-        column.numFmt = "@"
+        column.numFmt = EXCEL_NUM_FMT.text
     })
     if (includeResults) {
         sheet.getColumn(fields.length + 1).width = 16
         sheet.getColumn(fields.length + 2).width = 14
         sheet.getColumn(fields.length + 3).width = 64
     }
-    sheet.getRow(1).font = { bold: true }
     return sheet
 }
 
 export async function downloadCustomerImportTemplate(allowed: OptionalFields) {
     const workbook = await createWorkbook()
-    customerSheet(workbook, [
+    const fields = [
         ...baseColumns,
         ...(allowed.contacts ? contactColumns : []),
         ...(allowed.addresses ? addressColumns : []),
-    ])
+    ]
+    const sheet = customerSheet(workbook, fields)
+    const widths = fields.map(({ label, width }) =>
+        adaptiveColumnWidth(label, [], width, Math.max(width, 48)),
+    )
+    applyColumnWidths(sheet, widths)
+    styleHeaderRow(sheet, 1, fields.length, {
+        editableCols: [1],
+        height: 32,
+    })
+    applySheetChrome(sheet, {
+        ySplit: 1,
+        showGridLines: false,
+        tabColor: EXCEL_PALETTE.navyDark,
+        orientation: "landscape",
+        fitToWidth: 1,
+        fitToHeight: 0,
+        printTitlesRow: "1:1",
+        autoFilter: { headerRow: 1, colCount: fields.length },
+    })
+
     const guide = workbook.addWorksheet("填写说明")
-    guide.getColumn(1).width = 100
-    for (const text of [
-        "在「客户」工作表填写，每行一个客户，最多 1000 行。",
-        "客户名称填写企业法定全称。客户简称、统一社会信用代码可留空。",
-        "统一社会信用代码按文本填写，须为 18 位字母或数字。请先将公式转换为文本。",
+    const entries: (readonly [string, string])[] = [
+        ["填写范围", "在「客户」工作表填写，每行一个客户，最多 1000 行。"],
+        [
+            "客户基础信息",
+            "客户名称填写企业法定全称。客户简称、统一社会信用代码可留空。",
+        ],
+        [
+            "信用代码与格式",
+            "统一社会信用代码按文本填写，须为 18 位字母或数字。请先将公式转换为文本。",
+        ],
         ...(allowed.contacts
-            ? [
-                  "联系人可整组留空。登记联系人时，请填写姓名和手机号。",
-                  "职务、固话、邮箱可留空。手机号和固话建议按文本填写。",
-              ]
+            ? ([
+                  [
+                      "联系人规则",
+                      "联系人可整组留空。登记联系人时，请填写姓名和手机号。",
+                  ],
+                  [
+                      "联系方式格式",
+                      "职务、固话、邮箱可留空。手机号和固话建议按文本填写。",
+                  ],
+              ] as const)
             : []),
         ...(allowed.addresses
-            ? [
-                  "地址可整组留空。登记地址时，请填写详细地址。地址联系人可留空。",
-                  "地址类型填写履约地址、注册地址或经营地址。留空按履约地址登记。",
-              ]
+            ? ([
+                  [
+                      "地址规则",
+                      "地址可整组留空。登记地址时，请填写详细地址。地址联系人可留空。",
+                  ],
+                  [
+                      "地址类型取值",
+                      "地址类型填写履约地址、注册地址或经营地址。留空按履约地址登记。",
+                  ],
+              ] as const)
             : []),
-        "新客户默认启用，负责销售为提交人，客户编号自动生成。",
-        "遇到已有客户或已有企业主体，请核对后在客户中心处理。",
-        "提交后在「后台任务」查看结果，可按原 Excel 行号定位并下载对应行。",
-    ])
-        guide.addRow([text])
+        ["默认属性", "新客户默认启用，负责销售为提交人，客户编号自动生成。"],
+        [
+            "重复客户处理",
+            "遇到已有客户或已有企业主体，请核对后在客户中心处理。",
+        ],
+        [
+            "结果查询",
+            "提交后在「后台任务」查看结果，可按原 Excel 行号定位并下载对应行。",
+        ],
+    ]
+    styleGuideSheet(guide, {
+        title: "客户批量导入填写说明",
+        subtitle:
+            "琥珀色表头为必填列，深海蓝表头为选填列；请在「客户」工作表第 2 行起填写并保留第 1 行表头。",
+        entries,
+        labelWidth: 20,
+        contentWidth: 88,
+    })
     await downloadWorkbook(workbook, "客户导入模板.xlsx")
 }
 
@@ -258,13 +324,113 @@ export async function downloadCustomerImportResults(
 ) {
     const workbook = await createWorkbook()
     const sheet = customerSheet(workbook, columns, true)
+    const statusEmphasis = resultStatusEmphasis(label)
+    const isFailed = statusEmphasis === "danger"
+    const headers = [
+        ...columns.map(({ label: columnLabel }) => columnLabel),
+        "原 Excel 行号",
+        "处理结果",
+        "处理说明",
+    ]
+    const totalCols = headers.length
+    const rowValues: (string | number)[][] = []
+
     for (const row of rows) {
-        sheet.addRow([
+        const values: (string | number)[] = [
             ...columns.map(({ key }) => row[key] ?? ""),
             row.row_number,
             label,
             row.message,
-        ])
+        ]
+        rowValues.push(values)
+        sheet.addRow(values)
     }
+
+    const widths = headers.map((header, colIndex) => {
+        const values = rowValues.map((valuesRow) => valuesRow[colIndex])
+        if (colIndex < columns.length) {
+            const baseWidth = columns[colIndex].width
+            const maxWidth =
+                columns[colIndex].key === "address"
+                    ? 56
+                    : Math.max(baseWidth + 8, 36)
+            return adaptiveColumnWidth(
+                header,
+                values,
+                Math.min(baseWidth, 16),
+                maxWidth,
+            )
+        }
+        if (colIndex === columns.length) {
+            return adaptiveColumnWidth(header, values, 14, 18)
+        }
+        if (colIndex === columns.length + 1) {
+            return adaptiveColumnWidth(header, values, 12, 16)
+        }
+        return adaptiveColumnWidth(header, values, 28, 64)
+    })
+    applyColumnWidths(sheet, widths)
+
+    styleHeaderRow(sheet, 1, totalCols, {
+        dangerCols: isFailed ? [totalCols - 1, totalCols] : undefined,
+        height: 32,
+    })
+
+    const colSpecs: DataColumnSpec[] = [
+        ...columns.map(({ key }): DataColumnSpec => ({
+            align: key === "address_type" ? "center" : "left",
+            emphasis: key === "legal_name" ? "primary" : "body",
+            numFmt: EXCEL_NUM_FMT.text,
+        })),
+        {
+            align: "center",
+            emphasis: "muted",
+            numFmt: EXCEL_NUM_FMT.integer,
+        },
+        {
+            align: "center",
+            emphasis: statusEmphasis,
+            numFmt: EXCEL_NUM_FMT.text,
+        },
+        {
+            align: "left",
+            emphasis: isFailed ? "danger" : "body",
+            bold: false,
+            numFmt: EXCEL_NUM_FMT.text,
+        },
+    ]
+
+    rowValues.forEach((values, index) => {
+        const row = sheet.getRow(index + 2)
+        styleDataRow(row, totalCols, {
+            colSpecs,
+            isAlt: index % 2 === 1,
+            isLastRow: index === rowValues.length - 1,
+            height: estimateRowHeight(values, widths, {
+                minHeight: 24,
+                maxHeight: 160,
+            }),
+        })
+    })
+
+    const tabColor = isFailed
+        ? EXCEL_PALETTE.dangerTab
+        : statusEmphasis === "success"
+          ? EXCEL_PALETTE.deliveryTab
+          : EXCEL_PALETTE.navyDark
+    applySheetChrome(sheet, {
+        ySplit: 1,
+        showGridLines: false,
+        tabColor,
+        orientation: "landscape",
+        fitToWidth: 1,
+        fitToHeight: 0,
+        printTitlesRow: "1:1",
+        autoFilter: {
+            headerRow: 1,
+            colCount: totalCols,
+            lastRow: Math.max(1, rows.length + 1),
+        },
+    })
     await downloadWorkbook(workbook, `客户导入-${jobNo}-${label}.xlsx`)
 }

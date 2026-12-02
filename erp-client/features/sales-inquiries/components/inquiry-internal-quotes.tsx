@@ -15,7 +15,6 @@ import { useStore } from "@tanstack/react-form"
 import { toFieldErrors, useAppForm } from "@/components/form"
 import {
     BusinessFailureState,
-    DetailInlineTable,
     MoneyValue,
     OptionCombobox,
     QuantityValue,
@@ -62,6 +61,7 @@ import {
     parseDecimal,
     subtractFixed,
 } from "@/lib/fixed-decimal"
+import { describeMoney } from "@/lib/money-display"
 import { hasPermission } from "@/lib/permissions"
 import { cn } from "@/lib/utils"
 import { inquiryPath } from "../api"
@@ -220,9 +220,10 @@ function computePriceDelta(
                 { maxScale: 6, outputScale: 4 },
             ),
         )
+        const formattedDiff = describeMoney(diff)?.exact ?? `¥${diff}`
         return cmp < 0
-            ? { kind: "lower", label: `比当前低 ¥${diff}` }
-            : { kind: "higher", label: `比当前高 ¥${diff}` }
+            ? { kind: "lower", label: `比当前低 ${formattedDiff}` }
+            : { kind: "higher", label: `比当前高 ${formattedDiff}` }
     } catch {
         return null
     }
@@ -318,7 +319,7 @@ function buildQuoteSummaryHeader(
     const taxLabel = currentTax ? formatTaxPercent(currentTax) : ""
 
     return (
-        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 rounded-lg bg-surface-sunken/80 px-3.5 py-2 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 rounded-lg border border-border/65 bg-muted/45 px-3.5 py-2 text-xs">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground">
                 <span>
                     需求{" "}
@@ -341,9 +342,16 @@ function buildQuoteSummaryHeader(
                     ·
                 </span>
                 <span>
-                    {line.allocations.length > 0
-                        ? `${line.allocations.length} 个配送地址`
-                        : "按需求交付"}
+                    {line.allocations.length > 0 ? (
+                        <>
+                            <span className="num font-medium text-foreground">
+                                {line.allocations.length}
+                            </span>{" "}
+                            个配送地址
+                        </>
+                    ) : (
+                        "按需求交付"
+                    )}
                 </span>
             </div>
             <div className="flex items-center gap-2">
@@ -355,12 +363,16 @@ function buildQuoteSummaryHeader(
                         <MoneyValue
                             value={currentPrice}
                             display="exact"
+                            emphasis="strong"
                             showHint={false}
                         />
                         {taxLabel ? (
                             <span className="num text-muted-foreground">
                                 {" "}
-                                · 税率 {taxLabel}%
+                                · 税率{" "}
+                                <span className="font-medium text-foreground">
+                                    {taxLabel}%
+                                </span>
                             </span>
                         ) : null}
                     </span>
@@ -627,7 +639,7 @@ export function InquiryInternalQuotesDialog({
 
     const specLine = line
         ? [
-              `SKU ${line.sku_code}`,
+              `SKU 编号：${line.sku_code}`,
               line.specification && line.specification !== "无规格"
                   ? line.specification
                   : null,
@@ -662,100 +674,108 @@ export function InquiryInternalQuotesDialog({
             >
                 {line && (
                     <>
-                        <DialogHeader className="gap-1">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                                {view.mode === "edit" ? (
-                                    <Button
-                                        id="procurement-inquiry-quote-editor-back"
-                                        type="button"
-                                        variant="ghost"
-                                        size="xs"
-                                        disabled={editorPending}
-                                        className="-ml-2 h-6 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
-                                        onClick={() =>
-                                            setView({ mode: "compare" })
-                                        }
-                                    >
-                                        <ArrowLeftIcon
-                                            aria-hidden="true"
-                                            className="size-3.5"
-                                        />
-                                        返回比价列表
-                                    </Button>
-                                ) : (
-                                    <p className="num text-xs text-muted-foreground">
-                                        {specLine}
-                                    </p>
+                        <div className="shrink-0 border-b border-border/75 bg-card">
+                            <DialogHeader className="gap-1.5 border-b-0 pt-3.5 pr-14 pb-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    {view.mode === "edit" ? (
+                                        <Button
+                                            id="procurement-inquiry-quote-editor-back"
+                                            type="button"
+                                            variant="ghost"
+                                            size="xs"
+                                            disabled={editorPending}
+                                            className="-ml-2 h-control-xs gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+                                            onClick={() =>
+                                                setView({ mode: "compare" })
+                                            }
+                                        >
+                                            <ArrowLeftIcon
+                                                aria-hidden="true"
+                                                className="size-3.5"
+                                            />
+                                            返回比价列表
+                                        </Button>
+                                    ) : (
+                                        <p className="num text-xs text-muted-foreground">
+                                            {specLine}
+                                        </p>
+                                    )}
+
+                                    {view.mode === "compare" &&
+                                    inquiry.draft.lines.length > 1 ? (
+                                        <div className="inline-flex h-control-sm items-center rounded-md border border-border/80 bg-muted/45 p-0.5">
+                                            <Button
+                                                id="procurement-inquiry-quote-prev-line"
+                                                type="button"
+                                                variant="ghost"
+                                                size="xs"
+                                                disabled={!prevLine}
+                                                className="h-control-xs gap-0.5 rounded-sm px-1.5 text-xs font-normal text-foreground/80 hover:bg-card hover:text-foreground disabled:opacity-40"
+                                                onClick={() => {
+                                                    if (prevLine)
+                                                        onLineIdChange(
+                                                            prevLine.line_id,
+                                                        )
+                                                }}
+                                            >
+                                                <ChevronLeftIcon
+                                                    aria-hidden="true"
+                                                    className="size-3.5"
+                                                />
+                                                上一项
+                                            </Button>
+                                            <span className="num border-x border-border/60 px-2 text-xs text-muted-foreground">
+                                                {lineIndex + 1} /{" "}
+                                                {inquiry.draft.lines.length}
+                                            </span>
+                                            <Button
+                                                id="procurement-inquiry-quote-next-line"
+                                                type="button"
+                                                variant="ghost"
+                                                size="xs"
+                                                disabled={!nextLine}
+                                                className="h-control-xs gap-0.5 rounded-sm px-1.5 text-xs font-normal text-foreground/80 hover:bg-card hover:text-foreground disabled:opacity-40"
+                                                onClick={() => {
+                                                    if (nextLine)
+                                                        onLineIdChange(
+                                                            nextLine.line_id,
+                                                        )
+                                                }}
+                                            >
+                                                下一项
+                                                <ChevronRightIcon
+                                                    aria-hidden="true"
+                                                    className="size-3.5"
+                                                />
+                                            </Button>
+                                        </div>
+                                    ) : view.mode === "edit" ? (
+                                        <p className="num text-xs text-muted-foreground">
+                                            {specLine}
+                                        </p>
+                                    ) : null}
+                                </div>
+
+                                <DialogTitle className="wrap-anywhere">
+                                    {view.mode === "edit"
+                                        ? view.title
+                                        : line.product_name}
+                                </DialogTitle>
+                                <DialogDescription>
+                                    {view.mode === "edit"
+                                        ? `${line.product_name} · 仅当前责任采购可见，保存后生成新报价版本`
+                                        : "供应商报价 · 仅采购可见，采用后回填含运费参考单价与税率（不代表已选定采购供应商）"}
+                                </DialogDescription>
+                            </DialogHeader>
+
+                            <div className="px-overlay-padding pb-3.5">
+                                {buildQuoteSummaryHeader(
+                                    line,
+                                    unit,
+                                    feedbackLine,
                                 )}
-
-                                {view.mode === "compare" &&
-                                inquiry.draft.lines.length > 1 ? (
-                                    <div className="flex items-center gap-1">
-                                        <Button
-                                            id="procurement-inquiry-quote-prev-line"
-                                            type="button"
-                                            variant="ghost"
-                                            size="xs"
-                                            disabled={!prevLine}
-                                            className="h-6 px-1.5 text-xs"
-                                            onClick={() => {
-                                                if (prevLine)
-                                                    onLineIdChange(
-                                                        prevLine.line_id,
-                                                    )
-                                            }}
-                                        >
-                                            <ChevronLeftIcon
-                                                aria-hidden="true"
-                                                className="size-3.5"
-                                            />
-                                            上一项
-                                        </Button>
-                                        <span className="num px-1 text-xs text-muted-foreground">
-                                            {lineIndex + 1} /{" "}
-                                            {inquiry.draft.lines.length}
-                                        </span>
-                                        <Button
-                                            id="procurement-inquiry-quote-next-line"
-                                            type="button"
-                                            variant="ghost"
-                                            size="xs"
-                                            disabled={!nextLine}
-                                            className="h-6 px-1.5 text-xs"
-                                            onClick={() => {
-                                                if (nextLine)
-                                                    onLineIdChange(
-                                                        nextLine.line_id,
-                                                    )
-                                            }}
-                                        >
-                                            下一项
-                                            <ChevronRightIcon
-                                                aria-hidden="true"
-                                                className="size-3.5"
-                                            />
-                                        </Button>
-                                    </div>
-                                ) : view.mode === "edit" ? (
-                                    <p className="num text-xs text-muted-foreground">
-                                        {specLine}
-                                    </p>
-                                ) : null}
                             </div>
-
-                            <DialogTitle className="text-page-title">
-                                {view.mode === "edit"
-                                    ? view.title
-                                    : line.product_name}
-                            </DialogTitle>
-                            <DialogDescription>
-                                {view.mode === "edit"
-                                    ? `${line.product_name} · 仅当前责任采购可见，保存后生成新报价版本`
-                                    : "供应商报价 · 仅采购可见，采用后回填含运费参考单价与税率（不代表已选定采购供应商）"}
-                            </DialogDescription>
-
-                            {buildQuoteSummaryHeader(line, unit, feedbackLine)}
-                        </DialogHeader>
+                        </div>
 
                         {view.mode === "edit" ? (
                             <QuoteEditorPanel
@@ -802,10 +822,10 @@ export function InquiryInternalQuotesDialog({
                                 <DialogBody className="space-y-4">
                                     <div className="flex flex-wrap items-center justify-between gap-2">
                                         <div className="flex flex-wrap items-center gap-2">
-                                            <h3 className="text-section-title font-semibold tracking-tight">
+                                            <h3 className="text-body-compact font-semibold text-foreground">
                                                 候选报价
                                             </h3>
-                                            <span className="num text-xs text-muted-foreground">
+                                            <span className="num rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
                                                 {comparisonRows.length} 条
                                             </span>
                                         </div>
@@ -902,7 +922,7 @@ export function InquiryInternalQuotesDialog({
                                             正在读取供应商报价…
                                         </p>
                                     ) : comparisonRows.length === 0 ? (
-                                        <div className="rounded-lg border border-dashed border-border/80 bg-surface-sunken/40 px-4 py-10 text-center">
+                                        <div className="rounded-lg border border-dashed border-border/80 bg-muted/30 px-4 py-10 text-center">
                                             <p className="text-body-compact text-muted-foreground">
                                                 {skuOfferings.length === 0 &&
                                                 !offerings.isPending
@@ -949,36 +969,48 @@ export function InquiryInternalQuotesDialog({
                                     )}
 
                                     {historicalRows.length > 0 && (
-                                        <div className="space-y-2.5 border-t border-border/60 pt-3">
-                                            <Button
-                                                id="procurement-inquiry-quote-history"
-                                                type="button"
-                                                size="sm"
-                                                variant="ghost"
-                                                className={
-                                                    detailWorkspaceStyles.quietButton
-                                                }
-                                                onClick={() =>
-                                                    setShowHistory(
-                                                        (value) => !value,
-                                                    )
-                                                }
-                                            >
-                                                {showHistory ? (
-                                                    <ChevronUpIcon
-                                                        aria-hidden="true"
-                                                        data-icon="inline-start"
-                                                    />
-                                                ) : (
-                                                    <ChevronDownIcon
-                                                        aria-hidden="true"
-                                                        data-icon="inline-start"
-                                                    />
+                                        <div className="space-y-2.5 border-t border-border/65 pt-3.5">
+                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                                <Button
+                                                    id="procurement-inquiry-quote-history"
+                                                    type="button"
+                                                    size="sm"
+                                                    variant="ghost"
+                                                    className={cn(
+                                                        detailWorkspaceStyles.quietButton,
+                                                        "-ml-2 h-control-sm gap-1.5 px-2 text-xs font-medium",
+                                                    )}
+                                                    onClick={() =>
+                                                        setShowHistory(
+                                                            (value) => !value,
+                                                        )
+                                                    }
+                                                >
+                                                    {showHistory ? (
+                                                        <ChevronUpIcon
+                                                            aria-hidden="true"
+                                                            data-icon="inline-start"
+                                                        />
+                                                    ) : (
+                                                        <ChevronDownIcon
+                                                            aria-hidden="true"
+                                                            data-icon="inline-start"
+                                                        />
+                                                    )}
+                                                    {showHistory
+                                                        ? "收起历史报价"
+                                                        : "查看历史报价"}
+                                                    <span className="num rounded-md bg-muted px-1.5 py-0.5 text-tiny leading-4 font-medium text-muted-foreground">
+                                                        {historicalRows.length}{" "}
+                                                        条
+                                                    </span>
+                                                </Button>
+                                                {showHistory && (
+                                                    <span className="text-xs text-muted-foreground">
+                                                        仅作历史留痕对照，不可直接采用
+                                                    </span>
                                                 )}
-                                                {showHistory
-                                                    ? "收起历史报价"
-                                                    : `查看历史报价（${historicalRows.length}）`}
-                                            </Button>
+                                            </div>
                                             {showHistory && (
                                                 <QuoteComparisonTable
                                                     rows={historicalRows}
@@ -1005,29 +1037,42 @@ export function InquiryInternalQuotesDialog({
                                 </DialogBody>
 
                                 <DialogFooter className="flex-wrap items-center gap-3">
-                                    <p className="mr-auto text-xs text-muted-foreground">
+                                    <p
+                                        className={cn(
+                                            "mr-auto text-xs",
+                                            lineUnavailableInFeedback
+                                                ? "text-warning-soft-foreground"
+                                                : "text-muted-foreground",
+                                        )}
+                                    >
                                         {lineUnavailableInFeedback
                                             ? "主表当前行已设为「不供应」，如需采用报价请先调整供给结论。"
                                             : "仅展示满足需求条件且已确认运费的可比价格「最低」标记。"}
                                     </p>
                                     {onAdopt &&
                                         inquiry.draft.lines.length > 1 && (
-                                            <div className="flex items-center gap-2">
-                                                <Switch
-                                                    id="procurement-inquiry-quote-auto-next"
-                                                    size="sm"
-                                                    checked={autoNext}
-                                                    onCheckedChange={
-                                                        setAutoNext
-                                                    }
+                                            <>
+                                                <div className="flex items-center gap-2">
+                                                    <Switch
+                                                        id="procurement-inquiry-quote-auto-next"
+                                                        size="sm"
+                                                        checked={autoNext}
+                                                        onCheckedChange={
+                                                            setAutoNext
+                                                        }
+                                                    />
+                                                    <Label
+                                                        htmlFor="procurement-inquiry-quote-auto-next"
+                                                        className="cursor-pointer text-xs font-normal"
+                                                    >
+                                                        采用后自动跳下一项
+                                                    </Label>
+                                                </div>
+                                                <span
+                                                    aria-hidden="true"
+                                                    className="hidden h-4 w-px bg-border/80 sm:inline-block"
                                                 />
-                                                <Label
-                                                    htmlFor="procurement-inquiry-quote-auto-next"
-                                                    className="cursor-pointer text-xs font-normal"
-                                                >
-                                                    采用后自动跳下一项
-                                                </Label>
-                                            </div>
+                                            </>
                                         )}
                                     <Button
                                         id="procurement-inquiry-quote-dialog-dismiss"
@@ -1076,23 +1121,27 @@ function QuoteComparisonTable({
 }) {
     const colCount = historical ? 6 : 7
     return (
-        <DetailInlineTable
-            frame="none"
-            className="min-w-0 overflow-x-auto rounded-lg border border-border/75"
+        <div
+            className={cn(
+                "min-w-0 overflow-hidden rounded-lg border",
+                historical
+                    ? "border-border/65 bg-surface-sunken/35"
+                    : "border-border/80 bg-card",
+            )}
         >
-            <Table className="min-w-[780px] table-fixed [--table-cell-inline:0.75rem]">
+            <Table className="min-w-[760px] table-fixed [--table-cell-inline:0.75rem]">
                 <colgroup>
-                    <col className="w-44" />
-                    <col className="w-24" />
-                    <col className="w-24" />
-                    <col className="w-36" />
-                    <col className="w-16" />
-                    <col className="w-28" />
-                    {!historical && <col className="w-32" />}
+                    <col className={historical ? "w-[30%]" : "w-[25%]"} />
+                    <col className={historical ? "w-[13%]" : "w-[10.5%]"} />
+                    <col className={historical ? "w-[13%]" : "w-[10.5%]"} />
+                    <col className={historical ? "w-[19%]" : "w-[17%]"} />
+                    <col className={historical ? "w-[10%]" : "w-[8.5%]"} />
+                    <col className={historical ? "w-[15%]" : "w-[12.5%]"} />
+                    {!historical && <col className="w-[16%]" />}
                 </colgroup>
                 <TableHeader>
-                    <TableRow>
-                        <TableHead>供应商与来源</TableHead>
+                    <TableRow className="hover:bg-transparent">
+                        <TableHead className="pl-4">供应商与来源</TableHead>
                         <TableHead data-align="end" className="text-right">
                             商品单价
                         </TableHead>
@@ -1105,9 +1154,14 @@ function QuoteComparisonTable({
                         <TableHead data-align="end" className="text-right">
                             税率
                         </TableHead>
-                        <TableHead>可供与交期</TableHead>
+                        <TableHead className={historical ? "pr-4" : undefined}>
+                            可供与交期
+                        </TableHead>
                         {!historical && (
-                            <TableHead data-align="end" className="text-right">
+                            <TableHead
+                                data-align="end"
+                                className="pr-4 text-right"
+                            >
                                 操作
                             </TableHead>
                         )}
@@ -1119,6 +1173,7 @@ function QuoteComparisonTable({
                         const prefix = `procurement-inquiry-quote-${toAutomationIdSegment(quote.id)}`
                         const isSystem = Boolean(quote.system_price_kind)
                         const isUnavailable = Boolean(quote.terms.unavailable)
+                        const showLowest = !historical && row.isLowest
                         const isAlreadyAdopted =
                             !historical &&
                             !row.excluded &&
@@ -1160,17 +1215,26 @@ function QuoteComparisonTable({
                             <React.Fragment key={quote.id}>
                                 <TableRow
                                     className={cn(
-                                        "[&>td]:py-2.5 [&>td]:align-top",
+                                        "[&>td]:py-3 [&>td]:align-middle",
                                         hasSubRow && "border-b-0!",
-                                        (historical || isUnavailable) &&
-                                            "bg-surface-sunken/35",
+                                        isAlreadyAdopted
+                                            ? "bg-row-selected/55 hover:bg-row-selected/75"
+                                            : (historical || isUnavailable) &&
+                                                  "bg-surface-sunken/35",
                                     )}
                                 >
-                                    <TableCell className="whitespace-normal">
-                                        <p className="font-medium text-foreground wrap-anywhere">
+                                    <TableCell className="pl-4 whitespace-normal">
+                                        <p
+                                            className={cn(
+                                                "font-medium wrap-anywhere",
+                                                historical
+                                                    ? "text-foreground/80"
+                                                    : "text-foreground",
+                                            )}
+                                        >
                                             {row.supplierName}
                                         </p>
-                                        <p className="mt-0.5 text-xs text-muted-foreground">
+                                        <p className="num mt-0.5 text-xs text-muted-foreground">
                                             {sourceLabel}
                                         </p>
                                     </TableCell>
@@ -1184,13 +1248,24 @@ function QuoteComparisonTable({
                                                 —
                                             </span>
                                         ) : (
-                                            <MoneyValue
-                                                display="exact"
-                                                showHint={false}
-                                                value={
-                                                    quote.terms.unit_cost_gross
+                                            <span
+                                                className={
+                                                    historical
+                                                        ? "text-foreground/75"
+                                                        : "text-foreground/85"
                                                 }
-                                            />
+                                            >
+                                                <MoneyValue
+                                                    display="exact"
+                                                    emphasis="subtle"
+                                                    showHint={false}
+                                                    inheritColor
+                                                    value={
+                                                        quote.terms
+                                                            .unit_cost_gross
+                                                    }
+                                                />
+                                            </span>
                                         )}
                                     </TableCell>
 
@@ -1216,13 +1291,24 @@ function QuoteComparisonTable({
                                                 ¥0（已含）
                                             </span>
                                         ) : (
-                                            <MoneyValue
-                                                display="exact"
-                                                showHint={false}
-                                                value={
-                                                    quote.terms.freight_gross
+                                            <span
+                                                className={
+                                                    historical
+                                                        ? "text-foreground/75"
+                                                        : "text-foreground/85"
                                                 }
-                                            />
+                                            >
+                                                <MoneyValue
+                                                    display="exact"
+                                                    emphasis="subtle"
+                                                    showHint={false}
+                                                    inheritColor
+                                                    value={
+                                                        quote.terms
+                                                            .freight_gross
+                                                    }
+                                                />
+                                            </span>
                                         )}
                                     </TableCell>
 
@@ -1240,23 +1326,31 @@ function QuoteComparisonTable({
                                         ) : row.refPrice != null ? (
                                             <div className="space-y-0.5">
                                                 <div className="flex flex-wrap items-center justify-end gap-1.5">
-                                                    {row.isLowest && (
-                                                        <span className="rounded-sm bg-success-soft px-1.5 py-0.5 text-tiny font-medium text-success-soft-foreground">
+                                                    {showLowest && (
+                                                        <span className="inline-flex items-center rounded-sm border border-success-border/70 bg-success-soft px-1.5 py-0.5 text-tiny leading-none font-medium text-success-soft-foreground">
                                                             最低
                                                         </span>
                                                     )}
                                                     <span
                                                         className={
-                                                            row.isLowest
+                                                            showLowest
                                                                 ? "text-success-soft-foreground"
-                                                                : undefined
+                                                                : historical
+                                                                  ? "text-foreground/80"
+                                                                  : undefined
                                                         }
                                                     >
                                                         <MoneyValue
                                                             display="exact"
+                                                            emphasis={
+                                                                historical
+                                                                    ? "default"
+                                                                    : "strong"
+                                                            }
                                                             showHint={false}
                                                             inheritColor={
-                                                                row.isLowest
+                                                                showLowest ||
+                                                                historical
                                                             }
                                                             value={row.refPrice}
                                                         />
@@ -1269,7 +1363,7 @@ function QuoteComparisonTable({
                                                 ) : delta ? (
                                                     <p
                                                         className={cn(
-                                                            "text-xs",
+                                                            "num text-xs",
                                                             delta.kind ===
                                                                 "same" ||
                                                                 delta.kind ===
@@ -1309,11 +1403,21 @@ function QuoteComparisonTable({
                                                     },
                                                 )}
                                                 precision={2}
+                                                tone={
+                                                    historical
+                                                        ? "muted"
+                                                        : "neutral"
+                                                }
                                             />
                                         )}
                                     </TableCell>
 
-                                    <TableCell className="whitespace-normal">
+                                    <TableCell
+                                        className={cn(
+                                            "whitespace-normal",
+                                            historical && "pr-4",
+                                        )}
+                                    >
                                         {isUnavailable ? (
                                             <span className="text-xs text-muted-foreground">
                                                 不供应
@@ -1324,7 +1428,7 @@ function QuoteComparisonTable({
                                                     className={cn(
                                                         "text-body-compact",
                                                         qtyShort &&
-                                                            "font-medium text-warning-soft-foreground",
+                                                            "font-medium",
                                                     )}
                                                 >
                                                     <QuantityValue
@@ -1333,6 +1437,13 @@ function QuoteComparisonTable({
                                                                 .available_quantity
                                                         }
                                                         unit={unit}
+                                                        tone={
+                                                            qtyShort
+                                                                ? "warning"
+                                                                : historical
+                                                                  ? "muted"
+                                                                  : "neutral"
+                                                        }
                                                     />
                                                 </div>
                                                 <p
@@ -1356,7 +1467,7 @@ function QuoteComparisonTable({
                                     {!historical && (
                                         <TableCell
                                             data-align="end"
-                                            className="text-right"
+                                            className="pr-4 text-right whitespace-nowrap"
                                         >
                                             <div className="flex items-center justify-end gap-1.5">
                                                 {onAdopt && !isUnavailable && (
@@ -1368,6 +1479,11 @@ function QuoteComparisonTable({
                                                             isAlreadyAdopted
                                                                 ? "secondary"
                                                                 : "outline"
+                                                        }
+                                                        className={
+                                                            isAlreadyAdopted
+                                                                ? "border border-primary/20 bg-sidebar-accent/75 text-sidebar-accent-foreground hover:bg-sidebar-accent"
+                                                                : "border-primary/40 text-primary hover:border-primary/70 hover:bg-sidebar-accent/70 hover:text-primary disabled:border-border disabled:text-muted-foreground"
                                                         }
                                                         disabled={
                                                             Boolean(
@@ -1405,9 +1521,13 @@ function QuoteComparisonTable({
                                                         type="button"
                                                         size="xs"
                                                         variant="ghost"
-                                                        className={
-                                                            detailWorkspaceStyles.inlineLinkButton
-                                                        }
+                                                        className={cn(
+                                                            "h-control-xs px-2 text-xs font-normal",
+                                                            isUnavailable ||
+                                                                !onAdopt
+                                                                ? "text-primary hover:bg-sidebar-accent/70 hover:text-primary"
+                                                                : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                                                        )}
                                                         onClick={() =>
                                                             onRevise(quote)
                                                         }
@@ -1426,7 +1546,7 @@ function QuoteComparisonTable({
                                         <TableCell
                                             colSpan={colCount}
                                             className={cn(
-                                                "whitespace-normal py-1.5",
+                                                "px-4 py-2 whitespace-normal",
                                                 row.excluded
                                                     ? "bg-warning-soft/35 text-warning-soft-foreground"
                                                     : "bg-surface-sunken/60 text-muted-foreground",
@@ -1456,7 +1576,7 @@ function QuoteComparisonTable({
                     })}
                 </TableBody>
             </Table>
-        </DetailInlineTable>
+        </div>
     )
 }
 
@@ -1764,7 +1884,10 @@ function QuoteEditorPanel({
             <DialogBody>
                 <fieldset
                     disabled={command.isPending}
-                    className="min-w-0 space-y-5"
+                    className={cn(
+                        "min-w-0 space-y-4",
+                        detailWorkspaceStyles.formGridSurface,
+                    )}
                 >
                     {error && (
                         <Alert variant="destructive">
@@ -1833,7 +1956,7 @@ function QuoteEditorPanel({
                                 aria-label="供货状态"
                                 className={cn(
                                     detailWorkspaceStyles.subTabs,
-                                    "h-control w-full p-1",
+                                    "h-control w-full p-0.5",
                                 )}
                             >
                                 <button
@@ -1952,7 +2075,7 @@ function QuoteEditorPanel({
                                     )}
                                 />
 
-                                <div className="space-y-1.5">
+                                <div className="flex flex-col gap-2">
                                     <div className="flex items-center justify-between gap-2">
                                         <FieldLabel htmlFor="procurement-inquiry-quote-freight">
                                             本行总运费（元）
@@ -1987,20 +2110,19 @@ function QuoteEditorPanel({
                                 </div>
                             </div>
 
-                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-surface-sunken/70 px-3.5 py-2.5 text-xs">
+                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/45 px-3.5 py-2.5 text-xs">
                                 <div className="flex flex-wrap items-baseline gap-2">
                                     <span className="text-muted-foreground">
                                         含运费参考单价
                                     </span>
                                     {livePreview?.refPrice ? (
                                         <>
-                                            <span className="text-body-compact">
-                                                <MoneyValue
-                                                    value={livePreview.refPrice}
-                                                    display="exact"
-                                                    showHint={false}
-                                                />
-                                            </span>
+                                            <MoneyValue
+                                                value={livePreview.refPrice}
+                                                display="exact"
+                                                emphasis="strong"
+                                                showHint={false}
+                                            />
                                             <span className="text-muted-foreground">
                                                 （按需求 {line.quantity} {unit}{" "}
                                                 分摊本行运费）
@@ -2017,7 +2139,11 @@ function QuoteEditorPanel({
                                 </div>
                                 {livePreview?.exclusion &&
                                     values.terms.unit_cost_gross.trim() && (
-                                        <span className="text-warning-soft-foreground">
+                                        <span className="inline-flex items-center gap-1 text-warning-soft-foreground">
+                                            <CircleAlertIcon
+                                                aria-hidden="true"
+                                                className="size-3.5 shrink-0"
+                                            />
                                             {livePreview.exclusion}
                                         </span>
                                     )}
