@@ -32,10 +32,10 @@ impl SupplierCredit {
     /// - `amount`：本次使用金额。
     pub fn consume(&mut self, supplier: &str, payer: &str, amount: Amount) -> Result<()> {
         if supplier != self.supplier_id || payer != self.payer_party_id {
-            return Err(Error::from("留抵只能用于同一供应商和同一付款主体"));
+            return Err(Error::from(crate::error::messages::payable::SUPPLIER_PAYMENT_RESTRICTED));
         }
         if amount <= Amount::zero() || amount > self.available() {
-            return Err(Error::from("抵扣金额须大于零且不得超过可用留抵余额"));
+            return Err(Error::from(crate::error::messages::payable::AMOUNT_DISALLOWED_EXCEEDED));
         }
         self.used_amount = self.used_amount.checked_add(amount);
         Ok(())

@@ -3,7 +3,7 @@ use erp_core::common::time::Instant;
 use serde::{Deserialize, Serialize};
 
 use super::{SupplierCallbackReceipt, SupplierRefreshHint};
-use crate::{Error, Result};
+use crate::Result;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct CatalogCallbackProgress {
@@ -24,7 +24,7 @@ impl SupplierCallbackReceipt {
             "product" => "product",
             "cities" => "region",
             "price" => "price",
-            _ => return Err(Error::ValidationError("该同步通知不属于商品目录更新，无法处理".into())),
+            _ => return Err(crate::error::messages::supplier_callback::product_catalog_unavailable()),
         };
 
         if self.refresh_hints.is_empty()
@@ -38,7 +38,7 @@ impl SupplierCallbackReceipt {
                     }
             })
         {
-            return Err(Error::ValidationError("商品目录同步通知内容不一致，请稍后重试".into()));
+            return Err(crate::error::messages::supplier_callback::product_catalog_mismatch());
         }
         Ok(())
     }
@@ -52,7 +52,7 @@ impl SupplierCallbackReceipt {
                     || (hint.target_kind == "sku" && hint.product_id.is_none())
             })
         {
-            return Err(Error::ValidationError("商品目录同步通知内容不一致，请稍后重试".into()));
+            return Err(crate::error::messages::supplier_callback::product_catalog_mismatch());
         }
         Ok(())
     }
@@ -79,12 +79,14 @@ impl SupplierCallbackReceipt {
     /// 每个目录规格已完成应用后推进检查点，记录已应用目录主键；单 SKU 提示同时进入下一条。
     /// 拒绝空主键、游标倒退、提示已完成或调用模式与提示类型不符。
     pub fn advance_catalog(&mut self, id: &str, single: bool) -> Result<()> {
-        let hint = self.catalog_hint()?.ok_or_else(|| Error::ConflictError("商品提示已处理".into()))?;
+        let hint = self
+            .catalog_hint()?
+            .ok_or_else(crate::error::messages::supplier_callback::product_handle_conflict)?;
         if id.is_empty()
             || single != (hint.target_kind == "sku")
             || self.catalog_progress.after_id.as_deref().is_some_and(|after| id <= after)
         {
-            return Err(Error::ConflictError("商品目录同步进度不可跳过或重复处理，请刷新状态".into()));
+            return Err(crate::error::messages::supplier_callback::product_catalog_duplicate());
         }
 
         self.catalog_progress.after_id = Some(id.into());
@@ -98,7 +100,7 @@ impl SupplierCallbackReceipt {
     /// 未建立目录基线或提示已结束时拒绝，不能将空分组记作处理成功。
     pub fn finish_catalog_hint(&mut self) -> Result<()> {
         if self.catalog_hint()?.is_none() || self.catalog_progress.after_id.is_none() {
-            return Err(Error::ValidationError("目标尚无商品目录基础数据，请先同步目录".into()));
+            return Err(crate::error::messages::supplier_callback::product_catalog_missing());
         }
         self.catalog_progress.hint_index += 1;
         self.catalog_progress.after_id = None;

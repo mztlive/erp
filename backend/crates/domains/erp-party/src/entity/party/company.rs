@@ -52,7 +52,7 @@ impl CompanyProfile {
         let legal_name = legal_name.trim().to_string();
         let short_name = short_name.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
         if legal_name.is_empty() || legal_name.chars().count() > 256 || aliases.len() > 32 {
-            return Err(Error::from("公司全称必填且不超过 256 字，别名不超过 32 个"));
+            return Err(Error::from(crate::error::messages::party::LEGAL_NAME_CHARS_COUNT_INVALID));
         }
 
         let mut aliases: Vec<String> =
@@ -63,7 +63,7 @@ impl CompanyProfile {
         let mut names = vec![identity_name(&legal_name)];
         for name in short_name.iter().chain(aliases.iter()) {
             if name.chars().count() > 128 {
-                return Err(Error::from("公司简称或别名不能超过 128 字"));
+                return Err(Error::from(crate::error::messages::party::NAME_CHARS_COUNT_INVALID));
             }
             names.push(identity_name(name));
         }

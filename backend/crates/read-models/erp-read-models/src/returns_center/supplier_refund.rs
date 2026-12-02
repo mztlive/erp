@@ -82,7 +82,7 @@ impl ReturnsReadService {
             .supplier_refunds()
             .find_by_id(&id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("供应商退款单不存在".to_string()))?;
+            .ok_or_else(Error::supplier_refund_not_found)?;
         let binding = super::approval::optional_approval_binding(&self.db, &id, executor).await?;
 
         Ok(SupplierRefundView {

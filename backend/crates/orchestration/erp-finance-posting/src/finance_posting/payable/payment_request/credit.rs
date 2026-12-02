@@ -30,13 +30,15 @@ impl PurchasePaymentRequestProcess {
                 Box::pin(async move {
                     let request = load(&db, &id, executor).await?;
                     let task_id = request.work_item_id.as_ref().ok_or_else(|| {
-                        Error::ConflictError("当前付款申请没有待处理的付款任务，请刷新后核对状态".into())
+                        Error::ConflictError(
+                            crate::errors::messages::finance_posting::PAYMENT_HANDLE_CONFLICT.into(),
+                        )
                     })?;
-                    let task = db
-                        .work_items()
-                        .find_by_id(task_id, executor)
-                        .await?
-                        .ok_or_else(|| Error::NotFound("付款任务不存在".into()))?;
+                    let task = db.work_items().find_by_id(task_id, executor).await?.ok_or_else(|| {
+                        Error::NotFound(
+                            crate::errors::messages::finance_posting::PAYMENT_TASK_NOT_FOUND.into(),
+                        )
+                    })?;
                     execution::authorize_task(
                         &db,
                         &rbac,
@@ -95,27 +97,30 @@ async fn apply(
 
     let mut request = load(db, id, executor).await?;
     if request.base.version != req.expected_version {
-        return Err(Error::ConflictError("付款申请已变化，请刷新后重新核对".into()));
+        return Err(Error::ConflictError(crate::errors::messages::finance_posting::PAYMENT_CHANGED.into()));
     }
     execution::authorize_task(
         db,
         rbac,
         &request,
         &req.work_item_id,
-        req.task_version.parse().map_err(|_| Error::ValidationError("任务版本无效".into()))?,
+        req.task_version.parse().map_err(|_| {
+            Error::ValidationError(crate::errors::messages::finance_posting::TASK_REVISION_INVALID.into())
+        })?,
         actor,
         executor,
     )
     .await?;
     source::revalidate(db, &request, executor).await?;
 
-    let entry = db
-        .payable_entries()
-        .find_by_id(&req.payable_entry_id, executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("应付分录不存在".into()))?;
+    let entry =
+        db.payable_entries().find_by_id(&req.payable_entry_id, executor).await?.ok_or_else(|| {
+            Error::NotFound(crate::errors::messages::finance_posting::PAYABLE_NOT_FOUND.into())
+        })?;
     if entry.payable_account_id.as_ref() != req.payable_account_id {
-        return Err(Error::ConflictError("分录与所选采购应付不一致".into()));
+        return Err(Error::ConflictError(
+            crate::errors::messages::finance_posting::PROCUREMENT_PAYABLE_MISMATCH.into(),
+        ));
     }
 
     let allocation =
@@ -125,7 +130,7 @@ async fn apply(
     let mut credit = supplier_credits(db)
         .find_by_id(&req.credit_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("留抵余额不存在".into()))?;
+        .ok_or_else(|| Error::NotFound(crate::errors::messages::finance_posting::APPLY_NOT_FOUND.into()))?;
     credit.consume(&request.supplier_id, &request.payer_party_id, req.amount)?;
 
     post_allocation(db, &request, &credit, req, actor, executor).await?;
@@ -148,15 +153,16 @@ async fn post_allocation(
     actor: &AuditActor,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let mut payment = db
-        .supplier_payments()
-        .find_by_id(&credit.original_payment_id, executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("留抵原付款不存在".into()))?;
+    let mut payment =
+        db.supplier_payments().find_by_id(&credit.original_payment_id, executor).await?.ok_or_else(|| {
+            Error::NotFound(
+                crate::errors::messages::finance_posting::POST_ALLOCATION_PAYMENT_NOT_FOUND.into(),
+            )
+        })?;
     if payment.payer_party_id.as_deref() != Some(request.payer_party_id.as_str())
         || payment.supplier_id.as_ref() != request.supplier_id
     {
-        return Err(Error::ConflictError("留抵原付款主体与本申请不一致".into()));
+        return Err(Error::ConflictError(crate::errors::messages::finance_posting::PAYMENT_MISMATCH.into()));
     }
 
     if !db
@@ -164,7 +170,10 @@ async fn post_allocation(
         .consume_payment_request(&req.payable_account_id, &req.amount, actor.id(), executor)
         .await?
     {
-        return Err(Error::ConflictError("批准未付额度已变化".into()));
+        return Err(Error::ConflictError(
+            crate::errors::messages::finance_posting::DB_PAYABLE_ACCOUNTS_CONSUME_PAYMENT_REQUEST_CONFLICT
+                .into(),
+        ));
     }
 
     payment.cash_refunded_amount = db
@@ -201,16 +210,15 @@ async fn authorize_replay(
         || previous.payable_entry_id != req.payable_entry_id
         || previous.amount != req.amount
     {
-        return Err(Error::ConflictError("本次操作编号已用于其他抵扣内容，请核对原抵扣记录".into()));
+        return Err(Error::ConflictError(crate::errors::messages::finance_posting::NUMBER_CONFLICT.into()));
     }
 
-    let task = db
-        .work_items()
-        .find_by_id(&req.work_item_id, executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("原任务不存在".into()))?;
+    let task =
+        db.work_items().find_by_id(&req.work_item_id, executor).await?.ok_or_else(|| {
+            Error::NotFound(crate::errors::messages::finance_posting::TASK_NOT_FOUND.into())
+        })?;
     if task.business_object_id != id {
-        return Err(Error::Forbidden("不能读取其他任务的抵扣结果".into()));
+        return Err(Error::Forbidden(crate::errors::messages::finance_posting::READ_TASK_DISALLOWED.into()));
     }
     require_task(rbac, actor, &task, TaskPurpose::Payment, executor).await?;
     rbac.tasks.ensure_domain_decision_access(actor, &task, executor).await?;

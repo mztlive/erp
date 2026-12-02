@@ -8,7 +8,7 @@ use tokio::sync::RwLock;
 use super::policy::{ensure_policy_snapshot_revision, role_ids_for_account, role_key};
 use super::{MAX_STABLE_POLICY_LOAD_ATTEMPTS, RbacService, RolePermissionSnapshot};
 use crate::entity::Permission;
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::repository::policy_store::PolicySnapshot;
 
 impl RbacService {
@@ -65,7 +65,7 @@ impl RbacService {
                 return Ok(());
             }
         }
-        Err(Error::Rbac("授权策略持续变化，无法加载稳定快照，请稍后重试".to_string()))
+        Err(crate::error::messages::iam::reload_snapshot_rbac())
     }
 
     /// 策略事务提交后立即将本地快照对齐数据库版本；刷新失败时返回错误，后续鉴权须先刷新成功。

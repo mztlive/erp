@@ -59,7 +59,7 @@ impl PurchaseLineFields {
     // - `allow_zero_quantity`：仅变更提交行和版本行允许零数量表示已移除。
     pub(super) fn normalize_and_validate(&mut self, line_no: u32, allow_zero_quantity: bool) -> Result<()> {
         if line_no == 0 {
-            return Err(Error::from("行号必须从 1 开始"));
+            return Err(Error::from(crate::error::messages::purchase_order::LINE_NO_START_REQUIRED));
         }
 
         self.product_name_snapshot =
@@ -83,7 +83,9 @@ pub(super) fn normalize_expense(
     expense: Option<PurchaseExpenseDetail>,
 ) -> Result<Option<PurchaseExpenseDetail>> {
     match (line_type, expense) {
-        (PurchaseLineType::ItemService, Some(_)) => Err(Error::from("商品/服务行不得携带费用内容")),
+        (PurchaseLineType::ItemService, Some(_)) => {
+            Err(Error::from(crate::error::messages::purchase_order::PRODUCT_SERVICE_FEE_DISALLOWED))
+        },
         (_, Some(detail)) => Ok(Some(detail.normalized()?)),
         (_, None) => Ok(None),
     }
@@ -94,38 +96,48 @@ pub(super) fn normalize_expense(
 // 必填字段缺失、数量为负或（不允许零时）为零、含税单价或进项税率为负，或金额三元组不守恒时返回错误。
 fn validate_item_service_line(fields: &PurchaseLineFields, allow_zero_quantity: bool) -> Result<()> {
     if fields.procurement_confirmation_line_id.is_none() {
-        return Err(Error::from("商品或服务明细必须关联对应的销售确认明细行"));
+        return Err(Error::from(crate::error::messages::purchase_order::PRODUCT_SERVICE_LINE_REQUIRED));
     }
     if fields.sku_id.is_none() {
-        return Err(Error::from("商品/服务行必须引用 SKU"));
+        return Err(Error::from(crate::error::messages::purchase_order::SKU_PRODUCT_REQUIRED));
     }
     if fields.product_name_snapshot.is_none() {
-        return Err(Error::from("请填写商品或服务明细的名称"));
+        return Err(Error::from(crate::error::messages::purchase_order::PRODUCT_SERVICE_LINE_INVALID));
     }
     if fields.base_unit_code.is_none() {
-        return Err(Error::from("请填写商品或服务明细的计量单位"));
+        return Err(Error::from(
+            crate::error::messages::purchase_order::VALIDATE_ITEM_SERVICE_LINE_PRODUCT_SERVICE_INVALID,
+        ));
     }
 
-    let quantity = fields.quantity.ok_or("商品/服务行数量不能为空")?;
+    let quantity = fields
+        .quantity
+        .ok_or(crate::error::messages::purchase_order::VALIDATE_ITEM_SERVICE_LINE_PRODUCT_SERVICE_REQUIRED)?;
     if quantity.to_decimal() < rust_decimal::Decimal::ZERO
         || (!allow_zero_quantity && quantity.to_decimal().is_zero())
     {
-        return Err(Error::from("商品/服务行数量必须为正"));
+        return Err(Error::from(
+            crate::error::messages::purchase_order::PRODUCT_SERVICE_QUANTITY_MUST_BE_POSITIVE,
+        ));
     }
-    let unit_cost = fields.unit_cost_gross.ok_or("商品/服务行含税单价不能为空")?;
+    let unit_cost = fields
+        .unit_cost_gross
+        .ok_or(crate::error::messages::purchase_order::PRODUCT_SERVICE_UNIT_PRICE_REQUIRED)?;
     if unit_cost.to_decimal() < rust_decimal::Decimal::ZERO {
-        return Err(Error::from("商品/服务行含税单价不能为负"));
+        return Err(Error::from(
+            crate::error::messages::purchase_order::PRODUCT_SERVICE_UNIT_PRICE_DISALLOWED,
+        ));
     }
-    let tax_rate = fields.input_tax_rate.ok_or("商品/服务行进项税率不能为空")?;
+    let tax_rate = fields
+        .input_tax_rate
+        .ok_or(crate::error::messages::purchase_order::PRODUCT_SERVICE_TAX_RATE_REQUIRED)?;
     if tax_rate.to_decimal() < rust_decimal::Decimal::ZERO {
-        return Err(Error::from("进项税率不能为负"));
+        return Err(Error::from(crate::error::messages::purchase_order::TAX_RATE_DISALLOWED));
     }
 
     let expected = line_amounts(unit_cost, quantity, tax_rate);
     if (fields.gross_amount, fields.net_amount, fields.tax_amount) != expected {
-        return Err(Error::from(
-            "明细行含税金额、不含税金额与税额按单价、数量和税率核算不一致，请核对后重试",
-        ));
+        return Err(Error::from(crate::error::messages::purchase_order::LINE_AMOUNT_MISMATCH));
     }
     Ok(())
 }
@@ -133,39 +145,40 @@ fn validate_item_service_line(fields: &PurchaseLineFields, allow_zero_quantity: 
 // 校验物流费用行。携带商品行字段、缺少进项税率、税率或金额为负，或金额三元组不守恒时返回错误。
 fn validate_logistics_fee_line(fields: &PurchaseLineFields) -> Result<()> {
     if fields.procurement_confirmation_line_id.is_some() {
-        return Err(Error::from("物流费用明细不能关联销售确认明细行"));
+        return Err(Error::from(crate::error::messages::purchase_order::FEE_LINE_DISALLOWED));
     }
     if fields.sku_id.is_some() {
-        return Err(Error::from("物流费用行不得引用 SKU"));
+        return Err(Error::from(crate::error::messages::purchase_order::SKU_FEE_DISALLOWED));
     }
     if fields.product_name_snapshot.is_some() {
-        return Err(Error::from("物流费用明细无需填写商品名称，请清除后再提交"));
+        return Err(Error::from(crate::error::messages::purchase_order::FEE_LINE_INVALID));
     }
     if fields.quantity.is_some() {
-        return Err(Error::from("物流费用行数量必须为空"));
+        return Err(Error::from(crate::error::messages::purchase_order::FEE_QUANTITY_REQUIRED));
     }
     if fields.base_unit_code.is_some() {
-        return Err(Error::from("物流费用行单位必须为空"));
+        return Err(Error::from(crate::error::messages::purchase_order::FEE_UNIT_REQUIRED));
     }
     if fields.unit_cost_gross.is_some() {
-        return Err(Error::from("物流费用行不得填写含税单价"));
+        return Err(Error::from(crate::error::messages::purchase_order::FEE_UNIT_PRICE_DISALLOWED));
     }
 
-    let tax_rate = fields.input_tax_rate.ok_or("物流费用行进项税率不能为空")?;
+    let tax_rate =
+        fields.input_tax_rate.ok_or(crate::error::messages::purchase_order::FEE_TAX_RATE_REQUIRED)?;
     if tax_rate.to_decimal() < rust_decimal::Decimal::ZERO {
-        return Err(Error::from("进项税率不能为负"));
+        return Err(Error::from(crate::error::messages::purchase_order::TAX_RATE_DISALLOWED));
     }
     if fields.gross_amount.to_decimal() < rust_decimal::Decimal::ZERO
         || fields.net_amount.to_decimal() < rust_decimal::Decimal::ZERO
         || fields.tax_amount.to_decimal() < rust_decimal::Decimal::ZERO
     {
-        return Err(Error::from("物流费用行金额不能为负"));
+        return Err(Error::from(crate::error::messages::purchase_order::FEE_AMOUNT_DISALLOWED));
     }
 
     let expected_tax = round_to_cent(fields.gross_amount.to_decimal() * tax_rate.to_decimal());
     let expected_net = fields.gross_amount.to_decimal() - expected_tax;
     if expected_tax != fields.tax_amount.to_decimal() || expected_net != fields.net_amount.to_decimal() {
-        return Err(Error::from("物流费用行含税金额、不含税金额与税额不平衡，请核对后重试"));
+        return Err(Error::from(crate::error::messages::purchase_order::FEE_AMOUNT_INVALID));
     }
     Ok(())
 }

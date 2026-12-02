@@ -26,7 +26,9 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use super::super::return_closure::guard_sales_order;
-use crate::{Error, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 
 pub(super) struct ReturnRefundTarget {
     pub(super) sales_order_id: SalesOrderId,
@@ -55,17 +57,17 @@ pub(super) async fn load_return_refund_target(
         .sales_return_cases()
         .find_by_id(case_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("关联的销售退货/异常处理单不存在".into()))?;
+        .ok_or_else(crate::errors::messages::reverse_flow::sales_return_handle_failed)?;
     if case.stable.status() == SalesReturnCaseStatus::Voided {
-        return Err(Error::BusinessLogicError("关联的销售退货/异常处理单已作废，不能关联客户退款".into()));
+        return Err(crate::errors::messages::reverse_flow::sales_return_handle_void_failed_already_voided());
     }
     let order = db
         .sales_orders()
         .find_by_id(case.sales_order_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("关联销售退货单对应的销售单不存在".into()))?;
+        .ok_or_else(crate::errors::messages::reverse_flow::sales_return_sales_order_not_found)?;
     if &order.customer_id != customer_id {
-        return Err(Error::BusinessLogicError("关联的销售退货单与退款客户不一致".into()));
+        return Err(crate::errors::messages::reverse_flow::sales_return_refund_mismatch());
     }
 
     if case.resolution_mode != ResolutionMode::ReturnRefund
@@ -76,7 +78,7 @@ pub(super) async fn load_return_refund_target(
                 | SalesReturnCaseStatus::Processing
         )
     {
-        return Err(Error::BusinessLogicError("关联的销售退货单当前不能办理退货退款".into()));
+        return Err(crate::errors::messages::reverse_flow::sales_return_return_disallowed());
     }
     let legacy = case.credit_posted_at.is_none();
     if legacy && case.approval_subject_version > 0 {
@@ -91,7 +93,7 @@ pub(super) async fn load_return_refund_target(
             .await?
             .is_empty();
         if !has_legacy_task {
-            return Err(Error::BusinessLogicError("销售退货红字过账后才能办理客户退款".into()));
+            return Err(crate::errors::messages::reverse_flow::sales_return_customer_blocked());
         }
     }
 
@@ -101,7 +103,7 @@ pub(super) async fn load_return_refund_target(
     } else {
         accounts.find_primary_by_sales_order(&case.sales_order_id, executor).await?
     }
-    .ok_or_else(|| Error::BusinessLogicError("关联销售退货单未找到对应应收子账".into()))?;
+    .ok_or_else(crate::errors::messages::reverse_flow::sales_return_receivable_not_found)?;
     Ok(ReturnRefundTarget {
         sales_order_id: case.sales_order_id,
         account_id: ReceivableAccountId::new(account.base.id),
@@ -117,8 +119,8 @@ impl ReturnRefundTarget {
     ) -> Result<()> {
         match receipt_customer_id {
             Some(receipt_customer_id) if receipt_customer_id == refund_customer_id => Ok(()),
-            None => Err(Error::BusinessLogicError("原回款未关联经营客户，不能退款".into())),
-            Some(_) => Err(Error::BusinessLogicError("退款客户必须与原回款客户一致".into())),
+            None => Err(crate::errors::messages::reverse_flow::customer_refund_disallowed()),
+            Some(_) => Err(crate::errors::messages::reverse_flow::refund_customer_required()),
         }
     }
 
@@ -295,7 +297,7 @@ async fn validate_standalone_receipt_limit(
         .fold(Amount::zero(), |acc, row| acc.checked_add(row.amount));
     let available = receipt_remaining.checked_sub(in_approval_on_receipt.min(receipt_remaining));
     if refund.amount > available {
-        return Err(Error::ConflictError("累计客户退款（含审批中）金额超过原回款剩余可退余额".into()));
+        return Err(crate::errors::messages::reverse_flow::customer_refund_exceeded());
     }
     Ok(())
 }
@@ -345,9 +347,7 @@ fn ensure_refund_limit(amount: Amount, limit: Amount) -> Result<()> {
     if amount > Amount::zero() && amount <= limit {
         return Ok(());
     }
-    Err(Error::BusinessLogicError(
-        "退货退款金额必须大于零且不超过应收超收额及原回款可退余额（含审批中占用）".into(),
-    ))
+    Err(crate::errors::messages::reverse_flow::return_refund_must_be_positive())
 }
 
 #[cfg(test)]

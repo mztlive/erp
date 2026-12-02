@@ -3,7 +3,7 @@ use erp_core::ids::PartyId;
 use validator::Validate;
 
 use super::{SalesOrderDraftRequest, SalesOrderEditableDraftRequest};
-use crate::{Error, Result};
+use crate::Result;
 impl SalesOrderEditableDraftRequest {
     /// 编辑旧销售单时，省略结算主体表示保留原选择。
     /// 结果：仅补齐对应请求字段中的缺省值，显式选择保持不变。
@@ -32,7 +32,7 @@ impl SalesOrderEditableDraftRequest {
         let editable = self;
         let terms = editable
             .no_contract_terms
-            .ok_or_else(|| Error::ValidationError("无合同销售单必须填写付款与开票条款".into()))?;
+            .ok_or_else(crate::error::messages::sales_order::contract_sales_order_required)?;
         terms.validate()?;
 
         let draft = SalesOrderDraftRequest {

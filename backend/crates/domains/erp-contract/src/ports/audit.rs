@@ -8,7 +8,7 @@ use entity_core::BaseModel;
 use erp_core::AccountKind;
 use persistence_core::Executor;
 
-use crate::error::{Error, Result};
+use crate::error::Result;
 
 /// Prepared successful resource audit that contract can persist through a port.
 ///
@@ -105,7 +105,7 @@ impl PreparedContractAudit {
         resource_id: String,
     ) -> Result<Self> {
         if resource_id.trim().is_empty() {
-            return Err(Error::ValidationError("业务对象编号不能为空，请检查后重试".to_string()));
+            return Err(crate::error::messages::ports::object_number_required());
         }
         let context = AuditContext::from(actor);
         let id = id_generator::next_id();
@@ -165,6 +165,6 @@ impl ContractAuditPort for FailClosedAuditPort {
     }
 
     async fn persist(&self, _audit: &PreparedContractAudit, _executor: &mut dyn Executor) -> Result<()> {
-        Err(Error::Internal("审计端口未接线".to_string()))
+        Err(crate::error::messages::ports::persist_failed())
     }
 }

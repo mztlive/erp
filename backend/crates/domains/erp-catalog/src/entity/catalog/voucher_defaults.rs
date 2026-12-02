@@ -45,7 +45,7 @@ impl<T> VoucherCategorySelection<T> {
             (Some(category_id), None) => Ok(Self::Existing(category_id)),
             (None, Some(new_category)) => Ok(Self::New(new_category)),
             (None, None) => Ok(Self::DefaultRoot),
-            (Some(_), Some(_)) => Err(Error::from("分类只能二选一：引用已有分类或新建分类")),
+            (Some(_), Some(_)) => Err(Error::from(crate::error::messages::catalog::FROM_OPTIONS_INVALID)),
         }
     }
 }
@@ -80,7 +80,7 @@ impl VoucherCatalogDefaults {
     /// `category` 为按默认稳定代码查询到的分类。
     pub fn ensure_root_category_compatible(category: &ProductCategory) -> Result<()> {
         if category.product_kind != ProductKind::Voucher {
-            return Err(Error::from("系统卡券根分类的商品类型不是卡券"));
+            return Err(Error::from(crate::error::messages::catalog::SYSTEM_PRODUCT_INVALID));
         }
         Ok(())
     }
@@ -127,7 +127,7 @@ impl VoucherCatalogDefaults {
     /// `unit` 为按默认稳定代码查询到的计量单位。
     pub fn ensure_unit_active(unit: &UnitOfMeasure) -> Result<()> {
         if !unit.is_active() {
-            return Err(Error::from("默认单位“张”已停用"));
+            return Err(Error::from(crate::error::messages::catalog::UNIT_INVALID));
         }
         Ok(())
     }

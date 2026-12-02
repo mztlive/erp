@@ -8,11 +8,11 @@ use persistence_core::{ExecutionBoundary, Executor};
 
 use super::AuthorizationService;
 use super::resolve::scope_deadline;
+use crate::Result;
 use crate::entity::authorization::AccessContext;
 use crate::entity::person_profile_change::ORGANIZATION_PERSON_PROFILE_CHANGE;
 use crate::repository::authorization::AccessValidity;
 use crate::service::access_control::resolve::AuthorizedDataScope;
-use crate::{Error, Result};
 
 /// 域内范围凭据，绑定原快照读取阶段和组织期限。
 pub(crate) struct SnapshotScope {
@@ -60,14 +60,14 @@ impl AuthorizationService {
         if ![organization::LIST, organization::CHANGE, ORGANIZATION_PERSON_PROFILE_CHANGE]
             .contains(permission)
         {
-            return Err(Error::ValidationError("此入口不提供组织配置范围".into()));
+            return Err(crate::error::messages::authorization::organization_configuration_invalid());
         }
 
         executor.next_read();
         let boundary = executor
             .boundary()
             .filter(ExecutionBoundary::is_snapshot)
-            .ok_or_else(|| Error::ValidationError("组织配置范围必须使用快照事务".into()))?;
+            .ok_or_else(crate::error::messages::authorization::organization_configuration_required)?;
 
         let qualified = self.qualify(actor, permission, executor).await?;
         let context = AccessContext {

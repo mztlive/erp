@@ -55,7 +55,7 @@ impl InquiryReadScope {
             || self.access.model().collection != Database::SALES_INQUIRIES
             || self.access.model().output != QueryOutput::Object
         {
-            return Err(crate::Error::ValidationError("询价授权查询模型不匹配".into()));
+            return Err(crate::error::messages::sales_inquiry::inquiry_query_mismatch());
         }
 
         self.access.ensure_current(executor)?;

@@ -1,9 +1,9 @@
 //! 目录检查点兼容、恢复与增量选择规则。
 use super::supplier_catalog::{CATALOG_CHECKPOINT_VERSION, SupplierCatalogRun};
+use crate::Result;
 use crate::dto::supplier_catalog::CatalogSyncMode;
 use crate::ports::catalog_sync::CatalogSyncPolicy;
 use crate::ports::connector::offer::IncrementalSupport;
-use crate::{Error, Result};
 
 impl SupplierCatalogRun {
     /// 判断检查点格式及适配器版本能否由当前执行器继续处理。
@@ -43,7 +43,7 @@ impl SupplierCatalogRun {
     /// 尚未提交末页时拒绝，不能制造不完整成功基线。
     pub fn complete(&mut self) -> Result<()> {
         if !self.finished {
-            return Err(Error::ConflictError("目录扫描尚未完成，不能结算成功".into()));
+            return Err(crate::error::messages::supplier_catalog_run::catalog_settlement_incomplete());
         }
         self.succeeded = true;
         self.resume_requested = false;

@@ -62,7 +62,7 @@ impl HistoricalDirectoryView {
         }
 
         if users.len() > 10_000 || orgs.len() > 10_000 {
-            return Err(Error::ValidationError("历史候选超过 10000 项，请缩小期间或指定客户".into()));
+            return Err(Error::historical_candidate_limit());
         }
 
         let empty_reason = if users.is_empty() && orgs.is_empty() { Some("no_data".into()) } else { None };

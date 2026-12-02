@@ -65,13 +65,13 @@ impl SupplierApiOrderProcess {
             .purchase_orders()
             .find_by_id(&execution.purchase_order_id, &mut NoTransaction)
             .await?
-            .ok_or_else(|| Error::NotFound("来源采购单不存在".into()))?;
+            .ok_or_else(crate::errors::messages::shared::source_purchase_order_not_found)?;
         ensure_po_fulfillable(&order)?;
         if order.stable.current_revision_id.as_deref() != Some(execution.purchase_order_revision_id.as_str())
         {
-            return Err(Error::BusinessLogicError(
-                "采购生效版本已变化，请先核对已有供应商订单；系统不会按新版本重复下单".into(),
-            ));
+            return Err(
+                crate::errors::messages::supplier_api_orders::procurement_effective_revision_changed(),
+            );
         }
 
         self.ensure_preflight_funds(execution, &order, &mut NoTransaction).await?;
@@ -84,7 +84,7 @@ impl SupplierApiOrderProcess {
             .purchase_orders()
             .find_by_id(&execution.purchase_order_id, &mut NoTransaction)
             .await?
-            .ok_or_else(|| Error::NotFound("来源采购单不存在".into()))?;
+            .ok_or_else(crate::errors::messages::shared::source_purchase_order_not_found)?;
 
         let snapshot = self.build_snapshot(execution).await;
         match snapshot {
@@ -216,7 +216,7 @@ impl SupplierApiOrderProcess {
             follow_up_user_id: purchase
                 .owner_user_id
                 .clone()
-                .ok_or_else(|| Error::BusinessLogicError("来源采购缺少责任人".into()))?,
+                .ok_or_else(crate::errors::messages::supplier_api_orders::source_procurement_missing)?,
             business_org_unit_id: purchase.business_org_unit_id.clone(),
         };
         SupplierFulfillmentOrder::new(SupplierFulfillmentOrderId::new(&execution.base.id), data)
@@ -231,18 +231,19 @@ impl SupplierApiOrderProcess {
                 .purchase_order_revision_lines()
                 .find_by_id(&source.purchase_order_revision_line_id, &mut NoTransaction)
                 .await?
-                .ok_or_else(|| Error::NotFound("采购冻结行不存在".into()))?;
-            let frozen = line
-                .supplier_offering_source
-                .as_ref()
-                .ok_or_else(|| Error::BusinessLogicError("采购未冻结供给".into()))?;
+                .ok_or_else(
+                    crate::errors::messages::supplier_api_orders::initial_items_procurement_not_found,
+                )?;
+            let frozen = line.supplier_offering_source.as_ref().ok_or_else(
+                crate::errors::messages::supplier_api_orders::initial_items_procurement_blocked,
+            )?;
             use erp_supply::repository::SupplierOfferingExt;
             let offering = self
                 .db
                 .supplier_offerings()
                 .find_by_id(frozen.supplier_offering_id.as_ref(), &mut NoTransaction)
                 .await?
-                .ok_or_else(|| Error::NotFound("冻结供给不存在".into()))?;
+                .ok_or_else(crate::errors::messages::supplier_api_orders::initial_items_not_found)?;
 
             let data = SupplierFulfillmentItemData::from_unit_cost(
                 SupplierFulfillmentOrderId::new(&execution.base.id),
@@ -250,8 +251,11 @@ impl SupplierApiOrderProcess {
                 offering.supplier_sku_code,
                 offering.supplier_product_code,
                 source.quantity,
-                line.unit_cost_gross.ok_or_else(|| Error::BusinessLogicError("采购成本缺失".into()))?,
-                line.input_tax_rate.ok_or_else(|| Error::BusinessLogicError("采购税率缺失".into()))?,
+                line.unit_cost_gross.ok_or_else(
+                    crate::errors::messages::supplier_api_orders::initial_items_procurement_missing,
+                )?,
+                line.input_tax_rate
+                    .ok_or_else(crate::errors::messages::supplier_api_orders::procurement_tax_rate_missing)?,
             )?;
             items.push(SupplierFulfillmentItem::new(
                 SupplierFulfillmentItemId::new(&source.fulfillment_item_id),

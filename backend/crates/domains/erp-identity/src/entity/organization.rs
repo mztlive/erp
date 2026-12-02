@@ -69,7 +69,7 @@ impl OrgValidity {
     /// 校验组织关系的有效期；允许无终点，终点小于或等于起点时返回 `Error::ValidationError`。
     pub fn validate(&self) -> Result<()> {
         if self.valid_to.is_some_and(|end| end <= self.valid_from) {
-            return Err(Error::ValidationError("有效期结束必须晚于开始".into()));
+            return Err(crate::error::messages::organization::end_start_required());
         }
         Ok(())
     }
@@ -126,7 +126,7 @@ impl OrgMembership {
         });
         let first = current.next();
         if current.next().is_some() {
-            return Err(Error::ConflictError("用户存在重叠主属组织关系".into()));
+            return Err(crate::error::messages::organization::user_primary_organization_conflict());
         }
         Ok(first.map(|membership| membership.org_unit_id.as_str()))
     }
@@ -149,7 +149,7 @@ impl<'a> OrgTree<'a> {
             children: BTreeMap::new(),
         };
         if tree.nodes.len() != nodes.len() {
-            return Err(Error::ValidationError("组织身份重复".into()));
+            return Err(crate::error::messages::organization::organization_duplicate());
         }
 
         for node in nodes {
@@ -165,7 +165,10 @@ impl<'a> OrgTree<'a> {
     /// 目标 ID 不存在时返回 `Error::ValidationError`。
     pub fn path(&self, id: &str) -> Result<Vec<&'a OrgUnit>> {
         let mut path = Vec::new();
-        let mut node = self.nodes.get(id).ok_or_else(|| Error::ValidationError("组织节点不存在".into()))?;
+        let mut node = self
+            .nodes
+            .get(id)
+            .ok_or_else(crate::error::messages::organization::organization_node_not_found)?;
         loop {
             path.push(*node);
             let Some(parent) = node.parent_id.as_deref() else {
@@ -184,9 +187,12 @@ impl<'a> OrgTree<'a> {
         let mut current = Some(id);
         while let Some(id) = current {
             if !seen.insert(id) {
-                return Err(Error::ValidationError("组织父子关系不得形成环".into()));
+                return Err(crate::error::messages::organization::organization_disallowed());
             }
-            let node = self.nodes.get(id).ok_or_else(|| Error::ValidationError("组织节点不存在".into()))?;
+            let node = self
+                .nodes
+                .get(id)
+                .ok_or_else(crate::error::messages::organization::organization_node_not_found)?;
             current = node.parent_id.as_deref();
         }
         Ok(())
@@ -236,7 +242,7 @@ impl OrgUnit {
     /// 路径中有停用或软删除节点、没有匹配类型，或选中节点在 `at` 无已生效指派时拒绝；只检查最近匹配节点的指派。
     pub fn leader_on_path(path: Vec<Self>, kind: OrgUnitKind, at: Instant) -> Result<Self> {
         if path.iter().any(|unit| !unit.enabled || unit.base.is_deleted()) {
-            return Err(Error::ValidationError("申请人所属组织或上级组织已停用，请调整所属组织".into()));
+            return Err(crate::error::messages::organization::leader_on_path_organization_invalid());
         }
 
         let label = match kind {
@@ -244,12 +250,15 @@ impl OrgUnit {
             OrgUnitKind::Department => "部门",
         };
         let unit = path.into_iter().find(|unit| unit.kind == kind).ok_or_else(|| {
-            Error::ValidationError(format!("申请人没有所属{label}，请检查组织配置或审批流程"))
+            Error::ValidationError(crate::error::formatting::organization!(
+                leader_on_path_invalid,
+                label = label
+            ))
         })?;
 
         if unit.leader.as_ref().is_none_or(|leader| leader.assigned_at > at) {
-            return Err(Error::ValidationError(format!(
-                "{}未配置有效负责人，请在组织与人员中设置负责人",
+            return Err(Error::ValidationError(crate::error::formatting::organization!(
+                configuration_owner_not_configured,
                 unit.name
             )));
         }
@@ -268,13 +277,28 @@ impl OrgUnit {
     ) -> Result<Self> {
         Ok(Self {
             base: BaseModel::new(id),
-            name: normalize_required_text(name, "组织名称不能为空", 100, "组织名称过长")?,
+            name: normalize_required_text(
+                name,
+                crate::error::messages::shared::ORGANIZATION_NAME_REQUIRED,
+                100,
+                crate::error::messages::shared::ORGANIZATION_NAME_TOO_LONG,
+            )?,
             parent_id,
             kind,
             leader: None,
             enabled: true,
-            changed_by: normalize_required_text(actor, "操作人不能为空", 128, "操作人身份过长")?,
-            reason: normalize_required_text(reason, "变更原因不能为空", 1000, "变更原因过长")?,
+            changed_by: normalize_required_text(
+                actor,
+                crate::error::messages::organization::ACTOR_REQUIRED,
+                128,
+                crate::error::messages::organization::ACTOR_TOO_LONG,
+            )?,
+            reason: normalize_required_text(
+                reason,
+                crate::error::messages::organization::REASON_CHANGED,
+                1000,
+                crate::error::messages::organization::REASON_CHANGED_TOO_LONG,
+            )?,
         })
     }
 }

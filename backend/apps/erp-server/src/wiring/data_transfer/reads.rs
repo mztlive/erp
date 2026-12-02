@@ -33,10 +33,10 @@ fn input<T: DeserializeOwned>(value: &Value) -> Result<T> {
         }
         value
     })
-    .map_err(|_| Error::ValidationError("任务查询条件格式无效".into()))
+    .map_err(|_| Error::invalid_task_query())
 }
 fn output<T: Serialize>(value: T) -> Result<Value> {
-    serde_json::to_value(value).map_err(|_| Error::Internal("任务查询结果无法编码".into()))
+    serde_json::to_value(value).map_err(|_| Error::task_query_encoding_failed())
 }
 #[async_trait]
 impl TransferReader for Reads {
@@ -138,10 +138,10 @@ impl Reads {
             WorkbenchPaymentExecutionExcel => payment::task_page(state, query, actor).await,
             Receivables | SupplierPayables => funds(state, kind, query, actor).await,
             SupplierQuoteArchive | SupplierQuotePreview | ProductPoolExcel => {
-                Err(Error::ValidationError("此任务须按原权限范围读取，请重新进入任务".into()))
+                Err(Error::task_scope_required())
             },
             MasterData => master(state, query, actor).await,
-            _ => Err(Error::ValidationError("此任务不是列表查询".into())),
+            _ => Err(Error::task_not_list_query()),
         }
     }
     async fn read_report(&self, kind: TransferKind, query: &Value, actor: &AuditActor) -> Result<Value> {
@@ -164,7 +164,7 @@ impl Reads {
             TransferKind::CustomerQualityHistory => {
                 output(quality(state).export_history(input(query)?, actor).await?)
             },
-            _ => Err(Error::ValidationError("此任务不是经营报表".into())),
+            _ => Err(Error::task_not_business_report()),
         }
     }
 }
@@ -179,10 +179,8 @@ async fn master(state: &Application, query: &Value, actor: &AuditActor) -> Resul
     match query["resource"].as_str() {
         Some("supplier") => output(state.supplier_service().supplier_list(&input(query)?, actor).await?),
         Some("product") => output(state.catalog_center().product_list(&input(query)?, actor).await?),
-        Some("sellable") => {
-            Err(Error::ValidationError("商品池任务须按原权限范围读取，请重新进入任务".into()))
-        },
-        _ => Err(Error::ValidationError("未知的主数据目录".into())),
+        Some("sellable") => Err(Error::product_pool_task_scope_required()),
+        _ => Err(Error::unknown_master_data_directory()),
     }
 }
 async fn funds(state: &Application, kind: TransferKind, query: &Value, actor: &AuditActor) -> Result<Value> {
@@ -212,7 +210,7 @@ async fn funds(state: &Application, kind: TransferKind, query: &Value, actor: &A
         (TransferKind::SupplierPayables, Some("allocation")) => {
             output(service.purchase_invoice_allocation_list_scoped(&input(query)?, actor).await?)
         },
-        _ => Err(Error::ValidationError("未知的往来视图".into())),
+        _ => Err(Error::unknown_funds_view()),
     }
 }
 
@@ -237,7 +235,7 @@ impl Reads {
                     self.quote_page(query, actor, executor).await
                 }
             },
-            _ => Err(Error::ValidationError("此任务不支持按原权限范围分页查询".into())),
+            _ => Err(Error::task_scope_pagination_unsupported()),
         }
     }
 

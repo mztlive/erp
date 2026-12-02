@@ -111,7 +111,7 @@ impl PortalOfferingImpactReadService {
         params: &PortalListParams,
     ) -> Result<PortalOfferingImpactView> {
         if params.status.as_deref().is_some_and(|status| !status.trim().is_empty()) {
-            return Err(Error::ValidationError("采购影响不接受申请状态筛选".into()));
+            return Err(Error::purchase_impact_application_status_unsupported());
         }
         let query = PortalQuery::new(params)?;
         let this = self.clone();
@@ -135,7 +135,7 @@ impl PortalOfferingImpactReadService {
         executor: &mut dyn Executor,
     ) -> Result<PortalOfferingImpactView> {
         if !self.authorization.offering_readable(actor, id, executor).await? {
-            return Err(Error::NotFound("供给不存在或无权查看".into()));
+            return Err(Error::offering_not_visible());
         }
 
         let offering = self
@@ -143,7 +143,7 @@ impl PortalOfferingImpactReadService {
             .supplier_offerings()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("供给不存在或无权查看".into()))?;
+            .ok_or_else(Error::offering_not_visible)?;
         let availability = self
             .db
             .supplier_offering_availabilities()
@@ -154,8 +154,9 @@ impl PortalOfferingImpactReadService {
         visible.sort_by(|a, b| {
             (&a.order.purchase_no, &a.order.base.id).cmp(&(&b.order.purchase_no, &b.order.base.id))
         });
-        let total = i64::try_from(visible.len()).map_err(|_| Error::Internal("采购影响数量越界".into()))?;
-        let skip = usize::try_from(query.skip).map_err(|_| Error::ValidationError("分页范围过大".into()))?;
+        let total =
+            i64::try_from(visible.len()).map_err(|_| Error::procurement_impact_quantity_overflow())?;
+        let skip = usize::try_from(query.skip).map_err(|_| Error::pagination_range_too_wide())?;
         let page = visible
             .into_iter()
             .skip(skip)
@@ -194,7 +195,7 @@ impl PortalOfferingImpactReadService {
         let mut visible = Vec::new();
         for fact in facts {
             if fact.order.supplier_id != *supplier_id {
-                return Err(Error::Internal("采购正式选源的供应商与供给归属不符".into()));
+                return Err(Error::purchase_source_offering_supplier_mismatch());
             }
             if query
                 .q

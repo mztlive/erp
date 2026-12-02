@@ -12,6 +12,7 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use super::receipt_reversal::load_receivable_offset_facts;
+use crate::Result;
 use crate::entity::receivable::{
     AllocationAction as ReceivableAllocationAction, CustomerReceipt, CustomerReceiptStatus,
     ReceiptAllocation, ReceiptAllocationData, ReceiptReverseChunk, ReceivableAccount, ReceivableEntry,
@@ -19,7 +20,6 @@ use crate::entity::receivable::{
 use crate::repository::ReceivableExt;
 use crate::repository::prelude::*;
 use crate::service::offset_index::OffsetFacts;
-use crate::{Error, Result};
 /// 客户退款实际消费的财务仓储边界；生产算法保持全部事实构造时点。
 #[async_trait]
 trait RefundStore: Send {
@@ -115,7 +115,7 @@ pub async fn load_customer_refund_source(
     db.customer_receipts()
         .find_by_id(id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("原客户回款不存在".to_string()))
+        .ok_or_else(crate::error::messages::receivable::customer_not_found)
 }
 /// 最终退款在原存在性、Posted顺序读取来源；不复用冲正的不同错误文案。
 /// 返回状态为 `Posted` 的客户回款。
@@ -133,9 +133,9 @@ pub async fn load_posted_refund_receipt(
         .customer_receipts()
         .find_by_id(id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("原回款不存在".to_string()))?;
+        .ok_or_else(crate::error::messages::receivable::load_posted_refund_receipt_not_found)?;
     if receipt.status != CustomerReceiptStatus::Posted {
-        return Err(Error::BusinessLogicError("只有已过账回款可以退款".to_string()));
+        return Err(crate::error::messages::receivable::load_posted_refund_receipt_requires_eligible_state());
     }
     Ok(receipt)
 }
@@ -257,13 +257,13 @@ async fn revert_settlements(
         let entry = facts
             .entries
             .get(chunk.increase_entry_id.as_ref())
-            .ok_or_else(|| Error::NotFound("应收分录不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::receivable::receivable_not_found)?;
         let account = facts
             .accounts
             .get(entry.receivable_account_id.as_ref())
-            .ok_or_else(|| Error::NotFound("应收往来子账不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::receivable::settle_customer_receipt_receivable_not_found)?;
         if account.counterparty_party_id != receipt.counterparty_party_id {
-            return Err(Error::BusinessLogicError("禁止跨往来主体退款".to_string()));
+            return Err(crate::error::messages::receivable::refund_blocked());
         }
 
         revert_customer_refund_settlement(store, entry, chunk, actor_id, session).await?;
@@ -284,7 +284,7 @@ async fn revert_customer_refund_settlement(
 ) -> Result<()> {
     let reverted = store.revert_settlement(entry, chunk, actor_id, session).await?;
     if !reverted {
-        return Err(Error::BusinessLogicError("退款冲减超过已核销金额".to_string()));
+        return Err(crate::error::messages::shared::refund_write_off_exceeded());
     }
     Ok(())
 }

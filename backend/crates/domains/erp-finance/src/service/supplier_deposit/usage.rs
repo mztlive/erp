@@ -5,12 +5,12 @@ use erp_core::money::Amount;
 use persistence_core::Executor;
 
 use super::{SupplierDepositService, fingerprint, identity, replay, require_transaction};
+use crate::Result;
 use crate::entity::supplier_deposit::{
     DepositBatchAllocation, DepositLedgerKind, DepositTransactionEvidence, SupplierDepositLedgerEntry,
     SupplierDepositReservation, SupplierDepositUsage,
 };
 use crate::repository::SupplierDepositExt;
-use crate::{Error, Result};
 
 impl SupplierDepositService {
     /// 保存稳定交易对应的真实扣款，不因超批丢弃资金事实。
@@ -91,7 +91,7 @@ impl SupplierDepositService {
             .supplier_deposit_usages()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::Internal("扣款回执缺少原使用记录".into()))
+            .ok_or_else(crate::error::messages::supplier_deposit::receipt_record_missing)
     }
 
     pub(super) async fn reservation(
@@ -103,7 +103,7 @@ impl SupplierDepositService {
             .supplier_deposit_reservations()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("原预存款占用不存在".into()))
+            .ok_or_else(crate::error::messages::supplier_deposit::reservation_not_found)
     }
 
     async fn consume_batches(
@@ -131,9 +131,9 @@ impl SupplierDepositService {
                 .supplier_deposit_batches()
                 .find_by_id(&original.batch_id, executor)
                 .await?
-                .ok_or_else(|| Error::Internal("原占用充值批次缺失".into()))?;
+                .ok_or_else(crate::error::messages::supplier_deposit::reservation_batch_missing)?;
             if batch.account_id != reservation.account_id {
-                return Err(Error::Internal("原占用批次跨资金账号".into()));
+                return Err(crate::error::messages::supplier_deposit::reservation_batch_failed());
             }
             batch.consume(from_batch)?;
             self.db.supplier_deposit_batches().update(&mut batch, executor).await?;
@@ -143,7 +143,7 @@ impl SupplierDepositService {
         }
 
         if remaining != Amount::zero() {
-            return Err(Error::Internal("资金占用批次不守恒".into()));
+            return Err(crate::error::messages::supplier_deposit::consume_batches_reservation_batch_failed());
         }
         Ok(allocations)
     }
@@ -158,7 +158,7 @@ fn validate_evidence(evidence: &DepositTransactionEvidence, actor: &str, amount:
         || actor != actor.trim()
         || actor.len() > 128
     {
-        return Err(Error::ValidationError("真实资金交易必须有正金额、稳定交易、原单、证据和核验人".into()));
+        return Err(crate::error::messages::supplier_deposit::amount_required());
     }
     Ok(())
 }

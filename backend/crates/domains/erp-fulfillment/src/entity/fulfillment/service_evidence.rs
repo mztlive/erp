@@ -34,10 +34,10 @@ impl ActualServiceLocation {
     pub fn parse(raw: &str) -> Result<Self> {
         let service_location = raw.trim();
         if service_location.is_empty() {
-            return Err(Error::from("服务地点不能为空"));
+            return Err(Error::from(crate::error::messages::fulfillment::SERVICE_REQUIRED));
         }
         if service_location == SERVICE_LOCATION_PLACEHOLDER {
-            return Err(Error::from("请填写实际服务地点"));
+            return Err(Error::from(crate::error::messages::fulfillment::SERVICE_INVALID));
         }
         Ok(Self(service_location.to_string()))
     }
@@ -70,16 +70,16 @@ impl ServiceEvidencePolicy {
         destroyed: bool,
     ) -> Result<()> {
         if !matches!(content_type, "image/jpeg" | "image/png" | "image/webp") {
-            return Err(Error::from("现场凭证仅支持 JPG、PNG 或 WebP 图片"));
+            return Err(Error::from(crate::error::messages::fulfillment::IMAGE_UNSUPPORTED));
         }
         if sensitivity == SensitivityClass::General {
-            return Err(Error::from("现场图片凭证必须按敏感文件保存"));
+            return Err(Error::from(crate::error::messages::fulfillment::IMAGE_FILE_REQUIRED));
         }
         if retention != RetentionClass::LongTerm {
-            return Err(Error::from("现场图片凭证必须长期保留"));
+            return Err(Error::from(crate::error::messages::fulfillment::IMAGE_REQUIRED));
         }
         if destroyed {
-            return Err(Error::from("现场图片凭证已销毁"));
+            return Err(Error::from(crate::error::messages::fulfillment::IMAGE_INVALID));
         }
         Ok(())
     }

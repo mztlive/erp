@@ -42,5 +42,5 @@ pub(crate) fn ensure_entity_version(current: u64, expected: u64) -> erp_core::Re
     if current == expected {
         return Ok(());
     }
-    Err(erp_core::Error::from("当前资料已有更新版本，请刷新核对后再试"))
+    Err(erp_core::Error::from(crate::error::messages::customer::UPDATE_REVISION_INVALID))
 }

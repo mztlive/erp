@@ -8,7 +8,7 @@ use validator::Validate;
 use super::super::receipt::{optional_text, parse_command_version, required_text};
 use super::{LEGACY_IMPORT_CONFIRMATION_SORT_FIELDS, PageParams, normalize_paging};
 use crate::entity::legacy_import::{ConfirmationDecision, ConfirmationScope, ConfirmationStatus};
-use crate::error::{Error, Result};
+use crate::error::{Error, Result, legacy_import as import_errors};
 
 /// 导入确认创建请求（数据模型 §6.12：每批按版本化确认矩阵为必要范围各创建一个事实）。
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
@@ -135,10 +135,10 @@ impl TryFrom<CompleteImportBusinessConfirmationCommand> for PreparedConfirmation
 
         let reason_code = optional_text(decision.reason_code);
         if decision.action == ConfirmationDecision::ReturnForFix && reason_code.is_none() {
-            return Err(Error::ValidationError("请选择退回修复的原因".to_string()));
+            return Err(import_errors::return_reason_required());
         }
         if decision.action == ConfirmationDecision::ConfirmScope && reason_code.is_some() {
-            return Err(Error::ValidationError("确认责任范围时无需填写退回原因，请清空后提交".to_string()));
+            return Err(import_errors::confirm_reason_not_allowed());
         }
 
         Ok(Self {
@@ -147,7 +147,7 @@ impl TryFrom<CompleteImportBusinessConfirmationCommand> for PreparedConfirmation
             expected_task_version: parse_command_version(&command.expected_task_version, "任务版本")?,
             expected_subject_version: required_text(
                 &command.expected_subject_version,
-                "任务主体版本不能为空",
+                import_errors::SUBJECT_VERSION_REQUIRED,
             )?,
             expected_batch_version: parse_command_version(&decision.expected_batch_version, "批次版本")?,
             expected_trial_version: parse_command_version(&decision.expected_trial_version, "试算版本")?,
@@ -155,10 +155,7 @@ impl TryFrom<CompleteImportBusinessConfirmationCommand> for PreparedConfirmation
             decision: decision.action,
             reason_code,
             comment: optional_text(decision.comment),
-            idempotency_key: required_text(
-                &command.idempotency_key,
-                "缺少本次操作的提交编号，请重新发起操作",
-            )?,
+            idempotency_key: required_text(&command.idempotency_key, import_errors::COMMAND_ID_REQUIRED)?,
         })
     }
 }

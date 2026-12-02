@@ -3,6 +3,7 @@
 use persistence_core::Executor;
 
 use super::{SupplierDepositService, identity, require_transaction};
+use crate::Result;
 use crate::entity::supplier_deposit::{
     DepositAutomaticSettlementPlan, SupplierDepositUsage, validate_deposit_actor,
 };
@@ -10,7 +11,6 @@ use crate::repository::SupplierDepositExt;
 use crate::repository::supplier_deposit_settlement::{
     automatic_settlement_allocations, automatic_settlement_entries, automatic_settlement_offsets,
 };
-use crate::{Error, Result};
 
 impl SupplierDepositService {
     /// 将已保存真实扣款按原批准和全部来源开放分录自动核销。
@@ -34,7 +34,7 @@ impl SupplierDepositService {
             || operation_key != operation_key.trim()
             || operation_key.len() > 230
         {
-            return Err(Error::ValidationError("自动核销原操作身份无效".into()));
+            return Err(crate::error::messages::supplier_deposit::settle_verified_usage_write_off_invalid());
         }
 
         let usage = self
@@ -42,7 +42,7 @@ impl SupplierDepositService {
             .supplier_deposit_usages()
             .find_by_id(usage_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("已核实预存款使用不存在".into()))?;
+            .ok_or_else(crate::error::messages::supplier_deposit::settle_verified_usage_not_found)?;
         let operation = format!("verified-usage:{operation_key}");
         let id = identity(&usage.account_id, &operation)?;
         if let Some(receipt) = self.db.supplier_deposit_settlements().find_by_id(&id, executor).await? {

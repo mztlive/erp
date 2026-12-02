@@ -5,9 +5,9 @@ use mongodb::bson::doc;
 use mongodb::options::FindOptions;
 use persistence_core::{Executor, mongo_ops};
 
+use crate::Result;
 use crate::entity::payable::PurchasePaymentRequest;
 use crate::repository::PurchasePaymentRequestExt;
-use crate::{Error, Result};
 
 /// 装载同资金账号、本采购生效修订的有界已批准余额申请候选。
 /// 返回最多一百个候选，额度与唯一性由原申请实体核验。
@@ -33,7 +33,7 @@ pub async fn automatic_payment_requests(
     )
     .await?;
     if rows.len() > 100 {
-        return Err(Error::BusinessLogicError("本采购已批准余额申请超过上限，请指定出纳核查".into()));
+        return Err(crate::error::messages::supplier_deposit_automatic::procurement_limit_limit_exceeded());
     }
     Ok(rows)
 }

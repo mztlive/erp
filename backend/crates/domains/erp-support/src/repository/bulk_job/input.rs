@@ -7,8 +7,8 @@ use mongodb::bson::{Binary, Bson, Document, doc};
 use persistence_core::{Executor, Result as RepositoryResult, mongo_ops};
 
 use super::BulkJobRepository;
+use crate::Result;
 use crate::repository::extensions::BulkJobExt;
-use crate::{Error, Result};
 
 /// 私有输入的独立容量边界；达到 1 MiB 必须使用原文件存储链路。
 pub const BACKGROUND_JOB_INPUT_LIMIT: usize = 1024 * 1024;
@@ -24,7 +24,7 @@ impl BackgroundJobInput {
     pub fn new(format: impl Into<String>, bytes: Vec<u8>) -> Result<Self> {
         let format = format.into();
         if format.is_empty() || format.len() > 128 || bytes.len() >= BACKGROUND_JOB_INPUT_LIMIT {
-            return Err(Error::ValidationError("任务所需资料格式不正确或内容过大，请检查后重新提交".into()));
+            return Err(crate::error::messages::bulk_job::task_invalid());
         }
         Ok(Self { format, bytes })
     }
@@ -46,9 +46,7 @@ impl BulkJobRepository<'_> {
         .await?;
         record
             .map(|record| {
-                input_bytes(record, format).ok_or_else(|| {
-                    Error::ValidationError("无法读取任务提交时的资料，请核对任务详情并联系管理员".into())
-                })
+                input_bytes(record, format).ok_or_else(crate::error::messages::bulk_job::read_task_unreadable)
             })
             .transpose()
     }

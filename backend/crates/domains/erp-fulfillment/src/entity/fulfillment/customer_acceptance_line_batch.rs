@@ -39,10 +39,10 @@ impl CustomerAcceptanceLineBatch {
         specs: Vec<CustomerAcceptanceLineSpec>,
     ) -> Result<Vec<CustomerAcceptanceLine>> {
         if specs.is_empty() {
-            return Err(Error::from("客户验收单至少需要一行"));
+            return Err(Error::from(crate::error::messages::fulfillment::CUSTOMER_ACCEPTANCE_INVALID));
         }
         if specs.len() > ACCEPTANCE_LINE_BATCH_MAX {
-            return Err(Error::from("验收行数必须在1-200之间"));
+            return Err(Error::from(crate::error::messages::fulfillment::ACCEPTANCE_REQUIRED));
         }
 
         let mut lines = Vec::with_capacity(specs.len());

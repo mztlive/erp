@@ -263,7 +263,7 @@ impl PurchaseOrderProcess {
 
                     change
                         .ensure_expected_version(req.expected_lock_version)
-                        .map_err(|_| Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".into()))?;
+                        .map_err(|_| crate::errors::messages::procure_to_pay::update_revision_conflict())?;
                     service.persist_cancelled_change(&id, &mut change, &req, &actor, executor).await
                 })
             })
@@ -284,7 +284,7 @@ impl PurchaseOrderProcess {
             .sales_orders()
             .find_by_id(&order.sales_order_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("来源销售单不存在".to_string()))?;
+            .ok_or_else(crate::errors::messages::procure_to_pay::enrich_change_lines_with_current_sales_revision_source_sales_order_not_found)?;
 
         let bind_command = BindPublishedDefinitionCommand {
             document_type: DocumentType::PurchaseChangeOrder,
@@ -329,18 +329,16 @@ impl PurchaseOrderProcess {
         adapter: super::change_adapter::PurchaseChangeOrderAdapter,
         executor: &mut dyn Executor,
     ) -> Result<PurchaseChangeSubmitResult> {
-        let order = self
-            .db
-            .purchase_orders()
-            .find_by_id(&change.purchase_order_id, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("原采购单不存在".to_string()))?;
+        let order =
+            self.db.purchase_orders().find_by_id(&change.purchase_order_id, executor).await?.ok_or_else(
+                crate::errors::messages::procure_to_pay::start_change_approval_purchase_order_not_found,
+            )?;
         let sales_order = self
             .db
             .sales_orders()
             .find_by_id(&order.sales_order_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("来源销售单不存在".to_string()))?;
+            .ok_or_else(crate::errors::messages::procure_to_pay::enrich_change_lines_with_current_sales_revision_source_sales_order_not_found)?;
 
         apply_change_reason(&mut change, req.reason.as_deref(), actor.id())?;
         let mut prepared = self.prepare_change_target(&change, &order, &req, actor, executor).await?;
@@ -374,7 +372,7 @@ impl PurchaseOrderProcess {
             .purchase_order_revisions()
             .find_by_id(&change.base_revision_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("基准版本不存在".to_string()))?;
+            .ok_or_else(crate::errors::messages::procure_to_pay::base_revision_not_found)?;
         let mut normalized_request = req.clone();
         if normalized_request.lines.is_empty() {
             let previous = self.domain().change_draft(change, order, executor).await?;
@@ -580,7 +578,7 @@ impl PurchaseOrderProcess {
                     let change_id = identity
                         .scope_id
                         .as_deref()
-                        .ok_or_else(|| Error::Internal("采购变更回执缺少业务对象".into()))?;
+                        .ok_or_else(crate::errors::messages::procure_to_pay::procurement_receipt_changed)?;
                     let change =
                         PurchaseOrderService::new(db.clone()).load_change(change_id, executor).await?;
                     access
@@ -740,7 +738,9 @@ async fn persist_bound_change_document(
         &bind_command.context.creator_id,
     )?;
     let binding = ports.approval.bind_document(db, bind_command, actor, executor).await?;
-    let binding = binding.ok_or_else(|| Error::Internal("采购变更单必须绑定已发布定义".to_string()))?;
+    let binding = binding.ok_or_else(
+        crate::errors::messages::procure_to_pay::procurement_change_order_binding_changed_required,
+    )?;
     attach_published_binding(document, binding)?;
     db.business_documents().create(document, executor).await?;
     Ok(())

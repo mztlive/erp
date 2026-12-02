@@ -5,11 +5,11 @@ use serde::{Deserialize, Serialize};
 use validator::Validate;
 
 use super::super::query::TotalsView;
+use crate::Result;
 use crate::entity::purchase_order::{
     DraftLineEdit, PurchaseDeliveryAllocation, PurchaseExpenseDetail, PurchaseLineType,
     PurchaseOrderSubmissionLine, payload_fingerprint,
 };
-use crate::{Error, Result};
 
 /// 保存草稿命令的服务端固定审计动作（同时参与请求指纹）。
 pub const SAVE_ACTION: &str = "purchase_order.update";
@@ -79,7 +79,7 @@ impl SavePurchaseOrderDraftRequest {
     /// 完整行与行补丁恰好提供一种时返回 `Ok(())`。两种都提供或都缺失，或任一补丁字段非法时返回校验错误。
     pub fn ensure_shape(&self) -> Result<()> {
         if self.lines.is_empty() == self.line_patches.is_empty() {
-            return Err(Error::ValidationError("完整采购行与草稿行补丁必须且只能提供一种".to_string()));
+            return Err(crate::error::messages::purchase_order::procurement_draft_required());
         }
         for patch in &self.line_patches {
             patch.validate()?;
@@ -167,12 +167,12 @@ impl SavePurchaseOrderLinePatch {
         existing: &[PurchaseOrderSubmissionLine],
     ) -> Result<Vec<SavePurchaseOrderLine>> {
         if patches.len() != existing.len() {
-            return Err(Error::ValidationError("采购草稿行补丁必须覆盖全部当前草稿行".to_string()));
+            return Err(crate::error::messages::purchase_order::resolve_all_procurement_draft_required());
         }
         let mut patch_map = HashMap::with_capacity(patches.len());
         for patch in patches {
             if patch_map.insert(patch.line_id.trim().to_string(), patch).is_some() {
-                return Err(Error::ValidationError("采购草稿包含重复行补丁".to_string()));
+                return Err(crate::error::messages::purchase_order::procurement_draft_duplicate());
             }
         }
 
@@ -181,9 +181,9 @@ impl SavePurchaseOrderLinePatch {
             .map(|line| {
                 let patch = patch_map
                     .remove(&line.base.id)
-                    .ok_or_else(|| Error::ConflictError("采购草稿行已变化，请刷新后重试".to_string()))?;
+                    .ok_or_else(crate::error::messages::purchase_order::procurement_draft_changed)?;
                 if patch.line_type != line.line_type {
-                    return Err(Error::ValidationError("采购草稿行类型不可修改".to_string()));
+                    return Err(crate::error::messages::purchase_order::procurement_draft_invalid());
                 }
 
                 let mut result = saved_line(line);

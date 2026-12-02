@@ -65,7 +65,7 @@ fn plan_super_admin_bootstrap(existing_is_admin: Option<bool>) -> Result<SuperAd
         None => Ok(SuperAdminBootstrapPlan::Create),
         Some(true) => Ok(SuperAdminBootstrapPlan::LeaveUnchanged),
         Some(false) => Err(Error::BusinessLogicError(
-            "账号存在但不属于系统管理员，无法按启动配置创建超级管理员".to_string(),
+            crate::error::messages::iam::SYSTEM_CONFIGURATION_UNAVAILABLE.to_string(),
         )),
     }
 }

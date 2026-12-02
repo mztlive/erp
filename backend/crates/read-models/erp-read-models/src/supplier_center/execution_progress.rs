@@ -111,7 +111,7 @@ impl SupplierExecutionProgressReadModel {
             return Ok((tree, vec![]));
         };
         if observation.order_id != execution.base.id || observation.connection_id != execution.connection_id {
-            return Err(Error::ConflictError("供应商物流观察与当前订单不一致".into()));
+            return Err(Error::supplier_logistics_order_mismatch());
         }
 
         let shipments = observation
@@ -139,7 +139,7 @@ impl SupplierExecutionProgressReadModel {
                 .filter(|line| {
                     line.purchase_order_revision_id.as_ref() == execution.purchase_order_revision_id
                 })
-                .ok_or_else(|| Error::NotFound("原执行采购明细不存在".into()))?;
+                .ok_or_else(Error::executed_purchase_line_not_found)?;
             let sku = external_skus.get(&source.fulfillment_item_id).cloned().unwrap_or_default();
             let unit = self.unit_label(line.base_unit_code.as_deref(), executor).await?;
             labels.insert(

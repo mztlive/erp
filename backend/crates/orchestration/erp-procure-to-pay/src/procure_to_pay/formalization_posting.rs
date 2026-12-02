@@ -7,7 +7,9 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use super::review::{FormalizedOrderPersist, FormalizedPurchaseEffects};
-use crate::{Error, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 
 /// 采购正式化与跨域后续写入的既有边界。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,7 +45,7 @@ struct MongoPosting<'a> {
 impl MongoPosting<'_> {
     // 读取采购步骤留下的应付与履约事实；计划尚未产生或已被消费时返回内部错误。
     fn effects(&self) -> Result<&FormalizedPurchaseEffects> {
-        self.effects.as_ref().ok_or_else(|| Error::Internal("采购正式化写入计划缺少采购结果".to_string()))
+        self.effects.as_ref().ok_or_else(crate::errors::messages::procure_to_pay::procurement_write_missing)
     }
 }
 #[async_trait]
@@ -59,7 +61,7 @@ impl PostingSteps for MongoPosting<'_> {
                 let persist = self
                     .persist
                     .take()
-                    .ok_or_else(|| Error::Internal("采购正式化写入计划已消费".to_string()))?;
+                    .ok_or_else(crate::errors::messages::procure_to_pay::procurement_write_failed)?;
                 self.effects = Some(persist.persist_order(self.db, self.actor, executor).await?);
             },
             Step::Payable => {
@@ -85,7 +87,7 @@ impl PostingSteps for MongoPosting<'_> {
                 let effects = self
                     .effects
                     .take()
-                    .ok_or_else(|| Error::Internal("采购正式化写入计划缺少采购结果".to_string()))?;
+                    .ok_or_else(crate::errors::messages::procure_to_pay::procurement_write_missing)?;
                 effects.persist_fulfillment(self.db, self.actor.id(), executor).await?;
             },
             Step::Audit => {

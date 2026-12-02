@@ -44,7 +44,7 @@ impl ConfigArgs {
             .iter()
             .any(|value| value.is_some())
         {
-            return Err(Error::Invalid("Nacos 参数不能与 --enable-nacos false 混用".into()));
+            return Err(Error::nacos_options_while_disabled());
         }
         Config::from_file(&self.config_path).await
     }

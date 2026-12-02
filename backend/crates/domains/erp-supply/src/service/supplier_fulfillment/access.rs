@@ -11,7 +11,7 @@ use persistence_core::Executor;
 
 use crate::authorization::{Authorization, CompiledScope};
 use crate::entity::supplier_fulfillment::SupplierFulfillmentOrder;
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::repository::SupplierFulfillmentExt;
 
 /// 履约订单对象访问范围；列表、详情、候选、导出和写命令复用同一解析。
@@ -39,7 +39,7 @@ impl FulfillmentOrderAccess {
 
     // 提供已注入的身份设施，禁止默认扩大范围。
     fn authorization(&self) -> Result<&Authorization> {
-        self.authorization.as_ref().ok_or_else(|| Error::Internal("供应链授权未接线".into()))
+        self.authorization.as_ref().ok_or_else(crate::error::messages::shared::authorization_failed)
     }
 
     /// 在调用方事务内证明资源动作并映射跟进责任条件。
@@ -71,7 +71,7 @@ impl FulfillmentOrderAccess {
             .supplier_fulfillment_orders()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("对象不存在或无权访问".into()))
+            .ok_or_else(crate::error::messages::shared::object_not_found_or_inaccessible)
     }
 
     // 在原事务内同时检查原履约单与服务端完成交接后的归属。
@@ -131,7 +131,7 @@ impl FulfillmentOrderAccess {
     ) -> Result<()> {
         self.authorization()?.ensure_permission(permission)?;
         if !self.authorization()?.service.has_permission(actor, permission, executor).await? {
-            return Err(Error::Forbidden("没有该操作权限".into()));
+            return Err(crate::error::messages::shared::permission_forbidden());
         }
         Ok(())
     }

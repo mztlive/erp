@@ -18,7 +18,8 @@ pub(crate) fn validate_admin_password(password: &str) -> std::result::Result<(),
     if (6..=32).contains(&password.chars().count()) {
         return Ok(());
     }
-    Err(ValidationError::new("length").with_message("密码长度必须在6-32个字符之间".into()))
+    Err(ValidationError::new("length")
+        .with_message(crate::error::messages::auth::VALIDATE_ADMIN_PASSWORD_WITH_MESSAGE.into()))
 }
 
 /// 用于创建凭证和登录查找的规范账号名，保留原大小写以延续既有匹配规则。
@@ -34,7 +35,9 @@ impl LoginAccount {
         let value = value.into();
         let value = value.trim();
         if !(ACCOUNT_MIN_LEN..=ACCOUNT_MAX_LEN).contains(&value.chars().count()) {
-            return Err(Error::LogicError("账号长度不符合要求".to_string()));
+            return Err(Error::LogicError(
+                crate::error::messages::auth::CONTAINS_VALUE_CHARS_LOGIC_ERROR.to_string(),
+            ));
         }
         Ok(Self(value.to_string()))
     }
@@ -112,13 +115,13 @@ impl Secret {
 
 fn hash_password(password: &str) -> Result<String> {
     if password.is_empty() {
-        return Err(Error::LogicError("密码不能为空".to_string()));
+        return Err(Error::LogicError(crate::error::messages::auth::PASSWORD_LOGIC_ERROR.to_string()));
     }
     let salt = SaltString::generate(&mut OsRng);
     Argon2::default()
         .hash_password(password.as_bytes(), &salt)
         .map(|hash| hash.to_string())
-        .map_err(|_| Error::LogicError("密码处理失败".to_string()))
+        .map_err(|_| Error::LogicError(crate::error::messages::auth::HASH_PASSWORD_HANDLE_FAILED.to_string()))
 }
 
 fn verify_argon2(password: &str, encoded_hash: &str) -> Option<bool> {

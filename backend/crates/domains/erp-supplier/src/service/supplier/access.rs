@@ -12,7 +12,9 @@ use persistence_core::Executor;
 
 use crate::authorization::CompiledScope;
 use crate::entity::supplier::SupplierAccount;
-use crate::error::{Error, Result};
+#[cfg(test)]
+use crate::error::Error;
+use crate::error::Result;
 
 /// 供应商对象访问范围；列表、详情、导出和写命令复用同一解析。
 #[derive(Clone)]
@@ -99,7 +101,7 @@ impl SupplierAccess {
         let owner_org = OrganizationDirectoryService::new(self.db.clone())
             .own_org(maintainer_user_id, Instant::now(), executor)
             .await?
-            .ok_or_else(|| Error::ValidationError("请先维护负责人的有效主属组织".into()))?;
+            .ok_or_else(crate::error::messages::supplier::maintenance_owner_invalid)?;
 
         self.authorization
             .require(
@@ -121,7 +123,7 @@ impl SupplierAccess {
 // 内置权限直接接入时仍校验拥有资源，禁止跨域凭证替换。
 fn ensure_permission(permission: &Permission) -> Result<()> {
     if permission.resource() != "supplier" {
-        return Err(Error::ValidationError("权限资源与对象访问器不符".into()));
+        return Err(crate::error::messages::supplier::permission_resource_invalid());
     }
     Ok(())
 }

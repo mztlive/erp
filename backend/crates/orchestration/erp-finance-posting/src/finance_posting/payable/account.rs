@@ -20,7 +20,9 @@ use super::dto::{
     CreatePayableAccountRequest, PayableAccountView, PaymentRecipientRevealView,
     RevealPaymentRecipientRequest,
 };
-use crate::{Error, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 
 impl PayableProcess {
     /// 旧应付直付入口不再揭示收款账号。保留原请求和任务版本的校验顺序，
@@ -64,10 +66,9 @@ impl PayableProcess {
                     authorization
                         .require(&writer, &payable::ACCOUNT_CREATE, AccessTarget::Operation, executor)
                         .await?;
-                    db.purchase_orders()
-                        .find_by_id(&source_id, executor)
-                        .await?
-                        .ok_or_else(|| Error::NotFound("来源采购单不存在".into()))?;
+                    db.purchase_orders().find_by_id(&source_id, executor).await?.ok_or_else(
+                        crate::errors::messages::finance_posting::source_purchase_order_not_found,
+                    )?;
 
                     db.payable().create_payable_with_entry(&account, &entry, executor).await?;
                     persist_log(&db, &audit, executor).await?;
@@ -139,7 +140,7 @@ mod result_tests {
 fn reject_legacy_payment_reveal(req: &RevealPaymentRecipientRequest) -> Result<PaymentRecipientRevealView> {
     req.validate()?;
     expected_task_version(&req.expected_task_version)?;
-    Err(Error::ConflictError("旧采购应付直付入口已停止，请先提交并批准采购付款申请".into()))
+    Err(crate::errors::messages::finance_posting::reject_legacy_payment_reveal_procurement_payable_conflict())
 }
 
 #[cfg(test)]

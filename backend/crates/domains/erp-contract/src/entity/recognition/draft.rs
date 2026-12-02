@@ -120,7 +120,10 @@ impl ConfirmImport {
     /// 必填项、长度、日期或受控业务选项非法。
     pub fn validate(&self) -> Result<(ValidatedFields, ContractValues), ImportFailure> {
         if self.version == 0 || self.fields.values().flatten().any(|value| value.len() > 4096) {
-            return Err(ImportFailure::new("INVALID_CONFIRMATION", "确认内容无效，请检查字段或刷新重试"));
+            return Err(ImportFailure::new(
+                crate::error::messages::recognition::INVALID_CONFIRMATION,
+                crate::error::messages::recognition::VERSION_FIELDS_VALUES_ERROR,
+            ));
         }
 
         let values = ContractValues {

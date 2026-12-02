@@ -34,12 +34,9 @@ impl PdfFile {
     // 单页限时 20 秒；超时和启动失败分别报 OCR_RENDER_TIMEOUT、OCR_RENDER_UNAVAILABLE，空图或超限报 OCR_IMAGE_SIZE，
     // 非 PNG 或进程失败报 OCR_RENDER_FAILED。
     pub(super) async fn page(&self, number: u32) -> Result<Vec<u8>> {
-        timeout(Duration::from_secs(20), self.render(number)).await.map_err(|_| {
-            ImportFailure::new(
-                "OCR_RENDER_TIMEOUT",
-                "合同页面无法及时读取，请用清晰、体积较小的 PDF 重新上传",
-            )
-        })?
+        timeout(Duration::from_secs(20), self.render(number))
+            .await
+            .map_err(|_| crate::errors::ocr::ocr_render_timeout())?
     }
 
     async fn render(&self, number: u32) -> Result<Vec<u8>> {
@@ -61,9 +58,7 @@ impl PdfFile {
             .stderr(Stdio::null())
             .kill_on_drop(true)
             .spawn()
-            .map_err(|_| {
-                ImportFailure::new("OCR_RENDER_UNAVAILABLE", "合同页面读取服务暂不可用，请联系管理员")
-            })?;
+            .map_err(|_| crate::errors::ocr::ocr_render_unavailable())?;
 
         let output = child.stdout.take().ok_or_else(render_error)?;
         let bytes = bounded_image(output).await?;
@@ -82,16 +77,11 @@ async fn bounded_image(reader: impl AsyncRead + Unpin) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
     reader.take((MAX_IMAGE_BYTES + 1) as u64).read_to_end(&mut bytes).await.map_err(|_| render_error())?;
     if bytes.is_empty() || bytes.len() > MAX_IMAGE_BYTES {
-        return Err(ImportFailure::new(
-            "OCR_IMAGE_SIZE",
-            "合同页面为空或图片过大，请检查扫描件并压缩后重新上传",
-        ));
+        return Err(crate::errors::ocr::ocr_image_size());
     }
     Ok(bytes)
 }
-fn render_error() -> ImportFailure {
-    ImportFailure::new("OCR_RENDER_FAILED", "合同页面无法读取，请确认 PDF 可正常打开后重新上传")
-}
+use crate::errors::ocr::contract_page_unreadable as render_error;
 
 #[cfg(test)]
 mod tests {

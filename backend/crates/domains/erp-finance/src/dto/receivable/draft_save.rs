@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use validator::Validate;
 
 use super::{CreateCustomerReceiptRequest, ReceiptAllocationLineRequest};
-use crate::{Error, Result};
+use crate::Result;
 
 /// 保存完整到账信息与拟核销分配；保存不启动审批。
 #[derive(Clone, Serialize, Deserialize, Validate)]
@@ -34,7 +34,7 @@ impl SaveCustomerReceiptDraftRequest {
         match (&self.receipt_id, self.expected_version) {
             (None, None) => Ok(()),
             (Some(id), Some(version)) if !id.trim().is_empty() && version > 0 => Ok(()),
-            _ => Err(Error::ValidationError("已有草稿必须提供原单与当前版本".into())),
+            _ => Err(crate::error::messages::receivable::draft_current_revision_required()),
         }
     }
 }

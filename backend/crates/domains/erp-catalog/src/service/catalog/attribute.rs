@@ -12,7 +12,7 @@ use crate::dto::{
 };
 use crate::entity::catalog::sku_attribute::{SkuAttribute, SkuAttributeUpdate};
 use crate::entity::catalog::sku_attribute_value::{SkuAttributeValue, SkuAttributeValueUpdate};
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::repository::prelude::*;
 use crate::repository::{CatalogExt, SkuAttributeFilter, SkuAttributeValueFilter};
 
@@ -333,7 +333,7 @@ impl CatalogService {
             .sku_attributes()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("规格属性不存在".to_string()))
+            .ok_or_else(crate::error::messages::catalog::specification_not_found)
     }
 
     // 按 ID 加载未删除规格属性值。属性值不存在时返回 `NotFound`。
@@ -342,7 +342,7 @@ impl CatalogService {
             .sku_attribute_values()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("规格属性值不存在".to_string()))
+            .ok_or_else(crate::error::messages::catalog::load_attribute_value_specification_not_found)
     }
 }
 

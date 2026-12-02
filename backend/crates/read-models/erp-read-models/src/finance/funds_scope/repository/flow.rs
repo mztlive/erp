@@ -99,7 +99,7 @@ impl<T> FlowPage<T> {
     pub fn count(&self) -> Result<u64> {
         let total = self.total.first().map_or(0, |row| row.count);
         if total >= FLOW_LIMIT {
-            return Err(Error::ValidationError("资金查询超过上限，请收窄业务条件".into()));
+            return Err(Error::funds_query_limit());
         }
         Ok(total)
     }
@@ -171,7 +171,7 @@ fn signed(link: &SummaryLink) -> Result<Amount> {
     match link.action.as_str() {
         "apply" => Ok(link.amount),
         "reverse" => Ok(zero_amount().checked_sub(link.amount)),
-        _ => Err(Error::Internal("核销分配动作非法".into())),
+        _ => Err(Error::allocation_action_invalid()),
     }
 }
 

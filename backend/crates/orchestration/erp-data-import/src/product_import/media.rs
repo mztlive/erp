@@ -10,7 +10,7 @@ use tokio::task::spawn_blocking;
 use zip::ZipArchive;
 
 use super::parse::{ParsedProductRow, ParsedProductSheet};
-use crate::{Error, Result};
+use crate::Result;
 
 /// 近期图片缓存同时受条数与解压后字节数限制；超大图片仅保留当前行引用。
 const MEDIA_CACHE_BYTES: usize = 8 * 1024 * 1024;
@@ -61,7 +61,7 @@ impl WorkbookMedia {
             cached_bytes: 0,
         })
         .await
-        .map_err(|_| Error::Internal("读取导入图片失败".into()))
+        .map_err(|_| crate::errors::messages::product_import::read_import_failed())
     }
 
     // 将单个媒体解压、检测与摘要交给一个阻塞任务，完成后归还同一 ZIP 状态。
@@ -78,7 +78,7 @@ impl WorkbookMedia {
             (self, image)
         })
         .await
-        .map_err(|_| Error::Internal("读取导入图片失败".into()))
+        .map_err(|_| crate::errors::messages::product_import::read_import_failed())
     }
 
     // 测试查询实际缓存状态，以验证上传首错后没有提前读取后续媒体。

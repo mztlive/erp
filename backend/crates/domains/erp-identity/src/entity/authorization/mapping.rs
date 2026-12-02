@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use super::{FactKind, QueryModelKey};
-use crate::{Error, Result};
+use crate::Result;
 
 /// 启动时登记的查询模型，固定根集合、行身份、输出粒度及支持的事实维度。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,7 +47,7 @@ impl QueryModel {
                 || value.starts_with("__identity_")
                 || !value.split('.').all(valid_segment)
             {
-                return Err(Error::ValidationError("授权查询模型非法".into()));
+                return Err(crate::error::messages::authorization::authorization_query_invalid());
             }
         }
 
@@ -55,12 +55,12 @@ impl QueryModel {
             && (!fields.contains(&self.id_field)
                 || fields.iter().any(|field| !field.split('.').all(valid_segment)))
         {
-            return Err(Error::ValidationError("受限查询必须声明有效字段及行主键".into()));
+            return Err(crate::error::messages::authorization::query_field_required());
         }
         if let QueryOutput::Existence { fields } = &self.output
             && fields.len() != 1
         {
-            return Err(Error::ValidationError("存在性查询只允许输出行主键".into()));
+            return Err(crate::error::messages::authorization::query_output_invalid());
         }
         Ok(())
     }

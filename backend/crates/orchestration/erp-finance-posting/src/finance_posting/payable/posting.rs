@@ -10,7 +10,9 @@ use erp_finance::service::payable::{
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::{Error, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 // 在调用方事务内写入付款核销、应付余额与审计。
 //
 // 数据面职责归位（FIN-E02/FIN-R05）：分录/子账事实一次批量装载并去重，核销净额、逐分录开放余额、连续序号与分配实体构造由
@@ -86,7 +88,7 @@ impl PaymentPostingSteps for MongoPaymentPosting<'_> {
         let settlement = self
             .settlement
             .as_ref()
-            .ok_or_else(|| Error::Internal("付款过账缺少应付核销结果".to_string()))?;
+            .ok_or_else(crate::errors::messages::finance_posting::payment_payable_missing)?;
         finish_supplier_payment(self.db, self.payment, self.pending, settlement, executor).await?;
         Ok(())
     }

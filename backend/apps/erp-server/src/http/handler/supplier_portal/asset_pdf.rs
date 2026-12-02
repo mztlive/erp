@@ -29,9 +29,9 @@ pub(super) fn inspect_pdf(bytes: &[u8]) -> Result<u32, Error> {
             ..LoadOptions::default()
         },
     )
-    .map_err(|_| invalid_pdf())?;
+    .map_err(|_| Error::invalid_portal_pdf())?;
     if document.is_encrypted() || document.was_encrypted() || document.objects.len() > MAX_PDF_OBJECTS {
-        return Err(invalid_pdf());
+        return Err(Error::invalid_portal_pdf());
     }
     let mut inspection = PdfInspection::new();
     inspection.object(&Object::Dictionary(document.trailer.clone()), &document, 0)?;
@@ -52,7 +52,7 @@ fn preflight(bytes: &[u8]) -> Result<(), Error> {
         || !bytes.starts_with(b"%PDF-")
         || !bytes.trim_ascii_end().ends_with(b"%%EOF")
     {
-        return Err(invalid_pdf());
+        return Err(Error::invalid_portal_pdf());
     }
     let mut index = 0;
     while index < bytes.len() {
@@ -77,7 +77,7 @@ fn preflight(bytes: &[u8]) -> Result<(), Error> {
             index += 1;
         }
         if matches!(name.as_slice(), b"Encrypt" | b"ObjStm" | b"XRef") {
-            return Err(invalid_pdf());
+            return Err(Error::invalid_portal_pdf());
         }
     }
     Ok(())
@@ -142,11 +142,13 @@ impl PdfInspection {
     fn object(&mut self, object: &Object, document: &Document, depth: usize) -> Result<(), Error> {
         self.nodes += 1;
         if self.nodes > MAX_PDF_NODES || depth > MAX_PDF_DEPTH {
-            return Err(invalid_pdf());
+            return Err(Error::invalid_portal_pdf());
         }
         match object {
-            Object::Name(name) if forbidden_name(name) => return Err(invalid_pdf()),
-            Object::Reference(id) if !document.objects.contains_key(id) => return Err(invalid_pdf()),
+            Object::Name(name) if forbidden_name(name) => return Err(Error::invalid_portal_pdf()),
+            Object::Reference(id) if !document.objects.contains_key(id) => {
+                return Err(Error::invalid_portal_pdf());
+            },
             Object::Array(items) => {
                 for item in items {
                     self.object(item, document, depth + 1)?;
@@ -167,7 +169,7 @@ impl PdfInspection {
     ) -> Result<(), Error> {
         for (key, object) in dictionary.iter() {
             if forbidden_name(key) {
-                return Err(invalid_pdf());
+                return Err(Error::invalid_portal_pdf());
             }
             self.object(object, document, depth)?;
         }
@@ -176,11 +178,11 @@ impl PdfInspection {
 
     fn decode_stream(&mut self, stream: &Stream) -> Result<Vec<u8>, Error> {
         if stream.dict.has(b"F") {
-            return Err(invalid_pdf()); // 外部文件流不能在本次上传中完成真实内容检查。
+            return Err(Error::invalid_portal_pdf()); // 外部文件流不能在本次上传中完成真实内容检查。
         }
         let budget = self.remaining.min(MAX_PDF_STREAM_BYTES);
         let filters = if stream.dict.has(b"Filter") {
-            stream.filters().map_err(|_| invalid_pdf())?
+            stream.filters().map_err(|_| Error::invalid_portal_pdf())?
         } else {
             Vec::new()
         };
@@ -188,16 +190,16 @@ impl PdfInspection {
             let (width, height) = decode_image_with_budget(
                 &stream.content,
                 "image/jpeg",
-                u64::try_from(budget).map_err(|_| invalid_pdf())?,
+                u64::try_from(budget).map_err(|_| Error::invalid_portal_pdf())?,
             )?;
             if stream.dict.get(b"Width").and_then(Object::as_i64).ok() != Some(i64::from(width))
                 || stream.dict.get(b"Height").and_then(Object::as_i64).ok() != Some(i64::from(height))
             {
-                return Err(invalid_pdf());
+                return Err(Error::invalid_portal_pdf());
             }
-            let size =
-                usize::try_from(u64::from(width) * u64::from(height) * 4).map_err(|_| invalid_pdf())?;
-            self.remaining = self.remaining.checked_sub(size).ok_or_else(invalid_pdf)?;
+            let size = usize::try_from(u64::from(width) * u64::from(height) * 4)
+                .map_err(|_| Error::invalid_portal_pdf())?;
+            self.remaining = self.remaining.checked_sub(size).ok_or_else(Error::invalid_portal_pdf)?;
             return Ok(Vec::new());
         }
         if filters.len() > 3
@@ -205,23 +207,23 @@ impl PdfInspection {
                 !matches!(*filter, b"FlateDecode" | b"ASCII85Decode" | b"ASCIIHexDecode" | b"RunLengthDecode")
             })
         {
-            return Err(invalid_pdf());
+            return Err(Error::invalid_portal_pdf());
         }
         if stream.dict.has(b"DecodeParms")
             && !matches!(stream.dict.get(b"DecodeParms"), Ok(Object::Dictionary(_) | Object::Null))
         {
-            return Err(invalid_pdf());
+            return Err(Error::invalid_portal_pdf());
         }
-        let decoded = stream.get_plain_content_with_limit(budget).map_err(|_| invalid_pdf())?;
-        self.remaining = self.remaining.checked_sub(decoded.len()).ok_or_else(invalid_pdf)?;
+        let decoded = stream.get_plain_content_with_limit(budget).map_err(|_| Error::invalid_portal_pdf())?;
+        self.remaining = self.remaining.checked_sub(decoded.len()).ok_or_else(Error::invalid_portal_pdf)?;
         Ok(decoded)
     }
 
     fn pages(&self, document: &Document) -> Result<u32, Error> {
+        let invalid_pdf = Error::invalid_portal_pdf;
         let root = document
             .catalog()
-            .map_err(|_| invalid_pdf())?
-            .get(b"Pages")
+            .and_then(|catalog| catalog.get(b"Pages"))
             .and_then(Object::as_reference)
             .map_err(|_| invalid_pdf())?;
         let mut stack = vec![(root, None, 0)];
@@ -229,8 +231,7 @@ impl PdfInspection {
         let mut pages = 0usize;
         let expected_pages = document
             .get_dictionary(root)
-            .map_err(|_| invalid_pdf())?
-            .get(b"Count")
+            .and_then(|dictionary| dictionary.get(b"Count"))
             .and_then(Object::as_i64)
             .map_err(|_| invalid_pdf())?;
         while let Some((id, parent, depth)) = stack.pop() {
@@ -275,27 +276,23 @@ impl PdfInspection {
             Ok(Object::Reference(id)) => vec![*id],
             Ok(Object::Array(items)) => items
                 .iter()
-                .map(|item| item.as_reference().map_err(|_| invalid_pdf()))
+                .map(|item| item.as_reference().map_err(|_| Error::invalid_portal_pdf()))
                 .collect::<Result<Vec<_>, _>>()?,
             Err(_) => return Ok(()), // 合法空白页。
-            _ => return Err(invalid_pdf()),
+            _ => return Err(Error::invalid_portal_pdf()),
         };
         let mut combined = Vec::new();
         for id in contents {
-            let content = self.streams.get(&id).ok_or_else(invalid_pdf)?;
+            let content = self.streams.get(&id).ok_or_else(Error::invalid_portal_pdf)?;
             if combined.len().saturating_add(content.len()) > MAX_PDF_STREAM_BYTES {
-                return Err(invalid_pdf());
+                return Err(Error::invalid_portal_pdf());
             }
             combined.extend_from_slice(content);
             combined.push(b'\n');
         }
-        Content::decode_strict(&combined).map_err(|_| invalid_pdf())?;
+        Content::decode_strict(&combined).map_err(|_| Error::invalid_portal_pdf())?;
         Ok(())
     }
-}
-
-fn invalid_pdf() -> Error {
-    Error::BadRequest("PDF 资料须为完整静态文件；加密、主动内容、嵌入附件或无法检查的格式不予接收".into())
 }
 
 #[cfg(test)]

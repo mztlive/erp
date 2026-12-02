@@ -116,7 +116,7 @@ pub fn assignment_evidence(
     recipient: &str,
 ) -> crate::Result<GrantEventEvidence> {
     if execution.process_instance_id.as_ref() != instance.base.id || !execution.has_participant(recipient) {
-        return Err(crate::Error::ConflictError("审批查看权限与实际分派人员不符，请联系管理员核对".into()));
+        return Err(crate::error::messages::authorization::approval_permission_conflict());
     }
 
     let payload = match instance.subject.subject_kind() {
@@ -132,7 +132,7 @@ pub fn assignment_evidence(
             node_id: execution.node_key.clone(),
             assignment_id: execution.base.id.clone(),
         },
-        _ => return Err(crate::Error::ValidationError("该审批类型不产生订单读取授权".into())),
+        _ => return Err(crate::error::messages::authorization::approval_read_invalid()),
     };
     Ok(GrantEventEvidence {
         payload,

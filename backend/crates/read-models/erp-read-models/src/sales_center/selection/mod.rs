@@ -98,7 +98,7 @@ impl SalesSelectionReadService {
                                 let book = SalesSelectionDomainRepository::new(&db)
                                     .find_authorized_booklet(&id, scope, executor)
                                     .await?
-                                    .ok_or_else(|| Error::NotFound("选品册不存在或无权查看".into()))?;
+                                    .ok_or_else(Error::selection_booklet_not_visible)?;
 
                                 let mut view = SalesSelectionService::new(db.clone(), authorization)
                                     .detail_view(&book, None, executor)
@@ -178,7 +178,7 @@ impl SalesSelectionReadService {
                                 let proposal = SalesSelectionDomainRepository::new(&db)
                                     .find_authorized_proposal(&id, scope, executor)
                                     .await?
-                                    .ok_or_else(|| Error::NotFound("销售方案不存在或无权查看".into()))?;
+                                    .ok_or_else(Error::sales_proposal_not_visible)?;
                                 Ok(SalesSelectionService::new(db, authorization)
                                     .proposal_view_of(&proposal, executor)
                                     .await?)

@@ -18,6 +18,7 @@ use crate::entity::receivable::{
     AllocationAction, SalesInvoiceAllocation, SalesInvoiceAllocationData, checked_add_with_message,
     zero_amount,
 };
+use crate::error::messages::shared::INVOICE_ALLOCATION_OVERFLOW;
 
 /// 销项发票分配计划输入行（金额三元组由计划统一校验）。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,36 +81,37 @@ impl SalesInvoiceAllocationPlan {
         allocation_ids: &[SalesInvoiceAllocationId],
     ) -> Result<Self> {
         if lines.is_empty() {
-            return Err(Error::from("至少提供一条发票分配"));
+            return Err(Error::from(crate::error::messages::shared::INVOICE_INVALID));
         }
         if lines.len() != allocation_ids.len() {
-            return Err(Error::from("发票分配记录与分配明细行数不一致，请刷新后重试"));
+            return Err(Error::from(crate::error::messages::shared::INVOICE_RECORD_MISMATCH));
         }
 
         let gross_total = lines.iter().try_fold(zero_amount(), |sum, line| {
-            checked_add_with_message(sum, line.allocated_gross_amount, "发票分配金额合计溢出")
+            checked_add_with_message(sum, line.allocated_gross_amount, INVOICE_ALLOCATION_OVERFLOW)
         })?;
         let net_total = lines.iter().try_fold(zero_amount(), |sum, line| {
-            checked_add_with_message(sum, line.allocated_net_amount, "发票分配金额合计溢出")
+            checked_add_with_message(sum, line.allocated_net_amount, INVOICE_ALLOCATION_OVERFLOW)
         })?;
         let tax_total = lines.iter().try_fold(zero_amount(), |sum, line| {
-            checked_add_with_message(sum, line.allocated_tax_amount, "发票分配金额合计溢出")
+            checked_add_with_message(sum, line.allocated_tax_amount, INVOICE_ALLOCATION_OVERFLOW)
         })?;
         if gross_total != invoice_gross {
-            return Err(Error::from("发票分配合计必须等于发票金额"));
+            return Err(Error::from(crate::error::messages::shared::INVOICE_AMOUNT_REQUIRED_MUST_EQUAL));
         }
         if net_total != invoice_net {
-            return Err(Error::from("发票分配不含税合计必须等于发票不含税金额"));
+            return Err(Error::from(crate::error::messages::shared::INVOICE_AMOUNT_REQUIRED));
         }
         if tax_total != invoice_tax {
-            return Err(Error::from("发票分配税额合计必须等于发票税额"));
+            return Err(Error::from(crate::error::messages::shared::INVOICE_TAX_AMOUNT_REQUIRED));
         }
 
         let mut allocations = Vec::with_capacity(lines.len());
         let mut account_deltas: Vec<(ReceivableAccountId, Amount)> = Vec::new();
         let mut account_delta_index: HashMap<&str, usize> = HashMap::new();
         for (index, (line, allocation_id)) in lines.iter().zip(allocation_ids).enumerate() {
-            let seq = u32::try_from(index + 1).map_err(|_| Error::from("分配行数超过序号上限"))?;
+            let seq = u32::try_from(index + 1)
+                .map_err(|_| Error::from(crate::error::messages::shared::LIMIT_EXCEEDED))?;
             allocations.push(SalesInvoiceAllocation::new(
                 allocation_id.clone(),
                 SalesInvoiceAllocationData {
@@ -130,7 +132,7 @@ impl SalesInvoiceAllocationPlan {
                     *total = checked_add_with_message(
                         *total,
                         line.allocated_gross_amount,
-                        "发票分配金额合计溢出",
+                        INVOICE_ALLOCATION_OVERFLOW,
                     )?;
                 },
                 None => {

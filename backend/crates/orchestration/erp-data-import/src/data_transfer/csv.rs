@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use super::TransferKind;
 use super::quotes::date;
-use crate::{Error, Result};
+use crate::Result;
 
 pub(super) fn render(kind: TransferKind, input: &Value, rows: &[Value]) -> Result<(String, String)> {
     let (title, fields) = columns(kind, input)?;
@@ -152,16 +152,16 @@ fn columns(kind: TransferKind, input: &Value) -> Result<Columns> {
             Some("receipt") => COLUMNS_11,
             Some("sales_invoice") => COLUMNS_12,
             Some("receivable") => COLUMNS_13,
-            _ => return Err(Error::ValidationError("未知的客户往来视图".into())),
+            _ => return Err(crate::errors::messages::data_transfer::customer_invalid()),
         },
         SupplierPayables => match input["view"].as_str() {
             Some("payment") => COLUMNS_14,
             Some("allocation") => COLUMNS_15,
             Some("payable") => COLUMNS_16,
-            _ => return Err(Error::ValidationError("未知的供应商往来视图".into())),
+            _ => return Err(crate::errors::messages::data_transfer::supplier_invalid()),
         },
         MasterData => COLUMNS_17,
-        _ => return Err(Error::ValidationError("任务不属于列表导出".into())),
+        _ => return Err(crate::errors::messages::data_transfer::task_export_invalid()),
     })
 }
 #[cfg(test)]

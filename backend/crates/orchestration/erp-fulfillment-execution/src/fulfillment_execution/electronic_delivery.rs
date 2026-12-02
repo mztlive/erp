@@ -63,12 +63,14 @@ fn electronic_delivery_create_binding_decision() -> Result<BindingDecision> {
     match &policy {
         DocumentApprovalPolicy::NoApproval(no_approval) => {
             if no_approval.document_type != DocumentType::ElectronicDelivery {
-                return Err(Error::Internal("电子交付政策类型不匹配".to_string()));
+                return Err(
+                    crate::errors::messages::fulfillment_execution::no_approval_document_type_failed(),
+                );
             }
             Ok(binding_decision(policy.requirement()))
         },
         DocumentApprovalPolicy::ProcessRequired(_) => {
-            Err(Error::Internal("电子交付必须是 NO_APPROVAL，不得绑定流程".to_string()))
+            Err(crate::errors::messages::fulfillment_execution::binding_required())
         },
     }
 }
@@ -77,7 +79,7 @@ fn electronic_delivery_create_binding_decision() -> Result<BindingDecision> {
 fn ensure_electronic_delivery_skips_approval_binding() -> Result<BindingDecision> {
     let decision = electronic_delivery_create_binding_decision()?;
     if decision != BindingDecision::SkipNoApproval {
-        return Err(Error::Internal("电子交付创建必须跳过审批绑定".to_string()));
+        return Err(crate::errors::messages::fulfillment_execution::create_approval_required());
     }
     Ok(decision)
 }
@@ -85,7 +87,7 @@ fn ensure_electronic_delivery_skips_approval_binding() -> Result<BindingDecision
 // 电子交付不得注册空审批适配器。适配器登记存在时返回部署不变量错误。
 fn ensure_electronic_delivery_has_no_adapter() -> Result<()> {
     if adapter_spec_of(DocumentType::ElectronicDelivery).is_ok() {
-        return Err(Error::Internal("电子交付不得注册审批适配器".to_string()));
+        return Err(crate::errors::messages::fulfillment_execution::approval_disallowed());
     }
     Ok(())
 }

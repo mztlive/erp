@@ -18,6 +18,7 @@ use super::ProductImportProcess;
 use super::identity::NormalizedImportRow;
 use super::images::{RowMedia, RowMediaSource, resolve_row_media};
 use super::row::RowImportOutcome;
+use crate::errors::messages::product_import as feedback;
 use crate::{Error, Result};
 
 impl ProductImportProcess {
@@ -80,10 +81,9 @@ impl ProductImportProcess {
             .catalog()
             .product_disable_snapshot(&product.base.id, &mut ReadExecutor::default())
             .await?
-            .ok_or_else(|| Error::NotFound("商品不存在".into()))?;
-        let revision = snapshot
-            .current_revision
-            .ok_or_else(|| Error::BusinessLogicError("商品缺少当前资料，无法补图".into()))?;
+            .ok_or_else(crate::errors::messages::product_import::product_not_found)?;
+        let revision =
+            snapshot.current_revision.ok_or_else(crate::errors::messages::product_import::product_missing)?;
         backfill_request(product, revision, &snapshot.media, sku, skus, revisions, media)
     }
 }
@@ -170,7 +170,7 @@ pub(super) fn media_inputs(media: &[ProductRevisionMedia], role: MediaRole) -> V
 }
 
 fn already_imported(product_id: String) -> RowImportOutcome {
-    RowImportOutcome::new("商品已存在，本行未重复写入".into())
+    RowImportOutcome::new(feedback::ROW_PRODUCT_ALREADY_EXISTS.into())
         .with_product_id(Some(product_id))
         .with_skipped(true)
 }
@@ -192,9 +192,7 @@ pub(super) fn existing_sku_inputs(
             continue;
         };
         let spec_entries = parse_specification_signature(&sku.specification_signature)
-            .map_err(|_| {
-                Error::BusinessLogicError("已有商品的规格资料无法读取，请先在商品档案中核对规格".into())
-            })?
+            .map_err(|_| crate::errors::messages::product_import::product_specification_unreadable())?
             .into_iter()
             .map(|entry| SpecEntryInput {
                 attribute_code: entry.attribute_code,
@@ -223,7 +221,7 @@ pub(super) fn existing_sku_inputs(
     }
 
     if inputs.is_empty() {
-        return Err(Error::BusinessLogicError("商品没有可补图的 SKU".into()));
+        return Err(crate::errors::messages::product_import::sku_product_blocked());
     }
     Ok(inputs)
 }

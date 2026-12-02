@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use super::ensure_non_negative_quantities;
 use super::stock_adjustment::{StockAdjustment, StockAdjustmentLine};
+use crate::error::messages::inventory::BALANCE_QUANTITIES_NEGATIVE;
 
 /// 库存余额创建数据。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -81,12 +82,12 @@ impl StockBalance {
             data.on_hand_quantity,
             data.reserved_quantity,
             data.available_quantity,
-            "账面现存、有效预占与可用数量均不得为负",
+            BALANCE_QUANTITIES_NEGATIVE,
         )?;
         if data.available_quantity.to_decimal()
             != data.on_hand_quantity.to_decimal() - data.reserved_quantity.to_decimal()
         {
-            return Err(Error::from("可用数量必须等于账面现存减去有效预占"));
+            return Err(Error::from(crate::error::messages::inventory::QUANTITY_REQUIRED));
         }
 
         Ok(Self {
@@ -104,7 +105,7 @@ impl StockBalance {
     /// 设置初始不合格/退货隔离库存数量（不得为负）。
     pub fn with_defective_quantity(mut self, defective_quantity: Quantity) -> Result<Self> {
         if defective_quantity.to_decimal().is_sign_negative() {
-            return Err(Error::from("不合格隔离库存数量不得为负"));
+            return Err(Error::from(crate::error::messages::inventory::INVENTORY_QUANTITY_DISALLOWED));
         }
         self.defective_quantity = defective_quantity;
         Ok(self)
@@ -117,13 +118,8 @@ impl StockBalance {
         let reserved = update.reserved_quantity.unwrap_or(self.reserved_quantity);
         let available = on_hand.to_decimal() - reserved.to_decimal();
         let available = Quantity::try_from(available)
-            .map_err(|_| Error::from("可用数量小数位超出数量精度，无法更新余额"))?;
-        ensure_non_negative_quantities(
-            on_hand,
-            reserved,
-            available,
-            "账面现存、有效预占与可用数量均不得为负",
-        )?;
+            .map_err(|_| Error::from(crate::error::messages::inventory::QUANTITY_UPDATE_OUT_OF_RANGE))?;
+        ensure_non_negative_quantities(on_hand, reserved, available, BALANCE_QUANTITIES_NEGATIVE)?;
 
         self.on_hand_quantity = on_hand;
         self.reserved_quantity = reserved;

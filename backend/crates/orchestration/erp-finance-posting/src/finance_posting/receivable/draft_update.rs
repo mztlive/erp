@@ -69,7 +69,7 @@ async fn persist_receipt_draft(
         .customer_receipts()
         .find_by_id(id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("客户回款单不存在".into()))?;
+        .ok_or_else(crate::errors::messages::finance_posting::load_customer_receipt_customer_not_found)?;
     receipt.ensure_draft_editable()?;
     ensure_expected_version(receipt.base.version, req.version)?;
 

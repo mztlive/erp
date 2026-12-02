@@ -21,7 +21,7 @@ use validator::Validate;
 
 use super::SupplierFulfillmentProcess;
 use super::place::build_action_message;
-use crate::{Error, Result};
+use crate::Result;
 
 #[derive(Clone)]
 struct AfterSalesIntent {
@@ -129,7 +129,7 @@ impl SupplierFulfillmentProcess {
         let permission = match action_type {
             SupplierOrderActionType::Cancel => &supplier_fulfillment::ORDER_CANCEL,
             SupplierOrderActionType::Refund => &supplier_fulfillment::ORDER_REFUND,
-            _ => return Err(Error::ValidationError("不支持的售后动作类型".into())),
+            _ => return Err(crate::errors::messages::supply_execution::prepare_submission_invalid()),
         };
         let order = self.require_legacy_order(id, actor, permission, executor).await?;
         let idempotency_key = format!("{}+{}", order.fulfillment_order_no, action_type.as_str());
@@ -185,12 +185,12 @@ impl SupplierFulfillmentProcess {
             .supplier_api_connections()
             .find_by_id(&order.connection_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("供应商连接不存在".to_string()))?;
+            .ok_or_else(crate::errors::messages::supply_execution::supplier_connection_not_found)?;
         let capabilities = self.domain().capabilities(&connection)?;
         let needed = match action_type {
             SupplierOrderActionType::Cancel => SupplierApiCapabilityCode::Cancel,
             SupplierOrderActionType::Refund => SupplierApiCapabilityCode::Refund,
-            _ => return Err(Error::BusinessLogicError("不支持的售后动作类型".to_string())),
+            _ => return Err(crate::errors::messages::supply_execution::prepare_after_sales_intent_blocked()),
         };
         ensure_capability(&capabilities, needed)?;
 

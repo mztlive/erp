@@ -18,7 +18,7 @@ use sha2::Sha256;
 use super::order_payload::integer_quantity;
 use super::transport::JdVopReadRequest;
 use super::wire_order::Freight;
-use super::{JdVopConnector, mapping, protocol_required};
+use super::{JdVopConnector, protocol_required};
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -47,7 +47,7 @@ impl DeliverySource for JdVopConnector {
     }
 
     async fn context(&self, _: &ActionKey) -> ConnectorResult<Lookup<DeliveryContext>> {
-        Err(mapping("请通过原已保存的配送资料恢复京东收货信息"))
+        Err(crate::errors::delivery::save_delivery_invalid())
     }
 
     async fn context_with_recipient(
@@ -67,9 +67,9 @@ impl DeliverySource for JdVopConnector {
             .unix_secs()
             .checked_add(
                 i64::try_from(profile.preflight_validity_seconds)
-                    .map_err(|_| mapping("京东预检有效期超出范围"))?,
+                    .map_err(|_| crate::errors::delivery::scope_out_of_range())?,
             )
-            .ok_or_else(|| mapping("京东预检有效期溢出"))?;
+            .ok_or_else(crate::errors::delivery::options_invalid)?;
         let choice = ChoiceProof {
             binding: self.binding.clone(),
             context_hash: self.hash(&query.context)?,
@@ -95,17 +95,19 @@ impl DeliverySource for JdVopConnector {
 impl JdVopConnector {
     fn local_context(&self, key: &ActionKey, recipient: &Recipient) -> ConnectorResult<DeliveryContext> {
         if key.id.is_empty() || key.payload_hash.is_empty() {
-            return Err(mapping("京东原地址准备身份缺失"));
+            return Err(crate::errors::delivery::address_identity_missing());
         }
-        let address =
-            recipient.supplier_address.as_ref().ok_or_else(|| mapping("请先确认京东四级收货地址"))?;
+        let address = recipient
+            .supplier_address
+            .as_ref()
+            .ok_or_else(crate::errors::delivery::confirmation_shipping_address_invalid)?;
         address
             .validate_binding(
                 self.connection_id.as_ref(),
                 &address.snapshot_reference,
                 &address.address_fingerprint,
             )
-            .map_err(|_| mapping("京东原地址绑定不完整"))?;
+            .map_err(|_| crate::errors::delivery::address_binding_incomplete())?;
 
         let proof = AddressProof {
             binding: self.binding.clone(),
@@ -120,12 +122,12 @@ impl JdVopConnector {
     pub(super) fn validate_context(&self, context: &DeliveryContext) -> ConnectorResult<()> {
         let proof: AddressProof = self.decode(&context.reference)?;
         let address =
-            context.supplier_address.as_ref().ok_or_else(|| mapping("京东地址上下文缺少原四级资料"))?;
+            context.supplier_address.as_ref().ok_or_else(crate::errors::delivery::address_context_missing)?;
         if proof.binding != self.binding
             || address.connection_id != self.connection_id.as_ref()
             || proof.address_hash != self.hash(address)?
         {
-            return Err(mapping("京东收货地址或账号已变化，请重新核验"));
+            return Err(crate::errors::delivery::shipping_address_account_changed());
         }
         Ok(())
     }
@@ -141,7 +143,7 @@ impl JdVopConnector {
             || choice.shipping_fee != request.delivery.shipping_fee
             || address.recipient_hash != self.hash(&request.recipient)?
         {
-            return Err(mapping("京东配送选项与原收件资料、数量或批准费用不符，请重新预检"));
+            return Err(crate::errors::delivery::delivery_data_mismatch());
         }
         Ok(())
     }
@@ -156,22 +158,26 @@ impl JdVopConnector {
         let area = area(context)?;
         let freight: Freight =
             reader.read(JdVopReadRequest::Freight { lines, area, payment_type: 4 }).await?;
-        let total: Amount = freight.total_freight.0.parse().map_err(|_| mapping("京东运费金额或精度无效"))?;
+        let total: Amount = freight
+            .total_freight
+            .0
+            .parse()
+            .map_err(|_| crate::errors::delivery::freight_amount_precision())?;
         if total < Amount::zero() {
-            return Err(mapping("京东运费不能为负数"));
+            return Err(crate::errors::delivery::freight_disallowed());
         }
         Ok(total)
     }
 
     pub(super) fn hash<T: Serialize + ?Sized>(&self, value: &T) -> ConnectorResult<String> {
-        let body = serde_json::to_vec(value).map_err(|_| mapping("京东协议资料摘要失败"))?;
+        let body = serde_json::to_vec(value).map_err(|_| crate::errors::delivery::data_failed())?;
         let mut mac = self.mac();
         mac.update(&body);
         Ok(hex::encode(mac.finalize().into_bytes()))
     }
 
     fn encode<T: Serialize>(&self, value: &T) -> ConnectorResult<String> {
-        let body = serde_json::to_vec(value).map_err(|_| mapping("京东协议资料编码失败"))?;
+        let body = serde_json::to_vec(value).map_err(|_| crate::errors::delivery::data_encoding_failed())?;
         let mut mac = self.mac();
         mac.update(&body);
         Ok(format!("{}.{}", hex::encode(&body), hex::encode(mac.finalize().into_bytes())))
@@ -179,17 +185,19 @@ impl JdVopConnector {
 
     fn decode<T: for<'de> Deserialize<'de>>(&self, value: &str) -> ConnectorResult<T> {
         if value.len() > 32768 {
-            return Err(mapping("京东配送资料信息过大，请刷新后重试"));
+            return Err(crate::errors::delivery::delivery_data_invalid());
         }
         let (body, signature) =
-            value.split_once('.').ok_or_else(|| mapping("京东配送资料信息无效，请刷新后重试"))?;
-        let body = hex::decode(body).map_err(|_| mapping("京东配送资料信息无效，请刷新后重试"))?;
-        let signature = hex::decode(signature).map_err(|_| mapping("京东配送资料信息无效，请刷新后重试"))?;
+            value.split_once('.').ok_or_else(crate::errors::delivery::decode_delivery_data_invalid)?;
+        let body = hex::decode(body).map_err(|_| crate::errors::delivery::decode_delivery_data_invalid())?;
+        let signature =
+            hex::decode(signature).map_err(|_| crate::errors::delivery::decode_delivery_data_invalid())?;
 
         let mut mac = self.mac();
         mac.update(&body);
-        mac.verify_slice(&signature).map_err(|_| mapping("京东配送资料信息已失效，请重新核验"))?;
-        serde_json::from_slice(&body).map_err(|_| mapping("京东配送资料信息格式无效，请刷新后重试"))
+        mac.verify_slice(&signature)
+            .map_err(|_| crate::errors::delivery::delivery_delivery_data_invalid())?;
+        serde_json::from_slice(&body).map_err(|_| crate::errors::delivery::delivery_data_format_invalid())
     }
 
     fn mac(&self) -> HmacSha256 {
@@ -202,13 +210,16 @@ impl JdVopConnector {
 
 pub(super) fn line_quantities(lines: &[OrderLine]) -> ConnectorResult<Vec<(String, u32)>> {
     if lines.is_empty() || lines.len() > 100 {
-        return Err(mapping("京东预检明细须为1至100行"));
+        return Err(crate::errors::delivery::line_invalid());
     }
     lines.iter().map(|line| Ok((line.sku.spec_id.clone(), integer_quantity(line)?))).collect()
 }
 
 pub(super) fn area(context: &DeliveryContext) -> ConnectorResult<[String; 4]> {
-    let address = context.supplier_address.as_ref().ok_or_else(|| mapping("京东四级地址未确认"))?;
+    let address = context
+        .supplier_address
+        .as_ref()
+        .ok_or_else(crate::errors::delivery::address_confirmation_invalid)?;
     Ok([
         address.province.code.clone(),
         address.city.code.clone(),

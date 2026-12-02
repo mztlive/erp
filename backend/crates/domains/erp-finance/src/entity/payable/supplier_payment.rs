@@ -199,16 +199,20 @@ impl SupplierPayment {
         data: SupplierPaymentData,
         created_by: impl Into<String>,
     ) -> Result<Self> {
-        let payment_no =
-            normalize_required_text(data.payment_no, "付款单号不能为空", PAYMENT_NO_MAX_LEN, "付款单号过长")?;
+        let payment_no = normalize_required_text(
+            data.payment_no,
+            crate::error::messages::payable::PAYMENT_ORDER_REQUIRED,
+            PAYMENT_NO_MAX_LEN,
+            crate::error::messages::payable::PAYMENT_ORDER_TOO_LONG,
+        )?;
         let bank_reference =
             normalize_optional_text(data.bank_reference, "银行流水号", BANK_REFERENCE_MAX_LEN)?;
         ensure_positive_amount(&data.amount)?;
         let created_by = normalize_required_text(
             created_by.into(),
-            "创建人不能为空",
+            crate::error::messages::shared::CREATE_REQUIRED,
             CREATOR_ID_MAX_LEN,
-            "创建人标识过长",
+            crate::error::messages::shared::CREATE_TOO_LONG,
         )?;
 
         Ok(Self {
@@ -239,7 +243,9 @@ impl SupplierPayment {
     /// 返回已保存的银行回单图片资产标识。
     /// `bank_receipt_asset_id` 为空时返回错误。
     pub fn require_bank_receipt(&self) -> Result<&FileAssetId> {
-        self.bank_receipt_asset_id.as_ref().ok_or_else(|| Error::from("请先上传银行回单图片"))
+        self.bank_receipt_asset_id
+            .as_ref()
+            .ok_or_else(|| Error::from(crate::error::messages::payable::IMAGE_INVALID))
     }
 
     /// 处理供应商付款单生命周期动作时，先按固定迁移规则校验目标，再更新状态。
@@ -253,7 +259,7 @@ impl SupplierPayment {
     pub fn transition(&mut self, to: SupplierPaymentStatus) -> Result<()> {
         ensure_transition(self.status, to)?;
         if self.status == SupplierPaymentStatus::Draft && to == SupplierPaymentStatus::Posted {
-            return Err(Error::from("供应商付款须通过付款执行入口过账"));
+            return Err(Error::from(crate::error::messages::payable::SUPPLIER_PAYMENT_INVALID));
         }
         self.status = to;
         if to == SupplierPaymentStatus::Reversed {
@@ -274,21 +280,23 @@ impl SupplierPayment {
     /// 身份或主体缺失、分配为空、重复、非正、溢出或金额不一致时拒绝。
     pub fn require_payment_request_basis(&self) -> Result<&str> {
         if self.purpose != SupplierPaymentPurpose::Purchase {
-            return Err(Error::from("预存款充值付款不能作为普通采购付款核销"));
+            return Err(Error::from(crate::error::messages::payable::PAYMENT_PROCUREMENT_DISALLOWED));
         }
         let request_id = self
             .payment_request_id
             .as_deref()
             .filter(|id| !id.trim().is_empty())
-            .ok_or_else(|| Error::from("供应商付款缺少原付款申请身份"))?;
+            .ok_or_else(|| Error::from(crate::error::messages::payable::SUPPLIER_PAYMENT_MISSING))?;
         if self.payer_party_id.as_deref().is_none_or(|id| id.trim().is_empty())
             || self.payer_party_name.as_deref().is_none_or(|name| name.trim().is_empty())
         {
-            return Err(Error::from("供应商付款缺少已审核的我方付款主体信息"));
+            return Err(Error::from(
+                crate::error::messages::payable::REQUIRE_PAYMENT_REQUEST_BASIS_SUPPLIER_PAYMENT_MISSING,
+            ));
         }
 
         if self.request_allocations.is_empty() {
-            return Err(Error::from("供应商付款缺少逐申请采购付款分配"));
+            return Err(Error::from(crate::error::messages::payable::SUPPLIER_PAYMENT_PROCUREMENT_MISSING));
         }
         let mut accounts = HashSet::new();
         let mut total = Amount::zero().to_decimal();
@@ -296,15 +304,15 @@ impl SupplierPayment {
             if allocation.payable_account_id.trim().is_empty()
                 || !accounts.insert(&allocation.payable_account_id)
             {
-                return Err(Error::from("逐申请采购付款分配身份为空或重复"));
+                return Err(Error::from(crate::error::messages::payable::PROCUREMENT_PAYMENT_EMPTY));
             }
             ensure_positive_amount(&allocation.amount)?;
             total = total
                 .checked_add(allocation.amount.to_decimal())
-                .ok_or_else(|| Error::from("逐申请采购付款分配合计溢出"))?;
+                .ok_or_else(|| Error::from(crate::error::messages::payable::PROCUREMENT_PAYMENT_OVERFLOW))?;
         }
         if total != self.amount.to_decimal() {
-            return Err(Error::from("逐申请采购付款分配合计必须等于实际付款金额"));
+            return Err(Error::from(crate::error::messages::payable::PROCUREMENT_PAYMENT_REQUIRED));
         }
         Ok(request_id)
     }
@@ -320,7 +328,7 @@ impl SupplierPayment {
             || amount <= Amount::zero()
             || amount > self.effective_amount()
         {
-            return Err(Error::from("现金退款超过原付款剩余有效金额"));
+            return Err(Error::from(crate::error::messages::payable::REFUND_PAYMENT_EXCEEDED));
         }
         self.cash_refunded_amount = self.cash_refunded_amount.checked_add(amount);
         Ok(())
@@ -334,12 +342,14 @@ impl SupplierPayment {
     /// - `amount`：本次正式冲正金额。
     pub fn record_reversal(&mut self, amount: Amount) -> Result<()> {
         if self.status != SupplierPaymentStatus::Posted {
-            return Err(Error::from("只有仍有有效金额的已过账付款可以冲正"));
+            return Err(Error::from(
+                crate::error::messages::payable::RECORD_REVERSAL_REQUIRES_ELIGIBLE_STATE,
+            ));
         }
         self.require_payment_request_basis()?;
         ensure_positive_amount(&amount)?;
         if amount > self.effective_amount() {
-            return Err(Error::from("本次冲正金额超过原付款剩余有效金额"));
+            return Err(Error::from(crate::error::messages::payable::AMOUNT_PAYMENT_EXCEEDED));
         }
         self.reversed_amount = self.reversed_amount.checked_add(amount);
         if self.effective_amount() == Amount::zero() {
@@ -363,18 +373,18 @@ impl SupplierPayment {
         posted_at: Instant,
     ) -> Result<()> {
         if self.status != SupplierPaymentStatus::Draft {
-            return Err(Error::from("只有草稿状态的供应商付款单可以由付款任务过账"));
+            return Err(Error::from(crate::error::messages::payable::POST_FROM_EXECUTION_REQUIRES_DRAFT));
         }
         self.require_payment_request_basis()?;
         ensure_execution_allocations(&self.amount, allocations)?;
         let actor_id = normalize_required_text(
             actor_id.to_string(),
-            "付款执行人不能为空",
+            crate::error::messages::payable::POST_FROM_EXECUTION_PAYMENT_REQUIRED,
             CREATOR_ID_MAX_LEN,
-            "付款执行人标识过长",
+            crate::error::messages::payable::PAYMENT_TOO_LONG,
         )?;
         if self.posted_by.is_some() || self.posted_at.is_some() {
-            return Err(Error::from("供应商付款已存在过账身份事实，禁止覆盖"));
+            return Err(Error::from(crate::error::messages::payable::SUPPLIER_PAYMENT_DUPLICATE));
         }
         ensure_transition(self.status, SupplierPaymentStatus::Posted)?;
 
@@ -411,7 +421,7 @@ impl SupplierPayment {
             || self.payment_request_id.is_some()
             || !self.request_allocations.is_empty()
         {
-            return Err(Error::from("已关联采购付款或已过账的付款单不能改为预存款充值"));
+            return Err(Error::from(crate::error::messages::payable::PROCUREMENT_PAYMENT_DISALLOWED));
         }
 
         let SupplierPaymentPurpose::SupplierDepositRecharge {
@@ -420,7 +430,7 @@ impl SupplierPayment {
             approval_reference,
         } = &purpose
         else {
-            return Err(Error::from("充值必须有独立批准用途"));
+            return Err(Error::from(crate::error::messages::payable::POST_DEPOSIT_RECHARGE_INVALID));
         };
         for (value, label) in [
             (recharge_request_id.as_str(), "充值申请"),
@@ -430,12 +440,19 @@ impl SupplierPayment {
             (payer_name, "付款主体名称"),
             (actor, "执行人"),
         ] {
-            normalize_required_text(value.into(), &format!("{label}不能为空"), 256, &format!("{label}过长"))?;
+            normalize_required_text(
+                value.into(),
+                &crate::error::formatting::shared!(required_normalize_required_text, label = label),
+                256,
+                &crate::error::formatting::shared!(shared_normalize_required_text, label = label),
+            )?;
         }
 
         self.require_bank_receipt()?;
         if self.bank_reference.as_deref().is_none_or(|value| value.trim().is_empty()) {
-            return Err(Error::from("充值必须登记真实银行流水"));
+            return Err(Error::from(
+                crate::error::messages::payable::BANK_REFERENCE_AS_DEREF_IS_NONE_OR_INVALID,
+            ));
         }
 
         self.purpose = purpose;
@@ -472,7 +489,7 @@ where
 // 零或负数时返回错误。
 fn ensure_positive_amount(amount: &Amount) -> Result<()> {
     if amount.to_decimal().is_sign_negative() || amount.to_decimal().is_zero() {
-        return Err(Error::from("付款金额必须为正数"));
+        return Err(Error::from(crate::error::messages::payable::PAYMENT_AMOUNT_MUST_BE_POSITIVE));
     }
     Ok(())
 }
@@ -481,14 +498,16 @@ fn ensure_positive_amount(amount: &Amount) -> Result<()> {
 // 无分配行或分配合计不等于付款金额时返回错误。
 fn ensure_execution_allocations(amount: &Amount, allocations: &[PendingPaymentAllocation]) -> Result<()> {
     if allocations.is_empty() {
-        return Err(Error::from("登记付款至少提供一条核销分配"));
+        return Err(Error::from(
+            crate::error::messages::payable::ENSURE_EXECUTION_ALLOCATIONS_PAYMENT_WRITE_OFF_INVALID,
+        ));
     }
     let mut total = allocations[0].allocated_amount.to_decimal();
     for line in &allocations[1..] {
         total += line.allocated_amount.to_decimal();
     }
     if total != amount.to_decimal() {
-        return Err(Error::from("核销分配合计必须等于付款金额"));
+        return Err(Error::from(crate::error::messages::payable::WRITE_OFF_PAYMENT_REQUIRED));
     }
     Ok(())
 }

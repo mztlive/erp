@@ -6,13 +6,13 @@ use erp_core::ids::WorkItemId;
 use mongodb::Database;
 use persistence_core::Executor;
 
+use crate::Result;
 use crate::entity::work_item::{
     AssignmentSource, WorkItem, WorkItemData, WorkItemPriority, WorkItemStatus, WorkItemType,
 };
 use crate::repository::prelude::*;
 use crate::repository::{ApprovalIntegrationExt, WorkItemExt};
 use crate::service::approval::process_kind::document_type_of;
-use crate::{Error, Result};
 
 /// 为终态驳回实例建立唯一原提交人待办。
 /// 创建任务；同一实例已经存在任务时校验身份后保持原状态。
@@ -30,7 +30,7 @@ pub async fn create_rework(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     if instance.status != ApprovalProcessInstanceStatus::Rejected {
-        return Err(Error::ConflictError("仅已驳回审批可以生成待处理任务".into()));
+        return Err(crate::error::messages::work_item::create_rework_requires_eligible_state());
     }
 
     let id = task_id(&instance.typed_id());
@@ -42,7 +42,7 @@ pub async fn create_rework(
             || existing.subject_version != instance.subject_version.to_string()
             || existing.responsibility_key() != Some(format!("approval_rework:{}", instance.base.id).as_str())
         {
-            return Err(Error::ConflictError("驳回待处理任务身份不一致".into()));
+            return Err(crate::error::messages::work_item::create_rework_handle_task_mismatch());
         }
         return Ok(());
     }
@@ -71,7 +71,7 @@ pub async fn create_rework(
         .approval_subject_snapshots()
         .find_by_process_instance_id(&instance.base.id, executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("驳回任务缺少原提交的单据信息，请联系管理员核对".into()))?;
+        .ok_or_else(crate::error::messages::work_item::task_submission_missing)?;
     item.inherit_approval_links(&snapshot)?;
     item.assigned_at = Some(now);
     item.current_assignment_at = Some(now);
@@ -98,7 +98,7 @@ pub async fn complete_rework(
     if item.work_item_type != WorkItemType::ApprovalRework
         || item.responsibility_key() != Some(format!("approval_rework:{instance_id}").as_str())
     {
-        return Err(Error::ConflictError("驳回待处理任务实例关联不一致".into()));
+        return Err(crate::error::messages::work_item::handle_task_mismatch());
     }
     if item.status == WorkItemStatus::Open {
         item.complete_approval_rework(actor_id, now)?;

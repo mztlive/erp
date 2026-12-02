@@ -91,7 +91,7 @@ pub async fn create_delivery_template(
                 .require(&actor, &internal::DELIVERY_TEMPLATE_WRITE, AccessTarget::Operation, executor)
                 .await?;
             if db.supplier_accounts().find_by_id(supplier.as_ref(), executor).await?.is_none() {
-                return Err(Error::NotFound("供应商不存在".into()));
+                return Err(crate::errors::messages::shared::supplier_not_found());
             }
 
             let service = DeliveryTemplateService::new(db.clone());
@@ -116,8 +116,9 @@ pub async fn update_delivery_template(
     req: SaveDeliveryTemplateRequest,
     actor: AuditActor,
 ) -> Result<DeliveryTemplateView> {
-    let expected_version =
-        req.expected_version.ok_or_else(|| Error::ValidationError("修改模板须提供当前版本".into()))?;
+    let expected_version = req
+        .expected_version
+        .ok_or_else(crate::errors::messages::supplier_delivery_template::template_current_revision_invalid)?;
     let content = req.into_content()?;
     let audit = actor.clone().resource_log_with_message(
         "supplier_delivery_template.update",

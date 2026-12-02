@@ -5,7 +5,7 @@ use entity_macros::Entity;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{Error, Result};
+use crate::Result;
 
 /// 当前后台处理阶段。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,7 +66,7 @@ impl BatchWork {
         let completed = self.completed.checked_add(count).filter(|value| *value <= self.total);
         if self.status != BatchWorkStatus::Running || count == 0 || after <= self.after || completed.is_none()
         {
-            return Err(Error::ConflictError("批次处理进度已变化，请重新读取".into()));
+            return Err(crate::error::messages::catalog_adoption::batch_handle_changed());
         }
         self.completed = completed.expect("已检查进度范围");
         self.after = after;
@@ -81,7 +81,7 @@ impl BatchWork {
             || self.phase != BatchWorkPhase::Saving
             || self.completed != self.total
         {
-            return Err(Error::ConflictError("草稿尚未保存完成，不能开始核对".into()));
+            return Err(crate::error::messages::catalog_adoption::draft_save_disallowed());
         }
         self.phase = BatchWorkPhase::Reviewing;
         self.completed = 0;
@@ -94,7 +94,7 @@ impl BatchWork {
     /// 已完成的任务不能重试。
     pub fn retry(&mut self) -> Result<()> {
         if self.status == BatchWorkStatus::Completed {
-            return Err(Error::ConflictError("本次处理已完成".into()));
+            return Err(crate::error::messages::catalog_adoption::handle_conflict());
         }
         self.status = BatchWorkStatus::Running;
         self.error = None;

@@ -5,7 +5,7 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 use super::{AdoptionSalesPrices, BatchPricing, FillPolicy, PriceRule, ValueOrigin};
-use crate::{Error, Result};
+use crate::Result;
 
 /// 保存字段值及其来源；明确清空与尚未填写分别保存。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -184,9 +184,10 @@ impl BatchSalesValues {
             if self.dropship.value.is_none() && !self.bulk_linked {
                 return Ok(());
             }
-            let value = self.dropship.value.ok_or_else(|| {
-                Error::ValidationError("公司代发价为空，不能使用集采与代发同价，请先填写代发价".into())
-            })?;
+            let value = self
+                .dropship
+                .value
+                .ok_or_else(crate::error::messages::catalog_adoption::policy_allows_bulk_invalid)?;
             self.bulk = BatchValue { value: Some(value), origin: ValueOrigin::Rule };
             self.bulk_linked = true;
         }
@@ -198,7 +199,7 @@ impl BatchSalesValues {
     /// 试图修改已有 SKU、金额负数、门槛非正或清空联动代发价时拒绝。
     pub fn edit(&self, edit: &BatchSalesEdit, existing_sku: bool) -> Result<Self> {
         if (existing_sku || self.has_preserved_values()) && edit.has_changes() {
-            return Err(Error::ValidationError("已存在公司 SKU 保留原价，不能在本批修改".into()));
+            return Err(crate::error::messages::catalog_adoption::sku_duplicate());
         }
 
         let mut next = Self {
@@ -253,11 +254,12 @@ impl BatchSalesValues {
     /// 缺来源报价、负报价、非法售价或公司集采价及门槛不成对时拒绝。
     /// `source` 为已核验采购报价；`existing_sku` 为原价保留标记。
     pub fn validate(&self, source: Option<UnitPrice>, existing_sku: bool) -> Result<Vec<BatchPriceWarning>> {
-        let source = source.ok_or_else(|| {
-            Error::ValidationError("供应商尚未提供采购报价，请等待报价补齐后重新核对".into())
-        })?;
+        let source =
+            source.ok_or_else(crate::error::messages::catalog_adoption::supplier_procurement_invalid)?;
         if source.to_decimal().is_sign_negative() {
-            return Err(Error::ValidationError("供应商采购报价不能为负数，请核实报价后再继续".into()));
+            return Err(
+                crate::error::messages::catalog_adoption::catalog_adoption_supplier_procurement_disallowed(),
+            );
         }
 
         if existing_sku {
@@ -266,7 +268,7 @@ impl BatchSalesValues {
         self.ensure_new_sku_values()?;
         self.validate_values()?;
         if self.bulk.value.is_some() != self.minimum_quantity.value.is_some() {
-            return Err(Error::ValidationError("公司集采参考价与公司集采起订量须同时填写或同时留空".into()));
+            return Err(crate::error::messages::catalog_adoption::bulk_value_minimum_quantity_invalid());
         }
         Ok(self.warnings(Some(source)))
     }
@@ -310,7 +312,7 @@ impl BatchSalesValues {
 
     fn ensure_new_sku_values(&self) -> Result<()> {
         if self.has_preserved_values() {
-            return Err(Error::ConflictError("公司商品匹配结果已变化，请重新初始化新规格售价后核对".into()));
+            return Err(crate::error::messages::catalog_adoption::product_result_changed());
         }
         Ok(())
     }
@@ -321,10 +323,12 @@ impl BatchSalesValues {
             .flatten()
             .any(|value| value.to_decimal().is_sign_negative())
         {
-            return Err(Error::ValidationError("公司销售参考价及市场参考价不能为负数".into()));
+            return Err(crate::error::messages::catalog_adoption::dropship_value_bulk_invalid());
         }
         if self.minimum_quantity.value.is_some_and(|quantity| quantity.to_decimal() <= Decimal::ZERO) {
-            return Err(Error::ValidationError("公司集采起订量须大于零，最多六位小数".into()));
+            return Err(
+                crate::error::messages::catalog_adoption::minimum_quantity_value_is_some_and_invalid(),
+            );
         }
         Ok(())
     }

@@ -22,6 +22,7 @@ use validator::Validate;
 use super::confirmation_query::confirmation_view;
 use super::dto::LegacyImportConfirmationView;
 use super::{IMPORT_CONFIRMATION_OBJECT_TYPE, IMPORT_CONFIRMATION_ORGANIZATION, ImportApplyProcess};
+use crate::errors::messages::import_apply::IMPORT_RULE_VERSION_REQUIRED;
 use crate::{Error, Result};
 
 impl ImportApplyProcess {
@@ -120,7 +121,7 @@ impl ConfirmationCreationIdentity {
         let scope = ConfirmationScope::parse(&req.confirmation_scope)?;
         let owner_role = scope.owner_role().to_string();
         let scope = scope.as_str().to_string();
-        let import_rule_version = required_text(&req.import_rule_version, "导入规则版本不能为空")?;
+        let import_rule_version = required_text(&req.import_rule_version, IMPORT_RULE_VERSION_REQUIRED)?;
         let subject_version = LegacyImportConfirmation::subject_version(
             req.batch_version,
             req.trial_version,
@@ -141,11 +142,10 @@ impl ConfirmationCreationIdentity {
         else {
             return Ok(None);
         };
-        let work_item = db
-            .work_items()
-            .find_by_id(confirmation.work_item_id.as_ref(), executor)
-            .await?
-            .ok_or_else(|| Error::Internal("导入确认任务关联缺失".to_string()))?;
+        let work_item =
+            db.work_items().find_by_id(confirmation.work_item_id.as_ref(), executor).await?.ok_or_else(
+                || Error::Internal(crate::errors::messages::import_apply::IMPORT_TASK_MISSING.to_string()),
+            )?;
 
         validate_confirmation_creation_replay(
             &confirmation,
@@ -216,7 +216,9 @@ impl PreparedConfirmationCreation {
             .legacy_import_batches()
             .find_by_id(self.identity.req.batch_id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::NotFound("导入批次不存在".to_string()))?;
+            .ok_or_else(|| {
+                Error::NotFound(crate::errors::messages::import_apply::IMPORT_BATCH_NOT_FOUND.to_string())
+            })?;
         validate_confirmation_creation_batch(
             &batch,
             &self.identity.scope,
@@ -227,7 +229,9 @@ impl PreparedConfirmationCreation {
         let enabled_roles =
             db.roles().enabled_roles(std::slice::from_ref(&self.identity.owner_role), executor).await?;
         if enabled_roles.len() != 1 {
-            return Err(Error::BusinessLogicError("导入确认责任角色未注册或已停用".to_string()));
+            return Err(Error::BusinessLogicError(
+                crate::errors::messages::import_apply::IMPORT_ROLE_NOT_REGISTERED.to_string(),
+            ));
         }
 
         self.persist(db, batch, executor).await
@@ -284,12 +288,14 @@ fn validate_confirmation_creation_batch(
     import_rule_version: &str,
 ) -> Result<()> {
     if !batch.has_rule_version(import_rule_version) {
-        return Err(Error::ConflictError("导入规则版本已变化，请重新试算".to_string()));
+        return Err(Error::ConflictError(
+            crate::errors::messages::import_apply::IMPORT_REVISION_CHANGED.to_string(),
+        ));
     }
     let scope = ConfirmationScope::parse(scope)?;
     if !batch.required_confirmation_scopes()?.contains(&scope) {
         return Err(Error::BusinessLogicError(
-            "当前批次不需要确认此范围，请重新选择需要确认的事项".to_string(),
+            crate::errors::messages::import_apply::BATCH_SCOPE_BLOCKED.to_string(),
         ));
     }
     Ok(())
@@ -309,7 +315,10 @@ fn validate_trial_snapshot(
         import_rule_version,
     )?;
     if !batch.has_rule_version(import_rule_version) {
-        return Err(Error::ConflictError("导入规则版本已变化，请重新试算后再提交".to_string()));
+        return Err(Error::ConflictError(
+            crate::errors::messages::import_apply::VALIDATE_TRIAL_SNAPSHOT_IMPORT_REVISION_CHANGED
+                .to_string(),
+        ));
     }
     Ok(())
 }
@@ -341,7 +350,7 @@ fn validate_confirmation_creation_replay(
     if exact {
         return Ok(());
     }
-    Err(Error::ConflictError("同一批次、范围与试算版本已用于不同的确认任务".to_string()))
+    Err(Error::ConflictError(crate::errors::messages::import_apply::BATCH_SCOPE_CONFLICT.to_string()))
 }
 
 // 将本次决策后的事实替换进内存矩阵。

@@ -4,7 +4,7 @@ use erp_core::common::time::Instant;
 use erp_core::money::{Amount, Rate};
 
 use super::{InquiryFee, InquiryFeedbackSnapshot, InquiryReservationState, SalesInquiry};
-use crate::{Error, Result};
+use crate::Result;
 
 impl SalesInquiry {
     /// 核对已接受费用与来源销售已办理商品的归属关系。
@@ -20,12 +20,9 @@ impl SalesInquiry {
         now: Instant,
     ) -> Result<()> {
         let feedback = self.accepted_feedback(round, now)?;
-        let fee = feedback
-            .data
-            .fees
-            .iter()
-            .find(|fee| fee.fee_id == fee_id)
-            .ok_or_else(|| Error::NotFound("询价费用不存在".into()))?;
+        let fee = feedback.data.fees.iter().find(|fee| fee.fee_id == fee_id).ok_or_else(
+            crate::error::messages::sales_inquiry::ensure_fee_sales_attribution_inquiry_fee_not_found,
+        )?;
 
         let matches = self
             .quantity_ledger
@@ -36,7 +33,7 @@ impl SalesInquiry {
             .flat_map(|row| &row.selections)
             .any(|selection| fee.line_ids.is_empty() || fee.line_ids.contains(&selection.line_id));
         if !matches {
-            return Err(Error::BusinessLogicError("销售单不在本费用关联的商品范围内".into()));
+            return Err(crate::error::messages::sales_inquiry::sales_order_fee_blocked());
         }
         Ok(())
     }
@@ -50,7 +47,7 @@ impl SalesInquiry {
         self.feedbacks
             .iter()
             .find(|feedback| feedback.round == round)
-            .ok_or_else(|| Error::BusinessLogicError("询价费用反馈不存在".into()))
+            .ok_or_else(crate::error::messages::sales_inquiry::feedback_snapshot_inquiry_fee_not_found)
     }
 
     /// 核对费用办理金额和税率与指定反馈一致。
@@ -71,9 +68,9 @@ impl SalesInquiry {
             .fees
             .iter()
             .find(|fee| fee.fee_id == fee_id)
-            .ok_or_else(|| Error::BusinessLogicError("询价费用不存在".into()))?;
+            .ok_or_else(crate::error::messages::sales_inquiry::inquiry_fee_not_found)?;
         if rate != Some(fee.tax_rate) || amount > fee.amount_gross {
-            return Err(Error::ValidationError("费用税率或金额不符合已接受结果，请先重新询价".into()));
+            return Err(crate::error::messages::sales_inquiry::fee_tax_rate_invalid());
         }
         Ok(fee)
     }

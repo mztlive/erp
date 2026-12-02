@@ -109,7 +109,7 @@ impl SupplierCatalogAdoptionProcess {
             || batch.actor_id != actor.id()
             || batch.preparation.as_ref().is_none_or(|state| state.fingerprint != fingerprint)
         {
-            return Err(Error::ConflictError("原选择操作号已用于其他范围，请重新选择".into()));
+            return Err(crate::errors::messages::supplier_catalog_adoption::selection_scope_conflict());
         }
         Ok(Some(batch))
     }
@@ -139,7 +139,7 @@ impl SupplierCatalogAdoptionProcess {
             || request.item_ids.as_ref().is_some_and(|values| values.len() != ids.len())
             || request.excluded_ids.iter().any(|value| !members.contains(value))
         {
-            return Err(Error::ValidationError("当前选择为空、来源不可访问或排除项不属于本次范围".into()));
+            return Err(crate::errors::messages::supplier_catalog_adoption::selection_source_empty());
         }
 
         let batch = selection_batch(
@@ -156,7 +156,9 @@ impl SupplierCatalogAdoptionProcess {
             .map(|(page, ids)| {
                 Ok(SelectionPage {
                     batch_id: batch.base.id.clone(),
-                    page: u32::try_from(page).map_err(|_| Error::ValidationError("选择范围过大".into()))?,
+                    page: u32::try_from(page).map_err(|_| {
+                        crate::errors::messages::supplier_catalog_adoption::selection_scope_invalid()
+                    })?,
                     item_ids: ids.to_vec(),
                 })
             })

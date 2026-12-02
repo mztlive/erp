@@ -4,7 +4,7 @@ use chrono::{Datelike, Days, NaiveDate};
 use serde::{Deserialize, Serialize};
 
 use super::time::BusinessDate;
-use crate::Result;
+use crate::{Error, Result};
 
 /// 周一开始的自然周，以及自然月、季度、半年、年。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -22,7 +22,7 @@ impl CalendarPeriod {
     /// 周从周一算起，季度和半年从 1 月分段；日期运算越界返回业务值错误。
     pub fn end(self, date: BusinessDate) -> Result<BusinessDate> {
         let date = date.as_naive_date();
-        let end = self.end_date(date).ok_or("自然周期日期超出支持范围")?;
+        let end = self.end_date(date).ok_or_else(Error::calendar_period_out_of_range)?;
         Ok(BusinessDate::from_naive_date(end))
     }
 

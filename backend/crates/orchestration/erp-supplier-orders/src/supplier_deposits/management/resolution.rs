@@ -25,7 +25,7 @@ use super::{
     DepositManagementContext, ReleaseDepositReservation, ResolveDepositReconciliation,
     SupplierDepositManagementProcess,
 };
-use crate::{Error, Result};
+use crate::Result;
 
 impl SupplierDepositManagementProcess {
     /// 结案原资金差异，完整账户核验通过后恢复新增使用。
@@ -94,7 +94,7 @@ async fn apply_resolution(
         .find_by_id(id, executor)
         .await?
         .filter(|record| record.account_id == account)
-        .ok_or_else(|| Error::NotFound("原资金核对记录不存在".into()))?;
+        .ok_or_else(crate::errors::messages::supplier_deposits::record_not_found)?;
     let replay = previous.resolution.is_some();
     if !replay {
         resolution_asset(&db, &authorization, &command.evidence_asset_id, &actor, executor).await?;
@@ -140,7 +140,7 @@ async fn apply_release(
     }
 
     if funds.reconciliation_required {
-        return Err(Error::BusinessLogicError("账户仍待对账，请先完成差异结案".into()));
+        return Err(crate::errors::messages::supplier_deposits::account_blocked());
     }
     resolution_asset(&db, &authorization, &verification.evidence_asset_id, &actor, executor).await?;
     let last_external_fact_at = release_finality(&db, &account, id, command.reason, executor).await?;
@@ -175,23 +175,23 @@ async fn release_finality(
         .find_by_id(id, executor)
         .await?
         .filter(|record| record.account_id == account)
-        .ok_or_else(|| Error::NotFound("原资金占用不存在".into()))?;
+        .ok_or_else(crate::errors::messages::supplier_deposits::reservation_not_found)?;
     let mut execution = db
         .supplier_api_order_executions()
         .find_by_id(&reservation.basis.execution_group_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("原采购执行不存在".into()))?;
+        .ok_or_else(crate::errors::messages::shared::procurement_not_found)?;
     if execution.purchase_order_id != reservation.basis.purchase_order_id
         || execution.purchase_order_revision_id != reservation.basis.purchase_revision_id
     {
-        return Err(Error::ConflictError("原资金占用与采购执行版本不一致".into()));
+        return Err(crate::errors::messages::supplier_deposits::reservation_procurement_mismatch());
     }
 
     let order = db
         .supplier_fulfillment_orders()
         .find_by_id(&execution.base.id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("原供应商履约单不存在".into()))?;
+        .ok_or_else(crate::errors::messages::supplier_deposits::supplier_fulfillment_not_found)?;
     let mut tracking = db.supplier_order_tracking().find_by_id(&execution.base.id, executor).await?;
     let observation = match tracking.as_ref().and_then(|value| value.latest_observation_id.as_deref()) {
         Some(id) => db.supplier_order_observations().find_by_id(id, executor).await?,
@@ -224,9 +224,9 @@ async fn resolution_asset(
         .file_assets()
         .find_by_id(id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("资金核验附件不存在，请重新上传".into()))?;
+        .ok_or_else(crate::errors::messages::supplier_deposits::attachment_not_found)?;
     if !asset.is_usable_at(Instant::now()) {
-        return Err(Error::Forbidden("资金核验附件不可用，请通过安全检查后重试".into()));
+        return Err(crate::errors::messages::supplier_deposits::attachment_unavailable());
     }
     require_owned(authorization, actor, &[id], executor).await?;
     db.file_assets().update(&mut asset, executor).await?;
@@ -234,6 +234,7 @@ async fn resolution_asset(
 }
 
 fn payload(value: &impl Serialize) -> Result<String> {
-    let bytes = serde_json::to_vec(value).map_err(|_| Error::Internal("资金结案请求无法编码".into()))?;
+    let bytes = serde_json::to_vec(value)
+        .map_err(|_| crate::errors::messages::supplier_deposits::request_code_unavailable())?;
     Ok(hex::encode(Sha256::digest(bytes)))
 }

@@ -17,7 +17,9 @@ impl PurchasePaymentRequestProcess {
         actor: &AuditActor,
     ) -> Result<PurchasePaymentRequest> {
         if req.expected_version.is_some() {
-            return Err(Error::ValidationError("新申请不能指定已有版本".into()));
+            return Err(Error::ValidationError(
+                crate::errors::messages::finance_posting::CREATE_REVISION_DISALLOWED.into(),
+            ));
         }
 
         let request = PurchasePaymentRequest::new(id_generator::next_id(), req.data, actor.id())?;
@@ -43,7 +45,9 @@ impl PurchasePaymentRequestProcess {
         req: SavePurchasePaymentRequest,
         actor: &AuditActor,
     ) -> Result<PurchasePaymentRequest> {
-        let version = req.expected_version.ok_or_else(|| Error::ValidationError("请提供申请版本".into()))?;
+        let version = req.expected_version.ok_or_else(|| {
+            Error::ValidationError(crate::errors::messages::finance_posting::REVISION_INVALID.into())
+        })?;
         let db = self.db.clone();
         let rbac = self.rbac.clone();
         let actor = actor.clone();
@@ -98,7 +102,9 @@ pub(super) async fn create_draft(
     request.set_draft_basis(basis)?;
     for line in &request.lines {
         if line.requested_amount > line.open_total.checked_sub(line.other_reserved_total) {
-            return Err(Error::ConflictError("采购可申请余额已变化，请刷新后重新核对".into()));
+            return Err(Error::ConflictError(
+                crate::errors::messages::finance_posting::PROCUREMENT_CHANGED.into(),
+            ));
         }
     }
 

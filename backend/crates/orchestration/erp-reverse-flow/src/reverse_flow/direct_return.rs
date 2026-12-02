@@ -10,12 +10,14 @@ use erp_procurement::repository::PurchaseOrderExt;
 use persistence_core::Transactional;
 
 use super::{ReturnsProcess, sync_purchase_return_completion};
-use crate::{Error, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 
 impl ReturnsProcess {
     /// 原采购直退入口停止写入。客户直退应从销售退货单的采购待办核实。
     pub fn reject_legacy_direct_return() -> Result<String> {
-        Err(Error::BusinessLogicError("请从销售退货/售后单发起直退，再由采购核实并提交采购退货单".into()))
+        Err(crate::errors::messages::reverse_flow::sales_return_procurement_blocked())
     }
 
     /// 授权采购经办后按当前应付余额同步退货财务待办和付款安排。
@@ -39,7 +41,7 @@ impl ReturnsProcess {
                     db.purchase_orders()
                         .find_by_id(id.as_ref(), executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("采购单不存在".into()))?;
+                        .ok_or_else(crate::errors::messages::reverse_flow::reconcile_return_finance_purchase_order_not_found)?;
 
                     sync_return_finance(&db, rbac.finance_responsibility.as_ref(), id.as_ref(), executor)
                         .await?;

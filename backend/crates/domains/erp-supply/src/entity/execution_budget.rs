@@ -95,7 +95,7 @@ impl ApprovedExecutionBudget {
                 .shares
                 .iter()
                 .find(|share| share.execution_id == execution)
-                .ok_or_else(|| invalid("运费分配缺少本次执行组"))?;
+                .ok_or_else(|| invalid(crate::error::messages::execution_budget::FREIGHT_MISSING))?;
             freight = add(freight, share.amount.to_decimal())?;
             allocations.push(allocation);
         }
@@ -127,7 +127,7 @@ fn validate_sources(
         || expenses.iter().map(|expense| &expense.expense_line_id).collect::<BTreeSet<_>>().len()
             != expenses.len()
     {
-        return Err(invalid("采购预算来源或执行组身份不完整、重复"));
+        return Err(invalid(crate::error::messages::execution_budget::PROCUREMENT_SOURCE_DUPLICATE));
     }
 
     for group in groups {
@@ -139,7 +139,7 @@ fn validate_sources(
                     || !goods.iter().any(|good| &good.purchase_line_id == line)
             })
         {
-            return Err(invalid("供应商平台预算明细不属于冻结采购或数量无效"));
+            return Err(invalid(crate::error::messages::execution_budget::SUPPLIER_LINE_INVALID));
         }
     }
 
@@ -148,7 +148,7 @@ fn validate_sources(
         .any(|good| good.quantity.to_decimal() <= Decimal::ZERO || good.amount.to_decimal() < Decimal::ZERO)
         || expenses.iter().any(|expense| expense.amount.to_decimal() < Decimal::ZERO)
     {
-        return Err(invalid("采购批准数量或金额无效"));
+        return Err(invalid(crate::error::messages::execution_budget::PROCUREMENT_QUANTITY_INVALID));
     }
     Ok(())
 }
@@ -163,7 +163,7 @@ fn goods_shares(good: &ApprovedGoods, groups: &[BudgetGroup]) -> Result<Vec<Budg
 
     let assigned = weights.values().try_fold(Decimal::ZERO, |sum, value| add(sum, *value))?;
     if assigned != good.quantity.to_decimal() {
-        return Err(invalid("供应商平台下单分组未完整覆盖批准采购数量，不能分配费用"));
+        return Err(invalid(crate::error::messages::execution_budget::SUPPLIER_PROCUREMENT_DISALLOWED));
     }
 
     allocate(good.amount, &weights)
@@ -173,7 +173,7 @@ fn goods_amount(execution: &str, goods: &[ApprovedGoods], groups: &[BudgetGroup]
     let group = groups
         .iter()
         .find(|group| group.execution_id == execution)
-        .ok_or_else(|| invalid("采购预算缺少执行组"))?;
+        .ok_or_else(|| invalid(crate::error::messages::execution_budget::PROCUREMENT_MISSING))?;
 
     let mut total = Decimal::ZERO;
     for good in goods.iter().filter(|good| group.lines.iter().any(|(line, _)| line == &good.purchase_line_id))
@@ -182,7 +182,7 @@ fn goods_amount(execution: &str, goods: &[ApprovedGoods], groups: &[BudgetGroup]
         let share = shares
             .iter()
             .find(|share| share.execution_id == execution)
-            .ok_or_else(|| invalid("商品预算分配缺少执行组"))?;
+            .ok_or_else(|| invalid(crate::error::messages::execution_budget::PRODUCT_MISSING))?;
         total = add(total, share.amount.to_decimal())?;
     }
     amount(total)
@@ -209,7 +209,7 @@ fn freight_allocation(
         return Ok(None);
     }
     if !expense.is_freight {
-        return Err(invalid("本次供应商平台履约涉及尚未支持的采购收费，请明确费用归属后处理"));
+        return Err(invalid(crate::error::messages::execution_budget::SUPPLIER_FULFILLMENT_INVALID));
     }
 
     let weights = freight_weights(&candidates, groups)?;
@@ -219,7 +219,7 @@ fn freight_allocation(
         .map(|group| &group.connection_id)
         .collect();
     if connections.len() != 1 {
-        return Err(invalid("批准运费涉及多个供应商平台连接，须先明确各连接费用预算"));
+        return Err(invalid(crate::error::messages::execution_budget::FREIGHT_SUPPLIER_INVALID));
     }
 
     Ok(Some(FreightAllocation {
@@ -246,7 +246,7 @@ fn freight_weights(goods: &[&ApprovedGoods], groups: &[BudgetGroup]) -> Result<B
 fn allocate(total: Amount, weights: &BTreeMap<String, Decimal>) -> Result<Vec<BudgetShare>> {
     let denominator = weights.values().try_fold(Decimal::ZERO, |sum, weight| add(sum, *weight))?;
     if denominator <= Decimal::ZERO || weights.values().any(|weight| *weight < Decimal::ZERO) {
-        return Err(invalid("采购费用缺少可核验的正金额分配说明"));
+        return Err(invalid(crate::error::messages::execution_budget::PROCUREMENT_FEE_MISSING));
     }
 
     let mut remaining = total.to_decimal();
@@ -260,21 +260,28 @@ fn allocate(total: Amount, weights: &BTreeMap<String, Decimal>) -> Result<Vec<Bu
                 .to_decimal()
                 .checked_mul(*weight)
                 .and_then(|value| value.checked_div(denominator))
-                .ok_or_else(|| invalid("采购预算分配金额超出范围"))?
+                .ok_or_else(|| {
+                    invalid(crate::error::messages::execution_budget::PROCUREMENT_AMOUNT_OUT_OF_RANGE)
+                })?
                 .round_dp_with_strategy(2, RoundingStrategy::ToZero)
         };
-        remaining = remaining.checked_sub(value).ok_or_else(|| invalid("采购预算尾差无效"))?;
+        remaining = remaining
+            .checked_sub(value)
+            .ok_or_else(|| invalid(crate::error::messages::execution_budget::PROCUREMENT_INVALID))?;
         shares.push(BudgetShare { execution_id: execution.clone(), amount: amount(value)? });
     }
     Ok(shares)
 }
 
 fn add(first: Decimal, second: Decimal) -> Result<Decimal> {
-    first.checked_add(second).ok_or_else(|| invalid("采购预算金额超出范围"))
+    first.checked_add(second).ok_or_else(|| {
+        invalid(crate::error::messages::execution_budget::PROCUREMENT_AMOUNT_SCOPE_OUT_OF_RANGE)
+    })
 }
 
 fn amount(value: Decimal) -> Result<Amount> {
-    Amount::try_from(value).map_err(|_| invalid("采购预算金额无效"))
+    Amount::try_from(value)
+        .map_err(|_| invalid(crate::error::messages::execution_budget::PROCUREMENT_AMOUNT_INVALID))
 }
 
 fn invalid(message: &str) -> Error {

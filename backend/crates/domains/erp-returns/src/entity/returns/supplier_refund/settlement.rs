@@ -3,7 +3,9 @@
 use erp_core::money::Amount;
 
 use super::{SupplierRefund, SupplierRefundStatus};
-use crate::{Error, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 
 impl SupplierRefund {
     /// 校验本次金额不超过同采购、同方案、同结算方式的剩余额度。
@@ -24,9 +26,7 @@ impl SupplierRefund {
             .fold(Amount::zero(), |total, row| total.checked_add(row.amount));
 
         if self.amount > limit.checked_sub(used) {
-            return Err(Error::ConflictError(
-                "本次金额超过采购方案剩余可处理金额，审批中的金额也已占用".into(),
-            ));
+            return Err(crate::error::messages::returns::amount_procurement_exceeded());
         }
         Ok(())
     }
@@ -37,9 +37,7 @@ impl SupplierRefund {
     pub fn ensure_over_settled_limit(&self, over_settled: Amount, settlements: &[Self]) -> Result<()> {
         let remaining = Self::available_over_settled(over_settled, settlements, Some(&self.base.id));
         if self.amount > remaining {
-            return Err(Error::ConflictError(
-                "本次金额超过采购超付待退余额，审批中的退款或留抵已占用".into(),
-            ));
+            return Err(crate::error::messages::returns::amount_procurement_approval_exceeded());
         }
         Ok(())
     }

@@ -5,6 +5,7 @@ use std::fmt;
 use erp_core::{Error, Result};
 
 use super::parse::{parse_id, parse_kind};
+use crate::error::messages::integration_ops::VALUE_INVALID;
 
 /// 客户端提交的证据记录引用：精确 `type:id`。
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -22,10 +23,7 @@ impl EvidenceRecordRef {
     ///
     /// `kind` 为对象类型（如 `inbox_message`）。
     pub fn new(kind: &str, id: &str) -> Result<Self> {
-        Ok(Self {
-            kind: parse_kind(kind.trim(), "证据引用格式无效，请重新选择有效证据")?,
-            id: parse_id(id.trim(), "证据引用格式无效，请重新选择有效证据")?,
-        })
+        Ok(Self { kind: parse_kind(kind.trim(), VALUE_INVALID)?, id: parse_id(id.trim(), VALUE_INVALID)? })
     }
 
     /// 解析客户端证据记录 ID。
@@ -37,8 +35,9 @@ impl EvidenceRecordRef {
     /// `value` 为原始记录 ID 字符串。
     pub fn parse(value: &str) -> Result<Self> {
         let value = value.trim();
-        let (kind, id) =
-            value.split_once(':').ok_or_else(|| Error::from("证据引用格式无效，请重新选择有效证据"))?;
+        let (kind, id) = value
+            .split_once(':')
+            .ok_or_else(|| Error::from(crate::error::messages::integration_ops::VALUE_INVALID))?;
         Self::new(kind, id)
     }
 

@@ -5,11 +5,11 @@ use erp_core::money::Amount;
 use serde::{Deserialize, Serialize};
 
 use super::ApiOrderExecution;
+use crate::Result;
 use crate::entity::execution_budget::ApprovedExecutionBudget;
 use crate::entity::source_purchase::SourcePurchaseTerms;
 use crate::ports::connector::offer::DeliveryContext;
 use crate::ports::connector::order::{DeliveryChoice, OrderLine, Recipient};
-use crate::{Error, Result};
 
 /// 协议请求及配送令牌只在加密边界内序列化，禁止 Debug。
 #[derive(Clone, Serialize, Deserialize)]
@@ -45,16 +45,15 @@ pub fn execution_budget(
     decrypted_snapshot: &str,
 ) -> Result<ApprovedExecutionBudget> {
     let snapshot: ApiOrderRequestSnapshot = serde_json::from_str(decrypted_snapshot)
-        .map_err(|_| Error::Internal("执行组批准预算无法读取".into()))?;
+        .map_err(|_| crate::error::messages::api_order::read_unreadable())?;
 
-    let budget = snapshot.approved_budget.ok_or_else(|| {
-        Error::BusinessLogicError("原采购执行未保存可核实的费用分配，请先核查原采购单".into())
-    })?;
+    let budget =
+        snapshot.approved_budget.ok_or_else(crate::error::messages::api_order::procurement_save_blocked)?;
     if budget.execution_id != execution.base.id
         || budget.purchase_revision_id != execution.purchase_order_revision_id
         || budget.approved_total != snapshot.approved_total
     {
-        return Err(Error::ConflictError("执行组批准预算与原采购版本不一致".into()));
+        return Err(crate::error::messages::api_order::procurement_revision_mismatch());
     }
     Ok(budget)
 }
@@ -62,6 +61,7 @@ pub fn execution_budget(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Error;
 
     fn fixture() -> (ApiOrderExecution, ApiOrderRequestSnapshot) {
         let amount: Amount = "100".parse().unwrap();

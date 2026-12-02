@@ -15,7 +15,7 @@ use persistence_core::Executor;
 use crate::entity::work_item::{WorkItem, WorkItemType};
 use crate::repository::WorkItemRepositoryExt;
 use crate::repository::work_item::authorization::WorkItemMapping;
-use crate::{Error, Result, WorkItemExt};
+use crate::{Result, WorkItemExt};
 
 /// 任务读取与管理共享的授权服务。
 #[derive(Clone)]
@@ -51,7 +51,7 @@ impl WorkItemAuthorization {
             .work_items()
             .find_work_item(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("任务不存在".into()))?;
+            .ok_or_else(crate::error::messages::work_item::task_not_found)?;
 
         self.service
             .require(
@@ -62,7 +62,7 @@ impl WorkItemAuthorization {
             )
             .await?;
         if task.owner_user_id.as_deref() != Some(actor.id()) {
-            return Err(Error::Forbidden("任务已指派给其他人".into()));
+            return Err(crate::error::messages::work_item::task_forbidden());
         }
         Ok(task)
     }

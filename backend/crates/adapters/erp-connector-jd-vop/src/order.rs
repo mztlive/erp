@@ -11,11 +11,13 @@ use erp_supply::ports::connector::order::{
 use erp_supply::ports::connector::preflight::OrderPreflight;
 
 use super::delivery::observed;
+#[cfg(test)]
+use super::mapping;
 use super::order_mapping::{confirmation, summary};
 use super::order_payload::{identifier, submit, valid_order_no};
 use super::transport::{JdVopReadRequest, JdVopWriteRequest, write_unknown};
 use super::wire_order::{CancelProgress, CancellationEligibility, JdOrder};
-use super::{JdVopConnector, error, mapping, protocol_required};
+use super::{JdVopConnector, error, protocol_required};
 
 #[async_trait]
 impl Orders for JdVopConnector {
@@ -32,7 +34,7 @@ impl Orders for JdVopConnector {
         match order.confirmation {
             Some(ConfirmationState::Confirmed) => Ok(CreationNext::ObserveOrder),
             Some(ConfirmationState::Pending) => Ok(CreationNext::ConfirmOrder),
-            _ => Err(mapping("京东原订单确认状态尚未核实，请继续查询原结果")),
+            _ => Err(crate::errors::ordering::original_order_confirmation_unverified()),
         }
     }
 
@@ -96,7 +98,7 @@ impl OrderConfirmation for JdVopConnector {
             || request.action.id.is_empty()
             || request.action.payload_hash.is_empty()
         {
-            return Err(mapping("京东原订单确认资料缺失，请刷新后重试"));
+            return Err(crate::errors::ordering::original_order_confirmation_missing());
         }
 
         let order = self.current_target(&request.order).await?;
@@ -106,12 +108,12 @@ impl OrderConfirmation for JdVopConnector {
             .and_then(|state| state.cancel_order_state.as_ref())
             .is_some_and(|state| state.0 == "1")
         {
-            return Err(mapping("京东原子单已取消，不能继续确认"));
+            return Err(crate::errors::ordering::original_child_order_cancellation_already_cancelled());
         }
         match confirmation(&order)? {
             Some(ConfirmationState::Confirmed) => return Ok(observed(ConfirmationState::Confirmed)),
             Some(ConfirmationState::Pending) => {},
-            _ => return Err(mapping("京东原子单确认状态未知，请继续查询原结果")),
+            _ => return Err(crate::errors::ordering::original_child_order_confirmation_invalid()),
         }
 
         let writer = self.writer.as_ref().ok_or_else(protocol_required)?;
@@ -130,18 +132,14 @@ impl OrderConfirmation for JdVopConnector {
 impl Cancellations for JdVopConnector {
     async fn validate(&self, request: &CancelOrder) -> ConnectorResult<()> {
         if request.lines.is_some() {
-            return Err(error(
-                SupplierFailureClass::CapabilityGap,
-                "JD_VOP_PARTIAL_CANCEL_UNSUPPORTED",
-                "京东取消须按已核实的当前子单完整申请",
-            ));
+            return Err(crate::errors::ordering::partial_cancel_unsupported());
         }
         if request.action.id.is_empty()
             || request.action.payload_hash.is_empty()
             || request.reason_code.trim().is_empty()
             || request.reason_code.chars().count() > 200
         {
-            return Err(mapping("京东取消原动作身份或原因无效"));
+            return Err(crate::errors::ordering::cancellation_identity_invalid());
         }
 
         let order = self.current_target(&request.order).await?;
@@ -151,12 +149,12 @@ impl Cancellations for JdVopConnector {
             .and_then(|state| state.cancel_order_state.as_ref())
             .is_none_or(|state| state.0 != "0")
         {
-            return Err(mapping("京东原单已取消或取消状态尚未核实，请查询原结果"));
+            return Err(crate::errors::ordering::cancellation_status_already_cancelled());
         }
         match confirmation(&order)? {
             Some(ConfirmationState::Pending) => Ok(()),
             Some(ConfirmationState::Confirmed) => self.verify_paid_cancellation(&request.order).await,
-            _ => Err(mapping("京东原单确认状态尚未核实，不能申请取消")),
+            _ => Err(crate::errors::ordering::confirmation_status_unverified()),
         }
     }
 
@@ -183,14 +181,14 @@ impl Cancellations for JdVopConnector {
             .read(JdVopReadRequest::CancelProgress { external_order_no: order.external_order_no.clone() })
             .await?;
         if progress.jd_order_id.0 != order.external_order_no {
-            return Err(mapping("京东取消进度不属于原子单"));
+            return Err(crate::errors::ordering::cancellation_child_order_invalid());
         }
 
         let status = match progress.cancel_process_code.0.as_str() {
             "1" | "2" => CancelStatus::CancelPending,
             "3" => CancelStatus::Canceled,
             "4" => CancelStatus::Failed,
-            _ => return Err(mapping("京东取消进度状态暂未核实，请稍后重新查询")),
+            _ => return Err(crate::errors::ordering::cancellation_status_unverified()),
         };
         Ok(observed(status))
     }
@@ -218,9 +216,9 @@ impl JdVopConnector {
         let orders = self.read_referenced_orders(reference).await?;
         let mut matches =
             orders.into_iter().filter(|order| order.jd_order_id.0 == reference.external_order_no);
-        let order = matches.next().ok_or_else(|| mapping("京东原子单暂不可见，请继续查询原结果"))?;
+        let order = matches.next().ok_or_else(crate::errors::ordering::original_child_order_not_visible)?;
         if matches.next().is_some() {
-            return Err(mapping("京东订单查询返回重复单据，请先核实原结果"));
+            return Err(crate::errors::ordering::query_duplicate());
         }
 
         if order.third_order_id != reference.merchant_order_no
@@ -228,7 +226,7 @@ impl JdVopConnector {
                 || (order.parent_type.0 == "0" && order.child_order_ids().is_empty()))
             || order.requires_special_fulfillment()
         {
-            return Err(mapping("京东子单拆单关系或附加服务已变化，请刷新并重新核实"));
+            return Err(crate::errors::ordering::child_order_split_order_changed());
         }
         Ok(order)
     }
@@ -243,7 +241,7 @@ impl JdVopConnector {
         let target = result
             .first()
             .filter(|target| result.len() == 1 && target.jd_order_id.0 == reference.external_order_no)
-            .ok_or_else(|| mapping("京东可取消校验未唯一覆盖原订单"))?;
+            .ok_or_else(crate::errors::ordering::cancellation_validation_invalid)?;
         match target.cancel_flag.0.as_str() {
             "true" => Ok(()),
             "false" => {
@@ -258,10 +256,10 @@ impl JdVopConnector {
                         || "JD_VOP_ORDER_NOT_CANCELABLE".into(),
                         |reason| format!("JD_VOP_CANCEL_{reason}"),
                     ),
-                    "京东当前不允许取消该订单，请核对原单状态及取消权限",
+                    crate::errors::ordering::CANCELLATION_DISALLOWED,
                 ))
             },
-            _ => Err(mapping("京东原订单可取消状态尚未核实")),
+            _ => Err(crate::errors::ordering::original_order_cancellation_unverified()),
         }
     }
 }

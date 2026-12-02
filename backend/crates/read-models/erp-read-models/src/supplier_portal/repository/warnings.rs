@@ -37,7 +37,7 @@ pub(in crate::supplier_portal) async fn current_purchase_sources(
     executor: &mut dyn Executor,
 ) -> Result<HashMap<String, PurchaseSources>> {
     if ids.len() > 1_000 {
-        return Err(Error::ValidationError("采购提示读取超过一千个对象".into()));
+        return Err(Error::purchase_impact_object_limit());
     }
     let ids = ids.iter().map(ToString::to_string).collect::<HashSet<_>>().into_iter().collect::<Vec<_>>();
     let orders = db.purchase_order().find_orders_by_ids(&ids, executor).await?;
@@ -68,7 +68,7 @@ pub(in crate::supplier_portal) async fn current_purchase_sources(
     let submission_lines =
         db.purchase_order_submission_lines().find_lines_by_submission_ids(&submission_ids, executor).await?;
     if revision_lines.len() + submission_lines.len() > 10_000 {
-        return Err(Error::ValidationError("采购提示选源行超过一万行".into()));
+        return Err(Error::purchase_impact_source_line_limit());
     }
 
     for line in revision_lines {

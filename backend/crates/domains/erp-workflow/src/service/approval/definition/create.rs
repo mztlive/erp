@@ -326,7 +326,7 @@ fn require_current_published<T>(published: Option<T>) -> Result<T> {
 
 // 已有活动草稿时返回稳定的定义冲突，提示先处理旧草稿再新建。
 fn second_draft_error() -> Error {
-    Error::ConflictError("该单据类型已存在编辑中的审批流程草稿，请直接编辑现有草稿".to_string())
+    crate::error::messages::approval::approval_workflow_draft_duplicate()
 }
 
 #[cfg(test)]

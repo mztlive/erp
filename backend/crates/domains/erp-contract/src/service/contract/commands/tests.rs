@@ -11,6 +11,7 @@ use persistence_core::NoTransaction;
 use persistence_core::testing::SnapshotExecutor;
 
 use super::*;
+use crate::Error;
 use crate::authorization::ContractAccess;
 use crate::dto::contract::{ContractView, CreateContractRequest};
 use crate::ports::{

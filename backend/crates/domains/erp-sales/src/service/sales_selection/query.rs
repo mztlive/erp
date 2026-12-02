@@ -9,6 +9,7 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use super::SalesSelectionService;
+use crate::Result;
 use crate::dto::sales_selection::{
     PublicChoiceView, SalesSelectionBookletListParams, SalesSelectionBookletPage, SalesSelectionBookletView,
     SalesSelectionProposalListParams, SalesSelectionProposalPage, SalesSelectionProposalView,
@@ -23,7 +24,6 @@ use crate::repository::sales_selection::{
     SalesSelectionDomainRepository, SelectionBookFilter, SelectionProposalFilter, SelectionReadScope,
     validate_book_sort,
 };
-use crate::{Error, Result};
 
 impl SalesSelectionService {
     /// 在调用方已解析的授权范围和读取边界内查询方案列表，分页不绕开来源限制。
@@ -173,12 +173,10 @@ impl SalesSelectionService {
         executor: &mut dyn Executor,
     ) -> Result<SalesSelectionSessionView> {
         let booklet = self.load_booklet(booklet_id, executor).await?;
-        let session = self
-            .db
-            .sales_selection_sessions()
-            .find_by_booklet(booklet_id, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("该选品册尚无选品会话".into()))?;
+        let session =
+            self.db.sales_selection_sessions().find_by_booklet(booklet_id, executor).await?.ok_or_else(
+                crate::error::messages::sales_selection::selection_booklet_selection_session_missing,
+            )?;
 
         let selections: Vec<PublicChoiceView> = session
             .choices

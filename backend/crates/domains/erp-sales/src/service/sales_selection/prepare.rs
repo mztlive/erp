@@ -273,10 +273,12 @@ pub(super) fn apply_reprepare_request(
 // - `facts`：供给事实
 fn ensure_pool_size(facts: &[SelectionSkuFact]) -> Result<()> {
     if facts.is_empty() {
-        return Err(Error::selection_limit("筛选结果为空，不能准备选品册"));
+        return Err(Error::selection_limit(
+            crate::error::messages::sales_selection::RESULT_SELECTION_BOOKLET_EMPTY,
+        ));
     }
     if facts.len() > POOL_SKU_MAX {
-        return Err(Error::selection_limit("每册商品池 SKU 数不得超过 500"));
+        return Err(Error::selection_limit(crate::error::messages::sales_selection::SKU_PRODUCT_DISALLOWED));
     }
     Ok(())
 }
@@ -294,7 +296,10 @@ fn ensure_picked_coverage(requested: &[String], facts: &[SelectionSkuFact]) -> R
     if missing.is_empty() {
         return Ok(());
     }
-    Err(Error::ValidationError(format!("以下勾选已失效: {}", missing.join("、"))))
+    Err(Error::ValidationError(crate::error::formatting::sales_selection!(
+        ensure_picked_coverage_invalid,
+        missing.join("、")
+    )))
 }
 
 // 生成新批次时把单个 SKU 的供给字段及图片引用规范化为选品快照。
@@ -419,7 +424,9 @@ async fn package_items(
         })
         .await
         .map_err(|_| {
-            Error::selection_prepare_failed("暂未能为选品册生成套餐，请重新准备；如仍失败，请联系支持人员")
+            Error::selection_prepare_failed(
+                crate::error::messages::sales_selection::SELECTION_BOOKLET_GENERATE_SELECTION_PREPARE_FAILED,
+            )
         })?
         .map_err(|error| Error::selection_prepare_failed(error.to_string()))?;
 

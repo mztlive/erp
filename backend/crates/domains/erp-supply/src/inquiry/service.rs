@@ -10,10 +10,10 @@ use super::{
     InquiryQuoteRepositoryExt, InquiryQuoteReservation, InquiryQuoteReservationRepositoryExt,
     InquiryQuoteUse, InquirySupplyExt, QuoteAddressLimit,
 };
+use crate::Result;
 use crate::entity::supplier_offering::OfferingStatus;
 use crate::ports::offering_qualification::QualificationPort;
 use crate::repository::SupplierOfferingExt;
-use crate::{Error, Result};
 
 /// 同一正式采购采用的精确版本与稳定采购身份；仅由Process构造。
 pub struct QuoteReservationInput<'a> {
@@ -61,7 +61,7 @@ impl InquirySupplyService {
             .inquiry_quotes()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("询价内部报价不存在".into()))
+            .ok_or_else(crate::error::messages::inquiry::inquiry_not_found)
     }
 
     /// 追加不可变报价，不隐式维护通用供给条款。
@@ -107,7 +107,7 @@ impl InquirySupplyService {
     ) -> std::result::Result<InquiryQuote, P::Error> {
         let quote = self.quote(id, executor).await?;
         if quote.base.version != expected_version {
-            return Err(Error::ConflictError("专项报价版本已变化，请重新确认".into()).into());
+            return Err(crate::error::messages::inquiry::revision_changed().into());
         }
         quote.ensure_applicable(usage)?;
 
@@ -161,7 +161,7 @@ impl InquirySupplyService {
 
         if let Some(mut existing) = existing {
             if existing.base.id != normalized.base.id {
-                return Err(Error::ConflictError("费用关联信息与原记录不一致，请刷新后核对".into()));
+                return Err(crate::error::messages::inquiry::fee_record_mismatch());
             }
             existing.data = normalized.data;
             self.db.inquiry_fee_bases().update(&mut existing, executor).await?;
@@ -212,7 +212,7 @@ impl InquirySupplyService {
             .inquiry_quote_balances()
             .find_by_id(&quote.data.quote_id, executor)
             .await?
-            .ok_or_else(|| Error::ConflictError("专项报价余额缺失，禁止采用".into()))?;
+            .ok_or_else(crate::error::messages::inquiry::reserve_quote_conflict)?;
         balance.reserve(&quote, usage)?;
         self.db.inquiry_quote_balances().update(&mut balance, executor).await?;
 
@@ -246,9 +246,9 @@ impl InquirySupplyService {
             .inquiry_quote_reservations()
             .find_by_id(reservation_id, executor)
             .await?
-            .ok_or_else(|| Error::ConflictError("专项采购采用记录缺失".into()))?;
+            .ok_or_else(crate::error::messages::inquiry::procurement_record_missing)?;
         if reservation.released {
-            return Err(Error::ConflictError("专项采购采用已释放".into()).into());
+            return Err(crate::error::messages::inquiry::procurement_conflict().into());
         }
 
         let quote = self.quote(&reservation.quote_revision_id, executor).await?;
@@ -261,7 +261,7 @@ impl InquirySupplyService {
             .inquiry_quote_balances()
             .find_by_id(&quote.data.quote_id, executor)
             .await?
-            .ok_or_else(|| Error::ConflictError("专项报价余额缺失".into()))?;
+            .ok_or_else(crate::error::messages::inquiry::resize_quote_conflict)?;
         reservation = balance.resized(&quote, usage, &reservation, keep_existing)?;
 
         self.db.inquiry_quote_balances().update(&mut balance, executor).await?;
@@ -286,14 +286,14 @@ impl InquirySupplyService {
             .inquiry_quote_reservations()
             .find_by_id(reservation_id, executor)
             .await?
-            .ok_or_else(|| Error::ConflictError("原专项采购采用缺失，禁止恢复".into()))?;
+            .ok_or_else(crate::error::messages::inquiry::procurement_restore_missing)?;
         if reservation.quote_revision_id != quote_revision_id {
-            return Err(Error::ConflictError("恢复不得切换原专项报价".into()));
+            return Err(crate::error::messages::inquiry::restore_disallowed());
         }
 
         let quote = self.quote(quote_revision_id, executor).await?;
         if quote.data.quote_id != reservation.quote_id {
-            return Err(Error::ConflictError("原专项报价与采用余额归属不一致".into()));
+            return Err(crate::error::messages::inquiry::quote_data_quote_id_conflict());
         }
 
         let mut balance = self
@@ -301,7 +301,7 @@ impl InquirySupplyService {
             .inquiry_quote_balances()
             .find_by_id(&reservation.quote_id, executor)
             .await?
-            .ok_or_else(|| Error::ConflictError("原专项报价余额缺失".into()))?;
+            .ok_or_else(crate::error::messages::inquiry::restore_existing_usage_conflict)?;
         reservation = balance.restore_existing_usage(&reservation, quantity, addresses)?;
 
         self.db.inquiry_quote_balances().update(&mut balance, executor).await?;
@@ -330,7 +330,7 @@ impl InquirySupplyService {
             .inquiry_quote_reservations()
             .find_by_id(reservation_id, executor)
             .await?
-            .ok_or_else(|| Error::ConflictError("专项采购采用缺失".into()))?;
+            .ok_or_else(crate::error::messages::inquiry::procurement_missing)?;
         if reservation.released {
             return Ok(());
         }
@@ -340,7 +340,7 @@ impl InquirySupplyService {
             .inquiry_quote_balances()
             .find_by_id(&reservation.quote_id, executor)
             .await?
-            .ok_or_else(|| Error::ConflictError("专项报价采用余额缺失".into()))?;
+            .ok_or_else(crate::error::messages::inquiry::release_reservation_conflict)?;
         balance.release(&reservation)?;
         self.db.inquiry_quote_balances().update(&mut balance, executor).await?;
 
@@ -370,12 +370,12 @@ impl InquirySupplyService {
             .supplier_offerings()
             .find_by_id(quote.data.supplier_offering_id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::NotFound("询价报价引用供给不存在".into()))?;
+            .ok_or_else(crate::error::messages::inquiry::ensure_offering_inquiry_not_found)?;
         if offering.supplier_id != quote.data.supplier_id
             || offering.sku_id != quote.data.sku_id
             || offering.stable.status != OfferingStatus::Active
         {
-            return Err(Error::BusinessLogicError("询价报价供给归属不符或已停用".into()));
+            return Err(crate::error::messages::inquiry::inquiry_owner_mismatch());
         }
         Ok(())
     }

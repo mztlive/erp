@@ -18,6 +18,7 @@ use mongodb::bson::{Bson, doc};
 use persistence_core::testing::SnapshotExecutor;
 
 use super::*;
+use crate::Error;
 use crate::ports::{
     AuthorizationPort, FailClosedAdjustmentPeopleFactsPort, FailClosedAuditPort, FailClosedCatalogFacts,
     FailClosedFulfillmentFacts, FailClosedWarehouseFacts, InventoryQuery,

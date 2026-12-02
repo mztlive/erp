@@ -37,14 +37,16 @@ impl AccessMapping for InquiryMapping {
             AccessFact::Collaborating => doc! { "id": { "$in": [] } },
             _ => {
                 return Err(erp_identity::Error::ValidationError(
-                    "当前查询条件不支持此询价授权范围，请调整后重试".into(),
+                    crate::errors::messages::sales_inquiry_access::QUERY_INQUIRY_UNSUPPORTED.into(),
                 ));
             },
         };
         Ok(QueryFragment::Match(condition))
     }
     fn relation(&self, _: &RelationKey, _: &AccessContext) -> erp_identity::Result<RelationMapping> {
-        Err(erp_identity::Error::ValidationError("询价未登记来源关系".into()))
+        Err(erp_identity::Error::ValidationError(
+            crate::errors::messages::sales_inquiry_access::INQUIRY_SOURCE_INVALID.into(),
+        ))
     }
 }
 
@@ -114,7 +116,7 @@ impl AccessMapping for TaskInquiryMapping {
             },
             _ => {
                 return Err(erp_identity::Error::ValidationError(
-                    "当前查询条件不支持此采购询价授权范围，请调整后重试".into(),
+                    crate::errors::messages::sales_inquiry_access::QUERY_PROCUREMENT_UNSUPPORTED.into(),
                 ));
             },
         };
@@ -128,7 +130,9 @@ impl AccessMapping for TaskInquiryMapping {
         })
     }
     fn relation(&self, _: &RelationKey, _: &AccessContext) -> erp_identity::Result<RelationMapping> {
-        Err(erp_identity::Error::ValidationError("采购询价没有来源映射".into()))
+        Err(erp_identity::Error::ValidationError(
+            crate::errors::messages::sales_inquiry_access::PROCUREMENT_INQUIRY_INVALID.into(),
+        ))
     }
 }
 

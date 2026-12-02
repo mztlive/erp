@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use super::ApprovalCancellationTaskPolicy;
 use super::approval_participant::validate_additional;
+use crate::error::RequiredText;
 use crate::ids::{ApprovalNodeExecutionId, ApprovalProcessInstanceId};
 use crate::model::types::{
     ApprovalBlockerCode, ApprovalDecision, ApprovalExecutionAssignmentSource, ApprovalExecutionEndReason,
@@ -176,7 +177,7 @@ impl ApprovalNodeExecution {
         reason: impl Into<String>,
         at: Timestamp,
     ) -> ModelResult<()> {
-        let reason = normalize_required(reason, "驳回原因不能为空", REASON_MAX_LEN, "驳回原因过长")?;
+        let reason = normalize_required(reason, RequiredText::REJECTION_REASON, REASON_MAX_LEN)?;
         self.record_decision(ApprovalDecision::Reject, actor, Some(reason), at)
     }
 
@@ -194,7 +195,7 @@ impl ApprovalNodeExecution {
     pub fn block(&mut self, code: ApprovalBlockerCode, at: Timestamp) -> ModelResult<()> {
         self.ensure_current()?;
         if self.status != ApprovalNodeExecutionStatus::Active {
-            return Err(ModelError::InvalidStatus("只有活动执行可以进入受阻"));
+            return Err(ModelError::INACTIVE_EXECUTION_BLOCKING);
         }
 
         self.status = ApprovalNodeExecutionStatus::Blocked;
@@ -207,13 +208,13 @@ impl ApprovalNodeExecution {
     // 非受阻、缺阻塞码、结构性阻塞或时间及版本非法时拒绝替换。
     pub(crate) fn supersede_for_assignee_recovery(&mut self, at: Timestamp) -> ModelResult<()> {
         if self.status != ApprovalNodeExecutionStatus::Blocked {
-            return Err(ModelError::InvalidStatus("只有受阻执行可以替换"));
+            return Err(ModelError::UNBLOCKED_EXECUTION_REPLACEMENT);
         }
         let Some(code) = self.blocker_code else {
-            return Err(ModelError::InvalidStatus("受阻执行缺少 blocker"));
+            return Err(ModelError::MISSING_EXECUTION_BLOCKER);
         };
         if !code.allows_assignee_recovery() {
-            return Err(ModelError::InvalidStatus("结构性或一致性阻塞不得恢复原审批人"));
+            return Err(ModelError::NON_PERSONNEL_BLOCKER_PREVENTS_RESUME);
         }
 
         self.status = ApprovalNodeExecutionStatus::Superseded;
@@ -225,7 +226,7 @@ impl ApprovalNodeExecution {
     // 活动和受阻构造共用：轮次与序号从 1 起；定义进入不带旧执行，只有原人恢复关联旧执行且必须创建活动令牌。
     fn new_current(input: NewNodeExecution, blocker_code: Option<ApprovalBlockerCode>) -> ModelResult<Self> {
         if input.round_no == 0 || input.execution_no == 0 {
-            return Err(ModelError::InvalidField("轮次和执行序号必须从 1 开始"));
+            return Err(ModelError::INVALID_EXECUTION_SEQUENCE);
         }
 
         let status = if blocker_code.is_some() {
@@ -241,9 +242,7 @@ impl ApprovalNodeExecution {
                 ApprovalNodeExecutionStatus::Active,
             ) => {},
             _ => {
-                return Err(ModelError::InvalidField(
-                    "定义进入不得替换执行，原审批人恢复必须关联旧执行并创建活动执行",
-                ));
+                return Err(ModelError::INVALID_REPLACEMENT_EXECUTION);
             },
         }
 
@@ -251,8 +250,8 @@ impl ApprovalNodeExecution {
         Ok(Self {
             base: base_model_at(input.id.to_string(), input.at)?,
             process_instance_id: input.process_instance_id,
-            node_key: normalize_required(input.node_key, "节点键不能为空", NODE_KEY_MAX_LEN, "节点键过长")?,
-            node_name: normalize_required(input.node_name, "节点名称不能为空", NAME_MAX_LEN, "节点名称过长")?,
+            node_key: normalize_required(input.node_key, RequiredText::NODE_KEY, NODE_KEY_MAX_LEN)?,
+            node_name: normalize_required(input.node_name, RequiredText::NODE_NAME, NAME_MAX_LEN)?,
             round_no: input.round_no,
             execution_no: input.execution_no,
             status,
@@ -263,9 +262,8 @@ impl ApprovalNodeExecution {
             assignee_participant_id: input.assignee_participant_id,
             assignee_name_snapshot: normalize_required(
                 input.assignee_name_snapshot,
-                "审批人显示名不能为空",
+                RequiredText::APPROVER_NAME,
                 LABEL_MAX_LEN,
-                "审批人显示名过长",
             )?,
             decision: None,
             decision_reason: None,
@@ -288,10 +286,11 @@ impl ApprovalNodeExecution {
     ) -> ModelResult<()> {
         self.ensure_current()?;
         if self.status != ApprovalNodeExecutionStatus::Active {
-            return Err(ModelError::InvalidStatus("只有活动执行可以记录决定"));
+            return Err(ModelError::INACTIVE_EXECUTION_DECISION);
         }
 
-        self.decision_reason = normalize_optional(reason, REASON_MAX_LEN, "决定原因过长")?;
+        self.decision_reason =
+            normalize_optional(reason, REASON_MAX_LEN, ModelError::DECISION_REASON_TOO_LONG)?;
         self.status = match decision {
             ApprovalDecision::Approve => ApprovalNodeExecutionStatus::Approved,
             ApprovalDecision::Reject => ApprovalNodeExecutionStatus::Rejected,

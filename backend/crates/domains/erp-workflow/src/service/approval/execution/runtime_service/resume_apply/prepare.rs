@@ -102,14 +102,16 @@ impl<A: WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
         }
         let eligibility = Eligibility::any_of(members).map_err(|error| {
             tracing::debug!(%error, "审批人资格配置校验失败");
-            Error::ValidationError("当前审批节点的审批人配置无效，请联系审批管理员核对".into())
+            crate::error::messages::approval::approval_node_invalid()
         })?;
         ensure_resume_approver_recovered(&eligibility)?;
 
-        let graph =
-            self.db.bpm_workflow().load_instance_graph(&runtime.instance, executor).await?.ok_or_else(
-                || Error::ConflictError("找不到该审批使用的流程，请联系审批管理员核对".to_string()),
-            )?;
+        let graph = self
+            .db
+            .bpm_workflow()
+            .load_instance_graph(&runtime.instance, executor)
+            .await?
+            .ok_or_else(crate::error::messages::approval::prepare_blocked_cancel_approval_not_found)?;
         let now = Instant::now();
         let prepared = plan_resume(actor, command, &runtime, graph, eligibility, idempotency_key, now)?;
         let PreparedExecution::Apply(writes) = prepared else {
@@ -166,7 +168,7 @@ impl<A: WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
             .bpm_workflow()
             .find_current_execution(&instance_id, executor)
             .await?
-            .ok_or_else(|| Error::ConflictError("审批实例缺少当前受阻执行".to_string()))?;
+            .ok_or_else(crate::error::messages::approval::approval_instance_missing)?;
         ensure_expected_version("审批执行", command.expected_execution_version, current.base.version)?;
 
         let assignee = self
@@ -174,7 +176,7 @@ impl<A: WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
             .bpm_workflow()
             .find_assignee_for_node(&instance_id, &current.node_key, executor)
             .await?
-            .ok_or_else(|| Error::ConflictError("实例缺少当前节点审批人绑定".to_string()))?;
+            .ok_or_else(crate::error::messages::approval::node_approver_binding_missing)?;
         ensure_expected_version("审批人绑定", command.expected_assignment_version, assignee.base.version)?;
         Ok((instance, current, assignee))
     }
@@ -191,9 +193,7 @@ impl<A: WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
             .approval_subject_snapshots()
             .find_by_process_instance_id(instance_id, executor)
             .await?
-            .ok_or_else(|| {
-                Error::ConflictError("缺少提交审批时的单据资料，请联系审批管理员核对".to_string())
-            })?;
+            .ok_or_else(crate::error::messages::approval::submission_approval_missing)?;
         let document_type = document_type_from_subject_kind(instance.subject.subject_kind())
             .map_err(|error| Error::ValidationError(error.to_string()))?;
         snapshot
@@ -202,9 +202,7 @@ impl<A: WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
                 instance.subject.subject_id(),
                 instance.subject_version,
             )
-            .map_err(|_| {
-                Error::ConflictError("审批记录与提交时的单据资料不一致，请联系审批管理员核对".to_string())
-            })?;
+            .map_err(|_| crate::error::messages::approval::approval_record_submission_mismatch())?;
         Ok((snapshot, document_type))
     }
 
@@ -244,16 +242,16 @@ impl<A: WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
     ) -> Result<Option<ClosedTaskGuard>> {
         let tasks = self.db.work_items().approval_tasks_for_execution(execution_id, executor).await?;
         if tasks.len() > 1 {
-            return Err(Error::ConflictError("受阻执行关联多个历史审批任务".to_string()));
+            return Err(crate::error::messages::approval::approval_task_conflict());
         }
         let Some(task) = tasks.into_iter().next() else {
             if expected_closed_task_version.is_some() {
-                return Err(Error::ConflictError("调用方声明了关闭任务版本，但历史任务不存在".to_string()));
+                return Err(crate::error::messages::approval::close_task_not_found());
             }
             return Ok(None);
         };
         if task.status != WorkItemStatus::Closed {
-            return Err(Error::ConflictError("人员恢复要求原审批任务已经关闭".to_string()));
+            return Err(crate::error::messages::approval::staff_restore_conflict());
         }
         if let Some(expected) = expected_closed_task_version {
             ensure_expected_version("已关闭审批任务", expected, task.base.version)?;

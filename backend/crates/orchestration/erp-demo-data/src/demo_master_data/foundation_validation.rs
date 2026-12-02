@@ -15,6 +15,8 @@ use persistence_core::ReadExecutor;
 use super::accounts::PreparedAccounts;
 use super::spec::{FoundationFile, document_type};
 use super::{DemoMasterDataProcess, spec};
+use crate::errors::formatting::demo_master_data as error_message;
+use crate::errors::messages::demo_master_data as messages;
 use crate::{Error, Result};
 
 impl FoundationFile {
@@ -23,16 +25,16 @@ impl FoundationFile {
         let keys = self.accounts.iter().map(|row| row.key.as_str()).collect::<HashSet<_>>();
         let logins = self.accounts.iter().map(|row| row.account.as_str()).collect::<HashSet<_>>();
         if keys.len() != self.accounts.len() || logins.len() != self.accounts.len() {
-            return Err(Error::ValidationError("演示岗位键或登录名重复".into()));
+            return Err(messages::position_key_duplicate());
         }
         self.validate_account_references(&keys, &logins)?;
 
         if self.required_permissions.len() != keys.len() {
-            return Err(Error::ValidationError("每个演示岗位必须声明必要操作权限".into()));
+            return Err(messages::position_permission_required());
         }
         for (key, permissions) in &self.required_permissions {
             if !keys.contains(key.as_str()) || permissions.is_empty() {
-                return Err(Error::ValidationError(format!("演示权限岗位无效：{key}")));
+                return Err(Error::ValidationError(error_message!(permission_position_invalid, key = key)));
             }
             for permission in permissions {
                 Permission::parse(permission)?;
@@ -43,8 +45,8 @@ impl FoundationFile {
         for approval in &self.approvals {
             let kind = document_type(&approval.document_type)?;
             if !types.insert(kind) || policy_of(kind)?.requirement() != ApprovalRequirement::ProcessRequired {
-                return Err(Error::ValidationError(format!(
-                    "演示审批类型重复或不适用：{}",
+                return Err(Error::ValidationError(error_message!(
+                    approval_duplicate,
                     approval.document_type
                 )));
             }
@@ -52,8 +54,8 @@ impl FoundationFile {
                 || approval.nodes.is_empty()
                 || approval.nodes.iter().any(|node| !keys.contains(node.assignee.as_str()))
             {
-                return Err(Error::ValidationError(format!(
-                    "演示审批岗位缺失或审批链为空：{}",
+                return Err(Error::ValidationError(error_message!(
+                    approval_position_missing,
                     approval.document_type
                 )));
             }
@@ -66,7 +68,7 @@ impl FoundationFile {
             if policy_of(kind)?.requirement() == ApprovalRequirement::ProcessRequired
                 && !types.contains(&kind)
             {
-                return Err(Error::ValidationError(format!("演示审批缺少类型：{}", kind.as_str())));
+                return Err(Error::ValidationError(error_message!(approval_missing, kind.as_str())));
             }
         }
         Ok(())
@@ -81,13 +83,13 @@ impl FoundationFile {
             &self.warehouse_handler_account,
         ] {
             if !logins.contains(login.as_str()) {
-                return Err(Error::ValidationError(format!("未定义演示负责人 {login}")));
+                return Err(Error::ValidationError(error_message!(owner_invalid, login = login)));
             }
         }
         if !keys.contains(self.procurement_responsibility_owner.as_str())
             || self.finance_responsibilities.iter().any(|rule| !keys.contains(rule.owner.as_str()))
         {
-            return Err(Error::ValidationError("演示默认责任人未定义".into()));
+            return Err(messages::keys_contains_procurement_responsibility_owner_invalid());
         }
 
         for login in logins {
@@ -98,7 +100,7 @@ impl FoundationFile {
                 .filter(|account| account.as_str() == *login)
                 .count();
             if count != 1 {
-                return Err(Error::ValidationError(format!("演示账号 {login} 必须有且只有一个部门")));
+                return Err(Error::ValidationError(error_message!(count_invalid, login = login)));
             }
         }
 
@@ -110,7 +112,7 @@ impl FoundationFile {
             .chain(defaults.company_resources.keys())
         {
             if !logins.contains(login.as_str()) {
-                return Err(Error::ValidationError(format!("范围账号 {login} 未定义")));
+                return Err(Error::ValidationError(error_message!(scope_invalid, login = login)));
             }
         }
         Ok(())
@@ -122,10 +124,9 @@ impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
     pub(super) async fn validate_demo_permissions(&self, accounts: &PreparedAccounts) -> Result<()> {
         let service = &self.authorization;
         for account in &spec::foundation_spec().accounts {
-            let user = accounts
-                .by_key
-                .get(&account.key)
-                .ok_or_else(|| Error::NotFound(format!("演示账号 {} 未准备", account.account)))?;
+            let user = accounts.by_key.get(&account.key).ok_or_else(|| {
+                Error::NotFound(error_message!(validate_demo_permissions_not_found, account.account))
+            })?;
             let required = spec::foundation_spec().required_permissions[&account.key]
                 .iter()
                 .map(Permission::parse)
@@ -137,9 +138,10 @@ impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
                 .map(|qualified| qualified.permissions())
                 .unwrap_or_default();
             if let Some(permission) = granted.missing_from(&PermissionSet::new(required)).into_vec().first() {
-                return Err(Error::Forbidden(format!(
-                    "演示账号 {} 缺少操作权限 {permission}，请在角色配置中核定后重新生成",
-                    account.account
+                return Err(Error::Forbidden(error_message!(
+                    permission_missing,
+                    account.account,
+                    permission = permission
                 )));
             }
         }

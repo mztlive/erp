@@ -17,9 +17,11 @@ use persistence_core::{Executor, Transactional};
 use sha2::{Digest, Sha256};
 
 use super::SupplierApiGovernanceProcess;
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 use crate::supplier_connection_execution::apply_source_supply;
 use crate::wiring::CatalogServices;
-use crate::{Error, Result};
 
 impl SupplierApiGovernanceProcess {
     /// 读取人工核对所需的当前来源、公司规格、单位与并发版本。
@@ -71,8 +73,8 @@ impl SupplierApiGovernanceProcess {
         let services = self.services.clone();
         let (db, connection, item, actor) =
             (self.db.clone(), connection.to_owned(), item.to_owned(), actor.clone());
-        let bytes =
-            serde_json::to_vec(&request).map_err(|_| Error::ValidationError("核对请求无法编码".into()))?;
+        let bytes = serde_json::to_vec(&request)
+            .map_err(|_| crate::errors::messages::supply_governance::request_code_unavailable())?;
         let fingerprint = hex::encode(Sha256::digest(bytes));
         let id =
             format!("catalog-review-{}", digest(&[&connection, &item, actor.id(), &request.idempotency_key]));
@@ -106,7 +108,7 @@ async fn authorize_review_read(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::Internal("商品身份核对读取必须使用快照事务".into()));
+        return Err(crate::errors::messages::supply_governance::product_read_required());
     }
     authorization
         .require(actor, &supplier_api::CONNECTION_DETAIL, AccessTarget::record(connection)?, executor)
@@ -128,11 +130,11 @@ async fn load_review(
         .find_by_id(item, executor)
         .await?
         .filter(|item| item.connection_id == connection)
-        .ok_or_else(|| Error::NotFound("供应商商品不存在".into()))?;
+        .ok_or_else(crate::errors::messages::shared::supplier_product_not_found)?;
     let offering_id = item
         .offering_id
         .as_deref()
-        .ok_or_else(|| Error::BusinessLogicError("当前来源尚未完成选品".into()))?;
+        .ok_or_else(crate::errors::messages::supply_governance::source_selection_incomplete)?;
 
     let offering_permission = if write { supplier_offering::REVISE } else { supplier_offering::LIST };
     let offering =
@@ -142,7 +144,7 @@ async fn load_review(
         .find_by_id(offering.sku_id.as_ref(), executor)
         .await?
         .filter(|sku| item.sku_id.as_deref() == Some(sku.base.id.as_str()) && sku.is_active())
-        .ok_or_else(|| Error::ConflictError("当前公司SKU关联不一致或已停用".into()))?;
+        .ok_or_else(crate::errors::messages::supply_governance::sku_mismatch)?;
 
     let product_permission = if write {
         catalog_permissions::PRODUCT_PRODUCT_UPDATE
@@ -154,16 +156,16 @@ async fn load_review(
         .require_product(actor, &product_permission, sku.product_id.as_ref(), executor)
         .await?;
     if !product.is_active() {
-        return Err(Error::BusinessLogicError("公司商品已停用，不能恢复自动使用".into()));
+        return Err(crate::errors::messages::supply_governance::product_restore_disallowed());
     }
 
     let unit = db
         .unit_of_measures()
         .find_by_id(sku.base_unit_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("公司商品单位不存在".into()))?;
+        .ok_or_else(crate::errors::messages::supply_governance::product_unit_not_found)?;
     if unit.stable.status != EnableStatus::Active {
-        return Err(Error::BusinessLogicError("公司商品单位已停用".into()));
+        return Err(crate::errors::messages::supply_governance::product_unit_blocked());
     }
     item.ensure_company_unit(&[&unit.unit_code, &unit.name, &unit.symbol])?;
 
@@ -183,12 +185,12 @@ async fn review_sku_content(
         .stable
         .current_revision_id
         .as_deref()
-        .ok_or_else(|| Error::ConflictError("公司SKU缺少当前资料".into()))?;
+        .ok_or_else(crate::errors::messages::supply_governance::review_sku_content_sku_missing)?;
     let current = db
         .sku_revisions()
         .find_by_id(current_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("公司规格资料不存在".into()))?;
+        .ok_or_else(crate::errors::messages::supply_governance::specification_not_found)?;
 
     if write
         && item
@@ -197,9 +199,7 @@ async fn review_sku_content(
             .zip(current.barcode.as_ref())
             .is_some_and(|(source, company)| source != company)
     {
-        return Err(Error::ConflictError(
-            "来源条码与公司 SKU 条码不一致，请先核对商品条码，不能按文案变化恢复供给".into(),
-        ));
+        return Err(crate::errors::messages::supply_governance::sku_source_mismatch());
     }
     Ok(current)
 }
@@ -226,7 +226,7 @@ fn review_view(
             .stable
             .current_revision_id
             .clone()
-            .ok_or_else(|| Error::ConflictError("公司SKU缺少当前资料".into()))?,
+            .ok_or_else(crate::errors::messages::supply_governance::review_sku_content_sku_missing)?,
         offering_version,
         requires_identity_review: item.requires_identity_review,
     })
@@ -253,7 +253,7 @@ async fn confirm_review(
 
     if let Some(receipt) = db.supplier_catalog_identity_reviews().find_by_id(&id, executor).await? {
         if receipt.fingerprint != fingerprint || receipt.actor_id != actor.id() || receipt.base.is_deleted() {
-            return Err(Error::ConflictError("同一操作号已经用于其他来源核对".into()));
+            return Err(crate::errors::messages::supply_governance::source_conflict());
         }
         return Ok(receipt.result);
     }

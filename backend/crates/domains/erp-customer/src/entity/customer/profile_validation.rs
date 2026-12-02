@@ -89,15 +89,15 @@ impl CustomerProfileRequestShape {
         match self.operation {
             CustomerProfileOperation::Create => {
                 if self.expected_party_version.is_some() || self.expected_customer_version.is_some() {
-                    return Err(Error::from("创建客户时不能提交既有版本"));
+                    return Err(Error::from(crate::error::messages::customer::CREATE_CUSTOMER_DISALLOWED));
                 }
             },
             CustomerProfileOperation::Update => {
                 if self.reuse_existing_party {
-                    return Err(Error::from("修订客户不得选择复用其他主体"));
+                    return Err(Error::from(crate::error::messages::customer::CUSTOMER_SELECTION_DISALLOWED));
                 }
                 if self.owner_user_id_present {
-                    return Err(Error::from("负责人变更必须通过客户归属操作提交"));
+                    return Err(Error::from(crate::error::messages::customer::OWNER_CUSTOMER_CHANGED));
                 }
                 ensure_positive_version(self.expected_party_version, "主体")?;
                 ensure_positive_version(self.expected_customer_version, "客户")?;
@@ -200,7 +200,7 @@ where
             return Ok(());
         };
         if items.iter().filter(|item| item.is_default()).count() > 1 {
-            return Err(Error::from(format!("同一时间只能有一个默认{}", self.kind.label())));
+            return Err(Error::from(crate::error::formatting::customer!(time_restricted, self.kind.label())));
         }
 
         let mut existing_ids = HashSet::with_capacity(items.len());
@@ -213,7 +213,10 @@ where
             let has_required_value =
                 item.required_value().map(str::trim).is_some_and(|value| !value.is_empty());
             if !has_required_value {
-                return Err(Error::from(format!("{}不能为空", self.kind.required_value_label())));
+                return Err(Error::from(crate::error::formatting::customer!(
+                    has_required_value_invalid,
+                    self.kind.required_value_label()
+                )));
             }
         }
         Ok(())
@@ -225,7 +228,7 @@ fn ensure_positive_version(value: Option<u64>, label: &str) -> Result<()> {
     if value.is_some_and(|version| version > 0) {
         return Ok(());
     }
-    Err(Error::from(format!("修订时必须提供{label}版本")))
+    Err(Error::from(crate::error::formatting::customer!(revision_required, label = label)))
 }
 
 // 校验并登记既有事实 ID。
@@ -237,13 +240,16 @@ fn validate_existing_id(
 ) -> Result<()> {
     let existing_id = existing_id.trim();
     if existing_id.is_empty() {
-        return Err(Error::from(format!("已有{}信息不完整，请刷新页面后重试", kind.label())));
+        return Err(Error::from(crate::error::formatting::customer!(existing_id_invalid, kind.label())));
     }
     if operation == CustomerProfileOperation::Create {
-        return Err(Error::from(format!("创建客户时不能引用既有{}", kind.label())));
+        return Err(Error::from(crate::error::formatting::customer!(
+            create_customer_disallowed,
+            kind.label()
+        )));
     }
     if !existing_ids.insert(existing_id.to_string()) {
-        return Err(Error::from(format!("同一{}不能重复提交", kind.label())));
+        return Err(Error::from(crate::error::formatting::customer!(submission_disallowed, kind.label())));
     }
     Ok(())
 }

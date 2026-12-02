@@ -117,7 +117,7 @@ impl SupplierOfferingProcess {
 // 验证容器约束，并将客户端命令键限定到当前主体。
 fn validate_envelope<T: BatchOperation>(request: &mut BatchRequest<T>, actor: &str) -> Result<()> {
     if request.rows.is_empty() || request.rows.len() > MAX_BATCH_ROWS {
-        return Err(Error::ValidationError("每批请选择 1–100 行".into()));
+        return Err(crate::errors::messages::supply_governance::selection_invalid());
     }
 
     let mut rows = HashSet::new();
@@ -125,14 +125,14 @@ fn validate_envelope<T: BatchOperation>(request: &mut BatchRequest<T>, actor: &s
     let mut keys = HashSet::new();
     for row in &mut request.rows {
         if row.row_id.trim().is_empty() || row.row_id.len() > 200 || !rows.insert(row.row_id.clone()) {
-            return Err(Error::ValidationError("行标识为空或重复".into()));
+            return Err(crate::errors::messages::supply_governance::row_row_id_trim_invalid());
         }
         if !identities.insert(row.input.identity()) {
-            return Err(Error::ValidationError("同一批次存在重复的供给，请合并后提交".into()));
+            return Err(crate::errors::messages::supply_governance::batch_duplicate());
         }
         let key = row.input.key();
         if key.trim().is_empty() || key.len() > 200 || !keys.insert(key.clone()) {
-            return Err(Error::ValidationError("提交标识为空或重复，请重新打开配置".into()));
+            return Err(crate::errors::messages::supply_governance::submission_empty());
         }
         *key = format!("batch:{}:{actor}:{key}", actor.len());
     }

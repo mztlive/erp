@@ -22,13 +22,13 @@ impl RoleId {
     pub fn parse(value: impl AsRef<str>) -> Result<Self> {
         let value = value.as_ref().trim();
         if value.is_empty() {
-            return Err(Error::from("角色标识不能为空，请填写后重试"));
+            return Err(Error::from(crate::error::messages::rbac::ROLE_REQUIRED));
         }
         if value.len() > MAX_ID_LEN {
-            return Err(Error::from("角色标识长度不能超过128个字符，请修改后重试"));
+            return Err(Error::from(crate::error::messages::rbac::ROLE_DISALLOWED));
         }
         if !value.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.')) {
-            return Err(Error::from("角色标识包含不支持的字符，仅支持字母、数字及下划线、短横线、点号"));
+            return Err(Error::from(crate::error::messages::rbac::ROLE_UNSUPPORTED));
         }
 
         Ok(Self(value.to_string()))
@@ -116,7 +116,7 @@ impl RoleIdSet {
     /// 在业务要求选角色时检查已解析的集合，空集合报须至少选择一个角色。
     pub fn ensure_non_empty(&self) -> Result<()> {
         if self.is_empty() {
-            return Err(Error::from("至少选择一个角色"));
+            return Err(Error::from(crate::error::messages::rbac::SELECTION_ROLE_INVALID));
         }
         Ok(())
     }
@@ -135,7 +135,7 @@ impl RoleIdSet {
             };
             let id = RoleId::parse(raw)?;
             if id.as_str() != raw {
-                return Err(Error::from("持久化角色主体不是规范身份"));
+                return Err(Error::from(crate::error::messages::rbac::ROLE_INVALID));
             }
             role_ids.push(id);
         }

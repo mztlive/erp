@@ -116,13 +116,12 @@ impl SupplierPortalProcess {
         RequestTarget::load(&self.db, id, executor)
             .await?
             .and_then(|target| target.kind_for_supplier(supplier_id))
-            .ok_or_else(|| Error::NotFound("申请不存在或无权查看".into()))
+            .ok_or_else(crate::errors::messages::supplier_portal::request_readable_db_authorization_not_found)
     }
 }
 
 fn parse<T: DeserializeOwned>(input: Value) -> Result<T> {
-    serde_json::from_value(input)
-        .map_err(|_| Error::ValidationError("申请内容不符合要求，请核对表单中填写的资料后重新提交".into()))
+    serde_json::from_value(input).map_err(|_| crate::errors::messages::supplier_portal::parse_invalid())
 }
 fn value<T: Serialize>(result: T) -> Result<Value> {
     serde_json::to_value(result).map_err(|error| Error::Internal(error.to_string()))

@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use async_trait::async_trait;
 use persistence_core::Executor;
 
-use crate::error::{Error, Result};
+use crate::error::Result;
 
 /// Minimal purchase-receipt identity used to hydrate movement source document numbers.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,6 +41,6 @@ impl FulfillmentFactsPort for FailClosedFulfillmentFacts {
         _ids: &[String],
         _executor: &mut dyn Executor,
     ) -> Result<HashMap<String, ReceiptNoFact>> {
-        Err(Error::Internal("履约入库事实端口未接线".to_string()))
+        Err(crate::error::messages::ports::fulfillment_failed())
     }
 }

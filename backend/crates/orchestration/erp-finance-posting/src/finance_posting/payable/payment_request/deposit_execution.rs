@@ -37,7 +37,7 @@ fn execution_budget(
     let encrypted = execution
         .request_encrypted
         .as_ref()
-        .ok_or_else(|| Error::BusinessLogicError("这批供应商履约尚无已批准的预算，请核对付款申请".into()))?;
+        .ok_or_else(crate::errors::messages::finance_posting::supplier_fulfillment_missing)?;
     Ok(read_execution_budget(execution, &codec.decrypt(encrypted)?)?)
 }
 
@@ -174,14 +174,12 @@ impl DepositExecutionWrite<'_> {
 
         let PaymentRequestExecutionMethod::SupplierDeposit { account_id } = &request.data.execution_method
         else {
-            return Err(Error::ValidationError("原申请未选择供应商预存款方式".into()));
+            return Err(crate::errors::messages::finance_posting::selection_supplier_invalid());
         };
         request.require_deposit_account(account_id)?;
         let reservations = self.reserve_groups(&request, account_id, task_version, executor).await?;
         if reservations.is_empty() {
-            return Err(Error::BusinessLogicError(
-                "本申请没有已补齐履约资料并绑定该账户的供应商执行组".into(),
-            ));
+            return Err(crate::errors::messages::finance_posting::fulfillment_binding_blocked());
         }
 
         task.record_activity(Instant::now())?;
@@ -206,9 +204,7 @@ impl DepositExecutionWrite<'_> {
             return Ok(None);
         };
         if id != self.request_id {
-            return Err(Error::ConflictError(
-                "原预存款支付记录不属于这份付款申请，请核对申请和支付记录".into(),
-            ));
+            return Err(crate::errors::messages::finance_posting::replay_record_payment_conflict());
         }
 
         let task = self
@@ -216,23 +212,23 @@ impl DepositExecutionWrite<'_> {
             .work_items()
             .find_by_id(self.input.work_item_id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::NotFound("原余额执行任务不存在".into()))?;
+            .ok_or_else(crate::errors::messages::finance_posting::replay_task_not_found)?;
         if !execution::matches_payment_result_task(&task, self.request_id) {
-            return Err(Error::Forbidden("原余额执行任务不属于当前出纳".into()));
+            return Err(crate::errors::messages::finance_posting::task_forbidden());
         }
         require_task(&self.process.rbac, self.actor, &task, TaskPurpose::Payment, executor).await?;
 
         let request = load(self.db, self.request_id, executor).await?;
         let PaymentRequestExecutionMethod::SupplierDeposit { account_id } = &request.data.execution_method
         else {
-            return Err(Error::ConflictError("原余额执行缺少账户依据".into()));
+            return Err(crate::errors::messages::finance_posting::account_missing());
         };
 
         let prefix = format!("{}:", self.command.id());
         let reservations =
             reservations_for_manual_command(self.db, account_id, self.request_id, &prefix, executor).await?;
         if reservations.is_empty() || reservations.iter().any(|row| row.actor_id != self.actor.id()) {
-            return Err(Error::Internal("原余额执行回执缺少可核实的资金占用".into()));
+            return Err(crate::errors::messages::finance_posting::receipt_reservation_missing());
         }
         Ok(Some(reservations))
     }
@@ -248,7 +244,7 @@ impl DepositExecutionWrite<'_> {
         for line in &request.lines {
             let groups = active_for_purchase(self.db, &line.purchase_order_id, executor).await?;
             if groups.len() > 1000 {
-                return Err(Error::ValidationError("采购执行组过多，请分组核查后执行余额".into()));
+                return Err(crate::errors::messages::finance_posting::procurement_invalid());
             }
             for group in groups
                 .into_iter()
@@ -259,9 +255,7 @@ impl DepositExecutionWrite<'_> {
                 {
                     result.push(reservation);
                     if result.len() > 1000 {
-                        return Err(Error::ValidationError(
-                            "本次余额执行组超过一千项，请按批准来源分组执行".into(),
-                        ));
+                        return Err(crate::errors::messages::finance_posting::result_len_invalid());
                     }
                 }
             }
@@ -318,9 +312,7 @@ impl DepositExecutionWrite<'_> {
             || connection.supplier_deposit_external_account_ref.as_deref()
                 != Some(snapshot.identity.external_account_ref.as_str())
         {
-            return Err(Error::ConflictError(
-                "供应商履约使用的对接账号与获批的预存款账户归属不符，请核对账户".into(),
-            ));
+            return Err(crate::errors::messages::finance_posting::supplier_fulfillment_owner_mismatch());
         }
         Ok(true)
     }
@@ -338,12 +330,12 @@ impl DepositExecutionWrite<'_> {
                 || existing.basis.payment_request_id != request.base.id
                 || existing.amount != budget.approved_total
             {
-                return Err(Error::ConflictError("执行组已有其他资金依据，请核实原占用".into()));
+                return Err(crate::errors::messages::finance_posting::existing_account_id_basis_conflict());
             }
-            return Err(Error::ConflictError("执行组已有资金占用，请查询原执行结果".into()));
+            return Err(crate::errors::messages::finance_posting::reservation_conflict());
         }
         if group.original_result_query_allowed() || group.stage == ApiOrderStage::Stopped {
-            return Err(Error::BusinessLogicError("供应商执行已发送或停止，请先核实原资金结果".into()));
+            return Err(crate::errors::messages::finance_posting::supplier_blocked());
         }
         Ok(())
     }
@@ -362,9 +354,7 @@ impl DepositExecutionWrite<'_> {
                 line.purchase_order_id == group.purchase_order_id
                     && line.purchase_revision_id == group.purchase_order_revision_id
             })
-            .ok_or_else(|| {
-                Error::ConflictError("这批供应商履约不在原申请获批的采购范围内，请核对申请".into())
-            })?;
+            .ok_or_else(crate::errors::messages::finance_posting::supplier_fulfillment_conflict)?;
         let basis = DepositReservationBasis {
             payment_request_id: request.base.id.clone(),
             payment_request_version: request.submission_version,
@@ -378,7 +368,7 @@ impl DepositExecutionWrite<'_> {
             authorization_version: grant.grant_version,
         };
         if basis.total()? != budget.approved_total {
-            return Err(Error::ConflictError("本批商品金额与运费合计不等于批准预算，请核对金额".into()));
+            return Err(crate::errors::messages::finance_posting::product_amount_must_equal());
         }
         Ok(basis)
     }

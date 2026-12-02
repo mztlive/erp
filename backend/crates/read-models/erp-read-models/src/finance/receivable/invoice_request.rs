@@ -58,7 +58,7 @@ impl ReceivableReadService {
             .sales_invoice_requests()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("开票申请不存在".into()))?;
+            .ok_or_else(Error::invoice_request_not_found)?;
         self.invoice_request_view(request, executor).await
     }
     /// 计算开票申请金额时，汇总本应收的审批中、批准待开与可申请额度。
@@ -99,20 +99,16 @@ impl ReceivableReadService {
         executor: &mut dyn Executor,
     ) -> Result<InvoiceRequestAmounts> {
         if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-            return Err(Error::ValidationError(
-                "暂时无法查询可开票金额，请从销售单详情重新打开开票申请".into(),
-            ));
+            return Err(Error::invoice_amount_query_unavailable());
         }
         authorization
             .require(actor, &internal::INVOICE_REQUEST_AMOUNTS_READ, AccessTarget::Operation, executor)
             .await?;
 
-        let boundary = executor.boundary().ok_or_else(|| {
-            Error::ValidationError("暂时无法确认可查看的开票金额，请从销售单详情重新打开开票申请".into())
-        })?;
+        let boundary = executor.boundary().ok_or_else(Error::invoice_amount_scope_unavailable)?;
         let view = self.amounts_view(account_id, executor).await?;
         if !boundary.is_current(executor) {
-            return Err(Error::ValidationError("本次开票金额查询已失效，请刷新销售单后重新查看".into()));
+            return Err(Error::invoice_amount_query_expired());
         }
         Ok(view)
     }
@@ -128,7 +124,7 @@ impl ReceivableReadService {
             .receivable_accounts()
             .find_by_id(account_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("销售应收不存在".into()))?;
+            .ok_or_else(Error::sales_receivable_not_found)?;
 
         let requests = self.db.sales_invoice_requests().reserved_for_account(account_id, executor).await?;
         let mut pending = Amount::zero();
@@ -173,7 +169,7 @@ impl ReceivableReadService {
             .sales_orders()
             .find_by_id(&request.sales_order_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("来源销售单不存在".into()))?;
+            .ok_or_else(Error::source_sales_order_not_found)?;
 
         let mut approval = super::approval_view::document_approval_view(binding.as_ref(), None, status);
         if let (Some(binding), Some(definition)) = (binding.as_ref(), approval.definition.as_mut()) {

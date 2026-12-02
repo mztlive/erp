@@ -62,5 +62,5 @@ fn cent_amount(mut cents: i128) -> Result<Amount> {
 }
 
 fn overflow() -> Error {
-    Error::ValidationError("批量售价计算超出金额范围".into())
+    crate::error::messages::catalog_adoption::amount_scope_out_of_range()
 }

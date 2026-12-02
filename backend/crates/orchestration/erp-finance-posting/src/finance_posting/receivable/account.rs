@@ -185,9 +185,7 @@ fn initial_review_status(
         && sales_order.stable.current_revision_id.as_deref()
             != Some(req.source_sales_order_revision_id.as_str())
     {
-        return Err(Error::ConflictError(
-            "卡券应收必须按来源销售单当前生效的内容登记，请刷新后核对".to_string(),
-        ));
+        return Err(crate::errors::messages::finance_posting::receivable_source_required());
     }
     Ok(review_status)
 }
@@ -204,7 +202,7 @@ async fn authorized_source(
         .sales_orders()
         .find_by_id(&req.sales_order_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("来源销售单不存在".to_string()))?;
+        .ok_or_else(crate::errors::messages::finance_posting::source_sales_order_not_found)?;
 
     let candidate = ObjectFacts {
         resource: "receivable_account".into(),
@@ -220,13 +218,13 @@ async fn authorized_source(
         .await?;
 
     if sales_order.customer_id != req.customer_id {
-        return Err(Error::ConflictError("应收客户与来源销售单不一致".into()));
+        return Err(crate::errors::messages::finance_posting::receivable_customer_mismatch());
     }
     db.sales_order_revisions()
         .find_by_id(&req.source_sales_order_revision_id, executor)
         .await?
         .filter(|revision| revision.sales_order_id.as_ref() == req.sales_order_id)
-        .ok_or_else(|| Error::ConflictError("应收记录引用的销售版本不属于该销售单，请联系财务核对".into()))?;
+        .ok_or_else(crate::errors::messages::finance_posting::receivable_record_conflict)?;
     Ok(sales_order)
 }
 

@@ -136,10 +136,9 @@ async fn error_action_fact(
         },
         IntegrationTaskActionKind::ReplayOriginal => {
             if !task.can_replay_original() {
-                return Err(Error::BusinessLogicError(
-                    "只有确认原操作没有产生结果，且此类失败允许重新处理时才能继续，请先查询原操作结果"
-                        .to_string(),
-                ));
+                return Err(
+                    crate::error::messages::task_decision::error_action_fact_requires_eligible_state(),
+                );
             }
             let reference = authority.replay_original(&subject, executor).await?;
             Ok(ActionFact::with_reference(IntegrationActionOutcome::ReplayAccepted, reference))
@@ -195,7 +194,7 @@ fn error_action_summary(action: &IntegrationNonTerminalTaskAction, fact: &Action
         evidence.unwrap_or_else(|| "none".to_string())
     );
     if summary.len() > ACTION_SUMMARY_MAX_BYTES {
-        return Err(Error::ValidationError("动作证据摘要过长".to_string()));
+        return Err(crate::error::messages::task_decision::summary_len_invalid());
     }
     Ok(summary)
 }
@@ -392,7 +391,7 @@ pub(super) fn ensure_compensation_evidence(refs: &[ControlledEvidenceRef]) -> Re
     if refs.iter().any(|evidence| evidence.kind == ControlledEvidenceKind::CompensationResult) {
         Ok(())
     } else {
-        Err(Error::ValidationError("关联补偿必须提供补偿结果证据".to_string()))
+        Err(crate::error::messages::task_decision::result_required())
     }
 }
 

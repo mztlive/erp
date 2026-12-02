@@ -87,9 +87,9 @@ impl WorkItem {
     ) -> Result<Self> {
         let owner_user_id = normalize_required_text(
             data.owner_user_id,
-            "审批任务责任人不能为空",
+            crate::error::messages::work_item::NEW_DOCUMENT_APPROVAL_APPROVAL_TASK_REQUIRED,
             USER_ID_MAX_LEN,
-            "审批任务责任人过长",
+            crate::error::messages::work_item::APPROVAL_TASK_TOO_LONG,
         )?;
         let generic = WorkItemData {
             work_item_type: WorkItemType::ImportBusinessConfirmation,
@@ -194,7 +194,7 @@ impl WorkItem {
     ) -> Result<Self> {
         self.ensure_document_approval()?;
         if self.approval_node_execution_id.is_none() {
-            return Err(Error::from("单据审批任务缺少节点执行引用"));
+            return Err(Error::from(crate::error::messages::work_item::APPROVAL_TASK_NODE_MISSING));
         }
         self.close_open(closed_by, WorkItemCloseData { close_reason: reason.into() }, at)?;
         Ok(self)
@@ -247,12 +247,12 @@ impl WorkItem {
                 .count()
                 != 1
         {
-            return Err(Error::from("或签决定任务与操作人不一致"));
+            return Err(Error::from(crate::error::messages::work_item::TASK_ACTOR_MISMATCH));
         }
 
         for item in &mut items {
             if item.approval_node_execution_id.as_ref() != Some(execution_id) {
-                return Err(Error::from("审批任务不属于当前节点执行"));
+                return Err(Error::from(crate::error::messages::work_item::APPROVAL_TASK_NODE_INVALID));
             }
             match ending {
                 ApprovalRuntimeTaskEnding::CompleteAnyOf { work_item_id } => {
@@ -283,7 +283,9 @@ impl WorkItem {
 
     fn ensure_document_approval(&self) -> Result<()> {
         if self.work_item_type != WorkItemType::DocumentApproval {
-            return Err(Error::from("只有单据审批任务可以由审批运行时完成或关闭"));
+            return Err(Error::from(
+                crate::error::messages::work_item::ENSURE_DOCUMENT_APPROVAL_REQUIRES_ELIGIBLE_STATE,
+            ));
         }
         Ok(())
     }

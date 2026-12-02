@@ -67,19 +67,16 @@ impl FulfillmentReadService {
             .sales_orders()
             .find_by_id(sales_order_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("销售单不存在".to_string()))?;
+            .ok_or_else(Error::sales_order_not_found)?;
 
-        let revision_id = so
-            .stable
-            .current_revision_id
-            .clone()
-            .ok_or_else(|| Error::NotFound("销售单没有生效版本".to_string()))?;
+        let revision_id =
+            so.stable.current_revision_id.clone().ok_or_else(Error::sales_order_has_no_effective_revision)?;
         let revision = self
             .db
             .sales_order_revisions()
             .find_by_id(&revision_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("销售生效版本不存在".to_string()))?;
+            .ok_or_else(Error::sales_effective_revision_not_found)?;
         let revision_lines = self
             .db
             .sales_order_revision_lines()
@@ -213,7 +210,7 @@ async fn enrich_purchase_sources(
         let reference = facts
             .get_mut(&view.fulfillment_fact_type)
             .and_then(|by_id| by_id.remove(view.fulfillment_line_id.as_str()))
-            .ok_or_else(|| Error::BusinessLogicError("可验收履约批次缺少来源记录".into()))?;
+            .ok_or_else(Error::acceptance_source_record_missing)?;
         references.push(reference);
         views.push(view);
     }

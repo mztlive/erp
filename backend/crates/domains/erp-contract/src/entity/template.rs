@@ -34,7 +34,7 @@ impl NumberGroup {
     pub fn number(self, year: i32, sequence: u32) -> Result<String> {
         validate_year(year)?;
         if !(1..=9999).contains(&sequence) {
-            return Err(Error::BusinessLogicError("本年度合同流水已用完，请联系管理员".into()));
+            return Err(crate::error::messages::template::contract_blocked());
         }
         Ok(format!("{}-S-{:02}{sequence:04}", self.prefix(), year % 100))
     }
@@ -46,7 +46,7 @@ impl NumberGroup {
 // 超出该范围时返回 `ValidationError`。
 pub(crate) fn validate_year(year: i32) -> Result<()> {
     if !(2000..=2099).contains(&year) {
-        return Err(Error::ValidationError("合同编号年度须在 2000 至 2099 年之间".into()));
+        return Err(crate::error::messages::template::contract_number_invalid());
     }
     Ok(())
 }
@@ -58,9 +58,10 @@ pub(crate) fn validate_year(year: i32) -> Result<()> {
 pub(crate) fn text(raw: &str, label: &str, required: bool) -> Result<String> {
     let value = raw.trim();
     if (required && value.is_empty()) || value.chars().count() > 256 {
-        return Err(Error::ValidationError(format!(
-            "{label}{}且不超过 256 字",
-            if required { "必填" } else { "可留空" }
+        return Err(Error::ValidationError(crate::error::formatting::template!(
+            required_value_chars_invalid,
+            if required { "必填" } else { "可留空" },
+            label = label
         )));
     }
     Ok(value.into())
@@ -131,7 +132,7 @@ impl ContractCounter {
     /// 回退或超过四位流水时拒绝。
     pub fn advance_to(&mut self, last: u32) -> Result<()> {
         if last < self.last_sequence || last > 9999 {
-            return Err(Error::ValidationError("已用流水只能向前调整，范围为 0 至 9999".into()));
+            return Err(crate::error::messages::template::scope_restricted());
         }
         self.last_sequence = last;
         Ok(())
@@ -141,8 +142,10 @@ impl ContractCounter {
     /// 下一合同号。
     /// 流水用尽时拒绝且不修改计数。
     pub fn allocate(&mut self) -> Result<String> {
-        let next =
-            self.last_sequence.checked_add(1).ok_or_else(|| Error::ValidationError("合同流水超限".into()))?;
+        let next = self
+            .last_sequence
+            .checked_add(1)
+            .ok_or_else(crate::error::messages::template::contract_invalid)?;
         let number = self.group.number(self.year, next)?;
         self.last_sequence = next;
         Ok(number)
@@ -170,7 +173,7 @@ impl ContractApplication {
     /// 同一键携带不同内容返回冲突。
     pub fn require_same(&self, template_id: &str, purpose: &str) -> Result<()> {
         if self.template_id != template_id || self.purpose != purpose {
-            return Err(Error::ConflictError("该申请已登记，请刷新后重新申请".into()));
+            return Err(crate::error::messages::template::template_id_purpose_conflict());
         }
         Ok(())
     }

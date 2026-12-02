@@ -62,5 +62,5 @@ impl FulfillmentExceptionHandlerPort for FailClosedFulfillmentExceptionHandlerPo
 
 // 未装配授权 Port 时的失败关闭错误。
 fn unwired() -> Error {
-    Error::Internal("供应商履约订单范围端口未接线".into())
+    crate::error::messages::ports::supplier_fulfillment_failed()
 }

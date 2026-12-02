@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::ParticipantId;
 use super::types::{LABEL_MAX_LEN, ModelError, ModelResult, normalize_required, trim_required};
+use crate::error::RequiredText;
 
 /// 审批参与人的身份与显示名快照。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -21,7 +22,7 @@ impl ApprovalParticipant {
     pub fn new(participant_id: ParticipantId, name: impl Into<String>) -> ModelResult<Self> {
         Ok(Self {
             participant_id,
-            name: normalize_required(name, "审批人显示名不能为空", LABEL_MAX_LEN, "审批人显示名过长")?,
+            name: normalize_required(name, RequiredText::APPROVER_NAME, LABEL_MAX_LEN)?,
         })
     }
 }
@@ -31,14 +32,14 @@ pub(crate) fn validate_additional(
     additional: &[ApprovalParticipant],
 ) -> ModelResult<()> {
     if additional.len() > 49 {
-        return Err(ModelError::InvalidField("每个节点最多配置 50 名审批人"));
+        return Err(ModelError::TOO_MANY_APPROVERS);
     }
     let mut seen = HashSet::from([primary]);
     for item in additional {
         if !seen.insert(&item.participant_id) {
-            return Err(ModelError::InvalidField("同一节点审批人不能重复"));
+            return Err(ModelError::DUPLICATE_NODE_APPROVER);
         }
-        trim_required(&item.name, "审批人显示名不能为空", LABEL_MAX_LEN, "审批人显示名过长")?;
+        trim_required(&item.name, RequiredText::APPROVER_NAME, LABEL_MAX_LEN)?;
     }
     Ok(())
 }

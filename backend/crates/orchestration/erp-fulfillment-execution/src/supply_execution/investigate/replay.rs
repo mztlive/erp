@@ -16,8 +16,11 @@ use persistence_core::{Executor, Transactional};
 
 use super::super::{SupplierFulfillmentProcess, legacy, task_authorization};
 use super::{InvestigationTaskContext, SupplierOrderInvestigationResultView, investigation_result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
+use crate::errors::messages::supply_execution::INVESTIGATION_COMMAND_CONFLICT;
 use crate::supply_execution::receipt::{InvestigationReceipt, stable_digest};
-use crate::{Error, Result};
 
 /// 回放保留真实调用身份；旧请求版本仅用于匹配原回执，不代替当前任务版本。
 struct InvestigationReplay {
@@ -83,13 +86,13 @@ impl InvestigationReplay {
             .supplier_order_actions()
             .find_by_id(&receipt.evidence_id, executor)
             .await?
-            .ok_or_else(|| Error::Internal("W26 调查幂等证据不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supply_execution::load_failed)?;
         let record = parse_investigation_evidence(&evidence)?;
         if evidence.supplier_fulfillment_order_id.as_ref() != order.base.id {
-            return Err(Error::Internal("W26 调查幂等证据对象不一致".into()));
+            return Err(crate::errors::messages::supply_execution::load_object_mismatch());
         }
         if record.operation_id() != self.operation_id {
-            return Err(Error::ConflictError("本次操作编号已用于其他供应商调查，请核对原调查记录".into()));
+            return Err(crate::errors::messages::supply_execution::number_supplier_conflict());
         }
         Ok(Some(investigation_result(
             order,
@@ -120,7 +123,7 @@ impl InvestigationReplay {
                 .work_items()
                 .find_work_item(&task.work_item_id, executor)
                 .await?
-                .ok_or_else(|| Error::NotFound("调查任务不存在".into()))?;
+                .ok_or_else(crate::errors::messages::supply_execution::authorized_order_task_not_found)?;
             task_authorization::require_assignee(db, authorization, &self.actor, &item, executor).await?;
             item.business_object_id
         } else {
@@ -137,7 +140,7 @@ impl InvestigationReplay {
         db.supplier_fulfillment_orders()
             .find_by_id(&id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("供应商订单不存在".into()))
+            .ok_or_else(crate::errors::messages::supply_execution::authorized_order_supplier_not_found)
     }
 
     // 原操作人、目标、操作号及载荷均须精确匹配，不使用旧任务版本拒绝重放。
@@ -154,15 +157,15 @@ impl InvestigationReplay {
             &self.scope_id,
             &stable_digest(self.idempotency_key.trim()),
         )?;
-        stored.verify(&self.fingerprint, None, "本次操作编号已用于其他供应商调查，请核对原调查记录")?;
+        stored.verify(&self.fingerprint, None, INVESTIGATION_COMMAND_CONFLICT)?;
         if stored.resource_id != order_id {
-            return Err(Error::Internal("W26 调查幂等收据对象不一致".into()));
+            return Err(crate::errors::messages::supply_execution::object_mismatch());
         }
         let SupplyCommandResult::Investigation(receipt) = stored.result else {
-            return Err(Error::Internal("W26 调查幂等收据身份非法".into()));
+            return Err(crate::errors::messages::supply_execution::receipt_failed());
         };
         if self.task.is_some() != receipt.task_version.is_some() {
-            return Err(Error::ConflictError("本次操作编号已用于其他调查办理方式，请从原待办核对".into()));
+            return Err(crate::errors::messages::supply_execution::number_conflict());
         }
         Ok(receipt)
     }

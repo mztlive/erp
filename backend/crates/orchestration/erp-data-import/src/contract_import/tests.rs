@@ -1,5 +1,6 @@
 use super::progress::RecognitionProgress;
 use super::*;
+use crate::Error;
 
 mod authorization {
     use async_trait::async_trait;
@@ -15,6 +16,7 @@ mod authorization {
     use persistence_core::testing::SnapshotExecutor;
 
     use super::super::*;
+    use crate::Error;
 
     struct UnusedFacts;
     #[async_trait]

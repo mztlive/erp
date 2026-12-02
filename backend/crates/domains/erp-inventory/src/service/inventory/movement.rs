@@ -13,7 +13,9 @@ use crate::dto::{
     ensure_scope_version,
 };
 use crate::entity::inventory::{MovementType, StockMovement};
-use crate::error::{Error, Result};
+#[cfg(test)]
+use crate::error::Error;
+use crate::error::Result;
 use crate::ports::{InventoryAction, WarehouseFactsPort};
 use crate::repository::prelude::*;
 use crate::repository::{InventoryExt, StockMovementFilter, StockMovementRow};
@@ -55,7 +57,7 @@ impl InventoryService {
         let authorization =
             self.authorization.authorize(actor, InventoryAction::MovementList, executor).await?;
         if !authorization.actor_is_active() {
-            return Err(Error::Forbidden("当前账号无库存流水读取权限".to_string()));
+            return Err(crate::error::messages::inventory::inventory_read_forbidden());
         }
 
         let search = super::search::sku_filter(

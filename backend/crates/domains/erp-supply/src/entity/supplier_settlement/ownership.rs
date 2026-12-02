@@ -14,25 +14,28 @@ impl SupplierSettlementStatement {
     pub fn handover(&mut self, target_user_id: String, target_org_unit_id: Option<String>) -> Result<()> {
         let target = normalize_required_text(
             target_user_id,
-            "目标对账负责人不能为空",
+            crate::error::messages::supplier_settlement::HANDOVER_OWNER_REQUIRED,
             ACTOR_MAX_LEN,
-            "目标对账负责人过长",
+            crate::error::messages::supplier_settlement::HANDOVER_OWNER_TOO_LONG,
         )?;
         let next_org = match target_org_unit_id {
-            Some(org) => {
-                normalize_required_text(org, "目标业务组织不能为空", ACTOR_MAX_LEN, "目标业务组织过长")?
-            },
+            Some(org) => normalize_required_text(
+                org,
+                crate::error::messages::shared::ORGANIZATION_REQUIRED,
+                ACTOR_MAX_LEN,
+                crate::error::messages::shared::ORGANIZATION_TOO_LONG,
+            )?,
             None => self.business_org_unit_id.clone(),
         };
         if next_org.is_empty() {
-            return Err(Error::from("对账负责人缺少有效业务组织"));
+            return Err(Error::from(crate::error::messages::supplier_settlement::OWNER_ORGANIZATION_MISSING));
         }
 
         if self.reviewed_by.as_deref() == Some(target.as_str()) {
-            return Err(Error::from("经办人与复核人不得相同"));
+            return Err(Error::from(crate::error::messages::supplier_settlement::HANDLER_DISALLOWED));
         }
         if target == self.prepared_by && next_org == self.business_org_unit_id {
-            return Err(Error::from("目标已是当前对账负责人，无需交接"));
+            return Err(Error::from(crate::error::messages::supplier_settlement::OWNER_INVALID));
         }
 
         self.prepared_by = target;
@@ -47,12 +50,12 @@ impl SupplierSettlementStatement {
     pub fn reassign_difference_handler(&mut self, target_user_id: String) -> Result<()> {
         let target = normalize_required_text(
             target_user_id,
-            "目标差异处理人不能为空",
+            crate::error::messages::supplier_settlement::REASSIGN_DIFFERENCE_HANDLER_ASSIGNEE_REQUIRED,
             ACTOR_MAX_LEN,
-            "目标差异处理人过长",
+            crate::error::messages::supplier_settlement::REASSIGN_DIFFERENCE_HANDLER_ASSIGNEE_TOO_LONG,
         )?;
         if target == self.difference_handler() {
-            return Err(Error::from("目标已是当前差异处理人，无需改派"));
+            return Err(Error::from(crate::error::messages::supplier_settlement::ASSIGNEE_INVALID));
         }
         self.difference_handler_user_id = target;
         Ok(())

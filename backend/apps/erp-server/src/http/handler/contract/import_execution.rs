@@ -118,7 +118,7 @@ where
             },
         }
     })?;
-    receiver.await.map_err(|_| Error::Internal("合同识别任务中断，请稍后查看原任务".into()))?
+    receiver.await.map_err(|_| Error::contract_recognition_interrupted())?
 }
 
 #[cfg(test)]

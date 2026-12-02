@@ -15,7 +15,7 @@ use super::{
 };
 use crate::entity::document_registry::business_document::ApprovalDefinitionBinding;
 use crate::entity::document_registry::{BusinessDocument, DocumentType};
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::ports::PreparedWorkflowAudit;
 use crate::repository::bpm::DefinitionGraph;
 use crate::repository::{BpmExt, DocumentRegistryExt};
@@ -190,5 +190,5 @@ pub(super) async fn load_registered_document(
     db.business_documents()
         .find_by_id(document_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("业务单据未注册".to_string()))
+        .ok_or_else(crate::error::messages::shared::load_registered_document_not_found)
 }

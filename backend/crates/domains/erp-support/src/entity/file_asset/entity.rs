@@ -62,7 +62,7 @@ impl ContentHmac {
     pub fn parse(value: impl AsRef<str>) -> Result<Self> {
         let value = value.as_ref().trim().to_ascii_lowercase();
         if value.len() != HMAC_HEX_LEN || !value.chars().all(|ch| ch.is_ascii_hexdigit()) {
-            return Err(Error::from("无法确认文件完整性，请重新上传文件"));
+            return Err(Error::from(crate::error::messages::file_asset::FILE_UNAVAILABLE));
         }
         Ok(Self(value))
     }
@@ -262,7 +262,7 @@ impl FileAsset {
             || self.byte_size == 0
             || self.byte_size > 5 * 1024 * 1024
         {
-            return Err(Error::from("发票文件须为 5 MiB 内的有效图片或 PDF"));
+            return Err(Error::from(crate::error::messages::file_asset::PDF_INVOICE_INVALID));
         }
 
         if self.sensitivity_class == SensitivityClass::General
@@ -273,7 +273,7 @@ impl FileAsset {
                 SecurityScanStatus::Rejected | SecurityScanStatus::Quarantined
             )
         {
-            return Err(Error::from("发票文件须按敏感长期文件保存且通过安全检查"));
+            return Err(Error::from(crate::error::messages::file_asset::INVOICE_FILE_INVALID));
         }
         Ok(())
     }
@@ -286,22 +286,30 @@ impl FileAsset {
     pub fn new(id: FileAssetId, data: FileAssetData) -> Result<Self> {
         let storage_object_key = normalize_required_text(
             data.storage_object_key,
-            "缺少已上传文件的信息，请重新上传文件",
+            crate::error::messages::file_asset::FILE_ASSET_FILE_MISSING,
             OBJECT_KEY_MAX_LEN,
-            "对象键过长",
+            crate::error::messages::file_asset::OBJECT_KEY_TOO_LONG,
         )?;
-        let file_name =
-            normalize_required_text(data.file_name, "文件名不能为空", FILE_NAME_MAX_LEN, "文件名过长")?;
+        let file_name = normalize_required_text(
+            data.file_name,
+            crate::error::messages::file_asset::FILE_REQUIRED,
+            FILE_NAME_MAX_LEN,
+            crate::error::messages::file_asset::FILE_TOO_LONG,
+        )?;
         let content_type = normalize_required_text(
             data.content_type,
-            "内容类型不能为空",
+            crate::error::messages::file_asset::NEW_NORMALIZE_REQUIRED_TEXT,
             CONTENT_TYPE_MAX_LEN,
-            "内容类型过长",
+            crate::error::messages::file_asset::ENTITY_NORMALIZE_REQUIRED_TEXT,
         )?;
-        let created_by =
-            normalize_required_text(data.created_by, "创建人不能为空", CREATED_BY_MAX_LEN, "创建人过长")?;
+        let created_by = normalize_required_text(
+            data.created_by,
+            crate::error::messages::shared::CREATE_REQUIRED,
+            CREATED_BY_MAX_LEN,
+            crate::error::messages::shared::CREATE_TOO_LONG,
+        )?;
         if data.retention_class.requires_expiry() && data.expires_at.is_none() {
-            return Err(Error::from("非长期保留策略必须提供到期时间"));
+            return Err(Error::from(crate::error::messages::file_asset::TIME_REQUIRED));
         }
 
         Ok(Self {
@@ -325,7 +333,7 @@ impl FileAsset {
     /// 当迁移不在安全检查状态机内（如已通过后再次隔离）时返回错误。
     pub fn mark_scan_result(&mut self, status: SecurityScanStatus) -> Result<()> {
         if status == SecurityScanStatus::ContentChecked {
-            return Err(Error::from("基础内容检查须经受控文件准备流程登记"));
+            return Err(Error::from(crate::error::messages::file_asset::FILE_INVALID));
         }
         ensure_transition(self.security_scan_status, status)?;
         self.security_scan_status = status;
@@ -348,7 +356,7 @@ impl FileAsset {
     /// 当资产已标记销毁时返回错误。
     pub fn destroy(&mut self, at: Instant) -> Result<()> {
         if self.destroyed_at.is_some() {
-            return Err(Error::from("文件资产已销毁"));
+            return Err(Error::from(crate::error::messages::file_asset::DESTROY_FILE_INVALID));
         }
         self.destroyed_at = Some(at);
         Ok(())

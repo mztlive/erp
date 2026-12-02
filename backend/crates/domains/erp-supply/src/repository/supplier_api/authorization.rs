@@ -14,8 +14,8 @@ use mongodb::options::FindOptions;
 use persistence_core::{Executor, aggregate};
 
 use super::SUPPLIER_API_CONNECTIONS;
+use crate::Result;
 use crate::entity::supplier_api::SupplierApiConnection;
-use crate::{Error, Result};
 
 struct ConnectionMapping {
     model: QueryModel,
@@ -52,11 +52,15 @@ impl AccessMapping for ConnectionMapping {
         Ok(QueryFragment::Match(doc! {"deleted_at": NOT_DELETED_TIMESTAMP_BSON}))
     }
     fn predicate(&self, _: &AccessFact, _: &AccessContext) -> IdentityResult<QueryFragment> {
-        Err(IdentityError::ValidationError("连接根没有负责人或组织事实".into()))
+        Err(IdentityError::ValidationError(
+            crate::error::messages::supplier_api::CONNECTION_OWNER_INVALID.into(),
+        ))
     }
     fn relation(&self, key: &RelationKey, _: &AccessContext) -> IdentityResult<RelationMapping> {
         if key.as_str() != "supplier" {
-            return Err(IdentityError::ValidationError("连接来源关系未登记".into()));
+            return Err(IdentityError::ValidationError(
+                crate::error::messages::supplier_api::CONNECTION_SOURCE_INVALID.into(),
+            ));
         }
         Ok(RelationMapping {
             expected_ids: Bson::Array(vec!["$supplier_id".into()]),
@@ -76,7 +80,7 @@ pub(super) fn ensure_connection(access: &CompiledAccess, executor: &mut dyn Exec
         || model.id_field != "id"
         || model.output != QueryOutput::Object
     {
-        return Err(Error::ValidationError("连接查询授权模型不匹配".into()));
+        return Err(crate::error::messages::supplier_api::connection_query_mismatch());
     }
     access.ensure_current(executor)?;
     Ok(())
@@ -105,7 +109,7 @@ pub async fn authorized_connection(
     .await?;
 
     ensure_connection(access, executor)?;
-    rows.into_iter().next().ok_or_else(|| Error::NotFound("连接不存在".into()))
+    rows.into_iter().next().ok_or_else(crate::error::messages::supplier_api::connection_not_found)
 }
 
 #[cfg(test)]

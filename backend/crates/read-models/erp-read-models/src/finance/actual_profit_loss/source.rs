@@ -106,7 +106,7 @@ impl Sources {
         for chunk in ids.chunks(500) {
             self.allocations.extend(db.cost_allocations().profit_loss_allocations(chunk, executor).await?);
             if self.allocations.len() > PROFIT_LOSS_ALLOCATION_LIMIT {
-                return Err(Error::ValidationError("成本分配超过 100000 条，请缩小范围".into()));
+                return Err(Error::profit_loss_cost_allocation_limit());
             }
         }
 
@@ -149,7 +149,7 @@ pub(super) async fn authorized_orders(
     };
     let orders = db.sales_orders().profit_loss_orders(&filter, &authorized_scope, executor).await?;
     if orders.len() > PROFIT_LOSS_ORDER_LIMIT {
-        return Err(Error::ValidationError("匹配销售单超过 10000 单，请缩小期间或指定客户".into()));
+        return Err(Error::matching_sales_order_limit());
     }
     Ok(orders)
 }

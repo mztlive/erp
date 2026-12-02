@@ -36,7 +36,11 @@ pub(super) fn commit_audits(
         "supplier_refund" => ("supplier_refund.create", "supplier_refund.submit"),
         "payment_reversal" => ("payment_reversal.create", "payment_reversal.submit"),
         "receipt_reversal" => ("receipt_reversal.create", "receipt_reversal.submit"),
-        _ => return Err(Error::Internal("逆向创建提交审计资源类型不受支持".into())),
+        _ => {
+            return Err(Error::Internal(
+                crate::errors::messages::reverse_flow::CREATE_SUBMISSION_FAILED.into(),
+            ));
+        },
     };
 
     let create = actor

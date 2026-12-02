@@ -17,7 +17,7 @@ use persistence_core::{Executor, Repository};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::{Error, Result};
+use crate::Result;
 
 // 用同一写事务校验演示生成权限并恢复登记商品及其 SKU，使原商品关系可继续用于补图和上架。商品缺失、版本冲突或读取失败时拒绝。
 pub(super) async fn restore_product_graph(
@@ -53,7 +53,7 @@ async fn restore_product_records(
         .products()
         .find_by_id_including_deleted(product_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("演示商品已不在库中，无法恢复".into()))?;
+        .ok_or_else(crate::errors::messages::demo_master_data::product_restore_unavailable)?;
     let skus = load_skus(db, product_id, sku_ids, executor).await?;
 
     if product.base.deleted_at != NOT_DELETED_TIMESTAMP {
@@ -188,7 +188,7 @@ where
             let mut entity = repository
                 .find_by_id_including_deleted(&id, executor)
                 .await?
-                .ok_or_else(|| Error::NotFound("演示记录已不在库中，无法恢复".into()))?;
+                .ok_or_else(crate::errors::messages::demo_master_data::record_restore_unavailable)?;
             if entity.base().deleted_at != NOT_DELETED_TIMESTAMP {
                 repository.restore(&mut entity, executor).await?;
             }

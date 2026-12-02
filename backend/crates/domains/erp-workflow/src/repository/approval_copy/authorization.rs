@@ -56,12 +56,12 @@ impl AccessMapping for CopyMapping {
     fn predicate(&self, fact: &AccessFact, context: &AccessContext) -> Result<QueryFragment> {
         match fact {
             AccessFact::Owned => Ok(QueryFragment::Match(doc! { "recipient_user_id": context.actor.id() })),
-            _ => Err(Error::ValidationError("抄送仅提供真实收件人事实".into())),
+            _ => Err(Error::ValidationError(crate::error::messages::approval_copy::PREDICATE_INVALID.into())),
         }
     }
 
     fn relation(&self, _: &RelationKey, _: &AccessContext) -> Result<RelationMapping> {
-        Err(Error::ValidationError("抄送不继承当前业务单据范围".into()))
+        Err(Error::ValidationError(crate::error::messages::approval_copy::SCOPE_INVALID.into()))
     }
 }
 

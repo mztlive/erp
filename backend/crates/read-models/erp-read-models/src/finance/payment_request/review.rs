@@ -89,11 +89,11 @@ impl PurchasePaymentRequestReadService {
             let payment = payments
                 .iter()
                 .find(|payment| payment.base.id == id)
-                .ok_or_else(|| Error::ConflictError("采购核销关联付款不存在".into()))?;
+                .ok_or_else(Error::purchase_settlement_payment_missing)?;
             if payment.supplier_id.as_ref() != request.supplier_id
                 || payment.payer_party_id.as_deref() != Some(request.payer_party_id.as_str())
             {
-                return Err(Error::ConflictError("采购历史付款主体不一致".into()));
+                return Err(Error::purchase_historical_payment_subject_mismatch());
             }
             row.document_no = Some(payment.payment_no.clone());
             row.occurred_at = payment.paid_at;

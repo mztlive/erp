@@ -37,14 +37,14 @@ impl BusinessTransfers {
         executor: &mut dyn Executor,
     ) -> Result<PortalActor> {
         if actor.kind() != AccountKind::Supplier {
-            return Err(Error::Forbidden("此任务仅供供应商门户使用".into()));
+            return Err(crate::errors::messages::data_transfer::task_supplier_forbidden());
         }
         let account_version = input["session"]["account_version"]
             .as_u64()
-            .ok_or_else(|| Error::Forbidden("门户身份无效".into()))?;
+            .ok_or_else(crate::errors::messages::data_transfer::portal_actor_with_forbidden)?;
         let binding_version = input["session"]["binding_version"]
             .as_u64()
-            .ok_or_else(|| Error::Forbidden("门户身份无效".into()))?;
+            .ok_or_else(crate::errors::messages::data_transfer::portal_actor_with_forbidden)?;
         PortalIdentityService::new(self.db.clone())
             .validate_session(
                 actor.id(),
@@ -72,5 +72,5 @@ impl BusinessTransfers {
 }
 
 fn json_error(_: serde_json::Error) -> Error {
-    Error::Internal("任务结果无法编码".into())
+    crate::errors::messages::data_transfer::task_result_unavailable()
 }

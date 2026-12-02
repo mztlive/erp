@@ -143,10 +143,7 @@ impl BasisList {
         let mut views = Vec::new();
         for (order_id, indexes) in &self.task_indexes {
             let Some(order) = self.orders.get(order_id) else { continue };
-            let coverage = self
-                .coverages
-                .get(order_id)
-                .ok_or_else(|| Error::ConflictError("销售覆盖资料已变化，请重新加载".into()))?;
+            let coverage = self.coverages.get(order_id).ok_or_else(Error::sales_coverage_changed)?;
             let inquiry = InquiryBasis::load(db, order, executor).await?;
             let owner_name = self.owner_names.get(&order.stable.created_by).cloned();
 
@@ -191,7 +188,7 @@ fn group_tasks(tasks: &[WorkItem]) -> Result<Vec<(String, Vec<usize>)>> {
     let mut grouped: Vec<(String, Vec<usize>)> = Vec::new();
     for (index, task) in tasks.iter().enumerate() {
         if !task.is_open_procurement_task() {
-            return Err(Error::ConflictError("供给分配任务缺少冻结责任范围".into()));
+            return Err(Error::allocation_task_scope_missing());
         }
         if let Some((_, indexes)) = grouped.iter_mut().find(|(id, _)| *id == task.business_object_id) {
             indexes.push(index);

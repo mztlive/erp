@@ -32,7 +32,7 @@ impl CreateBatchRequest {
     // 空操作号、重复身份、非法筛选或混用两种范围时拒绝。
     pub(super) fn fingerprint(&self) -> Result<String> {
         if self.idempotency_key.trim().is_empty() || self.idempotency_key.len() > 128 {
-            return Err(Error::ValidationError("选择操作号无效".into()));
+            return Err(crate::errors::messages::supplier_catalog_adoption::fingerprint_selection_invalid());
         }
         match (&self.item_ids, &self.filter) {
             (Some(ids), None)
@@ -40,10 +40,12 @@ impl CreateBatchRequest {
                     && ids.iter().all(|id| !id.trim().is_empty())
                     && ids.iter().collect::<HashSet<_>>().len() == ids.len() => {},
             (None, Some(filter)) => filter.validate()?,
-            _ => return Err(Error::ValidationError("请选择不重复的来源规格或使用全部筛选结果".into())),
+            _ => return Err(crate::errors::messages::supplier_catalog_adoption::selection_source_duplicate()),
         }
         if self.excluded_ids.iter().collect::<HashSet<_>>().len() != self.excluded_ids.len() {
-            return Err(Error::ValidationError("排除项不能重复".into()));
+            return Err(
+                crate::errors::messages::supplier_catalog_adoption::excluded_ids_iter_collect_invalid(),
+            );
         }
 
         let encoded = serde_json::to_string(&(&self.item_ids, &self.filter, &self.excluded_ids))
@@ -129,11 +131,13 @@ impl SubmitBatchRequest {
             || unique.len() != self.item_ids.len()
             || self.item_ids.iter().any(|id| id.trim().is_empty())
         {
-            return Err(Error::ValidationError("原入库确认身份或范围无效".into()));
+            return Err(crate::errors::messages::supplier_catalog_adoption::scope_invalid());
         }
 
-        let payload = serde_json::to_string(&(batch, self.preview_version, &self.item_ids))
-            .map_err(|_| Error::Internal("原入库确认无法编码".into()))?;
+        let payload =
+            serde_json::to_string(&(batch, self.preview_version, &self.item_ids)).map_err(|_| {
+                crate::errors::messages::supplier_catalog_adoption::unaccepted_fingerprint_code_unavailable()
+            })?;
         Ok(format!("NOT_ACCEPTED:{}", adoption_identity(&[&payload])))
     }
 
@@ -149,7 +153,7 @@ impl SubmitBatchRequest {
             || confirmation.preview_version != self.preview_version
             || confirmation.item_ids != self.item_ids
         {
-            return Err(Error::ConflictError("原入库确认与查询范围不一致".into()));
+            return Err(crate::errors::messages::supplier_catalog_adoption::query_scope_mismatch());
         }
         Ok(())
     }

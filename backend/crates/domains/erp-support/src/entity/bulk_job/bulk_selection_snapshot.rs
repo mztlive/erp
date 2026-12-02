@@ -125,13 +125,20 @@ impl BulkSelectionSnapshot {
     /// `id` 为实体主键（`erp_core::ids::BulkSelectionSnapshotId`）。
     /// 当创建人为空/超长、`item_count` 为零或超过上限时返回错误。
     pub fn new(id: BulkSelectionSnapshotId, data: BulkSelectionSnapshotData) -> Result<Self> {
-        let created_by =
-            normalize_required_text(data.created_by, "创建人不能为空", CREATED_BY_MAX_LEN, "创建人过长")?;
+        let created_by = normalize_required_text(
+            data.created_by,
+            crate::error::messages::shared::CREATE_REQUIRED,
+            CREATED_BY_MAX_LEN,
+            crate::error::messages::shared::CREATE_TOO_LONG,
+        )?;
         if data.item_count == 0 {
-            return Err(Error::from("冻结目标数必须大于零"));
+            return Err(Error::from(crate::error::messages::bulk_job::DATA_ITEM_COUNT_INVALID));
         }
         if data.item_count > MAX_ITEM_COUNT {
-            return Err(Error::from(format!("冻结目标数不能超过 {MAX_ITEM_COUNT}")));
+            return Err(Error::from(crate::error::formatting::bulk_job!(
+                data_item_count_invalid,
+                MAX_ITEM_COUNT = MAX_ITEM_COUNT
+            )));
         }
 
         Ok(Self {

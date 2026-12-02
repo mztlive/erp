@@ -91,7 +91,7 @@ pub fn search_packages(
     seed: u64,
 ) -> Result<(Vec<GeneratedPackage>, Vec<TierSearchReport>)> {
     if pool.is_empty() {
-        return Err(Error::from("商品池不能为空"));
+        return Err(Error::from(crate::error::messages::sales_selection::PRODUCT_REQUIRED));
     }
 
     let mut occupied = occupied.clone();
@@ -99,7 +99,7 @@ pub fn search_packages(
     let mut reports = Vec::with_capacity(tiers.len());
     for tier in tiers {
         if usize::try_from(tier.sku_count).unwrap_or(usize::MAX) > pool.len() {
-            return Err(Error::from("每套餐独立 SKU 数不得超过商品池 SKU 数"));
+            return Err(Error::from(crate::error::messages::sales_selection::SKU_SKU_DISALLOWED));
         }
         let (tier_packages, report) = search_one_tier(pool, tier, &occupied, generator, seed)?;
         if tier_packages.is_empty() {
@@ -113,7 +113,7 @@ pub fn search_packages(
     }
 
     if packages.len() > PACKAGE_DISPLAY_MAX {
-        return Err(Error::from("套餐陈列项数不得超过 200"));
+        return Err(Error::from(crate::error::messages::sales_selection::PACKAGES_LEN_INVALID));
     }
     Ok((packages, reports))
 }
@@ -139,7 +139,11 @@ fn empty_tier_error(pool: &[SkuSnapshot], tier: &TierRule, report: &TierSearchRe
     } else {
         "未找到未使用且符合金额与件数要求的组合，请调整目标金额、容差、件数或商品来源".to_string()
     };
-    Error::from(format!("档位「{}」准备失败：{reason}；原陈列保持不变", tier.name))
+    Error::from(crate::error::formatting::sales_selection!(
+        empty_tier_error_invalid,
+        tier.name,
+        reason = reason
+    ))
 }
 
 // 搜索一档。
@@ -399,7 +403,7 @@ fn materialize_package(
     super::sku_snapshot::sort_by_sku_id(&mut members);
     let ids: BTreeSet<&str> = members.iter().map(SkuSnapshot::sku_id_str).collect();
     if ids.len() != members.len() {
-        return Err(Error::from("同一套餐内 SKU 不得重复"));
+        return Err(Error::from(crate::error::messages::sales_selection::SKU_DUPLICATE));
     }
     let price = package_price(&members)?;
 
@@ -422,7 +426,8 @@ fn cover_from_port_url(members: &[SkuSnapshot], cover_url: &str, version: &str) 
         let url = member.image_port_url()?;
         (url == cover_url).then_some(member.image.as_ref()).flatten()
     });
-    let image = matched.ok_or_else(|| Error::from("套餐主图必须经生成端口写入"))?;
+    let image = matched
+        .ok_or_else(|| Error::from(crate::error::messages::sales_selection::GENERATE_WRITE_REQUIRED))?;
     PackageCoverRef::from_port_output(
         image.file_asset_id.clone(),
         image.content_checksum.clone(),

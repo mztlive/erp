@@ -13,7 +13,7 @@ use persistence_core::Executor;
 use super::SalesInquiryProcess;
 use super::dto::{InquiryMutationView, InquiryTaskReasonCommand};
 use super::execution::InquiryCommand;
-use crate::{Error, Result};
+use crate::Result;
 
 impl SalesInquiryProcess {
     /// 从本人已完成的询价任务主动开启新一轮整体报价。
@@ -59,14 +59,14 @@ impl SalesInquiryProcess {
             || task.base.version != request.task_version
             || task.subject_version != inquiry_subject_version(inquiry.requirement_version)
         {
-            return Err(Error::ConflictError("询价需求或任务已变化，请从采购询价列表刷新后重试".into()));
+            return Err(crate::errors::messages::sales_inquiry::renew_work_inquiry_task_changed());
         }
 
         let assignments = self.resolve_assignments(&inquiry, executor).await?;
         if !assignments.iter().any(|(assignment, _)| assignment.owner_user_id == actor.id())
             && !self.renewal_dispatcher(&inquiry, actor.id(), executor).await?
         {
-            return Err(Error::Forbidden("当前已不负责该询价商品，不能发起新一轮报价".into()));
+            return Err(crate::errors::messages::sales_inquiry::inquiry_product_disallowed());
         }
         self.access().assignment_owner(actor.id(), executor).await?;
 

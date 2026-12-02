@@ -50,21 +50,25 @@ impl SupplierOfferingCommand {
     pub fn new(id: impl Into<String>, data: SupplierOfferingCommandData) -> Result<Self> {
         let idempotency_key = normalize_required_text(
             data.idempotency_key,
-            "本次操作缺少提交标识，请刷新页面后重新操作",
+            crate::error::messages::shared::SUBMISSION_MISSING,
             IDEMPOTENCY_KEY_MAX_LEN,
-            "本次操作标识无效，请刷新页面后重新操作",
+            crate::error::messages::shared::NEW_NORMALIZE_REQUIRED_TEXT,
         )?;
-        let operation =
-            normalize_required_text(data.operation, "命令操作不能为空", OPERATION_MAX_LEN, "命令操作过长")?;
+        let operation = normalize_required_text(
+            data.operation,
+            crate::error::messages::supplier_offering::COMMAND_REQUIRED,
+            OPERATION_MAX_LEN,
+            crate::error::messages::supplier_offering::COMMAND_TOO_LONG,
+        )?;
         let request_fingerprint = normalize_required_text(
             data.request_fingerprint,
-            "提交校验标识不能为空",
+            crate::error::messages::supplier_offering::SUBMISSION_VALIDATION_REQUIRED,
             FINGERPRINT_MAX_LEN,
-            "提交校验标识过长",
+            crate::error::messages::supplier_offering::SUBMISSION_VALIDATION_TOO_LONG,
         )?;
         validate_fingerprint_format(&request_fingerprint)?;
         if data.result_json.trim().is_empty() {
-            return Err(Error::from("命令结果不能为空"));
+            return Err(Error::from(crate::error::messages::supplier_offering::COMMAND_RESULT_REQUIRED));
         }
 
         Ok(Self {
@@ -88,7 +92,8 @@ impl SupplierOfferingCommand {
         request_fingerprint: impl Into<String>,
         result: &T,
     ) -> Result<Self> {
-        let result_json = serde_json::to_string(result).map_err(|_| Error::from("供给命令结果序列化失败"))?;
+        let result_json = serde_json::to_string(result)
+            .map_err(|_| Error::from(crate::error::messages::supplier_offering::COMMAND_RESULT_FAILED))?;
         Self::new(
             id,
             SupplierOfferingCommandData {
@@ -108,7 +113,7 @@ impl SupplierOfferingCommand {
     pub fn ensure_replayable(&self, operation: &str, request_fingerprint: &str) -> Result<()> {
         if self.operation != operation || !fingerprints_match(&self.request_fingerprint, request_fingerprint)
         {
-            return Err(Error::from("本次供给操作与之前提交的内容不一致，请先查询原操作结果"));
+            return Err(Error::from(crate::error::messages::supplier_offering::SUBMISSION_MISMATCH));
         }
         Ok(())
     }
@@ -118,7 +123,8 @@ impl SupplierOfferingCommand {
     /// 存储结果 JSON 非法时返回稳定的内部错误。
     /// 纯内存反序列化，不触及 MongoDB；结果类型由调用方（Service View）指定。
     pub fn replay_result<T: DeserializeOwned>(&self) -> Result<T> {
-        serde_json::from_str(&self.result_json).map_err(|_| Error::from("原操作结果读取异常，请刷新后核对"))
+        serde_json::from_str(&self.result_json)
+            .map_err(|_| Error::from(crate::error::messages::supplier_offering::RESULT_READ_FAILED))
     }
 }
 
@@ -137,7 +143,7 @@ fn validate_fingerprint_format(value: &str) -> Result<()> {
         || !digest.bytes().all(|b| b.is_ascii_hexdigit())
         || value.trim() != value
     {
-        return Err(Error::from("提交校验标识格式无效，请刷新页面后重试"));
+        return Err(Error::from(crate::error::messages::supplier_offering::SUBMISSION_VALIDATION_INVALID));
     }
     Ok(())
 }

@@ -12,6 +12,7 @@ use id_generator::next_id;
 use persistence_core::{Executor, Transactional};
 
 use super::CatalogService;
+use crate::Result;
 use crate::entity::catalog::product_revision::ProductRevisionData;
 use crate::entity::catalog::product_revision_media::{
     MediaRole, ProductRevisionMedia, ProductRevisionMediaData,
@@ -21,7 +22,6 @@ use crate::repository::CatalogExt;
 use crate::source_sync::command::{self, ResolutionFacts, ResolutionStore};
 use crate::source_sync::repository::ProductSourceExt;
 use crate::source_sync::*;
-use crate::{Error, Result};
 
 impl CatalogService {
     /// 商品详情展示待确认资料前，在同一读取快照中校验商品授权，读取来源差异、商品版本及 SKU 版本。
@@ -58,7 +58,7 @@ impl CatalogService {
             .catalog()
             .authorized_product(id, &scope, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("商品不存在或无权查看".into()))?;
+            .ok_or_else(crate::error::messages::catalog::product_not_found_or_inaccessible)?;
 
         let view = self.source_diff_view(id, product.base.version, executor).await?;
         scope.validate(executor).await?;
@@ -100,7 +100,7 @@ impl CatalogService {
         actor: &AuditActor,
     ) -> Result<Option<ProductSourceDiffView>> {
         if req.idempotency_key.trim().is_empty() || req.idempotency_key.len() > 128 {
-            return Err(Error::ValidationError("本次差异确认的提交编号无效，请刷新页面后重试".into()));
+            return Err(crate::error::messages::catalog::submission_number_invalid());
         }
 
         let service = self.clone();
@@ -139,10 +139,10 @@ impl CatalogService {
             .catalog()
             .source_product_snapshot(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("商品不存在".into()))?;
+            .ok_or_else(crate::error::messages::catalog::product_sku_revisions_product_not_found)?;
         let revision = snapshot
             .current_revision
-            .ok_or_else(|| Error::BusinessLogicError("商品当前修订不存在".into()))?;
+            .ok_or_else(crate::error::messages::catalog::source_company_content_product_not_found)?;
 
         let mut result = CompanySourceContent {
             values: vec![
@@ -170,10 +170,9 @@ impl CatalogService {
             result.sku_numbers.insert(sku.base.id.clone(), sku.sku_no.clone());
 
             let Some(revision_id) = sku.stable.current_revision_id else { continue };
-            let revision =
-                self.db.sku_revisions().find_by_id(&revision_id, executor).await?.ok_or_else(|| {
-                    Error::BusinessLogicError("找不到该商品规格的当前版本，请核对商品档案".into())
-                })?;
+            let revision = self.db.sku_revisions().find_by_id(&revision_id, executor).await?.ok_or_else(
+                crate::error::messages::catalog::product_specification_current_revision_not_found,
+            )?;
 
             result.values.push((
                 SourceField::SkuName,
@@ -224,7 +223,7 @@ impl CatalogService {
             .catalog()
             .source_product_snapshot(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("商品不存在".into()))?;
+            .ok_or_else(crate::error::messages::catalog::product_sku_revisions_product_not_found)?;
         let mut product = snapshot.product;
         if changes.is_empty() {
             return Ok(product.base.version);
@@ -232,7 +231,7 @@ impl CatalogService {
 
         let old = snapshot
             .current_revision
-            .ok_or_else(|| Error::BusinessLogicError("商品当前修订不存在".into()))?;
+            .ok_or_else(crate::error::messages::catalog::source_company_content_product_not_found)?;
         let mut revision = source_successor(id, old, snapshot.latest_revision_no, changes)?;
         revision.status = product.stable.status;
 
@@ -246,7 +245,7 @@ impl CatalogService {
                 (SourceField::CarouselMedia | SourceField::DetailMedia, SourceValue::Images(images)) => {
                     self.replace_source_media(&revision_id, *field, images, &mut media, executor).await?;
                 },
-                _ => return Err(Error::ValidationError("商品资料类型无效".into())),
+                _ => return Err(crate::error::messages::catalog::product_invalid()),
             }
         }
 
@@ -279,7 +278,7 @@ impl CatalogService {
                     file_asset_id: asset,
                     media_role: role,
                     sort_order: i32::try_from(order)
-                        .map_err(|_| Error::ValidationError("图片数量过多".into()))?,
+                        .map_err(|_| crate::error::messages::catalog::image_quantity_invalid())?,
                     alt_text: None,
                 },
             )?);
@@ -296,15 +295,15 @@ impl CatalogService {
             .file_asset_id
             .as_ref()
             .filter(|s| !s.is_empty())
-            .ok_or_else(|| Error::BusinessLogicError("供应商图片尚未归档".into()))?;
+            .ok_or_else(crate::error::messages::catalog::supplier_image_blocked)?;
         let asset = FileAssetId::new(id);
         let fact = self
             .file_assets
             .find_by_id(&asset, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("图片文件资产不存在".into()))?;
+            .ok_or_else(crate::error::messages::catalog::image_file_not_found)?;
         if !fact.usable_image {
-            return Err(Error::BusinessLogicError("图片文件未通过内容核验或已不可用".into()));
+            return Err(crate::error::messages::catalog::image_file_unavailable());
         }
         Ok(asset)
     }
@@ -321,18 +320,15 @@ impl CatalogService {
             .find_by_id(id, executor)
             .await?
             .filter(|s| s.product_id.as_ref() == product)
-            .ok_or_else(|| Error::NotFound("商品规格不存在".into()))?;
+            .ok_or_else(crate::error::messages::catalog::product_specification_not_found)?;
         let current = sku
             .stable
             .current_revision_id
             .as_ref()
-            .ok_or_else(|| Error::BusinessLogicError("该商品规格没有当前版本，请核对商品档案".into()))?;
-        let old = self
-            .db
-            .sku_revisions()
-            .find_by_id(current, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("找不到该商品规格的当前版本，请核对商品档案".into()))?;
+            .ok_or_else(crate::error::messages::catalog::product_specification_blocked)?;
+        let old = self.db.sku_revisions().find_by_id(current, executor).await?.ok_or_else(
+            crate::error::messages::catalog::current_source_sku_product_specification_not_found,
+        )?;
         Ok((sku, old))
     }
 
@@ -363,10 +359,10 @@ impl CatalogService {
                 continue;
             }
             let SourceValue::Images(images) = value else {
-                return Err(Error::ValidationError("SKU主图类型无效".into()));
+                return Err(crate::error::messages::catalog::sku_invalid());
             };
             if images.len() > 1 {
-                return Err(Error::ValidationError("SKU主图最多一张".into()));
+                return Err(crate::error::messages::catalog::images_len_invalid());
             }
 
             revision.source_main_image_asset_id = if let Some(image) = images.first() {
@@ -417,12 +413,12 @@ impl ResolutionStore for MongoResolutionStore<'_> {
             .product_sources()
             .find_by_id(self.id, self.executor)
             .await?
-            .ok_or_else(|| Error::NotFound("商品资料来源不存在".into()))?;
+            .ok_or_else(crate::error::messages::catalog::product_source_not_found)?;
         let current = self.service.source_company_content(self.id, self.executor).await?;
         Ok(ResolutionFacts {
             product_version: self
                 .product_version
-                .ok_or_else(|| Error::Forbidden("当前账号的商品维护权限尚未校验通过，请刷新后重试".into()))?,
+                .ok_or_else(crate::error::messages::catalog::product_maintenance_forbidden)?,
             source,
             current,
         })
@@ -433,19 +429,17 @@ impl ResolutionStore for MongoResolutionStore<'_> {
         changes: Vec<(SourceField, Option<String>, SourceValue)>,
         req: ResolveSourceDiffRequest,
     ) -> Result<ProductSourceDiffView> {
-        let version = if changes.is_empty() {
-            let mut product = self
-                .service
-                .db
-                .products()
-                .find_by_id(self.id, self.executor)
-                .await?
-                .ok_or_else(|| Error::NotFound("商品不存在".into()))?;
-            self.service.db.products().update(&mut product, self.executor).await?;
-            product.base.version
-        } else {
-            self.service.write_source_content(self.id, &changes, self.actor.id(), self.executor).await?
-        };
+        let version =
+            if changes.is_empty() {
+                let mut product =
+                    self.service.db.products().find_by_id(self.id, self.executor).await?.ok_or_else(
+                        crate::error::messages::catalog::product_sku_revisions_product_not_found,
+                    )?;
+                self.service.db.products().update(&mut product, self.executor).await?;
+                product.base.version
+            } else {
+                self.service.write_source_content(self.id, &changes, self.actor.id(), self.executor).await?
+            };
         self.service.db.product_sources().update(&mut source, self.executor).await?;
         let audit = self.service.audit.resource_log(
             self.actor.clone(),
@@ -548,10 +542,7 @@ fn source_sku_ids(changes: &[(SourceField, Option<String>, SourceValue)]) -> Res
     changes
         .iter()
         .filter(|(field, _, _)| matches!(field, SourceField::MainImage | SourceField::SkuName))
-        .map(|(_, sku, _)| {
-            sku.clone()
-                .ok_or_else(|| Error::ValidationError("确认规格展示资料时，请指定对应的商品规格".into()))
-        })
+        .map(|(_, sku, _)| sku.clone().ok_or_else(crate::error::messages::catalog::specification_invalid))
         .collect()
 }
 
@@ -648,8 +639,7 @@ mod authorization_tests {
     use persistence_core::testing::SnapshotExecutor;
 
     use super::super::testing::{actor, denied, service};
-    use super::*;
-    use crate::CatalogAccess;
+    use crate::{CatalogAccess, Error};
 
     #[tokio::test]
     async fn source_diff_requires_query_binding_before_reading_product_or_missing_source() {

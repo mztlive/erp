@@ -239,7 +239,7 @@ async fn ensure_target_qualified(
     if target_qualified(db, rbac, target, &supplier_offering::REVISE, executor).await? {
         return Ok(());
     }
-    Err(Error::Forbidden("目标账号不存在、已失效或不具备供给维护资格".into()))
+    Err(Error::Forbidden(crate::errors::messages::offering_handover::MAINTENANCE_NOT_FOUND.into()))
 }
 
 // 计算交接命令指纹，供幂等回放比对。
@@ -264,7 +264,12 @@ fn handover_fingerprint(
         req.expected_version,
         key,
     ))
-    .map_err(|error| Error::Internal(format!("供给交接命令序列化失败: {error}")))
+    .map_err(|error| {
+        Error::Internal(crate::errors::formatting::offering_handover!(
+            command_serialization_failed,
+            error = error
+        ))
+    })
 }
 
 #[cfg(test)]

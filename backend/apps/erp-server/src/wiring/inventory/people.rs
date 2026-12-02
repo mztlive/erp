@@ -180,9 +180,7 @@ impl MongoInventoryPeopleFacts {
 
 fn ensure_people_limit(len: usize) -> erp_inventory::Result<()> {
     if len > PEOPLE_LIMIT {
-        return Err(erp_inventory::Error::ValidationError(
-            "库存范围超过 20000 个对象，请缩小人员筛选".into(),
-        ));
+        return Err(crate::wiring::errors::adapters::inventory_people_limit_exceeded());
     }
     Ok(())
 }

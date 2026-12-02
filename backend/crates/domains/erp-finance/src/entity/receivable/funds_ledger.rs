@@ -88,7 +88,7 @@ impl ReceivableFundsLedger {
         reverses: &[Option<ReceiptAllocationId>],
     ) -> Result<Self> {
         if pending.len() != actions.len() || pending.len() != reverses.len() {
-            return Err(Error::from("核销计划行数超过待过账行数"));
+            return Err(Error::from(crate::error::messages::shared::WRITE_OFF_EXCEEDED));
         }
 
         let existing_net = net_receipt_allocated(existing)?;
@@ -101,7 +101,7 @@ impl ReceivableFundsLedger {
         )?;
         let net_allocated_total = checked_add_amount(existing_net, pending_net)?;
         if net_allocated_total.to_decimal().is_sign_negative() || net_allocated_total > receipt_amount {
-            return Err(Error::from("核销合计超过回款金额"));
+            return Err(Error::from(crate::error::messages::receivable::WRITE_OFF_AMOUNT_EXCEEDED));
         }
 
         let mut entry_allocated: HashMap<String, erp_core::money::Amount> = HashMap::new();
@@ -267,7 +267,7 @@ impl ReceivableFundsLedger {
         let seq = self.expected_seq(line)?;
         self.ensure_action_order(action, reverses_allocation_id.as_ref())?;
         if entry.base.id != line.receivable_entry_id.to_string() {
-            return Err(Error::from("核销分录事实与回款行不一致"));
+            return Err(Error::from(crate::error::messages::receivable::WRITE_OFF_MISMATCH));
         }
 
         let current = self.entry_allocated.get(entry.base.id.as_str()).copied().unwrap_or_else(zero_amount);
@@ -275,13 +275,17 @@ impl ReceivableFundsLedger {
             AllocationAction::Apply => {
                 let next = checked_add_amount(current, line.allocated_amount)?;
                 if next > entry.amount {
-                    return Err(Error::from("核销金额超过应收分录开放余额"));
+                    return Err(Error::from(
+                        crate::error::messages::receivable::WRITE_OFF_AMOUNT_RECEIVABLE_EXCEEDED,
+                    ));
                 }
                 next
             },
             AllocationAction::Reverse => {
                 if line.allocated_amount > current {
-                    return Err(Error::from("核销金额超过应收分录开放余额"));
+                    return Err(Error::from(
+                        crate::error::messages::receivable::WRITE_OFF_AMOUNT_RECEIVABLE_EXCEEDED,
+                    ));
                 }
                 checked_sub_amount(current, line.allocated_amount)?
             },
@@ -341,13 +345,13 @@ impl ReceivableFundsLedger {
         reverses_allocation_id: Option<&ReceiptAllocationId>,
     ) -> Result<()> {
         if self.pending_actions.get(self.applied_count).copied() != Some(action) {
-            return Err(Error::from("核销行与待过账顺序不一致"));
+            return Err(Error::from(crate::error::messages::shared::WRITE_OFF_MISMATCH));
         }
         if action == AllocationAction::Reverse
             && self.pending_reverses.get(self.applied_count).and_then(Option::as_ref)
                 != reverses_allocation_id
         {
-            return Err(Error::from("核销行与待过账顺序不一致"));
+            return Err(Error::from(crate::error::messages::shared::WRITE_OFF_MISMATCH));
         }
         Ok(())
     }
@@ -360,10 +364,12 @@ impl ReceivableFundsLedger {
     // 输入约定：
     // - `line`：调用方传入行
     fn expected_seq(&self, line: &PendingReceiptAllocation) -> Result<u32> {
-        let expected =
-            self.pending.get(self.applied_count).ok_or_else(|| Error::from("核销计划行数超过待过账行数"))?;
+        let expected = self
+            .pending
+            .get(self.applied_count)
+            .ok_or_else(|| Error::from(crate::error::messages::shared::WRITE_OFF_EXCEEDED))?;
         if expected != line {
-            return Err(Error::from("核销行与待过账顺序不一致"));
+            return Err(Error::from(crate::error::messages::shared::WRITE_OFF_MISMATCH));
         }
         Ok(self.seqs[self.applied_count])
     }

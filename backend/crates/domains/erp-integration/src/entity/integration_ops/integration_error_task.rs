@@ -15,6 +15,10 @@ use serde::{Deserialize, Serialize};
 
 use super::handler::{reject_me_handler, require_handler_org_unit_id};
 use super::{InboxMessageId, IntegrationErrorTaskId};
+use crate::error::messages::integration_ops::{
+    CLOSE_EVIDENCE_REQUIRED, CLOSE_EVIDENCE_TOO_LONG, RESOLUTION_EVIDENCE_TOO_LONG,
+    TERMINAL_EVIDENCE_REQUIRED,
+};
 
 /// 业务对象 ID 最大长度。
 const BUSINESS_OBJECT_ID_MAX_LEN: usize = 128;
@@ -291,7 +295,7 @@ impl IntegrationErrorTask {
         let business_object_id =
             normalize_optional_text(data.business_object_id, "业务对象编号", BUSINESS_OBJECT_ID_MAX_LEN)?;
         if data.message_id.is_none() && business_object_id.is_none() {
-            return Err(Error::from("错误任务必须关联消息或业务对象"));
+            return Err(Error::from(crate::error::messages::integration_ops::TASK_OBJECT_REQUIRED));
         }
 
         let owner_role = normalize_optional_text(data.owner_role, "责任角色", OWNER_ROLE_MAX_LEN)?;
@@ -383,7 +387,7 @@ impl IntegrationErrorTask {
     /// 任务已是已解决或已关闭，或最近尝试结果超长时返回领域校验错误。
     pub fn record_attempt(&mut self, at: Instant, summary: Option<String>) -> Result<()> {
         if self.is_terminal() {
-            return Err(Error::from("终态任务不允许再记录尝试"));
+            return Err(Error::from(crate::error::messages::integration_ops::TASK_RECORD_DISALLOWED));
         }
 
         self.attempt_count += 1;
@@ -421,7 +425,9 @@ impl IntegrationErrorTask {
             ErrorTaskStatus::Closed => self.apply_close(resolution_type, resolution, at)?,
             _ => {
                 if resolution_type.is_some() || resolution.is_some() {
-                    return Err(Error::from("非终态迁移不允许携带解决信息"));
+                    return Err(Error::from(
+                        crate::error::messages::integration_ops::RESOLUTION_TYPE_RESOLUTION_INVALID,
+                    ));
                 }
             },
         }
@@ -478,17 +484,17 @@ impl IntegrationErrorTask {
     ) -> Result<()> {
         let resolution_type = match resolution_type {
             Some(ResolutionType::Close) => {
-                return Err(Error::from("解决任务不得使用“关闭”解决方式，请走关闭迁移"));
+                return Err(Error::from(crate::error::messages::integration_ops::TASK_CLOSE_DISALLOWED));
             },
             Some(other) => other,
-            None => return Err(Error::from("解决任务必须提供解决方式")),
+            None => return Err(Error::from(crate::error::messages::integration_ops::TASK_REQUIRED)),
         };
         self.apply_terminal_resolution(
             resolution_type,
             resolution,
             at,
-            "解决任务必须提供终态证据",
-            "解决证据过长",
+            TERMINAL_EVIDENCE_REQUIRED,
+            RESOLUTION_EVIDENCE_TOO_LONG,
         )
     }
 
@@ -502,14 +508,14 @@ impl IntegrationErrorTask {
         at: Instant,
     ) -> Result<()> {
         if !matches!(resolution_type, Some(ResolutionType::Close)) {
-            return Err(Error::from("关闭任务必须使用“关闭”解决方式"));
+            return Err(Error::from(crate::error::messages::integration_ops::CLOSE_TASK_REQUIRED));
         }
         self.apply_terminal_resolution(
             ResolutionType::Close,
             resolution,
             at,
-            "关闭任务必须提供替代任务或终态证据",
-            "关闭证据过长",
+            CLOSE_EVIDENCE_REQUIRED,
+            CLOSE_EVIDENCE_TOO_LONG,
         )
     }
 
@@ -535,7 +541,7 @@ impl IntegrationErrorTask {
 // 规范化并拒绝 `"me"` 占位的处理人 ID。
 fn require_handler_user_id(raw: Option<String>) -> Result<String> {
     let owner = normalize_optional_text(raw, "责任人", OWNER_USER_ID_MAX_LEN)?
-        .ok_or_else(|| Error::from("错误任务必须指定合格内部处理人"))?;
+        .ok_or_else(|| Error::from(crate::error::messages::integration_ops::TASK_ASSIGNEE_REQUIRED))?;
     reject_me_handler(&owner)?;
     Ok(owner)
 }

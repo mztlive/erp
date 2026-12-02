@@ -116,7 +116,9 @@ pub struct HistoricalSalesLineFact {
 ///
 /// `facts` 为 Repository 批量返回的当前销售目标与全部当前覆盖来源。
 pub fn build_procurement_coverage(facts: ProcurementCoverageFacts) -> Result<SalesProcurementCoverage> {
-    let revision = facts.revision.ok_or_else(|| Error::from("销售单当前版本不存在，无法计算采购剩余量"))?;
+    let revision = facts.revision.ok_or_else(|| {
+        Error::from(crate::error::messages::purchase_order::SALES_ORDER_CURRENT_REVISION_NOT_FOUND)
+    })?;
     let mut targets = join_target_lines(facts.revision_lines, facts.goods_lines)?;
     for (line, goods) in &mut targets {
         goods.assigned_delivery_allocations = facts
@@ -170,9 +172,9 @@ fn join_target_lines(
         .into_iter()
         .filter(|line| line.line_type == SalesLineType::GoodsService)
         .map(|line| {
-            let goods_line = goods_by_line
-                .remove(&line.base.id)
-                .ok_or_else(|| Error::from("销售当前版本商品行缺少子类型数据"))?;
+            let goods_line = goods_by_line.remove(&line.base.id).ok_or_else(|| {
+                Error::from(crate::error::messages::purchase_order::CURRENT_REVISION_PRODUCT_MISSING)
+            })?;
             Ok((line, goods_line))
         })
         .collect()
@@ -194,13 +196,13 @@ fn resolve_product_kinds(
     targets
         .iter()
         .map(|(_, goods)| {
-            let sku = skus
-                .get(goods.sku_id.as_ref())
-                .ok_or_else(|| Error::from("销售单中的商品 SKU 不存在，请刷新后核对"))?;
-            let product_kind = products
-                .get(sku.product_id.as_ref())
-                .map(|product| product.product_kind)
-                .ok_or_else(|| Error::from("销售单中商品 SKU 所属商品不存在，请核对商品档案"))?;
+            let sku = skus.get(goods.sku_id.as_ref()).ok_or_else(|| {
+                Error::from(crate::error::messages::purchase_order::SKU_SALES_ORDER_PRODUCT_NOT_FOUND)
+            })?;
+            let product_kind =
+                products.get(sku.product_id.as_ref()).map(|product| product.product_kind).ok_or_else(
+                    || Error::from(crate::error::messages::purchase_order::SKU_SALES_ORDER_NOT_FOUND),
+                )?;
             Ok((goods.sku_id.to_string(), product_kind))
         })
         .collect()
@@ -227,12 +229,14 @@ fn accumulate_submission_coverage(
         let stable_id = line
             .sales_order_line_id
             .as_ref()
-            .ok_or_else(|| Error::from("采购当前提交行缺少销售稳定行"))?
+            .ok_or_else(|| Error::from(crate::error::messages::purchase_order::ACCUMULATE_SUBMISSION_COVERAGE_PROCUREMENT_SUBMISSION_MISSING))?
             .to_string();
         if !target_ids.contains_key(&stable_id) {
             continue;
         }
-        let quantity = line.allocated_quantity.ok_or_else(|| Error::from("采购当前提交行缺少分配数量"))?;
+        let quantity = line.allocated_quantity.ok_or_else(|| {
+            Error::from(crate::error::messages::purchase_order::PROCUREMENT_SUBMISSION_MISSING)
+        })?;
         add_covered(covered, &stable_id, quantity)?;
     }
     Ok(())
@@ -279,7 +283,9 @@ fn accumulate_revision_coverage(
     }
 
     if allocated != expected {
-        return Err(Error::from("采购当前版本商品行缺少唯一销售分配"));
+        return Err(Error::from(
+            crate::error::messages::purchase_order::PROCUREMENT_CURRENT_REVISION_MISSING,
+        ));
     }
     Ok(())
 }
@@ -312,16 +318,20 @@ fn allocation_stable_line(
 ) -> Result<String> {
     let purchase_line = purchase_lines
         .get(allocation.purchase_order_revision_line_id.as_ref())
-        .ok_or_else(|| Error::from("采购正式分配缺少当前采购版本行"))?;
+        .ok_or_else(|| Error::from(crate::error::messages::purchase_order::PROCUREMENT_REVISION_MISSING))?;
     let stable_id = purchase_line
         .sales_order_line_id
         .as_ref()
-        .ok_or_else(|| Error::from("采购当前版本行缺少销售稳定行"))?
+        .ok_or_else(|| {
+            Error::from(
+                crate::error::messages::purchase_order::PURCHASE_ORDER_PROCUREMENT_CURRENT_REVISION_MISSING,
+            )
+        })?
         .to_string();
     let recorded = purchase_line
         .sales_order_revision_line_id
         .as_ref()
-        .ok_or_else(|| Error::from("采购当前版本行缺少销售当前版本行"))?;
+        .ok_or_else(|| Error::from(crate::error::messages::purchase_order::ALLOCATION_STABLE_LINE_PROCUREMENT_CURRENT_REVISION_MISSING))?;
 
     let Some(current) = targets.get(&stable_id) else {
         return Ok(stable_id);
@@ -332,7 +342,7 @@ fn allocation_stable_line(
         .get(recorded.as_ref())
         .is_some_and(|line| line.revision_line.sales_order_line_id.as_ref() == stable_id);
     if allocation.sales_order_revision_line_id != *recorded || !(bound_to_current || bound_to_history) {
-        return Err(Error::from("采购正式分配未绑定来源销售版本行"));
+        return Err(Error::from(crate::error::messages::purchase_order::PROCUREMENT_BINDING_NOT_BOUND));
     }
     Ok(stable_id)
 }
@@ -387,7 +397,7 @@ fn current_submission_ids(orders: &[PurchaseOrder]) -> Result<Vec<PurchaseOrderS
                 .current_submission_id
                 .as_ref()
                 .map(|id| PurchaseOrderSubmissionId::new(id.clone()))
-                .ok_or_else(|| Error::from("采购草稿类状态缺少当前提交指针"))
+                .ok_or_else(|| Error::from(crate::error::messages::purchase_order::PROCUREMENT_DRAFT_MISSING))
         })
         .collect()
 }
@@ -414,7 +424,9 @@ fn current_revision_ids(orders: &[PurchaseOrder]) -> Result<Vec<PurchaseOrderRev
                 .current_revision_id
                 .as_ref()
                 .map(|id| PurchaseOrderRevisionId::new(id.clone()))
-                .ok_or_else(|| Error::from("采购正式状态缺少当前版本指针"))
+                .ok_or_else(|| {
+                    Error::from(crate::error::messages::purchase_order::PROCUREMENT_STATUS_MISSING)
+                })
         })
         .collect()
 }
@@ -443,7 +455,7 @@ fn add_covered(
     let current = covered.get(sales_order_line_id).copied().unwrap_or_else(zero_quantity);
     let value = Quantity::try_from(current.to_decimal() + quantity.to_decimal()).map_err(|error| {
         tracing::warn!(%error, "采购覆盖数量精度非法");
-        Error::from("已安排采购的数量合计超出允许范围或精度，请核对采购数量")
+        Error::from(crate::error::messages::purchase_order::PROCUREMENT_QUANTITY_OUT_OF_RANGE)
     })?;
     covered.insert(sales_order_line_id.to_string(), value);
     Ok(())
@@ -468,10 +480,9 @@ fn build_coverage(
 ) -> Result<SalesProcurementCoverage> {
     let mut lines = Vec::with_capacity(targets.len());
     for (revision_line, goods_line) in targets {
-        let product_kind = product_kinds
-            .get(goods_line.sku_id.as_ref())
-            .copied()
-            .ok_or_else(|| Error::from("销售单中商品缺少类型信息，请核对商品档案"))?;
+        let product_kind = product_kinds.get(goods_line.sku_id.as_ref()).copied().ok_or_else(|| {
+            Error::from(crate::error::messages::purchase_order::SALES_ORDER_PRODUCT_MISSING)
+        })?;
         let covered_quantity = covered
             .get(&revision_line.sales_order_line_id.to_string())
             .copied()
@@ -491,7 +502,7 @@ fn build_coverage(
     let summary =
         ProcurementCoverageSummary::aggregate(lines.iter().map(|line| &line.summary)).map_err(|error| {
             tracing::warn!(%error, "采购数量一致性错误");
-            Error::from("无法核对采购数量与销售需求，请核对已安排采购的数量")
+            Error::from(crate::error::messages::purchase_order::PROCUREMENT_QUANTITY_UNAVAILABLE)
         })?;
     Ok(SalesProcurementCoverage { revision, lines, summary })
 }
@@ -504,7 +515,7 @@ fn build_coverage(
 fn coverage_summary(total: Quantity, covered: Quantity) -> Result<ProcurementCoverageSummary> {
     ProcurementCoverageSummary::new(total, covered).map_err(|error| {
         tracing::warn!(%error, "采购数量一致性错误");
-        Error::from("无法核对采购数量与销售需求，请核对已安排采购的数量")
+        Error::from(crate::error::messages::purchase_order::PROCUREMENT_QUANTITY_UNAVAILABLE)
     })
 }
 
@@ -516,7 +527,7 @@ fn coverage_summary(total: Quantity, covered: Quantity) -> Result<ProcurementCov
 fn quantity_of(value: Decimal) -> Result<Quantity> {
     Quantity::try_from(value).map_err(|error| {
         tracing::warn!(%error, "采购数量精度非法");
-        Error::from("采购数量超出允许范围或精度，请核对采购数量")
+        Error::from(crate::error::messages::purchase_order::PROCUREMENT_QUANTITY_SCOPE_OUT_OF_RANGE_PRECISION)
     })
 }
 

@@ -167,7 +167,7 @@ fn normalize_list_view(raw: Option<&str>) -> Result<Option<String>> {
     };
     match value.as_str() {
         "actionable" | "all" | "recent_completed" => Ok(Some(value)),
-        _ => Err(crate::Error::ValidationError("未知的供应商订单列表视图".into())),
+        _ => Err(crate::error::messages::supplier_fulfillment::normalize_list_view_supplier_invalid()),
     }
 }
 

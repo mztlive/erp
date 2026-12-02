@@ -57,7 +57,7 @@ impl RuntimeApprovalRoute {
                     || !graph.nodes.iter().any(|node| node.node_key == execution.node_key)
             })
         {
-            return Err(Error::ConflictError("审批链条与本次审批不一致，请刷新后重试".into()));
+            return Err(crate::error::messages::approval::from_runtime_approval_mismatch());
         }
 
         let pending = matches!(

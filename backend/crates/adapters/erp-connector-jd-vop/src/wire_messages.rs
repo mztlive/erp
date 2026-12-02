@@ -9,7 +9,6 @@ use erp_supply::ports::connector::order::OrderKey;
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
-use super::mapping;
 use super::wire::{WireId, WireText};
 
 #[derive(Deserialize)]
@@ -23,7 +22,7 @@ struct MessageRecord {
 
 pub(super) fn pulled(raw: &RawValue, verified_types: &BTreeSet<u32>) -> ConnectorResult<PulledMessage> {
     let record: MessageRecord =
-        serde_json::from_str(raw.get()).map_err(|_| mapping("京东消息缺少有效来源消息号"))?;
+        serde_json::from_str(raw.get()).map_err(|_| crate::errors::messaging::source_message_id_missing())?;
     let message_type =
         record.kind.as_ref().and_then(|value| scalar(value).ok()).unwrap_or_else(|| "UNKNOWN".into());
     let interpretation = match interpret(&record, &message_type, verified_types) {
@@ -43,15 +42,15 @@ fn interpret(
     kind: &str,
     verified_types: &BTreeSet<u32>,
 ) -> Result<Vec<MessageRefreshHint>, &'static str> {
-    let kind = kind.parse::<u32>().map_err(|_| "JD_VOP_MESSAGE_TYPE_INVALID")?;
+    let kind = kind.parse::<u32>().map_err(|_| crate::errors::messaging::MESSAGE_TYPE_INVALID_CODE)?;
     if !verified_types.contains(&kind) {
-        return Err("JD_VOP_MESSAGE_TYPE_NOT_AUTHORIZED");
+        return Err(crate::errors::messaging::MESSAGE_TYPE_NOT_AUTHORIZED_CODE);
     }
     if record.yn.as_ref().and_then(|value| scalar(value).ok()).as_deref() != Some("1") {
-        return Err("JD_VOP_MESSAGE_VALIDITY_UNKNOWN");
+        return Err(crate::errors::messaging::MESSAGE_VALIDITY_UNKNOWN_CODE);
     }
 
-    let content = record.content.as_ref().ok_or("JD_VOP_MESSAGE_CONTENT_MISSING")?;
+    let content = record.content.as_ref().ok_or(crate::errors::messaging::MESSAGE_CONTENT_MISSING_CODE)?;
     if kind == 50 {
         return address_hints(content);
     }
@@ -65,24 +64,24 @@ fn interpret(
         16 => sku_hint(&payload, "skuId", ChangeTopic::Product),
         100 => sku_hint(&payload, "sku_id", ChangeTopic::Price),
         132 => sku_hint(&payload, "skuId", ChangeTopic::Region),
-        48 => Err("JD_VOP_POOL_BASELINE_REQUIRED"),
-        _ => Err("JD_VOP_MESSAGE_TYPE_UNSUPPORTED"),
+        48 => Err(crate::errors::messaging::POOL_BASELINE_REQUIRED_CODE),
+        _ => Err(crate::errors::messaging::MESSAGE_TYPE_UNSUPPORTED_CODE),
     }
 }
 
 fn scalar(value: &RawValue) -> Result<String, &'static str> {
     serde_json::from_str::<WireText>(value.get())
         .map(|value| value.0)
-        .map_err(|_| "JD_VOP_MESSAGE_SCALAR_INVALID")
+        .map_err(|_| crate::errors::messaging::MESSAGE_SCALAR_INVALID_CODE)
 }
 
 fn object(raw: &RawValue) -> Result<BTreeMap<String, Box<RawValue>>, &'static str> {
     if raw.get().starts_with('"') {
-        let decoded: String =
-            serde_json::from_str(raw.get()).map_err(|_| "JD_VOP_MESSAGE_CONTENT_INVALID")?;
-        serde_json::from_str(&decoded).map_err(|_| "JD_VOP_MESSAGE_CONTENT_INVALID")
+        let decoded: String = serde_json::from_str(raw.get())
+            .map_err(|_| crate::errors::messaging::MESSAGE_CONTENT_INVALID_CODE)?;
+        serde_json::from_str(&decoded).map_err(|_| crate::errors::messaging::MESSAGE_CONTENT_INVALID_CODE)
     } else {
-        serde_json::from_str(raw.get()).map_err(|_| "JD_VOP_MESSAGE_CONTENT_INVALID")
+        serde_json::from_str(raw.get()).map_err(|_| crate::errors::messaging::MESSAGE_CONTENT_INVALID_CODE)
     }
 }
 
@@ -98,23 +97,27 @@ fn payload(
                 scalar(value).ok().and_then(|value| value.parse::<u32>().ok()) != Some(kind)
             })
         {
-            return Err("JD_VOP_MESSAGE_ENVELOPE_CONFLICT");
+            return Err(crate::errors::messaging::MESSAGE_ENVELOPE_CONFLICT_CODE);
         }
-        return object(&fields.remove("content").ok_or("JD_VOP_MESSAGE_CONTENT_MISSING")?);
+        return object(
+            &fields.remove("content").ok_or(crate::errors::messaging::MESSAGE_CONTENT_MISSING_CODE)?,
+        );
     }
     Ok(fields)
 }
 
 fn id(raw: &RawValue) -> Result<String, &'static str> {
-    let value = serde_json::from_str::<WireId>(raw.get()).map_err(|_| "JD_VOP_MESSAGE_TARGET_INVALID")?.0;
+    let value = serde_json::from_str::<WireId>(raw.get())
+        .map_err(|_| crate::errors::messaging::MESSAGE_TARGET_INVALID_CODE)?
+        .0;
     if value.bytes().all(|byte| byte == b'0') {
-        return Err("JD_VOP_MESSAGE_TARGET_INVALID");
+        return Err(crate::errors::messaging::MESSAGE_TARGET_INVALID_CODE);
     }
     Ok(value)
 }
 
 fn target(payload: &BTreeMap<String, Box<RawValue>>, field: &str) -> Result<String, &'static str> {
-    let raw = payload.get(field).ok_or("JD_VOP_MESSAGE_TARGET_MISSING")?;
+    let raw = payload.get(field).ok_or(crate::errors::messaging::MESSAGE_TARGET_MISSING_CODE)?;
     id(raw)
 }
 
@@ -144,24 +147,25 @@ fn order_hints(
 
 fn address_hints(raw: &RawValue) -> Result<Vec<MessageRefreshHint>, &'static str> {
     let body = if raw.get().starts_with('"') {
-        serde_json::from_str::<String>(raw.get()).map_err(|_| "JD_VOP_ADDRESS_NOTICE_INVALID")?
+        serde_json::from_str::<String>(raw.get())
+            .map_err(|_| crate::errors::messaging::ADDRESS_NOTICE_INVALID_CODE)?
     } else {
         raw.get().to_owned()
     };
     let records: Vec<Box<RawValue>> = if body.trim_start().starts_with('[') {
-        serde_json::from_str(&body).map_err(|_| "JD_VOP_ADDRESS_NOTICE_INVALID")?
+        serde_json::from_str(&body).map_err(|_| crate::errors::messaging::ADDRESS_NOTICE_INVALID_CODE)?
     } else {
-        vec![serde_json::from_str(&body).map_err(|_| "JD_VOP_ADDRESS_NOTICE_INVALID")?]
+        vec![serde_json::from_str(&body).map_err(|_| crate::errors::messaging::ADDRESS_NOTICE_INVALID_CODE)?]
     };
     if records.is_empty() || records.len() > 100 {
-        return Err("JD_VOP_ADDRESS_NOTICE_INVALID");
+        return Err(crate::errors::messaging::ADDRESS_NOTICE_INVALID_CODE);
     }
 
     let mut ids = BTreeSet::new();
     for record in records {
         let mut fields = object(&record)?;
         if fields.get("type").is_some_and(|value| scalar(value).as_deref() != Ok("50")) {
-            return Err("JD_VOP_MESSAGE_ENVELOPE_CONFLICT");
+            return Err(crate::errors::messaging::MESSAGE_ENVELOPE_CONFLICT_CODE);
         }
         if let Some(content) = fields.remove("content") {
             fields = object(&content)?;
@@ -182,9 +186,11 @@ fn address_hints(raw: &RawValue) -> Result<Vec<MessageRefreshHint>, &'static str
 fn validate_address_fields(fields: &BTreeMap<String, Box<RawValue>>) -> Result<(), &'static str> {
     for (field, maximum) in [("areaLevel", 5), ("operateType", 3)] {
         if let Some(value) = fields.get(field) {
-            let value = scalar(value)?.parse::<u8>().map_err(|_| "JD_VOP_ADDRESS_NOTICE_INVALID")?;
+            let value = scalar(value)?
+                .parse::<u8>()
+                .map_err(|_| crate::errors::messaging::ADDRESS_NOTICE_INVALID_CODE)?;
             if value == 0 || value > maximum {
-                return Err("JD_VOP_ADDRESS_NOTICE_INVALID");
+                return Err(crate::errors::messaging::ADDRESS_NOTICE_INVALID_CODE);
             }
         }
     }

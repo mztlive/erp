@@ -55,10 +55,10 @@ impl ContractImportProcess {
                 .await?;
             if let Some(customer) = existing {
                 if !customer.is_active() {
-                    return Err(Error::BusinessLogicError("对应客户已停用，请先启用客户资料".into()));
+                    return Err(crate::errors::messages::contract_import::customer_blocked());
                 }
                 if customer.base.is_deleted() {
-                    return Err(Error::BusinessLogicError("对应客户已删除，请先恢复客户资料".into()));
+                    return Err(crate::errors::messages::contract_import::customer_delete_blocked());
                 }
                 return Ok((customer, identity));
             }
@@ -109,10 +109,10 @@ impl ContractImportProcess {
         executor: &mut dyn Executor,
     ) -> Result<()> {
         if !allow_create {
-            return Err(Error::BusinessLogicError("未找到对应客户，请核对或确认创建客户后归档".into()));
+            return Err(crate::errors::messages::contract_import::customer_not_found());
         }
         if task.command.expected_customer_id.is_some() || task.command.revision_target.is_some() {
-            return Err(Error::BusinessLogicError("当前合同必须关联原客户，不能创建其它客户".into()));
+            return Err(crate::errors::messages::contract_import::contract_customer_required());
         }
         self.services.customer_access.clone().require_create(actor, executor).await?;
         Ok(())
@@ -179,9 +179,7 @@ fn new_party(values: &ContractValues, actor: &str) -> Result<(Party, PartyRevisi
             unified_credit_code: Some(
                 values
                     .required(ContractField::CustomerCreditCode)
-                    .map_err(|_| {
-                        Error::ValidationError("新建企业客户需确认统一社会信用代码，防止重复建档".into())
-                    })?
+                    .map_err(|_| crate::errors::messages::contract_import::customer_duplicate())?
                     .into(),
             ),
             status: PartyStatus::Active,

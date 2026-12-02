@@ -46,11 +46,15 @@ impl ProductImportProcess {
         validate_byte_size(req.byte_size)?;
 
         let object_key = direct_object_key(&req.request_id)?;
-        let upload_id = self
-            .storage
-            .create_multipart_upload(&object_key, Some(PRODUCT_IMPORT_XLSX_MIME))
-            .await
-            .map_err(|error| Error::Internal(format!("初始化直传失败: {error}")))?;
+        let upload_id =
+            self.storage.create_multipart_upload(&object_key, Some(PRODUCT_IMPORT_XLSX_MIME)).await.map_err(
+                |error| {
+                    Error::Internal(crate::errors::formatting::product_import!(
+                        init_direct_upload_failed,
+                        error = error
+                    ))
+                },
+            )?;
         let total_parts = req.byte_size.div_ceil(PRODUCT_IMPORT_DIRECT_PART_BYTES).max(1) as u32;
         Ok(ProductImportDirectUploadInitView {
             upload_id,
@@ -82,7 +86,7 @@ impl ProductImportProcess {
         self.prepare_attachment_upload(actor).await?;
         require_bound_object_key(object_key, request_id)?;
         if !(1..=10_000).contains(&part_number) {
-            return Err(Error::ValidationError("本次文件上传进度无法继续，请重新选择报价表上传".to_string()));
+            return Err(crate::errors::messages::product_import::file_unavailable());
         }
         self.storage
             .presign_upload_part(
@@ -92,7 +96,9 @@ impl ProductImportProcess {
                 Duration::from_secs(PRODUCT_IMPORT_DIRECT_PART_URL_TTL_SECS),
             )
             .await
-            .map_err(|error| Error::Internal(format!("签发分片地址失败: {error}")))
+            .map_err(|error| {
+                Error::Internal(crate::errors::formatting::product_import!(address_failed, error = error))
+            })
     }
 
     /// 合并浏览器已直传的分片并登记导入任务。
@@ -115,7 +121,7 @@ impl ProductImportProcess {
         validate_byte_size(req.byte_size)?;
         require_bound_object_key(&req.object_key, &req.request_id)?;
         if upload_id.trim().is_empty() {
-            return Err(Error::ValidationError("本次上传会话已失效，请重新选择报价表上传".to_string()));
+            return Err(crate::errors::messages::product_import::upload_id_trim_invalid());
         }
 
         let parts = req
@@ -123,10 +129,12 @@ impl ProductImportProcess {
             .iter()
             .map(|part| UploadedPart { part_number: part.part_number, etag: part.etag.trim().to_string() })
             .collect::<Vec<_>>();
-        self.storage
-            .complete_multipart_upload(&req.object_key, upload_id, parts)
-            .await
-            .map_err(|error| Error::Internal(format!("合并直传分片失败，请重试: {error}")))?;
+        self.storage.complete_multipart_upload(&req.object_key, upload_id, parts).await.map_err(|error| {
+            Error::Internal(crate::errors::formatting::product_import!(
+                submit_direct_upload_failed,
+                error = error
+            ))
+        })?;
 
         let result = self.register_merged_object(&req, actor).await;
         if let Err(error) = &result
@@ -158,7 +166,10 @@ impl ProductImportProcess {
         match self.storage.abort_multipart_upload(object_key, upload_id).await {
             Ok(()) => Ok(()),
             Err(storage::Error::NotFound) => Ok(()),
-            Err(error) => Err(Error::Internal(format!("取消直传失败: {error}"))),
+            Err(error) => Err(Error::Internal(crate::errors::formatting::product_import!(
+                abort_direct_upload_failed,
+                error = error
+            ))),
         }
     }
 
@@ -203,22 +214,23 @@ impl ProductImportProcess {
         let bytes = match self.storage.read(&req.object_key).await {
             Ok(bytes) => bytes,
             Err(storage::Error::NotFound) => {
-                return Err(Error::ValidationError("直传文件不存在或已过期，请重新上传".to_string()));
+                return Err(crate::errors::messages::product_import::file_not_found());
             },
             Err(error) => {
-                return Err(Error::Internal(format!("读取直传文件失败: {error}")));
+                return Err(Error::Internal(crate::errors::formatting::product_import!(
+                    read_file_failed,
+                    error = error
+                )));
             },
         };
 
         if bytes.len() as u64 != req.byte_size || bytes.len() as u64 > MAX_PRODUCT_IMPORT_FILE_BYTES {
             let _ = self.storage.delete(&req.object_key).await;
-            return Err(Error::ValidationError("文件大小与申报不一致，请重新上传".to_string()));
+            return Err(crate::errors::messages::product_import::file_mismatch());
         }
         if bytes.len() < 4 || &bytes[..2] != b"PK" {
             let _ = self.storage.delete(&req.object_key).await;
-            return Err(Error::ValidationError(
-                "无法读取此工作簿，请用报价表模板重新另存为 .xlsx 后上传".to_string(),
-            ));
+            return Err(crate::errors::messages::product_import::read_unreadable());
         }
         Ok(Arc::new(bytes))
     }
@@ -235,7 +247,7 @@ impl ProductImportProcess {
             Ok::<_, Error>((parsed, digest))
         })
         .await
-        .map_err(|_| Error::Internal("解析导入文件失败".to_string()))
+        .map_err(|_| crate::errors::messages::product_import::parse_import_file_failed())
         {
             Ok(Ok(parsed)) => parsed,
             Ok(Err(error)) => {
@@ -254,7 +266,7 @@ fn direct_object_key(request_id: &str) -> Result<String> {
         || request_id.len() > 64
         || !request_id.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
     {
-        return Err(Error::ValidationError("本次上传已失效，请重新选择商品报价表".to_string()));
+        return Err(crate::errors::messages::product_import::direct_object_key_invalid());
     }
     Ok(format!("{DIRECT_OBJECT_KEY_PREFIX}/{request_id}.xlsx"))
 }
@@ -262,7 +274,7 @@ fn direct_object_key(request_id: &str) -> Result<String> {
 // 校验对象键确由请求身份推导，防止操作他人直传对象。
 fn require_bound_object_key(object_key: &str, request_id: &str) -> Result<()> {
     if object_key != direct_object_key(request_id)? {
-        return Err(Error::ValidationError("当前文件不属于本次导入，请重新上传商品报价表".to_string()));
+        return Err(crate::errors::messages::product_import::file_import_invalid());
     }
     Ok(())
 }
@@ -271,11 +283,11 @@ fn require_bound_object_key(object_key: &str, request_id: &str) -> Result<()> {
 fn validate_xlsx_file_name(file_name: &str) -> Result<()> {
     let name = file_name.trim();
     if name.is_empty() || name.len() > 256 {
-        return Err(Error::ValidationError("请选择产品报价表文件".to_string()));
+        return Err(crate::errors::messages::product_import::selection_file_invalid());
     }
     let is_xlsx = name.rsplit('.').next().is_some_and(|ext| ext.eq_ignore_ascii_case("xlsx"));
     if !is_xlsx {
-        return Err(Error::ValidationError("请上传 .xlsx 产品报价表".to_string()));
+        return Err(crate::errors::messages::product_import::is_xlsx_invalid());
     }
     Ok(())
 }
@@ -283,7 +295,7 @@ fn validate_xlsx_file_name(file_name: &str) -> Result<()> {
 // 初始化商品报价表直传前拒绝申报为空或超过导入上限的文件，不为其分配上传。
 fn validate_byte_size(byte_size: u64) -> Result<()> {
     if byte_size == 0 || byte_size > MAX_PRODUCT_IMPORT_FILE_BYTES {
-        return Err(Error::ValidationError("导入文件不能超过 700 MiB，请压缩或拆分后重试".to_string()));
+        return Err(crate::errors::messages::product_import::import_file_disallowed());
     }
     Ok(())
 }

@@ -27,7 +27,7 @@ use super::application::{
 };
 use super::process::FundsInvestigationRun;
 use super::store::{MongoFundsInvestigationStore, SYSTEM_ACTOR};
-use crate::{Error, Result};
+use crate::Result;
 
 struct Transaction<'a> {
     id: &'a str,
@@ -54,7 +54,7 @@ impl<'a> Transaction<'a> {
             ..
         } = &inbox.input.result
         else {
-            return Err(Error::BusinessLogicError("资金证据尚未解释为真实交易".into()));
+            return Err(crate::errors::messages::supplier_deposits::from_inbox_blocked());
         };
         Ok(Self {
             id: stable_transaction_id,
@@ -72,7 +72,7 @@ impl<'a> Transaction<'a> {
             external_transaction_id: self.id.into(),
             external_order_id: self
                 .order
-                .ok_or_else(|| Error::BusinessLogicError("真实交易缺少原订单关联".into()))?
+                .ok_or_else(crate::errors::messages::supplier_deposits::evidence_blocked)?
                 .into(),
             evidence_reference: self.evidence.into(),
             occurred_at: self.occurred_at,
@@ -115,7 +115,9 @@ impl MongoFundsInvestigationStore {
                         .find_by_id(&id, executor)
                         .await?
                         .filter(|record| record.account_id == store.account_id)
-                        .ok_or_else(|| Error::NotFound("原资金证据不存在".into()))?;
+                        .ok_or_else(
+                            crate::errors::messages::supplier_deposits::application_transaction_not_found,
+                        )?;
                     apply_evidence(&store, &inbox, mode, executor).await
                 })
             })
@@ -283,26 +285,24 @@ impl MongoFundsInvestigationStore {
         let payment_id = request
             .supplier_payment_id
             .clone()
-            .ok_or_else(|| Error::NotFound("原充值银行付款不存在".into()))?;
-        let payment = self
-            .db
-            .supplier_payments()
-            .find_by_id(&payment_id, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("原充值银行付款不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_deposits::recharge_evidence_payment_not_found)?;
+        let payment =
+            self.db.supplier_payments().find_by_id(&payment_id, executor).await?.ok_or_else(
+                crate::errors::messages::supplier_deposits::recharge_evidence_payment_not_found,
+            )?;
         Ok(DepositRechargeEvidence {
             approved_request_id: request.base.id,
             approval_reference: request
                 .approval_reference
-                .ok_or_else(|| Error::NotFound("原充值批准依据不存在".into()))?,
+                .ok_or_else(crate::errors::messages::supplier_deposits::recharge_evidence_not_found)?,
             supplier_payment_id: payment_id,
             bank_reference: transaction
                 .bank_reference
-                .ok_or_else(|| Error::BusinessLogicError("原充值缺少银行流水关联".into()))?
+                .ok_or_else(crate::errors::messages::supplier_deposits::recharge_evidence_blocked)?
                 .into(),
             bank_receipt_asset_id: payment
                 .bank_receipt_asset_id
-                .ok_or_else(|| Error::NotFound("原充值银行回单不存在".into()))?
+                .ok_or_else(crate::errors::messages::supplier_deposits::apply_not_found)?
                 .to_string(),
             external_transaction_id: transaction.id.into(),
             external_evidence_reference: transaction.evidence.into(),
@@ -343,7 +343,7 @@ impl MongoFundsInvestigationStore {
             .supplier_deposit_usages()
             .find_by_id(usage_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("原资金使用不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_deposits::settle_debit_not_found)?;
         if usage.settled_amount.checked_sub(usage.reversed_settlement_amount)
             != usage.amount.checked_sub(usage.returned_amount)
         {
@@ -361,7 +361,7 @@ impl MongoFundsInvestigationStore {
             .supplier_deposit_reservations()
             .find_by_id(&usage.reservation_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("原资金占用不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_deposits::reservation_not_found)?;
         match self.payment_tasks.sync(&reservation.basis.payment_request_id, executor).await {
             Ok(()) => Ok(()),
             Err(error) if reviewable(&error) => {
@@ -370,7 +370,7 @@ impl MongoFundsInvestigationStore {
                     .supplier_deposit_accounts()
                     .find_by_id(&self.account_id, executor)
                     .await?
-                    .ok_or_else(|| Error::NotFound("原资金账户不存在".into()))?;
+                    .ok_or_else(crate::errors::messages::supplier_deposits::account_not_found)?;
                 account.flag_reconciliation_risk(Instant::now())?;
                 self.db.supplier_deposit_accounts().update(&mut account, executor).await?;
                 Ok(())
@@ -420,13 +420,13 @@ impl FundsApplicationSteps for MongoFundsInvestigationStore {
             .supplier_deposit_usages()
             .find_by_id(usage_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("原资金使用不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_deposits::settle_debit_not_found)?;
         let reservation = self
             .db
             .supplier_deposit_reservations()
             .find_by_id(&usage.reservation_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("原资金占用不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_deposits::reservation_not_found)?;
         self.payment_tasks.sync(&reservation.basis.payment_request_id, executor).await
     }
 
@@ -479,7 +479,7 @@ fn existing_resource(
             usage_id: entry
                 .original_usage_id
                 .clone()
-                .ok_or_else(|| Error::BusinessLogicError("原返款缺少使用关联".into()))?,
+                .ok_or_else(crate::errors::messages::supplier_deposits::existing_resource_blocked)?,
         },
         DepositLedgerKind::RechargeReversal => {
             return Ok(CashApplication::Review("UNSUPPORTED_RECHARGE_REVERSAL"));

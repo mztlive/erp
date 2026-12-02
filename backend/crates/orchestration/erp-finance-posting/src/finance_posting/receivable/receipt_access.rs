@@ -5,7 +5,7 @@ use erp_permissions::receivable;
 use erp_workflow::entity::document_registry::DocumentType;
 use persistence_core::Executor;
 
-use crate::{Error, FinancePostingPorts, Result};
+use crate::{FinancePostingPorts, Result};
 
 // 原单读取、编辑及重提核验当前提交权限和真实原登记人。
 //
@@ -34,7 +34,7 @@ pub(super) async fn ensure_receipt_edit_authorized(
 ) -> Result<()> {
     require_receipt_owner(&rbac.authorization, actor, id, executor).await?;
     if !rbac.runtime.source_readable(actor, DocumentType::CustomerReceipt, id, executor).await? {
-        return Err(Error::Forbidden("无权读取该回款的完整资金来源".into()));
+        return Err(crate::errors::messages::finance_posting::read_source_forbidden());
     }
     Ok(())
 }

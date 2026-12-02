@@ -42,7 +42,7 @@ impl SupplierDepositService {
         let id = identity("account", operation_key)?;
         if let Some(existing) = self.db.supplier_deposit_accounts().find_by_id(&id, executor).await? {
             if existing.identity != normalized {
-                return Err(Error::ConflictError("同一开户操作不能更换资金归属".into()));
+                return Err(crate::error::messages::supplier_deposit::existing_identity_normalized_conflict());
             }
             return Ok(existing);
         }
@@ -163,13 +163,13 @@ impl SupplierDepositService {
             && bank_source_exists(&self.db, &source.identity.payer_party_id, reference.trim(), executor)
                 .await?
         {
-            return Err(Error::ConflictError("该银行流水已形成付款，不能再次登记充值现金来源".into()));
+            return Err(crate::error::messages::supplier_deposit::payment_source_disallowed());
         }
         if request.status != DepositRechargeStatus::Approved
             || data.amount != request.amount
             || data.supplier_id.as_ref() != source.identity.supplier_id
         {
-            return Err(Error::BusinessLogicError("充值未批准或付款金额、供应商不符".into()));
+            return Err(crate::error::messages::supplier_deposit::payment_amount_blocked());
         }
 
         let payment_id = identity(account, &format!("bank-payment:{id}"))?;
@@ -181,7 +181,7 @@ impl SupplierDepositService {
                 approval_reference: request
                     .approval_reference
                     .clone()
-                    .ok_or_else(|| Error::Internal("已批准充值缺少审批依据".into()))?,
+                    .ok_or_else(crate::error::messages::supplier_deposit::approval_missing)?,
             },
             &source.identity.payer_party_id,
             payer_name,
@@ -208,7 +208,7 @@ impl SupplierDepositService {
             .supplier_payments()
             .find_by_id(payment_id, executor)
             .await?
-            .ok_or_else(|| Error::Internal("原充值付款记录缺失".into()))?;
+            .ok_or_else(crate::error::messages::supplier_deposit::payment_record_missing)?;
         if payment.paid_at == data.paid_at
             && payment.payee_bank_account_id.as_ref() == Some(&data.payee_bank_account_id)
             && payment.amount == data.amount
@@ -218,7 +218,7 @@ impl SupplierDepositService {
         {
             return Ok(());
         }
-        Err(Error::ConflictError("该充值申请已登记另一笔银行付款，请查询原结果".into()))
+        Err(crate::error::messages::supplier_deposit::payment_conflict())
     }
 
     pub(super) async fn recharge_request(
@@ -232,7 +232,7 @@ impl SupplierDepositService {
             .find_by_id(id, executor)
             .await?
             .filter(|request| request.account_id == account)
-            .ok_or_else(|| Error::NotFound("充值申请不存在或不属于当前资金账户".into()))
+            .ok_or_else(crate::error::messages::supplier_deposit::account_not_found)
     }
 
     /// 保存有期限、有单笔与累计限额的财务授权，不使用客户端指定授权人。
@@ -258,7 +258,9 @@ impl SupplierDepositService {
             || authorization.approval_reference.trim().is_empty()
             || authorization.grant_version != 1
         {
-            return Err(Error::ValidationError("财务授权须有完整身份、期限及有效限额".into()));
+            return Err(
+                crate::error::messages::supplier_deposit::authorization_valid_from_valid_until_invalid(),
+            );
         }
 
         if let Some(existing) =
@@ -274,7 +276,7 @@ impl SupplierDepositService {
                 || existing.cumulative_limit != authorization.cumulative_limit
                 || existing.purchase_order_ids != authorization.purchase_order_ids
             {
-                return Err(Error::ConflictError("同一授权操作不能用于不同条款".into()));
+                return Err(crate::error::messages::supplier_deposit::terms_disallowed());
             }
             return Ok(existing);
         }
@@ -304,7 +306,7 @@ impl SupplierDepositService {
             .find_by_id(id, executor)
             .await?
             .filter(|source| source.account_id == account)
-            .ok_or_else(|| Error::NotFound("财务授权不存在".into()))?;
+            .ok_or_else(crate::error::messages::supplier_deposit::revoke_authorization_not_found)?;
         if authorization.revoked {
             return Ok(authorization);
         }
@@ -331,7 +333,7 @@ impl SupplierDepositService {
             || record.observed_at < record.covered_until
             || record.evidence_reference.trim().is_empty()
         {
-            return Err(Error::ValidationError("对账时间范围或证据不完整".into()));
+            return Err(crate::error::messages::supplier_deposit::time_scope_invalid());
         }
 
         if let Some(existing) =
@@ -342,7 +344,9 @@ impl SupplierDepositService {
             candidate.resolved_by = existing.resolved_by.clone();
             candidate.resolution_reference = existing.resolution_reference.clone();
             if fingerprint(&candidate)? != fingerprint(&existing)? {
-                return Err(Error::ConflictError("同一对账操作不能用于不同证据".into()));
+                return Err(
+                    crate::error::messages::supplier_deposit::fingerprint_candidate_existing_conflict(),
+                );
             }
             return Ok(existing);
         }
@@ -352,7 +356,7 @@ impl SupplierDepositService {
         let local_balance =
             ledger_balance_at(&self.db, &record.account_id, record.covered_until, executor).await?;
         if local_balance != record.local_balance_at_cutoff {
-            return Err(Error::ConflictError("本地资金流水与填写的截止余额不一致，请重新核对".into()));
+            return Err(crate::error::messages::supplier_deposit::local_balance_record_local_balance_at_cutoff_conflict());
         }
         if record.remote_balance != record.local_balance_at_cutoff
             || !record.unresolved_transaction_ids.is_empty()
@@ -368,7 +372,7 @@ impl SupplierDepositService {
 
 fn ensure_version(actual: u64, expected: u64) -> Result<()> {
     if actual != expected {
-        return Err(Error::ConflictError("财务记录已变化，请刷新后重新核对".into()));
+        return Err(crate::error::messages::supplier_deposit::ensure_version_record_changed());
     }
     Ok(())
 }

@@ -30,14 +30,14 @@ impl PurchasePaymentRequestSubmissionSnapshot {
             .approval_instance_id
             .as_deref()
             .filter(|id| !id.trim().is_empty())
-            .ok_or_else(|| Error::from("付款申请提交材料缺少精确审批实例"))?;
+            .ok_or_else(|| Error::from(crate::error::messages::payable::PAYMENT_SUBMISSION_MISSING))?;
         if request.status != PurchasePaymentRequestStatus::InApproval
             || request.submission_version == 0
             || request.submission_version != request.approval_subject_version
             || request.lines.is_empty()
             || !request.has_funding_snapshot()
         {
-            return Err(Error::from("只有来源和审批完整的付款申请提交可以冻结材料"));
+            return Err(Error::from(crate::error::messages::payable::FREEZE_REQUIRES_ELIGIBLE_STATE));
         }
 
         Ok(Self {

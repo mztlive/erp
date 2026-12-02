@@ -153,12 +153,12 @@ impl SensitiveDataCodec {
     /// 加密器初始化、随机数生成或 AEAD 加密失败时返回 `Internal`。
     pub fn encrypt(&self, plaintext: &str) -> Result<String> {
         let cipher = Aes256Gcm::new_from_slice(&self.encryption_key)
-            .map_err(|_| Error::Internal("敏感数据加密初始化失败".to_string()))?;
+            .map_err(|_| crate::error::messages::party::data_failed())?;
         let nonce = Nonce::<Aes256Gcm>::try_generate()
-            .map_err(|_| Error::Internal("敏感数据随机数生成失败".to_string()))?;
+            .map_err(|_| crate::error::messages::party::data_generate_failed())?;
         let ciphertext = cipher
             .encrypt(&nonce, plaintext.as_bytes())
-            .map_err(|_| Error::Internal("敏感数据加密失败".to_string()))?;
+            .map_err(|_| crate::error::messages::party::encrypt_data_failed())?;
 
         Ok(format!(
             "{CIPHERTEXT_VERSION}.{}.{}",
@@ -181,7 +181,7 @@ impl SensitiveDataCodec {
         let (nonce, ciphertext) = parse_ciphertext(encoded)?;
 
         let cipher = Aes256Gcm::new_from_slice(&self.encryption_key)
-            .map_err(|_| Error::Internal("敏感数据解密初始化失败".to_string()))?;
+            .map_err(|_| crate::error::messages::party::decrypt_data_failed())?;
         let nonce = Nonce::<Aes256Gcm>::try_from(nonce.as_slice())
             .map_err(|_| sensitive_content_unavailable("敏感数据格式非法"))?;
         let plaintext = cipher
@@ -214,7 +214,7 @@ impl SensitiveDataCodec {
         let claims =
             RevealClaims { kind, record_id: record_id.into(), supplier_id: supplier_id.into(), expires_at };
         let payload =
-            serde_json::to_vec(&claims).map_err(|_| Error::Internal("敏感字段令牌序列化失败".to_string()))?;
+            serde_json::to_vec(&claims).map_err(|_| crate::error::messages::party::field_token_failed())?;
         let signature = sign(&self.token_key, &payload)?;
         Ok(format!("{}.{}", URL_SAFE_NO_PAD.encode(payload), URL_SAFE_NO_PAD.encode(signature)))
     }
@@ -231,24 +231,20 @@ impl SensitiveDataCodec {
     /// 令牌缺少分隔、编码非法、签名不匹配或声明无法反序列化时返回 `ValidationError`。
     /// 验签密钥初始化失败时返回 `Internal`。`expires_at < now` 时返回 `ValidationError`。
     pub fn verify_reveal_token(&self, token: &str, now: u64) -> Result<SensitiveRevealScope> {
-        let (payload, signature) = token.split_once('.').ok_or_else(|| {
-            Error::ValidationError("查看敏感资料的凭证无效，请重新打开该资料页面".to_string())
-        })?;
-        let payload = URL_SAFE_NO_PAD.decode(payload).map_err(|_| {
-            Error::ValidationError("查看敏感资料的凭证无效，请重新打开该资料页面".to_string())
-        })?;
-        let signature = URL_SAFE_NO_PAD.decode(signature).map_err(|_| {
-            Error::ValidationError("查看敏感资料的凭证无效，请重新打开该资料页面".to_string())
-        })?;
+        let (payload, signature) =
+            token.split_once('.').ok_or_else(crate::error::messages::party::verify_reveal_token_invalid)?;
+        let payload = URL_SAFE_NO_PAD
+            .decode(payload)
+            .map_err(|_| crate::error::messages::party::verify_reveal_token_invalid())?;
+        let signature = URL_SAFE_NO_PAD
+            .decode(signature)
+            .map_err(|_| crate::error::messages::party::verify_reveal_token_invalid())?;
 
         verify_signature(&self.token_key, &payload, &signature)?;
-        let claims: RevealClaims = serde_json::from_slice(&payload).map_err(|_| {
-            Error::ValidationError("查看敏感资料的凭证无效，请重新打开该资料页面".to_string())
-        })?;
+        let claims: RevealClaims = serde_json::from_slice(&payload)
+            .map_err(|_| crate::error::messages::party::verify_reveal_token_invalid())?;
         if claims.expires_at < now {
-            return Err(Error::ValidationError(
-                "查看敏感资料的授权已失效，请刷新页面后重新申请查看".to_string(),
-            ));
+            return Err(crate::error::messages::party::claims_expires_at_now_invalid());
         }
 
         Ok(SensitiveRevealScope {
@@ -271,7 +267,7 @@ fn derive_key(secret: &[u8], context: &[u8]) -> [u8; 32] {
 
 fn sensitive_content_unavailable(detail: &str) -> Error {
     tracing::debug!(detail, "敏感资料读取校验失败");
-    Error::ValidationError("无法读取这项敏感资料，请联系管理员核对资料".into())
+    crate::error::messages::party::read_unreadable()
 }
 
 // 解密前拆出版本、随机数和密文，并拒绝长度异常的随机数。
@@ -300,7 +296,7 @@ fn parse_ciphertext(encoded: &str) -> Result<([u8; NONCE_LEN], Vec<u8>)> {
 // 用 HMAC-SHA256 为揭示令牌正文生成认证码，让验证方据此识别内容是否被改动。
 fn sign(key: &[u8], payload: &[u8]) -> Result<Vec<u8>> {
     let mut mac = <HmacSha256 as KeyInit>::new_from_slice(key)
-        .map_err(|_| Error::Internal("敏感字段令牌签名初始化失败".to_string()))?;
+        .map_err(|_| crate::error::messages::party::sign_field_token_failed())?;
     mac.update(payload);
     Ok(mac.finalize().into_bytes().to_vec())
 }
@@ -308,10 +304,9 @@ fn sign(key: &[u8], payload: &[u8]) -> Result<Vec<u8>> {
 // 用常量时间比较验证揭示令牌的认证码，通过后才使用令牌声明的访问范围。
 fn verify_signature(key: &[u8], payload: &[u8], signature: &[u8]) -> Result<()> {
     let mut mac = <HmacSha256 as KeyInit>::new_from_slice(key)
-        .map_err(|_| Error::Internal("敏感字段令牌验签初始化失败".to_string()))?;
+        .map_err(|_| crate::error::messages::party::verify_signature_field_token_failed())?;
     mac.update(payload);
-    mac.verify_slice(signature)
-        .map_err(|_| Error::ValidationError("查看敏感资料的凭证无效，请重新打开该资料页面".to_string()))
+    mac.verify_slice(signature).map_err(|_| crate::error::messages::party::verify_reveal_token_invalid())
 }
 
 #[cfg(test)]

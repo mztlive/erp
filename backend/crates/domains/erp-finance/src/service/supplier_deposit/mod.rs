@@ -19,7 +19,7 @@ use serde::Serialize;
 pub use setup::DepositRechargePaymentTarget;
 use sha2::{Digest, Sha256};
 
-use crate::{Error, Result};
+use crate::Result;
 
 /// 供应商预存款领域服务，必须在调用方事务内执行多集合资金写入。
 pub struct SupplierDepositService {
@@ -39,26 +39,27 @@ impl SupplierDepositService {
 
 fn require_transaction(executor: &mut dyn Executor) -> Result<()> {
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::BusinessLogicError("当前无法安全保存预存款资金变动，请稍后重试".into()));
+        return Err(crate::error::messages::supplier_deposit::save_unavailable());
     }
     Ok(())
 }
 
 fn fingerprint(payload: &impl Serialize) -> Result<String> {
-    let bytes = serde_json::to_vec(payload).map_err(|_| Error::Internal("预存款载荷无法编码".into()))?;
+    let bytes = serde_json::to_vec(payload)
+        .map_err(|_| crate::error::messages::supplier_deposit::code_unavailable())?;
     Ok(hex::encode(Sha256::digest(bytes)))
 }
 
 fn identity(account: &str, operation: &str) -> Result<String> {
     if operation.trim().is_empty() || operation.len() > 256 {
-        return Err(Error::ValidationError("预存款操作身份无效".into()));
+        return Err(crate::error::messages::supplier_deposit::operation_trim_len_invalid());
     }
     fingerprint(&(account, operation))
 }
 
 fn replay(expected: &str, actual: &str) -> Result<()> {
     if expected != actual {
-        return Err(Error::ConflictError("同一预存款操作身份不能用于不同内容".into()));
+        return Err(crate::error::messages::supplier_deposit::expected_actual_conflict());
     }
     Ok(())
 }

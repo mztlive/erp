@@ -5,7 +5,9 @@ mod render;
 use std::future::Future;
 use std::path::PathBuf;
 
-use aliyun_ocr::{Client, Credentials, Error as OcrError};
+#[cfg(test)]
+use aliyun_ocr::Error as OcrError;
+use aliyun_ocr::{Client, Credentials};
 use async_trait::async_trait;
 use erp_contract::entity::recognition::{ImportFailure, OcrDocument, OcrPage, pdf_page_count};
 use erp_contract::ports::recognition::ContractOcr;
@@ -30,17 +32,14 @@ impl AliyunContractOcr {
 impl ContractOcr for AliyunContractOcr {
     async fn recognize(&self, pdf: &[u8], page_count: u32) -> Result<OcrDocument> {
         if pdf.len() > 20 * 1024 * 1024 {
-            return Err(ImportFailure::new(
-                "OCR_PDF_SIZE",
-                "合同 PDF 不能超过 20 MB，请压缩后重新上传完整合同",
-            ));
+            return Err(crate::errors::ocr::ocr_pdf_size());
         }
         // 独立验证，防止适配器被其他调用方传入截断页数。
         if pdf_page_count(pdf)? != page_count {
-            return Err(ImportFailure::new("PAGE_COVERAGE", "合同页数不一致，请重新上传完整文件"));
+            return Err(crate::errors::ocr::page_coverage());
         }
 
-        let client = Client::new(self.credentials.clone()).map_err(provider_error)?;
+        let client = Client::new(self.credentials.clone()).map_err(crate::errors::ocr::provider_error)?;
         let pdf = PdfFile::create(pdf, &self.pdftoppm_path).await?;
         collect_pages(&LivePages { client, pdf }, page_count).await
     }
@@ -58,12 +57,13 @@ impl PageSource for LivePages {
         let image = self.pdf.page(number).await?;
         let image = tokio::task::spawn_blocking(move || image::inspect(image))
             .await
-            .map_err(|_| ImportFailure::new("OCR_RENDER_FAILED", "页面图片处理失败，请重试"))??;
+            .map_err(|_| crate::errors::ocr::page_image_failed())??;
         if image.blank {
             return Ok((OcrPage { number, text: String::new(), blank: true, readable: true }, String::new()));
         }
 
-        let page = self.client.recognize_image(&image.bytes).await.map_err(provider_error)?;
+        let page =
+            self.client.recognize_image(&image.bytes).await.map_err(crate::errors::ocr::provider_error)?;
         // API 不提供可靠的空白页判定；零文字不得伪装成成功空白页。
         let readable = !page.text.trim().is_empty();
         Ok((OcrPage { number, text: page.text, blank: false, readable }, page.version))
@@ -72,7 +72,7 @@ impl PageSource for LivePages {
 
 async fn collect_pages(source: &impl PageSource, page_count: u32) -> Result<OcrDocument> {
     if !(1..=200).contains(&page_count) {
-        return Err(ImportFailure::new("PAGE_COVERAGE", "合同识别支持 1 至 200 页，请调整页数后重新上传"));
+        return Err(crate::errors::ocr::recognition_failed());
     }
 
     let mut document =
@@ -90,10 +90,7 @@ async fn collect_pages(source: &impl PageSource, page_count: u32) -> Result<OcrD
             || page.text.len() > 100_000
             || bytes > 2_000_000
         {
-            let mut error = ImportFailure::new(
-                "PAGE_UNREADABLE",
-                "页面未识别到完整文字，不能确认空白页，请上传清晰的合同",
-            );
+            let mut error = crate::errors::ocr::page_unreadable();
             error.page = Some(number);
             return Err(error);
         }
@@ -102,10 +99,7 @@ async fn collect_pages(source: &impl PageSource, page_count: u32) -> Result<OcrD
             if document.version.is_empty() {
                 document.version = version;
             } else if document.version != version {
-                return Err(ImportFailure::new(
-                    "OCR_VERSION_CHANGED",
-                    "本次未能用同一方式识别整份合同，请重新识别完整文件",
-                ));
+                return Err(crate::errors::ocr::ocr_version_changed());
             }
         }
         document.pages.push(page);
@@ -118,27 +112,8 @@ async fn collect_pages(source: &impl PageSource, page_count: u32) -> Result<OcrD
     Ok(document)
 }
 
-fn provider_error(error: OcrError) -> ImportFailure {
-    let (code, message) = match error {
-        OcrError::Configuration => {
-            ("OCR_CONFIG_INVALID", "合同文字识别尚未配置完成，请联系管理员核对服务设置")
-        },
-        OcrError::Authorization => ("OCR_UNAUTHORIZED", "合同文字识别服务未授权，请联系管理员核对授权"),
-        OcrError::Throttled => ("OCR_THROTTLED", "当前等待识别的合同较多，请稍后重新识别"),
-        OcrError::Timeout => ("OCR_TIMEOUT", "未能在规定时间内识别合同文字，请稍后重新识别"),
-        OcrError::Transport | OcrError::Unavailable => {
-            ("OCR_UNAVAILABLE", "合同文字识别服务暂不可用，请稍后重新识别")
-        },
-        OcrError::ImageSize => ("OCR_IMAGE_SIZE", "合同页面图片超过 10 MB，请调整扫描文件"),
-        OcrError::Rejected => {
-            ("OCR_REJECTED", "合同文字识别服务未接受该文件，请确认文件清晰完整；如仍失败，请联系管理员")
-        },
-        OcrError::InvalidResponse | OcrError::ResponseSize => {
-            ("OCR_INVALID_RESPONSE", "未取得可用的合同文字识别结果，请联系管理员核对识别服务")
-        },
-    };
-    ImportFailure::new(code, message)
-}
+#[cfg(test)]
+use crate::errors::ocr::provider_error;
 
 #[cfg(test)]
 mod tests {

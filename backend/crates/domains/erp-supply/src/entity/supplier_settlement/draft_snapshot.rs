@@ -43,7 +43,7 @@ impl SupplierSettlementDraftSnapshot {
         mut next_difference_id: impl FnMut() -> SupplierSettlementDifferenceId,
     ) -> Result<Self> {
         if source.lines.is_empty() {
-            return Err(Error::from("所选对账来源中没有可结算的明细行，请核对后重试"));
+            return Err(Error::from(crate::error::messages::supplier_settlement::SOURCE_SETTLEMENT_INVALID));
         }
 
         let mut items = Vec::with_capacity(source.lines.len());

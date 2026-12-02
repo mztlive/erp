@@ -124,13 +124,13 @@ impl ContractRevision {
         data: ContractRevisionData,
     ) -> Result<Self> {
         if revision_no == 0 {
-            return Err(Error::from("合同版本号必须为正整数"));
+            return Err(Error::from(crate::error::messages::contract::CONTRACT_REVISION_MUST_BE_POSITIVE));
         }
         let contract_no = ContractSnapshot::new(data.contract_no)?.contract_no;
         if let Some(valid_to) = data.valid_to
             && valid_to <= data.valid_from
         {
-            return Err(Error::from("合同有效期止必须晚于有效期起"));
+            return Err(Error::from(crate::error::messages::contract::CONTRACT_REQUIRED));
         }
 
         Ok(Self {
@@ -154,12 +154,14 @@ impl ContractRevision {
 
     /// 已归档的合同修订不允许覆盖；此入口始终返回不可变修订错误。业务变更须追加新修订。
     pub fn update(&mut self, _data: ContractRevisionData) -> Result<()> {
-        Err(Error::from("合同版本是不可变修订，不支持更新"))
+        Err(Error::from(crate::error::messages::contract::CONTRACT_REVISION_UNSUPPORTED))
     }
 
     /// 首次归档或追加修订时，以历史最大修订号加一；无历史传 `0` 得到 `1`，达到 `u32::MAX` 时返回错误。
     pub fn next_revision_no(current_max: u32) -> Result<u32> {
-        current_max.checked_add(1).ok_or_else(|| Error::from("合同版本号溢出"))
+        current_max
+            .checked_add(1)
+            .ok_or_else(|| Error::from(crate::error::messages::contract::CONTRACT_REVISION_OVERFLOW))
     }
 
     /// 解析销售或归档引用时，只比较本修订与所选稳定合同的身份，不查询活动版本或结算主体。
@@ -180,7 +182,7 @@ impl ContractRevision {
             || &contract.customer_id != customer_id
             || contract_no != Some(self.contract_no.as_str())
         {
-            return Err(Error::from("合同引用的客户、身份或编号不匹配"));
+            return Err(Error::from(crate::error::messages::contract::CONTRACT_CUSTOMER_MISMATCH));
         }
         Ok(())
     }

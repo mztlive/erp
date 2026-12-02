@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 
 use super::import::{SupplierImportResult, SupplierImportRow};
-use crate::{Error, Result};
+use crate::Result;
 
 /// 同一请求身份只允许提交同一份文件内容。
 #[derive(Debug, Serialize, Deserialize)]
@@ -24,18 +24,18 @@ impl SupplierImportJobRequest {
             || self.request_id.len() > 128
             || !self.request_id.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
         {
-            return Err(Error::ValidationError("导入请求标识无效".into()));
+            return Err(crate::error::messages::import_job::import_request_invalid());
         }
         if self.file_name.len() > 255 || !self.file_name.to_ascii_lowercase().ends_with(".xlsx") {
-            return Err(Error::ValidationError("请选择供应商 Excel 文件（.xlsx）".into()));
+            return Err(crate::error::messages::import_job::xlsx_selection_invalid());
         }
 
         if self.rows.is_empty() || self.rows.len() > 500 {
-            return Err(Error::ValidationError("每次导入应为 1–500 行".into()));
+            return Err(crate::error::messages::import_job::import_invalid());
         }
         let mut numbers = HashSet::new();
         if self.rows.iter().any(|row| row.row_number < 2 || !numbers.insert(row.row_number)) {
-            return Err(Error::ValidationError("Excel 行号无效或重复".into()));
+            return Err(crate::error::messages::import_job::line_no_invalid());
         }
         Ok(())
     }

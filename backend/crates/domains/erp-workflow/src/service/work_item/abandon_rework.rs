@@ -8,12 +8,12 @@ use serde::Deserialize;
 
 use super::write::expected_task_version;
 use super::{WorkItemMutationOutcome, WorkItemService};
+use crate::Result;
 use crate::entity::work_item::{WorkItem, WorkItemStatus, WorkItemType};
 use crate::entity::work_item_command::{WorkItemCommandReceipt, WorkItemCommandResult};
 use crate::ports::{PreparedWorkflowAudit, WorkflowAuditOperation, WorkflowAuthorizationPort};
 use crate::repository::prelude::*;
 use crate::repository::{WorkItemCommandExt, WorkItemCommandRepositoryExt, WorkItemExt};
-use crate::{Error, Result};
 
 /// 原提交人放弃本次驳回处理的强类型请求。
 #[derive(Debug, Clone, Deserialize)]
@@ -37,12 +37,17 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
         actor: AuditActor,
     ) -> Result<WorkItemMutationOutcome> {
         let version = expected_task_version(&req.expected_task_version)?;
-        let reason = normalize_required_text(req.reason, "放弃说明不能为空", 512, "放弃说明过长")?;
+        let reason = normalize_required_text(
+            req.reason,
+            crate::error::messages::work_item::ABANDON_REWORK_NORMALIZE_REQUIRED_TEXT,
+            512,
+            crate::error::messages::work_item::WORK_ITEM_NORMALIZE_REQUIRED_TEXT,
+        )?;
         let key = normalize_required_text(
             req.idempotency_key,
-            "缺少本次操作的提交编号，请重新发起操作",
+            crate::error::messages::work_item::SUBMISSION_NUMBER_MISSING,
             128,
-            "本次操作的提交编号无效，请重新发起操作",
+            crate::error::messages::work_item::SUBMISSION_NUMBER_INVALID,
         )?;
         let receipt = CommandReceipt::from_resource_parts(
             "work-item-command-",
@@ -91,7 +96,7 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
             .work_items()
             .find_work_item(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("任务不存在".into()))?;
+            .ok_or_else(crate::error::messages::work_item::task_not_found)?;
         ensure_rework_owner(&item, actor.id())?;
 
         if let Some(committed) =
@@ -105,7 +110,7 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
         }
 
         if item.base.version != version {
-            return Err(Error::ConflictError("任务版本已变化，请刷新后重试".into()));
+            return Err(crate::error::messages::work_item::apply_abandon_rework_task_revision_changed());
         }
         item.abandon_approval_rework(actor.id(), reason, Instant::now())?;
         self.db.work_items().update(&mut item, executor).await?;
@@ -126,7 +131,7 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
 
 fn ensure_rework_owner(item: &WorkItem, actor: &str) -> Result<()> {
     if item.work_item_type != WorkItemType::ApprovalRework || item.owner_user_id.as_deref() != Some(actor) {
-        return Err(Error::Forbidden("仅原提交人可以放弃驳回待处理任务".into()));
+        return Err(crate::error::messages::work_item::submission_handle_forbidden());
     }
     Ok(())
 }
@@ -140,7 +145,7 @@ fn verify_abandon_replay(
 ) -> Result<()> {
     let (id, version) = committed.committed_task(command)?;
     let WorkItemCommandResult::ReworkAbandoned { reason, .. } = &committed.result else {
-        return Err(Error::Internal("驳回处理回执类型不一致".into()));
+        return Err(crate::error::messages::work_item::verify_abandon_replay_handle_receipt_mismatch());
     };
     ensure_rework_owner(item, actor)?;
     if item.base.id != id
@@ -149,7 +154,7 @@ fn verify_abandon_replay(
         || item.closed_by.as_deref() != Some(actor)
         || item.close_reason.as_deref() != Some(reason.as_str())
     {
-        return Err(Error::Internal("驳回处理回执与任务不一致".into()));
+        return Err(crate::error::messages::work_item::handle_receipt_mismatch());
     }
     Ok(())
 }
@@ -162,6 +167,7 @@ mod tests {
     use persistence_core::testing::SnapshotExecutor;
 
     use super::*;
+    use crate::Error;
     use crate::entity::work_item::{
         AssignmentSource, WorkItemData, WorkItemPriority, WorkItemSubjectVersions,
     };

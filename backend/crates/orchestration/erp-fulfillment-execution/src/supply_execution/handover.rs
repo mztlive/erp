@@ -26,6 +26,7 @@ use validator::Validate;
 use super::SupplierFulfillmentProcess;
 use super::follow_up::reject_company_org;
 use super::receipt::persist_supply_receipt;
+use crate::errors::messages::supply_execution::HANDOVER_COMMAND_CONFLICT;
 use crate::{Error, Result};
 
 impl SupplierFulfillmentProcess {
@@ -43,7 +44,7 @@ impl SupplierFulfillmentProcess {
         req.validate()?;
         let key = req.idempotency_key.trim().to_string();
         if key.is_empty() {
-            return Err(Error::ValidationError("缺少本次交接的操作编号，请重新打开交接页面".into()));
+            return Err(crate::errors::messages::supply_execution::number_missing());
         }
         if let Some(org) = req.target_org_unit_id.as_deref().map(str::trim).filter(|value| !value.is_empty())
         {
@@ -285,9 +286,9 @@ async fn replay(
         order_id,
         &stable_digest(key.trim()),
     )?;
-    stored.verify(fingerprint, Some(order_id), "本次操作编号已用于其他供应商订单交接，请核对原交接记录")?;
+    stored.verify(fingerprint, Some(order_id), HANDOVER_COMMAND_CONFLICT)?;
     if !matches!(stored.result, SupplyCommandResult::FulfillmentHandover) {
-        return Err(Error::Internal("供应商订单交接回执类型非法".to_string()));
+        return Err(crate::errors::messages::supply_execution::supplier_receipt_invalid());
     }
 
     let order = service
@@ -310,7 +311,7 @@ async fn ensure_target_qualified(
     executor: &mut dyn persistence_core::Executor,
 ) -> Result<()> {
     if !account_can_follow(db, rbac, target, executor).await? {
-        return Err(Error::Forbidden("目标账号不存在、已失效或不具备供应商订单跟进资格".into()));
+        return Err(crate::errors::messages::supply_execution::ensure_target_qualified_supplier_not_found());
     }
     Ok(())
 }
@@ -354,7 +355,9 @@ fn handover_fingerprint(
         req.expected_version,
         key,
     ))
-    .map_err(|error| Error::Internal(format!("供应商订单交接命令序列化失败: {error}")))
+    .map_err(|error| {
+        Error::Internal(crate::errors::formatting::supply_execution!(supplier_command_failed, error = error))
+    })
 }
 
 #[cfg(test)]

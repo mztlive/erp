@@ -120,7 +120,12 @@ impl AccountCore {
     /// 任一校验失败时返回错误；新账号的联系方式和头像为空。
     pub fn new(id: String, data: AccountCoreData) -> Result<Self> {
         let mut secret = data.secret;
-        let name = normalize_required_text(data.name, "账号名称不能为空", NAME_MAX_LEN, "账号名称过长")?;
+        let name = normalize_required_text(
+            data.name,
+            crate::error::messages::account_core::NAME_REQUIRED,
+            NAME_MAX_LEN,
+            crate::error::messages::account_core::NAME_TOO_LONG,
+        )?;
         let account = backoffice_login_account(secret.account())?;
         secret.change_account(account);
 
@@ -167,7 +172,7 @@ impl AccountCore {
         if self.can_login() {
             return Ok(());
         }
-        Err(Error::from("账号已停用，不能参与需要可登录身份的业务操作"))
+        Err(Error::from(crate::error::messages::shared::LOGIN_DISALLOWED))
     }
 
     /// 判断持久化账号类型是否符合调用方要求的身份域。
@@ -188,7 +193,12 @@ impl AccountCore {
     // 提供新名称时先裁剪并校验非空及长度，再替换显示名称。
     fn apply_name(&mut self, name: Option<String>) -> Result<()> {
         if let Some(name) = name {
-            self.name = normalize_required_text(name, "账号名称不能为空", NAME_MAX_LEN, "账号名称过长")?;
+            self.name = normalize_required_text(
+                name,
+                crate::error::messages::account_core::NAME_REQUIRED,
+                NAME_MAX_LEN,
+                crate::error::messages::account_core::NAME_TOO_LONG,
+            )?;
         }
         Ok(())
     }
@@ -213,7 +223,7 @@ impl AccountCore {
 fn backoffice_login_account(account: impl Into<String>) -> Result<LoginAccount> {
     let account = LoginAccount::new(account)?;
     if account.as_str().chars().count() > LoginAccount::BACKOFFICE_MAX_LEN {
-        return Err(Error::from("账号长度不符合要求"));
+        return Err(Error::from(crate::error::messages::account_core::ACCOUNT_AS_STR_CHARS_INVALID));
     }
     Ok(account)
 }

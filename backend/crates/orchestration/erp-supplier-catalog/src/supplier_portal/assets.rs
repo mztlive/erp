@@ -76,7 +76,7 @@ impl PreparedPortalAsset {
             || width > 8192
             || height > 8192
         {
-            return Err(Error::ValidationError("门户图片格式、大小或真实尺寸无效".into()));
+            return Err(crate::errors::messages::supplier_portal::image_invalid());
         }
         Ok(Self { data, kind: PortalAssetKind::Image })
     }
@@ -95,7 +95,7 @@ impl PreparedPortalAsset {
             || page_count == 0
             || page_count > 500
         {
-            return Err(Error::ValidationError("门户资料须为 5 MiB 内的有效静态 PDF".into()));
+            return Err(crate::errors::messages::supplier_portal::data_content_type_application_invalid());
         }
         Ok(Self { data, kind: PortalAssetKind::Attachment })
     }
@@ -106,13 +106,13 @@ impl PortalAssetKind {
         match content_type {
             "image/jpeg" | "image/png" | "image/webp" => Ok(Self::Image),
             "application/pdf" => Ok(Self::Attachment),
-            _ => Err(Error::ValidationError("门户素材仅支持 JPEG、PNG、WebP 图片及静态 PDF 资料".into())),
+            _ => Err(crate::errors::messages::supplier_portal::pdf_image_unsupported()),
         }
     }
 
     fn ensure_slot(self, is_image_slot: bool) -> Result<()> {
         if self != Self::Image && is_image_slot {
-            return Err(Error::ValidationError("PDF 资料不得用作商品或 SKU 图片".into()));
+            return Err(crate::errors::messages::supplier_portal::sku_pdf_disallowed());
         }
         Ok(())
     }
@@ -156,14 +156,16 @@ impl SupplierPortalProcess {
     ) -> Result<FileAsset> {
         self.internal_permission(actor, &supplier_portal::ADMIN_IMPACTS, executor).await?;
         if !request_readable(&self.db, &self.authorization, actor, request_id, executor).await? {
-            return Err(Error::NotFound("申请不存在或无权查看".into()));
+            return Err(
+                crate::errors::messages::supplier_portal::request_readable_db_authorization_not_found(),
+            );
         }
 
         let draft = self.catalog_portal().load(request_id, executor).await?;
         if !references(&draft.draft, file_id)
             && !draft.submissions.iter().any(|s| references(&s.input, file_id))
         {
-            return Err(Error::NotFound("附件不存在或无权访问".into()));
+            return Err(crate::errors::messages::supplier_portal::attachment_not_found_or_inaccessible());
         }
 
         self.db
@@ -171,7 +173,7 @@ impl SupplierPortalProcess {
             .find_by_id(file_id, executor)
             .await?
             .filter(|a| a.is_usable_at(Instant::now()))
-            .ok_or_else(|| Error::NotFound("附件不存在或无权访问".into()))
+            .ok_or_else(crate::errors::messages::supplier_portal::attachment_not_found_or_inaccessible)
     }
 
     /// 按自有供给或仍开放SKU读取当前商品图片。
@@ -203,14 +205,18 @@ impl SupplierPortalProcess {
                 service.ensure_quote_access(&current.supplier_id, id, executor).await?;
                 (id.to_string(), None)
             },
-            _ => return Err(Error::NotFound("图片来源不存在或无权访问".into())),
+            _ => {
+                return Err(
+                    crate::errors::messages::supplier_portal::image_source_not_found_or_inaccessible(),
+                );
+            },
         };
 
         let source = portal_sku_image_source(&self.db, &target, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("图片来源不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_portal::image_source_not_found)?;
         if source.file_id != file_id {
-            return Err(Error::NotFound("图片不存在或无权访问".into()));
+            return Err(crate::errors::messages::supplier_portal::image_not_found_or_inaccessible());
         }
 
         let asset = self
@@ -219,7 +225,7 @@ impl SupplierPortalProcess {
             .find_by_id(file_id, executor)
             .await?
             .filter(|a| a.content_type.starts_with("image/") && a.is_usable_at(Instant::now()))
-            .ok_or_else(|| Error::NotFound("图片不存在或无权访问".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_portal::image_not_found_or_inaccessible)?;
         Ok(PortalCatalogAssetAccess { asset, source, offering_version })
     }
 
@@ -405,7 +411,7 @@ impl SupplierPortalProcess {
         let referenced = references(&draft.draft, file_id)
             || draft.submissions.iter().any(|s| references(&s.input, file_id));
         if !referenced {
-            return Err(Error::NotFound("附件不存在或无权访问".into()));
+            return Err(crate::errors::messages::supplier_portal::attachment_not_found_or_inaccessible());
         }
 
         let asset = self
@@ -414,7 +420,7 @@ impl SupplierPortalProcess {
             .find_by_id(file_id, executor)
             .await?
             .filter(|a| a.is_usable_at(Instant::now()))
-            .ok_or_else(|| Error::NotFound("附件不存在或无权访问".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_portal::attachment_not_found_or_inaccessible)?;
         Ok(asset)
     }
 
@@ -447,8 +453,7 @@ impl SupplierPortalProcess {
             return Ok(());
         }
 
-        let request_id =
-            request_id.ok_or_else(|| Error::ValidationError("请先创建提报单，再上传关联素材".into()))?;
+        let request_id = request_id.ok_or_else(crate::errors::messages::supplier_portal::create_invalid)?;
         let source = self.catalog_portal().detail(request_id, supplier_id, executor).await?;
         let owners: HashSet<_> = PortalIdentityService::new(self.db.clone())
             .account_list(supplier_id, executor)
@@ -460,16 +465,14 @@ impl SupplierPortalProcess {
         for id in assets {
             if !references(&source.draft, id) && !source.submissions.iter().any(|s| references(&s.input, id))
             {
-                return Err(Error::NotFound("附件未关联当前提报单".into()));
+                return Err(crate::errors::messages::supplier_portal::attachment_not_found());
             }
-            let mut asset = self
-                .db
-                .file_assets()
-                .find_by_id(id, executor)
-                .await?
-                .ok_or_else(|| Error::NotFound("附件不存在或无权访问".into()))?;
+            let mut asset =
+                self.db.file_assets().find_by_id(id, executor).await?.ok_or_else(
+                    crate::errors::messages::supplier_portal::attachment_not_found_or_inaccessible,
+                )?;
             if !owners.contains(&asset.created_by) || !asset.is_usable_at(Instant::now()) {
-                return Err(Error::Forbidden("附件归属、保留状态或完整性无效".into()));
+                return Err(crate::errors::messages::supplier_portal::attachment_status_owner_mismatch());
             }
             let kind = PortalAssetKind::from_content_type(&asset.content_type)?;
             kind.ensure_slot(

@@ -57,13 +57,13 @@ pub fn ensure_save_target(
     actor_id: &str,
 ) -> Result<()> {
     if created_by != actor_id {
-        return Err(Error::NotFound("采购单不存在或不可编辑".to_string()));
+        return Err(crate::error::messages::purchase_order::ensure_save_target_purchase_order_not_found());
     }
     if current_version != expected_lock_version {
-        return Err(Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()));
+        return Err(crate::error::messages::purchase_order::update_revision_conflict());
     }
     if !matches!(status, PurchaseOrderStatus::Draft | PurchaseOrderStatus::Rejected) {
-        return Err(Error::BusinessLogicError("只有草稿状态的采购单可以编辑".to_string()));
+        return Err(crate::error::messages::purchase_order::ensure_save_target_requires_draft());
     }
     Ok(())
 }
@@ -78,15 +78,15 @@ pub async fn load_current_draft(
         .current_submission_id
         .as_ref()
         .map(ToString::to_string)
-        .ok_or_else(|| Error::BusinessLogicError("采购单缺少草稿提交".to_string()))?;
+        .ok_or_else(crate::error::messages::purchase_order::purchase_order_draft_submission_missing)?;
     let draft_id = PurchaseOrderSubmissionId::new(draft_id);
     let draft = db
         .purchase_order_submissions()
         .find_by_id(draft_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("草稿提交不存在".to_string()))?;
+        .ok_or_else(crate::error::messages::purchase_order::draft_submission_not_found)?;
     if draft.status != SubmissionStatus::Draft {
-        return Err(Error::BusinessLogicError("草稿提交已冻结，不能保存".to_string()));
+        return Err(crate::error::messages::purchase_order::draft_submission_disallowed());
     }
 
     let lines = db

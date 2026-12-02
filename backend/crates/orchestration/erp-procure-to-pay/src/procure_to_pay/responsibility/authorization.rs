@@ -78,14 +78,14 @@ async fn authorize(
         if owners.insert(candidate.owner_user_id.as_str())
             && !policy.enforce_owner(candidate.owner_user_id.as_str(), executor).await?
         {
-            return Err(Error::ValidationError(format!(
-                "采购负责人 {} 无权创建采购单，请调整负责人或联系管理员配置权限",
+            return Err(Error::ValidationError(crate::errors::formatting::procure_to_pay!(
+                authorize_procurement_owner_forbidden,
                 candidate.owner_user_id
             )));
         }
     }
     if !snapshot && policy.revision(executor).await? != policy_revision {
-        return Err(Error::ConflictError("采购负责人授权策略正在变化，请重试".to_string()));
+        return Err(crate::errors::messages::procure_to_pay::procurement_owner_conflict());
     }
 
     let mut lines = Vec::with_capacity(candidates.len());
@@ -105,12 +105,12 @@ async fn revalidate(
     let actual = plan_identities(candidates)?;
     let expected_identity = expected.identities();
     if actual != expected_identity {
-        return Err(Error::ConflictError("采购责任规则或相关基础资料已变化，请重新提交审批".to_string()));
+        return Err(crate::errors::messages::procure_to_pay::procurement_changed());
     }
 
     let revision = policy.revision(executor).await?;
     if revision != expected.policy_revision {
-        return Err(Error::ConflictError("采购负责人授权策略已变化，请重新提交审批".to_string()));
+        return Err(crate::errors::messages::procure_to_pay::procurement_owner_changed());
     }
     Ok(())
 }

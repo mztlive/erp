@@ -44,16 +44,16 @@ impl WorkItemSubjectVersions {
     /// `values`：业务对象生产者允许的版本集合。
     pub fn constrained(values: Vec<String>) -> Result<Self> {
         if values.is_empty() {
-            return Err(Error::from("关联单据的版本信息不能为空，请刷新后重试"));
+            return Err(Error::from(crate::error::messages::work_item::REVISION_REQUIRED));
         }
         let mut normalized = values
             .into_iter()
             .map(|value| {
                 normalize_required_text(
                     value,
-                    "关联单据的版本信息不能为空，请刷新后重试",
+                    crate::error::messages::work_item::CONSTRAINED_REVISION_REQUIRED,
                     SUBJECT_VERSION_MAX_LEN,
-                    "工作项对象版本过长",
+                    crate::error::messages::work_item::WORK_ITEM_OBJECT_REVISION_TOO_LONG,
                 )
             })
             .collect::<Result<Vec<_>>>()?;
@@ -293,16 +293,22 @@ impl WorkItem {
         impact_summary: Option<String>,
     ) -> Result<Self> {
         if self.work_item_type != WorkItemType::ProcurementOrderCreation {
-            return Err(Error::from("只有供给分配任务可以创建释放后继任务"));
+            return Err(Error::from(
+                crate::error::messages::work_item::SUCCESSOR_FOR_RELEASED_REQUIREMENT_REQUIRES_ELIGIBLE_STATE,
+            ));
         }
         if self.status == WorkItemStatus::Open {
-            return Err(Error::from("当前仍有处理中的供给分配任务，暂不能发起释放操作"));
+            return Err(Error::from(crate::error::messages::work_item::HANDLE_TASK_DISALLOWED));
         }
 
-        let responsibility_key =
-            self.responsibility_key().ok_or_else(|| Error::from("历史供给分配任务缺少责任键"))?.to_string();
-        let owner_user_id =
-            self.owner_user_id.clone().ok_or_else(|| Error::from("历史供给分配任务缺少具体责任人"))?;
+        let responsibility_key = self
+            .responsibility_key()
+            .ok_or_else(|| Error::from(crate::error::messages::work_item::TASK_KEY_MISSING))?
+            .to_string();
+        let owner_user_id = self
+            .owner_user_id
+            .clone()
+            .ok_or_else(|| Error::from(crate::error::messages::work_item::TASK_MISSING))?;
 
         Self::new_with_responsibility_scope(
             id,
@@ -335,9 +341,9 @@ impl WorkItem {
 fn normalize_responsibility_key(responsibility_key: String) -> Result<String> {
     normalize_required_text(
         responsibility_key,
-        "责任维度不能为空",
+        crate::error::messages::work_item::NORMALIZE_RESPONSIBILITY_KEY_NORMALIZE_REQUIRED_TEXT,
         RESPONSIBILITY_KEY_MAX_LEN,
-        "责任维度过长",
+        crate::error::messages::work_item::RESPONSIBILITY_DIMENSION_TOO_LONG,
     )
 }
 
@@ -349,12 +355,19 @@ fn normalize_responsibility_key(responsibility_key: String) -> Result<String> {
 // `scope_ids`：原始稳定业务行 ID 集合。
 fn normalize_responsibility_scope(scope_ids: Vec<String>) -> Result<Vec<String>> {
     if scope_ids.is_empty() || scope_ids.len() > RESPONSIBILITY_SCOPE_MAX_ITEMS {
-        return Err(Error::from("责任范围行数必须在1-200之间"));
+        return Err(Error::from(
+            crate::error::messages::work_item::NORMALIZE_RESPONSIBILITY_SCOPE_SCOPE_REQUIRED,
+        ));
     }
     let mut normalized = scope_ids
         .into_iter()
         .map(|scope_id| {
-            normalize_required_text(scope_id, "责任范围行不能为空", OBJECT_ID_MAX_LEN, "责任范围行过长")
+            normalize_required_text(
+                scope_id,
+                crate::error::messages::work_item::SCOPE_REQUIRED,
+                OBJECT_ID_MAX_LEN,
+                crate::error::messages::work_item::SCOPE_TOO_LONG,
+            )
         })
         .collect::<Result<Vec<_>>>()?;
     normalized.sort();
@@ -381,7 +394,7 @@ impl NormalizedWorkItemData {
     // 创建任务入库前按真实类型核对固定创建入口、责任键与行范围，不接受错误形状的任务。
     fn ensure_creation_contract(&self, responsibility_key: Option<&str>, scope_ids: &[String]) -> Result<()> {
         if self.work_item_type == WorkItemType::DocumentApproval {
-            return Err(Error::from("单据审批任务必须使用专用构造路径"));
+            return Err(Error::from(crate::error::messages::work_item::APPROVAL_TASK_REQUIRED));
         }
 
         if self.work_item_type == WorkItemType::SupplierPortalReview
@@ -389,7 +402,7 @@ impl NormalizedWorkItemData {
                 || responsibility_key
                     != Some(format!("supplier_portal_request:{}", self.business_object_id).as_str()))
         {
-            return Err(Error::from("供应商申请确认任务必须冻结申请身份和责任键"));
+            return Err(Error::from(crate::error::messages::work_item::SUPPLIER_TASK_KEY_REQUIRED));
         }
 
         if self.work_item_type == WorkItemType::PurchaseDirectReturn
@@ -399,7 +412,7 @@ impl NormalizedWorkItemData {
                     key.strip_prefix("purchase_direct_return:").is_some_and(|case_id| !case_id.is_empty())
                 }))
         {
-            return Err(Error::from("客户直退任务必须绑定原采购单和售后处理单"));
+            return Err(Error::from(crate::error::messages::work_item::CUSTOMER_TASK_REQUIRED));
         }
 
         if self.work_item_type == WorkItemType::SalesReturnWarehouseInspection
@@ -409,7 +422,7 @@ impl NormalizedWorkItemData {
                         .is_some_and(|case_id| !case_id.is_empty())
                 }))
         {
-            return Err(Error::from("退货入仓验收任务必须绑定原销售单和售后处理单"));
+            return Err(Error::from(crate::error::messages::work_item::RETURN_ACCEPTANCE_REQUIRED));
         }
 
         if self.work_item_type == WorkItemType::SalesReturnReshipExecution
@@ -419,7 +432,7 @@ impl NormalizedWorkItemData {
                         .is_some_and(|case_id| !case_id.is_empty())
                 }))
         {
-            return Err(Error::from("履约异常补发任务必须绑定原销售单和售后处理单"));
+            return Err(Error::from(crate::error::messages::work_item::FULFILLMENT_TASK_FAILED));
         }
 
         if self.work_item_type == WorkItemType::PurchaseReturnOutbound
@@ -428,7 +441,7 @@ impl NormalizedWorkItemData {
                     key.strip_prefix("purchase_return_outbound:").is_some_and(|order_id| !order_id.is_empty())
                 }))
         {
-            return Err(Error::from("采购退货出库任务必须绑定原采购单和采购退货单"));
+            return Err(Error::from(crate::error::messages::work_item::PURCHASE_RETURN_TASK_REQUIRED));
         }
 
         if self.work_item_type == WorkItemType::PurchaseReturnArrange
@@ -438,7 +451,9 @@ impl NormalizedWorkItemData {
                     key.strip_prefix("purchase_return_arrange:").is_some_and(|case_id| !case_id.is_empty())
                 }))
         {
-            return Err(Error::from("采购退货安排任务必须绑定原采购单和售后处理单"));
+            return Err(Error::from(
+                crate::error::messages::work_item::PURCHASE_RETURN_TASK_BINDING_REQUIRED,
+            ));
         }
 
         if matches!(
@@ -446,7 +461,7 @@ impl NormalizedWorkItemData {
             WorkItemType::SalesReturnCustomerRefund | WorkItemType::SalesReturnRedInvoice
         ) && self.business_object_type != "sales_order"
         {
-            return Err(Error::from("销售退货财务任务必须绑定原销售单"));
+            return Err(Error::from(crate::error::messages::work_item::SALES_RETURN_TASK_REQUIRED));
         }
 
         if self.work_item_type == WorkItemType::PurchaseSourceUpdate
@@ -454,14 +469,14 @@ impl NormalizedWorkItemData {
                 || responsibility_key
                     != Some(format!("purchase_source_update:{}", self.business_object_id).as_str()))
         {
-            return Err(Error::from("采购依据更新任务必须冻结采购单身份和责任键"));
+            return Err(Error::from(crate::error::messages::work_item::PROCUREMENT_UPDATE_REQUIRED));
         }
         if self.work_item_type == WorkItemType::PurchasePaymentArrangement
             && (self.business_object_type != "purchase_order"
                 || responsibility_key
                     != Some(format!("purchase_payment_arrangement:{}", self.business_object_id).as_str()))
         {
-            return Err(Error::from("付款安排任务必须冻结采购单身份和责任键"));
+            return Err(Error::from(crate::error::messages::work_item::PAYMENT_TASK_REQUIRED));
         }
 
         if self.work_item_type == WorkItemType::ApprovalRework
@@ -470,7 +485,7 @@ impl NormalizedWorkItemData {
                     .is_some_and(|key| key.starts_with("approval_rework:") && key.len() > 16)
                 || self.owner_role != "approval_submitter")
         {
-            return Err(Error::from("驳回待处理必须冻结原审批实例、单据和提交人责任"));
+            return Err(Error::from(crate::error::messages::work_item::HANDLE_APPROVAL_INSTANCE_REQUIRED));
         }
 
         self.ensure_scope_contract(responsibility_key, scope_ids)?;
@@ -486,7 +501,7 @@ impl NormalizedWorkItemData {
                 | WorkItemType::SalesInvoiceExecution
         ) && responsibility_key.is_none()
         {
-            return Err(Error::from("执行任务必须冻结责任键"));
+            return Err(Error::from(crate::error::messages::work_item::TASK_KEY_REQUIRED));
         }
         Ok(())
     }
@@ -496,15 +511,17 @@ impl NormalizedWorkItemData {
             WorkItemType::ProcurementOrderCreation | WorkItemType::SalesInquiryProcessing
         );
         if scoped && (responsibility_key.is_none() || scope_ids.is_empty()) {
-            return Err(Error::from("采购责任任务必须冻结责任键和责任行范围"));
+            return Err(Error::from(crate::error::messages::work_item::PROCUREMENT_TASK_REQUIRED));
         }
         if !scoped && !scope_ids.is_empty() {
-            return Err(Error::from("只有已注册采购责任任务可以冻结责任行范围"));
+            return Err(Error::from(
+                crate::error::messages::work_item::ENSURE_SCOPE_CONTRACT_REQUIRES_ELIGIBLE_STATE,
+            ));
         }
         if self.work_item_type == WorkItemType::SalesInquiryProcessing
             && self.business_object_type != "sales_inquiry"
         {
-            return Err(Error::from("询价责任任务必须绑定销售询价"));
+            return Err(Error::from(crate::error::messages::work_item::INQUIRY_TASK_REQUIRED));
         }
         Ok(())
     }
@@ -536,39 +553,39 @@ impl TryFrom<WorkItemData> for NormalizedWorkItemData {
             work_item_type: data.work_item_type,
             business_object_type: normalize_required_text(
                 data.business_object_type,
-                "业务对象类型不能为空",
+                crate::error::messages::work_item::OBJECT_REQUIRED,
                 OBJECT_TYPE_MAX_LEN,
-                "业务对象类型过长",
+                crate::error::messages::work_item::OBJECT_TOO_LONG,
             )?,
             business_object_id: normalize_required_text(
                 data.business_object_id,
-                "业务对象ID不能为空",
+                crate::error::messages::shared::OBJECT_REQUIRED,
                 OBJECT_ID_MAX_LEN,
-                "业务对象ID过长",
+                crate::error::messages::shared::OBJECT_TOO_LONG,
             )?,
             subject_version: normalize_required_text(
                 data.subject_version,
-                "对象版本不能为空",
+                crate::error::messages::work_item::OBJECT_REVISION_REQUIRED,
                 SUBJECT_VERSION_MAX_LEN,
-                "对象版本过长",
+                crate::error::messages::work_item::OBJECT_REVISION_TOO_LONG,
             )?,
             owner_role: normalize_required_text(
                 data.owner_role,
-                "责任角色不能为空",
+                crate::error::messages::shared::ROLE_REQUIRED,
                 ROLE_MAX_LEN,
-                "责任角色过长",
+                crate::error::messages::shared::ROLE_TOO_LONG,
             )?,
             owner_organization_id: normalize_required_text(
                 data.owner_organization_id,
-                "责任组织不能为空",
+                crate::error::messages::shared::ORGANIZATION_REQUIRED,
                 ORGANIZATION_ID_MAX_LEN,
-                "责任组织过长",
+                crate::error::messages::shared::ORGANIZATION_TOO_LONG,
             )?,
             owner_user_id: normalize_required_text(
                 data.owner_user_id,
-                "责任人不能为空",
+                crate::error::messages::work_item::TRY_FROM_NORMALIZE_REQUIRED_TEXT,
                 USER_ID_MAX_LEN,
-                "责任人过长",
+                crate::error::messages::work_item::VALIDATION_NORMALIZE_REQUIRED_TEXT,
             )?,
             assignment_source: data.assignment_source,
             priority: data.priority,

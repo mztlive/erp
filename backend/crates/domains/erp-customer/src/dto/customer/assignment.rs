@@ -9,6 +9,12 @@ use crate::entity::customer::{
     AssignCustomerAssignment, AssignmentRole, CustomerAssignment, CustomerAssignmentCommand,
     EndCustomerAssignment,
 };
+use crate::error::messages::customer::{
+    ASSIGNMENT_END_DATE_REQUIRED, ASSIGNMENT_EXISTING_RECORD_FORBIDDEN, ASSIGNMENT_ROLE_REQUIRED,
+    ASSIGNMENT_SELLER_REQUIRED, ASSIGNMENT_START_DATE_REQUIRED, END_ASSIGNMENT_RECORD_REQUIRED,
+    END_ASSIGNMENT_ROLE_FORBIDDEN, END_ASSIGNMENT_SELLER_FORBIDDEN, END_ASSIGNMENT_START_DATE_FORBIDDEN,
+    END_ASSIGNMENT_VERSION_REQUIRED, NEW_ASSIGNMENT_VERSION_FORBIDDEN,
+};
 use crate::error::{Error, Result};
 
 /// 客户归属列表允许的排序字段白名单。
@@ -79,11 +85,11 @@ impl CustomerAssignmentRequest {
     //
     // 不得把目标归属 ID 或乐观锁版本带入建立命令。
     fn into_assign_command(self) -> Result<CustomerAssignmentCommand> {
-        reject_present(self.assignment_id, "新分配客户归属时不能指定已有归属记录，请刷新后重试")?;
-        reject_present(self.version, "新分配客户归属时无需提供版本号，请刷新后重试")?;
-        let user_id = require_field(self.user_id, "分配客户归属时请选择销售人员")?;
-        let assignment_role = require_field(self.assignment_role, "分配客户归属时请选择归属角色")?;
-        let valid_from = require_field(self.valid_from, "分配客户归属时请填写生效开始日期")?;
+        reject_present(self.assignment_id, ASSIGNMENT_EXISTING_RECORD_FORBIDDEN)?;
+        reject_present(self.version, NEW_ASSIGNMENT_VERSION_FORBIDDEN)?;
+        let user_id = require_field(self.user_id, ASSIGNMENT_SELLER_REQUIRED)?;
+        let assignment_role = require_field(self.assignment_role, ASSIGNMENT_ROLE_REQUIRED)?;
+        let valid_from = require_field(self.valid_from, ASSIGNMENT_START_DATE_REQUIRED)?;
 
         Ok(CustomerAssignmentCommand::Assign(AssignCustomerAssignment::new(
             user_id,
@@ -102,12 +108,12 @@ impl CustomerAssignmentRequest {
     //
     // 不得把销售人员、归属角色或开始日期带入结束命令；版本必须大于 0。
     fn into_end_command(self) -> Result<CustomerAssignmentCommand> {
-        reject_present(self.user_id, "结束客户归属时无需填写销售人员，请刷新后重试")?;
-        reject_present(self.assignment_role, "结束客户归属时无需填写归属角色，请刷新后重试")?;
-        reject_present(self.valid_from, "结束客户归属时无需填写生效开始日期，请刷新后重试")?;
-        let assignment_id = require_field(self.assignment_id, "结束客户归属时请选择要结束的归属记录")?;
-        let valid_to = require_field(self.valid_to, "结束客户归属时请填写生效结束日期")?;
-        let version = require_field(self.version, "结束客户归属时缺少版本号，请刷新页面后重试")?;
+        reject_present(self.user_id, END_ASSIGNMENT_SELLER_FORBIDDEN)?;
+        reject_present(self.assignment_role, END_ASSIGNMENT_ROLE_FORBIDDEN)?;
+        reject_present(self.valid_from, END_ASSIGNMENT_START_DATE_FORBIDDEN)?;
+        let assignment_id = require_field(self.assignment_id, END_ASSIGNMENT_RECORD_REQUIRED)?;
+        let valid_to = require_field(self.valid_to, ASSIGNMENT_END_DATE_REQUIRED)?;
+        let version = require_field(self.version, END_ASSIGNMENT_VERSION_REQUIRED)?;
 
         Ok(CustomerAssignmentCommand::End(EndCustomerAssignment::new(
             assignment_id,

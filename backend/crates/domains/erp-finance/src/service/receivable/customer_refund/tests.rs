@@ -6,6 +6,7 @@ use erp_core::ids::{CustomerAccountId, PartyId, ReceivableAccountId, SalesOrderI
 use persistence_core::ReadExecutor;
 
 use super::*;
+use crate::Error;
 use crate::entity::receivable::{
     AccountReviewStatus, CustomerReceiptData, EntryDirection as ReceivableEntryDirection,
     ReceivableAccountData, ReceivableEntryData, ReceivableEntryType,

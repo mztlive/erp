@@ -13,7 +13,7 @@ use erp_supply::inquiry::InquiryFeeBasis;
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::{Error, Result};
+use crate::Result;
 
 mod persistence;
 mod reserve;
@@ -53,9 +53,7 @@ fn payee_basis_matches(
         || basis.data.payee_supplier_id.as_ref() != supplier_id
         || basis.data.payment_term_code != payment_term_code
     {
-        return Err(Error::BusinessLogicError(
-            "收款供应商或付款条件与本轮询价费用依据不一致，请重新确认".into(),
-        ));
+        return Err(crate::errors::messages::procure_to_pay::collection_supplier_mismatch());
     }
     Ok(true)
 }
@@ -99,7 +97,7 @@ fn validate_target_bindings(
     let mut ids = HashSet::new();
     for target in targets {
         if !ids.insert(&target.detail.expense_line_id) {
-            return Err(Error::ValidationError("采购费用明细重复，请核对后再提交".into()));
+            return Err(crate::errors::messages::procure_to_pay::procurement_fee_duplicate());
         }
 
         let Some(source) = &target.detail.inquiry_source else { continue };
@@ -117,9 +115,7 @@ fn validate_target_bindings(
             })
             .count();
         if matches != 1 {
-            return Err(Error::ValidationError(
-                "采购变更不能添加原单以外的询价费用来源，请另建费用采购".into(),
-            ));
+            return Err(crate::errors::messages::procure_to_pay::procurement_inquiry_changed());
         }
     }
     Ok(())
@@ -144,12 +140,12 @@ async fn resize_inquiry(
         let target = targets
             .iter()
             .find(|target| target.detail.expense_line_id == row.source_line_id)
-            .ok_or_else(|| Error::ValidationError("询价费用行不能删除，请通过金额调整保留来源".into()))?;
+            .ok_or_else(crate::errors::messages::procure_to_pay::inquiry_fee_delete_disallowed)?;
         let source = target
             .detail
             .inquiry_source
             .as_ref()
-            .ok_or_else(|| Error::ValidationError("询价费用来源不能移除".into()))?
+            .ok_or_else(crate::errors::messages::procure_to_pay::inquiry_fee_source_disallowed)?
             .normalized()?;
         validate_target_identity(inquiry, order, &row, &source)?;
         inquiry.fee_for_terms(source.feedback_round, &source.fee_id, target.amount, target.rate)?;
@@ -181,9 +177,7 @@ fn validate_target_identity(
         || source.allocation_id != row.allocation_id
         || row.sales_order_id != order.sales_order_id.as_ref()
     {
-        return Err(Error::ValidationError(
-            "询价费用的原询价来源和所属销售单不能更换，请核对费用明细".into(),
-        ));
+        return Err(crate::errors::messages::procure_to_pay::inquiry_fee_disallowed());
     }
     Ok(())
 }
@@ -299,7 +293,7 @@ pub async fn check_finance_source(
         },
     };
     if !matches {
-        return Err(Error::ConflictError("本操作号已用于其他询价费用来源".into()));
+        return Err(crate::errors::messages::procure_to_pay::inquiry_fee_source_conflict());
     }
     Ok(())
 }

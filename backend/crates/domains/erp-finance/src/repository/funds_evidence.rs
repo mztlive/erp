@@ -5,10 +5,10 @@ use mongodb::bson::doc;
 use mongodb::options::FindOptions;
 use persistence_core::{Executor, Repository, mongo_ops};
 
+use crate::Result;
 use crate::entity::supplier_deposit::{
     FundsBalanceObservation, FundsEvidenceConflict, FundsEvidenceInbox, FundsScanCheckpoint, FundsScanLease,
 };
-use crate::{Error, Result};
 
 pub trait FundsEvidenceExt {
     const FUNDS_SCAN_LEASES: &'static str = "supplier_funds_scan_leases";
@@ -98,7 +98,7 @@ pub async fn pending_funds_evidence(
     executor: &mut dyn Executor,
 ) -> Result<Vec<FundsEvidenceInbox>> {
     if limit == 0 || limit > 1000 {
-        return Err(Error::ValidationError("资金证据读取上限须为1至1000".into()));
+        return Err(crate::error::messages::funds_evidence::read_limit_invalid());
     }
     Ok(mongo_ops::find_many(
         &db.funds_evidence_inbox().collection(),
@@ -153,7 +153,7 @@ pub async fn funds_evidence_by_order(
     )
     .await?;
     if rows.len() > 1000 {
-        return Err(Error::BusinessLogicError("订单资金线索超过上限，请按时间范围核查".into()));
+        return Err(crate::error::messages::funds_evidence::limit_limit_exceeded());
     }
     Ok(rows)
 }
@@ -165,7 +165,7 @@ pub(crate) async fn page_evidence(
     executor: &mut dyn Executor,
 ) -> Result<Vec<FundsEvidenceInbox>> {
     if ids.len() > 1000 {
-        return Err(Error::ValidationError("资金证据页超过上限".into()));
+        return Err(crate::error::messages::funds_evidence::page_evidence_limit_limit_exceeded());
     }
     Ok(db.funds_evidence_inbox().find_many(doc! {"account_id":account,"id":{"$in":ids}}, executor).await?)
 }

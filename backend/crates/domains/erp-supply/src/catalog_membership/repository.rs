@@ -6,10 +6,10 @@ use mongodb::options::FindOptions;
 use persistence_core::{Executor, Repository, mongo_ops};
 
 use super::{CatalogMembershipPage, CatalogMembershipScan, CatalogMembershipState, CatalogPoolMember};
+use crate::Result;
 use crate::entity::supplier_catalog::SupplierCatalogItem;
 use crate::ports::connector::common::SupplierSku;
 use crate::repository::supplier_catalog::ITEMS;
-use crate::{Error, Result};
 
 pub(super) const SCANS: &str = "supplier_catalog_membership_scans";
 pub(super) const MEMBERS: &str = "supplier_catalog_pool_members";
@@ -96,7 +96,7 @@ async fn ensure_new_scan(
     )
     .await?;
     if !old_account.is_empty() {
-        return Err(Error::ConflictError("该连接已绑定其他供应商账号，请新建连接保留原来源命名空间".into()));
+        return Err(crate::error::messages::catalog_membership::connection_binding_conflict());
     }
 
     let active = mongo_ops::find_many(
@@ -107,7 +107,7 @@ async fn ensure_new_scan(
     )
     .await?;
     if !active.is_empty() {
-        return Err(Error::ConflictError("该账号连接已有目录池扫描进行中，请恢复原任务".into()));
+        return Err(crate::error::messages::catalog_membership::connection_catalog_conflict());
     }
     Ok(())
 }
@@ -134,7 +134,7 @@ async fn save_member(
     let mut member = CatalogPoolMember::observed(scan, pool, sku, at)?;
     if let Some(previous) = db.supplier_catalog_pool_members().find_by_id(&member.base.id, executor).await? {
         if previous.supplier_id != member.supplier_id {
-            return Err(Error::ConflictError("商品池成员供应商归属冲突".into()));
+            return Err(crate::error::messages::catalog_membership::product_supplier_owner_mismatch());
         }
         member.base = previous.base;
         db.supplier_catalog_pool_members().update(&mut member, executor).await?;
@@ -157,7 +157,7 @@ pub async fn reconciliation_candidates(
 ) -> Result<Vec<CatalogPoolMember>> {
     current_scan(db, scan, executor).await?;
     if !(1..=100).contains(&limit) {
-        return Err(Error::ValidationError("目录池核对批次须为1至100条".into()));
+        return Err(crate::error::messages::catalog_membership::catalog_batch_invalid());
     }
     let mut filter = stale_filter(scan);
     if let Some(after) = after {
@@ -193,7 +193,7 @@ pub async fn retire_member(
         || current.account_scope != scan.scope.account_scope
         || current.supplier_id != scan.supplier_id
     {
-        return Err(Error::ConflictError("旧商品池成员不属于当前账号或供应商".into()));
+        return Err(crate::error::messages::catalog_membership::product_supplier_conflict());
     }
 
     if current.retirement_candidate(&fence) {
@@ -233,7 +233,7 @@ pub async fn finish_reconciliation(
         .supplier_catalog_membership_scans()
         .find_by_id(&scan.base.id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("原目录池扫描证据不存在".into()))?;
+        .ok_or_else(crate::error::messages::catalog_membership::catalog_not_found)?;
     existing.validate_binding(&scan.connection_id, &scan.supplier_id, &scan.scope)?;
     if existing.state == CatalogMembershipState::Reconciled {
         return Ok(());
@@ -248,7 +248,7 @@ pub async fn finish_reconciliation(
     )
     .await?;
     if !remaining.is_empty() {
-        return Err(Error::ConflictError("目录池仍有旧成员未完成核对".into()));
+        return Err(crate::error::messages::catalog_membership::catalog_incomplete());
     }
 
     current.finish_reconciliation()?;
@@ -283,10 +283,10 @@ async fn current_scan(
         .supplier_catalog_membership_scans()
         .find_by_id(&expected.base.id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("原目录池扫描证据不存在".into()))?;
+        .ok_or_else(crate::error::messages::catalog_membership::catalog_not_found)?;
     scan.validate_binding(&expected.connection_id, &expected.supplier_id, &expected.scope)?;
     if !scan.can_reconcile() {
-        return Err(Error::ConflictError("原目录池完整范围资格已失效".into()));
+        return Err(crate::error::messages::catalog_membership::catalog_scope_conflict());
     }
     Ok(scan)
 }
@@ -306,7 +306,7 @@ pub async fn catalog_items_for_spec(
     executor: &mut dyn Executor,
 ) -> Result<Vec<SupplierCatalogItem>> {
     if connection.trim().is_empty() || spec_id.trim().is_empty() {
-        return Err(Error::ValidationError("目录成员的连接或订货规格缺失".into()));
+        return Err(crate::error::messages::catalog_membership::catalog_connection_missing());
     }
     Ok(mongo_ops::find_many(
         &db.collection::<SupplierCatalogItem>(ITEMS),

@@ -18,7 +18,7 @@ impl CumulativeAmountLimit {
     /// 纯内存判断，不做查询、不区分单据类型；等额放行、超额拒绝，零金额由调用方的前置正数校验保证。
     pub fn ensure_within_limit(source: Amount, posted_before: Amount, current: Amount) -> Result<()> {
         if posted_before.checked_add(current) > source {
-            return Err(Error::from("累计金额不得超过原金额"));
+            return Err(Error::from(crate::error::messages::returns::AMOUNT_DISALLOWED));
         }
         Ok(())
     }

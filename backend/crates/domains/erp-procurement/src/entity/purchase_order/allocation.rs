@@ -116,15 +116,19 @@ impl PurchaseLineSalesAllocation {
     /// `id` 为实体主键（`erp_core::ids::PurchaseLineSalesAllocationId`）。
     pub fn new(id: PurchaseLineSalesAllocationId, data: PurchaseLineSalesAllocationData) -> Result<Self> {
         if data.allocated_quantity.to_decimal() < rust_decimal::Decimal::ZERO {
-            return Err(Error::from("分配数量不能为负"));
+            return Err(Error::from(crate::error::messages::purchase_order::QUANTITY_DISALLOWED));
         }
         if data.allocated_cost_gross.to_decimal() < rust_decimal::Decimal::ZERO
             || data.allocated_cost_net.to_decimal() < rust_decimal::Decimal::ZERO
         {
-            return Err(Error::from("分配成本不能为负"));
+            return Err(Error::from(
+                crate::error::messages::purchase_order::DATA_ALLOCATED_COST_GROSS_TO_DECIMAL_INVALID,
+            ));
         }
         if data.allocated_cost_net > data.allocated_cost_gross {
-            return Err(Error::from("不含税分配成本不能超过含税分配成本"));
+            return Err(Error::from(
+                crate::error::messages::purchase_order::DATA_ALLOCATED_COST_NET_ALLOCATED_COST_GROSS_INVALID,
+            ));
         }
         Ok(Self {
             base: BaseModel::new(id.to_string()),

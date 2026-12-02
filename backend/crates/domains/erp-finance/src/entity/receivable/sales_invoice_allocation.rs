@@ -77,7 +77,7 @@ impl SalesInvoiceAllocation {
             data.allocated_tax_amount,
         )?;
         if data.allocation_seq == 0 {
-            return Err(Error::from("分配序号必须从 1 开始"));
+            return Err(Error::from(crate::error::messages::shared::START_REQUIRED));
         }
         validate_action_reference(data.allocation_action, data.reverses_allocation_id.is_some())?;
 
@@ -104,10 +104,12 @@ impl SalesInvoiceAllocation {
         reverses_allocation_id: SalesInvoiceAllocationId,
     ) -> Result<Self> {
         if allocated_gross_amount <= Amount::zero() {
-            return Err(Error::from("红冲分配含税金额必须大于零"));
+            return Err(Error::from(
+                crate::error::messages::receivable::NEW_EVIDENCE_REVERSAL_AMOUNT_MUST_BE_POSITIVE,
+            ));
         }
         if allocation_seq == 0 {
-            return Err(Error::from("分配序号必须从 1 开始"));
+            return Err(Error::from(crate::error::messages::shared::START_REQUIRED));
         }
         Ok(Self {
             base: BaseModel::new(id.to_string()),
@@ -129,7 +131,7 @@ impl SalesInvoiceAllocation {
         updated_by: impl Into<String>,
     ) -> Result<()> {
         let _ = (update, updated_by);
-        Err(Error::from("正式事实过账后不可更新或删除"))
+        Err(Error::from(crate::error::messages::shared::UPDATE_DELETE_INVALID))
     }
 }
 

@@ -86,7 +86,7 @@ impl DataTransferProcess {
                     .service
                     .permissions(actor, &[], executor)
                     .await?
-                    .ok_or_else(|| Error::Forbidden("当前账号不能读取导出任务".into()))?;
+                    .ok_or_else(crate::errors::messages::data_transfer::read_export_disallowed)?;
                 false
             },
             Err(error) => return Err(error),
@@ -94,7 +94,7 @@ impl DataTransferProcess {
 
         let context = self.stored_context(id, executor).await?;
         if !owned && context.as_ref().is_none_or(|context| !context.kind.allows_shared_result()) {
-            return Err(Error::Forbidden("该任务仅供原提交人读取，请返回原业务页重新提交".into()));
+            return Err(crate::errors::messages::data_transfer::task_submission_forbidden());
         }
 
         let job = if let Some(context) = &context {
@@ -107,7 +107,7 @@ impl DataTransferProcess {
             self.transfer_job(id, executor).await?
         };
         if !owned && job.job_type != JobType::Export {
-            return Err(Error::Forbidden("导入预览和批量处理结果仅供原提交人使用".into()));
+            return Err(crate::errors::messages::data_transfer::import_handle_forbidden());
         }
         Ok(ReaderJob { job, context, owned })
     }
@@ -119,7 +119,7 @@ impl DataTransferProcess {
             return if owned {
                 Ok(())
             } else {
-                Err(Error::Forbidden("导入预览和批量处理结果仅供原提交人使用".into()))
+                Err(crate::errors::messages::data_transfer::import_handle_forbidden())
             };
         }
         self.job_access
@@ -184,7 +184,7 @@ async fn authorized_read<'a, T>(
     read: impl FnOnce(&'a mut dyn Executor) -> BoxFuture<'a, Result<T>>,
 ) -> Result<T> {
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::Internal("任务读取授权边界错误".into()));
+        return Err(crate::errors::messages::data_transfer::task_read_failed());
     }
     handler.authorize_read(context.kind, &context.input, actor, executor).await?;
     read(executor).await
@@ -199,7 +199,7 @@ async fn authorized_read<'a, T>(
 // 任一身份或版本发生变化时拒绝。
 pub(super) fn same_job(original: &BackgroundJob, current: &BackgroundJob) -> Result<()> {
     if original.base.id != current.base.id || original.base.version != current.base.version {
-        return Err(Error::ConflictError("文件任务已变化，请重新读取".into()));
+        return Err(crate::errors::messages::data_transfer::file_task_changed());
     }
     Ok(())
 }

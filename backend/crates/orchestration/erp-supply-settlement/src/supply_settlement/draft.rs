@@ -18,6 +18,7 @@ use super::{
     CreateSettlementStatementRequest, RefreshSettlementStatementRequest, SettlementDraftAction,
     SettlementDraftCommandResult, SupplierSettlementProcess, command_audit_id, digest_parts,
 };
+use crate::errors::messages::supply_settlement::DRAFT_REFRESH_COMMAND_CONFLICT;
 use crate::{Error, Result};
 
 impl<A: WorkflowAuthorizationPort> SupplierSettlementProcess<A> {
@@ -295,13 +296,9 @@ impl<A: WorkflowAuthorizationPort> SupplierSettlementProcess<A> {
             statement_id,
             &stable_digest(key.trim()),
         )?;
-        stored.verify(
-            expected_fingerprint,
-            Some(statement_id),
-            "本次操作编号已用于其他结算试算刷新，请核对原办理记录",
-        )?;
+        stored.verify(expected_fingerprint, Some(statement_id), DRAFT_REFRESH_COMMAND_CONFLICT)?;
         let SupplyCommandResult::Refresh(receipt) = stored.result else {
-            return Err(Error::Internal("结算刷新回执类型非法".to_string()));
+            return Err(crate::errors::messages::supply_settlement::settlement_receipt_invalid());
         };
 
         let statement = self.domain().load_statement(statement_id, executor).await?;
@@ -359,7 +356,7 @@ fn ensure_refresh_replay(statement: &SupplierSettlementStatement, receipt: &Refr
     if statement.base.version != receipt.statement_version
         || statement.source_snapshot_hash != receipt.source_snapshot_hash
     {
-        return Err(Error::ConflictError("结算来源资料已再次更新，请查看当前结算单详情".to_string()));
+        return Err(crate::errors::messages::supply_settlement::settlement_source_conflict());
     }
     Ok(())
 }
@@ -387,10 +384,10 @@ fn create_statement_audit(
 // 先确认请求动作为刷新，再检查路径与载荷是否指向同一结算单，保持入口错误顺序并防止更新错单。
 fn validate_refresh_identity(id: &str, req: &RefreshSettlementStatementRequest) -> Result<()> {
     if req.action != SettlementDraftAction::Refresh {
-        return Err(Error::ValidationError("请在结算草稿详情中选择刷新试算".to_string()));
+        return Err(crate::errors::messages::supply_settlement::settlement_draft_invalid());
     }
     if id != req.statement_id {
-        return Err(Error::ValidationError("本次操作与当前打开的结算单不符，请重新选择结算单".to_string()));
+        return Err(crate::errors::messages::supply_settlement::settlement_order_invalid());
     }
     Ok(())
 }

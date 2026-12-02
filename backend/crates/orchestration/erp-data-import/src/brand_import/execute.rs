@@ -13,6 +13,8 @@ use persistence_core::{Executor, ReadExecutor, Transactional};
 use super::rows::{BrandRowExecution, execute_rows, record};
 use super::{BRAND_IMPORT_DOMAIN, BrandImportProcess, authorize, job_actor};
 use crate::background::import_budget::import_budget;
+use crate::errors::messages::brand_import::CREATOR_PERMISSION_REVOKED;
+use crate::errors::messages::shared::IMPORT_FILE_UNREADABLE;
 use crate::{Error, Result};
 
 #[async_trait]
@@ -49,7 +51,7 @@ impl BrandImportProcess {
 
         let request = match self.execution_source(job).await {
             Ok(request) => request,
-            Err(_) => return self.fail_job(job, "导入源文件读取失败，请使用原文件重新提交核对").await,
+            Err(_) => return self.fail_job(job, IMPORT_FILE_UNREADABLE).await,
         };
         let items = self
             .db
@@ -61,12 +63,7 @@ impl BrandImportProcess {
         let result = execute_rows(&mut execution, job, items, import_budget()).await;
 
         if matches!(result, Err(Error::Forbidden(_) | Error::Unauthenticated(_))) {
-            return self
-                .fail_job(
-                    job,
-                    "提交人的账号或品牌创建权限已失效，任务已停止；请恢复权限后下载待处理行重新导入",
-                )
-                .await;
+            return self.fail_job(job, CREATOR_PERMISSION_REVOKED).await;
         }
         if job.finished_at.is_some() {
             self.sources.remove(&job.base.id).await;
@@ -88,9 +85,9 @@ impl BrandImportProcess {
             .get_or_load(job, || async {
                 let request = tokio::time::timeout(Duration::from_secs(60), self.source(job))
                     .await
-                    .map_err(|_| Error::Internal("读取品牌导入内容超时".into()))??;
+                    .map_err(|_| crate::errors::messages::brand_import::read_import_failed())??;
                 let bytes = serde_json::to_vec(&request)
-                    .map_err(|_| Error::Internal("导入内容编码失败".into()))?
+                    .map_err(|_| crate::errors::messages::shared::import_code_failed())?
                     .len();
                 Ok((request, bytes))
             })
@@ -109,9 +106,12 @@ impl BrandImportProcess {
         let process = self.clone();
         let expected = job.clone();
         let row_index = usize::try_from(item.item_no.saturating_sub(1))
-            .map_err(|_| Error::Internal("导入行号无效".into()))?;
-        let row =
-            request.rows.get(row_index).cloned().ok_or_else(|| Error::Internal("导入源数据不完整".into()))?;
+            .map_err(|_| crate::errors::messages::brand_import::import_line_no_invalid())?;
+        let row = request
+            .rows
+            .get(row_index)
+            .cloned()
+            .ok_or_else(crate::errors::messages::shared::import_data_failed)?;
         let key = request.key()?;
 
         let result = db
@@ -126,9 +126,9 @@ impl BrandImportProcess {
                         .background_job_items()
                         .find_by_id(&item.base.id, executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("导入行不存在".into()))?;
+                        .ok_or_else(crate::errors::messages::brand_import::import_not_found)?;
                     if item.status.is_some() {
-                        return Err(Error::ConflictError("该导入行正在处理或已完成，请勿重复操作".into()));
+                        return Err(crate::errors::messages::brand_import::import_handle_conflict());
                     }
 
                     let actor = job_actor(&current);
@@ -163,7 +163,7 @@ impl BrandImportProcess {
             .background_jobs()
             .find_by_id(&expected.base.id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("导入任务不存在".into()))?;
+            .ok_or_else(crate::errors::messages::shared::import_task_not_found)?;
         if current.base.version != expected.base.version
             || current.finished_at.is_some()
             || !matches!(current.status, JobStatus::Running | JobStatus::PartiallySucceeded)

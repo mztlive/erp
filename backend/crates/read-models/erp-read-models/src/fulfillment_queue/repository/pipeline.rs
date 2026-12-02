@@ -10,7 +10,7 @@ use erp_workflow::WorkItemExt;
 use erp_workflow::entity::work_item::{WorkItemStatus, WorkItemType};
 use mongodb::Database;
 use mongodb::bson::{Document, doc};
-use persistence_core::{Error, Result};
+use persistence_core::Result;
 
 use super::page::{append_optional_filters, page_facet};
 use super::{FulfillmentQueueFilter, prepayment};
@@ -33,13 +33,16 @@ const WAREHOUSE_REVISIONS: &str = <Database as WarehouseExt>::WAREHOUSE_REVISION
 //
 // 分页偏移超出 MongoDB 可表示范围时返回错误。
 pub(super) fn fulfillment_queue_pipeline(filter: &FulfillmentQueueFilter) -> Result<Vec<Document>> {
-    let access = filter.authorization.as_ref().ok_or(Error::UnsupportedDeployment("履约队列缺少任务授权"))?;
+    let access = filter
+        .authorization
+        .as_ref()
+        .ok_or(crate::errors::fulfillment::fulfillment_queue_authorization_missing())?;
     if access.model().resource != "work_item"
         || access.model().collection != <Database as WorkItemExt>::WORK_ITEMS
         || access.model().key.as_str() != "work_items"
         || access.model().output != QueryOutput::Object
     {
-        return Err(Error::UnsupportedDeployment("履约队列任务授权模型不匹配"));
+        return Err(crate::errors::fulfillment::fulfillment_queue_authorization_model_mismatch());
     }
     page_pipeline(filter, access.stages())
 }
@@ -47,7 +50,7 @@ pub(super) fn fulfillment_queue_pipeline(filter: &FulfillmentQueueFilter) -> Res
 // 组装履约责任队列的聚合管道时，授权阶段先于来源关联、指标和分页执行。
 fn page_pipeline(filter: &FulfillmentQueueFilter, authorization: &[Document]) -> Result<Vec<Document>> {
     let offset = i64::try_from(filter.offset)
-        .map_err(|_| Error::EntityMetadataOutOfRange("fulfillment_queue_offset"))?;
+        .map_err(|_| crate::errors::fulfillment::fulfillment_queue_offset_overflow())?;
     let page_size = i64::from(filter.page_size);
 
     let mut pipeline = fulfillment_facts_pipeline(base_match(filter));

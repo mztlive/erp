@@ -81,7 +81,7 @@ impl CustomerProfileReadService {
 }
 // 处理客户敏感字段时，读取当前时刻的 Unix 秒；负值或溢出不能签发令牌。
 fn unix_now() -> Result<u64> {
-    u64::try_from(Instant::now().unix_secs()).map_err(|_| Error::Internal("系统时间非法".to_string()))
+    u64::try_from(Instant::now().unix_secs()).map_err(|_| Error::system_time_invalid())
 }
 
 // 处理客户敏感字段时，生成不可逆末四位掩码。

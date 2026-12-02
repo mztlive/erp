@@ -11,7 +11,7 @@ use persistence_core::{Executor, Transactional};
 use serde::Serialize;
 
 use super::SupplierSettlementProcess;
-use crate::{Error, Result};
+use crate::Result;
 
 /// 可执行当前结算复核的人员，协议只暴露选择所需信息。
 #[derive(Debug, Serialize)]
@@ -82,7 +82,9 @@ impl<A: WorkflowAuthorizationPort> SupplierSettlementProcess<A> {
         self.domain().access().require_action(actor, SettlementAction::Submit, id, executor).await?;
         let statement = self.domain().load_statement(id, executor).await?;
         if !statement.is_editable() {
-            return Err(Error::Forbidden("仅当前经办人可为待提交的结算单选择复核人".into()));
+            return Err(
+                crate::errors::messages::supply_settlement::reviewer_options_apply_requires_eligible_state(),
+            );
         }
 
         let accounts =
@@ -120,14 +122,14 @@ pub(super) async fn ensure_reviewer(
         .directory()
         .account(reviewer_id, executor)
         .await?
-        .ok_or_else(|| Error::ValidationError("复核人不存在，请重新选择".into()))?;
+        .ok_or_else(crate::errors::messages::supply_settlement::ensure_reviewer_invalid)?;
     if reviewer_id == preparer_id {
-        return Err(Error::Forbidden("所选人员不能复核本单，请重新选择".into()));
+        return Err(crate::errors::messages::supply_settlement::staff_disallowed());
     }
 
     let actor = AuditActor::new(account.id, account.login_account, account.kind);
     if qualified_reviewer(authorization, &actor, executor).await? {
         return Ok(());
     }
-    Err(Error::Forbidden("所选人员不能复核本单，请重新选择".into()))
+    Err(crate::errors::messages::supply_settlement::staff_disallowed())
 }

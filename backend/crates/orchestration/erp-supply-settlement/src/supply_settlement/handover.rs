@@ -27,6 +27,9 @@ use sha2::{Digest, Sha256};
 use validator::Validate;
 
 use super::SupplierSettlementProcess;
+use crate::errors::messages::supply_settlement::{
+    DIFFERENCE_REASSIGNMENT_COMMAND_CONFLICT, HANDOVER_COMMAND_CONFLICT,
+};
 use crate::{Error, Result};
 
 /// 对账交接与差异处理改派保持独立的命令身份及恢复结果。
@@ -58,11 +61,13 @@ impl ResponsibilityChange {
         if result == &self.result() {
             return Ok(());
         }
-        let message = match self {
-            Self::Handover => "结算交接回执类型非法",
-            Self::ReassignDifferenceHandler => "差异处理人改派回执类型非法",
+        let error = match self {
+            Self::Handover => crate::errors::messages::supply_settlement::handover_receipt_invalid(),
+            Self::ReassignDifferenceHandler => {
+                crate::errors::messages::supply_settlement::handler_reassignment_receipt_invalid()
+            },
         };
-        Err(Error::Internal(message.to_string()))
+        Err(error)
     }
 }
 
@@ -305,10 +310,8 @@ impl<A: WorkflowAuthorizationPort> SupplierSettlementProcess<A> {
             &stable_digest(command.key.trim()),
         )?;
         let conflict_message = match command.change {
-            ResponsibilityChange::Handover => "本次操作编号已用于其他结算交接，请核对原交接记录",
-            ResponsibilityChange::ReassignDifferenceHandler => {
-                "本次操作编号已用于其他差异改派，请核对原改派记录"
-            },
+            ResponsibilityChange::Handover => HANDOVER_COMMAND_CONFLICT,
+            ResponsibilityChange::ReassignDifferenceHandler => DIFFERENCE_REASSIGNMENT_COMMAND_CONFLICT,
         };
         stored.verify(&command.fingerprint, Some(&command.statement_id), conflict_message)?;
         command.change.verify_result(&stored.result)?;
@@ -342,7 +345,10 @@ async fn apply_handover(
         )
         .await?;
     if statement.base.version != req.expected_version {
-        return Err(Error::ConflictError("结算单责任或版本已变化，请刷新后重试".into()));
+        return Err(Error::ConflictError(
+            crate::errors::messages::supply_settlement::APPLY_HANDOVER_SETTLEMENT_ORDER_REVISION_CHANGED
+                .into(),
+        ));
     }
 
     ensure_target_qualified(&dependencies.authorization, req.target_user_id.trim(), executor).await?;
@@ -373,7 +379,10 @@ async fn apply_handler(
         )
         .await?;
     if statement.base.version != req.expected_version {
-        return Err(Error::ConflictError("结算单责任或版本已变化，请刷新后重试".into()));
+        return Err(Error::ConflictError(
+            crate::errors::messages::supply_settlement::APPLY_HANDOVER_SETTLEMENT_ORDER_REVISION_CHANGED
+                .into(),
+        ));
     }
 
     ensure_target_qualified(&dependencies.authorization, req.target_user_id.trim(), executor).await?;
@@ -410,7 +419,9 @@ async fn ensure_target_qualified(
     let actor = AuditActor::new(target.into(), target.into(), AccountKind::Admin);
     let permission = supplier_settlement::STATEMENT_REFRESH;
     if !authorization.has_permission(&actor, &permission, executor).await? {
-        return Err(Error::Forbidden("目标账号不存在、已失效或不具备结算维护资格".into()));
+        return Err(Error::Forbidden(
+            crate::errors::messages::supply_settlement::SETTLEMENT_MAINTENANCE_NOT_FOUND.into(),
+        ));
     }
     Ok(())
 }

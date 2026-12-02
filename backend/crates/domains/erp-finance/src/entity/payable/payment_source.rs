@@ -54,7 +54,7 @@ impl PaymentAllocationSource {
             Self::SupplierDepositUsage(id) => id,
         };
         if identity(raw.to_owned())? != raw {
-            return Err(Error::from("核销资金来源身份须先规范化"));
+            return Err(Error::from(crate::error::messages::payable::WRITE_OFF_SOURCE_INVALID));
         }
         Ok(())
     }
@@ -88,7 +88,7 @@ impl<'de> Deserialize<'de> for PaymentAllocationSource {
         let source = match (ids.supplier_payment_id, ids.supplier_deposit_usage_id) {
             (Some(id), None) => Self::SupplierPayment(SupplierPaymentId::new(id)),
             (None, Some(id)) => Self::SupplierDepositUsage(id),
-            _ => return Err(D::Error::custom("核销必须且只能关联一个真实资金来源")),
+            _ => return Err(D::Error::custom(crate::error::messages::payable::WRITE_OFF_SOURCE_REQUIRED)),
         };
         source.validate().map_err(D::Error::custom)?;
         Ok(source)
@@ -96,7 +96,12 @@ impl<'de> Deserialize<'de> for PaymentAllocationSource {
 }
 
 fn identity(value: String) -> Result<String> {
-    normalize_required_text(value, "核销资金来源身份不能为空", 128, "核销资金来源身份过长")
+    normalize_required_text(
+        value,
+        crate::error::messages::payable::IDENTITY_WRITE_OFF_SOURCE_REQUIRED,
+        128,
+        crate::error::messages::payable::WRITE_OFF_SOURCE_TOO_LONG,
+    )
 }
 
 #[cfg(test)]

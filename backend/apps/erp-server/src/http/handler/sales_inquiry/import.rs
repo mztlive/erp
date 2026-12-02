@@ -53,7 +53,9 @@ struct WorkbookUpload {
 async fn read_upload(mut multipart: Multipart) -> std::result::Result<WorkbookUpload, Error> {
     let mut file = None;
     let mut version = None;
-    while let Some(mut field) = multipart.next_field().await.map_err(upload_error)? {
+    while let Some(mut field) =
+        multipart.next_field().await.map_err(|_| Error::inquiry_upload_read_failed())?
+    {
         match field.name() {
             Some("expected_version") if version.is_none() => {
                 let bytes = read_field(&mut field, 20).await?;
@@ -62,27 +64,20 @@ async fn read_upload(mut multipart: Multipart) -> std::result::Result<WorkbookUp
                         .ok()
                         .and_then(|text| text.parse::<u64>().ok())
                         .filter(|value| *value > 0)
-                        .ok_or_else(|| Error::BadRequest("请提供有效的询价版本".into()))?,
+                        .ok_or_else(Error::invalid_inquiry_version)?,
                 );
             },
             Some("file") if file.is_none() => {
-                let name = field
-                    .file_name()
-                    .ok_or_else(|| Error::BadRequest("请上传 Excel 工作簿".into()))?
-                    .to_string();
+                let name = field.file_name().ok_or_else(Error::inquiry_workbook_missing)?.to_string();
                 validate_workbook_type(&name, field.content_type())?;
                 let bytes = read_field(&mut field, INQUIRY_IMPORT_MAX_BYTES).await?;
                 file = Some((name, bytes));
             },
-            _ => return Err(Error::BadRequest("导入只接受一个工作簿和一个询价版本".into())),
+            _ => return Err(Error::invalid_versioned_inquiry_upload()),
         }
     }
-    let (file_name, bytes) = file.ok_or_else(|| Error::BadRequest("请上传 Excel 工作簿".into()))?;
-    Ok(WorkbookUpload {
-        version: version.ok_or_else(|| Error::BadRequest("请提供询价版本".into()))?,
-        file_name,
-        bytes,
-    })
+    let (file_name, bytes) = file.ok_or_else(Error::inquiry_workbook_missing)?;
+    Ok(WorkbookUpload { version: version.ok_or_else(Error::inquiry_version_missing)?, file_name, bytes })
 }
 
 pub(super) async fn read_field(
@@ -90,14 +85,14 @@ pub(super) async fn read_field(
     limit: usize,
 ) -> std::result::Result<Vec<u8>, Error> {
     let mut bytes = Vec::new();
-    while let Some(chunk) = field.chunk().await.map_err(upload_error)? {
+    while let Some(chunk) = field.chunk().await.map_err(|_| Error::inquiry_upload_read_failed())? {
         if bytes.len().checked_add(chunk.len()).is_none_or(|length| length > limit) {
-            return Err(Error::BadRequest("导入文件或字段超过大小限制，工作簿最多 5 MiB".into()));
+            return Err(Error::inquiry_upload_too_large());
         }
         bytes.extend_from_slice(&chunk);
     }
     if bytes.is_empty() {
-        return Err(Error::BadRequest("导入文件或字段不能为空".into()));
+        return Err(Error::empty_inquiry_upload());
     }
     Ok(bytes)
 }
@@ -117,14 +112,10 @@ pub(super) fn validate_workbook_type(
             )
         )
     {
-        return Err(Error::BadRequest("请上传 .xlsx 格式的 Excel 工作簿".into()));
+        return Err(Error::inquiry_workbook_requires_xlsx());
     }
     Ok(())
 }
-pub(super) fn upload_error(_: axum::extract::multipart::MultipartError) -> Error {
-    Error::BadRequest("上传内容无法读取，请重新选择工作簿".into())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

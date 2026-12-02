@@ -116,7 +116,7 @@ impl UploadedPart {
     fn validate(&self) -> Result<()> {
         validate_part_number(self.part_number)?;
         if self.normalized_etag().trim().is_empty() {
-            return Err(Error::S3("分片 ETag 不能为空".to_string()));
+            return Err(Error::empty_part_etag());
         }
         Ok(())
     }
@@ -218,9 +218,7 @@ impl S3Storage {
         let key = self.object_key(path.as_ref())?;
 
         let mut url = self.public_base_url.clone();
-        let mut segments = url
-            .path_segments_mut()
-            .map_err(|_| Error::InvalidConfig("S3 public_base_url 不能作为分层 URL".to_string()))?;
+        let mut segments = url.path_segments_mut().map_err(|_| Error::non_hierarchical_public_url())?;
         segments.pop_if_empty();
         for segment in key.split('/') {
             segments.push(segment);
@@ -327,10 +325,7 @@ impl S3Storage {
         }
 
         let response = request.send().await.map_err(s3_error)?;
-        response
-            .upload_id()
-            .map(str::to_string)
-            .ok_or_else(|| Error::S3("对象存储未返回分片上传标识".to_string()))
+        response.upload_id().map(str::to_string).ok_or_else(Error::missing_multipart_upload_id)
     }
 
     /// 上传会话建立后，为指定分片签发有时限的 PUT 地址；浏览器应直接上传，不附加应用鉴权头。
@@ -347,8 +342,7 @@ impl S3Storage {
     ) -> Result<String> {
         validate_part_number(part_number)?;
         let key = self.object_key(path.as_ref())?;
-        let config = PresigningConfig::expires_in(expires_in)
-            .map_err(|error| Error::S3(format!("预签名有效期非法: {error}")))?;
+        let config = PresigningConfig::expires_in(expires_in).map_err(Error::invalid_presign_expiry)?;
 
         let presigned = self
             .client
@@ -499,15 +493,15 @@ fn validate_config(config: &S3StorageConfig) -> Result<Url> {
         ("secret_access_key", config.secret_access_key.as_str()),
     ] {
         if is_blank_or_padded(value) {
-            return Err(Error::InvalidConfig(format!("S3 {name} 不能为空或包含首尾空白")));
+            return Err(Error::blank_config_field(name));
         }
     }
 
     if config.endpoint.as_deref().is_some_and(|endpoint| !is_valid_endpoint(endpoint)) {
-        return Err(Error::InvalidConfig("S3 endpoint 必须使用 http:// 或 https:// 绝对地址".to_string()));
+        return Err(Error::invalid_endpoint_scheme());
     }
     if config.session_token.as_ref().is_some_and(|token| is_blank_or_padded(token)) {
-        return Err(Error::InvalidConfig("S3 session_token 不能为空或包含首尾空白".to_string()));
+        return Err(Error::invalid_session_token());
     }
 
     public_base_url(&config.public_base_url)
@@ -516,10 +510,10 @@ fn validate_config(config: &S3StorageConfig) -> Result<Url> {
 // 发合并请求前检查上传 ID 及每个分片的序号和 ETag，拒绝空清单；不负责排序或去重。
 fn validate_complete_parts(upload_id: &str, parts: &[UploadedPart]) -> Result<()> {
     if upload_id.trim().is_empty() {
-        return Err(Error::S3("分片上传标识不能为空".to_string()));
+        return Err(Error::empty_multipart_upload_id());
     }
     if parts.is_empty() {
-        return Err(Error::S3("分片列表不能为空".to_string()));
+        return Err(Error::empty_multipart_parts());
     }
     for part in parts {
         part.validate()?;
@@ -530,7 +524,7 @@ fn validate_complete_parts(upload_id: &str, parts: &[UploadedPart]) -> Result<()
 // 预签名和合并使用同一 S3 分片号范围（1～10000），避免签出无法合并的分片。
 fn validate_part_number(part_number: i32) -> Result<()> {
     if !(MIN_PART_NUMBER..=MAX_PART_NUMBER).contains(&part_number) {
-        return Err(Error::S3("分片序号必须在 1-10000 之间".to_string()));
+        return Err(Error::invalid_part_number());
     }
     Ok(())
 }
@@ -543,13 +537,10 @@ fn is_http_scheme(url: &Url) -> bool {
 // 在装配客户端时解析公开基址，去掉路径末尾斜杠供对象键拼接；拒绝带查询或片段的基址，
 // 避免把基址参数或锚点错误地传给每个公开对象 URL。
 fn public_base_url(value: &str) -> Result<Url> {
-    let mut url = Url::parse(value)
-        .map_err(|_| Error::InvalidConfig("S3 public_base_url 必须是合法 URL".to_string()))?;
+    let mut url = Url::parse(value).map_err(|_| Error::malformed_public_url())?;
     if !is_http_scheme(&url) || url.host_str().is_none() || url.query().is_some() || url.fragment().is_some()
     {
-        return Err(Error::InvalidConfig(
-            "S3 public_base_url 必须是不含 query/fragment 的 HTTP(S) URL".to_string(),
-        ));
+        return Err(Error::invalid_public_url());
     }
 
     let path = url.path().trim_end_matches('/').to_string();

@@ -48,7 +48,7 @@ impl PurchasePaymentRequestReadService {
             .load_definition_graph(&id, executor)
             .await?
             .filter(|graph| graph.definition.definition_version == version)
-            .ok_or_else(|| Error::ConflictError("付款申请审批定义与冻结版本不一致".into()))?;
+            .ok_or_else(Error::payment_approval_definition_mismatch)?;
         graph.nodes.sort_by_key(|node| node.display_order);
         Ok(Some(
             DocumentApprovalDefinitionView::new(id.to_string(), graph.definition.name)
@@ -68,13 +68,13 @@ fn registered_binding(
         if status == PurchasePaymentRequestStatus::Draft && submission_version == 0 {
             return Ok(None);
         }
-        return Err(Error::ConflictError("已提交付款申请缺少审批登记".into()));
+        return Err(Error::submitted_payment_registration_missing());
     };
     if document.base.id != id || document.document_type != DocumentType::PurchasePaymentRequest {
-        return Err(Error::ConflictError("付款申请与审批登记身份不一致".into()));
+        return Err(Error::payment_request_binding_identity_mismatch());
     }
     if submission_version != 0 && document.approval_binding.is_none() {
-        return Err(Error::ConflictError("已提交付款申请缺少冻结审批定义".into()));
+        return Err(Error::submitted_payment_frozen_definition_missing());
     }
     Ok(document.approval_binding)
 }

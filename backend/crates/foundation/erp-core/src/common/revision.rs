@@ -22,7 +22,7 @@ impl RevisionBase {
 
     /// 准备新增修订时在最新版本上加一，首版从一开始。达到 `u32` 上限时拒绝，避免回绕复用历史版本号。
     pub fn next_revision_no(latest: Option<u32>) -> Result<u32> {
-        latest.unwrap_or(0).checked_add(1).ok_or_else(|| Error::from("修订序号已达上限"))
+        latest.unwrap_or(0).checked_add(1).ok_or_else(Error::revision_overflow)
     }
 }
 

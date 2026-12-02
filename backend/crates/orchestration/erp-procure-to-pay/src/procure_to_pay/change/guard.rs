@@ -166,7 +166,12 @@ fn revision_quantities(lines: &[PurchaseOrderRevisionLine]) -> Vec<(String, Quan
 
 // 把生效时的领域校验失败改写为撤回重提提示。
 fn stale(error: erp_core::Error) -> Error {
-    Error::ConflictError(format!("{EFFECT_STALE_PREFIX}{error}{EFFECT_STALE_SUFFIX}"))
+    Error::ConflictError(crate::errors::formatting::procure_to_pay!(
+        effect_stale_prefix_effect_stale_suffix,
+        EFFECT_STALE_PREFIX = EFFECT_STALE_PREFIX,
+        error = error,
+        EFFECT_STALE_SUFFIX = EFFECT_STALE_SUFFIX
+    ))
 }
 
 // 把生效时的交付复验失败改写为撤回重提提示；读取失败保持原错误。
@@ -174,7 +179,12 @@ fn stale_process(error: Error) -> Error {
     match error {
         Error::Logic(error) => stale(error),
         Error::BusinessLogicError(message) | Error::ConflictError(message) => {
-            Error::ConflictError(format!("{EFFECT_STALE_PREFIX}{message}{EFFECT_STALE_SUFFIX}"))
+            Error::ConflictError(crate::errors::formatting::procure_to_pay!(
+                effect_stale_prefix_message_effect_stale_suffix,
+                EFFECT_STALE_PREFIX = EFFECT_STALE_PREFIX,
+                message = message,
+                EFFECT_STALE_SUFFIX = EFFECT_STALE_SUFFIX
+            ))
         },
         other => other,
     }

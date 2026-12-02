@@ -83,7 +83,7 @@ impl SupplierCatalogTaskAdapter {
         }
 
         if failed {
-            return Err(Error::BusinessLogicError("本页部分目录计划未确认，请核对原连接任务".into()));
+            return Err(crate::errors::messages::background::catalog_blocked());
         }
         Ok(scheduled)
     }
@@ -187,7 +187,7 @@ impl SupplierCatalogTaskAdapter {
             .find_by_id(&job.requested_by, &mut NoTransaction)
             .await?
             .filter(|account| account.is_active_backoffice())
-            .ok_or_else(|| Error::Forbidden("商品自动同步授权人已失效，请重新授权同步".into()))?;
+            .ok_or_else(crate::errors::messages::background::product_forbidden)?;
         Ok(AuditActor::new(account.base.id.clone(), account.secret.account().into(), account.kind)
             .with_actor_name_snapshot(Some(account.name))?)
     }

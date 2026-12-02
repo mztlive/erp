@@ -7,10 +7,10 @@ use persistence_core::indexes::{named_index, unique_index};
 use persistence_core::{Executor, Repository, Result, mongo_ops};
 
 use super::{ApiOrderExecution, ApiOrderSetupReceipt};
+use crate::Result as SupplyResult;
 use crate::entity::supplier_api::SupplierApiConnection;
 use crate::entity::supplier_fulfillment::SupplierFulfillmentOrder;
 use crate::repository::{SupplierApiExt, SupplierFulfillmentExt};
-use crate::{Error, Result as SupplyResult};
 
 const EXECUTIONS: &str = "supplier_api_order_executions";
 const SETUP_RECEIPTS: &str = "supplier_api_order_setup_receipts";
@@ -59,7 +59,7 @@ pub async fn for_external_order(
     executor: &mut dyn Executor,
 ) -> SupplyResult<Option<ApiOrderExecution>> {
     if connection.trim().is_empty() || external.trim().is_empty() {
-        return Err(Error::ValidationError("供应商消息订单身份无效".into()));
+        return Err(crate::error::messages::api_order::supplier_invalid());
     }
 
     let rows = mongo_ops::find_many(
@@ -73,7 +73,7 @@ pub async fn for_external_order(
     )
     .await?;
     if rows.len() > 1 {
-        return Err(Error::ConflictError("供应商子单归属不唯一，请保留消息并核对原单".into()));
+        return Err(crate::error::messages::api_order::supplier_owner_mismatch());
     }
     Ok(rows.into_iter().next())
 }
@@ -155,7 +155,7 @@ pub async fn for_sales_lines(
     )
     .await?;
     if rows.len() > 1000 {
-        return Err(Error::BusinessLogicError("验收关联的供应商执行过多，请分批核对原记录".into()));
+        return Err(crate::error::messages::api_order::acceptance_supplier_blocked());
     }
     Ok(rows)
 }

@@ -17,7 +17,7 @@ const STRICT_RELATIONSHIP_NS: &str = "http://purl.oclc.org/ooxml/officeDocument/
 // XML 损坏或声明 DTD 时拒绝。
 pub(crate) fn document(xml: &str) -> Result<XmlDocument<'_>> {
     XmlDocument::parse_with_options(xml, ParsingOptions { allow_dtd: false, ..Default::default() })
-        .map_err(|_| invalid("工作簿内容损坏或包含不支持的内容，请用原模板重新另存为 .xlsx 后上传"))
+        .map_err(|_| invalid(crate::errors::messages::xlsx::DOCUMENT_INVALID))
 }
 
 // 读取工作簿日期系统。
@@ -49,15 +49,16 @@ pub(crate) fn relationships(xml: &str, source: &str) -> Result<HashMap<String, S
     for node in doc.descendants().filter(|node| node.is_element() && node.tag_name().name() == "Relationship")
     {
         if node.attribute("TargetMode") == Some("External") {
-            return Err(invalid("工作簿不得使用外部引用"));
+            return Err(invalid(crate::errors::messages::xlsx::NODE_ATTRIBUTE_INVALID));
         }
-        let id = node.attribute("Id").ok_or_else(|| invalid("工作簿关系标识缺失"))?;
-        let target = node
-            .attribute("Target")
-            .ok_or_else(|| invalid("工作簿缺少关联的工作表或图片，请使用原模板重新保存"))?;
+        let id = node
+            .attribute("Id")
+            .ok_or_else(|| invalid(crate::errors::messages::xlsx::RELATIONSHIPS_INVALID))?;
+        let target =
+            node.attribute("Target").ok_or_else(|| invalid(crate::errors::messages::xlsx::IMAGE_MISSING))?;
         let path = resolve_target(source, target)?;
         if paths.insert(id.to_string(), path).is_some() {
-            return Err(invalid("工作簿关系标识重复"));
+            return Err(invalid(crate::errors::messages::xlsx::PATHS_INSERT_ID_INVALID));
         }
     }
     Ok(paths)
@@ -78,14 +79,16 @@ pub(crate) fn sheet_paths(archive: &mut Archive<'_>) -> Result<Vec<(String, Stri
     let doc = document(&workbook)?;
     let mut sheets = Vec::new();
     for node in doc.descendants().filter(|node| node.is_element() && node.tag_name().name() == "sheet") {
-        let name = node.attribute("name").ok_or_else(|| invalid("工作表名称无效"))?;
+        let name =
+            node.attribute("name").ok_or_else(|| invalid(crate::errors::messages::xlsx::NAME_INVALID))?;
         let id = node
             .attribute((RELATIONSHIP_NS, "id"))
             .or_else(|| node.attribute((STRICT_RELATIONSHIP_NS, "id")))
-            .ok_or_else(|| invalid("工作表引用无效"))?;
-        let path = paths.get(id).ok_or_else(|| invalid("工作簿缺少工作表内容，请使用原模板重新保存"))?;
+            .ok_or_else(|| invalid(crate::errors::messages::xlsx::METADATA_INVALID))?;
+        let path =
+            paths.get(id).ok_or_else(|| invalid(crate::errors::messages::xlsx::SHEET_PATHS_INVALID))?;
         if sheets.iter().any(|(existing, _)| existing == name) {
-            return Err(invalid("工作表名称重复"));
+            return Err(invalid(crate::errors::messages::xlsx::NAME_DUPLICATE));
         }
         sheets.push((name.to_string(), path.clone()));
     }
@@ -94,7 +97,7 @@ pub(crate) fn sheet_paths(archive: &mut Archive<'_>) -> Result<Vec<(String, Stri
 
 fn resolve_target(source: &str, target: &str) -> Result<String> {
     if target.is_empty() || target.contains(['\\', ':', '\0', '?', '#']) {
-        return Err(invalid("工作簿引用了不安全的内容，请将数据复制到新的导入模板"));
+        return Err(invalid(crate::errors::messages::xlsx::TARGET_CONTAINS_INVALID));
     }
 
     let mut parts = if target.starts_with('/') || target.starts_with("xl/") {
@@ -106,14 +109,14 @@ fn resolve_target(source: &str, target: &str) -> Result<String> {
         match part {
             "" | "." => {},
             ".." => {
-                parts.pop().ok_or_else(|| invalid("工作簿引用了文件外的内容，请将数据复制到新的导入模板"))?;
+                parts.pop().ok_or_else(|| invalid(crate::errors::messages::xlsx::FILE_INVALID))?;
             },
             _ => parts.push(part),
         }
     }
 
     if parts.is_empty() {
-        return Err(invalid("工作簿缺少关联的工作表或图片，请使用原模板重新保存"));
+        return Err(invalid(crate::errors::messages::xlsx::IMAGE_MISSING));
     }
     Ok(parts.join("/"))
 }

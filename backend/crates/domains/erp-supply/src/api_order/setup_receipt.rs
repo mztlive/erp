@@ -2,7 +2,7 @@ use entity_core::BaseModel;
 use entity_macros::Entity;
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, Result};
+use crate::Result;
 
 /// 配送补充操作的永久去重回执，与执行资料及成功审计同事务保存。
 #[derive(Clone, Serialize, Deserialize, Entity)]
@@ -19,7 +19,7 @@ impl ApiOrderSetupReceipt {
     /// 相同操作号跨订单或改变载荷时返回冲突。
     pub fn ensure_replay(&self, execution: &str, payload_hash: &str) -> Result<()> {
         if self.execution_id != execution || self.payload_hash != payload_hash {
-            return Err(Error::ConflictError("同一配送操作号不得改变订单或内容".into()));
+            return Err(crate::error::messages::api_order::execution_id_execution_payload_hash_conflict());
         }
         Ok(())
     }

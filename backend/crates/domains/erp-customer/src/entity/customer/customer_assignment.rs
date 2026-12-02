@@ -143,7 +143,7 @@ impl CustomerAssignment {
 
     fn validate_direct_end(&self, valid_to: BusinessDate) -> Result<()> {
         if self.valid_to.is_some_and(|current| valid_to > current) {
-            return Err(Error::from("结束负责关系只能缩短有效期，不能延后原结束日期"));
+            return Err(Error::from(crate::error::messages::customer::END_DATE_RESTRICTED));
         }
         ensure_window_valid(self.valid_from, Some(valid_to))
     }
@@ -182,7 +182,7 @@ impl CustomerAssignment {
             return Ok(false);
         }
         if replacement.valid_from <= self.valid_from {
-            return Err(Error::from("新归属开始日期必须晚于旧归属开始日期，请调整生效日期"));
+            return Err(Error::from(crate::error::messages::customer::START_DATE_OWNER_MISMATCH));
         }
         self.set_valid_to(replacement.valid_from)?;
         Ok(true)
@@ -212,7 +212,7 @@ impl CustomerAssignment {
     /// 同人同角色已有重叠关系时返回错误。
     pub fn ensure_no_overlap(&self, existing: &[Self]) -> Result<()> {
         if existing.iter().any(|item| !item.base.is_deleted() && self.conflicts_with(item)) {
-            return Err(Error::from("该销售在此期间已负责该客户，请调整有效期"));
+            return Err(Error::from(crate::error::messages::customer::CUSTOMER_INVALID));
         }
         Ok(())
     }
@@ -253,7 +253,7 @@ impl CustomerAssignment {
                 return Ok(());
             }
         }
-        Err(Error::from("至少保留一名有效负责销售，请先添加接任人员"))
+        Err(Error::from(crate::error::messages::customer::ENSURE_OWNER_RETAINED_INVALID))
     }
 
     // 计算提前结束后，被缩短区间内各段实际生效的完整负责人集合。
@@ -313,7 +313,7 @@ impl CustomerAssignment {
         if &self.customer_id == customer_id {
             return Ok(());
         }
-        Err(Error::from("归属不属于该客户"))
+        Err(Error::from(crate::error::messages::customer::CUSTOMER_OWNER_MISMATCH))
     }
 
     /// 写入前确认客户归属仍是调用方读取的版本，发现并发修改时返回版本冲突。
@@ -404,7 +404,12 @@ impl CustomerAssignment {
 //
 // 为空或超长时返回领域逻辑错误。
 pub(crate) fn normalize_user_id(value: String) -> Result<String> {
-    normalize_required_text(value, "销售人员不能为空", USER_ID_MAX_LEN, "销售人员标识过长")
+    normalize_required_text(
+        value,
+        crate::error::messages::customer::STAFF_REQUIRED,
+        USER_ID_MAX_LEN,
+        crate::error::messages::customer::STAFF_TOO_LONG,
+    )
 }
 
 // 规范化归属调整原因（归属实体与归属命令共用同一文案与长度）。
@@ -416,7 +421,12 @@ pub(crate) fn normalize_user_id(value: String) -> Result<String> {
 //
 // 为空或超长时返回领域逻辑错误。
 pub(crate) fn normalize_change_reason(value: String) -> Result<String> {
-    normalize_required_text(value, "调整原因不能为空", CHANGE_REASON_MAX_LEN, "调整原因过长")
+    normalize_required_text(
+        value,
+        crate::error::messages::customer::REASON_REQUIRED,
+        CHANGE_REASON_MAX_LEN,
+        crate::error::messages::customer::REASON_TOO_LONG,
+    )
 }
 
 // 规范化结束归属的目标归属 ID。
@@ -428,7 +438,12 @@ pub(crate) fn normalize_change_reason(value: String) -> Result<String> {
 //
 // 为空或超长时返回领域逻辑错误。
 pub(crate) fn normalize_assignment_id(value: String) -> Result<String> {
-    normalize_required_text(value, "目标归属 ID 不能为空", ASSIGNMENT_ID_MAX_LEN, "目标归属 ID 过长")
+    normalize_required_text(
+        value,
+        crate::error::messages::customer::NORMALIZE_ASSIGNMENT_ID_NORMALIZE_REQUIRED_TEXT,
+        ASSIGNMENT_ID_MAX_LEN,
+        crate::error::messages::customer::CUSTOMER_ASSIGNMENT_NORMALIZE_REQUIRED_TEXT,
+    )
 }
 
 // 用半开有效期判断两条人员关系是否冲突，允许新关系从上一条的结束日生效。
@@ -467,7 +482,7 @@ pub(crate) fn ensure_window_valid(valid_from: BusinessDate, valid_to: Option<Bus
     if let Some(valid_to) = valid_to
         && valid_to <= valid_from
     {
-        return Err(Error::from("生效结束日期必须晚于生效开始日期"));
+        return Err(Error::from(crate::error::messages::customer::END_DATE_REQUIRED));
     }
     Ok(())
 }

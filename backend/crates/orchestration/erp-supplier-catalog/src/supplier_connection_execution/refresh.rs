@@ -9,7 +9,7 @@ use erp_support::repository::prelude::*;
 use mongodb::Database;
 use persistence_core::{Executor, NoTransaction};
 
-use crate::{Error, Result};
+use crate::Result;
 
 // 沿用本连接最近一次明确采集授权，拒绝失效账号。
 //
@@ -20,13 +20,15 @@ use crate::{Error, Result};
 // 尚未采集、账号缺失或停用时拒绝。
 pub(crate) async fn catalog_refresh_actor(db: &Database, connection: &str) -> Result<AuditActor> {
     let history = db.background_jobs().recent_catalog_jobs(connection, &mut NoTransaction).await?;
-    let job = history.first().ok_or_else(|| Error::Forbidden("商品补查需要先取得目录采集授权".into()))?;
+    let job = history
+        .first()
+        .ok_or_else(crate::errors::messages::supplier_connection_execution::product_catalog_forbidden)?;
     let account = db
         .accounts()
         .find_by_id(&job.requested_by, &mut NoTransaction)
         .await?
         .filter(|account| account.is_active_backoffice())
-        .ok_or_else(|| Error::Forbidden("商品采集授权人已失效，请重新授权同步".into()))?;
+        .ok_or_else(crate::errors::messages::supplier_connection_execution::product_forbidden)?;
     Ok(AuditActor::new(account.base.id.clone(), account.secret.account().into(), account.kind)
         .with_actor_name_snapshot(Some(account.name))?)
 }
@@ -53,7 +55,7 @@ pub(crate) async fn guard_catalog_refresh(
         || current.supplier_id != connection.supplier_id
         || current.connector_type != connection.connector_type
     {
-        return Err(Error::ConflictError("商品补查期间连接配置已变化".into()));
+        return Err(crate::errors::messages::supplier_connection_execution::product_connection_changed());
     }
     service.persist_connection(&mut current, executor).await?;
     Ok(())

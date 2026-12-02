@@ -139,11 +139,10 @@ async fn load_purchase_posting_facts(
     receipt: &PurchaseReceipt,
     executor: &mut dyn Executor,
 ) -> Result<PurchasePostingFacts> {
-    let po = db
-        .purchase_orders()
-        .find_by_id(receipt.purchase_order_id.as_ref(), executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("来源采购单不存在".to_string()))?;
+    let po =
+        db.purchase_orders().find_by_id(receipt.purchase_order_id.as_ref(), executor).await?.ok_or_else(
+            crate::errors::messages::fulfillment_execution::source_context_source_purchase_order_not_found,
+        )?;
     ensure_po_fulfillable(&po)?;
 
     let revision = load_po_current_revision(db, executor, &po).await?;
@@ -201,7 +200,7 @@ fn purchase_line<'a>(
     lines_by_id
         .get(id.as_ref())
         .copied()
-        .ok_or_else(|| Error::BusinessLogicError("采购明细不存在".to_string()))
+        .ok_or_else(crate::errors::messages::fulfillment_execution::purchase_line_not_found)
 }
 
 // 从首个销售版本行读取稳定明细身份，缺失时保留原分配归属错误。
@@ -212,7 +211,7 @@ fn sales_line_id(
     lines_by_id
         .get(id.as_ref())
         .map(|line| line.sales_order_line_id.clone())
-        .ok_or_else(|| Error::BusinessLogicError("采购销售分配缺少销售明细归属".to_string()))
+        .ok_or_else(crate::errors::messages::fulfillment_execution::procurement_line_missing)
 }
 
 /// 采购入库生产过账步骤；每一步接收根事务的同一执行器。
@@ -343,7 +342,9 @@ impl MongoReceiptPosting<'_> {
                     .get()
                     .to_decimal()
                     .checked_add(line.qualified_quantity.to_decimal())
-                    .ok_or_else(|| Error::BusinessLogicError("累计数量超出精度上限".to_string()))?;
+                    .ok_or_else(
+                        crate::errors::messages::fulfillment_execution::quantity_limit_out_of_range,
+                    )?;
                 *occupied.get_mut() = Quantity::try_from(next).map_err(Error::Logic)?;
             },
             Entry::Vacant(vacant) => {
@@ -387,7 +388,7 @@ async fn post_receipt_line(
     let sku_id = revision_line
         .sku_id
         .clone()
-        .ok_or_else(|| Error::BusinessLogicError("物流费用行不能入库".to_string()))?;
+        .ok_or_else(crate::errors::messages::fulfillment_execution::fee_disallowed)?;
     let balance_id = post_receipt_stock(
         db,
         session,
@@ -433,8 +434,9 @@ async fn establish_reservations(
         return Ok(());
     }
 
-    let total =
-        revision_line.quantity.ok_or_else(|| Error::BusinessLogicError("采购明细缺少数量".to_string()))?;
+    let total = revision_line
+        .quantity
+        .ok_or_else(crate::errors::messages::fulfillment_execution::purchase_line_quantity_missing)?;
     let allocation_quantities: Vec<Quantity> =
         allocations.iter().map(|allocation| allocation.allocated_quantity).collect();
     let shares = line
@@ -517,7 +519,7 @@ async fn create_warehouse_ship_drafts(
     for reservation in &reservations {
         let sales_order_id = sales_order_by_line
             .get(reservation.sales_order_line_id.as_ref())
-            .ok_or_else(|| Error::BusinessLogicError("销售明细不存在，无法生成仓发草稿".to_string()))?;
+            .ok_or_else(crate::errors::messages::fulfillment_execution::line_generate_not_found)?;
         by_order_warehouse
             .entry((sales_order_id.clone(), reservation.warehouse_id.to_string()))
             .or_default()

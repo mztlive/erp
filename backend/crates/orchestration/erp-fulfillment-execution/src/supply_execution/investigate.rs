@@ -239,7 +239,7 @@ fn ensure_version(actual: u64, expected: u64, object: &str) -> Result<()> {
     if actual == expected {
         return Ok(());
     }
-    Err(Error::ConflictError(format!("{object}版本已变化，请刷新后重试")))
+    Err(Error::ConflictError(crate::errors::formatting::supply_execution!(revision_changed, object = object)))
 }
 
 // 校验 W26 任务仍开放、绑定当前订单，且版本与责任人符合命令。
@@ -256,7 +256,7 @@ pub(super) fn validate_w26_task(
 ) -> Result<()> {
     ensure_version(item.base.version, expected_task_version, "供应商履约任务")?;
     if item.status != WorkItemStatus::Open {
-        return Err(Error::ConflictError("该供应商履约待办已不可办理，请刷新查看状态".to_string()));
+        return Err(crate::errors::messages::supply_execution::supplier_fulfillment_conflict());
     }
     if !matches!(
         item.work_item_type,
@@ -264,12 +264,10 @@ pub(super) fn validate_w26_task(
     ) || item.business_object_type != W26_BUSINESS_OBJECT_TYPE
         || item.business_object_id != order_id
     {
-        return Err(Error::BusinessLogicError(
-            "当前处理任务与供应商履约订单不匹配，请刷新后核对".to_string(),
-        ));
+        return Err(crate::errors::messages::supply_execution::handle_task_mismatch());
     }
     if item.subject_version != expected_subject_version {
-        return Err(Error::ConflictError("任务主体版本已变化，请刷新后重试".to_string()));
+        return Err(crate::errors::messages::supply_execution::task_revision_changed());
     }
     Ok(())
 }
@@ -288,7 +286,7 @@ pub(super) fn ensure_task_subject_matches_order(
     if item.subject_version == current_order_version && expected_subject_version == current_order_version {
         return Ok(());
     }
-    Err(Error::ConflictError("任务关联的订单版本已变化，请刷新后重试".to_string()))
+    Err(crate::errors::messages::supply_execution::ensure_task_subject_matches_order_task_revision_changed())
 }
 
 async fn ensure_no_active_w26_task(db: &Database, order_id: &str, executor: &mut dyn Executor) -> Result<()> {
@@ -300,7 +298,7 @@ async fn ensure_no_active_w26_task(db: &Database, order_id: &str, executor: &mut
         .next()
         .is_some();
     if has_active_task {
-        return Err(Error::ConflictError("该订单已有异常处理待办，请从待办发起调查".to_string()));
+        return Err(crate::errors::messages::supply_execution::handle_work_item_failed());
     }
     Ok(())
 }
@@ -439,7 +437,8 @@ fn serialize_investigation_record(
     finding: &InvestigationFinding,
 ) -> Result<(InvestigationEvidenceRecord, String)> {
     let record = investigation_evidence_record(subject, target.base.id.clone(), finding);
-    let response = serde_json::to_string(&record)
-        .map_err(|error| Error::Internal(format!("调查证据序列化失败: {error}")))?;
+    let response = serde_json::to_string(&record).map_err(|error| {
+        Error::Internal(crate::errors::formatting::supply_execution!(serialization_failed, error = error))
+    })?;
     Ok((record, response))
 }

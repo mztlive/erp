@@ -7,12 +7,12 @@ use id_generator::next_id;
 use mongodb::Database;
 use persistence_core::Executor;
 
+use crate::Result;
 use crate::dto::CreateSalesReturnCaseRequest;
 use crate::entity::returns::{
     ResolutionMode, SalesReturnCase, SalesReturnCaseData, SalesReturnLine, SalesReturnLineData,
 };
 use crate::repository::ReturnsExt;
-use crate::{Error, Result};
 
 /// 由创建请求构造处理单与全部明细，初始状态固定为 `Draft`（须经 BPM 审批通过后才进入执行态）。
 pub fn build_sales_return_case_and_lines(
@@ -20,7 +20,7 @@ pub fn build_sales_return_case_and_lines(
     created_by: &str,
 ) -> Result<(SalesReturnCase, Vec<SalesReturnLine>)> {
     if req.lines.is_empty() {
-        return Err(Error::ValidationError("至少提供一条异常或退货明细".to_string()));
+        return Err(crate::error::messages::sales_return::return_line_failed());
     }
     let case_id = SalesReturnCaseId::new(next_id());
     let return_no = req
@@ -57,7 +57,7 @@ pub fn build_sales_return_case_and_lines(
         if let Some(amount) = line_req.line_credit_amount
             && amount.to_decimal().is_sign_negative()
         {
-            return Err(Error::ValidationError("明细拟红字冲减金额不能为负数".to_string()));
+            return Err(crate::error::messages::sales_return::line_amount_disallowed());
         }
         let mut line = SalesReturnLine::new(
             SalesReturnLineId::new(next_id()),

@@ -3,15 +3,15 @@
 use persistence_core::{Executor, mongo_ops};
 
 use super::CatalogRepository;
+use crate::Result;
 use crate::entity::catalog::SkuRevision;
 use crate::entity::catalog::sku_barcode_claim::SkuBarcodeClaim;
 use crate::repository::CatalogExt;
-use crate::{Error, Result};
 
 impl CatalogRepository<'_> {
     /// 复验已有归属并写入共同唯一条码占用点。
     ///
-    /// 空条码不产生占用；同一 SKU 的历次修订复用并更新占用版本。执行器没有事务会话时返回 [`Error::Internal`]；SKU 标识为空或条码、SKU
+    /// 空条码不产生占用；同一 SKU 的历次修订复用并更新占用版本。执行器没有事务会话时返回 [`crate::Error::Internal`]；SKU 标识为空或条码、SKU
     /// 标识过长时返回校验错误；其他 SKU 占用或历史歧义时返回冲突错误；唯一键争用、乐观锁或数据库读写失败时返回对应错误。空条码直接返回 `Ok(())`，不建立占用。
     pub async fn claim_sku_barcode(&self, revision: &SkuRevision, executor: &mut dyn Executor) -> Result<()> {
         let Some(barcode) = revision.barcode.as_deref().map(str::trim).filter(|value| !value.is_empty())
@@ -19,7 +19,7 @@ impl CatalogRepository<'_> {
             return Ok(());
         };
         if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-            return Err(Error::Internal("条码占用必须与正式 SKU 建档共用事务".into()));
+            return Err(crate::error::messages::catalog::sku_reservation_required());
         }
 
         let owners = self.barcode_owner_sku_ids(barcode, executor).await?;
@@ -51,7 +51,7 @@ impl CatalogRepository<'_> {
             .skus()
             .find_by_id(revision.sku_id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::NotFound("公司 SKU 不存在".into()))?;
+            .ok_or_else(crate::error::messages::catalog::create_sku_revision_sku_not_found)?;
         self.lock_product_match(sku.product_id.as_ref(), executor).await?;
         self.claim_sku_barcode(revision, executor).await?;
 

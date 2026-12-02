@@ -78,10 +78,14 @@ pub(crate) fn validate_sales_price_range(minimum: Option<Amount>, maximum: Optio
     if minimum.is_some_and(|value| value.to_decimal().is_sign_negative())
         || maximum.is_some_and(|value| value.to_decimal().is_sign_negative())
     {
-        return Err(Error::ValidationError("销售价不能小于 0".to_string()));
+        return Err(Error::ValidationError(
+            crate::error::messages::catalog::SALE_PRICE_MUST_BE_NONNEGATIVE.to_string(),
+        ));
     }
     if matches!((minimum, maximum), (Some(minimum), Some(maximum)) if minimum > maximum) {
-        return Err(Error::ValidationError("最低销售价不能高于最高销售价".to_string()));
+        return Err(Error::ValidationError(
+            crate::error::messages::catalog::SALE_PRICE_DISALLOWED.to_string(),
+        ));
     }
     Ok(())
 }

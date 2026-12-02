@@ -2,6 +2,7 @@
 mod audit_actions;
 
 mod build_catalog;
+mod build_errors;
 mod build_format;
 mod build_permissions;
 mod build_policy_catalog;
@@ -54,6 +55,7 @@ fn main() {
     rerun_if_changed(&manifest_dir.join("route_descriptions.rs"));
     rerun_if_changed(&manifest_dir.join("build_route_overrides.rs"));
     rerun_if_changed(&manifest_dir.join("build_catalog.rs"));
+    rerun_if_changed(&manifest_dir.join("build_errors.rs"));
     rerun_if_changed(&manifest_dir.join("build_routes.rs"));
     rerun_if_changed(&manifest_dir.join("build_permissions.rs"));
     rerun_if_changed(&manifest_dir.join("build_format.rs"));

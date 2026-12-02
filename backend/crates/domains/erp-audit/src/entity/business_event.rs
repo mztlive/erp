@@ -192,11 +192,11 @@ impl AuditAction {
         validate_code(self.code)?;
         validate_code(self.resource_type)?;
         if self.resource_type.len() > RESOURCE_TYPE_MAX_LEN {
-            return Err(validation_error("审计资源类型长度不符合要求"));
+            return Err(validation_error(crate::error::messages::business_event::RESOURCE_INVALID));
         }
         validate_label(self.label)?;
         if self.version == 0 || self.allowed_fields.len() > PROJECTION_MAX_LEN {
-            return Err(validation_error("动作版本或审计字段数量不符合要求"));
+            return Err(validation_error(crate::error::messages::business_event::REVISION_FIELD_INVALID));
         }
 
         let mut fields = HashSet::new();
@@ -204,7 +204,7 @@ impl AuditAction {
             validate_code(field.code)?;
             validate_label(field.label)?;
             if !fields.insert(field.code) {
-                return Err(validation_error("审计字段代码重复"));
+                return Err(validation_error(crate::error::messages::business_event::FIELD_DUPLICATE));
             }
             validate_field_kind(field.kind)?;
         }
@@ -216,7 +216,7 @@ impl AuditAction {
         self.allowed_fields
             .iter()
             .find(|field| field.code == code)
-            .ok_or_else(|| validation_error("业务字段未登记在审计白名单中"))
+            .ok_or_else(|| validation_error(crate::error::messages::business_event::FIELD_INVALID))
     }
 }
 
@@ -282,8 +282,9 @@ impl BusinessEventContext {
 
     /// 设置同一命令内按业务写入顺序分配的序号，保留原事件 ID。序号从 `1` 开始，传零会被拒绝；调用方必须在首次业务写入前检查批次是否溢出。
     pub fn with_event_sequence(mut self, sequence: u32) -> Result<Self> {
-        self.event_sequence =
-            NonZeroU32::new(sequence).ok_or_else(|| validation_error("审计事件序号必须为正整数"))?;
+        self.event_sequence = NonZeroU32::new(sequence).ok_or_else(|| {
+            validation_error(crate::error::messages::business_event::WITH_EVENT_SEQUENCE_INVALID)
+        })?;
         Ok(self)
     }
 
@@ -333,9 +334,9 @@ impl BusinessEventContext {
     fn event(&self, content: BusinessEventContent) -> Result<BusinessAuditEvent> {
         let resource_id = normalize_required_text(
             content.target_id,
-            "业务对象编号不能为空，请检查后重试",
+            crate::error::messages::business_event::OBJECT_NUMBER_REQUIRED,
             RESOURCE_ID_MAX_LEN,
-            "业务对象编号长度不符合要求",
+            crate::error::messages::business_event::OBJECT_NUMBER_INVALID,
         )?;
         validate_plain_text(&resource_id)?;
         let resource_number_snapshot = normalized_snapshot(content.target_number, "业务编号")?;
@@ -370,7 +371,9 @@ impl BusinessEventContext {
         facts: Vec<AuditFact>,
     ) -> Result<(Vec<BusinessAuditFieldChange>, Vec<BusinessAuditFact>)> {
         if changes.len() + facts.len() > PROJECTION_MAX_LEN {
-            return Err(validation_error("审计记录字段数量超过上限"));
+            return Err(validation_error(
+                crate::error::messages::business_event::RECORD_FIELD_LIMIT_EXCEEDED,
+            ));
         }
 
         let mut used_fields = HashSet::new();
@@ -404,7 +407,7 @@ impl BusinessEventContext {
     fn checked_field<'a>(&'a self, code: &str, used: &mut HashSet<&'static str>) -> Result<&'a AuditField> {
         let field = self.action.field(code)?;
         if !used.insert(field.code) {
-            return Err(validation_error("审计记录字段重复"));
+            return Err(validation_error(crate::error::messages::business_event::RECORD_FIELD_DUPLICATE));
         }
         Ok(field)
     }
@@ -456,14 +459,14 @@ fn validate_field_kind(kind: AuditFieldKind) -> Result<()> {
         return Ok(());
     };
     if values.is_empty() || values.len() > PROJECTION_MAX_LEN {
-        return Err(validation_error("审计状态枚举数量不符合要求"));
+        return Err(validation_error(crate::error::messages::business_event::STATUS_QUANTITY_INVALID));
     }
     let mut codes = HashSet::new();
     for value in values {
         validate_code(value.code)?;
         validate_label(value.label)?;
         if !codes.insert(value.code) {
-            return Err(validation_error("审计状态代码重复"));
+            return Err(validation_error(crate::error::messages::business_event::STATUS_DUPLICATE));
         }
     }
     Ok(())
@@ -483,7 +486,7 @@ fn validate_value(kind: AuditFieldKind, value: &AuditValue) -> Result<()> {
     if allowed {
         Ok(())
     } else {
-        Err(validation_error("审计字段值不符合登记的安全类型或状态白名单"))
+        Err(validation_error(crate::error::messages::business_event::FIELD_STATUS_INVALID))
     }
 }
 
@@ -493,7 +496,7 @@ fn validate_code(code: &str) -> Result<()> {
         || code.len() > CODE_MAX_LEN
         || !code.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"._:-".contains(&byte))
     {
-        return Err(validation_error("审计稳定代码格式不符合要求"));
+        return Err(validation_error(crate::error::messages::business_event::CODE_LEN_BYTES_INVALID));
     }
     Ok(())
 }
@@ -504,19 +507,21 @@ fn validate_label(label: &str) -> Result<()> {
         || label.chars().count() > DISPLAY_MAX_LEN
         || !label.chars().any(|ch| ('\u{4e00}'..='\u{9fff}').contains(&ch))
     {
-        return Err(validation_error("审计中文标签不符合要求"));
+        return Err(validation_error(crate::error::messages::business_event::LABEL_TRIM_CHARS_INVALID));
     }
     validate_plain_text(label)
 }
 
 // 清理名称与关联号等事件快照，只保留限长且无控制字符的文本；空白表示事件发生时未知。
 fn normalized_snapshot(value: Option<String>, field: &str) -> Result<Option<String>> {
-    normalized_snapshot_with_message(value, field, "审计字段包含不支持的特殊字符，请修改后重试")
+    normalized_snapshot_with_message(value, field, crate::error::messages::business_event::FIELD_UNSUPPORTED)
 }
 
 fn validate_plain_text(value: &str) -> Result<()> {
     if value.chars().any(char::is_control) {
-        return Err(validation_error("审计字段包含不支持的特殊字符，请修改后重试"));
+        return Err(validation_error(
+            crate::error::messages::business_event::VALIDATE_PLAIN_TEXT_FIELD_UNSUPPORTED,
+        ));
     }
     Ok(())
 }

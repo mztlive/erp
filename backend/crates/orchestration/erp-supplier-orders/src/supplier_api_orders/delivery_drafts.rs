@@ -14,7 +14,7 @@ use erp_supply::api_order::for_purchase;
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::{Error, Result};
+use crate::Result;
 
 /// 按冻结 API 子单创建独立直发草稿，避免一个包裹状态提前过账其它地址。
 ///
@@ -42,17 +42,17 @@ pub async fn create_api_delivery_drafts(
         for (index, source) in execution.source_lines.iter().enumerate() {
             let allocation = allocations
                 .get(&source.purchase_order_revision_line_id)
-                .ok_or_else(|| Error::BusinessLogicError("API直发缺少采购销售分配".into()))?;
+                .ok_or_else(crate::errors::messages::supplier_api_orders::api_procurement_missing)?;
             let sales = source
                 .sales_order_line_id
                 .as_ref()
-                .ok_or_else(|| Error::BusinessLogicError("API直发缺少冻结销售行".into()))?;
+                .ok_or_else(crate::errors::messages::supplier_api_orders::api_missing)?;
             lines.push(DeliveryLine::new(
                 DeliveryLineId::new(format!("{}-delivery", source.fulfillment_item_id)),
                 DeliveryLineData {
                     delivery_id: DeliveryId::new(&delivery.base.id),
                     line_no: u32::try_from(index + 1)
-                        .map_err(|_| Error::ValidationError("直发行数量超限".into()))?,
+                        .map_err(|_| crate::errors::messages::supplier_api_orders::quantity_invalid())?,
                     sales_order_line_id: sales.clone().into(),
                     quantity: source.quantity,
                     stock_reservation_id: None,

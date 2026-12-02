@@ -9,7 +9,7 @@ use erp_supply::order_tracking::{OrderObservation, OrderTracking};
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::{Error, Result};
+use crate::Result;
 
 // 补充本执行已应用交付的运单，和数量凭据共用事务。
 //
@@ -29,9 +29,9 @@ pub(super) async fn merge_tracking(
             .deliveries()
             .find_by_id(&id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("来源发货对应的真实交付不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_order_tracking::source_shipment_not_found)?;
         if delivery.delivery_type != DeliveryType::SupplierDirect {
-            return Err(Error::BusinessLogicError("供应商运单不能改写仓库发货单".into()));
+            return Err(crate::errors::messages::supplier_order_tracking::supplier_warehouse_disallowed());
         }
 
         let lines =

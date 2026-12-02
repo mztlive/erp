@@ -3,9 +3,9 @@
 use serde::{Deserialize, Serialize};
 
 use super::{ApiOrderExecution, ApiOrderStage};
+use crate::Result;
 use crate::ports::connector::order::{ConfirmOrder, ConfirmationState, OrderLine};
 use crate::ports::connector::order_tree::{OrderNodeRole, OrderTree};
-use crate::{Error, Result};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -36,7 +36,7 @@ impl ApiOrderExecution {
                     previous
                         .version
                         .checked_add(1)
-                        .ok_or_else(|| Error::ConflictError("供应商订单关系版本已耗尽".into()))?
+                        .ok_or_else(crate::error::messages::api_order::supplier_revision_conflict)?
                 }
             },
             None => 1,
@@ -70,11 +70,11 @@ impl ApiOrderExecution {
             return if previous.request == *request {
                 Ok(false)
             } else {
-                Err(Error::ConflictError("待确认的订单或确认内容已变化，请先查询原确认结果".into()))
+                Err(crate::error::messages::api_order::previous_request_conflict())
             };
         }
         if self.confirmations.values().any(|previous| previous.request.action.id == request.action.id) {
-            return Err(Error::ConflictError("原确认动作不能复用于其他供应商子单".into()));
+            return Err(crate::error::messages::api_order::begin_confirmation_supplier_disallowed());
         }
 
         self.validate_confirmation_target(request)?;
@@ -94,7 +94,7 @@ impl ApiOrderExecution {
         let action = self
             .confirmations
             .get_mut(external_order_no)
-            .ok_or_else(|| Error::NotFound("找不到原订单确认动作".into()))?;
+            .ok_or_else(crate::error::messages::api_order::observe_confirmation_not_found)?;
         if state == ConfirmationState::Pending {
             return Ok(());
         }
@@ -104,7 +104,7 @@ impl ApiOrderExecution {
             ConfirmationState::Pending => return Ok(()),
         };
         if action.state != ConfirmationActionState::SentUnknown && action.state != next {
-            return Err(Error::ConflictError("原订单确认结果发生冲突".into()));
+            return Err(crate::error::messages::api_order::result_conflict());
         }
 
         action.state = next;
@@ -166,25 +166,23 @@ impl ApiOrderExecution {
     }
 
     fn validate_confirmation_target(&self, request: &ConfirmOrder) -> Result<()> {
-        let tree = self
-            .order_tree
-            .as_ref()
-            .ok_or_else(|| Error::BusinessLogicError("供应商当前子单尚未核实".into()))?;
+        let tree =
+            self.order_tree.as_ref().ok_or_else(crate::error::messages::api_order::supplier_blocked)?;
         if request.order.merchant_order_no != self.base.id
             || request.topology_version != tree.version
             || request.action.id.trim().is_empty()
             || request.action.payload_hash.trim().is_empty()
         {
-            return Err(Error::ConflictError("订单确认身份或版本不一致".into()));
+            return Err(crate::error::messages::api_order::revision_mismatch());
         }
 
         let node = tree
             .nodes
             .iter()
             .find(|node| node.external_order_no == request.order.external_order_no)
-            .ok_or_else(|| Error::NotFound("当前供应商子单不存在".into()))?;
+            .ok_or_else(crate::error::messages::api_order::supplier_not_found)?;
         if !node.is_action_target() || node.confirmation != Some(ConfirmationState::Pending) {
-            return Err(Error::BusinessLogicError("当前子单不可确认，请先查询原结果".into()));
+            return Err(crate::error::messages::api_order::node_is_action_target_confirmation_blocked());
         }
         Ok(())
     }

@@ -175,11 +175,16 @@ impl AcceptanceCompletion for DatabaseCompletion<'_> {
             CompletionKind::Post { .. } => return Ok(()),
         };
         if receipt.actor_id() != self.actor.id() {
-            return Err(Error::Forbidden("当前账号不能复用其他账号的操作号".to_string()));
+            return Err(Error::Forbidden(
+                crate::errors::messages::fulfillment_execution::RECEIPT_ACTOR_ID_ACTOR_FORBIDDEN.to_string(),
+            ));
         }
 
-        let audit_event_id =
-            self.audit_event_id.clone().ok_or_else(|| Error::Internal("验收成功事件未记录".to_string()))?;
+        let audit_event_id = self.audit_event_id.clone().ok_or_else(|| {
+            Error::Internal(
+                crate::errors::messages::fulfillment_execution::ACCEPTANCE_RECORD_FAILED.to_string(),
+            )
+        })?;
         FulfillmentCommandReceiptService::new(self.db.clone())
             .save_resource(receipt, self.acceptance.base.id.clone(), audit_event_id, executor)
             .await?;

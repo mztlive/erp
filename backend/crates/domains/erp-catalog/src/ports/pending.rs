@@ -52,16 +52,16 @@ impl PendingAttachmentBatch for EmptyPendingAttachments {
         }
         let token = value.strip_prefix("pending-file:").unwrap_or("");
         if token.trim().is_empty() {
-            return Err(erp_core::Error::from("缺少上传文件的信息，请重新选择并上传文件"));
+            return Err(erp_core::Error::from(crate::error::messages::ports::FILE_MISSING));
         }
-        Err(erp_core::Error::from("所选附件尚未上传，请上传后再提交"))
+        Err(erp_core::Error::from(crate::error::messages::ports::ATTACHMENT_INVALID))
     }
 
     fn ensure_all_used(&self, used: &HashSet<String>) -> erp_core::Result<()> {
         if used.is_empty() {
             Ok(())
         } else {
-            Err(erp_core::Error::from("有已上传文件未关联到本次操作，请核对附件后再提交"))
+            Err(erp_core::Error::from(crate::error::messages::ports::FILE_INVALID))
         }
     }
 

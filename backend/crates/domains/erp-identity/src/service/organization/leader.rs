@@ -12,7 +12,7 @@ use serde::Serialize;
 use crate::entity::organization::{OrgMembership, OrgUnit, OrgUnitKind};
 use crate::repository::OrganizationRepository;
 use crate::repository::organization::ORG_UNITS;
-use crate::{Error, Result, SharedRbacService};
+use crate::{Result, SharedRbacService};
 
 /// 为审批解析申请人主属组织到根的有效路径，取最近的指定类型组织及其有效负责人。主属缺失或重复、组织停用、循环、层级超限、负责人缺失或读库失败时返回错误。
 pub async fn applicant_leader(
@@ -24,7 +24,7 @@ pub async fn applicant_leader(
 ) -> Result<OrgUnit> {
     let memberships = OrganizationRepository::new(db).primary_memberships(applicant, at, ex).await?;
     let primary = OrgMembership::primary_org(&memberships, applicant, at)?
-        .ok_or_else(|| Error::ValidationError("申请人尚未设置所属组织，请在组织与人员中调整部门".into()))?;
+        .ok_or_else(crate::error::messages::organization::organization_invalid)?;
 
     let repository = Repository::<OrgUnit>::new(db, ORG_UNITS);
     let mut id = Some(primary.to_owned());
@@ -32,12 +32,12 @@ pub async fn applicant_leader(
     let mut seen = HashSet::new();
     while let Some(current) = id {
         if !seen.insert(current.clone()) || path.len() >= 100 {
-            return Err(Error::ValidationError("组织路径循环或超过100级，请检查组织配置".into()));
+            return Err(crate::error::messages::organization::organization_exceeded());
         }
         let unit = repository
             .find_by_id(&current, ex)
             .await?
-            .ok_or_else(|| Error::ValidationError("申请人所属组织路径不完整，请检查组织配置".into()))?;
+            .ok_or_else(crate::error::messages::organization::applicant_leader_organization_invalid)?;
         id = unit.parent_id.clone();
         path.push(unit);
     }
@@ -73,21 +73,21 @@ pub async fn own_leader_preview(
                     .find_by_id(actor.id(), ex)
                     .await?
                     .filter(|a| a.is_active_backoffice() && a.kind == actor.kind())
-                    .ok_or_else(|| Error::Forbidden("当前账号不可查询内部组织负责人".into()))?;
+                    .ok_or_else(crate::error::messages::organization::query_organization_forbidden)?;
 
                 let unit = applicant_leader(&db, &applicant.base.id, kind, Instant::now(), ex).await?;
-                let leader = unit.leader.ok_or_else(|| Error::ValidationError("组织负责人未设置".into()))?;
+                let leader = unit
+                    .leader
+                    .ok_or_else(crate::error::messages::organization::organization_owner_invalid)?;
 
                 let subject = AuditActor::new(leader.user_id.clone(), leader.user_id, AccountKind::Admin);
                 let required = [approval_instance::INSTANCE_LIST, approval_instance::SUBMIT_DECISION];
-                let qualified =
-                    identity.qualified_permissions(&subject, &required, ex).await?.ok_or_else(|| {
-                        Error::ValidationError("审批负责人账号不存在或已停用，请调整负责人".into())
-                    })?;
+                let qualified = identity
+                    .qualified_permissions(&subject, &required, ex)
+                    .await?
+                    .ok_or_else(crate::error::messages::organization::approval_owner_not_found)?;
                 if !qualified.same_role(&required) {
-                    return Err(Error::ValidationError(
-                        "审批负责人缺少审批读取或决定权限，请联系管理员配置角色".into(),
-                    ));
+                    return Err(crate::error::messages::organization::approval_owner_missing());
                 }
 
                 Ok(LeaderPreview {

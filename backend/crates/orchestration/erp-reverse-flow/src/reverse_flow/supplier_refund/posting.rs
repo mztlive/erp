@@ -80,7 +80,9 @@ async fn apply_supplier_refund_posting(
     .await?;
 
     if refund.settlement_method == SupplierSettlementMethod::SupplierCredit {
-        let account = account.as_ref().ok_or_else(|| Error::ConflictError("留抵缺少来源应付".into()))?;
+        let account = account.as_ref().ok_or_else(|| {
+            Error::ConflictError(crate::errors::messages::reverse_flow::SOURCE_PAYABLE_MISSING.into())
+        })?;
         create_credit(db, refund, &payment, account, executor).await?;
     } else {
         payment.record_cash_refund(refund.amount)?;

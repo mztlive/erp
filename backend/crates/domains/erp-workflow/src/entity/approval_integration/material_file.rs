@@ -34,7 +34,7 @@ impl ApprovalMaterialFile {
             || self.content_hmac.len() != 64
             || !self.content_hmac.bytes().all(|byte| byte.is_ascii_hexdigit())
         {
-            return Err(Error::from("审批材料元数据无效"));
+            return Err(Error::from(crate::error::messages::approval_integration::APPROVAL_DATA_INVALID));
         }
         Ok(())
     }

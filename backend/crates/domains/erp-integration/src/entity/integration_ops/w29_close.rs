@@ -6,6 +6,9 @@ use erp_core::{Error, Result};
 
 use super::ResolutionAction;
 use super::reconciliation_difference_resolution::RESOLUTION_NO_OVERFLOW_MESSAGE;
+use crate::error::messages::integration_ops::{
+    CLOSE_INVALID, DUPLICATE_TASK_REQUIRED, OPERATION_RECORD_REQUIRED, PROCESSING_TASK_REQUIRED,
+};
 
 /// W29 关闭证据的强类型引用。
 ///
@@ -37,7 +40,7 @@ impl W29EvidenceReference {
                 replacement_work_item_id: Some(reference_value(replacement, "replacement_work_item:")?),
                 command_receipt_id: reference_value(audit, "command_receipt:")?,
             }),
-            _ => Err(Error::from("领域关闭证据引用格式非法")),
+            _ => Err(Error::from(crate::error::messages::integration_ops::CLOSE_INVALID)),
         }
     }
 
@@ -110,7 +113,7 @@ impl W29CloseDecision {
         let comment = comment.map(str::trim).filter(|value| !value.is_empty());
         match reason_code.trim() {
             "DUPLICATE" => {
-                let replacement = required_reference(replacement_work_item_id, "DUPLICATE 必须提供替代任务")?;
+                let replacement = required_reference(replacement_work_item_id, DUPLICATE_TASK_REQUIRED)?;
                 let close_reason = comment.map_or_else(
                     || format!("DUPLICATE replacement={replacement}"),
                     |comment| format!("DUPLICATE replacement={replacement}: {comment}"),
@@ -123,16 +126,18 @@ impl W29CloseDecision {
             },
             "MISROUTED" => {
                 if replacement_work_item_id.is_some() {
-                    return Err(Error::from("以分派错误为由关闭时，不要填写替代任务"));
+                    return Err(Error::from(crate::error::messages::integration_ops::CLOSE_TASK_INVALID));
                 }
-                let comment = comment.ok_or_else(|| Error::from("请说明任务分派错误的原因"))?;
+                let comment = comment.ok_or_else(|| {
+                    Error::from(crate::error::messages::integration_ops::TASK_REASON_INVALID)
+                })?;
                 Ok(Self {
                     resolution_action: ResolutionAction::CloseMisrouted,
                     replacement_work_item_id: None,
                     close_reason: format!("MISROUTED: {comment}"),
                 })
             },
-            _ => Err(Error::from("关闭原因只能选择任务重复或分派错误，请重新选择")),
+            _ => Err(Error::from(crate::error::messages::integration_ops::CLOSE_REASON_RESTRICTED)),
         }
     }
 
@@ -163,10 +168,10 @@ impl W29CloseDecision {
         work_item_id: &str,
         command_receipt_id: &str,
     ) -> Result<W29EvidenceReference> {
-        let work_item_id = required_reference(Some(work_item_id), "处理任务不能为空")?;
-        let command_receipt_id = required_reference(Some(command_receipt_id), "操作记录不能为空")?;
+        let work_item_id = required_reference(Some(work_item_id), PROCESSING_TASK_REQUIRED)?;
+        let command_receipt_id = required_reference(Some(command_receipt_id), OPERATION_RECORD_REQUIRED)?;
         if self.replacement_work_item_id.as_deref() == Some(work_item_id.as_str()) {
-            return Err(Error::from("替代任务不能引用自身"));
+            return Err(Error::from(crate::error::messages::integration_ops::TASK_DISALLOWED));
         }
 
         Ok(W29EvidenceReference {
@@ -193,14 +198,14 @@ fn required_reference(value: Option<&str>, message: &str) -> Result<String> {
     let value = value.map(str::trim).filter(|value| !value.is_empty());
     let value = value.ok_or_else(|| Error::from(message))?;
     if value.contains(';') {
-        return Err(Error::from("证据引用不能包含分号"));
+        return Err(Error::from(crate::error::messages::integration_ops::VALUE_CONTAINS_INVALID));
     }
     Ok(value.to_string())
 }
 
 // 去掉固定前缀后按引用 ID 校验；没有该前缀视为格式非法。
 fn reference_value(field: &str, prefix: &str) -> Result<String> {
-    required_reference(field.strip_prefix(prefix), "领域关闭证据引用格式非法")
+    required_reference(field.strip_prefix(prefix), CLOSE_INVALID)
 }
 
 #[cfg(test)]

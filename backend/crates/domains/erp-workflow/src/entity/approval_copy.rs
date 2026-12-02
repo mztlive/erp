@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::entity::approval_integration::{ApprovalSubjectSnapshot, resolve_runtime_document_type};
 use crate::entity::document_registry::DocumentType;
-use crate::error::{Error, Result};
+use crate::error::Result;
 
 /// 抄送触发时机。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -70,7 +70,7 @@ impl ApprovalCopyRule {
     pub fn validate_accounts(&self, accounts: &[AccountSummary]) -> Result<()> {
         for id in &self.recipient_user_ids {
             if !accounts.iter().any(|account| account.id == *id && account.is_active_backoffice()) {
-                return Err(Error::ValidationError("抄送人不存在、已停用或不是内部账号，请重新选择".into()));
+                return Err(crate::error::messages::approval_copy::accounts_iter_any_invalid());
             }
         }
         Ok(())
@@ -84,7 +84,7 @@ impl ApprovalCopyRule {
     /// `rules` 为完整规则，`node_count` 为同一请求的节点数。
     pub fn prepare(mut rules: Vec<Self>, node_count: usize) -> Result<Vec<Self>> {
         if rules.len() > 54 {
-            return Err(Error::ValidationError("最多配置 54 条抄送规则".into()));
+            return Err(crate::error::messages::approval_copy::configuration_invalid());
         }
 
         let mut seen = BTreeSet::new();
@@ -97,19 +97,19 @@ impl ApprovalCopyRule {
                 (_, None) => true,
             };
             if !valid_node {
-                return Err(Error::ValidationError("抄送节点不属于当前流程".into()));
+                return Err(crate::error::messages::approval_copy::node_invalid());
             }
             if !seen.insert((rule.trigger.label(), rule.node_order)) {
-                return Err(Error::ValidationError("同一抄送时机只能配置一次".into()));
+                return Err(crate::error::messages::approval_copy::configuration_restricted());
             }
 
             if rule.recipient_user_ids.is_empty() || rule.recipient_user_ids.len() > 50 {
-                return Err(Error::ValidationError("每条抄送规则须配置 1 至 50 人".into()));
+                return Err(crate::error::messages::approval_copy::prepare_configuration_invalid());
             }
             for id in &mut rule.recipient_user_ids {
                 *id = id.trim().to_owned();
                 if id.is_empty() || id.len() > 128 {
-                    return Err(Error::ValidationError("抄送人身份无效".into()));
+                    return Err(crate::error::messages::approval_copy::id_len_invalid());
                 }
             }
             rule.recipient_user_ids.sort();

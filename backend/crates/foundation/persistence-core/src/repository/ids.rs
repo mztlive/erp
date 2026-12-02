@@ -68,7 +68,7 @@ fn linked_id(document: &Document, parent: Option<&str>, tag: Option<&str>) -> Re
         .get_str("id")
         .ok()
         .filter(|value| !value.is_empty())
-        .ok_or_else(|| Error::EntityMetadataOutOfRange("关联记录缺少有效 id"))?;
+        .ok_or_else(Error::related_record_id_missing)?;
     let parent = parent.map(|field| required_text(document, field)).transpose()?;
     let tag = tag.map(|field| optional_text(document, field)).transpose()?.flatten();
     Ok(LinkedId { id: id.to_string(), parent, tag })
@@ -76,7 +76,7 @@ fn linked_id(document: &Document, parent: Option<&str>, tag: Option<&str>) -> Re
 
 // 请求了父引用就要求有有效值；缺失时停止清理，避免留下无法追踪的父单据。
 fn required_text(document: &Document, field: &str) -> Result<String> {
-    optional_text(document, field)?.ok_or(Error::EntityMetadataOutOfRange("关联记录缺少父 id"))
+    optional_text(document, field)?.ok_or(Error::related_record_parent_id_missing())
 }
 
 // 读取投影的可空分类或父键时允许缺省及 `null`，但字段存在且不是有效非空白字符串则报错。
@@ -84,7 +84,7 @@ fn optional_text(document: &Document, field: &str) -> Result<Option<String>> {
     match document.get(field) {
         None | Some(Bson::Null) => Ok(None),
         Some(Bson::String(value)) if !value.trim().is_empty() => Ok(Some(value.clone())),
-        _ => Err(Error::EntityMetadataOutOfRange("关联 id 字段类型或内容无效")),
+        _ => Err(Error::invalid_related_record_id()),
     }
 }
 

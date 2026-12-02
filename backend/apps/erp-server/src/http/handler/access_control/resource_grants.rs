@@ -3,7 +3,6 @@ use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::State;
 use erp_core::common::time::Instant;
-use erp_identity::Error as IdentityError;
 use erp_identity::dto::{GrantSourcePage, ManualGrantRequest, RecomputeRequest, RevokeRequest, SourcesQuery};
 use erp_identity::entity::resource_access::GrantSource;
 
@@ -74,8 +73,8 @@ pub async fn recompute(
     Json(request): Json<RecomputeRequest>,
 ) -> Result<Option<String>> {
     request.validate()?;
-    let now =
-        u64::try_from(Instant::now().unix_secs()).map_err(|_| IdentityError::Internal("时间越界".into()))?;
+    let now = u64::try_from(Instant::now().unix_secs())
+        .map_err(|_| crate::http::errors::requests::clock_out_of_range())?;
     Ok(ApiResponse::ok_with_data(
         state
             .application()

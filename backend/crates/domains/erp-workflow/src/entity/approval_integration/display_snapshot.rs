@@ -49,7 +49,9 @@ impl ApprovalInvoiceRequestSnapshot {
             .chain(self.seller_tax_number.as_ref())
             .chain(self.lines.iter().map(|line| &line.content));
         if self.lines.len() > 100 || texts.into_iter().any(|text| text.chars().count() > 1000) {
-            return Err(Error::from("审批开票资料超出允许范围"));
+            return Err(Error::from(
+                crate::error::messages::approval_integration::APPROVAL_INVOICING_OUT_OF_RANGE,
+            ));
         }
         Ok(())
     }
@@ -79,7 +81,7 @@ impl ApprovalRelatedSalesSnapshot {
             || self.document_no.chars().count() > 128
             || self.revision_id.chars().count() > 128
         {
-            return Err(Error::from("审批关联销售版本身份无效"));
+            return Err(Error::from(crate::error::messages::approval_integration::APPROVAL_REVISION_INVALID));
         }
         validate_display(&self.document_id, &self.source, None, None)
     }
@@ -164,7 +166,9 @@ impl ApprovalDisplaySnapshot {
     /// 根单据 ID 为空、关联销售超过 100 个或其身份无效、附加字段超过 128 个、明细超过 100 行，或单项文本超过 8192 字符时返回错误。
     pub fn validate(&self) -> Result<()> {
         if self.source_sales.len() > 100 {
-            return Err(Error::from("审批关联销售资料超过100个版本"));
+            return Err(Error::from(
+                crate::error::messages::approval_integration::APPROVAL_REVISION_EXCEEDED,
+            ));
         }
         if let Some(invoice_request) = &self.invoice_request {
             invoice_request.validate()?;
@@ -189,7 +193,7 @@ fn validate_display(
     impact_summary: Option<&str>,
 ) -> Result<()> {
     if document_id.trim().is_empty() || source.extra_sections.len() > 128 || source.lines.len() > 100 {
-        return Err(Error::from("审批单据展示内容过多，请精简后重试"));
+        return Err(Error::from(crate::error::messages::approval_integration::APPROVAL_INVALID));
     }
 
     let texts = [document_id, source.list_summary.as_str()]
@@ -206,7 +210,7 @@ fn validate_display(
             [line.title.as_str()].into_iter().chain(line.quantity.as_deref()).chain(line.due_label.as_deref())
         }));
     if texts.into_iter().any(|text| text.chars().count() > 8192) {
-        return Err(Error::from("审批单据展示文本过长，请精简后重试"));
+        return Err(Error::from(crate::error::messages::approval_integration::APPROVAL_TOO_LONG));
     }
     Ok(())
 }

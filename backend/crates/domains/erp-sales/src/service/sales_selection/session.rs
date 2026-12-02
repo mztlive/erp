@@ -74,7 +74,8 @@ impl SalesSelectionService {
 
         let scope = session_scope(&booklet);
         let hash = request_hash(
-            &serde_json::to_string(&req).map_err(|_| Error::Internal("选择载荷无法编码".into()))?,
+            &serde_json::to_string(&req)
+                .map_err(|_| crate::error::messages::sales_selection::selection_code_unavailable())?,
         );
         if self
             .replay_idempotency::<PublicSelectionPageView>(
@@ -134,7 +135,8 @@ impl SalesSelectionService {
 
         let scope = session_scope(&booklet);
         let hash = request_hash(
-            &serde_json::to_string(&req).map_err(|_| Error::Internal("提交载荷无法编码".into()))?,
+            &serde_json::to_string(&req)
+                .map_err(|_| crate::error::messages::sales_selection::submission_code_unavailable())?,
         );
         if self
             .replay_idempotency::<PublicSelectionPageView>(
@@ -251,10 +253,10 @@ impl SalesSelectionService {
             .sales_selection_sessions()
             .find_by_id(&grant.session_id, executor)
             .await?
-            .ok_or_else(|| Error::Forbidden("选品授权无效".into()))?;
+            .ok_or_else(crate::error::messages::sales_selection::authorized_session_selection_invalid)?;
         grant
             .ensure_current(booklet, &session, now)
-            .map_err(|_| Error::Forbidden("选品授权已失效，请重新输入密码".into()))?;
+            .map_err(|_| crate::error::messages::sales_selection::selection_forbidden())?;
         Ok(session)
     }
 
@@ -310,7 +312,7 @@ impl SalesSelectionService {
             .sales_selection_proposals()
             .find_by_id(id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::NotFound("销售方案不存在".into()))?;
+            .ok_or_else(crate::error::messages::sales_selection::sales_proposal_not_found)?;
 
         let lines = self
             .db
@@ -344,14 +346,14 @@ impl SalesSelectionService {
         let booklet = self.load_by_token(token, executor).await?;
         self.authorized_session(&booklet, grant, now, executor).await?;
         if public_kind(&booklet, now) == PublicSelectionPageKind::Ended {
-            return Err(Error::BusinessLogicError("选品已结束".into()));
+            return Err(crate::error::messages::sales_selection::selection_end_already_ended());
         }
         let items = self.current_items(&booklet, executor).await?;
         items
             .iter()
             .filter(|item| item.is_publishable())
             .find_map(|item| image_key_if_authorized(item, asset_id))
-            .ok_or_else(|| Error::Forbidden("无权查看该图片".into()))
+            .ok_or_else(crate::error::messages::sales_selection::image_forbidden)
     }
 
     /// 为已校验客户归属的管理端历史图片请求解析对象键，要求该资产由本册某个历史陈列实际引用。
@@ -374,7 +376,7 @@ impl SalesSelectionService {
         items
             .iter()
             .find_map(|item| image_key_if_authorized(item, asset_id))
-            .ok_or_else(|| Error::Forbidden("无权查看该图片".into()))
+            .ok_or_else(crate::error::messages::sales_selection::image_forbidden)
     }
 
     // 加载选品册指定有效批次的陈列供公开页或提交核对使用，沿用调用方的执行器。
@@ -409,7 +411,7 @@ impl SalesSelectionService {
             .sales_selection_booklets()
             .find_by_token_hash(&token_hash(token), executor)
             .await?
-            .ok_or_else(|| Error::NotFound("选品链接无效".into()))
+            .ok_or_else(crate::error::messages::sales_selection::load_by_token_selection_link_invalid)
     }
 }
 
@@ -449,7 +451,9 @@ fn session_scope(booklet: &SalesSelectionBooklet) -> String {
 
 fn ensure_session_version(session: &SalesSelectionSession, expected: u64) -> Result<()> {
     if session.session_version != expected {
-        return Err(Error::selection_conflict("选择已在其他设备更新，请核对后重试"));
+        return Err(Error::selection_conflict(
+            crate::error::messages::sales_selection::SELECTION_UPDATE_SELECTION_CONFLICT,
+        ));
     }
     Ok(())
 }

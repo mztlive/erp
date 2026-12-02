@@ -59,7 +59,7 @@ impl OrderResult {
 //
 // 累加超出范围时返回 `ValidationError`。
 pub(super) fn add(target: &mut Decimal, amount: Decimal) -> Result<()> {
-    *target = target.checked_add(amount).ok_or_else(|| Error::ValidationError("统计金额超出范围".into()))?;
+    *target = target.checked_add(amount).ok_or_else(Error::statistic_amount_overflow)?;
     Ok(())
 }
 // 处理实际盈亏报表时，金额保留分，财务值已由正式行完成舍入。
@@ -157,7 +157,7 @@ impl<'a> SalesIndex<'a> {
             .revisions
             .get(order.current_revision_id.as_deref().unwrap_or(""))
             .filter(|r| r.sales_order_id.as_ref() == order.id)
-            .ok_or_else(|| Error::ConflictError("销售单缺少匹配的正式版本，无法生成盈亏".into()))?;
+            .ok_or_else(Error::profit_loss_sales_revision_missing)?;
 
         let mut revenue = Decimal::ZERO;
         let mut scenarios = BTreeSet::new();
@@ -168,11 +168,10 @@ impl<'a> SalesIndex<'a> {
             );
         }
         if revenue != revision.net_amount.to_decimal() {
-            return Err(Error::ConflictError("销售版本表头与明细收入不一致".into()));
+            return Err(Error::sales_revision_revenue_mismatch());
         }
 
-        let date =
-            order.effective_at.ok_or_else(|| Error::ConflictError("销售单缺少生效日期".into()))?.as_utc();
+        let date = order.effective_at.ok_or_else(Error::sales_effective_date_missing)?.as_utc();
         Ok(OrderResult {
             row: order_row(order, &revision.customer_snapshot.customer_name, scenarios, drill),
             revenue,

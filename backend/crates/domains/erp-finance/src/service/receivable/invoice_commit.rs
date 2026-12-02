@@ -7,10 +7,10 @@
 //! 存在性、版本锁、事务编排与批量数据面，不再复制字段组合判断与总额
 //! 守恒计算。
 
+use crate::Result;
 use crate::dto::receivable::{CommitInvoiceRequest, CreateInvoiceRequest, SalesInvoiceAllocationLineRequest};
 use crate::entity::receivable::sales_invoice_allocation_plan::SalesInvoiceAllocationLine;
 use crate::entity::receivable::{Invoice, InvoiceDirection};
-use crate::{Error, Result};
 
 /// 校验发票方向为销项（FIN-E08 共享销售专用守卫）。
 ///
@@ -26,7 +26,7 @@ use crate::{Error, Result};
 /// - `invoice`：已从仓储装载的发票实体
 pub fn ensure_sales_invoice(invoice: &Invoice) -> Result<()> {
     if invoice.invoice_direction != InvoiceDirection::Sales {
-        return Err(Error::ValidationError("应收登记命令只接受销项发票".to_string()));
+        return Err(crate::error::messages::receivable::receivable_command_invalid());
     }
     Ok(())
 }
@@ -102,13 +102,13 @@ impl CommitInvoiceRequest {
     /// - `&self`：原始提交请求（`invoice_id` / `expected_version` / `invoice` / `allocations`）
     pub fn prepare(&self) -> Result<PreparedInvoiceCommit> {
         if self.allocations.is_empty() {
-            return Err(Error::ValidationError("至少提供一条发票分配".to_string()));
+            return Err(crate::error::messages::receivable::receivable_invoice_invalid());
         }
         let allocations = convert_invoice_allocations(&self.allocations);
         match (&self.invoice_id, self.expected_version, &self.invoice) {
             (None, None, Some(invoice)) => {
                 if invoice.invoice_direction != InvoiceDirection::Sales {
-                    return Err(Error::ValidationError("应收登记命令只接受销项发票".to_string()));
+                    return Err(crate::error::messages::receivable::receivable_command_invalid());
                 }
                 Ok(PreparedInvoiceCommit::New { invoice: invoice.clone(), allocations })
             },
@@ -117,9 +117,7 @@ impl CommitInvoiceRequest {
                 expected_version: version,
                 allocations,
             }),
-            _ => Err(Error::ValidationError(
-                "登记新发票时请填写发票信息；登记已有草稿时，请打开该草稿并刷新后再提交".to_string(),
-            )),
+            _ => Err(crate::error::messages::receivable::prepare_invoice_invalid()),
         }
     }
 }
@@ -148,6 +146,7 @@ mod tests {
     use erp_core::money::Amount;
 
     use super::*;
+    use crate::Error;
 
     fn valid_invoice() -> CreateInvoiceRequest {
         CreateInvoiceRequest {

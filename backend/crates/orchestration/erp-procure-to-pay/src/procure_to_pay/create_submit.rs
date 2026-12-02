@@ -106,9 +106,9 @@ fn prepare_created_order(
     document: &mut BusinessDocument,
     now: Instant,
 ) -> Result<()> {
-    order
-        .ensure_draft_for_submission()
-        .map_err(|_| Error::ConflictError("采购单已提交或已生效，请勿重复提交".to_string()))?;
+    order.ensure_draft_for_submission().map_err(|_| {
+        crate::errors::messages::procure_to_pay::purchase_order_submission_already_submitted()
+    })?;
     order.draft_submission_id().map_err(|error| Error::BusinessLogicError(error.to_string()))?;
     assign_formal_identifiers(order, document, now)
 }
@@ -367,7 +367,7 @@ async fn load_submitted_created_order(
         .purchase_orders()
         .find_by_id(order_id, executor)
         .await?
-        .ok_or_else(|| Error::Internal("采购单提交后丢失".to_string()))?;
+        .ok_or_else(crate::errors::messages::procure_to_pay::purchase_order_submission_failed)?;
     Ok(SubmittedCreatedOrder { purchase_no: order.purchase_no, lock_version: order.base.version })
 }
 

@@ -56,7 +56,7 @@ impl InquirySalesSourceRequest {
             || self.selections.is_empty()
             || self.selections.len() > 200
         {
-            return Err(invalid("询价来源身份、轮次或商品行数无效"));
+            return Err(invalid(crate::error::messages::sales_order::INQUIRY_SOURCE_INVALID));
         }
 
         let mut lines = HashSet::new();
@@ -69,7 +69,9 @@ impl InquirySalesSourceRequest {
                 || !sources.insert((&line.inquiry_line_id, &line.price_id))
                 || line.quantity.to_decimal() <= rust_decimal::Decimal::ZERO
             {
-                return Err(invalid("询价来源行重复、身份缺失或数量无效"));
+                return Err(invalid(
+                    crate::error::messages::sales_order::INQUIRY_SOURCE_QUANTITY_DUPLICATE_MISSING,
+                ));
             }
             validate_allocations(line)?;
         }
@@ -81,22 +83,26 @@ fn validate_allocations(line: &InquirySalesLineSelection) -> Result<()> {
     let mut ids = HashSet::new();
     let mut total = rust_decimal::Decimal::ZERO;
     if line.allocations.len() > 100 {
-        return Err(invalid("每条商品最多分配 100 个收货地址"));
+        return Err(invalid(
+            crate::error::messages::sales_order::VALIDATE_ALLOCATIONS_PRODUCT_SHIPPING_ADDRESS_INVALID,
+        ));
     }
     for allocation in &line.allocations {
         if allocation.allocation_id.trim().is_empty()
             || !ids.insert(&allocation.allocation_id)
             || allocation.quantity.to_decimal() <= rust_decimal::Decimal::ZERO
         {
-            return Err(invalid("询价来源地址重复、身份缺失或数量无效"));
+            return Err(invalid(
+                crate::error::messages::sales_order::INQUIRY_SOURCE_ADDRESS_DUPLICATE_MISSING,
+            ));
         }
         total = total
             .checked_add(allocation.quantity.to_decimal())
-            .ok_or_else(|| invalid("询价来源数量超出范围"))?;
+            .ok_or_else(|| invalid(crate::error::messages::sales_order::INQUIRY_SOURCE_OUT_OF_RANGE))?;
     }
 
     if !line.allocations.is_empty() && total != line.quantity.to_decimal() {
-        return Err(invalid("询价来源地址数量合计必须等于商品数量"));
+        return Err(invalid(crate::error::messages::sales_order::INQUIRY_SOURCE_ADDRESS_REQUIRED_MUST_EQUAL));
     }
     Ok(())
 }
@@ -199,7 +205,7 @@ impl SalesOrderInquirySource {
         request.validate()?;
         let feedback = inquiry.accepted_feedback(request.feedback_round, now)?;
         if lines.len() != request.selections.len() {
-            return Err(invalid("询价转销售明细与来源选择不一致"));
+            return Err(invalid(crate::error::messages::sales_order::INQUIRY_LINE_MISMATCH));
         }
 
         let bindings = request
@@ -207,10 +213,9 @@ impl SalesOrderInquirySource {
             .iter()
             .map(|selection| {
                 let (demand, price) = selection.source_parts(inquiry, request.feedback_round, now)?;
-                let line = lines
-                    .iter()
-                    .find(|line| line.line_no == selection.line_no)
-                    .ok_or_else(|| invalid("询价转销售缺少对应销售行"))?;
+                let line = lines.iter().find(|line| line.line_no == selection.line_no).ok_or_else(|| {
+                    invalid(crate::error::messages::sales_order::FROM_INQUIRY_INQUIRY_MISSING)
+                })?;
                 binding_from_selection(selection, demand, price, line)
             })
             .collect::<Result<Vec<_>>>()?;
@@ -268,7 +273,7 @@ impl SalesOrderInquirySource {
         lines: &[InquirySalesLineFact],
     ) -> Result<()> {
         if !self.consumed || self.released {
-            return Err(invalid("正式销售单的询价消耗事实不完整"));
+            return Err(invalid(crate::error::messages::sales_order::SALES_ORDER_INQUIRY_INVALID));
         }
 
         for changed in self.reconciled(customer, lines)? {
@@ -276,7 +281,7 @@ impl SalesOrderInquirySource {
                 .lines
                 .iter()
                 .find(|old| old.sales_order_line_id == changed.sales_order_line_id)
-                .ok_or_else(|| invalid("正式询价来源行缺失"))?;
+                .ok_or_else(|| invalid(crate::error::messages::sales_order::INQUIRY_SOURCE_MISSING))?;
             if changed.quantity > original.quantity
                 || changed.allocations.iter().any(|row| {
                     original
@@ -286,7 +291,7 @@ impl SalesOrderInquirySource {
                         .is_none_or(|old| row.delivery.quantity > old.delivery.quantity)
                 })
             {
-                return Err(invalid("正式销售增量或调整地址数量须先完成新的询价与来源确认"));
+                return Err(invalid(crate::error::messages::sales_order::ADDRESS_QUANTITY_INVALID));
             }
         }
         Ok(())
@@ -310,7 +315,7 @@ impl SalesOrderInquirySource {
             if line.procurement_supply_price_gross != binding.price.unit_price_gross
                 || line.procurement_price_basis.is_some()
             {
-                return Err(invalid("询价覆盖的采购供给价和取价方式不可修改，请按询价报价保存"));
+                return Err(invalid(crate::error::messages::sales_order::INQUIRY_PROCUREMENT_INVALID));
             }
         }
         Ok(())
@@ -327,13 +332,13 @@ impl SalesOrderInquirySource {
         lines: &[InquirySalesLineFact],
     ) -> Result<Vec<InquirySalesLineBinding>> {
         if customer != &self.customer_id {
-            return Err(invalid("询价来源销售单不能更换客户，请重新询价"));
+            return Err(invalid(crate::error::messages::sales_order::INQUIRY_SOURCE_SALES_ORDER_DISALLOWED));
         }
         if lines.iter().any(|line| {
             line.quantity.is_some_and(|quantity| quantity.to_decimal() > rust_decimal::Decimal::ZERO)
                 && !self.lines.iter().any(|binding| binding.sales_order_line_id == line.sales_order_line_id)
         }) {
-            return Err(invalid("询价来源销售单不得直接新增无来源商品，请先重新询价"));
+            return Err(invalid(crate::error::messages::sales_order::INQUIRY_SOURCE_DISALLOWED));
         }
 
         self.lines
@@ -367,25 +372,25 @@ impl InquirySalesLineSelection {
             .requirements
             .iter()
             .find(|snapshot| snapshot.version == feedback.requirement_version)
-            .ok_or_else(|| invalid("已确认的询价反馈缺少原需求明细，请刷新后重试"))?;
+            .ok_or_else(|| invalid(crate::error::messages::sales_order::INQUIRY_LINE_MISSING))?;
         let demand = requirement
             .data
             .lines
             .iter()
             .find(|line| line.line_id == self.inquiry_line_id)
-            .ok_or_else(|| invalid("来源需求行不存在"))?;
+            .ok_or_else(|| invalid(crate::error::messages::sales_order::SOURCE_NOT_FOUND))?;
 
         let result = feedback
             .data
             .lines
             .iter()
             .find(|line| line.line_id == self.inquiry_line_id)
-            .ok_or_else(|| invalid("已接受反馈缺少商品行"))?;
+            .ok_or_else(|| invalid(crate::error::messages::sales_order::PRODUCT_MISSING))?;
         let price = result
             .prices
             .iter()
             .find(|price| price.price_id == self.price_id)
-            .ok_or_else(|| invalid("选中的供给价格不存在或该商品不供应"))?;
+            .ok_or_else(|| invalid(crate::error::messages::sales_order::PRODUCT_NOT_FOUND))?;
         self.ensure_price_scope(price, demand, result.available_quantity, now)?;
         Ok((demand, price))
     }
@@ -398,17 +403,17 @@ impl InquirySalesLineSelection {
         _now: Instant,
     ) -> Result<()> {
         if self.quantity > available {
-            return Err(invalid("本次数量超过询价可供量，请重新询价"));
+            return Err(invalid(crate::error::messages::sales_order::QUANTITY_INQUIRY_EXCEEDED));
         }
         if demand.allocations.is_empty() != self.allocations.is_empty() {
-            return Err(invalid("询价需求配送范围不匹配"));
+            return Err(invalid(crate::error::messages::sales_order::INQUIRY_SCOPE_MISMATCH));
         }
         for allocation in &self.allocations {
             if !demand.allocations.iter().any(|available| {
                 available.allocation_id == allocation.allocation_id
                     && available.quantity >= allocation.quantity
             }) {
-                return Err(invalid("询价需求不覆盖本次地址数量"));
+                return Err(invalid(crate::error::messages::sales_order::INQUIRY_ADDRESS_INVALID));
             }
         }
         Ok(())
@@ -429,7 +434,11 @@ fn binding_from_selection(
                 .allocations
                 .iter()
                 .find(|row| row.allocation_id == selected.allocation_id)
-                .ok_or_else(|| invalid("询价需求地址不存在"))?;
+                .ok_or_else(|| {
+                    invalid(
+                        crate::error::messages::sales_order::BINDING_FROM_SELECTION_INQUIRY_ADDRESS_NOT_FOUND,
+                    )
+                })?;
             Ok(InquirySalesAddressBinding {
                 allocation_id: selected.allocation_id.clone(),
                 delivery: copied_delivery(original, selected.quantity),
@@ -449,7 +458,7 @@ fn binding_from_selection(
 
     let actual = binding.reconciled(&InquirySalesLineFact::from(line))?;
     if actual != binding {
-        return Err(invalid("询价转销售数量或配送分配与明确选择不一致"));
+        return Err(invalid(crate::error::messages::sales_order::INQUIRY_QUANTITY_MISMATCH));
     }
     Ok(binding)
 }
@@ -472,7 +481,9 @@ pub fn copied_delivery(original: &InquiryDeliveryAllocation, quantity: Quantity)
 impl InquirySalesLineBinding {
     // 销售草稿调整询价绑定时沿用原需求行的 SKU、交期与地址，不能用最新主数据重做历史来源。
     fn reconciled(&self, line: &InquirySalesLineFact) -> Result<Self> {
-        let quantity = line.quantity.ok_or_else(|| invalid("询价来源行缺少商品数量"))?;
+        let quantity = line
+            .quantity
+            .ok_or_else(|| invalid(crate::error::messages::sales_order::INQUIRY_SOURCE_PRODUCT_MISSING))?;
         if quantity.to_decimal().is_zero() {
             return Ok(self.without_quantity());
         }
@@ -480,7 +491,7 @@ impl InquirySalesLineBinding {
             || line.sku_revision_id.as_ref() != Some(&self.sku_revision_id)
             || line.fulfillment_due_at != Some(self.fulfillment_due_at)
         {
-            return Err(invalid("询价来源商品或交期已变化，请先重新询价"));
+            return Err(invalid(crate::error::messages::sales_order::INQUIRY_SOURCE_CHANGED));
         }
 
         let mut result = self.clone();
@@ -511,16 +522,18 @@ impl InquirySalesLineBinding {
             let mut matching =
                 result.iter_mut().filter(|binding| same_address(&binding.delivery, allocation));
             let (Some(binding), None) = (matching.next(), matching.next()) else {
-                return Err(invalid("询价来源收货地址已变化或身份不明确，请先重新询价"));
+                return Err(invalid(
+                    crate::error::messages::sales_order::INQUIRY_SOURCE_SHIPPING_ADDRESS_CHANGED,
+                ));
             };
             if !binding.delivery.quantity.to_decimal().is_zero() {
-                return Err(invalid("同一询价来源地址不得重复填写"));
+                return Err(invalid(crate::error::messages::sales_order::INQUIRY_SOURCE_DUPLICATE));
             }
             binding.delivery.quantity = allocation.quantity;
         }
 
         if !self.allocations.is_empty() && requested.is_empty() {
-            return Err(invalid("询价来源商品必须保留收货地址"));
+            return Err(invalid(crate::error::messages::sales_order::INQUIRY_SOURCE_REQUIRED));
         }
         Ok(result)
     }

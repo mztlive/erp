@@ -179,7 +179,7 @@ impl SalesSelectionProcess {
                                 let book = SalesSelectionDomainRepository::new(&db)
                                     .find_authorized_booklet(&id, scope, executor)
                                     .await?
-                                    .ok_or_else(|| Error::NotFound("选品册不存在或无权查看".into()))?;
+                                    .ok_or_else(crate::errors::messages::sales_selection::selection_booklet_not_found_or_inaccessible)?;
 
                                 let token = SalesSelectionService::new(db, authorization)
                                     .copy_link(&book.base.id, &crypto, executor)
@@ -291,7 +291,7 @@ impl SalesSelectionProcess {
         let ip_key = format!("ip:{kind}:{ip}");
         let ok = self.db.sales_selection_rate().admit(&ip_key, limit, window).await?;
         if !ok {
-            return Err(Error::BusinessLogicError("请求过于频繁，请稍后重试".into()));
+            return Err(crate::errors::messages::sales_selection::request_blocked());
         }
 
         let Some(token) = token else {
@@ -314,7 +314,7 @@ impl SalesSelectionProcess {
         let token_key = format!("token:{kind}:{hash}");
         let ok = self.db.sales_selection_rate().admit(&token_key, limit, window).await?;
         if !ok {
-            return Err(Error::BusinessLogicError("请求过于频繁，请稍后重试".into()));
+            return Err(crate::errors::messages::sales_selection::request_blocked());
         }
         Ok(())
     }

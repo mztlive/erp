@@ -456,7 +456,9 @@ async fn replay_sourcing(
     ) {
         Ok(receipt) => receipt,
         Err(PurchaseCommandReceiptError::IdentityMismatch | PurchaseCommandReceiptError::PayloadConflict) => {
-            return Err(Error::ConflictError("本次操作编号已用于其他采购操作，请核对原办理记录".to_string()));
+            return Err(
+                crate::errors::messages::procure_to_pay::replay_saved_draft_number_procurement_conflict(),
+            );
         },
         Err(PurchaseCommandReceiptError::Corrupted(message)) => {
             return Err(Error::Internal(message));
@@ -467,9 +469,7 @@ async fn replay_sourcing(
     if receipt_identity.actor_id != actor.id()
         || receipt_identity.scope_id.as_deref() != Some(sales_order_id.as_ref())
     {
-        return Err(Error::ConflictError(
-            "本次选源提交记录与当前操作人或来源销售单不一致，请刷新后重新操作".into(),
-        ));
+        return Err(crate::errors::messages::procure_to_pay::submission_record_mismatch());
     }
     authorization
         .require(
@@ -511,6 +511,6 @@ fn sourcing_work_item_status(status: WorkItemStatus) -> Result<SourcingTaskStatu
     match status {
         WorkItemStatus::Open => Ok(SourcingTaskStatus::Open),
         WorkItemStatus::Completed => Ok(SourcingTaskStatus::Completed),
-        WorkItemStatus::Closed => Err(Error::Internal("选源幂等收据中的任务状态非法".to_string())),
+        WorkItemStatus::Closed => Err(crate::errors::messages::procure_to_pay::task_status_invalid()),
     }
 }

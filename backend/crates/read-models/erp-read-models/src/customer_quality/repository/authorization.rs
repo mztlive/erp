@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use erp_identity::entity::authorization::{AccessContext, AccessFact, QueryModel, RelationKey};
 use erp_identity::ports::{QueryFragment, RelationMapping};
-use erp_identity::{AccessMapping, Error, Result};
+use erp_identity::{AccessMapping, Result};
 use mongodb::bson::{Bson, doc};
 
 /// 在销售订单上保留真实客户关系，不预筛除缺失或无权客户。
@@ -25,7 +25,7 @@ impl QualitySalesMapping {
     /// 根或来源资源不匹配时拒绝。
     pub fn new(sales: Arc<dyn AccessMapping>, customer: Arc<dyn AccessMapping>) -> Result<Self> {
         if sales.model().resource != "sales_order" || customer.model().resource != "customer" {
-            return Err(Error::ValidationError("客户质量查询资源错配".into()));
+            return Err(crate::errors::customers::customer_quality_resource_mismatch());
         }
         Ok(Self { sales, customer })
     }
@@ -48,7 +48,7 @@ impl AccessMapping for QualitySalesMapping {
     }
     fn relation(&self, relation: &RelationKey, _: &AccessContext) -> Result<RelationMapping> {
         if relation.as_str() != "customer" {
-            return Err(Error::ValidationError("未知客户质量关系".into()));
+            return Err(crate::errors::customers::customer_quality_relation_unknown());
         }
         Ok(RelationMapping {
             expected_ids:

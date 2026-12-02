@@ -46,9 +46,7 @@ pub(in crate::finance::funds_scope) async fn page(
             total: vec![],
             summary: vec![],
         });
-        snapshot
-            .count()
-            .map_err(|_| Error::ValidationError("回款查询超过上限，请收窄组织或负责人条件".into()))?;
+        snapshot.count().map_err(|_| Error::customer_receipt_query_limit())?;
 
         let mut stages = pipeline(query, filter, authorization, condition, false);
         stages.extend(flow::header_stages(sort(query)));

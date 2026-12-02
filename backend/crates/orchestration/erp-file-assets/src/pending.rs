@@ -40,8 +40,9 @@ impl PendingFileAssets {
         let mut references = Vec::with_capacity(requests.len());
 
         for request in requests {
-            let reference = PendingFileReference::parse(&request.reference)
-                .map_err(|_| erp_core::Error::from("无法识别本次上传的附件，请移除后重新上传"))?;
+            let reference = PendingFileReference::parse(&request.reference).map_err(|_| {
+                erp_core::Error::from(crate::errors::messages::pending::ATTACHMENT_UNAVAILABLE)
+            })?;
             manifest.push(PendingFileContent {
                 reference: reference.as_str().to_string(),
                 file_name: request.registration.file_name.clone(),
@@ -64,7 +65,7 @@ impl PendingFileAssets {
 
         manifest.sort_by(|a, b| a.reference.cmp(&b.reference));
         let references = PendingFileReferenceSet::new(references)
-            .map_err(|_| erp_core::Error::from("本次上传的附件登记重复，请移除重复附件后重新提交"))?;
+            .map_err(|_| erp_core::Error::from(crate::errors::messages::pending::ATTACHMENT_DUPLICATE))?;
         Ok(Self { assets, references, audits, manifest })
     }
 
@@ -94,15 +95,15 @@ impl PendingFileAssets {
 #[async_trait]
 impl PendingAttachmentBatch for PendingFileAssets {
     fn resolve_id(&self, id: &mut FileAssetId, used: &mut HashSet<String>) -> erp_core::Result<bool> {
-        self.references
-            .resolve_id(id, used)
-            .map_err(|_| erp_core::Error::from("附件未随本次操作上传或被重复使用，请核对附件后重新提交"))
+        self.references.resolve_id(id, used).map_err(|_| {
+            erp_core::Error::from(crate::errors::messages::pending::RESOLVE_ID_ATTACHMENT_DUPLICATE)
+        })
     }
 
     fn ensure_all_used(&self, used: &HashSet<String>) -> erp_core::Result<()> {
-        self.references.ensure_all_used(used).map_err(|_| {
-            erp_core::Error::from("有上传的文件未关联到单据，请补齐附件关联或移除多余文件后重新提交")
-        })
+        self.references
+            .ensure_all_used(used)
+            .map_err(|_| erp_core::Error::from(crate::errors::messages::pending::FILE_INVALID))
     }
 
     fn contains_id(&self, id: &FileAssetId) -> bool {

@@ -139,14 +139,14 @@ pub(super) async fn content(
     )
     .await?;
     if !download && !previewable(&file.content_type) {
-        return Err(Error::Unprocessable("当前文件类型不支持在线预览，请下载查看".into()));
+        return Err(Error::preview_requires_download());
     }
     let bytes = state
         .application()
         .storage()
         .read(&file.storage_object_key)
         .await
-        .map_err(|_| Error::Internal("附件读取失败，请稍后重试".into()))?;
+        .map_err(|_| Error::approval_attachment_read_failed())?;
     verify_content(&file, &bytes, state.application().config_snapshot().app.secret.as_bytes())?;
     approval_materials::revalidate(
         &state.application().db(),
@@ -162,7 +162,7 @@ pub(super) async fn content(
     let headers = response.headers_mut();
     headers.insert(
         CONTENT_TYPE,
-        HeaderValue::from_str(content_type).map_err(|_| Error::Unprocessable("附件类型无效".into()))?,
+        HeaderValue::from_str(content_type).map_err(|_| Error::invalid_attachment_type())?,
     );
     headers.insert(CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
     headers.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));

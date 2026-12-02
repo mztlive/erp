@@ -149,7 +149,7 @@ fn is_v3_hash(value: &str) -> bool {
 pub fn normalize_idempotency_key(raw: &str) -> Result<IdempotencyKey> {
     IdempotencyKey::parse(raw).map_err(|error| {
         tracing::debug!(%error, "审批提交编号校验失败");
-        Error::ValidationError("本次审批的提交编号无效，请刷新后重新发起操作".into())
+        crate::error::messages::approval::approval_submission_number_invalid()
     })
 }
 
@@ -215,5 +215,5 @@ pub fn command_recovery_delay(attempt: usize) -> Duration {
 
 pub(super) fn map_submission_error(error: bpm::model::ModelError) -> Error {
     tracing::debug!(%error, "审批提交内容校验失败");
-    Error::ValidationError("本次审批提交信息无效，请核对所选单据后重新提交".into())
+    crate::error::messages::approval::approval_submission_invalid()
 }

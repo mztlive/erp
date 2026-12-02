@@ -97,11 +97,20 @@ impl ProductCategory {
         data: ProductCategoryData,
         created_by: impl Into<String>,
     ) -> Result<Self> {
-        let category_code =
-            normalize_required_text(data.category_code, "分类代码不能为空", CODE_MAX_LEN, "分类代码过长")?;
-        let name = normalize_required_text(data.name, "分类名称不能为空", NAME_MAX_LEN, "分类名称过长")?;
+        let category_code = normalize_required_text(
+            data.category_code,
+            crate::error::messages::catalog::NEW_NORMALIZE_REQUIRED_TEXT,
+            CODE_MAX_LEN,
+            crate::error::messages::catalog::PRODUCT_CATEGORY_NORMALIZE_REQUIRED_TEXT,
+        )?;
+        let name = normalize_required_text(
+            data.name,
+            crate::error::messages::catalog::NAME_REQUIRED,
+            NAME_MAX_LEN,
+            crate::error::messages::catalog::NAME_TOO_LONG,
+        )?;
         if data.parent_category_id.as_ref() == Some(&id) {
-            return Err(Error::from("商品分类不能选自己作为上级分类，请另选上级分类"));
+            return Err(Error::from(crate::error::messages::catalog::CATALOG_PRODUCT_DISALLOWED));
         }
 
         Ok(Self {
@@ -142,7 +151,7 @@ impl ProductCategory {
         updated_by: impl Into<String>,
     ) -> Result<()> {
         if parent.as_ref().is_some_and(|parent_id| parent_id.as_ref() == self.base.id.as_str()) {
-            return Err(Error::from("商品分类不能选自己作为上级分类，请另选上级分类"));
+            return Err(Error::from(crate::error::messages::catalog::CATALOG_PRODUCT_DISALLOWED));
         }
         self.parent_category_id = parent;
         self.stable.touch(updated_by);
@@ -164,7 +173,12 @@ impl ProductCategory {
     // `name` 为可选名称。
     fn apply_name(&mut self, name: Option<String>) -> Result<()> {
         if let Some(name) = name {
-            self.name = normalize_required_text(name, "分类名称不能为空", NAME_MAX_LEN, "分类名称过长")?;
+            self.name = normalize_required_text(
+                name,
+                crate::error::messages::catalog::NAME_REQUIRED,
+                NAME_MAX_LEN,
+                crate::error::messages::catalog::NAME_TOO_LONG,
+            )?;
         }
         Ok(())
     }

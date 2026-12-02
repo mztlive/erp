@@ -252,8 +252,9 @@ impl PolicyStore {
         let Some(state) = state else {
             return Ok(0);
         };
-        u64::try_from(state.revision)
-            .map_err(|_| PersistenceError::EntityMetadataOutOfRange("casbin policy revision"))
+        u64::try_from(state.revision).map_err(|_| {
+            PersistenceError::EntityMetadataOutOfRange(crate::error::messages::rbac::CASBIN_POLICY_REVISION)
+        })
     }
 
     /// 在调用方快照直接读取主体的 `g` 规则，返回排序去重的第二列角色键。
@@ -308,7 +309,11 @@ impl PolicyStore {
                 ("g", "g", Some(subject), Some(parent), None, None) => {
                     grouped.entry(subject).or_default().roles.push(parent);
                 },
-                _ => return Err(PersistenceError::EntityMetadataOutOfRange("Casbin subject policy")),
+                _ => {
+                    return Err(PersistenceError::EntityMetadataOutOfRange(
+                        crate::error::messages::rbac::CASBIN_SUBJECT_POLICY,
+                    ));
+                },
             }
         }
         for policy in grouped.values_mut() {
@@ -336,7 +341,9 @@ impl PolicyStore {
         let mut ids = Vec::new();
         for row in rows {
             let Some(subject) = row.values.first() else {
-                return Err(PersistenceError::EntityMetadataOutOfRange("Casbin role binding"));
+                return Err(PersistenceError::EntityMetadataOutOfRange(
+                    crate::error::messages::rbac::CASBIN_ROLE_BINDING,
+                ));
             };
             ids.push(subject.to_owned());
         }
@@ -361,7 +368,9 @@ impl PolicyStore {
         let mut permissions = Vec::new();
         for row in rows {
             let [_, resource, action] = row.values.as_slice() else {
-                return Err(PersistenceError::EntityMetadataOutOfRange("Casbin role permission"));
+                return Err(PersistenceError::EntityMetadataOutOfRange(
+                    crate::error::messages::rbac::CASBIN_ROLE_PERMISSION,
+                ));
             };
             permissions.push((resource.clone(), action.clone()));
         }
@@ -389,8 +398,9 @@ impl PolicyStore {
         expected_revision: u64,
         executor: &mut dyn Executor,
     ) -> Result<()> {
-        let expected_revision = i64::try_from(expected_revision)
-            .map_err(|_| PersistenceError::EntityMetadataOutOfRange("casbin policy revision"))?;
+        let expected_revision = i64::try_from(expected_revision).map_err(|_| {
+            PersistenceError::EntityMetadataOutOfRange(crate::error::messages::rbac::CASBIN_POLICY_REVISION)
+        })?;
         let result = mongo_ops::update_one(
             &self.policy_state_collection(),
             doc! { "_id": POLICY_STATE_ID, "revision": expected_revision },

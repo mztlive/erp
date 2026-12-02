@@ -19,6 +19,8 @@ use erp_workflow::{WorkItem, WorkItemExt, WorkItemType};
 use mongodb::Database;
 use persistence_core::Executor;
 
+use crate::wiring::errors::authorization as authorization_errors;
+
 pub(super) struct TaskFacts {
     pub db: Database,
     pub items: Arc<dyn AccessFactsPort>,
@@ -59,7 +61,7 @@ impl AccessFactsPort for TaskFacts {
                 .work_items()
                 .find_work_item(id, executor)
                 .await?
-                .ok_or_else(|| Error::NotFound("精确任务不存在".into()))?;
+                .ok_or_else(authorization_errors::exact_task_missing)?;
             ensure_subject(&task, &context.resource)?;
         }
         let mut facts = self.items.load(context, ids, executor).await?;
@@ -84,7 +86,7 @@ impl TaskFacts {
                 .work_items()
                 .find_work_item(&object.id, executor)
                 .await?
-                .ok_or_else(|| Error::NotFound("任务真实业务来源缺失".into()))?;
+                .ok_or_else(authorization_errors::task_source_missing)?;
             if task.work_item_type.is_document_approval()
                 && self.approval_source(context, &task, object, executor).await?
             {
@@ -93,7 +95,7 @@ impl TaskFacts {
             let relation = task
                 .work_item_type
                 .brief_relation(&task.business_object_type)
-                .ok_or_else(|| Error::ValidationError("任务类型未登记真实业务关系".into()))?;
+                .ok_or_else(authorization_errors::task_source_relation_unregistered)?;
             if OrderTaskSource::required_for(relation.object_kind)
                 && !matches!(
                     task.work_item_type,
@@ -142,13 +144,13 @@ impl TaskFacts {
         let execution_id = task
             .approval_node_execution_id
             .as_ref()
-            .ok_or_else(|| Error::ValidationError("审批任务缺少实际执行引用".into()))?;
+            .ok_or_else(authorization_errors::approval_task_execution_reference_missing)?;
         let execution = self
             .db
             .approval_node_executions()
             .find_by_id(execution_id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::NotFound("审批任务实际执行不存在".into()))?;
+            .ok_or_else(authorization_errors::approval_task_execution_missing)?;
         self.approval_instance_facts(context, object, execution.process_instance_id.as_ref(), executor).await
     }
 
@@ -179,7 +181,7 @@ impl TaskFacts {
         let reader = self
             .roots
             .get(resource)
-            .ok_or_else(|| Error::ValidationError(format!("任务真实来源缺少事实绑定：{resource}")))?;
+            .ok_or_else(|| authorization_errors::task_source_facts_missing(resource))?;
         let source = AccessContext { resource: resource.into(), permission, model: None, ..context.clone() };
         let ids = ResourceTargets::new(&[id])?;
         let objects = reader.load(&source, &ids, executor).await?;
@@ -192,7 +194,7 @@ fn order_source(kind: ObjectKind, fact: Option<&ObjectFact>) -> Result<OrderTask
     fact.and_then(|fact| fact.order_scope_source.as_ref())
         .filter(|source| source.matches_kind(kind))
         .cloned()
-        .ok_or_else(|| Error::NotFound("订单任务缺少权威业务来源".into()))
+        .ok_or_else(authorization_errors::order_task_source_missing)
 }
 
 // 把任务事实读取错误传回身份边界，区分冲突、基础设施故障与明确的授权拒绝。
@@ -249,11 +251,7 @@ fn ensure_subject(task: &WorkItem, resource: &str) -> Result<()> {
         },
         _ => false,
     };
-    if allowed {
-        Ok(())
-    } else {
-        Err(Error::ValidationError("任务类型或真实业务来源与本次权限不符".into()))
-    }
+    if allowed { Ok(()) } else { Err(authorization_errors::task_subject_permission_mismatch()) }
 }
 
 #[cfg(test)]

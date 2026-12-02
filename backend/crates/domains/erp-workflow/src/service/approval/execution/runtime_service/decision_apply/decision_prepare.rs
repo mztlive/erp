@@ -171,7 +171,7 @@ async fn load_open_decision_instance(
         crate::entity::approval_integration::document_type_from_subject_kind(instance.subject.subject_kind())
             .map_err(|error| Error::ValidationError(error.to_string()))?;
     if instance.process_kind != process_kind_of(document_type) {
-        return Err(Error::ConflictError("审批实例流程种类与单据类型不一致".to_string()));
+        return Err(crate::error::messages::approval::approval_instance_mismatch());
     }
 
     let snapshot = db
@@ -185,9 +185,7 @@ async fn load_open_decision_instance(
             instance.subject.subject_id(),
             instance.subject_version,
         )
-        .map_err(|_| {
-            Error::ConflictError("审批记录与提交时的单据资料不一致，请联系审批管理员核对".to_string())
-        })?;
+        .map_err(|_| crate::error::messages::approval::approval_record_submission_mismatch())?;
     Ok(OpenDecisionSubject {
         instance_id,
         instance,
@@ -220,7 +218,7 @@ async fn load_open_decision_tasks(
         actor.id(),
         subject.spec.owner_role.as_str(),
     ) {
-        return Err(Error::ConflictError("当前审批任务的处理人已发生变化，请刷新审批页面后重试".to_string()));
+        return Err(crate::error::messages::approval::approval_task_assignee_conflict());
     }
 
     let open_tasks =
@@ -233,7 +231,7 @@ async fn load_open_decision_tasks(
         .bpm_workflow()
         .find_assignee_for_node(&subject.instance_id, &loaded.execution.node_key, executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("实例缺少节点审批人绑定".to_string()))?;
+        .ok_or_else(crate::error::messages::approval::load_open_decision_tasks_node_approver_missing)?;
     ensure_decision_binding(&loaded.execution, &instance_assignee, actor.id())?;
     if !loaded.execution.additional_assignees.is_empty() {
         ensure_or_sign_tasks(
@@ -258,7 +256,7 @@ fn ensure_decision_binding(
         || binding.additional_assignees != execution.additional_assignees
         || !binding.has_participant(actor_id)
     {
-        return Err(Error::ConflictError("当前审批任务的处理人已发生变化，请刷新审批页面后重试".into()));
+        return Err(crate::error::messages::approval::approval_task_assignee_conflict());
     }
     Ok(())
 }
@@ -280,7 +278,7 @@ fn ensure_or_sign_tasks(
             )
         })
     {
-        return Err(Error::ConflictError("审批任务与冻结参与人不一致".into()));
+        return Err(crate::error::messages::approval::approval_task_participant_mismatch());
     }
     Ok(())
 }
@@ -371,7 +369,7 @@ async fn revalidate_next_decision_eligibility<'a, F: Future<Output = Result<Elig
     match target {
         Some(key) => {
             let node =
-                graph.node(&key).ok_or_else(|| Error::ConflictError("审批定义缺少目标节点".to_string()))?;
+                graph.node(&key).ok_or_else(crate::error::messages::approval::revalidate_next_decision_eligibility_approval_definition_node_missing)?;
             revalidate(node).await
         },
         None => Ok(current_eligibility.clone()),
@@ -410,7 +408,7 @@ async fn revalidate_node_eligibility(
     }
     Eligibility::any_of(members).map_err(|error| {
         tracing::debug!(%error, "审批人资格配置校验失败");
-        Error::ValidationError("当前审批节点的审批人配置无效，请联系审批管理员核对".into())
+        crate::error::messages::approval::approval_node_invalid()
     })
 }
 
@@ -422,7 +420,7 @@ async fn load_frozen_definition_graph(
     db.bpm_workflow()
         .load_instance_graph(&loaded.instance, executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("找不到该审批使用的流程，请联系审批管理员核对".to_string()))
+        .ok_or_else(crate::error::messages::approval::prepare_blocked_cancel_approval_not_found)
 }
 
 // 将已核验的开放任务事实交给决定规划器；新决定意外被分类为回放时按内部不变式错误拒绝。
@@ -457,18 +455,18 @@ fn plan_open_decision(
         reason: command.reason.clone(),
         expected_task_version: command.expected_task_version,
         actor: ParticipantId::new(actor.id())
-            .map_err(|_| Error::ValidationError("无法确认审批账号，请重新登录后再操作".to_string()))?,
+            .map_err(|_| crate::error::messages::approval::approval_unavailable())?,
         next_execution_id: ApprovalNodeExecutionId::new(next_id()),
         next_execution_no: loaded
             .execution
             .execution_no
             .checked_add(1)
-            .ok_or_else(|| Error::ConflictError("审批执行序号溢出".to_string()))?,
+            .ok_or_else(crate::error::messages::approval::approval_overflow)?,
         receipt_id: ApprovalCommandReceiptId::new(next_id()),
         open_task_count: loaded.open_tasks.len(),
     })?;
     let PreparedExecution::Apply(writes) = prepared else {
-        return Err(Error::Internal("新决定命令不得进入幂等回放分支".to_string()));
+        return Err(crate::error::messages::approval::command_disallowed());
     };
     Ok(*writes)
 }

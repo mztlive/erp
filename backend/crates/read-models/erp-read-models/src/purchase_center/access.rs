@@ -93,7 +93,7 @@ impl PurchaseAccess {
             .purchase_orders()
             .find_authorized(id, &scope, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("采购单不存在或无权查看".into()))?;
+            .ok_or_else(Error::purchase_order_not_visible)?;
 
         let version = format!("{}:{}:{}", context.scope_version, order.base.id, order.base.version);
         Ok((order, version, scope))

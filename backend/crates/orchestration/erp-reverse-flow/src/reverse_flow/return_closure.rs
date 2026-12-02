@@ -24,7 +24,7 @@ use erp_workflow::repository::prelude::*;
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::{Error, Result};
+use crate::Result;
 
 const SALES_FINANCE_TASKS: [WorkItemType; 2] =
     [WorkItemType::SalesReturnCustomerRefund, WorkItemType::SalesReturnRedInvoice];
@@ -102,11 +102,10 @@ pub(super) async fn guard_sales_order(
     actor_id: &str,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let mut order = db
-        .sales_orders()
-        .find_by_id(sales_order_id.as_ref(), executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("来源销售单不存在".into()))?;
+    let mut order =
+        db.sales_orders().find_by_id(sales_order_id.as_ref(), executor).await?.ok_or_else(
+            crate::errors::messages::reverse_flow::guard_sales_order_source_sales_order_not_found,
+        )?;
     order.advance_procurement_guard(actor_id)?;
     db.sales_orders().update(&mut order, executor).await?;
     Ok(())

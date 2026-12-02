@@ -81,7 +81,7 @@ pub fn difference_owner_role(difference_type: &str) -> Result<&'static str> {
             Ok(W29_PROCUREMENT_ROLE)
         },
         "result_unknown" | "integration_result_unknown" => Ok(W29_SYSADMIN_ROLE),
-        _ => Err(erp_core::Error::from("差异类型未注册固定责任规则，禁止创建任务")),
+        _ => Err(erp_core::Error::from(crate::error::messages::integration_ops::CREATE_TASK_NOT_REGISTERED)),
     }
 }
 

@@ -27,6 +27,9 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 use super::fingerprint::{hmac_sha256_hex, normalize_precomputed_fingerprint};
+use crate::error::messages::electronic_delivery::{
+    DELIVERY_FINGERPRINT_REQUIRED, DELIVERY_FINGERPRINT_TOO_LONG,
+};
 
 /// 履约记录号最大长度。
 const FULFILLMENT_NO_MAX_LEN: usize = 64;
@@ -174,20 +177,24 @@ impl ElectronicDeliveryData {
     fn normalized(mut self) -> Result<Self> {
         self.fulfillment_no = normalize_required_text(
             self.fulfillment_no,
-            "履约记录号不能为空",
+            crate::error::messages::fulfillment::FULFILLMENT_RECORD_REQUIRED,
             FULFILLMENT_NO_MAX_LEN,
-            "履约记录号过长",
+            crate::error::messages::fulfillment::FULFILLMENT_RECORD_TOO_LONG,
         )?;
         (self.recipient_snapshot, self.recipient_snapshot_fingerprint) =
             normalize_recipient_snapshot(self.recipient_snapshot, self.recipient_snapshot_fingerprint)?;
-        self.recorded_by =
-            normalize_required_text(self.recorded_by, "记录人不能为空", ACTOR_MAX_LEN, "记录人过长")?;
+        self.recorded_by = normalize_required_text(
+            self.recorded_by,
+            crate::error::messages::fulfillment::RECORD_REQUIRED,
+            ACTOR_MAX_LEN,
+            crate::error::messages::fulfillment::RECORD_TOO_LONG,
+        )?;
 
         if self.recorded_at < self.occurred_at {
-            return Err(Error::from("记录时间不得早于实际交付时间"));
+            return Err(Error::from(crate::error::messages::fulfillment::RECORD_TIME_DISALLOWED));
         }
         if self.quantity.to_decimal() <= Decimal::ZERO {
-            return Err(Error::from("交付数量必须为正数"));
+            return Err(Error::from(crate::error::messages::fulfillment::QUANTITY_MUST_BE_POSITIVE));
         }
         Ok(self)
     }
@@ -337,7 +344,7 @@ impl ElectronicDelivery {
     pub fn registration_context_id(&self) -> Result<&str> {
         let id = self.sales_order_line_id.as_ref();
         if id.trim().is_empty() {
-            return Err(Error::from("电子交付缺少销售明细，无法构造绑定上下文"));
+            return Err(Error::from(crate::error::messages::fulfillment::LINE_BINDING_MISSING));
         }
         Ok(id)
     }
@@ -347,7 +354,9 @@ impl ElectronicDelivery {
     /// 非草稿状态返回错误。
     pub fn ensure_confirmable(&self) -> Result<()> {
         if !self.status.is_confirmable() {
-            return Err(Error::from("只有草稿状态的电子交付记录可以确认"));
+            return Err(Error::from(
+                crate::error::messages::fulfillment::FULFILLMENT_ENSURE_CONFIRMABLE_REQUIRES_DRAFT,
+            ));
         }
         Ok(())
     }
@@ -358,10 +367,10 @@ impl ElectronicDelivery {
     /// 未确认、履约结果为 `Failure`，或销售明细不一致时返回错误。
     pub fn acceptance_quantity(&self, sales_order_line_id: &SalesOrderLineId) -> Result<Quantity> {
         if !self.status.is_acceptance_eligible() || self.result == FulfillmentResult::Failure {
-            return Err(Error::from("电子交付事实状态无效"));
+            return Err(Error::from(crate::error::messages::fulfillment::STATUS_INVALID));
         }
         if self.sales_order_line_id != *sales_order_line_id {
-            return Err(Error::from("履约事实不属于本验收明细"));
+            return Err(Error::from(crate::error::messages::fulfillment::FULFILLMENT_ACCEPTANCE_INVALID));
         }
         Ok(self.quantity)
     }
@@ -387,10 +396,12 @@ impl ElectronicDelivery {
     pub fn apply_confirmation(&mut self, data: ElectronicDeliveryData) -> Result<()> {
         self.ensure_editable()?;
         if data.quantity != self.quantity {
-            return Err(Error::from("交付数量必须与采购销售分配数量一致"));
+            return Err(Error::from(crate::error::messages::fulfillment::QUANTITY_PROCUREMENT_REQUIRED));
         }
         if data.evidence_attachment_id.is_none() {
-            return Err(Error::from("确认电子交付必须提供交付凭证"));
+            return Err(Error::from(
+                crate::error::messages::fulfillment::DATA_EVIDENCE_ATTACHMENT_ID_INVALID,
+            ));
         }
         let data = data.normalized()?;
 
@@ -432,7 +443,7 @@ impl ElectronicDelivery {
     // 已确认/已冲正的记录不可编辑时返回错误。
     fn ensure_editable(&self) -> Result<()> {
         if !self.is_editable() {
-            return Err(Error::from("已确认或已冲正的电子交付记录不可覆盖"));
+            return Err(Error::from(crate::error::messages::fulfillment::RECORD_INVALID));
         }
         Ok(())
     }
@@ -444,13 +455,13 @@ pub(super) fn normalize_recipient_snapshot(
 ) -> Result<(String, String)> {
     let snapshot = normalize_required_text(
         snapshot,
-        "缺少交付对象信息，请核对后重新提交",
+        crate::error::messages::fulfillment::OBJECT_MISSING,
         RECIPIENT_SNAPSHOT_MAX_LEN,
-        "交付对象信息过长，请精简后重新提交",
+        crate::error::messages::fulfillment::OBJECT_TOO_LONG,
     )?;
     let fingerprint = normalize_precomputed_fingerprint(
-        "缺少交付对象校验信息，请刷新后重试",
-        "交付对象校验信息过长，请刷新后重试",
+        DELIVERY_FINGERPRINT_REQUIRED,
+        DELIVERY_FINGERPRINT_TOO_LONG,
         fingerprint,
     )?;
     Ok((snapshot, fingerprint))

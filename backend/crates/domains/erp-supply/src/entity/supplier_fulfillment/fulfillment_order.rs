@@ -176,24 +176,24 @@ impl SupplierFulfillmentOrder {
     pub fn new(id: SupplierFulfillmentOrderId, data: SupplierFulfillmentOrderData) -> Result<Self> {
         let fulfillment_order_no = normalize_required_text(
             data.fulfillment_order_no,
-            "供应商子订单号不能为空",
+            crate::error::messages::supplier_fulfillment::SUPPLIER_ORDER_NO_REQUIRED,
             ORDER_NO_MAX_LEN,
-            "供应商子订单号过长",
+            crate::error::messages::supplier_fulfillment::SUPPLIER_ORDER_NO_TOO_LONG,
         )?;
         let external_order_no =
             normalize_optional_text(data.external_order_no, "外部订单号", EXTERNAL_ORDER_NO_MAX_LEN)?;
 
         let address_snapshot_encrypted = normalize_required_text(
             data.address_snapshot_encrypted,
-            "缺少履约地址，请核对地址后重试",
+            crate::error::messages::supplier_fulfillment::FULFILLMENT_ADDRESS_MISSING,
             ADDRESS_ENCRYPTED_MAX_LEN,
-            "履约地址信息过长，请精简后重试",
+            crate::error::messages::supplier_fulfillment::FULFILLMENT_ADDRESS_TOO_LONG,
         )?;
         let address_snapshot_fingerprint = normalize_required_text(
             data.address_snapshot_fingerprint,
-            "无法核对履约地址，请重新选择或确认地址",
+            crate::error::messages::supplier_fulfillment::FULFILLMENT_ADDRESS_UNAVAILABLE,
             ADDRESS_FINGERPRINT_MAX_LEN,
-            "无法核对履约地址，请重新选择或确认地址",
+            crate::error::messages::supplier_fulfillment::SUPPLIER_FULFILLMENT_FULFILLMENT_ADDRESS_UNAVAILABLE,
         )?;
 
         ensure_timestamp_consistency(
@@ -239,9 +239,9 @@ impl SupplierFulfillmentOrder {
         if let Some(external_order_no) = update.external_order_no {
             self.external_order_no = Some(normalize_required_text(
                 external_order_no,
-                "外部订单号不能为空",
+                crate::error::messages::supplier_fulfillment::ORDER_NO_REQUIRED,
                 EXTERNAL_ORDER_NO_MAX_LEN,
-                "外部订单号过长",
+                crate::error::messages::supplier_fulfillment::ORDER_NO_TOO_LONG,
             )?);
         }
         Ok(())
@@ -298,7 +298,7 @@ impl SupplierFulfillmentOrder {
     pub fn ensure_unsubmitted(&self) -> Result<()> {
         if self.external_order_no.is_some() || self.fulfillment_status != FulfillmentStatus::Received {
             return Err(Error::from(
-                "原供应商订单已经发送或已有外部履约结果，请先处理原单，不能仅修改 ERP 采购单",
+                crate::error::messages::supplier_fulfillment::SUPPLIER_FULFILLMENT_RESULT_INVALID,
             ));
         }
         Ok(())
@@ -309,7 +309,9 @@ impl SupplierFulfillmentOrder {
     /// 版本不一致时返回领域错误。
     pub fn ensure_version(&self, expected: u64) -> Result<()> {
         if self.base.version != expected {
-            return Err(Error::from("供应商履约订单版本不一致"));
+            return Err(Error::from(
+                crate::error::messages::supplier_fulfillment::SUPPLIER_FULFILLMENT_MISMATCH,
+            ));
         }
         Ok(())
     }
@@ -326,8 +328,10 @@ impl SupplierFulfillmentOrder {
     pub fn confirmed_completed_at(&self) -> Result<Option<Instant>> {
         match (self.fulfillment_status, self.completed_at) {
             (FulfillmentStatus::Completed, Some(completed_at)) => Ok(Some(completed_at)),
-            (FulfillmentStatus::Completed, None) => Err(Error::from("已完成订单缺少正式完成时间")),
-            (_, Some(_)) => Err(Error::from("未完成订单不得携带正式完成时间")),
+            (FulfillmentStatus::Completed, None) => {
+                Err(Error::from(crate::error::messages::supplier_fulfillment::TIME_MISSING))
+            },
+            (_, Some(_)) => Err(Error::from(crate::error::messages::supplier_fulfillment::TIME_INCOMPLETE)),
             (_, None) => Ok(None),
         }
     }
@@ -337,7 +341,7 @@ impl SupplierFulfillmentOrder {
     /// 订单尚未取消完成时返回领域错误。
     pub fn ensure_canceled(&self) -> Result<()> {
         if self.cancel_status != CancelStatus::Canceled {
-            return Err(Error::from("取消补证与供应商订单取消终态不一致"));
+            return Err(Error::from(crate::error::messages::supplier_fulfillment::SUPPLIER_MISMATCH));
         }
         Ok(())
     }
@@ -408,7 +412,7 @@ impl SupplierFulfillmentOrder {
         if self.has_follow_up() {
             return Ok(());
         }
-        Err(Error::from("供应商订单缺少内部跟进人或有效主属组织，禁止用系统账号或派发人兜底"))
+        Err(Error::from(crate::error::messages::supplier_fulfillment::SUPPLIER_PRIMARY_ORGANIZATION_MISSING))
     }
 
     /// 显式交接内部跟进人与可选业务组织。
@@ -419,20 +423,22 @@ impl SupplierFulfillmentOrder {
     pub fn handover(&mut self, target_user_id: String, target_org_unit_id: Option<String>) -> Result<bool> {
         let target = normalize_required_text(
             target_user_id,
-            "目标跟进人不能为空",
+            crate::error::messages::supplier_fulfillment::HANDOVER_NORMALIZE_REQUIRED_TEXT,
             RESPONSIBILITY_ID_MAX_LEN,
-            "目标跟进人过长",
+            crate::error::messages::supplier_fulfillment::FULFILLMENT_ORDER_NORMALIZE_REQUIRED_TEXT,
         )?;
         let next_org = match target_org_unit_id {
             Some(org) => normalize_org_unit(org)?,
             None => self.business_org_unit_id.clone(),
         };
         if next_org.is_empty() || is_company_org(&next_org) {
-            return Err(Error::from("目标业务组织不能为空或公司根"));
+            return Err(Error::from(crate::error::messages::supplier_fulfillment::ORGANIZATION_REQUIRED));
         }
 
         if target == self.follow_up_user_id && next_org == self.business_org_unit_id {
-            return Err(Error::from("目标已是当前跟进人，无需交接"));
+            return Err(Error::from(
+                crate::error::messages::supplier_fulfillment::TARGET_FOLLOW_UP_USER_ID_NEXT_ORG_INVALID,
+            ));
         }
 
         self.follow_up_user_id = target;
@@ -475,14 +481,14 @@ fn ensure_timestamp_consistency(
     completed_at: Option<Instant>,
 ) -> Result<()> {
     if status != FulfillmentStatus::Received && submitted_at.is_none() {
-        return Err(Error::from("提交供应商履约订单时必须有提交时间，请核对订单记录"));
+        return Err(Error::from(crate::error::messages::supplier_fulfillment::SUBMISSION_SUPPLIER_REQUIRED));
     }
     if !matches!(status, FulfillmentStatus::Received | FulfillmentStatus::Submitting) && accepted_at.is_none()
     {
-        return Err(Error::from("供应商已接单的订单必须有接单时间，请核对订单记录"));
+        return Err(Error::from(crate::error::messages::supplier_fulfillment::SUPPLIER_TIME_REQUIRED));
     }
     if status == FulfillmentStatus::Completed && completed_at.is_none() {
-        return Err(Error::from("已完成的供应商履约订单必须有完成时间，请核对订单记录"));
+        return Err(Error::from(crate::error::messages::supplier_fulfillment::SUPPLIER_FULFILLMENT_REQUIRED));
     }
     Ok(())
 }
@@ -496,7 +502,7 @@ fn normalize_org_unit(value: String) -> Result<String> {
     )?
     .unwrap_or_default();
     if is_company_org(&org) {
-        return Err(Error::from("业务组织不能为公司根"));
+        return Err(Error::from(crate::error::messages::supplier_fulfillment::ORGANIZATION_DISALLOWED));
     }
     Ok(org)
 }

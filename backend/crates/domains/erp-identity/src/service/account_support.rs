@@ -36,7 +36,9 @@ pub async fn ensure_account_available(
     if exclude_account_id.is_some_and(|id| existing.base.id == id) {
         return Ok(());
     }
-    Err(crate::error::Error::ConflictError("账号已存在".into()))
+    Err(crate::error::Error::ConflictError(
+        crate::error::messages::account_support::ENSURE_ACCOUNT_AVAILABLE_CONFLICT.into(),
+    ))
 }
 
 /// 在落库前应用账号变更并完成领域校验。涉及新密码时通过有界阻塞任务生成哈希，避免数据库事务等待密码计算。

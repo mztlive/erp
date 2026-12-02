@@ -74,12 +74,12 @@ impl OfferingApplication {
             || self.created_by != before.created_by
             || self.base.version != before.base.version
         {
-            return Err(Error::ConflictError("申请身份或版本已变化".into()));
+            return Err(crate::error::messages::portal::ensure_history_preserved_revision_changed());
         }
 
         if self.submissions.len() < before.submissions.len() || self.decisions.len() < before.decisions.len()
         {
-            return Err(Error::ConflictError("申请提交及决定历史不得删除".into()));
+            return Err(crate::error::messages::portal::submission_delete_disallowed());
         }
         let submissions = serde_json::to_value(&self.submissions[..before.submissions.len()])
             .map_err(|error| Error::Internal(error.to_string()))?;
@@ -90,18 +90,18 @@ impl OfferingApplication {
         let previous_decisions =
             serde_json::to_value(&before.decisions).map_err(|error| Error::Internal(error.to_string()))?;
         if submissions != previous || decisions != previous_decisions {
-            return Err(Error::ConflictError("申请提交及决定历史不得改写".into()));
+            return Err(crate::error::messages::portal::submission_disallowed());
         }
 
         if before.status == ApplicationStatus::Effective {
-            return Err(Error::ConflictError("已生效申请不得再次修改".into()));
+            return Err(crate::error::messages::portal::before_status_conflict());
         }
         if before.status == ApplicationStatus::Submitted
             && serde_json::to_value(&self.snapshot).map_err(|error| Error::Internal(error.to_string()))?
                 != serde_json::to_value(&before.snapshot)
                     .map_err(|error| Error::Internal(error.to_string()))?
         {
-            return Err(Error::ConflictError("待确认申请原稿不得改写".into()));
+            return Err(crate::error::messages::portal::before_status_serde_json_conflict());
         }
         Ok(())
     }
@@ -139,10 +139,10 @@ impl OfferingApplication {
     pub fn ensure_owned(&self, supplier_id: &str, actor: &AuditActor, expected: u64) -> Result<()> {
         ensure_supplier(actor, supplier_id)?;
         if self.supplier_id != supplier_id || self.base.is_deleted() {
-            return Err(Error::NotFound("申请不存在或无权查看".into()));
+            return Err(crate::error::messages::portal::supplier_id_base_is_deleted_not_found());
         }
         if self.base.version != expected {
-            return Err(Error::ConflictError("申请版本已变化，请重新核对".into()));
+            return Err(crate::error::messages::portal::ensure_owned_revision_changed());
         }
         Ok(())
     }
@@ -154,11 +154,11 @@ impl OfferingApplication {
             self.status,
             ApplicationStatus::Draft | ApplicationStatus::Returned | ApplicationStatus::Withdrawn
         ) {
-            return Err(Error::ConflictError("待确认或已生效申请不可修改".into()));
+            return Err(crate::error::messages::portal::matches_status_conflict());
         }
         ensure_text(reason, "申请原因")?;
         if snapshot.kind() != self.kind {
-            return Err(Error::ValidationError("申请类型不可修改".into()));
+            return Err(crate::error::messages::portal::snapshot_kind_invalid());
         }
 
         self.snapshot = snapshot;
@@ -183,19 +183,19 @@ impl OfferingApplication {
             self.status,
             ApplicationStatus::Draft | ApplicationStatus::Returned | ApplicationStatus::Withdrawn
         ) {
-            return Err(Error::ConflictError("申请不可重复提交".into()));
+            return Err(crate::error::messages::portal::submission_duplicate());
         }
 
         ensure_text(handler_id, "确认处理人")?;
         ensure_text(work_item_id, "确认任务")?;
         if work_item_version == 0 {
-            return Err(Error::ValidationError("确认任务版本无效".into()));
+            return Err(crate::error::messages::portal::task_revision_invalid());
         }
 
         let submission_no = u32::try_from(self.submissions.len())
             .ok()
             .and_then(|n| n.checked_add(1))
-            .ok_or_else(|| Error::ConflictError("提交次数超限".into()))?;
+            .ok_or_else(crate::error::messages::portal::submit_submission_conflict)?;
         self.submissions.push(FrozenOfferingSubmission {
             submission_no,
             submitted_by: actor.id().to_string(),
@@ -216,7 +216,7 @@ impl OfferingApplication {
     pub fn withdraw(&mut self, actor: &AuditActor) -> Result<()> {
         ensure_supplier(actor, &self.supplier_id)?;
         if self.status != ApplicationStatus::Submitted {
-            return Err(Error::ConflictError("申请已处理，不能撤回".into()));
+            return Err(crate::error::messages::portal::handle_withdraw_disallowed());
         }
         self.status = ApplicationStatus::Withdrawn;
         Ok(())
@@ -233,15 +233,16 @@ impl OfferingApplication {
         task_version: u64,
     ) -> Result<&FrozenOfferingSubmission> {
         if actor.kind() != AccountKind::Admin {
-            return Err(Error::Forbidden("仅内部人员可确认申请".into()));
+            return Err(crate::error::messages::portal::decision_submission_staff_forbidden());
         }
         if self.status != ApplicationStatus::Submitted || self.base.version != expected_version {
-            return Err(Error::ConflictError("申请状态或版本已变化".into()));
+            return Err(crate::error::messages::portal::status_revision_changed());
         }
 
-        let submission = self.submissions.last().ok_or_else(|| Error::Internal("申请缺少冻结提交".into()))?;
+        let submission =
+            self.submissions.last().ok_or_else(crate::error::messages::portal::submission_missing)?;
         if submission.work_item_id != task_id || task_version == 0 {
-            return Err(Error::ConflictError("申请任务身份无效".into()));
+            return Err(crate::error::messages::portal::task_invalid());
         }
         Ok(submission)
     }
@@ -257,13 +258,14 @@ impl OfferingApplication {
         at: Instant,
     ) -> Result<()> {
         if self.status != ApplicationStatus::Submitted {
-            return Err(Error::ConflictError("申请已处理".into()));
+            return Err(crate::error::messages::portal::handle_conflict());
         }
         if actor.kind() != AccountKind::Admin {
-            return Err(Error::Forbidden("仅内部人员可确认申请".into()));
+            return Err(crate::error::messages::portal::decision_submission_staff_forbidden());
         }
         ensure_text(reason, "处理原因")?;
-        let submission = self.submissions.last().ok_or_else(|| Error::Internal("申请缺少冻结提交".into()))?;
+        let submission =
+            self.submissions.last().ok_or_else(crate::error::messages::portal::submission_missing)?;
 
         self.status =
             if result.is_some() { ApplicationStatus::Effective } else { ApplicationStatus::Returned };
@@ -306,7 +308,7 @@ impl QuoteAccessGrant {
     /// 空值或外部操作人拒绝。
     pub fn new(id: String, supplier_id: &str, sku_id: &str, actor: &AuditActor) -> Result<Self> {
         if actor.kind() != AccountKind::Admin {
-            return Err(Error::Forbidden("仅内部人员可开放报价".into()));
+            return Err(crate::error::messages::portal::staff_forbidden());
         }
         ensure_text(supplier_id, "供应商")?;
         ensure_text(sku_id, "公司SKU")?;
@@ -333,7 +335,7 @@ impl QuoteAccessGrant {
     /// 外部门户身份不允许变更资格。
     pub fn set_active(&mut self, active: bool, actor: &AuditActor, at: Instant) -> Result<()> {
         if actor.kind() != AccountKind::Admin {
-            return Err(Error::Forbidden("仅内部人员可变更报价开放".into()));
+            return Err(crate::error::messages::portal::staff_changed());
         }
         if self.active == active {
             return Ok(());
@@ -354,7 +356,7 @@ impl QuoteAccessGrant {
 // `ValidationError`。
 pub(super) fn ensure_supplier(actor: &AuditActor, supplier_id: &str) -> Result<()> {
     if actor.kind() != AccountKind::Supplier {
-        return Err(Error::Forbidden("供应商门户身份无效".into()));
+        return Err(crate::error::messages::portal::supplier_invalid());
     }
     ensure_text(supplier_id, "供应商绑定")
 }
@@ -363,7 +365,10 @@ pub(super) fn ensure_supplier(actor: &AuditActor, supplier_id: &str) -> Result<(
 // 空白或超长时返回 `ValidationError`，文案为 `{name}为空或超出长度`。
 pub(super) fn ensure_text(value: &str, name: &str) -> Result<()> {
     if value.trim().is_empty() || value.len() > 1024 {
-        return Err(Error::ValidationError(format!("{name}为空或超出长度")));
+        return Err(Error::ValidationError(crate::error::formatting::portal!(
+            value_trim_len_invalid,
+            name = name
+        )));
     }
     Ok(())
 }

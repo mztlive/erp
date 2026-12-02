@@ -80,7 +80,7 @@ impl SalesOrderCommandProcess {
             .find_latest_by_order(&SalesOrderId::new(id), executor)
             .await?
             .map(|submission| submission.submission_no)
-            .ok_or_else(|| Error::ConflictError("销售单没有可撤回的提交版本".into()))?;
+            .ok_or_else(crate::errors::messages::order_to_cash::sales_order_withdraw_conflict)?;
         let runtime = load_cancel_runtime(&self.db, &binding, &subject, subject_version, executor).await?;
 
         let now = Instant::now();
@@ -149,7 +149,7 @@ async fn cancel(
 ) -> Result<()> {
     let order = source.authorized_order(executor).await?;
     if !order.matches_version(expected_version) {
-        return Err(Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".into()));
+        return Err(crate::errors::messages::order_to_cash::update_revision_conflict());
     }
     source.apply(order, executor).await
 }

@@ -6,11 +6,11 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use super::SupplierFulfillmentService;
+use crate::Result;
 use crate::dto::supplier_fulfillment::*;
 use crate::entity::supplier_fulfillment::*;
 use crate::repository::SupplierFulfillmentExt;
 use crate::repository::prelude::*;
-use crate::{Error, Result};
 impl SupplierFulfillmentService {
     /// 加载该订单最近一次 `PLACE` 动作。
     /// 返回 `PLACE` 动作实体。
@@ -31,7 +31,7 @@ impl SupplierFulfillmentService {
                 executor,
             )
             .await?
-            .ok_or_else(|| Error::NotFound("该订单不存在下单动作".to_string()))
+            .ok_or_else(crate::error::messages::supplier_fulfillment::latest_place_action_not_found)
     }
     /// 原订单拒单推进后构造历史，再查最近PLACE并标记结果。
     /// 返回尚未写入的状态历史，以及已标为失败的最近下单动作。

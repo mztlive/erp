@@ -6,7 +6,7 @@ use erp_support::PendingAttachmentBatch;
 use serde::Serialize;
 
 use super::REGISTER_ACTION;
-use crate::{Error, Result};
+use crate::Result;
 
 #[derive(Serialize)]
 struct EvidenceContent {
@@ -29,7 +29,7 @@ pub(super) fn registration_receipt(
 
     let manifest = pending.content_manifest();
     if manifest.len() != 1 {
-        return Err(Error::ValidationError("财务费用登记必须有一份可核对真实内容的凭证".into()));
+        return Err(crate::errors::messages::finance_posting::fee_required());
     }
     let files = manifest
         .into_iter()

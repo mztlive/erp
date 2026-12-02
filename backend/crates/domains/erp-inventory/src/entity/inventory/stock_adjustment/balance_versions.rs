@@ -3,8 +3,10 @@
 use std::collections::{HashMap, HashSet};
 
 use super::{StockAdjustment, StockAdjustmentLine};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 use crate::entity::inventory::StockBalance;
-use crate::{Error, Result};
 
 /// 一次调用方数据库快照已读取的余额事实；按主键查找但按命令输入顺序判定。
 pub struct StockAdjustmentBalanceVersions<'a> {
@@ -31,23 +33,23 @@ impl<'a> StockAdjustmentBalanceVersions<'a> {
 
         for &(id, version) in expected {
             if !balance_ids.insert(id) {
-                return Err(Error::ValidationError("库存余额版本行不得重复".to_string()));
+                return Err(crate::error::messages::inventory::inventory_revision_duplicate());
             }
             let balance =
-                self.balances.get(id).ok_or_else(|| Error::NotFound("库存余额不存在".to_string()))?;
+                self.balances.get(id).ok_or_else(crate::error::messages::inventory::inventory_not_found)?;
             if !balance.matches_version(version) {
-                return Err(Error::ConflictError("库存余额已变化，请刷新后重试".to_string()));
+                return Err(crate::error::messages::inventory::inventory_changed());
             }
             if balance.warehouse_id != adjustment.warehouse_id
                 || !required_skus.contains(balance.sku_id.as_ref())
             {
-                return Err(Error::ValidationError("库存余额与调整单维度不一致".to_string()));
+                return Err(crate::error::messages::inventory::inventory_mismatch());
             }
             covered_skus.insert(balance.sku_id.as_ref());
         }
 
         if required_skus.iter().any(|sku| !covered_skus.contains(sku)) {
-            return Err(Error::ValidationError("提交缺少调整明细对应的库存余额版本".to_string()));
+            return Err(crate::error::messages::inventory::submission_line_missing());
         }
         Ok(())
     }

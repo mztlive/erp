@@ -91,8 +91,8 @@ impl ProductImportProcess {
         let supplier =
             self.db.supplier_accounts().find_by_number(&input.supplier_no, executor).await?.ok_or_else(
                 || {
-                    Error::ValidationError(format!(
-                        "供应商编号「{}」未录入，请先建立供应商资料",
+                    Error::ValidationError(crate::errors::formatting::product_import!(
+                        supplier_number_invalid,
                         input.supplier_no
                     ))
                 },

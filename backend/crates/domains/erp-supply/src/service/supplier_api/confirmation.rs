@@ -4,10 +4,10 @@ use persistence_core::Executor;
 
 use super::SupplierApiService;
 use super::context::{digest, ensure_version};
+use crate::Result;
 use crate::dto::supplier_api::ConfirmBusinessCapabilityRequirementCommand;
 use crate::entity::supplier_api::*;
 use crate::repository::SupplierApiExt;
-use crate::{Error, Result};
 /// 已推进连接版本的本域确认准备结果。
 pub struct PreparedBusinessConfirmation {
     pub connection: SupplierApiConnection,
@@ -42,14 +42,16 @@ impl SupplierApiService {
             .supplier_api()
             .connection(&SupplierApiConnectionId::new(&id), executor)
             .await?
-            .ok_or_else(|| Error::NotFound("连接不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::supplier_api::connection_not_found)?;
         ensure_version(connection.base.version, command.expected_connection_version)?;
         let capability = self
             .db
             .supplier_api()
             .connection_capability(&SupplierApiConnectionId::new(&id), command.capability_code, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("连接能力不存在".to_string()))?;
+            .ok_or_else(
+                crate::error::messages::supplier_api::prepare_business_confirmation_connection_not_found,
+            )?;
         ensure_version(capability.base.version, command.expected_capability_version)?;
 
         let confirmation = BusinessCapabilityConfirmation::new(

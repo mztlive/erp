@@ -28,6 +28,7 @@ use crate::entity::purchase_order::types::PurchaseLineType;
 use crate::entity::purchase_order::{
     PaymentSubjectSnapshot, PurchaseDeliveryAllocation, PurchaseExpenseDetail, PurchaseOfferingSource,
 };
+use crate::error::messages::purchase_order::PURCHASE_HEADER_AMOUNT_UNBALANCED;
 
 /// 采购版本创建数据（不含系统字段）。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -91,10 +92,10 @@ impl PurchaseOrderRevision {
     /// `id` 为实体主键（`erp_core::ids::PurchaseOrderRevisionId`）。
     pub fn new(id: PurchaseOrderRevisionId, data: PurchaseOrderRevisionData) -> Result<Self> {
         if data.revision_no == 0 {
-            return Err(Error::from("版本号必须从 1 开始"));
+            return Err(Error::from(crate::error::messages::purchase_order::REVISION_START_REQUIRED));
         }
         ensure_header_triple(data.gross_amount, data.net_amount, data.tax_amount, || {
-            "采购单表头含税金额、不含税金额与税额不平衡，请核对后重试".to_string()
+            PURCHASE_HEADER_AMOUNT_UNBALANCED.to_string()
         })?;
 
         Ok(Self {
@@ -124,7 +125,7 @@ impl PurchaseOrderRevision {
             .max()
             .unwrap_or(0)
             .checked_add(1)
-            .ok_or_else(|| Error::from("采购版本号溢出"))
+            .ok_or_else(|| Error::from(crate::error::messages::purchase_order::PROCUREMENT_REVISION_OVERFLOW))
     }
 
     /// 从采购正式提交派生生效版本头。
@@ -333,11 +334,17 @@ impl PurchaseOrderRevisionLineData {
         match self.line_type {
             PurchaseLineType::ItemService => {
                 if self.sales_order_line_id.is_none() || self.sales_order_revision_line_id.is_none() {
-                    return Err(Error::from("商品/服务版本行必须引用销售稳定行与当前版本行"));
+                    return Err(Error::from(
+                        crate::error::messages::purchase_order::PRODUCT_SERVICE_REVISION_REQUIRED,
+                    ));
                 }
-                let quantity = self.allocated_quantity.ok_or("商品/服务版本行必须填写分配数量")?;
+                let quantity = self
+                    .allocated_quantity
+                    .ok_or(crate::error::messages::purchase_order::PRODUCT_SERVICE_REQUIRED)?;
                 if quantity.to_decimal() < rust_decimal::Decimal::ZERO {
-                    return Err(Error::from("商品/服务版本行分配数量不能为负"));
+                    return Err(Error::from(
+                        crate::error::messages::purchase_order::PRODUCT_SERVICE_REVISION_DISALLOWED,
+                    ));
                 }
             },
             PurchaseLineType::LogisticsFee => {
@@ -345,7 +352,7 @@ impl PurchaseOrderRevisionLineData {
                     || self.sales_order_revision_line_id.is_some()
                     || self.allocated_quantity.is_some()
                 {
-                    return Err(Error::from("物流费用版本行不得携带销售分配"));
+                    return Err(Error::from(crate::error::messages::purchase_order::FEE_REVISION_DISALLOWED));
                 }
             },
         }

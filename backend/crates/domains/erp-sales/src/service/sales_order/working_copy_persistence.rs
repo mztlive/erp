@@ -7,10 +7,10 @@ use erp_core::ids::SalesOrderWorkingCopyId;
 use mongodb::Database;
 use persistence_core::Executor;
 
+use crate::Result;
 use crate::entity::sales_order::SalesOrderWorkingCopyLine;
 use crate::repository::SalesOrderExt;
 use crate::repository::owned::SalesOrderWorkingCopyLineRepository;
-use crate::{Error, Result};
 
 /// 当前工作副本行的一次持久化动作。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,7 +76,7 @@ fn validate_expected_rows(
                 .any(|row| row.base.id == expected.base.id && row.base.version == expected.base.version)
         })
     {
-        return Err(Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".into()));
+        return Err(crate::error::messages::shared::update_revision_conflict());
     }
     Ok(())
 }
@@ -92,7 +92,7 @@ fn plan_changes(
     let mut replacements = Vec::with_capacity(lines.len());
     for incoming in lines {
         if &incoming.working_copy_id != copy_id || !selected.insert(&incoming.sales_order_line_id) {
-            return Err(Error::ValidationError("工作副本明细归属不一致或稳定明细重复".into()));
+            return Err(crate::error::messages::sales_order::working_copy_line_owner_mismatch());
         }
         let mut row = incoming.clone();
         let kind = if let Some(previous) = current.get(&incoming.sales_order_line_id) {
@@ -201,6 +201,8 @@ mod tests {
     }
 
     use persistence_core::ReadExecutor;
+
+    use crate::Error;
 
     struct RecordingWriter {
         calls: Vec<(WriteAction, String, u64, usize, bool)>,

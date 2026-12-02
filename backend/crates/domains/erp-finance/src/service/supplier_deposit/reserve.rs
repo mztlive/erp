@@ -6,12 +6,12 @@ use erp_core::money::Amount;
 use persistence_core::Executor;
 
 use super::{SupplierDepositService, fingerprint, identity, replay, require_transaction};
+use crate::Result;
 use crate::entity::supplier_deposit::{
     DepositBatchAllocation, DepositExposure, DepositReservationBasis, SupplierDepositReservation,
 };
 use crate::repository::supplier_deposit_query::allocatable_batches;
 use crate::repository::{PurchasePaymentRequestExt, SupplierDepositExt};
-use crate::{Error, Result};
 
 impl SupplierDepositService {
     /// 发起预存款执行前在同一事务锁定执行组全额资金和逐采购批准额度；重放继续引用最初的资金批次。
@@ -50,7 +50,7 @@ impl SupplierDepositService {
             .supplier_deposit_authorizations()
             .find_by_id(&basis.authorization_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("财务余额执行授权不存在".into()))?;
+            .ok_or_else(crate::error::messages::supplier_deposit::execution_coverage_not_found)?;
         authorization.commit(
             account_id,
             &basis.purchase_order_id,
@@ -105,7 +105,7 @@ impl SupplierDepositService {
 
 fn checked_actor(actor: &str) -> Result<String> {
     if actor.trim().is_empty() || actor.len() > 128 {
-        return Err(Error::ValidationError("资金执行身份无效".into()));
+        return Err(crate::error::messages::supplier_deposit::actor_trim_len_invalid());
     }
     Ok(actor.into())
 }

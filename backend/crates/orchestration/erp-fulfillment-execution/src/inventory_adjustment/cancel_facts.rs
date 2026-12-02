@@ -41,7 +41,7 @@ pub(super) async fn cancellation_fact(
         .stock_adjustment_cancellations()
         .find_by_id(&instance.base.id, executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("找不到原库存调整撤回的办理记录，请联系管理员核对".into()))?;
+        .ok_or_else(crate::errors::messages::inventory_adjustment::inventory_withdraw_not_found)?;
     fact.validate()?;
 
     let execution_id = ApprovalNodeExecutionId::new(&fact.data.execution_id);
@@ -166,7 +166,7 @@ pub(super) fn ensure_receipt(
 
 // 回执或取消终态不一致的稳定冲突。
 fn invalid_terminal() -> Error {
-    Error::ConflictError("原撤回记录与库存调整单当前的审批状态不符，请核对撤回结果".into())
+    crate::errors::messages::inventory_adjustment::withdraw_record_conflict()
 }
 
 #[cfg(test)]

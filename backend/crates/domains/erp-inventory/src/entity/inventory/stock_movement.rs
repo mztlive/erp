@@ -20,6 +20,7 @@ use erp_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 
 use super::ensure_positive_quantity;
+use crate::error::messages::inventory::MOVEMENT_QUANTITY_NOT_POSITIVE;
 
 /// 来源引用最大长度。
 const SOURCE_REFERENCE_MAX_LEN: usize = 256;
@@ -226,12 +227,12 @@ impl StockMovement {
     /// `id` 为实体主键（`erp_core::ids::StockMovementId`）。
     /// 数量非正、方向与类型不一致、来源单据标识或记录人为空或超长、来源行标识规范化失败、记录时间早于发生时间，或冲正引用自身时返回错误。
     pub fn new(id: StockMovementId, data: StockMovementData) -> Result<Self> {
-        ensure_positive_quantity(data.quantity, "库存流水数量必须为正数")?;
+        ensure_positive_quantity(data.quantity, MOVEMENT_QUANTITY_NOT_POSITIVE)?;
         if let Some(expected) = data.movement_type.inherent_direction()
             && expected != data.direction
         {
-            return Err(Error::from(format!(
-                "流水类型 {} 的方向必须为 {}",
+            return Err(Error::from(crate::error::formatting::inventory!(
+                expected_data_movement_type_invalid,
                 data.movement_type.label(),
                 expected.label()
             )));
@@ -239,20 +240,26 @@ impl StockMovement {
 
         let source_document_id = normalize_required_text(
             data.source_document_id,
-            "来源单据标识不能为空",
+            crate::error::messages::inventory::SOURCE_DOCUMENT_ID_REQUIRED,
             SOURCE_REFERENCE_MAX_LEN,
-            "来源单据标识过长",
+            crate::error::messages::inventory::SOURCE_TOO_LONG,
         )?;
         let source_line_id =
             normalize_optional_text(data.source_line_id, "来源单据行标识", SOURCE_REFERENCE_MAX_LEN)?;
-        let recorded_by =
-            normalize_required_text(data.recorded_by, "记录人不能为空", ACTOR_MAX_LEN, "记录人过长")?;
+        let recorded_by = normalize_required_text(
+            data.recorded_by,
+            crate::error::messages::inventory::RECORD_REQUIRED,
+            ACTOR_MAX_LEN,
+            crate::error::messages::inventory::RECORD_TOO_LONG,
+        )?;
 
         if data.recorded_at < data.occurred_at {
-            return Err(Error::from("记录时间不得早于业务发生时间"));
+            return Err(Error::from(crate::error::messages::inventory::RECORD_TIME_DISALLOWED));
         }
         if data.reversal_of_movement_id.as_ref() == Some(&id) {
-            return Err(Error::from("冲正流水不能引用自身"));
+            return Err(Error::from(
+                crate::error::messages::inventory::DATA_REVERSAL_OF_MOVEMENT_ID_AS_REF_INVALID,
+            ));
         }
 
         let source_reference = data

@@ -31,7 +31,7 @@ impl OrderLineReturnQuantityView {
         let net = ordered
             .to_decimal()
             .checked_sub(returned_quantity.to_decimal())
-            .ok_or_else(|| Error::ValidationError("净有效数量计算溢出".into()))?;
+            .ok_or_else(Error::net_effective_quantity_overflow)?;
         Ok(Self {
             line_id: line_id.to_owned(),
             returned_quantity,
@@ -53,17 +53,7 @@ impl OrderLineReturnQuantityView {
 pub(crate) fn ensure_deep_page(page: u64, scope_version: Option<&str>) -> Result<()> {
     ScopeVersion::new(scope_version, EmptyScopeVersion::Missing)
         .require_for_page(page)
-        .map_err(|error| data_scope_changed(error.detail()))
-}
-
-// 组装读模型通用查询时，以统一前缀构造范围变化冲突错误。
-//
-// 调用参数：
-// * `detail` - `DATA_SCOPE_CHANGED：` 之后的具体说明
-//
-// 返回带统一前缀的 `ConflictError`。
-pub(crate) fn data_scope_changed(detail: &str) -> Error {
-    Error::ConflictError(format!("DATA_SCOPE_CHANGED：{detail}"))
+        .map_err(|error| Error::data_scope_changed(error.detail()))
 }
 
 // 整理读模型关联键时去除重复项，保留每项首次出现的位置。
@@ -181,7 +171,7 @@ mod tests {
 
     #[test]
     fn scope_changed_error_keeps_unified_prefix() {
-        let error = data_scope_changed("请从第一页刷新后继续查询");
+        let error = Error::data_scope_changed("请从第一页刷新后继续查询");
         assert!(
             matches!(error, Error::ConflictError(message) if message == "DATA_SCOPE_CHANGED：请从第一页刷新后继续查询")
         );

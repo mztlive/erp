@@ -8,12 +8,12 @@ use id_generator::next_id;
 use mongodb::Database;
 use persistence_core::Executor;
 
+use crate::Result;
 use crate::entity::receivable::{CustomerReceipt, ReceivableAccount, ReceivableEntry, ReceivableFundsLedger};
 use crate::repository::ReceivableExt;
 use crate::repository::prelude::*;
 use crate::service::receivable::mapping::map_ledger_error;
 use crate::service::receivable::receipt_capacity::reserve_receipt;
-use crate::{Error, Result};
 
 /// 回款通过审批守卫后，用调用方现有事务执行核销，按分配账本和应收开放余额限制本次过账。
 ///
@@ -70,13 +70,13 @@ pub async fn settle_customer_receipt(
     for (line, allocation_id) in pending.iter().zip(allocation_ids) {
         let entry = entries_by_id
             .get(line.receivable_entry_id.as_ref())
-            .ok_or_else(|| Error::NotFound("应收分录不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::receivable::receivable_not_found)?;
         if checked_accounts.insert(&entry.receivable_account_id) {
-            let account = accounts_by_id
-                .get(entry.receivable_account_id.as_ref())
-                .ok_or_else(|| Error::NotFound("应收往来子账不存在".to_string()))?;
+            let account = accounts_by_id.get(entry.receivable_account_id.as_ref()).ok_or_else(
+                crate::error::messages::receivable::settle_customer_receipt_receivable_not_found,
+            )?;
             if account.counterparty_party_id != receipt.counterparty_party_id {
-                return Err(Error::BusinessLogicError("禁止跨往来主体核销".to_string()));
+                return Err(crate::error::messages::receivable::write_off_blocked());
             }
             sales_order_ids.push(account.sales_order_id.to_string());
         }
@@ -99,7 +99,7 @@ async fn persist_settlement(
     let settlement =
         db.receivable_accounts().apply_settlements_many(&settlement_deltas, actor_id, executor).await?;
     if !settlement.rejected.is_empty() {
-        return Err(Error::BusinessLogicError("子账剩余开放余额不足，核销被拒绝".to_string()));
+        return Err(crate::error::messages::shared::write_off_blocked());
     }
 
     receipt.mark_posted()?;

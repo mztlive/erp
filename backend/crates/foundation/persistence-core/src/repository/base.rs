@@ -76,13 +76,10 @@ fn write_metadata(base: &BaseModel) -> Result<WriteMetadata> {
 
 // 从实体版本和指定时间构造写入元数据，同时校验版本加一及 BSON 表示范围；失败时不改内存实体。
 fn write_metadata_at(base: &BaseModel, updated_at_bson: i64) -> Result<WriteMetadata> {
-    let next_version = base.version.checked_add(1).ok_or(Error::EntityMetadataOutOfRange("version"))?;
-    let expected_version =
-        i64::try_from(base.version).map_err(|_| Error::EntityMetadataOutOfRange("version"))?;
-    let next_version_bson =
-        i64::try_from(next_version).map_err(|_| Error::EntityMetadataOutOfRange("version"))?;
-    let updated_at =
-        u64::try_from(updated_at_bson).map_err(|_| Error::EntityMetadataOutOfRange("updated_at"))?;
+    let next_version = base.version.checked_add(1).ok_or(Error::version_out_of_range())?;
+    let expected_version = i64::try_from(base.version).map_err(|_| Error::version_out_of_range())?;
+    let next_version_bson = i64::try_from(next_version).map_err(|_| Error::version_out_of_range())?;
+    let updated_at = u64::try_from(updated_at_bson).map_err(|_| Error::updated_at_out_of_range())?;
 
     Ok(WriteMetadata { expected_version, next_version, next_version_bson, updated_at, updated_at_bson })
 }

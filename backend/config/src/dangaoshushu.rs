@@ -92,8 +92,7 @@ impl DangaoshushuConfig {
         if !self.enabled {
             return Ok(());
         }
-        let invalid =
-            || Error::Invalid("dangaoshushu requires a valid HTTPS origin, credentials and limits".into());
+        let invalid = || Error::invalid_dangaoshushu_settings();
         let url = Url::parse(&self.base_url).map_err(|_| invalid())?;
         if url.scheme() != "https"
             || url.host_str().is_none()
@@ -133,9 +132,7 @@ impl DangaoshushuConfig {
             .iter()
             .all(|(id, region)| identifier(id) && identifier(region) && regions.insert(region));
         if !valid_units || !valid_regions {
-            return Err(Error::Invalid(
-                "dangaoshushu requires explicit, unambiguous unit and region mappings".into(),
-            ));
+            return Err(Error::invalid_dangaoshushu_mappings());
         }
         Ok(())
     }

@@ -99,7 +99,7 @@ async fn source_revisions(
         .purchase_orders()
         .find_by_id(order_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("采购审批来源采购单不存在".into()))?;
+        .ok_or_else(Error::purchase_approval_source_order_missing)?;
     let submission = source_submission(db, &order, snapshot, executor).await?;
     let lines = db
         .purchase_order()
@@ -112,7 +112,7 @@ async fn source_revisions(
         .collect::<BTreeSet<_>>();
     let sources = revision_lines(db, &ids.iter().cloned().collect::<Vec<_>>(), executor).await?;
     if sources.len() != ids.len() {
-        return Err(Error::ConflictError("采购提交引用的销售版本行不存在".into()));
+        return Err(Error::purchase_submission_sales_revision_line_missing());
     }
     validate_source_lines(&lines, &sources)?;
 
@@ -129,7 +129,7 @@ async fn source_revisions(
     if revisions.len() != expected_count
         || revisions.iter().any(|revision| revision.sales_order_id != order.sales_order_id)
     {
-        return Err(Error::ConflictError("采购提交关联了其他销售单版本".into()));
+        return Err(Error::purchase_submission_sales_revision_mismatch());
     }
     Ok(revisions)
 }
@@ -150,7 +150,7 @@ async fn source_submission(
         .purchase_order_submissions()
         .find_by_id(submission_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("采购审批精确提交不存在".into()))?;
+        .ok_or_else(Error::purchase_approval_exact_submission_missing)?;
     validate_submission(
         &PurchaseOrderId::new(&snapshot.business_object_id),
         &submission_id,
@@ -167,11 +167,11 @@ fn current_submission_id(
     current_id: Option<&str>,
 ) -> Result<PurchaseOrderSubmissionId> {
     if order_version != subject_version {
-        return Err(Error::ConflictError("采购审批来源版本已变化".into()));
+        return Err(Error::purchase_approval_source_revision_changed());
     }
     current_id
         .map(PurchaseOrderSubmissionId::new)
-        .ok_or_else(|| Error::ConflictError("采购审批缺少当前正式提交".into()))
+        .ok_or_else(Error::purchase_approval_current_submission_missing)
 }
 
 // 处理采购审批冻结销售资料的版本事实时，检查跨快照的提交身份与正式序号，提交可用状态由采购实体规则判定。
@@ -185,9 +185,9 @@ fn validate_submission(
         || submission.base.id != submission_id.as_ref()
         || submission.formal_sequence() != Some(subject_version)
     {
-        return Err(Error::ConflictError("采购审批提交与冻结版本不匹配".into()));
+        return Err(Error::purchase_approval_frozen_revision_mismatch());
     }
-    submission.ensure_pending().map_err(|_| Error::ConflictError("采购审批正式提交已失效".into()))
+    submission.ensure_pending().map_err(|_| Error::purchase_approval_formal_submission_invalid())
 }
 
 // 校验采购审批冻结销售资料时，商品行必须准确引用同一稳定销售行的实物版本；费用行不制造来源行。
@@ -207,7 +207,7 @@ fn validate_source_lines(
             source.line_type != LineType::GoodsService
                 || Some(&source.sales_order_line_id) != line.sales_order_line_id.as_ref()
         }) {
-            return Err(Error::ConflictError("采购提交与销售来源行不匹配".into()));
+            return Err(Error::purchase_submission_source_line_mismatch());
         }
     }
     Ok(())
@@ -223,7 +223,7 @@ async fn revision_display(
         .sales_orders()
         .find_by_id(revision.sales_order_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("采购来源销售单不存在".into()))?;
+        .ok_or_else(Error::purchase_sales_order_missing_conflict)?;
     let lines = db
         .sales_order_revision_lines()
         .list_lines_by_revision(&SalesOrderRevisionId::new(&revision.base.id), executor)
@@ -251,7 +251,7 @@ fn sales_brief_line(
         .iter()
         .find(|goods| goods.revision_line_id.as_ref() == line.base.id)
         .filter(|_| line.line_type == LineType::GoodsService)
-        .ok_or_else(|| Error::ConflictError("来源销售版本明细缺少成交价".into()))?;
+        .ok_or_else(Error::source_sales_line_price_missing)?;
     Ok(BriefLine {
         title: line_title(&line.item_name_snapshot, line.spec_snapshot.as_deref()),
         quantity: Some(format!(
@@ -267,7 +267,7 @@ fn sales_brief_line(
 // 生成采购审批冻结销售资料视图时，来源销售只展示该修订保存的客户、金额、合同及明细，不查当前草稿。
 fn revision_brief(revision: &SalesOrderRevision, mut lines: Vec<BriefLine>) -> Result<ApprovalBriefSource> {
     let more_count = u32::try_from(lines.len().saturating_sub(BRIEF_LINE_LIMIT))
-        .map_err(|_| Error::ValidationError("来源销售明细数量超出允许范围".into()))?;
+        .map_err(|_| Error::source_sales_line_count_limit())?;
     lines.truncate(BRIEF_LINE_LIMIT);
 
     let mut sections: Vec<BriefSection> = Vec::new();

@@ -28,7 +28,9 @@ impl InventoryMapping {
         warehouse: Arc<dyn AccessMapping>,
     ) -> Result<Arc<dyn AccessMapping>> {
         if warehouse.model().resource != "warehouse" {
-            return Err(Error::ValidationError("库存来源必须绑定真实仓库资源".into()));
+            return Err(Error::ValidationError(
+                crate::error::messages::inventory::INVENTORY_SOURCE_REQUIRED.into(),
+            ));
         }
 
         let permission = action.permission();
@@ -37,7 +39,11 @@ impl InventoryMapping {
             InventoryAction::MovementList => <Database as InventoryExt>::STOCK_MOVEMENTS,
             InventoryAction::ReservationList => <Database as InventoryExt>::STOCK_RESERVATIONS,
             InventoryAction::AdjustmentList => <Database as InventoryExt>::STOCK_ADJUSTMENTS,
-            _ => return Err(Error::ValidationError("库存查询必须使用列表动作".into())),
+            _ => {
+                return Err(Error::ValidationError(
+                    crate::error::messages::inventory::INVENTORY_QUERY_REQUIRED.into(),
+                ));
+            },
         };
 
         Ok(Arc::new(Self {
@@ -78,13 +84,19 @@ impl AccessMapping for InventoryMapping {
             AccessFact::AssignedTo if self.model.resource == "stock_adjustment" => {
                 doc! { "prepared_by": context.actor.id() }
             },
-            _ => return Err(Error::ValidationError("库存未提供该事实维度".into())),
+            _ => {
+                return Err(Error::ValidationError(
+                    crate::error::messages::inventory::INVENTORY_INVALID.into(),
+                ));
+            },
         };
         Ok(QueryFragment::Match(filter))
     }
     fn relation(&self, relation: &RelationKey, _: &AccessContext) -> Result<RelationMapping> {
         if relation.as_str() != "warehouse" {
-            return Err(Error::ValidationError("未登记库存来源关系".into()));
+            return Err(Error::ValidationError(
+                crate::error::messages::inventory::INVENTORY_SOURCE_INVALID.into(),
+            ));
         }
         Ok(RelationMapping {
             expected_ids: Bson::Array(vec!["$warehouse_id".into()]),

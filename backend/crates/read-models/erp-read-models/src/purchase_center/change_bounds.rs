@@ -82,7 +82,7 @@ async fn load_quantity_facts(
         .sales_orders()
         .find_by_id(order.sales_order_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("来源销售单不存在".into()))?;
+        .ok_or_else(Error::source_sales_order_not_found)?;
     let state = match basis {
         QuantityBasis::OriginalFulfillment => load_purchase_source_state(db, &sales, executor).await?,
         QuantityBasis::LegacySettlement => load_legacy_purchase_source_state(db, &sales, executor).await?,
@@ -92,7 +92,7 @@ async fn load_quantity_facts(
         .stable
         .current_revision_id
         .as_deref()
-        .ok_or_else(|| Error::BusinessLogicError("采购单尚未生效，不能改单".into()))?;
+        .ok_or_else(Error::purchase_order_not_effective_for_change)?;
     let base_lines =
         db.purchase_order().list_revision_lines(&PurchaseOrderRevisionId::new(current), executor).await?;
     let mut quantities = load_original_fulfillment(db, order, executor).await?;
@@ -227,9 +227,7 @@ fn sum_by_line(rows: impl IntoIterator<Item = (String, Quantity)>) -> Result<Has
     let mut totals: HashMap<String, Decimal> = HashMap::new();
     for (line, value) in rows {
         let total = totals.entry(line).or_default();
-        *total = total
-            .checked_add(value.to_decimal())
-            .ok_or_else(|| Error::BusinessLogicError("累计数量超出范围".into()))?;
+        *total = total.checked_add(value.to_decimal()).ok_or_else(Error::applied_quantity_overflow)?;
     }
 
     totals

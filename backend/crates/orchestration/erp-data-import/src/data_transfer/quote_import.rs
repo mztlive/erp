@@ -24,16 +24,22 @@ impl BusinessTransfers {
         let prior = InquiryReadService::new(self.db.clone(), self.authorization.clone())
             .internal_quotes(actor, required(input, "inquiry_id")?, required(input, "task_id")?)
             .await?;
-        let prior = serde_json::to_value(prior).map_err(|_| invalid("报价数据格式无效"))?;
+        let prior = serde_json::to_value(prior)
+            .map_err(|_| invalid(crate::errors::messages::data_transfer::QUOTE_PREVIEW_DATA_INVALID))?;
 
-        let files = input["files"].as_array().ok_or_else(|| invalid("请选择报价文件"))?.clone();
+        let files = input["files"]
+            .as_array()
+            .ok_or_else(|| {
+                invalid(crate::errors::messages::data_transfer::QUOTE_PREVIEW_SELECTION_FILE_INVALID)
+            })?
+            .clone();
         if files.is_empty() || files.len() > 20 {
-            return Err(invalid("每次选择 1 至 20 个文件"));
+            return Err(invalid(crate::errors::messages::data_transfer::SELECTION_FILE_INVALID));
         }
 
         spawn_blocking(move || parse_files(&files, &source, &prior))
             .await
-            .map_err(|_| Error::Internal("报价解析中断".into()))?
+            .map_err(|_| crate::errors::messages::data_transfer::parse_failed())?
     }
 }
 
@@ -90,10 +96,10 @@ pub(super) fn parse_files(files: &[Value], source: &Value, prior: &Value) -> Res
         let name = required(file, "file_name")?;
         let bytes = STANDARD
             .decode(required(file, "content_base64")?)
-            .map_err(|_| invalid("报价文件无法读取，请重新选择原报价表上传"))?;
+            .map_err(|_| invalid(crate::errors::messages::data_transfer::FILE_READ_UNREADABLE))?;
         total += bytes.len();
         if total > 50 * 1024 * 1024 {
-            return Err(invalid("报价文件合计不得超过 50 MiB"));
+            return Err(invalid(crate::errors::messages::data_transfer::FILE_DISALLOWED));
         }
 
         match parse_file(name, &bytes, source, prior) {
@@ -104,20 +110,20 @@ pub(super) fn parse_files(files: &[Value], source: &Value, prior: &Value) -> Res
     }
 
     if preview.rows.len() > 1000 {
-        return Err(invalid("每次最多导入 1000 条回复"));
+        return Err(invalid(crate::errors::messages::data_transfer::IMPORT_INVALID));
     }
-    serde_json::to_value(preview).map_err(|_| Error::Internal("报价数据格式无效".into()))
+    serde_json::to_value(preview).map_err(|_| crate::errors::messages::data_transfer::data_invalid())
 }
 
 fn parse_file(name: &str, bytes: &[u8], source: &Value, prior: &Value) -> Result<ParsedFile> {
     if !name.to_ascii_lowercase().ends_with(".xlsx") {
-        return Err(invalid("请选择 XLSX 文件"));
+        return Err(invalid(crate::errors::messages::data_transfer::XLSX_SELECTION_INVALID));
     }
     let sheets = quote_sheets(bytes)?;
     let metadata = metadata(&sheets, &source["inquiry"])?;
     let sheet = sheets
         .get("报价表")
-        .ok_or_else(|| invalid("文件缺少「报价表」工作表，请使用当前询价导出的原报价表"))?;
+        .ok_or_else(|| invalid(crate::errors::messages::data_transfer::PARSE_FILE_FILE_MISSING))?;
     metadata.layout.check_headers(sheet)?;
 
     let rows = sheet

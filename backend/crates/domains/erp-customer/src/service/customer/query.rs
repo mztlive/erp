@@ -72,7 +72,9 @@ impl CustomerService {
         executor: &mut dyn Executor,
     ) -> Result<CustomerListView> {
         if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-            return Err(Error::ValidationError("客户列表必须使用快照事务".into()));
+            return Err(Error::ValidationError(
+                crate::error::messages::customer::CUSTOMER_TRANSACTION_REQUIRED.into(),
+            ));
         }
 
         let snapshot = self.list_snapshot(query.clone(), actor, executor).await?;
@@ -117,7 +119,7 @@ impl CustomerService {
         executor: &mut dyn Executor,
     ) -> Result<CustomerDetailView> {
         if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-            return Err(crate::Error::ValidationError("客户详情必须使用快照事务".into()));
+            return Err(crate::error::messages::customer::detail_stage_customer_transaction_required());
         }
 
         let context =
@@ -158,7 +160,7 @@ impl CustomerService {
             .customer_accounts()
             .find_customer(id, executor)
             .await?
-            .ok_or_else(|| crate::Error::NotFound("客户不存在".into()))?;
+            .ok_or_else(crate::error::messages::shared::customer_not_found)?;
         self.detail_view(account, BusinessDate::today(), executor).await
     }
 

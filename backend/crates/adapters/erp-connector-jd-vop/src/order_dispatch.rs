@@ -7,7 +7,6 @@ use erp_supply::ports::connector::common::ConnectorResult;
 use erp_supply::ports::connector::order::{Shipment, ShipmentLine};
 use erp_supply::ports::connector::order_tree::OrderTree;
 
-use super::mapping;
 use super::wire_order::JdOrder;
 
 // 用已通过完整拓扑、冻结行和价格校验的订单树及同次查询详情，把最终子单的发货声明转成一次性行数量事实。
@@ -18,13 +17,14 @@ pub(super) fn shipments(
 ) -> ConnectorResult<Vec<Shipment>> {
     let mut shipments = Vec::new();
     for leaf in tree.leaves() {
-        let order = orders.get(&leaf.external_order_no).ok_or_else(|| mapping("京东子单详情缺失"))?;
+        let order =
+            orders.get(&leaf.external_order_no).ok_or_else(crate::errors::ordering::child_order_missing)?;
         validate_dispatch_state(order)?;
         if !matches!(leaf.fulfillment, Some(FulfillmentStatus::Shipped | FulfillmentStatus::Completed)) {
             continue;
         }
         if !matches!(order.order_type.as_ref().map(|value| value.0.as_str()), Some("1" | "5")) {
-            return Err(mapping("京东发货订单类型尚未核实为普通实物或厂家直送，请核对原订单"));
+            return Err(crate::errors::ordering::shipment_verification_unverified());
         }
 
         shipments.push(Shipment {
@@ -57,7 +57,7 @@ fn validate_dispatch_state(order: &JdOrder) -> ConnectorResult<()> {
         || cancelled && (matches!(progress, Some("16" | "19")) || delivery == Some("1"))
         || delivery == Some("1") && !matches!(progress, None | Some("16" | "19"))
     {
-        return Err(mapping("京东子单存在拒收、退回或发货状态冲突，请核对原履约记录"));
+        return Err(crate::errors::ordering::child_order_shipment_conflict());
     }
     Ok(())
 }

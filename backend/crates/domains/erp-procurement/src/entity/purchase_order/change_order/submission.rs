@@ -17,6 +17,7 @@ use crate::entity::purchase_order::line_amounts::ensure_header_triple;
 use crate::entity::purchase_order::purchase_submission::SubmissionStatus;
 use crate::entity::purchase_order::snapshot::{PaymentTermSnapshot, SupplierSnapshot};
 use crate::entity::purchase_order::types::{FulfillmentResponsibility, PurchaseType};
+use crate::error::messages::purchase_order::change_submission_header_amount_unbalanced;
 
 /// 提交序号最大长度。
 const SUBMISSION_NO_MAX_LEN: usize = 64;
@@ -109,7 +110,7 @@ impl PurchaseChangeSubmission {
     pub fn new(id: PurchaseChangeSubmissionId, data: PurchaseChangeSubmissionData) -> Result<Self> {
         let submission_no = normalize_submission_no(data.submission_no)?;
         ensure_header_triple(data.gross_amount, data.net_amount, data.tax_amount, || {
-            format!("变更提交表头含税金额、不含税金额与税额不平衡（{submission_no}）")
+            change_submission_header_amount_unbalanced(&submission_no)
         })?;
         Ok(Self {
             base: BaseModel::new(id.to_string()),
@@ -145,7 +146,11 @@ impl PurchaseChangeSubmission {
             .filter_map(|submission| parse_sequence(&submission.submission_no, "CS-"))
             .max()
             .unwrap_or(0);
-        let next = max_no.checked_add(1).ok_or_else(|| Error::from("采购变更提交序号溢出"))?;
+        let next = max_no.checked_add(1).ok_or_else(|| {
+            Error::from(
+                crate::error::messages::purchase_order::PROCUREMENT_CHANGE_SUBMISSION_CHANGED_OVERFLOW,
+            )
+        })?;
         Ok(format!("CS-{next:06}"))
     }
 
@@ -154,7 +159,9 @@ impl PurchaseChangeSubmission {
     /// 待审核状态返回 `Ok(())`。提交已经处理、失效或仍是草稿时返回领域错误。
     pub fn ensure_pending(&self) -> Result<()> {
         if self.status != SubmissionStatus::Pending {
-            return Err(Error::from("变更提交已处理，请勿重复生效"));
+            return Err(Error::from(
+                crate::error::messages::purchase_order::ENSURE_PENDING_CHANGE_SUBMISSION_HANDLE_CHANGED,
+            ));
         }
         Ok(())
     }
@@ -175,15 +182,15 @@ impl PurchaseChangeSubmission {
     /// 状态不是草稿，或提交人为空、超长时返回错误。
     pub fn submit(&mut self, submitted_at: Instant, submitted_by: impl Into<String>) -> Result<()> {
         if self.status != SubmissionStatus::Draft {
-            return Err(Error::from("只有草稿状态的提交可以提交复核"));
+            return Err(Error::from(crate::error::messages::purchase_order::SUBMIT_REQUIRES_DRAFT));
         }
         self.status = SubmissionStatus::Pending;
         self.submitted_at = Some(submitted_at);
         self.submitted_by = Some(normalize_required_text(
             submitted_by.into(),
-            "提交人不能为空",
+            crate::error::messages::purchase_order::SUBMISSION_REQUIRED,
             ACTOR_MAX_LEN,
-            "提交人标识过长",
+            crate::error::messages::purchase_order::SUBMISSION_TOO_LONG,
         )?);
         Ok(())
     }
@@ -200,7 +207,12 @@ fn parse_sequence(value: &str, prefix: &str) -> Option<u32> {
 //
 // `submission_no` 为原始提交序号。
 fn normalize_submission_no(submission_no: String) -> Result<String> {
-    normalize_required_text(submission_no, "提交序号不能为空", SUBMISSION_NO_MAX_LEN, "提交序号过长")
+    normalize_required_text(
+        submission_no,
+        crate::error::messages::purchase_order::NORMALIZE_SUBMISSION_NO_SUBMISSION_REQUIRED,
+        SUBMISSION_NO_MAX_LEN,
+        crate::error::messages::purchase_order::NORMALIZE_SUBMISSION_NO_SUBMISSION_TOO_LONG,
+    )
 }
 
 #[cfg(test)]

@@ -2,6 +2,7 @@ use erp_identity::AccessTarget;
 use erp_permissions::returns;
 
 use crate::ReverseFlowPorts;
+use crate::errors::messages::reverse_flow::PAYMENT_REVERSAL_REQUIRES_POSTED_PAYMENT;
 mod commit;
 
 use application_core::AuditActor;
@@ -51,7 +52,7 @@ use super::start_approval::{
     build_payment_reversal_start_input, load_payment_reversal_start_receipt, load_start_graph,
     persist_payment_reversal_start, reversal_result_read_error,
 };
-use crate::{Error, Result};
+use crate::Result;
 
 impl ReturnsProcess {
     // -----------------------------------------------------------------------
@@ -122,7 +123,9 @@ impl ReturnsProcess {
             .supplier_payments()
             .find_by_id(&req.source_fact_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("原供应商付款不存在".to_string()))?;
+            .ok_or_else(
+            crate::errors::messages::reverse_flow::payment_reversal_commit_source_supplier_payment_not_found,
+        )?;
         let source_fact_id = SupplierPaymentId::new(payment.base.id.clone());
         let source_version = payment.base.version;
         let reversal = new_payment_reversal_commit(
@@ -446,16 +449,15 @@ async fn load_payment_reversal_context(
     original_payment_id: &SupplierPaymentId,
     executor: &mut dyn Executor,
 ) -> Result<(String, SupplierAccountId)> {
-    let payment = db
-        .supplier_payments()
-        .find_by_id(original_payment_id, executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("原付款不存在".to_string()))?;
+    let payment =
+        db.supplier_payments().find_by_id(original_payment_id, executor).await?.ok_or_else(
+            crate::errors::messages::reverse_flow::load_payment_reversal_context_payment_not_found,
+        )?;
     let supplier = db
         .supplier_accounts()
         .find_by_id(&payment.supplier_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("供应商不存在".to_string()))?;
+        .ok_or_else(crate::errors::messages::reverse_flow::supplier_not_found)?;
     let organization_id = payment_reversal_responsible_org_id(supplier.party_id.as_ref())?;
     Ok((organization_id, payment.supplier_id))
 }
@@ -469,16 +471,14 @@ async fn validate_payment_reversal_source(
     expected_version: u64,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let payment = db
-        .supplier_payments()
-        .find_by_id(source_fact_id, executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("原供应商付款不存在".to_string()))?;
+    let payment = db.supplier_payments().find_by_id(source_fact_id, executor).await?.ok_or_else(
+        crate::errors::messages::reverse_flow::payment_reversal_commit_source_supplier_payment_not_found,
+    )?;
     Ok(ensure_posted_source(
         payment.base.version,
         expected_version,
         payment.status == SupplierPaymentStatus::Posted,
-        "只有已过账的供应商付款才能发起冲正",
+        PAYMENT_REVERSAL_REQUIRES_POSTED_PAYMENT,
     )?)
 }
 
@@ -496,7 +496,7 @@ async fn persist_bound_payment_reversal_document(
         &bind_command.context.creator_id,
     )?;
     let binding = rbac.runtime.bind_document(db, bind_command, actor, executor).await?;
-    let binding = binding.ok_or_else(|| Error::Internal("付款冲正单必须绑定已发布定义".to_string()))?;
+    let binding = binding.ok_or_else(crate::errors::messages::reverse_flow::payment_binding_required)?;
     attach_published_binding(&mut document, binding.clone())?;
     db.business_documents().create(&document, executor).await?;
     Ok(binding)

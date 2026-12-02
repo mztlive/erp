@@ -3,11 +3,11 @@ use std::collections::BTreeMap;
 use erp_core::money::Amount;
 
 use super::SettlementEvidence;
+use crate::Result;
 use crate::entity::supplier_settlement::{
     SettlementPeriod, SupplierSettlementSourceEvidence, SupplierSettlementSourceEvidenceLine,
 };
 use crate::ports::connector::settlement::SettlementMovement;
-use crate::{Error, Result};
 
 /// 核对 API 流水与正式来源批次的订单、供应商、金额及一次关联。
 /// 所有涉及订单的扣费、退款及费用分别守恒。
@@ -29,7 +29,7 @@ pub fn validate_settlement_source(
                     && row.evidence.value.order.merchant_order_no
                         == line.supplier_fulfillment_order_id.as_ref()
             }) {
-                return Err(Error::ConflictError("供应商平台结算来源引用不属于当前明细订单".into()));
+                return Err(crate::error::messages::after_sales::supplier_settlement_conflict());
             }
         }
     }
@@ -40,7 +40,7 @@ pub fn validate_settlement_source(
             || row.supplier_id != source.supplier_id.as_ref()
             || row.source_evidence_id.as_ref().is_some_and(|id| id != &source.base.id)
         {
-            return Err(Error::ConflictError("结算流水已关联另一来源或不属于当前供应商".into()));
+            return Err(crate::error::messages::after_sales::settlement_source_conflict());
         }
         groups.entry(&row.evidence.value.order.merchant_order_no).or_default().push(row);
     }
@@ -49,13 +49,13 @@ pub fn validate_settlement_source(
         let lines: Vec<_> =
             source.lines.iter().filter(|line| line.supplier_fulfillment_order_id.as_ref() == order).collect();
         if lines.is_empty() {
-            return Err(Error::ConflictError("结算流水缺少对应正式来源行".into()));
+            return Err(crate::error::messages::after_sales::settlement_source_missing());
         }
         validate_totals(&entries, &lines)?;
         for row in entries {
             let reference = format!("supplier-api-settlement:{}", row.base.id);
             if !lines.iter().any(|line| line.evidence_reference_ids.contains(&reference)) {
-                return Err(Error::ConflictError("结算流水被引用到其他订单".into()));
+                return Err(crate::error::messages::after_sales::settlement_conflict());
             }
         }
     }
@@ -90,22 +90,21 @@ fn validate_totals(
         .checked_add(freight_total.to_decimal())
         .and_then(|value| value.checked_add(service_total.to_decimal()))
         .and_then(|value| value.checked_sub(refund_total.to_decimal()))
-        .ok_or_else(|| Error::ValidationError("结算金额溢出".into()))?;
+        .ok_or_else(crate::error::messages::after_sales::settlement_amount_overflow)?;
 
     if Amount::try_from(gross)? != sum_amounts(lines.iter().map(|l| l.supplier_billed_gross))?
         || freight_total != sum_amounts(lines.iter().map(|l| l.freight_gross))?
         || service_total != sum_amounts(lines.iter().map(|l| l.service_fee_gross))?
         || refund_total != sum_amounts(lines.iter().map(|l| l.refund_gross))?
     {
-        return Err(Error::ConflictError(
-            "供应商平台结算流水与来源单据的扣费、运费、服务费或退款金额不一致，请核对后重试".into(),
-        ));
+        return Err(crate::error::messages::after_sales::supplier_settlement_mismatch());
     }
     Ok(())
 }
 fn sum_amounts(mut values: impl Iterator<Item = Amount>) -> Result<Amount> {
     let value = values.try_fold(Amount::zero().to_decimal(), |sum, amount| {
-        sum.checked_add(amount.to_decimal()).ok_or_else(|| Error::ValidationError("结算金额溢出".into()))
+        sum.checked_add(amount.to_decimal())
+            .ok_or_else(crate::error::messages::after_sales::settlement_amount_overflow)
     })?;
     Ok(Amount::try_from(value)?)
 }

@@ -25,7 +25,7 @@ pub async fn sales_order_evidence_download(
     let (view, bytes) = read_asset(&state, &actor, &asset_id).await?;
     let current = service.require_sales_evidence(&actor, &order_id, &asset_id).await?;
     if version != current {
-        return Err(Error::Conflict("销售单或凭证关联已变化，请刷新后重试".into()));
+        return Err(Error::sales_order_evidence_changed());
     }
     revalidate_asset(&state, &view).await?;
     asset_download_response(&view, bytes)

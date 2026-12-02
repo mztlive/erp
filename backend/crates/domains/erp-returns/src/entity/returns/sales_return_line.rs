@@ -137,15 +137,15 @@ impl SalesReturnLine {
         if data.requested_quantity.to_decimal().is_sign_negative()
             || data.requested_quantity.to_decimal().is_zero()
         {
-            return Err(Error::from("申请退回数量必须为正数"));
+            return Err(Error::from(crate::error::messages::returns::QUANTITY_MUST_BE_POSITIVE));
         }
         if data.reshipped_quantity.to_decimal().is_sign_negative()
             || data.reshipped_quantity > data.requested_quantity
         {
-            return Err(Error::from("已补发数量不得为负或超过申请数量"));
+            return Err(Error::from(crate::error::messages::returns::RETURNS_QUANTITY_DISALLOWED));
         }
         if data.source_fulfillment_fact_type.is_some() != data.source_fulfillment_line_id.is_some() {
-            return Err(Error::from("来源履约事实类型与明细标识必须同时提供"));
+            return Err(Error::from(crate::error::messages::returns::SOURCE_FULFILLMENT_REQUIRED));
         }
         validate_receiving(
             data.received_quantity,
@@ -224,15 +224,16 @@ impl SalesReturnLine {
     /// 登记一次补发/重做数量，累加后不得超过申请数量。
     pub fn record_reship(&mut self, quantity: Quantity) -> Result<()> {
         if quantity.to_decimal() <= Decimal::ZERO {
-            return Err(Error::from("补发数量必须大于 0"));
+            return Err(Error::from(
+                crate::error::messages::returns::RECORD_RESHIP_QUANTITY_MUST_BE_POSITIVE,
+            ));
         }
-        let next = self
-            .reshipped_quantity
-            .to_decimal()
-            .checked_add(quantity.to_decimal())
-            .ok_or_else(|| Error::from("补发数量累计溢出"))?;
+        let next =
+            self.reshipped_quantity.to_decimal().checked_add(quantity.to_decimal()).ok_or_else(|| {
+                Error::from(crate::error::messages::returns::RECORD_RESHIP_QUANTITY_OVERFLOW)
+            })?;
         if next > self.requested_quantity.to_decimal() {
-            return Err(Error::from("累计补发数量不能超过异常申请数量"));
+            return Err(Error::from(crate::error::messages::returns::RECORD_RESHIP_QUANTITY_DISALLOWED));
         }
         self.reshipped_quantity = Quantity::try_from(next)?;
         Ok(())
@@ -252,19 +253,21 @@ impl SalesReturnLine {
         let prev_unqualified = self.unqualified_quantity().map(|q| q.to_decimal()).unwrap_or(Decimal::ZERO);
 
         if self.received_quantity.is_some() && prev_received >= self.requested_quantity.to_decimal() {
-            return Err(Error::from("该退货明细已足额完成仓储验收，请勿重复验收"));
+            return Err(Error::from(crate::error::messages::returns::RETURN_LINE_ACCEPTANCE_INVALID));
         }
         if received_quantity.to_decimal().is_sign_negative() {
-            return Err(Error::from("实际退回数量不得为负"));
+            return Err(Error::from(
+                crate::error::messages::returns::RECORD_WAREHOUSE_INSPECTION_QUANTITY_DISALLOWED,
+            ));
         }
         if restockable_quantity.to_decimal().is_sign_negative() {
-            return Err(Error::from("可重新入库数量不得为负"));
+            return Err(Error::from(crate::error::messages::returns::QUANTITY_DISALLOWED));
         }
         if restockable_quantity > received_quantity {
-            return Err(Error::from("可重新入库数量不得超过实际退回数量"));
+            return Err(Error::from(crate::error::messages::returns::QUANTITY_DISALLOWED_EXCEEDED));
         }
         if quality_result == QualityResult::Unqualified && restockable_quantity.to_decimal() > Decimal::ZERO {
-            return Err(Error::from("仅验收合格的商品可以重新入库"));
+            return Err(Error::from(crate::error::messages::returns::ACCEPTANCE_PRODUCT_INVALID));
         }
         // 后续分批验收允许某行本次实退为 0（用于多行包裹仅部分行到货，或丢件后以 0 完结少收验收），
         // 此时作为无变更空操作，完整保留原仓库与已累计验收事实。
@@ -275,23 +278,26 @@ impl SalesReturnLine {
             && prev_received > Decimal::ZERO
             && existing_wh != &warehouse_id
         {
-            return Err(Error::from("同一退货明细多次分批验收须退入同一仓库"));
+            return Err(Error::from(crate::error::messages::returns::RETURN_LINE_INVALID));
         }
 
         let next_received_dec = prev_received
             .checked_add(received_quantity.to_decimal())
-            .ok_or_else(|| Error::from("累计实际退回数量溢出"))?;
+            .ok_or_else(|| Error::from(crate::error::messages::returns::RETURNS_QUANTITY_OVERFLOW))?;
         if next_received_dec > self.requested_quantity.to_decimal() {
-            return Err(Error::from("实际退回数量不得超过申请数量"));
+            return Err(Error::from(
+                crate::error::messages::returns::RECORD_WAREHOUSE_INSPECTION_QUANTITY_DISALLOWED_EXCEEDED,
+            ));
         }
         let parcel_unqualified_dec =
             (received_quantity.to_decimal() - restockable_quantity.to_decimal()).max(Decimal::ZERO);
-        let next_restockable_dec = prev_restockable
-            .checked_add(restockable_quantity.to_decimal())
-            .ok_or_else(|| Error::from("累计可入库数量溢出"))?;
+        let next_restockable_dec =
+            prev_restockable.checked_add(restockable_quantity.to_decimal()).ok_or_else(|| {
+                Error::from(crate::error::messages::returns::RECORD_WAREHOUSE_INSPECTION_QUANTITY_OVERFLOW)
+            })?;
         let next_unqualified_dec = prev_unqualified
             .checked_add(parcel_unqualified_dec)
-            .ok_or_else(|| Error::from("累计不合格数量溢出"))?;
+            .ok_or_else(|| Error::from(crate::error::messages::returns::QUANTITY_OVERFLOW))?;
 
         let next_received = Quantity::try_from(next_received_dec)?;
         let next_restockable = Quantity::try_from(next_restockable_dec)?;
@@ -365,22 +371,26 @@ fn validate_receiving(
 ) -> Result<()> {
     if let Some(received) = received {
         if received.to_decimal().is_sign_negative() {
-            return Err(Error::from("实际退回数量不得为负"));
+            return Err(Error::from(
+                crate::error::messages::returns::RECORD_WAREHOUSE_INSPECTION_QUANTITY_DISALLOWED,
+            ));
         }
         if received > requested {
-            return Err(Error::from("实际退回数量不得超过申请数量"));
+            return Err(Error::from(
+                crate::error::messages::returns::RECORD_WAREHOUSE_INSPECTION_QUANTITY_DISALLOWED_EXCEEDED,
+            ));
         }
     }
 
     if let (Some(restockable), Some(received)) = (restockable, received) {
         if restockable.to_decimal().is_sign_negative() {
-            return Err(Error::from("可重新入库数量不得为负"));
+            return Err(Error::from(crate::error::messages::returns::QUANTITY_DISALLOWED));
         }
         if restockable > received {
-            return Err(Error::from("可重新入库数量不得超过实际退回数量"));
+            return Err(Error::from(crate::error::messages::returns::QUANTITY_DISALLOWED_EXCEEDED));
         }
         if restockable.to_decimal() > Decimal::ZERO && quality != Some(QualityResult::Qualified) {
-            return Err(Error::from("仅验收合格的商品可以重新入库"));
+            return Err(Error::from(crate::error::messages::returns::ACCEPTANCE_PRODUCT_INVALID));
         }
     }
     Ok(())

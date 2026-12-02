@@ -143,11 +143,15 @@ impl ProcurementResponsibilityProcess {
             .permissions(&actor, slice::from_ref(&permission), &mut NoTransaction)
             .await?
             .ok_or_else(|| {
-                Error::ValidationError(format!("采购负责人 {owner_user_id} 必须为可登录后台账号"))
+                Error::ValidationError(crate::errors::formatting::procure_to_pay!(
+                    procurement_owner_required,
+                    owner_user_id = owner_user_id
+                ))
             })?;
         if !qualified.same_role(&[permission]) {
-            return Err(Error::ValidationError(format!(
-                "采购负责人 {owner_user_id} 无权创建采购单，请调整负责人或联系管理员配置权限"
+            return Err(Error::ValidationError(crate::errors::formatting::procure_to_pay!(
+                procurement_owner_create_forbidden,
+                owner_user_id = owner_user_id
             )));
         }
         Ok(qualified.policy_revision())

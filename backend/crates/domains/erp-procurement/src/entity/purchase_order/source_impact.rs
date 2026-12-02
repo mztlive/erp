@@ -156,7 +156,8 @@ impl TryFrom<SourceImpactReasonWire> for SourceImpactReason {
     type Error = Error;
 
     fn try_from(wire: SourceImpactReasonWire) -> Result<Self> {
-        let missing = || Error::from("采购来源变更说明缺少必要信息，请核对后重试");
+        let missing =
+            || Error::from(crate::error::messages::purchase_order::PROCUREMENT_SOURCE_CHANGED_MISSING);
         let kind = match wire.kind {
             SourceImpactKindCode::Zeroed => {
                 SourceImpactKind::Zeroed { baseline_quantity: wire.baseline_quantity.ok_or_else(missing)? }
@@ -247,7 +248,7 @@ pub fn predict_source_impacts(
     let revision = hypothetical
         .revision
         .as_mut()
-        .ok_or_else(|| Error::from("销售单当前版本不存在，无法预判采购影响"))?;
+        .ok_or_else(|| Error::from(crate::error::messages::purchase_order::SALES_ORDER_CURRENT_REVISION_PROCUREMENT_NOT_FOUND_UNAVAILABLE))?;
     let current_revision_id = std::mem::replace(&mut revision.base.id, proposed_revision_id.to_string());
 
     let mut goods = std::mem::take(&mut hypothetical.goods_lines)
@@ -594,7 +595,11 @@ fn line_facts<'a>(
     expected_delivery_date: Option<BusinessDate>,
     delivery_allocations: &'a [PurchaseDeliveryAllocation],
 ) -> Result<PurchaseLineFacts<'a>> {
-    let stable_id = stable_id.ok_or_else(|| Error::from("采购商品行缺少销售稳定行"))?;
+    let stable_id = stable_id.ok_or_else(|| {
+        Error::from(
+            crate::error::messages::purchase_order::BUILD_CHANGE_QUANTITY_BOUNDS_PROCUREMENT_PRODUCT_MISSING,
+        )
+    })?;
     Ok(PurchaseLineFacts {
         stable_id: stable_id.as_ref(),
         recorded_line_id: recorded.map(AsRef::as_ref),

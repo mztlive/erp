@@ -7,7 +7,9 @@ use erp_workflow::repository::prelude::*;
 use persistence_core::Executor;
 
 use super::{PortalReview, SupplierPortalProcess};
-use crate::{Error, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 
 impl SupplierPortalProcess {
     // 当前完整办理资格与真实申请关联先于命令回放；不要求旧任务仍开放。
@@ -31,14 +33,14 @@ impl SupplierPortalProcess {
             .work_items()
             .find_work_item(task_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("供应商申请任务不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_portal::supplier_task_not_found)?;
         if !task.matches_supplier_portal_review(SupplierPortalReviewIdentity {
             task_id,
             request_id,
             subject_version: &task.subject_version,
             task_version: task.base.version,
         }) {
-            return Err(Error::ConflictError("任务与供应商申请不一致".into()));
+            return Err(crate::errors::messages::supplier_portal::task_supplier_mismatch());
         }
         Ok(())
     }
@@ -137,7 +139,7 @@ impl SupplierPortalProcess {
             .work_items()
             .find_work_item(task_id, executor)
             .await?
-            .ok_or_else(|| Error::ConflictError("确认任务已变化".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_portal::task_changed)?;
         self.services
             .work_items
             .withdraw_supplier_portal_review(

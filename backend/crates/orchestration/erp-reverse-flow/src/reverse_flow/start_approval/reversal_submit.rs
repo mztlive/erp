@@ -130,7 +130,7 @@ pub(super) async fn committed_reversal_submit(
         .committed_resource_id(command_receipt, executor)
         .await?;
     if replayed.as_deref().is_some_and(|resource_id| resource_id != id) {
-        return Err(Error::ConflictError("原审批提交记录与当前退款或冲正单不符，请核对办理记录".into()));
+        return Err(crate::errors::messages::reverse_flow::approval_submission_record_conflict());
     }
     Ok(replayed)
 }
@@ -160,8 +160,8 @@ pub(super) async fn persist_start_guard(
         )
         .await?;
     if guarded.is_none() {
-        return Err(Error::ConflictError(format!(
-            "{}的审批状态已变化，未能提交审批，请刷新后核对",
+        return Err(Error::ConflictError(crate::errors::formatting::reverse_flow!(
+            approval_status_changed,
             kind.label()
         )));
     }
@@ -172,9 +172,9 @@ pub(super) async fn persist_start_guard(
 //
 // `error` 为已提交后的读模型失败。返回 `OutcomeUnknown`。
 pub(in crate::reverse_flow) fn reversal_result_read_error(error: Error) -> Error {
-    Error::OutcomeUnknown(PersistenceError::CommitOutcomeUnknown(MongoError::custom(format!(
-        "退款或冲正已提交但结果读取失败: {error}"
-    ))))
+    Error::OutcomeUnknown(PersistenceError::CommitOutcomeUnknown(MongoError::custom(
+        crate::errors::formatting::reverse_flow!(refund_submission_already_submitted, error = error),
+    )))
 }
 
 // 在原事务内保存业务审计和精确请求提交收据。

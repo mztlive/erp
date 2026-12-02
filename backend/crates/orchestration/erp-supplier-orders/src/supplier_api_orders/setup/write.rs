@@ -46,9 +46,7 @@ impl SupplierApiOrderProcess {
         if execution.base.version != request.expected_version
             || execution.stage != ApiOrderStage::AwaitingSetup
         {
-            return Err(Error::ConflictError(
-                "供应商订单的准备资料已更新，请刷新并核对收货和配送资料".into(),
-            ));
+            return Err(crate::errors::messages::supplier_api_orders::supplier_update_conflict());
         }
 
         self.apply_setup_request(&mut execution, &request, connector.as_ref()).await?;
@@ -106,7 +104,7 @@ impl SupplierApiOrderProcess {
     ) -> Result<()> {
         let requirement = connector.address_requirement();
         if request.geocode.is_some() && requirement != AddressRequirement::Geocoded(CoordinateSystem::Bd09) {
-            return Err(Error::ValidationError("当前供应商不使用百度坐标，请按其收货地址要求补齐".into()));
+            return Err(crate::errors::messages::supplier_api_orders::supplier_invalid());
         }
 
         let mut snapshot = self.decode(execution)?;

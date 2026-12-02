@@ -73,9 +73,7 @@ impl CustomerAcceptanceProcess {
             req.expected_task_version,
         )?;
         if req.acceptance_id.is_some() != req.expected_acceptance_version.is_some() {
-            return Err(Error::ValidationError(
-                "更新已有验收草稿时必须同时提供草稿信息与当前版本，请刷新后重试".to_string(),
-            ));
+            return Err(crate::errors::messages::fulfillment_execution::update_acceptance_required());
         }
         commit_command_receipt(req, actor.id())
     }
@@ -252,12 +250,10 @@ impl PreparedAcceptanceCommit {
         if existing.is_some() {
             return Ok(None);
         }
-        let evidence = self
-            .req
-            .evidence_attachment_id
-            .as_ref()
-            .filter(|id| !id.as_ref().trim().is_empty())
-            .ok_or_else(|| CoreError::from("请上传签收单凭证（图片或 PDF）"))?;
+        let evidence =
+            self.req.evidence_attachment_id.as_ref().filter(|id| !id.as_ref().trim().is_empty()).ok_or_else(
+                || CoreError::from(crate::errors::messages::fulfillment_execution::PDF_RECEIPT_INVALID),
+            )?;
         let number = CreationNumber {
             db: &self.db,
             authorization: &self.authorization,

@@ -298,7 +298,7 @@ fn sales_policy(document_type: DocumentType) -> Result<DocumentApprovalPolicy> {
             ApprovalDomainAction::SalesChangeOrderApplyEffectiveChange,
             ApprovalDomainAction::SalesChangeOrderCancelApproval,
         ),
-        _ => return Err(Error::Internal("非销售审批类型不得使用销售政策".into())),
+        _ => return Err(crate::error::messages::approval::sales_policy_approval_disallowed()),
     };
     process_required(document_type, NO_PURPOSES, version, SALES_PURCHASE_SNAPSHOT, start, approve, cancel)
 }
@@ -315,7 +315,7 @@ fn purchase_policy(document_type: DocumentType) -> Result<DocumentApprovalPolicy
             ApprovalDomainAction::PurchaseChangeOrderApplyEffectiveChange,
             ApprovalDomainAction::PurchaseChangeOrderCancelApproval,
         ),
-        _ => return Err(Error::Internal("非采购审批类型不得使用采购政策".into())),
+        _ => return Err(crate::error::messages::approval::procurement_approval_disallowed()),
     };
     process_required(
         document_type,
@@ -365,7 +365,7 @@ fn finance_policy(document_type: DocumentType) -> Result<DocumentApprovalPolicy>
             ApprovalDomainAction::PaymentReversalPost,
             ApprovalDomainAction::PaymentReversalCancelApproval,
         ),
-        _ => return Err(Error::Internal("非资金审批类型不得使用资金政策".into())),
+        _ => return Err(crate::error::messages::approval::approval_disallowed()),
     };
     finance_required(document_type, start, approve, cancel)
 }
@@ -382,7 +382,7 @@ fn returns_policy(document_type: DocumentType) -> Result<DocumentApprovalPolicy>
             ApprovalDomainAction::PurchaseReturnOrderApprove,
             ApprovalDomainAction::PurchaseReturnOrderCancelApproval,
         ),
-        _ => return Err(Error::Internal("非退货审批类型不得使用退货政策".into())),
+        _ => return Err(crate::error::messages::approval::return_approval_disallowed()),
     };
     process_required(
         document_type,
@@ -402,9 +402,9 @@ fn returns_policy(document_type: DocumentType) -> Result<DocumentApprovalPolicy>
 pub fn require_process_required(document_type: DocumentType) -> Result<ProcessRequiredApprovalPolicy> {
     match policy_of(document_type)? {
         DocumentApprovalPolicy::ProcessRequired(policy) => Ok(policy),
-        DocumentApprovalPolicy::NoApproval(_) => {
-            Err(Error::BusinessLogicError(format!("{} 无需审批，不能管理流程定义", document_type.label())))
-        },
+        DocumentApprovalPolicy::NoApproval(_) => Err(Error::BusinessLogicError(
+            crate::error::formatting::approval!(approval_disallowed, document_type.label()),
+        )),
     }
 }
 
@@ -447,7 +447,10 @@ pub fn validate_required_purposes(
             if actual.is_empty() {
                 return Ok(());
             }
-            Err(Error::ValidationError(format!("{} 不得包含节点用途", policy.document_type.label())))
+            Err(Error::ValidationError(crate::error::formatting::approval!(
+                node_disallowed,
+                policy.document_type.label()
+            )))
         },
         _ => Err(Error::from_approval_code(ErrorCode::ApprovalPolicyNotRegistered)),
     }
@@ -545,11 +548,11 @@ fn type_permission(document_type: DocumentType, action: &str) -> Result<Permissi
     let (_, definition, runtime) = approval_admin::TYPES
         .iter()
         .find(|(kind, _, _)| *kind == document_type.as_str())
-        .ok_or_else(|| Error::ValidationError("无审批类型不能配置审批管理资格".into()))?;
+        .ok_or_else(crate::error::messages::approval::approval_configuration_disallowed)?;
     match action {
         "approval_definition_admin" => Ok(definition.clone()),
         "approval_runtime_admin" => Ok(runtime.clone()),
-        _ => Err(Error::ValidationError("未知审批管理动作".into())),
+        _ => Err(crate::error::messages::approval::type_permission_approval_invalid()),
     }
 }
 
@@ -572,7 +575,7 @@ fn owner_role(document_type: DocumentType) -> Result<WorkItemOwnerRole> {
         DocumentType::PaymentReversal => "payment_reversal_approver",
         DocumentType::SalesReturnCase => "sales_return_case_approver",
         DocumentType::PurchaseReturnOrder => "purchase_return_order_approver",
-        _ => return Err(Error::Internal("无审批类型不得注册责任角色".to_string())),
+        _ => return Err(crate::error::messages::approval::approval_role_disallowed()),
     };
     Ok(WorkItemOwnerRole { value })
 }
@@ -590,7 +593,7 @@ fn ensure_sales_order_purposes_optional(actual: &[&str]) -> Result<()> {
     {
         return Ok(());
     }
-    Err(Error::ValidationError("销售单不得包含未知节点用途".to_string()))
+    Err(crate::error::messages::approval::sales_order_node_disallowed())
 }
 
 #[cfg(test)]

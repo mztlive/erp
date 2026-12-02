@@ -29,8 +29,10 @@ use erp_supplier_orders::supplier_api_orders::{create_api_delivery_drafts, enque
 
 use super::effect::EffectiveChangePosting;
 use super::guard::check_effective_lines;
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 use crate::procure_to_pay::inquiry_expense::PurchaseExpenseTarget;
-use crate::{Error, Result};
 
 /// 原事务中的真实跨域操作；没有成本构造或成本写入步骤，因为原差额成本恒空。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -319,7 +321,7 @@ async fn advance_source_sales_procurement_guard(
         .sales_orders()
         .find_by_id(&order.sales_order_id, session)
         .await?
-        .ok_or_else(|| Error::NotFound("来源销售单不存在".to_string()))?;
+        .ok_or_else(crate::errors::messages::procure_to_pay::enrich_change_lines_with_current_sales_revision_source_sales_order_not_found)?;
     sales_order.advance_procurement_guard(actor_id)?;
     db.sales_orders().update(&mut sales_order, session).await?;
     Ok(())

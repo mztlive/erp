@@ -137,22 +137,29 @@ impl InstanceFacts {
             return Ok(None);
         };
 
-        let execution_id = task
-            .approval_node_execution_id
-            .as_ref()
-            .ok_or_else(|| Error::ValidationError("审批任务缺少精确执行引用".into()))?;
+        let execution_id = task.approval_node_execution_id.as_ref().ok_or_else(|| {
+            Error::ValidationError(
+                crate::error::messages::authorization::DECISION_TASK_APPROVAL_TASK_MISSING.into(),
+            )
+        })?;
         let execution = self
             .db
             .approval_node_executions()
             .find_by_id(execution_id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::ValidationError("审批任务执行不存在".into()))?;
+            .ok_or_else(|| {
+                Error::ValidationError(
+                    crate::error::messages::authorization::DECISION_TASK_APPROVAL_TASK_NOT_FOUND.into(),
+                )
+            })?;
         let instance = self
             .db
             .approval_process_instances()
             .find_by_id(execution.process_instance_id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::ValidationError("审批任务实例不存在".into()))?;
+            .ok_or_else(|| {
+                Error::ValidationError(crate::error::messages::authorization::APPROVAL_TASK_NOT_FOUND.into())
+            })?;
 
         let mut object = instance_facts(context.actor.id(), &instance, std::slice::from_ref(&execution))?;
         let snapshot = self.subject(context, &instance, &mut object, executor).await?;
@@ -179,7 +186,11 @@ impl InstanceFacts {
             .approval_subject_snapshots()
             .find_by_process_instance_id(&instance.base.id, executor)
             .await?
-            .ok_or_else(|| Error::ValidationError("缺少提交审批时的单据资料，请联系审批管理员核对".into()))?;
+            .ok_or_else(|| {
+                Error::ValidationError(
+                    crate::error::messages::authorization::SUBMISSION_APPROVAL_MISSING.into(),
+                )
+            })?;
 
         let expected_subject = subject_ref_for(snapshot.document_type, &snapshot.business_object_id)
             .map_err(|error| Error::ValidationError(error.to_string()))?;
@@ -187,7 +198,9 @@ impl InstanceFacts {
             || process_kind_of(snapshot.document_type) != instance.process_kind
             || snapshot.subject_version != instance.subject_version
         {
-            return Err(Error::ValidationError("审批单据与当前提交版本不一致，请刷新后重试".into()));
+            return Err(Error::ValidationError(
+                crate::error::messages::authorization::APPROVAL_SUBMISSION_MISMATCH.into(),
+            ));
         }
 
         let document_type = snapshot.document_type.as_str();
@@ -258,17 +271,16 @@ fn decision_task_object(
     tasks: &[WorkItem],
     mut object: ObjectFacts,
 ) -> Result<ObjectFacts> {
-    let execution = subject
-        .current_execution
-        .as_ref()
-        .ok_or_else(|| Error::ValidationError("审批任务缺少当前执行".into()))?;
+    let execution = subject.current_execution.as_ref().ok_or_else(|| {
+        Error::ValidationError(crate::error::messages::authorization::APPROVAL_TASK_MISSING.into())
+    })?;
     let role = adapter_spec_of(subject.document_type)
         .map_err(|error| Error::ValidationError(error.to_string()))?
         .owner_role;
     if !open_tasks_match(execution, tasks)
         || !task_proves_current_responsibility(task, execution, subject, actor, role.as_str())
     {
-        return Err(Error::Forbidden("当前审批任务责任或冻结身份不一致".into()));
+        return Err(Error::Forbidden(crate::error::messages::authorization::APPROVAL_TASK_MISMATCH.into()));
     }
 
     object.relations.insert(
@@ -297,7 +309,9 @@ fn instance_facts(
     executions: &[ApprovalNodeExecution],
 ) -> Result<ObjectFacts> {
     if executions.iter().any(|execution| execution.process_instance_id.as_ref() != instance.base.id) {
-        return Err(Error::ValidationError("审批节点执行不属于精确实例".into()));
+        return Err(Error::ValidationError(
+            crate::error::messages::authorization::APPROVAL_NODE_INVALID.into(),
+        ));
     }
 
     let mut participants = BTreeSet::from([instance.started_by.as_str().to_string()]);
@@ -348,10 +362,10 @@ fn current_execution<'a>(
     let Some(id) = &instance.current_node_execution_id else {
         return Ok(None);
     };
-    let execution = executions
-        .iter()
-        .find(|execution| execution.base.id == id.as_ref())
-        .ok_or_else(|| Error::ValidationError("审批实例当前执行缺失".into()))?;
+    let execution =
+        executions.iter().find(|execution| execution.base.id == id.as_ref()).ok_or_else(|| {
+            Error::ValidationError(crate::error::messages::authorization::APPROVAL_INSTANCE_MISSING.into())
+        })?;
     let running = matches!(
         instance.status,
         ApprovalProcessInstanceStatus::Running | ApprovalProcessInstanceStatus::Blocked
@@ -402,11 +416,15 @@ impl AccessMapping for InstanceMapping {
                 let operator = if *value { "$nin" } else { "$in" };
                 Ok(QueryFragment::Match(doc! {"status": {operator: ["RUNNING", "BLOCKED"]}}))
             },
-            _ => Err(Error::ValidationError("审批实例映射不支持该事实".into())),
+            _ => Err(Error::ValidationError(
+                crate::error::messages::authorization::APPROVAL_INSTANCE_MAPPING_UNSUPPORTED.into(),
+            )),
         }
     }
     fn relation(&self, _: &RelationKey, _: &AccessContext) -> Result<RelationMapping> {
-        Err(Error::ValidationError("审批实例没有来源映射".into()))
+        Err(Error::ValidationError(
+            crate::error::messages::authorization::APPROVAL_INSTANCE_SOURCE_INVALID.into(),
+        ))
     }
 }
 

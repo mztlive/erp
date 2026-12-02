@@ -78,7 +78,7 @@ impl PurchaseInvoiceAllocation {
             data.allocated_tax_amount,
         )?;
         if data.allocation_seq == 0 {
-            return Err(Error::from("分配序号必须从 1 开始"));
+            return Err(Error::from(crate::error::messages::shared::START_REQUIRED));
         }
         validate_action_reference(data.allocation_action.into(), data.reverses_allocation_id.is_some())?;
 
@@ -102,7 +102,7 @@ impl PurchaseInvoiceAllocation {
         updated_by: impl Into<String>,
     ) -> Result<()> {
         let _ = (update, updated_by);
-        Err(Error::from("正式事实过账后不可更新或删除"))
+        Err(Error::from(crate::error::messages::shared::UPDATE_DELETE_INVALID))
     }
 }
 

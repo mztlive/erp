@@ -19,7 +19,7 @@ use persistence_core::Executor;
 use super::super::{FulfillmentProcess, delivery_addresses, task};
 use super::sources::Sources;
 use super::{AddressArrangementView, ArrangementRow, ShippedAddress};
-use crate::{Error, Result};
+use crate::Result;
 
 pub(super) struct Context {
     pub sales: SalesOrder,
@@ -42,16 +42,16 @@ impl Context {
             .sales_orders()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("销售单不存在".into()))?;
+            .ok_or_else(crate::errors::messages::fulfillment_execution::sales_order_not_found)?;
         if sales.commercial_status != CommercialStatus::Effective || sales.close_status == CloseStatus::Closed
         {
-            return Err(Error::BusinessLogicError("仅可补充未关闭的生效销售单收货安排".into()));
+            return Err(crate::errors::messages::fulfillment_execution::close_sales_order_blocked());
         }
         let revision = sales
             .stable
             .current_revision_id
             .clone()
-            .ok_or_else(|| Error::ConflictError("销售单尚未生效".into()))?;
+            .ok_or_else(crate::errors::messages::fulfillment_execution::sales_order_not_effective)?;
 
         let (capacities, mut plan) = source_lines(db, &revision, executor).await?;
         let stored = db.address_arrangements().find_by_id(id, executor).await?;
@@ -59,7 +59,7 @@ impl Context {
             && stored.source_revision == revision
         {
             plan = serde_json::from_str(&process.sensitive_data.decrypt(&stored.content_encrypted)?)
-                .map_err(|_| Error::Internal("收货安排无法读取".into()))?;
+                .map_err(|_| crate::errors::messages::fulfillment_execution::receiving_read_unreadable())?;
         }
 
         let deliveries =
@@ -155,7 +155,10 @@ impl Context {
     ///
     /// 当前发货记录。来源版本组合。采购缺少生效版本或来源未载入时拒绝。
     pub fn source_version(&self, delivery: &Delivery) -> Result<String> {
-        self.sources.as_ref().ok_or_else(|| Error::Internal("收货来源未载入".into()))?.version(self, delivery)
+        self.sources
+            .as_ref()
+            .ok_or_else(crate::errors::messages::fulfillment_execution::receiving_source_failed)?
+            .version(self, delivery)
     }
     /// 生成限定编辑范围的收货安排。
     ///
@@ -236,7 +239,7 @@ impl Context {
                 .capacities
                 .iter()
                 .find(|row| row.line_id == line.sales_order_line_id.as_ref())
-                .ok_or_else(|| Error::ConflictError("销售商品已变化，请核对来源".into()))?;
+                .ok_or_else(crate::errors::messages::fulfillment_execution::task_plan_product_changed)?;
             capacities.push(ArrangementCapacity {
                 line_id: line.base.id.clone(),
                 quantity: line.quantity,
@@ -258,9 +261,7 @@ impl Context {
                                     && row.phone == destination.phone
                                     && row.full_address() == destination.address
                             })
-                            .ok_or_else(|| {
-                                Error::ConflictError("收货安排已变化，请从销售单核对后更新安排".into())
-                            })?;
+                            .ok_or_else(crate::errors::messages::fulfillment_execution::receiving_changed)?;
                         allocations.push(AddressAllocation { quantity: item.quantity, ..row.clone() });
                     }
                 }
@@ -301,13 +302,11 @@ pub(super) async fn authorize_delivery(
         .deliveries()
         .find_by_id(id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("发货任务不存在".into()))?;
+        .ok_or_else(crate::errors::messages::fulfillment_execution::shipment_task_not_found)?;
     if !delivery.is_editable()
         || delivery_addresses::external_delivery(&process.db, &delivery, executor).await?
     {
-        return Err(Error::BusinessLogicError(
-            "已发货或供应商直连订单不能在此修改收货地址，请核对订单状态后再试".into(),
-        ));
+        return Err(crate::errors::messages::fulfillment_execution::shipment_supplier_disallowed());
     }
 
     let mut task = task::load_single_open_task(&process.db, "delivery", id, executor).await?;
@@ -344,7 +343,7 @@ pub(in crate::fulfillment_execution) async fn planned_source(
         return Ok(None);
     }
     let plan: Vec<ArrangementLine> = serde_json::from_str(&codec.decrypt(&record.content_encrypted)?)
-        .map_err(|_| Error::Internal("收货安排无法读取".into()))?;
+        .map_err(|_| crate::errors::messages::fulfillment_execution::receiving_read_unreadable())?;
     let mut pool = AddressPool(plan);
 
     let deliveries = db.fulfillment().deliveries_for_arrangement(&delivery.sales_order_id, executor).await?;
@@ -367,7 +366,7 @@ pub(in crate::fulfillment_execution) async fn planned_source(
                     .collect::<Vec<_>>(),
             )?;
         } else if !row.is_editable() {
-            return Err(Error::ConflictError("历史已发记录缺少地址分配，请先核对收货安排".into()));
+            return Err(crate::errors::messages::fulfillment_execution::record_address_missing());
         }
     }
 

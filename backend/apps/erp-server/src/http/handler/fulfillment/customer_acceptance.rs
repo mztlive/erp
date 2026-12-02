@@ -10,7 +10,6 @@ use erp_fulfillment::dto::{
     CustomerAcceptanceListParams, CustomerAcceptanceView, PageView, PostCustomerAcceptanceRequest,
     ReverseCustomerAcceptanceRequest,
 };
-use erp_fulfillment_execution::Error as ProcessError;
 use erp_fulfillment_execution::fulfillment_execution::customer_acceptance::CustomerAcceptanceProcess;
 use erp_fulfillment_execution::workflow::FulfillmentWorkflowServices;
 use erp_read_models::fulfillment_center::access::AcceptanceReadService;
@@ -132,10 +131,8 @@ pub async fn customer_acceptance_eligible(
     Extension(actor): Extension<AuditActor>,
     Query(params): Query<CustomerAcceptanceListParams>,
 ) -> Result<AcceptanceEligibilityView> {
-    let sales_order_id = params
-        .sales_order_id
-        .clone()
-        .ok_or_else(|| ProcessError::ValidationError("sales_order_id 不能为空".to_string()))?;
+    let sales_order_id =
+        params.sales_order_id.clone().ok_or_else(crate::http::errors::requests::sales_order_id_missing)?;
     let view = AcceptanceReadService::new(state.application().db(), state.application().authorization())
         .eligibility(sales_order_id.as_ref(), &actor)
         .await?;

@@ -332,17 +332,17 @@ impl FundsAccess {
             .find_by_id(id, executor)
             .await
             .map_err(Error::from)?
-            .ok_or_else(|| Error::NotFound("开票申请不存在".into()))?;
+            .ok_or_else(Error::invoice_request_not_found)?;
         self.ensure_request_ready(&row, actor, &authorization, executor).await?;
 
         let order_ids = vec![row.sales_order_id.to_string()];
         let (facts, order_nos) = self.request_sales_context(&order_ids, executor).await?;
         if !facts.contains_key(&row.sales_order_id.to_string()) {
-            return Err(Error::NotFound("开票申请不存在".into()));
+            return Err(Error::invoice_request_not_found());
         }
         let authorized = self.authorized_sales_targets(&authorization, &order_ids, executor).await?;
         if !authorized.contains(&row.sales_order_id.to_string()) {
-            return Err(Error::NotFound("开票申请不存在".into()));
+            return Err(Error::invoice_request_not_found());
         }
 
         Ok((row, authorization, facts, order_nos))
@@ -364,9 +364,7 @@ impl FundsAccess {
     ) -> Result<FundsScopedResult<ScopedInvoiceRequestRow>> {
         let (row, authorization, facts, order_nos) =
             self.authorize_request_detail(id, actor, executor).await?;
-        let fact = facts
-            .get(&row.sales_order_id.to_string())
-            .ok_or_else(|| Error::NotFound("开票申请不存在".into()))?;
+        let fact = facts.get(&row.sales_order_id.to_string()).ok_or_else(Error::invoice_request_not_found)?;
 
         let handlers = self
             .work_item_handlers(&row.work_item_id.clone().into_iter().collect::<Vec<_>>(), executor)
@@ -462,7 +460,8 @@ fn finish_requests(
     let owner_of =
         facts.iter().map(|(id, fact)| (id.clone(), fact.owner_user_id.clone())).collect::<HashMap<_, _>>();
 
-    ensure_version(query.scope_version.as_deref(), &version).map_err(|_| changed())?;
+    ensure_version(query.scope_version.as_deref(), &version)
+        .map_err(|_| Error::data_scope_requires_refresh())?;
     let summary = build_summary(&triples, &owner_of, None, &version, false)?;
 
     Ok(FundsScopedPage {
@@ -506,7 +505,7 @@ struct RequestSnapshot {
 // 准备开票申请候选时，完整候选达到 10001 条时整体拒绝，恰好 10000 条仍完整返回。
 pub(super) fn bounded_request_candidates(rows: Vec<SalesInvoiceRequest>) -> Result<Vec<SalesInvoiceRequest>> {
     if rows.len() > 10_000 {
-        return Err(Error::ValidationError("开票申请查询超过上限，请收窄组织或负责人条件".into()));
+        return Err(Error::invoice_request_query_limit());
     }
     Ok(rows)
 }

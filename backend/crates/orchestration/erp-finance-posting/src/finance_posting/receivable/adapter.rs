@@ -72,7 +72,7 @@ fn adapter_from_spec(spec: ApprovalAdapterSpec) -> Result<CustomerReceiptAdapter
         || spec.read_scope != AdapterReadScope::DocumentOrganizationAndCreator
         || !spec.subject_snapshot_fields.contains(&ApprovalSubjectSnapshotField::TotalAmount)
     {
-        return Err(Error::Internal("客户回款单审批适配器登记不完整".to_string()));
+        return Err(crate::errors::messages::finance_posting::customer_approval_failed());
     }
     Ok(CustomerReceiptAdapter {
         document_type: spec.document_type,
@@ -120,7 +120,10 @@ pub fn cancel_customer_receipt_to_draft(receipt: &mut CustomerReceipt) -> Result
 /// 最终通过动作登记核销前先检查回款状态；只接受 `IN_APPROVAL`，其他状态返回冲突。
 pub fn ensure_final_approve_posting(receipt: &CustomerReceipt) -> Result<()> {
     if receipt.status != CustomerReceiptStatus::InApproval {
-        return Err(Error::ConflictError("只有审批中的客户回款单可以由最终通过动作过账".to_string()));
+        return Err(
+            crate::errors::messages::finance_posting::ensure_final_approve_posting_requires_pending_approval(
+            ),
+        );
     }
     Ok(())
 }
@@ -131,7 +134,7 @@ pub fn ensure_final_approve_posting(receipt: &CustomerReceipt) -> Result<()> {
 pub fn require_frozen_binding(
     binding: Option<&ApprovalDefinitionBinding>,
 ) -> Result<&ApprovalDefinitionBinding> {
-    binding.ok_or_else(|| Error::ConflictError("无有效审批绑定的客户回款单不得提交".to_string()))
+    binding.ok_or_else(crate::errors::messages::finance_posting::approval_binding_disallowed)
 }
 
 /// 审批运行时分派客户回款动作：最终通过只校验过账前状态，撤回将回款改回草稿。
@@ -143,7 +146,7 @@ pub fn execute_customer_receipt_domain_action(
     match action {
         ApprovalDomainAction::CustomerReceiptPost => ensure_final_approve_posting(receipt),
         ApprovalDomainAction::CustomerReceiptCancelApproval => cancel_customer_receipt_to_draft(receipt),
-        _ => Err(Error::ValidationError("该客户回款单不支持此审批操作，请从对应审批待办办理".into())),
+        _ => Err(crate::errors::messages::finance_posting::customer_approval_unsupported()),
     }
 }
 

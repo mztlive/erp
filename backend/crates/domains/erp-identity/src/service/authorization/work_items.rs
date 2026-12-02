@@ -11,7 +11,7 @@ use super::targets::{SourceEvidence, TargetFacts};
 use super::{AuthorizationService, rules};
 use crate::entity::authorization::{AccessContext, AccessTarget, ObjectFacts, RelationKey};
 use crate::repository::authorization::{AccessProof, AccessValidity};
-use crate::{Error, QualifiedPermissions, Result};
+use crate::{QualifiedPermissions, Result};
 
 const DECISION: &[Permission] = &[approval_instance::COPIES_HISTORY, approval_instance::SUBMIT_DECISION];
 const REWORK_EXECUTION: &[Permission] = &[work_item::DETAIL];
@@ -358,7 +358,7 @@ fn requirements(kind: &str, source: &str) -> Result<(usize, &'static Permission,
         .enumerate()
         .find(|(_, (task, resource, _, _))| *task == kind && *resource == source)
         .map(|(index, (_, _, read, execution))| (index, read, execution))
-        .ok_or_else(|| Error::ValidationError("任务类型或业务对象未登记完整办理资格".into()))
+        .ok_or_else(crate::error::messages::authorization::task_object_invalid)
 }
 
 /// 同次查询取证的操作按钮资格，按固定任务登记顺序保存。
@@ -415,7 +415,7 @@ fn candidate_requirements(object: &ObjectFacts) -> Result<&'static [Permission]>
         || !object.version.is_empty()
         || !object.relations.is_empty()
     {
-        return Err(Error::ValidationError("任务资格候选只能提供服务端种类和来源类型".into()));
+        return Err(crate::error::messages::authorization::task_service_restricted());
     }
 
     let (_, _, execution) = requirements(object.subject_type.get()?, object.subject_source_resource.get()?)?;
@@ -431,18 +431,21 @@ impl AuthorizationService {
         executor: &mut dyn Executor,
     ) -> Result<()> {
         let AccessTarget::Candidate(candidate) = target else {
-            return Err(Error::ValidationError("任务形成资格必须使用服务端候选".into()));
+            return Err(crate::error::messages::authorization::task_service_required());
         };
         let required = candidate_requirements(candidate)?;
-        let boundary =
-            executor.boundary().ok_or_else(|| Error::ValidationError("任务资格检查缺少原事务边界".into()))?;
+        let boundary = executor
+            .boundary()
+            .ok_or_else(crate::error::messages::authorization::task_transaction_missing)?;
 
         let qualified = self
             .permissions(actor, required, executor)
             .await?
-            .ok_or_else(|| Error::Forbidden("目标账号不存在或已失效".into()))?;
+            .ok_or_else(crate::error::messages::authorization::require_work_item_qualification_forbidden)?;
         if !required.is_empty() && !qualified.same_role(required) {
-            return Err(Error::Forbidden("目标账号不具备同角色完整任务执行资格".into()));
+            return Err(
+                crate::error::messages::authorization::require_work_item_qualification_role_task_forbidden(),
+            );
         }
 
         AccessValidity::check_stage(
@@ -482,7 +485,7 @@ impl AuthorizationService {
                 object.subject_source_resource.get()?,
                 qualified,
             )? {
-                return Err(Error::Forbidden("当前账号不具备同角色完整任务办理资格".into()));
+                return Err(crate::error::messages::authorization::role_task_forbidden());
             }
 
             if let Some(resource) =
@@ -532,12 +535,12 @@ impl AuthorizationService {
     ) -> Result<Vec<AccessProof>> {
         let source = exact_source(object, "portal_source", "supplier_portal_material")?;
         let request = portal_request(source.subject_type.get()?)
-            .ok_or_else(|| Error::ValidationError("任务的真实供应商申请种类未登记".into()))?;
+            .ok_or_else(crate::error::messages::authorization::task_supplier_invalid)?;
 
         let mut sources = Vec::new();
         for permission in [request.read.clone(), request.review.clone()] {
             if !rules::qualified(&permission, qualified) {
-                return Err(Error::Forbidden("当前账号不具备任务真实申请的业务资格".into()));
+                return Err(crate::error::messages::authorization::task_forbidden());
             }
             let context =
                 AccessContext { permission, resource: source.resource.clone(), ..proof.context.clone() };
@@ -558,7 +561,7 @@ impl AuthorizationService {
     ) -> Result<()> {
         let grants = self.target_grants(&proof.context, &proof.resolved.rules.root, facts, executor).await?;
         if !proof.resolved.rules.root.allows_object(proof.context.actor.id(), source, &grants)? {
-            return Err(Error::Forbidden("任务真实来源不在当前可读取范围内".into()));
+            return Err(crate::error::messages::authorization::task_source_forbidden());
         }
         proof.validity.ensure_current(executor)
     }
@@ -602,13 +605,13 @@ pub(super) fn exact_source<'a>(
     let related = object
         .relations
         .get(&RelationKey::parse(key)?)
-        .ok_or_else(|| Error::ValidationError("任务缺少完整真实业务来源".into()))?;
+        .ok_or_else(crate::error::messages::authorization::task_source_missing)?;
     related.validate()?;
     let [source] = related.objects.as_slice() else {
-        return Err(Error::ValidationError("任务业务来源必须唯一且完整".into()));
+        return Err(crate::error::messages::authorization::task_source_required());
     };
     if related.expected_ids.len() != 1 || source.resource != resource {
-        return Err(Error::ValidationError("任务业务来源身份或资源不符".into()));
+        return Err(crate::error::messages::authorization::task_source_invalid());
     }
     Ok(source)
 }

@@ -15,8 +15,8 @@ use sha2::{Digest, Sha256};
 
 use super::SupplierCatalogAdoptionProcess;
 use super::request::{product_request, sku_input};
+use crate::Result;
 use crate::source_media::PreparedSourceMedia;
-use crate::{Error, Result};
 
 pub(super) struct PreparedAdoption {
     pub media: PreparedSourceMedia,
@@ -141,9 +141,13 @@ impl SupplierCatalogAdoptionProcess {
         }
         let unit_id = match &resolved.target {
             AdoptionTarget::Existing { unit_id, .. } | AdoptionTarget::Create { unit_id, .. } => unit_id,
-            AdoptionTarget::Auto { .. } => return Err(Error::Internal("计量单位尚未解析".into())),
+            AdoptionTarget::Auto { .. } => {
+                return Err(crate::errors::messages::supplier_catalog_adoption::unit_parse_failed());
+            },
         };
-        let name = item.suggested_unit().ok_or_else(|| Error::ValidationError("无法确定商品单位".into()))?;
+        let name = item
+            .suggested_unit()
+            .ok_or_else(crate::errors::messages::supplier_catalog_adoption::product_unit_unavailable)?;
         self.services.catalog.ensure_source_unit(&name, unit_id, actor, executor).await?;
         Ok(())
     }
@@ -173,7 +177,7 @@ impl SupplierCatalogAdoptionProcess {
                 .find_enabled_by_exact_name(name, &mut NoTransaction)
                 .await?
                 .map(|brand| brand.base.id)
-                .ok_or_else(|| Error::ConflictError("品牌创建冲突，请检查品牌是否停用后重试".into())),
+                .ok_or_else(crate::errors::messages::supplier_catalog_adoption::create_conflict),
             Err(error) => Err(error.into()),
         }
     }
@@ -191,7 +195,7 @@ impl SupplierCatalogAdoptionProcess {
         if let (Some(mapping), Some(expected)) = (&mapping, &prepared.parent_product_id)
             && mapping.product_id != *expected
         {
-            return Err(Error::ConflictError("来源商品的公司归属已变化，请重新核对".into()));
+            return Err(crate::errors::messages::supplier_catalog_adoption::materialize_target_source_product_owner_mismatch());
         }
         let effective_mapping = mapping.clone().or_else(|| {
             prepared.parent_product_id.as_ref().map(|id| CatalogAdoptionProduct {
@@ -203,7 +207,9 @@ impl SupplierCatalogAdoptionProcess {
         });
 
         let sku = match &row.target {
-            AdoptionTarget::Auto { .. } => return Err(Error::Internal("自动匹配尚未解析".into())),
+            AdoptionTarget::Auto { .. } => {
+                return Err(crate::errors::messages::supplier_catalog_adoption::parse_failed());
+            },
             AdoptionTarget::Existing { .. } => {
                 self.reuse_target(item, &row.target, prepared, actor, executor).await?
             },
@@ -214,7 +220,7 @@ impl SupplierCatalogAdoptionProcess {
 
         if let Some(mapping) = mapping {
             if mapping.product_id != sku.product_id.as_ref() {
-                return Err(Error::ConflictError("同一来源商品已关联其他公司商品，请核对来源规格".into()));
+                return Err(crate::errors::messages::supplier_catalog_adoption::source_product_conflict());
             }
         } else {
             let mapping = CatalogAdoptionProduct {
@@ -240,14 +246,11 @@ impl SupplierCatalogAdoptionProcess {
             sku_id, expected_sku_version, expected_product_version, unit_id, ..
         } = target
         else {
-            return Err(Error::Internal("复用目标缺失".into()));
+            return Err(crate::errors::messages::supplier_catalog_adoption::reuse_target_failed());
         };
-        let sku = self
-            .db
-            .skus()
-            .find_by_id(sku_id, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("公司商品规格不存在".into()))?;
+        let sku = self.db.skus().find_by_id(sku_id, executor).await?.ok_or_else(
+            crate::errors::messages::supplier_catalog_adoption::product_specification_not_found,
+        )?;
         let product = self
             .services
             .catalog_access
@@ -264,7 +267,7 @@ impl SupplierCatalogAdoptionProcess {
             || product.base.version != *expected_product_version
             || sku.base_unit_id.as_ref() != unit_id
         {
-            return Err(Error::ConflictError("公司商品规格、单位或版本已变化".into()));
+            return Err(crate::errors::messages::supplier_catalog_adoption::product_specification_changed());
         }
 
         if let Some(barcode) = &item.barcode {
@@ -273,7 +276,7 @@ impl SupplierCatalogAdoptionProcess {
                 .catalog()
                 .current_sku_revision(&sku, executor)
                 .await?
-                .ok_or_else(|| Error::ConflictError("公司 SKU 缺少当前资料".into()))?;
+                .ok_or_else(crate::errors::messages::supplier_catalog_adoption::sku_missing)?;
             revision.barcode = Some(barcode.clone());
             self.db.catalog().claim_sku_barcode(&revision, executor).await?;
         }
@@ -298,8 +301,9 @@ impl SupplierCatalogAdoptionProcess {
         if let Some(mapping) = mapping {
             self.ensure_bound_product(mapping, item, row, actor, executor).await?;
             prepared.media.pending_assets.persist(&self.db, executor).await?;
-            let mut input =
-                prepared.sku_input.take().ok_or_else(|| Error::Internal("新规格准备结果缺失".into()))?;
+            let mut input = prepared.sku_input.take().ok_or_else(
+                crate::errors::messages::supplier_catalog_adoption::specification_result_missing,
+            )?;
             input.main_image_asset_id = prepared
                 .media
                 .carousel_media
@@ -312,14 +316,14 @@ impl SupplierCatalogAdoptionProcess {
         let draft = prepared
             .draft
             .take()
-            .ok_or_else(|| Error::ConflictError("来源商品关联已变化，请重新确认".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_catalog_adoption::source_product_changed)?;
         let product = service
             .write_product_draft(draft, actor, prepared.media.pending_assets.clone(), executor)
             .await?;
 
         let mut skus = self.db.catalog().skus_for_product(&ProductId::new(product.base.id), executor).await?;
         if skus.len() != 1 {
-            return Err(Error::Internal("选品新建规格结果不完整".into()));
+            return Err(crate::errors::messages::supplier_catalog_adoption::selection_specification_failed());
         }
         Ok(skus.remove(0))
     }
@@ -339,14 +343,14 @@ impl SupplierCatalogAdoptionProcess {
             .find_by_id(category_id, executor)
             .await?
             .filter(|category| category.is_active() && category.product_kind == request.product_kind)
-            .ok_or_else(|| Error::ValidationError("公司分类已停用或不支持该商品类型".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_catalog_adoption::product_unsupported)?;
 
         let brand =
             self.db.product_brands().find_by_id(brand_id, executor).await?.filter(|brand| brand.is_active());
         let unit =
             self.db.unit_of_measures().find_by_id(unit_id, executor).await?.filter(|unit| unit.is_active());
         if brand.is_none() || unit.is_none() {
-            return Err(Error::ValidationError("公司品牌或基础单位不存在或已停用".into()));
+            return Err(crate::errors::messages::supplier_catalog_adoption::unit_not_found());
         }
         Ok(())
     }
@@ -370,17 +374,14 @@ impl SupplierCatalogAdoptionProcess {
                 executor,
             )
             .await?;
-        let revision = self
-            .db
-            .catalog()
-            .current_product_revision(&product, executor)
-            .await?
-            .ok_or_else(|| Error::ConflictError("已关联公司商品缺少当前资料".into()))?;
+        let revision = self.db.catalog().current_product_revision(&product, executor).await?.ok_or_else(
+            crate::errors::messages::supplier_catalog_adoption::ensure_bound_product_product_missing,
+        )?;
         if product.product_kind != request.product_kind
             || revision.category_id != request.category_id
             || revision.brand_id != request.brand_id
         {
-            return Err(Error::ConflictError("同一来源商品的分类、品牌或业务类型映射不一致".into()));
+            return Err(crate::errors::messages::supplier_catalog_adoption::source_product_mismatch());
         }
         Ok(())
     }

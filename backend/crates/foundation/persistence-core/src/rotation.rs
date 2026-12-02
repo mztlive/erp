@@ -17,8 +17,7 @@ pub struct DispatchRotation {
 
 impl DispatchRotation {
     fn update_document(&self, position: Option<&str>) -> Result<Document> {
-        let revision =
-            self.revision.checked_add(1).ok_or(Error::EntityMetadataOutOfRange("游标版本超出范围"))?;
+        let revision = self.revision.checked_add(1).ok_or(Error::rotation_revision_overflow())?;
         Ok(doc! { "$set": { "last_owner_user_id": position, "revision": revision } })
     }
 }
@@ -48,7 +47,7 @@ pub async fn advance(
 ) -> Result<()> {
     executor.next_read();
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::UnsupportedDeployment("游标写入必须加入调用方事务"));
+        return Err(Error::rotation_transaction_required());
     }
 
     let update = expected.update_document(last_owner_user_id)?;

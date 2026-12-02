@@ -74,7 +74,11 @@ impl SupplierSettlementService {
             .latest_for_scope(&query.supplier_id, period.start(), period.end(), executor)
             .await?
             .map(Into::into)
-            .ok_or_else(|| Error::NotFound("当前供应商与期间没有完整对账来源，请先补充对账数据".to_string()))
+            .ok_or_else(|| {
+                Error::NotFound(
+                    crate::error::messages::supplier_settlement::SUPPLIER_SOURCE_NOT_FOUND.to_string(),
+                )
+            })
     }
 
     /// 在来源录入事务中校验期间及明细身份，用正式履约和退款事实逐行组装可冻结的完整来源批次，并保留命令
@@ -162,7 +166,9 @@ async fn load_source_scope(
         )
         .await?;
     if scope.orders.is_empty() {
-        return Err(Error::NotFound("当前供应商没有可核验的供应商履约订单".to_string()));
+        return Err(Error::NotFound(
+            crate::error::messages::supplier_settlement::SUPPLIER_FULFILLMENT_NOT_FOUND.to_string(),
+        ));
     }
     Ok(scope)
 }
@@ -214,18 +220,24 @@ fn check_source_line<'a>(
     item_map: &'a HashMap<String, SupplierFulfillmentItem>,
     supplier_id: &SupplierAccountId,
 ) -> Result<(&'a SupplierFulfillmentOrder, &'a SupplierFulfillmentItem)> {
-    let order = order_map
-        .get(input.supplier_fulfillment_order_id.as_ref())
-        .ok_or_else(|| Error::NotFound("供应商订单不存在".to_string()))?;
-    let item = item_map
-        .get(input.supplier_fulfillment_item_id.as_ref())
-        .ok_or_else(|| Error::NotFound("供应商履约明细不存在".to_string()))?;
+    let order = order_map.get(input.supplier_fulfillment_order_id.as_ref()).ok_or_else(|| {
+        Error::NotFound(crate::error::messages::supplier_settlement::SUPPLIER_NOT_FOUND.to_string())
+    })?;
+    let item = item_map.get(input.supplier_fulfillment_item_id.as_ref()).ok_or_else(|| {
+        Error::NotFound(
+            crate::error::messages::supplier_settlement::SUPPLIER_FULFILLMENT_LINE_NOT_FOUND.to_string(),
+        )
+    })?;
 
     if !item.belongs_to_order(&input.supplier_fulfillment_order_id) {
-        return Err(Error::BusinessLogicError("所选履约明细不属于当前供应商订单，请核对后重试".to_string()));
+        return Err(Error::BusinessLogicError(
+            crate::error::messages::supplier_settlement::FULFILLMENT_LINE_SUPPLIER_BLOCKED.to_string(),
+        ));
     }
     if !order.belongs_to_supplier(supplier_id) {
-        return Err(Error::BusinessLogicError("来源证据包含其他供应商的订单".to_string()));
+        return Err(Error::BusinessLogicError(
+            crate::error::messages::supplier_settlement::SOURCE_SUPPLIER_BLOCKED.to_string(),
+        ));
     }
     Ok((order, item))
 }
@@ -289,7 +301,7 @@ fn build_source_line(
 
     if source_fact_types.is_empty() {
         return Err(Error::BusinessLogicError(
-            "所选履约明细在结算周期内没有完成、取消或退款记录，请核对后重试".to_string(),
+            crate::error::messages::supplier_settlement::FULFILLMENT_LINE_SETTLEMENT_BLOCKED.to_string(),
         ));
     }
 
@@ -340,9 +352,9 @@ fn refund_amounts(
         .iter()
         .filter(|allocation| allocation.supplier_fulfillment_item_id == input.supplier_fulfillment_item_id)
     {
-        let fact = refund_fact_map
-            .get(allocation.supplier_refund_fact_id.as_ref())
-            .ok_or_else(|| Error::BusinessLogicError("退款分配缺少正式退款头".to_string()))?;
+        let fact = refund_fact_map.get(allocation.supplier_refund_fact_id.as_ref()).ok_or_else(|| {
+            Error::BusinessLogicError(crate::error::messages::supplier_settlement::REFUND_MISSING.to_string())
+        })?;
         if !period.contains(fact.refunded_at) {
             continue;
         }
@@ -395,18 +407,20 @@ fn ensure_complete_source_scope(scope: CompleteSourceScope<'_>) -> Result<()> {
     } = scope;
     let mut required_item_ids = HashSet::new();
     for item in item_map.values() {
-        let order = order_map
-            .get(item.supplier_fulfillment_order_id.as_ref())
-            .ok_or_else(|| Error::BusinessLogicError("履约明细缺少供应商订单头".to_string()))?;
+        let order = order_map.get(item.supplier_fulfillment_order_id.as_ref()).ok_or_else(|| {
+            Error::BusinessLogicError(
+                crate::error::messages::supplier_settlement::FULFILLMENT_LINE_SUPPLIER_MISSING.to_string(),
+            )
+        })?;
         if order.confirmed_completed_at()?.is_some_and(|at| period.contains(at)) {
             required_item_ids.insert(item.base.id.as_str());
         }
     }
 
     for allocation in refund_allocations {
-        let fact = refund_fact_map
-            .get(allocation.supplier_refund_fact_id.as_ref())
-            .ok_or_else(|| Error::BusinessLogicError("退款分配缺少正式退款头".to_string()))?;
+        let fact = refund_fact_map.get(allocation.supplier_refund_fact_id.as_ref()).ok_or_else(|| {
+            Error::BusinessLogicError(crate::error::messages::supplier_settlement::REFUND_MISSING.to_string())
+        })?;
         if period.contains(fact.refunded_at) {
             required_item_ids.insert(allocation.supplier_fulfillment_item_id.as_ref());
         }
@@ -422,8 +436,8 @@ fn ensure_complete_source_scope(scope: CompleteSourceScope<'_>) -> Result<()> {
         .collect::<Vec<_>>();
     missing.sort();
     if !missing.is_empty() {
-        return Err(Error::BusinessLogicError(format!(
-            "对账来源遗漏结算周期内完成或退款明细（{}），请核对后重试",
+        return Err(Error::BusinessLogicError(crate::error::formatting::supplier_settlement!(
+            source_settlement_blocked,
             missing.into_iter().take(20).collect::<Vec<_>>().join(",")
         )));
     }
@@ -493,7 +507,9 @@ impl SupplierSettlementService {
             return Ok(None);
         };
         if !existing.matches_request_hash(request_hash) {
-            return Err(Error::ConflictError("同一对账来源提交编号已用于其他操作，请刷新后重试".to_string()));
+            return Err(Error::ConflictError(
+                crate::error::messages::supplier_settlement::SOURCE_SUBMISSION_CONFLICT.to_string(),
+            ));
         }
         Ok(Some(existing.into()))
     }

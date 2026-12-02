@@ -38,9 +38,9 @@ impl DirectReturnRequest {
                 .iter()
                 .find(|(id, _)| *id == line.purchase_line_id)
                 .map(|(_, quantity)| *quantity)
-                .ok_or_else(|| Error::from("退货行已变化或不属于当前采购，请刷新后重试"))?;
+                .ok_or_else(|| Error::from(crate::error::messages::returns::RETURN_PROCUREMENT_CHANGED))?;
             if line.quantity > max {
-                return Err(Error::from("实际退回数量超过本采购当前可直退数量，请核对已登记记录"));
+                return Err(Error::from(crate::error::messages::returns::QUANTITY_PROCUREMENT_EXCEEDED));
             }
         }
         Ok(())
@@ -52,18 +52,21 @@ impl DirectReturnRequest {
     pub fn validate(&self) -> Result<()> {
         let key = &self.idempotency_key;
         if key.len() != 36 || !key.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
-            return Err(Error::from("退货提交标识无效，请重新打开登记窗口"));
+            return Err(Error::from(crate::error::messages::returns::RETURN_SUBMISSION_INVALID));
         }
 
         for (value, label) in [(&self.reason, "退货原因"), (&self.receipt_reference, "供应商收货凭据")]
         {
             if value.trim().is_empty() || value.len() > 1500 {
-                return Err(Error::from(format!("请填写{label}，长度不得超过 1500 字节")));
+                return Err(Error::from(crate::error::formatting::returns!(
+                    value_trim_len_invalid,
+                    label = label
+                )));
             }
         }
 
         if self.lines.is_empty() || self.lines.len() > 100 {
-            return Err(Error::from("每次登记 1 至 100 条实际退货明细"));
+            return Err(Error::from(crate::error::messages::returns::RETURNS_RETURN_LINE_INVALID));
         }
         let mut seen = HashSet::new();
         for line in &self.lines {
@@ -71,7 +74,7 @@ impl DirectReturnRequest {
                 || !seen.insert(&line.purchase_line_id)
                 || line.quantity.to_decimal() <= Decimal::ZERO
             {
-                return Err(Error::from("退货明细不得重复，实际退回数量必须大于零"));
+                return Err(Error::from(crate::error::messages::returns::RETURN_LINE_DUPLICATE));
             }
         }
         Ok(())
@@ -95,9 +98,9 @@ pub fn net_fulfilled(fulfilled: Quantity, returned: Quantity) -> Result<Quantity
     let net = fulfilled
         .to_decimal()
         .checked_sub(returned.to_decimal())
-        .ok_or_else(|| Error::from("退回数量超出范围"))?;
+        .ok_or_else(|| Error::from(crate::error::messages::returns::QUANTITY_SCOPE_OUT_OF_RANGE))?;
     if returned.to_decimal().is_sign_negative() || net.is_sign_negative() {
-        return Err(Error::from("累计退回数量超过原履约数量，请核对退货记录"));
+        return Err(Error::from(crate::error::messages::returns::QUANTITY_FULFILLMENT_EXCEEDED));
     }
     Quantity::try_from(net)
 }

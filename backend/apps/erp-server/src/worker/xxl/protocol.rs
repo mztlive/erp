@@ -3,6 +3,8 @@ use erp_support::entity::scheduled_run::{ScheduledHandler, ScheduledRequest};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::runtime::errors as runtime_errors;
+
 /// 所有协议错误都以固定摘要返回，禁止回显脚本或凭据。
 #[derive(Serialize)]
 pub(crate) struct Reply {
@@ -56,10 +58,10 @@ impl Trigger {
             || self.broadcast_index != 0
             || self.broadcast_total != 1
         {
-            return Err("仅支持 BEAN、空参数、DISCARD_LATER、超时0、非分片执行");
+            return Err(runtime_errors::UNSUPPORTED_SCHEDULER_TRIGGER);
         }
         if self.job_id <= 0 {
-            return Err("jobId 必须为正整数");
+            return Err(runtime_errors::INVALID_SCHEDULER_JOB_ID);
         }
         Ok(ScheduledRequest {
             app: app.to_string(),

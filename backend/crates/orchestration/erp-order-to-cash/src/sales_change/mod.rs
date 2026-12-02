@@ -117,7 +117,7 @@ pub async fn cancel_approval(
         .sales_change_orders()
         .find_by_id(id, executor)
         .await?
-        .ok_or_else(|| crate::Error::NotFound("销售变更单不存在".to_string()))?;
+        .ok_or_else(crate::errors::messages::sales_change::sales_change_changed)?;
     adapter::execute_sales_change_domain_action(&mut change, action, actor.id())?;
     erp_sales::service::sales_review::persist_cancelled_change(db, &mut change, executor).await?;
 

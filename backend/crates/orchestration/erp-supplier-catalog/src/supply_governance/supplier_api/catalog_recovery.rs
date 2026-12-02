@@ -8,7 +8,7 @@ use erp_support::{BulkJobExt, JobStatus};
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::{Error, Result};
+use crate::Result;
 
 // 结束超过五分钟无心跳的目录任务；正常任务禁止重叠。
 //
@@ -24,13 +24,13 @@ pub(super) async fn clear_stalled(
 ) -> Result<()> {
     let jobs = db.background_jobs().active_catalog_jobs(connection, executor).await?;
     if jobs.len() >= 100 {
-        return Err(Error::ConflictError("未结束同步任务过多，请联系管理员".into()));
+        return Err(crate::errors::messages::supply_governance::end_task_conflict());
     }
 
     let now = Instant::now();
     for mut job in jobs {
         if !job.catalog_stalled(now) {
-            return Err(Error::ConflictError("已有商品同步任务正在运行，请等待完成".into()));
+            return Err(crate::errors::messages::supply_governance::product_task_conflict());
         }
         job.close_stalled_catalog(now)?;
         db.background_jobs().update(&mut job, executor).await?;

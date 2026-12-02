@@ -160,9 +160,9 @@ impl CustomerAccount {
     ) -> Result<Self> {
         let customer_no = normalize_required_text(
             data.customer_no,
-            "客户编号不能为空",
+            crate::error::messages::customer::CUSTOMER_NUMBER_REQUIRED,
             CUSTOMER_NO_MAX_LEN,
-            "客户编号过长",
+            crate::error::messages::customer::CUSTOMER_NUMBER_TOO_LONG,
         )?;
         let default_payment_term_id = normalize_payment_term_id(data.default_payment_term_id)?;
 
@@ -264,7 +264,7 @@ fn normalize_payment_term_id(value: Option<String>) -> Result<Option<String>> {
         return Ok(None);
     }
     if value.chars().count() > PAYMENT_TERM_ID_MAX_LEN {
-        return Err(erp_core::Error::from("付款条件标识过长，请重新选择付款条件"));
+        return Err(erp_core::Error::from(crate::error::messages::customer::PAYMENT_TOO_LONG));
     }
     Ok(Some(value))
 }

@@ -19,14 +19,11 @@ pub async fn customer_acceptance_evidence(
 ) -> std::result::Result<Response, Error> {
     let service = AcceptanceReadService::new(state.application().db(), state.application().authorization());
     let detail = service.detail(&id, &actor).await?;
-    let file_id = detail
-        .acceptance
-        .evidence_attachment_id
-        .ok_or_else(|| Error::NotFound("这份签收记录尚未上传凭证".into()))?;
+    let file_id = detail.acceptance.evidence_attachment_id.ok_or_else(Error::acceptance_evidence_missing)?;
     let (asset, bytes) = read_asset(&state, &actor, &file_id).await?;
     let current = service.detail(&id, &actor).await?;
     if current.acceptance.evidence_attachment_id.as_deref() != Some(file_id.as_str()) {
-        return Err(Error::Conflict("签收单凭证已变化，请刷新后重新下载".into()));
+        return Err(Error::acceptance_evidence_changed());
     }
     revalidate_asset(&state, &asset).await?;
     asset_download_response(&asset, bytes)

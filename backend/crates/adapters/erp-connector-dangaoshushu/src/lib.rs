@@ -1,4 +1,5 @@
 //! 蛋糕叔叔新版协议：绑定连接、一次发送、独立创建与支付、推送只作补查线索。
+mod errors;
 use std::sync::Arc;
 
 use config::DangaoshushuConfig;

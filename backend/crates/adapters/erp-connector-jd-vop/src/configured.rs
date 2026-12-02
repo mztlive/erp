@@ -14,7 +14,6 @@ use super::transport::{JdVopReadTransport, JdVopWriteTransport};
 use super::{
     JdVopConfirmationFundsPolicy, JdVopExecutionProfile, JdVopFundsProfile, JdVopFundsSign,
     JdVopFundsTimeFormat, JdVopFundsTradeRule, JdVopInvoiceProfile, JdVopInvoiceRecipient, JdVopRuntime,
-    mapping,
 };
 
 impl JdVopRuntime {
@@ -26,7 +25,7 @@ impl JdVopRuntime {
         write: Arc<dyn JdVopWriteTransport>,
         codec: Arc<SensitiveDataCodec>,
     ) -> ConnectorResult<Self> {
-        settings.validate().map_err(|_| mapping("京东账号执行配置不完整或归属不一致"))?;
+        settings.validate().map_err(|_| crate::errors::protocol::account_configuration_incomplete())?;
         let profile = settings.execution.as_ref().map(|value| execution(&settings, value)).transpose()?;
         let messages = settings.messages.clone();
         let interval = settings.message_poll_interval_seconds;
@@ -62,7 +61,7 @@ fn execution(settings: &JdVopConfig, value: &JdVopExecutionConfig) -> ConnectorR
     if let Some(funds) = &profile.verified_funds_profile {
         funds.validate()?;
         if funds.verified_account_reference != profile.verified_external_funds_account_ref {
-            return Err(mapping("京东资金查询账号与订单执行账号不一致"));
+            return Err(crate::errors::protocol::funds_query_mismatch());
         }
     }
     Ok(profile)

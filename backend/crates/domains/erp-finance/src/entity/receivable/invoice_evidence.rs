@@ -21,7 +21,9 @@ impl Invoice {
     /// 输入约定：身份、批准申请主体、剩余批准金额和登记人。
     pub fn from_evidence(id: InvoiceId, party_id: PartyId, amount: Amount, actor: &str) -> Result<Self> {
         if amount <= Amount::zero() {
-            return Err(Error::from("本次申请没有剩余可开票金额"));
+            return Err(Error::from(
+                crate::error::messages::receivable::FROM_EVIDENCE_INVOICING_AMOUNT_INVALID,
+            ));
         }
         Ok(Self {
             normalized_no: format!("attachment:{id}"),
@@ -53,7 +55,7 @@ impl Invoice {
     pub fn tax_breakdown(&self) -> Result<(Amount, Amount)> {
         self.net_amount
             .zip(self.tax_amount)
-            .ok_or_else(|| Error::from("附件登记未采集票面税额，不支持该操作"))
+            .ok_or_else(|| Error::from(crate::error::messages::receivable::ATTACHMENT_TAX_AMOUNT_UNSUPPORTED))
     }
 
     /// 创建只包含批准含税金额的应收分配。
@@ -73,7 +75,9 @@ impl Invoice {
             || self.tax_amount.is_some()
             || self.gross_amount <= Amount::zero()
         {
-            return Err(Error::from("只有附件销项登记可以按批准金额分配"));
+            return Err(Error::from(
+                crate::error::messages::receivable::EVIDENCE_ALLOCATION_REQUIRES_ELIGIBLE_STATE,
+            ));
         }
         Ok(SalesInvoiceAllocation {
             base: BaseModel::new(id.to_string()),
@@ -97,13 +101,15 @@ impl Invoice {
         actor: &str,
     ) -> Result<Self> {
         if original.invoice_direction != InvoiceDirection::Sales {
-            return Err(Error::from("只有销项发票支持附件红票登记"));
+            return Err(Error::from(crate::error::messages::receivable::INVOICE_ATTACHMENT_INVALID));
         }
         if original.invoice_kind != InvoiceKind::Blue {
-            return Err(Error::from("红票本身不被再次红冲"));
+            return Err(Error::from(crate::error::messages::receivable::INVOICE_KIND_INVALID));
         }
         if gross_amount <= Amount::zero() {
-            return Err(Error::from("红冲含税金额必须大于零"));
+            return Err(Error::from(
+                crate::error::messages::receivable::RED_FROM_EVIDENCE_AMOUNT_MUST_BE_POSITIVE,
+            ));
         }
         let invoice_no =
             normalize_optional_text(red_no.map(ToOwned::to_owned), "红票号码", INVOICE_NO_MAX_LEN)?;

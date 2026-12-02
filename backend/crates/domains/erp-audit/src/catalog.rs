@@ -1,6 +1,6 @@
 //! 业务 audit_logs 的显式动作目录；身份 audit_events 的目录由身份域单独维护。
 
-use crate::{AuditAction, AuditCode, AuditField, AuditFieldKind, Error, Result};
+use crate::{AuditAction, AuditCode, AuditField, AuditFieldKind, Result};
 
 // 定义不携带字段投影的普通审计动作，目录版本固定为 `1`。
 const fn action(code: &'static str, resource_type: &'static str, label: &'static str) -> AuditAction {
@@ -512,7 +512,7 @@ pub fn registered_action(action: &str, resource_type: &str) -> Result<AuditActio
     let action = REGISTERED_ACTIONS
         .iter()
         .find(|metadata| metadata.code == action && metadata.resource_type == resource_type)
-        .ok_or_else(|| Error::ValidationError("此业务操作尚未配置审计记录，请联系管理员".to_string()))?;
+        .ok_or_else(crate::error::messages::catalog::configuration_record_not_configured)?;
     action.validate()?;
     Ok(*action)
 }

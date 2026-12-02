@@ -109,20 +109,24 @@ impl SupplierOffering {
     ) -> Result<Self> {
         let supplier_sku_code = normalize_required_text(
             data.supplier_sku_code,
-            "供应商 SKU 编码不能为空",
+            crate::error::messages::supplier_offering::SKU_SUPPLIER_REQUIRED,
             SUPPLIER_CODE_MAX_LEN,
-            "供应商 SKU 编码过长",
+            crate::error::messages::supplier_offering::SKU_SUPPLIER_TOO_LONG,
         )?;
         let supplier_product_code =
             normalize_optional_text(data.supplier_product_code, "供应商商品编码", SUPPLIER_CODE_MAX_LEN)?;
 
-        let maintainer_user_id =
-            normalize_required_text(data.maintainer_user_id, "供给维护人不能为空", 128, "供给维护人过长")?;
+        let maintainer_user_id = normalize_required_text(
+            data.maintainer_user_id,
+            crate::error::messages::supplier_offering::SUPPLIER_OFFERING_MAINTENANCE_REQUIRED,
+            128,
+            crate::error::messages::supplier_offering::MAINTENANCE_TOO_LONG,
+        )?;
         let business_org_unit_id = normalize_required_text(
             data.business_org_unit_id,
-            "维护人缺少有效主属组织，请先维护组织成员关系",
+            crate::error::messages::supplier_offering::SUPPLIER_OFFERING_MAINTENANCE_PRIMARY_ORGANIZATION_MISSING,
             128,
-            "供给业务组织过长",
+            crate::error::messages::supplier_offering::ORGANIZATION_TOO_LONG,
         )?;
         ensure_source_connection(data.source_type, data.source_connection_id.is_some())?;
 
@@ -186,23 +190,30 @@ impl SupplierOffering {
     /// 修订号不一致或已达到 `u32` 上限时返回领域错误。
     pub fn next_revision_no(&self, current_revision_no: u32, expected_revision_no: u32) -> Result<u32> {
         if current_revision_no != expected_revision_no {
-            return Err(Error::from("供给修订号不一致"));
+            return Err(Error::from(
+                crate::error::messages::supplier_offering::CURRENT_REVISION_NO_EXPECTED_REVISION_NO_INVALID,
+            ));
         }
-        current_revision_no.checked_add(1).ok_or_else(|| Error::from("供给修订号已达到上限"))
+        current_revision_no
+            .checked_add(1)
+            .ok_or_else(|| Error::from(crate::error::messages::supplier_offering::LIMIT_INVALID))
     }
 
     /// 返回下一次成功持久化后的实体版本。
     /// 返回当前乐观锁版本加一。
     /// 当前版本已达到 `u64` 上限时返回领域错误。
     pub fn next_persisted_version(&self) -> Result<u64> {
-        self.base.version.checked_add(1).ok_or_else(|| Error::from("供给版本已达到上限"))
+        self.base
+            .version
+            .checked_add(1)
+            .ok_or_else(|| Error::from(crate::error::messages::supplier_offering::REVISION_LIMIT_INVALID))
     }
 
     /// 普通后台可供更新前阻止覆盖 API 观察；手工或导入来源继续更新流程，API 来源只能经同步用例写入。
     pub fn ensure_manual_availability_writable(&self) -> Result<()> {
         if self.source_type == OfferingSourceType::Api {
             return Err(Error::from(
-                "供应商平台同步的库存和可供状态不支持手动修改，请暂停供给以停止业务使用",
+                crate::error::messages::supplier_offering::SUPPLIER_INVENTORY_UNSUPPORTED,
             ));
         }
         Ok(())
@@ -227,16 +238,28 @@ impl SupplierOffering {
         target_org_unit_id: Option<String>,
         updated_by: impl Into<String>,
     ) -> Result<bool> {
-        let target = normalize_required_text(target_user_id, "目标维护人不能为空", 128, "目标维护人过长")?;
+        let target = normalize_required_text(
+            target_user_id,
+            crate::error::messages::supplier_offering::HANDOVER_MAINTENANCE_REQUIRED,
+            128,
+            crate::error::messages::supplier_offering::HANDOVER_MAINTENANCE_TOO_LONG,
+        )?;
         let next_org = match target_org_unit_id {
-            Some(org) => normalize_required_text(org, "目标业务组织不能为空", 128, "目标业务组织过长")?,
+            Some(org) => normalize_required_text(
+                org,
+                crate::error::messages::shared::ORGANIZATION_REQUIRED,
+                128,
+                crate::error::messages::shared::ORGANIZATION_TOO_LONG,
+            )?,
             None => self.business_org_unit_id.clone(),
         };
         if next_org.is_empty() {
-            return Err(Error::from("维护人缺少有效主属组织，请先维护组织成员关系"));
+            return Err(Error::from(
+                crate::error::messages::supplier_offering::HANDOVER_MAINTENANCE_PRIMARY_ORGANIZATION_MISSING,
+            ));
         }
         if target == self.maintainer_user_id && next_org == self.business_org_unit_id {
-            return Err(Error::from("目标已是当前维护人，无需交接"));
+            return Err(Error::from(crate::error::messages::supplier_offering::MAINTENANCE_INVALID));
         }
 
         self.maintainer_user_id = target;
@@ -413,14 +436,18 @@ impl SupplierOfferingRevision {
             .and_then(|context| context.tax_rate)
             .is_some_and(|rate| rate != self.input_tax_rate)
         {
-            return Err(Error::from("供应商已核实采购税率不允许手工修改"));
+            return Err(Error::from(
+                crate::error::messages::supplier_offering::SUPPLIER_PROCUREMENT_DISALLOWED,
+            ));
         }
         if self.dropship_supply_price_gross != prior.dropship_supply_price_gross
             || self.bulk_supply_price_gross != prior.bulk_supply_price_gross
             || self.bulk_minimum_order_quantity != prior.bulk_minimum_order_quantity
             || self.source_purchase_terms != prior.source_purchase_terms
         {
-            return Err(Error::from("供应商平台提供的采购价格和集采条件不允许手工修改"));
+            return Err(Error::from(
+                crate::error::messages::supplier_offering::SUPPLIER_PURCHASE_PRICE_DISALLOWED,
+            ));
         }
         Ok(())
     }
@@ -460,17 +487,19 @@ fn net_price(gross: UnitPrice, rate: Rate) -> UnitPrice {
 
 fn ensure_source_connection(source_type: OfferingSourceType, has_connection: bool) -> Result<()> {
     if source_type != OfferingSourceType::Api && has_connection {
-        return Err(Error::from("只有供应商平台同步的供给可以关联供应商平台连接"));
+        return Err(Error::from(
+            crate::error::messages::supplier_offering::ENSURE_SOURCE_CONNECTION_REQUIRES_ELIGIBLE_STATE,
+        ));
     }
     if source_type == OfferingSourceType::Api && !has_connection {
-        return Err(Error::from("供应商平台同步的供给必须关联供应商平台连接"));
+        return Err(Error::from(crate::error::messages::supplier_offering::SUPPLIER_CONNECTION_REQUIRED));
     }
     Ok(())
 }
 
 fn ensure_revision_no(revision_no: u32) -> Result<()> {
     if revision_no == 0 {
-        return Err(Error::from("修订号必须从 1 开始"));
+        return Err(Error::from(crate::error::messages::supplier_offering::START_REQUIRED));
     }
     Ok(())
 }
@@ -485,17 +514,23 @@ fn ensure_price_pairs(data: &SupplierOfferingRevisionData) -> Result<()> {
     match (data.bulk_supply_price_gross, data.bulk_supply_price_net, data.bulk_minimum_order_quantity) {
         (Some(gross), Some(net), Some(_)) => ensure_price_pair(gross, net, data.input_tax_rate, "集采"),
         (None, None, None) => Ok(()),
-        _ => Err(Error::from("集采供给价、含税换算与起订量必须同时提供或同时缺失")),
+        _ => Err(Error::from(crate::error::messages::supplier_offering::ENSURE_PRICE_PAIRS_INVALID)),
     }
 }
 
 fn ensure_price_pair(gross: UnitPrice, net: UnitPrice, rate: Rate, label: &str) -> Result<()> {
     if gross.to_decimal().is_sign_negative() || net.to_decimal().is_sign_negative() {
-        return Err(Error::from(format!("{label}供给价不能为负")));
+        return Err(Error::from(crate::error::formatting::supplier_offering!(
+            gross_to_decimal_is_sign_negative_invalid,
+            label = label
+        )));
     }
     let expected_net = gross.to_decimal() - round_to_cent(gross.to_decimal() * rate.to_decimal());
     if expected_net != net.to_decimal() {
-        return Err(Error::from(format!("{label}供给价含税/不含税换算不一致")));
+        return Err(Error::from(crate::error::formatting::supplier_offering!(
+            expected_net_net_to_decimal_invalid,
+            label = label
+        )));
     }
     Ok(())
 }
@@ -505,14 +540,16 @@ fn ensure_supply_conditions(data: &SupplierOfferingRevisionData) -> Result<()> {
         .bulk_minimum_order_quantity
         .is_some_and(|minimum| minimum.to_decimal() <= rust_decimal::Decimal::ZERO)
     {
-        return Err(Error::from("集采起订量必须为正"));
+        return Err(Error::from(
+            crate::error::messages::supplier_offering::DATA_BULK_MINIMUM_ORDER_QUANTITY_IS_SOME_AND_INVALID,
+        ));
     }
     Ok(())
 }
 
 fn ensure_validity_window(valid_from: BusinessDate, valid_to: Option<BusinessDate>) -> Result<()> {
     if valid_to.is_some_and(|value| value <= valid_from) {
-        return Err(Error::from("有效期结束必须晚于开始"));
+        return Err(Error::from(crate::error::messages::supplier_offering::END_START_REQUIRED));
     }
     Ok(())
 }
@@ -524,7 +561,11 @@ fn normalize_list(
     label: &str,
 ) -> Result<Vec<String>> {
     if values.len() > max_count {
-        return Err(Error::from(format!("{label}最多 {max_count} 项")));
+        return Err(Error::from(crate::error::formatting::supplier_offering!(
+            values_len_max_count_invalid,
+            label = label,
+            max_count = max_count
+        )));
     }
 
     let mut normalized = Vec::with_capacity(values.len());
@@ -543,7 +584,7 @@ fn normalize_prefill_refs(refs: PrefillSourceRefs) -> Result<PrefillSourceRefs> 
     let calendar_version =
         normalize_optional_text(refs.valid_from_calendar_version, "预填日历版本", CALENDAR_VERSION_MAX_LEN)?;
     if (timezone.is_some() || calendar_version.is_some()) && refs.valid_from_date.is_none() {
-        return Err(Error::from("预填时区/日历版本必须与预填业务日期同时提供"));
+        return Err(Error::from(crate::error::messages::supplier_offering::REVISION_DATE_REQUIRED));
     }
     Ok(PrefillSourceRefs {
         input_tax_rate: refs.input_tax_rate,

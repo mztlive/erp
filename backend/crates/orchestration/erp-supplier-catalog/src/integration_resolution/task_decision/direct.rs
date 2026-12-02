@@ -16,7 +16,7 @@ use super::super::IntegrationResolutionProcess;
 use super::guard::command_identity;
 use super::replay::ReplayTarget;
 use super::{DIRECT_DECISION_AUDIT, store_receipt};
-use crate::{Error, Result};
+use crate::Result;
 
 /// 无任务直接决定的真实 provider；关联闸门属于流程、本域写入属于 integration。
 struct DirectCommand<'a> {
@@ -75,9 +75,7 @@ impl IntegrationResolutionProcess {
     ) -> Result<DirectReconciliationResult> {
         command.validate()?;
         if command.difference_id != path_id {
-            return Err(Error::ValidationError(
-                "指定的差异记录与提交内容不一致，请刷新页面后重试".to_string(),
-            ));
+            return Err(crate::errors::messages::integration_resolution::record_submission_mismatch());
         }
 
         let receipt = command_identity(
@@ -167,7 +165,7 @@ pub(super) async fn ensure_no_work_item(
     if items.is_empty() {
         return Ok(());
     }
-    Err(Error::ConflictError("此差异已有处理任务，请打开关联任务继续处理".to_string()))
+    Err(crate::errors::messages::integration_resolution::handle_task_conflict())
 }
 
 fn direct_result(

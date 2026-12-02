@@ -3,6 +3,7 @@ use id_generator::next_id;
 use mongodb::Database;
 use persistence_core::NoTransaction;
 
+#[cfg(test)]
 use crate::Error;
 use crate::catalog::registered_action;
 use crate::entity::{
@@ -91,7 +92,7 @@ pub fn prepare_business_log(log: &AuditLog) -> Result<AuditLog> {
             || event.actor_type != log.actor_type
             || log.success != (event.result == BusinessEventResult::Succeeded)
         {
-            return Err(Error::ValidationError("审计记录与本次操作不一致，请联系管理员".to_string()));
+            return Err(crate::error::messages::shared::record_mismatch());
         }
         let mut prepared = log.clone();
         prepared.message = Some(event.message());
@@ -104,7 +105,7 @@ pub fn prepare_business_log(log: &AuditLog) -> Result<AuditLog> {
         target_id: log
             .resource_id
             .clone()
-            .ok_or_else(|| Error::ValidationError("业务审计目标不能为空".into()))?,
+            .ok_or_else(crate::error::messages::shared::prepare_business_log_invalid)?,
         target_number: None,
         result: if log.success { BusinessEventResult::Succeeded } else { BusinessEventResult::Rejected },
         field_changes: Vec::new(),

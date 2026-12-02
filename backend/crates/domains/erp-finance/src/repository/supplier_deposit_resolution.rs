@@ -6,13 +6,13 @@ use mongodb::bson::doc;
 use mongodb::options::FindOptions;
 use persistence_core::{Executor, mongo_ops};
 
+use crate::Result;
 use crate::entity::supplier_deposit::{
     FundsEvidenceInbox, FundsScanCheckpoint, SupplierDepositBatch, SupplierDepositLedgerEntry,
     SupplierDepositReconciliation, SupplierDepositReservation, SupplierDepositUsage,
 };
 use crate::repository::SupplierDepositExt;
 use crate::repository::funds_evidence::FundsEvidenceExt;
-use crate::{Error, Result};
 
 /// 平衡依据必须晚于全账户最后资金风险水位，已应用收件也不能被旧记录忽略。
 /// 结果：无范围外资金发生、晚记账、晚观察或晚核销时成功。
@@ -59,9 +59,7 @@ pub async fn ensure_account_risk_covered(
         .await?;
 
     if ledger_newer || evidence_newer || usage_newer {
-        return Err(Error::BusinessLogicError(
-            "账户在平衡核对后仍有新的资金风险或处理记录，请先完成最新核对后再操作".into(),
-        ));
+        return Err(crate::error::messages::supplier_deposit_resolution::account_handle_blocked());
     }
     Ok(())
 }
@@ -107,7 +105,7 @@ pub async fn outstanding_reservations(
     )
     .await?;
     if rows.len() > 1000 {
-        return Err(Error::BusinessLogicError("账户待处理占用超过上限，请先分批核实原执行".into()));
+        return Err(crate::error::messages::supplier_deposit_resolution::account_handle_limit_exceeded());
     }
     Ok(rows)
 }
@@ -152,7 +150,7 @@ pub async fn reviewed_funds_evidence(
     )
     .await?;
     if rows.len() > 1000 {
-        return Err(Error::BusinessLogicError("待人工核验资金超过上限，请先分批处理原资金".into()));
+        return Err(crate::error::messages::supplier_deposit_resolution::limit_limit_exceeded());
     }
     Ok(rows)
 }
@@ -208,9 +206,7 @@ pub async fn ensure_account_funds_resolved(
         .await?;
 
     if pending || conflicts || unsettled {
-        return Err(Error::BusinessLogicError(
-            "账户仍有未应用资金、来源冲突或未完成核销，请先处理原记录".into(),
-        ));
+        return Err(crate::error::messages::supplier_deposit_resolution::account_source_conflict());
     }
     Ok(())
 }
@@ -256,20 +252,20 @@ pub async fn unresolved_reconciliations(
     )
     .await?;
     if rows.len() > 1000 {
-        return Err(Error::BusinessLogicError("未结案对账记录超过上限，请先分批核实原差异".into()));
+        return Err(crate::error::messages::supplier_deposit_resolution::record_limit_limit_exceeded());
     }
     Ok(rows)
 }
 
 fn ensure_contiguous_windows(windows: &[FundsScanCheckpoint], from: Instant, through: Instant) -> Result<()> {
     if windows.len() > 1000 || from >= through {
-        return Err(Error::BusinessLogicError("资金查询覆盖范围无效或过大".into()));
+        return Err(crate::error::messages::supplier_deposit_resolution::query_scope_invalid());
     }
 
     let mut covered = from;
     for window in windows {
         if !window.finished || !window.read_complete {
-            return Err(Error::BusinessLogicError("所选范围仍有未完成资金查询，不能解除风险限制".into()));
+            return Err(crate::error::messages::supplier_deposit_resolution::scope_query_incomplete());
         }
         if window.window.since > covered {
             break;
@@ -280,7 +276,7 @@ fn ensure_contiguous_windows(windows: &[FundsScanCheckpoint], from: Instant, thr
     }
 
     if covered < through {
-        return Err(Error::BusinessLogicError("资金证据尚未连续覆盖所选核对范围，请先补查原资金明细".into()));
+        return Err(crate::error::messages::supplier_deposit_resolution::scope_blocked());
     }
     Ok(())
 }

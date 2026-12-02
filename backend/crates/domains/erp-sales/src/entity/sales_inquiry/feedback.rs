@@ -7,7 +7,7 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 use super::{InquiryRequirementData, InquiryRequirementLine, sum_decimal, validate_text};
-use crate::{Error, Result};
+use crate::Result;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -96,26 +96,26 @@ impl InquiryFeedbackData {
     /// 输入约定：`requirement` 为当前冻结需求；`now` 为发布时刻。
     pub fn validate(&self, requirement: &InquiryRequirementData, now: Instant) -> Result<()> {
         if self.lines.len() != requirement.lines.len() || self.fees.len() > 100 {
-            return Err(Error::ValidationError("反馈必须覆盖全部需求行且费用不得超过 100 行".into()));
+            return Err(crate::error::messages::sales_inquiry::fee_required());
         }
 
         let mut ids = HashSet::new();
         for line in &self.lines {
             if !ids.insert(&line.line_id) {
-                return Err(Error::ValidationError("反馈商品行重复".into()));
+                return Err(crate::error::messages::sales_inquiry::product_duplicate());
             }
             let demand = requirement
                 .lines
                 .iter()
                 .find(|row| row.line_id == line.line_id)
-                .ok_or_else(|| Error::ValidationError("反馈包含不属于当前需求的商品行".into()))?;
+                .ok_or_else(crate::error::messages::sales_inquiry::product_invalid)?;
             line.validate(demand, now)?;
         }
 
         let mut fee_ids = HashSet::new();
         for fee in &self.fees {
             if !fee_ids.insert(&fee.fee_id) {
-                return Err(Error::ValidationError("费用来源身份重复".into()));
+                return Err(crate::error::messages::sales_inquiry::fee_source_duplicate());
             }
             fee.validate(requirement, now)?;
         }
@@ -145,19 +145,17 @@ impl InquiryFeedbackLine {
             InquirySupplyConclusion::Pending => false,
         };
         if !valid {
-            return Err(Error::ValidationError(
-                "供给结论、可供数量或剩余说明不符合要求；待确认不得发布".into(),
-            ));
+            return Err(crate::error::messages::sales_inquiry::quantity_invalid());
         }
         if self.public_note.chars().count() > 4000 {
-            return Err(Error::ValidationError("供给说明超出限制".into()));
+            return Err(crate::error::messages::sales_inquiry::public_note_chars_count_invalid());
         }
 
         if available == Decimal::ZERO {
             return Ok(());
         }
         if self.prices.len() != 1 {
-            return Err(Error::ValidationError("每件可供商品必须填写一条报价".into()));
+            return Err(crate::error::messages::sales_inquiry::product_required());
         }
         demand.validate_supply_quantity(self.available_quantity)?;
         self.prices[0].validate(now)
@@ -169,11 +167,11 @@ impl InquirySupplyPrice {
         validate_text(&self.price_id, "供给价格身份", 128)?;
         let unit_price = self
             .unit_price_gross
-            .ok_or_else(|| Error::ValidationError("请填写含税供给单价后再发布".into()))?;
+            .ok_or_else(crate::error::messages::sales_inquiry::unit_price_publish_invalid)?;
         let tax_rate =
-            self.tax_rate.ok_or_else(|| Error::ValidationError("请填写报价税率后再发布".into()))?;
+            self.tax_rate.ok_or_else(crate::error::messages::sales_inquiry::tax_rate_publish_invalid)?;
         if unit_price.to_decimal() < Decimal::ZERO {
-            return Err(Error::ValidationError("含税供给单价不得为负数".into()));
+            return Err(crate::error::messages::sales_inquiry::unit_price_disallowed());
         }
         validate_rate(tax_rate)?;
         Ok(())
@@ -186,17 +184,17 @@ impl InquiryFee {
         validate_text(&self.name, "费用名称", 256)?;
         validate_rate(self.tax_rate)?;
         if self.amount_gross.to_decimal() < Decimal::ZERO {
-            return Err(Error::ValidationError("费用金额不得为负数".into()));
+            return Err(crate::error::messages::sales_inquiry::sales_inquiry_fee_amount_disallowed());
         }
 
         let mut ids = HashSet::new();
         for id in &self.line_ids {
             if !ids.insert(id) || !requirement.lines.iter().any(|line| &line.line_id == id) {
-                return Err(Error::ValidationError("费用商品范围无效或重复".into()));
+                return Err(crate::error::messages::sales_inquiry::fee_product_invalid());
             }
         }
         if self.public_note.chars().count() > 4000 {
-            return Err(Error::ValidationError("费用说明过长".into()));
+            return Err(crate::error::messages::sales_inquiry::fee_too_long());
         }
         Ok(())
     }
@@ -204,7 +202,7 @@ impl InquiryFee {
 
 fn validate_rate(rate: Rate) -> Result<()> {
     if rate.to_decimal() < Decimal::ZERO || rate.to_decimal() > Decimal::ONE {
-        return Err(Error::ValidationError("税率必须在 0 至 1 之间".into()));
+        return Err(crate::error::messages::sales_inquiry::tax_rate_required());
     }
     Ok(())
 }

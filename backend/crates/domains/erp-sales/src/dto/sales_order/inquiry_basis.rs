@@ -47,11 +47,11 @@ impl InquirySalesBasis {
                 .lines
                 .iter()
                 .find(|line| line.line_id == result.line_id)
-                .ok_or_else(|| Error::BusinessLogicError("询价反馈需求行不存在".into()))?;
+                .ok_or_else(crate::error::messages::sales_order::inquiry_not_found)?;
             for price in &result.prices {
                 let mut selection = available_selection(inquiry, demand, price, result.available_quantity)?;
                 selection.line_no = u32::try_from(lines.len() + 1)
-                    .map_err(|_| Error::ValidationError("销售行数超出范围".into()))?;
+                    .map_err(|_| crate::error::messages::sales_order::from_inquiry_scope_out_of_range())?;
                 if selection.quantity.to_decimal() <= Decimal::ZERO {
                     continue;
                 }
@@ -64,9 +64,7 @@ impl InquirySalesBasis {
         }
 
         if lines.is_empty() {
-            return Err(Error::BusinessLogicError(
-                "当前已接受结果没有可转数量，请核对已开单数量或重新询价".into(),
-            ));
+            return Err(crate::error::messages::sales_order::result_quantity_blocked());
         }
         Ok(Self {
             inquiry_id: inquiry.base.id.clone(),
@@ -86,7 +84,7 @@ fn requirement(inquiry: &SalesInquiry, version: u32) -> Result<&InquiryRequireme
         .iter()
         .find(|entry| entry.version == version)
         .map(|entry| &entry.data)
-        .ok_or_else(|| Error::BusinessLogicError("已接受询价缺少原需求".into()))
+        .ok_or_else(crate::error::messages::sales_order::inquiry_missing)
 }
 
 fn transferable_line(inquiry: &SalesInquiry, line_id: &str) -> Result<bool> {
@@ -108,7 +106,7 @@ fn used(inquiry: &SalesInquiry, line: &str, allocation: Option<&str>) -> Result<
         })
         .try_fold(Decimal::ZERO, |sum, entry| {
             sum.checked_add(entry.quantity.to_decimal())
-                .ok_or_else(|| Error::ValidationError("询价占用数量超出范围".into()))
+                .ok_or_else(crate::error::messages::sales_order::inquiry_reservation_out_of_range)
         })
 }
 fn remaining(total: Quantity, used: Decimal) -> Decimal {
@@ -140,8 +138,9 @@ fn available_selection(
         available
     } else {
         allocations.iter().try_fold(Decimal::ZERO, |sum, row| {
-            sum.checked_add(row.quantity.to_decimal())
-                .ok_or_else(|| Error::ValidationError("本次配送数量超出范围".into()))
+            sum.checked_add(row.quantity.to_decimal()).ok_or_else(
+                crate::error::messages::sales_order::available_selection_quantity_scope_out_of_range,
+            )
         })?
     };
     Ok(InquirySalesLineSelection {

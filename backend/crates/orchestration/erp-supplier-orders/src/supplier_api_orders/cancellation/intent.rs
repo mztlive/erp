@@ -16,7 +16,7 @@ use mongodb::Database;
 use persistence_core::{Executor, Transactional};
 
 use super::SupplierApiOrderProcess;
-use crate::{Error, Result};
+use crate::Result;
 
 struct CancellationIntent {
     action: SupplierOrderAction,
@@ -41,7 +41,7 @@ impl SupplierApiOrderProcess {
         let action_id = execution
             .cancellation_action_id
             .as_ref()
-            .ok_or_else(|| Error::ValidationError("取消动作身份缺失".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_api_orders::persist_cancel_intent_invalid)?;
         let action = SupplierOrderAction::new(
             SupplierOrderActionId::new(action_id.clone()),
             SupplierOrderActionData::manual_adjustment(
@@ -85,15 +85,15 @@ impl CancellationIntent {
             .supplier_api_order_executions()
             .find_by_id(&execution.base.id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("原直连订单执行记录不存在，请刷新采购单后核对".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_api_orders::record_not_found)?;
         if current.base.version != execution.base.version {
-            return Err(Error::ConflictError("供应商订单状态已变化，请刷新并确认仍可取消后再操作".into()));
+            return Err(crate::errors::messages::supplier_api_orders::supplier_status_changed());
         }
         execution.ensure_cancellation_order(&order)?;
         if order.cancel_status == CancelStatus::None {
             order.advance_cancel(CancelStatus::CancelPending)?;
         } else if order.cancel_status != CancelStatus::CancelPending {
-            return Err(Error::BusinessLogicError("原订单已有明确取消结果，请查询原结果".into()));
+            return Err(crate::errors::messages::supplier_api_orders::result_blocked());
         }
 
         db.supplier_api_order_executions().update(execution, executor).await?;

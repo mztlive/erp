@@ -7,6 +7,7 @@ use id_generator::next_id;
 use mongodb::Database;
 use persistence_core::Executor;
 
+use crate::Result;
 use crate::entity::receivable::{
     AllocationAction as ReceivableAllocationAction, CustomerReceipt, CustomerReceiptStatus,
     ReceiptAllocation, ReceiptAllocationData, ReceiptReverseChunk, ReceiptReversePlanRow, ReceivableAccount,
@@ -19,7 +20,6 @@ use crate::repository::prelude::*;
 pub use crate::service::offset_index::{
     OffsetFacts, index_required_by_id, unique_account_ids_for_entries, unique_ids_in_first_seen_order,
 };
-use crate::{Error, Result};
 
 /// 批量读取应收分录及其账户，缺任一项失败关闭。
 /// 返回按 ID 索引的分录与账户。
@@ -41,7 +41,7 @@ pub async fn load_receivable_offset_facts(
         entries,
         &unique_entry_ids,
         |entry| entry.base.id.clone(),
-        |_| Error::NotFound("应收分录不存在".to_string()),
+        |_| crate::error::messages::receivable::receivable_not_found(),
     )?;
 
     let unique_account_ids = unique_account_ids_for_entries(&entries, &unique_entry_ids, |entry| {
@@ -52,7 +52,7 @@ pub async fn load_receivable_offset_facts(
         accounts,
         &unique_account_ids,
         |account| account.base.id.clone(),
-        |_| Error::NotFound("应收往来子账不存在".to_string()),
+        |_| crate::error::messages::receivable::settle_customer_receipt_receivable_not_found(),
     )?;
     Ok(OffsetFacts { entries, accounts })
 }
@@ -73,9 +73,9 @@ pub async fn load_posted_receipt(
         .customer_receipts()
         .find_by_id(receipt_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("原回款不存在".to_string()))?;
+        .ok_or_else(crate::error::messages::receivable::load_posted_refund_receipt_not_found)?;
     if receipt.status != CustomerReceiptStatus::Posted {
-        return Err(Error::BusinessLogicError("只有已过账回款可以冲正".to_string()));
+        return Err(crate::error::messages::receivable::load_posted_receipt_requires_eligible_state());
     }
     Ok(receipt)
 }
@@ -156,16 +156,16 @@ async fn revert_receipt_settlements(
         let entry = facts
             .entries
             .get(chunk.increase_entry_id.as_ref())
-            .ok_or_else(|| Error::NotFound("应收分录不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::receivable::receivable_not_found)?;
         if !facts.accounts.contains_key(entry.receivable_account_id.as_ref()) {
-            return Err(Error::NotFound("应收往来子账不存在".to_string()));
+            return Err(crate::error::messages::receivable::settle_customer_receipt_receivable_not_found());
         }
         let reverted = db
             .receivable_accounts()
             .revert_settlement(&entry.receivable_account_id, &chunk.amount, actor_id, session)
             .await?;
         if !reverted {
-            return Err(Error::BusinessLogicError("冲正冲减超过已核销金额".to_string()));
+            return Err(crate::error::messages::shared::write_off_amount_exceeded());
         }
     }
     Ok(())
@@ -195,11 +195,11 @@ async fn sales_order_ids_for_receipt_allocations(
         let entry = facts
             .entries
             .get(allocation.receivable_entry_id.as_ref())
-            .ok_or_else(|| Error::NotFound("应收分录不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::receivable::receivable_not_found)?;
         let account = facts
             .accounts
             .get(entry.receivable_account_id.as_ref())
-            .ok_or_else(|| Error::NotFound("应收往来子账不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::receivable::settle_customer_receipt_receivable_not_found)?;
         sales_order_ids.push(account.sales_order_id.to_string());
     }
 

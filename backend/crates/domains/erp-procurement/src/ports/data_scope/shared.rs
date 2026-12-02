@@ -14,7 +14,7 @@ use persistence_core::Executor;
 use super::{PurchaseDataScopePort, PurchaseResolvedScope};
 use crate::authorization::PurchaseFacts;
 use crate::entity::purchase_order::PurchaseOrder;
-use crate::error::{Error, Result};
+use crate::error::Result;
 
 /// 绑定进程共享授权服务及采购筛选所需的组织事实读取。
 #[derive(Clone)]
@@ -112,7 +112,7 @@ impl PurchaseDataScopePort for PurchaseDataScope {
 // 采购端口拒绝其他根资源，防止同名身份被用于另一领域的授权。
 fn purchase_entry(entry: &Permission) -> Result<()> {
     if entry.resource() != resources::PURCHASE_ORDER {
-        return Err(Error::ValidationError("采购端口只接受采购单入口".into()));
+        return Err(crate::error::messages::ports::procurement_purchase_order_invalid());
     }
     Ok(())
 }

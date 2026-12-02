@@ -7,6 +7,7 @@ use super::FulfillmentService;
 use crate::Result;
 use crate::dto::{ServiceFulfillmentListParams, ServiceFulfillmentView};
 use crate::entity::fulfillment::ServiceFulfillment;
+use crate::error::messages::service_fulfillment_confirm::SERVICE_FULFILLMENT_NOT_FOUND;
 use crate::repository::FulfillmentExt;
 use crate::repository::prelude::*;
 
@@ -85,7 +86,7 @@ impl FulfillmentService {
     ) -> Result<ServiceFulfillmentView> {
         let record = super::find_header_or_not_found(
             self.db.service_fulfillments().find_by_id(id, executor),
-            "服务履约记录不存在",
+            SERVICE_FULFILLMENT_NOT_FOUND,
         )
         .await?;
         Ok(record.into())

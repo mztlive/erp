@@ -35,17 +35,19 @@ impl SupplierFulfillmentService {
         executor: &mut dyn Executor,
     ) -> Result<(SupplierApiConnection, HashMap<String, crate::entity::supplier_offering::SupplierOffering>)>
     {
-        let connection = self
-            .db
-            .supplier_api_connections()
-            .find_by_id(&req.connection_id, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("供应商连接不存在".to_string()))?;
+        let connection =
+            self.db
+                .supplier_api_connections()
+                .find_by_id(&req.connection_id, executor)
+                .await?
+                .ok_or_else(crate::error::messages::supplier_fulfillment::supplier_connection_not_found)?;
         if !connection.is_active() {
-            return Err(Error::BusinessLogicError("供应商连接未启用".to_string()));
+            return Err(
+                crate::error::messages::supplier_fulfillment::ensure_placeable_supplier_connection_blocked(),
+            );
         }
         if connection.supplier_id != req.supplier_id {
-            return Err(Error::BusinessLogicError("供应商连接不属于下单供应商".to_string()));
+            return Err(crate::error::messages::supplier_fulfillment::supplier_connection_blocked());
         }
         let capabilities = self.capabilities(&connection)?;
         ensure_capability(&capabilities, SupplierApiCapabilityCode::Order)?;
@@ -57,11 +59,11 @@ impl SupplierFulfillmentService {
         let by_revision =
             self.db.supplier_fulfillment().load_offerings_by_revision_ids(&revision_ids, executor).await?;
         if by_revision.len() != revision_ids.len() {
-            return Err(Error::NotFound("供应商供给修订或供给不存在".to_string()));
+            return Err(crate::error::messages::supplier_fulfillment::ensure_placeable_supplier_not_found());
         }
         for offering in by_revision.values() {
             if !offering.belongs_to_ordering_source(&req.supplier_id, &req.connection_id) {
-                return Err(Error::BusinessLogicError("供给不属于下单供应商或供应商连接不匹配".to_string()));
+                return Err(crate::error::messages::supplier_fulfillment::supplier_connection_mismatch());
             }
         }
         Ok((connection, by_revision))
@@ -117,7 +119,7 @@ impl SupplierFulfillmentService {
             .map(|item| {
                 let offering = offerings
                     .get(item.supplier_offering_revision_id.as_ref())
-                    .ok_or_else(|| Error::NotFound("供应商供给不存在".to_string()))?;
+                    .ok_or_else(crate::error::messages::supplier_fulfillment::supplier_not_found)?;
                 let data = SupplierFulfillmentItemData::from_unit_cost(
                     order_id.clone(),
                     item.supplier_offering_revision_id.clone(),
@@ -208,7 +210,10 @@ pub fn ensure_capability(
 ) -> Result<()> {
     let supported = capabilities.contains(&needed);
     if !supported {
-        return Err(Error::BusinessLogicError(format!("供应商连接缺少能力：{}", needed.label())));
+        return Err(Error::BusinessLogicError(crate::error::formatting::supplier_fulfillment!(
+            supplier_connection_missing,
+            needed.label()
+        )));
     }
     Ok(())
 }

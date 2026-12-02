@@ -55,7 +55,7 @@ impl EffectiveChangeIdentity {
             .sales_orders()
             .find_by_id(&sales_order_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("来源销售单不存在".to_string()))?;
+            .ok_or_else(crate::errors::messages::sales_change::source_sales_order_not_found)?;
         let state = load_purchase_source_state(db, &order, executor).await?;
 
         SalesChangeWithdrawal {

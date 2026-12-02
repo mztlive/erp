@@ -11,10 +11,10 @@ use super::{
     AdoptionMapping, AdoptionResult, AdoptionRow, BatchMatchAnchor, BatchPreparation, BatchPricing,
     BatchPricingDraft, BatchSalesValues, BatchWork, FillPolicy, ValueOrigin,
 };
+use crate::Result;
 use crate::dto::supplier_catalog::CatalogFilter;
 use crate::dto::supplier_offering::SupplierOfferingTermsWrite;
 use crate::entity::supplier_catalog::SupplierCatalogItem;
-use crate::{Error, Result};
 
 /// 单个来源分类对应的公司分类，不自动创建字典。
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -52,7 +52,7 @@ impl BatchDefaults {
                 || mapping.category_id.trim().is_empty()
                 || !seen.insert(&mapping.source_category_id)
             {
-                return Err(Error::ValidationError("来源分类映射不能为空或重复".into()));
+                return Err(crate::error::messages::catalog_adoption::source_mapping_required());
             }
         }
         Ok(())
@@ -67,10 +67,10 @@ impl BatchDefaults {
                 "valid_from" => self.valid_from.is_some(),
                 "valid_to" => self.valid_to.is_some(),
                 "delivery_template_id" => self.delivery_template_id.is_some(),
-                _ => return Err(Error::ValidationError("不允许批量清空该字段".into())),
+                _ => return Err(crate::error::messages::catalog_adoption::field_disallowed()),
             };
             if populated || !seen.insert(field) {
-                return Err(Error::ValidationError("同一字段不能重复清空或同时补值".into()));
+                return Err(crate::error::messages::catalog_adoption::field_disallowed_duplicate());
             }
         }
         Ok(())
@@ -145,7 +145,7 @@ impl CatalogAdoptionBatch {
             || (self.draft_operation.is_some()
                 && self.draft_started_at.is_some_and(|started| now.saturating_sub(started) < 300))
         {
-            return Err(Error::ConflictError("批次正在保存或核对，请稍后重试".into()));
+            return Err(crate::error::messages::catalog_adoption::batch_save_conflict());
         }
         Ok(())
     }
@@ -155,7 +155,7 @@ impl CatalogAdoptionBatch {
     /// 已释放或已被其他操作接管时拒绝。
     pub fn ensure_draft_operation(&self, token: &str) -> Result<()> {
         if self.draft_operation.as_deref() != Some(token) {
-            return Err(Error::ConflictError("批次草稿操作已变化，请重新读取后重试".into()));
+            return Err(crate::error::messages::catalog_adoption::batch_draft_changed());
         }
         Ok(())
     }
@@ -165,7 +165,7 @@ impl CatalogAdoptionBatch {
     /// 版本过期或批次已删除时拒绝。
     pub fn ensure_version(&self, expected_version: u64) -> Result<()> {
         if self.base.is_deleted() || self.base.version != expected_version {
-            return Err(Error::ConflictError("入库批次已变化，请刷新后重新核对".into()));
+            return Err(crate::error::messages::catalog_adoption::batch_changed());
         }
         Ok(())
     }
@@ -185,12 +185,14 @@ impl CatalogAdoptionBatch {
             || self.work.as_ref().is_some_and(BatchWork::blocking)
             || self.preview_version != Some(preview_version)
         {
-            return Err(Error::ConflictError("预览已失效，请重新核对后确认入库".into()));
+            return Err(
+                crate::error::messages::catalog_adoption::selection_complete_draft_operation_work_conflict(),
+            );
         }
 
         let unique: HashSet<_> = item_ids.iter().collect();
         if item_ids.is_empty() || unique.len() != item_ids.len() {
-            return Err(Error::ValidationError("请确认至少一个不重复的可入库规格".into()));
+            return Err(crate::error::messages::catalog_adoption::specification_duplicate());
         }
         Ok(())
     }
@@ -260,7 +262,7 @@ impl CatalogAdoptionBatchItem {
     /// `mapping` 为完整单项映射；调用方负责使该项及批次的旧预览失效。
     pub fn edit_mapping(&mut self, mapping: AdoptionMapping) -> Result<()> {
         if !self.editable() {
-            return Err(Error::ConflictError("该项已确认执行或结果待核实，不能调整资料".into()));
+            return Err(crate::error::messages::catalog_adoption::edit_mapping_result_disallowed());
         }
 
         for (field, value) in [("category_id", &mapping.category_id), ("unit_id", &mapping.unit_id)] {
@@ -287,7 +289,7 @@ impl CatalogAdoptionBatchItem {
     /// `terms` 为完整供给草稿；调用方负责使该项及批次的旧预览失效。
     pub fn edit_terms(&mut self, terms: SupplierOfferingTermsWrite) -> Result<()> {
         if !self.editable() {
-            return Err(Error::ConflictError("该项已确认执行或结果待核实，不能调整供给".into()));
+            return Err(crate::error::messages::catalog_adoption::edit_terms_result_disallowed());
         }
         self.source.ensure_purchase_price(terms.dropship_supply_price_gross.trim().parse()?)?;
 
@@ -310,7 +312,7 @@ impl CatalogAdoptionBatchItem {
     /// 非可编辑行或映射结构不合法时拒绝。
     pub fn apply_defaults(&mut self, defaults: &BatchDefaults, policy: FillPolicy) -> Result<()> {
         if !self.editable() {
-            return Err(Error::ConflictError("该项已确认执行，不能应用资料补值".into()));
+            return Err(crate::error::messages::catalog_adoption::editable_conflict());
         }
         defaults.validate()?;
 
@@ -436,7 +438,7 @@ impl CatalogAdoptionBatchItem {
     /// 正在执行、结果待核实或已经完成时拒绝。
     pub fn invalidate_preview(&mut self) -> Result<()> {
         if !self.editable() {
-            return Err(Error::ConflictError("该项已确认执行或结果待核实，不能修改原操作".into()));
+            return Err(crate::error::messages::catalog_adoption::result_disallowed());
         }
         self.status = BatchItemStatus::Draft;
         self.preview_version = None;
@@ -456,7 +458,9 @@ impl CatalogAdoptionBatchItem {
             || self.operation_id.is_some()
             || operation_id.trim().is_empty()
         {
-            return Err(Error::ConflictError("该项尚未完成当前核对或已确认执行".into()));
+            return Err(
+                crate::error::messages::catalog_adoption::status_preview_version_frozen_row_conflict(),
+            );
         }
         self.operation_id = Some(operation_id);
         Ok(())
@@ -467,7 +471,7 @@ impl CatalogAdoptionBatchItem {
     /// 未确认、未知或已被其他执行器领取时拒绝。
     pub fn begin(&mut self) -> Result<()> {
         if self.status != BatchItemStatus::Ready || self.operation_id.is_none() || self.frozen_row.is_none() {
-            return Err(Error::ConflictError("该项未确认或已被领取，不能重复执行".into()));
+            return Err(crate::error::messages::catalog_adoption::status_operation_id_frozen_row_conflict());
         }
         self.status = BatchItemStatus::Processing;
         self.processing_started_at = Some(Instant::now().unix_secs());
@@ -479,7 +483,7 @@ impl CatalogAdoptionBatchItem {
     /// 不是正在执行的原操作时拒绝。
     pub fn mark_unknown(&mut self, message: String) -> Result<()> {
         if self.status != BatchItemStatus::Processing {
-            return Err(Error::ConflictError("只有执行中的原操作可以登记为待核实".into()));
+            return Err(crate::error::messages::catalog_adoption::mark_unknown_requires_eligible_state());
         }
         self.status = BatchItemStatus::Unknown;
         self.messages = vec![message];
@@ -491,7 +495,7 @@ impl CatalogAdoptionBatchItem {
     /// 结果待核实时拒绝清除原操作。
     pub fn mark_failed(&mut self, message: String) -> Result<()> {
         if self.status != BatchItemStatus::Processing {
-            return Err(Error::ConflictError("当前结果不能作为明确失败重试".into()));
+            return Err(crate::error::messages::catalog_adoption::result_retry_disallowed());
         }
         self.status = BatchItemStatus::Failed;
         self.messages = vec![message];
@@ -508,7 +512,7 @@ impl CatalogAdoptionBatchItem {
         if !matches!(self.status, BatchItemStatus::Processing | BatchItemStatus::Unknown)
             || result.item_id != self.source.base.id
         {
-            return Err(Error::ConflictError("入库结果与原操作来源不一致".into()));
+            return Err(crate::error::messages::catalog_adoption::result_source_mismatch());
         }
         self.status = BatchItemStatus::Succeeded;
         self.messages.clear();

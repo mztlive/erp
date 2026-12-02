@@ -24,27 +24,25 @@ impl ProfitLossQuery {
     /// 口径、覆盖、分组、分页、范围版本、排序、筛选文本、成本类型或日期非法时返回 `ValidationError`；第二页起缺少范围版本时返回范围变化错误。
     pub fn validate(&self) -> Result<PeriodBounds> {
         if self.period_basis != PERIOD_BASIS {
-            return invalid("请选择销售单生效日口径");
+            return Err(Error::profit_loss_period_basis_invalid());
         }
         if !["covered", "uncovered", "all"].contains(&self.coverage.as_str()) {
-            return invalid("请在成本筛选中选择「已覆盖」「未覆盖」或「全部」");
+            return Err(Error::profit_loss_coverage_filter_invalid());
         }
         if !["sales_order", "customer", "scenario", "attribution_user", "attribution_org"]
             .contains(&self.dimension.as_str())
         {
-            return invalid("不支持该盈亏分组");
+            return Err(Error::profit_loss_group_unsupported());
         }
 
         if self.page == 0 || self.page > 1_000_000 || ![20, 50, 100].contains(&self.page_size) {
-            return invalid("分页参数无效");
+            return Err(Error::profit_loss_pagination_invalid());
         }
         if self.page > 1 && self.scope_version.as_deref().is_none_or(str::is_empty) {
-            return Err(crate::support::data_scope_changed(
-                "无法继续查看盈亏报表的后续页，请从第一页刷新后再翻页",
-            ));
+            return Err(Error::profit_loss_scope_version_required());
         }
         if self.scope_version.as_ref().is_some_and(|version| version.len() > 128) {
-            return invalid("当前盈亏报表查询已失效，请从第一页重新查询");
+            return Err(Error::profit_loss_query_expired());
         }
 
         self.validate_sort()?;
@@ -54,10 +52,9 @@ impl ProfitLossQuery {
         let from = parse_date(&self.from)?;
         let to = parse_date(&self.to)?;
         if to < from || (to - from).num_days() > 366 {
-            return invalid("结束日期不得早于开始日期，且查询期间最多 367 天，请重新选择日期");
+            return Err(Error::report_date_range_invalid());
         }
-        let next =
-            to.checked_add_days(Days::new(1)).ok_or_else(|| Error::ValidationError("结束日期无效".into()))?;
+        let next = to.checked_add_days(Days::new(1)).ok_or_else(Error::end_date_invalid)?;
         Ok(PeriodBounds { from: midnight(from), until: midnight(next) })
     }
     // 校验实际盈亏报表时，下钻仅接受历史人员或组织的精确分组身份；空后缀明确表示未知归属。
@@ -66,20 +63,20 @@ impl ProfitLossQuery {
             return Ok(());
         };
         let Some((dimension, id)) = group.split_once(':') else {
-            return invalid("未选中有效的历史归属分组，请返回盈亏报表重新选择");
+            return Err(Error::profit_loss_attribution_group_invalid());
         };
         if !["attribution_user", "attribution_org"].contains(&dimension)
             || id.len() > 128
             || !id.bytes().all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c))
         {
-            return invalid("未选中有效的历史归属人员或组织，请返回盈亏报表重新选择");
+            return Err(Error::profit_loss_attribution_identity_invalid());
         }
         Ok(())
     }
     // 校验实际盈亏报表时，使用界面列排序白名单，空值统一排最后。
     fn validate_sort(&self) -> Result<()> {
         let Some((field, direction)) = self.sort.split_once(':') else {
-            return invalid("排序参数无效");
+            return Err(Error::profit_loss_sort_invalid());
         };
         if !["asc", "desc"].contains(&direction)
             || ![
@@ -94,7 +91,7 @@ impl ProfitLossQuery {
             ]
             .contains(&field)
         {
-            return invalid("不支持该排序字段");
+            return Err(Error::profit_loss_sort_field_unsupported());
         }
         Ok(())
     }
@@ -106,13 +103,13 @@ impl ProfitLossQuery {
                 .flatten()
         {
             if value.len() > 512 {
-                return invalid("筛选文本过长");
+                return Err(Error::report_text_filter_too_long());
             }
         }
 
         for code in self.cost_codes() {
             if !cost_types().iter().any(|t| t.as_str() == code) {
-                return invalid("当前成本类型不在可选范围内，请重新选择费用类别");
+                return Err(Error::profit_loss_cost_type_invalid());
             }
         }
         Ok(())
@@ -144,10 +141,9 @@ pub fn cost_types() -> [CostType; 9] {
 }
 // 规范化实际盈亏报表输入时，严格校验零填充日期。
 fn parse_date(text: &str) -> Result<NaiveDate> {
-    let date = NaiveDate::parse_from_str(text, "%Y-%m-%d")
-        .map_err(|_| Error::ValidationError("请选择有效日期，或按「2026-01-31」的格式填写".into()))?;
+    let date = NaiveDate::parse_from_str(text, "%Y-%m-%d").map_err(|_| Error::date_format_invalid())?;
     if date.format("%Y-%m-%d").to_string() != text {
-        return invalid("请选择有效日期，或按「2026-01-31」的格式填写");
+        return Err(Error::date_format_invalid());
     }
     Ok(date)
 }
@@ -157,10 +153,6 @@ fn parse_date(text: &str) -> Result<NaiveDate> {
 // `NaiveDate::and_hms_opt(0, 0, 0)` 对合法日期应成功；失败时 panic。
 fn midnight(date: NaiveDate) -> i64 {
     date.and_hms_opt(0, 0, 0).expect("合法零点").and_utc().timestamp() - 8 * 3600
-}
-// 组装实际盈亏报表时，保留统一参数错误分类。
-fn invalid<T>(message: &str) -> Result<T> {
-    Err(Error::ValidationError(message.into()))
 }
 #[cfg(test)]
 mod tests {

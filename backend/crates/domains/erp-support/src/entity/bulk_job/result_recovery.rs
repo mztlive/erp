@@ -17,10 +17,12 @@ impl BackgroundJob {
             || confirmed == 0
             || confirmed > self.failed_count
         {
-            return Err(Error::from("任务状态或待确认结果计数不允许核对成功"));
+            return Err(Error::from(crate::error::messages::bulk_job::TASK_STATUS_DISALLOWED));
         }
-        let success =
-            self.success_count.checked_add(confirmed).ok_or_else(|| Error::from("成功结果计数溢出"))?;
+        let success = self
+            .success_count
+            .checked_add(confirmed)
+            .ok_or_else(|| Error::from(crate::error::messages::bulk_job::RESULT_OVERFLOW))?;
         self.success_count = success;
         self.failed_count -= confirmed;
         self.status =

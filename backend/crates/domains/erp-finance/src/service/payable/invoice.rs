@@ -5,6 +5,7 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use super::PayableService;
+use crate::Result;
 use crate::dto::payable::{PurchaseInvoiceRegisteredView, RegisterPurchaseInvoiceRequest};
 use crate::entity::payable::{
     PayableAccount, PurchaseInvoiceAllocation, PurchaseInvoiceAllocationLine, PurchaseInvoiceAllocationPlan,
@@ -12,7 +13,6 @@ use crate::entity::payable::{
 use crate::entity::receivable::{Invoice, InvoiceData, InvoiceDirection, InvoiceKind};
 use crate::repository::prelude::*;
 use crate::repository::{PayableExt, ReceivableExt};
-use crate::{Error, Result};
 impl PayableService {
     /// 进项登记成功或幂等回放时按原发票 ID 重读登记视图，保留调用方指定的读取边界。
     /// 返回发票号码、金额和正式分配行。
@@ -32,7 +32,7 @@ impl PayableService {
             .invoices()
             .find_by_id(&invoice_id, executor)
             .await?
-            .ok_or_else(|| Error::Internal("进项发票命令收据引用不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::payable::invoice_command_not_found)?;
 
         let allocations = self
             .db
@@ -43,7 +43,7 @@ impl PayableService {
         let views = allocations.iter().map(purchase_invoice_allocation_view).collect();
         Ok(PurchaseInvoiceRegisteredView {
             invoice_id: invoice_id.to_string(),
-            invoice_no: invoice.invoice_no.ok_or_else(|| Error::Internal("进项发票缺少号码".into()))?,
+            invoice_no: invoice.invoice_no.ok_or_else(crate::error::messages::payable::invoice_missing)?,
             gross_amount: invoice.gross_amount,
             allocations: views,
         })
@@ -130,7 +130,7 @@ pub async fn prepare_purchase_invoice_allocations(
         .await?
         .is_some()
     {
-        return Err(Error::ConflictError("发票号码已登记，请勿重复提交".to_string()));
+        return Err(crate::error::messages::payable::invoice_conflict());
     }
 
     let lines: Vec<PurchaseInvoiceAllocationLine> = req
@@ -185,7 +185,7 @@ pub async fn persist_purchase_invoice(
         .apply_invoicings_many(plan.account_invoicing_deltas(), actor_id, session)
         .await?;
     if !invoicing.rejected.is_empty() {
-        return Err(Error::BusinessLogicError("子账剩余可收票额度不足，收票被拒绝".to_string()));
+        return Err(crate::error::messages::payable::invoicing_rejected_blocked());
     }
 
     let mut invoice_mut = invoice_for_tx;

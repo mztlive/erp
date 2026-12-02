@@ -84,7 +84,7 @@ impl AcceptanceReplay for ReplayReader {
             .customer_acceptances()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("验收单不存在".into()))
+            .ok_or_else(crate::errors::messages::fulfillment_execution::acceptance_not_found)
     }
     async fn sales(&self, actor: &AuditActor, id: &str, executor: &mut dyn Executor) -> Result<()> {
         SalesAccess::new(self.db.clone(), self.authorization.clone())
@@ -121,13 +121,13 @@ impl ReplayReader {
                 .await?
         };
         let [task] = tasks.as_slice() else {
-            return Err(Error::ConflictError("无法确认原验收登记对应的待办，请先核对验收记录".into()));
+            return Err(crate::errors::messages::fulfillment_execution::acceptance_work_item_unavailable());
         };
         if task.work_item_type != WorkItemType::CustomerAcceptanceRegistration
             || !task.matches_business_object("sales_order", sales)
             || task.responsibility_key() != Some(responsibility_key(sales).as_str())
         {
-            return Err(Error::ConflictError("原验收结果与验收待办不符，请核对待办中的验收记录".into()));
+            return Err(crate::errors::messages::fulfillment_execution::acceptance_result_conflict());
         }
         Ok(task.clone())
     }
@@ -151,7 +151,7 @@ pub(super) async fn committed(
         || acceptance.reversal_of_acceptance_id.is_some()
         || !matches!(acceptance.status, CustomerAcceptanceState::Posted | CustomerAcceptanceState::Reversed)
     {
-        return Err(Error::ConflictError("原验收记录与当前销售单不符，请核对所验收的订单".into()));
+        return Err(crate::errors::messages::fulfillment_execution::acceptance_record_sales_order_conflict());
     }
 
     reader.sales(actor, acceptance.sales_order_id.as_ref(), executor).await?;
@@ -179,7 +179,7 @@ pub(super) async fn reversed(
         || result.reversal_of_acceptance_id.as_ref().map(|id| id.as_ref()) != Some(id)
         || result.sales_order_id != original.sales_order_id
     {
-        return Err(Error::ConflictError("原验收冲正记录与验收单或销售单不符，请核对原单".into()));
+        return Err(crate::errors::messages::fulfillment_execution::acceptance_record_conflict());
     }
     Ok(Some(result))
 }
@@ -196,7 +196,7 @@ fn snapshot(executor: &mut dyn Executor) -> Result<()> {
     if executor.boundary().is_some_and(|boundary| boundary.is_snapshot() && boundary.is_current(executor)) {
         Ok(())
     } else {
-        Err(Error::ValidationError("客户验收结果核验状态异常，请刷新页面后重试".into()))
+        Err(crate::errors::messages::fulfillment_execution::customer_acceptance_failed())
     }
 }
 

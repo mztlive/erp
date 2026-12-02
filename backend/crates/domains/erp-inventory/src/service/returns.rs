@@ -10,6 +10,9 @@ use persistence_core::Executor;
 
 use super::fulfillment::{InventoryWriteStore, MongoInventoryStore};
 use crate::entity::inventory::zero_quantity;
+use crate::error::messages::returns::{
+    REPLACEMENT_QUANTITY_NOT_POSITIVE, RETURN_ISSUE_QUANTITY_NOT_POSITIVE,
+};
 use crate::{
     Error, MovementDirection, MovementType, Result, StockBalance, StockBalanceData, StockMovement,
     StockMovementData,
@@ -107,14 +110,13 @@ async fn post_reship_with_store(
     occurred_at: Instant,
     actor_id: &str,
 ) -> Result<()> {
-    ensure_positive(input.quantity, "补发数量必须大于 0")?;
-    let balance = store.balance(&input.warehouse_id, &input.sku_id, executor).await?.ok_or_else(|| {
-        Error::BusinessLogicError("目标仓库无该商品可用库存，无法补发；请先处理库存或改走其他方式".into())
-    })?;
+    ensure_positive(input.quantity, REPLACEMENT_QUANTITY_NOT_POSITIVE)?;
+    let balance = store
+        .balance(&input.warehouse_id, &input.sku_id, executor)
+        .await?
+        .ok_or_else(crate::error::messages::returns::warehouse_product_unavailable)?;
     if !store.deduct_available(&balance, input.quantity, executor).await? {
-        return Err(Error::BusinessLogicError(
-            "目标仓库可用库存不足，无法补发；请先处理库存或改走其他方式".into(),
-        ));
+        return Err(crate::error::messages::returns::post_reship_with_store_warehouse_inventory_unavailable());
     }
 
     let movement = StockMovement::new(
@@ -140,7 +142,7 @@ async fn post_reship_with_store(
     )?;
     store.movement(&movement, executor).await?;
     if !store.last_movement(&balance, &movement.base.id, executor).await? {
-        return Err(Error::BusinessLogicError("库存余额行不存在".to_string()));
+        return Err(crate::error::messages::shared::inventory_not_found());
     }
     Ok(())
 }
@@ -156,21 +158,21 @@ async fn post_sales_return_in_with_store(
     let restock_dec = input.quantity.to_decimal();
     let defective_dec = input.unqualified_quantity.to_decimal();
     if restock_dec < zero || defective_dec < zero {
-        return Err(Error::ValidationError("入库与不合格隔离数量均不得为负".to_string()));
+        return Err(crate::error::messages::returns::quantity_disallowed());
     }
     if restock_dec + defective_dec <= zero {
-        return Err(Error::ValidationError("入库数量必须大于 0".to_string()));
+        return Err(crate::error::messages::returns::quantity_must_be_positive());
     }
 
     let balance_id = match store.balance(&input.warehouse_id, &input.sku_id, executor).await? {
         Some(existing) => {
             if restock_dec > zero && !store.increase(&existing, input.quantity, executor).await? {
-                return Err(Error::BusinessLogicError("库存余额行不存在".to_string()));
+                return Err(crate::error::messages::shared::inventory_not_found());
             }
             if defective_dec > zero
                 && !store.increase_defective(&existing, input.unqualified_quantity, executor).await?
             {
-                return Err(Error::BusinessLogicError("库存余额行不存在".to_string()));
+                return Err(crate::error::messages::shared::inventory_not_found());
             }
             existing
         },
@@ -261,7 +263,7 @@ async fn post_sales_return_in_with_store(
     if let Some(movement_id) = latest_movement_id
         && !store.last_movement(&balance_id, &movement_id, executor).await?
     {
-        return Err(Error::BusinessLogicError("库存余额行不存在".to_string()));
+        return Err(crate::error::messages::shared::inventory_not_found());
     }
     Ok(())
 }
@@ -273,17 +275,18 @@ async fn post_purchase_return_out_with_store(
     occurred_at: Instant,
     actor_id: &str,
 ) -> Result<()> {
-    ensure_positive(input.quantity, "退货出库数量必须大于 0")?;
+    ensure_positive(input.quantity, RETURN_ISSUE_QUANTITY_NOT_POSITIVE)?;
     let zero = rust_decimal::Decimal::ZERO;
     let (balance, defective_available) = if input.prefer_defective_first {
         store
             .balance_defective(&input.warehouse_id, &input.sku_id, executor)
             .await?
-            .ok_or_else(|| Error::BusinessLogicError("目标仓库库存余额不存在，无法执行采购退货出库".into()))?
+            .ok_or_else(crate::error::messages::returns::warehouse_inventory_not_found)?
     } else {
-        let id = store.balance(&input.warehouse_id, &input.sku_id, executor).await?.ok_or_else(|| {
-            Error::BusinessLogicError("目标仓库库存余额不存在，无法执行采购退货出库".into())
-        })?;
+        let id = store
+            .balance(&input.warehouse_id, &input.sku_id, executor)
+            .await?
+            .ok_or_else(crate::error::messages::returns::warehouse_inventory_not_found)?;
         (id, zero_quantity())
     };
 
@@ -298,15 +301,13 @@ async fn post_purchase_return_out_with_store(
     if defective_take_dec > zero {
         let defective_take = Quantity::try_from(defective_take_dec)?;
         if !store.deduct_defective(&balance, defective_take, executor).await? {
-            return Err(Error::BusinessLogicError(
-                "目标仓库不合格隔离库存不足，请刷新后重试采购退货出库".into(),
-            ));
+            return Err(crate::error::messages::returns::warehouse_inventory_blocked());
         }
     }
     if available_take_dec > zero {
         let available_take = Quantity::try_from(available_take_dec)?;
         if !store.deduct_available(&balance, available_take, executor).await? {
-            return Err(Error::BusinessLogicError("目标仓库可用库存不足，无法执行采购退货出库".into()));
+            return Err(crate::error::messages::returns::warehouse_inventory_unavailable());
         }
     }
 
@@ -349,7 +350,7 @@ async fn post_purchase_return_out_with_store(
     )?;
     store.movement(&movement, executor).await?;
     if !store.last_movement(&balance, &movement.base.id, executor).await? {
-        return Err(Error::BusinessLogicError("库存余额行不存在".to_string()));
+        return Err(crate::error::messages::shared::inventory_not_found());
     }
     Ok(())
 }

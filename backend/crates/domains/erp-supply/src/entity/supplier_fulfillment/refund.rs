@@ -22,6 +22,8 @@ use erp_core::{Error, Result};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
+use crate::error::messages::supplier_fulfillment as errors;
+
 /// 外部退款号最大长度。
 const EXTERNAL_REFUND_NO_MAX_LEN: usize = 64;
 /// 外部退款版本最大长度。
@@ -113,25 +115,27 @@ impl SupplierRefundFact {
     pub fn new(id: SupplierRefundFactId, data: SupplierRefundFactData) -> Result<Self> {
         let external_refund_no = normalize_required_text(
             data.external_refund_no,
-            "外部退款号不能为空",
+            crate::error::messages::supplier_fulfillment::REFUND_REQUIRED,
             EXTERNAL_REFUND_NO_MAX_LEN,
-            "外部退款号过长",
+            crate::error::messages::supplier_fulfillment::REFUND_TOO_LONG,
         )?;
         let external_refund_version = normalize_required_text(
             data.external_refund_version,
-            "外部退款版本不能为空",
+            crate::error::messages::supplier_fulfillment::REFUND_REVISION_REQUIRED,
             EXTERNAL_REFUND_VERSION_MAX_LEN,
-            "外部退款版本过长",
+            crate::error::messages::supplier_fulfillment::REFUND_REVISION_TOO_LONG,
         )?;
         let source_event_id = normalize_required_text(
             data.source_event_id,
-            "来源事件编号不能为空",
+            crate::error::messages::supplier_fulfillment::SOURCE_NUMBER_REQUIRED,
             SOURCE_EVENT_ID_MAX_LEN,
-            "来源事件编号过长",
+            crate::error::messages::supplier_fulfillment::SOURCE_NUMBER_TOO_LONG,
         )?;
 
         if data.refund_amount.to_decimal() <= Decimal::ZERO {
-            return Err(Error::from("退款金额必须大于零"));
+            return Err(Error::from(
+                crate::error::messages::supplier_fulfillment::REFUND_AMOUNT_MUST_BE_POSITIVE,
+            ));
         }
 
         Ok(Self {
@@ -176,7 +180,7 @@ impl SupplierRefundFact {
         let mut total = Amount::from_str("0.00").expect("零是合法金额");
         for allocation in allocations {
             if allocation.supplier_refund_fact_id.as_ref() != self.base.id {
-                return Err(Error::from("分配不属于该退款头"));
+                return Err(Error::from(crate::error::messages::supplier_fulfillment::REFUND_INVALID));
             }
             if allocation.allocation_action == AllocationAction::Apply {
                 total = total.checked_add(allocation.gross_amount);
@@ -184,7 +188,7 @@ impl SupplierRefundFact {
         }
 
         if total != self.refund_amount {
-            return Err(Error::from("各有效退款分配的含税金额合计必须等于退款单总金额"));
+            return Err(Error::from(crate::error::messages::supplier_fulfillment::REFUND_AMOUNT_REQUIRED));
         }
         Ok(())
     }
@@ -274,27 +278,31 @@ impl SupplierRefundAllocation {
     /// 数量或金额越界、金额恒等不成立或 REVERSE/APPLY 引用不一致时返回错误。
     pub fn new(id: SupplierRefundAllocationId, data: SupplierRefundAllocationData) -> Result<Self> {
         if data.refund_quantity.to_decimal() <= Decimal::ZERO {
-            return Err(Error::from("退款数量必须大于零"));
+            return Err(Error::from(
+                crate::error::messages::supplier_fulfillment::REFUND_QUANTITY_MUST_BE_POSITIVE,
+            ));
         }
-        ensure_non_negative(data.gross_amount, "含税冲减金额不得为负")?;
-        ensure_non_negative(data.net_amount, "不含税冲减金额不得为负")?;
-        ensure_non_negative(data.tax_amount, "税额冲减金额不得为负")?;
-        ensure_non_negative(data.payable_reduction_amount, "未付应付冲减金额不得为负")?;
-        ensure_non_negative(data.cash_refund_amount, "现金退款金额不得为负")?;
+        ensure_non_negative(data.gross_amount, errors::REFUND_GROSS_NEGATIVE)?;
+        ensure_non_negative(data.net_amount, errors::REFUND_NET_NEGATIVE)?;
+        ensure_non_negative(data.tax_amount, errors::REFUND_TAX_NEGATIVE)?;
+        ensure_non_negative(data.payable_reduction_amount, errors::PAYABLE_REDUCTION_NEGATIVE)?;
+        ensure_non_negative(data.cash_refund_amount, errors::CASH_REFUND_NEGATIVE)?;
 
         if data.gross_amount.to_decimal() != data.net_amount.to_decimal() + data.tax_amount.to_decimal() {
-            return Err(Error::from("含税金额必须等于不含税金额加税额"));
+            return Err(Error::from(
+                crate::error::messages::supplier_fulfillment::AMOUNT_TAX_AMOUNT_REQUIRED,
+            ));
         }
         if data.payable_reduction_amount.checked_add(data.cash_refund_amount) != data.gross_amount {
-            return Err(Error::from("未付应付冲减与现金退款拆分合计必须等于含税金额"));
+            return Err(Error::from(crate::error::messages::supplier_fulfillment::PAYABLE_REFUND_REQUIRED));
         }
 
         let is_reverse = data.allocation_action == AllocationAction::Reverse;
         if is_reverse && data.reverses_allocation_id.is_none() {
-            return Err(Error::from("办理冲正时必须关联原分配记录，请核对原单据"));
+            return Err(Error::from(crate::error::messages::supplier_fulfillment::RECORD_REQUIRED));
         }
         if !is_reverse && data.reverses_allocation_id.is_some() {
-            return Err(Error::from("正常退款分配不能引用其他分配记录"));
+            return Err(Error::from(crate::error::messages::supplier_fulfillment::REFUND_RECORD_DISALLOWED));
         }
 
         Ok(Self {

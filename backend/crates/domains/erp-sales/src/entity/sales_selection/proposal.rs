@@ -142,16 +142,16 @@ impl SalesSelectionProposal {
     pub fn new(id: SalesSelectionProposalId, data: SalesSelectionProposalData) -> Result<Self> {
         let proposal_no = data.proposal_no.trim();
         if proposal_no.is_empty() {
-            return Err(Error::from("方案编号不能为空"));
+            return Err(Error::from(crate::error::messages::sales_selection::NUMBER_REQUIRED));
         }
         if data.total_amount.is_none() {
-            return Err(Error::from("方案合计不能为空"));
+            return Err(Error::from(crate::error::messages::sales_selection::DATA_TOTAL_AMOUNT_INVALID));
         }
         if data.sales_owner_user_id.trim().is_empty() {
-            return Err(Error::from("销售负责人不能为空"));
+            return Err(Error::from(crate::error::messages::sales_selection::OWNER_REQUIRED));
         }
         if data.business_org_unit_id.trim().is_empty() {
-            return Err(Error::from("业务组织不能为空"));
+            return Err(Error::from(crate::error::messages::sales_selection::ORGANIZATION_REQUIRED));
         }
 
         Ok(Self {
@@ -192,7 +192,7 @@ where
     F: FnMut() -> String,
 {
     if choices.is_empty() {
-        return Err(Error::from("未选任何陈列项，不能提交"));
+        return Err(Error::from(crate::error::messages::sales_selection::SUBMISSION_DISALLOWED));
     }
 
     let mut display_lines = Vec::new();
@@ -203,7 +203,9 @@ where
         let item = items
             .iter()
             .find(|item| item.base.id == choice.display_item_id.as_ref() && item.is_publishable())
-            .ok_or_else(|| Error::from("选择了无效陈列项"))?;
+            .ok_or_else(|| {
+                Error::from(crate::error::messages::sales_selection::BUILD_PROPOSAL_LINES_SELECTION_INVALID)
+            })?;
         let (display_line, item_sku_lines) = lines_for_choice(proposal_id, choice, item, &mut next_id)?;
 
         if let Some(amount) = display_line.line_amount {
@@ -219,7 +221,7 @@ where
     }
 
     if display_total != sku_total {
-        return Err(Error::from("陈列项金额与商品金额不一致"));
+        return Err(Error::from(crate::error::messages::sales_selection::AMOUNT_PRODUCT_MISMATCH));
     }
     Ok((display_lines, sku_lines, display_total))
 }
@@ -242,7 +244,9 @@ fn lines_for_choice<F>(
 where
     F: FnMut() -> String,
 {
-    let copies = choice.quantity.ok_or_else(|| Error::from("按份采购必须填写份数"))?;
+    let copies = choice
+        .quantity
+        .ok_or_else(|| Error::from(crate::error::messages::sales_selection::PROCUREMENT_REQUIRED))?;
     let unit_price = item.price();
     let line_amount = try_mul_u32(unit_price, copies)?;
     let display_line = SalesSelectionProposalDisplayLine {

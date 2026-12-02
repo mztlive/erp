@@ -22,7 +22,7 @@ use erp_workflow::repository::prelude::*;
 use id_generator::next_id;
 use persistence_core::Executor;
 
-use crate::{Error, Result};
+use crate::Result;
 
 const OBJECT_TYPE: &str = "sales_order";
 const OWNER_ROLE: &str = "sales_order_owner";
@@ -69,9 +69,7 @@ pub async fn ensure_customer_acceptance_task(
             ensure_task_identity(&task, &order)?;
             Ok(task)
         },
-        Some(_) => Err(Error::BusinessLogicError(
-            "当前销售单存在多个待处理的客户验收任务，请联系管理员处理后重试".to_string(),
-        )),
+        Some(_) => Err(crate::errors::messages::fulfillment_execution::sales_order_handle_blocked()),
         None => create_customer_acceptance_task(db, authorization, &order, reason, executor).await,
     }
 }
@@ -168,9 +166,9 @@ async fn load_goods_service_order(
         .sales_orders()
         .find_by_id(sales_order_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("销售单不存在，无法形成客户验收责任".to_string()))?;
+        .ok_or_else(crate::errors::messages::fulfillment_execution::sales_order_customer_not_found)?;
     if order.business_type != BusinessType::GoodsService {
-        return Err(Error::BusinessLogicError("卡券销售单不形成客户验收登记任务".to_string()));
+        return Err(crate::errors::messages::fulfillment_execution::sales_order_customer_blocked());
     }
     Ok(order)
 }
@@ -186,9 +184,7 @@ fn ensure_task_identity(task: &WorkItem, order: &SalesOrder) -> Result<()> {
     if matches {
         return Ok(());
     }
-    Err(Error::BusinessLogicError(
-        "客户验收任务责任与销售单当前负责销售不一致，请先完成销售责任交接后再重试".to_string(),
-    ))
+    Err(crate::errors::messages::fulfillment_execution::customer_acceptance_mismatch())
 }
 
 // 任务主键与期望版本必须同时提供，且与当前开放任务一致。
@@ -198,15 +194,13 @@ fn ensure_command_identity(
     expected_task_version: Option<u64>,
 ) -> Result<()> {
     if work_item_id.is_some() != expected_task_version.is_some() {
-        return Err(Error::ValidationError(
-            "提交客户验收时必须同时提供验收任务信息与当前版本，请刷新后重试".to_string(),
-        ));
+        return Err(crate::errors::messages::fulfillment_execution::submission_customer_required());
     }
     if work_item_id.is_some_and(|id| id != task.base.id) {
-        return Err(Error::ConflictError("客户验收任务已变化，请刷新后重试".to_string()));
+        return Err(crate::errors::messages::fulfillment_execution::customer_acceptance_changed());
     }
     if expected_task_version.is_some_and(|version| version != task.base.version) {
-        return Err(Error::ConflictError("客户验收任务版本已变化，请刷新后重试".to_string()));
+        return Err(crate::errors::messages::fulfillment_execution::customer_acceptance_task_changed());
     }
     Ok(())
 }
@@ -240,17 +234,17 @@ async fn ensure_customer_acceptance_owner_eligible(
     {
         Ok(()) => {},
         Err(IdentityError::Forbidden(_)) => {
-            return Err(Error::BusinessLogicError(
-                "销售责任人账号无效或缺少客户验收完整操作权限，请先调整角色或责任配置".into(),
-            ));
+            return Err(crate::errors::messages::fulfillment_execution::customer_acceptance_invalid());
         },
         Err(error) => return Err(error.into()),
     }
 
-    rbac.permissions(&actor, &[], executor)
-        .await?
-        .map(|qualified| qualified.account().clone())
-        .ok_or_else(|| Error::BusinessLogicError("销售责任人账号无效，请先调整角色或责任配置".into()))
+    rbac.permissions(&actor, &[], executor).await?.map(|qualified| qualified.account().clone()).ok_or_else(
+        || {
+            crate::errors::messages::fulfillment_execution::ensure_customer_acceptance_owner_eligible_blocked(
+            )
+        },
+    )
 }
 
 // 操作人须具备验收权限和销售单 detail 范围，并且是任务当前负责人。

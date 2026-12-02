@@ -151,20 +151,9 @@ fn extraction_failure(
     (invalid_output(), None)
 }
 
-fn invalid_output() -> ImportFailure {
-    ImportFailure::new(
-        "AI_INVALID_OUTPUT",
-        "未能识别完整的合同要素，请确认文件清晰后重新识别；如仍失败，请联系管理员",
-    )
-}
-
-fn unavailable() -> ImportFailure {
-    ImportFailure::new("AI_UNAVAILABLE", "字段提取服务暂不可用，请稍后重试")
-}
-
-fn timeout_error() -> ImportFailure {
-    ImportFailure::new("AI_TIMEOUT", "合同字段提取超时，请稍后重试")
-}
+use crate::errors::openai::{
+    ai_invalid_output as invalid_output, ai_timeout as timeout_error, ai_unavailable as unavailable,
+};
 
 fn provider_failure(error: &ProviderError) -> (ImportFailure, Option<&'static str>) {
     if let Some(status) = error.provider_response_status() {
@@ -182,11 +171,11 @@ fn provider_failure(error: &ProviderError) -> (ImportFailure, Option<&'static st
 
 fn status_failure(status: u16) -> (ImportFailure, Option<&'static str>) {
     let error = match status {
-        401 | 403 => ImportFailure::new("AI_UNAUTHORIZED", "字段提取服务凭据无效或未授权，请联系管理员"),
-        429 => ImportFailure::new("AI_THROTTLED", "当前等待识别的合同较多，请稍后重新识别"),
+        401 | 403 => crate::errors::openai::ai_unauthorized(),
+        429 => crate::errors::openai::ai_throttled(),
         408 | 504 => return (timeout_error(), Some("upstream_http")),
         500..=599 => unavailable(),
-        _ => ImportFailure::new("AI_REJECTED", "合同要素识别服务未接受本次处理，请联系管理员核对识别服务"),
+        _ => crate::errors::openai::ai_rejected(),
     };
     (error, None)
 }

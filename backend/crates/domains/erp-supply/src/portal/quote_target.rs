@@ -3,7 +3,9 @@
 use serde::{Deserialize, Serialize};
 
 use super::application::ensure_text;
-use crate::{Error, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 
 /// 由定向目录展示并随原报价提交的正式目标版本，不允许审核时补造。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -38,13 +40,11 @@ impl QuoteTargetVersion {
         ]
         .contains(&0)
         {
-            return Err(Error::ValidationError("报价目标版本必须为正数".into()));
+            return Err(crate::error::messages::portal::revision_must_be_positive());
         }
 
         if self != current {
-            return Err(Error::ConflictError(
-                "公司SKU、商品修订或基础单位已经变化，请重新核对报价并提交".into(),
-            ));
+            return Err(crate::error::messages::portal::sku_product_conflict());
         }
         Ok(())
     }

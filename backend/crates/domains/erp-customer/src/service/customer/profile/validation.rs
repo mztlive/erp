@@ -59,8 +59,11 @@ impl SaveCustomerProfileRequest {
         customer_id: Option<&str>,
         initiated_by: &str,
     ) -> Result<CustomerProfileReplayContext> {
-        let payload = serde_json::to_vec(self)
-            .map_err(|_| crate::error::Error::Internal("客户资料请求指纹计算失败".to_string()))?;
+        let payload = serde_json::to_vec(self).map_err(|_| {
+            crate::error::Error::Internal(
+                crate::error::messages::customer::CUSTOMER_REQUEST_FAILED.to_string(),
+            )
+        })?;
         let fingerprint = CustomerProfileRequestFingerprint::from_json_bytes_v1(&payload);
 
         Ok(CustomerProfileReplayContext::new(

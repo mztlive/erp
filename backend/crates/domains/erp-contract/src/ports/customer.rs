@@ -6,7 +6,7 @@ use erp_core::ids::{CustomerAccountId, PartyId};
 use erp_identity::entity::authorization::ObjectFacts;
 use persistence_core::Executor;
 
-use crate::error::{Error, Result};
+use crate::error::Result;
 
 /// 合同创建所需的真实客户来源资格；在组合层完成跨域查询。
 #[async_trait]
@@ -82,7 +82,7 @@ pub struct FailClosedCustomerFactsPort;
 #[async_trait]
 impl CustomerFactsPort for FailClosedCustomerFactsPort {
     async fn find_by_id(&self, _customer_id: &CustomerAccountId) -> Result<Option<CustomerAccountFact>> {
-        Err(Error::Internal("客户端口未接线".to_string()))
+        Err(crate::error::messages::ports::customer_failed())
     }
 
     async fn find_by_ids(
@@ -90,6 +90,6 @@ impl CustomerFactsPort for FailClosedCustomerFactsPort {
         _customer_ids: &[CustomerAccountId],
         _executor: &mut dyn Executor,
     ) -> Result<Vec<CustomerAccountFact>> {
-        Err(Error::Internal("客户端口未接线".to_string()))
+        Err(crate::error::messages::ports::customer_failed())
     }
 }

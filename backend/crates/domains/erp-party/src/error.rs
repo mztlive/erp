@@ -1,5 +1,9 @@
 //! 主体领域应用错误，保留原有服务层映射。
 
+pub(crate) mod formatting;
+
+pub(crate) mod messages;
+
 use application_core::{ValidationIssues, impl_application_error_conversions, impl_domain_error_class};
 use persistence_core::impl_repository_error;
 

@@ -11,11 +11,15 @@ use super::shared::{
     CUSTOMER_REFUND_COMMAND_PREFIX, DEFAULT_FINANCE_REVIEWER, ensure_cumulative_within, or_not_found,
     reject_if_reversed, return_command_no,
 };
+use crate::Result;
 use crate::dto::{CommitCustomerRefundRequest, CreateCustomerRefundRequest};
 use crate::entity::returns::{CustomerRefund, CustomerRefundData, CustomerRefundStatus};
+use crate::error::messages::customer_refund::{
+    CUSTOMER_REFUND_NOT_FOUND, REFUND_AND_REVERSAL_EXCEED_RECEIPT, REFUND_SOURCE_RECEIPT_NOT_POSTED,
+};
+use crate::error::messages::shared::REFUND_ALREADY_REVERSED;
 use crate::repository::ReturnsExt;
 use crate::repository::prelude::*;
-use crate::{Error, Result};
 /// 客户退款消费的原回款最小事实；读取时点由流程控制。
 pub struct CustomerRefundSourceFact {
     /// 原回款身份。
@@ -39,9 +43,7 @@ impl ReturnsService {
     ) -> Result<CustomerRefund> {
         req.validate()?;
         if req.original_receivable_entry_id.is_some() {
-            return Err(Error::ValidationError(
-                "按原应收分录直接退款暂不支持审批过账，请选择已过账的原客户回款发起退款".to_string(),
-            ));
+            return Err(crate::error::messages::customer_refund::receivable_refund_unsupported());
         }
 
         let refund = CustomerRefund::new(
@@ -78,7 +80,7 @@ impl ReturnsService {
         let customer_id = source
             .customer_id
             .clone()
-            .ok_or_else(|| Error::BusinessLogicError("原回款未关联经营客户，不能退款".to_string()))?;
+            .ok_or_else(crate::error::messages::customer_refund::customer_refund_disallowed)?;
 
         let refund = CustomerRefund::new(
             CustomerRefundId::new(next_id()),
@@ -109,7 +111,7 @@ impl ReturnsService {
         id: &str,
         executor: &mut dyn Executor,
     ) -> Result<CustomerRefund> {
-        or_not_found(self.db.customer_refunds().find_by_id(id, executor).await?, "客户退款单不存在")
+        or_not_found(self.db.customer_refunds().find_by_id(id, executor).await?, CUSTOMER_REFUND_NOT_FOUND)
     }
     /// 在调用方事务创建退款单；绑定和运行事实由流程保持原先后顺序。
     /// `refund` 为待写入的退款单；沿用调用方执行器 `executor`。
@@ -141,7 +143,7 @@ impl ReturnsService {
         executor: &mut dyn Executor,
     ) -> Result<CustomerRefund> {
         let refund = self.load_customer_refund(id, executor).await?;
-        reject_if_reversed(refund.status == CustomerRefundStatus::Reversed, "已冲正退款不能再过账")?;
+        reject_if_reversed(refund.status == CustomerRefundStatus::Reversed, REFUND_ALREADY_REVERSED)?;
         super::approval::ensure_final_approve_posting(&refund)?;
         Ok(refund)
     }
@@ -153,7 +155,7 @@ impl ReturnsService {
         refund
             .original_receipt_id
             .clone()
-            .ok_or_else(|| Error::BusinessLogicError("按原应收分录退款由冲减分录完成".to_string()))
+            .ok_or_else(crate::error::messages::customer_refund::receivable_refund_blocked)
     }
     /// 在确认原回款已过账后，沿原执行器累计同一原单已过账的客户退款金额（排除本单）与已过账回款冲正金额，加上本次与原金额比较。
     /// 超限返回 `BusinessLogicError`；传播聚合错误。
@@ -179,16 +181,16 @@ impl ReturnsService {
             .filter(|rev| rev.status == crate::entity::returns::ReceiptReversalStatus::Posted)
             .try_fold(Amount::zero(), |acc, rev| {
                 Amount::try_from(acc.to_decimal() + rev.amount.to_decimal())
-                    .map_err(|_| Error::BusinessLogicError("累计冲正金额超出精度".to_string()))
+                    .map_err(|_| crate::error::messages::customer_refund::amount_out_of_range())
             })?;
         let consumed_before =
             Amount::try_from(refunded_before.to_decimal() + reversed_before.to_decimal())
-                .map_err(|_| Error::BusinessLogicError("累计退款与冲正金额超出精度".to_string()))?;
+                .map_err(|_| crate::error::messages::customer_refund::refund_amount_out_of_range())?;
         ensure_cumulative_within(
             receipt_amount,
             consumed_before,
             refund.amount,
-            "累计退款与回款冲正金额不得超过原回款金额",
+            REFUND_AND_REVERSAL_EXCEED_RECEIPT,
         )
     }
     /// 正式财务写入成功后，在原事务把审批中的客户退款单标记过账并以原版本 CAS 写回。
@@ -203,7 +205,7 @@ impl ReturnsService {
     }
     /// 客户端请求直接过账客户退款时恒返回 `ConflictError`；最终过账由审批运行时触发。
     pub fn reject_client_post() -> Result<std::convert::Infallible> {
-        Err(Error::ConflictError("客户退款过账须在审批最终通过后自动执行，不可直接操作".to_string()))
+        Err(crate::error::messages::customer_refund::customer_refund_conflict())
     }
 }
 /// 创建退款的原事务重读回款后，先与准备阶段版本比对，再检查已过账与经营客户关联。
@@ -213,11 +215,11 @@ pub fn ensure_customer_refund_source(source: &CustomerRefundSourceFact, expected
         source.version,
         expected_version,
         source.is_posted,
-        "只有已过账的客户回款才能发起退款",
+        REFUND_SOURCE_RECEIPT_NOT_POSTED,
     )?;
 
     if source.customer_id.is_none() {
-        return Err(Error::BusinessLogicError("原回款未关联经营客户，不能退款".to_string()));
+        return Err(crate::error::messages::customer_refund::customer_refund_disallowed());
     }
     Ok(())
 }
@@ -227,6 +229,7 @@ mod tests {
     use std::str::FromStr;
 
     use super::*;
+    use crate::Error;
     fn amount(value: &str) -> Amount {
         Amount::from_str(value).unwrap()
     }

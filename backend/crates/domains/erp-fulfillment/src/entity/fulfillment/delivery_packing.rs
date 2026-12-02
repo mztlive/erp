@@ -23,7 +23,8 @@ impl PackingItem {
     /// 数值溢出或超过数量精度时拒绝。
     pub fn total(quantities: impl IntoIterator<Item = Quantity>) -> Result<Quantity> {
         let total = quantities.into_iter().try_fold(Decimal::ZERO, |sum, value| {
-            sum.checked_add(value.to_decimal()).ok_or("地址数量超出范围")
+            sum.checked_add(value.to_decimal())
+                .ok_or(crate::error::messages::fulfillment::ADDRESS_QUANTITY_OUT_OF_RANGE)
         })?;
         Quantity::try_from(total)
     }
@@ -104,23 +105,23 @@ impl DeliveryPacking {
         posting: bool,
     ) -> Result<()> {
         if self.source_version != source.source_version {
-            return Err(Error::from("来源交付安排已变化，请刷新后重新核对"));
+            return Err(Error::from(crate::error::messages::fulfillment::SOURCE_CHANGED));
         }
         if self.dispatch.len() > MAX_PACKING_ADDRESSES {
-            return Err(Error::from("一次发货最多200个收货地址"));
+            return Err(Error::from(crate::error::messages::fulfillment::SHIPMENT_SHIPPING_ADDRESS_INVALID));
         }
         if self.packages.len() > MAX_PACKING_PACKAGES {
-            return Err(Error::from("一次发货最多登记1000个包裹"));
+            return Err(Error::from(crate::error::messages::fulfillment::SHIPMENT_INVALID));
         }
         if self.packages.iter().map(|row| row.items.len()).sum::<usize>() > MAX_PACKING_ITEM_LINKS {
-            return Err(Error::from("包裹商品关联明细最多5000项，请减少拆包"));
+            return Err(Error::from(crate::error::messages::fulfillment::PRODUCT_LINE_INVALID));
         }
 
         source.ensure_lines(lines)?;
         let allowed = source.quantities()?;
         let dispatched = dispatch_quantities(&self.dispatch, &allowed)?;
         if dispatched.len() != allowed.len() {
-            return Err(Error::from("本次发货分配须列出所有地址商品，未发数量请填写零"));
+            return Err(Error::from(crate::error::messages::fulfillment::SHIPMENT_ADDRESS_INVALID));
         }
 
         if self
@@ -128,7 +129,7 @@ impl DeliveryPacking {
             .iter()
             .any(|package| !source.destinations.iter().any(|row| row.key == package.destination_key))
         {
-            return Err(Error::from("包裹收货地址不属于本次任务"));
+            return Err(Error::from(crate::error::messages::fulfillment::SHIPPING_ADDRESS_TASK_INVALID));
         }
         for destination in source.destinations.iter().filter(|row| row.pending_address) {
             if self.packages.iter().any(|row| row.destination_key == destination.key)
@@ -136,25 +137,28 @@ impl DeliveryPacking {
                     .iter()
                     .any(|((key, _), quantity)| key == &destination.key && *quantity > Decimal::ZERO)
             {
-                return Err(Error::from("待补地址的商品本次不能发货，请补齐地址或将本次数量设为0"));
+                return Err(Error::from(crate::error::messages::fulfillment::ADDRESS_PRODUCT_DISALLOWED));
             }
         }
 
         let packed = package_quantities(&self.packages, &dispatched, posting)?;
         for (key, quantity) in &dispatched {
             if posting && packed.get(key).copied().unwrap_or_default() != *quantity {
-                return Err(Error::from("包裹商品数量合计必须等于该地址本次发货数量"));
+                return Err(Error::from(crate::error::messages::fulfillment::PRODUCT_QUANTITY_REQUIRED));
             }
         }
 
         let totals = self.line_totals()?;
         if posting && !totals.values().any(|value| *value > Decimal::ZERO) {
-            return Err(Error::from("本次发货数量必须大于0"));
+            return Err(Error::from(crate::error::messages::fulfillment::SHIPMENT_QUANTITY_REQUIRED));
         }
         for (id, quantity) in totals {
-            let line = lines.iter().find(|line| line.base.id == id).ok_or("包裹明细不属于本次发货")?;
+            let line = lines
+                .iter()
+                .find(|line| line.base.id == id)
+                .ok_or(crate::error::messages::fulfillment::LINE_SHIPMENT_OK_OR)?;
             if quantity > line.quantity.to_decimal() {
-                return Err(Error::from("本次发货数量超过任务剩余数量"));
+                return Err(Error::from(crate::error::messages::fulfillment::SHIPMENT_QUANTITY_EXCEEDED));
             }
         }
         Ok(())
@@ -167,7 +171,9 @@ impl DeliveryPacking {
         let mut totals = BTreeMap::new();
         for item in self.dispatch.iter().flat_map(|row| &row.items) {
             let total = totals.entry(item.delivery_line_id.clone()).or_insert(Decimal::ZERO);
-            *total = total.checked_add(item.quantity.to_decimal()).ok_or("发货数量超出范围")?;
+            *total = total
+                .checked_add(item.quantity.to_decimal())
+                .ok_or(crate::error::messages::fulfillment::SHIPMENT_QUANTITY_OUT_OF_RANGE)?;
         }
         Ok(totals)
     }
@@ -186,7 +192,7 @@ impl DeliveryPacking {
                 let line = lines
                     .iter()
                     .find(|line| line.base.id == item.delivery_line_id)
-                    .ok_or("包裹明细不存在")?;
+                    .ok_or(crate::error::messages::fulfillment::LINE_NOT_FOUND)?;
                 entries.push(DeliveryTrackingEntry {
                     sales_order_line_id: line.sales_order_line_id.clone(),
                     tracking_no: package.tracking_no.trim().into(),
@@ -220,18 +226,20 @@ impl DeliveryAddressSnapshot {
         let mut keys = HashSet::new();
         for destination in &self.destinations {
             if destination.key.is_empty() || !keys.insert(&destination.key) {
-                return Err(Error::from("收货地址身份缺失或重复"));
+                return Err(Error::from(crate::error::messages::fulfillment::SHIPPING_ADDRESS_MISSING));
             }
             for item in &destination.items {
                 let total = totals.entry(item.delivery_line_id.as_str()).or_insert(Decimal::ZERO);
-                *total = total.checked_add(item.quantity.to_decimal()).ok_or("地址数量超出范围")?;
+                *total = total
+                    .checked_add(item.quantity.to_decimal())
+                    .ok_or(crate::error::messages::fulfillment::ADDRESS_QUANTITY_OUT_OF_RANGE)?;
             }
         }
 
         if totals.len() != lines.len()
             || lines.iter().any(|line| totals.get(line.base.id.as_str()) != Some(&line.quantity.to_decimal()))
         {
-            return Err(Error::from("收货地址分配必须完整覆盖任务的真实商品数量"));
+            return Err(Error::from(crate::error::messages::fulfillment::SHIPPING_ADDRESS_TASK_REQUIRED));
         }
         Ok(())
     }
@@ -242,7 +250,9 @@ impl DeliveryAddressSnapshot {
             for item in &destination.items {
                 let key = (destination.key.clone(), item.delivery_line_id.clone());
                 let total = values.entry(key).or_insert(Decimal::ZERO);
-                *total = total.checked_add(item.quantity.to_decimal()).ok_or("地址数量超出范围")?;
+                *total = total
+                    .checked_add(item.quantity.to_decimal())
+                    .ok_or(crate::error::messages::fulfillment::ADDRESS_QUANTITY_OUT_OF_RANGE)?;
             }
         }
         Ok(values)
@@ -254,14 +264,14 @@ fn dispatch_quantities(dispatch: &[DeliveryDispatch], allowed: &Quantities) -> R
     let mut addresses = HashSet::new();
     for row in dispatch {
         if !addresses.insert(&row.destination_key) || row.items.len() > MAX_PACKING_ITEMS_PER_GROUP {
-            return Err(Error::from("收货地址重复或单地址商品明细超过500项"));
+            return Err(Error::from(crate::error::messages::fulfillment::SHIPPING_ADDRESS_ADDRESS_DUPLICATE));
         }
         for item in &row.items {
             let key = (row.destination_key.clone(), item.delivery_line_id.clone());
-            let limit = allowed.get(&key).ok_or("发货明细不属于该收货地址")?;
+            let limit = allowed.get(&key).ok_or(crate::error::messages::fulfillment::SHIPMENT_LINE_OK_OR)?;
             let quantity = item.quantity.to_decimal();
             if quantity < Decimal::ZERO || quantity > *limit || values.insert(key, quantity).is_some() {
-                return Err(Error::from("地址发货数量超额、为负或商品重复"));
+                return Err(Error::from(crate::error::messages::fulfillment::ADDRESS_SHIPMENT_DUPLICATE));
             }
         }
     }
@@ -278,7 +288,7 @@ fn package_quantities(
     let mut tracking = HashSet::new();
     for package in packages {
         if package.id.trim().is_empty() || package.id.len() > 128 || !ids.insert(&package.id) {
-            return Err(Error::from("包裹标识为空、超长或重复"));
+            return Err(Error::from(crate::error::messages::fulfillment::PACKAGE_ID_TRIM_INVALID));
         }
 
         let carrier = package.carrier.trim();
@@ -287,13 +297,13 @@ fn package_quantities(
             || number.chars().count() > 128
             || package.items.len() > MAX_PACKING_ITEMS_PER_GROUP
         {
-            return Err(Error::from("包裹物流或商品明细超过限制"));
+            return Err(Error::from(crate::error::messages::fulfillment::PRODUCT_LINE_EXCEEDED));
         }
         if posting && (carrier.is_empty() || number.is_empty() || package.items.is_empty()) {
-            return Err(Error::from("请填写包裹物流公司、单号及商品数量"));
+            return Err(Error::from(crate::error::messages::fulfillment::ORDER_NO_PRODUCT_INVALID));
         }
         if !number.is_empty() && !tracking.insert((carrier, number)) {
-            return Err(Error::from("同一物流包裹不能重复登记或发往不同地址"));
+            return Err(Error::from(crate::error::messages::fulfillment::ADDRESS_DISALLOWED));
         }
 
         add_package_items(package, dispatched, &mut totals)?;
@@ -309,14 +319,18 @@ fn add_package_items(
     let mut seen = HashSet::new();
     for item in &package.items {
         let key = (package.destination_key.clone(), item.delivery_line_id.clone());
-        let limit = dispatched.get(&key).ok_or("包裹商品不属于该收货地址本次发货")?;
+        let limit = dispatched
+            .get(&key)
+            .ok_or(crate::error::messages::fulfillment::PRODUCT_SHIPPING_ADDRESS_OK_OR)?;
         if !seen.insert(&item.delivery_line_id) || item.quantity.to_decimal() <= Decimal::ZERO {
-            return Err(Error::from("包裹商品重复或数量不为正"));
+            return Err(Error::from(crate::error::messages::fulfillment::PRODUCT_QUANTITY_DUPLICATE));
         }
         let total = totals.entry(key).or_insert(Decimal::ZERO);
-        *total = total.checked_add(item.quantity.to_decimal()).ok_or("包裹数量超出范围")?;
+        *total = total
+            .checked_add(item.quantity.to_decimal())
+            .ok_or(crate::error::messages::fulfillment::QUANTITY_SCOPE_OUT_OF_RANGE)?;
         if *total > *limit {
-            return Err(Error::from("包裹数量超过该地址本次发货数量"));
+            return Err(Error::from(crate::error::messages::fulfillment::QUANTITY_ADDRESS_EXCEEDED));
         }
     }
     Ok(())

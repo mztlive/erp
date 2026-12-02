@@ -116,15 +116,13 @@ impl SupplierPortalReadService {
         executor: &mut dyn Executor,
     ) -> Result<()> {
         if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-            return Err(Error::ValidationError(
-                "暂时无法查看供应商门户管理资料，请刷新页面后重新打开".into(),
-            ));
+            return Err(Error::supplier_portal_management_unavailable());
         }
 
         if supplier_id.trim().is_empty()
             || !self.internal_authorization()?.supplier_readable(actor, supplier_id, executor).await?
         {
-            return Err(Error::NotFound("供应商不存在或无权查看".into()));
+            return Err(Error::supplier_not_visible());
         }
         Ok(())
     }
@@ -149,7 +147,7 @@ fn management_query(params: &PortalAdminListParams) -> Result<(PortalQuery, Opti
         None => None,
         Some("ACTIVE") => Some(true),
         Some("INACTIVE") => Some(false),
-        Some(_) => return Err(Error::ValidationError("请选择「启用」或「停用」作为状态筛选条件".into())),
+        Some(_) => return Err(Error::supplier_management_status_invalid()),
     };
     Ok((query, active))
 }

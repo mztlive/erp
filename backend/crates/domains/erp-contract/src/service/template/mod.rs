@@ -13,7 +13,7 @@ use tokio::sync::Semaphore;
 use crate::dto::template::{CreateTemplateRequest, TemplateStatusRequest, TemplateView};
 use crate::entity::template::{CompanyNumbering, ContractTemplate, text};
 use crate::entity::template_docx;
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::ports::{ContractAuditPort, SigningCompanyPort};
 use crate::repository::templates::ContractTemplateExt;
 
@@ -122,7 +122,7 @@ impl ContractTemplateService {
         let repository = self.db.contract_company_numbering();
         if let Some(existing) = repository.find_by_id(&template.company_id, executor).await? {
             if existing.group != template.group {
-                return Err(Error::ConflictError("该公司已绑定其他合同编号组，请沿用原编号组".into()));
+                return Err(crate::error::messages::template::binding_contract_conflict());
             }
         } else {
             repository
@@ -169,7 +169,7 @@ impl ContractTemplateService {
 
                     let mut template = service.template(&id, executor).await?;
                     if template.base.version != request.version {
-                        return Err(Error::ConflictError("模板已变化，请刷新后重试".into()));
+                        return Err(crate::error::messages::template::template_changed());
                     }
 
                     template.enabled = request.enabled;
@@ -186,14 +186,16 @@ impl ContractTemplateService {
     /// `bytes` 为原始模板；`number` 为合同号或明确标识的样张编号。
     /// 模板校验或 Word 处理失败。
     pub async fn render(bytes: Vec<u8>, number: String) -> Result<Vec<u8>> {
-        let permit =
-            DOCX_WORKERS.acquire().await.map_err(|_| Error::Internal("Word 模板处理暂不可用".into()))?;
+        let permit = DOCX_WORKERS
+            .acquire()
+            .await
+            .map_err(|_| crate::error::messages::template::template_handle_unavailable())?;
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
             template_docx::stamp(&bytes, &number)
         })
         .await
-        .map_err(|_| Error::Internal("Word 模板处理失败".into()))?
+        .map_err(|_| crate::error::messages::template::template_handle_failed())?
     }
 
     async fn template(&self, id: &str, executor: &mut dyn Executor) -> Result<ContractTemplate> {
@@ -201,13 +203,13 @@ impl ContractTemplateService {
             .contract_templates()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("合同模板不存在".into()))
+            .ok_or_else(crate::error::messages::template::contract_template_not_found)
     }
 
     async fn active_company(&self, id: &str, executor: &mut dyn Executor) -> Result<String> {
         match self.companies.company(id, executor).await? {
             Some(company) if company.active => Ok(company.name),
-            _ => Err(Error::ValidationError("请选择启用的公司主体".into())),
+            _ => Err(crate::error::messages::template::selection_invalid()),
         }
     }
 }

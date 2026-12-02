@@ -25,7 +25,7 @@ impl RequestAction {
             "sales_invoice_request.submit" => Ok(Self::Submit),
             "sales_invoice_request.cancel" => Ok(Self::Cancel),
             "sales_invoice_request.close" => Ok(Self::Close),
-            _ => Err(Error::Internal("开票申请命令动作未登记".into())),
+            _ => Err(crate::errors::messages::finance_posting::invoicing_command_failed()),
         }
     }
     fn permission(self) -> Permission {
@@ -130,7 +130,7 @@ async fn actor_access<P: RequestAccess>(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     if !port.allowed(actor, action, executor).await? {
-        return Err(Error::Forbidden("当前账号不可办理该开票申请".into()));
+        return Err(crate::errors::messages::finance_posting::invoicing_forbidden());
     }
     Ok(())
 }
@@ -143,7 +143,7 @@ async fn object_access<P: RequestAccess>(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     if !port.readable(actor, id, action, executor).await? {
-        return Err(Error::Forbidden("当前账号无权读取开票申请的来源销售单".into()));
+        return Err(crate::errors::messages::finance_posting::read_invoicing_forbidden());
     }
     Ok(())
 }

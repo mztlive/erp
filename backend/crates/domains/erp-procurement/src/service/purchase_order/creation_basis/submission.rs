@@ -4,12 +4,12 @@ use erp_core::money::Amount;
 use id_generator::next_id;
 use persistence_core::Executor;
 
+use crate::Result;
 use crate::entity::purchase_order::{
     BasisScope, PaymentSubjectSnapshot, PurchaseOrderSubmission, PurchaseOrderSubmissionData,
     SupplierSnapshot,
 };
 use crate::ports::creation_basis::CreationBasisSupplierPort;
-use crate::{Error, Result};
 /// 构造采购草稿提交头。
 ///
 /// 供应商修订和付款条件在创建事务内重新读取并冻结。
@@ -30,10 +30,11 @@ pub async fn build_draft_submission(
     let supplier = port
         .supplier_role(&scope.supplier_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("供应商不存在".to_string()))?;
-    let revision_id = supplier.current_commercial_profile_revision_id.clone().ok_or_else(|| {
-        Error::BusinessLogicError("供应商尚未配置商务结算资料，请补齐后再创建采购单".to_string())
-    })?;
+        .ok_or_else(crate::error::messages::purchase_order::supplier_not_found)?;
+    let revision_id = supplier
+        .current_commercial_profile_revision_id
+        .clone()
+        .ok_or_else(crate::error::messages::purchase_order::supplier_configuration_not_configured)?;
     let payment_term = port.payment_term(&scope.payment_term_code)?;
 
     PurchaseOrderSubmission::new(
@@ -71,6 +72,7 @@ mod tests {
     use persistence_core::ReadExecutor;
 
     use super::*;
+    use crate::Error;
     use crate::entity::facts::{PaymentTermFact, SupplierRoleFact};
     use crate::entity::purchase_order::{FulfillmentResponsibility, PurchaseType};
 

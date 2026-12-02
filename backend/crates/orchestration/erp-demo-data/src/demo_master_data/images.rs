@@ -29,10 +29,12 @@ impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
         step: &DemoStep,
         records: &HashMap<String, DemoMasterRecord>,
     ) -> Result<()> {
-        let record = records.get(&step.key).ok_or_else(|| Error::NotFound("演示商品尚未登记".into()))?;
+        let record = records
+            .get(&step.key)
+            .ok_or_else(crate::errors::messages::demo_master_data::product_not_found)?;
         let mut request = self.product_update_request(actor, &record.entity_id).await?;
         let SeedRequest::Product(template) = &step.request else {
-            return Err(Error::ValidationError("商品补齐必须使用商品种子".into()));
+            return Err(crate::errors::messages::demo_master_data::product_required());
         };
 
         let prices_changed = prices::fill_missing(&mut request.skus, &template.skus, record);
@@ -119,10 +121,14 @@ impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
     ) -> Result<FileAssetId> {
         let token = next_id();
         let object_key = format!("demo-products/{token}.jpg");
-        self.storage
-            .save_with_content_type(&object_key, image, Some("image/jpeg"))
-            .await
-            .map_err(|error| Error::Internal(format!("演示商品图片保存失败：{error}")))?;
+        self.storage.save_with_content_type(&object_key, image, Some("image/jpeg")).await.map_err(
+            |error| {
+                Error::Internal(crate::errors::formatting::demo_master_data!(
+                    product_image_failed,
+                    error = error
+                ))
+            },
+        )?;
 
         let reference = format!("pending-file:{token}");
         pending.push(PendingFileAssetRequest {

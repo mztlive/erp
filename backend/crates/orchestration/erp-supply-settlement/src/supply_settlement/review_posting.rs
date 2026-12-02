@@ -195,7 +195,7 @@ pub(super) async fn post<A: WorkflowAuthorizationPort>(
 ) -> Result<ReviewDecisionReceipt> {
     let mut posting = MongoPosting { input, items: Vec::new(), differences: Vec::new(), receipt: None };
     execute(&mut posting, ex).await?;
-    posting.receipt.ok_or_else(|| Error::Internal("结算复核审计收据未生成".to_string()))
+    posting.receipt.ok_or_else(crate::errors::messages::supply_settlement::settlement_generate_failed)
 }
 #[cfg(test)]
 mod tests {

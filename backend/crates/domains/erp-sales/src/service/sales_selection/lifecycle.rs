@@ -59,7 +59,7 @@ impl SalesSelectionService {
             IdempotencyOperation::Close => &sales_selection::BOOKLET_CLOSE,
             IdempotencyOperation::RevokeAccess => &sales_selection::BOOKLET_REVOKE,
             IdempotencyOperation::Void => &sales_selection::BOOKLET_VOID,
-            _ => return Err(Error::Internal("非法选品生命周期命令".into())),
+            _ => return Err(crate::error::messages::sales_selection::selection_command_invalid()),
         };
         self.authorize_booklet(actor, id, permission, tx).await?;
 
@@ -78,7 +78,7 @@ impl SalesSelectionService {
             IdempotencyOperation::RotateLink => {
                 book.ensure_public_write(book.link_token_hash.as_deref().unwrap_or(""), Instant::now())?;
                 let (_, hash, cipher) = crypto
-                    .ok_or_else(|| Error::Internal("缺少链接密钥".into()))?
+                    .ok_or_else(crate::error::messages::sales_selection::lifecycle_in_failed)?
                     .issue()
                     .map_err(|e| Error::Internal(e.to_string()))?;
                 book.rotate_link(hash, cipher, actor_id)?;
@@ -86,7 +86,7 @@ impl SalesSelectionService {
             IdempotencyOperation::Close => book.close(Instant::now(), actor_id)?,
             IdempotencyOperation::RevokeAccess => book.revoke_access(actor_id)?,
             IdempotencyOperation::Void => book.void(Instant::now(), actor_id)?,
-            _ => return Err(Error::Internal("非法链接命令".into())),
+            _ => return Err(crate::error::messages::sales_selection::command_invalid()),
         }
         self.db.sales_selection_booklets().update(&mut book, tx).await?;
 

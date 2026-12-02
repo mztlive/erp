@@ -11,7 +11,9 @@ use erp_permissions::integration_ops;
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::{Error, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 
 /// 固定登记的集成授权设施；查询凭证绑定本实例。
 #[derive(Clone)]
@@ -90,13 +92,13 @@ impl IntegrationAccess {
         executor: &mut dyn Executor,
     ) -> Result<String> {
         if user_id.trim().eq_ignore_ascii_case("me") {
-            return Err(Error::ValidationError("处理人请选择具体人员，不能填写当前账号简称".into()));
+            return Err(crate::error::messages::access::assignee_selection_disallowed());
         }
         OrganizationDirectoryService::new(self.db.clone())
             .own_org(user_id, at, executor)
             .await?
             .filter(|org| !org.eq_ignore_ascii_case("company"))
-            .ok_or_else(|| Error::ValidationError("处理人缺少有效内部组织".into()))
+            .ok_or_else(crate::error::messages::access::assignee_organization_missing)
     }
 
     /// 展开请求组织及其可选下级。

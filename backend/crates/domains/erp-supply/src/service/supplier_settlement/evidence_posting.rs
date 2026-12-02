@@ -4,12 +4,12 @@ use async_trait::async_trait;
 use mongodb::Database;
 use persistence_core::Executor;
 
+use crate::Result;
 use crate::entity::supplier_settlement::{
     SettlementStatus, SupplierSettlementDifference, SupplierSettlementDifferenceEvidence,
     SupplierSettlementItem, SupplierSettlementStatement,
 };
 use crate::repository::SupplierSettlementExt;
-use crate::{Error, Result};
 
 /// 本域补证的五个实际 I/O 步骤；存在性与状态首错由唯一 runner 决定。
 #[async_trait]
@@ -117,28 +117,28 @@ async fn persist_with_store<S: EvidenceStore>(
     let current = store
         .difference(difference_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("供应商结算差异不存在".to_string()))?;
+        .ok_or_else(crate::error::messages::supplier_settlement::supplier_settlement_not_found)?;
     if current.base.version != expected_version {
-        return Err(Error::ConflictError("结算差异版本已变化，请刷新后重试".to_string()));
+        return Err(crate::error::messages::supplier_settlement::settlement_revision_changed());
     }
 
     let item = store
         .item(current.statement_item_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("结算差异所属明细不存在".to_string()))?;
+        .ok_or_else(crate::error::messages::supplier_settlement::settlement_line_not_found)?;
     if item.statement_id.as_ref() != statement_id {
-        return Err(Error::BusinessLogicError("差异不属于命令指定的结算单".to_string()));
+        return Err(crate::error::messages::supplier_settlement::command_settlement_order_blocked());
     }
 
     let mut statement = store
         .statement(statement_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("供应商结算单不存在".to_string()))?;
+        .ok_or_else(crate::error::messages::supplier_settlement::supplier_settlement_order_not_found)?;
     if !matches!(
         statement.status,
         SettlementStatus::Draft | SettlementStatus::PendingReconciliation | SettlementStatus::HasDifference
     ) {
-        return Err(Error::BusinessLogicError("当前结算状态禁止追加差异补证".to_string()));
+        return Err(crate::error::messages::supplier_settlement::prepare_difference_evidence_settlement_status_blocked());
     }
 
     // 补证属于结算主题变更：与提交复核共同 CAS 同一结算单，禁止
@@ -161,6 +161,7 @@ mod tests {
     use persistence_core::ReadExecutor as TestExecutor;
 
     use super::*;
+    use crate::Error;
     use crate::entity::supplier_settlement::{
         SettlementDifferenceStatus, SettlementDifferenceType, SupplierSettlementDifferenceData,
         SupplierSettlementDifferenceEvidenceData, SupplierSettlementItemData,

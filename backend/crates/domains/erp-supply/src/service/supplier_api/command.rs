@@ -6,6 +6,7 @@ pub use super::context::digest;
 use super::context::ensure_version;
 use crate::dto::supplier_api::*;
 use crate::entity::supplier_api::*;
+use crate::error::messages::shared::SUBMISSION_MISSING;
 use crate::{Error, Result};
 /// 连接命令的确定性身份；原始幂等键不进入持久化事实。
 pub struct CommandIdentity {
@@ -23,7 +24,7 @@ impl CommandIdentity {
     /// 幂等键经 trim 后为空时返回 `ValidationError`。
     /// `command`：原始连接命令，含幂等键与动作。
     pub fn new(id: &str, actor_id: &str, command: &SupplierConnectionCommand) -> Result<Self> {
-        required(Some(command.idempotency_key.as_str()), "本次操作缺少提交标识，请刷新页面后重新操作")?;
+        required(Some(command.idempotency_key.as_str()), SUBMISSION_MISSING)?;
         let idempotency_hash =
             digest(&[actor_id, id, command.action.as_str(), command.idempotency_key.trim()]);
         let fingerprint = command_fingerprint(id, command);
@@ -62,9 +63,7 @@ pub(super) fn apply_validated_changes(
                     && !BusinessCapabilityConfirmation::latest_for(confirmations, change.code)
                         .is_some_and(|confirmation| confirmation.covers(existing))
                 {
-                    return Err(Error::BusinessLogicError(
-                        "能力缺少与当前配置匹配的采购业务确认".to_string(),
-                    ));
+                    return Err(crate::error::messages::supplier_api::configuration_procurement_missing());
                 }
 
                 let mut updated = existing.clone();
@@ -122,9 +121,7 @@ pub fn replay_confirmation(
     fingerprint: &str,
 ) -> Result<ConfirmBusinessCapabilityRequirementResult> {
     if confirmation.request_fingerprint != fingerprint {
-        return Err(Error::ConflictError(
-            "本次供应商操作与之前提交的内容不一致，请先查询原操作结果".to_string(),
-        ));
+        return Err(crate::error::messages::supplier_api::supplier_submission_mismatch());
     }
     let audit_event_id = format!("w20-audit-{}", digest(&[&confirmation.base.id]));
     Ok(ConfirmBusinessCapabilityRequirementResult {

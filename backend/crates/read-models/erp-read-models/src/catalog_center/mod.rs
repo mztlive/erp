@@ -102,7 +102,7 @@ impl CatalogCenterReadService {
         supplier_codes::apply_supplier_codes(&mut view.items, &supplier_ids, &numbers);
 
         if !boundary.is_current(executor) {
-            return Err(Error::ValidationError("本次商品查询已失效，请刷新商品列表后重新查询".into()));
+            return Err(Error::product_query_expired());
         }
         Ok(view)
     }
@@ -115,14 +115,15 @@ async fn require_sellable_read(
     executor: &mut dyn Executor,
 ) -> Result<ExecutionBoundary> {
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::ValidationError("暂时无法查询可售商品，请从商品列表重新查询".into()));
+        return Err(Error::sellable_product_query_unavailable());
     }
     authorization
         .require(actor, &catalog::PRODUCT_SELLABLE_SKU_LIST, AccessTarget::Operation, executor)
         .await?;
-    executor.boundary().filter(|boundary| boundary.is_snapshot()).ok_or_else(|| {
-        Error::ValidationError("暂时无法确认当前账号可查看的商品，请刷新商品列表后重新查询".into())
-    })
+    executor
+        .boundary()
+        .filter(|boundary| boundary.is_snapshot())
+        .ok_or_else(Error::sellable_product_scope_unavailable)
 }
 
 // 可售商品读取资格确认后，按领域条件查询当前页，并另外返回同序的供应商身份供编号补齐。

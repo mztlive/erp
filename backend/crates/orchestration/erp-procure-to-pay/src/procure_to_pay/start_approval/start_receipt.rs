@@ -14,6 +14,7 @@ use erp_workflow::service::approval::read;
 use mongodb::Database;
 use persistence_core::Executor;
 
+use crate::errors::messages::procure_to_pay::ORDER_APPROVAL_DEFINITION_MISSING;
 use crate::{Error, Result};
 
 // 使用调用方执行器加载绑定定义图，供创建并提交的同一事务复用。
@@ -26,7 +27,7 @@ pub(crate) async fn load_bound_definition_graph_with_executor(
     binding: &ApprovalDefinitionBinding,
     executor: &mut dyn Executor,
 ) -> Result<DefinitionGraph> {
-    read::bound_definition_graph(db, binding, "采购单绑定的审批定义不存在", executor)
+    read::bound_definition_graph(db, binding, ORDER_APPROVAL_DEFINITION_MISSING, executor)
         .await
         .map_err(Error::from)
 }

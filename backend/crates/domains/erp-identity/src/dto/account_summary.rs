@@ -47,7 +47,7 @@ impl AccountSummary {
         if self.can_login {
             Ok(())
         } else {
-            Err(Error::from("账号已停用，不能参与需要可登录身份的业务操作"))
+            Err(Error::from(crate::error::messages::shared::LOGIN_DISALLOWED))
         }
     }
 

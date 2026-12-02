@@ -8,8 +8,8 @@ use erp_core::common::time::Instant;
 use validator::Validate;
 
 use super::inbox_message::{WriteBackInboxResultRequest, WriteBackOutcome};
+use crate::Result;
 use crate::entity::integration_ops::ErrorClass;
-use crate::{Error, Result};
 
 /// 结果回写的 tagged 规范化决定。
 ///
@@ -47,7 +47,7 @@ impl PreparedWriteBackOutcome {
         match request.outcome {
             WriteBackOutcome::Processed => {
                 if request.error_class.is_some() || request.attempt_summary.is_some() {
-                    return Err(Error::ValidationError("已处理回写不得携带错误分类或尝试摘要".to_string()));
+                    return Err(crate::error::messages::prepared_inbox::handle_disallowed());
                 }
                 Ok(Self::Processed {
                     processed_at: request.processed_at.map(Instant::from_unix_secs).unwrap_or(now),
@@ -56,7 +56,7 @@ impl PreparedWriteBackOutcome {
             WriteBackOutcome::Failed => {
                 let error_class = request
                     .error_class
-                    .ok_or_else(|| Error::ValidationError("标记失败必须提供错误分类".to_string()))?;
+                    .ok_or_else(crate::error::messages::prepared_inbox::prepare_invalid)?;
                 Ok(Self::Failed {
                     error_class,
                     attempt_summary: request.attempt_summary.clone(),

@@ -13,7 +13,7 @@ use crate::entity::organization_change::{
 use crate::entity::person_profile_change::ORGANIZATION_PERSON_PROFILE_CHANGE;
 use crate::repository::OrganizationRepository;
 use crate::service::authorization::SnapshotScope;
-use crate::{AccessControlExt, Error, Result};
+use crate::{AccessControlExt, Result};
 
 impl OrganizationService {
     /// 按人员资料命令复核组织配置权限和账号管理边界。幂等回放也须重新授权；策略版本不一致时返回冲突。
@@ -51,7 +51,7 @@ impl OrganizationService {
         }
 
         if account_revision.is_some_and(|revision| revision != access.policy_version) {
-            return Err(Error::ConflictError("授权版本已变化，请刷新后重试".into()));
+            return Err(crate::error::messages::organization::revision_changed());
         }
         access.ensure_current(executor)?;
         Ok(access)
@@ -124,11 +124,11 @@ impl OrganizationService {
             .authorize_target_management(actor, AccountKind::Admin, &profile.user_id, Some(roles.clone()))
             .await?;
         if authorization.policy_revision() != revision {
-            return Err(Error::ConflictError("授权版本已变化，请刷新后重试".into()));
+            return Err(crate::error::messages::organization::revision_changed());
         }
         let grant = authorization
             .into_role_grant()
-            .ok_or_else(|| Error::ValidationError("缺少角色授予上下文".into()))?;
+            .ok_or_else(crate::error::messages::organization::role_context_missing)?;
         self.rbac.assign_roles(AccountKind::Admin, &profile.user_id, grant, executor).await
     }
 
@@ -151,9 +151,9 @@ impl OrganizationService {
             .accounts()
             .find_by_id(&profile.user_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("人员不存在".into()))?;
+            .ok_or_else(crate::error::messages::shared::staff_not_found)?;
         if account.name != profile.expected_name {
-            return Err(Error::ConflictError("人员姓名已变化，请刷新后重新编辑".into()));
+            return Err(crate::error::messages::organization::staff_changed());
         }
 
         account.update(AccountCoreUpdate { name: Some(name.clone()), ..Default::default() })?;

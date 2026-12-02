@@ -8,16 +8,17 @@ use erp_core::money::Amount;
 use persistence_core::Executor;
 
 use super::{SupplierDepositService, fingerprint, require_transaction};
+use crate::Result;
 use crate::entity::supplier_deposit::{
     DepositLedgerKind, FundsAppliedResource, FundsBalanceObservation, FundsBalanceObservationData,
     FundsEvidenceConflict, FundsEvidenceInbox, FundsEvidenceInboxState, FundsEvidenceInput,
     FundsEvidencePage, FundsEvidenceResult, FundsScanCheckpoint, FundsScanWindow, FundsTransactionDirection,
     SupplierDepositUsage,
 };
+use crate::error::messages::supplier_deposit as errors;
 use crate::repository::funds_evidence::{funds_scan_checkpoint, page_evidence};
 use crate::repository::supplier_deposit_query::ledger_by_external_transaction;
 use crate::repository::{FundsEvidenceExt, SupplierDepositExt};
-use crate::{Error, Result};
 
 impl SupplierDepositService {
     /// 调查供应商账户资金事实时创建固定扫描时间窗；有未完成窗口则恢复原时间窗与游标。
@@ -44,7 +45,7 @@ impl SupplierDepositService {
                 || existing.window != window
                 || existing.source_account_reference != account.identity.external_account_ref
             {
-                return Err(Error::ConflictError("原资金查询窗口或账号身份不一致".into()));
+                return Err(errors::query_mismatch());
             }
             return Ok(existing);
         }
@@ -97,7 +98,7 @@ impl SupplierDepositService {
         }
 
         if checkpoint.base.version != expected_version {
-            return Err(Error::ConflictError("资金查询检查点已被其他处理者推进".into()));
+            return Err(errors::query_handle_conflict());
         }
         checkpoint.ensure_page(&page)?;
         self.ensure_funds_page_processed(&checkpoint, executor).await?;
@@ -135,7 +136,7 @@ impl SupplierDepositService {
             return Ok(checkpoint);
         }
         if !checkpoint.read_complete {
-            return Err(Error::BusinessLogicError("资金查询尚未完整读取固定窗口".into()));
+            return Err(errors::query_read_blocked());
         }
         self.ensure_funds_page_processed(&checkpoint, executor).await?;
 
@@ -297,27 +298,23 @@ impl SupplierDepositService {
         let rows =
             page_evidence(&self.db, &checkpoint.account_id, &checkpoint.pending_inbox_ids, executor).await?;
         if rows.len() != checkpoint.pending_inbox_ids.len() {
-            return Err(Error::Internal("资金检查点缺少原已收件证据".into()));
+            return Err(errors::rows_len_checkpoint_failed());
         }
         if rows.iter().any(|row| row.state == FundsEvidenceInboxState::Received) {
-            return Err(Error::BusinessLogicError("上页资金交易尚待核实应用，须先恢复原证据".into()));
+            return Err(errors::restore_blocked());
         }
         Ok(())
     }
 
     async fn funds_checkpoint(&self, id: &str, executor: &mut dyn Executor) -> Result<FundsScanCheckpoint> {
-        self.db
-            .funds_scan_checkpoints()
-            .find_by_id(id, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("原资金查询检查点不存在".into()))
+        self.db.funds_scan_checkpoints().find_by_id(id, executor).await?.ok_or_else(errors::query_not_found)
     }
     async fn funds_inbox(&self, id: &str, executor: &mut dyn Executor) -> Result<FundsEvidenceInbox> {
         self.db
             .funds_evidence_inbox()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("原资金证据不存在".into()))
+            .ok_or_else(errors::funds_inbox_not_found)
     }
     async fn pause_funds_account(&self, id: &str, executor: &mut dyn Executor) -> Result<()> {
         let mut account = self.account(id, executor).await?;
@@ -335,7 +332,7 @@ impl SupplierDepositService {
         let FundsEvidenceResult::Transaction { stable_transaction_id, amount, direction, .. } =
             &inbox.input.result
         else {
-            return Err(Error::BusinessLogicError("未解释观察不能登记资金应用".into()));
+            return Err(errors::verify_funds_application_blocked());
         };
         match resource {
             FundsAppliedResource::RechargeBatch { batch_id } => {
@@ -356,10 +353,10 @@ impl SupplierDepositService {
                     .supplier_deposit_ledger()
                     .find_by_id(&usage.ledger_entry_id, executor)
                     .await?
-                    .ok_or_else(|| Error::NotFound("真实扣款流水不存在".into()))?;
+                    .ok_or_else(errors::verify_funds_application_not_found)?;
                 inbox.ensure_ledger_match(&ledger, DepositLedgerKind::Debit)?;
                 if *direction != FundsTransactionDirection::Debit || usage.amount != *amount {
-                    return Err(Error::ConflictError("使用金额与来源扣款不一致".into()));
+                    return Err(errors::amount_source_mismatch());
                 }
             },
             FundsAppliedResource::ReturnUsage { usage_id } => {
@@ -371,12 +368,12 @@ impl SupplierDepositService {
                     executor,
                 )
                 .await?
-                .ok_or_else(|| Error::NotFound("真实账户返款流水不存在".into()))?;
+                .ok_or_else(errors::verify_funds_application_account_not_found)?;
                 inbox.ensure_ledger_match(&ledger, DepositLedgerKind::Return)?;
                 if *direction != FundsTransactionDirection::Return
                     || ledger.original_usage_id.as_ref() != Some(usage_id)
                 {
-                    return Err(Error::ConflictError("账户返款与原使用关联不一致".into()));
+                    return Err(errors::verify_funds_application_account_mismatch());
                 }
             },
         }
@@ -397,13 +394,13 @@ impl SupplierDepositService {
             .supplier_deposit_batches()
             .find_by_id(batch_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("真实到账批次不存在".into()))?;
+            .ok_or_else(errors::verify_funds_recharge_batch_not_found)?;
         if direction != FundsTransactionDirection::Recharge
             || batch.account_id != account_id
             || batch.amount != amount
             || batch.evidence.external_transaction_id != stable_transaction_id
         {
-            return Err(Error::ConflictError("到账批次与来源交易不一致".into()));
+            return Err(errors::batch_source_mismatch());
         }
         Ok(())
     }
@@ -419,13 +416,13 @@ impl SupplierDepositService {
             .find_by_id(id, executor)
             .await?
             .filter(|usage| usage.account_id == account)
-            .ok_or_else(|| Error::NotFound("真实资金使用不存在或归属不一致".into()))
+            .ok_or_else(errors::applied_funds_usage_not_found)
     }
 }
 
 fn scan_id(account: &str, scan_key: &str) -> Result<String> {
     if scan_key.trim().is_empty() || scan_key != scan_key.trim() || scan_key.len() > 256 {
-        return Err(Error::ValidationError("资金窗口身份无效".into()));
+        return Err(errors::scan_key_trim_len_invalid());
     }
     Ok(format!("funds-scan-{}", fingerprint(&(account, scan_key))?))
 }

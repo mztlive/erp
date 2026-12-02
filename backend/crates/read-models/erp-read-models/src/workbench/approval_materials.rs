@@ -127,7 +127,7 @@ async fn direct_materials(
         .find_by_id(&snapshot.business_object_id, executor)
         .await?
         .filter(|row| row.document_type == snapshot.document_type)
-        .ok_or_else(|| Error::ConflictError("审批材料缺少匹配的业务单据注册".into()))?;
+        .ok_or_else(Error::approval_material_binding_missing)?;
 
     let mut ids = db
         .document_attachments()
@@ -141,20 +141,20 @@ async fn direct_materials(
     }
     ids.extend(payment_request::direct_ids(db, snapshot, executor).await?);
     if ids.len() > 100 {
-        return Err(Error::ValidationError("审批材料最多 100 个文件".into()));
+        return Err(Error::approval_material_file_limit());
     }
 
     let files =
         db.file_assets().find_by_ids(&ids.iter().map(FileAssetId::new).collect::<Vec<_>>(), executor).await?;
     if files.len() != ids.len() {
-        return Err(Error::ConflictError("审批材料引用的文件不存在或已删除".into()));
+        return Err(Error::approval_material_file_missing());
     }
 
     let account = AccountDirectoryService::new(db.clone())
         .account(&snapshot.payload.submitted_by, executor)
         .await?
         .filter(|account| account.is_active_backoffice())
-        .ok_or_else(|| Error::Forbidden("审批材料原提交账号不存在或已失效".into()))?;
+        .ok_or_else(Error::approval_submitter_inactive)?;
     let actor = AuditActor::new(account.id, account.login_account, account.kind)
         .with_actor_name_snapshot(Some(account.display_name))?;
     authorize_material_transfer(identity_service, db, &actor, &files, executor).await?;
@@ -179,7 +179,7 @@ async fn sales_contract_material(
                     executor,
                 )
                 .await?
-                .ok_or_else(|| Error::ConflictError("销售审批精确提交不存在".into()))?;
+                .ok_or_else(Error::sales_approval_exact_submission_missing)?;
             submission_contract(db, &submission, executor).await?
         },
         DocumentType::SalesChangeOrder => {
@@ -191,21 +191,21 @@ async fn sales_contract_material(
                     executor,
                 )
                 .await?
-                .ok_or_else(|| Error::ConflictError("销售变更审批精确提交不存在".into()))?;
+                .ok_or_else(Error::sales_change_approval_submission_missing)?;
             change_submission_contract(db, &submission, executor).await?
         },
         _ => None,
     };
     let Some(contract) = contract else { return Ok(None) };
     if !auth.approval_contract_readable(actor, contract.contract_id.as_ref(), executor).await? {
-        return Err(Error::Forbidden("无权将锁定合同作为销售审批材料".into()));
+        return Err(Error::locked_contract_approval_material_forbidden());
     }
 
     let file = db
         .file_assets()
         .find_by_id(contract.contract_pdf_file_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("销售审批锁定合同 PDF 不存在".into()))?;
+        .ok_or_else(Error::sales_approval_locked_contract_pdf_missing)?;
     require_contract_pdf(&file)?;
     let material = material_from_asset(&file);
     validate_materials(db, std::slice::from_ref(&material), executor).await?;
@@ -226,7 +226,7 @@ async fn sales_change_evidence(
             executor,
         )
         .await?
-        .ok_or_else(|| Error::ConflictError("销售变更审批精确提交不存在".into()))?;
+        .ok_or_else(Error::sales_change_approval_submission_missing)?;
     match change_evidence(db, &submission, executor).await {
         Ok(files) => Ok(files),
         Err(error) => {

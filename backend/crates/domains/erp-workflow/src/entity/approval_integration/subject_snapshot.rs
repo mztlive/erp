@@ -118,9 +118,9 @@ impl ApprovalSubjectSnapshot {
             document_type,
             business_object_id: normalize_required_text(
                 business_object_id.into(),
-                "业务对象ID不能为空",
+                crate::error::messages::shared::OBJECT_REQUIRED,
                 OBJECT_ID_MAX_LEN,
-                "业务对象ID过长",
+                crate::error::messages::shared::OBJECT_TOO_LONG,
             )?,
             subject_version,
             payload,
@@ -144,11 +144,11 @@ impl ApprovalSubjectSnapshot {
         actor_id: &str,
     ) -> Result<Option<ApprovalProcessInstanceId>> {
         if self.payload.submitted_by != actor_id {
-            return Err(Error::from("重新提交人与冻结提交身份不一致"));
+            return Err(Error::from(crate::error::messages::approval_integration::SUBMISSION_MISMATCH));
         }
         let reason = reason.map(str::trim).filter(|value| !value.is_empty());
         if reason.is_some_and(|value| value.chars().count() > 1000) {
-            return Err(Error::from("重新提交说明不能超过1000字"));
+            return Err(Error::from(crate::error::messages::approval_integration::SUBMISSION_DISALLOWED));
         }
 
         let mut rejected = None;
@@ -157,14 +157,18 @@ impl ApprovalSubjectSnapshot {
                 || previous.subject.subject_kind() != self.document_type.as_str()
                 || previous.base.id == self.approval_process_instance_id.as_ref()
             {
-                return Err(Error::from("前次审批与当前提交对象不一致"));
+                return Err(Error::from(
+                    crate::error::messages::approval_integration::APPROVAL_SUBMISSION_MISMATCH,
+                ));
             }
             if !previous.status.is_terminal() || previous.subject_version >= self.subject_version {
-                return Err(Error::from("前次审批未结束或重新提交版本未递增"));
+                return Err(Error::from(crate::error::messages::approval_integration::APPROVAL_END_INVALID));
             }
             if previous.status == ApprovalProcessInstanceStatus::Rejected {
                 if reason.is_none() {
-                    return Err(Error::from("驳回后重新提交必须填写说明"));
+                    return Err(Error::from(
+                        crate::error::messages::approval_integration::RECORD_RESUBMISSION_SUBMISSION_REQUIRED,
+                    ));
                 }
                 rejected = Some(previous.typed_id());
             }
@@ -184,7 +188,10 @@ impl ApprovalSubjectSnapshot {
         let Some(reason) = self.resubmission_reason.as_ref() else {
             return Ok(());
         };
-        let display = self.display.as_mut().ok_or_else(|| Error::from("重新提交缺少冻结展示资料"))?;
+        let display = self
+            .display
+            .as_mut()
+            .ok_or_else(|| Error::from(crate::error::messages::approval_integration::SUBMISSION_MISSING))?;
         display.source.extra_sections.push(super::display_snapshot::ApprovalBriefSection::new(
             "重新提交说明".to_owned(),
             reason.clone(),
@@ -198,7 +205,7 @@ impl ApprovalSubjectSnapshot {
     /// 超量、空白或非法长度 ID 时拒绝整个快照。
     pub fn with_material_files(mut self, mut files: Vec<ApprovalMaterialFile>) -> Result<Self> {
         if files.len() > MATERIAL_FILE_LIMIT {
-            return Err(Error::from("审批材料超过100个"));
+            return Err(Error::from(crate::error::messages::approval_integration::APPROVAL_EXCEEDED));
         }
         for file in &files {
             file.validate()?;
@@ -206,7 +213,7 @@ impl ApprovalSubjectSnapshot {
 
         files.sort_by(|left, right| left.file_asset_id.as_ref().cmp(right.file_asset_id.as_ref()));
         if files.windows(2).any(|pair| pair[0].file_asset_id == pair[1].file_asset_id && pair[0] != pair[1]) {
-            return Err(Error::from("同一审批材料存在不同文件版本"));
+            return Err(Error::from(crate::error::messages::approval_integration::APPROVAL_FILE_INVALID));
         }
         files.dedup();
 
@@ -253,13 +260,13 @@ impl ApprovalSubjectSnapshot {
         subject_version: u32,
     ) -> Result<()> {
         if self.document_type != document_type {
-            return Err(Error::from("审批单据类型与当前单据不一致，请刷新后重试"));
+            return Err(Error::from(crate::error::messages::approval_integration::APPROVAL_MISMATCH));
         }
         if self.business_object_id != business_object_id {
-            return Err(Error::from("审批单据与当前记录不一致，请刷新后重试"));
+            return Err(Error::from(crate::error::messages::approval_integration::APPROVAL_RECORD_MISMATCH));
         }
         if self.subject_version != subject_version {
-            return Err(Error::from("审批单据版本已变化，请刷新后重试"));
+            return Err(Error::from(crate::error::messages::approval_integration::APPROVAL_REVISION_CHANGED));
         }
         Ok(())
     }
@@ -273,18 +280,22 @@ fn normalize_payload(
 ) -> Result<ApprovalSubjectSnapshotPayload> {
     let document_no = normalize_required_text(
         payload.document_no,
-        "单据编号不能为空",
+        crate::error::messages::shared::NUMBER_REQUIRED,
         DOCUMENT_NO_MAX_LEN,
-        "单据编号过长",
+        crate::error::messages::shared::NUMBER_TOO_LONG,
     )?;
     let responsible_org_id = normalize_required_text(
         payload.responsible_org_id,
-        "责任组织不能为空",
+        crate::error::messages::shared::ORGANIZATION_REQUIRED,
         ORG_ID_MAX_LEN,
-        "责任组织过长",
+        crate::error::messages::shared::ORGANIZATION_TOO_LONG,
     )?;
-    let submitted_by =
-        normalize_required_text(payload.submitted_by, "提交人不能为空", ACTOR_ID_MAX_LEN, "提交人过长")?;
+    let submitted_by = normalize_required_text(
+        payload.submitted_by,
+        crate::error::messages::approval_integration::SUBMISSION_REQUIRED,
+        ACTOR_ID_MAX_LEN,
+        crate::error::messages::approval_integration::SUBMISSION_TOO_LONG,
+    )?;
     ensure_required_totals(document_type, payload.total_amount.as_ref(), payload.total_quantity.as_ref())?;
     Ok(ApprovalSubjectSnapshotPayload {
         document_no,
@@ -306,10 +317,10 @@ fn ensure_required_totals(
     total_quantity: Option<&Quantity>,
 ) -> Result<()> {
     if requires_amount(document_type) && total_amount.is_none() {
-        return Err(Error::from("该单据类型必须冻结金额合计"));
+        return Err(Error::from(crate::error::messages::approval_integration::AMOUNT_REQUIRED));
     }
     if requires_quantity(document_type) && total_quantity.is_none() {
-        return Err(Error::from("该单据类型必须冻结数量合计"));
+        return Err(Error::from(crate::error::messages::approval_integration::QUANTITY_REQUIRED));
     }
     Ok(())
 }

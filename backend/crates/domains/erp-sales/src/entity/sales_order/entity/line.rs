@@ -37,7 +37,7 @@ impl SalesOrderLine {
     /// - `sales_order_id`：所属销售单
     pub fn new(id: SalesOrderLineId, sales_order_id: SalesOrderId, data: SalesOrderLineData) -> Result<Self> {
         if data.line_no == 0 {
-            return Err(Error::from("行号必须为正整数"));
+            return Err(Error::from(crate::error::messages::shared::LINE_NO_MUST_BE_POSITIVE));
         }
         Ok(Self {
             base: BaseModel::new(id.to_string()),

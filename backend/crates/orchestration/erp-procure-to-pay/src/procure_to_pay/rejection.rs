@@ -10,7 +10,7 @@ use erp_workflow::repository::{ApprovalIntegrationExt, ApprovalSubjectSnapshotRe
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::{Error, Result};
+use crate::Result;
 
 /// 驳回采购单并派生独立可编辑提交，保存原审批快照。
 ///
@@ -26,11 +26,9 @@ pub async fn reject_order_approval(
     actor: &AuditActor,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let mut order = db
-        .purchase_orders()
-        .find_by_id(id, executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("采购单不存在".into()))?;
+    let mut order = db.purchase_orders().find_by_id(id, executor).await?.ok_or_else(
+        crate::errors::messages::procure_to_pay::persist_formalized_order_write_purchase_order_not_found,
+    )?;
     verify_snapshot(
         db,
         DocumentType::PurchaseOrder,
@@ -61,11 +59,10 @@ pub async fn reject_change_approval(
     actor: &AuditActor,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let mut change = db
-        .purchase_change_orders()
-        .find_by_id(id, executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("采购变更单不存在".into()))?;
+    let mut change =
+        db.purchase_change_orders().find_by_id(id, executor).await?.ok_or_else(
+            crate::errors::messages::procure_to_pay::procurement_change_order_changed_not_found,
+        )?;
     verify_snapshot(
         db,
         DocumentType::PurchaseChangeOrder,
@@ -76,11 +73,10 @@ pub async fn reject_change_approval(
     )
     .await?;
     let submission_id = change.submission_id_for_effect(None)?;
-    let submission = db
-        .purchase_change_submissions()
-        .find_by_id(submission_id.as_ref(), executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("采购变更审批提交不存在".into()))?;
+    let submission =
+        db.purchase_change_submissions().find_by_id(submission_id.as_ref(), executor).await?.ok_or_else(
+            crate::errors::messages::procure_to_pay::procurement_approval_submission_changed_not_found,
+        )?;
     change.ensure_current_approval_submission(&submission)?;
 
     change.reject_approval(expected_subject_version, actor.id())?;
@@ -109,7 +105,7 @@ async fn verify_snapshot(
         .approval_subject_snapshots()
         .find_by_process_instance_id(approval_process_instance_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("找不到采购单送审时的资料，请联系管理员核对".into()))?;
+        .ok_or_else(crate::errors::messages::procure_to_pay::verify_snapshot_purchase_order_not_found)?;
     snapshot.ensure_matches_runtime_subject(document_type, id, expected_subject_version)?;
     Ok(())
 }

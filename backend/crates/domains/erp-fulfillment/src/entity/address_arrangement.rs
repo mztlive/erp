@@ -51,15 +51,27 @@ impl AddressAllocation {
     /// 返回完整地址。
     /// 必填信息、地区或数量非法时拒绝。
     pub fn normalize(&mut self) -> Result<()> {
-        self.recipient =
-            normalize_required_text(mem::take(&mut self.recipient), "请填写收货人", 64, "收货人过长")?;
-        self.phone =
-            normalize_required_text(mem::take(&mut self.phone), "请填写联系电话", 32, "联系电话过长")?;
-        self.address =
-            normalize_required_text(mem::take(&mut self.address), "请填写详细地址", 512, "详细地址过长")?;
+        self.recipient = normalize_required_text(
+            mem::take(&mut self.recipient),
+            crate::error::messages::address_arrangement::RECEIVING_NORMALIZE_REQUIRED_TEXT,
+            64,
+            crate::error::messages::address_arrangement::RECEIVING_TOO_LONG,
+        )?;
+        self.phone = normalize_required_text(
+            mem::take(&mut self.phone),
+            crate::error::messages::address_arrangement::ADDRESS_ARRANGEMENT_NORMALIZE_REQUIRED_TEXT,
+            32,
+            crate::error::messages::address_arrangement::NORMALIZE_NORMALIZE_REQUIRED_TEXT,
+        )?;
+        self.address = normalize_required_text(
+            mem::take(&mut self.address),
+            crate::error::messages::address_arrangement::ADDRESS_NORMALIZE_REQUIRED_TEXT,
+            512,
+            crate::error::messages::address_arrangement::ADDRESS_TOO_LONG,
+        )?;
         self.region_name = RegionCode::parse_leaf(&self.region_code)?.full_name();
         if self.quantity.to_decimal() <= Decimal::ZERO {
-            return Err(Error::from("地址分配数量必须大于0"));
+            return Err(Error::from(crate::error::messages::address_arrangement::ADDRESS_QUANTITY_REQUIRED));
         }
         Ok(())
     }
@@ -97,18 +109,20 @@ pub const MAX_ARRANGEMENT_ALLOCATIONS: usize = 2000;
 /// 非法身份、重复、超量或不完整商品集合时拒绝。
 pub fn validate_arrangement(lines: &mut [ArrangementLine], capacities: &[ArrangementCapacity]) -> Result<()> {
     if lines.len() != capacities.len() || lines.len() > MAX_ARRANGEMENT_LINES {
-        return Err(Error::from("商品范围已变化，请刷新后补充地址"));
+        return Err(Error::from(crate::error::messages::address_arrangement::PRODUCT_SCOPE_CHANGED));
     }
     let mut seen = HashSet::new();
     if lines.iter().map(|line| line.allocations.len()).sum::<usize>() > MAX_ARRANGEMENT_ALLOCATIONS {
-        return Err(Error::from("一次最多登记2000条地址分配"));
+        return Err(Error::from(crate::error::messages::address_arrangement::ADDRESS_INVALID));
     }
 
     for line in lines {
-        let cap =
-            capacities.iter().find(|cap| cap.line_id == line.line_id).ok_or("商品不属于当前收货安排")?;
+        let cap = capacities
+            .iter()
+            .find(|cap| cap.line_id == line.line_id)
+            .ok_or(crate::error::messages::address_arrangement::PRODUCT_RECEIVING_OK_OR)?;
         if !seen.insert(&line.line_id) {
-            return Err(Error::from("商品重复"));
+            return Err(Error::from(crate::error::messages::address_arrangement::PRODUCT_DUPLICATE));
         }
 
         for row in &mut line.allocations {
@@ -127,7 +141,9 @@ pub fn validate_arrangement(lines: &mut [ArrangementLine], capacities: &[Arrange
         line.allocations = merged.into_values().collect();
 
         if PackingItem::total(line.allocations.iter().map(|row| row.quantity))? > cap.quantity {
-            return Err(Error::from("收货地址分配数量超过商品数量"));
+            return Err(Error::from(
+                crate::error::messages::address_arrangement::SHIPPING_ADDRESS_QUANTITY_EXCEEDED,
+            ));
         }
     }
     Ok(())
@@ -150,7 +166,7 @@ impl AddressPool {
                 let line = lines
                     .iter()
                     .find(|line| line.base.id == item.delivery_line_id)
-                    .ok_or("已发商品无法核对")?;
+                    .ok_or(crate::error::messages::address_arrangement::PRODUCT_UNAVAILABLE)?;
                 self.subtract(line.sales_order_line_id.as_ref(), destination, item.quantity)?;
             }
         }
@@ -173,7 +189,7 @@ impl AddressPool {
         }
 
         if left > Decimal::ZERO {
-            return Err(Error::from("已发货或其他任务已分配的地址数量不能减少，请只调整未发部分"));
+            return Err(Error::from(crate::error::messages::address_arrangement::SHIPMENT_TASK_DISALLOWED));
         }
         Ok(())
     }
@@ -236,7 +252,7 @@ fn add_destination(
 ) -> Result<()> {
     let address = row.full_address();
     let identity = serde_json::to_string(&(&row.recipient, &row.phone, &address))
-        .map_err(|_| Error::from("收件资料无法规范化"))?;
+        .map_err(|_| Error::from(crate::error::messages::address_arrangement::ADD_DESTINATION_INVALID))?;
     let id = Delivery::address_snapshot_fingerprint(&identity, key);
     let destination = destinations.entry(id.clone()).or_insert_with(|| DeliveryDestination {
         key: id,
@@ -316,7 +332,7 @@ fn unassigned_lines(snapshot: &DeliveryAddressSnapshot, lines: &[DeliveryLine]) 
         )?;
         let left = line.quantity.to_decimal() - reserved.to_decimal();
         if left < Decimal::ZERO {
-            return Err(Error::from("原收货安排超过当前商品数量，请核对来源"));
+            return Err(Error::from(crate::error::messages::address_arrangement::RECEIVING_PRODUCT_EXCEEDED));
         }
         if left > Decimal::ZERO {
             remaining.push(DeliveryLine { quantity: Quantity::try_from(left)?, ..line.clone() });

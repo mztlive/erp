@@ -165,11 +165,11 @@ impl SalesChangeSubmissionData {
             || working_copy.sales_order_id != change_order.sales_order_id
             || working_copy.base_revision_id.as_ref() != Some(&change_order.base_revision_id)
         {
-            return Err(Error::from("变更工作副本与销售变更单关系不一致"));
+            return Err(Error::from(crate::error::messages::sales_review::WORKING_COPY_SALES_CHANGE_CHANGED));
         }
         let working_copy_id = SalesOrderWorkingCopyId::new(working_copy.base.id.clone());
         if lines.iter().any(|line| !line.belongs_to_working_copy(&working_copy_id)) {
-            return Err(Error::from("变更工作副本明细归属不一致"));
+            return Err(Error::from(crate::error::messages::sales_review::WORKING_COPY_LINE_CHANGED));
         }
 
         let line_data = lines
@@ -330,7 +330,7 @@ impl SalesChangeSubmission {
     /// - `expected_version`：当前请求携带的单据版本。
     pub fn ensure_source_version(&self, expected_version: u64) -> Result<()> {
         if self.source_version.is_some_and(|version| version != expected_version) {
-            return Err(Error::from("本次销售变更与之前提交的内容不一致，请先查询原提交结果"));
+            return Err(Error::from(crate::error::messages::sales_review::SUBMISSION_CHANGED));
         }
         Ok(())
     }
@@ -347,21 +347,25 @@ impl SalesChangeSubmission {
     /// - `id`：实体主键（`erp_core::ids::SalesChangeSubmissionId`）
     pub fn new(id: SalesChangeSubmissionId, data: SalesChangeSubmissionData) -> Result<Self> {
         if data.submission_no == 0 {
-            return Err(Error::from("提交序号必须为正整数"));
+            return Err(Error::from(crate::error::messages::shared::SUBMISSION_MUST_BE_POSITIVE));
         }
         if data.working_copy_version == 0 {
-            return Err(Error::from("草稿版本必须为正整数"));
+            return Err(Error::from(crate::error::messages::shared::DRAFT_REVISION_MUST_BE_POSITIVE));
         }
 
-        let submitted_by =
-            normalize_required_text(data.submitted_by, "提交人不能为空", SUBMITTER_MAX_LEN, "提交人过长")?;
+        let submitted_by = normalize_required_text(
+            data.submitted_by,
+            crate::error::messages::shared::SUBMISSION_REQUIRED,
+            SUBMITTER_MAX_LEN,
+            crate::error::messages::shared::SUBMISSION_TOO_LONG,
+        )?;
         let snapshots = HeaderSnapshots::build(&data.snapshot)?;
         let project_name = normalize_optional_text(data.project_name, "项目名称", PROJECT_NAME_MAX_LEN)?;
         let business_remark =
             normalize_optional_text(data.business_remark, "业务备注", BUSINESS_REMARK_MAX_LEN)?;
 
         if data.voucher_category_sku_id.is_some() != data.voucher_expiry_at.is_some() {
-            return Err(Error::from("卡券类目与卡券履约期限必须同时提供或同时省略"));
+            return Err(Error::from(crate::error::messages::shared::FULFILLMENT_REQUIRED));
         }
         validate_amount_triple(data.gross_amount, data.net_amount, data.tax_amount)?;
         validate_submission_lines(data.business_type, data.lines)?;
@@ -399,7 +403,7 @@ impl SalesChangeSubmission {
 
     /// 拒绝改写已冻结变更提交；修改内容必须形成新提交，旧复核随新提交失效。
     pub fn update(&mut self, _data: SalesChangeSubmissionData) -> Result<()> {
-        Err(Error::from("变更提交形成后不可更新"))
+        Err(Error::from(crate::error::messages::sales_review::CHANGE_SUBMISSION_UPDATE_CHANGED))
     }
 
     /// 由当前最大提交序号计算下一次变更提交序号。
@@ -409,7 +413,9 @@ impl SalesChangeSubmission {
     /// 输入约定：
     /// - `current_max`：当前已冻结提交中的最大序号；尚无提交时为 `0`
     pub fn next_submission_no(current_max: u32) -> Result<u32> {
-        current_max.checked_add(1).ok_or_else(|| Error::from("变更提交序号溢出"))
+        current_max.checked_add(1).ok_or_else(|| {
+            Error::from(crate::error::messages::sales_review::CHANGE_SUBMISSION_CHANGED_OVERFLOW)
+        })
     }
 
     /// 通过变更提交（`InReview → Approved`）。
@@ -594,13 +600,13 @@ impl SalesChangeSubmissionLine {
         data: SalesChangeSubmissionLineData,
     ) -> Result<Self> {
         if data.line_no == 0 {
-            return Err(Error::from("行号必须为正整数"));
+            return Err(Error::from(crate::error::messages::shared::LINE_NO_MUST_BE_POSITIVE));
         }
         let item_name_snapshot = normalize_required_text(
             data.item_name_snapshot,
-            "销售项名称不能为空",
+            crate::error::messages::shared::NAME_REQUIRED,
             ITEM_NAME_MAX_LEN,
-            "销售项名称过长",
+            crate::error::messages::shared::NAME_TOO_LONG,
         )?;
         let spec_snapshot = normalize_optional_text(data.spec_snapshot, "规格", SPEC_MAX_LEN)?;
         let unit_snapshot = normalize_optional_text(data.unit_snapshot, "单位", UNIT_MAX_LEN)?;

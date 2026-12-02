@@ -80,7 +80,7 @@ pub(super) async fn page_open_document_approval_owned_by(
     let rows = aggregate_document_approval_page(collection, pipeline, executor).await?;
     let facet = rows.into_iter().next();
     if facet.as_ref().is_some_and(|facet| !facet.authorization_conflicts.is_empty()) {
-        return Err(crate::Error::NotFound("审批实例不存在或无权访问".into()));
+        return Err(crate::error::messages::work_item::approval_instance_not_found_or_inaccessible());
     }
     Ok(document_approval_page(facet, limit)?)
 }
@@ -97,17 +97,18 @@ fn authorized_page_pipeline(
         || model.id_field != "id"
         || model.output != QueryOutput::Object
     {
-        return Err(crate::Error::ValidationError("本人审批授权模型不匹配".into()));
+        return Err(crate::error::messages::work_item::approval_mismatch());
     }
     access.ensure_current(executor)?;
 
     let mut facet = pipeline
         .pop()
         .and_then(|stage| stage.get_document("$facet").ok().cloned())
-        .ok_or_else(|| crate::Error::Internal("本人审批查询缺少分页分支".into()))?;
+        .ok_or_else(crate::error::messages::work_item::approval_query_missing)?;
     for branch in ["items", "total"] {
-        let stages =
-            facet.get_array_mut(branch).map_err(|_| crate::Error::Internal("本人审批分页分支缺失".into()))?;
+        let stages = facet
+            .get_array_mut(branch)
+            .map_err(|_| crate::error::messages::work_item::approval_pagination_missing())?;
         stages.insert(0, doc! {"$match": {"__mine_authorized.0": {"$exists": true}}}.into());
     }
     facet.insert(

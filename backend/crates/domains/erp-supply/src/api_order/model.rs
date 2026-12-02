@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use super::cancellation::CancellationAction;
 use super::confirmation::ConfirmationAction;
 use super::receipt::ReceiptAction;
+use crate::Result;
 use crate::ports::connector::order_tree::OrderTree;
-use crate::{Error, Result};
 
 /// 每个远端写步骤在发送前持久化进行中状态；重启后只能调查原动作。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -115,7 +115,7 @@ impl ApiOrderExecution {
     /// 没有原订单证据时拒绝，不建立新的订单或确认意图。
     pub fn wake_original_result_query(&mut self, now: Instant) -> Result<()> {
         if !self.original_result_query_allowed() {
-            return Err(Error::BusinessLogicError("当前没有可查询的原供应商请求".into()));
+            return Err(crate::error::messages::api_order::query_supplier_blocked());
         }
         if matches!(
             self.stage,
@@ -200,9 +200,7 @@ impl ApiOrderExecution {
             || !self.confirmations.is_empty()
             || !self.cancellation_actions.is_empty()
         {
-            return Err(Error::BusinessLogicError(
-                "供应商订单已发送或创建结果尚未查明；当前协议不支持自动改单，请先处理原供应商订单".into(),
-            ));
+            return Err(crate::error::messages::api_order::supplier_create_blocked());
         }
         Ok(())
     }
@@ -221,13 +219,11 @@ impl ApiOrderExecution {
     // 无效修订或已由其他修订替代时拒绝。
     pub(super) fn mark_superseded(&mut self, replacement_revision: &str) -> Result<()> {
         if replacement_revision.trim().is_empty() || replacement_revision == self.purchase_order_revision_id {
-            return Err(Error::ValidationError("替代采购版本无效".into()));
+            return Err(crate::error::messages::api_order::procurement_revision_invalid());
         }
         if let Some(previous) = &self.superseded_by_purchase_revision_id {
             if previous != replacement_revision {
-                return Err(Error::ConflictError(
-                    "原供应商下单记录已被新的采购版本替代，请查看当前采购单".into(),
-                ));
+                return Err(crate::error::messages::api_order::supplier_record_conflict());
             }
             return Ok(());
         }

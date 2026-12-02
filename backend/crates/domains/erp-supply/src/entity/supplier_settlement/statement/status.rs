@@ -77,7 +77,7 @@ impl SupplierSettlementStatement {
     /// 当前结算单已提交复核或进入终态时返回领域错误。
     pub fn void_draft(&mut self) -> Result<()> {
         if !self.is_editable() {
-            return Err(Error::from("当前结算状态禁止作废草稿"));
+            return Err(Error::from(crate::error::messages::supplier_settlement::SETTLEMENT_STATUS_INVALID));
         }
         self.status = SettlementStatus::Voided;
         Ok(())
@@ -93,7 +93,9 @@ impl SupplierSettlementStatement {
                 | SettlementStatus::PendingReconciliation
                 | SettlementStatus::HasDifference
         ) {
-            return Err(Error::from("当前结算状态不允许提交复核"));
+            return Err(Error::from(
+                crate::error::messages::supplier_settlement::SETTLEMENT_STATUS_DISALLOWED,
+            ));
         }
         self.status = SettlementStatus::PendingReview;
         Ok(())
@@ -107,8 +109,9 @@ impl SupplierSettlementStatement {
         payable_account_id: Option<PayableAccountId>,
     ) -> Result<()> {
         if status == SettlementStatus::Confirmed {
-            let payable_account_id =
-                payable_account_id.ok_or_else(|| Error::from("确认时必须提供应付账户"))?;
+            let payable_account_id = payable_account_id.ok_or_else(|| {
+                Error::from(crate::error::messages::supplier_settlement::PAYABLE_ACCOUNT_REQUIRED)
+            })?;
             self.confirmed_at.get_or_insert_with(Instant::now);
             self.payable_account_id = Some(payable_account_id);
         }
@@ -125,10 +128,14 @@ pub(super) fn ensure_status_move(from: SettlementStatus, to: SettlementStatus) -
         return Ok(());
     }
     if from == SettlementStatus::Voided {
-        return Err(Error::from("已作废结算单不可再变更状态"));
+        return Err(Error::from(
+            crate::error::messages::supplier_settlement::VOID_SETTLEMENT_ORDER_ALREADY_VOIDED,
+        ));
     }
     if from == SettlementStatus::Confirmed && to != SettlementStatus::Voided {
-        return Err(Error::from("已确认结算单只能作废"));
+        return Err(Error::from(
+            crate::error::messages::supplier_settlement::SETTLEMENT_ORDER_VOID_RESTRICTED,
+        ));
     }
     Ok(())
 }

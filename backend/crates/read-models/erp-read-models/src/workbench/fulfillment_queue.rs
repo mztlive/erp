@@ -414,10 +414,11 @@ fn fulfillment_repository_filter(
     actor_id: &str,
     visible_types: &[FulfillmentQueueOperationType],
 ) -> Result<RepositoryFilter> {
-    let offset =
-        query.page.checked_sub(1).and_then(|page| page.checked_mul(u64::from(query.page_size))).ok_or_else(
-            || Error::ValidationError("履约队列页码过大，请缩小筛选范围后从第一页查询".to_string()),
-        )?;
+    let offset = query
+        .page
+        .checked_sub(1)
+        .and_then(|page| page.checked_mul(u64::from(query.page_size)))
+        .ok_or_else(Error::fulfillment_queue_page_limit)?;
     let (due_from, due_before) = due_bounds(query.due)?;
     Ok(RepositoryFilter::new(actor_id.to_string())
         .with_operation_types(
@@ -447,15 +448,11 @@ fn parse_operation_types(value: Option<&str>) -> Result<Vec<FulfillmentQueueOper
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(|value| {
-            FulfillmentQueueOperationType::parse(value).ok_or_else(|| {
-                Error::ValidationError(
-                    "请选择采购到货入库、仓库发货、供应商直发、电子交付或线下服务履约".into(),
-                )
-            })
+            FulfillmentQueueOperationType::parse(value).ok_or_else(Error::fulfillment_operation_type_invalid)
         })
         .collect::<Result<Vec<_>>>()?;
     if requested.is_empty() {
-        return Err(Error::ValidationError("请选择至少一种履约作业类型，或清空筛选查看全部".to_string()));
+        return Err(Error::fulfillment_operation_type_required());
     }
     Ok(ALL_OPERATION_TYPES.into_iter().filter(|operation_type| requested.contains(operation_type)).collect())
 }
@@ -468,7 +465,7 @@ fn ensure_timezone(timezone: Option<&str>) -> Result<()> {
     {
         return Ok(());
     }
-    Err(Error::ValidationError("履约到期按北京时间计算，请切换为北京时间后重新查询".to_string()))
+    Err(Error::fulfillment_due_timezone_invalid())
 }
 
 fn due_bounds(due: Option<WorkItemDueFilter>) -> Result<(Option<i64>, Option<i64>)> {
@@ -506,9 +503,9 @@ fn fulfillment_queue_context_id(
 
 fn map_item(row: FulfillmentQueueItemRow) -> Result<FulfillmentQueueItemView> {
     let operation_type = FulfillmentQueueOperationType::parse(&row.operation_type)
-        .ok_or_else(|| Error::Internal("履约队列返回未注册作业类型".to_string()))?;
+        .ok_or_else(Error::fulfillment_queue_operation_unregistered)?;
     let gate_state = FulfillmentQueueGateState::parse(&row.gate_state)
-        .ok_or_else(|| Error::Internal("履约队列返回未注册先决条件状态".to_string()))?;
+        .ok_or_else(Error::fulfillment_queue_prerequisite_unregistered)?;
     Ok(FulfillmentQueueItemView {
         work_item_id: row.work_item_id,
         task_version: row.task_version.to_string(),

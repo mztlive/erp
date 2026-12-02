@@ -5,9 +5,7 @@ use persistence_core::Executor;
 use super::{RbacService, RolePermissionSnapshot};
 use crate::repository::prelude::*;
 use crate::service::directory::AccountDirectoryService;
-use crate::{
-    AccessControlExt, AccountCore, AccountSummary, Error, Permission, PermissionSet, Result, Role, RoleId,
-};
+use crate::{AccessControlExt, AccountCore, AccountSummary, Permission, PermissionSet, Result, Role, RoleId};
 
 /// 批量功能资格结果，绑定已核验账号及启用角色；对象访问仍需完整授权。
 #[derive(Debug, Clone)]
@@ -88,7 +86,7 @@ impl RbacService {
     ) -> Result<Option<QualifiedPermissions>> {
         for permission in permissions {
             if permission.resource().contains('*') || permission.action().contains('*') {
-                return Err(Error::ValidationError("功能资格查询必须指定具体权限".into()));
+                return Err(crate::error::messages::iam::query_permission_required());
             }
         }
 

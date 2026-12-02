@@ -1,5 +1,6 @@
 //! 公共权限值、内置常量与目录。账号授权和业务事实判断由 identity 执行。
 mod catalog_types;
+mod error;
 mod permission;
 
 pub use catalog_types::{PermissionDef, PermissionGroupDef, PermissionModule};

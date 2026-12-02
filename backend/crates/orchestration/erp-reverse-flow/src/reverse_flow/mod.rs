@@ -129,8 +129,8 @@ pub async fn finalize_approved_return(
             )
             .await
         },
-        other => Err(Error::BusinessLogicError(format!(
-            "{}不能办理此项退款或冲正终审操作，请核对当前单据",
+        other => Err(Error::BusinessLogicError(crate::errors::formatting::reverse_flow!(
+            refund_disallowed,
             other.label()
         ))),
     }
@@ -180,7 +180,7 @@ pub async fn reject_approval(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::Internal("退款冲正驳回缺少运行时事务".into()));
+        return Err(crate::errors::messages::reverse_flow::refund_transaction_missing());
     }
 
     let expected = match document_type {
@@ -190,10 +190,10 @@ pub async fn reject_approval(
         DocumentType::PaymentReversal => ApprovalDomainAction::PaymentReversalReject,
         DocumentType::SalesReturnCase => ApprovalDomainAction::SalesReturnCaseReject,
         DocumentType::PurchaseReturnOrder => ApprovalDomainAction::PurchaseReturnOrderReject,
-        _ => return Err(Error::ValidationError("单据不支持退款冲正驳回".into())),
+        _ => return Err(crate::errors::messages::reverse_flow::refund_unsupported()),
     };
     if action != expected {
-        return Err(Error::ValidationError("单据与驳回动作不匹配".into()));
+        return Err(crate::errors::messages::reverse_flow::action_expected_invalid());
     }
 
     persist_approval_outcome(

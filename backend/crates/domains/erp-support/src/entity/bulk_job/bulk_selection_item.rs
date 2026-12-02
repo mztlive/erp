@@ -8,6 +8,7 @@ use erp_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::entity::ensure_paired;
+use crate::error::messages::bulk_job::VERSION_AND_DIGEST_MISMATCH;
 
 /// 对象类型代码最大长度。
 const OBJECT_TYPE_MAX_LEN: usize = 64;
@@ -88,19 +89,19 @@ impl BulkSelectionItem {
     pub fn new(id: BulkSelectionItemId, data: BulkSelectionItemData) -> Result<Self> {
         let object_type = normalize_required_text(
             data.object_type,
-            "对象类型不能为空",
+            crate::error::messages::bulk_job::BULK_JOB_OBJECT_REQUIRED,
             OBJECT_TYPE_MAX_LEN,
-            "对象类型过长",
+            crate::error::messages::bulk_job::BULK_JOB_OBJECT_TOO_LONG,
         )?;
-        let object_id =
-            normalize_required_text(data.object_id, "对象ID不能为空", OBJECT_ID_MAX_LEN, "对象ID过长")?;
+        let object_id = normalize_required_text(
+            data.object_id,
+            crate::error::messages::bulk_job::OBJECT_REQUIRED,
+            OBJECT_ID_MAX_LEN,
+            crate::error::messages::bulk_job::OBJECT_TOO_LONG,
+        )?;
         let expected_version = normalize_optional_text(data.expected_version, "预期版本", VERSION_MAX_LEN)?;
         let expected_hash = normalize_optional_text(data.expected_hash, "内容摘要", HASH_MAX_LEN)?;
-        ensure_paired(
-            expected_version.is_some(),
-            expected_hash.is_some(),
-            "预期版本与内容摘要必须同时提供或同时省略",
-        )?;
+        ensure_paired(expected_version.is_some(), expected_hash.is_some(), VERSION_AND_DIGEST_MISMATCH)?;
 
         Ok(Self {
             base: BaseModel::new(id.to_string()),
@@ -120,11 +121,11 @@ impl BulkSelectionItem {
     /// 当该项已记录结果，或 `Failed` 未携带原因代码时返回错误。
     pub fn record_result(&mut self, status: SelectionItemStatus, result_code: Option<String>) -> Result<()> {
         if self.result_status.is_some() {
-            return Err(Error::from("选择项结果只能记录一次"));
+            return Err(Error::from(crate::error::messages::bulk_job::SELECTION_RESULT_RESTRICTED));
         }
         let result_code = normalize_optional_text(result_code, "结果代码", RESULT_CODE_MAX_LEN)?;
         if status == SelectionItemStatus::Failed && result_code.is_none() {
-            return Err(Error::from("失败项必须记录原因代码"));
+            return Err(Error::from(crate::error::messages::bulk_job::RECORD_REASON_FAILED));
         }
 
         self.result_status = Some(status);

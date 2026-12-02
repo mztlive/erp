@@ -25,12 +25,18 @@ pub struct UnconfiguredRecognition;
 #[async_trait]
 impl ContractOcr for UnconfiguredRecognition {
     async fn recognize(&self, _: &[u8], _: u32) -> Result<OcrDocument, ImportFailure> {
-        Err(ImportFailure::new("OCR_NOT_CONFIGURED", "合同识别服务尚未配置，请联系管理员配置后重试"))
+        Err(ImportFailure::new(
+            crate::error::messages::ports::OCR_NOT_CONFIGURED,
+            crate::error::messages::ports::CONTRACT_SERVICE_NOT_CONFIGURED,
+        ))
     }
 }
 #[async_trait]
 impl ContractExtractor for UnconfiguredRecognition {
     async fn extract(&self, _: &OcrDocument) -> Result<ContractExtraction, ImportFailure> {
-        Err(ImportFailure::new("AI_NOT_CONFIGURED", "合同字段提取服务尚未配置，请联系管理员配置后重试"))
+        Err(ImportFailure::new(
+            crate::error::messages::ports::AI_NOT_CONFIGURED,
+            crate::error::messages::ports::CONTRACT_FIELD_NOT_CONFIGURED,
+        ))
     }
 }

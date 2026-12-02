@@ -28,7 +28,7 @@ impl WarehouseSkuPolicyPeriod {
     /// 构造供仓库策略使用的半开区间，包含开始日、不包含结束日，`None` 表示无上界；结束日不晚于开始日时拒绝。
     pub fn new(effective_from: BusinessDate, effective_to: Option<BusinessDate>) -> Result<Self> {
         if effective_to.is_some_and(|effective_to| effective_to <= effective_from) {
-            return Err(Error::from("生效结束日必须晚于生效开始日"));
+            return Err(Error::from(crate::error::messages::warehouse::END_START_REQUIRED));
         }
         Ok(Self { effective_from, effective_to })
     }
@@ -155,7 +155,7 @@ impl WarehouseSkuPolicy {
     /// 对既有策略集逐项核对启用区间，遇到同仓库同 SKU 的重叠便拒绝；调用方须提供该维度的完整集合。
     pub fn ensure_no_overlap(&self, existing: &[Self]) -> Result<()> {
         if existing.iter().any(|policy| self.conflicts_with(policy)) {
-            return Err(Error::from("同一仓库和SKU的启用区间不得重叠"));
+            return Err(Error::from(crate::error::messages::warehouse::SKU_WAREHOUSE_DISALLOWED));
         }
         Ok(())
     }
@@ -181,7 +181,9 @@ impl WarehouseSkuPolicy {
 // 统一新建和更新的定点阈值校验，预警数量为负时拒绝，零允许。
 fn ensure_non_negative_quantity(value: Quantity) -> Result<()> {
     if value.to_decimal().is_sign_negative() {
-        return Err(Error::from("预警阈值不能为负数"));
+        return Err(Error::from(
+            crate::error::messages::warehouse::VALUE_TO_DECIMAL_IS_SIGN_NEGATIVE_INVALID,
+        ));
     }
     Ok(())
 }

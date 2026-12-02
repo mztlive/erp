@@ -87,9 +87,7 @@ async fn enrich_bound_definition(
             .load_definition_graph(&binding.approval_process_definition_id, executor)
             .await?
             .filter(|graph| graph.definition.definition_version == binding.approval_definition_version)
-            .ok_or_else(|| {
-                Error::ConflictError("找不到库存调整单所用的审批流程，请联系管理员核对流程设置".into())
-            })?;
+            .ok_or_else(Error::stock_adjustment_approval_definition_missing)?;
         definition.name = graph.definition.name.clone();
         definition.nodes = graph
             .ordered_nodes()
@@ -139,11 +137,7 @@ pub(super) async fn load_document_approval_for_instance(
         .bpm_workflow()
         .find_instance_by_id(&ApprovalProcessInstanceId::new(instance_id), executor)
         .await?
-        .ok_or_else(|| {
-            Error::ConflictError(
-                "找不到本次库存调整签署对应的审批记录，请联系管理员核对，勿重复签署".to_string(),
-            )
-        })?;
+        .ok_or_else(Error::stock_adjustment_signature_approval_missing)?;
     ensure_result_instance(&instance, &adjustment.base.id, instance_id, expected_subject_version)?;
     service.policy.ensure_instance_binding(&instance, require_frozen_binding(binding)?)?;
     project_runtime(service, adjustment, binding, instance, None, ApprovalRead { actor, executor }).await
@@ -161,9 +155,7 @@ fn ensure_result_instance(
         || instance.subject.subject_id() != adjustment_id
         || instance.subject_version != expected_subject_version
     {
-        return Err(Error::ConflictError(
-            "库存调整签署结果与本次审批记录不一致，请先核对审批进度，勿重复签署".to_string(),
-        ));
+        return Err(Error::stock_adjustment_signature_result_mismatch());
     }
     Ok(())
 }
@@ -239,9 +231,10 @@ async fn submit_token(
         return Ok(None);
     }
 
-    let expected_subject_version = adjustment.approval_subject_version.checked_add(1).ok_or_else(|| {
-        Error::ConflictError("这张库存调整单无法再次提交审批，请联系管理员核对历史提交记录".to_string())
-    })?;
+    let expected_subject_version = adjustment
+        .approval_subject_version
+        .checked_add(1)
+        .ok_or_else(Error::stock_adjustment_resubmit_blocked)?;
     Ok(Some(SubmitStockAdjustmentApprovalTokenView {
         expected_version: adjustment.base.version.to_string(),
         expected_subject_version: expected_subject_version.to_string(),
@@ -320,9 +313,7 @@ fn cancel_task_version(
         || current.round_no != instance.current_round_no
         || instance.current_node_execution_id.as_ref().map(AsRef::as_ref) != Some(current.base.id.as_str())
     {
-        return Err(Error::ConflictError(
-            "库存调整单的审批进度与当前待办不一致，请从待办列表重新打开".to_string(),
-        ));
+        return Err(Error::stock_adjustment_task_progress_mismatch());
     }
     let version = match instance.status {
         ApprovalProcessInstanceStatus::Running
@@ -356,18 +347,14 @@ async fn cancel_snapshot_org(
         .approval_subject_snapshots()
         .find_by_process_instance_id(&instance.base.id, executor)
         .await?
-        .ok_or_else(|| {
-            Error::ConflictError("本次库存调整审批缺少提交时的单据资料，请联系管理员核对".to_string())
-        })?;
+        .ok_or_else(Error::stock_adjustment_submission_snapshot_missing)?;
     snapshot
         .ensure_matches_runtime_subject(
             DocumentType::StockAdjustment,
             &adjustment.base.id,
             instance.subject_version,
         )
-        .map_err(|_| {
-            Error::ConflictError("本次库存调整的审批记录与提交资料不一致，请联系管理员核对".to_string())
-        })?;
+        .map_err(|_| Error::stock_adjustment_approval_snapshot_mismatch())?;
     Ok(snapshot.payload.responsible_org_id)
 }
 
@@ -434,16 +421,16 @@ pub async fn load_approval_binding(
     document_id: &str,
     executor: &mut dyn Executor,
 ) -> Result<Option<ApprovalDefinitionBinding>> {
-    let document = db.business_documents().find_by_id(document_id, executor).await?.ok_or_else(|| {
-        Error::NotFound("没有找到库存调整单可用的审批流程，请联系管理员核对流程设置".to_string())
-    })?;
+    let document = db
+        .business_documents()
+        .find_by_id(document_id, executor)
+        .await?
+        .ok_or_else(Error::stock_adjustment_approval_route_not_found)?;
     Ok(document.approval_binding)
 }
 
 fn require_frozen_binding(binding: Option<&ApprovalDefinitionBinding>) -> Result<&ApprovalDefinitionBinding> {
-    binding.ok_or_else(|| {
-        Error::ConflictError("这张库存调整单没有可用的审批流程，请联系管理员核对流程设置后再提交".into())
-    })
+    binding.ok_or_else(Error::stock_adjustment_approval_binding_missing)
 }
 
 #[cfg(test)]

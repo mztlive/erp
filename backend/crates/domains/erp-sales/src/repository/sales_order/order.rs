@@ -93,7 +93,7 @@ impl SalesOrderListView {
             (false, false) => Ok(Self::All),
             (true, false) => Ok(Self::MyTodo),
             (false, true) => Ok(Self::ExceptionOnly),
-            (true, true) => Err(crate::Error::ValidationError("待我处理与异常视图互斥，不可同时启用".into())),
+            (true, true) => Err(crate::error::messages::sales_order::handle_failed()),
         }
     }
 }

@@ -82,9 +82,9 @@ impl SupplierOrderTrackingProcess {
             .supplier_fulfillment_orders()
             .find_by_id(&tracking.base.id, &mut NoTransaction)
             .await?
-            .ok_or_else(|| Error::NotFound("跟踪对应的供应商订单不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_order_tracking::observe_supplier_not_found)?;
         if order.connection_id.as_ref() != tracking.connection_id {
-            return Err(Error::ConflictError("供应商订单跟踪连接不一致".into()));
+            return Err(crate::errors::messages::supplier_order_tracking::supplier_connection_mismatch());
         }
         let Some(external) = &order.external_order_no else {
             return self.release_uncreated(tracking).await;
@@ -101,12 +101,12 @@ impl SupplierOrderTrackingProcess {
             .await
             .map_err(|error| Error::BusinessLogicError(error.summary))?;
         let Lookup::Found(snapshot) = result else {
-            return Err(Error::BusinessLogicError("供应商暂未返回原订单，请继续查询，禁止重新下单".into()));
+            return Err(crate::errors::messages::supplier_order_tracking::supplier_blocked());
         };
         if snapshot.value.reference.merchant_order_no != order.fulfillment_order_no
             || &snapshot.value.reference.external_order_no != external
         {
-            return Err(Error::ConflictError("供应商查询结果与原订单不一致".into()));
+            return Err(crate::errors::messages::supplier_order_tracking::supplier_query_mismatch());
         }
 
         let observation = OrderObservation::from_snapshot(next_id(), tracking, snapshot)?;
@@ -125,7 +125,7 @@ impl SupplierOrderTrackingProcess {
                     item.supplier_fulfillment_order_id.as_ref() == tracking.base.id
                         && item.quantity == source.quantity
                 })
-                .ok_or_else(|| Error::ConflictError("原供应商订货明细缺失或与冻结数量不一致".into()))?;
+                .ok_or_else(crate::errors::messages::supplier_order_tracking::supplier_line_missing)?;
             lines.push(OrderLine {
                 source_purchase_terms: None,
                 line_id: item.base.id,

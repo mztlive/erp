@@ -37,7 +37,8 @@ pub(super) fn details(product: &Value, spec: &Value, root: Option<&Value>) -> Co
             && !root["product"]["can_buy"].is_null()
             && !spec["deleted"].is_null()
             && !spec["can_buy"].is_null();
-        let quantity = stock(&spec["stock"]).map_err(|e| context(e, "供应商提供的规格库存无效"))?;
+        let quantity =
+            stock(&spec["stock"]).map_err(|e| context(e, crate::errors::catalog::INVALID_SPEC_STOCK))?;
         details.availability = if complete_state {
             match availability_state(root, spec, &quantity)? {
                 AvailabilityState::Available => CatalogAvailability::Available,
@@ -61,7 +62,7 @@ fn optional_id(value: &Value, key: &str) -> ConnectorResult<Option<String>> {
         Some(Value::Number(value)) if value.as_u64() == Some(0) => Ok(None),
         Some(value) => id(value).map(Some).map_err(|e| {
             let label = if key == "brand_id" { "品牌编号" } else { "商品分类编号" };
-            context(e, &format!("供应商提供的{label}无效"))
+            crate::errors::catalog::invalid_supplier_field(e, label)
         }),
     }
 }
@@ -76,7 +77,7 @@ fn optional_text(value: &Value, key: &str) -> ConnectorResult<Option<String>> {
                 "brand_name" | "name" => "品牌名称",
                 _ => "商品说明",
             };
-            Err(context(mapping(), &format!("供应商提供的{label}无法读取")))
+            Err(crate::errors::catalog::unreadable_supplier_field(mapping(), label))
         },
     }
 }
@@ -111,9 +112,9 @@ fn market_price(spec: &Value) -> ConnectorResult<Option<Amount>> {
         return Ok(None);
     }
     let price: Amount =
-        fixed(&spec["market_price"]).map_err(|e| context(e, "供应商提供的规格市场价不是有效金额"))?;
+        fixed(&spec["market_price"]).map_err(|e| context(e, crate::errors::catalog::INVALID_MARKET_PRICE))?;
     if price.to_decimal().is_sign_negative() {
-        return Err(context(mapping(), "供应商提供的规格市场价不能为负数"));
+        return Err(context(mapping(), crate::errors::catalog::NEGATIVE_MARKET_PRICE));
     }
     Ok(Some(price))
 }

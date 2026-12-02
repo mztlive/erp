@@ -31,10 +31,9 @@ impl InventoryAdjustmentProcess {
         actor: &AuditActor,
         executor: &mut dyn Executor,
     ) -> Result<StockAdjustmentView> {
-        let _ = executor
-            .boundary()
-            .filter(|boundary| boundary.is_snapshot())
-            .ok_or_else(|| Error::Internal("库存调整审批过账缺少运行时事务会话".to_string()))?;
+        let _ = executor.boundary().filter(|boundary| boundary.is_snapshot()).ok_or_else(
+            crate::errors::messages::inventory_adjustment::inventory_approval_transaction_missing,
+        )?;
         post_stock_adjustment_write(&self.db, context, actor, executor).await.map(Into::into)
     }
 }
@@ -55,7 +54,7 @@ async fn post_stock_adjustment_write(
         .inventory()
         .stock_adjustment(adjustment_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("库存调整单不存在".to_string()))?;
+        .ok_or_else(crate::errors::messages::inventory_adjustment::reconcile_stock_adjustment_start_receipt_inventory_not_found)?;
     validate_post_runtime_context(db, context, actor, &adjustment, executor).await?;
     adjustment.ensure_approval_postable().map_err(|error| Error::ConflictError(error.to_string()))?;
 
@@ -82,24 +81,24 @@ async fn validate_post_runtime_context(
     if context.business_object_type() != DocumentType::StockAdjustment.as_str()
         || context.actor_id() != actor.id()
     {
-        return Err(Error::ConflictError("库存调整最终动作上下文不匹配".to_string()));
+        return Err(crate::errors::messages::inventory_adjustment::validate_post_runtime_context_inventory_context_mismatch());
     }
     let subject_version = context
         .subject_version()
         .parse::<u32>()
-        .map_err(|_| Error::ConflictError("库存调整审批主题版本无效".to_string()))?;
+        .map_err(|_| crate::errors::messages::inventory_adjustment::inventory_approval_invalid())?;
     if subject_version != adjustment.approval_subject_version {
-        return Err(Error::ConflictError("库存调整审批主题版本已变化".to_string()));
+        return Err(crate::errors::messages::inventory_adjustment::inventory_approval_revision_changed());
     }
 
     let execution_id = context
         .approval_node_execution_id()
         .filter(|value| !value.trim().is_empty())
-        .ok_or_else(|| Error::ConflictError("库存调整最终动作缺少审批执行".to_string()))?;
+        .ok_or_else(crate::errors::messages::inventory_adjustment::validate_post_runtime_context_inventory_approval_missing)?;
     let work_item_id = context
         .work_item_id()
         .filter(|value| !value.trim().is_empty())
-        .ok_or_else(|| Error::ConflictError("库存调整最终动作缺少审批任务".to_string()))?;
+        .ok_or_else(crate::errors::messages::inventory_adjustment::inventory_approval_task_missing)?;
 
     let snapshot =
         load_post_runtime_snapshot(db, context, actor, adjustment, subject_version, execution_id, executor)
@@ -109,7 +108,7 @@ async fn validate_post_runtime_context(
         .work_items()
         .find_document_approval_by_id(work_item_id, executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("库存调整审批任务不存在".to_string()))?;
+        .ok_or_else(crate::errors::messages::inventory_adjustment::inventory_approval_task_not_found)?;
     let adapter = stock_adjustment_adapter()?;
     if task.work_item_type != WorkItemType::DocumentApproval
         || task.status != WorkItemStatus::Open
@@ -122,7 +121,7 @@ async fn validate_post_runtime_context(
         || task.owner_role != adapter.owner_role
         || task.owner_organization_id != snapshot.payload.responsible_org_id
     {
-        return Err(Error::ConflictError("库存调整审批任务上下文已变化".to_string()));
+        return Err(crate::errors::messages::inventory_adjustment::inventory_approval_task_changed());
     }
     Ok(())
 }
@@ -138,11 +137,10 @@ async fn load_post_runtime_snapshot(
     executor: &mut dyn Executor,
 ) -> Result<ApprovalSubjectSnapshot> {
     let instance_id = ApprovalProcessInstanceId::new(context.approval_process_instance_id());
-    let instance = db
-        .bpm_workflow()
-        .find_instance_by_id(&instance_id, executor)
-        .await?
-        .ok_or_else(|| Error::ConflictError("库存调整审批实例不存在".to_string()))?;
+    let instance =
+        db.bpm_workflow().find_instance_by_id(&instance_id, executor).await?.ok_or_else(
+            crate::errors::messages::inventory_adjustment::inventory_approval_instance_not_found,
+        )?;
     let binding = load_approval_binding(db, &adjustment.base.id, executor).await?;
     let binding = require_frozen_binding(binding.as_ref())?;
 
@@ -150,16 +148,18 @@ async fn load_post_runtime_snapshot(
         .approval_subject_snapshots()
         .find_by_process_instance_id(&instance.base.id, executor)
         .await?
-        .ok_or_else(|| {
-            Error::ConflictError("找不到库存调整送审时的单据资料，请联系管理员核对".to_string())
-        })?;
+        .ok_or_else(
+            crate::errors::messages::inventory_adjustment::load_start_receipt_facts_inventory_not_found,
+        )?;
     snapshot
         .ensure_matches_runtime_subject(
             DocumentType::StockAdjustment,
             adjustment.base.id.as_str(),
             subject_version,
         )
-        .map_err(|_| Error::ConflictError("库存调整送审资料已变化，请核对审批记录".to_string()))?;
+        .map_err(|_| {
+            crate::errors::messages::inventory_adjustment::load_post_runtime_snapshot_inventory_changed()
+        })?;
 
     let current_execution = instance.current_node_execution_id.as_ref().map(ToString::to_string);
     if instance.status != ApprovalProcessInstanceStatus::Running
@@ -171,21 +171,21 @@ async fn load_post_runtime_snapshot(
         || instance.subject_version != subject_version
         || current_execution.as_deref() != Some(execution_id)
     {
-        return Err(Error::ConflictError("库存调整审批实例上下文已变化".to_string()));
+        return Err(crate::errors::messages::inventory_adjustment::inventory_approval_instance_changed());
     }
 
     let execution = db
         .bpm_workflow()
         .find_execution_by_id(&ApprovalNodeExecutionId::new(execution_id), executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("库存调整审批执行不存在".to_string()))?;
+        .ok_or_else(crate::errors::messages::inventory_adjustment::inventory_approval_not_found)?;
     if execution.process_instance_id != instance_id
         || execution.status != ApprovalNodeExecutionStatus::Active
         || execution.round_no != instance.current_round_no
         || execution.blocker_code.is_some()
         || !execution.has_participant(actor.id())
     {
-        return Err(Error::ConflictError("库存调整审批执行上下文已变化".to_string()));
+        return Err(crate::errors::messages::inventory_adjustment::inventory_approval_context_changed());
     }
     Ok(snapshot)
 }

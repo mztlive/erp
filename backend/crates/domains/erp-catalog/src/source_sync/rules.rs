@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use entity_core::BaseModel;
 
 use super::*;
+use crate::error::messages::source_sync as messages;
 use crate::{Error, Result};
 
 impl SourceField {
@@ -53,8 +54,7 @@ impl SourceValue {
     /// 返回来源无法直接覆盖公司字段的明确原因。容量超界或素材未核验的原因；可直接应用返回None。
     pub fn application_blocker(&self, field: SourceField) -> Option<String> {
         self.company_capacity_blocker(field).or_else(|| {
-            self.verification_required()
-                .then(|| "供应商图片尚未核验或归档，请保留公司版本或先完成素材核验".into())
+            self.verification_required().then(|| messages::SUPPLIER_IMAGES_REQUIRE_VERIFICATION.into())
         })
     }
 
@@ -65,13 +65,8 @@ impl SourceValue {
             SourceField::Description => 512,
             _ => return None,
         };
-        (value.trim().chars().count() > max).then(|| {
-            format!(
-                "供应商{}超过公司字段的{}字限制，请编辑整理后确认；完整来源资料已保留",
-                field.label(),
-                max
-            )
-        })
+        (value.trim().chars().count() > max)
+            .then(|| messages::company_field_capacity_exceeded(field.label(), max))
     }
 
     /// 判断图片来源是否缺少可核验内容或真实资产。未具备采用条件时为 true。
@@ -96,7 +91,7 @@ impl SourceValue {
             (SourceField::CarouselMedia | SourceField::DetailMedia, Self::Images(v)) if v.len() <= 100 => {
                 Ok(())
             },
-            _ => Err(Error::ValidationError("商品资料字段类型或内容无效".into())),
+            _ => Err(messages::product_field_invalid()),
         }
     }
 }
@@ -316,28 +311,26 @@ impl ProductSource {
 
     fn validate_decisions(&self, decisions: &[SourceDecision]) -> Result<()> {
         if decisions.is_empty() || decisions.len() > 500 {
-            return Err(Error::ValidationError("请选择需要确认的差异字段".into()));
+            return Err(messages::selection_field_invalid());
         }
 
         let mut seen = BTreeSet::new();
         for d in decisions {
             if !seen.insert((d.field, d.sku_id.clone())) {
-                return Err(Error::ValidationError("差异字段不能重复".into()));
+                return Err(messages::field_disallowed());
             }
             let state = self
                 .fields
                 .iter()
                 .find(|s| s.field == d.field && s.sku_id == d.sku_id && s.pending)
-                .ok_or_else(|| Error::ConflictError("差异已变化，请重新比较".into()))?;
+                .ok_or_else(messages::validate_decisions_conflict)?;
 
             let value = match d.action {
                 SourceDecisionAction::Keep => None,
                 SourceDecisionAction::Adopt => Some(&state.latest),
-                SourceDecisionAction::Edit => Some(
-                    d.value
-                        .as_ref()
-                        .ok_or_else(|| Error::ValidationError("编辑后确认必须填写内容".into()))?,
-                ),
+                SourceDecisionAction::Edit => {
+                    Some(d.value.as_ref().ok_or_else(messages::validate_decisions_invalid)?)
+                },
             };
 
             if let Some(value) = value {
@@ -352,9 +345,7 @@ impl ProductSource {
                 let missing_asset = matches!(value,SourceValue::Images(images) if images.iter().any(|i|i.file_asset_id.as_deref().is_none_or(str::is_empty)));
                 if (d.action == SourceDecisionAction::Adopt && value.verification_required()) || missing_asset
                 {
-                    return Err(Error::BusinessLogicError(
-                        "供应商图片尚未核验或归档，请保留公司版本或先完成素材核验".into(),
-                    ));
+                    return Err(messages::supplier_image_blocked());
                 }
             }
         }
@@ -371,7 +362,7 @@ impl ProductSource {
                 .file_asset_id
                 .as_deref()
                 .filter(|id| !id.is_empty())
-                .ok_or_else(|| Error::ValidationError("编辑图片必须是当前可选的已归档素材".into()))?;
+                .ok_or_else(messages::image_required)?;
 
             let candidate = self
                 .fields
@@ -390,7 +381,7 @@ impl ProductSource {
                     }
                     None
                 })
-                .ok_or_else(|| Error::Forbidden("仅可选用当前商品或本次已核验的供应商图片".into()))?;
+                .ok_or_else(messages::product_supplier_forbidden)?;
             result.push(candidate);
         }
         Ok(SourceValue::Images(result))

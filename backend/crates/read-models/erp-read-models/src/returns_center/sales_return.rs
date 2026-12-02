@@ -70,7 +70,7 @@ pub async fn resolve_sales_return_procurement_source(
         .purchase_orders()
         .find_by_id(&purchase_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("售后单关联的原采购单不存在，请核对采购来源后再提交".into()))?;
+        .ok_or_else(Error::return_source_purchase_order_not_found)?;
     Ok(Some(SalesReturnProcurementSource {
         purchase_order_id: order.base.id,
         purchase_order_no: order.purchase_no,
@@ -364,7 +364,7 @@ impl ReturnsReadService {
                     &case.sales_order_id == sales_order_id
                         && case.application_batch_id == result.application_batch_id
                 })
-                .ok_or_else(|| Error::Internal("售后批量建单回执与分单记录不一致".into()))?;
+                .ok_or_else(Error::sales_return_batch_receipt_mismatch)?;
             let lines = lines_by_case.remove(id).unwrap_or_default();
             let mut view = self.assemble_entity_detail_inner(case, lines, executor).await?;
             view.can_view_sales_order = true;
@@ -479,7 +479,7 @@ impl ReturnsReadService {
             .sales_return_cases()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("销售退货处理单不存在或无权查看".into()))?;
+            .ok_or_else(Error::sales_return_not_visible)?;
         let lines = self
             .db
             .sales_return_lines()
@@ -586,7 +586,7 @@ impl ReturnsReadService {
         {
             return Ok(false);
         }
-        Err(Error::NotFound("销售退货处理单不存在或无权查看".into()))
+        Err(Error::sales_return_not_visible())
     }
 
     /// 在独立读取阶段解析当前账号的精确仓库授权范围（仅当持有入仓验收权时生效）与明确指派的售后待办处理单范围。

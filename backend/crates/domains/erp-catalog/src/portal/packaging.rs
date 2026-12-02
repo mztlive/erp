@@ -48,13 +48,13 @@ impl PackagingInput {
 
         let quantity = self.units_per_package.to_decimal();
         if quantity.is_zero() || quantity.is_sign_negative() {
-            return Err(validation("每个包装的基础单位数量必须大于零"));
+            return Err(validation(crate::error::messages::portal::UNIT_QUANTITY_MUST_BE_POSITIVE));
         }
         if self.base_unit != row_unit.trim() {
-            return Err(validation("包装基础单位必须与 SKU 本次填写的单位一致"));
+            return Err(validation(crate::error::messages::portal::SKU_UNIT_REQUIRED));
         }
         if !self.conversion_confirmed_by_supplier {
-            return Err(validation("包装关系及转换结果必须由供应商明确确认后重新提交"));
+            return Err(validation(crate::error::messages::portal::CONVERSION_RESULT_REQUIRED));
         }
         Ok(())
     }

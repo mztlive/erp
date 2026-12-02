@@ -52,7 +52,10 @@ impl SupplierCatalogAdoptionProcess {
         actor: &AuditActor,
     ) -> Result<BatchView> {
         let mut rows = self.all_batch_items(&batch.base.id, &mut NoTransaction).await?;
-        let work = batch.work.as_ref().ok_or_else(|| Error::Internal("核对任务缺失".into()))?;
+        let work = batch
+            .work
+            .as_ref()
+            .ok_or_else(crate::errors::messages::supplier_catalog_adoption::task_missing)?;
         let selection = review_selection(&rows, item_ids, &work.after)?;
         let anchors = if work.phase == BatchWorkPhase::Finalizing {
             Default::default()
@@ -105,7 +108,11 @@ impl SupplierCatalogAdoptionProcess {
             token.to_owned(),
             actor.clone(),
             row.clone(),
-            batch.work.as_ref().ok_or_else(|| Error::Internal("核对任务缺失".into()))?.generation,
+            batch
+                .work
+                .as_ref()
+                .ok_or_else(crate::errors::messages::supplier_catalog_adoption::task_missing)?
+                .generation,
         );
         let (anchor, scanned) = (progress.0.cloned(), progress.1);
         self.db
@@ -130,7 +137,7 @@ impl SupplierCatalogAdoptionProcess {
                     current
                         .work
                         .as_mut()
-                        .ok_or_else(|| Error::Internal("核对任务缺失".into()))?
+                        .ok_or_else(crate::errors::messages::supplier_catalog_adoption::task_missing)?
                         .advance(scanned, row.base.id.clone())?;
                     current.draft_started_at = Some(Instant::now().unix_secs());
                     process.db.catalog_adoption_batches().update(&mut current, executor).await?;
@@ -165,7 +172,10 @@ impl SupplierCatalogAdoptionProcess {
                 Box::pin(async move {
                     let mut current =
                         process.check_batch_draft(&connection, &id, &token, &actor, executor).await?;
-                    let work = current.work.as_mut().ok_or_else(|| Error::Internal("核对任务缺失".into()))?;
+                    let work = current
+                        .work
+                        .as_mut()
+                        .ok_or_else(crate::errors::messages::supplier_catalog_adoption::task_missing)?;
                     if scanned > 0 {
                         work.advance(scanned, after)?;
                     }
@@ -232,7 +242,11 @@ impl SupplierCatalogAdoptionProcess {
             batch.base.id.clone(),
             token.to_owned(),
             actor.clone(),
-            batch.work.as_ref().ok_or_else(|| Error::Internal("核对任务缺失".into()))?.generation,
+            batch
+                .work
+                .as_ref()
+                .ok_or_else(crate::errors::messages::supplier_catalog_adoption::task_missing)?
+                .generation,
         );
         self.db
             .client()
@@ -242,9 +256,12 @@ impl SupplierCatalogAdoptionProcess {
                     let mut current =
                         process.check_batch_draft(&connection, &id, &token, &actor, executor).await?;
                     process.ensure_batch_rows_access(&actor, &rows, executor).await?;
-                    let work = current.work.as_mut().ok_or_else(|| Error::Internal("核对任务缺失".into()))?;
+                    let work = current
+                        .work
+                        .as_mut()
+                        .ok_or_else(crate::errors::messages::supplier_catalog_adoption::task_missing)?;
                     if work.completed != work.total {
-                        return Err(Error::ConflictError("本批商品尚未核对完成".into()));
+                        return Err(crate::errors::messages::supplier_catalog_adoption::product_conflict());
                     }
                     work.status = BatchWorkStatus::Completed;
                     current.preview_version = Some(generation);
@@ -269,7 +286,9 @@ impl SupplierCatalogAdoptionProcess {
     ) -> Result<()> {
         let current = self.load_item(&batch.connection_id, &row.source.base.id, executor).await?;
         if current.supplier_id != batch.supplier_id {
-            return Err(Error::ConflictError("来源商品归属已变化，请核对供应商连接".into()));
+            return Err(
+                crate::errors::messages::supplier_catalog_adoption::source_product_owner_mismatch_changed(),
+            );
         }
         if current.offering_id.is_some() {
             row.source = current;
@@ -286,9 +305,7 @@ impl SupplierCatalogAdoptionProcess {
             row.source = current;
             row.sales_prices = row.sales_prices.reset_rule_values();
             row.invalidate_preview()?;
-            return Err(Error::ConflictError(
-                "来源资料或供应商采购报价已变化，请查看新旧信息后重新核对".into(),
-            ));
+            return Err(crate::errors::messages::supplier_catalog_adoption::source_supplier_changed());
         }
 
         row.source = current;
@@ -334,8 +351,10 @@ impl SupplierCatalogAdoptionProcess {
         version: u64,
         executor: &mut dyn Executor,
     ) -> Result<()> {
-        let terms =
-            row.terms.clone().ok_or_else(|| Error::ValidationError("请补齐进项税率与供给有效期".into()))?;
+        let terms = row
+            .terms
+            .clone()
+            .ok_or_else(crate::errors::messages::supplier_catalog_adoption::tax_rate_invalid)?;
         let frozen = AdoptionRow {
             item_id: row.source.base.id.clone(),
             target: AdoptionTarget::Auto {
@@ -384,13 +403,13 @@ impl SupplierCatalogAdoptionProcess {
             .skus()
             .find_by_id(sku_id, executor)
             .await?
-            .ok_or_else(|| Error::ConflictError("公司规格已不存在，请重新核对".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_catalog_adoption::specification_not_found)?;
         let revision = self
             .db
             .catalog()
             .current_sku_revision(&sku, executor)
             .await?
-            .ok_or_else(|| Error::ConflictError("公司规格缺少当前价格资料".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_catalog_adoption::specification_missing)?;
         Ok(BatchSalesValues::existing(AdoptionSalesPrices {
             sales_visible_price_gross: revision.sales_visible_price_gross,
             bulk_price_gross: revision.bulk_price_gross,
@@ -423,9 +442,9 @@ impl SupplierCatalogAdoptionProcess {
                 .supplier_delivery_templates()
                 .find_by_id(id, executor)
                 .await?
-                .ok_or_else(|| Error::ValidationError("配送模板不存在，请重新选择".into()))?;
+                .ok_or_else(crate::errors::messages::supplier_catalog_adoption::template_not_found)?;
             if !template.belongs_to(&SupplierAccountId::new(item.supplier_id.clone())) {
-                return Err(Error::ValidationError("配送模板不属于当前供应商".into()));
+                return Err(crate::errors::messages::supplier_catalog_adoption::template_supplier_invalid());
             }
         }
         Ok(())
@@ -471,7 +490,7 @@ pub(super) fn review_selection<'a>(
             })
         })
     {
-        return Err(Error::ValidationError("重新核对项必须为本批可编辑且不重复的来源规格".into()));
+        return Err(crate::errors::messages::supplier_catalog_adoption::source_specification_required());
     }
     Ok(Some(selected))
 }

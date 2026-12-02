@@ -9,12 +9,12 @@ use persistence_core::{Executor, Transactional};
 use validator::Validate;
 
 use super::IntegrationOpsService;
+use crate::Result;
 use crate::dto::*;
 use crate::entity::integration_ops::*;
 use crate::repository::IntegrationOpsExt;
 use crate::repository::integration_ops::InboxMessageFilter;
 use crate::repository::prelude::*;
-use crate::{Error, Result};
 
 impl IntegrationOpsService {
     /// 分页查询入站消息列表。
@@ -125,7 +125,7 @@ impl IntegrationOpsService {
             .inbox_messages()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("消息不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::inbox_message::inbox_detail_not_found)?;
         Ok(message.into())
     }
 }
@@ -242,6 +242,7 @@ mod authorization_tests {
     use persistence_core::testing::SnapshotExecutor;
 
     use super::*;
+    use crate::Error;
     use crate::service::IntegrationAccess;
 
     #[tokio::test]

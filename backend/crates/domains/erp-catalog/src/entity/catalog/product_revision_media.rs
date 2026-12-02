@@ -133,7 +133,7 @@ pub fn ensure_unique_media_sort_orders(rows: &[ProductRevisionMedia]) -> Result<
     let mut seen = HashSet::with_capacity(rows.len());
     for row in rows {
         if !seen.insert((row.media_role, row.sort_order)) {
-            return Err(Error::from("媒体展示顺序不能重复"));
+            return Err(Error::from(crate::error::messages::catalog::SEEN_INSERT_ROW_INVALID));
         }
     }
     Ok(())
@@ -144,7 +144,7 @@ pub fn ensure_unique_media_sort_orders(rows: &[ProductRevisionMedia]) -> Result<
 // 非负时返回 `Ok(())`。为负数时返回错误。
 fn ensure_non_negative_sort_order(sort_order: i32) -> Result<()> {
     if sort_order < 0 {
-        return Err(Error::from("展示顺序不能为负数"));
+        return Err(Error::from(crate::error::messages::catalog::ENSURE_NON_NEGATIVE_SORT_ORDER_INVALID));
     }
     Ok(())
 }

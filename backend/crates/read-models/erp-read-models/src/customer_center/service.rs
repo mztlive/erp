@@ -132,7 +132,7 @@ impl CustomerCenterReadService {
                             executor,
                         )
                         .await?
-                        .ok_or_else(|| Error::NotFound("客户不存在".into()))?;
+                        .ok_or_else(Error::customer_not_found)?;
                     contracts.validate(executor).await?;
 
                     let (sales_context, sales) = SalesAccess::new(this.db.clone(), this.rbac.clone())
@@ -147,7 +147,7 @@ impl CustomerCenterReadService {
                             executor,
                         )
                         .await?
-                        .ok_or_else(|| Error::NotFound("客户不存在".into()))?;
+                        .ok_or_else(Error::customer_not_found)?;
                     sales_context.validate(executor).await?;
 
                     result.sales_orders = sales_result.sales_orders;

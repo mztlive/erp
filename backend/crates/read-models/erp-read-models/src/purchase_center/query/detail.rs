@@ -77,7 +77,7 @@ impl PurchaseOrderReadService {
         executor: &mut dyn Executor,
     ) -> Result<PurchaseOrderCenterView> {
         let mut facts = load_purchase_order_center_facts(&self.db, id, executor).await?;
-        let order = facts.order.take().ok_or_else(|| Error::NotFound("采购单不存在或无权查看".into()))?;
+        let order = facts.order.take().ok_or_else(Error::purchase_order_not_visible)?;
 
         let identity = center_identity(&order, &facts)?;
         let mut content = center_content(&facts);

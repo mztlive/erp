@@ -8,7 +8,7 @@ use erp_returns::repository::returns::{
 use mongodb::Database;
 use mongodb::bson::{Document, doc};
 use mongodb::options::FindOptions;
-use persistence_core::{Error as RepositoryError, Executor, PageResult, Pagination, QueryFilter, aggregate};
+use persistence_core::{Executor, PageResult, Pagination, QueryFilter, aggregate};
 use serde::Deserialize;
 
 use crate::Result;
@@ -36,8 +36,7 @@ pub(in crate::returns_center) async fn search(
     let total = aggregate::count(&collection, filter.to_doc(), stages, executor).await?;
 
     scope.ensure_current(executor)?;
-    let total =
-        i64::try_from(total).map_err(|_| RepositoryError::EntityMetadataOutOfRange("采购退货总数超限"))?;
+    let total = i64::try_from(total).map_err(|_| crate::errors::returns::purchase_return_total_overflow())?;
     Ok(PageResult { items, total })
 }
 

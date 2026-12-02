@@ -194,7 +194,7 @@ impl ReceivableAccountListParams {
         let (sort_by, sort_dir) =
             normalize_sort(&self.sort_by, &self.sort_dir, RECEIVABLE_ACCOUNT_SORT_FIELDS)?;
         if self.include_descendants == Some(true) && self.org_unit_ids.is_none() {
-            return Err(crate::Error::ValidationError("包含下级时必须提供组织筛选".into()));
+            return Err(crate::error::messages::shared::organization_required());
         }
 
         Ok(ReceivableAccountListQuery {
@@ -330,10 +330,10 @@ impl CustomerReceiptListParams {
         let (sort_by, sort_dir) =
             normalize_sort(&self.sort_by, &self.sort_dir, CUSTOMER_RECEIPT_SORT_FIELDS)?;
         if self.operator_user_ids.is_some() && self.operator_kind.is_none() {
-            return Err(crate::Error::ValidationError("查询经办人时必须显式选择登记或核销".into()));
+            return Err(crate::error::messages::receivable::query_handler_required());
         }
         if self.include_descendants == Some(true) && self.org_unit_ids.is_none() {
-            return Err(crate::Error::ValidationError("包含下级时必须提供组织筛选".into()));
+            return Err(crate::error::messages::shared::organization_required());
         }
 
         Ok(CustomerReceiptListQuery {
@@ -514,7 +514,7 @@ impl InvoiceListParams {
     pub fn normalized(&self) -> Result<InvoiceListQuery> {
         let (sort_by, sort_dir) = normalize_sort(&self.sort_by, &self.sort_dir, INVOICE_SORT_FIELDS)?;
         if self.include_descendants == Some(true) && self.org_unit_ids.is_none() {
-            return Err(crate::Error::ValidationError("包含下级时必须提供组织筛选".into()));
+            return Err(crate::error::messages::shared::organization_required());
         }
 
         Ok(InvoiceListQuery {

@@ -6,7 +6,9 @@ use erp_support::{BackgroundJob, BackgroundJobId, BackgroundJobItem, BulkJobExt,
 use persistence_core::Transactional;
 
 use super::BrandImportProcess;
-use crate::{Error, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 
 impl BrandImportProcess {
     /// 返回任务中失败、待确认或停止后尚未执行的行，供修正重导。
@@ -44,7 +46,7 @@ impl BrandImportProcess {
 // identity 已证明本人和任务类型，业务继续要求任务已结束。
 fn ensure_download(job: &BackgroundJob) -> Result<()> {
     if job.finished_at.is_none() {
-        return Err(Error::ConflictError("请等待任务结束后下载待处理行".into()));
+        return Err(crate::errors::messages::shared::task_end_conflict());
     }
     Ok(())
 }
@@ -63,9 +65,9 @@ fn failure_rows(
             .rows
             .get(
                 usize::try_from(item.item_no.saturating_sub(1))
-                    .map_err(|_| Error::Internal("导入行号无效".into()))?,
+                    .map_err(|_| crate::errors::messages::brand_import::import_line_no_invalid())?,
             )
-            .ok_or_else(|| Error::Internal("导入源数据不完整".into()))?;
+            .ok_or_else(crate::errors::messages::shared::import_data_failed)?;
         results.push(BrandImportResult::failed(
             row.row_number,
             item.result_summary.unwrap_or_else(|| "尚未执行，请重新导入".into()),

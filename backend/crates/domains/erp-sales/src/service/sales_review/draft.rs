@@ -8,6 +8,7 @@ use persistence_core::Executor;
 use validator::Validate;
 
 use super::SalesReviewService;
+use crate::Result;
 use crate::dto::sales_review::{SalesChangeDraftView, SaveSalesChangeDraftRequest};
 use crate::entity::sales_order::{
     SalesOrderLine, SalesOrderWorkingCopy, SalesOrderWorkingCopyLine, SalesOrderWorkingCopyLineData,
@@ -17,7 +18,6 @@ use crate::ports::sales_order::SellableSkuPort;
 use crate::repository::prelude::*;
 use crate::repository::{SalesOrderExt, SalesReviewExt};
 use crate::service::sales_order::SalesOrderService;
-use crate::{Error, Result};
 
 impl SalesReviewService {
     /// 在调用方执行器内读取可编辑的原变更内容。
@@ -96,9 +96,9 @@ impl SalesReviewService {
             .sales_change_orders()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("销售变更单不存在".into()))?;
+            .ok_or_else(crate::error::messages::sales_review::sales_change_changed)?;
         if !change.is_editable() {
-            return Err(Error::ConflictError("请先撤回销售变更审批，再修改原单".into()));
+            return Err(crate::error::messages::sales_review::withdraw_approval_changed());
         }
 
         let copy = self
@@ -110,7 +110,7 @@ impl SalesReviewService {
                 executor,
             )
             .await?
-            .ok_or_else(|| Error::NotFound("销售变更工作副本不存在".into()))?;
+            .ok_or_else(crate::error::messages::sales_review::working_copy_changed_not_found)?;
         copy.ensure_change_editable(&change)?;
         let lines = self
             .db
@@ -138,13 +138,13 @@ impl SalesReviewService {
             .max()
             .unwrap_or(0)
             .checked_add(1)
-            .ok_or_else(|| Error::ConflictError("销售明细行号已达上限".into()))?;
+            .ok_or_else(crate::error::messages::sales_review::line_limit_conflict)?;
         let base = self
             .db
             .sales_order_revisions()
             .find_by_id(change.base_revision_id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::NotFound("销售单基准版本不存在".into()))?;
+            .ok_or_else(crate::error::messages::sales_review::sales_order_base_revision_not_found)?;
         Ok(SalesChangeDraftView {
             status: change.stable.status,
             base_gross_amount: base.gross_amount,
@@ -183,7 +183,7 @@ impl SalesReviewService {
                 let detail = goods
                     .iter()
                     .find(|goods| goods.revision_line_id.as_ref() == line.base.id)
-                    .ok_or_else(|| Error::NotFound("基准商品明细不存在".into()))?;
+                    .ok_or_else(crate::error::messages::sales_review::product_line_not_found)?;
                 Ok(line.to_goods_working_copy_data(detail)?)
             })
             .collect()

@@ -169,14 +169,15 @@ pub(super) async fn replay_submission_with_executor(
         return Ok(None);
     };
     let SalesCommandResult::Submitted { submission_id, .. } = receipt.result else {
-        return Err(Error::Internal("销售提交回执结果种类无效".to_string()));
+        return Err(Error::Internal(
+            crate::errors::messages::order_to_cash::SUBMISSION_RECEIPT_INVALID.to_string(),
+        ));
     };
 
-    let submission = db
-        .sales_order_submissions()
-        .find_by_id(submission_id.as_ref(), executor)
-        .await?
-        .ok_or_else(|| Error::Internal("销售提交幂等收据对应快照缺失".to_string()))?;
+    let submission =
+        db.sales_order_submissions().find_by_id(submission_id.as_ref(), executor).await?.ok_or_else(
+            || Error::Internal(crate::errors::messages::order_to_cash::SUBMISSION_MISSING.to_string()),
+        )?;
     validate_submission_fact(
         sales_order_id,
         submission_id.as_ref(),
@@ -204,7 +205,9 @@ fn validate_submission_fact(
         || expected_submission != persisted_submission
         || expected_actor != persisted_actor
     {
-        return Err(Error::Internal("销售提交幂等收据与业务对象不一致".to_string()));
+        return Err(Error::Internal(
+            crate::errors::messages::order_to_cash::SUBMISSION_OBJECT_MISMATCH.to_string(),
+        ));
     }
     Ok(())
 }
@@ -221,13 +224,7 @@ fn validate_command_replay(
 ) -> Result<()> {
     receipt.matches(command_id, actor_id, action, scope_id, fingerprint, expected_key_hash).map_err(|error| {
         if matches!(error, erp_sales::Error::ConflictError(_)) {
-            let message = match action {
-                "sales_order.create" => "本次操作编号已用于另一张销售单的创建，请核对原建单记录",
-                "sales_order.submit" => "本次操作编号已用于另一项销售提交，请核对原提交记录",
-                "sales_order.handover" => "本次操作编号已用于另一项销售交接，请核对原交接记录",
-                _ => "本次操作编号已用于另一项销售操作，请核对原办理记录",
-            };
-            Error::ConflictError(message.to_string())
+            crate::errors::messages::order_to_cash::replay_conflict(action)
         } else {
             Error::from(error)
         }

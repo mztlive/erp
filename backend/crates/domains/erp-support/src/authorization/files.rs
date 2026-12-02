@@ -47,14 +47,16 @@ async fn require_files(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(IdentityError::ValidationError("写入授权必须使用快照事务".into()).into());
+        return Err(IdentityError::ValidationError(
+            crate::error::messages::authorization::WRITE_TRANSACTION_REQUIRED.into(),
+        )
+        .into());
     }
 
     if ids.is_empty() {
-        authorization
-            .permissions(actor, &[], executor)
-            .await?
-            .ok_or_else(|| IdentityError::Forbidden("文件材料提交账号已失效".into()))?;
+        authorization.permissions(actor, &[], executor).await?.ok_or_else(|| {
+            IdentityError::Forbidden(crate::error::messages::authorization::FILE_SUBMISSION_FORBIDDEN.into())
+        })?;
     }
     for chunk in ids.chunks(1000) {
         authorization

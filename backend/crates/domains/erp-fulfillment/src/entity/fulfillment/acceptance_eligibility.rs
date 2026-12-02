@@ -173,21 +173,23 @@ impl AcceptanceLineEligibility {
         let mut net_accepted = Decimal::ZERO;
         let mut remaining_eligible = Decimal::ZERO;
         for fact in &facts {
-            net_accepted = net_accepted
-                .checked_add(fact.net_accepted_quantity.to_decimal())
-                .ok_or_else(|| Error::from("净验收数量汇总溢出"))?;
-            remaining_eligible = remaining_eligible
-                .checked_add(fact.eligible_quantity.to_decimal())
-                .ok_or_else(|| Error::from("剩余可验收数量汇总溢出"))?;
+            net_accepted =
+                net_accepted.checked_add(fact.net_accepted_quantity.to_decimal()).ok_or_else(|| {
+                    Error::from(crate::error::messages::fulfillment::ACCEPTANCE_QUANTITY_OVERFLOW)
+                })?;
+            remaining_eligible =
+                remaining_eligible.checked_add(fact.eligible_quantity.to_decimal()).ok_or_else(|| {
+                    Error::from(crate::error::messages::fulfillment::FROM_FACTS_ACCEPTANCE_QUANTITY_OVERFLOW)
+                })?;
         }
 
         let net_accepted_quantity = Quantity::try_from(net_accepted).map_err(|error| {
             tracing::warn!(%error, "净验收数量超出统一精度");
-            Error::from("净验收数量超出允许范围或精度，请核对验收明细")
+            Error::from(crate::error::messages::fulfillment::ACCEPTANCE_QUANTITY_OUT_OF_RANGE)
         })?;
         let remaining_eligible_quantity = Quantity::try_from(remaining_eligible).map_err(|error| {
             tracing::warn!(%error, "剩余可验收数量超出统一精度");
-            Error::from("剩余可验收数量超出允许范围或精度，请核对履约及验收明细")
+            Error::from(crate::error::messages::fulfillment::ACCEPTANCE_QUANTITY_SCOPE_OUT_OF_RANGE_PRECISION)
         })?;
         Ok(Self {
             sales_order_line_id,

@@ -10,7 +10,7 @@ use erp_connector_jd_vop::oauth_http::OAuthHttp;
 use erp_party::SensitiveDataCodec;
 use erp_supplier_catalog::supplier_catalog_callbacks::SupplierCatalogCallbackProcess;
 use erp_supplier_orders::supplier_credentials::MongoJdVopTokenProvider;
-use erp_supplier_orders::{Error as ProcessError, Result as ProcessResult, supplier_callbacks};
+use erp_supplier_orders::{Result as ProcessResult, supplier_callbacks};
 use erp_supply::connector_registry::SupplierConnectorRegistry;
 use erp_supply::entity::failure::SupplierFailureClass;
 use erp_supply::entity::supplier_api::SupplierConnectorType;
@@ -76,7 +76,7 @@ impl Application {
             .external_connectors
             .order_connectors
             .as_ref()
-            .ok_or_else(|| ProcessError::NotFound("供应商回调未配置".into()))?;
+            .ok_or_else(crate::wiring::errors::adapters::supplier_callback_missing)?;
         supplier_callbacks::receive(&self.db(), registry, &self.sensitive_data(), kind, connection, request)
             .await
     }

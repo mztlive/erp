@@ -109,8 +109,10 @@ impl SupplierApiGovernanceProcess {
         let authorization = self.authorization.clone();
         let (db, actor, connection_id_value) = (self.db.clone(), actor.clone(), id.to_string());
         let client = db.client().clone();
-        let gateway =
-            self.gateway.clone().ok_or_else(|| Error::BusinessLogicError("目录网关未配置".into()))?;
+        let gateway = self
+            .gateway
+            .clone()
+            .ok_or_else(crate::errors::messages::supply_governance::catalog_configuration_not_configured)?;
         client
             .with_transaction(move |executor| {
                 Box::pin(async move {
@@ -139,11 +141,7 @@ impl SupplierApiGovernanceProcess {
                     let policy = gateway
                         .catalog_policy(&connection)
                         .map_err(|error| Error::BusinessLogicError(error.summary))?
-                        .ok_or_else(|| {
-                            Error::BusinessLogicError(
-                                "当前供应商尚未开通商品同步，请联系管理员核对连接功能".into(),
-                            )
-                        })?;
+                        .ok_or_else(crate::errors::messages::supply_governance::supplier_product_blocked)?;
                     let run =
                         next_run(&db, &job.base.id, &connection, policy.mapping_version, executor).await?;
 

@@ -12,7 +12,6 @@ use erp_supply::ports::connector::transform::OfferTransform;
 use reqwest::Url;
 use rust_decimal::Decimal;
 
-use super::mapping;
 use super::wire::{Category, SellPrice, SkuDetail, SkuImages, WireText};
 
 /// 已读取的单 SKU 来源事实；不接收或修改公司商品及销售价。
@@ -35,12 +34,11 @@ impl OfferTransform<JdVopOffer<'_>> for JdVopOfferMapper {
     fn transform(&self, source: JdVopOffer<'_>) -> ConnectorResult<Offer> {
         let detail = source.detail;
         if detail.sku_id.0 == "0" || detail.sku_name.trim().is_empty() {
-            return Err(mapping("京东商品编号或名称无效"));
+            return Err(crate::errors::catalog::product_number_invalid());
         }
         let spu = detail.spu_id.as_ref().filter(|value| value.0 != "0");
         let name = if spu.is_some() {
-            clean(detail.spu_name.as_deref())
-                .ok_or_else(|| mapping("京东SPU缺少共有名称，请先核实来源资料"))?
+            clean(detail.spu_name.as_deref()).ok_or_else(crate::errors::catalog::spu_name_missing)?
         } else {
             detail.sku_name.trim().to_owned()
         };
@@ -90,14 +88,15 @@ impl OfferTransform<JdVopOffer<'_>> for JdVopOfferMapper {
 impl JdVopOfferMapper {
     fn price(&self, detail: &SkuDetail, price: &SellPrice) -> ConnectorResult<Option<UnitPrice>> {
         if price.sku_id != detail.sku_id {
-            return Err(mapping("京东报价与请求商品不一致"));
+            return Err(crate::errors::catalog::quote_request_mismatch());
         }
         let Some(value) = price.sale_price.as_ref() else { return Ok(None) };
-        let decimal: Decimal = value.0.parse().map_err(|_| mapping("京东采购价格式无效"))?;
+        let decimal: Decimal =
+            value.0.parse().map_err(|_| crate::errors::catalog::purchase_price_format_invalid())?;
         if decimal.is_sign_negative() {
             return Ok(None);
         }
-        value.0.parse().map(Some).map_err(|_| mapping("京东采购价精度无效"))
+        value.0.parse().map(Some).map_err(|_| crate::errors::catalog::purchase_price_precision())
     }
 
     fn details(&self, source: &JdVopOffer<'_>, terms: SourcePurchaseTerms) -> ConnectorResult<OfferDetails> {
@@ -114,7 +113,7 @@ impl JdVopOfferMapper {
         let availability = match detail.sku_state.as_ref().map(|value| value.0.as_str()) {
             Some("0") => CatalogAvailability::Unavailable,
             Some("1") | None => CatalogAvailability::Unknown,
-            _ => return Err(mapping("京东上下架状态未识别")),
+            _ => return Err(crate::errors::catalog::availability_status_unrecognized()),
         };
         Ok(OfferDetails {
             category_id: category_ids.last().map(|value| (*value).to_owned()),
@@ -136,13 +135,13 @@ impl JdVopOfferMapper {
             return Ok(detail.image_path.as_deref().map(|path| vec![self.image(path)]));
         };
         if images.sku_id != detail.sku_id {
-            return Err(mapping("京东图片与请求商品不一致"));
+            return Err(crate::errors::catalog::image_request_mismatch());
         }
         let mut values = images.sku_image_list.iter().collect::<Vec<_>>();
         if images.sku_image_list.iter().any(|image| {
             !matches!(image.yn.0.as_str(), "0" | "1") || !matches!(image.is_primary.0.as_str(), "0" | "1")
         }) {
-            return Err(mapping("京东图片有效性标记未识别"));
+            return Err(crate::errors::catalog::image_recognition_unrecognized());
         }
         values.sort_by_key(|image| (image.is_primary.0 != "1", image.order_sort.0.parse::<u64>().ok()));
         values
@@ -151,8 +150,13 @@ impl JdVopOfferMapper {
                 let mut mapped = self.image(&image.short_path);
                 mapped.source_primary = Some(image.is_primary.0 == "1");
                 mapped.source_valid = Some(image.yn.0 == "1");
-                mapped.source_sequence =
-                    Some(image.order_sort.0.parse().map_err(|_| mapping("京东图片顺序格式无效"))?);
+                mapped.source_sequence = Some(
+                    image
+                        .order_sort
+                        .0
+                        .parse()
+                        .map_err(|_| crate::errors::catalog::image_sort_order_invalid())?,
+                );
                 Ok(mapped)
             })
             .collect::<ConnectorResult<Vec<_>>>()
@@ -189,7 +193,7 @@ impl SellPrice {
         let promotional = match self.has_promotion.as_ref().map(|value| value.0.as_str()) {
             Some("true") => true,
             Some("false") | None => false,
-            _ => return Err(mapping("京东报价促销状态未识别，请先核实来源价格")),
+            _ => return Err(crate::errors::catalog::quote_promotion_unrecognized()),
         };
         let kind = self.promotion_type.as_ref().map(|value| value.0.as_str());
         if kind == Some("2") || self.fixed_price_promotion.is_some() {
@@ -219,21 +223,25 @@ pub(super) fn purchase_limits(detail: &SkuDetail) -> ConnectorResult<SourcePurch
 
 fn quantity(value: Option<&WireText>) -> ConnectorResult<Option<Quantity>> {
     let Some(value) = value else { return Ok(None) };
-    let result: Quantity = value.0.parse().map_err(|_| mapping("京东来源采购数量限制格式无效"))?;
+    let result: Quantity =
+        value.0.parse().map_err(|_| crate::errors::catalog::source_procurement_invalid())?;
     if result.to_decimal() <= Decimal::ZERO {
-        return Err(mapping("京东来源采购数量限制必须为正"));
+        return Err(crate::errors::catalog::source_procurement_must_be_positive());
     }
     Ok(Some(result))
 }
 
 pub(super) fn percentage(value: Option<&WireText>) -> ConnectorResult<Option<Rate>> {
     let Some(value) = value else { return Ok(None) };
-    let percentage: Decimal = value.0.parse().map_err(|_| mapping("京东来源税率格式无效"))?;
+    let percentage: Decimal =
+        value.0.parse().map_err(|_| crate::errors::catalog::source_tax_rate_invalid())?;
     if !(Decimal::ZERO..=Decimal::ONE_HUNDRED).contains(&percentage) {
-        return Err(mapping("京东来源税率超出范围"));
+        return Err(crate::errors::catalog::source_tax_rate_out_of_range());
     }
-    let rate = percentage.checked_div(Decimal::ONE_HUNDRED).ok_or_else(|| mapping("京东来源税率精度无效"))?;
-    rate.to_string().parse().map(Some).map_err(|_| mapping("京东来源税率精度无效"))
+    let rate = percentage
+        .checked_div(Decimal::ONE_HUNDRED)
+        .ok_or_else(crate::errors::catalog::source_tax_rate_precision)?;
+    rate.to_string().parse().map(Some).map_err(|_| crate::errors::catalog::source_tax_rate_precision())
 }
 
 fn clean(value: Option<&str>) -> Option<String> {
@@ -280,7 +288,7 @@ fn category_path(ids: &[&str], categories: &[Category]) -> ConnectorResult<Optio
         return Ok(None);
     }
     if ids.iter().any(|id| !id.bytes().all(|byte| byte.is_ascii_digit())) {
-        return Err(mapping("京东类目路径格式无效"));
+        return Err(crate::errors::catalog::format_invalid());
     }
     let mut names = Vec::new();
     for (index, id) in ids.iter().enumerate() {
@@ -288,7 +296,7 @@ fn category_path(ids: &[&str], categories: &[Category]) -> ConnectorResult<Optio
             return Ok(None);
         };
         if index > 0 && category.parent_id.0 != ids[index - 1] {
-            return Err(mapping("京东类目父子关系不一致"));
+            return Err(crate::errors::catalog::index_category_parent_id_invalid());
         }
         names.push(category.category_name.trim());
     }

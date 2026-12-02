@@ -7,13 +7,13 @@ use id_generator::next_id;
 use mongodb::Database;
 use persistence_core::Executor;
 
+use crate::Result;
 use crate::entity::payable::{
     PayableAccount, PayableEntry, PaymentAllocationLedger, PendingPaymentAllocation, SupplierPayment,
     SupplierPaymentStatus,
 };
 use crate::repository::PayableExt;
 use crate::repository::prelude::*;
-use crate::{Error, Result};
 /// 已在当前 Executor 更新应付余额的核销结果。
 /// 组合层必须先同步这些账户的付款任务，然后用同一 Executor 完成付款写入。
 pub struct PaymentSettlement {
@@ -101,7 +101,7 @@ async fn load_payment_ledger(
     session: &mut dyn Executor,
 ) -> Result<PaymentAllocationLedger> {
     if payment.status == SupplierPaymentStatus::Reversed {
-        return Err(Error::BusinessLogicError("已冲正付款不能再核销".to_string()));
+        return Err(crate::error::messages::payable::payment_write_off_disallowed());
     }
     let existing = db
         .payment_allocations()
@@ -153,7 +153,7 @@ async fn apply_payment_settlement(
         .apply_settlements_many(ledger.account_settlement_deltas(), actor_id, session)
         .await?;
     if !settlement.rejected.is_empty() {
-        return Err(Error::BusinessLogicError("子账剩余开放余额不足，核销被拒绝".to_string()));
+        return Err(crate::error::messages::shared::write_off_blocked());
     }
     Ok(PaymentSettlement { ledger, actor_id: actor_id.to_string(), applied_account_ids: settlement.applied })
 }
@@ -177,13 +177,13 @@ fn apply_payment_ledger(
     for (line, allocation_id) in pending.iter().zip(allocation_ids) {
         let entry = entries_by_id
             .get(line.payable_entry_id.as_ref())
-            .ok_or_else(|| Error::NotFound("应付分录不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::payable::apply_payment_ledger_payable_not_found)?;
         if checked_accounts.insert(&entry.payable_account_id) {
             let account = accounts_by_id
                 .get(entry.payable_account_id.as_ref())
-                .ok_or_else(|| Error::NotFound("应付往来子账不存在".to_string()))?;
+                .ok_or_else(crate::error::messages::payable::payable_subledger_missing)?;
             if account.supplier_id != payment.supplier_id {
-                return Err(Error::BusinessLogicError("禁止跨供应商核销".to_string()));
+                return Err(crate::error::messages::payable::supplier_write_off_blocked());
             }
         }
         ledger.apply(line, entry, allocation_id, Instant::now())?;
@@ -239,6 +239,7 @@ mod tests {
     use erp_core::money::Amount;
 
     use super::*;
+    use crate::Error;
     use crate::entity::payable::{
         EntryDirection, PayableAccountData, PayableEntryData, PayableEntryType, PayableSourceType,
         SupplierPaymentData,

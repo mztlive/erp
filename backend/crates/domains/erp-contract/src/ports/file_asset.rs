@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use erp_core::ids::FileAssetId;
 use persistence_core::Executor;
 
-use crate::error::{Error, Result};
+use crate::error::Result;
 
 /// Minimum file-asset fact required to confirm a contract PDF association.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,7 +55,7 @@ impl FileAssetFactsPort for FailClosedFileAssetFacts {
         _attachment_id: &FileAssetId,
         _executor: &mut dyn Executor,
     ) -> Result<Option<FileAssetFact>> {
-        Err(Error::Internal("附件端口未接线".to_string()))
+        Err(crate::error::messages::ports::attachment_failed())
     }
 }
 

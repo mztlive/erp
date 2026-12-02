@@ -258,9 +258,9 @@ impl Delivery {
     pub fn new(id: DeliveryId, data: DeliveryData) -> Result<Self> {
         let delivery_no = normalize_required_text(
             data.delivery_no,
-            "发货单号不能为空",
+            crate::error::messages::fulfillment::SHIPMENT_REQUIRED,
             DELIVERY_NO_MAX_LEN,
-            "发货单号过长",
+            crate::error::messages::fulfillment::SHIPMENT_TOO_LONG,
         )?;
         let tracking_entries = DeliveryTrackingEntries::new(data.tracking_entries)?.into_entries();
 
@@ -320,7 +320,7 @@ impl Delivery {
     pub fn registration_context_id(&self) -> Result<&str> {
         let id = self.sales_order_id.as_ref();
         if id.trim().is_empty() {
-            return Err(Error::from("发货单缺少销售单，无法构造绑定上下文"));
+            return Err(Error::from(crate::error::messages::fulfillment::SHIPMENT_SALES_ORDER_MISSING));
         }
         Ok(id)
     }
@@ -337,13 +337,13 @@ impl Delivery {
         sales_order_line_id: &SalesOrderLineId,
     ) -> Result<Quantity> {
         if !self.status.is_acceptance_eligible() || self.sales_order_id != *sales_order_id {
-            return Err(Error::from("发货事实不属于本销售单或状态无效"));
+            return Err(Error::from(crate::error::messages::fulfillment::SHIPMENT_SALES_ORDER_INVALID));
         }
         if line.delivery_id.as_ref() != self.base.id.as_str() {
-            return Err(Error::from("发货行与发货单关联不一致"));
+            return Err(Error::from(crate::error::messages::fulfillment::SHIPMENT_MISMATCH));
         }
         if line.sales_order_line_id != *sales_order_line_id {
-            return Err(Error::from("履约事实不属于本验收明细"));
+            return Err(Error::from(crate::error::messages::fulfillment::FULFILLMENT_ACCEPTANCE_INVALID));
         }
         Ok(line.quantity)
     }
@@ -396,7 +396,7 @@ impl Delivery {
     /// 已冲正、包裹字段非法或累计数量超限时拒绝。
     pub fn merge_observed_tracking(&mut self, entries: Vec<DeliveryTrackingEntry>) -> Result<()> {
         if self.status == DeliveryState::Reversed {
-            return Err(Error::from("已冲正发货不能自动更新包裹"));
+            return Err(Error::from(crate::error::messages::fulfillment::SHIPMENT_UPDATE_DISALLOWED));
         }
 
         let mut merged = self.tracking_entries.clone();
@@ -433,7 +433,9 @@ impl Delivery {
     /// 直发且携带采购来源时返回引用。
     /// 仓发或缺少采购来源时返回业务错误。
     pub fn supplier_purchase_source(&self) -> Result<erp_core::ids::PurchaseOrderId> {
-        self.purchase_order_id.clone().ok_or_else(|| Error::from("供应商直发缺少采购来源"))
+        self.purchase_order_id
+            .clone()
+            .ok_or_else(|| Error::from(crate::error::messages::fulfillment::SUPPLIER_PROCUREMENT_MISSING))
     }
 
     /// 编辑入口据此判断是否能继续修改当前记录；仅草稿状态允许。
@@ -445,7 +447,7 @@ impl Delivery {
     // 已发货/已签收/已冲正不可编辑时返回错误。
     fn ensure_editable(&self) -> Result<()> {
         if !self.is_editable() {
-            return Err(Error::from("已发货、已签收或已冲正的发货单不可编辑"));
+            return Err(Error::from(crate::error::messages::fulfillment::SHIPMENT_RECEIPT_INVALID));
         }
         Ok(())
     }
@@ -499,27 +501,31 @@ impl DeliveryLine {
     /// 创建发货行。
     pub fn new(id: DeliveryLineId, data: DeliveryLineData, delivery_type: DeliveryType) -> Result<Self> {
         if data.line_no < 1 {
-            return Err(Error::from("行号必须从 1 开始"));
+            return Err(Error::from(crate::error::messages::fulfillment::LINE_NO_START_REQUIRED));
         }
         if data.quantity.to_decimal() <= rust_decimal::Decimal::ZERO {
-            return Err(Error::from("发货数量必须为正数"));
+            return Err(Error::from(crate::error::messages::fulfillment::SHIPMENT_QUANTITY_MUST_BE_POSITIVE));
         }
 
         match delivery_type {
             DeliveryType::WarehouseShip => {
                 if data.stock_reservation_id.is_none() {
-                    return Err(Error::from("仓发必须消耗本销售明细的有效预占"));
+                    return Err(Error::from(crate::error::messages::fulfillment::LINE_REQUIRED));
                 }
                 if data.purchase_line_sales_allocation_id.is_some() {
-                    return Err(Error::from("仓发行不得携带采购到销售分配"));
+                    return Err(Error::from(crate::error::messages::fulfillment::PROCUREMENT_DISALLOWED));
                 }
             },
             DeliveryType::SupplierDirect => {
                 if data.purchase_line_sales_allocation_id.is_none() {
-                    return Err(Error::from("供应商直发必须引用采购到销售分配"));
+                    return Err(Error::from(
+                        crate::error::messages::fulfillment::FULFILLMENT_SUPPLIER_PROCUREMENT_REQUIRED,
+                    ));
                 }
                 if data.stock_reservation_id.is_some() {
-                    return Err(Error::from("供应商直发行不得携带库存预占"));
+                    return Err(Error::from(
+                        crate::error::messages::fulfillment::SUPPLIER_INVENTORY_DISALLOWED,
+                    ));
                 }
             },
         }
@@ -544,20 +550,24 @@ impl DeliveryLine {
         reship_return_line_id: SalesReturnLineId,
     ) -> Result<Self> {
         if data.line_no < 1 {
-            return Err(Error::from("行号必须从 1 开始"));
+            return Err(Error::from(crate::error::messages::fulfillment::LINE_NO_START_REQUIRED));
         }
         if data.quantity.to_decimal() <= rust_decimal::Decimal::ZERO {
-            return Err(Error::from("发货数量必须为正数"));
+            return Err(Error::from(crate::error::messages::fulfillment::SHIPMENT_QUANTITY_MUST_BE_POSITIVE));
         }
         match delivery_type {
             DeliveryType::WarehouseShip => {
                 if data.purchase_line_sales_allocation_id.is_some() {
-                    return Err(Error::from("仓发补发行不得携带采购到销售分配"));
+                    return Err(Error::from(
+                        crate::error::messages::fulfillment::NEW_RESHIP_PROCUREMENT_DISALLOWED,
+                    ));
                 }
             },
             DeliveryType::SupplierDirect => {
                 if data.stock_reservation_id.is_some() {
-                    return Err(Error::from("供应商直发补发行不得携带库存预占"));
+                    return Err(Error::from(
+                        crate::error::messages::fulfillment::NEW_RESHIP_SUPPLIER_INVENTORY_DISALLOWED,
+                    ));
                 }
             },
         }
@@ -587,18 +597,20 @@ fn validate_source_ownership(
     match delivery_type {
         DeliveryType::WarehouseShip => {
             if warehouse_id.is_none() {
-                return Err(Error::from("仓发必填入库仓"));
+                return Err(Error::from(crate::error::messages::fulfillment::WAREHOUSE_ID_INVALID));
             }
             if purchase_order_id.is_some() {
-                return Err(Error::from("仓发不得携带供应商直发的采购来源"));
+                return Err(Error::from(
+                    crate::error::messages::fulfillment::SUPPLIER_PROCUREMENT_DISALLOWED,
+                ));
             }
         },
         DeliveryType::SupplierDirect => {
             if purchase_order_id.is_none() {
-                return Err(Error::from("供应商直发必填采购来源"));
+                return Err(Error::from(crate::error::messages::fulfillment::SUPPLIER_PROCUREMENT_REQUIRED));
             }
             if warehouse_id.is_some() {
-                return Err(Error::from("供应商直发不得携带入库仓"));
+                return Err(Error::from(crate::error::messages::fulfillment::SUPPLIER_DISALLOWED));
             }
         },
     }

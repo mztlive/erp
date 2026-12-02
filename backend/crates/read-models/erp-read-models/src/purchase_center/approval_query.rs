@@ -15,6 +15,7 @@ use super::approval::order::{
 use super::dto::DocumentApprovalView;
 use crate::Result;
 use crate::approval_runtime::{load_approval_summary, read_subject_ref};
+use crate::errors::procurement::PURCHASE_APPROVAL_DEFINITION_MISSING;
 
 /// 为采购审批详情取数时，读取采购单详情的只读审批结构。
 ///
@@ -81,13 +82,8 @@ pub(super) async fn load_change_document_approval(
 ) -> Result<DocumentApprovalView> {
     let mut view = super::approval::change::document_approval_view(binding, None, status);
     if let Some(binding) = binding {
-        let graph = bound_definition_graph(
-            db,
-            binding,
-            "找不到采购单所用的审批流程，请联系管理员核对流程设置",
-            executor,
-        )
-        .await?;
+        let graph =
+            bound_definition_graph(db, binding, PURCHASE_APPROVAL_DEFINITION_MISSING, executor).await?;
         view.definition = Some(super::approval::order::definition_view_from_binding(binding, Some(&graph)));
     }
 
@@ -112,8 +108,7 @@ async fn load_bound_definition_graph(
     binding: &ApprovalDefinitionBinding,
     executor: &mut dyn Executor,
 ) -> Result<DefinitionGraph> {
-    Ok(bound_definition_graph(db, binding, "找不到采购单所用的审批流程，请联系管理员核对流程设置", executor)
-        .await?)
+    Ok(bound_definition_graph(db, binding, PURCHASE_APPROVAL_DEFINITION_MISSING, executor).await?)
 }
 // 处理采购审批详情时，生成采购审批主体，非法身份保持原参数错误。
 fn purchase_order_subject_ref(id: &str) -> Result<SubjectRef> {

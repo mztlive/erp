@@ -77,7 +77,7 @@ async fn update_adjustment_lines(
 
     for line in &changed {
         if !db.inventory().persist_adjustment_line(line, executor).await? {
-            return Err(Error::NotFound("调整明细不存在".into()));
+            return Err(crate::error::messages::inventory::line_not_found());
         }
     }
     Ok(())
@@ -93,11 +93,13 @@ async fn adjustment_for_update(
     executor: &mut dyn Executor,
 ) -> Result<StockAdjustment> {
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::ValidationError("当前无法安全更新库存调整单，请刷新后重试".into()));
+        return Err(crate::error::messages::inventory::update_inventory_unavailable());
     }
     authorization_port.require_adjustment_update(actor, id.as_ref(), executor).await.map_err(|error| {
         match error {
-            Error::Forbidden(_) | Error::NotFound(_) => Error::NotFound("库存调整单不存在".into()),
+            Error::Forbidden(_) | Error::NotFound(_) => {
+                crate::error::messages::inventory::readable_stock_adjustment_inventory_not_found()
+            },
             other => other,
         }
     })?;
@@ -106,9 +108,9 @@ async fn adjustment_for_update(
         .stock_adjustments()
         .find_by_id(id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("库存调整单不存在".into()))?;
+        .ok_or_else(crate::error::messages::inventory::readable_stock_adjustment_inventory_not_found)?;
     if !adjustment.matches_version(version) {
-        return Err(Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".into()));
+        return Err(crate::error::messages::inventory::update_revision_conflict());
     }
     Ok(adjustment)
 }

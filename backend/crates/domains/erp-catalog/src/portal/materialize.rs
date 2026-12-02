@@ -23,8 +23,8 @@ use crate::entity::catalog::sku::SkuData;
 use crate::entity::catalog::sku_revision::SkuRevisionData;
 use crate::repository::CatalogExt;
 use crate::{
-    EnableStatus, Error, ListingStatus, Product, ProductRevision, Result, Sku, SkuRevision,
-    SpecSignatureEntry, compute_specification_signature,
+    EnableStatus, ListingStatus, Product, ProductRevision, Result, Sku, SkuRevision, SpecSignatureEntry,
+    compute_specification_signature,
 };
 
 /// Explicitly confirmed product identity; there is no name-based auto-merge.
@@ -65,10 +65,12 @@ impl CatalogPortalService {
 
         let mut skus = Vec::with_capacity(input.skus.len());
         for row in &input.skus {
-            let mapped =
-                command.normalized.sku_mappings.iter().find(|sku| sku.row_id == row.row_id).ok_or_else(
-                    || Error::ValidationError("供应商规格尚未匹配公司商品规格，请先完成匹配".into()),
-                )?;
+            let mapped = command
+                .normalized
+                .sku_mappings
+                .iter()
+                .find(|sku| sku.row_id == row.row_id)
+                .ok_or_else(crate::error::messages::portal::supplier_specification_invalid)?;
             skus.push(self.resolve_sku(&product, row, mapped, &command.actor, executor).await?);
         }
         Ok(CatalogDraftResult { product_id: product.base.id, product_created, skus })
@@ -96,7 +98,7 @@ impl CatalogPortalService {
                 || product.product_kind != input.product_kind
                 || product.stable.current_revision_id.as_deref() != Some(target.revision_id.as_str())
             {
-                return Err(Error::ConflictError("匹配商品已变化或不可用".into()));
+                return Err(crate::error::messages::portal::product_changed());
             }
 
             let revision = self
@@ -104,11 +106,11 @@ impl CatalogPortalService {
                 .catalog()
                 .current_product_revision(&product, executor)
                 .await?
-                .ok_or_else(|| Error::ConflictError("匹配商品当前资料缺失".into()))?;
+                .ok_or_else(crate::error::messages::portal::resolve_product_product_missing)?;
             if revision.brand_id.as_ref() != command.normalized.brand_id
                 || revision.category_id.as_ref() != command.normalized.category_id
             {
-                return Err(Error::BusinessLogicError("匹配商品的品牌或分类与内部确认映射不一致".into()));
+                return Err(crate::error::messages::portal::product_mapping_mismatch());
             }
 
             product.ensure_has_responsibility()?;
@@ -121,7 +123,7 @@ impl CatalogPortalService {
             .maintainer_org(Some(&command.maintainer_user_id), &command.actor, executor)
             .await?;
         if org != command.business_org_unit_id {
-            return Err(Error::ConflictError("商品维护人主属组织已变化".into()));
+            return Err(crate::error::messages::portal::product_maintenance_changed());
         }
         self.create_product(input, &command.normalized, owner, org, &command.actor, executor)
             .await
@@ -189,7 +191,7 @@ impl CatalogPortalService {
                 .skus()
                 .find_by_id(&target.sku_id, executor)
                 .await?
-                .ok_or_else(|| Error::NotFound("匹配SKU不存在".into()))?;
+                .ok_or_else(crate::error::messages::portal::sku_not_found)?;
             ensure_version(sku.base.version, target.version)?;
             if !sku.is_active()
                 || sku.product_id.as_ref() != product.base.id
@@ -197,15 +199,15 @@ impl CatalogPortalService {
                 || sku.specification_signature != signature
                 || sku.stable.current_revision_id.as_deref() != Some(target.revision_id.as_str())
             {
-                return Err(Error::ConflictError(
-                    "所选商品规格或计量单位已更新，请刷新后重新核对匹配".into(),
-                ));
+                return Err(crate::error::messages::portal::product_specification_conflict());
             }
 
-            let revision =
-                self.db.sku_revisions().find_by_id(&target.revision_id, executor).await?.ok_or_else(
-                    || Error::ConflictError("找不到所选商品规格的版本，请刷新后重新匹配".into()),
-                )?;
+            let revision = self
+                .db
+                .sku_revisions()
+                .find_by_id(&target.revision_id, executor)
+                .await?
+                .ok_or_else(crate::error::messages::portal::product_specification_not_found)?;
             if row
                 .barcode
                 .as_deref()
@@ -213,7 +215,7 @@ impl CatalogPortalService {
                 .filter(|code| !code.is_empty())
                 .is_some_and(|barcode| Some(barcode) != revision.barcode.as_deref())
             {
-                return Err(Error::BusinessLogicError("匹配SKU条码不一致，须重新核对".into()));
+                return Err(crate::error::messages::portal::sku_mismatch());
             }
 
             self.db.catalog().claim_sku_barcode(&revision, executor).await?;
@@ -223,7 +225,7 @@ impl CatalogPortalService {
         if let Some(barcode) = row.barcode.as_deref().map(str::trim).filter(|code| !code.is_empty())
             && !self.db.catalog().barcode_owner_sku_ids(barcode, executor).await?.is_empty()
         {
-            return Err(Error::ConflictError("条码已被SKU占用，请明确匹配后重试".into()));
+            return Err(crate::error::messages::portal::sku_reservation_conflict());
         }
 
         let (sku, revision) = new_sku(product, row, mapped, &signature, actor.id())?;
@@ -296,8 +298,8 @@ fn product_media(input: &NewProductInput, revision: &ProductRevision) -> Result<
         .iter()
         .enumerate()
         .map(|(position, asset_id)| {
-            let sort_order =
-                i32::try_from(position).map_err(|_| Error::ValidationError("商品图片过多".into()))?;
+            let sort_order = i32::try_from(position)
+                .map_err(|_| crate::error::messages::portal::product_image_invalid())?;
             Ok(ProductRevisionMedia::new(
                 ProductRevisionMediaId::new(next_id()),
                 ProductRevisionMediaData {
@@ -325,7 +327,7 @@ fn sku_result(row: &DraftSku, sku: &Sku, revision: &SkuRevision, created: bool) 
 
 fn ensure_version(actual: u64, expected: u64) -> Result<()> {
     if actual != expected {
-        return Err(Error::ConflictError("申请或匹配对象已变化，请重新核对".into()));
+        return Err(crate::error::messages::portal::object_changed());
     }
     Ok(())
 }

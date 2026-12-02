@@ -7,13 +7,12 @@ use std::sync::Arc;
 
 use config::JdVopConfig;
 use erp_party::SensitiveDataCodec;
-use erp_supply::entity::failure::SupplierFailureClass;
 use erp_supply::entity::supplier_api::{
     SupplierApiConnection, SupplierApiConnectionStatus, SupplierConnectorType, SupplierHealthCheckType,
 };
 use erp_supply::ports::catalog_sync::CatalogSyncPolicy;
 use erp_supply::ports::connector::SupplierConnector;
-use erp_supply::ports::connector::common::{ConnectorError, ConnectorResult};
+use erp_supply::ports::connector::common::ConnectorResult;
 use erp_supply::ports::connector::description::ConnectorDescription;
 use erp_supply::ports::connector::offer::IncrementalSupport;
 use erp_supply::ports::connector::runtime::{ConnectorPurpose, SupplierRuntime};
@@ -29,9 +28,7 @@ use sha2::Sha256;
 use super::messages::MessageRuntime;
 use super::transport::{JdVopReadRequest, JdVopReadTransport, JdVopWriteTransport, ReadClient, WriteClient};
 use super::wire::Pools;
-use super::{
-    JdVopConnector, JdVopExecutionProfile, JdVopOfferMapper, classified, error, mapping, protocol_required,
-};
+use super::{JdVopConnector, JdVopExecutionProfile, JdVopOfferMapper, classified, protocol_required};
 
 /// 一个部署账号的共享读取配额和配置身份；不依赖其他供应商运行时。
 pub struct JdVopRuntime {
@@ -52,13 +49,9 @@ impl JdVopRuntime {
     /// 启动时登记 SafeConfig 中已启用的京东技术配置，供后续绑定账号和接入传输。
     /// 配置关闭或无效时报错；未注入已验收传输的运行时不发请求，也不声明远端读写能力。
     pub fn new(settings: JdVopConfig) -> ConnectorResult<Self> {
-        settings.validate().map_err(|_| mapping("京东接入设置不完整，请联系管理员核对连接配置"))?;
+        settings.validate().map_err(|_| crate::errors::runtime::new_invalid())?;
         if !settings.enabled {
-            return Err(error(
-                SupplierFailureClass::CapabilityGap,
-                "JD_VOP_DISABLED",
-                "尚未登记京东接入设置，请联系管理员完成配置",
-            ));
+            return Err(crate::errors::runtime::disabled());
         }
         Ok(Self {
             settings,
@@ -130,11 +123,7 @@ impl JdVopRuntime {
         if connection.stable.status != SupplierApiConnectionStatus::Active
             || !connection.current_technical_config_is_healthy()
         {
-            return Err(error(
-                SupplierFailureClass::BusinessRejected,
-                "JD_VOP_CREATION_DISABLED",
-                "请先启用自动下单并完成连接检查",
-            ));
+            return Err(crate::errors::runtime::creation_disabled());
         }
         self.profile.as_ref().ok_or_else(protocol_required)?.ensure_confirmation_funds()?;
         Ok(connector)
@@ -175,7 +164,7 @@ impl JdVopRuntime {
     fn binding(&self, target: &SupplierReferenceTarget) -> ConnectorResult<String> {
         self.validate_target(target)?;
         let profile = self.profile.as_ref().map(|profile| profile.binding_content()).transpose()?;
-        let body = to_vec(&json!({"gateway":self.settings.gateway_url,"app_key":self.settings.app_key,"account_scope":self.settings.account_scope,"credential_id":self.settings.credential_id,"source_type":self.settings.source_type,"image_base_url":self.settings.image_base_url,"connection":target.connection_id,"supplier":target.supplier_id,"execution_profile":profile})).map_err(|_| mapping("京东配置引用生成失败"))?;
+        let body = to_vec(&json!({"gateway":self.settings.gateway_url,"app_key":self.settings.app_key,"account_scope":self.settings.account_scope,"credential_id":self.settings.credential_id,"source_type":self.settings.source_type,"image_base_url":self.settings.image_base_url,"connection":target.connection_id,"supplier":target.supplier_id,"execution_profile":profile})).map_err(|_| crate::errors::runtime::configuration_generate_failed())?;
 
         let mut mac = Hmac::<Sha256>::new_from_slice(self.settings.app_secret.as_bytes())
             .expect("HMAC接受任意长度密钥");
@@ -212,11 +201,7 @@ impl JdVopRuntime {
             && connection.supplier_deposit_external_account_ref.as_deref()
                 != Some(profile.verified_external_funds_account_ref.as_str())
         {
-            return Err(error(
-                SupplierFailureClass::BusinessRejected,
-                "JD_VOP_FUNDS_ACCOUNT_MISMATCH",
-                "预存款账户与已核实的京东资金账号不一致",
-            ));
+            return Err(crate::errors::runtime::funds_account_mismatch());
         }
         Ok(())
     }
@@ -269,11 +254,7 @@ impl SupplierRuntime for JdVopRuntime {
         Box::pin(async move {
             self.validate_binding(connection).map_err(classified)?;
             if check_type == SupplierHealthCheckType::CapabilityMetadata {
-                return Err(classified(error(
-                    SupplierFailureClass::CapabilityGap,
-                    "JD_VOP_CAPABILITY_METADATA_UNSUPPORTED",
-                    "商品池读取不能代替完整接口授权核验",
-                )));
+                return Err(classified(crate::errors::runtime::capability_metadata_unsupported()));
             }
 
             let reader = self.reader.as_ref().ok_or_else(|| classified(protocol_required()))?;
@@ -306,23 +287,11 @@ impl SupplierReferenceRegistry for JdVopRuntime {
         _: &'a str,
         _: &'a SupplierReferenceTarget,
     ) -> Pin<Box<dyn Future<Output = Result<ResolvedSupplierReference, ClassifiedError>> + Send + 'a>> {
-        Box::pin(async {
-            Err(classified(error(
-                SupplierFailureClass::CapabilityGap,
-                "JD_VOP_MANUAL_REFERENCE_UNSUPPORTED",
-                "京东接入设置由管理员维护，请联系管理员核对连接配置",
-            )))
-        })
+        Box::pin(async { Err(classified(crate::errors::runtime::manual_reference_unsupported())) })
     }
 }
 
-fn binding_error() -> ConnectorError {
-    error(
-        SupplierFailureClass::MappingError,
-        "JD_VOP_BINDING_INVALID",
-        "京东接口账号或配置绑定已变化，请重新核对连接",
-    )
-}
+use crate::errors::runtime::binding_invalid as binding_error;
 
 #[cfg(test)]
 mod tests {

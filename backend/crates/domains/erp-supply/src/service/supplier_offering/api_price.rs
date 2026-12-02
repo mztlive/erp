@@ -5,11 +5,11 @@ use id_generator::next_id;
 use persistence_core::Executor;
 
 use super::SupplierOfferingService;
+use crate::Result;
 use crate::entity::supplier_catalog::SupplierCatalogItem;
 use crate::entity::supplier_offering::{OfferingSourceType, SupplierOffering, SupplierOfferingRevision};
 use crate::repository::SupplierOfferingExt;
 use crate::repository::supplier_catalog::SupplierCatalogExt;
-use crate::{Error, Result};
 
 impl SupplierOfferingService {
     // 创建 API 供给时在同一执行器内核验来源采购价，防止绕过选品入口改价。
@@ -52,18 +52,18 @@ impl SupplierOfferingService {
         let connection = offering
             .source_connection_id
             .as_ref()
-            .ok_or_else(|| Error::ValidationError("供应商平台供给缺少来源连接，请重新选择".into()))?;
+            .ok_or_else(crate::error::messages::supplier_offering::supplier_source_connection_missing)?;
         let product = offering
             .supplier_product_code
             .as_deref()
-            .ok_or_else(|| Error::ValidationError("供应商平台供给缺少来源商品编号，请重新同步".into()))?;
+            .ok_or_else(crate::error::messages::supplier_offering::supplier_source_missing)?;
         let id = SupplierCatalogItem::source_id(connection.as_ref(), product, &offering.supplier_sku_code);
         self.db
             .supplier_catalog_items()
             .find_by_id(&id, executor)
             .await?
             .filter(|item| item.supplier_id == offering.supplier_id.as_ref())
-            .ok_or_else(|| Error::ValidationError("供应商平台供给缺少对应的供应商目录，请先同步商品".into()))
+            .ok_or_else(crate::error::messages::supplier_offering::supplier_catalog_missing)
     }
 
     /// 将已核验的来源报价同步到供给修订，不修改状态、公司销售价或历史修订。
@@ -79,22 +79,23 @@ impl SupplierOfferingService {
         executor: &mut dyn Executor,
     ) -> Result<()> {
         if offering.source_type != OfferingSourceType::Api {
-            return Err(Error::ValidationError("仅供应商平台同步的供给允许同步采购报价".into()));
+            return Err(crate::error::messages::supplier_offering::supplier_procurement_invalid());
         }
         if item.requires_identity_review || item.purchase_price.is_none() {
             return Ok(());
         }
 
-        let id =
-            offering.stable.current_revision_id.as_deref().ok_or_else(|| {
-                Error::BusinessLogicError("供应商平台供给缺少当前条款，请刷新后重试".into())
-            })?;
+        let id = offering
+            .stable
+            .current_revision_id
+            .as_deref()
+            .ok_or_else(crate::error::messages::supplier_offering::supplier_terms_missing)?;
         let current = self
             .db
             .supplier_offering_revisions()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("供应商平台供给当前条款不存在，请刷新后重试".into()))?;
+            .ok_or_else(crate::error::messages::supplier_offering::supplier_terms_not_found)?;
 
         let current_no = self.current_revision_no(offering, executor).await?;
         let next_no = offering.next_revision_no(current_no, current_no)?;

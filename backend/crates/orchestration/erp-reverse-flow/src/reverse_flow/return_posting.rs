@@ -21,7 +21,7 @@ use persistence_core::Executor;
 use super::return_closure::{guard_sales_order, sync_sales_return_finance};
 use super::return_tasks::assign_sales_return_finance_tasks;
 use super::sales_return_execution::sync_sales_order_acceptance_after_return_change;
-use crate::{Error, Result, ReverseFlowPorts};
+use crate::{Result, ReverseFlowPorts};
 
 pub(super) async fn post_sales_credit(
     db: &Database,
@@ -57,11 +57,10 @@ pub(super) async fn sync_posted_sales_credit(
     actor: &AuditActor,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let order = db
-        .sales_orders()
-        .find_by_id(case.sales_order_id.as_ref(), executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("来源销售单不存在".into()))?;
+    let order =
+        db.sales_orders().find_by_id(case.sales_order_id.as_ref(), executor).await?.ok_or_else(
+            crate::errors::messages::reverse_flow::guard_sales_order_source_sales_order_not_found,
+        )?;
     assign_sales_return_finance_tasks(db, rbac, &order, case, executor).await?;
     sync_sales_return_finance(db, &case.sales_order_id, actor, executor).await?;
     sync_sales_order_acceptance_after_return_change(
@@ -108,9 +107,9 @@ pub(super) async fn post_purchase_debit(
         )
         .await?;
         if account.over_settled_total > Amount::zero() && order.supplier_confirmation.is_none() {
-            return Err(Error::BusinessLogicError(
-                "采购退货会形成超付款，请提供供应商确认依据（可在审批前或本次退货出库时补充）".into(),
-            ));
+            return Err(
+                crate::errors::messages::reverse_flow::post_purchase_debit_purchase_return_payment_blocked(),
+            );
         }
     }
     Ok(())

@@ -40,7 +40,7 @@ async fn persist_handover(
     let mut product =
         access.require_product(actor, &catalog_permissions::PRODUCT_PRODUCT_UPDATE, id, executor).await?;
     if product.base.version != req.expected_version {
-        return Err(Error::ConflictError("商品责任或版本已变化，请刷新后重试".into()));
+        return Err(crate::error::messages::catalog::product_revision_changed());
     }
 
     let before = product.clone();

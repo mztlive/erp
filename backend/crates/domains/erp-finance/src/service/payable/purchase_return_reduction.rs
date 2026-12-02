@@ -42,17 +42,17 @@ pub async fn post_purchase_return_reduction(
     executor: &mut dyn Executor,
 ) -> Result<PayableAccount> {
     if input.reduction_amount <= Amount::zero() {
-        return Err(Error::BusinessLogicError("采购退货红字金额必须大于零".into()));
+        return Err(crate::error::messages::payable::purchase_return_amount_must_be_positive());
     }
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::Internal("采购退货红字过账需要调用方提供事务".into()));
+        return Err(crate::error::messages::payable::purchase_return_transaction_failed());
     }
     let mut account =
         db.payable_accounts().find_by_purchase_order(&input.purchase_order_id, executor).await?.ok_or_else(
-            || Error::BusinessLogicError("采购单缺少正式应付子账，不能过账采购退货红字".into()),
+            crate::error::messages::payable::purchase_order_payable_purchase_return_missing_disallowed,
         )?;
     if account.supplier_id != input.supplier_id {
-        return Err(Error::BusinessLogicError("采购退货供应商与应付子账不一致".into()));
+        return Err(crate::error::messages::payable::purchase_return_supplier_mismatch());
     }
 
     let account_id = PayableAccountId::new(&account.base.id);
@@ -75,7 +75,7 @@ pub async fn post_purchase_return_reduction(
 
 fn ensure_same_amount(entry: &PayableEntry, amount: Amount) -> Result<()> {
     if entry.amount != amount {
-        return Err(Error::ConflictError("采购退货已按其他金额过账红字".into()));
+        return Err(crate::error::messages::payable::purchase_return_amount_conflict());
     }
     Ok(())
 }

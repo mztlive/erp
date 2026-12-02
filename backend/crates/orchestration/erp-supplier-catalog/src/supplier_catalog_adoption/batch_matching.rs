@@ -127,24 +127,21 @@ impl SupplierCatalogAdoptionProcess {
         let AdoptionTarget::Existing { sku_id, expected_sku_version, expected_product_version, .. } =
             &resolution.target
         else {
-            return Err(Error::ConflictError("同源依据未匹配到现有公司 SKU，请重新核对".into()));
+            return Err(crate::errors::messages::supplier_catalog_adoption::group_anchor_target_conflict());
         };
         let product_id = resolution
             .product_id
             .as_deref()
-            .ok_or_else(|| Error::Internal("已有 SKU 缺少商品身份".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_catalog_adoption::sku_product_missing)?;
         let product = self
             .db
             .products()
             .find_by_id(product_id, executor)
             .await?
-            .ok_or_else(|| Error::ConflictError("同源依据的公司商品已不存在".into()))?;
-        let revision = self
-            .db
-            .catalog()
-            .current_product_revision(&product, executor)
-            .await?
-            .ok_or_else(|| Error::ConflictError("同源依据的公司商品资料已不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_catalog_adoption::product_not_found)?;
+        let revision = self.db.catalog().current_product_revision(&product, executor).await?.ok_or_else(
+            crate::errors::messages::supplier_catalog_adoption::group_anchor_target_product_not_found,
+        )?;
         Ok(BatchAnchorTarget {
             product_id: product_id.into(),
             sku_id: sku_id.clone(),
@@ -161,10 +158,14 @@ impl SupplierCatalogAdoptionProcess {
         item: &CatalogAdoptionBatchItem,
         actor: &AuditActor,
     ) -> Result<AdoptionResult> {
-        let row =
-            item.frozen_row.clone().ok_or_else(|| Error::Internal("原入库资料缺失，请人工核查".into()))?;
-        let command =
-            item.operation_id.clone().ok_or_else(|| Error::Internal("原入库操作缺失，请人工核查".into()))?;
+        let row = item
+            .frozen_row
+            .clone()
+            .ok_or_else(crate::errors::messages::supplier_catalog_adoption::batch_matching_failed)?;
+        let command = item
+            .operation_id
+            .clone()
+            .ok_or_else(crate::errors::messages::supplier_catalog_adoption::confirm_batch_row_failed)?;
         self.confirm_execution(
             AdoptionExecution {
                 preview_id: None,

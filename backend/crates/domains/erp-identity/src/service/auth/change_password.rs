@@ -60,7 +60,10 @@ impl BackofficeAuthService {
 pub(super) fn validate_change_password_input(request: &ChangePasswordRequest) -> Result<()> {
     request.validate()?;
     if request.new_password == request.old_password {
-        return Err(Error::InvalidInput(ValidationIssues::field("new_password", "新密码不能与原密码相同")));
+        return Err(Error::InvalidInput(ValidationIssues::field(
+            "new_password",
+            crate::error::messages::auth::REQUEST_NEW_PASSWORD_OLD_PASSWORD_INVALID_FIELD,
+        )));
     }
     Ok(())
 }
@@ -107,7 +110,9 @@ pub(super) async fn prepare_changed_secret(
     request: &ChangePasswordRequest,
 ) -> Result<Secret> {
     if !password::verify_password(Some(account.secret.clone()), request.old_password.clone()).await? {
-        return Err(Error::BusinessLogicError("原密码不正确，请核对后重新输入".to_string()));
+        return Err(Error::BusinessLogicError(
+            crate::error::messages::auth::PASSWORD_VERIFY_PASSWORD_ACCOUNT_BLOCKED.to_string(),
+        ));
     }
     password::hash_secret(LoginAccount::new(identity.account())?, request.new_password.clone()).await
 }

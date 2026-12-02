@@ -12,7 +12,9 @@ use crate::dto::{
 };
 use crate::entity::catalog::ProductCategoryId;
 use crate::entity::catalog::product_category::ProductCategoryUpdate;
-use crate::error::{Error, Result};
+#[cfg(test)]
+use crate::error::Error;
+use crate::error::Result;
 use crate::repository::prelude::*;
 use crate::repository::{CatalogExt, CategoryParentChainFact, ProductCategoryFilter};
 
@@ -240,7 +242,7 @@ impl CatalogService {
         let mut category = self.load_category(id, executor).await?;
         let has_children = self.db.product_categories().has_children(id, executor).await?;
         if has_children {
-            return Err(Error::BusinessLogicError("分类下存在子分类，不能删除".to_string()));
+            return Err(crate::error::messages::catalog::delete_disallowed());
         }
 
         let audit = self.audit.resource_log(
@@ -264,7 +266,7 @@ impl CatalogService {
         executor: &mut dyn Executor,
     ) -> Result<()> {
         if parent_id.is_some_and(|parent| parent.as_ref() == id) {
-            return Err(Error::BusinessLogicError("父子关系不能形成环".to_string()));
+            return Err(crate::error::messages::catalog::parent_id_is_some_and_parent_blocked());
         }
         let fact = self.db.product_categories().parent_chain(parent_id, executor).await?;
         interpret_parent_chain(id, &fact)
@@ -281,15 +283,13 @@ fn interpret_parent_chain(self_id: &str, fact: &CategoryParentChainFact) -> Resu
         return Ok(());
     }
     if fact.hits_id(self_id) || fact.cycle_detected {
-        return Err(Error::BusinessLogicError("父子关系不能形成环".to_string()));
+        return Err(crate::error::messages::catalog::parent_id_is_some_and_parent_blocked());
     }
     if fact.missing_parent_id.is_some() {
-        return Err(Error::NotFound("父分类不存在".to_string()));
+        return Err(crate::error::messages::catalog::fact_missing_parent_id_not_found());
     }
     if fact.truncated {
-        return Err(Error::BusinessLogicError(
-            "商品分类层级过深或存在循环引用，请调整分类层级后重试".to_string(),
-        ));
+        return Err(crate::error::messages::catalog::product_blocked());
     }
     Ok(())
 }

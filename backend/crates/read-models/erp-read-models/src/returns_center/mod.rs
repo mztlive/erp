@@ -36,9 +36,7 @@ impl ReturnsReadService {
         if executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
             Ok(())
         } else {
-            Err(Error::ValidationError(
-                "暂时无法查看本次退款、退货或冲正结果，请打开原单据核对当前状态，勿重复操作".into(),
-            ))
+            Err(Error::return_command_result_unavailable())
         }
     }
 

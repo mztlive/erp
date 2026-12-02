@@ -84,7 +84,7 @@ pub(super) fn permission_pairs(permissions: Vec<Permission>) -> Vec<(String, Str
 
 /// 管理命令读取必需角色后，提取仓储结果；角色缺失时统一返回 `NotFound`。
 pub(super) fn role_or_not_found(role: Option<Role>) -> Result<Role> {
-    role.ok_or_else(|| Error::NotFound("角色不存在".to_string()))
+    role.ok_or_else(crate::error::messages::iam::role_not_found)
 }
 
 /// 策略事务失败后检查错误及 `source` 链；遇到 `CommitOutcomeUnknown` 或 `OutcomeUnknown` 时标识提交结果未知。
@@ -120,5 +120,5 @@ pub(super) fn ensure_policy_snapshot_revision(expected: u64, visible: u64) -> Re
     if expected == visible {
         return Ok(());
     }
-    Err(Error::Rbac("授权策略版本已变化，无法在当前事务中证明授权快照".to_string()))
+    Err(crate::error::messages::iam::revision_transaction_changed())
 }

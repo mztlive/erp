@@ -3,9 +3,9 @@
 use erp_core::common::time::Instant;
 
 use super::{ApiOrderExecution, ApiOrderStage, CancellationActionState, ConfirmationActionState};
+use crate::Result;
 use crate::entity::supplier_fulfillment::{CancelStatus, FulfillmentStatus, SupplierFulfillmentOrder};
 use crate::order_tracking::{OrderObservation, OrderTracking};
-use crate::{Error, Result};
 
 /// 供应商完整终态；不表示余额没有冻结或后续扣款，财务仍须单独核实。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,7 +29,7 @@ impl ApiOrderExecution {
     ) -> Result<Instant> {
         let (actual, observed_at) = self.funds_finality(order, tracking, observation)?;
         if expected != actual {
-            return Err(Error::BusinessLogicError("释放原因与已经核实的原供应商执行终态不一致".into()));
+            return Err(crate::error::messages::api_order::reason_supplier_mismatch());
         }
         Ok(observed_at)
     }
@@ -44,18 +44,18 @@ impl ApiOrderExecution {
             || order.connection_id.as_ref() != self.connection_id
             || order.supplier_id.as_ref() != self.supplier_id
         {
-            return Err(Error::BusinessLogicError("资金风险核实的原执行与供应商订单归属不一致".into()));
+            return Err(crate::error::messages::api_order::supplier_owner_mismatch_mismatch());
         }
 
         if self.ensure_unsent_for_purchase_change().is_ok() && order.external_order_no.is_none() {
             let time = i64::try_from(self.base.created_at)
-                .map_err(|_| Error::ValidationError("原执行时间越界".into()))?;
+                .map_err(|_| crate::error::messages::api_order::time_out_of_range())?;
             return Ok((ExecutionFundsFinality::NeverSubmitted, Instant::try_from_unix_secs(time)?));
         }
 
         self.ensure_no_pending_funds_action()?;
         let (Some(tracking), Some(observation)) = (tracking, observation) else {
-            return Err(Error::BusinessLogicError("原供应商订单终态尚未取得可靠查询证据".into()));
+            return Err(crate::error::messages::api_order::supplier_query_blocked());
         };
         self.ensure_funds_observation(order, tracking, observation)?;
 
@@ -64,17 +64,15 @@ impl ApiOrderExecution {
             return Ok((ExecutionFundsFinality::Cancelled, observation.observed_at));
         }
 
-        let tree = self
-            .order_tree
-            .as_ref()
-            .ok_or_else(|| Error::BusinessLogicError("原执行缺少完整叶子终态".into()))?;
+        let tree =
+            self.order_tree.as_ref().ok_or_else(crate::error::messages::api_order::funds_finality_blocked)?;
         let leaves = tree.leaves();
         if observation.fulfillment != Some(FulfillmentStatus::Completed)
             || order.fulfillment_status != FulfillmentStatus::Completed
             || leaves.is_empty()
             || leaves.iter().any(|leaf| leaf.fulfillment != Some(FulfillmentStatus::Completed))
         {
-            return Err(Error::BusinessLogicError("原供应商全部有效子单尚未核实完成，不能释放尾款".into()));
+            return Err(crate::error::messages::api_order::supplier_disallowed());
         }
         Ok((ExecutionFundsFinality::Completed, observation.observed_at))
     }
@@ -92,7 +90,7 @@ impl ApiOrderExecution {
                 )
             })
         {
-            return Err(Error::BusinessLogicError("原执行仍有未发送或结果未知的动作，请先查询原结果".into()));
+            return Err(crate::error::messages::api_order::result_blocked());
         }
         Ok(())
     }
@@ -119,7 +117,7 @@ impl ApiOrderExecution {
                 },
             )
         {
-            return Err(Error::BusinessLogicError("原供应商最新完整观察与执行身份或拓扑不一致".into()));
+            return Err(crate::error::messages::api_order::supplier_mismatch());
         }
         Ok(())
     }

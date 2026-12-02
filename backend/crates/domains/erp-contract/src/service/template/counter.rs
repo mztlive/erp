@@ -9,7 +9,7 @@ use persistence_core::Transactional;
 use super::ContractTemplateService;
 use crate::dto::template::{ConfigureCounterRequest, CounterView};
 use crate::entity::template::{ContractCounter, NumberGroup};
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::repository::templates::ContractTemplateExt;
 
 impl ContractTemplateService {
@@ -81,7 +81,7 @@ impl ContractTemplateService {
                     let existing =
                         service.db.contract_counters().find_by_id(&initial.base.id, executor).await?;
                     if existing.as_ref().map(|c| c.base.version) != request.version {
-                        return Err(Error::ConflictError("流水已变化，请刷新后重试".into()));
+                        return Err(crate::error::messages::template::existing_as_ref_map_conflict());
                     }
 
                     let is_new = existing.is_none();

@@ -14,7 +14,7 @@ use erp_workflow::service::approval::execution::ApprovalRuntimeService;
 use mongodb::Database;
 use persistence_core::{ReadExecutor, Transactional};
 
-use crate::{Error, Result};
+use crate::Result;
 
 /// 精确审批文件目标；销售版本只用于独立的当前来源资料入口。
 #[derive(Clone, Copy)]
@@ -34,7 +34,7 @@ impl ApprovalMaterialTarget<'_> {
     ) -> Result<ApprovalMaterialFile> {
         if let Some(id) = self.copy_receipt_id {
             if self.source_revision_id.is_some() {
-                return Err(Error::Forbidden("抄送人员只能查看本次提交所附的文件，请向提交人核对".into()));
+                return Err(crate::errors::messages::approval_materials::staff_submission_restricted());
             }
             return Ok(runtime.copy_material_reference(actor, id, self.file_id).await?);
         }
@@ -72,11 +72,10 @@ pub async fn authorize_attachment(
         .clone()
         .with_transaction(move |executor| {
             Box::pin(async move {
-                let file = db
-                    .file_assets()
-                    .find_by_id(&file_id, executor)
-                    .await?
-                    .ok_or_else(|| Error::NotFound("审批附件不存在，请刷新后重新打开".into()))?;
+                let file =
+                    db.file_assets().find_by_id(&file_id, executor).await?.ok_or_else(
+                        crate::errors::messages::approval_materials::approval_attachment_not_found,
+                    )?;
                 authorize_material_transfer(&identity_service, &db, &actor, &[file], executor).await?;
                 Ok(())
             })
@@ -111,7 +110,7 @@ pub async fn revalidate<A: WorkflowAuthorizationPort>(
         || expected.content_hmac != latest.content_hmac
         || expected.storage_object_key != latest.storage_object_key
     {
-        return Err(Error::ConflictError("审批附件在读取期间已变化，请重新打开".into()));
+        return Err(crate::errors::messages::approval_materials::approval_attachment_changed());
     }
     Ok(())
 }
@@ -140,19 +139,19 @@ async fn checked<A: WorkflowAuthorizationPort>(
         content_hmac: view.content_hmac.clone(),
     };
     if !frozen.matches_current(&current) {
-        return Err(Error::ConflictError("审批附件已变化，请重新核对提交资料".into()));
+        return Err(crate::errors::messages::approval_materials::checked_approval_attachment_changed());
     }
 
     if view.destroyed_at.is_some()
         || matches!(view.security_scan_status, SecurityScanStatus::Rejected | SecurityScanStatus::Quarantined)
     {
-        return Err(Error::Forbidden("审批附件当前不可读取".into()));
+        return Err(crate::errors::messages::approval_materials::approval_attachment_forbidden());
     }
 
     // 读取文件和写审计后重验任务资格，撤权不能借第一次检查继续读取。
     let latest = target.reference(db, runtime, actor).await?;
     if latest != frozen {
-        return Err(Error::ConflictError("审批资料已变化，请重新读取".into()));
+        return Err(crate::errors::messages::approval_materials::approval_changed());
     }
     Ok(view)
 }

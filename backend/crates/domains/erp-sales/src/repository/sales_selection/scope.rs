@@ -60,13 +60,17 @@ impl SelectionReadScope {
         let resource = match collection {
             Database::SALES_SELECTION_BOOKLETS => "sales_selection_booklet",
             Database::SALES_SELECTION_PROPOSALS => "sales_selection_proposal",
-            _ => return Err(crate::Error::ValidationError("选品授权查询集合不匹配".into())),
+            _ => {
+                return Err(
+                    crate::error::messages::sales_selection::ensure_current_selection_query_mismatch(),
+                );
+            },
         };
         if self.access.model().resource != resource
             || self.access.model().collection != collection
             || self.access.model().output != QueryOutput::Object
         {
-            return Err(crate::Error::ValidationError("选品授权查询模型不匹配".into()));
+            return Err(crate::error::messages::sales_selection::selection_query_mismatch());
         }
         self.access.ensure_current(executor)?;
         Ok(())

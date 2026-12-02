@@ -292,10 +292,10 @@ impl ReconciliationDifferenceResolution {
         handled_at: Instant,
     ) -> Result<Self> {
         if !matches!(action, ResolutionAction::CloseDuplicate | ResolutionAction::CloseMisrouted) {
-            return Err(Error::from("领域关闭证据只接受重复或误派关闭动作"));
+            return Err(Error::from(crate::error::messages::integration_ops::CLOSE_DUPLICATE));
         }
         if evidence_reference.resolution_action() != action {
-            return Err(Error::from("领域关闭证据引用格式非法"));
+            return Err(Error::from(crate::error::messages::integration_ops::CLOSE_INVALID));
         }
 
         Self::new(
@@ -322,18 +322,18 @@ impl ReconciliationDifferenceResolution {
         data: ReconciliationDifferenceResolutionData,
     ) -> Result<Self> {
         if data.resolution_no == 0 {
-            return Err(Error::from("决定序号必须从 1 开始"));
+            return Err(Error::from(crate::error::messages::integration_ops::START_REQUIRED));
         }
         if data.resulting_status != data.resolution_action.derived_status() {
-            return Err(Error::from("决定后的派生状态与决定不一致"));
+            return Err(Error::from(crate::error::messages::integration_ops::STATUS_MISMATCH));
         }
 
         let handled_by =
-            normalize_required_text(data.handled_by, "决定人不能为空", HANDLED_BY_MAX_LEN, "决定人标识过长")?;
+            normalize_required_text(data.handled_by, crate::error::messages::integration_ops::NEW_NORMALIZE_REQUIRED_TEXT, HANDLED_BY_MAX_LEN, crate::error::messages::integration_ops::RECONCILIATION_DIFFERENCE_RESOLUTION_NORMALIZE_REQUIRED_TEXT)?;
         let evidence_reference =
             normalize_optional_text(data.evidence_reference, "证据引用", EVIDENCE_REFERENCE_MAX_LEN)?;
         if data.resolution_action.requires_evidence() && evidence_reference.is_none() {
-            return Err(Error::from("该决定必须引用可追溯证据或正式结果"));
+            return Err(Error::from(crate::error::messages::integration_ops::RESULT_REQUIRED));
         }
 
         Ok(Self {

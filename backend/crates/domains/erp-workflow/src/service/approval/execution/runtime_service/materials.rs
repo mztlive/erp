@@ -7,7 +7,9 @@ use serde::Serialize;
 use super::{ApprovalRuntimeService, hidden_not_found};
 use crate::entity::approval_integration::ApprovalMaterialFile;
 use crate::entity::approval_integration::display_snapshot::ApprovalDisplaySnapshot;
-use crate::error::{Error, Result};
+#[cfg(test)]
+use crate::error::Error;
+use crate::error::Result;
 use crate::ports::WorkflowAuthorizationPort;
 
 /// 对外公开的审批材料引用；版本和内容指纹仅供内部访问重验。
@@ -76,14 +78,14 @@ impl<A: WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
             .boundary()
             .is_some_and(|boundary| boundary.is_snapshot() && boundary.is_current(executor))
         {
-            return Err(Error::ValidationError("审批资料读取必须使用快照事务".into()));
+            return Err(crate::error::messages::approval::approval_read_required());
         }
         self.ensure_ordinary_runtime_read_stage(actor, instance_id, executor).await?;
 
         let subject = self.load_runtime_read_subject_stage(instance_id, executor).await?;
         let snapshot = subject.snapshot;
         let mut display =
-            snapshot.display.ok_or_else(|| Error::ConflictError("该审批未保存可预览资料".into()))?;
+            snapshot.display.ok_or_else(crate::error::messages::approval::approval_save_conflict)?;
 
         if display.source.needs_submitter_name(&snapshot.payload.submitted_by) {
             let account = self.identity.directory().account(&snapshot.payload.submitted_by, executor).await?;

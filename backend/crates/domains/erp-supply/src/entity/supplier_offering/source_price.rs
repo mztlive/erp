@@ -20,7 +20,7 @@ impl SupplierCatalogItem {
                 .and_then(|context| context.tax_rate)
                 .is_some_and(|rate| rate != revision.input_tax_rate)
             {
-                return Err(Error::ValidationError("采购税率必须与供应商已核实税率一致".into()));
+                return Err(crate::error::messages::supplier_offering::procurement_tax_rate_required());
             }
         }
 
@@ -36,11 +36,17 @@ impl SupplierCatalogItem {
         let price: UnitPrice = self
             .purchase_price
             .as_deref()
-            .ok_or_else(|| Error::ValidationError("供应商尚未提供采购报价，请同步报价后再入库".into()))?
+            .ok_or_else(
+                crate::error::messages::supplier_offering::purchase_quote_supplier_procurement_invalid,
+            )?
             .parse()
-            .map_err(|_| Error::ValidationError("供应商采购报价格式无效".into()))?;
+            .map_err(|_| {
+                crate::error::messages::supplier_offering::supplier_offering_supplier_procurement_invalid()
+            })?;
         if price.to_decimal().is_sign_negative() {
-            return Err(Error::ValidationError("供应商采购报价不能为负数".into()));
+            return Err(
+                crate::error::messages::supplier_offering::purchase_quote_supplier_procurement_disallowed(),
+            );
         }
         Ok(price)
     }
@@ -52,12 +58,10 @@ impl SupplierCatalogItem {
     pub fn ensure_supply_prices(&self, revision: &SupplierOfferingRevision) -> Result<()> {
         self.ensure_purchase_price(revision.dropship_supply_price_gross)?;
         if self.source_purchase_terms != revision.source_purchase_terms {
-            return Err(Error::ValidationError("供应商采购限制或报价上下文已变化，请刷新后再入库".into()));
+            return Err(crate::error::messages::supplier_offering::supplier_procurement_changed());
         }
         if revision.bulk_supply_price_gross.is_some() || revision.bulk_minimum_order_quantity.is_some() {
-            return Err(Error::ValidationError(
-                "供应商尚未提供集采报价和起订量，不能手工补填，请等待供应商更新报价".into(),
-            ));
+            return Err(crate::error::messages::supplier_offering::supplier_disallowed());
         }
         Ok(())
     }
@@ -67,7 +71,7 @@ impl SupplierCatalogItem {
     /// 来源缺报价或请求改价时拒绝。
     pub fn ensure_purchase_price(&self, price: UnitPrice) -> Result<()> {
         if self.purchase_quote()? != price {
-            return Err(Error::ValidationError("采购供给价由供应商同步，不可手工修改，请刷新报价".into()));
+            return Err(crate::error::messages::supplier_offering::procurement_supplier_invalid());
         }
         Ok(())
     }

@@ -31,7 +31,7 @@ pub(super) async fn guard_fulfillment_sales_order(
         .sales_orders()
         .find_by_id(sales_order_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("来源销售单不存在".into()))?;
+        .ok_or_else(crate::errors::messages::fulfillment_execution::source_sales_order_not_found)?;
     db.sales_orders().update(&mut order, executor).await?;
     Ok(())
 }
@@ -86,15 +86,13 @@ pub(super) async fn load_po_current_revision(
     session: &mut dyn Executor,
     po: &PurchaseOrder,
 ) -> Result<PurchaseOrderRevision> {
-    let revision_id = po
-        .stable
-        .current_revision_id
-        .clone()
-        .ok_or_else(|| Error::BusinessLogicError("采购单没有生效版本，无法履约".to_string()))?;
+    let revision_id = po.stable.current_revision_id.clone().ok_or_else(
+        crate::errors::messages::fulfillment_execution::purchase_order_effective_revision_unavailable,
+    )?;
     db.purchase_order_revisions()
         .find_by_id(&revision_id, session)
         .await?
-        .ok_or_else(|| Error::NotFound("采购生效版本不存在".to_string()))
+        .ok_or_else(crate::errors::messages::fulfillment_execution::procurement_effective_revision_not_found)
 }
 
 // 重算采购单的有效已过账付款净核销金额（D19 跨域只读）。
@@ -144,7 +142,7 @@ pub(super) async fn ensure_allocation_valid(
         .purchase_line_sales_allocations()
         .find_by_id(allocation_id.as_ref(), session)
         .await?
-        .ok_or_else(|| Error::BusinessLogicError("采购销售分配不存在".to_string()))?;
+        .ok_or_else(crate::errors::messages::fulfillment_execution::procurement_not_found)?;
     let revision = load_po_current_revision(db, session, po).await?;
     let revision_lines = db
         .purchase_order_revision_lines()

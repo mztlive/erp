@@ -181,9 +181,9 @@ impl SupplierCommercialProfileRevision {
 
         let change_reason = normalize_required_text(
             data.change_reason,
-            "变更原因不能为空",
+            crate::error::messages::supplier::REASON_CHANGED,
             CHANGE_REASON_MAX_LEN,
-            "变更原因过长",
+            crate::error::messages::supplier::REASON_CHANGED_TOO_LONG,
         )?;
 
         let rates = normalize_invoice_tax_rates(data.invoice_tax_rates.as_deref(), data.invoice_tax_rate)?;
@@ -260,9 +260,9 @@ fn split_payment_term_fields(
     let parts = split_encoded_payment_term_snapshot(&payment_term_snapshot);
     let payment_term_snapshot = normalize_required_text(
         parts.payment_term_code,
-        "请选择付款条件",
+        crate::error::messages::supplier::SELECTION_PAYMENT_NORMALIZE_REQUIRED_TEXT,
         PAYMENT_TERM_SNAPSHOT_MAX_LEN,
-        "付款条件内容过长，请精简后重试",
+        crate::error::messages::supplier::PAYMENT_TOO_LONG,
     )?;
     let explicit = normalize_business_category(business_category)?;
     let encoded = normalize_business_category(parts.business_category)?;
@@ -272,7 +272,7 @@ fn split_payment_term_fields(
 // 付款条件须与结算方式一致；对账频率独立于付款周期。
 fn ensure_settlement_rules(term: SupplierPaymentTerm, mode: SettlementMode) -> Result<()> {
     if term.settlement_mode() != mode {
-        return Err(Error::from("结算方式与付款条件不一致，请重新选择"));
+        return Err(Error::from(crate::error::messages::supplier::SETTLEMENT_PAYMENT_MISMATCH));
     }
     Ok(())
 }
@@ -283,7 +283,7 @@ fn ensure_settlement_rules(term: SupplierPaymentTerm, mode: SettlementMode) -> R
 fn ensure_tax_rate_valid(rate: Rate) -> Result<()> {
     let decimal = rate.to_decimal();
     if decimal < rust_decimal::Decimal::ZERO || decimal >= rust_decimal::Decimal::ONE {
-        return Err(Error::from("发票税点必须在 [0, 1) 区间内（如 0.13 表示 13%）"));
+        return Err(Error::from(crate::error::messages::supplier::INVOICE_REQUIRED));
     }
     Ok(())
 }
@@ -296,7 +296,7 @@ fn ensure_tax_rate_valid(rate: Rate) -> Result<()> {
 pub fn normalize_invoice_tax_rates(rates: Option<&[Rate]>, legacy: Option<Rate>) -> Result<Vec<Rate>> {
     let mut values = rates.map(<[Rate]>::to_vec).unwrap_or_else(|| legacy.into_iter().collect());
     if values.len() > 32 {
-        return Err(Error::from("常用进项税率不能超过 32 项"));
+        return Err(Error::from(crate::error::messages::supplier::TAX_RATE_DISALLOWED));
     }
     for rate in &values {
         ensure_tax_rate_valid(*rate)?;
@@ -306,7 +306,7 @@ pub fn normalize_invoice_tax_rates(rates: Option<&[Rate]>, legacy: Option<Rate>)
     values.dedup();
 
     if rates.is_some() && legacy.is_some_and(|rate| values != vec![rate]) {
-        return Err(Error::from("常用进项税率与旧税率字段不一致"));
+        return Err(Error::from(crate::error::messages::supplier::TAX_RATE_FIELD_MISMATCH));
     }
     Ok(values)
 }

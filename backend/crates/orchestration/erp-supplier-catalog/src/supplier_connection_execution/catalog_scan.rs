@@ -72,7 +72,9 @@ impl SupplierConnectionExecutionProcess {
                 return Err(ClassifiedError {
                     class: SupplierFailureClass::TransientFailure,
                     code: "CATALOG_SHUTDOWN".into(),
-                    summary: "商品同步已暂停，系统将从已处理的位置继续，请稍后查看进度".into(),
+                    summary:
+                        crate::errors::messages::supplier_connection_execution::CATALOG_SYNC_RESUMABLE_FAILURE
+                            .into(),
                 });
             }
 
@@ -103,14 +105,13 @@ impl SupplierConnectionExecutionProcess {
         job: &str,
         policy: CatalogSyncPolicy,
     ) -> Result<()> {
-        let mut run = self
-            .db
-            .supplier_catalog_runs()
-            .find_by_id(job, &mut NoTransaction)
-            .await?
-            .ok_or_else(|| Error::NotFound("同步记录不存在".into()))?;
+        let mut run = self.db.supplier_catalog_runs().find_by_id(job, &mut NoTransaction).await?.ok_or_else(
+            crate::errors::messages::supplier_connection_execution::finish_catalog_job_record_not_found,
+        )?;
         if !run.compatible(connection.technical_config_version, policy.mapping_version) {
-            return Err(Error::ConflictError("同步配置、映射或检查点格式已变化，请重新同步".into()));
+            return Err(
+                crate::errors::messages::supplier_connection_execution::configuration_mapping_changed(),
+            );
         }
         if run.pages != 0 || run.scan_since.is_some() {
             return Ok(());
@@ -146,8 +147,8 @@ impl SupplierConnectionExecutionProcess {
         job: &str,
         page: CatalogPage,
     ) -> Result<PreparedPage> {
-        let count =
-            u64::try_from(page.items.len()).map_err(|_| Error::ValidationError("来源商品数量超限".into()))?;
+        let count = u64::try_from(page.items.len())
+            .map_err(|_| crate::errors::messages::supplier_connection_execution::source_product_invalid())?;
         let mut prepared = PreparedPage {
             membership: page.membership,
             items: vec![],
@@ -204,14 +205,11 @@ impl SupplierConnectionExecutionProcess {
     }
 
     async fn heartbeat_catalog_job(&self, id: &str) -> Result<()> {
-        let mut job = self
-            .db
-            .background_jobs()
-            .find_by_id(id, &mut NoTransaction)
-            .await?
-            .ok_or_else(|| Error::NotFound("同步任务不存在".into()))?;
+        let mut job = self.db.background_jobs().find_by_id(id, &mut NoTransaction).await?.ok_or_else(
+            crate::errors::messages::supplier_connection_execution::heartbeat_catalog_job_task_not_found,
+        )?;
         if job.status != JobStatus::Running {
-            return Err(Error::ConflictError("同步任务已停止".into()));
+            return Err(crate::errors::messages::supplier_connection_execution::task_conflict());
         }
 
         job.record_progress(0, 0, 0, Instant::now())?;
@@ -248,17 +246,17 @@ impl SupplierConnectionExecutionProcess {
                         .supplier_catalog_runs()
                         .find_by_id(&run.base.id, executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("同步记录不存在".into()))?;
+                        .ok_or_else(crate::errors::messages::supplier_connection_execution::finish_catalog_job_record_not_found)?;
                     if checkpoint.base.version != run.base.version {
-                        return Err(Error::ConflictError("同步页面已被处理".into()));
+                        return Err(crate::errors::messages::supplier_connection_execution::handle_conflict());
                     }
                     let mut job = db
                         .background_jobs()
                         .find_by_id(&run.base.id, executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("同步任务不存在".into()))?;
+                        .ok_or_else(crate::errors::messages::supplier_connection_execution::heartbeat_catalog_job_task_not_found)?;
                     if job.status != JobStatus::Running {
-                        return Err(Error::ConflictError("同步任务已停止".into()));
+                        return Err(crate::errors::messages::supplier_connection_execution::task_conflict());
                     }
 
                     save_page_items(&db, &catalog, &current, &mut checkpoint, page, &actor, executor).await?;
@@ -301,7 +299,7 @@ pub(super) fn verify_connection(connection: &SupplierApiConnection, run: &Suppli
     if connection.base.id != run.connection_id
         || connection.technical_config_version != run.technical_config_version
     {
-        return Err(Error::ConflictError("同步期间供应商连接设置已变化，请刷新设置后重新同步商品".into()));
+        return Err(crate::errors::messages::supplier_connection_execution::supplier_connection_changed());
     }
     Ok(())
 }
@@ -315,7 +313,7 @@ async fn save_membership_page(
 ) -> Result<()> {
     let Some(proof) = &page.membership else { return Ok(()) };
     if proof.scan_finished != page.next.is_none() {
-        return Err(Error::ConflictError("目录池完成证据与本页检查点不一致".into()));
+        return Err(crate::errors::messages::supplier_connection_execution::catalog_mismatch());
     }
 
     let scan = memberships::record_page(
@@ -329,7 +327,9 @@ async fn save_membership_page(
     )
     .await?;
     if scan.pages != u64::from(checkpoint.pages) + 1 {
-        return Err(Error::ConflictError("目录池成员与目录页面进度不一致".into()));
+        return Err(
+            crate::errors::messages::supplier_connection_execution::save_membership_page_catalog_mismatch(),
+        );
     }
     if scan.state == CatalogMembershipState::Uncertain {
         checkpoint.record_skipped(vec!["商品池授权范围需要核实；已保留本次观察，未按缺项撤回商品".into()])?;
@@ -376,8 +376,10 @@ async fn apply_withdrawal(
     actor: &AuditActor,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let product =
-        withdrawal.sku.product_id.ok_or_else(|| Error::ValidationError("撤回记录缺少商品身份".into()))?;
+    let product = withdrawal
+        .sku
+        .product_id
+        .ok_or_else(crate::errors::messages::supplier_connection_execution::withdraw_record_missing)?;
     let id = SupplierCatalogItem::source_id(connection, &product, &withdrawal.sku.spec_id);
     let Some(mut item) = db.supplier_catalog_items().find_by_id(&id, executor).await? else { return Ok(()) };
 
@@ -394,7 +396,8 @@ pub(super) fn classify(error: Error) -> ClassifiedError {
         Error::ConflictError(_) => ClassifiedError {
             class: SupplierFailureClass::BusinessRejected,
             code: "CATALOG_CONTEXT_CHANGED".into(),
-            summary: "同步任务、供应商商品或连接设置已变化，请刷新后重新同步商品".into(),
+            summary: crate::errors::messages::supplier_connection_execution::CATALOG_SYNC_STATE_CHANGED
+                .into(),
         },
         Error::BusinessLogicError(message) | Error::ValidationError(message) => ClassifiedError {
             class: SupplierFailureClass::MappingError,
@@ -408,6 +411,6 @@ fn storage_error() -> ClassifiedError {
     ClassifiedError {
         class: SupplierFailureClass::TransientFailure,
         code: "CATALOG_STORAGE_FAILED".into(),
-        summary: "商品同步保存失败，已保存的商品保留；请继续同步或联系管理员".into(),
+        summary: crate::errors::messages::supplier_connection_execution::CATALOG_SYNC_SAVE_FAILED.into(),
     }
 }

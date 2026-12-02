@@ -1,8 +1,8 @@
 use application_core::{EmptyScopeVersion, ScopeVersion};
 
 use super::dto;
+use crate::Result;
 use crate::entity::work_item::{QueueContextField, QueueContextIdentity, WorkItemDueFilter};
-use crate::{Error, Result};
 pub(crate) fn queue_context_id(
     actor_id: &str,
     query: &dto::WorkItemListQuery,
@@ -65,7 +65,7 @@ pub fn ensure_scope_version(page: u64, provided: Option<&str>, expected: &str) -
     version
         .require_for_page(page)
         .and_then(|()| version.verify(expected))
-        .map_err(|_| Error::ConflictError("DATA_SCOPE_CHANGED：数据范围已变化，请从第一页刷新".into()))
+        .map_err(|_| crate::error::messages::work_item::data_scope_changed())
 }
 
 /// 为单条任务详情生成队列上下文标识。
@@ -88,7 +88,7 @@ pub fn ensure_queue_context(provided: &Option<String>, expected: &str) -> Result
     if provided.as_deref().is_none_or(|provided| provided == expected) {
         return Ok(());
     }
-    Err(Error::ConflictError("DATA_SCOPE_CHANGED：队列范围已变化，请从第一页刷新".into()))
+    Err(crate::error::messages::work_item::scope_changed())
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -117,10 +117,10 @@ impl<T> AuthorizedPageCollector<T> {
             .max(1)
             .checked_sub(1)
             .and_then(|page_index| page_index.checked_mul(u64::from(page_size)))
-            .ok_or_else(|| Error::ValidationError("分页偏移超出支持范围".to_string()))?;
+            .ok_or_else(crate::error::messages::work_item::pagination_scope_out_of_range)?;
         let end = start
             .checked_add(u64::from(page_size))
-            .ok_or_else(|| Error::ValidationError("分页偏移超出支持范围".to_string()))?;
+            .ok_or_else(crate::error::messages::work_item::pagination_scope_out_of_range)?;
         Ok(Self { start, end, total: 0, items: Vec::with_capacity(page_size as usize) })
     }
 

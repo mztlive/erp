@@ -7,7 +7,7 @@ use erp_identity::entity::authorization::{
     AccessContext, AccessFact, QueryModel, QueryModelKey, QueryOutput, RelationKey,
 };
 use erp_identity::ports::{QueryFragment, RelationMapping};
-use erp_identity::{AccessMapping, Error, Result};
+use erp_identity::{AccessMapping, Result};
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_returns::repository::ReturnsExt;
 use erp_sales::repository::SalesReviewExt;
@@ -38,7 +38,7 @@ impl ApprovalManagementMapping {
         roots: &BTreeMap<String, Arc<dyn AccessMapping>>,
     ) -> Result<Self> {
         if base.model().resource != "approval_instance" || base.model().output != QueryOutput::Object {
-            return Err(Error::ValidationError("审批管理必须绑定完整实例模型".into()));
+            return Err(crate::errors::approval::approval_instance_model_incomplete());
         }
 
         let mut sources = BTreeMap::new();
@@ -50,7 +50,7 @@ impl ApprovalManagementMapping {
                 .filter(|mapping| mapping.model().resource == resource)
                 .ok_or_else(|| {
                     tracing::warn!(resource, "审批管理缺少来源映射");
-                    Error::ValidationError("暂时无法查看关联的审批单据，请联系管理员核对审批管理设置".into())
+                    crate::errors::approval::approval_source_document_unavailable()
                 })?;
             if !complete.contains_key(resource) {
                 complete.insert(resource.to_owned(), complete_source(resource, mapping.clone())?);
@@ -90,12 +90,14 @@ impl AccessMapping for ApprovalManagementMapping {
     }
 
     fn relation(&self, key: &RelationKey, _: &AccessContext) -> Result<RelationMapping> {
-        let mapping =
-            self.sources.get(key).ok_or_else(|| Error::ValidationError("审批管理来源关系未登记".into()))?;
+        let mapping = self
+            .sources
+            .get(key)
+            .ok_or_else(crate::errors::approval::approval_source_relation_unregistered)?;
         let expected_ids = self
             .references
             .get(key)
-            .ok_or_else(|| Error::ValidationError("审批管理来源引用未登记".into()))?;
+            .ok_or_else(crate::errors::approval::approval_source_reference_unregistered)?;
         Ok(RelationMapping { mapping: mapping.clone(), expected_ids: expected_ids.clone() })
     }
 }
@@ -109,7 +111,7 @@ fn complete_source(resource: &str, mapping: Arc<dyn AccessMapping>) -> Result<Ar
     if !matches!(resource, "customer_receipt" | "supplier_payment")
         || !matches!(mapping.model().output, QueryOutput::Existence { .. })
     {
-        return Err(Error::ValidationError("审批来源必须是完整对象模型".into()));
+        return Err(crate::errors::approval::approval_source_model_incomplete());
     }
 
     let mut model = mapping.model().clone();

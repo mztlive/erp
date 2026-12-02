@@ -51,7 +51,7 @@ impl SupplierDepositReconciliation {
             || self.covered_until < through
             || self.observed_at < observed_at
         {
-            return Err(Error::from("当前对账记录早于最新资金风险或未覆盖全部金额，请重新核对后再操作"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::RECORD_AMOUNT_INVALID));
         }
         Ok(())
     }
@@ -73,7 +73,7 @@ impl SupplierDepositReconciliation {
             || !basis.unresolved_transaction_ids.is_empty()
             || basis.evidence_reference.trim().is_empty()
         {
-            return Err(Error::from("结案须引用同账户、覆盖原范围且无未决项的后续平衡核对"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::ACCOUNT_SCOPE_INVALID));
         }
         Ok(())
     }
@@ -99,12 +99,14 @@ impl SupplierDepositReconciliation {
                 || previous.payload_fingerprint != resolution.payload_fingerprint
                 || previous.actor_id != resolution.actor_id
             {
-                return Err(Error::from("原资金结案凭证不可覆盖，请先查询原办理结果"));
+                return Err(Error::from(
+                    crate::error::messages::supplier_deposit::PREVIOUS_OPERATION_KEY_RESOLUTION_INVALID,
+                ));
             }
             return Ok(false);
         }
         if self.resolved_by.is_some() || self.resolution_reference.is_some() {
-            return Err(Error::from("历史结案记录不完整，请先核实原凭证"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::RECORD_INVALID));
         }
 
         self.resolved_by = Some(resolution.actor_id.clone());
@@ -127,14 +129,16 @@ impl FundsEvidenceInbox {
         reservation: Option<&SupplierDepositReservation>,
     ) -> Result<()> {
         let FundsEvidenceResult::Transaction { occurred_at, .. } = &self.input.result else {
-            return Err(Error::from("未解释资金不能以平衡余额替代原交易核验"));
+            return Err(Error::from(
+                crate::error::messages::supplier_deposit::ENSURE_REVIEW_COVERAGE_INVALID,
+            ));
         };
         self.ensure_ledger_match(ledger, ledger.kind)?;
         if basis.account_id != self.account_id
             || ledger.reservation_id.as_deref() != reservation.map(|value| value.base.id.as_str())
             || reservation.is_some_and(|value| value.account_id != self.account_id)
         {
-            return Err(Error::from("重新核验的对账凭证、资金流水或原占用归属不一致，请核对后重试"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::RESERVATION_OWNER_MISMATCH));
         }
 
         let registered_at = timestamp(ledger.base.created_at)?;
@@ -153,7 +157,8 @@ impl FundsEvidenceInbox {
 }
 
 fn timestamp(value: u64) -> Result<Instant> {
-    let seconds = i64::try_from(value).map_err(|_| Error::from("原资金风险时间越界"))?;
+    let seconds = i64::try_from(value)
+        .map_err(|_| Error::from(crate::error::messages::supplier_deposit::TIME_OUT_OF_RANGE))?;
     Instant::try_from_unix_secs(seconds)
 }
 
@@ -172,12 +177,14 @@ impl SupplierDepositReservation {
         let mut net = Amount::zero();
         for usage in usages {
             if usage.account_id != self.account_id || usage.reservation_id != self.base.id {
-                return Err(Error::from("风险核实的资金使用不属于原占用"));
+                return Err(Error::from(
+                    crate::error::messages::supplier_deposit::VERIFIED_RELEASE_AMOUNT_RESERVATION_INVALID,
+                ));
             }
             let debit = subtract(usage.amount, usage.returned_amount)?;
             let settlement = subtract(usage.settled_amount, usage.reversed_settlement_amount)?;
             if debit < Amount::zero() || debit != settlement {
-                return Err(Error::from("原执行实际资金尚未完成核销或返款冲回"));
+                return Err(Error::from(crate::error::messages::supplier_deposit::WRITE_OFF_INCOMPLETE));
             }
             net = add(net, debit)?;
             consumed = usage.batches.iter().try_fold(consumed, |sum, batch| add(sum, batch.amount))?;
@@ -187,12 +194,14 @@ impl SupplierDepositReservation {
             || (reason != DepositReleaseReason::ChargesSettled && net != Amount::zero())
             || (reason == DepositReleaseReason::FailedWithoutCharge && !usages.is_empty())
         {
-            return Err(Error::from("原执行批次、扣款或返款尚不满足风险释放条件"));
+            return Err(Error::from(
+                crate::error::messages::supplier_deposit::VERIFIED_RELEASE_AMOUNT_BATCH_INVALID,
+            ));
         }
 
         let amount = self.remaining()?;
         if amount <= Amount::zero() {
-            return Err(Error::from("原占用没有待释放余额"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::RESERVATION_INVALID));
         }
         Ok(amount)
     }

@@ -41,7 +41,7 @@ pub(in crate::sales_timeline) async fn events(
         .find_many(doc! { "process_instance_id": { "$in": ids } }, executor)
         .await?;
     if executions.len() > 10000 {
-        return Err(Error::ValidationError("审批历史过多，请按单据查看".into()));
+        return Err(Error::approval_history_limit());
     }
 
     let mut events = Vec::new();

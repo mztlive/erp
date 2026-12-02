@@ -19,7 +19,7 @@ use erp_sales::repository::SalesOrderExt;
 use persistence_core::Executor;
 
 use super::SalesOrderCommandProcess;
-use crate::{Error, Result};
+use crate::Result;
 
 /// 命令上下文保存请求身份与业务意图；每次检查均重新解析服务端授权。
 #[derive(Clone)]
@@ -88,7 +88,7 @@ impl SalesCommandAccess {
                 .sales_orders()
                 .find_by_id(id, executor)
                 .await?
-                .ok_or_else(|| Error::NotFound("销售单不存在或无权操作".into()))?
+                .ok_or_else(crate::errors::messages::order_to_cash::sales_order_not_found_or_inaccessible)?
         } else {
             self.access.require_object(&self.actor, &self.permission, id, executor).await?
         };
@@ -110,7 +110,7 @@ impl SalesCommandAccess {
     ) -> Result<()> {
         let current = self.current(id, executor).await?;
         if current.base.version != expected {
-            return Err(Error::ConflictError("销售单责任或版本已变化，请刷新后重试".into()));
+            return Err(crate::errors::messages::order_to_cash::revalidate_sales_order_revision_changed());
         }
         Ok(())
     }
@@ -224,7 +224,7 @@ impl SalesCommandAccess {
             .contracts()
             .find_by_id(contract_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("合同不存在或无权查看".into()))
+            .ok_or_else(crate::errors::messages::order_to_cash::contract_not_found_or_inaccessible)
     }
 
     // 在调用方执行器内检查本次客户资格后装载实体。
@@ -242,6 +242,6 @@ impl SalesCommandAccess {
             .customer_accounts()
             .find_by_id(customer_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("客户不存在或无权查看".into()))
+            .ok_or_else(crate::errors::messages::shared::customer_not_found_or_inaccessible)
     }
 }

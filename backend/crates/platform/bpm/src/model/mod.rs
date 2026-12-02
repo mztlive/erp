@@ -166,8 +166,8 @@ impl SubjectRef {
     /// 启动审批时用种类和主键绑定业务对象，只保留引用，不加载或保存单据快照。两字段都去除首尾空白；
     /// 裁剪后为空或超出 [`SUBJECT_REF_FIELD_MAX_LEN`] 个字节时返回 [`Error::InvalidSubjectRef`]。
     pub fn new(subject_kind: impl Into<String>, subject_id: impl Into<String>) -> Result<Self> {
-        let subject_kind = normalize_ref_field(subject_kind, "业务对象种类")?;
-        let subject_id = normalize_ref_field(subject_id, "业务对象标识")?;
+        let subject_kind = normalize_ref_field(subject_kind, Error::MISSING_SUBJECT_KIND)?;
+        let subject_id = normalize_ref_field(subject_id, Error::MISSING_SUBJECT_ID)?;
         Ok(Self { subject_kind, subject_id })
     }
 
@@ -206,10 +206,10 @@ impl ParticipantId {
     pub fn new(value: impl Into<String>) -> Result<Self> {
         let value = value.into();
         if value.is_empty() {
-            return Err(Error::InvalidParticipantId("处理人引用不能为空"));
+            return Err(Error::MISSING_PARTICIPANT_ID);
         }
         if value.len() > PARTICIPANT_ID_MAX_LEN {
-            return Err(Error::InvalidParticipantId("处理人引用过长"));
+            return Err(Error::PARTICIPANT_ID_TOO_LONG);
         }
         Ok(Self(value))
     }
@@ -240,9 +240,7 @@ impl Timestamp {
 
     /// 从持久化值或调用方提供的 Unix 秒构造 UTC 时间；超出 `chrono` 表示范围时返回 [`Error::InvalidTimestamp`]。
     pub fn from_unix_secs(unix_secs: i64) -> Result<Self> {
-        DateTime::<Utc>::from_timestamp(unix_secs, 0)
-            .map(Self)
-            .ok_or(Error::InvalidTimestamp("超出可表示范围"))
+        DateTime::<Utc>::from_timestamp(unix_secs, 0).map(Self).ok_or(Error::TIMESTAMP_OUT_OF_RANGE)
     }
 
     /// 为序列化或持久化元数据提取 UTC Unix 秒；它可为负数，模型落盘时再检查能否写入非负秒字段。
@@ -267,14 +265,14 @@ impl<'de> Deserialize<'de> for Timestamp {
 }
 
 // 构造对象引用时统一裁剪种类与主键，并按 UTF-8 字节拒绝空值和过长字段；用 `Error::InvalidSubjectRef` 标明引用无效。
-fn normalize_ref_field(value: impl Into<String>, empty_message: &'static str) -> Result<String> {
+fn normalize_ref_field(value: impl Into<String>, empty: Error) -> Result<String> {
     let value = value.into();
     let trimmed = value.trim();
     if trimmed.is_empty() {
-        return Err(Error::InvalidSubjectRef(empty_message));
+        return Err(empty);
     }
     if trimmed.len() > SUBJECT_REF_FIELD_MAX_LEN {
-        return Err(Error::InvalidSubjectRef("业务对象引用字段过长"));
+        return Err(Error::SUBJECT_REF_TOO_LONG);
     }
 
     if trimmed.len() == value.len() { Ok(value) } else { Ok(trimmed.to_string()) }

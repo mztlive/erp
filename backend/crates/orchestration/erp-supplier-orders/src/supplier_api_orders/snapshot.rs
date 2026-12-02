@@ -8,7 +8,7 @@ use erp_supply::repository::SupplierOfferingExt;
 use persistence_core::NoTransaction;
 
 use super::SupplierApiOrderProcess;
-use crate::{Error, Result};
+use crate::Result;
 
 impl SupplierApiOrderProcess {
     pub(super) async fn build_snapshot(&self, execution: &ApiOrderExecution) -> Result<ExecutionSnapshot> {
@@ -27,7 +27,7 @@ impl SupplierApiOrderProcess {
             let line = purchase_lines
                 .iter()
                 .find(|line| line.base.id == source.purchase_order_revision_line_id)
-                .ok_or_else(|| Error::NotFound("冻结采购行不存在".into()))?;
+                .ok_or_else(crate::errors::messages::supplier_api_orders::procurement_not_found)?;
             let value = if source.delivery_allocation_index == u32::MAX {
                 self.warehouse_recipient(execution).await?
             } else {
@@ -42,7 +42,8 @@ impl SupplierApiOrderProcess {
         }
 
         Ok(ExecutionSnapshot {
-            recipient: recipient.ok_or_else(|| Error::BusinessLogicError("采购执行无明细".into()))?,
+            recipient: recipient
+                .ok_or_else(crate::errors::messages::supplier_api_orders::procurement_line_blocked)?,
             lines,
             approved_total: budget.approved_total,
             approved_budget: Some(budget),
@@ -65,7 +66,7 @@ impl SupplierApiOrderProcess {
         let frozen = line
             .supplier_offering_source
             .as_ref()
-            .ok_or_else(|| Error::BusinessLogicError("采购行未冻结供给".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_api_orders::order_line_procurement_blocked)?;
         let terms = self
             .frozen_purchase_terms(
                 source,
@@ -87,11 +88,7 @@ impl SupplierApiOrderProcess {
                         .as_ref()
                         .is_some_and(|id| id.as_ref() == execution.connection_id)
             })
-            .ok_or_else(|| {
-                Error::BusinessLogicError(
-                    "采购明细对应的供给与所选供应商不符，请核对采购单和供应商连接".into(),
-                )
-            })?;
+            .ok_or_else(crate::errors::messages::supplier_api_orders::purchase_line_supplier_blocked)?;
 
         Ok((
             OrderLine {
@@ -104,7 +101,7 @@ impl SupplierApiOrderProcess {
                 quantity: source.quantity,
                 approved_unit_price: line
                     .unit_cost_gross
-                    .ok_or_else(|| Error::BusinessLogicError("采购单价缺失".into()))?,
+                    .ok_or_else(crate::errors::messages::supplier_api_orders::purchase_order_missing)?,
                 attributes: Vec::new(),
             },
             terms,
@@ -119,7 +116,7 @@ impl SupplierApiOrderProcess {
         revision_version: u64,
     ) -> Result<FrozenLinePurchaseTerms> {
         if source.supplier_offering_revision_id != revision_id {
-            return Err(Error::BusinessLogicError("执行行与已批准供给版本不一致".into()));
+            return Err(crate::errors::messages::supplier_api_orders::revision_mismatch());
         }
         let revision = self
             .db
@@ -130,7 +127,7 @@ impl SupplierApiOrderProcess {
                 revision.supplier_offering_id.as_ref() == offering
                     && revision.base.version == revision_version
             })
-            .ok_or_else(|| Error::BusinessLogicError("已批准供给修订不存在或版本不一致".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_api_orders::revision_not_found)?;
         if let Some(terms) = &revision.source_purchase_terms {
             terms.ensure_orderable_quantity(source.quantity)?;
         }
@@ -142,11 +139,12 @@ impl SupplierApiOrderProcess {
     }
 
     pub(super) fn decode(&self, execution: &ApiOrderExecution) -> Result<ExecutionSnapshot> {
-        let encrypted = execution.request_encrypted.as_ref().ok_or_else(|| {
-            Error::BusinessLogicError("当前供应商订单还未取得配送选项，请重新查询可用配送方式".into())
-        })?;
+        let encrypted = execution
+            .request_encrypted
+            .as_ref()
+            .ok_or_else(crate::errors::messages::supplier_api_orders::decode_supplier_blocked)?;
         serde_json::from_str(&self.codec.decrypt(encrypted)?)
-            .map_err(|_| Error::Internal("接口请求快照无法读取".into()))
+            .map_err(|_| crate::errors::messages::supplier_api_orders::request_read_unreadable())
     }
 
     pub(super) fn encode(
@@ -154,26 +152,24 @@ impl SupplierApiOrderProcess {
         execution: &mut ApiOrderExecution,
         snapshot: &ExecutionSnapshot,
     ) -> Result<()> {
-        let text =
-            serde_json::to_string(snapshot).map_err(|_| Error::Internal("接口请求快照无法保存".into()))?;
+        let text = serde_json::to_string(snapshot)
+            .map_err(|_| crate::errors::messages::supplier_api_orders::request_save_unavailable())?;
         execution.request_encrypted = Some(self.codec.encrypt(&text)?);
         Ok(())
     }
 
     async fn warehouse_recipient(&self, execution: &ApiOrderExecution) -> Result<Recipient> {
         use erp_warehouse::WarehouseExt;
-        let id = execution.warehouse_revision_id.as_ref().ok_or_else(|| {
-            Error::BusinessLogicError("采购未冻结有效收货仓资料，请通过正式采购变更补齐交付安排".into())
-        })?;
-        let revision = self
-            .db
-            .warehouse_revisions()
-            .find_by_id(id, &mut NoTransaction)
-            .await?
-            .ok_or_else(|| Error::NotFound("收货仓冻结修订不存在".into()))?;
+        let id = execution
+            .warehouse_revision_id
+            .as_ref()
+            .ok_or_else(crate::errors::messages::supplier_api_orders::procurement_receiving_blocked)?;
+        let revision = self.db.warehouse_revisions().find_by_id(id, &mut NoTransaction).await?.ok_or_else(
+            crate::errors::messages::supplier_api_orders::warehouse_recipient_receiving_not_found,
+        )?;
         let region = revision
             .region_code
-            .ok_or_else(|| Error::BusinessLogicError("收货仓未维护地区代码，请先完善仓库资料".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_api_orders::receiving_maintenance_blocked)?;
         Ok(Recipient {
             name: self.codec.decrypt(revision.contact.encrypted())?,
             phone: String::new(),
@@ -186,10 +182,12 @@ impl SupplierApiOrderProcess {
 }
 
 fn recipient_for(line: &PurchaseOrderRevisionLine, index: u32) -> Result<Recipient> {
-    let index = usize::try_from(index).map_err(|_| Error::ValidationError("采购地址序号无效".into()))?;
-    let row = line.delivery_allocations.get(index).ok_or_else(|| {
-        Error::BusinessLogicError("采购单尚未确认收货地址，请通过采购变更补齐交付安排".into())
-    })?;
+    let index = usize::try_from(index)
+        .map_err(|_| crate::errors::messages::supplier_api_orders::procurement_address_invalid())?;
+    let row = line
+        .delivery_allocations
+        .get(index)
+        .ok_or_else(crate::errors::messages::supplier_api_orders::purchase_order_shipping_address_blocked)?;
     Ok(Recipient {
         name: row.recipient.clone(),
         phone: row.phone.clone(),

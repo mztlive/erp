@@ -16,16 +16,17 @@ pub(super) async fn revalidate(
     request: &PurchasePaymentRequest,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let sales = db
-        .sales_orders()
-        .find_by_id(frozen.sales_order_id.as_ref(), executor)
-        .await?
-        .ok_or_else(|| Error::ConflictError("付款申请关联的已生效销售单不存在，请刷新后核对".into()))?;
+    let sales =
+        db.sales_orders().find_by_id(frozen.sales_order_id.as_ref(), executor).await?.ok_or_else(|| {
+            Error::ConflictError(
+                crate::errors::messages::finance_posting::PAYMENT_SALES_ORDER_ALREADY_EFFECTIVE.into(),
+            )
+        })?;
     let revision = db
         .sales_order_revisions()
         .find_by_id(frozen.sales_order_revision_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("付款申请关联的已生效销售单版本不存在，请刷新后核对".into()))?;
+        .ok_or_else(|| Error::ConflictError(crate::errors::messages::finance_posting::PAYMENT_SALES_ORDER_REVISION_ALREADY_EFFECTIVE_NOT_FOUND.into()))?;
 
     let current_revision_id = sales.stable.current_revision_id.as_deref();
     let payment_paused = current_revision_id != Some(frozen.sales_order_revision_id.as_ref())
@@ -66,7 +67,7 @@ fn validate(
 ) -> Result<()> {
     if current.payment_paused {
         return Err(Error::ConflictError(
-            "来源销售已减量或移除本采购的商品，采购依据处理完成前暂停付款".into(),
+            crate::errors::messages::finance_posting::SOURCE_PROCUREMENT_CONFLICT.into(),
         ));
     }
     if current.order_id != frozen.sales_order_id.as_ref()
@@ -78,7 +79,7 @@ fn validate(
         || request_payer_id != frozen.settlement_party_id.as_ref()
     {
         return Err(Error::ConflictError(
-            "付款申请来源销售单或付款主体已变化，请处理未付申请后重新申请".into(),
+            crate::errors::messages::finance_posting::PAYMENT_SOURCE_CHANGED.into(),
         ));
     }
     Ok(())

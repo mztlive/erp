@@ -120,14 +120,13 @@ impl SettlementReviewDecisionData {
     pub fn parsed_reject_reason(&self) -> Result<Option<SettlementReviewRejectReason>> {
         match self.action {
             SettlementReviewAction::Reject => {
-                let raw = self
-                    .reason_code
-                    .as_deref()
-                    .ok_or_else(|| crate::Error::ValidationError("驳回必须携带原因代码".to_string()))?;
+                let raw = self.reason_code.as_deref().ok_or_else(
+                    crate::error::messages::supplier_settlement::parsed_reject_reason_reason_required,
+                )?;
                 Ok(Some(SettlementReviewRejectReason::parse(raw)?))
             },
             SettlementReviewAction::Confirm if self.reason_code.is_some() => {
-                Err(crate::Error::ValidationError("确认结算不得携带驳回原因代码".to_string()))
+                Err(crate::error::messages::supplier_settlement::settlement_reason_disallowed())
             },
             SettlementReviewAction::Confirm => Ok(None),
         }

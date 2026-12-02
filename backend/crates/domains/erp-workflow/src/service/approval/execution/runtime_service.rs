@@ -169,7 +169,9 @@ fn runtime_snapshot_mismatch(hide_mismatch: bool) -> Error {
     if hide_mismatch {
         hidden_not_found()
     } else {
-        Error::ConflictError("审批记录与提交时的单据资料不一致，请联系审批管理员核对".to_string())
+        Error::ConflictError(
+            crate::error::messages::approval::RUNTIME_SNAPSHOT_MISMATCH_APPROVAL_RECORD_MISMATCH.to_string(),
+        )
     }
 }
 
@@ -197,7 +199,7 @@ async fn persisted_command_view_with_executor(
                 .await?;
             if !tasks.is_empty() && !read_auth::open_tasks_match(execution, &tasks) {
                 return Err(Error::ConflictError(
-                    "当前审批环节存在多个待处理任务，请联系管理员核对".to_string(),
+                    crate::error::messages::approval::APPROVAL_HANDLE_CONFLICT.to_string(),
                 ));
             }
             tasks.into_iter().next().map(|task| OpenTaskSummary {
@@ -237,7 +239,7 @@ async fn find_receipt_for_identity(
 
 // 实例不存在或不可向当前账号证明时使用同一未找到错误，避免泄露实例存在性。
 fn hidden_not_found() -> Error {
-    Error::NotFound("审批实例不存在".to_string())
+    Error::NotFound(crate::error::messages::approval::APPROVAL_INSTANCE_NOT_FOUND.to_string())
 }
 
 // 命令声明操作人时须与当前已认证身份一致，不能替另一账号签署或回放。
@@ -245,7 +247,7 @@ fn ensure_command_actor(actor: &AuditActor, command_actor_id: &str) -> Result<()
     if actor.id() == command_actor_id {
         return Ok(());
     }
-    Err(Error::Forbidden("审批命令操作人与认证主体不一致".to_string()))
+    Err(Error::Forbidden(crate::error::messages::approval::APPROVAL_COMMAND_MISMATCH.to_string()))
 }
 
 // 将命令携带的期望版本与刚读到的运行事实比较；不相同时不进入计划写入。
@@ -261,7 +263,10 @@ fn ensure_expected_version(label: &str, expected: u64, actual: u64) -> Result<()
 fn require_cas_applied<T>(outcome: crate::repository::bpm::CasWriteOutcome<T>, label: &str) -> Result<()> {
     match outcome {
         crate::repository::bpm::CasWriteOutcome::Applied(_) => Ok(()),
-        _ => Err(Error::ConflictError(format!("{label}已有更新版本，请刷新核对后再试"))),
+        _ => Err(Error::ConflictError(crate::error::formatting::approval!(
+            update_revision_conflict,
+            label = label
+        ))),
     }
 }
 

@@ -191,7 +191,9 @@ impl CustomerReceipt {
     /// 输入约定：无；调用方先通过 identity 核验原登记人的对象权限。
     pub fn ensure_draft_editable(&self) -> DraftEditResult<()> {
         if !matches!(self.status, CustomerReceiptStatus::Draft | CustomerReceiptStatus::Rejected) {
-            return Err(DraftEditError::ConflictError("只有草稿或已驳回回款可以修改".into()));
+            return Err(DraftEditError::ConflictError(
+                crate::error::messages::receivable::ENSURE_DRAFT_EDITABLE_REQUIRES_DRAFT.into(),
+            ));
         }
         Ok(())
     }
@@ -210,15 +212,19 @@ impl CustomerReceipt {
         data: CustomerReceiptData,
         created_by: impl Into<String>,
     ) -> Result<Self> {
-        let receipt_no =
-            normalize_required_text(data.receipt_no, "回款单号不能为空", RECEIPT_NO_MAX_LEN, "回款单号过长")?;
+        let receipt_no = normalize_required_text(
+            data.receipt_no,
+            crate::error::messages::receivable::ORDER_NO_REQUIRED,
+            RECEIPT_NO_MAX_LEN,
+            crate::error::messages::receivable::ORDER_NO_TOO_LONG,
+        )?;
         let bank_reference =
             normalize_optional_text(data.bank_reference, "银行流水引用", BANK_REFERENCE_MAX_LEN)?;
         let created_by = normalize_required_text(
             created_by.into(),
-            "创建人不能为空",
+            crate::error::messages::shared::CREATE_REQUIRED,
             CREATOR_ID_MAX_LEN,
-            "创建人标识过长",
+            crate::error::messages::shared::CREATE_TOO_LONG,
         )?;
         ensure_positive_amount(&data.amount)?;
 
@@ -245,7 +251,7 @@ impl CustomerReceipt {
     pub fn approval_responsible_org_id(&self) -> Result<String> {
         let org = self.counterparty_party_id.to_string();
         if org.trim().is_empty() {
-            return Err(Error::from("客户回款单缺少往来主体，无法冻结责任组织"));
+            return Err(Error::from(crate::error::messages::receivable::CUSTOMER_ORGANIZATION_MISSING));
         }
         Ok(org)
     }
@@ -257,15 +263,16 @@ impl CustomerReceipt {
     /// 无冻结分配、往来主体为空或行数溢出 `u32` 时返回错误。
     pub fn approval_facts(&self) -> Result<CustomerReceiptApprovalFacts> {
         if self.pending_allocations.is_empty() {
-            return Err(Error::from("客户回款单没有核销分配，无法启动审批"));
+            return Err(Error::from(crate::error::messages::receivable::CUSTOMER_WRITE_OFF_UNAVAILABLE));
         }
         Ok(CustomerReceiptApprovalFacts {
             document_no: self.receipt_no.clone(),
             responsible_org_id: self.approval_responsible_org_id()?,
             customer_id: self.customer_id.clone(),
             total_amount: self.amount,
-            line_count: u32::try_from(self.pending_allocations.len())
-                .map_err(|_| Error::from("回款核销分配行数溢出"))?,
+            line_count: u32::try_from(self.pending_allocations.len()).map_err(|_| {
+                Error::from(crate::error::messages::receivable::APPROVAL_FACTS_WRITE_OFF_OVERFLOW)
+            })?,
         })
     }
 
@@ -277,7 +284,7 @@ impl CustomerReceipt {
             || self.approval_subject_version != 0
             || !self.pending_allocations.is_empty()
         {
-            return Err(Error::from("客户回款单已经提交或启动过审批"));
+            return Err(Error::from(crate::error::messages::receivable::CUSTOMER_SUBMISSION_INVALID));
         }
         Ok(())
     }
@@ -318,7 +325,7 @@ impl CustomerReceipt {
         for line in &allocations {
             ensure_positive_amount(&line.allocated_amount)?;
             if !ids.insert(&line.receivable_entry_id) {
-                return Err(Error::from("核销来源不能重复"));
+                return Err(Error::from(crate::error::messages::receivable::WRITE_OFF_SOURCE_DISALLOWED));
             }
         }
 
@@ -353,15 +360,16 @@ impl CustomerReceipt {
     /// - `allocations`：提交时冻结的待过账核销分配
     pub fn start_approval(&mut self, allocations: Vec<PendingReceiptAllocation>) -> Result<u32> {
         if !matches!(self.status, CustomerReceiptStatus::Draft | CustomerReceiptStatus::Rejected) {
-            return Err(Error::from("只有草稿或已驳回的客户回款单可以提交审批"));
+            return Err(Error::from(crate::error::messages::receivable::START_APPROVAL_REQUIRES_DRAFT));
         }
         ensure_pending_allocations(&self.amount, &allocations)?;
         if self.approval_subject_version > 0 {
             ensure_resubmit_sources(&self.pending_allocations, &allocations)?;
         }
 
-        let next =
-            self.approval_subject_version.checked_add(1).ok_or_else(|| Error::from("审批提交版本溢出"))?;
+        let next = self.approval_subject_version.checked_add(1).ok_or_else(|| {
+            Error::from(crate::error::messages::receivable::APPROVAL_SUBMISSION_REVISION_OVERFLOW)
+        })?;
         self.approval_subject_version = next;
         self.pending_allocations = allocations;
         self.transition(CustomerReceiptStatus::InApproval)?;
@@ -373,7 +381,9 @@ impl CustomerReceipt {
     /// 失败条件：非审批中时返回冲突。
     pub fn cancel_approval(&mut self) -> Result<()> {
         if self.status != CustomerReceiptStatus::InApproval {
-            return Err(Error::from("只有审批中的客户回款单可以撤回审批"));
+            return Err(Error::from(
+                crate::error::messages::receivable::CANCEL_APPROVAL_REQUIRES_PENDING_APPROVAL,
+            ));
         }
         self.transition(CustomerReceiptStatus::Draft)
     }
@@ -383,7 +393,9 @@ impl CustomerReceipt {
     /// 失败条件：非审批中状态拒绝，禁止重复执行或撤销已过账事实。
     pub fn reject_approval(&mut self) -> Result<()> {
         if self.status != CustomerReceiptStatus::InApproval {
-            return Err(Error::from("只有审批中的客户回款单可以驳回"));
+            return Err(Error::from(
+                crate::error::messages::receivable::REJECT_APPROVAL_REQUIRES_PENDING_APPROVAL,
+            ));
         }
         self.transition(CustomerReceiptStatus::Rejected)
     }
@@ -393,7 +405,9 @@ impl CustomerReceipt {
     /// 失败条件：状态不是审批中时返回冲突。
     pub fn mark_posted(&mut self) -> Result<()> {
         if self.status != CustomerReceiptStatus::InApproval {
-            return Err(Error::from("只有审批中的客户回款单可以由最终通过动作过账"));
+            return Err(Error::from(
+                crate::error::messages::receivable::MARK_POSTED_REQUIRES_PENDING_APPROVAL,
+            ));
         }
         self.transition(CustomerReceiptStatus::Posted)
     }
@@ -409,7 +423,7 @@ impl CustomerReceipt {
     // 状态非草稿时返回错误。
     fn ensure_editable(&self) -> Result<()> {
         if !matches!(self.status, CustomerReceiptStatus::Draft | CustomerReceiptStatus::Rejected) {
-            return Err(Error::from("已过账或已冲正的回款单不可编辑"));
+            return Err(Error::from(crate::error::messages::receivable::MATCHES_STATUS_INVALID));
         }
         Ok(())
     }
@@ -419,7 +433,7 @@ impl CustomerReceipt {
 // 零或负数时返回错误。
 fn ensure_positive_amount(amount: &Amount) -> Result<()> {
     if amount.to_decimal().is_sign_negative() || amount.to_decimal().is_zero() {
-        return Err(Error::from("回款金额必须为正数"));
+        return Err(Error::from(crate::error::messages::receivable::AMOUNT_MUST_BE_POSITIVE));
     }
     Ok(())
 }
@@ -428,14 +442,14 @@ fn ensure_positive_amount(amount: &Amount) -> Result<()> {
 // 无分配行或合计超额时返回错误。
 fn ensure_pending_allocations(amount: &Amount, allocations: &[PendingReceiptAllocation]) -> Result<()> {
     if allocations.is_empty() {
-        return Err(Error::from("提交审批至少提供一条核销分配"));
+        return Err(Error::from(crate::error::messages::receivable::SUBMISSION_APPROVAL_INVALID));
     }
     let mut total = allocations[0].allocated_amount.to_decimal();
     for line in &allocations[1..] {
         total += line.allocated_amount.to_decimal();
     }
     if total > amount.to_decimal() {
-        return Err(Error::from("核销合计超过回款金额"));
+        return Err(Error::from(crate::error::messages::receivable::WRITE_OFF_AMOUNT_EXCEEDED));
     }
     Ok(())
 }
@@ -454,7 +468,7 @@ fn ensure_resubmit_sources(
     original_ids.sort_unstable();
     submitted_ids.sort_unstable();
     if original_ids != submitted_ids {
-        return Err(Error::from("原回款重提不可改变拟核销来源，请保留原应收分录"));
+        return Err(Error::from(crate::error::messages::receivable::WRITE_OFF_SOURCE_INVALID));
     }
     Ok(())
 }

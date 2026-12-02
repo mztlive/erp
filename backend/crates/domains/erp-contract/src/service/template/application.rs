@@ -34,7 +34,7 @@ impl ContractTemplateService {
             || request.command_id.len() > 64
             || !request.command_id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
         {
-            return Err(Error::ValidationError("申请信息无效，请刷新页面重试".into()));
+            return Err(crate::error::messages::template::request_command_id_len_invalid());
         }
 
         let service = self.clone();
@@ -135,7 +135,7 @@ impl ContractTemplateService {
 
         let template = self.template(&request.template_id, executor).await?;
         if !template.enabled {
-            return Err(Error::BusinessLogicError("模板已停用，请选择其他模板".into()));
+            return Err(crate::error::messages::template::template_blocked());
         }
         self.active_company(&template.company_id, executor).await?;
 
@@ -190,7 +190,7 @@ impl ContractTemplateService {
             }
             return Ok(number);
         }
-        Err(Error::ConflictError("已有合同占用后续号码，请联系管理员校准已用流水".into()))
+        Err(crate::error::messages::template::contract_reservation_conflict())
     }
 
     /// 正式下载前在同一事务校验下载权限及申请归属，再返回不可变模板对象键和原申请号并登记审计。
@@ -210,7 +210,7 @@ impl ContractTemplateService {
 
                     let application = owned_application(&service.db, &id, actor.id(), executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("合同申请不存在或无权下载".into()))?;
+                        .ok_or_else(crate::error::messages::template::contract_not_found_or_inaccessible)?;
                     let template = service.template(&application.template_id, executor).await?;
 
                     let audit = service.audit.resource_log(

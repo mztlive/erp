@@ -91,7 +91,7 @@ impl CustomerAssignmentService {
         executor: &mut dyn Executor,
     ) -> Result<PageView<CustomerAssignmentView>> {
         if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-            return Err(Error::ValidationError("客户归属列表必须使用快照事务".into()));
+            return Err(crate::error::messages::customer::customer_transaction_owner_mismatch());
         }
         self.access
             .service
@@ -294,7 +294,7 @@ async fn require_assignment(
     accounts
         .account(&assignment.user_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("负责销售账号不存在".into()))?
+        .ok_or_else(crate::error::messages::customer::require_assignment_not_found)?
         .ensure_can_login()
         .map_err(|error| Error::BusinessLogicError(error.to_string()))?;
     if assignment.assignment_role == AssignmentRole::Owner {
@@ -315,7 +315,7 @@ async fn persist_assign(
         .customer_accounts()
         .find_customer(customer_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("客户不存在".into()))?;
+        .ok_or_else(crate::error::messages::shared::customer_not_found)?;
     let existing = db.customer_assignments().list_for_customer(&customer_id, executor).await?;
     new_assignment.ensure_no_overlap(&existing).map_err(|error| Error::ConflictError(error.to_string()))?;
 
@@ -339,12 +339,12 @@ async fn persist_end(
         .customer_accounts()
         .find_customer(customer_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("客户不存在".into()))?;
+        .ok_or_else(crate::error::messages::shared::customer_not_found)?;
     let mut assignment = db
         .customer_assignments()
         .find_assignment(command.assignment_id(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("找不到这条客户归属记录，请刷新后重新选择".into()))?;
+        .ok_or_else(crate::error::messages::customer::customer_record_not_found)?;
     assignment
         .ensure_customer(&CustomerAccountId::new(customer_id))
         .map_err(|error| Error::NotFound(error.to_string()))?;

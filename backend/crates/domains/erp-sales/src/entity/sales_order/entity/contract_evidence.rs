@@ -31,7 +31,7 @@ impl SalesOrder {
         };
         let max_bytes = if mime == "application/pdf" { 20 * 1024 * 1024 } else { 5 * 1024 * 1024 };
         if !accepted || unavailable || byte_size == 0 || byte_size > max_bytes {
-            return Err(Error::from("销售建单凭证必须为有效 PDF、JPG、PNG 或 WebP 文件"));
+            return Err(Error::from(crate::error::messages::sales_order::PDF_FILE_REQUIRED));
         }
         Ok(())
     }
@@ -44,14 +44,14 @@ impl SalesOrder {
     /// - `ids`：已登记并待跨域校验的文件资产身份
     pub fn set_creation_evidence(&mut self, ids: Vec<FileAssetId>) -> Result<()> {
         if self.contract_id.is_none() && ids.is_empty() {
-            return Err(Error::from("无合同创建销售单必须上传 PDF 或图片凭证"));
+            return Err(Error::from(crate::error::messages::sales_order::PDF_CONTRACT_REQUIRED));
         }
         if ids.len() > 20 || ids.iter().any(|id| id.as_ref().trim().is_empty()) {
-            return Err(Error::from("销售建单凭证必须为有效资产，最多 20 份"));
+            return Err(Error::from(crate::error::messages::sales_order::IDS_LEN_ITER_INVALID));
         }
         let mut unique = HashSet::new();
         if ids.iter().any(|id| !unique.insert(id.as_ref())) {
-            return Err(Error::from("销售建单凭证不能重复"));
+            return Err(Error::from(crate::error::messages::sales_order::IDS_ITER_ANY_INVALID));
         }
 
         self.evidence_file_asset_ids = ids;
@@ -75,7 +75,9 @@ impl SalesOrder {
         ensure_contract_customer(customer_id, Some(&self.customer_id))?;
         let first_contract = contract_id.as_ref().filter(|_| self.contract_id.is_none());
         if &self.contract_id != contract_id && first_contract.is_none() {
-            return Err(Error::from("销售单合同归属已变化，请刷新后重试"));
+            return Err(Error::from(
+                crate::error::messages::sales_order::SALES_ORDER_CONTRACT_OWNER_MISMATCH,
+            ));
         }
         let changed_settlement = &self.settlement_party_id != settlement_party_id;
         if changed_settlement {
@@ -107,10 +109,12 @@ impl SalesOrder {
         actor_id: &str,
     ) -> Result<()> {
         if self.commercial_status == CommercialStatus::Voided {
-            return Err(Error::from("已作废销售单不能补合同"));
+            return Err(Error::from(
+                crate::error::messages::sales_order::VOID_SALES_ORDER_CONTRACT_ALREADY_VOIDED_DISALLOWED,
+            ));
         }
         if self.contract_id.is_some() {
-            return Err(Error::from("销售单已有关联合同，不允许替换"));
+            return Err(Error::from(crate::error::messages::sales_order::SALES_ORDER_CONTRACT_DISALLOWED));
         }
         ensure_contract_customer(customer_id, Some(&self.customer_id))?;
 

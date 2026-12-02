@@ -4,8 +4,8 @@ use std::collections::HashSet;
 use super::DefinitionGraph;
 use crate::model::node_definition::AUTO_SKIP;
 use crate::model::{
-    ApprovalAssigneeBindingSource, ApprovalInstanceAssignee, ApprovalNodeDefinition,
-    ApprovalProcessInstance, AssigneeResolution, ModelError, ModelResult,
+    ApprovalAssigneeBindingSource, ApprovalInstanceAssignee, ApprovalNodeDefinition, ApprovalProcessInstance,
+    AssigneeResolution, ModelError, ModelResult,
 };
 
 impl DefinitionGraph {
@@ -20,7 +20,7 @@ impl DefinitionGraph {
             || self.definition.definition_version != instance.definition_version
             || bindings.len() != self.nodes.len()
         {
-            return Err(ModelError::InvalidField("实例指派与定义不匹配"));
+            return Err(ModelError::INSTANCE_ASSIGNMENT_DEFINITION_MISMATCH);
         }
 
         self.validate_node_identities()?;
@@ -29,14 +29,14 @@ impl DefinitionGraph {
         for node in &mut self.nodes {
             let mut matches = bindings.iter().filter(|binding| binding.node_key == node.node_key);
             let (Some(binding), None) = (matches.next(), matches.next()) else {
-                return Err(ModelError::InvalidField("实例节点指派缺失或重复"));
+                return Err(ModelError::INVALID_INSTANCE_ASSIGNMENT_COUNT);
             };
             binding.ensure_unchanged_from_definition()?;
             if binding.process_instance_id != instance_id {
-                return Err(ModelError::InvalidField("实例指派归属不一致"));
+                return Err(ModelError::INSTANCE_ASSIGNMENT_OWNER_MISMATCH);
             }
             if !seen_ids.insert(binding.base.id.as_str()) {
-                return Err(ModelError::InvalidField("实例审批人绑定主键不得重复"));
+                return Err(ModelError::DUPLICATE_INSTANCE_BINDING_ID);
             }
             apply_frozen_node_binding(node, binding, instance)?;
         }
@@ -51,7 +51,7 @@ fn apply_frozen_node_binding(
 ) -> ModelResult<()> {
     if binding.assignment_source == ApprovalAssigneeBindingSource::AutoSkipped {
         if node.assignee_rule.is_none() || node.missing_assignee_policy.as_deref() != Some(AUTO_SKIP) {
-            return Err(ModelError::InvalidField("定义节点不允许自动跳过"));
+            return Err(ModelError::NODE_CANNOT_SKIP);
         }
         node.assignee_participant_id = None;
         node.resolution = None;
@@ -62,7 +62,7 @@ fn apply_frozen_node_binding(
             .resolution
             .as_ref()
             .filter(|r| &r.rule == rule && resolution_matches_instance(r, instance))
-            .ok_or(ModelError::InvalidField("动态指派冻结依据缺失或不一致"))?;
+            .ok_or(ModelError::INVALID_FROZEN_ASSIGNMENT_RESOLUTION)?;
         node.assignee_participant_id.clone_from(&binding.current_assignee_participant_id);
         node.assignee_label_snapshot.clone_from(&resolution.participant_name);
         node.resolution = Some(resolution.clone());
@@ -71,11 +71,11 @@ fn apply_frozen_node_binding(
     } else if binding.resolution.is_some()
         || Some(node.assignee()?) != binding.current_assignee_participant_id.as_ref()
     {
-        return Err(ModelError::InvalidField("指定审批人与实例绑定不一致"));
+        return Err(ModelError::SPECIFIC_ASSIGNEE_BINDING_MISMATCH);
     }
 
     if node.additional_assignees != binding.additional_assignees {
-        return Err(ModelError::InvalidField("实例审批人集合不一致"));
+        return Err(ModelError::INSTANCE_ASSIGNEE_SET_MISMATCH);
     }
     node.validate_assignment()
 }

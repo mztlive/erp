@@ -1,11 +1,11 @@
-use crate::error::{Error, Result};
+use crate::error::{Error, Result, legacy_import as import_errors};
 
 /// 用 `FromStr` 还原回执字段，不限于整数；解析失败返回 [`Error::Internal`]，并在导入确认幂等收据的错误中指出字段名。
 pub fn parse_receipt_number<T>(value: &str, field: &str) -> Result<T>
 where
     T: std::str::FromStr,
 {
-    value.parse().map_err(|_| Error::Internal(format!("导入确认幂等收据{field}非法")))
+    value.parse().map_err(|_| import_errors::invalid_receipt_field(field))
 }
 
 /// 清理命令必填文本的首尾空白；清理后为空时用调用方提供的文案返回 [`Error::ValidationError`]，不让缺失字段进入命令处理。
@@ -22,10 +22,10 @@ pub fn parse_command_version<T>(value: &str, field: &str) -> Result<T>
 where
     T: std::str::FromStr + PartialEq + From<u8>,
 {
-    let value = required_text(value, &format!("{field}不能为空"))?;
-    let parsed = value.parse::<T>().map_err(|_| Error::ValidationError(format!("{field}必须是正整数")))?;
+    let value = required_text(value, &import_errors::required_field_message(field))?;
+    let parsed = value.parse::<T>().map_err(|_| import_errors::positive_command_version_required(field))?;
     if parsed == T::from(0) {
-        return Err(Error::ValidationError(format!("{field}必须是正整数")));
+        return Err(import_errors::positive_command_version_required(field));
     }
     Ok(parsed)
 }

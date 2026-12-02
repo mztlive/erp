@@ -297,7 +297,9 @@ impl ContractListParams {
     pub(crate) fn normalized(&self) -> Result<ContractListQuery> {
         let (sort_by, sort_dir) = normalize_sort(&self.sort_by, &self.sort_dir, CONTRACT_SORT_FIELDS)?;
         if self.include_descendants == Some(true) && self.org_unit_ids.is_none() {
-            return Err(crate::error::Error::ValidationError("勾选包含下级组织时，请先选择一个组织".into()));
+            return Err(crate::error::Error::ValidationError(
+                crate::error::messages::contract::NORMALIZED_ORGANIZATION_INVALID.into(),
+            ));
         }
 
         Ok(ContractListQuery {

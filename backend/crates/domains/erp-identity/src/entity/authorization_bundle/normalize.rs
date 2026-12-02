@@ -15,17 +15,17 @@ impl PolicyDocument {
     /// 拒绝重复对象、重叠范围、非法角色、不可配置动作及超出输入上限的文件。
     pub fn normalized(mut self) -> Result<Self> {
         if self.roles.len() > 100 || self.bindings.len() > 100 || self.data_scopes.len() > 200 {
-            return Err(Error::ValidationError("单文件最多100个角色、100个人员绑定和200项业务范围".into()));
+            return Err(crate::error::messages::authorization_bundle::file_role_invalid());
         }
 
         let mut roles = BTreeSet::new();
         for role in &mut self.roles {
             if role.id.as_str() == ROOT_ROLE_ID || !roles.insert(role.id.clone()) {
-                return Err(Error::ValidationError("系统角色或重复角色不能写入策略文件".into()));
+                return Err(crate::error::messages::shared::system_role_duplicate());
             }
             role.name = Role::normalize_name(&role.name)?;
             if role.permissions.len() > 1000 {
-                return Err(Error::ValidationError("单个角色最多1000项权限".into()));
+                return Err(crate::error::messages::authorization_bundle::role_permission_invalid());
             }
             role.permissions.sort();
             role.permissions.dedup();
@@ -35,12 +35,12 @@ impl PolicyDocument {
         for binding in &mut self.bindings {
             binding.user_id = normalize_id(&binding.user_id)?;
             if !users.insert(binding.user_id.clone()) || binding.role_ids.len() > 100 {
-                return Err(Error::ValidationError("重复人员绑定或角色数超过100".into()));
+                return Err(crate::error::messages::shared::staff_binding_duplicate());
             }
             binding.role_ids.sort();
             binding.role_ids.dedup();
             if binding.role_ids.iter().any(|id| id.as_str() == ROOT_ROLE_ID) {
-                return Err(Error::ValidationError("系统角色不能通过策略文件分配".into()));
+                return Err(crate::error::messages::authorization_bundle::system_role_disallowed());
             }
         }
 
@@ -60,14 +60,12 @@ impl PolicyDocument {
         for scope in &mut self.data_scopes {
             scope.user_id = normalize_id(&scope.user_id)?;
             if scope.mode != PolicyMode::Replace {
-                return Err(Error::ValidationError(
-                    "人员数据范围的更新方式须明确设为 replace，请核对文件后重试".into(),
-                ));
+                return Err(crate::error::messages::authorization_bundle::staff_data_scope_invalid());
             }
             scope.normalize_grants()?;
             for action in &scope.actions {
                 if !keys.insert((scope.user_id.clone(), scope.resource.clone(), action.clone())) {
-                    return Err(Error::ValidationError("人员资源动作重复，替换边界重叠".into()));
+                    return Err(crate::error::messages::authorization_bundle::staff_resource_duplicate());
                 }
             }
         }
@@ -79,7 +77,10 @@ impl PolicyDocument {
     pub fn validate_catalog(&self, catalog: &[Permission]) -> Result<()> {
         for permission in self.roles.iter().flat_map(|role| &role.permissions) {
             if !catalog.iter().any(|known| permission.covers(known)) {
-                return Err(Error::ValidationError(format!("未登记的权限：{permission}")));
+                return Err(Error::ValidationError(crate::error::formatting::authorization_bundle!(
+                    permission_invalid,
+                    permission = permission
+                )));
             }
         }
         Ok(())
@@ -176,9 +177,7 @@ fn action_expression(grants: &[PersonScopeGrant], action: &str) -> Result<Person
 pub(crate) fn normalize_id(value: &str) -> Result<String> {
     let value = value.trim();
     if value.is_empty() || value.len() > 128 || value.chars().any(char::is_control) {
-        return Err(Error::ValidationError(
-            "人员编号不能为空、过长或包含不支持的特殊字符，请检查后重试".into(),
-        ));
+        return Err(crate::error::messages::authorization_bundle::staff_number_required());
     }
     Ok(value.to_owned())
 }

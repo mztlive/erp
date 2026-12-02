@@ -96,7 +96,7 @@ impl PaymentAllocationLedger {
     ) -> Result<Self> {
         source.validate()?;
         if existing.iter().any(|line| line.source != source) {
-            return Err(Error::from("核销账本不得混用资金来源"));
+            return Err(Error::from(crate::error::messages::payable::FOR_SOURCE_WRITE_OFF_SOURCE_DISALLOWED));
         }
 
         let existing_net = existing
@@ -107,7 +107,7 @@ impl PaymentAllocationLedger {
             .try_fold(zero_amount(), |sum, line| checked_add_amount(sum, line.allocated_amount))?;
         let net_allocated_total = checked_add_amount(existing_net, pending_total)?;
         if net_allocated_total > payment_amount {
-            return Err(Error::from("核销合计超过付款金额"));
+            return Err(Error::from(crate::error::messages::payable::WRITE_OFF_PAYMENT_EXCEEDED));
         }
 
         let mut entry_allocated: HashMap<String, Amount> = HashMap::new();
@@ -157,16 +157,16 @@ impl PaymentAllocationLedger {
     ) -> Result<()> {
         let seq = self.expected_seq(line)?;
         if entry.base.id != line.payable_entry_id.to_string() {
-            return Err(Error::from("核销分录事实与付款行不一致"));
+            return Err(Error::from(crate::error::messages::payable::WRITE_OFF_PAYMENT_MISMATCH));
         }
         if entry.direction != EntryDirection::Increase {
-            return Err(Error::from("付款核销只能分配至增加方向的应付分录"));
+            return Err(Error::from(crate::error::messages::payable::PAYMENT_WRITE_OFF_RESTRICTED));
         }
 
         let current = self.entry_allocated.get(entry.base.id.as_str()).copied().unwrap_or_else(zero_amount);
         let next_balance = checked_add_amount(current, line.allocated_amount)?;
         if next_balance > entry.amount {
-            return Err(Error::from("核销金额超过应付分录开放余额"));
+            return Err(Error::from(crate::error::messages::payable::WRITE_OFF_AMOUNT_EXCEEDED));
         }
 
         let allocation = PaymentAllocation::new(
@@ -226,10 +226,12 @@ impl PaymentAllocationLedger {
     // 输入约定：
     // - `line`：调用方传入的待过账行
     fn expected_seq(&self, line: &PendingPaymentAllocation) -> Result<u32> {
-        let expected =
-            self.pending.get(self.applied_count).ok_or_else(|| Error::from("核销计划行数超过待过账行数"))?;
+        let expected = self
+            .pending
+            .get(self.applied_count)
+            .ok_or_else(|| Error::from(crate::error::messages::shared::WRITE_OFF_EXCEEDED))?;
         if expected != line {
-            return Err(Error::from("核销行与待过账顺序不一致"));
+            return Err(Error::from(crate::error::messages::shared::WRITE_OFF_MISMATCH));
         }
         Ok(self.seqs[self.applied_count])
     }
@@ -263,7 +265,8 @@ fn signed_existing_delta(allocation: &PaymentAllocation) -> Result<Amount> {
 // - `amount`：正数金额
 fn negate_amount(amount: Amount) -> Result<Amount> {
     let negated = -amount.to_decimal();
-    Amount::try_from(negated).map_err(|_| Error::from("核销金额合计溢出"))
+    Amount::try_from(negated)
+        .map_err(|_| Error::from(crate::error::messages::payable::WRITE_OFF_AMOUNT_OVERFLOW))
 }
 
 #[cfg(test)]

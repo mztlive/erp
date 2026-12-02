@@ -344,8 +344,7 @@ impl SupplierAccountRepositoryExt for Repository<'_, SupplierAccount> {
         .await?;
 
         filter.authorized_scope.ensure_current(executor)?;
-        let total =
-            i64::try_from(total).map_err(|_| crate::Error::ValidationError("供应商总数超限".into()))?;
+        let total = i64::try_from(total).map_err(|_| crate::error::messages::supplier::supplier_invalid())?;
         Ok(PageResult { items, total })
     }
 

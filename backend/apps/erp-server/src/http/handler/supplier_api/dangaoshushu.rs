@@ -20,10 +20,8 @@ pub async fn read(
     Query(query): Query<DangaoshushuReadQuery>,
 ) -> Result<Value> {
     let connection = state.application().supplier_api_read_service().protocol_connection(&id, &actor).await?;
-    let runtime = state
-        .application()
-        .dangaoshushu_runtime()
-        .ok_or_else(|| Error::Unprocessable("蛋糕叔叔连接尚未配置".into()))?;
+    let runtime =
+        state.application().dangaoshushu_runtime().ok_or_else(Error::dangaoshushu_connection_missing)?;
     let value =
         runtime.read(&connection, &query).await.map_err(|failure| Error::Unprocessable(failure.summary))?;
     Ok(ApiResponse::ok_with_data(value))
@@ -39,10 +37,8 @@ pub async fn reference_tickets(
 ) -> Result<SupplierReferenceTickets> {
     let connection =
         state.application().supplier_api_read_service().reference_ticket_connection(&id, &actor).await?;
-    let runtime = state
-        .application()
-        .dangaoshushu_runtime()
-        .ok_or_else(|| Error::Unprocessable("蛋糕叔叔连接尚未配置".into()))?;
+    let runtime =
+        state.application().dangaoshushu_runtime().ok_or_else(Error::dangaoshushu_connection_missing)?;
     let tickets = runtime
         .reference_tickets(&connection, Instant::now())
         .map_err(|failure| Error::Unprocessable(failure.summary))?;

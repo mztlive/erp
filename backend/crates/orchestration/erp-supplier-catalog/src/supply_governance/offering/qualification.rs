@@ -100,18 +100,22 @@ async fn qualify<P: CatalogQualificationPort>(
     on_date: BusinessDate,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let sku =
-        port.sku(sku_id, executor).await?.ok_or_else(|| Error::NotFound("公司 SKU 不存在".to_string()))?;
+    let sku = port.sku(sku_id, executor).await?.ok_or_else(|| {
+        Error::NotFound(crate::errors::messages::supply_governance::SKU_NOT_FOUND.to_string())
+    })?;
     if !sku.is_active {
-        return Err(Error::BusinessLogicError("公司 SKU 未启用".to_string()));
+        return Err(Error::BusinessLogicError(
+            crate::errors::messages::supply_governance::SKU_IS_ACTIVE_BLOCKED.to_string(),
+        ));
     }
 
-    let product = port
-        .product(&sku.product_id, executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("公司商品不存在".to_string()))?;
+    let product = port.product(&sku.product_id, executor).await?.ok_or_else(|| {
+        Error::NotFound(crate::errors::messages::supply_governance::PRODUCT_NOT_FOUND.to_string())
+    })?;
     if !product.is_active {
-        return Err(Error::BusinessLogicError("公司商品未启用".into()));
+        return Err(Error::BusinessLogicError(
+            crate::errors::messages::supply_governance::PRODUCT_BLOCKED.into(),
+        ));
     }
 
     let fact = match product.kind {

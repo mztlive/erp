@@ -46,7 +46,11 @@ pub fn rollup_by_stable_key(
     for (line_id, value) in by_revision_line {
         let key = keys.get(line_id.as_ref()).cloned().unwrap_or_else(|| line_id.to_string());
         let total = totals.entry(key).or_default();
-        *total = total.checked_add(value.to_decimal()).ok_or_else(|| Error::from("累计数量超出范围"))?;
+        *total = total.checked_add(value.to_decimal()).ok_or_else(|| {
+            Error::from(
+                crate::error::messages::purchase_order::ROLLUP_BY_STABLE_KEY_QUANTITY_SCOPE_OUT_OF_RANGE,
+            )
+        })?;
     }
 
     totals.into_iter().map(|(key, value)| Ok((key, Quantity::try_from(value)?))).collect()

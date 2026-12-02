@@ -4,6 +4,7 @@ use erp_core::money::Amount;
 use erp_core::{Error, Result};
 
 use super::{AllocationAction, ReceiptAllocation};
+use crate::error::messages::receivable::AMOUNT_OVERFLOW;
 
 // 计算回款分配净已核销合计。
 // 返回 APPLY 加、REVERSE 减后的净额。
@@ -33,10 +34,10 @@ pub(crate) fn validate_invoice_amounts(gross: Amount, net: Amount, tax: Amount) 
         || net.to_decimal().is_sign_negative()
         || tax.to_decimal().is_sign_negative()
     {
-        return Err(Error::from("分配金额必须为正数"));
+        return Err(Error::from(crate::error::messages::shared::SHARED_AMOUNT_MUST_BE_POSITIVE));
     }
     if gross != net.checked_add(tax) {
-        return Err(Error::from("分配含税金额必须等于不含税金额加税额"));
+        return Err(Error::from(crate::error::messages::receivable::AMOUNT_TAX_AMOUNT_REQUIRED));
     }
     Ok(())
 }
@@ -68,7 +69,7 @@ pub(crate) fn checked_add_with_message(left: Amount, right: Amount, message: &st
 // - `left`：加数
 // - `right`：加数
 pub(crate) fn checked_add_amount(left: Amount, right: Amount) -> Result<Amount> {
-    checked_add_with_message(left, right, "票款金额合计溢出")
+    checked_add_with_message(left, right, AMOUNT_OVERFLOW)
 }
 
 // 精确相减两个金额。
@@ -79,9 +80,11 @@ pub(crate) fn checked_add_amount(left: Amount, right: Amount) -> Result<Amount> 
 // - `left`：被减数
 // - `right`：减数
 pub(crate) fn checked_sub_amount(left: Amount, right: Amount) -> Result<Amount> {
-    let diff =
-        left.to_decimal().checked_sub(right.to_decimal()).ok_or_else(|| Error::from("票款金额合计溢出"))?;
-    Amount::try_from(diff).map_err(|_| Error::from("票款金额合计溢出"))
+    let diff = left
+        .to_decimal()
+        .checked_sub(right.to_decimal())
+        .ok_or_else(|| Error::from(crate::error::messages::receivable::AMOUNT_OVERFLOW))?;
+    Amount::try_from(diff).map_err(|_| Error::from(crate::error::messages::receivable::AMOUNT_OVERFLOW))
 }
 
 #[cfg(test)]

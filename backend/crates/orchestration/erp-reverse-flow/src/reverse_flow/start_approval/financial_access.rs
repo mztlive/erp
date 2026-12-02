@@ -5,7 +5,9 @@ use erp_permissions::{Permission, returns};
 use erp_workflow::entity::document_registry::DocumentType;
 use persistence_core::Executor;
 
-use crate::{Error, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 
 // 取得真实单据类型对应的公共固定提交权限。
 //
@@ -16,7 +18,7 @@ pub(in crate::reverse_flow) fn submit_permission(kind: DocumentType) -> Result<P
         DocumentType::SupplierRefund => Ok(returns::SUPPLIER_REFUND_SUPPLIER_REFUND_SUBMIT),
         DocumentType::ReceiptReversal => Ok(returns::RECEIPT_REVERSAL_RECEIPT_REVERSAL_SUBMIT),
         DocumentType::PaymentReversal => Ok(returns::PAYMENT_REVERSAL_PAYMENT_REVERSAL_SUBMIT),
-        _ => Err(Error::ValidationError("当前单据不支持此项退款或冲正操作，请核对单据类型".into())),
+        _ => Err(crate::errors::messages::reverse_flow::require_commit_source_refund_unsupported()),
     }
 }
 

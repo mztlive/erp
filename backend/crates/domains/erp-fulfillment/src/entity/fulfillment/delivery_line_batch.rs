@@ -43,13 +43,16 @@ impl DeliveryLineBatch {
         specs: Vec<DeliveryLineSpec>,
     ) -> Result<Vec<DeliveryLine>> {
         if first_line_no < 1 {
-            return Err(Error::from("行号必须从 1 开始"));
+            return Err(Error::from(crate::error::messages::fulfillment::LINE_NO_START_REQUIRED));
         }
 
         let mut lines = Vec::with_capacity(specs.len());
         for (index, spec) in specs.into_iter().enumerate() {
-            let offset = u32::try_from(index).map_err(|_| Error::from("发货行号溢出"))?;
-            let line_no = first_line_no.checked_add(offset).ok_or_else(|| Error::from("发货行号溢出"))?;
+            let offset = u32::try_from(index)
+                .map_err(|_| Error::from(crate::error::messages::fulfillment::SHIPMENT_LINE_NO_OVERFLOW))?;
+            let line_no = first_line_no
+                .checked_add(offset)
+                .ok_or_else(|| Error::from(crate::error::messages::fulfillment::SHIPMENT_LINE_NO_OVERFLOW))?;
             lines.push(DeliveryLine::new(
                 spec.line_id,
                 DeliveryLineData {

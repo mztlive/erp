@@ -19,8 +19,8 @@ use mongodb::Database;
 use persistence_core::{Executor, Transactional};
 
 use super::access::audit;
+use crate::Result;
 use crate::supplier_api_orders::execution_budget;
-use crate::{Error, Result};
 
 const SYSTEM_ACTOR: &str = "system:supplier-deposit-worker";
 
@@ -54,7 +54,7 @@ impl AutomaticPreparation {
         let execution = self.execution(executor).await?;
         let budget = execution_budget(&execution, &self.codec)?;
         if budget.approved_other != Amount::zero() {
-            return Err(Error::BusinessLogicError("自动余额执行尚不支持其他收费项目".into()));
+            return Err(crate::errors::messages::supplier_deposits::apply_blocked());
         }
 
         let mut connection = self.connection(&execution, executor).await?;
@@ -65,21 +65,19 @@ impl AutomaticPreparation {
             .purchase_orders()
             .find_by_id(&execution.purchase_order_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("原采购单不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_deposits::purchase_order_not_found)?;
         ensure_po_fulfillable(&purchase)?;
         if purchase.stable.current_revision_id.as_deref()
             != Some(execution.purchase_order_revision_id.as_str())
         {
-            return Err(Error::ConflictError("原采购生效修订已变化，不能取得旧执行资金占用".into()));
+            return Err(crate::errors::messages::supplier_deposits::procurement_reservation_changed());
         }
 
         if self.covered(&execution, &account, budget.approved_total, executor).await? {
             return Ok(());
         }
         if execution.original_result_query_allowed() {
-            return Err(Error::BusinessLogicError(
-                "本执行组已有可能送达的原写请求，请先调查原资金结果".into(),
-            ));
+            return Err(crate::errors::messages::supplier_deposits::request_blocked());
         }
 
         let data = DepositAutomaticReservationData {
@@ -107,7 +105,7 @@ impl AutomaticPreparation {
             return Ok(false);
         };
         if existing.account_id != account.base.id {
-            return Err(Error::ConflictError("本执行组原占用不属于当前连接资金账户".into()));
+            return Err(crate::errors::messages::supplier_deposits::reservation_connection_conflict());
         }
         SupplierDepositService::new(self.db.clone())
             .execution_coverage(
@@ -158,7 +156,7 @@ impl AutomaticPreparation {
             .supplier_api_order_executions()
             .find_by_id(&self.expected.base.id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("原采购执行组不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_deposits::procurement_not_found)?;
         if execution.stage != ApiOrderStage::Create
             || execution.superseded_by_purchase_revision_id.is_some()
             || execution.connection_id != self.expected.connection_id
@@ -167,7 +165,7 @@ impl AutomaticPreparation {
             || execution.purchase_order_revision_id != self.expected.purchase_order_revision_id
             || execution.request_encrypted != self.expected.request_encrypted
         {
-            return Err(Error::ConflictError("已预检执行组或原预算已变化，请重新核验".into()));
+            return Err(crate::errors::messages::supplier_deposits::execution_stage_superseded_by_purchase_revision_id_conflict());
         }
         Ok(execution)
     }
@@ -183,7 +181,9 @@ impl AutomaticPreparation {
             .find_by_id(&execution.connection_id, executor)
             .await?
             .filter(|connection| connection.supplier_id.as_ref() == execution.supplier_id)
-            .ok_or_else(|| Error::NotFound("执行组供应商连接不存在或归属不符".into()))?;
+            .ok_or_else(
+                crate::errors::messages::supplier_deposits::supplier_connection_not_found_owner_mismatch,
+            )?;
         connection.ensure_active()?;
         Ok(connection)
     }
@@ -197,28 +197,24 @@ impl AutomaticPreparation {
         let id = connection
             .supplier_deposit_account_id
             .as_deref()
-            .ok_or_else(|| Error::BusinessLogicError("请先核验并绑定供应商预存款账户".into()))?;
-        let account = self
-            .db
-            .supplier_deposit_accounts()
-            .find_by_id(id, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("连接预存款账户不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_deposits::binding_supplier_blocked)?;
+        let account =
+            self.db.supplier_deposit_accounts().find_by_id(id, executor).await?.ok_or_else(
+                crate::errors::messages::supplier_deposits::account_connection_account_not_found,
+            )?;
 
         let revision = self
             .db
             .purchase_order_revisions()
             .find_by_id(&execution.purchase_order_revision_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("原采购生效修订不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_deposits::account_procurement_not_found)?;
         if account.identity.supplier_id != execution.supplier_id
             || account.identity.payer_party_id != revision.payment_subject.settlement_party_id.as_ref()
             || connection.supplier_deposit_external_account_ref.as_ref()
                 != Some(&account.identity.external_account_ref)
         {
-            return Err(Error::BusinessLogicError(
-                "原批准采购主体、供应商或连接资金账号与预存款账户不一致".into(),
-            ));
+            return Err(crate::errors::messages::supplier_deposits::procurement_supplier_mismatch());
         }
         Ok(account)
     }

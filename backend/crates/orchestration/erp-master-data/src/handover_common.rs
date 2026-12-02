@@ -14,7 +14,7 @@ use erp_identity::{AccessControlExt, AccountPermissionCandidate, AuthorizationSe
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::{Error, Result};
+use crate::Result;
 
 // 去空白后的幂等键；空白时拒绝。
 //
@@ -28,7 +28,7 @@ use crate::{Error, Result};
 pub(crate) fn trimmed_idempotency_key(raw: &str) -> Result<String> {
     let key = raw.trim().to_string();
     if key.is_empty() {
-        return Err(Error::ValidationError("缺少本次交接的操作编号，请重新打开交接页面".into()));
+        return Err(crate::errors::messages::handover_common::number_missing());
     }
     Ok(key)
 }

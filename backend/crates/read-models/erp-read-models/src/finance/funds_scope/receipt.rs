@@ -289,7 +289,8 @@ impl FundsAccess {
 
         let total = snapshot.count()?;
         let version = flow::version(&authorization.context.scope_version, &snapshot.versions);
-        ensure_version(params.scope_version.as_deref(), &version).map_err(|_| changed())?;
+        ensure_version(params.scope_version.as_deref(), &version)
+            .map_err(|_| Error::data_scope_requires_refresh())?;
 
         let summary =
             flow::summary(&snapshot.summary, &version)?.with_balance_access(authorization.ledger_read);
@@ -349,9 +350,7 @@ impl FundsAccess {
                     )
                     .await?;
                     if u64::try_from(versions.len()).unwrap_or(u64::MAX) >= flow::FLOW_LIMIT {
-                        return Err(Error::ValidationError(
-                            "回款查询超过上限，请收窄组织或负责人条件".into(),
-                        ));
+                        return Err(Error::customer_receipt_query_limit());
                     }
 
                     authorization.deliver(executor).await?;
@@ -392,7 +391,7 @@ impl FundsAccess {
             whole_ids,
         );
         if decided.len() != expected {
-            return Err(Error::Internal("回款来源聚合与正式裁剪规则不一致".into()));
+            return Err(Error::receipt_source_scope_projection_mismatch());
         }
 
         let links = self.receipt_decided_links(&ids, &links, executor).await?;
@@ -603,7 +602,7 @@ impl FundsAccess {
             .collect::<BTreeSet<_>>();
         let row_links = links.get(&row.id).map(Vec::as_slice).unwrap_or_default();
         if !linked_sources_exist(row_links.iter().map(|link| link.order.as_deref()), &facts) {
-            return Err(Error::NotFound("客户回款单不存在".into()));
+            return Err(Error::customer_receipt_not_found());
         }
 
         let tuples = receipt_tuples(&row, row_links, &facts);
@@ -618,7 +617,7 @@ impl FundsAccess {
             )
             .await?;
         if !whole && matched.is_empty() {
-            return Err(Error::NotFound("客户回款单不存在".into()));
+            return Err(Error::customer_receipt_not_found());
         }
 
         let mut data = Self::cut_receipt_row(&row, row_links, &matched, whole);
@@ -655,7 +654,7 @@ impl FundsAccess {
             ..Default::default()
         };
         let page = self.db.customer_receipts().search_customer_receipts(&filter, executor).await?;
-        page.items.into_iter().next().ok_or_else(|| Error::NotFound("客户回款单不存在".into()))
+        page.items.into_iter().next().ok_or_else(Error::customer_receipt_not_found)
     }
 }
 

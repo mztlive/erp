@@ -21,7 +21,9 @@ use validator::Validate;
 
 use super::super::SalesOrderCommandProcess;
 use super::super::adapter::sales_approval_ports;
-use crate::{Error, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 
 impl SalesOrderCommandProcess {
     /// 作废销售单草稿（主状态 `DRAFT → VOIDED`；放弃有效工作副本）。
@@ -69,7 +71,7 @@ async fn void_order(
         .require_object(actor, &sales_order::VOID, id, executor)
         .await?;
     if !order.matches_version(expected_version) {
-        return Err(Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".into()));
+        return Err(crate::errors::messages::order_to_cash::update_revision_conflict());
     }
 
     order.void(actor.id())?;

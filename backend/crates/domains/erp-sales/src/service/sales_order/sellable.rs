@@ -89,8 +89,8 @@ impl SalesOrderService {
         if invalid.is_empty() {
             Ok(())
         } else {
-            Err(Error::BusinessLogicError(format!(
-                "销售商品已失效或修订已变化，请刷新公司商品池后重试: {}",
+            Err(Error::BusinessLogicError(crate::error::formatting::sales_order!(
+                product_changed,
                 invalid.join(", ")
             )))
         }

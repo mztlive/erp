@@ -1,10 +1,10 @@
 //! 业务命令共享的版本化稳定指纹基元。
 
-use std::fmt::Display;
-
 use erp_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+
+use crate::error;
 
 const V1_PREFIX: &str = "sha256-v1:";
 
@@ -38,7 +38,7 @@ impl CommandFingerprint {
         let digest = value
             .strip_prefix(V1_PREFIX)
             .filter(|digest| digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit()))
-            .ok_or_else(|| Error::from("命令指纹格式无效"))?;
+            .ok_or_else(error::invalid_command_fingerprint)?;
         Ok(Self(format!("{V1_PREFIX}{}", digest.to_ascii_lowercase())))
     }
 
@@ -79,7 +79,7 @@ impl CommandIdentity {
 
     fn from_parts(prefix: &str, parts: impl IntoIterator<Item = impl AsRef<[u8]>>) -> Result<Self> {
         if prefix.trim().is_empty() {
-            return Err(Error::from("命令身份前缀不能为空"));
+            return Err(error::empty_command_prefix());
         }
 
         let fingerprint = CommandFingerprint::hash_parts(parts);
@@ -112,11 +112,6 @@ fn require_non_blank<'a>(value: &'a str, message: &str) -> Result<&'a str> {
         return Err(Error::from(message));
     }
     Ok(trimmed)
-}
-
-// 把构造 JSON 值与写出规范 JSON 的失败归为同一种命令载荷错误。
-fn payload_serialize_error(error: impl Display) -> Error {
-    Error::from(format!("业务命令请求序列化失败: {error}"))
 }
 
 struct ReceiptHeader<'a> {
@@ -162,7 +157,7 @@ impl CommandReceipt {
         idempotency_key: &str,
         payload: &T,
     ) -> Result<Self> {
-        let key = require_non_blank(idempotency_key, "操作号不能为空")?;
+        let key = require_non_blank(idempotency_key, error::EMPTY_COMMAND_OPERATION)?;
 
         let canonical_payload = canonical_json(payload)?;
         let fingerprint = CommandFingerprint::hash_parts([action, resource_type, &canonical_payload]);
@@ -185,8 +180,8 @@ impl CommandReceipt {
         idempotency_key: &str,
         fingerprint_parts: impl IntoIterator<Item = String>,
     ) -> Result<Self> {
-        let key = require_non_blank(idempotency_key, "操作号不能为空")?;
-        require_non_blank(resource_id, "缺少目标单据或资料信息，请刷新后重试")?;
+        let key = require_non_blank(idempotency_key, error::EMPTY_COMMAND_OPERATION)?;
+        require_non_blank(resource_id, error::EMPTY_COMMAND_SCOPE)?;
 
         assemble(
             prefix,
@@ -239,7 +234,7 @@ impl CommandReceipt {
 
 // 把可序列化请求转换为键有序的 JSON，使对象字段生成顺序不影响幂等指纹。
 fn canonical_json<T: Serialize>(payload: &T) -> Result<String> {
-    let value = serde_json::to_value(payload).map_err(payload_serialize_error)?;
+    let value = serde_json::to_value(payload).map_err(error::command_payload_serialize_failed)?;
     let mut output = String::new();
     write_canonical_json(&value, &mut output)?;
     Ok(output)
@@ -247,7 +242,7 @@ fn canonical_json<T: Serialize>(payload: &T) -> Result<String> {
 
 // 为规范 JSON 按 JSON 规则编码对象键或标量，并将失败归入命令载荷错误。
 fn write_scalar_json(value: &impl Serialize, output: &mut String) -> Result<()> {
-    let raw = serde_json::to_string(value).map_err(payload_serialize_error)?;
+    let raw = serde_json::to_string(value).map_err(error::command_payload_serialize_failed)?;
     output.push_str(&raw);
     Ok(())
 }

@@ -21,9 +21,10 @@ pub async fn supplier_order_execution_setup(
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
 ) -> Result<ExecutionSetupView> {
-    let process = state.application().supplier_api_order_process().ok_or_else(|| {
-        crate::wiring::errors::Error::NotFound("此订单尚未配置自动下单接入，请先完善供应商连接设置".into())
-    })?;
+    let process = state
+        .application()
+        .supplier_api_order_process()
+        .ok_or_else(crate::wiring::errors::Error::supplier_order_execution_setup_missing)?;
     let view = mask_execution_costs(&state, &actor, process.execution_setup(&id, &actor).await?).await?;
     Ok(ApiResponse::ok_with_data(view))
 }
@@ -40,7 +41,7 @@ pub async fn save_supplier_order_execution_setup(
     let process = state
         .application()
         .supplier_api_order_process()
-        .ok_or_else(|| crate::wiring::errors::Error::BusinessLogicError("供应商协议尚未配置".into()))?;
+        .ok_or_else(crate::wiring::errors::Error::supplier_agreement_required)?;
     let view = process.save_execution_setup(&id, request, &actor).await?;
     Ok(ApiResponse::ok_with_data(mask_execution_costs(&state, &actor, view).await?))
 }
@@ -57,7 +58,7 @@ pub async fn supplier_order_execution_address_candidates(
     let process = state
         .application()
         .supplier_api_order_process()
-        .ok_or_else(|| crate::wiring::errors::Error::NotFound("供应商协议尚未配置".into()))?;
+        .ok_or_else(crate::wiring::errors::Error::supplier_agreement_missing)?;
     Ok(ApiResponse::ok_with_data(process.execution_address_candidates(&id, query, &actor).await?))
 }
 
@@ -74,7 +75,7 @@ pub async fn query_supplier_order_execution_result(
     let process = state
         .application()
         .supplier_api_order_process()
-        .ok_or_else(|| crate::wiring::errors::Error::NotFound("供应商协议尚未配置".into()))?;
+        .ok_or_else(crate::wiring::errors::Error::supplier_agreement_missing)?;
     let view = process.query_execution_result(&id, request, &actor).await?;
     Ok(ApiResponse::ok_with_data(mask_execution_costs(&state, &actor, view).await?))
 }

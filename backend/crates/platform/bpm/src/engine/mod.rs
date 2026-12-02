@@ -26,36 +26,10 @@ pub use start::{StartAssigneeBinding, StartBindingTarget, StartCommand, start};
 pub use start_plan::{StartBindingInput, StartPlan, StartPlanInput, plan_start};
 pub use transition_plan::{CommitRequired, TaskCloseReason, TaskIntent, TransitionPlan};
 
+pub use crate::error::engine::{EngineError, EngineResult};
 pub use crate::graph::DefinitionGraph;
-use crate::model::types::{ApprovalBlockerCode, ModelError};
+use crate::model::types::ApprovalBlockerCode;
 use crate::model::{ApprovalNodeDefinition, ParticipantId};
-
-/// 引擎计算失败。不可提交的不变量错误不得被应用层改写为半结构终态。
-#[derive(Debug, thiserror::Error, Clone, PartialEq, Eq)]
-pub enum EngineError {
-    /// 命令字段或前置条件非法。
-    #[error("命令无效: {0}")]
-    InvalidCommand(&'static str),
-    /// 定义图损坏。
-    #[error("定义图损坏")]
-    GraphCorrupted,
-    /// 无法形成合法快照，禁止提交。
-    #[error("无法形成合法快照: {0}")]
-    Uncommittable(&'static str),
-    /// 领域模型不变式失败。
-    #[error("{0}")]
-    Model(ModelError),
-}
-
-impl From<ModelError> for EngineError {
-    // 用 `?` 从模型操作返回时保留原始不变式错误，不把它转换成可提交的阻塞计划。
-    fn from(error: ModelError) -> Self {
-        Self::Model(error)
-    }
-}
-
-/// 引擎计算结果。
-pub type EngineResult<T> = std::result::Result<T, EngineError>;
 
 /// 调用方已收敛的人员资格。BPM 不再访问账号或权限。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -92,12 +66,12 @@ impl Eligibility {
     /// 人数不在 1 至 50、存在重复人员或传入嵌套资格时拒绝组合。
     pub fn any_of(mut members: Vec<Self>) -> EngineResult<Self> {
         if members.is_empty() || members.len() > 50 {
-            return Err(EngineError::InvalidCommand("节点审批人数必须为 1 至 50"));
+            return Err(EngineError::INVALID_APPROVER_COUNT);
         }
         let mut seen = HashSet::new();
         for item in &members {
             if matches!(item, Self::AnyOf { .. }) || !seen.insert(item.participant_ref()) {
-                return Err(EngineError::InvalidCommand("或签资格不能重复或嵌套"));
+                return Err(EngineError::INVALID_ANY_OF_ELIGIBILITY);
             }
         }
 
@@ -128,7 +102,7 @@ impl Eligibility {
         if members.iter().any(|member| matches!(member, Self::AnyOf { .. }))
             || !members.into_iter().map(Self::participant_ref).eq(people)
         {
-            return Err(EngineError::InvalidCommand("资格结果必须属于定义审批人"));
+            return Err(EngineError::APPROVER_ELIGIBILITY_MISMATCH);
         }
         Ok(())
     }

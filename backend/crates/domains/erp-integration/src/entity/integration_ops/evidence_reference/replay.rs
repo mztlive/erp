@@ -38,7 +38,7 @@ impl ReplayOriginalReference {
         let value = value.trim();
         let (inbox, business_fact_key) = value
             .split_once(";business_fact_key:")
-            .ok_or_else(|| Error::from("缺少原业务记录，无法重新处理，请补充对应的业务凭据"))?;
+            .ok_or_else(|| Error::from(crate::error::messages::integration_ops::RECORD_HANDLE_MISSING))?;
         Self::from_parts(CanonicalEvidenceReference::parse_stored(inbox)?, business_fact_key)
     }
 
@@ -79,7 +79,7 @@ impl ReplayOriginalReference {
     fn from_parts(inbox: CanonicalEvidenceReference, business_fact_key: &str) -> Result<Self> {
         let business_fact_key = business_fact_key.trim();
         if business_fact_key.is_empty() {
-            return Err(Error::from("业务事实键不能为空"));
+            return Err(Error::from(crate::error::messages::integration_ops::KEY_REQUIRED));
         }
         Ok(Self { inbox, business_fact_key: business_fact_key.to_string() })
     }

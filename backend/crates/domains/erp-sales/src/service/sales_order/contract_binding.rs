@@ -2,13 +2,13 @@
 use persistence_core::Executor;
 
 use super::SalesOrderService;
+use crate::Result;
 use crate::entity::sales_order::contract_terms::ContractTerms;
 use crate::entity::sales_order::{
     CommercialStatus, SalesOrder, SalesOrderId, SalesOrderWorkingCopy, SubmissionStatus, WorkingPurpose,
 };
 use crate::repository::SalesOrderExt;
 use crate::repository::prelude::*;
-use crate::{Error, Result};
 
 /// 已保存的销售条款和可编辑来源；绑定事务写回副本以防并发修改。
 pub struct ContractBindingBasis {
@@ -31,7 +31,9 @@ impl SalesOrderService {
         executor: &mut dyn Executor,
     ) -> Result<ContractBindingBasis> {
         match order.commercial_status {
-            CommercialStatus::Voided => Err(Error::BusinessLogicError("已作废销售单不能补录合同".into())),
+            CommercialStatus::Voided => Err(
+                crate::error::messages::sales_order::contract_binding_basis_void_sales_order_already_voided(),
+            ),
             CommercialStatus::Effective => self.contract_revision_basis(order, executor).await,
             CommercialStatus::Draft => {
                 let copy = self
@@ -43,11 +45,11 @@ impl SalesOrderService {
                         executor,
                     )
                     .await?
-                    .ok_or_else(|| Error::ConflictError("请先保存销售草稿，再补录合同".into()))?;
+                    .ok_or_else(crate::error::messages::sales_order::save_draft_conflict)?;
                 if copy.customer_id != order.customer_id
                     || copy.settlement_party_id != order.settlement_party_id
                 {
-                    return Err(Error::ConflictError("销售草稿归属不一致，请刷新后重试".into()));
+                    return Err(crate::error::messages::sales_order::draft_owner_mismatch());
                 }
 
                 Ok(ContractBindingBasis {
@@ -69,16 +71,18 @@ impl SalesOrderService {
         order: &SalesOrder,
         executor: &mut dyn Executor,
     ) -> Result<ContractBindingBasis> {
-        let id = order
-            .current_revision_id()
-            .ok_or_else(|| Error::ConflictError("销售单缺少当前生效版本，不能补录合同".into()))?;
+        let id = order.current_revision_id().ok_or_else(
+            crate::error::messages::sales_order::sales_order_effective_revision_contract_missing_disallowed,
+        )?;
         let revision = self
             .db
             .sales_order_revisions()
             .find_by_id(id, executor)
             .await?
             .filter(|row| row.sales_order_id.as_ref() == order.base.id)
-            .ok_or_else(|| Error::ConflictError("销售单当前生效版本缺失或归属不一致".into()))?;
+            .ok_or_else(
+                crate::error::messages::sales_order::sales_order_effective_revision_missing_or_wrong_owner,
+            )?;
         Ok(ContractBindingBasis {
             terms: ContractTerms {
                 payment: revision.payment_term_snapshot,
@@ -100,12 +104,12 @@ impl SalesOrderService {
             .sales_order_submissions()
             .find_latest_by_order(&SalesOrderId::new(&order.base.id), executor)
             .await?
-            .ok_or_else(|| Error::ConflictError("销售单缺少已保存条款，请先保存草稿再补录合同".into()))?;
+            .ok_or_else(crate::error::messages::sales_order::sales_order_save_missing)?;
         if submission.customer_id != order.customer_id
             || submission.settlement_party_id != order.settlement_party_id
             || submission.stable.status != SubmissionStatus::InReview
         {
-            return Err(Error::ConflictError("销售提交归属或审批状态不一致，请刷新后重试".into()));
+            return Err(crate::error::messages::sales_order::submission_approval_owner_mismatch());
         }
 
         Ok(ContractBindingBasis {

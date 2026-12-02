@@ -131,10 +131,10 @@ impl ReceiptAllocation {
         if data.allocated_amount.to_decimal().is_sign_negative()
             || data.allocated_amount.to_decimal().is_zero()
         {
-            return Err(Error::from("核销金额必须为正数"));
+            return Err(Error::from(crate::error::messages::shared::WRITE_OFF_AMOUNT_MUST_BE_POSITIVE));
         }
         if data.allocation_seq == 0 {
-            return Err(Error::from("分配序号必须从 1 开始"));
+            return Err(Error::from(crate::error::messages::shared::START_REQUIRED));
         }
         validate_action_reference(data.allocation_action, data.reverses_allocation_id.is_some())?;
 
@@ -153,7 +153,7 @@ impl ReceiptAllocation {
     /// 拒绝改写或删除已过账的回款核销分配，保留原回款和应收分录的关联。
     pub fn update(&mut self, update: ReceiptAllocationData, updated_by: impl Into<String>) -> Result<()> {
         let _ = (update, updated_by);
-        Err(Error::from("正式事实过账后不可更新或删除"))
+        Err(Error::from(crate::error::messages::shared::UPDATE_DELETE_INVALID))
     }
 }
 
@@ -166,9 +166,11 @@ impl ReceiptAllocation {
 // - `has_reverse_reference`：是否携带原 `APPLY` 分配引用
 pub(crate) fn validate_action_reference(action: AllocationAction, has_reverse_reference: bool) -> Result<()> {
     match action {
-        AllocationAction::Apply if has_reverse_reference => Err(Error::from("核销分配不能引用其他分配记录")),
+        AllocationAction::Apply if has_reverse_reference => {
+            Err(Error::from(crate::error::messages::receivable::WRITE_OFF_RECORD_DISALLOWED))
+        },
         AllocationAction::Reverse if !has_reverse_reference => {
-            Err(Error::from("办理冲正时必须关联原分配记录，请核对原单据"))
+            Err(Error::from(crate::error::messages::receivable::RECORD_REQUIRED))
         },
         _ => Ok(()),
     }
@@ -206,7 +208,9 @@ impl ReceiptAllocation {
         let max = allocations.iter().map(|a| a.allocation_seq).max();
         match max {
             None => Ok(1),
-            Some(value) if value == u32::MAX => Err(Error::from("回款核销分配序号已达上限")),
+            Some(value) if value == u32::MAX => {
+                Err(Error::from(crate::error::messages::receivable::WRITE_OFF_LIMIT_INVALID))
+            },
             Some(value) => Ok(value + 1),
         }
     }
@@ -226,7 +230,7 @@ impl ReceiptAllocation {
         let start = Self::next_allocation_seq(allocations)?;
         let end = start
             .checked_add((count as u32).saturating_sub(1))
-            .ok_or_else(|| Error::from("回款核销分配序号区间溢出"))?;
+            .ok_or_else(|| Error::from(crate::error::messages::receivable::WRITE_OFF_OVERFLOW))?;
         Ok((start..=end).collect())
     }
 
@@ -260,7 +264,7 @@ impl ReceiptAllocation {
             return Ok((Vec::new(), Vec::new()));
         }
         if amount.to_decimal().is_sign_negative() {
-            return Err(Error::from("反向金额必须为正数"));
+            return Err(Error::from(crate::error::messages::shared::PLAN_REVERSE_AMOUNT_MUST_BE_POSITIVE));
         }
 
         let mut remaining = amount;
@@ -285,9 +289,9 @@ impl ReceiptAllocation {
 
         if !remaining.to_decimal().is_zero() {
             return Err(Error::from(if allowed_entry_ids.is_some() {
-                "目标销售单对应的原回款有效分配不足，无法按该订单全额退款"
+                crate::error::messages::receivable::ORDER_ALLOCATION_INSUFFICIENT
             } else {
-                "原回款有效分配不足，无法全额反向"
+                crate::error::messages::receivable::RECEIPT_ALLOCATION_INSUFFICIENT
             }));
         }
         Ok((rows, chunks))

@@ -101,7 +101,11 @@ impl InquiryCommand {
             Self::Accept(_) => sales_inquiry_permissions::COMMANDS_SALES_ACCEPT,
             Self::Reinquire(_) => sales_inquiry_permissions::COMMANDS_SALES_REINQUIRE,
             Self::Close(_) => sales_inquiry_permissions::COMMANDS_SALES_CLOSE,
-            _ => return Err(Error::ValidationError("请从采购询价页面办理此操作".into())),
+            _ => {
+                return Err(Error::ValidationError(
+                    crate::errors::messages::sales_inquiry::PROCUREMENT_INQUIRY_INVALID.into(),
+                ));
+            },
         })
     }
     // 由精确采购命令选择固定任务入口，销售命令不能借用采购资格。
@@ -114,7 +118,11 @@ impl InquiryCommand {
             Self::InternalQuote(_) | Self::ImportQuotes(_) | Self::FeeBasis(_) => {
                 sales_inquiry_permissions::INTERNAL_FEE_BASES
             },
-            _ => return Err(Error::ValidationError("请从销售询价页面办理此操作".into())),
+            _ => {
+                return Err(Error::ValidationError(
+                    crate::errors::messages::sales_inquiry::SALES_INQUIRY_INVALID.into(),
+                ));
+            },
         })
     }
 }
@@ -328,7 +336,9 @@ async fn replay_receipt(
         receipt.fingerprint().digest_hex(),
     )?)?;
     if view.inquiry_id != id && !(matches!(command, InquiryCommand::Create(_)) && id.is_empty()) {
-        return Err(Error::ConflictError("原办理记录不属于当前询价，请核对所选询价单".into()));
+        return Err(Error::ConflictError(
+            crate::errors::messages::sales_inquiry::REPLAY_RECEIPT_RECORD_INQUIRY_CONFLICT.into(),
+        ));
     }
 
     if command.task().is_some() {
@@ -378,7 +388,9 @@ fn mutation_from_result(result: &InquiryCommandResult) -> Result<InquiryMutation
             status: *status,
             task_ids: task_ids.clone(),
         }),
-        InquiryCommandResult::Created { .. } => Err(Error::Internal("询价命令回执缺少冻结状态".into())),
+        InquiryCommandResult::Created { .. } => {
+            Err(Error::Internal(crate::errors::messages::sales_inquiry::INQUIRY_COMMAND_MISSING.into()))
+        },
     }
 }
 

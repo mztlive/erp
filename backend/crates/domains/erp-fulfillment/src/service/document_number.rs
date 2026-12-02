@@ -57,6 +57,6 @@ async fn next_kind_no(db: &Database, kind: DocumentNumberKind) -> Result<String>
 // 编号日期段必须与工作台业务日一致，不得使用 UTC 日期造成跨日跳号。
 fn shanghai_today() -> Result<chrono::NaiveDate> {
     let timezone = FixedOffset::east_opt(8 * 60 * 60)
-        .ok_or_else(|| Error::Internal("无法形成 Asia/Shanghai 时区".to_string()))?;
+        .ok_or_else(crate::error::messages::document_number::shanghai_today_failed)?;
     Ok(timezone.from_utc_datetime(&Utc::now().naive_utc()).date_naive())
 }

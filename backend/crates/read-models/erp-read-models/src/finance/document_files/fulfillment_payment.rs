@@ -70,7 +70,7 @@ impl BusinessFinanceFiles {
                 Box::pin(async move {
                     let (expected, access) = auth.authorize(&task_id, &actor, executor).await?;
                     if expected.work_item_type != WorkItemType::FulfillmentOperation {
-                        return Err(Error::NotFound("采购履约任务不存在或无权查看".into()));
+                        return Err(Error::purchase_fulfillment_task_not_visible());
                     }
 
                     let purchase_id = this
@@ -99,7 +99,7 @@ impl BusinessFinanceFiles {
             .payable_accounts()
             .find_by_purchase_order(purchase_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("采购应付信息暂不可用".into()))?;
+            .ok_or_else(Error::purchase_payable_unavailable)?;
 
         let revision = self.payment_revision(purchase_id, executor).await?;
         let code = split_encoded_payment_term_snapshot(&revision.payment_term_snapshot.payment_term_code)
@@ -128,22 +128,22 @@ impl BusinessFinanceFiles {
             .purchase_orders()
             .find_by_id(purchase_id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::NotFound("采购单不存在".into()))?;
+            .ok_or_else(Error::purchase_order_not_found)?;
         let revision_id = order
             .stable
             .current_revision_id
             .as_deref()
-            .ok_or_else(|| Error::ConflictError("采购付款条件暂不可用".into()))?;
+            .ok_or_else(Error::purchase_payment_terms_unavailable)?;
 
         let revision = self
             .db
             .purchase_order_revisions()
             .find_by_id(revision_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("采购生效版本不存在".into()))?;
+            .ok_or_else(Error::purchase_effective_revision_not_found)?;
 
         if &revision.purchase_order_id != purchase_id {
-            return Err(Error::ConflictError("采购付款条件来源不匹配".into()));
+            return Err(Error::purchase_payment_terms_source_mismatch());
         }
         Ok(revision)
     }
@@ -156,7 +156,7 @@ impl BusinessFinanceFiles {
     ) -> Result<Vec<FulfillmentRequestView>> {
         let candidates = self.db.purchase_payment_requests().linked_for_account(account_id, executor).await?;
         if candidates.len() > 10_000 {
-            return Err(Error::ValidationError("本采购单付款申请过多，请联系管理员核对".into()));
+            return Err(Error::purchase_order_payment_request_limit());
         }
         Ok(candidates
             .iter()

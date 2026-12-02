@@ -94,18 +94,22 @@ impl DocumentParticipant {
     pub fn new(id: DocumentParticipantId, data: DocumentParticipantData) -> Result<Self> {
         let participant_user_id = normalize_required_text(
             data.participant_user_id,
-            "参与人用户ID不能为空",
+            crate::error::messages::document_registry::PARTICIPANT_USER_REQUIRED,
             USER_ID_MAX_LEN,
-            "参与人用户ID过长",
+            crate::error::messages::document_registry::PARTICIPANT_USER_TOO_LONG,
         )?;
         let participant_name = normalize_required_text(
             data.participant_name,
-            "参与人名称不能为空",
+            crate::error::messages::document_registry::PARTICIPANT_NAME_REQUIRED,
             NAME_MAX_LEN,
-            "参与人名称过长",
+            crate::error::messages::document_registry::PARTICIPANT_NAME_TOO_LONG,
         )?;
-        let recorded_by =
-            normalize_required_text(data.recorded_by, "记录人不能为空", RECORDED_BY_MAX_LEN, "记录人过长")?;
+        let recorded_by = normalize_required_text(
+            data.recorded_by,
+            crate::error::messages::document_registry::RECORD_REQUIRED,
+            RECORDED_BY_MAX_LEN,
+            crate::error::messages::document_registry::RECORD_TOO_LONG,
+        )?;
         Ok(Self {
             base: BaseModel::new(id.to_string()),
             document_id: data.document_id,

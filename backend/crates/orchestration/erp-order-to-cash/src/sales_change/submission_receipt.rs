@@ -78,18 +78,23 @@ impl ReplaySource for MongoReplay<'_> {
         executor: &mut dyn Executor,
     ) -> Result<()> {
         if command.actor_id != self.actor.id() {
-            return Err(Error::NotFound("销售变更单不存在或无权操作".into()));
+            return Err(Error::NotFound(
+                crate::errors::messages::sales_change::SALES_CHANGE_CHANGED_NOT_FOUND_OR_INACCESSIBLE.into(),
+            ));
         }
         self.authorization
             .require(self.actor, &sales_review::SALES_CHANGE_DRAFT, AccessTarget::Operation, executor)
             .await?;
 
-        let change = self
-            .db
-            .sales_change_orders()
-            .find_by_id(&command.change_id, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("销售变更单不存在或无权操作".into()))?;
+        let change =
+            self.db.sales_change_orders().find_by_id(&command.change_id, executor).await?.ok_or_else(
+                || {
+                    Error::NotFound(
+                        crate::errors::messages::sales_change::SALES_CHANGE_CHANGED_NOT_FOUND_OR_INACCESSIBLE
+                            .into(),
+                    )
+                },
+            )?;
         self.access
             .require_object(self.actor, &sales_order::SUBMIT, change.sales_order_id.as_ref(), executor)
             .await?;
@@ -130,7 +135,7 @@ async fn replay(
     };
     let persisted =
         source.submission(&receipt.submission.submission_id, executor).await?.ok_or_else(|| {
-            Error::ConflictError("找不到销售变更原先提交审批的单据内容，请联系管理员核对".into())
+            Error::ConflictError(crate::errors::messages::sales_change::SUBMISSION_APPROVAL_NOT_FOUND.into())
         })?;
     receipt.validate(command, &persisted)?;
     Ok(Some(receipt.approval_process_instance_id))

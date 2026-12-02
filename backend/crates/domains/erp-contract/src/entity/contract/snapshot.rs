@@ -41,9 +41,9 @@ impl CustomerSnapshot {
     pub fn new(customer_name: impl Into<String>) -> Result<Self> {
         let customer_name = normalize_required_text(
             customer_name.into(),
-            "客户名称不能为空",
+            crate::error::messages::contract::CUSTOMER_NAME_REQUIRED,
             CUSTOMER_NAME_MAX_LEN,
-            "客户名称过长",
+            crate::error::messages::contract::CUSTOMER_NAME_TOO_LONG,
         )?;
         Ok(Self { customer_name })
     }
@@ -63,9 +63,9 @@ impl ContractSnapshot {
     pub fn new(contract_no: impl Into<String>) -> Result<Self> {
         let contract_no = normalize_required_text(
             contract_no.into(),
-            "合同编号不能为空",
+            crate::error::messages::contract::CONTRACT_NUMBER_REQUIRED,
             CONTRACT_NO_MAX_LEN,
-            "合同编号过长",
+            crate::error::messages::contract::CONTRACT_NUMBER_TOO_LONG,
         )?;
         Ok(Self { contract_no })
     }
@@ -85,9 +85,9 @@ impl SettlementPartySnapshot {
     pub fn new(settlement_party_name: impl Into<String>) -> Result<Self> {
         let settlement_party_name = normalize_required_text(
             settlement_party_name.into(),
-            "结算主体名称不能为空",
+            crate::error::messages::contract::SETTLEMENT_NAME_REQUIRED,
             PARTY_NAME_MAX_LEN,
-            "结算主体名称过长",
+            crate::error::messages::contract::SETTLEMENT_NAME_TOO_LONG,
         )?;
         Ok(Self { settlement_party_name })
     }
@@ -109,15 +109,15 @@ impl PaymentTermSnapshot {
     pub fn new(payment_term_code: impl Into<String>, payment_term_name: impl Into<String>) -> Result<Self> {
         let payment_term_code = normalize_required_text(
             payment_term_code.into(),
-            "付款条件代码不能为空",
+            crate::error::messages::contract::PAYMENT_REQUIRED,
             PAYMENT_TERM_CODE_MAX_LEN,
-            "付款条件代码过长",
+            crate::error::messages::contract::PAYMENT_TOO_LONG,
         )?;
         let payment_term_name = normalize_required_text(
             payment_term_name.into(),
-            "付款条件名称不能为空",
+            crate::error::messages::contract::PAYMENT_NAME_REQUIRED,
             PAYMENT_TERM_NAME_MAX_LEN,
-            "付款条件名称过长",
+            crate::error::messages::contract::PAYMENT_NAME_TOO_LONG,
         )?;
         Ok(Self { payment_term_code, payment_term_name })
     }
@@ -139,12 +139,16 @@ impl InvoiceRequirementSnapshot {
     pub fn new(invoice_type: impl Into<String>, tax_point: impl Into<String>) -> Result<Self> {
         let invoice_type = normalize_required_text(
             invoice_type.into(),
-            "开票类型不能为空",
+            crate::error::messages::contract::INVOICING_REQUIRED,
             INVOICE_TYPE_MAX_LEN,
-            "开票类型过长",
+            crate::error::messages::contract::INVOICING_TOO_LONG,
         )?;
-        let tax_point =
-            normalize_required_text(tax_point.into(), "税点不能为空", TAX_POINT_MAX_LEN, "税点过长")?;
+        let tax_point = normalize_required_text(
+            tax_point.into(),
+            crate::error::messages::contract::NEW_NORMALIZE_REQUIRED_TEXT,
+            TAX_POINT_MAX_LEN,
+            crate::error::messages::contract::SNAPSHOT_NORMALIZE_REQUIRED_TEXT,
+        )?;
         Ok(Self { invoice_type, tax_point })
     }
 }

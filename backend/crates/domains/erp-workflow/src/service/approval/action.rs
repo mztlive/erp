@@ -210,13 +210,12 @@ impl ApprovalActionContext {
         if let Some(task_id) = params.work_item_id {
             let task_id = task_id.trim();
             if !task_id.is_empty() {
-                return Err(Error::ValidationError(format!(
-                    "中止受阻审批时无需指定具体审批任务（{task_id}），请刷新后重试"
+                return Err(Error::ValidationError(crate::error::formatting::approval!(
+                    approval_approval_task_invalid,
+                    task_id = task_id
                 )));
             }
-            return Err(Error::ValidationError(
-                "中止受阻审批时无需指定具体审批任务，请刷新后重试".to_string(),
-            ));
+            return Err(crate::error::messages::approval::approval_approval_task_invalid());
         }
 
         let reason = required_id(params.reason, "取消原因")?;
@@ -348,8 +347,8 @@ impl ApprovalDomainActionPort for FailClosedApprovalActionPort {
         _executor: &'a mut dyn Executor,
     ) -> ApprovalActionFuture<'a> {
         Box::pin(async move {
-            Err(Error::BusinessLogicError(format!(
-                "审批领域动作 {} 尚未绑定，已按安全策略拒绝推进",
+            Err(Error::BusinessLogicError(crate::error::formatting::approval!(
+                approval_binding_not_bound,
                 action.as_str()
             )))
         })
@@ -368,7 +367,10 @@ fn required_id(value: impl Into<String>, label: &str) -> Result<String> {
     let value = value.into();
     let trimmed = value.trim();
     if trimmed.is_empty() {
-        return Err(Error::ValidationError(format!("{label}不能为空")));
+        return Err(Error::ValidationError(crate::error::formatting::approval!(
+            trimmed_invalid,
+            label = label
+        )));
     }
     Ok(trimmed.to_string())
 }
@@ -387,7 +389,7 @@ fn optional_reason(reason: Option<String>) -> Result<Option<String>> {
         Some(reason) => {
             let trimmed = reason.trim();
             if trimmed.is_empty() {
-                return Err(Error::ValidationError("决定原因不能为空".to_string()));
+                return Err(crate::error::messages::approval::reason_required());
             }
             Ok(Some(trimmed.to_string()))
         },
@@ -407,7 +409,7 @@ fn parse_subject_version(subject_version: impl Into<String>) -> Result<String> {
     if value.chars().all(|ch| ch.is_ascii_digit()) {
         return Ok(value);
     }
-    Err(Error::ValidationError("业务版本必须为有效数字，请刷新页面后重试".to_string()))
+    Err(crate::error::messages::approval::revision_required())
 }
 
 #[cfg(test)]

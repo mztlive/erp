@@ -120,7 +120,12 @@ impl SkuRevision {
     ///
     /// `id` 为实体主键（`erp_core::ids::SkuRevisionId`）。
     pub fn new(id: SkuRevisionId, data: SkuRevisionData) -> Result<Self> {
-        let name = normalize_required_text(data.name, "SKU名称不能为空", NAME_MAX_LEN, "SKU名称过长")?;
+        let name = normalize_required_text(
+            data.name,
+            crate::error::messages::catalog::SKU_NAME_REQUIRED,
+            NAME_MAX_LEN,
+            crate::error::messages::catalog::SKU_NAME_TOO_LONG,
+        )?;
         let description = normalize_optional_text(data.description, "SKU描述", DESCRIPTION_MAX_LEN)?;
         let specification = normalize_optional_text(data.specification, "SKU规格", SPECIFICATION_MAX_LEN)?;
         let barcode = normalize_optional_text(data.barcode, "条码", BARCODE_MAX_LEN)?;
@@ -220,7 +225,10 @@ impl SkuRevision {
 // `value` 为可选集采起订数量。
 fn ensure_positive_quantity(value: Option<Quantity>, label: &str) -> Result<()> {
     if value.is_some_and(|quantity| quantity.to_decimal() <= 0.into()) {
-        return Err(Error::from(format!("{label}必须大于零")));
+        return Err(Error::from(crate::error::formatting::catalog!(
+            value_is_some_and_quantity_invalid,
+            label = label
+        )));
     }
     Ok(())
 }
@@ -230,7 +238,10 @@ fn ensure_positive_quantity(value: Option<Quantity>, label: &str) -> Result<()> 
 // 非负时返回 `Ok(())`。为负数时返回错误。
 fn ensure_non_negative_quantity(value: Option<Quantity>, label: &str) -> Result<()> {
     if value.is_some_and(|v| v.to_decimal().is_sign_negative()) {
-        return Err(Error::from(format!("{label}不能为负数")));
+        return Err(Error::from(crate::error::formatting::catalog!(
+            value_is_some_and_to_decimal_invalid,
+            label = label
+        )));
     }
     Ok(())
 }
@@ -240,7 +251,10 @@ fn ensure_non_negative_quantity(value: Option<Quantity>, label: &str) -> Result<
 // 非负时返回 `Ok(())`。为负数时返回错误。
 fn ensure_non_negative_amount(value: Option<Amount>, label: &str) -> Result<()> {
     if value.is_some_and(|v| v.to_decimal().is_sign_negative()) {
-        return Err(Error::from(format!("{label}不能为负数")));
+        return Err(Error::from(crate::error::formatting::catalog!(
+            value_is_some_and_to_decimal_invalid,
+            label = label
+        )));
     }
     Ok(())
 }

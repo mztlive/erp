@@ -15,7 +15,7 @@ use super::status::EffectiveRecordStatus;
 // 计算关闭时的结束日期更新；同日保留原值，倒序日期拒绝。
 fn closing_valid_to(valid_from: BusinessDate, close_at: BusinessDate) -> Result<FieldUpdate<BusinessDate>> {
     if close_at < valid_from {
-        return Err(Error::from("关闭日期不能早于生效开始日期"));
+        return Err(Error::from(crate::error::messages::party::CLOSE_DATE_DISALLOWED));
     }
     Ok(if close_at == valid_from { FieldUpdate::Unchanged } else { FieldUpdate::Set(close_at) })
 }

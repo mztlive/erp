@@ -4,6 +4,8 @@ use erp_core::AccountKind;
 use serde::{Deserialize, Serialize};
 use validator::{Validate, ValidationError};
 
+use crate::error::messages::auth::{CURRENT_PASSWORD_LENGTH_INVALID, NEW_PASSWORD_LENGTH_INVALID};
+
 /// 接收后台登录凭证；身份类型参数不能切换到供应商门户认证。
 #[derive(Debug, Deserialize, Validate)]
 pub struct AuthRequest {
@@ -47,11 +49,11 @@ impl fmt::Debug for ChangePasswordRequest {
 }
 
 fn validate_old_password(password: &str) -> std::result::Result<(), ValidationError> {
-    validate_password_length(password, "原密码长度必须在6-32个字符之间")
+    validate_password_length(password, CURRENT_PASSWORD_LENGTH_INVALID)
 }
 
 fn validate_new_password(password: &str) -> std::result::Result<(), ValidationError> {
-    validate_password_length(password, "新密码长度必须在6-32个字符之间")
+    validate_password_length(password, NEW_PASSWORD_LENGTH_INVALID)
 }
 
 fn validate_password_length(

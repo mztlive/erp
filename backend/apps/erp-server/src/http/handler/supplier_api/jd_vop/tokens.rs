@@ -1,5 +1,7 @@
-use erp_supplier_orders::supplier_credentials::authorization::JdVopTokenConfiguration;
+use axum::http::StatusCode;
+use erp_supplier_orders::supplier_credentials::authorization::{AuthorizationError, JdVopTokenConfiguration};
 
+use super::error::token_body_too_large;
 use super::*;
 
 /// 敏感令牌正文使用固定错误，禁止把解析值或字段路径送入响应及日志。
@@ -14,11 +16,7 @@ impl<S: Send + Sync> FromRequest<S> for TokenJson {
             .map(|value| Self(value.0))
             .map_err(|error| {
                 if error.status() == StatusCode::PAYLOAD_TOO_LARGE {
-                    rejection(
-                        StatusCode::PAYLOAD_TOO_LARGE,
-                        "REQUEST_BODY_TOO_LARGE",
-                        "令牌资料超过48 KiB，请核对输入",
-                    )
+                    token_body_too_large()
                 } else {
                     AuthorizationHttpError::from(AuthorizationError::InvalidTokens).into_response()
                 }

@@ -8,9 +8,11 @@ use erp_core::money::Quantity;
 use erp_procurement::entity::purchase_order::{
     PurchaseLineType, PurchaseOrder, PurchaseOrderRevisionLine, purchase_line_stable_key,
 };
-use erp_procurement::repository::{PurchaseOrderExt, prelude::*};
+use erp_procurement::repository::PurchaseOrderExt;
+use erp_procurement::repository::prelude::*;
 use erp_returns::entity::returns::{PurchaseReturnLine, PurchaseReturnOrder, PurchaseReturnStatus};
-use erp_returns::repository::{ReturnsExt, prelude::*};
+use erp_returns::repository::ReturnsExt;
+use erp_returns::repository::prelude::*;
 use mongodb::Database;
 use persistence_core::Executor;
 
@@ -29,7 +31,7 @@ pub(super) async fn ensure_no_physical_capacity(
         .stable
         .current_revision_id
         .as_deref()
-        .ok_or_else(|| Error::BusinessLogicError("原采购单尚未生效，无法办理无实物退货".into()))?;
+        .ok_or_else(crate::errors::messages::reverse_flow::purchase_order_return_not_effective)?;
     let revision_ids = db
         .purchase_order()
         .list_revisions_by_order(&purchase_id, executor)
@@ -81,8 +83,8 @@ pub(super) async fn ensure_no_physical_capacity(
         let ordered = current.quantity.ok_or_else(invalid_source_line)?;
         let available = available_to_return(ordered, held.get(&key).copied())?;
         if total > available {
-            return Err(Error::BusinessLogicError(format!(
-                "采购第 {} 行申请退货 {}，当前最多可退 {}",
+            return Err(Error::BusinessLogicError(crate::errors::formatting::reverse_flow!(
+                procurement_return_blocked,
                 current.line_no,
                 total.to_decimal().normalize(),
                 available.to_decimal().normalize()
@@ -93,7 +95,7 @@ pub(super) async fn ensure_no_physical_capacity(
 }
 
 fn invalid_source_line() -> Error {
-    Error::BusinessLogicError("无实物退货须关联原采购单当前有效的商品明细".into())
+    crate::errors::messages::reverse_flow::return_purchase_order_product_blocked()
 }
 
 fn current_line<'a>(
@@ -113,7 +115,7 @@ fn current_line<'a>(
     });
     match (matches.next(), matches.next()) {
         (Some(line), None) => Ok(Some(line)),
-        _ => Err(Error::BusinessLogicError("采购退货数量无法唯一归属当前采购拆分明细".into())),
+        _ => Err(crate::errors::messages::reverse_flow::purchase_return_quantity_unavailable()),
     }
 }
 
@@ -134,7 +136,7 @@ fn add_quantity(totals: &mut BTreeMap<String, Quantity>, key: String, quantity: 
     let total = current
         .to_decimal()
         .checked_add(quantity.to_decimal())
-        .ok_or_else(|| Error::BusinessLogicError("采购退货累计数量超出范围".into()))?;
+        .ok_or_else(crate::errors::messages::reverse_flow::purchase_return_quantity_scope_out_of_range)?;
     *current = Quantity::try_from(total)?;
     Ok(())
 }
@@ -145,7 +147,7 @@ fn available_to_return(ordered: Quantity, held: Option<Quantity>) -> Result<Quan
     let available = ordered
         .to_decimal()
         .checked_sub(held)
-        .ok_or_else(|| Error::BusinessLogicError("采购退货可退数量超出范围".into()))?;
+        .ok_or_else(crate::errors::messages::reverse_flow::purchase_return_quantity_out_of_range)?;
     Ok(Quantity::try_from(available.max(zero))?)
 }
 

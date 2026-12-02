@@ -29,7 +29,7 @@ impl SalesReturnCase {
         note: Option<String>,
     ) -> Result<()> {
         if !self.can_waive_supplier_recovery() {
-            return Err(Error::from("当前销售售后处理单不能确认免供应商追偿"));
+            return Err(Error::from(crate::error::messages::returns::HANDLE_SUPPLIER_DISALLOWED));
         }
         self.supplier_recovery_waived_note = normalize_optional_text(note, "免追偿说明", REASON_MAX_LEN)?;
         self.supplier_recovery_waived_at = Some(at);
@@ -54,13 +54,13 @@ impl SalesReturnCase {
             ),
         };
         if !can_return || self.credit_posted_at.is_some() || self.credit_posted_amount.is_some() {
-            return Err(Error::from("当前销售售后处理单不能由采购退回"));
+            return Err(Error::from(crate::error::messages::returns::HANDLE_PROCUREMENT_DISALLOWED));
         }
         self.procurement_return_reason = Some(normalize_required_text(
             reason.into(),
-            "采购退回原因不能为空",
+            crate::error::messages::returns::PROCUREMENT_REASON_REQUIRED,
             REASON_MAX_LEN,
-            "采购退回原因过长",
+            crate::error::messages::returns::PROCUREMENT_REASON_TOO_LONG,
         )?);
         self.stable.status = SalesReturnCaseStatus::Rejected;
         self.stable.touch(actor);
@@ -79,11 +79,13 @@ impl SalesReturnCase {
             || self.credit_posted_at.is_some()
             || self.credit_posted_amount.is_some()
         {
-            return Err(Error::from("当前售后处理单不能记录红字过账"));
+            return Err(Error::from(crate::error::messages::returns::HANDLE_RECORD_DISALLOWED));
         }
-        let approved = self.credit_amount.ok_or_else(|| Error::from("售后处理单缺少已审批红字金额"))?;
+        let approved = self
+            .credit_amount
+            .ok_or_else(|| Error::from(crate::error::messages::returns::HANDLE_APPROVAL_MISSING))?;
         if amount < Amount::zero() || amount > approved {
-            return Err(Error::from("红字冲减金额不能为负数或超过已审批金额"));
+            return Err(Error::from(crate::error::messages::returns::AMOUNT_APPROVAL_DISALLOWED));
         }
         self.credit_posted_amount = Some(amount);
         self.credit_posted_at = Some(posted_at);
@@ -93,7 +95,9 @@ impl SalesReturnCase {
     /// 保存少收确认依据，调用方须在同一事务核定金额并记录相应过账凭据。
     pub fn record_credit_posting_adjustment(&mut self, reason: Option<String>) -> Result<()> {
         if self.credit_posted_at.is_none() || self.stable.status() != SalesReturnCaseStatus::Processing {
-            return Err(Error::from("只有少收红字确认可以记录核定金额说明"));
+            return Err(Error::from(
+                crate::error::messages::returns::RECORD_CREDIT_POSTING_ADJUSTMENT_REQUIRES_ELIGIBLE_STATE,
+            ));
         }
         self.credit_posted_adjustment_reason =
             normalize_optional_text(reason, "金额调整说明", ADJUSTMENT_REASON_MAX_LEN)?;
@@ -108,11 +112,15 @@ impl SalesReturnCase {
         adjustment_reason: Option<&str>,
     ) -> Result<Amount> {
         if !self.has_unposted_warehouse_short_receipt(lines) {
-            return Err(Error::from("只有已完成仓储验收且存在少收的待处理售后单可以确认红字金额"));
+            return Err(Error::from(
+                crate::error::messages::returns::SHORT_RECEIPT_CREDIT_AMOUNT_REQUIRES_COMPLETED,
+            ));
         }
-        let approved = self.credit_amount.ok_or_else(|| Error::from("售后处理单缺少已审批红字金额"))?;
+        let approved = self
+            .credit_amount
+            .ok_or_else(|| Error::from(crate::error::messages::returns::HANDLE_APPROVAL_MISSING))?;
         if amount.is_some_and(|amount| amount <= Amount::zero() || amount > approved) {
-            return Err(Error::from("手工确认的红字金额必须大于零且不超过已审批金额"));
+            return Err(Error::from(crate::error::messages::returns::AMOUNT_APPROVAL_MUST_BE_POSITIVE));
         }
         if approved == Amount::zero() {
             return Ok(approved);
@@ -120,12 +128,12 @@ impl SalesReturnCase {
         let default = received_credit_amount(lines)?.map(|received| received.min(approved));
         let confirmed = amount
             .or(default)
-            .ok_or_else(|| Error::from("退货明细缺少已审批参考含税单价，请填写核定金额及说明"))?;
+            .ok_or_else(|| Error::from(crate::error::messages::returns::RETURN_LINE_APPROVAL_MISSING))?;
         if amount.is_some()
             && Some(confirmed) != default
             && adjustment_reason.is_none_or(|reason| reason.trim().is_empty())
         {
-            return Err(Error::from("调整按实收计算的红字金额时必须填写说明"));
+            return Err(Error::from(crate::error::messages::returns::AMOUNT_REQUIRED));
         }
         Ok(confirmed)
     }
@@ -162,7 +170,9 @@ impl SalesReturnCase {
         note: Option<String>,
     ) -> Result<()> {
         if !self.can_record_keep_in_warehouse() {
-            return Err(Error::from("只有退公司仓且履约中的退货减量售后单可以确认留仓自售"));
+            return Err(Error::from(
+                crate::error::messages::returns::CONFIRM_KEEP_IN_WAREHOUSE_REQUIRES_ELIGIBLE_STATE,
+            ));
         }
         self.keep_in_warehouse_note = normalize_optional_text(note, "留仓备注", REASON_MAX_LEN)?;
         self.keep_in_warehouse_confirmed_at = Some(confirmed_at);
@@ -175,8 +185,10 @@ impl SalesReturnCase {
 fn received_credit_amount(lines: &[SalesReturnLine]) -> Result<Option<Amount>> {
     let mut total = Amount::zero().to_decimal();
     for line in lines {
-        let quantity =
-            line.received_quantity.ok_or_else(|| Error::from("退货明细缺少实际入库数量"))?.to_decimal();
+        let quantity = line
+            .received_quantity
+            .ok_or_else(|| Error::from(crate::error::messages::returns::RETURN_LINE_MISSING))?
+            .to_decimal();
         if quantity.is_zero() {
             continue;
         }
@@ -184,15 +196,15 @@ fn received_credit_amount(lines: &[SalesReturnLine]) -> Result<Option<Amount>> {
             return Ok(None);
         };
         if quantity.is_sign_negative() || unit_price.to_decimal().is_sign_negative() {
-            return Err(Error::from("退货明细实收数量或参考含税单价不能为负数"));
+            return Err(Error::from(crate::error::messages::returns::RETURN_LINE_DISALLOWED));
         }
         let line_amount = unit_price
             .to_decimal()
             .checked_mul(quantity)
-            .ok_or_else(|| Error::from("实收红字金额超出允许范围"))?;
+            .ok_or_else(|| Error::from(crate::error::messages::returns::AMOUNT_SCOPE_OUT_OF_RANGE))?;
         total = total
             .checked_add(round_to_cent(line_amount))
-            .ok_or_else(|| Error::from("实收红字金额超出允许范围"))?;
+            .ok_or_else(|| Error::from(crate::error::messages::returns::AMOUNT_SCOPE_OUT_OF_RANGE))?;
     }
     Amount::try_from(total).map(Some)
 }

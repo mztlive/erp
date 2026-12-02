@@ -46,16 +46,14 @@ pub(super) async fn fulfillment_views(
         .await?;
     let known = lines.iter().map(|line| line.base.id.as_str()).collect::<HashSet<_>>();
     if inbound.keys().any(|id| !known.contains(id.as_ref())) {
-        return Err(Error::BusinessLogicError("已过账收货存在未定位的采购版本行，请核对原记录".into()));
+        return Err(Error::posted_receipt_without_purchase_line());
     }
     let inbound = rollup_by_stable_key(&lines, &inbound).map_err(Error::Logic)?;
 
     let mut shipped = HashMap::<String, Decimal>::new();
     for (line, quantity) in shipped_rows(db, order, executor).await? {
         let total = shipped.entry(line).or_default();
-        *total = total
-            .checked_add(quantity.to_decimal())
-            .ok_or_else(|| Error::BusinessLogicError("累计发货数量超出范围".into()))?;
+        *total = total.checked_add(quantity.to_decimal()).ok_or_else(Error::shipped_quantity_overflow)?;
     }
     let shipped = shipped
         .into_iter()
@@ -96,7 +94,7 @@ async fn execution_views(
     for execution in executions {
         let connection = connections
             .get(&execution.connection_id)
-            .ok_or_else(|| Error::NotFound("未找到该采购单对应的平台连接，请刷新后重试".into()))?;
+            .ok_or_else(Error::purchase_platform_connection_not_found)?;
         views.push(PurchaseApiExecutionView::from_purchase_execution(
             &execution,
             order,

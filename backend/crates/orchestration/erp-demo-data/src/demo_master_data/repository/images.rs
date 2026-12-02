@@ -6,7 +6,7 @@ use mongodb::bson::doc;
 use persistence_core::Executor;
 
 use super::super::image_request;
-use crate::{Error, Result};
+use crate::Result;
 
 // 在调用方执行器中读取已获更新权限商品的当前修订、媒体及启用 SKU，构造保留字段和版本的补图请求；缺失修订、读取失败或规格签名无效时停止。
 pub(in crate::demo_master_data) async fn update_request(
@@ -18,12 +18,12 @@ pub(in crate::demo_master_data) async fn update_request(
         .stable
         .current_revision_id
         .as_deref()
-        .ok_or_else(|| Error::NotFound("演示商品缺少当前修订".into()))?;
+        .ok_or_else(crate::errors::messages::demo_master_data::product_missing)?;
     let revision = db
         .product_revisions()
         .find_by_id(revision_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("演示商品当前修订不存在".into()))?;
+        .ok_or_else(crate::errors::messages::demo_master_data::update_request_product_not_found)?;
     let media =
         db.product_revision_medias().find_many(doc! {"product_revision_id": revision_id}, executor).await?;
 
@@ -34,12 +34,12 @@ pub(in crate::demo_master_data) async fn update_request(
             .stable
             .current_revision_id
             .as_deref()
-            .ok_or_else(|| Error::NotFound("演示 SKU 缺少当前修订".into()))?;
+            .ok_or_else(crate::errors::messages::demo_master_data::sku_missing)?;
         let current = db
             .sku_revisions()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("演示 SKU 当前修订不存在".into()))?;
+            .ok_or_else(crate::errors::messages::demo_master_data::sku_not_found)?;
         inputs.push(image_request::sku_input(&sku, &current)?);
     }
     Ok(image_request::product_request(product, &revision, &media, inputs))

@@ -5,7 +5,7 @@ use persistence_core::{Executor, Repository};
 
 use super::templates::page;
 use crate::entity::recognition::ContractImport;
-use crate::{Error, PageView, Result};
+use crate::{PageView, Result};
 pub const IMPORTS: &str = "contract_imports";
 
 /// 合同领域拥有导入任务集合。
@@ -29,7 +29,7 @@ pub async fn owned(
     db.contract_imports()
         .find_one(doc! { "id": id, "owner_id": owner }, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("导入任务不存在或无权查看".into()))
+        .ok_or_else(crate::error::messages::recognition::import_task_not_found_or_inaccessible)
 }
 
 /// 同一创建人重试导入请求时，按其身份及原请求键查原任务。无记录返回 `None`，传播数据库读取错误。

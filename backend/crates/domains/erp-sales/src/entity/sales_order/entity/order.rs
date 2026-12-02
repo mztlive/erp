@@ -16,6 +16,7 @@ use super::super::types::{BusinessType, OriginSystem};
 use super::{
     CloseStatus, CollectionProgress, CommercialStatus, FulfillmentProgress, InvoiceProgress, ReviewStatus,
 };
+use crate::error::messages::sales_order;
 
 /// 销售单号最大长度。
 const ORDER_NO_MAX_LEN: usize = 64;
@@ -168,23 +169,31 @@ impl SalesOrder {
     /// - `id`：实体主键（`erp_core::ids::SalesOrderId`）
     /// - `created_by`：创建人（账号或系统身份）
     pub fn new(id: SalesOrderId, data: SalesOrderData, created_by: impl Into<String>) -> Result<Self> {
-        let order_no =
-            normalize_required_text(data.order_no, "销售单号不能为空", ORDER_NO_MAX_LEN, "销售单号过长")?;
+        let order_no = normalize_required_text(
+            data.order_no,
+            sales_order::ORDER_NO_REQUIRED,
+            ORDER_NO_MAX_LEN,
+            sales_order::ORDER_NO_TOO_LONG,
+        )?;
         let source_identity_id =
             normalize_optional_text(data.source_identity_id, "来源身份引用", SOURCE_IDENTITY_MAX_LEN)?;
         let source_status_code =
             normalize_optional_text(data.source_status_code, "来源状态代码", SOURCE_STATUS_CODE_MAX_LEN)?;
 
         let created_by = created_by.into();
-        let sales_owner_user_id =
-            normalize_required_text(data.sales_owner_user_id, "负责销售不能为空", 128, "负责销售信息过长")?;
+        let sales_owner_user_id = normalize_required_text(
+            data.sales_owner_user_id,
+            sales_order::SALES_OWNER_REQUIRED,
+            128,
+            sales_order::SALES_OWNER_TOO_LONG,
+        )?;
         Ok(Self {
             sales_owner_user_id,
             business_org_unit_id: normalize_required_text(
                 data.business_org_unit_id,
-                "业务组织不能为空",
+                crate::error::messages::shared::ORGANIZATION_REQUIRED,
                 128,
-                "业务组织身份过长",
+                sales_order::ORGANIZATION_TOO_LONG,
             )?,
             attribution: None,
             base: BaseModel::new(id.to_string()),
@@ -248,14 +257,12 @@ impl SalesOrder {
     /// 结果：非生效、缺当前版本或卡券销售时返回稳定阻塞说明；实体状态允许时返回 `None`。
     pub fn sales_change_start_blocker(&self) -> Option<&'static str> {
         if self.commercial_status != CommercialStatus::Effective {
-            return Some("只有已生效的销售单才能发起变更");
+            return Some(sales_order::CHANGE_REQUIRES_EFFECTIVE_ORDER);
         }
         if self.stable.current_revision_id.is_none() {
-            return Some("销售单缺少当前版本，无法发起变更");
+            return Some(sales_order::CHANGE_REQUIRES_CURRENT_REVISION);
         }
-        self.business_type
-            .is_voucher()
-            .then_some("卡券销售变更缺少原正式版本冻结的目标商城或应收到期日，禁止创建变更单")
+        self.business_type.is_voucher().then_some(sales_order::VOUCHER_CHANGE_REQUIRES_ORIGINAL_TERMS)
     }
 
     /// 返回当前生效版本身份。
@@ -281,13 +288,13 @@ impl SalesOrder {
     /// - `remaining_quantity`：当前销售版本尚未被供给覆盖的数量
     pub fn procurement_creation_blocker(&self, remaining_quantity: Quantity) -> Option<&'static str> {
         if !self.business_type.is_goods_service() {
-            return Some("非实物及服务销售单无需供给分配");
+            return Some(sales_order::SUPPLY_REQUIRES_GOODS_OR_SERVICES);
         }
         if self.commercial_status != CommercialStatus::Effective {
-            return Some("销售单最终生效后才能分配供给");
+            return Some(sales_order::SUPPLY_REQUIRES_EFFECTIVE_ORDER);
         }
         (remaining_quantity.to_decimal() <= rust_decimal::Decimal::ZERO)
-            .then_some("当前销售单待分配供给已全部覆盖")
+            .then_some(sales_order::SUPPLY_ALREADY_COVERED)
     }
 
     /// 刷新履约、回款、开票与关闭进度。
@@ -340,8 +347,10 @@ impl SalesOrder {
     /// 输入约定：
     /// - `updated_by`：本次采购占用命令的执行人
     pub fn advance_procurement_guard(&mut self, updated_by: impl Into<String>) -> Result<u64> {
-        self.procurement_guard_version =
-            self.procurement_guard_version.checked_add(1).ok_or_else(|| Error::from("采购串行化版本溢出"))?;
+        self.procurement_guard_version = self
+            .procurement_guard_version
+            .checked_add(1)
+            .ok_or_else(|| Error::from(sales_order::PROCUREMENT_REVISION_OVERFLOW))?;
         self.stable.touch(updated_by);
         Ok(self.procurement_guard_version)
     }
@@ -395,7 +404,7 @@ impl SalesOrder {
     /// [`Error::InvalidStateTransition`]。
     pub fn cancel_approval_submission(&mut self, updated_by: impl Into<String>) -> Result<()> {
         if self.review_status != ReviewStatus::InApproval {
-            return Err(Error::from("只有审批中的销售单可以撤回审批提交"));
+            return Err(Error::from(sales_order::CANCEL_APPROVAL_SUBMISSION_REQUIRES_PENDING_APPROVAL));
         }
         self.return_to_draft(updated_by)
     }
@@ -410,7 +419,7 @@ impl SalesOrder {
         if self.commercial_status != CommercialStatus::PendingReview
             || self.review_status != ReviewStatus::InApproval
         {
-            return Err(Error::from("只有审批中的销售单可以驳回审批提交"));
+            return Err(Error::from(sales_order::REJECT_APPROVAL_SUBMISSION_REQUIRES_PENDING_APPROVAL));
         }
         self.transition_commercial_status(CommercialStatus::Draft)?;
         self.review_status = ReviewStatus::Rejected;
@@ -439,7 +448,7 @@ impl SalesOrder {
         if self.commercial_status != CommercialStatus::PendingReview
             || self.review_status != ReviewStatus::InApproval
         {
-            return Err(Error::from("只有审批中的销售单可以在审批通过后生效，请核对销售单状态"));
+            return Err(Error::from(sales_order::ENSURE_CAN_FORMALIZE_REQUIRES_PENDING_APPROVAL));
         }
         Ok(())
     }
@@ -456,11 +465,11 @@ impl SalesOrder {
     /// - `effective_at`：生效时间
     pub fn approve(&mut self, effective_at: Instant, updated_by: impl Into<String>) -> Result<()> {
         if self.attribution.as_ref().is_some_and(|snapshot| snapshot.attributed_at != effective_at) {
-            return Err(Error::from("归属时点必须与首次生效时点一致"));
+            return Err(Error::from(sales_order::ATTRIBUTION_EFFECTIVE_TIME_MISMATCH));
         }
         self.attribution
             .as_ref()
-            .ok_or_else(|| Error::from("销售单缺少首次生效时的业务归属，请联系支持人员核对"))?
+            .ok_or_else(|| Error::from(sales_order::SALES_ORDER_MISSING))?
             .validate(&self.sales_owner_user_id, &self.business_org_unit_id)?;
 
         ensure_transition(self.commercial_status, CommercialStatus::Effective)?;
@@ -481,10 +490,10 @@ impl SalesOrder {
     /// - `snapshot`：待冻结的首次生效归属
     pub fn freeze_attribution(&mut self, snapshot: super::super::SalesAttribution) -> Result<()> {
         if self.commercial_status != CommercialStatus::PendingReview {
-            return Err(Error::from("仅审核中的销售单可准备首次生效归属"));
+            return Err(Error::from(sales_order::SALES_ORDER_OWNER_MISMATCH));
         }
         if self.attribution.is_some() || self.effective_at.is_some() {
-            return Err(Error::from("首次生效归属不得重复冻结"));
+            return Err(Error::from(sales_order::ATTRIBUTION_ALREADY_FROZEN));
         }
         snapshot.validate(&self.sales_owner_user_id, &self.business_org_unit_id)?;
         self.attribution = Some(snapshot);
@@ -546,7 +555,7 @@ impl SalesOrder {
         match self.commercial_status {
             CommercialStatus::Draft | CommercialStatus::PendingReview => Ok(()),
             CommercialStatus::Effective | CommercialStatus::Voided => {
-                Err(Error::from("已生效或已作废的销售单不允许直接编辑"))
+                Err(Error::from(sales_order::VOID_SALES_ORDER_ALREADY_EFFECTIVE))
             },
         }
     }
@@ -570,21 +579,26 @@ impl SalesOrder {
         updated_by: impl Into<String>,
     ) -> Result<bool> {
         if self.commercial_status == CommercialStatus::Voided {
-            return Err(Error::from("已作废的销售单不允许交接"));
+            return Err(Error::from(sales_order::VOID_SALES_ORDER_ALREADY_VOIDED));
         }
 
         let target_owner = normalize_required_text(
             target_owner_user_id,
-            "目标负责销售不能为空",
+            sales_order::HANDOVER_SALES_OWNER_REQUIRED,
             128,
-            "目标负责销售信息过长",
+            sales_order::HANDOVER_SALES_OWNER_TOO_LONG,
         )?;
         let next_org = match target_business_org_unit_id {
-            Some(org) => normalize_required_text(org, "目标业务组织不能为空", 128, "目标业务组织过长")?,
+            Some(org) => normalize_required_text(
+                org,
+                sales_order::HANDOVER_ORGANIZATION_REQUIRED,
+                128,
+                sales_order::HANDOVER_ORGANIZATION_TOO_LONG,
+            )?,
             None => self.business_org_unit_id.clone(),
         };
         if target_owner == self.sales_owner_user_id && next_org == self.business_org_unit_id {
-            return Err(Error::from("目标已是当前负责人，无需交接"));
+            return Err(Error::from(sales_order::OWNER_INVALID));
         }
 
         self.sales_owner_user_id = target_owner;

@@ -1,7 +1,6 @@
 //! 创建、确认及取消的类型化载荷；不补造发票参数或省略已批准单价。
 use std::collections::BTreeSet;
 
-use erp_supply::entity::failure::SupplierFailureClass;
 use erp_supply::ports::connector::common::ConnectorResult;
 use erp_supply::ports::connector::order::{CreateOrder, DeliveryMethod, OrderLine};
 use rust_decimal::Decimal;
@@ -10,7 +9,6 @@ use serde_json::value::RawValue;
 use serde_json::{Value, to_value};
 
 use super::funds::JdVopFundsProfile;
-use super::{error, mapping};
 
 /// G0 核实的确认资金规则；仅允许服务端按账号证据构造，不从业务配置反序列化。
 #[derive(Clone, Serialize)]
@@ -93,7 +91,7 @@ impl JdVopExecutionProfile {
             || !text(&invoice.invoice_company_name, 200)
             || (invoice.invoice_selected_title == 5 && !present(&invoice.invoice_reg_code))
         {
-            return Err(mapping("京东账号执行依据或开票资料尚未完整核实"));
+            return Err(crate::errors::ordering::account_invoicing_invalid());
         }
         if invoice.invoice_type == 24 {
             self.validate_special_invoice()?;
@@ -110,18 +108,15 @@ impl JdVopExecutionProfile {
             {
                 Ok(())
             },
-            _ => Err(error(
-                SupplierFailureClass::CapabilityGap,
-                "JD_VOP_CONFIRMATION_FUNDS_POLICY_REQUIRED",
-                "京东原订单确认的资金规则尚未核实，请先补齐账号接入依据",
-            )),
+            _ => Err(crate::errors::ordering::confirmation_funds_policy_required()),
         }
     }
 
     // 计算部署账号绑定时，序列化执行资料但排除确认资金规则，以便补齐准入证据后仍可按原身份查询既有订单。
     // 序列化失败只返回脱敏映射错误。
     pub(super) fn binding_content(&self) -> ConnectorResult<Value> {
-        let mut content = to_value(self).map_err(|_| mapping("京东账号配置绑定编码失败"))?;
+        let mut content =
+            to_value(self).map_err(|_| crate::errors::ordering::account_configuration_failed())?;
         if let Some(fields) = content.as_object_mut() {
             fields.remove("confirmation_funds_policy");
         }
@@ -144,9 +139,10 @@ impl JdVopExecutionProfile {
             .iter()
             .any(|value| !present(value))
         {
-            return Err(mapping("京东增值税专用发票资料或集中开票方式不完整"));
+            return Err(crate::errors::ordering::invoice_data_incomplete());
         }
-        let recipient = invoice.recipient.as_ref().ok_or_else(|| mapping("京东专票收票资料未核实"))?;
+        let recipient =
+            invoice.recipient.as_ref().ok_or_else(crate::errors::ordering::data_verification_unverified)?;
         if !text(&recipient.invoice_name, 100)
             || !text(&recipient.invoice_phone, 32)
             || !text(&recipient.invoice_address, 100)
@@ -158,7 +154,7 @@ impl JdVopExecutionProfile {
             ]
             .contains(&0)
         {
-            return Err(mapping("京东专票收票人及四级地址未核实"));
+            return Err(crate::errors::ordering::address_verification_unverified());
         }
         Ok(())
     }
@@ -231,19 +227,22 @@ pub(super) fn submit(request: &CreateOrder, profile: &JdVopExecutionProfile) -> 
         || !text(&request.recipient.phone, 32)
         || !text(&request.recipient.address, 100)
     {
-        return Err(mapping("京东普通实物履约资料不完整或包含未支持的服务"));
+        return Err(crate::errors::ordering::fulfillment_data_incomplete());
     }
-    let address =
-        request.recipient.supplier_address.as_ref().ok_or_else(|| mapping("请先确认京东四级收货地址"))?;
+    let address = request
+        .recipient
+        .supplier_address
+        .as_ref()
+        .ok_or_else(crate::errors::ordering::confirmation_shipping_address_invalid)?;
 
     let mut seen = BTreeSet::new();
     let mut lines = Vec::new();
     for line in &request.lines {
         if !profile.ordinary_skus.contains(&line.sku.spec_id) {
-            return Err(mapping("京东商品普通实物履约资格尚未核实"));
+            return Err(crate::errors::ordering::product_fulfillment_unverified());
         }
         if !seen.insert(line.sku.spec_id.clone()) {
-            return Err(mapping("同一京东订货编号的多个采购行须先核实数量分配"));
+            return Err(crate::errors::ordering::number_procurement_invalid());
         }
         lines.push(submit_line(line)?);
     }
@@ -269,7 +268,7 @@ pub(super) fn submit(request: &CreateOrder, profile: &JdVopExecutionProfile) -> 
 
 fn submit_line(line: &OrderLine) -> ConnectorResult<SubmitLine> {
     if !line.attributes.is_empty() || line.approved_unit_price.to_decimal() < Decimal::ZERO {
-        return Err(mapping("京东商品附加选项或采购单价未核实"));
+        return Err(crate::errors::ordering::product_additional_unverified());
     }
     Ok(SubmitLine {
         sku_id: identifier(&line.sku.spec_id)?,
@@ -282,7 +281,7 @@ fn submit_line(line: &OrderLine) -> ConnectorResult<SubmitLine> {
 pub(super) fn integer_quantity(line: &OrderLine) -> ConnectorResult<u32> {
     let quantity = line.quantity.to_decimal();
     if quantity <= Decimal::ZERO || !quantity.fract().is_zero() {
-        return Err(mapping("京东订购数量须为正整数"));
+        return Err(crate::errors::ordering::quantity_invalid());
     }
     let quantity: u32 = quantity
         .to_string()
@@ -290,20 +289,20 @@ pub(super) fn integer_quantity(line: &OrderLine) -> ConnectorResult<u32> {
         .next()
         .unwrap_or_default()
         .parse()
-        .map_err(|_| mapping("京东订购数量超出范围"))?;
+        .map_err(|_| crate::errors::ordering::quantity_scope_out_of_range())?;
     if quantity > u32::try_from(i32::MAX).expect("int正上限可表示为u32") {
-        return Err(mapping("京东订购数量超出接口范围"));
+        return Err(crate::errors::ordering::integer_quantity_quantity_scope_out_of_range());
     }
     Ok(quantity)
 }
 
 pub(super) fn identifier(value: &str) -> ConnectorResult<u64> {
     if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
-        return Err(mapping("京东编号格式无效"));
+        return Err(crate::errors::ordering::number_format_invalid());
     }
-    let id: u64 = value.parse().map_err(|_| mapping("京东编号超出范围"))?;
+    let id: u64 = value.parse().map_err(|_| crate::errors::ordering::number_scope_out_of_range())?;
     if id == 0 || id > u64::try_from(i64::MAX).expect("long正上限可表示为u64") {
-        return Err(mapping("京东编号超出接口范围"));
+        return Err(crate::errors::ordering::identifier_number_scope_out_of_range());
     }
     Ok(id)
 }
@@ -317,7 +316,7 @@ pub(super) fn valid_order_no(value: &str) -> ConnectorResult<()> {
         || value.len() > 100
         || !value.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"_-.:".contains(&byte))
     {
-        return Err(mapping("京东原第三方订单号格式无效"));
+        return Err(crate::errors::ordering::order_no_format_invalid());
     }
     Ok(())
 }

@@ -56,3 +56,76 @@ impl From<validator::ValidationErrors> for Error {
 
 /// 应用合同结果别名。
 pub type Result<T> = std::result::Result<T, Error>;
+
+impl Error {
+    pub(crate) fn directory_keyword_too_long() -> Self {
+        Self::ValidationError("搜索关键词最多 200 个字符，请缩短后再查".into())
+    }
+
+    pub(crate) fn invalid_directory_pagination() -> Self {
+        Self::ValidationError("页码须从 1 开始，每页可显示 1 至 100 条，请调整后再查".into())
+    }
+
+    pub(crate) fn directory_restart_required() -> Self {
+        Self::ValidationError("请返回第一页刷新列表后继续查询".into())
+    }
+
+    pub(crate) fn selected_directory_requires_first_page() -> Self {
+        Self::ValidationError("请清除搜索条件并返回第一页，再查看已选项目".into())
+    }
+
+    pub(crate) fn directory_query_limit() -> Self {
+        Self::ValidationError("目录超过查询上限，请收窄搜索条件".into())
+    }
+
+    pub(crate) fn directory_version_field_too_long() -> Self {
+        Self::Internal("目录版本字段过长".into())
+    }
+
+    pub(crate) fn unsupported_sort_field() -> Self {
+        Self::ValidationError("列表不支持按此项排序，请重新选择排序项".into())
+    }
+
+    pub(crate) fn invalid_sort_direction() -> Self {
+        Self::ValidationError("排序方向无效，请重新选择升序或降序".into())
+    }
+}
+
+impl Error {
+    pub(crate) fn owned_task_join_failed(name: &str, error: tokio::task::JoinError) -> Self {
+        Self::Internal(format!("{name}后台任务异常终止: {error}"))
+    }
+}
+
+pub(crate) const TOO_MANY_QUERY_IDS: &str = "一次最多选择 100 人，请减少选择人数";
+pub(crate) const INVALID_QUERY_ID: &str = "人员筛选中有无效选项，请重新选择人员";
+pub(crate) const EMPTY_COMMAND_OPERATION: &str = "操作号不能为空";
+pub(crate) const EMPTY_COMMAND_SCOPE: &str = "缺少目标单据或资料信息，请刷新后重试";
+
+pub(crate) fn non_blank_validation() -> validator::ValidationError {
+    validator::ValidationError::new("不能为空白")
+}
+
+pub(crate) fn invalid_actor_name() -> erp_core::Error {
+    erp_core::Error::from("操作人姓名包含不支持的特殊字符，请修改后重试")
+}
+
+pub(crate) fn invalid_request_id() -> erp_core::Error {
+    erp_core::Error::from("操作流水号包含不支持的特殊字符，请刷新后重试")
+}
+
+pub(crate) fn invalid_receipt_identity() -> erp_core::Error {
+    erp_core::Error::from("结构化命令回执身份无效")
+}
+
+pub(crate) fn invalid_command_fingerprint() -> erp_core::Error {
+    erp_core::Error::from("命令指纹格式无效")
+}
+
+pub(crate) fn empty_command_prefix() -> erp_core::Error {
+    erp_core::Error::from("命令身份前缀不能为空")
+}
+
+pub(crate) fn command_payload_serialize_failed(error: impl std::fmt::Display) -> erp_core::Error {
+    erp_core::Error::from(format!("业务命令请求序列化失败: {error}"))
+}

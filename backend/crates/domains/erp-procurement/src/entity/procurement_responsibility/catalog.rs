@@ -56,7 +56,10 @@ pub fn current_revision_ids(products: &HashMap<String, Product>) -> Result<Vec<P
         .into_iter()
         .map(|(_, product)| {
             product.stable.current_revision_id.as_deref().map(ProductRevisionId::new).ok_or_else(|| {
-                Error::from(format!("商品 {} 缺少生效版本资料，请先维护商品档案", product.base.id))
+                Error::from(crate::error::formatting::procurement_responsibility!(
+                    product_effective_revision_missing,
+                    product.base.id
+                ))
             })
         })
         .collect::<Result<Vec<_>>>()?;
@@ -83,20 +86,22 @@ pub fn build_catalog_facts(
 ) -> Result<HashMap<String, ProcurementCatalogFact>> {
     let mut facts = HashMap::with_capacity(inputs.len());
     for input in inputs {
-        let sku = skus
-            .get(input.sku_id.as_ref())
-            .ok_or_else(|| Error::from("所选 SKU 不存在或已删除，请重新选择"))?;
-        let product = products
-            .get(sku.product_id.as_ref())
-            .ok_or_else(|| Error::from("所选 SKU 关联的商品不存在或已删除，请重新选择"))?;
-        let revision_id = product
-            .stable
-            .current_revision_id
-            .as_deref()
-            .ok_or_else(|| Error::from("所选商品缺少生效版本资料，请先维护商品档案"))?;
-        let revision = revisions
-            .get(revision_id)
-            .ok_or_else(|| Error::from("所选商品的生效版本不存在或已删除，请刷新商品档案"))?;
+        let sku = skus.get(input.sku_id.as_ref()).ok_or_else(|| {
+            Error::from(crate::error::messages::procurement_responsibility::SKU_DELETE_NOT_FOUND)
+        })?;
+        let product = products.get(sku.product_id.as_ref()).ok_or_else(|| {
+            Error::from(crate::error::messages::procurement_responsibility::SKU_PRODUCT_NOT_FOUND)
+        })?;
+        let revision_id = product.stable.current_revision_id.as_deref().ok_or_else(|| {
+            Error::from(
+                crate::error::messages::procurement_responsibility::PRODUCT_EFFECTIVE_REVISION_MISSING,
+            )
+        })?;
+        let revision = revisions.get(revision_id).ok_or_else(|| {
+            Error::from(
+                crate::error::messages::procurement_responsibility::PRODUCT_EFFECTIVE_REVISION_NOT_FOUND,
+            )
+        })?;
 
         let category_chain = category_chain(&revision.category_id, categories)?;
         facts.insert(
@@ -124,11 +129,11 @@ pub fn category_chain(
     let mut current = Some(first);
     while let Some(category_id) = current {
         if !seen.insert(category_id.as_ref()) {
-            return Err(Error::from("商品分类父级关系存在环"));
+            return Err(Error::from(crate::error::messages::procurement_responsibility::PRODUCT_INVALID));
         }
-        let category = categories
-            .get(category_id.as_ref())
-            .ok_or_else(|| Error::from("所选商品分类不存在，请核对商品分类设置"))?;
+        let category = categories.get(category_id.as_ref()).ok_or_else(|| {
+            Error::from(crate::error::messages::procurement_responsibility::PRODUCT_NOT_FOUND)
+        })?;
         chain.push(category_id.clone());
         current = category.parent_category_id.as_ref();
     }

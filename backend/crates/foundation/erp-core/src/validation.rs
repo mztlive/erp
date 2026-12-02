@@ -11,7 +11,7 @@ use regex::Regex;
 use validator::ValidationError;
 
 use crate::FieldUpdate;
-use crate::errors::{Error, Result};
+use crate::errors::{self, Error, Result};
 
 type ValidationResult = std::result::Result<(), ValidationError>;
 
@@ -27,7 +27,7 @@ static EMAIL_REGEX: LazyLock<Regex> = LazyLock::new(|| {
 /// 供 validator 派生校验直接检查手机号。只匹配 `^1[3-9]\d{9}$`，不裁剪输入；不匹配时返回「无效的手机号码格式」。
 pub fn validate_phone(phone: &str) -> ValidationResult {
     if !PHONE_REGEX.is_match(phone) {
-        return Err(ValidationError::new("无效的手机号码格式"));
+        return Err(errors::phone_validation_error());
     }
     Ok(())
 }
@@ -36,7 +36,7 @@ pub fn validate_phone(phone: &str) -> ValidationResult {
 /// 不匹配时返回「无效的邮箱格式」。
 pub fn validate_email(email: &str) -> ValidationResult {
     if !EMAIL_REGEX.is_match(email) {
-        return Err(ValidationError::new("无效的邮箱格式"));
+        return Err(errors::email_validation_error());
     }
     Ok(())
 }
@@ -77,12 +77,26 @@ pub fn normalize_required_text_ref(
 
 /// 保存可选联系邮箱前裁剪首尾空白，未提供或纯空白视为没有地址；有值时先按字符数限长，再验证格式。
 pub fn normalize_optional_email(value: Option<String>, max_len: usize) -> Result<Option<String>> {
-    normalize_optional_contact(value, max_len, "邮箱", "邮箱长度过长", validate_email, "邮箱格式不正确")
+    normalize_optional_contact(
+        value,
+        max_len,
+        "邮箱",
+        errors::EMAIL_TOO_LONG,
+        validate_email,
+        errors::INVALID_EMAIL,
+    )
 }
 
 /// 保存可选联系电话前裁剪首尾空白，未提供或纯空白视为没有手机号；有值时先按字符数限长，再检查手机号格式。
 pub fn normalize_optional_phone(value: Option<String>, max_len: usize) -> Result<Option<String>> {
-    normalize_optional_contact(value, max_len, "手机号", "手机号长度过长", validate_phone, "手机号格式不正确")
+    normalize_optional_contact(
+        value,
+        max_len,
+        "手机号",
+        errors::PHONE_TOO_LONG,
+        validate_phone,
+        errors::INVALID_PHONE,
+    )
 }
 
 // 让邮箱和手机号共用裁剪、缺省和先长度后格式的顺序。长度错误保留底层原因，validator 格式错误换成领域文案，
@@ -96,7 +110,7 @@ fn normalize_optional_contact(
     invalid_format_message: &str,
 ) -> Result<Option<String>> {
     let value = normalize_optional_text(value, label, max_len)
-        .map_err(|_| Error::from(format!("{too_long_message}，最多支持 {max_len} 个字符，请缩短后重试")))?;
+        .map_err(|_| Error::contact_too_long(too_long_message, max_len))?;
     let Some(value) = value else {
         return Ok(None);
     };
@@ -117,7 +131,7 @@ pub fn normalize_optional_text(value: Option<String>, label: &str, max_len: usiz
         return Ok(None);
     }
 
-    ensure_max_len(value, max_len, || format!("{label}长度不符合要求"))?;
+    ensure_max_len(value, max_len, || errors::invalid_text_length(label))?;
     Ok(Some(value.to_owned()))
 }
 

@@ -5,7 +5,7 @@ use erp_core::AccountKind;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{Error, Result};
+use crate::Result;
 
 /// 服务端允许执行的任务目录，不接受任意 URL、权限或文件路径。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -142,7 +142,7 @@ impl TransferResult {
             || name.len() > 240
             || name.chars().any(|c| c.is_control() || c == '/' || c == '\\')
         {
-            return Err(Error::ValidationError("文件过大或文件名无效，请缩小处理范围".into()));
+            return Err(crate::errors::messages::data_transfer::file_file_invalid());
         }
         Ok(Self {
             file_name: name,
@@ -158,7 +158,9 @@ impl TransferResult {
     ///
     /// 持久化内容损坏时拒绝。
     pub fn bytes(&self) -> Result<Vec<u8>> {
-        STANDARD.decode(&self.content_base64).map_err(|_| Error::Internal("任务结果损坏，请重新提交".into()))
+        STANDARD
+            .decode(&self.content_base64)
+            .map_err(|_| crate::errors::messages::data_transfer::task_result_corrupt())
     }
 }
 

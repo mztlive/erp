@@ -262,9 +262,9 @@ async fn prepare_withdraw(
 ) -> Result<Option<(PlannedWrites, Vec<WorkItem>)>> {
     let id = request.base.id.as_str();
     ensure_version(request, req.expected_version)?;
-    let binding = find_approval_binding(db, id, executor)
-        .await?
-        .ok_or_else(|| Error::ConflictError("申请缺少审批定义".into()))?;
+    let binding = find_approval_binding(db, id, executor).await?.ok_or_else(|| {
+        Error::ConflictError(crate::errors::messages::finance_posting::APPROVAL_DEFINITION_MISSING.into())
+    })?;
     let runtime = runtime_cancel::load_cancel_runtime(
         db,
         &binding,
@@ -302,11 +302,11 @@ async fn close_execution_task(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     if let Some(task_id) = &request.work_item_id {
-        let mut task = db
-            .work_items()
-            .find_by_id(task_id, executor)
-            .await?
-            .ok_or_else(|| Error::ConflictError("申请执行任务不存在".into()))?;
+        let mut task = db.work_items().find_by_id(task_id, executor).await?.ok_or_else(|| {
+            Error::ConflictError(
+                crate::errors::messages::finance_posting::CLOSE_EXECUTION_TASK_TASK_NOT_FOUND.into(),
+            )
+        })?;
         if task.status == WorkItemStatus::Open {
             task.close(actor.id(), WorkItemCloseData { close_reason: reason.to_owned() }, Instant::now())?;
             db.work_items().update(&mut task, executor).await?;

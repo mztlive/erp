@@ -14,7 +14,9 @@ use mongodb::Database;
 use persistence_core::{Executor, Transactional};
 
 use super::SupplierApiGovernanceProcess;
-use crate::{Error, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 
 impl SupplierApiGovernanceProcess {
     // 供应连接命令同键重试时，用同一快照重验原资格、匹配回执并读取关联任务；未命中不等于写入已获准。
@@ -64,9 +66,7 @@ async fn replay(
     port.authorize(identity, executor).await?;
     let Some(receipt) = port.receipt(identity, executor).await? else { return Ok(None) };
     if receipt.request_fingerprint != identity.fingerprint {
-        return Err(Error::ConflictError(
-            "这次操作已用于提交其他内容，请核对原操作结果后再发起新的操作".into(),
-        ));
+        return Err(crate::errors::messages::supply_governance::submission_conflict());
     }
 
     let job_no = match receipt.job_id.as_deref() {

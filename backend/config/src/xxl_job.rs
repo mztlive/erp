@@ -35,17 +35,13 @@ impl XxlJobConfig {
             || self.app_name.len() > 80
             || !self.app_name.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
         {
-            return Err(Error::Invalid(
-                "xxl_job.app_name must be 1-80 lowercase letters, digits or hyphens".into(),
-            ));
+            return Err(Error::invalid_xxl_job_app_name());
         }
         if self.access_token.len() < 16
             || self.access_token.len() > 256
             || !self.access_token.bytes().all(|c| c.is_ascii_graphic())
         {
-            return Err(Error::Invalid(
-                "xxl_job.access_token must contain 16-256 printable non-space ASCII bytes".into(),
-            ));
+            return Err(Error::invalid_xxl_job_token());
         }
         Ok(())
     }
@@ -54,12 +50,7 @@ impl XxlJobConfig {
 // 校验调度地址有主机、使用 HTTP(S) 且不含凭据、查询参数或片段；执行器必须用根路径，
 // 只有调度中心可带路径前缀。
 fn validate_url(value: &str, executor: bool) -> Result<()> {
-    let invalid = || {
-        Error::Invalid(
-            "xxl_job URLs require HTTP(S), host and no credentials/query/fragment; executor uses root path"
-                .into(),
-        )
-    };
+    let invalid = || Error::invalid_xxl_job_urls();
     let url = Url::parse(value).map_err(|_| invalid())?;
     if !matches!(url.scheme(), "http" | "https")
         || url.host_str().is_none()

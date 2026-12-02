@@ -64,7 +64,7 @@ impl SupplierOfferingReadService {
         executor: &mut dyn Executor,
     ) -> Result<SupplierOfferingListView> {
         if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-            return Err(Error::ValidationError("暂时无法查看供给列表，请从第一页重新查询".into()));
+            return Err(Error::offering_list_unavailable());
         }
         crate::support::ensure_deep_page(params.page.unwrap_or(1), params.scope_version.as_deref())?;
 
@@ -79,7 +79,7 @@ impl SupplierOfferingReadService {
         .await?;
 
         if params.scope_version.as_deref().is_some_and(|value| value != snapshot.scope_version) {
-            return Err(crate::support::data_scope_changed("数据范围已变化，请从第一页刷新"));
+            return Err(Error::data_scope_requires_refresh());
         }
         Ok(SupplierOfferingListView {
             data: OwnershipPage { ownership_basis: "offering_maintainer", page: snapshot.page },

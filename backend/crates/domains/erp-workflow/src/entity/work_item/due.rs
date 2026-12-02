@@ -45,17 +45,17 @@ impl WorkItemDueFilter {
     ///
     /// `now`：统计时点。
     pub fn window_at(self, now: Instant) -> Result<WorkItemDueWindow> {
-        let timezone =
-            FixedOffset::east_opt(8 * 60 * 60).ok_or_else(|| Error::from("无法形成 Asia/Shanghai 时区"))?;
+        let timezone = FixedOffset::east_opt(8 * 60 * 60)
+            .ok_or_else(|| Error::from(crate::error::messages::work_item::WINDOW_AT_INVALID))?;
         let local = timezone
             .timestamp_opt(now.unix_secs(), 0)
             .single()
-            .ok_or_else(|| Error::from("无法读取统计时点"))?;
+            .ok_or_else(|| Error::from(crate::error::messages::work_item::READ_UNREADABLE))?;
 
         let start = timezone
             .with_ymd_and_hms(local.year(), local.month(), local.day(), 0, 0, 0)
             .single()
-            .ok_or_else(|| Error::from("无法形成业务日边界"))?;
+            .ok_or_else(|| Error::from(crate::error::messages::work_item::DUE_INVALID))?;
         let start = Instant::from_unix_secs(start.timestamp());
         let tomorrow = Instant::from_unix_secs(start.unix_secs() + 86_400);
 

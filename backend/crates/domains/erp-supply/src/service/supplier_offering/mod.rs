@@ -175,17 +175,19 @@ impl SupplierOfferingService {
         let mut offering = match recovery::revised(self, id, req, actor, executor).await? {
             recovery::Replay::Stored(result) => return Ok(CommandPreparation::Replay(result)),
             recovery::Replay::Absent(offering) => {
-                offering.ok_or_else(|| Error::Internal("修订命令缺少已授权供给".into()))?
+                offering.ok_or_else(crate::error::messages::supplier_offering::command_missing)?
             },
         };
         if !offering.has_responsibility() {
-            return Err(Error::BusinessLogicError("供给缺少维护人或主属组织，请先交接".into()).into());
+            return Err(crate::error::messages::supplier_offering::maintenance_primary_organization_missing(
+            )
+            .into());
         }
 
         let current_no = self.current_revision_no(&offering, executor).await?;
         let next_no = offering
             .next_revision_no(current_no, req.expected_revision_no)
-            .map_err(|_| Error::ConflictError("供给版本已经变化，请刷新后重新保存".to_string()))?;
+            .map_err(|_| crate::error::messages::supplier_offering::revision_conflict())?;
         let revision_data = req.terms.try_into_source_revision_data(
             SupplierOfferingId::new(offering.base.id.clone()),
             next_no,
@@ -239,13 +241,13 @@ impl SupplierOfferingService {
         let offering = match recovery::availability(self, id, req, actor, executor).await? {
             recovery::Replay::Stored(result) => return Ok(CommandPreparation::Replay(result)),
             recovery::Replay::Absent(offering) => {
-                offering.ok_or_else(|| Error::Internal("可供更新缺少已授权供给".into()))?
+                offering.ok_or_else(crate::error::messages::supplier_offering::update_missing)?
             },
         };
 
         offering.ensure_manual_availability_writable()?;
         if !offering.has_responsibility() {
-            return Err(Error::BusinessLogicError("供给缺少维护人或主属组织，请先交接".into()));
+            return Err(crate::error::messages::supplier_offering::maintenance_primary_organization_missing());
         }
 
         let offering_id = SupplierOfferingId::new(id.trim());
@@ -254,11 +256,11 @@ impl SupplierOfferingService {
             .supplier_offering_availabilities()
             .find_by_offering_id(&offering_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("供给可供状态不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::supplier_offering::status_not_found)?;
         if let Some(expected_version) = req.expected_version {
             availability
                 .ensure_version(expected_version)
-                .map_err(|_| Error::ConflictError("可供状态已经变化，请刷新后重新保存".to_string()))?;
+                .map_err(|_| crate::error::messages::supplier_offering::status_conflict())?;
         }
 
         let received_at = Instant::now();
@@ -300,7 +302,7 @@ impl SupplierOfferingService {
             .find_by_supplier_identity(&offering.supplier_id, &offering.supplier_sku_code, executor)
             .await?;
         if existing.is_some() {
-            return Err(Error::ConflictError("该供应商 SKU 已登记供给".to_string()));
+            return Err(crate::error::messages::supplier_offering::sku_supplier_conflict());
         }
         Ok(())
     }
@@ -318,7 +320,7 @@ impl SupplierOfferingService {
             .supplier_api_connections()
             .find_by_id(connection_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("供应商平台连接不存在，请重新选择有效连接".to_string()))?;
+            .ok_or_else(crate::error::messages::supplier_offering::supplier_connection_not_found)?;
         connection
             .ensure_offering_source(offering.supplier_id.as_ref())
             .map_err(|error| Error::BusinessLogicError(error.to_string()))
@@ -339,9 +341,9 @@ impl SupplierOfferingService {
             .supplier_delivery_templates()
             .find_by_id(template_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("配送模板不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::shared::template_not_found)?;
         if !template.belongs_to(&offering.supplier_id) {
-            return Err(Error::ValidationError("配送模板不属于所选供应商".to_string()));
+            return Err(crate::error::messages::supplier_offering::template_supplier_invalid());
         }
         offering.assign_delivery_template(Some(SupplierDeliveryTemplateId::new(template.base.id)), actor);
         Ok(())
@@ -355,16 +357,17 @@ impl SupplierOfferingService {
         if offering.source_type != OfferingSourceType::Api {
             return Ok(());
         }
-        let id =
-            offering.stable.current_revision_id.as_deref().ok_or_else(|| {
-                Error::BusinessLogicError("供应商平台供给缺少当前条款，请刷新后重试".into())
-            })?;
+        let id = offering
+            .stable
+            .current_revision_id
+            .as_deref()
+            .ok_or_else(crate::error::messages::supplier_offering::supplier_terms_missing)?;
         let current = self
             .db
             .supplier_offering_revisions()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("供应商平台供给当前条款不存在，请刷新后重试".into()))?;
+            .ok_or_else(crate::error::messages::supplier_offering::supplier_terms_not_found)?;
         revision.source_purchase_terms = current.source_purchase_terms.clone();
         revision.ensure_api_prices_unchanged(&current)?;
         Ok(())

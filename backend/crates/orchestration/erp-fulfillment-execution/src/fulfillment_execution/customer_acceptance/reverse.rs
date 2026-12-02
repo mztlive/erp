@@ -139,7 +139,7 @@ async fn commit_reverse(
         .customer_acceptances()
         .find_by_id(original_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("客户验收单不存在".into()))?;
+        .ok_or_else(crate::errors::messages::fulfillment_execution::customer_acceptance_not_found)?;
     super::lock_sales_fulfillment(db, &original.sales_order_id, None, actor.id(), executor).await?;
     ensure_acceptance_reverse_not_breaking_completed_reship(db, original_id, executor).await?;
     let returned = load_sales_return_quantity_by_fact(db, &original.sales_order_id, true, executor).await?;

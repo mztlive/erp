@@ -54,18 +54,18 @@ impl SensitiveText {
     pub fn new(encrypted: String, fingerprint: String) -> Result<Self> {
         let encrypted = normalize_required_text(
             encrypted,
-            "敏感信息加密失败，请稍后重试",
+            crate::error::messages::warehouse::WAREHOUSE_REVISION_NORMALIZE_REQUIRED_TEXT,
             ENCRYPTED_MAX_LEN,
-            "敏感信息内容过长",
+            crate::error::messages::warehouse::NEW_NORMALIZE_REQUIRED_TEXT,
         )?;
         let fingerprint = normalize_required_text(
             fingerprint,
-            "敏感信息校验失败，请稍后重试",
+            crate::error::messages::warehouse::WAREHOUSE_VALIDATION_FAILED,
             FINGERPRINT_MAX_LEN,
-            "敏感信息校验失败，请稍后重试",
+            crate::error::messages::warehouse::SENSITIVE_INFORMATION_VALIDATION_FAILED,
         )?;
         if fingerprint.len() != 64 || !fingerprint.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-            return Err(Error::from("敏感信息校验失败，请稍后重试"));
+            return Err(Error::from(crate::error::messages::warehouse::VALIDATION_FAILED));
         }
 
         Ok(Self { encrypted, fingerprint })
@@ -134,16 +134,21 @@ pub struct WarehouseRevision {
 impl WarehouseRevision {
     /// 建立仓库资料修订，验证名称和变更原因去空白后非空且不超长、序号从 `1` 开始、地区为叶级编码、结束日严格晚于开始日。地址和联系人由 [`SensitiveText::new`] 预先校验后随修订保存。
     pub fn new(id: WarehouseRevisionId, data: WarehouseRevisionData) -> Result<Self> {
-        let name = normalize_required_text(data.name, "仓库名称不能为空", NAME_MAX_LEN, "仓库名称过长")?;
+        let name = normalize_required_text(
+            data.name,
+            crate::error::messages::warehouse::WAREHOUSE_NAME_REQUIRED,
+            NAME_MAX_LEN,
+            crate::error::messages::warehouse::WAREHOUSE_NAME_TOO_LONG,
+        )?;
         let change_reason = normalize_required_text(
             data.change_reason,
-            "变更原因不能为空",
+            crate::error::messages::warehouse::REASON_CHANGED,
             CHANGE_REASON_MAX_LEN,
-            "变更原因过长",
+            crate::error::messages::warehouse::REASON_CHANGED_TOO_LONG,
         )?;
 
         if data.revision_no == 0 {
-            return Err(Error::from("修订序号必须从 1 开始"));
+            return Err(Error::from(crate::error::messages::warehouse::START_REQUIRED));
         }
         let region_code = RegionCode::parse_leaf(data.region_code.as_str())?;
         // 半开生效区间不倒挂（与策略区间同一规则、同一文案，见 `WarehouseSkuPolicyPeriod::new`）。

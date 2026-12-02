@@ -11,7 +11,7 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use super::payee_basis_matches;
-use crate::{Error, Result};
+use crate::Result;
 
 #[async_trait]
 pub(super) trait ExpensePersistence: Sync {
@@ -76,7 +76,7 @@ pub(super) async fn validate_payee(
         .fee_bases(&inquiry.base.id, feedback.requirement_version, feedback.round, executor)
         .await?;
     if !payee_basis_matches(&bases, &source.fee_id, order.supplier_id.as_ref(), &order.payment_term_code)? {
-        return Err(Error::BusinessLogicError("本轮询价费用缺少已确认的收款依据".into()));
+        return Err(crate::errors::messages::procure_to_pay::inquiry_fee_missing());
     }
     Ok(())
 }

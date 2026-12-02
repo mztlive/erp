@@ -101,7 +101,7 @@ impl PurchaseReturnLine {
 
 fn validate_return_quantity(quantity: Quantity) -> Result<()> {
     if quantity.to_decimal().is_sign_negative() || quantity.to_decimal().is_zero() {
-        return Err(Error::from("退货数量必须为正数"));
+        return Err(Error::from(crate::error::messages::returns::RETURN_QUANTITY_MUST_BE_POSITIVE));
     }
     Ok(())
 }

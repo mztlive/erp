@@ -31,24 +31,24 @@ pub async fn load_receivable_snapshot(
         .sales_orders()
         .find_by_id(&sales_order_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("应收账户来源销售单不存在".to_string()))?;
+        .ok_or_else(Error::receivable_sales_order_not_found)?;
     let current_sales_order_revision_id = sales_order
         .stable
         .current_revision_id
-        .ok_or_else(|| Error::BusinessLogicError("来源销售单缺少当前正式版本".to_string()))?;
+        .ok_or_else(Error::receivable_source_effective_revision_missing)?;
     let current_revision = db
         .sales_order_revisions()
         .find_by_id(&current_sales_order_revision_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("来源销售单当前正式版本不存在".to_string()))?;
+        .ok_or_else(Error::source_sales_current_revision_not_found)?;
 
     let account_id = ReceivableAccountId::new(account.base.id.clone());
     let facts = db.receivable().receivable_snapshot_facts(&account_id, executor).await?;
     if facts.receipts.len() != facts.expected_receipt_count {
-        return Err(Error::NotFound("应收账户引用的回款单不存在".to_string()));
+        return Err(Error::receivable_receipt_not_found());
     }
     if facts.invoices.len() != facts.expected_invoice_count {
-        return Err(Error::NotFound("应收账户引用的发票不存在".to_string()));
+        return Err(Error::receivable_invoice_not_found());
     }
 
     let entries = facts.entries;

@@ -121,13 +121,15 @@ impl SalesSelectionPrepareTask {
     /// - `expected_run`：工作进程持有的运行代数
     pub fn ensure_writable_run(&self, expected_run: u64, now: Instant) -> Result<()> {
         if self.status != PrepareTaskStatus::Running {
-            return Err(Error::from("准备任务已结束，不能写入结果"));
+            return Err(Error::from(
+                crate::error::messages::sales_selection::TASK_END_WRITE_ALREADY_ENDED_DISALLOWED,
+            ));
         }
         if self.run_version != expected_run {
-            return Err(Error::from("准备任务已被新运行替代"));
+            return Err(Error::from(crate::error::messages::sales_selection::TASK_INVALID));
         }
         if now >= self.deadline_at {
-            return Err(Error::from("选品册准备超时，请重新准备"));
+            return Err(Error::from(crate::error::messages::sales_selection::SELECTION_BOOKLET_INVALID));
         }
         Ok(())
     }
@@ -140,7 +142,7 @@ impl SalesSelectionPrepareTask {
     /// - `now`：领取时间
     pub fn mark_running(&mut self, now: Instant) -> Result<()> {
         if !self.status.is_active() {
-            return Err(Error::from("准备任务已结束"));
+            return Err(Error::from(crate::error::messages::sales_selection::TASK_END_ALREADY_ENDED));
         }
         self.status = PrepareTaskStatus::Running;
         self.stage = PrepareStage::Snapshot;

@@ -53,12 +53,9 @@ impl PurchaseOrderProcess {
         use super::adapter::{execute_purchase_order_domain_action, purchase_order_adapter};
 
         let adapter = purchase_order_adapter()?;
-        let order = self
-            .db
-            .purchase_orders()
-            .find_by_id(id, &mut NoTransaction)
-            .await?
-            .ok_or_else(|| Error::NotFound("采购单不存在".to_string()))?;
+        let order = self.db.purchase_orders().find_by_id(id, &mut NoTransaction).await?.ok_or_else(
+            crate::errors::messages::procure_to_pay::persist_formalized_order_write_purchase_order_not_found,
+        )?;
         let submission_id = order
             .submission_id_for_formalization()
             .map_err(|error| Error::BusinessLogicError(error.to_string()))?;
@@ -107,10 +104,10 @@ impl PurchaseOrderProcess {
             .purchase_order_submissions()
             .find_by_id(id, &mut NoTransaction)
             .await?
-            .ok_or_else(|| Error::NotFound("待审核提交不存在".to_string()))?;
+            .ok_or_else(crate::errors::messages::procure_to_pay::submission_not_found)?;
         submission
             .ensure_pending()
-            .map_err(|_| Error::ConflictError("提交已审核或已失效，请勿重复生效".to_string()))?;
+            .map_err(|_| crate::errors::messages::procure_to_pay::submission_conflict())?;
         Ok(submission)
     }
 
@@ -338,9 +335,7 @@ async fn create_delivery_draft_for_order(
             continue;
         };
         let Some(allocation_id) = allocations.get(line.base.id.as_str()) else {
-            return Err(Error::BusinessLogicError(
-                "供应商直发明细缺少销售分配，无法生成发货草稿".to_string(),
-            ));
+            return Err(crate::errors::messages::procure_to_pay::supplier_line_missing());
         };
         let quantity = line.quantity.unwrap_or(zero);
         lines.push(
@@ -406,9 +401,7 @@ async fn create_service_fulfillment_draft_for_order(
             continue;
         };
         let Some(allocation_id) = allocations.get(line.base.id.as_str()) else {
-            return Err(Error::BusinessLogicError(
-                "线下服务明细缺少销售分配，无法生成服务履约草稿".to_string(),
-            ));
+            return Err(crate::errors::messages::procure_to_pay::service_line_missing());
         };
         let quantity = line.quantity.unwrap_or(zero);
         context.persist(db, confirmation_line_id.as_ref(), allocation_id, quantity, executor).await?;

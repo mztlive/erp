@@ -282,10 +282,18 @@ impl WorkflowAction {
     ) -> Result<Self> {
         let from_status = normalize_status_code(data.from_status, "迁移前状态")?;
         let to_status = normalize_status_code(data.to_status, "迁移后状态")?;
-        let actor_id =
-            normalize_required_text(data.actor_id, "操作者不能为空", ACTOR_ID_MAX_LEN, "操作者过长")?;
-        let actor_role =
-            normalize_required_text(data.actor_role, "责任角色不能为空", ACTOR_ROLE_MAX_LEN, "责任角色过长")?;
+        let actor_id = normalize_required_text(
+            data.actor_id,
+            crate::error::messages::document_registry::CONSTRUCT_NORMALIZE_REQUIRED_TEXT,
+            ACTOR_ID_MAX_LEN,
+            crate::error::messages::document_registry::WORKFLOW_ACTION_NORMALIZE_REQUIRED_TEXT,
+        )?;
+        let actor_role = normalize_required_text(
+            data.actor_role,
+            crate::error::messages::shared::ROLE_REQUIRED,
+            ACTOR_ROLE_MAX_LEN,
+            crate::error::messages::shared::ROLE_TOO_LONG,
+        )?;
         let comment = normalize_optional_text(data.comment, "意见", COMMENT_MAX_LEN)?;
 
         let (approval_context, approval_binding_context) =
@@ -315,34 +323,39 @@ fn validate_approval_contexts(
 ) -> Result<(Option<ApprovalActionContext>, Option<ApprovalBindingActionContext>)> {
     if action_type.requires_approval_runtime_context() {
         if approval_binding_context.is_some() {
-            return Err(Error::from("审批运行动作不得携带定义绑定上下文"));
+            return Err(Error::from(
+                crate::error::messages::document_registry::APPROVAL_BINDING_CONTEXT_DISALLOWED,
+            ));
         }
-        let context = approval_context.ok_or_else(|| Error::from("审批运行动作必须提供结构化审批上下文"))?;
+        let context = approval_context.ok_or_else(|| {
+            Error::from(crate::error::messages::document_registry::APPROVAL_CONTEXT_REQUIRED)
+        })?;
         if context.current_round_no == 0 {
-            return Err(Error::from("审批轮次必须从 1 开始"));
+            return Err(Error::from(crate::error::messages::document_registry::APPROVAL_START_REQUIRED));
         }
         return Ok((Some(context), None));
     }
 
     if action_type.requires_approval_binding_context() {
         if approval_context.is_some() {
-            return Err(Error::from("审批绑定动作不得携带运行实例上下文"));
+            return Err(Error::from(crate::error::messages::document_registry::APPROVAL_BINDING_DISALLOWED));
         }
-        let context =
-            approval_binding_context.ok_or_else(|| Error::from("审批绑定动作必须提供结构化绑定上下文"))?;
+        let context = approval_binding_context.ok_or_else(|| {
+            Error::from(crate::error::messages::document_registry::APPROVAL_BINDING_REQUIRED)
+        })?;
         if context.previous_definition_version == 0
             || context.current_definition_version == 0
             || context.previous_binding_version == 0
             || Some(context.current_binding_version) != context.previous_binding_version.checked_add(1)
         {
-            return Err(Error::from("审批绑定动作版本上下文无效"));
+            return Err(Error::from(crate::error::messages::document_registry::APPROVAL_BINDING_INVALID));
         }
         return Ok((None, Some(context)));
     }
 
     match (approval_context, approval_binding_context) {
         (None, None) => Ok((None, None)),
-        _ => Err(Error::from("非审批动作不得携带审批上下文")),
+        _ => Err(Error::from(crate::error::messages::document_registry::APPROVAL_CONTEXT_DISALLOWED)),
     }
 }
 
@@ -359,12 +372,18 @@ fn validate_approval_contexts(
 fn normalize_status_code(value: String, label: &str) -> Result<String> {
     let value = normalize_required_text(
         value,
-        &format!("{label}不能为空"),
+        &crate::error::formatting::document_registry!(
+            normalize_status_code_normalize_required_text,
+            label = label
+        ),
         STATUS_CODE_MAX_LEN,
-        &format!("{label}过长"),
+        &crate::error::formatting::document_registry!(workflow_action_normalize_required_text, label = label),
     )?;
     if !value.chars().all(|ch| ch.is_ascii_uppercase() || ch.is_ascii_digit() || ch == '_') {
-        return Err(Error::from(format!("{label}必须是稳定状态代码（大写字母/数字/下划线）")));
+        return Err(Error::from(crate::error::formatting::document_registry!(
+            status_required,
+            label = label
+        )));
     }
     Ok(value)
 }

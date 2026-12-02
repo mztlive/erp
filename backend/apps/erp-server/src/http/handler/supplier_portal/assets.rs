@@ -79,7 +79,7 @@ impl TryFrom<DownloadQuery> for AssetSource {
             (Some(id), None, None) => Ok(Self::Request(id)),
             (None, Some(id), None) => Ok(Self::Offering(id)),
             (None, None, Some(id)) => Ok(Self::Sku(id)),
-            _ => Err(Error::BadRequest("请通过对应申请或商品下载图片".into())),
+            _ => Err(Error::image_download_source_required()),
         }
     }
 }
@@ -139,7 +139,7 @@ pub async fn upload(
         .await?;
     let asset = extract_file(&mut multipart)
         .await?
-        .ok_or_else(|| Error::BadRequest("未上传文件，请选择图片或 PDF 资料".into()))?
+        .ok_or_else(Error::portal_upload_file_missing)?
         .validate_portal_asset()?;
     let (asset, checked) = check_prepared_asset(asset).await?;
     let registration =
@@ -178,7 +178,7 @@ pub async fn download(
     let after = source.access(&portal, &file_id, &actor).await?;
     require_same_asset(&view, &after.view)?;
     if before.catalog_source != after.catalog_source {
-        return Err(Error::Conflict("商品图片来源已变化，请刷新后重新下载".into()));
+        return Err(Error::product_image_source_changed());
     }
     revalidate_asset(&state, &view).await?;
     asset_download_response(&view, bytes)
@@ -221,7 +221,7 @@ async fn persist_asset(
         .await
         .map_err(|storage_error| {
             error!(error = %storage_error, "Failed to save supplier portal asset");
-            Error::Internal("文件保存失败，请重试".into())
+            Error::portal_asset_save_failed()
         })?;
     let pending = PendingFileAssetRequest { reference: "portal-asset".into(), registration };
     let result = process(state)
@@ -252,7 +252,7 @@ async fn check_prepared_asset(
     .await
     .map_err(|error| {
         error!(error = %error, "Supplier portal asset content checker failed");
-        Error::Internal("文件检查失败，请重新选择文件".into())
+        Error::portal_asset_check_failed()
     })?
 }
 
@@ -276,7 +276,7 @@ pub(super) fn decode_image_with_budget(
     limits.max_image_height = Some(MAX_IMAGE_DIMENSION);
     limits.max_alloc = Some(allocation_budget);
     reader.limits(limits);
-    let decoded = reader.decode().map_err(|_| invalid_image())?;
+    let decoded = reader.decode().map_err(|_| Error::invalid_portal_image())?;
     Ok((decoded.width(), decoded.height()))
 }
 
@@ -284,36 +284,34 @@ pub(super) fn decode_image_with_budget(
 fn decode_jpeg(bytes: &[u8], allocation_budget: u64) -> StdResult<(u32, u32), Error> {
     // 基线解码器允许缺失最终 EOI，门户图片须保留完整的结束标记。
     if !bytes.starts_with(&[0xff, 0xd8]) || !bytes.ends_with(&[0xff, 0xd9]) {
-        return Err(invalid_image());
+        return Err(Error::invalid_portal_image());
     }
-    let dimension_limit = usize::try_from(MAX_IMAGE_DIMENSION).map_err(|_| invalid_image())?;
+    let dimension_limit = usize::try_from(MAX_IMAGE_DIMENSION).map_err(|_| Error::invalid_portal_image())?;
     let options = DecoderOptions::new_safe()
         .set_use_unsafe(false)
         .set_strict_mode(true)
         .set_max_width(dimension_limit)
         .set_max_height(dimension_limit);
     let mut decoder = JpegDecoder::new_with_options(ZCursor::new(bytes), options);
-    decoder.decode_headers().map_err(|_| invalid_image())?;
-    let (width, height) = decoder.dimensions().ok_or_else(invalid_image)?;
+    decoder.decode_headers().map_err(|_| Error::invalid_portal_image())?;
+    let (width, height) = decoder.dimensions().ok_or_else(Error::invalid_portal_image)?;
     if width == 0 || height == 0 || width > dimension_limit || height > dimension_limit {
-        return Err(invalid_image());
+        return Err(Error::invalid_portal_image());
     }
-    let expected_size = decoder.output_buffer_size().ok_or_else(invalid_image)?;
-    if expected_size == 0 || u64::try_from(expected_size).map_err(|_| invalid_image())? > allocation_budget {
-        return Err(invalid_image());
+    let expected_size = decoder.output_buffer_size().ok_or_else(Error::invalid_portal_image)?;
+    if expected_size == 0
+        || u64::try_from(expected_size).map_err(|_| Error::invalid_portal_image())? > allocation_budget
+    {
+        return Err(Error::invalid_portal_image());
     }
-    let decoded = decoder.decode().map_err(|_| invalid_image())?;
+    let decoded = decoder.decode().map_err(|_| Error::invalid_portal_image())?;
     if decoded.len() != expected_size {
-        return Err(invalid_image());
+        return Err(Error::invalid_portal_image());
     }
     Ok((
-        u32::try_from(width).map_err(|_| invalid_image())?,
-        u32::try_from(height).map_err(|_| invalid_image())?,
+        u32::try_from(width).map_err(|_| Error::invalid_portal_image())?,
+        u32::try_from(height).map_err(|_| Error::invalid_portal_image())?,
     ))
-}
-
-fn invalid_image() -> Error {
-    Error::BadRequest("图片内容损坏或尺寸过大，请重新选择图片".into())
 }
 
 fn image_format(content_type: &str) -> StdResult<ImageFormat, Error> {
@@ -321,7 +319,7 @@ fn image_format(content_type: &str) -> StdResult<ImageFormat, Error> {
         "image/jpeg" => Ok(ImageFormat::Jpeg),
         "image/png" => Ok(ImageFormat::Png),
         "image/webp" => Ok(ImageFormat::WebP),
-        _ => Err(Error::BadRequest("请选择 JPEG、PNG 或 WebP 图片".into())),
+        _ => Err(Error::unsupported_portal_image_format()),
     }
 }
 
@@ -336,8 +334,7 @@ fn asset_registration(
         storage_object_key: name.clone(),
         file_name: name,
         content_type: asset.content_type().into(),
-        byte_size: u64::try_from(asset.content().len())
-            .map_err(|_| Error::BadRequest("文件大小无效，请重新选择".into()))?,
+        byte_size: u64::try_from(asset.content().len()).map_err(|_| Error::invalid_portal_asset_size())?,
         content_hmac: content_fingerprint(&digest, secret),
         sensitivity_class: SensitivityClass::Sensitive,
         retention_class: RetentionClass::LongTerm,
@@ -359,7 +356,7 @@ fn require_same_asset(before: &FileAssetView, after: &FileAssetView) -> StdResul
         || before.storage_object_key != after.storage_object_key
         || before.content_hmac != after.content_hmac
     {
-        return Err(Error::Conflict("文件已变化，请刷新后重新下载".into()));
+        return Err(Error::downloadable_asset_changed());
     }
     Ok(())
 }

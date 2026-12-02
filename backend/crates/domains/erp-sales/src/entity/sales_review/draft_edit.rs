@@ -42,7 +42,7 @@ impl SalesChangeOrder {
                     || data.goods.is_none()
                     || data.voucher.is_some()
                 {
-                    return Err(Error::ValidationError("新增商品身份或行号无效，请重新打开改单".into()));
+                    return Err(crate::error::messages::sales_review::product_line_no_invalid());
                 }
                 Ok(SalesOrderLine::new(
                     data.sales_order_line_id.clone(),
@@ -63,10 +63,10 @@ impl SalesChangeOrder {
     /// - `actor_id`：当前编辑人
     pub fn edit_draft(&mut self, expected_version: u64, reason: String, actor_id: &str) -> Result<()> {
         if !self.matches_version(expected_version) {
-            return Err(Error::ConflictError("销售变更单已变化，请刷新后重试".into()));
+            return Err(crate::error::messages::sales_review::edit_draft_sales_change_changed());
         }
         if !self.is_editable() {
-            return Err(Error::ConflictError("请先撤回销售变更审批，再修改原单".into()));
+            return Err(crate::error::messages::sales_review::withdraw_approval_changed());
         }
         self.update(SalesChangeOrderUpdate { reason: Some(reason), change_type: None }, actor_id)?;
         Ok(())
@@ -92,7 +92,7 @@ impl SalesOrderWorkingCopy {
     ) -> Result<Self> {
         self.ensure_change_editable(change)?;
         if !self.matches_version(expected_version) {
-            return Err(Error::ConflictError("变更内容已变化，请刷新后重试".into()));
+            return Err(crate::error::messages::sales_review::matches_version_expected_version_conflict());
         }
 
         let mut copy = self.clone();
@@ -117,7 +117,7 @@ impl SalesOrderWorkingCopy {
             || self.base_revision_id.as_ref() != Some(&change.base_revision_id)
             || !matches!(self.stable.status, WorkingCopyStatus::Editing | WorkingCopyStatus::Submitted)
         {
-            return Err(Error::ConflictError("销售变更工作副本与原单或状态不一致".into()));
+            return Err(crate::error::messages::sales_review::working_copy_status_changed());
         }
         Ok(())
     }
@@ -144,7 +144,7 @@ impl SalesOrderWorkingCopy {
         let next = self
             .draft_version
             .checked_add(1)
-            .ok_or_else(|| Error::ConflictError("草稿版本已达上限".into()))?;
+            .ok_or_else(crate::error::messages::sales_review::draft_revision_conflict)?;
 
         let lines = target
             .into_iter()
@@ -190,14 +190,14 @@ fn validate_target_lines(
         || target_ids.len() != target.len()
         || !original_ids.is_subset(&target_ids)
     {
-        return Err(Error::ValidationError("变更目标必须保留全部原明细，且不得重复".into()));
+        return Err(crate::error::messages::sales_review::line_changed());
     }
 
     for old in original {
         let data = &target
             .iter()
             .find(|(_, data)| data.sales_order_line_id == old.sales_order_line_id)
-            .ok_or_else(|| Error::ValidationError("变更目标缺少原明细".into()))?
+            .ok_or_else(crate::error::messages::sales_review::line_changed_missing)?
             .1;
         let previous = old.draft_data()?;
         if data.line_no != old.line_no
@@ -208,7 +208,7 @@ fn validate_target_lines(
             || data.spec_snapshot != previous.spec_snapshot
             || data.unit_snapshot != previous.unit_snapshot
         {
-            return Err(Error::ValidationError("原商品身份不可替换，请将原行数量归零并新增商品".into()));
+            return Err(crate::error::messages::sales_review::product_invalid());
         }
     }
 
@@ -253,7 +253,7 @@ impl SalesChangeSubmission {
             || copy.sales_order_id != change.sales_order_id
             || copy.base_revision_id.as_ref() != Some(&change.base_revision_id)
         {
-            return Err(Error::ConflictError("销售变更提交来源或冻结版本不一致".into()));
+            return Err(crate::error::messages::sales_review::change_submission_source_changed());
         }
         Ok(&copy.content_hash)
     }

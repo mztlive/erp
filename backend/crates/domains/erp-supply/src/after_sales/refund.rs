@@ -7,11 +7,11 @@ use erp_core::money::{Amount, round_to_cent};
 use serde::{Deserialize, Serialize};
 
 use super::identity;
+use crate::Result;
 use crate::dto::supplier_fulfillment::SubmitAfterSalesActionRequest;
 use crate::entity::supplier_fulfillment::{SupplierFulfillmentItem, SupplierFulfillmentOrder};
 use crate::ports::connector::common::{ActionKey, Snapshot, SourceRevision, SourceStamp, SupplierSku};
 use crate::ports::connector::order::{OrderReference, RefundReceipt, RequestRefund, ReturnLine};
-use crate::{Error, Result};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -66,17 +66,17 @@ impl RefundExecution {
     ) -> Result<Self> {
         let reason = input.reason_code.as_deref().unwrap_or_default().trim();
         if reason.is_empty() || reason.len() > 128 || input.lines.is_empty() || input.lines.len() > 1000 {
-            return Err(Error::ValidationError("退款原因和1至1000条原订单明细为必填".into()));
+            return Err(crate::error::messages::after_sales::refund_reason_required());
         }
 
         let (lines, amounts) = prepare_lines(input, items)?;
         let amount = sum_amounts(&amounts)?;
         let payload = serde_json::to_string(&(&order, &lines, &amounts, reason))
-            .map_err(|_| Error::ValidationError("退款载荷无法冻结".into()))?;
+            .map_err(|_| crate::error::messages::after_sales::prepare_refund_unavailable())?;
         let hash = identity(&[connection, &payload]);
         let key = input.request_id.as_deref().map(str::trim).unwrap_or(&hash);
         if key.is_empty() || key.len() > 128 {
-            return Err(Error::ValidationError("退款申请身份无效".into()));
+            return Err(crate::error::messages::after_sales::refund_invalid());
         }
 
         let id = format!("api-refund-{}", identity(&[connection, &order.merchant_order_no, key]));
@@ -112,7 +112,7 @@ impl RefundExecution {
             let item = items
                 .iter()
                 .find(|i| i.base.id == line.line_id)
-                .ok_or_else(|| Error::ValidationError("原退款明细不存在".into()))?;
+                .ok_or_else(crate::error::messages::after_sales::refund_line_not_found)?;
 
             let mut quantity = line.quantity.to_decimal();
             let mut amounts = vec![self.line_amounts[index]];
@@ -128,11 +128,11 @@ impl RefundExecution {
                 {
                     quantity = quantity
                         .checked_add(old_line.quantity.to_decimal())
-                        .ok_or_else(|| Error::ValidationError("退款数量溢出".into()))?;
+                        .ok_or_else(crate::error::messages::after_sales::refund_quantity_overflow)?;
                     amounts.push(
                         *old.line_amounts
                             .get(i)
-                            .ok_or_else(|| Error::ConflictError("原退款金额范围损坏".into()))?,
+                            .ok_or_else(crate::error::messages::after_sales::refund_amount_corrupt)?,
                     );
                 }
             }
@@ -140,9 +140,7 @@ impl RefundExecution {
             if quantity > item.quantity.to_decimal()
                 || sum_amounts(&amounts)? > item.cost_snapshot_total_gross
             {
-                return Err(Error::BusinessLogicError(
-                    "累计退款申请超过原订单可退数量或金额，未知申请仍占用范围".into(),
-                ));
+                return Err(crate::error::messages::after_sales::refund_quantity_exceeded());
             }
         }
         Ok(())
@@ -159,7 +157,7 @@ impl RefundExecution {
             || order.supplier_id.as_ref() != self.supplier_id
             || order.external_order_no.as_deref() != Some(self.request.order.external_order_no.as_str())
         {
-            return Err(Error::ConflictError("退款动作与原供应商订单身份不一致".into()));
+            return Err(crate::error::messages::after_sales::refund_supplier_mismatch());
         }
         Ok(())
     }
@@ -172,7 +170,7 @@ impl RefundExecution {
             || self.connection_id != candidate.connection_id
             || self.request.action.payload_hash != candidate.request.action.payload_hash
         {
-            return Err(Error::ConflictError("原退款申请身份已绑定不同范围或金额".into()));
+            return Err(crate::error::messages::after_sales::refund_binding_conflict());
         }
         Ok(())
     }
@@ -202,7 +200,7 @@ impl RefundExecution {
     /// 止查询。受理或累计金额不是完成证据，收据也不表示财务已过账。
     pub fn receive(&mut self, receipt: Snapshot<RefundReceipt>) -> Result<()> {
         if !matches!(self.state, RefundExecutionState::Unknown | RefundExecutionState::Accepted) {
-            return Err(Error::ConflictError("当前退款动作不接受自动来源结果".into()));
+            return Err(crate::error::messages::after_sales::refund_source_conflict());
         }
         self.accept_receipt(receipt)
     }
@@ -218,7 +216,7 @@ impl RefundExecution {
             || value.completed_at.unix_secs() <= 0
             || value.completed_at > receipt.stamp.observed_at
         {
-            return Err(Error::ConflictError("退款来源与原动作、订单、金额或业务时间不一致".into()));
+            return Err(crate::error::messages::after_sales::refund_source_mismatch());
         }
 
         self.receipt = Some(receipt);
@@ -247,9 +245,7 @@ impl RefundExecution {
             || actor.trim().is_empty()
             || request.source_event_id != self.base.id
         {
-            return Err(Error::BusinessLogicError(
-                "只有明确未发送的未支持退款可凭人工核实证据登记；未知请求必须继续调查".into(),
-            ));
+            return Err(crate::error::messages::after_sales::confirm_manual_requires_eligible_state());
         }
 
         self.accept_receipt(Snapshot {
@@ -284,11 +280,11 @@ impl RefundExecution {
         let receipt = self
             .receipt
             .as_ref()
-            .ok_or_else(|| Error::BusinessLogicError("原退款尚未取得来源收据，不能登记为已退款".into()))?;
+            .ok_or_else(crate::error::messages::after_sales::refund_source_disallowed)?;
         if request.manual_evidence_reference.as_deref().map(str::trim)
             != self.manual_evidence.as_ref().map(|e| e.reference.as_str())
         {
-            return Err(Error::ConflictError("退款结果的人工或平台来源与原记录不一致，请核对后重试".into()));
+            return Err(crate::error::messages::after_sales::refund_result_mismatch());
         }
         if !matches!(self.state, RefundExecutionState::Received | RefundExecutionState::Applied)
             || request.external_refund_no != receipt.value.external_refund_no
@@ -298,7 +294,7 @@ impl RefundExecution {
             || request.external_refund_version != self.receipt_version()?
             || request.allocations.len() != self.request.lines.len()
         {
-            return Err(Error::ConflictError("退款登记与原来源收据不一致".into()));
+            return Err(crate::error::messages::after_sales::validate_application_refund_source_mismatch());
         }
 
         let mut seen = BTreeSet::new();
@@ -308,20 +304,20 @@ impl RefundExecution {
                 .lines
                 .iter()
                 .position(|line| line.line_id == allocation.supplier_fulfillment_item_id.as_ref())
-                .ok_or_else(|| Error::ConflictError("退款分配不属于原申请范围".into()))?;
+                .ok_or_else(crate::error::messages::after_sales::refund_scope_conflict)?;
             if !seen.insert(allocation.supplier_fulfillment_item_id.to_string())
                 || allocation.refund_quantity != self.request.lines[index].quantity
                 || allocation.gross_amount != self.line_amounts[index]
             {
-                return Err(Error::ConflictError("退款分配数量或金额不等于原申请".into()));
+                return Err(crate::error::messages::after_sales::refund_quantity_must_equal());
             }
         }
 
-        let payload =
-            serde_json::to_string(request).map_err(|_| Error::ValidationError("退款分配无法冻结".into()))?;
+        let payload = serde_json::to_string(request)
+            .map_err(|_| crate::error::messages::after_sales::refund_unavailable())?;
         let hash = identity(&[&payload]);
         if self.application_hash.as_ref().is_some_and(|old| old != &hash) {
-            return Err(Error::ConflictError("原退款已按另一财务分配登记".into()));
+            return Err(crate::error::messages::after_sales::refund_conflict());
         }
         Ok(hash)
     }
@@ -334,9 +330,9 @@ impl RefundExecution {
             return Ok(manual.external_version.clone());
         }
         let receipt =
-            self.receipt.as_ref().ok_or_else(|| Error::BusinessLogicError("尚未取得退款收据".into()))?;
+            self.receipt.as_ref().ok_or_else(crate::error::messages::after_sales::refund_blocked)?;
         let payload = serde_json::to_string(&receipt.value)
-            .map_err(|_| Error::ValidationError("退款收据无法冻结".into()))?;
+            .map_err(|_| crate::error::messages::after_sales::receipt_version_refund_unavailable())?;
         Ok(identity(&[&payload]))
     }
 
@@ -361,16 +357,16 @@ fn prepare_lines(
         let item = items
             .iter()
             .find(|item| item.base.id == line.supplier_fulfillment_item_id.as_ref())
-            .ok_or_else(|| Error::ValidationError("退款行不属于原订单".into()))?;
+            .ok_or_else(crate::error::messages::after_sales::prepare_lines_refund_invalid)?;
         if line.quantity.to_decimal() <= Amount::zero().to_decimal() || line.quantity > item.quantity {
-            return Err(Error::ValidationError("退款数量超出原采购范围".into()));
+            return Err(crate::error::messages::after_sales::refund_quantity_procurement_out_of_range());
         }
 
         let extended = item
             .unit_cost_snapshot_gross
             .to_decimal()
             .checked_mul(line.quantity.to_decimal())
-            .ok_or_else(|| Error::ValidationError("退款金额溢出".into()))?;
+            .ok_or_else(crate::error::messages::after_sales::refund_amount_overflow)?;
         let maximum = Amount::try_from(round_to_cent(extended))?;
         if !seen.insert(item.base.id.clone())
             || line.quantity.to_decimal() <= Amount::zero().to_decimal()
@@ -378,7 +374,7 @@ fn prepare_lines(
             || line.amount <= Amount::zero()
             || line.amount > maximum
         {
-            return Err(Error::ValidationError("退款数量或金额超出原明细范围，或存在重复行".into()));
+            return Err(crate::error::messages::after_sales::refund_quantity_out_of_range());
         }
 
         lines.push(ReturnLine {
@@ -396,7 +392,8 @@ fn prepare_lines(
 
 fn sum_amounts(values: &[Amount]) -> Result<Amount> {
     let total = values.iter().try_fold(Amount::zero().to_decimal(), |sum, value| {
-        sum.checked_add(value.to_decimal()).ok_or_else(|| Error::ValidationError("退款金额溢出".into()))
+        sum.checked_add(value.to_decimal())
+            .ok_or_else(crate::error::messages::after_sales::refund_amount_overflow)
     })?;
     Ok(Amount::try_from(total)?)
 }

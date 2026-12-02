@@ -34,9 +34,10 @@ pub(super) async fn ensure_fulfillment_floor<'a>(
             let label = line_numbers
                 .get(&line)
                 .map_or_else(|| format!("销售明细 {line}"), |line_no| format!("第 {line_no} 行"));
-            return Err(Error::BusinessLogicError(format!(
-                "{label} 已履约 {}，改后数量不能低于已履约数量。请办理销售退货/售后单",
-                quantity.to_decimal().normalize()
+            return Err(Error::BusinessLogicError(crate::errors::formatting::sales_change!(
+                fulfillment_quantity_disallowed,
+                quantity.to_decimal().normalize(),
+                label = label
             )));
         }
     }

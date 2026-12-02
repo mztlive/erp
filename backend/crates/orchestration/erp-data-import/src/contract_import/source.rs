@@ -30,7 +30,7 @@ pub async fn inspect_pdf(pdf: Vec<u8>) -> Result<(String, u32)> {
         Ok((hex::encode(Sha256::digest(&pdf)), pages))
     })
     .await
-    .map_err(|_| Error::Internal("PDF 检查失败".into()))?
+    .map_err(|_| crate::errors::messages::contract_import::pdf_failed())?
 }
 
 impl ContractImportProcess {
@@ -147,14 +147,14 @@ impl ContractImportProcess {
             .file_assets()
             .find_by_id(&task.source.file_asset_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("合同源文件不可用".into()))?;
+            .ok_or_else(crate::errors::messages::contract_import::contract_file_unavailable)?;
         if file.destroyed_at.is_some()
             || matches!(
                 file.security_scan_status,
                 SecurityScanStatus::Rejected | SecurityScanStatus::Quarantined
             )
         {
-            return Err(Error::BusinessLogicError("合同源文件不可用，请重新上传".into()));
+            return Err(crate::errors::messages::contract_import::require_source_contract_file_unavailable());
         }
         Ok(file)
     }

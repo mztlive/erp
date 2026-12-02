@@ -145,7 +145,7 @@ async fn load_customer_facts(
     executor: &mut dyn Executor,
 ) -> Result<Vec<CustomerFact>> {
     if ids.len() > QUALITY_ORDER_LIMIT {
-        return Err(Error::ValidationError("客户查询超过上限，请收窄组织或负责人条件".into()));
+        return Err(Error::customer_query_limit());
     }
     if ids.is_empty() {
         return Ok(Vec::new());
@@ -317,7 +317,7 @@ pub(super) async fn load_orders(
 
 fn quality_orders(rows: Vec<SalesOrder>) -> Result<Vec<QualityOrder>> {
     if rows.len() > QUALITY_ORDER_LIMIT {
-        return Err(Error::ValidationError("匹配销售单超过 10000 单，请缩小期间或指定客户".into()));
+        return Err(Error::matching_sales_order_limit());
     }
     Ok(rows
         .into_iter()

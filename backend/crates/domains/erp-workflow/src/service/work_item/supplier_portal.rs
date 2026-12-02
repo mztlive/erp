@@ -9,7 +9,7 @@ use super::WorkItemService;
 use crate::entity::work_item::{
     SupplierPortalReviewIdentity, SupplierPortalReviewTaskData, WorkItem, WorkItemStatus,
 };
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::ports::WorkflowAuthorizationPort;
 use crate::repository::WorkItemExt;
 use crate::repository::prelude::*;
@@ -52,7 +52,7 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
         let task = self.load_supplier_portal_review(identity, executor).await?;
         self.authorization.require_assigned(actor, &task.base.id, executor).await?;
         if task.owner_user_id.as_deref() != Some(actor.id()) {
-            return Err(Error::Forbidden("当前任务已指派给其他人".into()));
+            return Err(crate::error::messages::work_item::validate_supplier_portal_review_task_forbidden());
         }
         self.ensure_domain_decision_access(actor, &task, executor).await?;
         Ok(task)
@@ -102,14 +102,11 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
         identity: SupplierPortalReviewIdentity<'_>,
         executor: &mut dyn Executor,
     ) -> Result<WorkItem> {
-        let task = self
-            .db
-            .work_items()
-            .find_work_item(identity.task_id, executor)
-            .await?
-            .ok_or_else(|| Error::ConflictError("供应商申请确认任务已变化，请刷新后重试".into()))?;
+        let task = self.db.work_items().find_work_item(identity.task_id, executor).await?.ok_or_else(
+            crate::error::messages::work_item::load_supplier_portal_review_supplier_task_changed,
+        )?;
         if !task.matches_supplier_portal_review(identity) || task.status != WorkItemStatus::Open {
-            return Err(Error::ConflictError("供应商申请或确认任务版本已变化，请刷新后重试".into()));
+            return Err(crate::error::messages::work_item::supplier_task_changed());
         }
         Ok(task)
     }
@@ -126,7 +123,7 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
             .account(actor_id, executor)
             .await?
             .filter(|account| account.is_active_backoffice())
-            .ok_or_else(|| Error::Forbidden("供应商申请确认人不是当前启用的内部账号".into()))?;
+            .ok_or_else(crate::error::messages::work_item::supplier_forbidden)?;
         Ok(AuditActor::new(account.id, account.login_account, account.kind))
     }
 }

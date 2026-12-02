@@ -41,7 +41,7 @@ pub fn rebind_draft_lines(
             .lines
             .iter()
             .find(|current| current.revision_line.sales_order_line_id.as_ref() == stable_id)
-            .ok_or_else(|| Error::ConflictError("销售当前版本已移除采购来源行，请刷新后重试".to_string()))?;
+            .ok_or_else(crate::error::messages::purchase_order::current_revision_procurement_conflict)?;
         line.sales_order_revision_line_id = Some(current.revision_line.base.id.clone());
     }
     Ok(())

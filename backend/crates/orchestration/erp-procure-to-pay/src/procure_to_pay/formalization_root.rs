@@ -13,7 +13,7 @@ use persistence_core::{Executor, Transactional};
 use super::review::FormalizedOrderPersist;
 use super::source_recheck::ensure_source_unaffected;
 use super::{PurchaseOrderPorts, PurchaseOrderProcess};
-use crate::{Error, Result};
+use crate::Result;
 
 /// 来源销售已变更并影响本采购时的最终审批提示。
 const FORMALIZE_SOURCE_AFFECTED: &str = "来源销售已变更并影响本采购，请撤回后修改原单再提交";
@@ -74,11 +74,9 @@ async fn persist_formalized_order_write(
     actor: &AuditActor,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let order = db
-        .purchase_orders()
-        .find_by_id(persist.order_id(), executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("采购单不存在".to_string()))?;
+    let order = db.purchase_orders().find_by_id(persist.order_id(), executor).await?.ok_or_else(
+        crate::errors::messages::procure_to_pay::persist_formalized_order_write_purchase_order_not_found,
+    )?;
     ensure_source_unaffected(db, &order, FORMALIZE_SOURCE_AFFECTED, executor).await?;
 
     let audit = actor.clone().resource_log(

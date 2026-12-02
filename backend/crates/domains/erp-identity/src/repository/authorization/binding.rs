@@ -35,7 +35,7 @@ impl FrozenMapping {
         depth: usize,
     ) -> Result<Arc<Self>> {
         if depth > 16 || cache.len() > 1000 {
-            return Err(Error::ValidationError("Mapping 来源过深或过多".into()));
+            return Err(crate::error::messages::authorization::freeze_source_invalid());
         }
         if let Some(frozen) = cache.iter().find(|frozen| Arc::ptr_eq(&frozen.inner, &inner)) {
             return Ok(frozen.clone());
@@ -50,7 +50,7 @@ impl FrozenMapping {
         let mut relations = BTreeMap::new();
         for (key, mapping) in inner.relations() {
             if mapping.model().output != QueryOutput::Object {
-                return Err(Error::ValidationError("来源 Mapping 必须提供完整对象".into()));
+                return Err(crate::error::messages::authorization::source_object_required());
             }
             relations.insert(key, Self::freeze(mapping, cache, depth + 1)?);
         }
@@ -63,7 +63,7 @@ impl FrozenMapping {
     // 运行时对照冻结描述和原始 BSON 字节，拒绝模型或固定阶段变化。
     fn ensure_model(&self) -> Result<()> {
         if self.inner.model() != &self.model || !self.same_stages()? {
-            return Err(Error::ValidationError("Mapping 描述在构造后改变".into()));
+            return Err(crate::error::messages::authorization::inner_model_same_stages_invalid());
         }
         Ok(())
     }
@@ -120,9 +120,9 @@ impl FrozenMapping {
         let actual = self.inner.relation(relation, context)?;
         let child = self
             .child(relation)
-            .ok_or_else(|| Error::ValidationError("Mapping 来源未在启动描述中登记".into()))?;
+            .ok_or_else(crate::error::messages::authorization::relation_source_invalid)?;
         if !Arc::ptr_eq(&child.inner, &actual.mapping) {
-            return Err(Error::ValidationError("Mapping 来源在构造后改变".into()));
+            return Err(crate::error::messages::authorization::source_invalid());
         }
         Ok((actual.expected_ids, child))
     }
@@ -134,7 +134,7 @@ fn encode_stages(stages: &[Document]) -> Result<Vec<Vec<u8>>> {
 }
 
 fn encode_stage(stage: &Document) -> Result<Vec<u8>> {
-    stage.to_vec().map_err(|_| Error::ValidationError("Mapping 固定阶段无法编码".into()))
+    stage.to_vec().map_err(|_| crate::error::messages::authorization::code_unavailable())
 }
 
 // 启动时只允许 `$lookup`、`$set`、`$addFields` 固定准备，不得筛选、展开或分页根记录，也不得写库。
@@ -143,7 +143,7 @@ fn validate_stages(stages: &[Document]) -> Result<()> {
         if stage.len() != 1
             || !stage.keys().all(|key| matches!(key.as_str(), "$lookup" | "$set" | "$addFields"))
         {
-            return Err(Error::ValidationError("Mapping 固定准备不得改变根记录集合".into()));
+            return Err(crate::error::messages::authorization::record_disallowed());
         }
         reject_writes(&Bson::Document(stage.clone()))?;
     }
@@ -156,7 +156,7 @@ fn reject_writes(value: &Bson) -> Result<()> {
         Bson::Document(document) => {
             for (key, value) in document {
                 if matches!(key.as_str(), "$out" | "$merge") {
-                    return Err(Error::ValidationError("Mapping 固定准备必须只读".into()));
+                    return Err(crate::error::messages::authorization::matches_key_as_str_invalid());
                 }
                 reject_writes(value)?;
             }
@@ -174,12 +174,12 @@ fn reject_writes(value: &Bson) -> Result<()> {
 /// 装配时递归核对固定规则所需事实、来源模型和记录授权资源；超深、维度缺失、资源错配或任一来源规则试图输出完整对象时拒绝。
 pub(crate) fn validate_rule(rule: &AccessRule, mapping: &FrozenMapping, depth: usize) -> Result<()> {
     if depth > 16 {
-        return Err(Error::ValidationError("授权来源嵌套超限".into()));
+        return Err(crate::error::messages::authorization::validate_rule_source_invalid());
     }
     match rule {
         AccessRule::Fact(fact) if !mapping.model().facts.contains(&fact.kind()) => {
-            return Err(Error::ValidationError(format!(
-                "Mapping {}（{}）缺少固定事实 {:?}",
+            return Err(Error::ValidationError(crate::error::formatting::authorization!(
+                validate_rule_invalid,
                 mapping.model().key.as_str(),
                 mapping.model().resource,
                 fact.kind()
@@ -187,8 +187,8 @@ pub(crate) fn validate_rule(rule: &AccessRule, mapping: &FrozenMapping, depth: u
         },
         AccessRule::Required { facts, rule } => {
             if !facts.is_subset(&mapping.model().facts) {
-                return Err(Error::ValidationError(format!(
-                    "Mapping {}（{}）缺少必需事实 {:?}",
+                return Err(Error::ValidationError(crate::error::formatting::authorization!(
+                    facts_is_subset_mapping_invalid,
                     mapping.model().key.as_str(),
                     mapping.model().resource,
                     facts.difference(&mapping.model().facts).collect::<Vec<_>>()
@@ -208,15 +208,15 @@ pub(crate) fn validate_rule(rule: &AccessRule, mapping: &FrozenMapping, depth: u
         AccessRule::Related { relation, resource, mode, rule } => {
             let child = require_relation(mapping, relation)?;
             if child.model().resource != *resource || child.model().output != QueryOutput::Object {
-                return Err(Error::ValidationError("来源 Mapping 资源或输出错配".into()));
+                return Err(crate::error::messages::authorization::source_resource_output_invalid());
             }
             if *mode == RelationMatch::Any && mapping.model().output == QueryOutput::Object {
-                return Err(Error::ValidationError("任一来源不能输出完整对象".into()));
+                return Err(crate::error::messages::authorization::source_output_disallowed());
             }
             validate_rule(rule, child, depth + 1)?;
         },
         AccessRule::RecordReadGrant(resource) if mapping.model().resource != resource.code() => {
-            return Err(Error::ValidationError("记录授权与 Mapping 资源错配".into()));
+            return Err(crate::error::messages::authorization::record_resource_invalid());
         },
         _ => {},
     }
@@ -225,7 +225,7 @@ pub(crate) fn validate_rule(rule: &AccessRule, mapping: &FrozenMapping, depth: u
 
 // 按关系键取得启动时登记的来源映射，缺失时报告接入错误。
 fn require_relation<'a>(mapping: &'a FrozenMapping, key: &RelationKey) -> Result<&'a FrozenMapping> {
-    mapping
-        .child(key)
-        .ok_or_else(|| Error::ValidationError(format!("缺少固定来源 Mapping：{}", key.as_str())))
+    mapping.child(key).ok_or_else(|| {
+        Error::ValidationError(crate::error::formatting::authorization!(source_missing, key.as_str()))
+    })
 }

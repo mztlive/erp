@@ -46,7 +46,7 @@ impl SupplierSettlementStatement {
             || cutoff_policy_id != self.refresh_cutoff_policy_id
             || cutoff_policy_version != self.refresh_cutoff_policy_version
         {
-            return Err(Error::from("结算主题或刷新截止策略不一致"));
+            return Err(Error::from(crate::error::messages::supplier_settlement::SETTLEMENT_MISMATCH));
         }
         Ok(())
     }
@@ -55,10 +55,14 @@ impl SupplierSettlementStatement {
     /// 存在待处理差异或主题摘要过期时返回领域错误。
     pub fn ensure_resolved_subject(&self, differences: &[SupplierSettlementDifference]) -> Result<()> {
         if differences.iter().any(|difference| difference.status == SettlementDifferenceStatus::Pending) {
-            return Err(Error::from("存在未解决差异，禁止提交或确认结算"));
+            return Err(Error::from(
+                crate::error::messages::supplier_settlement::SUBMISSION_SETTLEMENT_INVALID,
+            ));
         }
         if self.subject_hash != self.review_subject_hash(differences) {
-            return Err(Error::from("结算主题摘要与当前差异结论不一致"));
+            return Err(Error::from(
+                crate::error::messages::supplier_settlement::ENSURE_RESOLVED_SUBJECT_SETTLEMENT_MISMATCH,
+            ));
         }
         Ok(())
     }
@@ -76,10 +80,14 @@ impl SupplierSettlementStatement {
         let mut item_by_id = HashMap::with_capacity(items.len());
         for item in items {
             if !item.belongs_to_statement(&statement_id) {
-                return Err(Error::from("待复核的明细中有不属于本结算单的项目，请核对明细归属"));
+                return Err(Error::from(
+                    crate::error::messages::supplier_settlement::LINE_SETTLEMENT_ORDER_INVALID,
+                ));
             }
             if item_by_id.insert(item.base.id.as_str(), item).is_some() {
-                return Err(Error::from("待复核的结算明细有重复项目，请核对后去除重复项"));
+                return Err(Error::from(
+                    crate::error::messages::supplier_settlement::SETTLEMENT_LINE_DUPLICATE,
+                ));
             }
         }
 
@@ -90,7 +98,9 @@ impl SupplierSettlementStatement {
         {
             let item_id = difference.statement_item_id.as_ref();
             if !item_by_id.contains_key(item_id) {
-                return Err(Error::from("选择接受的差异不属于本次结算明细，请重新核对"));
+                return Err(Error::from(
+                    crate::error::messages::supplier_settlement::SELECTION_SETTLEMENT_INVALID,
+                ));
             }
             accepted_gross_by_item
                 .entry(item_id)
@@ -102,7 +112,9 @@ impl SupplierSettlementStatement {
         for (item_id, accepted_gross) in accepted_gross_by_item {
             let delta = item_by_id[item_id].supplier_minus_erp_delta()?;
             if accepted_gross != delta.gross {
-                return Err(Error::from("存在已接受差异与确认时的双方金额不一致的结算明细，请重新核对金额"));
+                return Err(Error::from(
+                    crate::error::messages::supplier_settlement::AMOUNT_SETTLEMENT_MISMATCH,
+                ));
             }
             total.add_assign(delta);
         }
@@ -118,10 +130,12 @@ impl SupplierSettlementStatement {
         differences: &[SupplierSettlementDifference],
     ) -> Result<SettlementCostDelta> {
         if items.is_empty() {
-            return Err(Error::from("结算单没有冻结明细"));
+            return Err(Error::from(
+                crate::error::messages::supplier_settlement::SETTLEMENT_ORDER_LINE_INVALID,
+            ));
         }
         if self.external_bill_no.is_none() || self.external_bill_version.is_none() {
-            return Err(Error::from("供应商账单身份未完整冻结"));
+            return Err(Error::from(crate::error::messages::supplier_settlement::SUPPLIER_INVALID));
         }
         self.ensure_resolved_subject(differences)?;
         self.accepted_cost_delta(items, differences)
@@ -131,7 +145,9 @@ impl SupplierSettlementStatement {
     /// 当前结算单已提交复核或进入终态时返回领域错误。
     pub fn mark_has_difference(&mut self) -> Result<()> {
         if !self.is_editable() {
-            return Err(Error::from("当前结算状态禁止登记差异结论"));
+            return Err(Error::from(
+                crate::error::messages::supplier_settlement::MARK_HAS_DIFFERENCE_SETTLEMENT_STATUS_INVALID,
+            ));
         }
         self.status = SettlementStatus::HasDifference;
         Ok(())
@@ -148,13 +164,19 @@ impl SupplierSettlementStatement {
         reviewed_at: Instant,
     ) -> Result<()> {
         if self.status != SettlementStatus::PendingReview {
-            return Err(Error::from("仅待复核结算单可以记录正式决定"));
+            return Err(Error::from(
+                crate::error::messages::supplier_settlement::SETTLEMENT_ORDER_RECORD_INVALID,
+            ));
         }
 
-        let reviewed_by =
-            normalize_required_text(reviewed_by.into(), "复核人不能为空", ACTOR_MAX_LEN, "复核人过长")?;
+        let reviewed_by = normalize_required_text(
+            reviewed_by.into(),
+            crate::error::messages::supplier_settlement::RECORD_REVIEW_NORMALIZE_REQUIRED_TEXT,
+            ACTOR_MAX_LEN,
+            crate::error::messages::supplier_settlement::REVIEW_NORMALIZE_REQUIRED_TEXT,
+        )?;
         if reviewed_by == self.prepared_by {
-            return Err(Error::from("经办人与复核人不得相同"));
+            return Err(Error::from(crate::error::messages::supplier_settlement::HANDLER_DISALLOWED));
         }
 
         let (result, target_status, reason_code, comment, payable_account_id) = match decision {
@@ -167,7 +189,9 @@ impl SupplierSettlementStatement {
             ),
             SettlementReviewDecision::Reject { return_status, reason_code, comment } => {
                 if !matches!(return_status, SettlementStatus::Draft | SettlementStatus::HasDifference) {
-                    return Err(Error::from("驳回复核只能退回草稿或有差异状态"));
+                    return Err(Error::from(
+                        crate::error::messages::supplier_settlement::DRAFT_STATUS_RESTRICTED,
+                    ));
                 }
                 (
                     SettlementReviewResult::Rejected,
@@ -193,10 +217,14 @@ impl SupplierSettlementStatement {
     // 复核人写入成功时返回 `Ok(())`。
     // 复核人为空/超长或与经办人相同时返回错误。
     pub(super) fn apply_reviewed_by(&mut self, reviewed_by: String) -> Result<()> {
-        let reviewed_by =
-            normalize_required_text(reviewed_by, "复核人不能为空", ACTOR_MAX_LEN, "复核人过长")?;
+        let reviewed_by = normalize_required_text(
+            reviewed_by,
+            crate::error::messages::supplier_settlement::RECORD_REVIEW_NORMALIZE_REQUIRED_TEXT,
+            ACTOR_MAX_LEN,
+            crate::error::messages::supplier_settlement::REVIEW_NORMALIZE_REQUIRED_TEXT,
+        )?;
         if reviewed_by == self.prepared_by {
-            return Err(Error::from("经办人与复核人不得相同"));
+            return Err(Error::from(crate::error::messages::supplier_settlement::HANDLER_DISALLOWED));
         }
         self.reviewed_by = Some(reviewed_by);
         Ok(())

@@ -2,8 +2,8 @@
 use erp_core::money::{Amount, Rate};
 
 use super::PurchaseOrderService;
+use crate::Result;
 use crate::entity::purchase_order::{PurchaseChangeOrder, PurchaseOrder};
-use crate::{Error, Result};
 /// 零金额（委托领域规范零值，避免与行金额模块分叉）。返回领域唯一的零金额。
 pub fn zero_amount() -> Amount {
     crate::entity::purchase_order::zero_amount()
@@ -18,7 +18,7 @@ impl PurchaseOrderService {
     /// 版本一致时返回 `Ok(())`。版本不一致时返回冲突错误。
     pub fn ensure_version(&self, entity: &impl Versioned, expected: u64) -> Result<()> {
         if entity.version() != expected {
-            return Err(Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()));
+            return Err(crate::error::messages::purchase_order::update_revision_conflict());
         }
         Ok(())
     }
@@ -56,7 +56,7 @@ pub(crate) async fn load_order_by_id(
     db.purchase_orders()
         .find_by_id(purchase_order_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("采购单不存在".to_string()))
+        .ok_or_else(crate::error::messages::purchase_order::load_order_by_id_purchase_order_not_found)
 }
 
 #[cfg(test)]

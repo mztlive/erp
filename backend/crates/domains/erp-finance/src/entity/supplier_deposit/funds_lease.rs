@@ -23,8 +23,10 @@ impl FundsScanLease {
         if self.expires_at > now && self.owner_id != owner {
             return Ok(false);
         }
-        let token =
-            self.fencing_token.checked_add(1).ok_or_else(|| Error::from("资金调查持有版本已达上限"))?;
+        let token = self
+            .fencing_token
+            .checked_add(1)
+            .ok_or_else(|| Error::from(crate::error::messages::supplier_deposit::REVISION_LIMIT_INVALID))?;
         self.owner_id = owner.into();
         self.expires_at = expires;
         self.fencing_token = token;
@@ -33,14 +35,14 @@ impl FundsScanLease {
 
     pub(crate) fn ensure_owner(&self, owner: &str, token: u64, now: Instant) -> Result<()> {
         if self.owner_id != owner || self.fencing_token != token || token == 0 || self.expires_at <= now {
-            return Err(Error::from("资金调查持有权已过期或已由其他处理者接管"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::HANDLE_EXPIRED));
         }
         Ok(())
     }
 
     pub(crate) fn release(&mut self, owner: &str, token: u64, now: Instant) -> Result<()> {
         if self.owner_id != owner || self.fencing_token != token || token == 0 {
-            return Err(Error::from("不能释放其他资金调查处理者的持有权"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::HANDLE_DISALLOWED));
         }
         self.expires_at = self.expires_at.min(now);
         Ok(())
@@ -49,17 +51,17 @@ impl FundsScanLease {
 
 pub(crate) fn expiration(now: Instant, ttl_secs: u32) -> Result<Instant> {
     if ttl_secs == 0 || ttl_secs > 900 {
-        return Err(Error::from("资金调查持有期限须为1至900秒"));
+        return Err(Error::from(crate::error::messages::supplier_deposit::TTL_SECS_INVALID));
     }
     let until = now
         .unix_secs()
         .checked_add(i64::from(ttl_secs))
-        .ok_or_else(|| Error::from("资金调查持有期限越界"))?;
+        .ok_or_else(|| Error::from(crate::error::messages::supplier_deposit::EXPIRATION_INVALID))?;
     Instant::try_from_unix_secs(until)
 }
 pub(crate) fn validate_owner(owner: &str) -> Result<()> {
     if owner.is_empty() || owner != owner.trim() || owner.len() > 256 {
-        return Err(Error::from("资金调查处理者身份无效"));
+        return Err(Error::from(crate::error::messages::supplier_deposit::HANDLE_INVALID));
     }
     Ok(())
 }

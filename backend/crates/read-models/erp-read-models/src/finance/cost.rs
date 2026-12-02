@@ -94,7 +94,7 @@ impl CostReadModel {
         let mut snapshot = self
             .checked(&empty_query(), &CostSelection::entry(id), &cost_permissions::ENTRY_DETAIL, actor, None)
             .await?;
-        let row = snapshot.rows.pop().ok_or_else(|| Error::NotFound("成本不存在或无权查看".into()))?;
+        let row = snapshot.rows.pop().ok_or_else(Error::cost_not_visible)?;
         Ok(snapshot.result(row))
     }
     /// 处理成本列表时，分配列表使用自己的读取权限，只输出当前授权且匹配业务条件的行。

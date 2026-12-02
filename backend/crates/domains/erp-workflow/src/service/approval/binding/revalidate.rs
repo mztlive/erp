@@ -11,7 +11,7 @@ use super::super::scope::approver_qualification;
 use super::process_not_configured;
 use super::upgrade::map_model_error;
 use crate::entity::approval_qualification::ApprovalQualification;
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::repository::bpm::DefinitionGraph;
 
 // 绑定或升级前，将一次读取的图交给 BPM 验证发布状态、入口、节点顺序和连线；仓储过滤不能替代图验证。
@@ -40,12 +40,12 @@ pub async fn revalidate_binding_graph(
         let actor = AuditActor::new(user_id.clone(), user_id.clone(), AccountKind::Admin);
         match approver_qualification(authorization, &actor, executor).await? {
             ApprovalQualification::Inactive => {
-                return Err(Error::ValidationError("指定审批人账号不存在、已停用或任职失效".into()));
+                return Err(crate::error::messages::approval::revalidate_binding_graph_approver_not_found());
             },
             qualification => {
                 context.ensure_order_facts(policy.document_type)?;
                 if matches!(qualification, ApprovalQualification::MissingPermissions) {
-                    return Err(Error::ValidationError("指定审批人缺少审批读取或决定权限".into()));
+                    return Err(crate::error::messages::approval::approver_approval_missing());
                 }
             },
         }

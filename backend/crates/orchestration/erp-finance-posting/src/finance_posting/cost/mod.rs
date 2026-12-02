@@ -22,7 +22,9 @@ use erp_sales::repository::SalesOrderExt;
 use mongodb::Database;
 use persistence_core::{Executor, Transactional};
 
-use crate::{Error, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 /// 手工成本登记的跨域流程。
 pub struct CostProcess {
     db: Database,
@@ -100,7 +102,7 @@ async fn authorize_cost_sources(
 
     let existing = db.sales_order().find_existing_ids(order_ids, executor).await?;
     if missing_order_id(order_ids, &existing).is_some() {
-        return Err(Error::NotFound("成本归属销售单不存在".into()));
+        return Err(crate::errors::messages::finance_posting::sales_order_owner_mismatch());
     }
     Ok(())
 }

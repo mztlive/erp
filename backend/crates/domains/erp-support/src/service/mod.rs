@@ -5,7 +5,7 @@ pub mod file_asset;
 pub mod scheduled_execution;
 pub mod source_registry;
 
-use crate::error::{Error, Result};
+use crate::error::Result;
 
 // 校验请求携带的期望版本与当前版本一致（乐观锁）。
 // 四个加载后校验点（快照/任务/资产/来源系统）共用同一冲突口径；不存在判定仍由调用方按各自领域文案返回 `NotFound`，本函数只承担版本一致性部分。
@@ -14,7 +14,7 @@ use crate::error::{Error, Result};
 // 版本不一致时返回 `ConflictError`（调用方映射为 409）。
 pub(crate) fn check_expected_version(actual: u64, expected: u64) -> Result<()> {
     if actual != expected {
-        return Err(Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()));
+        return Err(crate::error::messages::shared::update_revision_conflict());
     }
     Ok(())
 }

@@ -32,6 +32,9 @@ use super::sales_return_commands::{attempt_context, load_case_and_lines};
 use super::sales_return_execution::{
     has_sales_order_detail_access, sync_sales_order_acceptance_after_return_change,
 };
+use crate::errors::messages::reverse_flow::{
+    PURCHASE_RETURN_REQUIRES_ORDER, RECOVERY_WAIVER_WITHOUT_PURCHASE_ORDER,
+};
 use crate::{Error, Result};
 
 const CASE: &str = "sales_return_case";
@@ -73,9 +76,9 @@ impl ReturnsProcess {
         req.validate()?;
         req.reason = normalize_required_text(
             req.reason,
-            "采购退回原因不能为空",
+            crate::errors::messages::reverse_flow::PROCUREMENT_REASON_REQUIRED,
             512,
-            "采购退回原因不能超过512个字符",
+            crate::errors::messages::reverse_flow::PROCUREMENT_REASON_DISALLOWED,
         )?;
         let command = procurement_return_receipt(id, &req, actor)?;
         let context = attempt_context(actor, PROCUREMENT_RETURN, id, Some(command.id().to_owned()))?;
@@ -116,14 +119,14 @@ impl ReturnsProcess {
             .sales_return_cases()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("销售异常/退货处理单不存在".into()))?;
+            .ok_or_else(crate::errors::messages::reverse_flow::return_handle_failed)?;
         let can_view_sales_order =
             has_sales_order_detail_access(&self.rbac, actor, case.sales_order_id.as_ref(), executor).await?;
         self.authorize_case_po_or_reject(
             actor,
             case.source_purchase_order_id().map(|po_id| po_id.as_ref()),
             can_view_sales_order,
-            "当前售后单无关联原采购单，无需确认免供应商追偿",
+            RECOVERY_WAIVER_WITHOUT_PURCHASE_ORDER,
             executor,
         )
         .await?;
@@ -135,7 +138,7 @@ impl ReturnsProcess {
         case.ensure_mutable_version(req.expected_version)
             .map_err(|err| Error::ConflictError(err.to_string()))?;
         if has_active_linked_purchase_return(&self.db, id, executor).await? {
-            return Err(Error::BusinessLogicError("已关联非作废采购退货单，不能确认免向供应商追偿".into()));
+            return Err(crate::errors::messages::reverse_flow::void_purchase_return_disallowed());
         }
         case.confirm_waive_supplier_recovery(Instant::now(), actor.id(), req.note)
             .map_err(|err| Error::BusinessLogicError(err.to_string()))?;
@@ -185,7 +188,7 @@ impl ReturnsProcess {
             actor,
             po_id,
             can_view_sales_order,
-            "当前售后单无关联原采购单，不能执行采购异常退回",
+            PURCHASE_RETURN_REQUIRES_ORDER,
             executor,
         )
         .await?;
@@ -229,7 +232,7 @@ impl ReturnsProcess {
     ) -> Result<()> {
         let Some(po_id) = po_id else {
             if !can_view_sales_order {
-                return Err(Error::Forbidden("当前账号无权处理该销售售后单".into()));
+                return Err(crate::errors::messages::reverse_flow::handle_forbidden());
             }
             return Err(Error::BusinessLogicError(missing_po_message.into()));
         };
@@ -292,20 +295,16 @@ fn ensure_procurement_return_task_ownership(
 ) -> Result<()> {
     let open_tasks: Vec<&WorkItem> = direct_tasks.iter().chain(reship_tasks.iter()).collect();
     if open_tasks.is_empty() {
-        return Err(Error::BusinessLogicError("当前售后单没有可由采购退回的待办任务，请刷新后核对".into()));
+        return Err(crate::errors::messages::reverse_flow::procurement_work_item_blocked());
     }
     if !open_tasks.iter().any(|task| task.owner_user_id.as_deref() == Some(actor_id)) {
-        return Err(Error::Forbidden(
-            "当前账号不是该售后单采购退回待办的责任人，请联系对应经办人处理".into(),
-        ));
+        return Err(crate::errors::messages::reverse_flow::procurement_work_item_forbidden());
     }
     if !inspection_tasks.is_empty() {
-        return Err(Error::BusinessLogicError("当前售后单仍有未完成的仓储验收待办，不能执行采购退回".into()));
+        return Err(crate::errors::messages::reverse_flow::acceptance_work_item_incomplete());
     }
     if open_tasks.iter().any(|task| task.owner_user_id.as_deref() != Some(actor_id)) {
-        return Err(Error::BusinessLogicError(
-            "当前售后单存在其他经办人名下的待处理任务，不能直接退回".into(),
-        ));
+        return Err(crate::errors::messages::reverse_flow::handler_handle_disallowed());
     }
     Ok(())
 }
@@ -320,24 +319,18 @@ fn ensure_procurement_return_case_clean(
         || case.keep_in_warehouse_confirmed_at.is_some()
         || case.supplier_recovery_waived_at.is_some()
     {
-        return Err(Error::BusinessLogicError(
-            "当前售后单已发生红字过账或采购/留仓处置，不能执行采购退回".into(),
-        ));
+        return Err(crate::errors::messages::reverse_flow::procurement_disallowed());
     }
     if lines
         .iter()
         .any(|line| line.received_quantity.is_some() || !line.reshipped_quantity.to_decimal().is_zero())
     {
-        return Err(Error::BusinessLogicError(
-            "当前售后单已有明细发生入库验收或补发执行，不能执行采购退回".into(),
-        ));
+        return Err(crate::errors::messages::reverse_flow::line_acceptance_disallowed());
     }
     if linked_purchase_returns.iter().any(|order| {
         !matches!(order.stable.status(), PurchaseReturnStatus::Voided | PurchaseReturnStatus::Rejected)
     }) {
-        return Err(Error::BusinessLogicError(
-            "当前售后单已关联未作废且未驳回的采购退货单，不能执行采购退回".into(),
-        ));
+        return Err(crate::errors::messages::reverse_flow::void_purchase_return_procurement_disallowed());
     }
     Ok(())
 }

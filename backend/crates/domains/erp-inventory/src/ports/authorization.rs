@@ -212,7 +212,7 @@ impl InventoryQuery {
     /// 跨事务、跨阶段或到期时拒绝。
     pub fn ensure_current(&self, executor: &mut dyn Executor) -> Result<()> {
         if self.compiled.model().output != QueryOutput::Object {
-            return Err(crate::Error::ValidationError("库存查询必须输出完整对象".into()));
+            return Err(crate::error::messages::ports::inventory_query_required());
         }
         self.compiled.ensure_current(executor).map_err(Into::into)
     }

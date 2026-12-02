@@ -87,6 +87,76 @@ fn parse_index_name_from_message(message: &str) -> Option<&str> {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
+impl Error {
+    pub(crate) fn transactions_unsupported() -> Self {
+        Self::UnsupportedDeployment("a replica set or transaction-capable sharded cluster is required")
+    }
+
+    pub(crate) fn reset_retention_document_missing() -> Self {
+        Self::EntityMetadataOutOfRange("reset retention document missing")
+    }
+
+    pub(crate) fn reset_retention_id_missing() -> Self {
+        Self::EntityMetadataOutOfRange("reset retention document has no _id")
+    }
+
+    pub(crate) fn reset_transaction_required() -> Self {
+        Self::UnsupportedDeployment("database reset requires a transaction")
+    }
+
+    pub(crate) fn reset_retention_collection_missing() -> Self {
+        Self::EntityMetadataOutOfRange("reset retention collection missing")
+    }
+
+    pub(crate) fn reset_deleted_count_overflow() -> Self {
+        Self::EntityMetadataOutOfRange("reset deleted count overflow")
+    }
+
+    pub(crate) fn reset_residual_documents() -> Self {
+        Self::EntityMetadataOutOfRange("database reset left residual documents")
+    }
+
+    pub(crate) fn pagination_offset_overflow() -> Self {
+        Self::EntityMetadataOutOfRange("分页偏移超限")
+    }
+
+    pub(crate) fn cursor_wrong_read_phase() -> Self {
+        Self::UnsupportedDeployment("聚合游标不能跨事务或读取阶段使用")
+    }
+
+    pub(crate) fn cursor_session_missing() -> Self {
+        Self::UnsupportedDeployment("事务游标失去原会话")
+    }
+
+    pub(crate) fn rotation_revision_overflow() -> Self {
+        Self::EntityMetadataOutOfRange("游标版本超出范围")
+    }
+
+    pub(crate) fn rotation_transaction_required() -> Self {
+        Self::UnsupportedDeployment("游标写入必须加入调用方事务")
+    }
+
+    pub(crate) fn related_record_id_missing() -> Self {
+        Self::EntityMetadataOutOfRange("关联记录缺少有效 id")
+    }
+
+    pub(crate) fn related_record_parent_id_missing() -> Self {
+        Self::EntityMetadataOutOfRange("关联记录缺少父 id")
+    }
+
+    pub(crate) fn invalid_related_record_id() -> Self {
+        Self::EntityMetadataOutOfRange("关联 id 字段类型或内容无效")
+    }
+
+    pub(crate) fn version_out_of_range() -> Self {
+        Self::EntityMetadataOutOfRange("version")
+    }
+
+    pub(crate) fn updated_at_out_of_range() -> Self {
+        Self::EntityMetadataOutOfRange("updated_at")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use mongodb::bson::{deserialize_from_document, doc};

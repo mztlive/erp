@@ -6,11 +6,11 @@ use persistence_core::Executor;
 use validator::Validate;
 
 use super::SalesReviewService;
+use crate::Result;
 use crate::dto::sales_review::VoidSalesChangeOrderRequest;
 use crate::entity::sales_review::SalesChangeOrder;
 use crate::repository::prelude::*;
 use crate::repository::{SalesOrderExt, SalesReviewExt};
-use crate::{Error, Result};
 
 /// 已校验版本并作废的销售事实。
 pub struct VoidChangeWrite {
@@ -67,9 +67,9 @@ impl SalesReviewService {
             .sales_change_orders()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("销售变更单不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::sales_review::sales_change_changed)?;
         if !change_order.matches_version(req.version) {
-            return Err(Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()));
+            return Err(crate::error::messages::shared::update_revision_conflict());
         }
         change_order.void(actor.id())?;
 

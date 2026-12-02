@@ -74,12 +74,10 @@ impl SupplierApiOrderProcess {
             .purchase_orders()
             .find_by_id(&claimed.purchase_order_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("来源采购不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_api_orders::source_procurement_not_found)?;
         ensure_po_fulfillable(&order)?;
         if order.stable.current_revision_id.as_deref() != Some(claimed.purchase_order_revision_id.as_str()) {
-            return Err(Error::ConflictError(
-                "采购单已更新，原订单操作已停止，请刷新采购单并核对供应商订单".into(),
-            ));
+            return Err(crate::errors::messages::supplier_api_orders::purchase_order_update_conflict());
         }
 
         self.ensure_execution_funds(claimed, &order, executor).await?;
@@ -94,9 +92,11 @@ impl SupplierApiOrderProcess {
                 .supplier_fulfillment_orders()
                 .find_by_id(&claimed.base.id, executor)
                 .await?
-                .ok_or_else(|| Error::NotFound("供应商订单不存在".into()))?;
+                .ok_or_else(crate::errors::messages::shared::supplier_not_found)?;
             if supplier_order.cancel_status == CancelStatus::Canceled {
-                return Err(Error::BusinessLogicError("供应商订单已取消，不再发送履约通知".into()));
+                return Err(
+                    crate::errors::messages::supplier_api_orders::supplier_fulfillment_already_cancelled(),
+                );
             }
         }
 
@@ -184,7 +184,7 @@ impl SupplierApiOrderProcess {
             context: snapshot
                 .context
                 .clone()
-                .ok_or_else(|| Error::BusinessLogicError("地址准备尚未完成".into()))?,
+                .ok_or_else(crate::errors::messages::supplier_api_orders::address_incomplete)?,
             lines: snapshot.lines.clone(),
         };
 
@@ -303,7 +303,7 @@ impl SupplierApiOrderProcess {
         next: CreationNext,
     ) -> Result<()> {
         if snapshot.reference.merchant_order_no != execution.base.id {
-            return Err(Error::BusinessLogicError("供应商订单身份不一致".into()));
+            return Err(crate::errors::messages::supplier_api_orders::supplier_mismatch());
         }
         let mut request = self.decode(execution)?;
         request.actual_payable = snapshot.amounts.as_ref().map(|amounts| amounts.payable);
@@ -363,9 +363,11 @@ impl SupplierApiOrderProcess {
                         .supplier_fulfillment_orders()
                         .find_by_id(&saved.base.id, executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("供应商订单不存在".into()))?;
+                        .ok_or_else(crate::errors::messages::shared::supplier_not_found)?;
                     if order.external_order_no.as_ref().is_some_and(|number| number != &external) {
-                        return Err(Error::ConflictError("供应商订单号与原结果不一致".into()));
+                        return Err(
+                            crate::errors::messages::supplier_api_orders::supplier_order_no_mismatch(),
+                        );
                     }
 
                     order.external_order_no = Some(external);
@@ -390,11 +392,11 @@ pub(super) fn create_request(
         .selected_choice
         .and_then(|index| snapshot.choices.get(index))
         .cloned()
-        .ok_or_else(|| Error::BusinessLogicError("未选择配送方案".into()))?;
+        .ok_or_else(crate::errors::messages::supplier_api_orders::selection_blocked)?;
     let approved_freight =
         snapshot.approved_budget.as_ref().map(|budget| budget.approved_freight).unwrap_or_else(Amount::zero);
     if delivery.shipping_fee > approved_freight {
-        return Err(Error::BusinessLogicError("配送运费超出本执行组已批准运费，请先完成采购费用审批".into()));
+        return Err(crate::errors::messages::supplier_api_orders::freight_out_of_range());
     }
     Ok(CreateOrder {
         action: ActionKey { id: format!("{}-create", execution.base.id), payload_hash: String::new() },
@@ -404,7 +406,7 @@ pub(super) fn create_request(
         delivery_context: snapshot
             .context
             .clone()
-            .ok_or_else(|| Error::BusinessLogicError("配送地址上下文缺失".into()))?,
+            .ok_or_else(crate::errors::messages::supplier_api_orders::delivery_address_context_missing)?,
         delivery,
         approved_total: snapshot.approved_total,
     })
@@ -415,13 +417,11 @@ pub(super) fn freeze_action(
     kind: &str,
     payload: &impl serde::Serialize,
 ) -> Result<ActionKey> {
-    let canonical =
-        serde_json::to_vec(payload).map_err(|_| Error::Internal("接口独立步骤载荷无法编码".into()))?;
+    let canonical = serde_json::to_vec(payload)
+        .map_err(|_| crate::errors::messages::supplier_api_orders::step_code_unavailable())?;
     let hash = hex::encode(Sha256::digest(&canonical));
     if execution.action_hashes.get(kind).is_some_and(|old| old != &hash) {
-        return Err(Error::ConflictError(
-            "原操作的订单资料已变化，请核对原供应商订单状态，不要重复提交".into(),
-        ));
+        return Err(crate::errors::messages::supplier_api_orders::execution_action_hashes_get_conflict());
     }
     execution.action_hashes.insert(kind.into(), hash.clone());
     Ok(ActionKey { id: format!("{}-{kind}", execution.base.id), payload_hash: hash })

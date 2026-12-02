@@ -8,7 +8,7 @@ use crate::dto::GrantSourcePage;
 use crate::entity::resource_access::event::{GrantEvent, GrantEventEvidence, GrantEventStatus};
 use crate::entity::resource_access::{GrantSource, SourceKey, SourceUpdate};
 use crate::repository::resource_grants;
-use crate::{AccessControlExt, AccessTarget, Error, Result};
+use crate::{AccessControlExt, AccessTarget, Result};
 
 impl ResourceGrantService {
     /// 管理员手工授予指定记录的读取权时，为稳定来源创建或更新授权，返回当前来源及版本。
@@ -24,9 +24,7 @@ impl ResourceGrantService {
                 Box::pin(async move {
                     this.authorize_manager(&actor, executor).await?;
                     if update.key.rule != "manual" || update.key.business_type != "manual" {
-                        return Err(Error::ValidationError(
-                            "管理员仅支持手动添加授权来源，请核对授权方式后重试".into(),
-                        ));
+                        return Err(crate::error::messages::resource_access::source_unsupported());
                     }
                     let existing =
                         resource_grants::sources(&this.db).find_by_id(&update.key.id()?, executor).await?;
@@ -61,12 +59,12 @@ impl ResourceGrantService {
             return Ok(());
         }
         if event.source.rule == "manual" {
-            return Err(Error::Forbidden("自动处理器不能修改人工来源".into()));
+            return Err(crate::error::messages::resource_access::handle_source_disallowed());
         }
 
         let update = self.facts.compute_source(event, executor).await?;
         if update.key != event.source {
-            return Err(Error::ConflictError("自动授权业务关联或正式分配事实不一致".into()));
+            return Err(crate::error::messages::resource_access::update_key_event_conflict());
         }
         if !existing.as_ref().is_some_and(|source| source.fact_version > update.fact_version) {
             self.apply(update, existing, "resource-grant-worker", executor).await?;
@@ -96,9 +94,9 @@ impl ResourceGrantService {
                     let mut source = repo
                         .find_by_id(&key.id()?, executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("授权来源不存在".into()))?;
+                        .ok_or_else(crate::error::messages::resource_access::source_not_found)?;
                     if source.base.version != expected_version {
-                        return Err(Error::ConflictError("授权来源版本已变化".into()));
+                        return Err(crate::error::messages::resource_access::source_revision_changed());
                     }
 
                     if source.revoke(actor.id(), &reason)? {
@@ -149,10 +147,10 @@ impl ResourceGrantService {
     ) -> Result<GrantSourcePage> {
         self.authorize_manager(actor, executor).await?;
         let boundary =
-            executor.boundary().ok_or_else(|| Error::ValidationError("授权来源读取缺少执行边界".into()))?;
+            executor.boundary().ok_or_else(crate::error::messages::resource_access::source_read_missing)?;
         let page = resource_grants::for_recipient(&self.db, recipient, after, executor).await?;
         if !boundary.is_current(executor) {
-            return Err(Error::ValidationError("授权来源读取跨越执行阶段".into()));
+            return Err(crate::error::messages::resource_access::source_read_invalid());
         }
         Ok(page)
     }
@@ -194,7 +192,7 @@ impl ResourceGrantService {
             .find_by_id(&source.key.recipient, executor)
             .await?
             .filter(|account| account.is_active_backoffice())
-            .ok_or_else(|| Error::ValidationError("接收账号不可用".into()))?;
+            .ok_or_else(crate::error::messages::resource_access::apply_invalid)?;
         self.facts.validate_targets(&source.targets, executor).await?;
 
         if is_new {
@@ -213,7 +211,7 @@ impl ResourceGrantService {
 // 发布来源或追加事件前，要求调用方已提供快照事务执行器。
 fn require_transaction(executor: &mut dyn Executor) -> Result<()> {
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::Internal("授权发布必须加入调用方事务".into()));
+        return Err(crate::error::messages::resource_access::publish_transaction_required());
     }
     Ok(())
 }
@@ -251,6 +249,7 @@ mod tests {
     use persistence_core::{ExecutionBoundary, NoTransaction, ReadExecutor};
 
     use super::*;
+    use crate::Error;
     use crate::entity::access_control::ResolvedScope;
     use crate::entity::resource_access::event::GrantEventPayload;
     use crate::entity::resource_access::{GrantTarget, ResourceKind};

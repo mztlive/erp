@@ -131,7 +131,7 @@ impl ExceptionReplayPort for MongoExceptionReplay<'_> {
         };
         receipt.committed_resource_id(command)?;
         let SupplyCommandResult::SupplyException(result) = receipt.result else {
-            return Err(Error::Internal("供应停止任务回执类型非法".into()));
+            return Err(crate::errors::messages::supply_governance::task_receipt_invalid());
         };
         Ok(Some(result))
     }
@@ -140,7 +140,7 @@ impl ExceptionReplayPort for MongoExceptionReplay<'_> {
             .work_items()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::Internal("已提交任务结果不存在".into()))
+            .ok_or_else(crate::errors::messages::supply_governance::submission_task_already_submitted)
     }
 }
 
@@ -157,7 +157,7 @@ async fn replay_completion<P: ExceptionReplayPort>(
         return Ok(None);
     };
     if committed.work_item_id != request.work_item_id.trim() {
-        return Err(Error::ConflictError("同一操作号已用于其它供应停止任务".into()));
+        return Err(crate::errors::messages::supply_governance::task_conflict());
     }
 
     let task = port.task(&committed.work_item_id, executor).await?;
@@ -183,7 +183,7 @@ fn ensure_committed_exception(
         || committed.evidence_reference != req.decision.evidence_reference.trim()
         || committed.comment != req.decision.comment.trim()
     {
-        return Err(Error::Internal("已提交供应停止任务结果不完整".into()));
+        return Err(crate::errors::messages::supply_governance::submission_task_result_already_submitted());
     }
     Ok(())
 }
@@ -209,10 +209,10 @@ impl ExceptionCompletionTarget {
         req.validate()?;
         let offering_id = id.trim();
         if offering_id.is_empty() || req.decision.offering_id.trim() != offering_id {
-            return Err(Error::ValidationError("路径供给 ID 与任务决定不一致".into()));
+            return Err(crate::errors::messages::supply_governance::task_mismatch());
         }
         if req.work_item_id.trim().is_empty() || req.expected_subject_version.trim().is_empty() {
-            return Err(Error::ValidationError("任务 ID 与来源版本不能为空".into()));
+            return Err(crate::errors::messages::supply_governance::task_source_required());
         }
         let expected_task_version = expected_task_version(&req.expected_task_version)?;
 
@@ -244,12 +244,12 @@ async fn apply_exception_completion(
     db.supplier_offerings()
         .find_by_id(&typed_offering_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("供应商供给不存在".to_string()))?;
+        .ok_or_else(crate::errors::messages::supply_governance::supplier_not_found)?;
     let mut work_item = db
         .work_items()
         .find_by_id(&target.request.work_item_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("供应停止任务不存在".to_string()))?;
+        .ok_or_else(crate::errors::messages::supply_governance::task_not_found)?;
 
     ensure_supply_exception_work_item(
         &work_item,
@@ -287,16 +287,16 @@ fn ensure_supply_exception_work_item(
         || work_item.business_object_id != offering_id
         || work_item.reason_code.as_deref() != Some("SUPPLIER_STOPPED")
     {
-        return Err(Error::BusinessLogicError("当前任务不是已注册的供应停止核对任务".to_string()));
+        return Err(crate::errors::messages::supply_governance::task_blocked());
     }
     if work_item.status != WorkItemStatus::Open {
-        return Err(Error::ConflictError("供应停止任务已结束，请刷新后查看".to_string()));
+        return Err(crate::errors::messages::supply_governance::task_end_already_ended());
     }
     if work_item.base.version != expected_task_version {
-        return Err(Error::ConflictError("当前任务已有更新版本，请刷新核对后再试".to_string()));
+        return Err(crate::errors::messages::supply_governance::task_update_conflict());
     }
     if work_item.subject_version != expected_subject_version.trim() {
-        return Err(Error::ConflictError("供应停止来源版本已变化，请刷新后重试".to_string()));
+        return Err(crate::errors::messages::supply_governance::source_revision_changed());
     }
     Ok(())
 }

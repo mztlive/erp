@@ -7,8 +7,8 @@ use erp_core::AccountKind;
 use erp_core::validation::normalize_required_text;
 use serde::{Deserialize, Serialize};
 
+use crate::Result;
 use crate::entity::AccountCore;
-use crate::{Error, Result};
 
 /// 门户固定岗位，不授予内部 RBAC 权限。
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -25,7 +25,7 @@ impl PortalRole {
     pub fn require_write(self) -> Result<()> {
         match self {
             Self::Maintainer => Ok(()),
-            Self::ReadOnly => Err(Error::Forbidden("当前供应商账号只允许查看".into())),
+            Self::ReadOnly => Err(crate::error::messages::portal::supplier_forbidden()),
         }
     }
 }
@@ -84,7 +84,7 @@ impl PortalBinding {
         actor_id: String,
     ) -> Result<()> {
         if self.base.is_deleted() || self.base.version != expected_version {
-            return Err(Error::ConflictError("供应商账号绑定已变化，请刷新后重试".into()));
+            return Err(crate::error::messages::portal::supplier_binding_changed());
         }
         self.updated_by = required_id(actor_id, "操作人标识")?;
         self.role = role;
@@ -108,7 +108,7 @@ impl PortalBinding {
             || account.base.is_deleted()
             || !account.matches_session_identity(login, AccountKind::Supplier, account_version)
         {
-            return Err(Error::Unauthenticated("认证已失效".into()));
+            return Err(crate::error::messages::portal::active_base_is_deleted_unauthenticated());
         }
         Ok(PortalActor {
             account_id: account.base.id.clone(),
@@ -155,7 +155,12 @@ impl PortalActor {
 
 // 写入门户绑定前裁剪标识首尾空白，按字段名报告空值或超过 128 字符的错误。
 fn required_id(value: String, field: &str) -> Result<String> {
-    Ok(normalize_required_text(value, &format!("{field}不能为空"), 128, &format!("{field}过长"))?)
+    Ok(normalize_required_text(
+        value,
+        &crate::error::formatting::portal!(required_id_normalize_required_text, field = field),
+        128,
+        &crate::error::formatting::portal!(portal_normalize_required_text, field = field),
+    )?)
 }
 
 #[cfg(test)]

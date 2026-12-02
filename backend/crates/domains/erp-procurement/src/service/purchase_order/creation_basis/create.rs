@@ -88,7 +88,7 @@ pub fn build_submission_line(
 ) -> Result<PurchaseOrderSubmissionLine> {
     let basis = &line.selected.basis;
     if basis.supply.offering.sku_id != basis.coverage.goods_line.sku_id {
-        return Err(Error::BusinessLogicError("采购选中供给与来源SKU不一致".into()));
+        return Err(crate::error::messages::purchase_order::sku_procurement_mismatch());
     }
     PurchaseOrderSubmissionLine::new(
         PurchaseOrderSubmissionLineId::new(next_id()),
@@ -253,9 +253,12 @@ pub fn judge_selected_delivery(
                 Ok(BulkOrderQuantity {
                     offering_id: line.basis.supply.offering.base.id.as_str(),
                     quantity: line.quantity,
-                    minimum: line.basis.supply.revision.bulk_minimum_order_quantity.ok_or_else(|| {
-                        Error::ValidationError("该供给未提供集采起订量，不能按集采采购".into())
-                    })?,
+                    minimum: line
+                        .basis
+                        .supply
+                        .revision
+                        .bulk_minimum_order_quantity
+                        .ok_or_else(crate::error::messages::purchase_order::procurement_disallowed)?,
                 })
             })
             .collect::<Result<Vec<_>>>()?;
@@ -288,17 +291,17 @@ pub fn parse_basis_sales_order_id(basis_id: &str) -> Result<SalesOrderId> {
     let (sales_order_id, digest) = basis_id
         .trim()
         .split_once(':')
-        .ok_or_else(|| Error::NotFound("所选采购来源不存在，请刷新后重新选择".to_string()))?;
+        .ok_or_else(crate::error::messages::purchase_order::procurement_source_not_found)?;
     if sales_order_id.is_empty()
         || digest.len() != 64
         || !digest.bytes().all(|value| value.is_ascii_hexdigit())
     {
-        return Err(Error::NotFound("所选采购来源不存在，请刷新后重新选择".to_string()));
+        return Err(crate::error::messages::purchase_order::procurement_source_not_found());
     }
     Ok(SalesOrderId::new(sales_order_id.to_string()))
 }
 
 /// 将采购剩余量或供给条件变化映射为稳定冲突，供接口以 HTTP 409 提示刷新后重试。
 pub fn procurement_quantity_changed() -> Error {
-    Error::ConflictError("可分配供给数量已更新，请刷新后重试".to_string())
+    crate::error::messages::purchase_order::quantity_update_conflict()
 }

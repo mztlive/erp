@@ -188,7 +188,7 @@ impl FinanceCommandReceipt {
                 FinanceCommandResult::ResourceCommitted { resource } => Ok(resource.id().to_string()),
             },
             StructuredReceiptMatch::DifferentPayload => {
-                Err(Error::ConflictError("同一操作号已用于不同提交，请重新发起操作".to_string()))
+                Err(crate::error::messages::command_receipt::submission_conflict())
             },
             StructuredReceiptMatch::Corrupted => Err(corrupted_receipt()),
         }
@@ -211,7 +211,7 @@ impl FinanceCommandReceipt {
 
 // 统一回执结构或结果引用损坏时的内部错误，区别于同键异载荷冲突。
 pub(crate) fn corrupted_receipt() -> Error {
-    Error::Internal("业务命令收据格式无效".to_string())
+    crate::error::messages::command_receipt::command_invalid()
 }
 
 // 根据原财务动作及资源类型选择回执结果种类；组装与校验回执使用同一目录。

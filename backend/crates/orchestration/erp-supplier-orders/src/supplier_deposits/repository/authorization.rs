@@ -67,9 +67,15 @@ pub(in crate::supplier_deposits) async fn identity_facts(
         .find_by_id(&identity.payer_party_id, executor)
         .await
         .map_err(identity_error)?
-        .ok_or_else(|| IdentityError::NotFound("我方付款主体不存在".into()))?;
+        .ok_or_else(|| {
+            IdentityError::NotFound(
+                crate::errors::messages::supplier_deposits::IDENTITY_FACTS_PAYMENT_NOT_FOUND.into(),
+            )
+        })?;
     if !payer.is_active() || payer.company_profile.is_none() {
-        return Err(IdentityError::BusinessLogicError("预存款付款主体必须是有效的我方公司".into()));
+        return Err(IdentityError::BusinessLogicError(
+            crate::errors::messages::supplier_deposits::PAYMENT_REQUIRED.into(),
+        ));
     }
 
     let supplier = db
@@ -77,7 +83,9 @@ pub(in crate::supplier_deposits) async fn identity_facts(
         .find_by_id(&identity.supplier_id, executor)
         .await
         .map_err(identity_error)?
-        .ok_or_else(|| IdentityError::NotFound("供应商不存在".into()))?;
+        .ok_or_else(|| {
+            IdentityError::NotFound(crate::errors::messages::supplier_deposits::SUPPLIER_NOT_FOUND.into())
+        })?;
     Ok(ObjectFacts {
         resource: "supplier_deposit".into(),
         id: id.into(),
@@ -174,11 +182,15 @@ impl AccessMapping for DepositMapping {
                     doc! {"$match": {"deleted_at": 0_i64, "business_org_unit_id": {"$in": ids.iter().cloned().collect::<Vec<_>>()}, "$expr": {"$eq": ["$id", "$$supplier"]}}},
                 ],
             }),
-            _ => Err(IdentityError::ValidationError("预存款模型不支持该事实维度".into())),
+            _ => Err(IdentityError::ValidationError(
+                crate::errors::messages::supplier_deposits::PREDICATE_INVALID.into(),
+            )),
         }
     }
     fn relation(&self, _: &RelationKey, _: &AccessContext) -> IdentityResult<RelationMapping> {
-        Err(IdentityError::ValidationError("预存款账户没有来源授权关系".into()))
+        Err(IdentityError::ValidationError(
+            crate::errors::messages::supplier_deposits::ACCOUNT_SOURCE_INVALID.into(),
+        ))
     }
 }
 

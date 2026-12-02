@@ -120,7 +120,7 @@ impl AccessValidity {
     pub(crate) fn needs_revalidation(&self, token: &Arc<()>, executor: &mut dyn Executor) -> Result<bool> {
         self.ensure_current(executor)?;
         if !Arc::ptr_eq(&self.service, token) {
-            return Err(Error::ValidationError("授权结果属于其他服务目录".into()));
+            return Err(crate::error::messages::authorization::result_service_invalid());
         }
         Ok(!self.boundary.is_snapshot())
     }
@@ -232,7 +232,7 @@ impl CompiledAccess {
         match &self.management {
             Some(FilterPlan::Root) => Ok(self.stages()),
             Some(FilterPlan::Separate(stages)) => Ok(stages),
-            None => Err(Error::ValidationError("此查询没有管理动作过滤".into())),
+            None => Err(crate::error::messages::authorization::management_stages_query_invalid()),
         }
     }
 
@@ -241,7 +241,7 @@ impl CompiledAccess {
         self.sources
             .get(relation)
             .map(|source| &source.model)
-            .ok_or_else(|| Error::ValidationError("本查询不提供此来源份额".into()))
+            .ok_or_else(crate::error::messages::authorization::query_source_invalid)
     }
 
     /// 返回同次取证编译的来源份额过滤，供固定根投影执行；未登记时拒绝，不得用于扩大根输出边界。
@@ -249,7 +249,7 @@ impl CompiledAccess {
         self.sources
             .get(relation)
             .map(|source| source.stages.as_slice())
-            .ok_or_else(|| Error::ValidationError("本查询不提供此来源份额".into()))
+            .ok_or_else(crate::error::messages::authorization::query_source_invalid)
     }
 
     /// 为复合资金入口取得本次整账根过滤；须同时满足完整金额资格及全部真实来源条件。普通入口或份额凭证未登记此计划时拒绝。
@@ -257,7 +257,7 @@ impl CompiledAccess {
         match &self.whole {
             Some(FilterPlan::Root) => Ok(self.stages()),
             Some(FilterPlan::Separate(stages)) => Ok(stages),
-            None => Err(Error::ValidationError("此查询没有完整根读取计划".into())),
+            None => Err(crate::error::messages::authorization::query_read_invalid()),
         }
     }
 

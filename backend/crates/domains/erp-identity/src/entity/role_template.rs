@@ -2,8 +2,10 @@
 
 use serde::Serialize;
 
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 use crate::entity::{Permission, PermissionSet, Role};
-use crate::{Error, Result};
 
 /// 供部署时选择和显式生成的普通岗位角色模板，不包含超级管理员。
 #[derive(Debug, Clone, Serialize)]
@@ -78,7 +80,7 @@ impl BuiltinRoleTemplate {
     /// 其他资源仅保留相应读取入口；非综合财务模板或无法解析的派生权限返回错误。
     pub fn finance(&self, kind: FinancePosition) -> Result<Self> {
         if self.id != "role-finance" {
-            return Err(Error::ValidationError("财务岗位必须从综合财务模板派生".into()));
+            return Err(crate::error::messages::role_template::position_template_required());
         }
 
         let (id, name, description, setup) = kind.metadata();
@@ -134,17 +136,21 @@ impl BuiltinRoleTemplate {
     /// 根据服务端目录按请求顺序解析要生成的模板；空列表、重复或未知 ID 整批拒绝。
     pub fn select(catalog: &[Self], ids: &[String]) -> Result<Vec<Self>> {
         if ids.is_empty() {
-            return Err(Error::ValidationError("请选择有效的内建岗位".into()));
+            return Err(crate::error::messages::role_template::selection_position_invalid());
         }
 
         let mut selected = Vec::new();
         for id in ids {
             if selected.iter().any(|template: &Self| template.id == *id) {
-                return Err(Error::ValidationError("内建岗位不能重复选择".into()));
+                return Err(crate::error::messages::role_template::position_selection_disallowed());
             }
-            selected.push(catalog.iter().find(|template| template.id == *id).cloned().ok_or_else(|| {
-                Error::ValidationError("所选内建岗位不存在或已失效，请刷新页面后重新选择".into())
-            })?);
+            selected.push(
+                catalog
+                    .iter()
+                    .find(|template| template.id == *id)
+                    .cloned()
+                    .ok_or_else(crate::error::messages::role_template::position_not_found)?,
+            );
         }
         Ok(selected)
     }

@@ -11,7 +11,7 @@ pub(super) use erp_supply::service::supplier_fulfillment::receipt::{
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::{Error, Result};
+use crate::Result;
 
 /// 将执行后强类型结果登记到拥有领域的回执，沿用调用方事务。
 ///
@@ -44,7 +44,7 @@ pub async fn persist_supply_receipt(
         resource_id: audit
             .resource_id
             .clone()
-            .ok_or_else(|| Error::Internal("命令回执缺少结果定位".to_string()))?,
+            .ok_or_else(crate::errors::messages::supply_execution::command_receipt_missing)?,
         scope_id: scope_id.to_string(),
         idempotency_key_hash: stable_digest(key.trim()),
         fingerprint: fingerprint.to_string(),

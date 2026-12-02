@@ -16,6 +16,7 @@ use persistence_core::{Executor, ReadExecutor, Transactional};
 use super::source::source_row;
 use super::{CustomerImportProcess, CustomerImportRow, DOMAIN};
 use crate::background::import_budget::import_budget;
+use crate::errors::messages::customer_import::{CREATOR_PERMISSION_REVOKED, SOURCE_READ_FAILED};
 use crate::{Error, Result};
 
 #[async_trait]
@@ -55,12 +56,12 @@ impl CustomerImportProcess {
             .get_or_load(job, || async {
                 tokio::time::timeout(Duration::from_secs(60), self.read_source(job))
                     .await
-                    .map_err(|_| Error::Internal("读取客户导入内容超时".into()))?
+                    .map_err(|_| crate::errors::messages::customer_import::read_customer_failed())?
             })
             .await
         {
             Ok(source) => source,
-            Err(_) => return self.fail_job(job, "读取导入文件失败，请使用原文件重新提交").await,
+            Err(_) => return self.fail_job(job, SOURCE_READ_FAILED).await,
         };
 
         let items = self
@@ -75,7 +76,7 @@ impl CustomerImportProcess {
                 Ok(Some(updated)) => *job = updated,
                 Ok(None) => return Ok(()),
                 Err(Error::Forbidden(_) | Error::Unauthenticated(_)) => {
-                    return self.fail_job(job, "提交人或客户建档权限已失效，请恢复权限后处理剩余行").await;
+                    return self.fail_job(job, CREATOR_PERMISSION_REVOKED).await;
                 },
                 Err(error) => return Err(error),
             }
@@ -239,7 +240,7 @@ async fn current_job(
         .background_jobs()
         .find_by_id(&expected.base.id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("导入任务不存在".into()))?;
+        .ok_or_else(crate::errors::messages::shared::import_task_not_found)?;
     Ok((job.base.version == expected.base.version
         && job.finished_at.is_none()
         && matches!(job.status, JobStatus::Running | JobStatus::PartiallySucceeded))

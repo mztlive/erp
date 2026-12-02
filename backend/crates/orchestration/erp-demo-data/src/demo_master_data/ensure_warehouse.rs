@@ -74,7 +74,7 @@ impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
             .warehouses()
             .find_by_id(id, &mut executor)
             .await?
-            .ok_or_else(|| Error::NotFound("演示仓库未能读回，请核对登记记录".into()))?;
+            .ok_or_else(crate::errors::messages::demo_master_data::warehouse_not_found)?;
         warehouse_ready(&warehouse, self.ports.warehouse_identity.as_ref(), &mut executor).await
     }
 }
@@ -98,12 +98,16 @@ async fn warehouse_ready(
         (WarehouseFulfillmentOperation::WarehouseShip, HandlerDuty::Outbound),
     ] {
         let id = warehouse.fulfillment_handler(operation).map_err(|error| {
-            Error::ValidationError(format!("演示仓库 {} 未就绪：{error}", warehouse.warehouse_code))
+            Error::ValidationError(crate::errors::formatting::demo_master_data!(
+                warehouse_invalid,
+                warehouse.warehouse_code,
+                error = error
+            ))
         })?;
         let fact = identity.handler_identity(id, executor).await?;
         if !fact.as_ref().is_some_and(|fact| fact.can_login && duty.is_eligible(fact)) {
-            return Err(Error::ValidationError(format!(
-                "演示仓库 {} 的{}经办人不可用或缺少完整执行权限，请先调整仓库责任或账号权限后重试",
+            return Err(Error::ValidationError(crate::errors::formatting::demo_master_data!(
+                warehouse_handler_unavailable,
                 warehouse.warehouse_code,
                 duty.label(),
             )));

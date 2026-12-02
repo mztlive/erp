@@ -5,6 +5,7 @@ use persistence_core::Executor;
 use super::action::difference_action_fact;
 use super::guard::{ensure_difference_open, latest_resolution, load_difference};
 use super::{DirectFact, persist_appended_resolution};
+use crate::Result;
 use crate::dto::{
     ControlledEvidenceRef, DifferenceReasonCode, DirectReconciliationCommand, DirectReconciliationConclusion,
     DirectReconciliationDecision, DirectReconciliationStatus, IntegrationActionOutcome, IntegrationItemType,
@@ -15,7 +16,6 @@ use crate::entity::integration_ops::{
 };
 use crate::ports::evidence::{EvidenceSubject, IntegrationEvidenceAuthority};
 use crate::service::evidence::{ensure_direct_reason, verified_reference, verify_evidence_refs};
-use crate::{Error, Result};
 
 /// 流程确认差异未绑定正式任务后，在原执行器中读取差异及最新决定，依次检查期望版本、开放状态和证据。
 /// 成功时以命令回执 ID 追加决定并返回其事实；差异缺失、已终结、版本变化、权威核验或写入失败均停止。
@@ -46,7 +46,7 @@ fn ensure_direct_version(expected: u64, latest: Option<&ReconciliationDifference
     if ReconciliationDifferenceResolution::current_version(latest) == expected {
         Ok(())
     } else {
-        Err(Error::ConflictError("差异决定版本已变化，请刷新后重试".to_string()))
+        Err(crate::error::messages::task_decision::ensure_direct_version_revision_changed())
     }
 }
 

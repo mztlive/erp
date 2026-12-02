@@ -13,7 +13,12 @@ use erp_core::{Error, Result};
 ///
 /// `revision_nos` 为同一稳定身份下的既有修订序号。
 pub fn next_revision_no(revision_nos: impl IntoIterator<Item = u32>) -> Result<u32> {
-    revision_nos.into_iter().max().unwrap_or(0).checked_add(1).ok_or_else(|| Error::from("修订序号已达上限"))
+    revision_nos
+        .into_iter()
+        .max()
+        .unwrap_or(0)
+        .checked_add(1)
+        .ok_or_else(|| Error::from(crate::error::messages::catalog::LIMIT_INVALID))
 }
 
 // 校验修订序号从 1 开始。
@@ -21,7 +26,7 @@ pub fn next_revision_no(revision_nos: impl IntoIterator<Item = u32>) -> Result<u
 // 大于等于 1 时返回 `Ok(())`。为 0 时返回错误。
 pub(crate) fn ensure_revision_no(revision_no: u32) -> Result<()> {
     if revision_no == 0 {
-        return Err(Error::from("修订序号必须从 1 开始"));
+        return Err(Error::from(crate::error::messages::catalog::START_REQUIRED));
     }
     Ok(())
 }
@@ -36,7 +41,7 @@ pub(crate) fn ensure_effective_window(
     if let Some(effective_to) = effective_to
         && effective_to <= effective_from
     {
-        return Err(Error::from("生效结束日必须晚于生效开始日"));
+        return Err(Error::from(crate::error::messages::catalog::END_START_REQUIRED));
     }
     Ok(())
 }

@@ -41,7 +41,7 @@ pub(crate) struct Workbook {
 
 pub(crate) fn parse(bytes: &[u8]) -> Result<Workbook> {
     if bytes.is_empty() || bytes.len() > INQUIRY_IMPORT_MAX_BYTES {
-        return Err(invalid("工作簿不能为空且不得超过 5 MiB"));
+        return Err(invalid(crate::errors::messages::sales_inquiry_import::PARSE_INVALID));
     }
 
     let mut archive = Archive::open(bytes, ArchiveLimits::CUSTOMER)?;
@@ -67,11 +67,11 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Workbook> {
 // 宏、外部链接、公式、重复路径及超限展开内容均拒绝。
 pub(crate) fn quote_sheets(bytes: &[u8]) -> Result<HashMap<String, Vec<Row>>> {
     if bytes.is_empty() || bytes.len() > 20 * 1024 * 1024 {
-        return Err(invalid("报价表须为 1 至 20 MiB 的 XLSX 文件"));
+        return Err(invalid(crate::errors::messages::sales_inquiry_import::XLSX_FILE_INVALID));
     }
     let mut archive = Archive::open(bytes, ArchiveLimits::CUSTOMER)?;
     if xlsx::date1904(&archive.xml("xl/workbook.xml")?)? {
-        return Err(invalid("报价表不支持 1904 日期系统，请使用原模板"));
+        return Err(invalid(crate::errors::messages::sales_inquiry_import::DATE_SYSTEM_UNSUPPORTED));
     }
 
     let shared = archive.shared_strings()?;
@@ -80,13 +80,13 @@ pub(crate) fn quote_sheets(bytes: &[u8]) -> Result<HashMap<String, Vec<Row>>> {
         let xml = archive.xml(&path)?;
         let sheet = xlsx::rows(&xml, &shared, SheetLimits::CUSTOMER)?;
         if sheet.hyperlinks {
-            return Err(invalid("报价表不能包含超链接"));
+            return Err(invalid(crate::errors::messages::sales_inquiry_import::SHEET_HYPERLINKS_INVALID));
         }
 
         let mut rows = sheet.rows;
         trim_rows(&mut rows);
         if rows.iter().flat_map(|r| &r.cells).any(|c| c.formula) {
-            return Err(invalid("报价表不能包含公式，请先转换为值"));
+            return Err(invalid(crate::errors::messages::sales_inquiry_import::ROWS_ITER_FLAT_MAP_INVALID));
         }
         sheets.insert(name, rows);
     }
@@ -138,7 +138,7 @@ fn parse_sheets(mut sheets: HashMap<String, Vec<Row>>) -> Result<Workbook> {
     }
 
     if products.len() > INQUIRY_IMPORT_MAX_ROWS || deliveries.len() > INQUIRY_IMPORT_MAX_ROWS {
-        return Err(invalid("商品行及实际填写的配送行每次均不得超过 2000 行"));
+        return Err(invalid(crate::errors::messages::sales_inquiry_import::PRODUCT_DISALLOWED));
     }
     Ok(Workbook { product_sheet, automatic_delivery: automatic, products, deliveries, errors })
 }
@@ -151,14 +151,16 @@ fn sheet_paths(archive: &mut Archive<'_>, quote: bool) -> Result<Vec<(String, St
         &[PRODUCT_SHEET, POOL_SHEET, DELIVERY_SHEET, INSTRUCTIONS_SHEET][..]
     };
     if result.iter().any(|(name, _)| !allowed.contains(&name.as_str())) {
-        return Err(invalid("只接受选品（或商品清单）、配送需求、填写说明三个工作表"));
+        return Err(invalid(crate::errors::messages::sales_inquiry_import::SELECTION_PRODUCT_INVALID));
     }
     if !quote
         && (result.len() != 3
             || !result.iter().any(|(name, _)| name == DELIVERY_SHEET)
             || !result.iter().any(|(name, _)| name == INSTRUCTIONS_SHEET))
     {
-        return Err(invalid("须包含选品（或商品清单）、配送需求及填写说明三个工作表"));
+        return Err(invalid(
+            crate::errors::messages::sales_inquiry_import::SHEET_PATHS_SELECTION_PRODUCT_INVALID,
+        ));
     }
     Ok(result)
 }
@@ -182,13 +184,13 @@ fn check_version(sheets: &HashMap<String, Vec<Row>>) -> Result<TemplateVersion> 
             _ => None,
         }
     }
-    .ok_or_else(|| invalid("填写说明第 1 行模板版本与工作表不匹配，请使用当前导出文件"))?;
+    .ok_or_else(|| invalid(crate::errors::messages::sales_inquiry_import::TEMPLATE_REVISION_MISMATCH))?;
     // 说明页公式不参与业务，但仍须先转值；明细公式由各模板解析器定位。
     if sheets
         .get(INSTRUCTIONS_SHEET)
         .is_some_and(|rows| rows.iter().any(|row| row.cells.iter().any(|cell| cell.formula)))
     {
-        return Err(invalid("填写说明含公式，请先转换为值"));
+        return Err(invalid(crate::errors::messages::sales_inquiry_import::SHEETS_GET_IS_SOME_AND_INVALID));
     }
     Ok(version)
 }

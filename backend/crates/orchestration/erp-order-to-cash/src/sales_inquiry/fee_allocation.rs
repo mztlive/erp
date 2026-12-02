@@ -12,7 +12,7 @@ use persistence_core::{Executor, Transactional};
 use serde::{Deserialize, Serialize};
 
 use super::SalesInquiryProcess;
-use crate::{Error, Result};
+use crate::Result;
 
 /// 明确分摊的销售和金额；业务资格由服务端重新证明。
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -74,12 +74,12 @@ impl SalesInquiryProcess {
         let inquiry = SalesInquiryRepository::new(&self.db)
             .find_authorized(id, &scope, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("询价不存在或无权查看".into()))?;
+            .ok_or_else(crate::errors::messages::sales_inquiry::inquiry_not_found_or_inaccessible)?;
 
         let ids =
             inquiry.quantity_ledger.iter().map(|row| row.sales_order_id.clone()).collect::<HashSet<_>>();
         if ids.len() > 200 {
-            return Err(Error::BusinessLogicError("关联销售超过单次查询限制".into()));
+            return Err(crate::errors::messages::sales_inquiry::query_exceeded());
         }
 
         let mut items = Vec::new();
@@ -107,13 +107,13 @@ impl SalesInquiryProcess {
     ) -> Result<()> {
         inquiry.ensure_version(request.expected_version)?;
         if request.allocations.is_empty() || request.allocations.len() > 100 {
-            return Err(Error::ValidationError("费用分摊须为 1 至 100 项".into()));
+            return Err(crate::errors::messages::sales_inquiry::fee_invalid());
         }
 
         let mut ids = HashSet::new();
         for allocation in &request.allocations {
             if !ids.insert(&allocation.allocation_id) {
-                return Err(Error::ValidationError("费用分摊身份重复".into()));
+                return Err(crate::errors::messages::sales_inquiry::fee_duplicate());
             }
 
             let order = self
@@ -121,9 +121,9 @@ impl SalesInquiryProcess {
                 .sales_orders()
                 .find_by_id(&allocation.sales_order_id, executor)
                 .await?
-                .ok_or_else(|| Error::NotFound("关联销售单不存在".into()))?;
+                .ok_or_else(crate::errors::messages::sales_inquiry::sales_order_not_found)?;
             if !order.can_receive_inquiry_fees() || order.customer_id.as_ref() != inquiry.customer_id {
-                return Err(Error::BusinessLogicError("仅可向本询价关联的生效销售分摊费用".into()));
+                return Err(crate::errors::messages::sales_inquiry::inquiry_fee_blocked());
             }
             inquiry.ensure_fee_sales_attribution(
                 allocation.feedback_round,

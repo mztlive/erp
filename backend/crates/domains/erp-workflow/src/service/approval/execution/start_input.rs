@@ -55,7 +55,7 @@ pub fn start_bindings(
                 reason: node
                     .skip_reason
                     .clone()
-                    .ok_or_else(|| Error::ValidationError("自动跳过的审批节点缺少原因".into()))?,
+                    .ok_or_else(crate::error::messages::approval::approval_node_missing)?,
             }
         } else {
             StartBindingTarget::Assigned {
@@ -90,12 +90,16 @@ pub fn assemble_start_input(
     bindings: Vec<StartAssigneeBinding>,
     context: StartInputContext<'_>,
 ) -> Result<StartExecutionInput> {
-    let entry = graph.entry_node().map_err(|_| Error::ConflictError("审批定义缺少入口节点".to_string()))?;
+    let entry = graph
+        .entry_node()
+        .map_err(|_| crate::error::messages::approval::approval_definition_node_missing())?;
     let entry_key = if entry.resolved_skipped {
         graph
             .next_effective_node_key(&entry.node_key)
-            .map_err(|_| Error::ConflictError("审批定义缺少有效入口节点".into()))?
-            .ok_or_else(|| Error::ValidationError("审批流程没有有效节点，不能启动审批实例".into()))?
+            .map_err(|_| {
+                crate::error::messages::approval::assemble_start_input_approval_definition_node_missing()
+            })?
+            .ok_or_else(crate::error::messages::approval::approval_workflow_node_disallowed)?
     } else {
         entry.node_key.clone()
     };
@@ -106,7 +110,7 @@ pub fn assemble_start_input(
             StartBindingTarget::Assigned { eligibility, .. } => Some(eligibility.clone()),
             StartBindingTarget::Skipped { .. } => None,
         })
-        .ok_or_else(|| Error::ConflictError("入口节点缺少审批人绑定".to_string()))?;
+        .ok_or_else(crate::error::messages::approval::node_approver_missing)?;
     Ok(StartExecutionInput {
         resubmission_reason: context.resubmission_reason,
         command: ExecutionCommandInput {

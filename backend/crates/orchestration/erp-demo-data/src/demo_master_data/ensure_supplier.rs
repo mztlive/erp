@@ -63,7 +63,7 @@ impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
             .supplier_accounts()
             .find_by_id_including_deleted(supplier_id, &mut ReadExecutor::default())
             .await?
-            .ok_or_else(|| Error::NotFound("演示供应商创建后未能读回".to_string()))?;
+            .ok_or_else(crate::errors::messages::demo_master_data::supplier_create_not_found)?;
         let created = supplier.base.deleted_at == entity_core::NOT_DELETED_TIMESTAMP;
 
         lifecycle::restore_party(&self.db, self.authorization.clone(), actor, supplier.party_id.as_ref())

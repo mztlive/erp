@@ -28,7 +28,9 @@ pub fn material_mappings(
 ) -> Result<BTreeMap<String, Arc<dyn AccessMapping>>> {
     for (mapping, resource) in [(&supplier, "supplier"), (&offering, "supplier_offering")] {
         if mapping.model().resource != resource || mapping.model().output != QueryOutput::Object {
-            return Err(Error::ValidationError("门户材料来源必须使用对应资源的完整对象模型".into()));
+            return Err(Error::ValidationError(
+                crate::errors::messages::supplier_portal::SOURCE_RESOURCE_REQUIRED.into(),
+            ));
         }
     }
 
@@ -94,17 +96,18 @@ impl AccessMapping for MaterialMapping {
     }
 
     fn predicate(&self, _: &AccessFact, _: &AccessContext) -> Result<QueryFragment> {
-        Err(Error::ValidationError("门户材料归属必须沿真实供应商或供给来源检查".into()))
+        Err(Error::ValidationError(
+            crate::errors::messages::supplier_portal::SUPPLIER_SOURCE_OWNER_MISMATCH.into(),
+        ))
     }
 
     fn relation(&self, relation: &RelationKey, _: &AccessContext) -> Result<RelationMapping> {
         let (expected_ids, mapping) = match relation.as_str() {
             "supplier" => (Bson::Array(vec!["$supplier_id".into()]), self.supplier.clone()),
             "offering" => {
-                let mapping = self
-                    .offering
-                    .clone()
-                    .ok_or_else(|| Error::ValidationError("此材料分区没有既有供给来源".into()))?;
+                let mapping = self.offering.clone().ok_or_else(|| {
+                    Error::ValidationError(crate::errors::messages::supplier_portal::SOURCE_INVALID.into())
+                })?;
                 let ids = doc! {"$cond": [
                     {"$in": ["$snapshot.kind", ["TERMS_CHANGE", "STOP_SUPPLY"]]},
                     ["$snapshot.offering_id"],
@@ -112,7 +115,11 @@ impl AccessMapping for MaterialMapping {
                 ]};
                 (Bson::Document(ids), mapping)
             },
-            _ => return Err(Error::ValidationError("门户材料未登记该来源关系".into())),
+            _ => {
+                return Err(Error::ValidationError(
+                    crate::errors::messages::supplier_portal::RELATION_SOURCE_INVALID.into(),
+                ));
+            },
         };
         Ok(RelationMapping { expected_ids, mapping })
     }

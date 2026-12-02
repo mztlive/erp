@@ -200,7 +200,7 @@ pub fn new_approved_sales_invoice_task(
     request_no: &str,
 ) -> Result<WorkItem> {
     if request_id.trim().is_empty() || request_no.trim().is_empty() {
-        return Err(Error::from("批准的开票申请身份不能为空"));
+        return Err(Error::from(crate::error::messages::work_item::INVOICING_REQUIRED));
     }
 
     let remaining = spec.open_invoiceable_total;
@@ -257,7 +257,7 @@ pub fn new_approved_purchase_payment_request_task(
     request_no: &str,
 ) -> Result<WorkItem> {
     if request_id.trim().is_empty() || request_no.trim().is_empty() || spec.open_total <= Amount::zero() {
-        return Err(Error::from("批准的付款申请身份与未付金额必须有效"));
+        return Err(Error::from(crate::error::messages::work_item::PAYMENT_AMOUNT_REQUIRED));
     }
     WorkItem::new_with_responsibility_key(
         id,
@@ -386,11 +386,12 @@ pub fn is_zero_amount(amount: Amount) -> bool {
 /// 日期无法转换时返回错误。
 pub fn payment_due_at(due_date: BusinessDate) -> Result<Instant> {
     let (year, month, day) = due_date.ymd();
-    let timezone = FixedOffset::east_opt(8 * 3600).ok_or_else(|| Error::from("上海固定时差必须合法"))?;
+    let timezone = FixedOffset::east_opt(8 * 3600)
+        .ok_or_else(|| Error::from(crate::error::messages::work_item::PAYMENT_DUE_AT_INVALID))?;
     let due_at = timezone
         .with_ymd_and_hms(year, month, day, 23, 59, 59)
         .single()
-        .ok_or_else(|| Error::from("计划付款日期超出支持范围，请修改后重试"))?;
+        .ok_or_else(|| Error::from(crate::error::messages::work_item::PAYMENT_DATE_OUT_OF_RANGE))?;
     Ok(Instant::from_unix_secs(due_at.timestamp()))
 }
 

@@ -10,6 +10,7 @@ use erp_supply::ports::connector::common::{Snapshot, SourceRevision, SourceStamp
 use erp_supply::ports::connector::offer::{Offer, OfferDetails};
 
 use super::*;
+use crate::Error;
 
 struct Images {
     downloads: Mutex<VecDeque<DownloadedSourceImage>>,

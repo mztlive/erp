@@ -6,13 +6,13 @@ use mongodb::bson::doc;
 use mongodb::options::FindOptions;
 use persistence_core::{Executor, mongo_ops};
 
+use crate::Result;
 use crate::entity::payable::SupplierPayment;
 use crate::entity::supplier_deposit::{
     DepositLedgerKind, DepositRechargeStatus, SupplierDepositLedgerEntry, SupplierDepositRechargeRequest,
     SupplierDepositUsage,
 };
 use crate::repository::{PayableExt, SupplierDepositExt};
-use crate::{Error, Result};
 
 /// 读取账户稳定外部资金交易的唯一既有记账结果。
 /// 返回原流水；不存在不代表未扣款。
@@ -47,7 +47,7 @@ pub async fn bank_paid_recharge_candidate(
 ) -> Result<Option<SupplierDepositRechargeRequest>> {
     let rows: Vec<SupplierPayment> = mongo_ops::find_many(&db.supplier_payments().collection(), doc! {"purpose.type": "supplier_deposit_recharge", "purpose.deposit_account_id": account, "bank_reference": reference, "status": "posted", "deleted_at": 0_i64}, FindOptions::builder().limit(2).build(), executor).await?;
     if rows.len() > 1 {
-        return Err(Error::ConflictError("充值银行流水对应多个付款，请核对原始证据".into()));
+        return Err(crate::error::messages::funds_matching::payment_conflict());
     }
     let Some(payment) = rows.into_iter().next() else {
         return Ok(None);

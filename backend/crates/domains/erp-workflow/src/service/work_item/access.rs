@@ -77,18 +77,18 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
             return if approval_task_facts_current(&self.db, item, executor).await? {
                 Ok(())
             } else {
-                Err(Error::Forbidden("审批任务责任链不匹配".into()))
+                Err(crate::error::messages::work_item::approval_task_mismatch())
             };
         }
 
         let policy = item
             .work_item_type
             .brief_relation(&item.business_object_type)
-            .ok_or_else(|| Error::Forbidden("任务类型未注册责任策略".into()))?;
+            .ok_or_else(crate::error::messages::work_item::task_not_registered)?;
         let keys = HashSet::from([(policy.object_kind, item.business_object_id.clone())]);
         let facts = self.facts.load_object_facts(&keys, executor).await?;
         if !task_facts_current(item, &facts) {
-            return Err(Error::Forbidden("任务业务版本或冻结责任不匹配".into()));
+            return Err(crate::error::messages::work_item::task_revision_mismatch());
         }
         Ok(())
     }
@@ -190,7 +190,7 @@ pub fn candidate_facts_current(item: &WorkItem, facts: &ObjectFactMap) -> bool {
 /// `item`：待变更责任的工作项。
 pub fn ensure_generic_work_item_mutation(item: &WorkItem) -> Result<()> {
     if item.work_item_type == WorkItemType::SalesInquiryProcessing {
-        return Err(Error::Forbidden("询价责任变更必须使用询价专用命令".into()));
+        return Err(crate::error::messages::work_item::inquiry_command_changed());
     }
     item.ensure_generic_responsibility_mutation()
         .map_err(|_| Error::from_approval_code(ErrorCode::ApprovalGenericWorkItemMutationForbidden))

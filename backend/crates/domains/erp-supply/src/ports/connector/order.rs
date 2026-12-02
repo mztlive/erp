@@ -14,10 +14,10 @@ use super::common::{
 };
 use super::offer::DeliveryContext;
 use super::order_tree::OrderTree;
+use crate::Result;
 use crate::entity::failure::SupplierFailureClass;
 use crate::entity::source_purchase::SourcePurchaseTerms;
 use crate::entity::supplier_fulfillment::{CancelStatus, FulfillmentStatus, RefundStatus};
-use crate::{Error, Result};
 
 /// 履约个人信息；禁止 Debug 或把整个请求写入普通日志。
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,7 +50,7 @@ impl Recipient {
             || self.region.trim().is_empty()
             || self.address.trim().is_empty()
         {
-            return Err(Error::ValidationError("请补齐冻结收件资料及联系电话".into()));
+            return Err(crate::error::messages::ports::name_trim_phone_invalid());
         }
 
         match requirement {
@@ -59,13 +59,13 @@ impl Recipient {
                 let address = self
                     .geocoded_address
                     .as_ref()
-                    .ok_or_else(|| Error::ValidationError("请补齐已核验的收件坐标".into()))?;
+                    .ok_or_else(crate::error::messages::ports::ensure_address_ready_invalid)?;
                 address.ensure_valid(system)
             },
             AddressRequirement::FourLevel => self
                 .supplier_address
                 .as_ref()
-                .ok_or_else(|| Error::ValidationError("请逐级选择并确认供应商四级收货地址".into()))?
+                .ok_or_else(crate::error::messages::ports::selection_supplier_invalid)?
                 .validate_binding(connection, execution, fingerprint),
         }
     }
@@ -87,9 +87,9 @@ impl GeocodedAddress {
     /// 基准不符、资料缺失、格式或范围错误时拒绝。
     pub fn ensure_valid(&self, required_system: CoordinateSystem) -> Result<()> {
         let latitude: Decimal =
-            self.latitude.parse().map_err(|_| Error::ValidationError("收件纬度尚未核验".into()))?;
+            self.latitude.parse().map_err(|_| crate::error::messages::ports::ensure_valid_invalid())?;
         let longitude: Decimal =
-            self.longitude.parse().map_err(|_| Error::ValidationError("收件经度尚未核验".into()))?;
+            self.longitude.parse().map_err(|_| crate::error::messages::ports::order_invalid())?;
 
         if self.coordinate_system != required_system
             || self.city_name.trim().is_empty()
@@ -99,7 +99,7 @@ impl GeocodedAddress {
             || longitude < Decimal::from(-180)
             || longitude > Decimal::from(180)
         {
-            return Err(Error::ValidationError("收件坐标基准、范围或城市区县尚未核验".into()));
+            return Err(crate::error::messages::ports::scope_invalid());
         }
         Ok(())
     }
@@ -301,7 +301,7 @@ pub trait Orders: Send + Sync {
         Err(ConnectorError {
             class: SupplierFailureClass::CapabilityGap,
             code: "ORDER_RECOVERY_NEXT_UNVERIFIED".into(),
-            summary: "供应商原订单的后续执行规则尚未核实，请继续调查".into(),
+            summary: crate::error::messages::supplier_api::ORDER_FOLLOW_UP_RULES_UNVERIFIED.into(),
             retry_after: None,
         })
     }
@@ -434,7 +434,7 @@ pub trait Cancellations: Send + Sync {
         Err(ConnectorError {
             class: SupplierFailureClass::CapabilityGap,
             code: "CANCEL_PROGRESS_UNAVAILABLE".into(),
-            summary: "该供应商未提供独立取消进度查询".into(),
+            summary: crate::error::messages::supplier_api::CANCELLATION_STATUS_UNAVAILABLE.into(),
             retry_after: None,
         })
     }

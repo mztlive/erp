@@ -11,7 +11,7 @@ use erp_supply::ports::connector::common::{ConnectorResult, Snapshot};
 use super::delivery::observed;
 use super::transport::JdVopReadRequest;
 use super::wire::{Areas, WireText};
-use super::{JdVopConnector, mapping, protocol_required};
+use super::{JdVopConnector, protocol_required};
 
 #[async_trait]
 impl SupplierAddressSource for JdVopConnector {
@@ -44,7 +44,7 @@ impl SupplierAddressSource for JdVopConnector {
                 || area.area_name.trim().is_empty()
                 || !seen.insert(area.area_id.0.clone())
             {
-                return Err(mapping("京东地址候选重复或资料不完整"));
+                return Err(crate::errors::delivery::address_data_duplicate());
             }
             candidates.push(SupplierAddressCandidate {
                 depth: query.depth,
@@ -62,7 +62,7 @@ impl SupplierAddressSource for JdVopConnector {
             || address.snapshot_reference.is_empty()
             || address.address_fingerprint.is_empty()
         {
-            return Err(mapping("京东地址与原连接或已确认信息不符，请重新核对"));
+            return Err(crate::errors::delivery::address_connection_mismatch());
         }
 
         let mut parent_code = None;
@@ -95,7 +95,7 @@ impl SupplierAddressSource for JdVopConnector {
         match valid.0.as_str() {
             "true" => Ok(observed(true)),
             "false" => Ok(observed(false)),
-            _ => Err(mapping("京东地址有效性结果未识别")),
+            _ => Err(crate::errors::delivery::address_result_unrecognized()),
         }
     }
 }
@@ -106,7 +106,7 @@ fn validate_query(query: &AddressCandidateQuery) -> ConnectorResult<()> {
         !code.is_empty() && code != "0" && code.len() <= 30 && code.bytes().all(|byte| byte.is_ascii_digit())
     });
     if (province && query.parent_code.is_some()) || (!province && !valid_parent) {
-        return Err(mapping("请选择京东上一层地址候选后继续"));
+        return Err(crate::errors::delivery::selection_address_invalid());
     }
     Ok(())
 }

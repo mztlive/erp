@@ -14,7 +14,7 @@ use serde::Serialize;
 use super::IntegrationCenterReadService;
 use super::error_labels::connection_task_identity;
 use crate::Result;
-use crate::supplier_center::supplier_api::connection_failure_note;
+use crate::errors::integration::integration_attempt_note;
 
 /// 已授权错误详情及其关联责任、来源与处理历史。
 #[derive(Debug, Clone, Serialize)]
@@ -88,37 +88,6 @@ impl IntegrationCenterReadService {
         let events = self.db.audit_logs().timeline_events(&targets, None, 50, executor).await?;
         Ok(events.into_iter().filter_map(IntegrationAuditView::from_log).collect())
     }
-}
-
-pub(crate) fn integration_attempt_note(class: ErrorClass, summary: &str) -> String {
-    if let Some(action) = summary.strip_prefix("w29_action=") {
-        let outcome = action.split(';').find_map(|field| field.strip_prefix("outcome="));
-        return match outcome {
-            Some("TERMINAL_EVIDENCE_FOUND") => "已查到最终处理结果，请核对凭据后继续处理",
-            Some("NO_RESULT_CONFIRMED") => "已核实原操作未产生结果，请从原异常待办处理",
-            Some("RESULT_UNKNOWN") => "尚未确认对方是否已处理，请先核对原操作结果，勿重复发起",
-            Some("REPLAY_ACCEPTED") => "对方已受理重新处理，请查看原操作进度，勿重复发起",
-            Some("REATTRIBUTED") => "已调整业务归属，请核对当前归属",
-            Some("EVIDENCE_LINKED") => "已关联补办记录，请核对相关凭据",
-            Some("EVIDENCE_ADDED") => "已补充凭据，请在原异常待办中查看",
-            Some("CONFIRMED_NO_ERROR") => "已核实原操作无误",
-            Some("CONFIRMED_VALID_DIFFERENCE") => "已核实该差异属实，请查看核对记录",
-            _ => "已记录本次处理，请查看原异常待办",
-        }
-        .into();
-    }
-    let fallback = match class {
-        ErrorClass::CapabilityGap => "对方系统不支持这项操作，请联系管理员核对业务设置",
-        ErrorClass::MappingError => "两边的业务资料无法对应，请核对相关单据或商品资料",
-        ErrorClass::BusinessRejected => "对方未受理这项操作，请核对单据和业务条件",
-        ErrorClass::TransientFailure => "本次处理暂未完成，请稍后查看处理进度",
-        ErrorClass::ResultUnknown => "尚未确认对方是否已处理，请先核对原操作结果，勿重复发起",
-        ErrorClass::AuthSignature => "对方未通过连接身份验证，请联系管理员核对授权设置",
-        ErrorClass::RateLimited => "对方处理请求过多，请稍后查看处理进度",
-        ErrorClass::OutOfOrder => "收到的业务更新顺序有误，请核对原单据的最新状态",
-    };
-    let code = summary.split_once(':').map(|(code, _)| code.trim());
-    connection_failure_note(code, fallback).into()
 }
 
 fn matches_failure(task: &ErrorTaskView, job: &BackgroundJob) -> bool {

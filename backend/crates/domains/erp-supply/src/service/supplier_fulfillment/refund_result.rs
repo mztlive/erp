@@ -7,10 +7,10 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use super::SupplierFulfillmentService;
+use crate::Result;
 use crate::dto::supplier_fulfillment::*;
 use crate::entity::supplier_fulfillment::*;
 use crate::repository::SupplierFulfillmentExt;
-use crate::{Error, Result};
 impl SupplierFulfillmentService {
     /// 构建退款事实头与全部分配行，并校验 APPLY 合计恒等（§6.19）。
     /// 返回 `(事实头, 分配行)`。
@@ -90,7 +90,7 @@ impl SupplierFulfillmentService {
         let refunded_total = financial.refunded_total;
         let total_after = refunded_total.checked_add(refund_amount);
         if total_after > order_total {
-            return Err(Error::BusinessLogicError("累计净退款金额不得超过订单成本余额".to_string()));
+            return Err(crate::error::messages::supplier_fulfillment::refund_amount_disallowed());
         }
 
         order.advance_refund(if total_after == order_total {

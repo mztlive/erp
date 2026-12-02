@@ -26,7 +26,7 @@ use super::customer_receipt_posting::create_new_commit_records;
 use super::draft_read::receipt_view_with_actions;
 use super::receipt_access::ensure_receipt_edit_authorized;
 use super::{ReceivableProcess, receipt_files};
-use crate::{Error, Result};
+use crate::Result;
 
 /// 草稿视图及本次上传消费状态，用于清理重放未消费的上传。
 pub struct ReceiptDraftWithAssets {
@@ -137,7 +137,7 @@ impl ReceivableProcess {
                 || receipt.counterparty_party_id != data.counterparty_party_id
                 || receipt.customer_id != data.customer_id
             {
-                return Err(Error::ValidationError("保存草稿不得改变原单身份或往来主体".into()));
+                return Err(crate::errors::messages::finance_posting::save_draft_disallowed());
             }
 
             receipt.update(CustomerReceiptUpdate {
@@ -183,7 +183,7 @@ impl ReceivableProcess {
             .customer_receipts()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("客户回款单不存在".into()))
+            .ok_or_else(crate::errors::messages::finance_posting::load_customer_receipt_customer_not_found)
     }
 
     async fn validate_draft_sources(
@@ -198,21 +198,21 @@ impl ReceivableProcess {
             .collect::<Vec<_>>();
         let entries = self.db.receivable_entries().find_entries_by_ids(&ids, executor).await?;
         if entries.len() != ids.len() {
-            return Err(Error::ValidationError("核销应收分录不存在".into()));
+            return Err(crate::errors::messages::finance_posting::write_off_receivable_not_found());
         }
 
         let ids = entries.iter().map(|entry| entry.receivable_account_id.to_string()).collect::<Vec<_>>();
         let accounts = self.db.receivable_accounts().find_accounts_by_ids(&ids, executor).await?;
         for entry in entries {
             if entry.direction != EntryDirection::Increase {
-                return Err(Error::ValidationError("核销只能选择正向应收分录".into()));
+                return Err(crate::errors::messages::finance_posting::write_off_selection_restricted());
             }
             let account = accounts
                 .iter()
                 .find(|account| account.base.id == entry.receivable_account_id.as_ref())
-                .ok_or_else(|| Error::NotFound("应收子账不存在".into()))?;
+                .ok_or_else(crate::errors::messages::finance_posting::receivable_not_found)?;
             if account.counterparty_party_id != receipt.counterparty_party_id {
-                return Err(Error::ValidationError("禁止跨往来主体核销".into()));
+                return Err(crate::errors::messages::finance_posting::write_off_invalid());
             }
         }
         Ok(())

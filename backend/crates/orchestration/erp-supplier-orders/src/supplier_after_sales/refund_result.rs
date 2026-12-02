@@ -25,7 +25,7 @@ use validator::Validate;
 use super::SupplierAfterSalesProcess;
 use super::linkage::{AfterSalesReturnLinkage, reconcile_after_refund};
 use super::refund_store::project;
-use crate::{Error, Result};
+use crate::Result;
 
 impl SupplierAfterSalesProcess {
     /// 经既有退款权限登记 API 收据的明确财务分配，未验证收据不得人工覆盖。
@@ -91,12 +91,12 @@ impl SupplierAfterSalesProcess {
     ) -> Result<SupplierRefundFactView> {
         let rows = refunds_for_order(&self.db, id, executor).await?;
         if rows.len() > 1000 {
-            return Err(Error::BusinessLogicError("退款记录超出核对上限".into()));
+            return Err(crate::errors::messages::supplier_after_sales::refund_record_out_of_range());
         }
         let mut row = rows
             .into_iter()
             .find(|row| row.base.id == request.source_event_id)
-            .ok_or_else(|| Error::NotFound("原 API 退款来源动作不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_after_sales::api_refund_source_not_found)?;
         let hash = self.validate_refund_application(&mut row, &mut order, request, actor, executor).await?;
         if let Some(fact_id) = &row.fact_id {
             return self.existing_refund(fact_id, executor).await;
@@ -112,10 +112,10 @@ impl SupplierAfterSalesProcess {
                 .refunded_total
                 .to_decimal()
                 .checked_add(request.refund_amount.to_decimal())
-                .ok_or_else(|| Error::ValidationError("退款金额溢出".into()))?,
+                .ok_or_else(crate::errors::messages::supplier_after_sales::refund_amount_overflow)?,
         )?;
         if total > financial.order_cost_gross {
-            return Err(Error::BusinessLogicError("累计退款超过原订单成本".into()));
+            return Err(crate::errors::messages::supplier_after_sales::refund_exceeded());
         }
         let (execution, validated_lines) =
             super::refund_validation::validate_finance(&self.db, &row, request, executor).await?;
@@ -191,12 +191,10 @@ impl SupplierAfterSalesProcess {
         row.blocker = Some("供应商退款事实及分配已登记；现金到账与应付核销仍按财务流程确认".into());
         self.db.api_refunds().update(row, executor).await?;
 
-        let mut action = self
-            .db
-            .supplier_order_actions()
-            .find_by_id(&row.base.id, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("原退款动作不存在".into()))?;
+        let mut action =
+            self.db.supplier_order_actions().find_by_id(&row.base.id, executor).await?.ok_or_else(
+                crate::errors::messages::supplier_after_sales::complete_refund_refund_not_found,
+            )?;
         project(row, &mut action)?;
         self.db.supplier_order_actions().update(&mut action, executor).await?;
 
@@ -215,7 +213,7 @@ impl SupplierAfterSalesProcess {
             .supplier_refund_facts()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("原退款事实不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_after_sales::refund_not_found)?;
         let allocations = self
             .db
             .supplier_refund_allocations()

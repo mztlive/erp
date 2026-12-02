@@ -24,7 +24,9 @@ impl SupplierCredentialConfiguration {
         identity(&self.operation_id, 128)?;
         identity(&self.actor_id, 128)?;
         if self.expected_version.is_some_and(|value| value == 0 || i64::try_from(value).is_err()) {
-            return Err(Error::ValidationError("令牌配置所见版本无效".into()));
+            return Err(Error::ValidationError(
+                crate::error::messages::supplier_credential::TOKEN_CONFIGURATION_INVALID.into(),
+            ));
         }
         Ok(())
     }
@@ -71,7 +73,9 @@ impl SupplierCredential {
     ) -> Result<Self> {
         command.validate()?;
         if command.expected_version.is_some() {
-            return Err(Error::ConflictError("原令牌记录不存在，请刷新状态".into()));
+            return Err(Error::ConflictError(
+                crate::error::messages::supplier_credential::TOKEN_RECORD_NOT_FOUND.into(),
+            ));
         }
 
         let event = command.event(&payload, None, now);
@@ -102,7 +106,9 @@ impl SupplierCredential {
                 || event.previous_version != command.expected_version
                 || event.payload_fingerprint != payload.payload_fingerprint
             {
-                return Err(Error::ConflictError("同一令牌配置操作不能更换内容或操作人".into()));
+                return Err(Error::ConflictError(
+                    crate::error::messages::supplier_credential::TOKEN_CONFIGURATION_DISALLOWED.into(),
+                ));
             }
             return Ok(false);
         }
@@ -128,7 +134,9 @@ impl SupplierCredential {
             || self.authorization_history.iter().any(|event| event.operation_id == operation_id)
             || self.reauthorization_history.iter().any(|event| event.operation_id == operation_id)
         {
-            return Err(Error::ConflictError("原授权操作尚未结束或配置已更新，请刷新状态".into()));
+            return Err(Error::ConflictError(
+                crate::error::messages::supplier_credential::END_CONFIGURATION_CONFLICT.into(),
+            ));
         }
         Ok(())
     }

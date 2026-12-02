@@ -154,9 +154,7 @@ impl SupplierFulfillmentDetailReadService {
         executor: &mut dyn Executor,
     ) -> Result<SupplierFulfillmentOrderDetailView> {
         if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-            return Err(Error::ValidationError(
-                "暂时无法查看供应商履约详情，请从供应商履约列表重新打开".into(),
-            ));
+            return Err(Error::supplier_fulfillment_detail_unavailable());
         }
 
         let (order, formal, access) =
@@ -184,11 +182,9 @@ impl SupplierFulfillmentDetailReadService {
                 .supplier_fulfillment_orders()
                 .find_by_id(id, executor)
                 .await?
-                .ok_or_else(|| Error::NotFound("供应商履约订单不存在或无权查看".into()))?;
+                .ok_or_else(Error::supplier_fulfillment_order_not_visible)?;
             if formal.subject_version != order.base.version.to_string() {
-                return Err(Error::BusinessLogicError(
-                    "这条待办不属于当前供应商订单，请从工作台打开对应待办".into(),
-                ));
+                return Err(Error::supplier_order_task_mismatch());
             }
             return Ok((order, Some(formal), DetailReadAccess::Task(Box::new(access))));
         }
@@ -201,7 +197,7 @@ impl SupplierFulfillmentDetailReadService {
             .supplier_fulfillment_orders()
             .find_authorized(id, &scope, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("供应商履约订单不存在或无权查看".into()))?;
+            .ok_or_else(Error::supplier_fulfillment_order_not_visible)?;
         Ok((order, None, DetailReadAccess::Order(scope)))
     }
 
@@ -522,7 +518,7 @@ fn ensure_task_target(task: &AuthorizedTaskFact, id: &str) -> Result<()> {
     ) || task.business_object_type != W26_BUSINESS_OBJECT_TYPE
         || task.business_object_id != id
     {
-        return Err(Error::BusinessLogicError("这条待办不属于当前供应商订单，请从工作台打开对应待办".into()));
+        return Err(Error::supplier_order_task_mismatch());
     }
     Ok(())
 }

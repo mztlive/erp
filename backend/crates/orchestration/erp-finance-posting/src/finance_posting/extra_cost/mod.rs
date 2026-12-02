@@ -41,7 +41,7 @@ use persistence_core::{Executor, Transactional};
 use validator::Validate;
 
 use self::receipt::registration_receipt;
-use crate::{Error, Result};
+use crate::Result;
 
 const REGISTER_ACTION: &str = "sales_extra_cost.register";
 const REDUCE_ACTION: &str = "sales_extra_cost.reduce";
@@ -310,7 +310,7 @@ async fn load_order(
         .sales_orders()
         .find_by_id(order_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("附加费用归属销售单不存在".into()))?;
+        .ok_or_else(crate::errors::messages::finance_posting::fee_sales_order_owner_mismatch)?;
     order.ensure_extra_cost_source()?;
     Ok(order)
 }
@@ -327,7 +327,7 @@ async fn load_original(
         .find_by_id(original_id.as_ref(), executor)
         .await?
         .filter(|entry| is_registered_extra_cost(entry) && entry.source_document_id == order_id.as_ref())
-        .ok_or_else(|| Error::NotFound("附加费用不存在".into()))?;
+        .ok_or_else(crate::errors::messages::finance_posting::fee_not_found)?;
 
     let allocation = db
         .cost_allocations()
@@ -335,7 +335,7 @@ async fn load_original(
         .await?
         .into_iter()
         .next()
-        .ok_or_else(|| Error::Internal("附加费用缺少销售单分配".into()))?;
+        .ok_or_else(crate::errors::messages::finance_posting::fee_sales_order_missing)?;
     Ok((original, allocation))
 }
 
@@ -351,7 +351,7 @@ async fn ensure_supplier(
     db.supplier_accounts()
         .find_by_id(supplier_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::ValidationError("收款供应商不存在".into()))?;
+        .ok_or_else(crate::errors::messages::finance_posting::collection_supplier_not_found)?;
     Ok(())
 }
 
@@ -376,7 +376,7 @@ async fn write(
 fn resolve_evidence(id: &mut FileAssetId, pending: &dyn PendingAttachmentBatch) -> Result<()> {
     let mut used = HashSet::new();
     if !pending.resolve_id(id, &mut used)? {
-        return Err(Error::ValidationError("请上传费用凭证".into()));
+        return Err(crate::errors::messages::finance_posting::fee_invalid());
     }
     pending.ensure_all_used(&used)?;
     Ok(())
@@ -448,16 +448,16 @@ async fn replay(
 
     let Some(entry) = db.cost_entries().find_by_id(entry_id.as_ref(), executor).await? else {
         if committed.is_some() {
-            return Err(Error::Internal("财务登记回执缺少成本事实".into()));
+            return Err(crate::errors::messages::finance_posting::receipt_missing());
         }
         return Ok(None);
     };
 
     if expected.receipt.is_some() && committed.as_deref() != Some(entry_id.as_ref()) {
-        return Err(Error::Internal("财务登记缺少完整命令回执，请核对原办理结果".into()));
+        return Err(crate::errors::messages::finance_posting::command_receipt_missing());
     }
     if !expected.matches(&entry) {
-        return Err(Error::ConflictError("本次操作编号已用于另一笔附加费用登记，请核对原登记".into()));
+        return Err(crate::errors::messages::finance_posting::number_fee_conflict());
     }
 
     if expected.fact_type == SALES_EXTRA_COST_FACT {

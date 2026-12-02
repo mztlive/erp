@@ -21,17 +21,14 @@ impl SalesAllocationPort for SalesAllocationAdapter {
         id: &SalesOrderId,
         executor: &mut dyn Executor,
     ) -> Result<Vec<CurrentSalesAllocationLine>> {
-        let sales_order = self
-            .0
-            .sales_orders()
-            .find_by_id(id, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("来源销售单不存在".to_string()))?;
-        sales_order
-            .stable
-            .current_revision_id
-            .as_ref()
-            .ok_or_else(|| Error::BusinessLogicError("来源销售单缺少当前版本".to_string()))?;
+        let sales_order = self.0.sales_orders().find_by_id(id, executor).await?.ok_or_else(|| {
+            Error::NotFound(crate::errors::messages::procure_to_pay::SOURCE_SALES_ORDER_NOT_FOUND.to_string())
+        })?;
+        sales_order.stable.current_revision_id.as_ref().ok_or_else(|| {
+            Error::BusinessLogicError(
+                crate::errors::messages::procure_to_pay::CURRENT_LINES_SOURCE_SALES_ORDER_MISSING.to_string(),
+            )
+        })?;
         current_revision_lines(&self.0, &self.1, executor).await
     }
 }
@@ -59,7 +56,9 @@ pub(crate) async fn current_revision_lines(
         .into_iter()
         .map(|line| {
             let goods = goods.get(&line.base.id).ok_or_else(|| {
-                Error::BusinessLogicError("来源销售单的商品明细缺少规格资料，请核对销售单后再采购".into())
+                Error::BusinessLogicError(
+                    crate::errors::messages::procure_to_pay::SOURCE_SALES_ORDER_MISSING.into(),
+                )
             })?;
             Ok(CurrentSalesAllocationLine {
                 sales_order_line_id: line.sales_order_line_id,

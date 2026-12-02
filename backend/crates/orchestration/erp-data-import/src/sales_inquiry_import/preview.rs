@@ -19,7 +19,7 @@ use sha2::{Digest, Sha256};
 use super::facts::sku_facts;
 use super::parse::{self, Workbook};
 use super::{InquiryImportPreviewView, SalesInquiryImportProcess};
-use crate::{Error, Result};
+use crate::Result;
 
 impl SalesInquiryImportProcess {
     /// 解析并持久化当前账号、询价和版本专用的校验预览。
@@ -39,16 +39,16 @@ impl SalesInquiryImportProcess {
         bytes: Vec<u8>,
     ) -> Result<InquiryImportPreviewView> {
         if bytes.is_empty() || bytes.len() > INQUIRY_IMPORT_MAX_BYTES {
-            return Err(Error::ValidationError("工作簿不能为空且不得超过 5 MiB".into()));
+            return Err(crate::errors::messages::sales_inquiry_import::bytes_len_invalid());
         }
         if !file_name.to_ascii_lowercase().ends_with(".xlsx") {
-            return Err(Error::ValidationError("请选择 .xlsx 客户选品工作簿".into()));
+            return Err(crate::errors::messages::sales_inquiry_import::xlsx_selection_invalid());
         }
 
         let fingerprint = hex::encode(Sha256::digest(&bytes));
         let workbook = tokio::task::spawn_blocking(move || parse::parse(&bytes))
             .await
-            .map_err(|_| Error::Internal("工作簿解析任务失败".into()))??;
+            .map_err(|_| crate::errors::messages::sales_inquiry_import::parse_task_failed())??;
 
         let this = self.clone();
         let actor = actor.clone();

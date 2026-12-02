@@ -152,11 +152,7 @@ impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
 
     // 检查环境演示开关，生成和清理即使已授权也不能在关闭配置时写入。
     pub(super) fn ensure_enabled(&self) -> Result<()> {
-        if self.enabled {
-            Ok(())
-        } else {
-            Err(Error::Forbidden("当前环境未开放演示主数据".to_string()))
-        }
+        if self.enabled { Ok(()) } else { Err(crate::errors::messages::demo_master_data::data_forbidden()) }
     }
 
     // 根据种子的领域请求类型分派创建或恢复步骤，传入已准备的真实依赖，不绕过各领域的正式命令。

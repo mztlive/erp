@@ -7,7 +7,7 @@ use persistence_core::Executor;
 use super::{AuthorizationService, SnapshotScope, operations};
 use crate::entity::authorization::AccessContext;
 use crate::entity::authorization_bundle::PolicyDocument;
-use crate::{Error, Permission, Result};
+use crate::{Permission, Result};
 
 impl SnapshotScope {
     /// 授权文件交付前核对原快照及范围期限，保留文件入口的错误信息。
@@ -58,20 +58,20 @@ impl AuthorizationService {
     ) -> Result<SnapshotScope> {
         executor.next_read();
         let required = requirements(permission, document)
-            .ok_or_else(|| Error::ValidationError("未知授权文件入口".into()))?;
+            .ok_or_else(crate::error::messages::authorization::authorization_file_invalid)?;
         if (permission == &access_control::POLICY_BUNDLE_EXPORT) != document.is_none() {
-            return Err(Error::ValidationError("授权文件入口与文档目标错配".into()));
+            return Err(crate::error::messages::authorization::file_invalid());
         }
 
         let boundary = executor
             .boundary()
             .filter(|boundary| boundary.is_snapshot())
-            .ok_or_else(|| Error::ValidationError("授权文件必须使用快照事务".into()))?;
+            .ok_or_else(crate::error::messages::authorization::file_transaction_required)?;
         let qualified = self
             .permissions(actor, &required, executor)
             .await?
             .filter(|qualified| qualified.same_role(&required))
-            .ok_or_else(|| Error::Forbidden("账号缺少授权文件的同角色完整资格".into()))?;
+            .ok_or_else(crate::error::messages::authorization::file_role_missing)?;
 
         let source = operations::source(permission).expect("固定文件入口具有组织范围来源");
         // 预览和应用必须沿用同一个组织目标，否则同一文件的审核摘要无法在应用时复验。
@@ -85,7 +85,7 @@ impl AuthorizationService {
         let access = self.company_operation_scope(&context, &source, &required, &qualified, executor).await?;
 
         if !boundary.is_current(executor) {
-            return Err(Error::ValidationError("授权文件检查跨越执行阶段".into()));
+            return Err(crate::error::messages::authorization::require_policy_bundle_file_invalid());
         }
         let result = SnapshotScope::new(access, boundary);
         result.ensure_policy_bundle_current(executor)?;
@@ -98,6 +98,7 @@ mod tests {
     use persistence_core::testing::SnapshotExecutor;
 
     use super::*;
+    use crate::Error;
     use crate::entity::access_control::ResolvedScope;
     use crate::entity::organization_change::OrganizationState;
     use crate::service::access_control::resolve::AuthorizedDataScope;

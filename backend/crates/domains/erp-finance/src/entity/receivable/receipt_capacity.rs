@@ -9,7 +9,9 @@ use super::{
     AllocationAction, CustomerReceipt, EntryDirection, PendingReceiptAllocation, ReceiptAllocation,
     ReceivableEntry, ReceivableEntryOffset, checked_add_amount, checked_sub_amount,
 };
-use crate::{Error, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 
 /// 单个子账的当前余额；审批占用不计入已收。
 pub struct ReceiptAccountCapacity {
@@ -103,7 +105,7 @@ impl ReceiptCapacity {
         let account = self
             .accounts
             .get_mut(entry.receivable_account_id.as_ref())
-            .ok_or_else(|| Error::NotFound("应收子账不存在".into()))?;
+            .ok_or_else(crate::error::messages::receivable::insert_receivable_not_found)?;
         account.open = checked_sub_amount(account.open, capacity.reserved)?;
         if entry.direction == EntryDirection::Increase {
             capacity.available = checked_sub_amount(
@@ -140,25 +142,23 @@ impl ReceiptCapacity {
         for line in &receipt.pending_allocations {
             let id = line.receivable_entry_id.as_ref();
             if !seen.insert(id) || line.allocated_amount <= Amount::zero() {
-                return Err(Error::ValidationError("核销项目不可重复且金额必须大于零".into()));
+                return Err(crate::error::messages::receivable::write_off_amount_duplicate());
             }
 
             let (account_id, _) = self
                 .entries
                 .get(id)
-                .ok_or_else(|| Error::NotFound("应收项目不存在，请刷新后重新选择".into()))?;
+                .ok_or_else(crate::error::messages::receivable::receivable_receivable_not_found)?;
             let account = &self.accounts[account_id];
             if account.party_id != receipt.counterparty_party_id {
-                return Err(Error::BusinessLogicError("禁止跨往来主体核销".into()));
+                return Err(crate::error::messages::receivable::write_off_blocked());
             }
 
             let available = self.entry(id).expect("分录及其子账已在构造时校验").available;
             let total = totals.entry(account_id).or_insert(Amount::zero());
             *total = checked_add_amount(*total, line.allocated_amount)?;
             if line.allocated_amount > available || *total > account.open {
-                return Err(Error::ConflictError(
-                    "应收可核销余额不足（已扣除待审批回款占用），请刷新后调整核销金额".into(),
-                ));
+                return Err(crate::error::messages::receivable::receivable_write_off_conflict());
             }
         }
         Ok(())

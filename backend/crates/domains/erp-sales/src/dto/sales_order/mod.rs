@@ -472,10 +472,10 @@ impl SalesOrderListParams {
     pub(crate) fn normalized(&self) -> Result<SalesOrderListQuery> {
         let (sort_by, sort_dir) = normalize_sort(&self.sort_by, &self.sort_dir, SALES_ORDER_SORT_FIELDS)?;
         if matches!((self.created_from, self.created_to), (Some(from), Some(to)) if from > to) {
-            return Err(crate::Error::ValidationError("创建时间下界不能晚于上界".to_string()));
+            return Err(crate::error::messages::sales_order::create_time_disallowed());
         }
         if self.include_descendants == Some(true) && self.org_unit_ids.is_none() {
-            return Err(crate::Error::ValidationError("包含下级时必须提供组织筛选".into()));
+            return Err(crate::error::messages::sales_order::organization_required());
         }
 
         Ok(SalesOrderListQuery {

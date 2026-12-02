@@ -150,7 +150,7 @@ pub(crate) async fn authenticate_account(
 
 // 密码认证失败时使用统一错误，不对外区分账号状态或密码不匹配。
 pub(crate) fn invalid_credentials() -> Error {
-    Error::Unauthenticated("用户名或密码错误".to_string())
+    Error::Unauthenticated(crate::error::messages::auth::USER_UNAUTHENTICATED.to_string())
 }
 
 // 后台验密前只为可登录的内部账号取凭证，请求中的账号类型不能切换身份域。
@@ -190,7 +190,7 @@ mod login_failure_class_tests {
 
 // 会话重验失败时统一报告身份失效，不披露账号当前状态。
 pub(super) fn invalid_session() -> Error {
-    Error::Unauthenticated("认证已失效".to_string())
+    Error::Unauthenticated(crate::error::messages::auth::INVALID_SESSION_UNAUTHENTICATED.to_string())
 }
 
 pub use crate::dto::{AuthRequest, AuthResponse, ChangePasswordRequest};

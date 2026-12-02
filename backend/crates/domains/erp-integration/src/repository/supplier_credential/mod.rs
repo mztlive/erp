@@ -79,7 +79,7 @@ impl SupplierCredentialRepository<'_> {
                 let filter = filters::ordinary_import(&current, expected, now)?;
                 self.replace(filter, &next, executor).await?.ok_or_else(changed)
             },
-            _ => Err(Error::ConflictError("技术凭据已存在或所见版本缺失，不能隐式覆盖或新建".into())),
+            _ => Err(crate::error::messages::supplier_credential::revision_duplicate()),
         }
     }
 
@@ -185,7 +185,7 @@ impl SupplierCredentialRepository<'_> {
         let current = self
             .load(id, binding, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("原技术凭据不存在或绑定不符".into()))?;
+            .ok_or_else(crate::error::messages::supplier_credential::binding_not_found)?;
 
         let mut next = current.clone();
         if !next.reauthorize(payload, &recovery, now)? {
@@ -223,5 +223,5 @@ impl SupplierCredentialRepository<'_> {
 }
 
 fn changed() -> Error {
-    Error::ConflictError("技术凭据版本或刷新所有者已变化，请查询原结果".into())
+    crate::error::messages::supplier_credential::changed_revision_changed()
 }

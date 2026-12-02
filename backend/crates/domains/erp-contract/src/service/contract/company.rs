@@ -3,8 +3,8 @@
 use erp_core::ids::PartyId;
 use persistence_core::Executor;
 
+use crate::Result;
 use crate::ports::SigningCompanyPort;
-use crate::{Error, Result};
 
 // 在当前执行器内证明主体具有启用的我方公司身份。
 // 启用公司及名称事实完整时成功。
@@ -20,7 +20,7 @@ pub(super) async fn require_signing_company(
         .await?
         .filter(|company| company.active && !company.name.trim().is_empty());
     if company.is_none() {
-        return Err(Error::ValidationError("我方结算主体必须是启用且资料完整的我方公司".into()));
+        return Err(crate::error::messages::contract::settlement_required());
     }
     Ok(())
 }
@@ -32,7 +32,7 @@ pub(super) async fn require_signing_company(
 pub(super) fn required_settlement(id: Option<&PartyId>) -> Result<PartyId> {
     id.filter(|id| !id.as_ref().trim().is_empty())
         .cloned()
-        .ok_or_else(|| Error::ValidationError("归档合同必须明确选择我方结算主体".into()))
+        .ok_or_else(crate::error::messages::contract::contract_selection_required)
 }
 
 #[cfg(test)]

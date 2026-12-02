@@ -174,23 +174,23 @@ impl PurchaseOrder {
 
         let payment_term_code = normalize_required_text(
             data.payment_term_code,
-            "付款条件不能为空",
+            crate::error::messages::purchase_order::PAYMENT_REQUIRED,
             PAYMENT_TERM_MAX_LEN,
-            "付款条件过长",
+            crate::error::messages::purchase_order::PAYMENT_TOO_LONG,
         )?;
         let payment_term_code = resolve_term(&payment_term_code)?.canonical_code;
 
         let creation_basis_id = normalize_required_text(
             data.creation_basis_id,
-            "请选择采购来源",
+            crate::error::messages::purchase_order::SELECTION_PROCUREMENT_NORMALIZE_REQUIRED_TEXT,
             CREATION_BASIS_ID_MAX_LEN,
-            "采购来源信息过长",
+            crate::error::messages::purchase_order::PROCUREMENT_SOURCE_TOO_LONG,
         )?;
         let owner_user_id = normalize_required_text(
             data.owner_user_id,
-            "采购单责任人不能为空",
+            crate::error::messages::purchase_order::PURCHASE_ORDER_PURCHASE_ORDER_REQUIRED,
             OWNER_USER_ID_MAX_LEN,
-            "采购单责任人过长",
+            crate::error::messages::purchase_order::PURCHASE_ORDER_PURCHASE_ORDER_TOO_LONG,
         )?;
         ensure_target_warehouse(data.fulfillment_responsibility, data.target_warehouse_id.as_ref())?;
 
@@ -208,9 +208,9 @@ impl PurchaseOrder {
             owner_user_id: Some(owner_user_id),
             business_org_unit_id: normalize_required_text(
                 data.business_org_unit_id,
-                "业务组织不能为空",
+                crate::error::messages::purchase_order::ORGANIZATION_REQUIRED,
                 128,
-                "业务组织身份过长",
+                crate::error::messages::purchase_order::ORGANIZATION_TOO_LONG,
             )?,
             target_warehouse_id: data.target_warehouse_id,
             review_status: PurchaseReviewStatus::Pending,
@@ -230,7 +230,7 @@ impl PurchaseOrder {
     /// `expected` 为调用方读取到的期望版本。
     pub fn ensure_expected_version(&self, expected: u64) -> Result<()> {
         if self.base.version != expected {
-            return Err(Error::from("采购单版本已变化"));
+            return Err(Error::from(crate::error::messages::purchase_order::ENSURE_EXPECTED_VERSION_PURCHASE_ORDER_REVISION_CHANGED));
         }
         Ok(())
     }
@@ -247,10 +247,13 @@ impl PurchaseOrder {
     /// 采购单处于草稿且已挂接草稿提交时，返回类型化提交 ID。采购单不是草稿，或缺少当前草稿提交时返回领域错误。
     pub fn draft_submission_id(&self) -> Result<PurchaseOrderSubmissionId> {
         self.ensure_draft()?;
-        self.current_submission_id
-            .as_ref()
-            .map(|id| PurchaseOrderSubmissionId::new(id.clone()))
-            .ok_or_else(|| Error::from("采购单缺少草稿提交"))
+        self.current_submission_id.as_ref().map(|id| PurchaseOrderSubmissionId::new(id.clone())).ok_or_else(
+            || {
+                Error::from(
+                    crate::error::messages::purchase_order::DRAFT_SUBMISSION_ID_PURCHASE_ORDER_DRAFT_MISSING,
+                )
+            },
+        )
     }
 
     /// 校验采购单主状态是否允许最终通过动作生效。
@@ -260,7 +263,9 @@ impl PurchaseOrder {
     /// 主状态为 `IN_APPROVAL` 时返回 `Ok(())`。主状态不是审批中时返回领域错误。
     pub fn ensure_can_formalize(&self) -> Result<()> {
         if self.stable.status != PurchaseOrderStatus::InApproval {
-            return Err(Error::from("只有审批中的采购单可以在审批通过后生效，请核对采购单状态"));
+            return Err(Error::from(
+                crate::error::messages::purchase_order::ENSURE_CAN_FORMALIZE_REQUIRES_PENDING_APPROVAL,
+            ));
         }
         Ok(())
     }
@@ -270,12 +275,11 @@ impl PurchaseOrder {
     /// 采购单处于审批中且已冻结提交时，返回类型化提交 ID。采购单不是审批中，或缺少冻结提交时返回领域错误。
     pub fn submission_id_for_formalization(&self) -> Result<PurchaseOrderSubmissionId> {
         if self.stable.status != PurchaseOrderStatus::InApproval {
-            return Err(Error::from("只有审批中的采购单可以正式化"));
+            return Err(Error::from(crate::error::messages::purchase_order::SUBMISSION_ID_FOR_FORMALIZATION_REQUIRES_PENDING_APPROVAL));
         }
-        self.current_submission_id
-            .as_ref()
-            .map(|id| PurchaseOrderSubmissionId::new(id.clone()))
-            .ok_or_else(|| Error::from("采购单缺少待生效提交"))
+        self.current_submission_id.as_ref().map(|id| PurchaseOrderSubmissionId::new(id.clone())).ok_or_else(
+            || Error::from(crate::error::messages::purchase_order::PURCHASE_ORDER_SUBMISSION_MISSING),
+        )
     }
 
     /// 取得发起采购变更所需的当前生效版本。
@@ -283,13 +287,19 @@ impl PurchaseOrder {
     /// 采购单已生效或部分执行且存在当前版本时，返回类型化版本 ID。主状态不允许变更，或缺少当前生效版本时返回领域错误。
     pub fn revision_id_for_change(&self) -> Result<PurchaseOrderRevisionId> {
         if !self.stable.status.allows_change() {
-            return Err(Error::from("只有已生效或部分执行的采购单可以发起变更"));
+            return Err(Error::from(
+                crate::error::messages::purchase_order::REVISION_ID_FOR_CHANGE_REQUIRES_EFFECTIVE_ORDER,
+            ));
         }
         self.stable
             .current_revision_id
             .as_ref()
             .map(|id| PurchaseOrderRevisionId::new(id.clone()))
-            .ok_or_else(|| Error::from("采购单没有生效版本，不能发起变更"))
+            .ok_or_else(|| {
+                Error::from(
+                    crate::error::messages::purchase_order::PURCHASE_ORDER_EFFECTIVE_REVISION_DISALLOWED,
+                )
+            })
     }
 
     /// 挂接创建采购单时形成的首个草稿提交。采购单不是草稿，或已经挂接提交时返回领域错误。
@@ -298,7 +308,9 @@ impl PurchaseOrder {
     pub fn attach_draft_submission(&mut self, submission_id: PurchaseOrderSubmissionId) -> Result<()> {
         self.ensure_draft()?;
         if self.current_submission_id.is_some() {
-            return Err(Error::from("采购单已经挂接当前提交"));
+            return Err(Error::from(
+                crate::error::messages::purchase_order::PURCHASE_ORDER_SUBMISSION_INVALID,
+            ));
         }
         self.current_submission_id = Some(submission_id.to_string());
         Ok(())
@@ -322,7 +334,9 @@ impl PurchaseOrder {
         updated_by: impl Into<String>,
     ) -> Result<()> {
         if !self.stable.status.allows_change() {
-            return Err(Error::from("只有已生效或部分执行的采购单可以应用变更版本"));
+            return Err(Error::from(
+                crate::error::messages::purchase_order::APPLY_CHANGE_REVISION_REQUIRES_EFFECTIVE_ORDER,
+            ));
         }
         self.stable.current_revision_id = Some(revision_id.to_string());
         self.stable.touch(updated_by);
@@ -336,13 +350,13 @@ impl PurchaseOrder {
     /// 已有正式号、编号为空或超长时返回错误。
     pub fn assign_purchase_no(&mut self, purchase_no: impl Into<String>) -> Result<()> {
         if !self.purchase_no.is_empty() {
-            return Err(Error::from("采购单号只能分配一次"));
+            return Err(Error::from(crate::error::messages::purchase_order::PURCHASE_ORDER_RESTRICTED));
         }
         self.purchase_no = normalize_required_text(
             purchase_no.into(),
-            "采购单号不能为空",
+            crate::error::messages::purchase_order::PURCHASE_ORDER_REQUIRED,
             PURCHASE_NO_MAX_LEN,
-            "采购单号过长",
+            crate::error::messages::purchase_order::PURCHASE_ORDER_TOO_LONG,
         )?;
         Ok(())
     }
@@ -400,7 +414,7 @@ impl PurchaseOrder {
         _current_submission_id: impl Into<String>,
         _updated_by: impl Into<String>,
     ) -> Result<()> {
-        Err(Error::from("采购单必须走统一审批提交，禁止写入待财务审核"))
+        Err(Error::from(crate::error::messages::purchase_order::PURCHASE_ORDER_APPROVAL_SUBMISSION_REQUIRED))
     }
 
     /// 采购草稿提交时关联本次冻结提交，递增审批主题版本并进入审批中。
@@ -411,8 +425,9 @@ impl PurchaseOrder {
         updated_by: impl Into<String>,
     ) -> Result<u32> {
         self.ensure_draft()?;
-        let next =
-            self.approval_subject_version.checked_add(1).ok_or_else(|| Error::from("审批提交版本溢出"))?;
+        let next = self.approval_subject_version.checked_add(1).ok_or_else(|| {
+            Error::from(crate::error::messages::purchase_order::APPROVAL_SUBMISSION_REVISION_OVERFLOW)
+        })?;
 
         self.approval_subject_version = next;
         self.current_submission_id = Some(current_submission_id.into());
@@ -425,7 +440,9 @@ impl PurchaseOrder {
     /// 非审批中不能撤回；调用方负责恢复独立编辑副本及保存运行事实。
     pub fn cancel_approval(&mut self, updated_by: impl Into<String>) -> Result<()> {
         if self.stable.status != PurchaseOrderStatus::InApproval {
-            return Err(Error::from("只有审批中的采购单可以撤回审批"));
+            return Err(Error::from(
+                crate::error::messages::purchase_order::CANCEL_APPROVAL_REQUIRES_PENDING_APPROVAL,
+            ));
         }
         self.stable.status = PurchaseOrderStatus::Draft;
         self.stable.touch(updated_by);
@@ -440,10 +457,14 @@ impl PurchaseOrder {
         updated_by: impl Into<String>,
     ) -> Result<()> {
         if self.approval_subject_version != expected_subject_version {
-            return Err(Error::from("审批提交版本已变化，不得驳回历史提交"));
+            return Err(Error::from(
+                crate::error::messages::purchase_order::APPROVAL_SUBMISSION_REVISION_CHANGED,
+            ));
         }
         if self.stable.status != PurchaseOrderStatus::InApproval {
-            return Err(Error::from("只有审批中的采购单可以驳回"));
+            return Err(Error::from(
+                crate::error::messages::purchase_order::REJECT_APPROVAL_REQUIRES_PENDING_APPROVAL,
+            ));
         }
 
         self.stable.status = PurchaseOrderStatus::Rejected;
@@ -472,7 +493,7 @@ impl PurchaseOrder {
     /// - `_approved`：旧财务审核结论，不读取。
     /// - `_updated_by`：旧入口传入的操作人，不读取。
     pub fn apply_finance_review(&mut self, _approved: bool, _updated_by: impl Into<String>) -> Result<()> {
-        Err(Error::from("采购财务审核不得作为审批动作"))
+        Err(Error::from(crate::error::messages::purchase_order::PROCUREMENT_APPROVAL_DISALLOWED))
     }
 
     /// 推进主状态（§7.4 固定状态机）。
@@ -510,7 +531,7 @@ impl PurchaseOrder {
         self.owner_user_id
             .as_deref()
             .filter(|owner| !owner.trim().is_empty())
-            .ok_or_else(|| Error::from("采购单未指定责任人，请先补齐后再继续履约"))
+            .ok_or_else(|| Error::from(crate::error::messages::purchase_order::PURCHASE_ORDER_INVALID))
     }
 
     /// 取得入库任务必须使用的目标仓库。
@@ -518,9 +539,13 @@ impl PurchaseOrder {
     /// 入仓采购且已指定目标仓库时返回仓库 ID。非入仓采购或旧数据缺少目标仓库时返回错误，调用方不得选择任意默认仓库。
     pub fn target_warehouse_for_receipt(&self) -> Result<&WarehouseId> {
         if self.fulfillment_responsibility != FulfillmentResponsibility::Warehouse {
-            return Err(Error::from("当前采购单不属于入仓履约"));
+            return Err(Error::from(
+                crate::error::messages::purchase_order::PURCHASE_ORDER_FULFILLMENT_INVALID,
+            ));
         }
-        self.target_warehouse_id.as_ref().ok_or_else(|| Error::from("采购单未指定目标仓库，请先补齐后再生效"))
+        self.target_warehouse_id.as_ref().ok_or_else(|| {
+            Error::from(crate::error::messages::purchase_order::PURCHASE_ORDER_WAREHOUSE_INVALID)
+        })
     }
 
     /// 变更采购单当前责任人。目标账号为空或过长时返回错误；已完成、已作废采购单禁止变更责任。
@@ -530,13 +555,15 @@ impl PurchaseOrder {
         updated_by: impl Into<String>,
     ) -> Result<()> {
         if matches!(self.stable.status, PurchaseOrderStatus::Completed | PurchaseOrderStatus::Voided) {
-            return Err(Error::from("已完成或已作废采购单不能变更责任人"));
+            return Err(Error::from(
+                crate::error::messages::purchase_order::VOID_PURCHASE_ORDER_ALREADY_VOIDED,
+            ));
         }
         let owner_user_id = normalize_required_text(
             owner_user_id.into(),
-            "采购单责任人不能为空",
+            crate::error::messages::purchase_order::PURCHASE_ORDER_PURCHASE_ORDER_REQUIRED,
             OWNER_USER_ID_MAX_LEN,
-            "采购单责任人过长",
+            crate::error::messages::purchase_order::PURCHASE_ORDER_PURCHASE_ORDER_TOO_LONG,
         )?;
 
         self.owner_user_id = Some(owner_user_id);
@@ -549,7 +576,9 @@ impl PurchaseOrder {
     // 草稿状态返回 `Ok(())`。非草稿状态时返回错误。
     fn ensure_draft(&self) -> Result<()> {
         if !matches!(self.stable.status, PurchaseOrderStatus::Draft | PurchaseOrderStatus::Rejected) {
-            return Err(Error::from("只有草稿状态的采购单可以编辑"));
+            return Err(Error::from(
+                crate::error::messages::purchase_order::PURCHASE_ORDER_ENSURE_DRAFT_REQUIRES_DRAFT,
+            ));
         }
         Ok(())
     }
@@ -566,9 +595,9 @@ impl PurchaseOrder {
         if let Some(payment_term_code) = payment_term_code {
             let payment_term_code = normalize_required_text(
                 payment_term_code,
-                "付款条件不能为空",
+                crate::error::messages::purchase_order::PAYMENT_REQUIRED,
                 PAYMENT_TERM_MAX_LEN,
-                "付款条件过长",
+                crate::error::messages::purchase_order::PAYMENT_TOO_LONG,
             )?;
             self.payment_term_code = resolve_term(&payment_term_code)?.canonical_code;
         }
@@ -583,9 +612,13 @@ fn ensure_target_warehouse(
 ) -> Result<()> {
     match (responsibility, target_warehouse_id) {
         (FulfillmentResponsibility::Warehouse, Some(_)) => Ok(()),
-        (FulfillmentResponsibility::Warehouse, None) => Err(Error::from("入仓采购必须指定目标仓库")),
+        (FulfillmentResponsibility::Warehouse, None) => {
+            Err(Error::from(crate::error::messages::purchase_order::PROCUREMENT_WAREHOUSE_REQUIRED))
+        },
         (_, None) => Ok(()),
-        (_, Some(_)) => Err(Error::from("非入仓采购不能指定目标仓库")),
+        (_, Some(_)) => {
+            Err(Error::from(crate::error::messages::purchase_order::PROCUREMENT_WAREHOUSE_DISALLOWED))
+        },
     }
 }
 

@@ -31,9 +31,10 @@ impl SupplierImportProcess {
         actor: &AuditActor,
     ) -> Result<BackgroundJobView> {
         request.validate()?;
-        let json = serde_json::to_string(&request).map_err(|_| Error::Internal("导入内容编码失败".into()))?;
+        let json = serde_json::to_string(&request)
+            .map_err(|_| crate::errors::messages::shared::import_code_failed())?;
         if json.len() > 10 * 1024 * 1024 {
-            return Err(Error::ValidationError("导入内容不能超过 10 MiB，请拆分文件后重试".into()));
+            return Err(crate::errors::messages::supplier_import::import_disallowed());
         }
 
         let source = CommandFingerprint::from_parts([
@@ -56,7 +57,7 @@ impl SupplierImportProcess {
                 Some("application/octet-stream"),
             )
             .await
-            .map_err(|_| Error::Internal("保存供应商导入文件失败，请重试".into()))?;
+            .map_err(|_| crate::errors::messages::supplier_import::save_supplier_failed())?;
 
         self.persist(job, items, actor).await
     }
@@ -228,7 +229,7 @@ pub(super) fn ensure_replay(existing: &BackgroundJob, proposed: &BackgroundJob) 
     Ok(())
 }
 fn conflict() -> Error {
-    Error::ConflictError("该提交已用于其他导入内容，请重新选择文件".into())
+    crate::errors::messages::shared::submission_import_conflict()
 }
 
 #[cfg(test)]

@@ -44,10 +44,10 @@ fn event_context(audit: &PreparedWorkflowAudit) -> Result<BusinessEventContext> 
         Some(WorkflowAuditOperation::ApprovalReworkAbandoned) => {
             ("work_item.abandon_rework", "work_item", "放弃驳回处理", CLOSE_FIELDS)
         },
-        None => return Err(Error::ValidationError("工作流业务事件未登记".to_string())),
+        None => return Err(Error::workflow_event_unregistered()),
     };
     if audit.action != code || audit.resource_type != resource_type || audit.command_id.is_none() {
-        return Err(Error::ValidationError("工作流业务事件与命令不一致".to_string()));
+        return Err(Error::workflow_event_command_mismatch());
     }
     let kind =
         AccountKind::parse(&audit.actor_type).map_err(|error| Error::ValidationError(error.to_string()))?;

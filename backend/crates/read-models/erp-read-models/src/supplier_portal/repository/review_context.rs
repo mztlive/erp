@@ -36,7 +36,7 @@ pub(in crate::supplier_portal) async fn pending_applications(
     )
     .await?;
     if rows.len() > 100 {
-        return Err(Error::ValidationError("该供给待确认申请超过100项，请先处理已有申请".into()));
+        return Err(Error::pending_offering_application_limit());
     }
     Ok(rows)
 }

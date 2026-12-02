@@ -24,11 +24,9 @@ impl ResetRetention {
     ) -> Result<()> {
         let mut document = mongo_ops::find_one(&db.collection::<Document>(collection), filter, executor)
             .await?
-            .ok_or(Error::EntityMetadataOutOfRange("reset retention document missing"))?;
+            .ok_or(Error::reset_retention_document_missing())?;
 
-        let id = document
-            .remove("_id")
-            .ok_or(Error::EntityMetadataOutOfRange("reset retention document has no _id"))?;
+        let id = document.remove("_id").ok_or(Error::reset_retention_id_missing())?;
         self.0.entry(collection.into()).or_default().push(id);
         Ok(())
     }
@@ -54,10 +52,10 @@ impl DatabaseReset {
     /// 保留集合不存在、计数溢出、仍有残留或数据库失败时交外层回滚。
     pub async fn execute(self, retention: ResetRetention, executor: &mut dyn Executor) -> Result<u64> {
         if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-            return Err(Error::UnsupportedDeployment("database reset requires a transaction"));
+            return Err(Error::reset_transaction_required());
         }
         if retention.0.keys().any(|name| !self.collections.contains(name)) {
-            return Err(Error::EntityMetadataOutOfRange("reset retention collection missing"));
+            return Err(Error::reset_retention_collection_missing());
         }
 
         let mut store = MongoResetStore { db: &self.db, executor };
@@ -113,13 +111,13 @@ async fn execute(store: &mut impl ResetStore, collections: &[String], kept: &Res
         let ids = kept.0.get(collection).map(Vec::as_slice).unwrap_or_default();
         removed = removed
             .checked_add(store.erase(collection, ids).await?)
-            .ok_or(Error::EntityMetadataOutOfRange("reset deleted count overflow"))?;
+            .ok_or(Error::reset_deleted_count_overflow())?;
     }
 
     for collection in collections {
         let ids = kept.0.get(collection).map(Vec::as_slice).unwrap_or_default();
         if store.has_residue(collection, ids).await? {
-            return Err(Error::EntityMetadataOutOfRange("database reset left residual documents"));
+            return Err(Error::reset_residual_documents());
         }
     }
     Ok(removed)

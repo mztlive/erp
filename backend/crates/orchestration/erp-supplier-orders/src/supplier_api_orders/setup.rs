@@ -11,6 +11,7 @@ use sha2::{Digest, Sha256};
 
 use super::SupplierApiOrderProcess;
 use super::snapshot::ExecutionSnapshot;
+use crate::errors::messages::supplier_api_orders as messages;
 use crate::{Error, Result};
 
 /// 明确核验的百度坐标；不从自由文本或其它坐标系猜测。
@@ -102,7 +103,7 @@ impl ExecutionSetupRequest {
                 &self.recipient_phone,
                 &self.supplier_address_ticket,
             ))
-            .map_err(|_| Error::ValidationError("配送补充资料无效".into()))?,
+            .map_err(|_| Error::ValidationError(messages::RECEIPT_INVALID.into()))?,
         ));
 
         let receipt = ApiOrderSetupReceipt {
@@ -192,9 +193,9 @@ impl TryFrom<ExecutionGeocode> for GeocodedAddress {
     type Error = Error;
     fn try_from(value: ExecutionGeocode) -> Result<Self> {
         let latitude: Decimal =
-            value.latitude.parse().map_err(|_| Error::ValidationError("百度纬度格式无效".into()))?;
+            value.latitude.parse().map_err(|_| Error::ValidationError(messages::TRY_FROM_INVALID.into()))?;
         let longitude: Decimal =
-            value.longitude.parse().map_err(|_| Error::ValidationError("百度经度格式无效".into()))?;
+            value.longitude.parse().map_err(|_| Error::ValidationError(messages::SETUP_INVALID.into()))?;
         if value.coordinate_system != "BD09"
             || value.city_name.trim().is_empty()
             || value.district.trim().is_empty()
@@ -203,9 +204,7 @@ impl TryFrom<ExecutionGeocode> for GeocodedAddress {
             || longitude < Decimal::from(-180)
             || longitude > Decimal::from(180)
         {
-            return Err(Error::ValidationError(
-                "请提供已核验的城市、区县与百度经纬度坐标，核对后重试".into(),
-            ));
+            return Err(Error::ValidationError(messages::RETRY_INVALID.into()));
         }
         Ok(Self {
             city_name: value.city_name.trim().into(),
@@ -227,9 +226,7 @@ fn validate_request(request: &ExecutionSetupRequest) -> Result<()> {
         || actions > 1
         || (actions == 0 && request.recipient_phone.is_none())
     {
-        return Err(Error::ValidationError(
-            "每次请选择补充收货地址、坐标或确认配送方案，并提供有效版本与操作号".into(),
-        ));
+        return Err(Error::ValidationError(messages::SELECTION_SHIPPING_ADDRESS_INVALID.into()));
     }
     Ok(())
 }
@@ -260,17 +257,17 @@ fn apply_setup(
             || phone.trim().is_empty()
             || phone.len() > 64
         {
-            return Err(Error::ValidationError("仅允许补齐来源收货仓缺失的有效联系电话".into()));
+            return Err(Error::ValidationError(messages::SOURCE_RECEIVING_RESTRICTED.into()));
         }
         snapshot.recipient.phone = phone.trim().into();
     }
     if snapshot.recipient.phone.is_empty() {
-        return Err(Error::ValidationError("请补齐来源收货仓联系电话".into()));
+        return Err(Error::ValidationError(messages::SOURCE_RECEIVING_INVALID.into()));
     }
 
     if let Some(geocode) = request.geocode.clone() {
         if snapshot.context.is_some() {
-            return Err(Error::ConflictError("供应商地址已准备，不能直接更改坐标".into()));
+            return Err(Error::ConflictError(messages::SUPPLIER_ADDRESS_DISALLOWED.into()));
         }
         snapshot.recipient.geocoded_address = Some(geocode.try_into()?);
         execution.stage = ApiOrderStage::PrepareAddress;
@@ -280,9 +277,9 @@ fn apply_setup(
         let choice = snapshot
             .choices
             .get(index)
-            .ok_or_else(|| Error::ValidationError("配送选项已失效，请刷新".into()))?;
+            .ok_or_else(|| Error::ValidationError(messages::INDEX_REQUEST_CHOICE_INDEX_INVALID.into()))?;
         if snapshot.context.is_none() || choice.shipping_fee.to_decimal().is_sign_negative() {
-            return Err(Error::ValidationError("配送上下文或费用无效".into()));
+            return Err(Error::ValidationError(messages::CONTEXT_FEE_INVALID.into()));
         }
         snapshot.selected_choice = Some(index);
         execution.stage = ApiOrderStage::PlanDelivery;
@@ -337,27 +334,27 @@ fn execution_outcome_unknown(stage: ApiOrderStage) -> bool {
 
 fn public_execution_blocker(reason: &str, stage: ApiOrderStage) -> &'static str {
     if execution_outcome_unknown(stage) {
-        return "原执行结果待核实，请查询原结果；系统不会重复发送原请求";
+        return messages::EXECUTION_OUTCOME_PENDING_CHECK;
     }
     if reason.contains("运费") {
-        return "供应商运费需要核对，请由有权限的采购经办人处理";
+        return messages::SUPPLIER_FREIGHT_NEEDS_REVIEW;
     }
     if reason.contains("余额") {
-        return "供应商账户余额需要核对，请联系财务处理";
+        return messages::SUPPLIER_BALANCE_NEEDS_REVIEW;
     }
     if reason.contains("授权") || reason.contains("付款") {
-        return "付款批准或执行授权需要核对，请联系财务处理";
+        return messages::PAYMENT_AUTHORIZATION_NEEDS_REVIEW;
     }
     if reason.contains("金额") || reason.contains("价格") || reason.contains("报价") {
-        return "采购金额或报价需要核对，请由有权限的采购经办人处理";
+        return messages::PRICE_OR_QUOTE_NEEDS_REVIEW;
     }
     if reason.contains("地址") || reason.contains("坐标") {
-        return "请按供应商要求补齐并核对收货资料";
+        return messages::RECIPIENT_INFORMATION_NEEDS_REVIEW;
     }
     if reason.contains("配置") || reason.contains("接口类型") || reason.contains("直连") {
-        return "供应商直连配置尚未就绪，请联系管理员处理";
+        return messages::DIRECT_CONNECTION_NOT_READY;
     }
-    "当前执行需要经办人核对，请联系采购负责人处理"
+    messages::PURCHASING_OWNER_REVIEW_REQUIRED
 }
 
 #[cfg(test)]

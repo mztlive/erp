@@ -11,7 +11,7 @@ use persistence_core::Executor;
 
 use crate::authorization::{Authorization, CompiledScope};
 use crate::entity::supplier_offering::SupplierOffering;
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::repository::SupplierOfferingExt;
 
 /// 供给对象访问范围；列表、详情、候选、导出和写命令复用同一解析。
@@ -39,7 +39,7 @@ impl OfferingAccess {
 
     // 提供已注入的身份设施，禁止默认扩大范围。
     fn authorization(&self) -> Result<&Authorization> {
-        self.authorization.as_ref().ok_or_else(|| Error::Internal("供应链授权未接线".into()))
+        self.authorization.as_ref().ok_or_else(crate::error::messages::shared::authorization_failed)
     }
 
     /// 供列表或导出调用：在当前执行器内请身份域按固定供给动作编译数据范围。负责人与组织取显式事实，不以
@@ -67,7 +67,7 @@ impl OfferingAccess {
             .supplier_offerings()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("对象不存在或无权访问".into()))
+            .ok_or_else(crate::error::messages::shared::object_not_found_or_inaccessible)
     }
 
     // 写入交接前，用原事务同时检查旧供给与拟保存的维护人、业务组织；任一归属、功能权限或读取边界不满足均
@@ -125,12 +125,10 @@ impl OfferingAccess {
     ) -> Result<(String, String)> {
         let maintainer = requested.map(str::trim).filter(|value| !value.is_empty()).unwrap_or(actor.id());
         if maintainer.is_empty() {
-            return Err(Error::ValidationError("供给维护人不能为空".into()));
+            return Err(crate::error::messages::supplier_offering::maintenance_required());
         }
         let as_of = erp_core::common::time::Instant::now();
-        let org = self.own_org(maintainer, as_of, executor).await?.ok_or_else(|| {
-            Error::BusinessLogicError("维护人缺少有效主属组织，请先维护组织成员关系".into())
-        })?;
+        let org = self.own_org(maintainer, as_of, executor).await?.ok_or_else(crate::error::messages::supplier_offering::maintainer_org_maintenance_primary_organization_missing)?;
         Ok((maintainer.to_string(), org))
     }
 
@@ -174,7 +172,7 @@ impl OfferingAccess {
     ) -> Result<()> {
         self.authorization()?.ensure_permission(permission)?;
         if !self.authorization()?.service.has_permission(actor, permission, executor).await? {
-            return Err(Error::Forbidden("没有该操作权限".into()));
+            return Err(crate::error::messages::shared::permission_forbidden());
         }
         Ok(())
     }

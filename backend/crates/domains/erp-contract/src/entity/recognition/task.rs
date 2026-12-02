@@ -4,7 +4,7 @@ use entity_macros::Entity;
 use serde::{Deserialize, Serialize};
 
 use super::{ConfirmImport, ContractExtraction, ImportFailure, OcrDocument, RecognitionDraft};
-use crate::{Error, Result, UploadContractView};
+use crate::{Result, UploadContractView};
 
 /// 中断任务恢复等待覆盖文件读取、识别与事务确认窗口。
 pub const IMPORT_RECOVERY_SECONDS: u64 = 600;
@@ -140,7 +140,7 @@ impl ImportCommand {
                 t.contract_id.trim().is_empty() || t.contract_id.len() > 100 || t.version == 0
             })
         {
-            return Err(Error::ValidationError("导入请求无效，请刷新后重试".into()));
+            return Err(crate::error::messages::recognition::import_request_invalid());
         }
         Ok(())
     }
@@ -181,7 +181,7 @@ impl ContractImport {
         if self.status == ImportStatus::Processing
             && self.started_at.is_some_and(|start| now < start.saturating_add(IMPORT_RECOVERY_SECONDS))
         {
-            return Err(Error::ConflictError("合同正在识别，请稍后查看结果".into()));
+            return Err(crate::error::messages::recognition::contract_conflict());
         }
 
         self.status = ImportStatus::Processing;
@@ -205,7 +205,7 @@ impl ContractImport {
                 | (Some(ImportStage::AiExtract), ImportStage::PreparingReview)
         );
         if self.status != ImportStatus::Processing || !next {
-            return Err(Error::ConflictError("识别阶段已变化，请刷新查看结果".into()));
+            return Err(crate::error::messages::recognition::status_next_conflict());
         }
         self.stage = Some(stage);
         Ok(())
@@ -214,7 +214,7 @@ impl ContractImport {
     /// OCR 与字段提取结束后，将全文和部分提取结果保存到识别中的任务并进入待确认态，不创建归档合同。非识别中状态返回冲突。
     pub fn finish_recognition(&mut self, ocr: OcrDocument, extraction: ContractExtraction) -> Result<()> {
         if self.status != ImportStatus::Processing {
-            return Err(Error::ConflictError("任务未在识别中，请刷新查看结果".into()));
+            return Err(crate::error::messages::recognition::task_conflict());
         }
 
         self.ocr = Some(ocr);
@@ -231,12 +231,12 @@ impl ContractImport {
             return if self.confirmation.as_ref() == Some(command) {
                 Ok(false)
             } else {
-                Err(Error::ConflictError("此任务已归档，确认内容不一致，请刷新查看结果".into()))
+                Err(crate::error::messages::recognition::task_mismatch())
             };
         }
 
         if self.status != ImportStatus::Review || self.base.version != command.version {
-            return Err(Error::ConflictError("识别结果或版本已变化，请刷新后确认".into()));
+            return Err(crate::error::messages::recognition::result_revision_changed());
         }
         Ok(true)
     }
@@ -244,7 +244,7 @@ impl ContractImport {
     /// 同请求键重试识别导入时，要求原命令上下文和源文件 SHA-256 完全一致；任一不同则冲突，不把新文件或上下文并入原任务。
     pub fn replay(&self, command: &ImportCommand, sha256: &str) -> Result<()> {
         if self.command != *command || self.source.sha256 != sha256 {
-            return Err(Error::ConflictError("导入请求已用于另一份文件或业务上下文，请重新发起导入".into()));
+            return Err(crate::error::messages::recognition::import_request_conflict());
         }
         Ok(())
     }

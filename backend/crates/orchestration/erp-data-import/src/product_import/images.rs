@@ -113,10 +113,11 @@ async fn store_image(
     let token = next_id();
     let ext = image.extension;
     let object_key = format!("{token}.{ext}");
-    storage
-        .save_with_content_type(&object_key, &image.bytes, Some(image.content_type))
-        .await
-        .map_err(|error| Error::Internal(format!("保存商品图片失败: {error}")))?;
+    storage.save_with_content_type(&object_key, &image.bytes, Some(image.content_type)).await.map_err(
+        |error| {
+            Error::Internal(crate::errors::formatting::product_import!(save_product_failed, error = error))
+        },
+    )?;
 
     Ok(PendingFileAssetRequest {
         reference: format!("{PENDING_FILE_REFERENCE_PREFIX}{token}"),

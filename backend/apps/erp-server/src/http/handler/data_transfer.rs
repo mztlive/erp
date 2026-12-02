@@ -74,7 +74,7 @@ pub async fn portal_submit(
     Json(mut request): Json<TransferRequest>,
 ) -> Result<Response, Error> {
     if request.kind != TransferKind::PortalBatch {
-        return Err(ProcessError::Forbidden("门户仅支持本供应商批量任务".into()).into());
+        return Err(ProcessError::supplier_batch_scope_required().into());
     }
     request.input = json!({"request":request.input,"session":{"account":actor.account,"account_version":actor.account_version,"binding_version":actor.binding_version}});
     submit(State(state), Extension(actor.audit_actor()), Json(request)).await

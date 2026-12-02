@@ -56,7 +56,7 @@ macro_rules! decimal_newtype {
             // 金额需舍入时显式调用 `round_to_cent`。
             fn try_from(value: Decimal) -> Result<Self> {
                 if value.normalize().scale() > $scale {
-                    return Err(Error::from(format!("{}最多保留 {} 位小数，请修改后重试", $label, $scale)));
+                    return Err(Error::decimal_scale_exceeded($label, $scale));
                 }
                 Ok(Self(value))
             }
@@ -68,8 +68,7 @@ macro_rules! decimal_newtype {
             // 将表单或导入的十进制文本解析成业务数值（如 `123.45`），不经浮点转换；
             // 无效数字或超过类型的有效小数位限制时返回业务值错误。
             fn from_str(value: &str) -> Result<Self> {
-                let decimal =
-                    Decimal::from_str(value).map_err(|_| Error::from(concat!("请填写有效的", $label)))?;
+                let decimal = Decimal::from_str(value).map_err(|_| Error::invalid_decimal($label))?;
                 Self::try_from(decimal)
             }
         }
@@ -190,17 +189,17 @@ impl<'de> Visitor<'de> for MoneyVisitor {
 
     // 有符号 JSON 整数也不得进入定点数值，复用要求用字符串传输的提示。
     fn visit_i64<E: de::Error>(self, value: i64) -> std::result::Result<Decimal, E> {
-        Err(json_integer_rejected(value))
+        Err(crate::errors::json_integer_rejected(value))
     }
 
     // 无符号 JSON 整数与有符号整数遵循同一拒绝规则，不因缺少负号而接受。
     fn visit_u64<E: de::Error>(self, value: u64) -> std::result::Result<Decimal, E> {
-        Err(json_integer_rejected(value))
+        Err(crate::errors::json_integer_rejected(value))
     }
 
     // 拒绝 JSON 浮点，避免以二进制近似值构造本应精确的业务金额。
     fn visit_f64<E: de::Error>(self, value: f64) -> std::result::Result<Decimal, E> {
-        Err(E::custom(format!("金额必须用字符串传输，不接受 JSON 浮点数 {value}，见 P0-4.1")))
+        Err(crate::errors::decimal_requires_string(value))
     }
 
     // 解码 BSON 扩展表示时按键读取文本或原始字节，两者都有时优先文本。未知键、缺值或无效编码均向 serde 报错。
@@ -211,7 +210,7 @@ impl<'de> Visitor<'de> for MoneyVisitor {
             match key.as_str() {
                 "$numberDecimal" => value = Some(map.next_value()?),
                 "$numberDecimalBytes" => bytes = Some(map.next_value_seed(D128BytesSeed)?),
-                _ => return Err(de::Error::custom(format!("未知金额扩展键：{key}"))),
+                _ => return Err(crate::errors::unknown_decimal_extension(&key)),
             }
         }
 
@@ -221,13 +220,8 @@ impl<'de> Visitor<'de> for MoneyVisitor {
         if let Some(bytes) = bytes {
             return decimal_from_d128_bytes(bytes).map_err(de::Error::custom);
         }
-        Err(de::Error::custom("缺少金额值"))
+        Err(crate::errors::decimal_value_missing())
     }
-}
-
-// 为两条整数解码路径统一提示 P0-4.1 的字符串传输约束，并示例如何传该值。
-fn json_integer_rejected<E: de::Error>(value: impl fmt::Display) -> E {
-    E::custom(format!("金额必须用字符串传输（如 \"{value}\"），见 P0-4.1，不接受 JSON 数字"))
 }
 
 /// 读取 Decimal128 原始 16 字节的 DeserializeSeed。
@@ -265,7 +259,7 @@ impl<'de> de::DeserializeSeed<'de> for D128BytesSeed {
 
 // 将 BSON 扩展访问器给出的 16 字节转换为 Decimal128，再将十进制文本读入 `Decimal`；长度或数值不支持时拒绝。
 fn decimal_from_d128_bytes(bytes: Vec<u8>) -> std::result::Result<Decimal, String> {
-    let bytes: [u8; 16] = bytes.try_into().map_err(|_| "Decimal128 必须为 16 字节".to_string())?;
+    let bytes: [u8; 16] = bytes.try_into().map_err(|_| crate::errors::DECIMAL128_BYTE_LENGTH.to_string())?;
     let decimal128 = bson::Decimal128::from_bytes(bytes);
     Decimal::from_str(&decimal128.to_string()).map_err(|error| error.to_string())
 }

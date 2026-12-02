@@ -55,11 +55,11 @@ impl SupplierMessageRefresh {
         connector: &dyn SupplierConnector,
     ) -> Result<()> {
         if !matches!(hint.topic.as_str(), "product" | "price" | "availability") {
-            return Err(Error::BusinessLogicError("消息所需来源地区或资金核验尚未完成".into()));
+            return Err(crate::errors::messages::supplier_messages::source_incomplete());
         }
         let offers = connector
             .offers()
-            .ok_or_else(|| Error::BusinessLogicError("消息来源不支持定向商品查询".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_messages::source_product_unsupported)?;
         let skus = self.catalog_targets(hint).await?;
         let actor = self.catalog.actor(&self.connection.base.id).await?;
 
@@ -67,7 +67,7 @@ impl SupplierMessageRefresh {
             let Lookup::Found(snapshot) =
                 offers.offer(&sku).await.map_err(|error| Error::BusinessLogicError(error.summary))?
             else {
-                return Err(Error::BusinessLogicError("消息商品暂不可见，保留原消息继续核验".into()));
+                return Err(crate::errors::messages::supplier_messages::product_blocked());
             };
             if snapshot.value.sku.spec_id != sku.spec_id
                 || sku
@@ -76,7 +76,7 @@ impl SupplierMessageRefresh {
                     .is_some_and(|id| snapshot.value.sku.product_id.as_ref() != Some(id))
                 || snapshot.stamp.observed_at < message.received_at
             {
-                return Err(Error::ConflictError("消息补查的商品身份或观察时间不一致".into()));
+                return Err(crate::errors::messages::supplier_messages::product_time_mismatch());
             }
 
             let mut item = SupplierCatalogItem::observed(
@@ -111,13 +111,13 @@ impl SupplierMessageRefresh {
             },
             "product" => CatalogMessageTarget::Product(&hint.object_id),
             "brand" => CatalogMessageTarget::Brand(&hint.object_id),
-            _ => return Err(Error::BusinessLogicError("消息目录刷新身份尚未支持".into())),
+            _ => return Err(crate::errors::messages::supplier_messages::catalog_blocked()),
         };
         let items =
             supplier_catalog::message_targets(&self.db, &self.connection.base.id, target, &mut NoTransaction)
                 .await?;
         if items.is_empty() || items.len() > 50 {
-            return Err(Error::BusinessLogicError("消息涉及的目录范围需先完成全量基线核验".into()));
+            return Err(crate::errors::messages::supplier_messages::catalog_scope_blocked());
         }
         Ok(items
             .into_iter()
@@ -134,7 +134,7 @@ impl SupplierMessageRefresh {
         let key = match hint.target_kind.as_str() {
             "merchant_order" => OrderKey::Merchant(hint.object_id.clone()),
             "external_order" => OrderKey::External(hint.object_id.clone()),
-            _ => return Err(Error::BusinessLogicError("订单消息缺少可核验的原单身份".into())),
+            _ => return Err(crate::errors::messages::supplier_messages::refresh_order_blocked()),
         };
 
         let (db, received) = (self.db.clone(), message.clone());
@@ -151,7 +151,7 @@ impl SupplierMessageRefresh {
         let funds = async {
             self.funds
                 .as_ref()
-                .ok_or_else(|| Error::BusinessLogicError("资金调查尚未装配，消息继续保留待核实".into()))?
+                .ok_or_else(crate::errors::messages::supplier_messages::refresh_blocked)?
                 .investigate(message, hint)
                 .await
         };
@@ -163,7 +163,7 @@ impl SupplierMessageRefresh {
 impl SupplierMessageRefreshApplier for SupplierMessageRefresh {
     async fn refresh(&self, message: &SupplierPulledMessage) -> Result<()> {
         if message.connection_id.as_ref() != self.connection.base.id || message.refresh_hints.is_empty() {
-            return Err(Error::Forbidden("消息来源不属于当前连接或缺少刷新意图".into()));
+            return Err(crate::errors::messages::supplier_messages::source_connection_missing());
         }
         let connection = SupplierApiService::new(self.db.clone())
             .load_connection(&self.connection.base.id, &mut NoTransaction)
@@ -175,13 +175,13 @@ impl SupplierMessageRefreshApplier for SupplierMessageRefresh {
         let source = connector
             .messages()
             .filter(|source| source.account_scope() == message.account_scope)
-            .ok_or_else(|| Error::Forbidden("消息来源账号与当前平台对接渠道不一致，请核对连接配置".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_messages::source_mismatch)?;
 
         for hint in &message.refresh_hints {
             if hint.topic == "address" {
-                let source = connector.address_source().ok_or_else(|| {
-                    Error::BusinessLogicError("当前供应商未提供实时地址查询，请先核实连接能力".into())
-                })?;
+                let source = connector
+                    .address_source()
+                    .ok_or_else(crate::errors::messages::supplier_messages::supplier_address_query_blocked)?;
                 refresh_address_notice(source, hint, message.received_at).await?;
             } else if matches!(hint.topic.as_str(), "order" | "refund") {
                 self.refresh_order(source, message, hint).await?;
@@ -208,7 +208,7 @@ pub(super) async fn apply_order_refresh(
     funds: impl Future<Output = Result<()>>,
 ) -> Result<()> {
     if !refresh.await? {
-        return Err(Error::BusinessLogicError("原订单补查应用或资金调查尚未完成，消息继续保留".into()));
+        return Err(crate::errors::messages::supplier_messages::refresh_await_errors_blocked());
     }
     if hint.topic == "refund"
         && (hint.funds_transaction_id.is_some() || !source.order_only_notice(&message.message_type))
@@ -228,7 +228,7 @@ async fn refresh_order_intent(
     if execution.connection_id != message.connection_id.as_ref()
         || execution.supplier_id != order.supplier_id.as_ref()
     {
-        return Err(Error::ConflictError("消息订单执行关联不一致".into()));
+        return Err(crate::errors::messages::supplier_messages::execution_connection_id_message_conflict());
     }
     if execution.superseded_by_purchase_revision_id.is_some() {
         return Ok(true);
@@ -238,11 +238,11 @@ async fn refresh_order_intent(
         .supplier_order_tracking()
         .find_by_id(&order.base.id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("消息原订单尚未登记跟踪".into()))?;
+        .ok_or_else(crate::errors::messages::supplier_messages::refresh_order_intent_not_found)?;
     if tracking.connection_id != message.connection_id.as_ref()
         || tracking.purchase_order_id != execution.purchase_order_id
     {
-        return Err(Error::Forbidden("消息跟踪归属不一致".into()));
+        return Err(crate::errors::messages::supplier_messages::tracking_connection_id_message_forbidden());
     }
     if tracking.applied_since(message.received_at) {
         return Ok(true);
@@ -267,7 +267,7 @@ async fn resolve_execution(
     {
         let execution =
             db.supplier_api_order_executions().find_by_id(&order.base.id, executor).await?.ok_or_else(
-                || Error::NotFound("消息对应的原订单缺少直连订单执行关联，请核对原订单后再试".into()),
+                crate::errors::messages::supplier_messages::order_db_supplier_fulfillment_orders_not_found,
             )?;
         return Ok((order, execution));
     }
@@ -281,8 +281,8 @@ async fn resolve_execution(
             .find_by_id(&execution.base.id, executor)
             .await?
             .filter(|order| order.connection_id == message.connection_id)
-            .ok_or_else(|| Error::NotFound("消息子单缺少原根单关联".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_messages::external_key_execution_not_found)?;
         return Ok((order, execution));
     }
-    Err(Error::BusinessLogicError("消息原订单尚未定位，请核对原根单及子单".into()))
+    Err(crate::errors::messages::supplier_messages::resolve_execution_blocked())
 }

@@ -155,6 +155,11 @@ impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
             .await?
             .filter(|found| found.is_active_backoffice())
             .map(|found| found.base.id)
-            .ok_or_else(|| Error::NotFound(format!("岗位账号 {account} 不存在、已停用或不是后台账号")))
+            .ok_or_else(|| {
+                Error::NotFound(crate::errors::formatting::demo_master_data!(
+                    position_not_found,
+                    account = account
+                ))
+            })
     }
 }

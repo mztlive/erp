@@ -70,11 +70,11 @@ async fn persist_policy(
     db.warehouse()
         .warehouse(policy.warehouse_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("仓库不存在".to_string()))?;
+        .ok_or_else(crate::errors::messages::warehouse::warehouse_not_found)?;
     db.skus()
         .find_by_id(policy.sku_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("该商品规格不存在，请刷新后重新选择".to_string()))?;
+        .ok_or_else(crate::errors::messages::warehouse::product_specification_not_found)?;
 
     let existing =
         db.warehouse().sku_policies_for_dimensions(&policy.warehouse_id, &policy.sku_id, executor).await?;

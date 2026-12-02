@@ -67,7 +67,7 @@ pub(super) async fn returned_quantities_by_current_line(
     for row in returned {
         let historical = historical_by_id
             .get(row.line.purchase_order_revision_line_id.as_ref())
-            .ok_or_else(|| Error::NotFound("已过账采购退货缺少原采购版本行".into()))?;
+            .ok_or_else(Error::posted_purchase_return_source_line_missing)?;
         let candidates = current_by_stable
             .get(&(row.purchase_order_id.as_ref(), purchase_line_stable_key(historical)))
             .map_or(&[][..], Vec::as_slice);
@@ -102,7 +102,7 @@ fn current_line_for_return<'a>(
             });
             match (matches.next(), matches.next()) {
                 (Some(line), None) => Ok(Some(line)),
-                _ => Err(Error::BusinessLogicError("采购退货数量无法唯一归属当前采购拆分明细".into())),
+                _ => Err(Error::purchase_return_line_ambiguous()),
             }
         },
     }
@@ -114,9 +114,7 @@ fn add_quantity(
     delta: Quantity,
 ) -> Result<()> {
     let prior = totals.get(line_id).map_or(Decimal::ZERO, |quantity| quantity.to_decimal());
-    let total = prior
-        .checked_add(delta.to_decimal())
-        .ok_or_else(|| Error::BusinessLogicError("采购退货累计数量超出范围".into()))?;
+    let total = prior.checked_add(delta.to_decimal()).ok_or_else(Error::purchase_return_quantity_overflow)?;
     totals.insert(line_id.clone(), Quantity::try_from(total).map_err(Error::Logic)?);
     Ok(())
 }

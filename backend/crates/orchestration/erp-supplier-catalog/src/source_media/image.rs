@@ -33,7 +33,7 @@ pub(super) fn validate(downloaded: DownloadedSourceImage) -> Result<VerifiedSour
     if downloaded.content_type.is_some_and(|mime| {
         !mime.split(';').next().is_some_and(|value| value.trim().eq_ignore_ascii_case(content_type))
     }) {
-        return Err(Error::ValidationError("供应商图片实际格式与内容类型不一致".into()));
+        return Err(crate::errors::messages::source_media::supplier_image_mismatch());
     }
     decode(&bytes, format)?;
 
@@ -71,5 +71,5 @@ fn check_dimensions(width: u32, height: u32) -> Result<()> {
 }
 
 fn invalid_image() -> Error {
-    Error::ValidationError("供应商图片格式、大小或实际尺寸无效；仅支持 PNG、JPEG、WebP".into())
+    crate::errors::messages::source_media::invalid_image_supplier_image_invalid()
 }

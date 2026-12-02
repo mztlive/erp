@@ -17,7 +17,7 @@ impl Delivery {
             || self.status != DeliveryState::Draft
             || self.base.deleted_at != 0
         {
-            return Err(Error::from("只能拆分尚未发货的供应商直发草稿"));
+            return Err(Error::from(crate::error::messages::fulfillment::SHIPMENT_SUPPLIER_RESTRICTED));
         }
         Self::new(
             id,
@@ -53,7 +53,9 @@ impl DeliveryLine {
             || delivery_id == self.delivery_id
             || line_id.as_ref() == self.base.id
         {
-            return Err(Error::from("部分直发数量或采购销售归属无效"));
+            return Err(Error::from(
+                crate::error::messages::fulfillment::QUANTITY_PROCUREMENT_OWNER_MISMATCH,
+            ));
         }
 
         let shipped = Self::new(
@@ -73,7 +75,7 @@ impl DeliveryLine {
             .quantity
             .to_decimal()
             .checked_sub(quantity.to_decimal())
-            .ok_or_else(|| Error::from("部分发货数量超限"))?;
+            .ok_or_else(|| Error::from(crate::error::messages::fulfillment::SHIPMENT_QUANTITY_INVALID))?;
         let remaining = if rest == Decimal::ZERO {
             None
         } else {

@@ -3,7 +3,7 @@
 use async_trait::async_trait;
 use persistence_core::Executor;
 
-use crate::error::{Error, Result};
+use crate::error::Result;
 
 /// 支撑领域消费的工作流 `DocumentType` 序列化代码。
 ///
@@ -68,7 +68,7 @@ impl BusinessDocumentPort for FailClosedBusinessDocumentPort {
     // `_document_id` 为业务单据 ID；本实现不查询；`_executor` 为调用方执行器；本实现不访问。
     // 始终返回 `Internal`（业务单据端口未接线）。
     async fn ensure_registered(&self, _document_id: &str, _executor: &mut dyn Executor) -> Result<()> {
-        Err(Error::Internal("业务单据端口未接线".to_string()))
+        Err(crate::error::messages::ports::ensure_registered_failed())
     }
 
     // 拒绝读取未接线的业务单据端口。
@@ -80,7 +80,7 @@ impl BusinessDocumentPort for FailClosedBusinessDocumentPort {
         _ids: &[String],
         _executor: &mut dyn Executor,
     ) -> Result<Vec<String>> {
-        Err(Error::Internal("业务单据端口未接线".to_string()))
+        Err(crate::error::messages::ports::ensure_registered_failed())
     }
 }
 

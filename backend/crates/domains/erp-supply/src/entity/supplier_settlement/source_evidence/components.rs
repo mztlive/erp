@@ -51,10 +51,12 @@ impl SettlementPeriod {
     /// `timezone`：期间策略时区，当前必须为 `Asia/Shanghai`。
     pub fn new(start: BusinessDate, end: BusinessDate, timezone: &str) -> Result<Self> {
         if end < start {
-            return Err(Error::from("来源证据期间结束不得早于开始"));
+            return Err(Error::from(crate::error::messages::supplier_settlement::SOURCE_END_DISALLOWED));
         }
         if timezone.trim() != SETTLEMENT_TIMEZONE {
-            return Err(Error::from("当前结算期间规则仅支持北京时间"));
+            return Err(Error::from(
+                crate::error::messages::supplier_settlement::SETTLEMENT_TIME_UNSUPPORTED,
+            ));
         }
         Ok(Self { start, end })
     }
@@ -190,17 +192,19 @@ impl SettlementCancelEvidence {
             (None, None) => Ok(None),
             (Some(occurred_at), Some(reference_id)) => {
                 if !period.contains(occurred_at) {
-                    return Err(Error::from("取消补证发生时间不在结算期间"));
+                    return Err(Error::from(
+                        crate::error::messages::supplier_settlement::TIME_SETTLEMENT_INVALID,
+                    ));
                 }
                 let reference_id = normalize_required_text(
                     reference_id,
-                    "取消证据引用不能为空",
+                    crate::error::messages::supplier_settlement::FROM_OPTIONAL_NORMALIZE_REQUIRED_TEXT,
                     EVIDENCE_REFERENCE_MAX_LEN,
-                    "取消证据引用过长",
+                    crate::error::messages::supplier_settlement::COMPONENTS_NORMALIZE_REQUIRED_TEXT,
                 )?;
                 Ok(Some(Self { occurred_at, reference_id }))
             },
-            _ => Err(Error::from("取消发生时间与取消证据引用必须同时提供或同时省略")),
+            _ => Err(Error::from(crate::error::messages::supplier_settlement::TIME_REQUIRED)),
         }
     }
 

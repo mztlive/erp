@@ -42,7 +42,7 @@ use persistence_core::Executor;
 
 use crate::repository::authorization::binding::FrozenMapping;
 use crate::repository::authorization::{QueryQualifications, compile};
-use crate::{AccessFactsPort, CompiledAccess, Error, Permission, QualifiedPermissions, Result};
+use crate::{AccessFactsPort, CompiledAccess, Permission, QualifiedPermissions, Result};
 
 /// 统一执行 ERP 业务授权；只持有身份设施和已校验的固定绑定，不保存请求状态。
 #[derive(Clone)]
@@ -96,12 +96,12 @@ impl AuthorizationService {
     ) -> Result<CompiledAccess> {
         executor.next_read();
         if !rules::query_supported(permission)? {
-            return Err(Error::ValidationError("此权限不支持查询".into()));
+            return Err(crate::error::messages::authorization::permission_query_unsupported());
         }
         let mapping = self
             .mappings
             .get(permission)
-            .ok_or_else(|| Error::ValidationError("缺少查询 Mapping 绑定".into()))?;
+            .ok_or_else(crate::error::messages::authorization::query_binding_missing)?;
 
         let (proof, qualified) = self
             .resolve_target(
@@ -146,7 +146,7 @@ impl CompiledAccess {
             .qualifications
             .work_item_display
             .as_ref()
-            .ok_or_else(|| Error::ValidationError("此查询不提供工作项操作展示资格".into()))?;
+            .ok_or_else(crate::error::messages::authorization::query_work_item_invalid)?;
         self.ensure_current(executor)?;
         Ok(display)
     }

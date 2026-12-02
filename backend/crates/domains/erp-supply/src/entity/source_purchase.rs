@@ -5,7 +5,9 @@ use erp_core::money::{Quantity, Rate};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 
 /// 目录报价取得时的真实请求范围，与公司销售定价相互独立。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,7 +38,7 @@ impl SourceQuoteContext {
                 .as_ref()
                 .is_some_and(|value| value.len() != 64 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()))
         {
-            return Err(Error::ValidationError("供应商报价数量、税率或适用地址证据无效".into()));
+            return Err(crate::error::messages::source_purchase::supplier_quantity_invalid());
         }
         Ok(())
     }
@@ -99,7 +101,7 @@ impl SourcePurchaseTerms {
             || matches!((self.minimum_quantity, self.maximum_quantity), (Some(min), Some(max)) if min > max)
             || self.restrictions.len() > 32
         {
-            return Err(Error::ValidationError("供应商起购、限购数量或购买倍数无效".into()));
+            return Err(crate::error::messages::source_purchase::source_purchase_supplier_quantity_invalid());
         }
 
         let mut restrictions = self.restrictions.clone();
@@ -108,7 +110,7 @@ impl SourcePurchaseTerms {
         if restrictions.len() != self.restrictions.len() || restrictions.iter().any(|restriction| {
             matches!(restriction, PurchaseRestriction::OtherRequiredProcess { code } if code.trim().is_empty() || code.len() > 128)
         }) {
-            return Err(Error::ValidationError("供应商附加履约限制无效".into()));
+            return Err(crate::error::messages::source_purchase::supplier_fulfillment_invalid());
         }
 
         if let Some(context) = &self.quote_context {
@@ -153,16 +155,14 @@ impl SourcePurchaseTerms {
             || self.maximum_quantity.is_some_and(|maximum| quantity > maximum)
             || invalid_multiple
         {
-            return Err(Error::BusinessLogicError("采购数量不满足供应商起购、限购或整倍数要求".into()));
+            return Err(crate::error::messages::source_purchase::procurement_quantity_blocked());
         }
         Ok(())
     }
 
     fn ensure_supported_processes(&self) -> Result<()> {
         if !self.restrictions.is_empty() {
-            return Err(Error::BusinessLogicError(
-                "该商品需要尚未支持的附加履约或价格资格，请人工处理".into(),
-            ));
+            return Err(crate::error::messages::source_purchase::product_fulfillment_blocked());
         }
         Ok(())
     }

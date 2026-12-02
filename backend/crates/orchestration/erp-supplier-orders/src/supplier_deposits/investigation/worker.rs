@@ -88,7 +88,7 @@ impl SupplierFundsInvestigationWorker {
             return Ok(FundsInvestigationRun::default());
         };
         if connector.connection_id().as_ref() != connection.base.id {
-            return Err(Error::Forbidden("资金能力不属于当前连接".into()));
+            return Err(crate::errors::messages::supplier_deposits::run_connection_connection_forbidden());
         }
 
         let Some(store) = MongoFundsInvestigationStore::claim(
@@ -115,14 +115,14 @@ impl SupplierFundsInvestigationWorker {
         let key = match hint.target_kind.as_str() {
             "external_order" => return Ok(hint.object_id.clone()),
             "merchant_order" => OrderKey::Merchant(hint.object_id.clone()),
-            _ => return Err(Error::BusinessLogicError("资金消息缺少可核验原订单".into())),
+            _ => return Err(crate::errors::messages::supplier_deposits::message_order_blocked()),
         };
         self.db
             .supplier_fulfillment_orders()
             .find_for_connection(&connection.base.id.clone().into(), &key, &mut NoTransaction)
             .await?
             .and_then(|order| order.external_order_no)
-            .ok_or_else(|| Error::BusinessLogicError("原消息供应商订单仍待查询".into()))
+            .ok_or_else(crate::errors::messages::supplier_deposits::supplier_query_blocked)
     }
 
     async fn exact_message_conclusion(
@@ -135,20 +135,22 @@ impl SupplierFundsInvestigationWorker {
         let account_id = connection
             .supplier_deposit_account_id
             .as_deref()
-            .ok_or_else(|| Error::BusinessLogicError("资金消息缺少财务账户绑定".into()))?;
-        let account = self
-            .db
-            .supplier_deposit_accounts()
-            .find_by_id(account_id, &mut NoTransaction)
-            .await?
-            .ok_or_else(|| Error::NotFound("资金账号不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_deposits::account_binding_missing)?;
+        let account =
+            self.db
+                .supplier_deposit_accounts()
+                .find_by_id(account_id, &mut NoTransaction)
+                .await?
+                .ok_or_else(crate::errors::messages::supplier_deposits::exact_message_conclusion_not_found)?;
         if account.reconciliation_required {
-            return Err(Error::BusinessLogicError("资金账户仍有待核对项目，消息继续保留".into()));
+            return Err(
+                crate::errors::messages::supplier_deposits::exact_message_conclusion_account_blocked(),
+            );
         }
 
         let record = funds_evidence_by_transaction(&self.db, account_id, transaction, &mut NoTransaction)
             .await?
-            .ok_or_else(|| Error::BusinessLogicError("本次消息资金交易仍待核实".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_deposits::exact_message_conclusion_blocked)?;
         record.ensure_message_conclusion(&account, transaction, order, convert::direction(effect))?;
         Ok(())
     }
@@ -162,27 +164,27 @@ impl SupplierMessageFundsInvestigation for SupplierFundsInvestigationWorker {
             .supplier_api_connections()
             .find_by_id(message.connection_id.as_ref(), &mut NoTransaction)
             .await?
-            .ok_or_else(|| Error::NotFound("资金消息原连接不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_deposits::connection_not_found)?;
         let connector = self
             .registry
             .fulfillment_connector(&connection)
             .map_err(|error| Error::BusinessLogicError(error.summary))?;
         if connector.messages().is_none_or(|source| source.account_scope() != message.account_scope) {
-            return Err(Error::Forbidden("资金消息账号不属于原技术连接".into()));
+            return Err(crate::errors::messages::supplier_deposits::connection_forbidden());
         }
 
-        let source = connector.funds_source().ok_or_else(|| {
-            Error::BusinessLogicError("当前供应商对接方式尚不支持资金明细查询，原消息已保留待人工核对".into())
-        })?;
+        let source = connector
+            .funds_source()
+            .ok_or_else(crate::errors::messages::supplier_deposits::supplier_line_unsupported)?;
         self.run_connection(&connection).await?;
 
         let effect = source
             .message_effect(&message.message_type)
-            .ok_or_else(|| Error::BusinessLogicError("该消息未证明资金最终结果，继续保留原线索".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_deposits::result_blocked)?;
         let transaction = hint
             .funds_transaction_id
             .as_deref()
-            .ok_or_else(|| Error::BusinessLogicError("消息尚未提供可精确关联的资金交易，继续调查".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_deposits::investigate_blocked)?;
         let order = self.message_order(&connection, hint).await?;
         self.exact_message_conclusion(&connection, transaction, &order, effect).await
     }

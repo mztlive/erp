@@ -127,7 +127,7 @@ async fn resolve_candidates(
     for input in inputs {
         let fact = facts
             .get(input.line_key.as_str())
-            .ok_or_else(|| Error::Internal("采购责任目录事实未完整返回".to_string()))?;
+            .ok_or_else(crate::error::messages::procurement_responsibility::procurement_catalog_failed)?;
         let context = ProcurementResponsibilityContext::new(
             input.sku_id.clone(),
             fact.category_chain.clone(),
@@ -186,7 +186,10 @@ fn unique_strings<'a>(values: impl Iterator<Item = &'a str>) -> Vec<String> {
 // `ids` 为调用方请求的稳定 ID。
 fn ensure_all_ids_present<T>(label: &str, ids: &[String], map: &HashMap<String, T>) -> Result<()> {
     if ids.iter().any(|id| !map.contains_key(id.as_str())) {
-        return Err(Error::ValidationError(format!("{label}不存在或已删除，请重新选择")));
+        return Err(Error::ValidationError(crate::error::formatting::procurement_responsibility!(
+            delete_not_found,
+            label = label
+        )));
     }
     Ok(())
 }
@@ -227,7 +230,7 @@ async fn attach_owner_accounts(
 /// `account` 为身份提供方的当前账号事实。
 pub fn eligible_owner(account: &AccountSummary) -> Result<EligibleProcurementOwner> {
     EligibleProcurementOwner::from_account(account)
-        .map_err(|_| Error::ValidationError("所选采购负责人必须为可登录后台账号，请重新选择".to_string()))
+        .map_err(|_| crate::error::messages::procurement_responsibility::procurement_owner_required())
 }
 
 #[cfg(test)]

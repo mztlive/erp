@@ -49,9 +49,7 @@ impl SupplierApiOrderProcess {
                     if request.expected_version != execution.base.version
                         || !execution.original_result_query_allowed()
                     {
-                        return Err(Error::ConflictError(
-                            "执行已变化或没有待查询的原请求，请刷新后核对".into(),
-                        ));
+                        return Err(crate::errors::messages::supplier_api_orders::query_request_changed());
                     }
 
                     execution.wake_original_result_query(Instant::now())?;

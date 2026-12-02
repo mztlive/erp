@@ -71,22 +71,20 @@ impl StartBindingTarget {
         match self {
             Self::Assigned { participant, eligibility } if !node.resolved_skipped => {
                 if participant != node.assignee()? {
-                    return Err(EngineError::InvalidCommand("实例审批人绑定必须匹配定义审批人"));
+                    return Err(EngineError::DEFINED_ASSIGNEE_MISMATCH);
                 }
                 eligibility.validate_node(node)?;
             },
             Self::Skipped { reason } if node.resolved_skipped => {
                 if validate_skip_reason(Some(reason))? != validate_skip_reason(node.skip_reason.as_deref())? {
-                    return Err(EngineError::InvalidCommand("实例跳过原因必须匹配运行节点"));
+                    return Err(EngineError::SKIP_REASON_MISMATCH);
                 }
             },
-            _ => return Err(EngineError::InvalidCommand("实例绑定状态必须匹配运行节点")),
+            _ => return Err(EngineError::NODE_BINDING_STATE_MISMATCH),
         }
         Ok(())
     }
 }
-
-const ALL_NODES_SKIPPED: EngineError = EngineError::InvalidCommand("所有审批节点均被跳过，不能启动审批实例");
 
 /// 冻结全链的指派或跳过事实，创建第 1 轮实例并进入首个有效节点。
 /// 跳过节点仅产生事件，不产生执行或任务意图；ID 和时间都由调用方提供。
@@ -113,7 +111,7 @@ pub fn start(
     })?;
     let assignees = freeze_assignees(&instance, graph, &by_node, command.now)?;
     if graph.nodes.iter().all(|node| node.resolved_skipped) && !graph.nodes.is_empty() {
-        return Err(ALL_NODES_SKIPPED);
+        return Err(EngineError::ALL_NODES_SKIPPED);
     }
     graph.validate_skip_route()?;
 
@@ -125,12 +123,12 @@ pub fn start(
         .first_effective_node(Some(&entry.node_key), |key, reason| {
             events.push(BpmEvent::node_skipped(&instance, key, reason));
         })?
-        .ok_or(ALL_NODES_SKIPPED)?;
+        .ok_or(EngineError::ALL_NODES_SKIPPED)?;
     ensure_required_approval_node(&graph.nodes)?;
     let Some(StartBindingTarget::Assigned { participant, eligibility }) =
         by_node.get(effective_entry.node_key.as_str()).map(|binding| &binding.target)
     else {
-        return Err(EngineError::InvalidCommand("入口节点缺少审批人绑定"));
+        return Err(EngineError::MISSING_ENTRY_NODE_BINDING);
     };
     let mut plan = plan_enter_node(EnterNodeInput {
         instance,
@@ -158,17 +156,17 @@ fn indexed_bindings<'a>(
     bindings: &'a [StartAssigneeBinding],
 ) -> EngineResult<HashMap<&'a str, &'a StartAssigneeBinding>> {
     if bindings.len() != graph.nodes.len() {
-        return Err(EngineError::InvalidCommand("实例审批人绑定必须与定义节点一一对应"));
+        return Err(EngineError::INSTANCE_BINDING_COUNT_MISMATCH);
     }
 
     let mut by_node = HashMap::with_capacity(bindings.len());
     let mut seen_ids = HashSet::with_capacity(bindings.len());
     for binding in bindings {
         if !seen_ids.insert(&binding.id) {
-            return Err(EngineError::InvalidCommand("实例审批人绑定主键不得重复"));
+            return Err(EngineError::DUPLICATE_INSTANCE_BINDING_ID);
         }
         if by_node.insert(binding.node_key.as_str(), binding).is_some() {
-            return Err(EngineError::InvalidCommand("节点审批人绑定缺失或重复"));
+            return Err(EngineError::INVALID_NODE_BINDING_COUNT);
         }
     }
     Ok(by_node)
@@ -184,18 +182,16 @@ fn freeze_assignees(
     let instance_id = instance.typed_id();
     let mut assignees = Vec::with_capacity(graph.nodes.len());
     for node in &graph.nodes {
-        let binding = by_node
-            .get(node.node_key.as_str())
-            .copied()
-            .ok_or(EngineError::InvalidCommand("节点审批人绑定缺失或重复"))?;
+        let binding =
+            by_node.get(node.node_key.as_str()).copied().ok_or(EngineError::INVALID_NODE_BINDING_COUNT)?;
         binding.target.validate_node(node)?;
         let frozen = match &binding.target {
             StartBindingTarget::Assigned { participant, eligibility } => {
                 if eligibility.members().iter().any(|item| item.blocked_code().is_some()) {
-                    return Err(EngineError::InvalidCommand("启动时全部审批人必须有效，不得创建受阻实例"));
+                    return Err(EngineError::INELIGIBLE_START_APPROVER);
                 }
                 if node.resolution.as_ref().is_some_and(|r| !resolution_matches_instance(r, instance)) {
-                    return Err(EngineError::InvalidCommand("动态审批来源必须属于本次申请人或关联对象"));
+                    return Err(EngineError::DYNAMIC_ASSIGNMENT_SOURCE_MISMATCH);
                 }
                 let mut frozen = ApprovalInstanceAssignee::from_definition(
                     binding.id.clone(),

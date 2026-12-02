@@ -37,10 +37,16 @@ impl AuthorizationBuilder {
         if !scope_spec::actions(resource)
             .any(|permission| scope_spec::kind(permission).is_ok_and(|kind| kind != ActionKind::Function))
         {
-            return Err(Error::ValidationError(format!("未知或无需 Facts 的资源：{resource}")));
+            return Err(Error::ValidationError(crate::error::formatting::authorization!(
+                resource_invalid,
+                resource = resource
+            )));
         }
         if self.facts.insert(resource.into(), facts).is_some() {
-            return Err(Error::ValidationError(format!("资源 Facts 重复绑定：{resource}")));
+            return Err(Error::ValidationError(crate::error::formatting::authorization!(
+                resource_binding_duplicate,
+                resource = resource
+            )));
         }
         Ok(self)
     }
@@ -48,14 +54,20 @@ impl AuthorizationBuilder {
     /// 启动时为查询权限登记根模型及来源 Mapping，请求不能改选；不支持查询、重复登记或模型资源错配均拒绝。
     pub fn mapping(mut self, permission: &Permission, mapping: Arc<dyn AccessMapping>) -> Result<Self> {
         if !rules::query_supported(permission)? {
-            return Err(Error::ValidationError(format!("此权限不支持 query：{permission}")));
+            return Err(Error::ValidationError(crate::error::formatting::authorization!(
+                permission_unsupported,
+                permission = permission
+            )));
         }
         mapping.model().validate()?;
         if mapping.model().resource != permission.resource() {
-            return Err(Error::ValidationError("查询权限与根 Mapping 资源错配".into()));
+            return Err(crate::error::messages::authorization::query_permission_invalid());
         }
         if self.mappings.insert(permission.clone(), mapping).is_some() {
-            return Err(Error::ValidationError(format!("查询 Mapping 重复绑定：{permission}")));
+            return Err(Error::ValidationError(crate::error::formatting::authorization!(
+                query_binding_duplicate,
+                permission = permission
+            )));
         }
         Ok(self)
     }
@@ -97,18 +109,27 @@ impl AuthorizationBuilder {
                 && rules::records::condition(permission).is_none()
                 && !super::approvals::supports(permission);
             if !function && !only_task && !self.facts.contains_key(permission.resource()) {
-                return Err(Error::ValidationError(format!("缺少资源 Facts：{}", permission.resource())));
+                return Err(Error::ValidationError(crate::error::formatting::authorization!(
+                    resource_missing,
+                    permission.resource()
+                )));
             }
 
             if rules::task_supported(permission) {
                 let resource = rules::task_facts_resource(permission);
                 if !self.facts.contains_key(resource) {
-                    return Err(Error::ValidationError(format!("缺少任务 Facts：{resource}")));
+                    return Err(Error::ValidationError(crate::error::formatting::authorization!(
+                        task_missing,
+                        resource = resource
+                    )));
                 }
             }
 
             if rules::query_supported(permission)? && !self.mappings.contains_key(permission) {
-                return Err(Error::ValidationError(format!("缺少查询 Mapping：{permission}")));
+                return Err(Error::ValidationError(crate::error::formatting::authorization!(
+                    query_missing,
+                    permission = permission
+                )));
             }
             // 无数据规则的功能命令不需要 Mapping；精确任务的事实仍由上面的检查约束。
             if !function || rules::query_supported(permission)? {

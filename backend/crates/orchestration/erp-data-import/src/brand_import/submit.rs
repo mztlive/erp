@@ -30,9 +30,10 @@ impl BrandImportProcess {
         actor: &AuditActor,
     ) -> Result<BackgroundJobView> {
         request.key()?;
-        let json = serde_json::to_string(&request).map_err(|_| Error::Internal("导入内容编码失败".into()))?;
+        let json = serde_json::to_string(&request)
+            .map_err(|_| crate::errors::messages::shared::import_code_failed())?;
         if json.len() > 5 * 1024 * 1024 {
-            return Err(Error::ValidationError("导入内容不能超过 5 MiB，请拆分文件后重试".into()));
+            return Err(crate::errors::messages::brand_import::import_disallowed());
         }
 
         let source = CommandFingerprint::from_parts([
@@ -55,7 +56,7 @@ impl BrandImportProcess {
                 Some("application/octet-stream"),
             )
             .await
-            .map_err(|_| Error::Internal("保存品牌导入文件失败，请重试".into()))?;
+            .map_err(|_| crate::errors::messages::brand_import::save_import_failed())?;
 
         self.persist(job, items, actor).await
     }
@@ -196,7 +197,7 @@ pub(super) fn build_job(
             input_file_asset_id: None,
             result_file_asset_id: None,
             declared_total_count: u64::try_from(request.rows.len())
-                .map_err(|_| Error::ValidationError("导入行数超限".into()))?,
+                .map_err(|_| crate::errors::messages::shared::import_invalid())?,
         },
         drafts,
     )?
@@ -221,7 +222,7 @@ pub(super) fn ensure_replay(existing: &BackgroundJob, proposed: &BackgroundJob) 
     Ok(())
 }
 fn conflict() -> Error {
-    Error::ConflictError("该提交已用于其他导入内容，请重新选择文件".into())
+    crate::errors::messages::shared::submission_import_conflict()
 }
 
 #[cfg(test)]

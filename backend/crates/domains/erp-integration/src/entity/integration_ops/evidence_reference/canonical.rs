@@ -5,6 +5,7 @@ use std::fmt;
 use erp_core::{Error, Result};
 
 use super::parse::{ensure_encoded_len, parse_id, parse_kind, parse_status, parse_version_token};
+use crate::error::messages::integration_ops::VALUE_INVALID;
 
 /// 规范化证据引用：身份加上可选版本与状态。
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -25,8 +26,8 @@ impl CanonicalEvidenceReference {
     /// `version` 为正式版本；无版本形态传 `None`。
     pub fn verified(kind: &str, id: &str, version: Option<u64>, status: &str) -> Result<Self> {
         let reference = Self {
-            kind: parse_kind(kind.trim(), "证据引用格式无效，请重新选择有效证据")?,
-            id: parse_id(id.trim(), "证据引用格式无效，请重新选择有效证据")?,
+            kind: parse_kind(kind.trim(), VALUE_INVALID)?,
+            id: parse_id(id.trim(), VALUE_INVALID)?,
             version,
             status: Some(parse_status(status.trim())?),
         };
@@ -44,14 +45,14 @@ impl CanonicalEvidenceReference {
     pub fn parse_stored(value: &str) -> Result<Self> {
         let value = value.trim();
         if value.is_empty() {
-            return Err(Error::from("证据引用格式无效，请重新选择有效证据"));
+            return Err(Error::from(crate::error::messages::integration_ops::VALUE_INVALID));
         }
         ensure_encoded_len(value)?;
 
         if let Some((kind, id)) = value.split_once("://") {
             return Ok(Self {
-                kind: parse_kind(kind, "证据引用格式无效，请重新选择有效证据")?,
-                id: parse_id(id, "证据引用格式无效，请重新选择有效证据")?,
+                kind: parse_kind(kind, VALUE_INVALID)?,
+                id: parse_id(id, VALUE_INVALID)?,
                 version: None,
                 status: None,
             });
@@ -62,11 +63,11 @@ impl CanonicalEvidenceReference {
             [kind, id] => (*kind, *id, None, None),
             [kind, id, status] => (*kind, *id, None, Some(*status)),
             [kind, id, version, status] => (*kind, *id, Some(*version), Some(*status)),
-            _ => return Err(Error::from("证据引用格式无效，请重新选择有效证据")),
+            _ => return Err(Error::from(crate::error::messages::integration_ops::VALUE_INVALID)),
         };
         Ok(Self {
-            kind: parse_kind(kind, "证据引用格式无效，请重新选择有效证据")?,
-            id: parse_id(id, "证据引用格式无效，请重新选择有效证据")?,
+            kind: parse_kind(kind, VALUE_INVALID)?,
+            id: parse_id(id, VALUE_INVALID)?,
             version: version.map(parse_version_token).transpose()?,
             status: status.map(parse_status).transpose()?,
         })

@@ -10,10 +10,10 @@ use erp_sales::service::sales_inquiry::SalesInquiryService;
 use id_generator::next_id;
 use persistence_core::Executor;
 
+use crate::Result;
 use crate::sales_inquiry::SalesInquiryProcess;
 use crate::sales_inquiry::dto::CreateInquiryCommand;
 use crate::sales_inquiry::eligibility::normalize_requirement;
-use crate::{Error, Result};
 
 impl SalesInquiryProcess {
     /// 在调用方事务内创建带可信客户及责任范围的草稿。
@@ -64,24 +64,24 @@ impl SalesInquiryProcess {
             .find_by_id(id, executor)
             .await?
             .filter(|customer| customer.stable.status == CustomerAccountStatus::Active)
-            .ok_or_else(|| Error::NotFound("客户不存在或当前不可选用".into()))?;
+            .ok_or_else(crate::errors::messages::sales_inquiry::customer_not_found)?;
 
         let party = self
             .db
             .parties()
             .find_by_id(customer.party_id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::NotFound("客户主体不存在".into()))?;
+            .ok_or_else(crate::errors::messages::sales_inquiry::require_customer_customer_not_found)?;
         let revision_id = party
             .stable
             .current_revision_id
-            .ok_or_else(|| Error::BusinessLogicError("客户主体缺少有效名称".into()))?;
+            .ok_or_else(crate::errors::messages::sales_inquiry::customer_name_missing)?;
         let revision = self
             .db
             .party_revisions()
             .find_by_id(&revision_id, executor)
             .await?
-            .ok_or_else(|| Error::BusinessLogicError("客户主体修订不存在".into()))?;
+            .ok_or_else(crate::errors::messages::sales_inquiry::sales_inquiry_customer_not_found)?;
         Ok(revision.legal_name)
     }
 }

@@ -103,15 +103,15 @@ impl SupplierHandoverReceipt {
         match command.match_structured(&self.command) {
             StructuredReceiptMatch::SamePayload => Ok(()),
             StructuredReceiptMatch::DifferentPayload => {
-                let message = match self.result {
+                let error = match self.result {
                     SupplierHandoverResult::Supplier(_) => {
-                        "同一提交标识已用于不同的供应商交接，请刷新页面后重试"
+                        crate::error::messages::handover_receipt::supplier_handover_conflict()
                     },
                     SupplierHandoverResult::Capability(_) => {
-                        "同一提交标识已用于不同的能力交接，请刷新页面后重试"
+                        crate::error::messages::handover_receipt::capability_handover_conflict()
                     },
                 };
-                Err(Error::ConflictError(message.into()))
+                Err(error)
             },
             StructuredReceiptMatch::Corrupted => Err(corrupted()),
         }
@@ -120,7 +120,7 @@ impl SupplierHandoverReceipt {
 
 // 领域回执损坏的统一分类。
 fn corrupted() -> Error {
-    Error::Internal("供应商交接命令回执无效".into())
+    crate::error::messages::handover_receipt::supplier_command_invalid()
 }
 
 #[cfg(test)]

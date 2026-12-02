@@ -18,7 +18,7 @@ use super::common::{ReverseStartContracts, ReverseStartInput, build_reverse_star
 use super::ensure_return_start_replay_authorized;
 use super::prepare::load_start_receipt_for_document_type;
 use super::reversal_submit::{committed_reversal_submit, persist_start_guard, persist_submit_receipt};
-use crate::{Error, Result, ReverseFlowPorts};
+use crate::{Result, ReverseFlowPorts};
 
 /// 回款冲正提交时，在原事务按审批主体、冻结提交版本和原幂等键查已提交启动回执。
 /// 没有回执返回 `None`；幂等键非法或仓储查询失败时返回原错误。
@@ -135,7 +135,7 @@ pub async fn persist_receipt_reversal_start(
         return replay_persisted_receipt_reversal(db, &id, &command_receipt, executor).await.map(|_| ());
     };
     if command_receipt.actor_id() != actor.id() {
-        return Err(Error::Forbidden("当前账号不能复用其他账号的操作号".to_string()));
+        return Err(crate::errors::messages::reverse_flow::command_receipt_actor_id_actor_forbidden());
     }
 
     let audit = actor.resource_log("receipt_reversal.submit", "receipt_reversal", id.clone())?;
@@ -194,13 +194,13 @@ async fn replay_persisted_receipt_reversal(
     command_receipt: &CommandReceipt,
     executor: &mut dyn Executor,
 ) -> Result<ReceiptReversal> {
-    committed_reversal_submit(db, id, command_receipt, executor).await?.ok_or_else(|| {
-        Error::ConflictError("找不到与原单据版本相符的冲正提交记录，请先核对当前审批状态".into())
-    })?;
+    committed_reversal_submit(db, id, command_receipt, executor)
+        .await?
+        .ok_or_else(crate::errors::messages::reverse_flow::revision_submission_not_found)?;
     db.receipt_reversals()
         .find_by_id(id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("冲正单不存在".into()))
+        .ok_or_else(crate::errors::messages::reverse_flow::replay_persisted_payment_reversal_not_found)
 }
 
 /// 将回款冲正启动计划写入 BPM 集合、不可变快照和入口 WorkItem。

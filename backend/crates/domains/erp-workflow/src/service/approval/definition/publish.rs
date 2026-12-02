@@ -25,7 +25,9 @@ use super::replace::{
     require_supported_assignee_source, validate_assignees,
 };
 use crate::entity::approval_copy::ApprovalCopyRule;
-use crate::error::{Error, Result};
+#[cfg(test)]
+use crate::error::Error;
+use crate::error::Result;
 use crate::repository::BpmExt;
 use crate::repository::approval_copy::ApprovalCopyExt;
 use crate::service::approval::copies::validate_recipients;
@@ -249,7 +251,7 @@ fn validate_publish_graph(current: &DefinitionGraph, policy: &ProcessRequiredApp
         require_supported_assignee_source(policy.document_type, source)?;
         let missing_policy = MissingAssigneePolicy::from_rule(node.missing_assignee_policy.as_deref())?;
         if (source == AssigneeSource::DocumentProcurementOwner) != missing_policy.is_some() {
-            return Err(Error::ValidationError("仅原采购负责人节点必须配置审批人缺失策略".into()));
+            return Err(crate::error::messages::approval::procurement_owner_required());
         }
     }
     current.validate_linear().map_err(map_model_error)?;

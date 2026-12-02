@@ -146,7 +146,7 @@ impl PurchasePaymentRequestProcess {
                     match committed {
                         Some(committed_id) if committed_id == id => Ok(Some(request)),
                         Some(_) => Err(Error::ConflictError(
-                            "原操作记录不属于这份付款申请，请核对申请和办理记录".into(),
+                            crate::errors::messages::finance_posting::RECORD_PAYMENT_CONFLICT.into(),
                         )),
                         None => Ok(None),
                     }
@@ -171,9 +171,9 @@ async fn bind(
     executor: &mut dyn Executor,
 ) -> Result<ApprovalDefinitionBinding> {
     if let Some(document) = find_registered_document(db, &request.base.id, executor).await? {
-        return document
-            .approval_binding
-            .ok_or_else(|| Error::ConflictError("尚未发布付款申请审批流程，请联系管理员设置".into()));
+        return document.approval_binding.ok_or_else(|| {
+            Error::ConflictError(crate::errors::messages::finance_posting::PUBLISH_PAYMENT_CONFLICT.into())
+        });
     }
 
     let command = BindPublishedDefinitionCommand {
@@ -183,11 +183,9 @@ async fn bind(
         context: BindingRevalidationContext::new(request.payer_party_id.clone(), actor.id().into())
             .with_business_org_unit_id(request.org_unit_id.clone()),
     };
-    let binding = rbac
-        .runtime
-        .bind_document(db, &command, actor, executor)
-        .await?
-        .ok_or_else(|| Error::ConflictError("请先发布采购付款申请审批流程".into()))?;
+    let binding = rbac.runtime.bind_document(db, &command, actor, executor).await?.ok_or_else(|| {
+        Error::ConflictError(crate::errors::messages::finance_posting::PUBLISH_PROCUREMENT_CONFLICT.into())
+    })?;
 
     let mut document: BusinessDocument = new_registered_document(
         &request.base.id,
@@ -225,7 +223,9 @@ impl SubmitWrite<'_> {
                 .await?
                 .is_none()
         {
-            return Err(Error::ConflictError("申请审批启动状态已变化".into()));
+            return Err(Error::ConflictError(
+                crate::errors::messages::finance_posting::APPROVAL_STATUS_CHANGED.into(),
+            ));
         }
 
         request.approval_instance_id = Some(writes.instance.base.id.clone());
@@ -261,14 +261,17 @@ async fn assign_approval_due(
     writes: &PlannedWrites,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let execution =
-        writes.created_executions.first().ok_or_else(|| Error::Internal("启动申请缺少审批节点".into()))?;
+    let execution = writes.created_executions.first().ok_or_else(|| {
+        Error::Internal(crate::errors::messages::finance_posting::APPROVAL_NODE_MISSING.into())
+    })?;
     let tasks = db
         .work_items()
         .open_approval_tasks_for_execution(&ApprovalNodeExecutionId::new(&execution.base.id), executor)
         .await?;
     if tasks.is_empty() || tasks.len() > 1 + execution.additional_assignees.len() {
-        return Err(Error::ConflictError("无法确定付款申请的首位审批待办，请联系管理员检查审批流程".into()));
+        return Err(Error::ConflictError(
+            crate::errors::messages::finance_posting::PAYMENT_APPROVAL_UNAVAILABLE.into(),
+        ));
     }
 
     for mut task in tasks {
@@ -342,7 +345,10 @@ impl SubmitWrite<'_> {
             )
             .await?;
         if graph.nodes.iter().any(|node| node.has_participant(&request.created_by)) {
-            return Err(Error::ConflictError("付款申请人不得审批本人申请，请配置合格财务审批人".into()));
+            return Err(Error::ConflictError(
+                crate::errors::messages::finance_posting::PREPARE_START_PLAN_PAYMENT_APPROVAL_DISALLOWED
+                    .into(),
+            ));
         }
 
         let input = start_approval::build_document_start_input(start_approval::DocumentStartInput {
@@ -359,7 +365,9 @@ impl SubmitWrite<'_> {
             now,
         })?;
         let PreparedExecution::Apply(writes) = prepare_start(input)? else {
-            return Err(Error::ConflictError("付款申请已提交".into()));
+            return Err(Error::ConflictError(
+                crate::errors::messages::finance_posting::PAYMENT_SUBMISSION_ALREADY_SUBMITTED.into(),
+            ));
         };
         Ok(*writes)
     }
@@ -380,6 +388,7 @@ fn snapshot_payload(
         }),
         total_amount: Some(request.total_amount),
         total_quantity: None,
-        line_count: u32::try_from(request.lines.len()).map_err(|_| Error::Internal("申请来源超限".into()))?,
+        line_count: u32::try_from(request.lines.len())
+            .map_err(|_| Error::Internal(crate::errors::messages::finance_posting::SOURCE_FAILED.into()))?,
     })
 }

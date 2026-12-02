@@ -3,6 +3,10 @@ use ContractField::*;
 use erp_core::common::time::BusinessDate;
 
 use super::{ContractField, ContractValues, ImportFailure, MatchedIdentity, OcrDocument};
+use crate::error::messages::recognition::{
+    CONTRACT_DATE_INVALID, CONTRACT_FIELD_REQUIRED, SUPPORTED_INVOICE_TYPE_REQUIRED,
+    SUPPORTED_PAYMENT_TERMS_REQUIRED, SUPPORTED_TAX_POINT_REQUIRED, VALIDITY_END_BEFORE_START,
+};
 
 type Result<T> = std::result::Result<T, ImportFailure>;
 
@@ -14,14 +18,20 @@ impl OcrDocument {
     pub fn validate(&self, page_count: u32) -> Result<()> {
         if page_count == 0 || page_count > 200 || self.pages.len() != usize::try_from(page_count).unwrap_or(0)
         {
-            return Err(ImportFailure::new("PAGE_COVERAGE", "合同页数不完整或超过 200 页，请检查文件"));
+            return Err(ImportFailure::new(
+                crate::error::messages::recognition::PAGE_COVERAGE,
+                crate::error::messages::recognition::CONTRACT_EXCEEDED,
+            ));
         }
         if self.provider.trim().is_empty()
             || self.provider.len() > 256
             || self.version.trim().is_empty()
             || self.version.len() > 256
         {
-            return Err(ImportFailure::new("OCR_METADATA", "识别服务未返回版本信息，请联系管理员"));
+            return Err(ImportFailure::new(
+                crate::error::messages::recognition::OCR_METADATA,
+                crate::error::messages::recognition::SERVICE_REVISION_ERROR,
+            ));
         }
 
         let mut bytes = 0_usize;
@@ -33,8 +43,10 @@ impl OcrDocument {
                 || page.text.len() > 100_000
                 || bytes > 2_000_000
             {
-                let mut error =
-                    ImportFailure::new("PAGE_UNREADABLE", "页面无法完整识别，请上传清晰、完整的合同");
+                let mut error = ImportFailure::new(
+                    crate::error::messages::recognition::PAGE_UNREADABLE,
+                    crate::error::messages::recognition::USIZE_TRY_FROM_PAGE_ERROR,
+                );
                 error.page = Some(page.number);
                 return Err(error);
             }
@@ -68,19 +80,19 @@ impl ContractValues {
         let (payment_code, payment_name) = self.payment()?;
         let invoice_type = self.required(InvoiceType)?;
         if !["增值税专用发票", "增值税普通发票", "不开发票"].contains(&invoice_type) {
-            return Err(self.failure(InvoiceType, "UNMATCHED_TERMS", "请选择支持的开票类型"));
+            return Err(self.failure(InvoiceType, "UNMATCHED_TERMS", SUPPORTED_INVOICE_TYPE_REQUIRED));
         }
         let tax_point = self.required(TaxPoint)?;
         let tax_point = tax_point.strip_suffix('%').unwrap_or(tax_point).trim();
         if !["0", "1", "3", "6", "9", "13"].contains(&tax_point) {
-            return Err(self.failure(TaxPoint, "UNMATCHED_TAX", "请选择支持的税率"));
+            return Err(self.failure(TaxPoint, "UNMATCHED_TAX", SUPPORTED_TAX_POINT_REQUIRED));
         }
 
         let signed_at = self.date(SignedAt)?;
         let valid_from = self.date(ValidFrom)?;
         let valid_to = if self.required(ValidTo)? == "长期" { None } else { Some(self.date(ValidTo)?) };
         if valid_to.is_some_and(|end| end < valid_from) {
-            return Err(self.failure(ValidTo, "INVALID_DATES", "有效期止不能早于生效日期"));
+            return Err(self.failure(ValidTo, "INVALID_DATES", VALIDITY_END_BEFORE_START));
         }
 
         Ok(ValidatedFields {
@@ -104,7 +116,7 @@ impl ContractValues {
             .get(&field)
             .map(|value| value.trim())
             .filter(|s| !s.is_empty())
-            .ok_or_else(|| self.failure(field, "MISSING_FIELD", "合同缺少必需信息，请补充后确认"))
+            .ok_or_else(|| self.failure(field, "MISSING_FIELD", CONTRACT_FIELD_REQUIRED))
     }
 
     // 把确认值解析为业务日。`年`、`月`、`/` 换成 `-`，去掉 `日`；不猜测残缺日期。
@@ -121,7 +133,7 @@ impl ContractValues {
             }
             BusinessDate::from_ymd(parts[0].parse().ok()?, parts[1].parse().ok()?, parts[2].parse().ok()?)
         })();
-        parsed.ok_or_else(|| self.failure(field, "INVALID_DATE", "日期格式无效，请填写有效日期"))
+        parsed.ok_or_else(|| self.failure(field, "INVALID_DATE", CONTRACT_DATE_INVALID))
     }
 
     // 把确认的付款条件匹配到固定代码与展示名。比较前去掉空白。
@@ -141,7 +153,7 @@ impl ContractValues {
             .iter()
             .find(|(label, _, _)| *label == compact)
             .map(|(_, code, name)| ((*code).into(), (*name).into()))
-            .ok_or_else(|| self.failure(PaymentTerms, "UNMATCHED_TERMS", "请选择支持的付款条件"))
+            .ok_or_else(|| self.failure(PaymentTerms, "UNMATCHED_TERMS", SUPPORTED_PAYMENT_TERMS_REQUIRED))
     }
 
     fn failure(&self, field: ContractField, code: &str, message: &str) -> ImportFailure {
@@ -170,21 +182,24 @@ pub fn match_identity(
         if let Some(code) = credit.as_deref().filter(|_| !candidates.is_empty()) {
             credit_conflict(name.trim(), code, &candidates)
         } else {
-            ImportFailure::new("MASTER_NOT_FOUND", "未找到对应主体，请核对名称或确认创建客户")
+            ImportFailure::new(
+                crate::error::messages::recognition::MASTER_NOT_FOUND,
+                crate::error::messages::recognition::CODE_CREDIT_AS_DEREF_ERROR,
+            )
         }
     })?;
     if matches.next().is_some() {
         return Err(ImportFailure::new(
-            "MASTER_AMBIGUOUS",
-            "名称对应多个主数据，无法自动选择，请先整理主数据",
+            crate::error::messages::recognition::MASTER_AMBIGUOUS,
+            crate::error::messages::recognition::NAME_DATA_UNAVAILABLE,
         ));
     }
 
     if matched.legal_name.trim() != name.trim() {
         return Err(ImportFailure::new(
-            "IDENTITY_CONFLICT",
-            &format!(
-                "该信用代码已登记在系统主体档案“{}”下，与本次填写的公司名称“{}”不一致。请核对合同原文；填写有误请修改导入信息，已有档案有误请联系管理员核实更正",
+            crate::error::messages::recognition::IDENTITY_CONFLICT,
+            &crate::error::formatting::recognition!(
+                system_name_mismatch,
                 matched.legal_name.trim(),
                 name.trim(),
             ),
@@ -196,21 +211,21 @@ pub fn match_identity(
 fn credit_conflict(name: &str, code: &str, candidates: &[MatchedIdentity]) -> ImportFailure {
     let message = if let [candidate] = candidates {
         match candidate.credit_code.as_deref().map(str::trim).filter(|value| !value.is_empty()) {
-            Some(existing) => format!(
-                "系统已有“{}”的主体档案，登记的统一社会信用代码为“{existing}”；本次为“{name}”填写的是“{code}”，两者不一致，暂不能继续导入。请核对合同原文；填写有误请修改导入信息，已有档案有误请联系管理员核实更正",
+            Some(existing) => crate::error::messages::recognition::identity_credit_mismatch(
                 candidate.legal_name.trim(),
+                existing,
+                name,
+                code,
             ),
-            None => format!(
-                "系统已有“{}”的主体档案，但未登记统一社会信用代码；本次填写的是“{code}”，暂时无法确认是否为同一主体。请联系管理员核实并补全已有档案后重试",
+            None => crate::error::messages::recognition::identity_credit_missing(
                 candidate.legal_name.trim(),
+                code,
             ),
         }
     } else {
-        format!(
-            "系统查到多个相关主体档案，但均未登记本次为“{name}”填写的信用代码“{code}”，无法确定对应关系。请核对填写内容；确认无误后，请联系管理员核实已有档案"
-        )
+        crate::error::messages::recognition::identity_credit_ambiguous(name, code)
     };
-    ImportFailure::new("IDENTITY_CONFLICT", &message)
+    ImportFailure::new(crate::error::messages::recognition::IDENTITY_CONFLICT, &message)
 }
 
 #[cfg(test)]

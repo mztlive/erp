@@ -3,8 +3,10 @@ use std::collections::BTreeSet;
 use erp_core::common::time::Instant;
 
 use super::{AccessFact, AccessRule, ObjectFacts, RelatedObjects, RelationMatch, ResourceTargets};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 use crate::entity::resource_access::ResourceKind;
-use crate::{Error, Result};
 
 // 当前目标及来源已查证的记录级读取授权，按资源与记录 ID 匹配。
 type Grants = BTreeSet<(ResourceKind, String)>;
@@ -34,7 +36,7 @@ impl AccessRule {
                 let related = object
                     .relations
                     .get(relation)
-                    .ok_or_else(|| Error::ValidationError("缺少必要来源关系".into()))?;
+                    .ok_or_else(crate::error::messages::authorization::source_missing)?;
                 related.validate()?;
                 Ok(*present != related.expected_ids.is_empty())
             },
@@ -45,7 +47,7 @@ impl AccessRule {
                 let related = object
                     .relations
                     .get(relation)
-                    .ok_or_else(|| Error::ValidationError("缺少必要来源关系".into()))?;
+                    .ok_or_else(crate::error::messages::authorization::source_missing)?;
                 rule.allows_related(actor, related, resource, *mode, grants)
             },
         }
@@ -67,7 +69,7 @@ impl AccessRule {
                 || !related.expected_ids.contains(&child.id)
                 || !seen.insert(&child.id)
             {
-                return Err(Error::ValidationError("来源身份错配或重复".into()));
+                return Err(crate::error::messages::authorization::source_duplicate());
             }
             if self.allows_object(actor, child, grants)? {
                 allowed += 1;
@@ -149,11 +151,11 @@ impl ObjectFacts {
     /// 身份或版本缺失、到期、来源引用非法或超限时返回错误。
     pub(crate) fn flatten<'a>(&'a self, output: &mut Vec<&'a Self>, depth: usize) -> Result<()> {
         if depth > 8 || output.len() >= 1000 || self.resource.is_empty() || self.version.is_empty() {
-            return Err(Error::ValidationError("授权对象事实缺失或规模超限".into()));
+            return Err(crate::error::messages::authorization::object_missing());
         }
         ResourceTargets::new(&[&self.id])?;
         if self.valid_until.is_some_and(|until| Instant::now() >= until) {
-            return Err(Error::ConflictError("DATA_SCOPE_CHANGED：对象责任关系已到期".into()));
+            return Err(crate::error::messages::authorization::flatten_object_conflict());
         }
 
         output.push(self);
@@ -175,7 +177,7 @@ impl RelatedObjects {
         let mut seen = BTreeSet::new();
         for object in &self.objects {
             if !self.expected_ids.contains(&object.id) || !seen.insert(&object.id) {
-                return Err(Error::ValidationError("来源身份错配或重复".into()));
+                return Err(crate::error::messages::authorization::source_duplicate());
             }
         }
         Ok(())

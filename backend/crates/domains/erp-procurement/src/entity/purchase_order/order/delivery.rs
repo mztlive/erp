@@ -33,7 +33,7 @@ impl PurchaseOrder {
             judgement.sales_order_line_id == *sales_order_line_id && judgement.freight_extra
         });
         if !freight_extra {
-            return Err(Error::from("该商品不是运费另计，无需标记"));
+            return Err(Error::from(crate::error::messages::purchase_order::PRODUCT_FREIGHT_INVALID));
         }
         if self
             .sourcing_delivery
@@ -41,7 +41,7 @@ impl PurchaseOrder {
             .iter()
             .any(|waiver| waiver.sales_order_line_id == *sales_order_line_id)
         {
-            return Err(Error::from("该商品已标记供应商不收运费"));
+            return Err(Error::from(crate::error::messages::purchase_order::PRODUCT_SUPPLIER_INVALID));
         }
 
         let waiver = PurchaseFreightWaiver::new(sales_order_line_id.clone(), reason, actor, at)?;

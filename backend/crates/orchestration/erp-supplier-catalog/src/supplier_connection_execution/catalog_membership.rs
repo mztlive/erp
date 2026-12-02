@@ -20,7 +20,7 @@ use persistence_core::{Executor, NoTransaction, Transactional};
 use super::SupplierConnectionExecutionProcess;
 use super::catalog_scan::{classify, verify_connection};
 use super::catalog_supply::apply_source_supply;
-use crate::{Error, Result};
+use crate::Result;
 
 impl SupplierConnectionExecutionProcess {
     // 完整目录页保存之后，对同账号授权池内的旧成员逐批核对。
@@ -46,7 +46,9 @@ impl SupplierConnectionExecutionProcess {
             return Ok(());
         }
         if !scan.can_reconcile() {
-            return Err(classify(Error::ConflictError("商品池范围未完整闭合，不能执行缺项核对".into())));
+            return Err(classify(
+                crate::errors::messages::supplier_connection_execution::product_scope_disallowed(),
+            ));
         }
 
         reconcile(&MembershipReconciliation { process: self, run, scan: &scan, actor }, &scan.scope).await
@@ -74,15 +76,15 @@ impl SupplierConnectionExecutionProcess {
                         .await?;
                     verify_connection(&connection, &run)?;
                     if connection.supplier_id.as_ref() != scan.supplier_id {
-                        return Err(Error::ConflictError("目录池扫描供应商归属已变化".into()));
+                        return Err(crate::errors::messages::supplier_connection_execution::catalog_supplier_owner_mismatch());
                     }
                     let mut job = db
                         .background_jobs()
                         .find_by_id(&run.base.id, executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("目录同步任务不存在".into()))?;
+                        .ok_or_else(crate::errors::messages::supplier_connection_execution::catalog_task_not_found)?;
                     if job.status != JobStatus::Running {
-                        return Err(Error::ConflictError("目录同步任务已停止，不能继续撤回来源".into()));
+                        return Err(crate::errors::messages::supplier_connection_execution::catalog_task_disallowed());
                     }
 
                     let members =
@@ -113,11 +115,10 @@ impl SupplierConnectionExecutionProcess {
                 Box::pin(async move {
                     memberships::abort_scan(&db, &run.base.id, executor).await?;
 
-                    let mut checkpoint = db
-                        .supplier_catalog_runs()
-                        .find_by_id(&run.base.id, executor)
-                        .await?
-                        .ok_or_else(|| Error::NotFound("目录同步检查点不存在".into()))?;
+                    let mut checkpoint =
+                        db.supplier_catalog_runs().find_by_id(&run.base.id, executor).await?.ok_or_else(
+                            crate::errors::messages::supplier_connection_execution::catalog_not_found,
+                        )?;
                     checkpoint.record_skipped(vec![
                         "商品池授权范围在完成前发生变化；已保留观察，未继续撤回商品".into(),
                     ])?;
@@ -143,17 +144,19 @@ async fn withdraw_missing_member(
     let items =
         memberships::catalog_items_for_spec(db, &scan.connection_id, &member.sku.spec_id, executor).await?;
     if items.len() > 1 {
-        return Err(Error::ConflictError("订货规格的来源商品分组待核实，不能按缺项撤回".into()));
+        return Err(crate::errors::messages::supplier_connection_execution::specification_source_disallowed());
     }
     let Some(mut item) = items.into_iter().next() else { return Ok(()) };
     if item.supplier_id != scan.supplier_id {
-        return Err(Error::ConflictError("目录池成员与来源供应商归属不一致".into()));
+        return Err(crate::errors::messages::supplier_connection_execution::catalog_source_owner_mismatch());
     }
     if item.availability == CatalogAvailability::Withdrawn {
         return Ok(());
     }
 
-    let at = scan.completed_at.ok_or_else(|| Error::ConflictError("目录池缺少完整读取时点".into()))?;
+    let at = scan
+        .completed_at
+        .ok_or_else(crate::errors::messages::supplier_connection_execution::catalog_read_missing)?;
     if item.withdraw(
         SourceRevision::EqualityToken(format!("catalog-pool-scan:{}", scan.base.id)),
         at,
@@ -181,14 +184,15 @@ async fn reconcile<P: MembershipReconciliationPort>(
             return Err(ClassifiedError {
                 class: SupplierFailureClass::TransientFailure,
                 code: "CATALOG_SHUTDOWN".into(),
-                summary: "商品范围核对已暂停，系统将从已保存的位置继续，请稍后查看进度".into(),
+                summary: crate::errors::messages::supplier_connection_execution::CATALOG_MEMBERSHIP_RESUMABLE_FAILURE.into(),
             });
         }
 
         let scope = port.scope().await?.ok_or_else(|| ClassifiedError {
             class: SupplierFailureClass::CapabilityGap,
             code: "CATALOG_SCOPE_PROOF_REQUIRED".into(),
-            summary: "供应商尚未确认完整商品范围，暂不下架未查到的商品，请核对供应商目录".into(),
+            summary: crate::errors::messages::supplier_connection_execution::CATALOG_MEMBERSHIP_INCOMPLETE
+                .into(),
         })?;
         if &scope != expected {
             port.invalidate().await?;

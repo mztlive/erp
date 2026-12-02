@@ -22,7 +22,7 @@ use erp_sales::repository::prelude::*;
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::{Error, Result};
+use crate::Result;
 
 /// 已确认履约的金额来源和业务凭证，类型间共用同一采购分配唯一身份。
 pub(super) struct ActualCostSource<'a> {
@@ -48,12 +48,12 @@ pub(super) async fn post(
         .purchase_line_sales_allocations()
         .find_by_id(source.allocation_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("履约成本的采购销售分配不存在".into()))?;
+        .ok_or_else(crate::errors::messages::fulfillment_execution::post_fulfillment_procurement_not_found)?;
     let line = db
         .purchase_order_revision_lines()
         .find_by_id(allocation.purchase_order_revision_line_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("履约成本的采购版本明细不存在".into()))?;
+        .ok_or_else(crate::errors::messages::fulfillment_execution::fulfillment_procurement_not_found)?;
 
     let prepared = prepare(FulfillmentCostFact {
         purchase_order_id: source.purchase.base.id.clone(),

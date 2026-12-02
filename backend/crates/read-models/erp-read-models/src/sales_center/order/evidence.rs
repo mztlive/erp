@@ -43,7 +43,7 @@ impl SalesOrderReadService {
                         .require_object(&actor, &sales_order_permissions::DETAIL, &order_id, executor)
                         .await?;
                     if !order.evidence_file_asset_ids.iter().any(|id| id.as_ref() == asset_id) {
-                        return Err(Error::NotFound("销售单凭证不存在或无权下载".into()));
+                        return Err(Error::sales_evidence_not_downloadable());
                     }
 
                     let attachments = db
@@ -51,7 +51,7 @@ impl SalesOrderReadService {
                         .list_by_document(&BusinessDocumentId::new(order_id), executor)
                         .await?;
                     if !attachments.iter().any(|attachment| attachment.file_asset_id.as_ref() == asset_id) {
-                        return Err(Error::NotFound("销售单凭证关联不存在或已变化".into()));
+                        return Err(Error::sales_evidence_link_changed());
                     }
                     Ok(order.base.version)
                 })

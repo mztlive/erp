@@ -12,7 +12,7 @@ use erp_workflow::repository::prelude::*;
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::{Error, Result};
+use crate::Result;
 
 /// 收集被更新试算取代的确认所引用的任务 ID。
 ///
@@ -58,7 +58,7 @@ pub fn collect_superseded_closable_work_items(
     }) {
         let work_item = work_items_by_id
             .remove(confirmation.work_item_id.as_ref())
-            .ok_or_else(|| Error::Internal("被新试算取代的确认任务缺失".to_string()))?;
+            .ok_or_else(crate::errors::messages::import_apply::task_missing)?;
         if work_item.status == WorkItemStatus::Open {
             to_close.push(work_item);
         }

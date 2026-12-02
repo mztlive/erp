@@ -165,7 +165,7 @@ fn task_facts(tasks: &[WorkItem]) -> Vec<CancellationTaskFact> {
 
 // 终态回读无法证明同一取消结果时返回稳定业务错误，不将损坏事实当作命令未执行。
 fn invalid_fact() -> Error {
-    Error::ConflictError("审批取消结构化事实与终态不一致".into())
+    crate::error::messages::approval_cancellation::approval_mismatch()
 }
 
 #[cfg(test)]

@@ -136,11 +136,13 @@ impl ReturnsProcess {
                         )
                         .await?;
 
-                    let mut case = db
-                        .sales_return_cases()
-                        .find_by_id(&case_id, executor)
-                        .await?
-                        .ok_or_else(|| Error::NotFound("销售退货处理单不存在".to_string()))?;
+                    let mut case =
+                        db.sales_return_cases().find_by_id(&case_id, executor).await?.ok_or_else(|| {
+                            Error::NotFound(
+                                crate::errors::messages::reverse_flow::SALES_RETURN_HANDLE_NOT_FOUND
+                                    .to_string(),
+                            )
+                        })?;
                     rbac.identity
                         .require(
                             &actor,
@@ -195,7 +197,7 @@ impl ReturnsProcess {
                                 && amount.to_decimal().is_sign_negative()
                             {
                                 return Err(Error::ValidationError(
-                                    "明细拟红字冲减金额不能为负数".to_string(),
+                                    crate::errors::messages::reverse_flow::LINE_AMOUNT_DISALLOWED.to_string(),
                                 ));
                             }
                             let mut line = SalesReturnLine::new(
@@ -331,11 +333,13 @@ impl ReturnsProcess {
                         )
                         .await?;
 
-                    let mut case = db
-                        .sales_return_cases()
-                        .find_by_id(&case_id, executor)
-                        .await?
-                        .ok_or_else(|| Error::NotFound("销售退货处理单不存在".to_string()))?;
+                    let mut case =
+                        db.sales_return_cases().find_by_id(&case_id, executor).await?.ok_or_else(|| {
+                            Error::NotFound(
+                                crate::errors::messages::reverse_flow::SALES_RETURN_HANDLE_NOT_FOUND
+                                    .to_string(),
+                            )
+                        })?;
                     rbac.identity
                         .require(
                             &actor,
@@ -442,11 +446,13 @@ impl ReturnsProcess {
                         )
                         .await?;
 
-                    let mut case = db
-                        .sales_return_cases()
-                        .find_by_id(&case_id, executor)
-                        .await?
-                        .ok_or_else(|| Error::NotFound("销售退货处理单不存在".to_string()))?;
+                    let mut case =
+                        db.sales_return_cases().find_by_id(&case_id, executor).await?.ok_or_else(|| {
+                            Error::NotFound(
+                                crate::errors::messages::reverse_flow::SALES_RETURN_HANDLE_NOT_FOUND
+                                    .to_string(),
+                            )
+                        })?;
                     rbac.identity
                         .require(
                             &actor,
@@ -545,11 +551,9 @@ pub(super) async fn apply_sales_return_case_final_approve(
     actor: &AuditActor,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let mut case = db
-        .sales_return_cases()
-        .find_by_id(case_id, executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("销售退货处理单不存在".to_string()))?;
+    let mut case = db.sales_return_cases().find_by_id(case_id, executor).await?.ok_or_else(|| {
+        Error::NotFound(crate::errors::messages::reverse_flow::SALES_RETURN_HANDLE_NOT_FOUND.to_string())
+    })?;
     ensure_approval_subject_version(case.approval_subject_version, expected_subject_version)?;
     execute_sales_return_domain_action(&mut case, ApprovalDomainAction::SalesReturnCaseApprove)?;
 
@@ -557,7 +561,9 @@ pub(super) async fn apply_sales_return_case_final_approve(
     let lines =
         db.sales_return_lines().find_lines_by_cases(std::slice::from_ref(&case_id_typed), executor).await?;
     if lines.is_empty() {
-        return Err(Error::BusinessLogicError("销售售后处理单缺少明细，不能终审生效".into()));
+        return Err(Error::BusinessLogicError(
+            crate::errors::messages::reverse_flow::HANDLE_LINE_MISSING_DISALLOWED.into(),
+        ));
     }
     let validated = validate_sales_return_case_sources(db, &case, &lines, actor, executor).await?;
     let order = validated.order;
@@ -597,7 +603,7 @@ pub(super) async fn apply_sales_return_case_final_approve(
             }
         }
         let amount =
-            case.credit_amount.ok_or_else(|| Error::BusinessLogicError("售后单缺少已审批红字金额".into()))?;
+            case.credit_amount.ok_or_else(|| Error::BusinessLogicError(crate::errors::messages::reverse_flow::POST_CONFIRMED_DIRECT_SALES_CREDIT_APPROVAL_AMOUNT_MISSING.into()))?;
         post_sales_credit(db, &mut case, amount, actor, executor).await?;
     }
     db.sales_return_cases().update(&mut case, executor).await?;
@@ -949,8 +955,9 @@ async fn persist_bound_sales_return_document(
         &bind_command.context.creator_id,
     )?;
     let binding = rbac.runtime.bind_document(db, bind_command, actor, executor).await?;
-    let binding =
-        binding.ok_or_else(|| Error::Internal("销售售后处理单必须绑定已发布审批定义".to_string()))?;
+    let binding = binding.ok_or_else(|| {
+        Error::Internal(crate::errors::messages::reverse_flow::HANDLE_BINDING_REQUIRED.to_string())
+    })?;
     attach_published_binding(&mut document, binding)?;
     db.business_documents().create(&document, executor).await?;
     Ok(())
@@ -1206,36 +1213,43 @@ async fn validate_sales_return_case_sources<'a>(
     actor: &AuditActor,
     executor: &mut dyn Executor,
 ) -> Result<ValidatedReturnSources> {
-    let mut order = db
-        .sales_orders()
-        .find_by_id(case.sales_order_id.as_ref(), executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("原销售单不存在".to_string()))?;
+    let mut order =
+        db.sales_orders().find_by_id(case.sales_order_id.as_ref(), executor).await?.ok_or_else(|| {
+            Error::NotFound(crate::errors::messages::reverse_flow::SALES_ORDER_NOT_FOUND.to_string())
+        })?;
     if order.commercial_status != CommercialStatus::Effective {
         return Err(Error::BusinessLogicError(
-            "原销售单尚未生效或已作废，无法登记履约异常或退货".to_string(),
+            crate::errors::messages::reverse_flow::SALES_ORDER_VOID_NOT_EFFECTIVE.to_string(),
         ));
     }
     if let Some(acceptance_id) = case.acceptance_id.as_ref() {
-        let acceptance = db
-            .customer_acceptances()
-            .find_by_id(acceptance_id.as_ref(), executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("关联的客户验收单不存在".to_string()))?;
+        let acceptance =
+            db.customer_acceptances().find_by_id(acceptance_id.as_ref(), executor).await?.ok_or_else(
+                || {
+                    Error::NotFound(
+                        crate::errors::messages::reverse_flow::CUSTOMER_ACCEPTANCE_NOT_FOUND.to_string(),
+                    )
+                },
+            )?;
         if acceptance.sales_order_id != case.sales_order_id {
-            return Err(Error::ValidationError("关联的客户验收单不属于当前销售单".to_string()));
+            return Err(Error::ValidationError(
+                crate::errors::messages::reverse_flow::CUSTOMER_ACCEPTANCE_INVALID.to_string(),
+            ));
         }
         if acceptance.status != CustomerAcceptanceState::Posted {
-            return Err(Error::ValidationError("关联的客户验收单必须处于已过账状态".to_string()));
+            return Err(Error::ValidationError(
+                crate::errors::messages::reverse_flow::CUSTOMER_ACCEPTANCE_REQUIRED.to_string(),
+            ));
         }
     }
     // 与验收过账、冲正和同批次售后建单竞争同一销售单写入。
     order.advance_procurement_guard(actor.id())?;
     db.sales_orders().update(&mut order, executor).await?;
-    let revision_id =
-        order.stable.current_revision_id.clone().ok_or_else(|| {
-            Error::ValidationError("原销售单没有生效版本，无法登记履约异常或退货".to_string())
-        })?;
+    let revision_id = order.stable.current_revision_id.clone().ok_or_else(|| {
+        Error::ValidationError(
+            crate::errors::messages::reverse_flow::SALES_ORDER_EFFECTIVE_REVISION_UNAVAILABLE.to_string(),
+        )
+    })?;
     let revision_lines =
         db.sales_order_revision_lines().list_lines_by_revision(&revision_id.into(), executor).await?;
     let valid_sales_lines: HashSet<&str> =
@@ -1244,7 +1258,7 @@ async fn validate_sales_return_case_sources<'a>(
     let source_lines = lines.into_iter().map(SourceLine::new).collect::<Result<Vec<_>>>()?;
     if source_lines.iter().any(|source| !valid_sales_lines.contains(source.line.sales_order_line_id.as_ref()))
     {
-        return Err(Error::ValidationError("异常或退货明细不属于当前销售单生效版本".into()));
+        return Err(Error::ValidationError(crate::errors::messages::reverse_flow::RETURN_LINE_FAILED.into()));
     }
     let records = SourceRecords::load(db, &source_lines, executor).await?;
     let accepted = load_net_accepted_quantities(db, &source_lines, executor).await?;
@@ -1300,7 +1314,11 @@ async fn confirm_case_purchase_source(
     let resolved = resolve_lines_purchase_sources(db, facts, executor).await?;
     let line_sources = resolved.line_sources.into_iter().collect::<erp_read_models::Result<Vec<_>>>()?;
     let mut sources = line_sources.into_iter();
-    let source = sources.next().ok_or_else(|| Error::ValidationError("至少提供一条异常或退货明细".into()))?;
+    let source = sources.next().ok_or_else(|| {
+        Error::ValidationError(
+            crate::errors::messages::reverse_flow::CONFIRM_CASE_PURCHASE_SOURCE_RETURN_LINE_FAILED.into(),
+        )
+    })?;
     ensure_case_purchase_source(
         case.confirmed_purchase_source(),
         source.as_ref(),
@@ -1320,7 +1338,9 @@ fn ensure_case_purchase_source(
     let mixed = remaining.into_iter().any(|source| source.as_ref() != first);
     match confirmed {
         Some(stored) if mixed || stored != first => {
-            return Err(Error::BusinessLogicError("明细的原采购来源必须与本售后单已确认的来源一致".into()));
+            return Err(Error::BusinessLogicError(
+                crate::errors::messages::reverse_flow::LINE_PROCUREMENT_REQUIRED.into(),
+            ));
         },
         None if mixed => return Err(Error::BusinessLogicError(mixed_source_error.into())),
         _ => {},
@@ -1356,30 +1376,34 @@ pub(super) fn validate_return_case_combination(
 ) -> Result<()> {
     if case_type == CaseType::Shortage && return_route != ReturnRoute::NoPhysicalReturn {
         return Err(Error::ValidationError(
-            "短少未实际发出实物，不能选择退公司仓或直退供应商，请选择「不发生实物退回」".into(),
+            crate::errors::messages::reverse_flow::SELECTION_SUPPLIER_DISALLOWED.into(),
         ));
     }
     match fact_type {
         FulfillmentFactType::Delivery => {
             if !matches!(case_type, CaseType::Reject | CaseType::Shortage | CaseType::Return) {
-                return Err(Error::ValidationError("实物发货批次仅支持拒收、短少或退货处理类型".into()));
+                return Err(Error::ValidationError(
+                    crate::errors::messages::reverse_flow::SHIPMENT_BATCH_UNSUPPORTED.into(),
+                ));
             }
             if delivery_type == Some(DeliveryType::WarehouseShip)
                 && return_route == ReturnRoute::DirectToSupplier
             {
                 return Err(Error::ValidationError(
-                    "公司仓发货批次不能选择「直退供应商」，请选择「退公司仓」或「不发生实物退回」".into(),
+                    crate::errors::messages::reverse_flow::SHIPMENT_BATCH_DISALLOWED.into(),
                 ));
             }
             Ok(())
         },
         FulfillmentFactType::ElectronicDelivery => {
             if !matches!(case_type, CaseType::Reject | CaseType::Shortage | CaseType::Return) {
-                return Err(Error::ValidationError("电子交付批次仅支持拒收、短少或退货处理类型".into()));
+                return Err(Error::ValidationError(
+                    crate::errors::messages::reverse_flow::BATCH_RETURN_UNSUPPORTED.into(),
+                ));
             }
             if return_route != ReturnRoute::NoPhysicalReturn {
                 return Err(Error::ValidationError(
-                    "电子交付没有实物商品，退回路线只能选择「不发生实物退回」".into(),
+                    crate::errors::messages::reverse_flow::PRODUCT_SELECTION_RESTRICTED.into(),
                 ));
             }
             Ok(())
@@ -1387,12 +1411,12 @@ pub(super) fn validate_return_case_combination(
         FulfillmentFactType::ServiceFulfillment => {
             if !matches!(case_type, CaseType::ServiceFailed | CaseType::Shortage | CaseType::Return) {
                 return Err(Error::ValidationError(
-                    "线下服务批次仅支持服务不通过、短少或退货处理类型".into(),
+                    crate::errors::messages::reverse_flow::SERVICE_BATCH_UNSUPPORTED.into(),
                 ));
             }
             if return_route != ReturnRoute::NoPhysicalReturn {
                 return Err(Error::ValidationError(
-                    "线下服务没有实物商品，退回路线只能选择「不发生实物退回」".into(),
+                    crate::errors::messages::reverse_flow::SERVICE_PRODUCT_RESTRICTED.into(),
                 ));
             }
             Ok(())
@@ -1426,7 +1450,9 @@ pub(super) fn parse_fact_type(raw: Option<&str>) -> Result<FulfillmentFactType> 
         "DELIVERY" | "delivery" => Ok(FulfillmentFactType::Delivery),
         "ELECTRONIC_DELIVERY" | "electronic_delivery" => Ok(FulfillmentFactType::ElectronicDelivery),
         "SERVICE_FULFILLMENT" | "service_fulfillment" => Ok(FulfillmentFactType::ServiceFulfillment),
-        _ => Err(Error::ValidationError("暂不支持所选来源履约类型，请重新选择交货记录后再试".to_string())),
+        _ => Err(Error::ValidationError(
+            crate::errors::messages::reverse_flow::SOURCE_FULFILLMENT_UNSUPPORTED.to_string(),
+        )),
     }
 }
 

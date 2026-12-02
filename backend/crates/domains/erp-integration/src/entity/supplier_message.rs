@@ -10,7 +10,7 @@ use erp_core::validation::normalize_required_text;
 use serde::{Deserialize, Serialize};
 
 use super::supplier_callback::SupplierRefreshHint;
-use crate::{Error, Result};
+use crate::Result;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -107,7 +107,7 @@ impl SupplierPulledMessage {
             || self.connection_id != incoming.connection_id
             || self.source_message_id != incoming.source_message_id
         {
-            return Err(Error::ConflictError("供应商消息账号或连接归属冲突".into()));
+            return Err(crate::error::messages::supplier_message::supplier_connection_owner_mismatch());
         }
         if self.content_fingerprint == incoming.content_fingerprint {
             return Ok(true);
@@ -129,7 +129,7 @@ impl SupplierPulledMessage {
     /// 恢复时沿稳定消息身份幂等应用；终态、删除结果未知或隔离记录不能重进本阶段。
     pub fn begin_apply(&mut self) -> Result<()> {
         if !matches!(self.state, SupplierMessageState::Received | SupplierMessageState::Applying) {
-            return Err(Error::BusinessLogicError("供应商消息不允许重新执行业务补查".into()));
+            return Err(crate::error::messages::supplier_message::supplier_disallowed());
         }
         self.state = SupplierMessageState::Applying;
         Ok(())
@@ -175,14 +175,19 @@ impl SupplierPulledMessage {
     /// `next_attempt_at` 为有界退避后的时间；`code` 仅允许脱敏错误码。
     pub fn defer_application(&mut self, next_attempt_at: Instant, code: String) -> Result<()> {
         self.require(SupplierMessageState::Applying)?;
-        self.processing_error = Some(normalize_required_text(code, "错误码不能为空", 128, "错误码过长")?);
+        self.processing_error = Some(normalize_required_text(
+            code,
+            crate::error::messages::supplier_message::DEFER_APPLICATION_NORMALIZE_REQUIRED_TEXT,
+            128,
+            crate::error::messages::supplier_message::SUPPLIER_MESSAGE_NORMALIZE_REQUIRED_TEXT,
+        )?);
         self.next_attempt_at = Some(next_attempt_at);
         Ok(())
     }
 
     fn require(&self, state: SupplierMessageState) -> Result<()> {
         if self.state != state {
-            return Err(Error::BusinessLogicError("供应商消息处理状态不允许此操作".into()));
+            return Err(crate::error::messages::supplier_message::supplier_handle_disallowed());
         }
         Ok(())
     }
@@ -198,7 +203,7 @@ fn validate_data(data: &SupplierMessageData) -> Result<()> {
         (data.body_encrypted.as_str(), 2 * 1024 * 1024),
     ] {
         if value.trim().is_empty() || value.len() > max {
-            return Err(Error::ValidationError("供应商消息身份或证据长度无效".into()));
+            return Err(crate::error::messages::supplier_message::validate_data_supplier_invalid());
         }
     }
 
@@ -212,7 +217,7 @@ fn validate_data(data: &SupplierMessageData) -> Result<()> {
                 || hint.funds_transaction_id.as_ref().is_some_and(|id| id.trim().is_empty() || id.len() > 256)
         })
     {
-        return Err(Error::ValidationError("供应商消息刷新意图无效".into()));
+        return Err(crate::error::messages::supplier_message::supplier_invalid());
     }
     Ok(())
 }

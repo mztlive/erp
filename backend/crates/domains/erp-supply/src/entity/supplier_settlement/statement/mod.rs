@@ -20,6 +20,9 @@ use sha2::{Digest, Sha256};
 use super::difference::{SettlementDifferenceStatus, SupplierSettlementDifference};
 use super::item::{SettlementCostDelta, SupplierSettlementItem};
 use super::review_reason::SettlementReviewRejectReason;
+use crate::error::messages::supplier_settlement::{
+    ERP_SETTLEMENT_AMOUNT_NEGATIVE, SUPPLIER_SETTLEMENT_AMOUNT_NEGATIVE,
+};
 
 /// 结算单号最大长度。
 const STATEMENT_NO_MAX_LEN: usize = 64;
@@ -211,9 +214,9 @@ impl SupplierSettlementStatement {
         let (prepared_by, business_org_unit_id, difference_handler_user_id) = normalize_ownership(&data)?;
         let statement_no = normalize_required_text(
             data.statement_no,
-            "结算单号不能为空",
+            crate::error::messages::supplier_settlement::SETTLEMENT_ORDER_REQUIRED,
             STATEMENT_NO_MAX_LEN,
-            "结算单号过长",
+            crate::error::messages::supplier_settlement::SETTLEMENT_ORDER_TOO_LONG,
         )?;
 
         let external_bill_no =
@@ -221,47 +224,47 @@ impl SupplierSettlementStatement {
         let external_bill_version =
             normalize_optional_text(data.external_bill_version, "外部账单版本", EXTERNAL_BILL_NO_MAX_LEN)?;
         if external_bill_no.is_some() != external_bill_version.is_some() {
-            return Err(Error::from("外部账单号与版本必须同时提供或同时省略"));
+            return Err(Error::from(crate::error::messages::supplier_settlement::ORDER_NO_REVISION_REQUIRED));
         }
 
         if data.period_end < data.period_start {
-            return Err(Error::from("结算期间结束不得早于开始"));
+            return Err(Error::from(crate::error::messages::supplier_settlement::SETTLEMENT_END_DISALLOWED));
         }
-        ensure_amount_non_negative(data.erp_amount, "ERP 结算金额不得为负")?;
-        ensure_amount_non_negative(data.supplier_amount, "供应商结算金额不得为负")?;
+        ensure_amount_non_negative(data.erp_amount, ERP_SETTLEMENT_AMOUNT_NEGATIVE)?;
+        ensure_amount_non_negative(data.supplier_amount, SUPPLIER_SETTLEMENT_AMOUNT_NEGATIVE)?;
         let subject_hash = normalize_sha256(data.subject_hash, "主题摘要")?;
         let source_snapshot_hash = normalize_sha256(data.source_snapshot_hash, "来源快照摘要")?;
 
         let period_policy_id = normalize_required_text(
             data.period_policy_id,
-            "结算期间策略不能为空",
+            crate::error::messages::supplier_settlement::SETTLEMENT_REQUIRED,
             POLICY_VALUE_MAX_LEN,
-            "结算期间策略过长",
+            crate::error::messages::supplier_settlement::SUPPLIER_SETTLEMENT_SETTLEMENT_TOO_LONG,
         )?;
         let period_policy_version = normalize_required_text(
             data.period_policy_version,
-            "结算期间策略版本不能为空",
+            crate::error::messages::supplier_settlement::SETTLEMENT_REVISION_REQUIRED,
             POLICY_VALUE_MAX_LEN,
-            "结算期间策略版本过长",
+            crate::error::messages::supplier_settlement::SETTLEMENT_REVISION_TOO_LONG,
         )?;
         let period_timezone = normalize_required_text(
             data.period_timezone,
-            "结算期间策略时区不能为空",
+            crate::error::messages::supplier_settlement::SUPPLIER_SETTLEMENT_SETTLEMENT_REQUIRED,
             POLICY_VALUE_MAX_LEN,
-            "结算期间策略时区过长",
+            crate::error::messages::supplier_settlement::SETTLEMENT_TOO_LONG,
         )?;
 
         let refresh_cutoff_policy_id = normalize_required_text(
             data.refresh_cutoff_policy_id,
-            "刷新截止策略不能为空",
+            crate::error::messages::supplier_settlement::NEW_NORMALIZE_REQUIRED_TEXT,
             POLICY_VALUE_MAX_LEN,
-            "刷新截止策略过长",
+            crate::error::messages::supplier_settlement::SUPPLIER_SETTLEMENT_NORMALIZE_REQUIRED_TEXT,
         )?;
         let refresh_cutoff_policy_version = normalize_required_text(
             data.refresh_cutoff_policy_version,
-            "刷新截止策略版本不能为空",
+            crate::error::messages::supplier_settlement::REVISION_REQUIRED,
             POLICY_VALUE_MAX_LEN,
-            "刷新截止策略版本过长",
+            crate::error::messages::supplier_settlement::REVISION_TOO_LONG,
         )?;
 
         Ok(Self {
@@ -302,7 +305,9 @@ impl SupplierSettlementStatement {
     /// 版本不一致时返回领域错误。
     pub fn ensure_version(&self, expected: u64) -> Result<()> {
         if self.base.version != expected {
-            return Err(Error::from("供应商结算单版本不一致"));
+            return Err(Error::from(
+                crate::error::messages::supplier_settlement::SUPPLIER_SETTLEMENT_ORDER_MISMATCH,
+            ));
         }
         Ok(())
     }
@@ -339,23 +344,25 @@ impl SupplierSettlementStatement {
                 | SettlementStatus::PendingReconciliation
                 | SettlementStatus::HasDifference
         ) {
-            return Err(Error::from("供应商结算单当前状态不允许更新来源明细，请先核对单据状态"));
+            return Err(Error::from(
+                crate::error::messages::supplier_settlement::SUPPLIER_SETTLEMENT_ORDER_DISALLOWED,
+            ));
         }
 
         let external_bill_no = normalize_required_text(
             update.external_bill_no,
-            "外部账单号不能为空",
+            crate::error::messages::supplier_settlement::ORDER_NO_REQUIRED,
             EXTERNAL_BILL_NO_MAX_LEN,
-            "外部账单号过长",
+            crate::error::messages::supplier_settlement::ORDER_NO_TOO_LONG,
         )?;
         let external_bill_version = normalize_required_text(
             update.external_bill_version,
-            "外部账单版本不能为空",
+            crate::error::messages::supplier_settlement::SUPPLIER_SETTLEMENT_REVISION_REQUIRED,
             EXTERNAL_BILL_NO_MAX_LEN,
-            "外部账单版本过长",
+            crate::error::messages::supplier_settlement::SUPPLIER_SETTLEMENT_REVISION_TOO_LONG,
         )?;
-        ensure_amount_non_negative(update.erp_amount, "ERP 结算金额不得为负")?;
-        ensure_amount_non_negative(update.supplier_amount, "供应商结算金额不得为负")?;
+        ensure_amount_non_negative(update.erp_amount, ERP_SETTLEMENT_AMOUNT_NEGATIVE)?;
+        ensure_amount_non_negative(update.supplier_amount, SUPPLIER_SETTLEMENT_AMOUNT_NEGATIVE)?;
 
         self.external_bill_no = Some(external_bill_no);
         self.external_bill_version = Some(external_bill_version);
@@ -382,16 +389,18 @@ impl SupplierSettlementStatement {
         if target_status != self.status
             && matches!(target_status, SettlementStatus::PendingReview | SettlementStatus::Confirmed)
         {
-            return Err(Error::from("提交复核与确认必须使用供应商结算强类型领域命令"));
+            return Err(Error::from(
+                crate::error::messages::supplier_settlement::SUBMISSION_SUPPLIER_REQUIRED,
+            ));
         }
         ensure_status_move(self.status, target_status)?;
 
         if let Some(erp_amount) = update.erp_amount {
-            ensure_amount_non_negative(erp_amount, "ERP 结算金额不得为负")?;
+            ensure_amount_non_negative(erp_amount, ERP_SETTLEMENT_AMOUNT_NEGATIVE)?;
             self.erp_amount = erp_amount;
         }
         if let Some(supplier_amount) = update.supplier_amount {
-            ensure_amount_non_negative(supplier_amount, "供应商结算金额不得为负")?;
+            ensure_amount_non_negative(supplier_amount, SUPPLIER_SETTLEMENT_AMOUNT_NEGATIVE)?;
             self.supplier_amount = supplier_amount;
         }
         self.difference_amount = self.supplier_amount.checked_sub(self.erp_amount);
@@ -410,27 +419,27 @@ impl SupplierSettlementStatement {
 fn normalize_ownership(data: &SupplierSettlementStatementData) -> Result<(String, String, String)> {
     let prepared_by = normalize_required_text_ref(
         &data.prepared_by,
-        "对账负责人不能为空",
+        crate::error::messages::supplier_settlement::OWNER_REQUIRED,
         ACTOR_MAX_LEN,
-        "对账负责人过长",
+        crate::error::messages::supplier_settlement::OWNER_TOO_LONG,
     )?;
     let business_org_unit_id = normalize_required_text_ref(
         &data.business_org_unit_id,
-        "业务组织不能为空",
+        crate::error::messages::supplier_settlement::ORGANIZATION_REQUIRED,
         ACTOR_MAX_LEN,
-        "业务组织过长",
+        crate::error::messages::supplier_settlement::ORGANIZATION_TOO_LONG,
     )?;
     if business_org_unit_id == "company" {
-        return Err(Error::from("业务组织不能使用公司根"));
+        return Err(Error::from(crate::error::messages::supplier_settlement::ORGANIZATION_DISALLOWED));
     }
     let difference_handler_user_id = if data.difference_handler_user_id.trim().is_empty() {
         prepared_by.clone()
     } else {
         normalize_required_text_ref(
             &data.difference_handler_user_id,
-            "差异处理人不能为空",
+            crate::error::messages::supplier_settlement::NORMALIZE_OWNERSHIP_ASSIGNEE_REQUIRED,
             ACTOR_MAX_LEN,
-            "差异处理人过长",
+            crate::error::messages::supplier_settlement::NORMALIZE_OWNERSHIP_ASSIGNEE_TOO_LONG,
         )?
     };
     Ok((prepared_by, business_org_unit_id, difference_handler_user_id))

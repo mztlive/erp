@@ -122,7 +122,7 @@ impl SubmitStockAdjustmentHttpRequest {
     ) -> std::result::Result<SubmitStockAdjustmentRequest, ApprovalHttpError> {
         let expected_subject_version = parse_version(&self.expected_subject_version, "审批主题", headers)?;
         let expected_subject_version = u32::try_from(expected_subject_version)
-            .map_err(|_| ApprovalHttpError::bad_request("页面数据已失效，请刷新后重试", headers))?;
+            .map_err(|_| ApprovalHttpError::stale_page_version(headers))?;
         let balances = self
             .balances
             .into_iter()
@@ -162,7 +162,7 @@ impl StockAdjustmentSubmitResultHttpQuery {
     ) -> std::result::Result<StockAdjustmentSubmitResultQuery, ApprovalHttpError> {
         let expected_subject_version = parse_version(&self.expected_subject_version, "审批主题", headers)?;
         let expected_subject_version = u32::try_from(expected_subject_version)
-            .map_err(|_| ApprovalHttpError::bad_request("页面数据已失效，请刷新后重试", headers))?;
+            .map_err(|_| ApprovalHttpError::stale_page_version(headers))?;
         Ok(StockAdjustmentSubmitResultQuery {
             expected_subject_version,
             idempotency_key: self.idempotency_key,
@@ -401,7 +401,7 @@ impl CancelStockAdjustmentApprovalHttpRequest {
     ) -> std::result::Result<CancelStockAdjustmentApprovalRequest, ApprovalHttpError> {
         let expected_subject_version = parse_version(&self.expected_subject_version, "审批主题", headers)?;
         let expected_subject_version = u32::try_from(expected_subject_version)
-            .map_err(|_| ApprovalHttpError::bad_request("页面数据已失效，请刷新后重试", headers))?;
+            .map_err(|_| ApprovalHttpError::stale_page_version(headers))?;
         Ok(CancelStockAdjustmentApprovalRequest {
             expected_version: parse_version(&self.expected_version, "库存调整单", headers)?,
             approval_process_instance_id: self.approval_process_instance_id,
@@ -425,7 +425,7 @@ pub async fn stock_adjustment_post(
     Extension(_actor): Extension<AuditActor>,
     Path(_id): Path<String>,
 ) -> Result<StockAdjustmentView> {
-    Err(crate::http::errors::Error::Conflict("库存调整过账只能由审批最终通过动作调用".to_string()))
+    Err(crate::http::errors::Error::inventory_post_requires_approval())
 }
 
 #[cfg(test)]

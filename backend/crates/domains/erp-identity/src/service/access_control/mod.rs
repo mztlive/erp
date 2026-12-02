@@ -20,7 +20,7 @@ pub(crate) mod resolve;
 
 pub use crate::dto::{AuditEventListParams, AuditEventView, PageView};
 use crate::entity::access_control::{AuditEvent, AuditEventData, AuditEventId, AuditEventResult};
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::ports::ScopeTargetPort;
 use crate::repository::prelude::*;
 use crate::service::iam::management::ManagementAccess;
@@ -93,7 +93,7 @@ impl AccessControlService {
             .iter()
             .any(|(code, _)| *code == action_type)
         {
-            return Err(Error::ValidationError("审计写入动作未登记".into()));
+            return Err(crate::error::messages::access_control::write_invalid());
         }
 
         let account = self.db.accounts().find_by_id(actor.id(), &mut NoTransaction).await?;

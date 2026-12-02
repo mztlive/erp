@@ -15,7 +15,7 @@ use mongodb::Database;
 use persistence_core::{Executor, Transactional};
 
 use super::ReceivableProcess;
-use crate::{Error, Result};
+use crate::Result;
 
 impl ReceivableProcess {
     // 按原命令的统一授权入口回读提交或重放结果。
@@ -66,8 +66,11 @@ impl ReceivableProcess {
 
 // 请求保留其真实销售来源；实际分配全部展开，任何缺失子账整体拒绝。
 async fn invoice_sources(db: &Database, id: &str, executor: &mut dyn Executor) -> Result<Vec<String>> {
-    let invoice =
-        db.invoices().find_by_id(id, executor).await?.ok_or_else(|| Error::NotFound("发票不存在".into()))?;
+    let invoice = db
+        .invoices()
+        .find_by_id(id, executor)
+        .await?
+        .ok_or_else(crate::errors::messages::finance_posting::invoice_not_found)?;
     ensure_sales_invoice(&invoice)?;
 
     let allocations =
@@ -81,7 +84,7 @@ async fn invoice_sources(db: &Database, id: &str, executor: &mut dyn Executor) -
             .sales_invoice_requests()
             .find_by_id(&request_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("发票关联开票申请不存在".into()))?;
+            .ok_or_else(crate::errors::messages::finance_posting::invoice_invoicing_not_found)?;
         accounts.insert(request.receivable_account_id.to_string());
         sources.insert(request.sales_order_id.to_string());
     }
@@ -91,7 +94,7 @@ async fn invoice_sources(db: &Database, id: &str, executor: &mut dyn Executor) -
             .receivable_accounts()
             .find_by_id(&account_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("发票实际来源子账不存在".into()))?;
+            .ok_or_else(crate::errors::messages::finance_posting::invoice_source_not_found)?;
         sources.insert(account.sales_order_id.to_string());
     }
     Ok(sources.into_iter().collect())

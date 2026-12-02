@@ -79,7 +79,10 @@ impl CatalogService {
         };
         let owners = self.db.catalog().barcode_owner_sku_ids(barcode, executor).await?;
         if owners.iter().any(|sku_id| sku_id != current_sku_id.unwrap_or_default()) {
-            return Err(Error::BusinessLogicError(format!("条码已被其他在用SKU使用: {barcode}")));
+            return Err(Error::BusinessLogicError(crate::error::formatting::catalog!(
+                owners_iter_any_blocked,
+                barcode = barcode
+            )));
         }
         Ok(())
     }

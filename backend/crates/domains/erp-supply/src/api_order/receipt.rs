@@ -6,10 +6,10 @@ use erp_core::common::time::Instant;
 use serde::{Deserialize, Serialize};
 
 use super::ApiOrderExecution;
+use crate::Result;
 use crate::ports::connector::order::OrderReference;
 use crate::ports::connector::order_tree::OrderNodeRole;
 use crate::ports::connector::receipt::{ConfirmReceipt, ReceiptConfirmationState, ReceiptLine};
-use crate::{Error, Result};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -37,7 +37,7 @@ impl ApiOrderExecution {
         let tree = self
             .order_tree
             .as_ref()
-            .ok_or_else(|| Error::BusinessLogicError("原供应商子单尚未核实，不能通知收货".into()))?;
+            .ok_or_else(crate::error::messages::api_order::supplier_receiving_disallowed)?;
         Ok(tree
             .leaves()
             .into_iter()
@@ -78,9 +78,7 @@ impl ApiOrderExecution {
                 })
             })
         {
-            return Err(Error::BusinessLogicError(
-                "实际收到数量尚未完整对应本执行全部冻结行，请核对原验收或入库记录".into(),
-            ));
+            return Err(crate::error::messages::api_order::quantity_blocked());
         }
         Ok(())
     }
@@ -93,20 +91,20 @@ impl ApiOrderExecution {
             return if previous.request.as_ref() == Some(request) {
                 Ok(false)
             } else {
-                Err(Error::ConflictError("原收货通知已登记，请查询原结果，不能改换目标或重复发送".into()))
+                Err(crate::error::messages::api_order::receiving_conflict())
             };
         }
 
         let tree = self
             .order_tree
             .as_ref()
-            .ok_or_else(|| Error::BusinessLogicError("原供应商叶子尚未核实".into()))?;
+            .ok_or_else(crate::error::messages::api_order::begin_receipt_confirmation_supplier_blocked)?;
         let node = tree
             .nodes
             .iter()
             .find(|node| node.external_order_no == request.order.external_order_no)
             .filter(|node| node.role == OrderNodeRole::Leaf)
-            .ok_or_else(|| Error::BusinessLogicError("收货通知只能指向已核实的当前物流子单".into()))?;
+            .ok_or_else(crate::error::messages::api_order::receiving_restricted)?;
 
         let expected = node
             .lines
@@ -124,7 +122,7 @@ impl ApiOrderExecution {
             || request.action.id.trim().is_empty()
             || request.action.payload_hash.trim().is_empty()
         {
-            return Err(Error::ConflictError("收货通知与原订单明细数量、拆分关系或实收信息不一致".into()));
+            return Err(crate::error::messages::api_order::receiving_line_mismatch());
         }
 
         self.receipt_actions.insert(
@@ -163,7 +161,7 @@ impl ApiOrderExecution {
                 || (action.request.is_some() && next == ReceiptActionState::NotRequired)
                 || (action.state != ReceiptActionState::SentUnknown && action.state != next)
             {
-                return Err(Error::ConflictError("原收货通知结果或协议适用性发生冲突，请核实原目标".into()));
+                return Err(crate::error::messages::api_order::receiving_result_conflict());
             }
             action.state = next;
         } else {

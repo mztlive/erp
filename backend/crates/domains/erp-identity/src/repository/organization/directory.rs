@@ -11,10 +11,10 @@ use persistence_core::{Executor, Result as RepositoryResult, mongo_ops};
 use serde::de::DeserializeOwned;
 
 use super::{ORG_MEMBERSHIPS, ORG_UNITS, OrganizationRepository};
+use crate::Result;
 use crate::entity::organization::{OrgMembership, OrgUnit};
 use crate::entity::organization_change::OrganizationState;
 use crate::repository::person_directory_query::DIRECTORY_LIMIT;
-use crate::{Error, Result};
 
 impl OrganizationRepository<'_> {
     /// 在原执行器读取指定账号于授权时点的未删除主属关系，最多取两条以识别冲突，不查其他组织集合；数据库或反序列化错误直接返回。
@@ -84,10 +84,10 @@ impl OrganizationRepository<'_> {
         executor: &mut dyn Executor,
     ) -> Result<Vec<OrgMembership>> {
         if ids.is_none() && orgs.is_none() {
-            return Err(Error::ValidationError("人员组织查询必须限定账号或组织".into()));
+            return Err(crate::error::messages::organization::staff_organization_required());
         }
         if ids.is_some_and(|v| v.len() > DIRECTORY_LIMIT) || orgs.is_some_and(|v| v.len() > DIRECTORY_LIMIT) {
-            return Err(Error::ValidationError("人员组织查询超过 10000 项".into()));
+            return Err(crate::error::messages::organization::staff_organization_exceeded());
         }
         if ids.is_some_and(|values| values.is_empty()) || orgs.is_some_and(|values| values.is_empty()) {
             return Ok(Vec::new());
@@ -124,7 +124,7 @@ async fn bounded<T: DeserializeOwned + Send + Sync>(
     let rows = mongo_ops::find_many(&db.collection::<T>(name), filter, options, executor).await?;
 
     if rows.len() > DIRECTORY_LIMIT {
-        return Err(Error::ValidationError("目录组织索引超过 10000 项，请收窄范围或组织条件".into()));
+        return Err(crate::error::messages::organization::catalog_organization_exceeded());
     }
     Ok(rows)
 }

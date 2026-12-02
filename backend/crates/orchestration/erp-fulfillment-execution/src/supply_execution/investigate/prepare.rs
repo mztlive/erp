@@ -102,7 +102,7 @@ impl SupplierFulfillmentProcess {
                         .supplier_order_actions()
                         .find_by_id(&identity.evidence_id, executor)
                         .await?
-                        .ok_or_else(|| Error::Internal("供应商调查意图记录不存在".to_string()))?;
+                        .ok_or_else(crate::errors::messages::supply_execution::supplier_record_not_found)?;
                     validate_investigation_intent(
                         &evidence,
                         &context.subject(),
@@ -176,7 +176,7 @@ impl SupplierFulfillmentProcess {
             .supplier_api_connections()
             .find_by_id(&order.connection_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("供应商连接不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supply_execution::supplier_connection_not_found)?;
         Ok(InvestigationInput::Gateway(Box::new(InvestigationGatewayInput {
             action: context.action,
             order,
@@ -322,16 +322,15 @@ pub(super) async fn load_investigation_facts(
         .supplier_fulfillment_orders()
         .find_by_id(&context.order_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("供应商履约订单不存在".to_string()))?;
+        .ok_or_else(crate::errors::messages::supply_execution::supplier_fulfillment_not_found)?;
     order
         .ensure_version(context.expected_order_version)
-        .map_err(|_| Error::ConflictError("供应商履约订单版本已变化，请刷新后重试".to_string()))?;
+        .map_err(|_| crate::errors::messages::supply_execution::supplier_fulfillment_changed())?;
 
-    let target_action = db
-        .supplier_order_actions()
-        .find_by_id(&context.target_action_id, executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("被调查的供应商原动作不存在".to_string()))?;
+    let target_action =
+        db.supplier_order_actions().find_by_id(&context.target_action_id, executor).await?.ok_or_else(
+            crate::errors::messages::supply_execution::load_investigation_facts_supplier_not_found,
+        )?;
     target_action
         .ensure_original_for_order(&order.base.id)
         .map_err(|error| Error::BusinessLogicError(error.to_string()))?;
@@ -356,7 +355,7 @@ pub(super) async fn load_investigation_task(
         .work_items()
         .find_by_id(&task.work_item_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("供应商履约任务不存在，请刷新工作台后重试".to_string()))?;
+        .ok_or_else(crate::errors::messages::supply_execution::supplier_fulfillment_task_not_found)?;
     validate_w26_task(&work_item, order_id, task.expected_task_version, &task.expected_subject_version)?;
     ensure_task_subject_matches_order(&work_item, &task.expected_subject_version, order_version)?;
     workflow.ensure_domain_decision_access(actor, &work_item, executor).await?;

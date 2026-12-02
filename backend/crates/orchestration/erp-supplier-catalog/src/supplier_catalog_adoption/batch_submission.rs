@@ -7,7 +7,7 @@ use persistence_core::{Executor, Transactional};
 
 use super::batch_request::BatchSubmissionStatus;
 use super::{BatchSubmissionView, SubmitBatchRequest, SupplierCatalogAdoptionProcess};
-use crate::{Error, Result};
+use crate::Result;
 
 impl SupplierCatalogAdoptionProcess {
     /// 浏览器不能确认入库是否受理时，提交完整原请求，按原操作号查证；未受理时原子封存该号，不执行入库。
@@ -22,7 +22,9 @@ impl SupplierCatalogAdoptionProcess {
         let view = self.batch(connection, id, actor).await?;
         request.unaccepted_fingerprint(id)?;
         if request.item_ids.iter().any(|id| !view.rows.iter().any(|row| row.source.base.id == *id)) {
-            return Err(Error::ValidationError("原确认项不属于本批范围".into()));
+            return Err(
+                crate::errors::messages::supplier_catalog_adoption::query_batch_submission_scope_invalid(),
+            );
         }
 
         let (process, source, batch_id, acting) =
@@ -58,14 +60,16 @@ impl SupplierCatalogAdoptionProcess {
             if existing.is_none_or(|record| {
                 record.base.is_deleted() || record.fingerprint != confirmation.fingerprint
             }) {
-                return Err(Error::ConflictError("原入库确认记录不完整，请继续核查".into()));
+                return Err(crate::errors::messages::supplier_catalog_adoption::record_conflict());
             }
             return Ok(BatchSubmissionStatus::Accepted);
         }
 
         if let Some(existing) = existing {
             if existing.base.is_deleted() || existing.fingerprint != fingerprint {
-                return Err(Error::ConflictError("原操作号已用于其他确认，请核对原请求".into()));
+                return Err(
+                    crate::errors::messages::supplier_catalog_adoption::existing_base_is_deleted_conflict(),
+                );
             }
         } else {
             let record = CatalogAdoptionCommand {

@@ -81,7 +81,7 @@ impl SupplierConnectionCommandReceipt {
     /// 连接版本必须大于零；不保存客户端原始幂等键或密钥正文。
     pub fn new(id: impl Into<String>, data: SupplierConnectionCommandReceiptData) -> Result<Self> {
         if data.connection_version == 0 {
-            return Err(Error::from("命令回执的连接版本必须大于零"));
+            return Err(Error::from(crate::error::messages::supplier_api::COMMAND_RECEIPT_MUST_BE_POSITIVE));
         }
 
         Ok(Self {

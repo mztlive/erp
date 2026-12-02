@@ -92,10 +92,8 @@ impl SalesSelectionService {
         booklet
             .ensure_version(req.expected_version)
             .map_err(|error| Error::selection_conflict(error.to_string()))?;
-        let batch_id = req
-            .batch_id
-            .as_deref()
-            .ok_or_else(|| Error::ValidationError("请重新预览并确认准备批次".into()))?;
+        let batch_id =
+            req.batch_id.as_deref().ok_or_else(crate::error::messages::sales_selection::batch_invalid)?;
         self.ensure_batch_current(&booklet, batch_id)?;
 
         let domain = SalesSelectionDomainRepository::new(&self.db);
@@ -113,7 +111,7 @@ impl SalesSelectionService {
 
     fn publish_session(&self, book: &SalesSelectionBooklet) -> Result<SalesSelectionSession> {
         if book.access_password_hash.is_none() {
-            return Err(Error::ValidationError("请先设置选品访问密码".into()));
+            return Err(crate::error::messages::sales_selection::selection_invalid());
         }
         let book_id = SalesSelectionBookletId::new(book.base.id.clone());
         Ok(SalesSelectionSession::new(SalesSelectionSessionId::new(next_id()), book_id))
@@ -169,7 +167,7 @@ impl SalesSelectionService {
         if booklet.current_batch_id.as_deref() == Some(batch_id) {
             return Ok(());
         }
-        Err(Error::ValidationError("准备批次已变化，请重新预览后发布".into()))
+        Err(crate::error::messages::sales_selection::ensure_batch_current_batch_changed())
     }
 
     // 对拟发布陈列核对冻结 SKU 修订及其当日可售资格，防止商品资格变化后仍按旧快照发布。
@@ -265,7 +263,9 @@ impl SalesSelectionService {
             .ensure_version(expected_version)
             .map_err(|error| Error::selection_conflict(error.to_string()))?;
         if !booklet.status.allows_delete_display() {
-            return Err(Error::ValidationError("只有待发布可以删除陈列项".into()));
+            return Err(
+                crate::error::messages::sales_selection::delete_display_item_in_requires_eligible_state(),
+            );
         }
 
         let batch = booklet.current_batch_id.clone().unwrap_or_default();
@@ -274,7 +274,7 @@ impl SalesSelectionService {
             .sales_selection_display_items()
             .find_by_id(display_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("陈列项不存在".into()))?;
+            .ok_or_else(crate::error::messages::sales_selection::delete_display_item_in_not_found)?;
         ensure_item_of_batch(&item, &booklet.base.id, &batch)?;
 
         item.remove()?;
@@ -320,7 +320,7 @@ impl SalesSelectionService {
     ) -> Result<String> {
         let booklet = self.load_booklet(booklet_id, executor).await?;
         if booklet.link_revoked || booklet.link_token_ciphertext.is_none() {
-            return Err(Error::ValidationError("当前没有可复制的选品链接".into()));
+            return Err(crate::error::messages::sales_selection::selection_link_invalid());
         }
         let cipher = booklet.link_token_ciphertext.as_deref().unwrap_or_default();
         tracing::info!(booklet_id, "复制选品链接");
@@ -391,7 +391,10 @@ fn ensure_refs_qualified(refs: &[(String, String)], qualified: &[(String, String
     }
     let missing: Vec<&str> =
         refs.iter().filter(|item| !qualified.contains(item)).map(|item| item.0.as_str()).collect();
-    Err(Error::ValidationError(format!("以下陈列已失效: {}", missing.join("、"))))
+    Err(Error::ValidationError(crate::error::formatting::sales_selection!(
+        ensure_refs_qualified_invalid,
+        missing.join("、")
+    )))
 }
 
 // 核对复验得到的 SKU 修订与准备时冻结值，两者不一致时保留旧快照并拒绝发布。
@@ -420,7 +423,10 @@ fn ensure_revision_match(
     if changed.is_empty() {
         return Ok(());
     }
-    Err(Error::ValidationError(format!("以下陈列修订已变化: {}", changed.join("、"))))
+    Err(Error::ValidationError(crate::error::formatting::sales_selection!(
+        ensure_revision_match_invalid,
+        changed.join("、")
+    )))
 }
 
 // 编辑当前册陈列前校验条目确实属于本册的有效批次，避免处理另一册或旧批次的条目。
@@ -434,7 +440,7 @@ fn ensure_item_of_batch(item: &SalesSelectionDisplayItem, booklet_id: &str, batc
     if item.booklet_id.as_ref() == booklet_id && item.batch_id == batch_id {
         return Ok(());
     }
-    Err(Error::ValidationError("陈列项不属于当前批次".into()))
+    Err(crate::error::messages::sales_selection::ensure_item_of_batch_batch_invalid())
 }
 
 #[cfg(test)]

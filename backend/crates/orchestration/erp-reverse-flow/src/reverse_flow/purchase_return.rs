@@ -147,7 +147,7 @@ impl ReturnsProcess {
                         .purchase_return_orders()
                         .find_by_id(&order_id, executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("采购退货单不存在".to_string()))?;
+                        .ok_or_else(|| Error::NotFound(crate::errors::messages::reverse_flow::PURCHASE_RETURN_NOT_FOUND.to_string()))?;
                     rbac.identity
                         .require(
                             &actor,
@@ -175,7 +175,7 @@ impl ReturnsProcess {
                         .purchase_orders()
                         .find_by_id(order.purchase_order_id.as_ref(), executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("原采购单不存在".to_string()))?;
+                        .ok_or_else(|| Error::NotFound(crate::errors::messages::reverse_flow::PURCHASE_ORDER_NOT_FOUND.to_string()))?;
 
                     let order_id_typed = PurchaseReturnOrderId::new(order.base.id.clone());
                     let existing_lines = db
@@ -185,18 +185,18 @@ impl ReturnsProcess {
                     let next_mode = req.return_mode.unwrap_or(order.return_mode);
                     if next_mode == ReturnMode::DirectToSupplier && order.return_mode != next_mode {
                         return Err(Error::BusinessLogicError(
-                            "客户直退供应商请从关联售后单的采购直退任务发起".into(),
+                            crate::errors::messages::reverse_flow::CUSTOMER_SUPPLIER_BLOCKED.into(),
                         ));
                     }
                     if order.direct_return.is_some()
                         && (next_mode != order.return_mode || req.lines.is_some())
                     {
                         return Err(Error::BusinessLogicError(
-                            "供应商已确认收到直退货物，不能再修改退货方式或明细".into(),
+                            crate::errors::messages::reverse_flow::SUPPLIER_RETURN_DISALLOWED.into(),
                         ));
                     }
                     if order.sales_return_case_id.is_some() && next_mode != order.return_mode {
-                        return Err(Error::BusinessLogicError("关联售后单的采购退货不能更换退货方式".into()));
+                        return Err(Error::BusinessLogicError(crate::errors::messages::reverse_flow::PURCHASE_RETURN_RETURN_DISALLOWED.into()));
                     }
 
                     let replacing_lines = req.lines.is_some();
@@ -210,21 +210,21 @@ impl ReturnsProcess {
                         for lr in line_reqs {
                             if !seen_po_lines.insert(lr.purchase_order_revision_line_id.to_string()) {
                                 return Err(Error::ValidationError(
-                                    "同一采购明细不能在单张采购退货单中重复出现".to_string(),
+                                    crate::errors::messages::reverse_flow::PURCHASE_LINE_PURCHASE_RETURN_DISALLOWED.to_string(),
                                 ));
                             }
                             if let Some(amt) = lr.line_debit_amount
                                 && amt.to_decimal().is_sign_negative()
                             {
                                 return Err(Error::ValidationError(
-                                    "行拟红字应付冲减金额不能为负数".to_string(),
+                                    crate::errors::messages::reverse_flow::PAYABLE_AMOUNT_DISALLOWED.to_string(),
                                 ));
                             }
                             if next_mode == ReturnMode::CompanyWarehouseToSupplier
                                 && lr.warehouse_id.is_none()
                             {
                                 return Err(Error::ValidationError(
-                                    "公司仓退供应商时每条明细必须指定出库仓库".to_string(),
+                                    crate::errors::messages::reverse_flow::SUPPLIER_LINE_REQUIRED.to_string(),
                                 ));
                             }
                             let mut line = PurchaseReturnLine::new(
@@ -249,7 +249,7 @@ impl ReturnsProcess {
                         for l in &lines {
                             if l.warehouse_id.is_none() {
                                 return Err(Error::ValidationError(
-                                    "公司仓退供应商时每条明细必须指定出库仓库".to_string(),
+                                    crate::errors::messages::reverse_flow::SUPPLIER_LINE_REQUIRED.to_string(),
                                 ));
                             }
                         }
@@ -364,7 +364,11 @@ impl ReturnsProcess {
                         .purchase_return_orders()
                         .find_by_id(&order_id, executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("采购退货单不存在".to_string()))?;
+                        .ok_or_else(|| {
+                            Error::NotFound(
+                                crate::errors::messages::reverse_flow::PURCHASE_RETURN_NOT_FOUND.to_string(),
+                            )
+                        })?;
                     rbac.identity
                         .require(
                             &actor,
@@ -390,10 +394,14 @@ impl ReturnsProcess {
                             .sales_return_cases()
                             .find_by_id(case_id.as_ref(), executor)
                             .await?
-                            .ok_or_else(|| Error::NotFound("关联的销售售后处理单不存在".to_string()))?;
+                            .ok_or_else(|| {
+                                Error::NotFound(
+                                    crate::errors::messages::reverse_flow::HANDLE_NOT_FOUND.to_string(),
+                                )
+                            })?;
                         if case.supplier_recovery_waived_at.is_some() {
                             return Err(Error::BusinessLogicError(
-                                "关联无实物售后单已确认免向供应商追偿，不能再创建或提交采购退货单".into(),
+                                crate::errors::messages::reverse_flow::SUPPLIER_CREATE_DISALLOWED.into(),
                             ));
                         }
                     }
@@ -401,12 +409,21 @@ impl ReturnsProcess {
                         .purchase_orders()
                         .find_by_id(order.purchase_order_id.as_ref(), executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("原采购单不存在".to_string()))?;
+                        .ok_or_else(|| {
+                            Error::NotFound(
+                                crate::errors::messages::reverse_flow::PURCHASE_ORDER_NOT_FOUND.to_string(),
+                            )
+                        })?;
                     let sales = db
                         .sales_orders()
                         .find_by_id(po.sales_order_id.as_ref(), executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("来源销售单不存在".to_string()))?;
+                        .ok_or_else(|| {
+                            Error::NotFound(
+                                crate::errors::messages::reverse_flow::SOURCE_SALES_ORDER_NOT_FOUND
+                                    .to_string(),
+                            )
+                        })?;
 
                     let order_id_typed = PurchaseReturnOrderId::new(order.base.id.clone());
                     let mut lines = db
@@ -490,7 +507,11 @@ impl ReturnsProcess {
                         .purchase_return_orders()
                         .find_by_id(&order_id, executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("采购退货单不存在".to_string()))?;
+                        .ok_or_else(|| {
+                            Error::NotFound(
+                                crate::errors::messages::reverse_flow::PURCHASE_RETURN_NOT_FOUND.to_string(),
+                            )
+                        })?;
                     rbac.identity
                         .require(
                             &actor,
@@ -609,7 +630,11 @@ impl ReturnsProcess {
                         .purchase_return_orders()
                         .find_by_id(&order_id, executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("采购退货单不存在".to_string()))?;
+                        .ok_or_else(|| {
+                            Error::NotFound(
+                                crate::errors::messages::reverse_flow::PURCHASE_RETURN_NOT_FOUND.to_string(),
+                            )
+                        })?;
                     rbac.identity
                         .require(
                             &actor,
@@ -635,7 +660,11 @@ impl ReturnsProcess {
                         .purchase_orders()
                         .find_by_id(order.purchase_order_id.as_ref(), executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("原采购单不存在".to_string()))?;
+                        .ok_or_else(|| {
+                            Error::NotFound(
+                                crate::errors::messages::reverse_flow::PURCHASE_ORDER_NOT_FOUND.to_string(),
+                            )
+                        })?;
 
                     let order_id_typed = PurchaseReturnOrderId::new(order.base.id.clone());
                     let lines = db
@@ -643,14 +672,20 @@ impl ReturnsProcess {
                         .find_lines_by_orders(std::slice::from_ref(&order_id_typed), executor)
                         .await?;
                     if lines.is_empty() {
-                        return Err(Error::ValidationError("采购退货单缺少明细行，无法执行出库".to_string()));
+                        return Err(Error::ValidationError(
+                            crate::errors::messages::reverse_flow::PURCHASE_RETURN_LINE_MISSING_UNAVAILABLE
+                                .to_string(),
+                        ));
                     }
 
                     // 校验每一处出库仓库的数据范围
                     let mut checked_warehouses: HashSet<String> = HashSet::new();
                     for line in &lines {
                         let warehouse_id = line.warehouse_id.as_ref().ok_or_else(|| {
-                            Error::ValidationError("公司仓采购退货明细缺少出库仓库".to_string())
+                            Error::ValidationError(
+                                crate::errors::messages::reverse_flow::PURCHASE_RETURN_LINE_MISSING
+                                    .to_string(),
+                            )
                         })?;
                         if checked_warehouses.insert(warehouse_id.to_string()) {
                             rbac.identity
@@ -671,16 +706,24 @@ impl ReturnsProcess {
                     let now = Instant::now();
                     for line in &lines {
                         let warehouse_id = line.warehouse_id.clone().ok_or_else(|| {
-                            Error::ValidationError("公司仓采购退货明细缺少出库仓库".to_string())
+                            Error::ValidationError(
+                                crate::errors::messages::reverse_flow::PURCHASE_RETURN_LINE_MISSING
+                                    .to_string(),
+                            )
                         })?;
                         let po_rev_line = db
                             .purchase_order_revision_lines()
                             .find_by_id(line.purchase_order_revision_line_id.as_ref(), executor)
                             .await?
-                            .ok_or_else(|| Error::NotFound("原采购明细版本不存在".to_string()))?;
+                            .ok_or_else(|| {
+                                Error::NotFound(
+                                    crate::errors::messages::reverse_flow::PURCHASE_LINE_REVISION_NOT_FOUND
+                                        .to_string(),
+                                )
+                            })?;
                         let sku_id = po_rev_line.sku_id.ok_or_else(|| {
                             Error::ValidationError(
-                                "原采购明细不是商品行（缺少 SKU），无法执行仓库退货出库".to_string(),
+                                crate::errors::messages::reverse_flow::SKU_PURCHASE_LINE_MISSING.to_string(),
                             )
                         })?;
                         let defective_before = if prefer_defective_first {
@@ -753,7 +796,9 @@ impl ReturnsProcess {
                     if let Some(amount) = order.debit_amount {
                         post_purchase_debit(&db, &mut order, &po, amount, &actor, executor).await?;
                     } else if order.approval_subject_version > 0 {
-                        return Err(Error::BusinessLogicError("采购退货单缺少已审批红字金额".into()));
+                        return Err(Error::BusinessLogicError(
+                            crate::errors::messages::reverse_flow::PURCHASE_RETURN_APPROVAL_MISSING.into(),
+                        ));
                     }
                     db.purchase_return_orders().update(&mut order, executor).await?;
                     complete_purchase_return_outbound_tasks(&db, &order.base.id, actor.id(), executor)
@@ -822,7 +867,7 @@ impl ReturnsProcess {
                         .purchase_return_orders()
                         .find_by_id(&order_id, executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("采购退货单不存在".to_string()))?;
+                        .ok_or_else(|| Error::NotFound(crate::errors::messages::reverse_flow::PURCHASE_RETURN_NOT_FOUND.to_string()))?;
                     rbac.identity
                         .require(
                             &actor,
@@ -842,7 +887,7 @@ impl ReturnsProcess {
                     }
                     if order.debit_posted_at.is_some() {
                         return Err(Error::BusinessLogicError(
-                            "采购退货单按红字过账及款票进度自动结案".into(),
+                            crate::errors::messages::reverse_flow::PURCHASE_RETURN_BLOCKED.into(),
                         ));
                     }
                     if order.return_mode == ReturnMode::DirectToSupplier {
@@ -865,7 +910,7 @@ impl ReturnsProcess {
                         .is_some()
                     {
                         return Err(Error::BusinessLogicError(
-                            "关联采购单尚有未完成的历史采购依据更新，请核对相关减量和款票记录".into(),
+                            crate::errors::messages::reverse_flow::PURCHASE_ORDER_PROCUREMENT_UPDATE_INCOMPLETE.into(),
                         ));
                     }
                     let open_finance = db
@@ -881,7 +926,7 @@ impl ReturnsProcess {
                         });
                     if open_finance {
                         return Err(Error::BusinessLogicError(
-                            "关联采购单尚有未完成的退货退款或红票待办，不能手动结案".into(),
+                            crate::errors::messages::reverse_flow::PURCHASE_ORDER_RETURN_INCOMPLETE.into(),
                         ));
                     }
 
@@ -947,7 +992,11 @@ impl ReturnsProcess {
                         .purchase_return_orders()
                         .find_by_id(&order_id, executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("采购退货单不存在".to_string()))?;
+                        .ok_or_else(|| {
+                            Error::NotFound(
+                                crate::errors::messages::reverse_flow::PURCHASE_RETURN_NOT_FOUND.to_string(),
+                            )
+                        })?;
                     rbac.identity
                         .require(
                             &actor,
@@ -1419,19 +1468,15 @@ pub(super) async fn apply_purchase_return_order_final_approve(
     actor: &AuditActor,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let mut order = db
-        .purchase_return_orders()
-        .find_by_id(order_id, executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("采购退货单不存在".to_string()))?;
+    let mut order = db.purchase_return_orders().find_by_id(order_id, executor).await?.ok_or_else(|| {
+        Error::NotFound(crate::errors::messages::reverse_flow::PURCHASE_RETURN_NOT_FOUND.to_string())
+    })?;
     ensure_approval_subject_version(order.approval_subject_version, expected_subject_version)?;
     execute_purchase_return_domain_action(&mut order, ApprovalDomainAction::PurchaseReturnOrderApprove)?;
 
-    let po = db
-        .purchase_orders()
-        .find_by_id(order.purchase_order_id.as_ref(), executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("原采购单不存在".to_string()))?;
+    let po = db.purchase_orders().find_by_id(order.purchase_order_id.as_ref(), executor).await?.ok_or_else(
+        || Error::NotFound(crate::errors::messages::reverse_flow::PURCHASE_ORDER_NOT_FOUND.to_string()),
+    )?;
     let order_id_typed = PurchaseReturnOrderId::new(order.base.id.clone());
     let lines = db
         .purchase_return_lines()
@@ -1439,7 +1484,9 @@ pub(super) async fn apply_purchase_return_order_final_approve(
         .await?;
 
     if lines.is_empty() {
-        return Err(Error::BusinessLogicError("采购退货单缺少明细，不能终审生效".into()));
+        return Err(Error::BusinessLogicError(
+            crate::errors::messages::reverse_flow::PURCHASE_RETURN_LINE_MISSING_DISALLOWED.into(),
+        ));
     }
     ensure_purchase_return_supplier_evidence(db, &order, executor).await?;
     match order.return_mode {
@@ -1516,9 +1563,11 @@ pub(super) async fn apply_purchase_return_order_final_approve(
                     .await?;
                 }
             }
-            let amount = order
-                .debit_amount
-                .ok_or_else(|| Error::BusinessLogicError("采购退货单缺少已审批红字金额".into()))?;
+            let amount = order.debit_amount.ok_or_else(|| {
+                Error::BusinessLogicError(
+                    crate::errors::messages::reverse_flow::PURCHASE_RETURN_APPROVAL_MISSING.into(),
+                )
+            })?;
             post_purchase_debit(db, &mut order, &po, amount, actor, executor).await?;
             db.purchase_return_orders().update(&mut order, executor).await?;
             if let Some(case_id) = order.sales_return_case_id.as_ref() {
@@ -1558,7 +1607,9 @@ async fn ensure_purchase_return_supplier_evidence(
         return Ok(());
     }
     if order.return_mode != ReturnMode::CompanyWarehouseToSupplier {
-        return Err(Error::BusinessLogicError("直退或无实物采购退货须在审批前登记供应商确认依据".into()));
+        return Err(Error::BusinessLogicError(
+            crate::errors::messages::reverse_flow::PURCHASE_RETURN_APPROVAL_BLOCKED.into(),
+        ));
     }
     let amount = order.debit_amount.unwrap_or_else(Amount::zero);
     if amount > Amount::zero()
@@ -1566,7 +1617,9 @@ async fn ensure_purchase_return_supplier_evidence(
             db.payable_accounts().find_by_purchase_order(&order.purchase_order_id, executor).await?
         && amount > account.open_total
     {
-        return Err(Error::BusinessLogicError("采购退货会形成超付款，请填写供应商确认依据后提交审批".into()));
+        return Err(Error::BusinessLogicError(
+            crate::errors::messages::reverse_flow::PURCHASE_RETURN_PAYMENT_BLOCKED.into(),
+        ));
     }
     Ok(())
 }
@@ -1583,14 +1636,18 @@ async fn post_confirmed_direct_sales_credit(
         .sales_return_cases()
         .find_by_id(case_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("关联的销售售后处理单不存在".into()))?;
+        .ok_or_else(|| Error::NotFound(crate::errors::messages::reverse_flow::HANDLE_NOT_FOUND.into()))?;
     if case.sales_order_id != purchase.sales_order_id {
-        return Err(Error::BusinessLogicError("采购直退与关联售后单的原销售单不一致".into()));
+        return Err(Error::BusinessLogicError(
+            crate::errors::messages::reverse_flow::PROCUREMENT_SALES_ORDER_MISMATCH.into(),
+        ));
     }
     if case.return_route != ReturnRoute::DirectToSupplier
         || case.resolution_mode != ResolutionMode::ReturnRefund
     {
-        return Err(Error::BusinessLogicError("采购直退须关联客户直退供应商的退货退款售后单".into()));
+        return Err(Error::BusinessLogicError(
+            crate::errors::messages::reverse_flow::PROCUREMENT_CUSTOMER_BLOCKED.into(),
+        ));
     }
     if case.credit_posted_at.is_some() {
         return Ok(());
@@ -1599,12 +1656,16 @@ async fn post_confirmed_direct_sales_credit(
         case.stable.status(),
         SalesReturnCaseStatus::PendingProcurement | SalesReturnCaseStatus::PendingFinance
     ) {
-        return Err(Error::BusinessLogicError("关联售后处理单未进入客户直退采购流转".into()));
+        return Err(Error::BusinessLogicError(
+            crate::errors::messages::reverse_flow::HANDLE_CUSTOMER_BLOCKED.into(),
+        ));
     }
     let mut lines =
         db.sales_return_lines().find_lines_by_cases(std::slice::from_ref(case_id), executor).await?;
     if lines.is_empty() {
-        return Err(Error::BusinessLogicError("关联售后处理单缺少直退明细".into()));
+        return Err(Error::BusinessLogicError(
+            crate::errors::messages::reverse_flow::HANDLE_LINE_MISSING.into(),
+        ));
     }
     for line in &mut lines {
         line.update(SalesReturnLineUpdate {
@@ -1623,14 +1684,16 @@ async fn post_confirmed_direct_sales_credit(
         sync_posted_sales_credit(db, rbac, &case, actor, executor).await?;
     } else if case.approval_subject_version == 0 {
         db.sales_return_cases().update(&mut case, executor).await?;
-        let order = db
-            .sales_orders()
-            .find_by_id(case.sales_order_id.as_ref(), executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("来源销售单不存在".into()))?;
+        let order =
+            db.sales_orders().find_by_id(case.sales_order_id.as_ref(), executor).await?.ok_or_else(|| {
+                Error::NotFound(crate::errors::messages::reverse_flow::SOURCE_SALES_ORDER_NOT_FOUND.into())
+            })?;
         assign_sales_return_finance_tasks(db, rbac, &order, &case, executor).await?;
     } else {
-        return Err(Error::BusinessLogicError("售后单缺少已审批红字金额".into()));
+        return Err(Error::BusinessLogicError(
+            crate::errors::messages::reverse_flow::POST_CONFIRMED_DIRECT_SALES_CREDIT_APPROVAL_AMOUNT_MISSING
+                .into(),
+        ));
     }
     Ok(())
 }
@@ -1686,7 +1749,9 @@ async fn persist_bound_purchase_return_document(
         &bind_command.context.creator_id,
     )?;
     let binding = rbac.runtime.bind_document(db, bind_command, actor, executor).await?;
-    let binding = binding.ok_or_else(|| Error::Internal("采购退货单必须绑定已发布审批定义".to_string()))?;
+    let binding = binding.ok_or_else(|| {
+        Error::Internal(crate::errors::messages::reverse_flow::PURCHASE_RETURN_BINDING_REQUIRED.to_string())
+    })?;
     attach_published_binding(&mut document, binding)?;
     db.business_documents().create(&document, executor).await?;
     Ok(())
@@ -1718,17 +1783,19 @@ async fn validate_po_revision_lines(
     lines: &[PurchaseReturnLine],
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let rev_id = po
-        .stable
-        .current_revision_id
-        .clone()
-        .ok_or_else(|| Error::ValidationError("原采购单尚未生效，不能操作采购退货单".to_string()))?;
+    let rev_id = po.stable.current_revision_id.clone().ok_or_else(|| {
+        Error::ValidationError(
+            crate::errors::messages::reverse_flow::PURCHASE_ORDER_PURCHASE_RETURN_NOT_EFFECTIVE.to_string(),
+        )
+    })?;
     let rev_lines =
         db.purchase_order_revision_lines().find_lines_by_revision_ids(&[rev_id.into()], executor).await?;
     let valid_po_lines: HashSet<&str> = rev_lines.iter().map(|l| l.base.id.as_str()).collect();
     for line in lines {
         if !valid_po_lines.contains(line.purchase_order_revision_line_id.as_ref()) {
-            return Err(Error::ValidationError("采购退货明细不属于原采购单当前生效版本".to_string()));
+            return Err(Error::ValidationError(
+                crate::errors::messages::reverse_flow::PURCHASE_RETURN_LINE_INVALID.to_string(),
+            ));
         }
     }
     Ok(())
@@ -1747,7 +1814,7 @@ async fn validate_warehouse_return_capacity(
         db.fulfillment().qualified_received_totals_by_purchase_revision_line(&po_id_typed, executor).await?;
     if received_by_po_line.is_empty() || received_by_po_line.values().all(|qty| qty.to_decimal() <= zero) {
         return Err(Error::BusinessLogicError(
-            "该采购单尚无仓库合格入库记录（例如供应商直发单），不能创建公司仓退供应商单".to_string(),
+            crate::errors::messages::reverse_flow::PURCHASE_ORDER_WAREHOUSE_MISSING.to_string(),
         ));
     }
 
@@ -1799,9 +1866,10 @@ async fn validate_warehouse_return_capacity(
         let max_allowed = received_by_key.get(&key).copied().unwrap_or(zero)
             - prior_by_key.get(&key).copied().unwrap_or(zero);
         if total_req > max_allowed {
-            return Err(Error::ValidationError(format!(
-                "采购退货数量（{total_req}）超过当前可退仓库合格入库余量（{}）",
-                max_allowed.max(zero)
+            return Err(Error::ValidationError(crate::errors::formatting::reverse_flow!(
+                purchase_return_quantity_exceeded,
+                max_allowed.max(zero),
+                total_req = total_req
             )));
         }
     }
@@ -1827,7 +1895,7 @@ pub(super) async fn apply_purchase_return_pricing(
 ) -> Result<()> {
     let rev_id =
         po.stable.current_revision_id.clone().ok_or_else(|| {
-            Error::ValidationError("原采购单尚未生效，不能计算采购退货参考金额".to_string())
+            Error::ValidationError(crate::errors::messages::reverse_flow::PURCHASE_ORDER_PURCHASE_RETURN_AMOUNT_NOT_EFFECTIVE_DISALLOWED.to_string())
         })?;
     let rev_lines =
         db.purchase_order_revision_lines().find_lines_by_revision_ids(&[rev_id.into()], executor).await?;
@@ -1992,40 +2060,44 @@ async fn persist_created_purchase_return_order(
             .await?);
     }
 
-    let mut po = db
-        .purchase_orders()
-        .find_by_id(req.purchase_order_id.as_ref(), executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("原采购单不存在".to_string()))?;
+    let mut po =
+        db.purchase_orders().find_by_id(req.purchase_order_id.as_ref(), executor).await?.ok_or_else(
+            || Error::NotFound(crate::errors::messages::reverse_flow::PURCHASE_ORDER_NOT_FOUND.to_string()),
+        )?;
 
     let normalized_no =
         req.sales_return_no.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(ToOwned::to_owned);
     if let Some(return_no) = normalized_no {
-        let case_by_no = db
-            .sales_return_cases()
-            .find_by_return_no(&return_no, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound(format!("未找到编号为「{return_no}」的销售售后处理单")))?;
+        let case_by_no =
+            db.sales_return_cases().find_by_return_no(&return_no, executor).await?.ok_or_else(|| {
+                Error::NotFound(crate::errors::formatting::reverse_flow!(
+                    number_handle_not_found,
+                    return_no = return_no
+                ))
+            })?;
         if let Some(explicit_id) = req.sales_return_case_id.as_ref()
             && explicit_id.as_ref() != case_by_no.base.id
         {
-            return Err(Error::ValidationError("所选销售售后处理单与单号不一致，请核对后重试".to_string()));
+            return Err(Error::ValidationError(
+                crate::errors::messages::reverse_flow::HANDLE_ORDER_NO_MISMATCH.to_string(),
+            ));
         }
         req.sales_return_case_id = Some(SalesReturnCaseId::new(case_by_no.base.id));
     }
     if req.return_mode == ReturnMode::DirectToSupplier {
         return Err(Error::BusinessLogicError(
-            "客户直退供应商请通过售后单的采购直退任务确认收货并提交审批".into(),
+            crate::errors::messages::reverse_flow::CUSTOMER_SUPPLIER_PROCUREMENT_BLOCKED.into(),
         ));
     }
     if let Some(case_id) = req.sales_return_case_id.as_ref() {
-        let mut case = db
-            .sales_return_cases()
-            .find_by_id(case_id.as_ref(), executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("关联的销售售后处理单不存在".to_string()))?;
+        let mut case =
+            db.sales_return_cases().find_by_id(case_id.as_ref(), executor).await?.ok_or_else(|| {
+                Error::NotFound(crate::errors::messages::reverse_flow::HANDLE_NOT_FOUND.to_string())
+            })?;
         if case.sales_order_id != po.sales_order_id {
-            return Err(Error::ValidationError("关联的销售售后处理单不属于本采购单对应的销售单".to_string()));
+            return Err(Error::ValidationError(
+                crate::errors::messages::reverse_flow::HANDLE_PURCHASE_ORDER_INVALID.to_string(),
+            ));
         }
         if matches!(
             case.stable.status(),
@@ -2035,37 +2107,45 @@ async fn persist_created_purchase_return_order(
                 | SalesReturnCaseStatus::Voided
         ) {
             return Err(Error::BusinessLogicError(
-                "关联的销售售后处理单尚未审批通过或已作废，不能关联采购退货单".into(),
+                crate::errors::messages::reverse_flow::HANDLE_APPROVAL_ALREADY_VOIDED.into(),
             ));
         }
         if case.keep_in_warehouse_confirmed_at.is_some() {
-            return Err(Error::BusinessLogicError("售后退货已确认留仓自售，不能再创建关联采购退货单".into()));
+            return Err(Error::BusinessLogicError(
+                crate::errors::messages::reverse_flow::RETURN_CREATE_DISALLOWED.into(),
+            ));
         }
         if case.supplier_recovery_waived_at.is_some() {
             return Err(Error::BusinessLogicError(
-                "关联无实物售后单已确认免向供应商追偿，不能再创建或提交采购退货单".into(),
+                crate::errors::messages::reverse_flow::SUPPLIER_CREATE_DISALLOWED.into(),
             ));
         }
         if case.return_route == ReturnRoute::DirectToSupplier {
             return Err(Error::BusinessLogicError(
-                "客户直退供应商请通过售后单的采购直退任务确认收货并提交审批".into(),
+                crate::errors::messages::reverse_flow::CUSTOMER_SUPPLIER_PROCUREMENT_BLOCKED.into(),
             ));
         }
         if req.return_mode == ReturnMode::CompanyWarehouseToSupplier {
             if case.return_route != ReturnRoute::CompanyWarehouse
                 || case.resolution_mode != ResolutionMode::ReturnRefund
             {
-                return Err(Error::BusinessLogicError("公司仓采购退货须关联退公司仓的退货退款售后单".into()));
+                return Err(Error::BusinessLogicError(
+                    crate::errors::messages::reverse_flow::PURCHASE_RETURN_RETURN_BLOCKED.into(),
+                ));
             }
             if case.approval_subject_version > 0 && case.credit_posted_at.is_none() {
-                return Err(Error::BusinessLogicError("请先完成售后退货验收及红字金额确认".into()));
+                return Err(Error::BusinessLogicError(
+                    crate::errors::messages::reverse_flow::RETURN_ACCEPTANCE_BLOCKED.into(),
+                ));
             }
         }
         if req.return_mode == ReturnMode::NoPhysicalReturn
             && (case.return_route != ReturnRoute::NoPhysicalReturn
                 || case.resolution_mode != ResolutionMode::ReturnRefund)
         {
-            return Err(Error::BusinessLogicError("无实物采购退货须关联无实物退回的退货退款售后单".into()));
+            return Err(Error::BusinessLogicError(
+                crate::errors::messages::reverse_flow::PURCHASE_RETURN_RETURN_REFUND_BLOCKED.into(),
+            ));
         }
         case.stable.touch(actor.id());
         db.sales_return_cases().update(&mut case, executor).await?;
@@ -2084,11 +2164,10 @@ async fn persist_created_purchase_return_order(
     apply_purchase_return_pricing(db, &po, &mut order, &mut lines, reallocate_lines_to_header, executor)
         .await?;
 
-    let mut sales = db
-        .sales_orders()
-        .find_by_id(po.sales_order_id.as_ref(), executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("来源销售单不存在".to_string()))?;
+    let mut sales =
+        db.sales_orders().find_by_id(po.sales_order_id.as_ref(), executor).await?.ok_or_else(|| {
+            Error::NotFound(crate::errors::messages::reverse_flow::SOURCE_SALES_ORDER_NOT_FOUND.to_string())
+        })?;
     sales.advance_procurement_guard(actor.id())?;
     db.sales_orders().update(&mut sales, executor).await?;
     db.purchase_orders().update(&mut po, executor).await?;

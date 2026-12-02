@@ -82,7 +82,9 @@ impl SupplierProfileProcess {
         };
         match run_audited_event(&self.db, context, operation).await? {
             HandoverOutput::Supplier(view) => Ok(view),
-            HandoverOutput::Capability(_) => Err(Error::Internal("供应商交接结果类型无效".into())),
+            HandoverOutput::Capability(_) => Err(Error::Internal(
+                crate::errors::messages::supplier_profile::SUPPLIER_RESULT_INVALID.into(),
+            )),
         }
     }
 
@@ -129,7 +131,9 @@ impl SupplierProfileProcess {
         };
         match run_audited_event(&self.db, context, operation).await? {
             HandoverOutput::Capability(view) => Ok(view),
-            HandoverOutput::Supplier(_) => Err(Error::Internal("能力交接结果类型无效".into())),
+            HandoverOutput::Supplier(_) => {
+                Err(Error::Internal(crate::errors::messages::supplier_profile::RESULT_INVALID.into()))
+            },
         }
     }
 
@@ -154,11 +158,14 @@ impl SupplierProfileProcess {
             .with_transaction(move |executor| {
                 Box::pin(async move {
                     authorization.access.require_with(&actor, &supplier::HANDOVER, &id, executor).await?;
-                    let current = db
-                        .supplier()
-                        .account(&SupplierAccountId::new(&id), executor)
-                        .await?
-                        .ok_or_else(|| Error::NotFound("供应商不存在".into()))?;
+                    let current =
+                        db.supplier().account(&SupplierAccountId::new(&id), executor).await?.ok_or_else(
+                            || {
+                                Error::NotFound(
+                                    crate::errors::messages::supplier_profile::SUPPLIER_NOT_FOUND.into(),
+                                )
+                            },
+                        )?;
                     list_candidates(&db, &authorization, &current.maintainer_user_id, executor).await
                 })
             })
@@ -180,13 +187,14 @@ async fn apply_supplier_handover(
     ensure_target_qualified(db, rbac, target, executor).await?;
     ensure_org_enabled(db, req.target_org_unit_id.as_deref(), executor).await?;
 
-    let mut account = db
-        .supplier()
-        .account(&SupplierAccountId::new(id), executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("供应商不存在".to_string()))?;
+    let mut account =
+        db.supplier().account(&SupplierAccountId::new(id), executor).await?.ok_or_else(|| {
+            Error::NotFound(crate::errors::messages::supplier_profile::SUPPLIER_NOT_FOUND.to_string())
+        })?;
     if account.base.version != req.expected_version {
-        return Err(Error::ConflictError("供应商责任或版本已变化，请刷新后重试".into()));
+        return Err(Error::ConflictError(
+            crate::errors::messages::supplier_profile::SUPPLIER_REVISION_CHANGED.into(),
+        ));
     }
 
     let next_org = req
@@ -232,16 +240,19 @@ async fn apply_capability_handover(
     rbac.access.clone().require_with(actor, &supplier::HANDOVER, supplier_id, executor).await?;
     ensure_target_qualified(db, rbac, target, executor).await?;
 
-    let mut capability = db
-        .supplier_capabilities()
-        .find_by_id(capability_id, executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("供给能力不存在".to_string()))?;
+    let mut capability =
+        db.supplier_capabilities().find_by_id(capability_id, executor).await?.ok_or_else(|| {
+            Error::NotFound(
+                crate::errors::messages::supplier_profile::APPLY_CAPABILITY_HANDOVER_NOT_FOUND.to_string(),
+            )
+        })?;
     if capability.supplier_id.to_string() != supplier_id {
-        return Err(Error::NotFound("供给能力不存在".into()));
+        return Err(Error::NotFound(
+            crate::errors::messages::supplier_profile::APPLY_CAPABILITY_HANDOVER_NOT_FOUND.into(),
+        ));
     }
     if capability.base.version != req.expected_version {
-        return Err(Error::ConflictError("能力责任或版本已变化，请刷新后重试".into()));
+        return Err(Error::ConflictError(crate::errors::messages::supplier_profile::REVISION_CHANGED.into()));
     }
 
     let old_owner = capability.owner_user_id.clone();
@@ -412,11 +423,9 @@ async fn replay_supplier(
     receipt.ensure_matches(command)?;
 
     rbac.access.clone().require_with(actor, &supplier::HANDOVER, id, executor).await?;
-    let account = db
-        .supplier()
-        .account(&SupplierAccountId::new(id), executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("供应商不存在".into()))?;
+    let account = db.supplier().account(&SupplierAccountId::new(id), executor).await?.ok_or_else(|| {
+        Error::NotFound(crate::errors::messages::supplier_profile::SUPPLIER_NOT_FOUND.into())
+    })?;
     Ok(Some(HandoverSupplierView {
         supplier_id: account.base.id,
         maintainer_user_id: account.maintainer_user_id,
@@ -444,13 +453,16 @@ async fn replay_capability(
     receipt.ensure_matches(command)?;
 
     rbac.access.clone().require_with(actor, &supplier::HANDOVER, supplier_id, executor).await?;
-    let capability = db
-        .supplier_capabilities()
-        .find_by_id(capability_id, executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("供给能力不存在".into()))?;
+    let capability =
+        db.supplier_capabilities().find_by_id(capability_id, executor).await?.ok_or_else(|| {
+            Error::NotFound(
+                crate::errors::messages::supplier_profile::APPLY_CAPABILITY_HANDOVER_NOT_FOUND.into(),
+            )
+        })?;
     if capability.supplier_id.as_ref() != supplier_id {
-        return Err(Error::NotFound("供给能力不存在".into()));
+        return Err(Error::NotFound(
+            crate::errors::messages::supplier_profile::APPLY_CAPABILITY_HANDOVER_NOT_FOUND.into(),
+        ));
     }
     Ok(Some(HandoverSupplierCapabilityView {
         supplier_id: supplier_id.to_string(),
@@ -469,7 +481,7 @@ async fn ensure_target_qualified(
     if target_qualified(db, &rbac.rbac, target, &supplier::HANDOVER, executor).await? {
         return Ok(());
     }
-    Err(Error::Forbidden("目标账号不存在、已失效或不具备供应商维护资格".into()))
+    Err(Error::Forbidden(crate::errors::messages::supplier_profile::SUPPLIER_MAINTENANCE_NOT_FOUND.into()))
 }
 
 async fn list_candidates(

@@ -50,10 +50,9 @@ impl ChangeQuantityBound {
     ///
     /// 受影响行按剩余净需求与已退货量折算。未受影响行还允许维持原数量。上下限冲突时按已发生数量返回。
     pub fn max_quantity(&self) -> Result<Quantity> {
-        let capacity = self
-            .capacity()
-            .checked_add(self.returned_quantity.to_decimal())
-            .ok_or_else(|| Error::from("采购数量超出允许范围"))?;
+        let capacity = self.capacity().checked_add(self.returned_quantity.to_decimal()).ok_or_else(|| {
+            Error::from(crate::error::messages::purchase_order::PROCUREMENT_QUANTITY_SCOPE_OUT_OF_RANGE)
+        })?;
         let upper =
             if self.quantity_affected { capacity } else { capacity.max(self.base_quantity.to_decimal()) };
         quantity(upper.max(self.fulfilled_quantity.to_decimal()))
@@ -80,8 +79,8 @@ impl ChangeQuantityBound {
     pub fn check(&self, requested: Quantity) -> Result<()> {
         let value = requested.to_decimal();
         if value < self.fulfilled_quantity.to_decimal() {
-            return Err(Error::from(format!(
-                "第 {} 行 {} 已履约 {}，改后数量不能少于已履约数量。请办理采购退货",
+            return Err(Error::from(crate::error::formatting::purchase_order!(
+                fulfillment_quantity_disallowed,
                 self.line_no,
                 self.item_name,
                 self.fulfilled_quantity.to_decimal().normalize()
@@ -147,8 +146,8 @@ pub fn build_change_quantity_bounds(
                 .sales_order_line_id
                 .as_ref()
                 .map(ToString::to_string)
-                .ok_or_else(|| Error::from("采购商品行缺少销售稳定行"))?;
-            let base_quantity = line.quantity.ok_or_else(|| Error::from("采购商品行缺少数量"))?;
+                .ok_or_else(|| Error::from(crate::error::messages::purchase_order::BUILD_CHANGE_QUANTITY_BOUNDS_PROCUREMENT_PRODUCT_MISSING))?;
+            let base_quantity = line.quantity.ok_or_else(|| Error::from(crate::error::messages::purchase_order::PROCUREMENT_PRODUCT_MISSING))?;
             let returned_quantity =
                 returned.get(&PurchaseOrderRevisionLineId::new(&line.base.id)).copied().unwrap_or(zero);
 
@@ -193,17 +192,17 @@ pub fn validate_change_quantities(
         bounds.iter().map(|bound| (bound.sales_order_line_id.as_str(), bound)).collect::<HashMap<_, _>>();
     let mut seen = HashSet::new();
     for (stable_id, value) in requested {
-        let bound = by_line
-            .get(stable_id.as_str())
-            .ok_or_else(|| Error::from("采购改单不能新增商品；需要其他商品请另行采购"))?;
+        let bound = by_line.get(stable_id.as_str()).ok_or_else(|| {
+            Error::from(crate::error::messages::purchase_order::PROCUREMENT_PRODUCT_DISALLOWED)
+        })?;
         if !seen.insert(stable_id.as_str()) {
-            return Err(Error::from("同一商品在改单中重复出现，请刷新后重试"));
+            return Err(Error::from(crate::error::messages::purchase_order::PRODUCT_DUPLICATE));
         }
         bound.check(*value)?;
     }
 
     if seen.len() != bounds.len() {
-        return Err(Error::from("原采购商品须保留记录；不再采购的商品请把数量改为 0"));
+        return Err(Error::from(crate::error::messages::purchase_order::PROCUREMENT_PRODUCT_INVALID));
     }
     Ok(())
 }

@@ -14,6 +14,7 @@ use erp_supply::ports::connector::funds::{
 };
 
 use super::*;
+use crate::Error;
 
 type Trace = Arc<Mutex<Vec<&'static str>>>;
 

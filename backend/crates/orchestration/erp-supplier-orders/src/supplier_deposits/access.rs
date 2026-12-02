@@ -28,7 +28,7 @@ pub(super) async fn account_access(
         .supplier_deposit_accounts()
         .find_by_id(id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("预存款账户不存在".into()))?;
+        .ok_or_else(crate::errors::messages::supplier_deposits::account_access_account_not_found)?;
     Ok(account)
 }
 
@@ -102,7 +102,7 @@ fn deposit_permission(action: &str) -> Result<Permission> {
         "use" => supplier_deposit::SETTLE,
         "refund" => supplier_deposit::RETURN_USAGE,
         "bind" => supplier_deposit::BIND,
-        _ => return Err(Error::ValidationError("未知预存款动作".into())),
+        _ => return Err(crate::errors::messages::supplier_deposits::deposit_permission_invalid()),
     };
     Ok(permission)
 }

@@ -53,17 +53,17 @@ impl MongoFundsInvestigationStore {
         let account_id = connection
             .supplier_deposit_account_id
             .clone()
-            .ok_or_else(|| Error::BusinessLogicError("资金调查缺少已核验的财务账号绑定".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_deposits::binding_missing)?;
         let account = db
             .supplier_deposit_accounts()
             .find_by_id(&account_id, &mut NoTransaction)
             .await?
-            .ok_or_else(|| Error::NotFound("资金调查账户不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_deposits::claim_account_not_found)?;
         if account.identity.supplier_id != connection.supplier_id.as_ref()
             || account.identity.external_account_ref != external_account_ref
             || connection.supplier_deposit_external_account_ref.as_deref() != Some(external_account_ref)
         {
-            return Err(Error::Forbidden("资金读取账号与当前连接或财务账户归属不一致".into()));
+            return Err(crate::errors::messages::supplier_deposits::read_connection_owner_mismatch());
         }
 
         let lease_db = db.clone();
@@ -191,9 +191,7 @@ impl FundsInvestigationStore for MongoFundsInvestigationStore {
                     let latest = funds_scan_checkpoint(&store.db, &store.account_id, executor).await?;
                     if let Some(checkpoint) = latest.as_ref().filter(|checkpoint| !checkpoint.finished) {
                         if checkpoint.read_complete {
-                            return Err(Error::BusinessLogicError(
-                                "原资金证据仍在恢复，暂不推进读取窗口".into(),
-                            ));
+                            return Err(crate::errors::messages::supplier_deposits::restore_read_blocked());
                         }
                         return Ok(checkpoint.clone());
                     }
@@ -203,7 +201,7 @@ impl FundsInvestigationStore for MongoFundsInvestigationStore {
                         .supplier_deposit_accounts()
                         .find_by_id(&store.account_id, executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("原资金账户不存在".into()))?;
+                        .ok_or_else(crate::errors::messages::supplier_deposits::account_not_found)?;
                     let window = next_window(latest.as_ref(), account.base.created_at, now)?;
                     let key = format!("{}:{}", window.since.unix_secs(), window.through.unix_secs());
                     Ok::<_, Error>(
@@ -216,7 +214,7 @@ impl FundsInvestigationStore for MongoFundsInvestigationStore {
             .await?;
 
         if checkpoint.finished {
-            return Err(Error::BusinessLogicError("当前资金窗口已完成读取，请等待下一采样时点".into()));
+            return Err(crate::errors::messages::supplier_deposits::read_blocked());
         }
         let query = SupplierFundsQuery {
             since: checkpoint.window.since,
@@ -239,7 +237,7 @@ impl FundsInvestigationStore for MongoFundsInvestigationStore {
             .lock()
             .await
             .clone()
-            .ok_or_else(|| Error::Internal("资金查询缺少原固定检查点".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_deposits::query_missing)?;
         let count = page.items.len();
         let record = FundsEvidencePage {
             window: FundsScanWindow { since: query.since, through: query.through },
@@ -270,7 +268,9 @@ impl FundsInvestigationStore for MongoFundsInvestigationStore {
 
     async fn observe_balance(&self, balance: Snapshot<SupplierFundsBalance>) -> Result<()> {
         if balance.value.account_reference != self.external_account_ref {
-            return Err(Error::Forbidden("余额观察不属于当前资金账号".into()));
+            return Err(
+                crate::errors::messages::supplier_deposits::balance_value_account_reference_forbidden(),
+            );
         }
         let record = convert::balance(balance);
         let store = self.clone();
@@ -310,14 +310,13 @@ fn next_window(
 ) -> Result<FundsScanWindow> {
     let start = match previous.and_then(|checkpoint| checkpoint.completed_through) {
         Some(completed) => completed.unix_secs().saturating_sub(300),
-        None => {
-            i64::try_from(created_at).map_err(|_| Error::ValidationError("账户建立时间超出范围".into()))?
-        },
+        None => i64::try_from(created_at)
+            .map_err(|_| crate::errors::messages::supplier_deposits::account_time_out_of_range())?,
     }
     .min(now.unix_secs().saturating_sub(1));
     let through = start
         .checked_add(86400)
-        .ok_or_else(|| Error::ValidationError("资金窗口超出范围".into()))?
+        .ok_or_else(crate::errors::messages::supplier_deposits::scope_out_of_range)?
         .min(now.unix_secs());
     Ok(FundsScanWindow { since: Instant::from_unix_secs(start), through: Instant::from_unix_secs(through) })
 }

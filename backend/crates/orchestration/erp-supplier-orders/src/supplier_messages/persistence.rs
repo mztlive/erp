@@ -32,7 +32,7 @@ impl MongoSupplierMessageStore {
             .release(&self.consumer, Instant::now(), &mut NoTransaction)
             .await?
         {
-            return Err(Error::ConflictError("供应商消息消费资格已被替换".into()));
+            return Err(crate::errors::messages::supplier_messages::release_supplier_conflict());
         }
         Ok(())
     }
@@ -53,7 +53,7 @@ impl MongoSupplierMessageStore {
         lease_seconds: u32,
     ) -> Result<Option<Self>> {
         if !(1..=300).contains(&lease_seconds) || owner.is_empty() || owner.len() > 128 {
-            return Err(Error::ValidationError("供应商消息消费期限或处理身份无效".into()));
+            return Err(crate::errors::messages::supplier_messages::supplier_handle_invalid());
         }
         let binding = SupplierMessageConsumer::bind(
             format!("smc-{}", hash(&[account.as_bytes()])),
@@ -75,7 +75,7 @@ impl MongoSupplierMessageStore {
         if message.account_scope != self.consumer.account_scope
             || message.connection_id != self.consumer.connection_id
         {
-            return Err(Error::Forbidden("供应商消息不属于当前账号连接".into()));
+            return Err(crate::errors::messages::supplier_messages::ensure_message_binding_supplier_connection_forbidden());
         }
         Ok(())
     }
@@ -96,7 +96,7 @@ impl SupplierMessageStore for MongoSupplierMessageStore {
             .with_transaction(move |executor| {
                 Box::pin(async move {
                     if !db.supplier_message_consumers().fence(&consumer, Instant::now(), executor).await? {
-                        return Err(Error::ConflictError("供应商消息消费资格已失效".into()));
+                        return Err(crate::errors::messages::supplier_messages::supplier_conflict());
                     }
 
                     let repository = db.supplier_pulled_messages();
@@ -141,7 +141,7 @@ impl SupplierMessageStore for MongoSupplierMessageStore {
             .with_transaction(move |executor| {
                 Box::pin(async move {
                     if !db.supplier_message_consumers().fence(&consumer, Instant::now(), executor).await? {
-                        return Err(Error::ConflictError("供应商消息消费资格已失效".into()));
+                        return Err(crate::errors::messages::supplier_messages::supplier_conflict());
                     }
                     db.supplier_pulled_messages().update(&mut saved, executor).await?;
                     Ok::<_, Error>(saved)
@@ -159,11 +159,13 @@ impl SupplierMessageStore for MongoSupplierMessageStore {
             .supplier_message_consumers()
             .find_by_id(&self.consumer.base.id, &mut NoTransaction)
             .await?
-            .ok_or_else(|| Error::NotFound("供应商消息账号绑定不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_messages::supplier_binding_not_found)?;
         if current.account_scope != self.consumer.account_scope
             || current.connection_id != self.consumer.connection_id
         {
-            return Err(Error::Forbidden("供应商消息账号连接归属冲突".into()));
+            return Err(
+                crate::errors::messages::supplier_messages::supplier_connection_owner_mismatch_conflict(),
+            );
         }
         Ok(current.require_lease(
             self.consumer.lease_owner.as_deref().unwrap_or_default(),
@@ -186,7 +188,7 @@ async fn ensure_binding(db: &Database, binding: &SupplierMessageConsumer) -> Res
             let existing = repository
                 .find_by_id_including_deleted(&binding.base.id, &mut NoTransaction)
                 .await?
-                .ok_or_else(|| Error::ConflictError("供应商消息账号绑定无法核实".into()))?;
+                .ok_or_else(crate::errors::messages::supplier_messages::supplier_binding_unavailable)?;
             validate_binding(&existing, binding)
         },
         Err(error) => Err(error.into()),
@@ -198,7 +200,7 @@ fn validate_binding(existing: &SupplierMessageConsumer, requested: &SupplierMess
         || existing.account_scope != requested.account_scope
         || existing.connection_id != requested.connection_id
     {
-        return Err(Error::ConflictError("该供应商账号已绑定其他消息消费连接".into()));
+        return Err(crate::errors::messages::supplier_messages::supplier_binding_conflict());
     }
     Ok(())
 }

@@ -7,11 +7,11 @@ use id_generator::next_id;
 use mongodb::Database;
 use persistence_core::Executor;
 
+use crate::Result;
 use crate::entity::receivable::sales_invoice_allocation_plan::SalesInvoiceAllocationLine;
 use crate::entity::receivable::{Invoice, ReceivableAccount, SalesInvoiceAllocationPlan};
 use crate::repository::ReceivableExt;
 use crate::repository::prelude::*;
-use crate::{Error, Result};
 
 /// 正式登记销项票时，在调用方事务内按计划占用应收可开票额，再落发票和分配事实。
 ///
@@ -54,9 +54,11 @@ pub async fn persist_sales_invoice_allocations(
     for (account_id, _) in plan.account_invoicing_deltas() {
         let account = accounts_by_id
             .get(account_id.as_ref())
-            .ok_or_else(|| Error::NotFound("应收往来子账不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::receivable::settle_customer_receipt_receivable_not_found)?;
         if account.counterparty_party_id != invoice.party_id {
-            return Err(Error::BusinessLogicError("禁止跨往来主体开票".to_string()));
+            return Err(
+                crate::error::messages::receivable::persist_sales_invoice_allocations_invoicing_blocked(),
+            );
         }
     }
 
@@ -65,7 +67,7 @@ pub async fn persist_sales_invoice_allocations(
         .apply_invoicings_many(plan.account_invoicing_deltas(), actor_id, executor)
         .await?;
     if !invoicing.rejected.is_empty() {
-        return Err(Error::BusinessLogicError("子账剩余可开票额度不足，开票被拒绝".to_string()));
+        return Err(crate::error::messages::receivable::invoicing_blocked());
     }
 
     invoice.mark_registered(actor_id)?;
@@ -92,9 +94,9 @@ pub async fn persist_evidence_allocation(
         .receivable_accounts()
         .find_by_id(account_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("应收往来子账不存在".into()))?;
+        .ok_or_else(crate::error::messages::receivable::settle_customer_receipt_receivable_not_found)?;
     if account.counterparty_party_id != invoice.party_id {
-        return Err(Error::BusinessLogicError("禁止跨往来主体开票".into()));
+        return Err(crate::error::messages::receivable::persist_sales_invoice_allocations_invoicing_blocked());
     }
 
     let result = db
@@ -102,7 +104,7 @@ pub async fn persist_evidence_allocation(
         .apply_invoicings_many(&[(account_id.clone(), invoice.gross_amount)], actor_id, executor)
         .await?;
     if !result.rejected.is_empty() {
-        return Err(Error::BusinessLogicError("子账剩余可开票额度不足，开票被拒绝".into()));
+        return Err(crate::error::messages::receivable::invoicing_blocked());
     }
 
     invoice.mark_registered(actor_id)?;

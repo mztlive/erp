@@ -82,7 +82,7 @@ impl SupplierDepositRechargeRequest {
     /// - `actor` / `reference` / `now`：实际批准人、批准依据及时间。
     pub fn approve(&mut self, actor: &str, reference: String, now: Instant) -> Result<()> {
         if self.status != DepositRechargeStatus::Requested || self.requested_by == actor {
-            return Err(Error::from("充值申请需由另一位财务人员批准"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::STAFF_INVALID));
         }
         let reference = required(reference, "充值审批记录")?;
         let actor = required(actor.into(), "充值批准人")?;

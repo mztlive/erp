@@ -76,7 +76,7 @@ fn adapter_from_spec(spec: ApprovalAdapterSpec) -> Result<SalesChangeOrderAdapte
         || !spec.subject_snapshot_fields.contains(&ApprovalSubjectSnapshotField::TotalAmount)
         || !spec.subject_snapshot_fields.contains(&ApprovalSubjectSnapshotField::TotalQuantity)
     {
-        return Err(Error::Internal("销售变更单审批适配器登记不完整".to_string()));
+        return Err(crate::errors::messages::sales_change::adapter_from_spec_sales_change_approval_changed());
     }
 
     Ok(SalesChangeOrderAdapter {
@@ -111,7 +111,7 @@ pub(super) fn sales_change_order_subject_ref(business_object_id: &str) -> Result
 pub(super) fn require_frozen_binding(
     binding: Option<&ApprovalDefinitionBinding>,
 ) -> Result<&ApprovalDefinitionBinding> {
-    binding.ok_or_else(|| Error::ConflictError("无有效审批绑定的销售变更单不得提交".to_string()))
+    binding.ok_or_else(crate::errors::messages::sales_change::approval_binding_changed)
 }
 
 // 执行签署的销售变更单领域动作。
@@ -129,7 +129,7 @@ pub(super) fn execute_sales_change_domain_action(
         ApprovalDomainAction::SalesChangeOrderCancelApproval => {
             Ok(cancel_sales_change_to_draft(order, updated_by)?)
         },
-        _ => Err(Error::ValidationError("该销售变更单不支持此审批操作，请从对应审批待办办理".into())),
+        _ => Err(crate::errors::messages::sales_change::sales_change_approval_changed()),
     }
 }
 
@@ -156,7 +156,7 @@ pub(super) fn sales_change_responsible_org_id(
 ) -> Result<String> {
     let org = settlement_party_id.to_string();
     if org.trim().is_empty() {
-        return Err(Error::ValidationError("销售变更单缺少结算主体，请补充后再提交".to_string()));
+        return Err(crate::errors::messages::sales_change::sales_change_settlement_changed());
     }
     Ok(org)
 }
@@ -177,7 +177,7 @@ pub(super) fn build_sales_change_snapshot(
     submitted_at: Instant,
 ) -> Result<ApprovalSubjectSnapshotPayload> {
     if lines.is_empty() {
-        return Err(Error::ValidationError("销售变更单没有明细，无法启动审批".to_string()));
+        return Err(crate::errors::messages::sales_change::sales_change_line_changed());
     }
 
     Ok(ApprovalSubjectSnapshotPayload {
@@ -191,7 +191,7 @@ pub(super) fn build_sales_change_snapshot(
         total_amount: Some(submission.gross_amount),
         total_quantity: Some(sum_line_quantity(lines)?),
         line_count: u32::try_from(lines.len())
-            .map_err(|_| Error::ValidationError("销售变更明细行数过多，请减少明细后再保存".to_string()))?,
+            .map_err(|_| crate::errors::messages::sales_change::line_changed())?,
     })
 }
 
@@ -199,7 +199,7 @@ pub(super) fn build_sales_change_snapshot(
 fn sum_line_quantity(lines: &[SalesChangeSubmissionLine]) -> Result<Quantity> {
     let mut quantities = lines.iter().filter_map(|line| line.quantity);
     let Some(first) = quantities.next() else {
-        return Err(Error::ValidationError("销售变更明细没有数量，无法启动审批".to_string()));
+        return Err(crate::errors::messages::sales_change::line_quantity_changed());
     };
     let mut total = first.to_decimal();
     for quantity in quantities {

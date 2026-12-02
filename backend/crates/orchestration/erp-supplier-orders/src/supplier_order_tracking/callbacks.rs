@@ -71,7 +71,7 @@ impl SupplierOrderTrackingProcess {
                     Box::pin(async move {
                         let mut receipt =
                             db.supplier_callback_receipts().find_by_id(&id, executor).await?.ok_or_else(
-                                || Error::NotFound("供应商平台通知接收记录不存在，请刷新后核对".into()),
+                                crate::errors::messages::supplier_order_tracking::supplier_record_not_found,
                             )?;
                         if receipt.status != "received" {
                             return Ok::<(), Error>(());

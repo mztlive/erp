@@ -17,7 +17,8 @@ use super::logistics::LogisticsEvidence;
 use super::transport::JdVopReadRequest;
 use super::wire::WireText;
 use super::wire_order::JdOrder;
-use super::{JdVopConnector, mapping, protocol_required};
+use super::{JdVopConnector, protocol_required};
+use crate::errors::ordering;
 
 #[derive(Serialize)]
 struct OrderEvidence<'a> {
@@ -39,7 +40,7 @@ impl JdVopConnector {
         let mut roots =
             orders.values().filter(|order| order.parent_jd_order_id.as_ref().is_none_or(|id| id.0 == "0"));
         let (Some(root), None) = (roots.next(), roots.next()) else {
-            return Err(mapping("京东原根订单关系尚未完整可见"));
+            return Err(ordering::original_root_order_not_visible());
         };
 
         let mut snapshot = order_snapshot(root, &orders, frozen, verify_frozen_price)?;
@@ -66,10 +67,10 @@ impl JdVopConnector {
 
         let codec = self.evidence_codec.as_ref().ok_or_else(protocol_required)?;
         let evidence = OrderEvidence { orders: &orders, logistics };
-        let text = serde_json::to_string(&evidence).map_err(|_| mapping("京东订单证据编码失败"))?;
+        let text = serde_json::to_string(&evidence).map_err(|_| ordering::evidence_encoding_failed())?;
         snapshot.source_evidence = Some(EncryptedOrderEvidence {
             content_fingerprint: self.hash(&evidence)?,
-            encrypted_payload: codec.encrypt(&text).map_err(|_| mapping("京东订单来源证据加密失败"))?,
+            encrypted_payload: codec.encrypt(&text).map_err(|_| ordering::source_evidence_failed())?,
         });
         Ok(Lookup::Found(observed(snapshot)))
     }
@@ -104,7 +105,7 @@ impl JdVopConnector {
                 append_orders(&mut orders, next)?;
             }
             if orders.len() == previous {
-                return Err(mapping("京东子订单或原父订单暂不可见，请继续查询原结果"));
+                return Err(ordering::orders_len_previous_invalid());
             }
         }
 
@@ -158,18 +159,18 @@ pub(super) fn summary(order: &JdOrder) -> ConnectorResult<OrderSnapshot> {
 fn append_orders(orders: &mut BTreeMap<String, JdOrder>, incoming: Vec<JdOrder>) -> ConnectorResult<()> {
     for order in incoming {
         if order.requires_special_fulfillment() {
-            return Err(mapping("京东原订单包含尚未支持的专门履约流程"));
+            return Err(ordering::original_order_fulfillment_unsupported());
         }
         if let Some(previous) = orders.get(&order.jd_order_id.0) {
             if previous != &order {
-                return Err(mapping("京东同一订单返回冲突事实"));
+                return Err(ordering::previous_order_invalid());
             }
         } else {
             orders.insert(order.jd_order_id.0.clone(), order);
         }
     }
     if orders.len() > 200 {
-        return Err(mapping("京东订单树超过本次有界查询范围"));
+        return Err(ordering::query_scope_exceeded());
     }
     Ok(())
 }
@@ -189,14 +190,14 @@ fn missing_nodes(orders: &BTreeMap<String, JdOrder>) -> BTreeSet<String> {
 fn validate_identity(key: &OrderKey, orders: &BTreeMap<String, JdOrder>) -> ConnectorResult<()> {
     let merchant = orders.values().next().map(|order| order.third_order_id.as_str());
     if orders.values().any(|order| Some(order.third_order_id.as_str()) != merchant) {
-        return Err(mapping("京东订单树混入其他第三方订单"));
+        return Err(ordering::orders_values_any_invalid());
     }
     let valid = match key {
         OrderKey::Merchant(number) => merchant == Some(number.as_str()),
         OrderKey::External(number) => orders.contains_key(number),
     };
     if !valid {
-        return Err(mapping("京东查询结果与原订单身份不符"));
+        return Err(ordering::query_result_mismatch());
     }
     Ok(())
 }
@@ -210,7 +211,7 @@ fn build_tree_facts(
     let mut by_sku = BTreeMap::new();
     for line in frozen {
         if by_sku.insert(line.sku.spec_id.as_str(), line).is_some() {
-            return Err(mapping("京东重复订货编号的采购行缺少可证明的数量分配"));
+            return Err(ordering::number_procurement_duplicate());
         }
     }
 
@@ -229,15 +230,14 @@ fn build_tree_facts(
                 continue;
             }
             if source.line_type.as_ref().is_some_and(|kind| !matches!(kind.0.as_str(), "0" | "1")) {
-                return Err(mapping("京东订单含系统尚不支持的附加履约明细"));
+                return Err(ordering::system_additional_unsupported());
             }
-            let frozen = by_sku
-                .get(source.sku_id.0.as_str())
-                .ok_or_else(|| mapping("京东订单明细不属于原冻结采购行"))?;
+            let frozen = by_sku.get(source.sku_id.0.as_str()).ok_or_else(ordering::line_frozen_invalid)?;
             if verify_frozen_price && matches!(role, OrderNodeRole::Leaf | OrderNodeRole::ReservationRoot) {
                 validate_line_price(source.sku_price.as_ref(), frozen)?;
             }
-            let quantity: Quantity = source.sku_num.0.parse().map_err(|_| mapping("京东子单数量格式无效"))?;
+            let quantity: Quantity =
+                source.sku_num.0.parse().map_err(|_| ordering::child_order_quantity_invalid())?;
             lines.push(OrderNodeLine { line_id: frozen.line_id.clone(), sku: frozen.sku.clone(), quantity });
         }
         nodes.push(OrderNode {
@@ -258,18 +258,18 @@ fn build_tree_facts(
     }
 
     let tree = OrderTree { root_order_no: root.jd_order_id.0.clone(), version: 1, nodes };
-    tree.validate(frozen).map_err(|_| mapping("京东拆单关系或逐行数量尚未守恒，请继续核实原订单"))?;
+    tree.validate(frozen).map_err(|_| ordering::split_order_quantity_invalid())?;
     Ok(tree)
 }
 
 fn validate_line_price(price: Option<&WireText>, frozen: &OrderLine) -> ConnectorResult<()> {
     let price: UnitPrice = price
-        .ok_or_else(|| mapping("京东订单明细缺少可核实单价，已阻断确认"))?
+        .ok_or_else(ordering::line_verification_missing)?
         .0
         .parse()
-        .map_err(|_| mapping("京东订单明细单价格式无效"))?;
+        .map_err(|_| ordering::line_unit_price_invalid())?;
     if price != frozen.approved_unit_price {
-        return Err(mapping("京东订单明细单价与原批准单价不一致，已阻断确认"));
+        return Err(ordering::line_unit_price_mismatch());
     }
     Ok(())
 }
@@ -326,7 +326,7 @@ pub(super) fn confirmation(order: &JdOrder) -> ConnectorResult<Option<Confirmati
         Some("0") => Ok(Some(ConfirmationState::Pending)),
         Some("1") => Ok(Some(ConfirmationState::Confirmed)),
         None => Ok(None),
-        _ => Err(mapping("京东订单确认状态未识别")),
+        _ => Err(ordering::confirmation_status_unrecognized()),
     }
 }
 
@@ -339,22 +339,21 @@ fn cancellation(order: &JdOrder) -> ConnectorResult<Option<CancelStatus>> {
     {
         Some("1") => Ok(Some(CancelStatus::Canceled)),
         Some("0") | None => Ok(None),
-        _ => Err(mapping("京东订单取消状态未识别")),
+        _ => Err(ordering::cancellation_status_unrecognized()),
     }
 }
 
 fn amounts(order: &JdOrder) -> ConnectorResult<Option<OrderAmounts>> {
     let Some(price) = &order.order_price else { return Ok(None) };
-    let payable: Amount =
-        price.order_total_price.0.parse().map_err(|_| mapping("京东订单实际金额格式无效"))?;
+    let payable: Amount = price.order_total_price.0.parse().map_err(|_| ordering::amount_format_invalid())?;
     let shipping = price
         .order_total_freight
         .as_ref()
         .map(|value| value.0.parse::<Amount>())
         .transpose()
-        .map_err(|_| mapping("京东订单实际运费格式无效"))?;
+        .map_err(|_| ordering::freight_format_invalid())?;
     if payable < Amount::zero() || shipping.is_some_and(|value| value < Amount::zero()) {
-        return Err(mapping("京东订单金额不能为负数"));
+        return Err(ordering::amount_disallowed());
     }
 
     let goods = order.sku_info_list.iter().try_fold(Decimal::ZERO, |total, line| {
@@ -370,7 +369,7 @@ fn amounts(order: &JdOrder) -> ConnectorResult<Option<OrderAmounts>> {
     });
     let goods = if reconciled {
         goods
-            .map(|value| value.to_string().parse::<Amount>().map_err(|_| mapping("京东商品成本精度无效")))
+            .map(|value| value.to_string().parse::<Amount>().map_err(|_| ordering::product_precision()))
             .transpose()?
     } else {
         None

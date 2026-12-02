@@ -5,12 +5,12 @@ use persistence_core::Executor;
 use validator::Validate;
 
 use super::SalesOrderService;
+use crate::Result;
 use crate::dto::sales_order::{SalesOrderListParams, SortDir};
 use crate::repository::SalesOrderExt;
 use crate::repository::prelude::*;
 use crate::repository::sales_order::scope::{SalesReadScope, SalesVersion};
 use crate::repository::sales_order::{SalesOrderFilter, SalesOrderListView, SalesOrderRow, SalesOrderSearch};
-use crate::{Error, Result};
 
 impl SalesOrderService {
     /// 按调用方已证明的授权快照读取销售列表，同时保留同筛选口径的全部匹配版本，供交付前复验。
@@ -73,7 +73,7 @@ impl SalesOrderService {
     ) -> Result<Vec<SalesVersion>> {
         let versions = self.db.sales_orders().query_versions(filter, scope, executor).await?;
         if versions.len() > 10_000 {
-            return Err(Error::ValidationError("销售单查询超过上限，请收窄期间或客户条件".into()));
+            return Err(crate::error::messages::sales_order::sales_order_query_limit_exceeded());
         }
         Ok(versions)
     }
@@ -122,6 +122,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::Error;
 
     // 回归检查：翻页和排序不得改变版本集合；责任人、组织、期间和关键词仍保持相同筛选。
     #[test]

@@ -16,7 +16,7 @@ use tokio::time::timeout;
 use super::access::same_job;
 use super::types::Envelope;
 use super::{DataTransferProcess, TransferResult};
-use crate::{Error, Result};
+use crate::Result;
 
 impl DataTransferProcess {
     /// 查询本人任务，供业务页在无全局任务管理权限时恢复进度。
@@ -36,9 +36,10 @@ impl DataTransferProcess {
         value: &T,
         actor: &str,
     ) -> Result<FileAsset> {
-        let json = serde_json::to_string(value).map_err(|_| Error::Internal("任务内容编码失败".into()))?;
+        let json = serde_json::to_string(value)
+            .map_err(|_| crate::errors::messages::data_transfer::task_code_failed())?;
         if json.len() > 96 * 1024 * 1024 {
-            return Err(Error::ValidationError("任务内容过大，请缩小处理范围".into()));
+            return Err(crate::errors::messages::data_transfer::task_invalid());
         }
 
         let encrypted = self.codec.encrypt(&json)?;
@@ -51,8 +52,8 @@ impl DataTransferProcess {
             ),
         )
         .await
-        .map_err(|_| Error::Internal("任务文件保存超时，请查询原任务".into()))?
-        .map_err(|_| Error::Internal("任务文件保存失败，请查询原任务后重试".into()))?;
+        .map_err(|_| crate::errors::messages::data_transfer::task_file_save_failed())?
+        .map_err(|_| crate::errors::messages::data_transfer::task_file_failed())?;
 
         let expires = Instant::now().unix_secs() + 7 * 86400;
         Ok(FileAsset::new(
@@ -62,12 +63,13 @@ impl DataTransferProcess {
                 file_name: "后台任务私有文件.enc".into(),
                 content_type: "application/octet-stream".into(),
                 byte_size: u64::try_from(encrypted.len())
-                    .map_err(|_| Error::Internal("文件大小溢出".into()))?,
+                    .map_err(|_| crate::errors::messages::data_transfer::file_overflow())?,
                 content_hmac: content_fingerprint(&json, self.codec.fingerprint_key()),
                 sensitivity_class: SensitivityClass::HighlySensitive,
                 retention_class: RetentionClass::SevenDays,
                 expires_at: Some(
-                    u64::try_from(expires).map_err(|_| Error::Internal("文件有效期非法".into()))?,
+                    u64::try_from(expires)
+                        .map_err(|_| crate::errors::messages::data_transfer::file_invalid())?,
                 ),
             }
             .into_data(actor)?,
@@ -91,12 +93,12 @@ impl DataTransferProcess {
             .file_assets()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("任务文件不存在".into()))?;
+            .ok_or_else(crate::errors::messages::data_transfer::task_file_not_found)?;
         if asset.created_by != owner
             || asset.destroyed_at.is_some()
             || asset.expires_at.is_none_or(|at| at <= Instant::now())
         {
-            return Err(Error::Forbidden("任务文件已过期或无权读取，请重新提交".into()));
+            return Err(crate::errors::messages::data_transfer::task_file_expired());
         }
         Ok(asset)
     }
@@ -104,18 +106,19 @@ impl DataTransferProcess {
     async fn decrypt_private<T: DeserializeOwned>(&self, asset: &FileAsset) -> Result<T> {
         let bytes = timeout(Duration::from_secs(60), self.storage.read(&asset.storage_object_key))
             .await
-            .map_err(|_| Error::Internal("任务文件读取超时，请重试".into()))?
-            .map_err(|_| Error::Internal("任务文件读取失败，请重试".into()))?;
+            .map_err(|_| crate::errors::messages::data_transfer::decrypt_private_task_file_failed())?
+            .map_err(|_| crate::errors::messages::data_transfer::task_file_read_failed())?;
         if asset.expires_at.is_none_or(|at| at <= Instant::now()) {
-            return Err(Error::Forbidden("任务文件已过期或无权读取，请重新提交".into()));
+            return Err(crate::errors::messages::data_transfer::task_file_expired());
         }
 
-        let text = std::str::from_utf8(&bytes).map_err(|_| Error::Internal("任务文件损坏".into()))?;
+        let text = std::str::from_utf8(&bytes)
+            .map_err(|_| crate::errors::messages::data_transfer::task_file_corrupt())?;
         let json = self.codec.decrypt(text)?;
         if content_fingerprint(&json, self.codec.fingerprint_key()) != asset.content_hmac.as_str() {
-            return Err(Error::Internal("任务文件校验失败，请重新提交".into()));
+            return Err(crate::errors::messages::data_transfer::task_file_validation_failed());
         }
-        serde_json::from_str(&json).map_err(|_| Error::Internal("任务文件格式无效".into()))
+        serde_json::from_str(&json).map_err(|_| crate::errors::messages::data_transfer::task_file_invalid())
     }
 
     // 文件元数据与当前任务资格共用快照；外部下载解密在提交后执行。
@@ -150,7 +153,10 @@ impl DataTransferProcess {
         Ok((self.decrypt_private(&asset).await?, asset))
     }
     pub(super) async fn source(&self, job: &BackgroundJob) -> Result<Envelope> {
-        let id = job.input_file_asset_id.as_ref().ok_or_else(|| Error::NotFound("任务输入缺失".into()))?;
+        let id = job
+            .input_file_asset_id
+            .as_ref()
+            .ok_or_else(crate::errors::messages::data_transfer::reader_context_task_input_missing)?;
         self.read_private(id.as_ref(), &job.requested_by).await
     }
     /// 返回未过期且仍获授权的结果；工作台开票任务仅供本人下载。
@@ -167,19 +173,23 @@ impl DataTransferProcess {
             || job.finished_at.is_none()
             || job.result_expires_at.is_none_or(|at| at <= Instant::now())
         {
-            return Err(Error::BusinessLogicError("任务尚未完成或结果已过期，请查询原任务".into()));
+            return Err(crate::errors::messages::data_transfer::task_result_incomplete());
         }
 
         let compact = self.reader_context(&reader, actor).await?;
-        let source_id =
-            job.input_file_asset_id.as_ref().ok_or_else(|| Error::NotFound("任务输入缺失".into()))?;
+        let source_id = job
+            .input_file_asset_id
+            .as_ref()
+            .ok_or_else(crate::errors::messages::data_transfer::reader_context_task_input_missing)?;
         let (source, _): (Envelope, _) = self.reader_private(job, source_id.as_ref(), actor).await?;
         if source.kind != compact.kind {
-            return Err(Error::Internal("任务私有上下文与原输入类型不符".into()));
+            return Err(crate::errors::messages::data_transfer::task_context_failed());
         }
 
-        let asset =
-            job.result_file_asset_id.as_ref().ok_or_else(|| Error::NotFound("任务结果不存在".into()))?;
+        let asset = job
+            .result_file_asset_id
+            .as_ref()
+            .ok_or_else(crate::errors::messages::data_transfer::task_result_not_found)?;
         let (mut result, _): (TransferResult, _) = self.reader_private(job, asset.as_ref(), actor).await?;
         self.handler.authorize_result(source.kind, &source.input, &result.authorization, actor).await?;
 
@@ -192,7 +202,7 @@ impl DataTransferProcess {
         let decoded = if result.content_type == "application/json" {
             Some(
                 serde_json::from_slice(&result.bytes()?)
-                    .map_err(|_| Error::Internal("任务结果格式无效".into()))?,
+                    .map_err(|_| crate::errors::messages::data_transfer::task_result_invalid())?,
             )
         } else {
             None

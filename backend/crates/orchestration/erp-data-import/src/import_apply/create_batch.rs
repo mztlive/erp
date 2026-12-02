@@ -139,7 +139,10 @@ impl ImportApplyProcess {
             return Ok(());
         }
         let label = first_missing_asset_label(&labeled, &missing).unwrap_or("资产".to_string());
-        Err(Error::NotFound(format!("{label}资产不存在")))
+        Err(Error::NotFound(crate::errors::formatting::import_apply!(
+            ensure_file_assets_exist_not_found,
+            label = label
+        )))
     }
 
     // 经领域行工厂装配导入行实体（INT-E24）。

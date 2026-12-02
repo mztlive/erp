@@ -35,7 +35,7 @@ impl SalesReviewService {
             .sales_change_orders()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("销售变更单不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::sales_review::sales_change_changed)?;
         super::state::ensure_final_approve_effective(&change_order)?;
         prepare_effective_change_write(&self.db, change_order, actor).await
     }
@@ -53,7 +53,7 @@ async fn prepare_effective_change_write(
         .sales_change_submissions()
         .find_by_id(submission_id, &mut NoTransaction)
         .await?
-        .ok_or_else(|| Error::NotFound("变更提交不存在".to_string()))?;
+        .ok_or_else(crate::error::messages::sales_review::change_submission_changed)?;
     let submission_lines = db
         .sales_change_submission_lines()
         .list_lines_by_submission(&submission.base.id.clone().into(), &mut NoTransaction)
@@ -63,12 +63,12 @@ async fn prepare_effective_change_write(
         .sales_orders()
         .find_by_id(&change_order.sales_order_id, &mut NoTransaction)
         .await?
-        .ok_or_else(|| Error::NotFound("销售单不存在".to_string()))?;
+        .ok_or_else(Error::order_not_found)?;
     let current_revision_id = order
         .current_revision_id()
-        .ok_or_else(|| Error::BusinessLogicError("销售单缺少当前版本".to_string()))?;
+        .ok_or_else(crate::error::messages::sales_review::sales_order_current_revision_missing)?;
     if !change_order.base_revision_matches(current_revision_id) {
-        return Err(Error::ConflictError("基准版本已不是销售单当前版本，请刷新后重新发起变更".to_string()));
+        return Err(crate::error::messages::sales_review::base_revision_sales_order_conflict());
     }
 
     prepare_effective_revision_write(db, change_order, order, submission, submission_lines, actor).await
@@ -95,12 +95,12 @@ async fn prepare_effective_revision_write(
 
     let current_revision_id = order
         .current_revision_id()
-        .ok_or_else(|| Error::BusinessLogicError("销售单缺少当前版本".to_string()))?;
+        .ok_or_else(crate::error::messages::sales_review::sales_order_current_revision_missing)?;
     let current_revision = db
         .sales_order_revisions()
         .find_by_id(current_revision_id, &mut NoTransaction)
         .await?
-        .ok_or_else(|| Error::NotFound("销售单当前版本不存在".to_string()))?;
+        .ok_or_else(crate::error::messages::sales_review::sales_order_current_revision_not_found)?;
 
     let mut order_for_tx = order;
     order_for_tx.attach_revision(&revision.revision.base.id, actor.id());

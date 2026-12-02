@@ -551,24 +551,7 @@ impl CancelBackgroundJobFailure {
     /// 返回携带稳定错误分类的失败明细。
     /// `job_id` 为失败任务的后台任务 ID；`error` 为取消该任务时返回的领域错误。
     pub fn from_error(job_id: String, error: &crate::error::Error) -> Self {
-        use crate::error::Error;
-
-        let message = match error {
-            Error::NotFound(_) => "该后台任务已不存在，请刷新任务列表",
-            Error::Forbidden(_) => "当前账号无权取消该任务，请联系管理员",
-            Error::Unauthenticated(_) => "登录状态已失效，请重新登录后查看任务状态",
-            Error::ConflictError(_) | Error::ReceiptDuplicate(_) | Error::TransientTransaction(_) => {
-                "任务状态可能已变化，请刷新任务列表并核对后再取消"
-            },
-            Error::OutcomeUnknown(_) => "暂时无法确认任务是否已取消，请先查看当前状态，勿重复提交",
-            Error::ValidationError(_)
-            | Error::InvalidInput(_)
-            | Error::BusinessLogicError(_)
-            | Error::Logic(_) => "当前任务无法取消，请核对任务状态；如仍无法取消，请联系管理员",
-            Error::Internal(_) | Error::RepositoryError(_) => {
-                "暂时无法取消该任务，请稍后查看任务状态；如仍无法取消，请联系管理员"
-            },
-        };
+        let message = crate::error::messages::bulk_job::cancellation_failure_message(error);
         Self { job_id, error_class: format!("{:?}", error.class()), message: message.into() }
     }
 }

@@ -10,7 +10,7 @@ use super::work_items::exact_source;
 use crate::entity::authorization::ObjectFacts;
 use crate::entity::resource_access::{GrantTarget, ResourceKind, SourceKey};
 use crate::repository::authorization::AccessProof;
-use crate::{Error, Permission, QualifiedPermissions, Result};
+use crate::{Permission, QualifiedPermissions, Result};
 
 impl AuthorizationService {
     /// 办理精确审批任务时，在原快照核对冻结实例和真实订单，用办理角色解析来源范围并保留来源证明；其他已登记单据不追加来源证明。
@@ -29,7 +29,7 @@ impl AuthorizationService {
             let source = exact_source(task, "subject_source", resource.code())?;
             let instance = exact_source(task, "decision_instance", "approval_instance")?;
             if instance.subject_type != task.subject_type {
-                return Err(Error::ValidationError("审批决定的冻结实例与任务类型不符".into()));
+                return Err(crate::error::messages::authorization::approval_task_invalid());
             }
 
             let access = self
@@ -73,7 +73,7 @@ impl AuthorizationService {
         }
 
         if !proof.resolved.rules.root.allows_object(proof.context.actor.id(), source, &grants)? {
-            return Err(Error::Forbidden("没有审批单据的读取资格".into()));
+            return Err(crate::error::messages::authorization::approval_read_forbidden());
         }
         Ok(())
     }
@@ -101,6 +101,6 @@ fn order_source(task: &ObjectFacts) -> Result<Option<(Permission, ResourceKind, 
         | "payment_reversal"
         | "sales_return_case"
         | "purchase_return_order" => None,
-        _ => return Err(Error::ValidationError("审批决定的冻结类型未登记".into())),
+        _ => return Err(crate::error::messages::authorization::approval_invalid()),
     })
 }

@@ -17,6 +17,7 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use crate::Result;
+use crate::errors::messages::order_to_cash::ORDER_APPROVAL_DEFINITION_MISSING;
 
 // 按主体加载 RUNNING/BLOCKED 实例、当前执行与开放任务。
 //
@@ -32,8 +33,15 @@ pub(super) async fn load_cancel_runtime(
     subject_version: u32,
     executor: &mut dyn Executor,
 ) -> Result<LoadedCancelRuntime> {
-    Ok(document_cancel_runtime(db, binding, subject, subject_version, "销售单绑定的审批定义不存在", executor)
-        .await?)
+    Ok(document_cancel_runtime(
+        db,
+        binding,
+        subject,
+        subject_version,
+        ORDER_APPROVAL_DEFINITION_MISSING,
+        executor,
+    )
+    .await?)
 }
 
 /// 构造统一 `cancel_approval` 输入。

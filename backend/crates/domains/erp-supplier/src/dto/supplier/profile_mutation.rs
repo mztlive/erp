@@ -190,16 +190,24 @@ impl SaveSupplierProfileRequest {
         self.validate()?;
 
         if self.clear_contact && self.contact.is_some() {
-            return Err(Error::ValidationError("联系人不能同时替换和清空".to_string()));
+            return Err(Error::ValidationError(
+                crate::error::messages::supplier::CONTACT_DISALLOWED.to_string(),
+            ));
         }
         if self.clear_address && self.address.is_some() {
-            return Err(Error::ValidationError("经营地址不能同时替换和清空".to_string()));
+            return Err(Error::ValidationError(
+                crate::error::messages::supplier::ADDRESS_DISALLOWED.to_string(),
+            ));
         }
         if self.clear_tax_profile && self.tax_no.as_deref().is_some_and(|value| !value.trim().is_empty()) {
-            return Err(Error::ValidationError("税务档案不能同时替换和清空".to_string()));
+            return Err(Error::ValidationError(
+                crate::error::messages::supplier::CLEAR_TAX_PROFILE_TAX_NO_AS_DEREF_INVALID.to_string(),
+            ));
         }
         if self.clear_bank_account && self.bank_account.is_some() {
-            return Err(Error::ValidationError("银行账户不能同时替换和清空".to_string()));
+            return Err(Error::ValidationError(
+                crate::error::messages::supplier::ACCOUNT_DISALLOWED.to_string(),
+            ));
         }
 
         if let Some(contact) = &self.contact {
@@ -226,8 +234,9 @@ impl SaveSupplierProfileRequest {
     /// `SupplierProfileCommand::ensure_replayable` 兼容回读。
     pub fn fingerprint(&self) -> Result<String> {
         use sha2::{Digest, Sha256};
-        let value = serde_json::to_value(self)
-            .map_err(|error| Error::Internal(format!("供应商命令序列化失败: {error}")))?;
+        let value = serde_json::to_value(self).map_err(|error| {
+            Error::Internal(crate::error::formatting::supplier!(supplier_command_failed, error = error))
+        })?;
         let canonical = canonical_json_string(&value)?;
         Ok(format!("sha256-v1:{}", hex::encode(Sha256::digest(canonical.as_bytes()))))
     }
@@ -238,7 +247,12 @@ impl SaveSupplierProfileRequest {
     /// 仅做存在性校验，不触及持久化。
     /// `value`：可空版本输入。
     pub fn required_update_version(value: Option<u64>, object: &str) -> Result<u64> {
-        value.ok_or_else(|| Error::ValidationError(format!("修订供应商时{object}版本不能为空")))
+        value.ok_or_else(|| {
+            Error::ValidationError(crate::error::formatting::supplier!(
+                supplier_revision_required,
+                object = object
+            ))
+        })
     }
 
     /// 核对乐观锁版本。
@@ -247,7 +261,9 @@ impl SaveSupplierProfileRequest {
     /// 纯内存比较，不触及外部状态。
     pub fn ensure_version(actual: u64, expected: u64) -> Result<()> {
         if actual != expected {
-            return Err(Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()));
+            return Err(Error::ConflictError(
+                crate::error::messages::supplier::UPDATE_REVISION_CONFLICT.to_string(),
+            ));
         }
         Ok(())
     }
@@ -258,11 +274,12 @@ impl SaveSupplierProfileRequest {
     /// 仅做空白与存在性校验，不触及唯一性查询。
     /// `value`：可空输入。
     pub fn required_create_identity(value: Option<&str>, field: &str) -> Result<String> {
-        value
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(ToString::to_string)
-            .ok_or_else(|| Error::ValidationError(format!("创建供应商时{field}不能为空")))
+        value.map(str::trim).filter(|value| !value.is_empty()).map(ToString::to_string).ok_or_else(|| {
+            Error::ValidationError(crate::error::formatting::supplier!(
+                create_supplier_required,
+                field = field
+            ))
+        })
     }
 }
 

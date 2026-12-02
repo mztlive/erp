@@ -15,7 +15,7 @@ pub(super) fn read(
         R::Pools => nested("getSkuPoolInfoGoodsReq", json!({}), context),
         R::PoolPage { pool_id, offset, page_size } => {
             if page_size.get() > 100 {
-                return Err(mapping("京东商品池分页大小超过100"));
+                return Err(crate::errors::protocol::product_pool_pagination_exceeded());
             }
             flat(
                 json!({"bizPoolId":pool_id,"offset":identifier_or_zero(offset)?,"pageSize":page_size.get()}),
@@ -25,7 +25,7 @@ pub(super) fn read(
         R::Detail { sku_id, query_ext_set } => {
             if query_ext_set.iter().any(|value| *value > u32::try_from(i32::MAX).expect("int正上限可表示"))
             {
-                return Err(mapping("京东商品扩展枚举超出接口范围"));
+                return Err(crate::errors::protocol::product_scope_out_of_range());
             }
             flat(json!({"skuId":identifier(sku_id)?,"queryExtSet":query_ext_set}), context)
         },
@@ -40,22 +40,22 @@ pub(super) fn read(
 }
 
 fn price_quantity(raw: &str) -> ConnectorResult<String> {
-    let quantity: Decimal = raw.parse().map_err(|_| mapping("京东报价数量须为正整数"))?;
+    let quantity: Decimal = raw.parse().map_err(|_| crate::errors::protocol::quote_quantity_invalid())?;
     if quantity <= Decimal::ZERO || !quantity.fract().is_zero() {
-        return Err(mapping("京东报价数量须为正整数"));
+        return Err(crate::errors::protocol::quote_quantity_invalid());
     }
     quantity
         .to_u32()
         .filter(|value| *value <= u32::try_from(i32::MAX).expect("int正上限可表示"))
         .map(|value| value.to_string())
-        .ok_or_else(|| mapping("京东报价数量超出接口范围"))
+        .ok_or_else(crate::errors::protocol::quote_quantity_out_of_range)
 }
 
 fn address(request: &JdVopReadRequest, context: &JdVopRequestContext) -> ConnectorResult<Box<RawValue>> {
     match request {
         JdVopReadRequest::Areas { level, parent_code } => {
             if !(1..=4).contains(level) || (*level != 1 && parent_code.is_none()) {
-                return Err(mapping("京东地区级别或父级编号无效"));
+                return Err(crate::errors::protocol::number_invalid());
             }
             let mut fields = json!({"areaLevel":level});
             if let Some(parent) = parent_code {
@@ -66,6 +66,6 @@ fn address(request: &JdVopReadRequest, context: &JdVopRequestContext) -> Connect
         JdVopReadRequest::VerifyAddress { province, city, county, town } => {
             flat(area(&[province.clone(), city.clone(), county.clone(), town.clone()])?, context)
         },
-        _ => Err(mapping("京东商品或地址读取方法不匹配")),
+        _ => Err(crate::errors::protocol::product_address_mismatch()),
     }
 }

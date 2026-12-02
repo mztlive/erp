@@ -2,14 +2,15 @@
 
 use entity_core::BaseModel;
 use entity_macros::Entity;
+use erp_core::Result;
 use erp_core::common::state::{DocumentState, ensure_transition};
 use erp_core::common::time::BusinessDate;
 use erp_core::ids::FileAssetId;
 use erp_core::validation::{normalize_optional_text, normalize_required_text};
-use erp_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 
 use super::ConfirmationScope;
+use crate::error::legacy_import as import_errors;
 
 /// 批次号最大长度。
 const BATCH_NO_MAX_LEN: usize = 64;
@@ -164,19 +165,23 @@ pub struct LegacyImportBatch {
 impl LegacyImportBatch {
     /// 构造导入批次，清理并校验批次号、来源对象集、规则版本等必填文本。文本为空或超长、成功与失败行数之和超过总行数时拒绝，以免保存不一致的批次统计。
     pub fn new(id: erp_core::ids::LegacyImportBatchId, data: LegacyImportBatchData) -> Result<Self> {
-        let batch_no =
-            normalize_required_text(data.batch_no, "批次号不能为空", BATCH_NO_MAX_LEN, "批次号过长")?;
+        let batch_no = normalize_required_text(
+            data.batch_no,
+            import_errors::BATCH_NUMBER_REQUIRED,
+            BATCH_NO_MAX_LEN,
+            import_errors::BATCH_NUMBER_TOO_LONG,
+        )?;
         let source_object_set = normalize_required_text(
             data.source_object_set,
-            "来源对象集合不能为空",
+            import_errors::SOURCE_OBJECT_SET_REQUIRED,
             OBJECT_SET_MAX_LEN,
-            "来源对象集合过长",
+            import_errors::SOURCE_OBJECT_SET_TOO_LONG,
         )?;
         let import_rule_version = normalize_required_text(
             data.import_rule_version,
-            "导入规则版本不能为空",
+            import_errors::IMPORT_RULE_VERSION_REQUIRED,
             RULE_VERSION_MAX_LEN,
-            "导入规则版本过长",
+            import_errors::IMPORT_RULE_VERSION_TOO_LONG,
         )?;
         let source_file_hmac =
             normalize_optional_text(data.source_file_hmac, "来源文件 HMAC", FILE_HMAC_MAX_LEN)?;
@@ -241,7 +246,7 @@ impl LegacyImportBatch {
             },
             LegacyImportBatchStatus::Validating => self.advance(LegacyImportBatchStatus::PendingConfirmation),
             LegacyImportBatchStatus::PendingConfirmation => Ok(()),
-            _ => Err(Error::from("批次已离开可确认阶段，禁止创建确认事实")),
+            _ => Err(import_errors::batch_not_confirmable()),
         }
     }
 
@@ -330,7 +335,7 @@ impl LegacyImportBatch {
     // 拒绝成功与失败行数之和大于总量的统计，保证批次创建与更新遵循同一不变式。
     fn ensure_counts(total_rows: u64, success_rows: u64, failed_rows: u64) -> Result<()> {
         if success_rows + failed_rows > total_rows {
-            return Err(Error::from("成功行与失败行之和不能超过总行数"));
+            return Err(import_errors::processed_row_count_exceeds_total());
         }
         Ok(())
     }

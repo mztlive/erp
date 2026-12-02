@@ -8,7 +8,7 @@ use entity_core::BaseModel;
 use erp_core::AccountKind;
 use persistence_core::Executor;
 
-use crate::error::{Error, Result};
+use crate::error::Result;
 
 /// `from_validated` 的参数对象（erp-customer-012）。
 ///
@@ -171,7 +171,7 @@ impl PreparedCustomerAudit {
         resource_id: String,
     ) -> Result<Self> {
         if resource_id.trim().is_empty() {
-            return Err(Error::ValidationError("业务对象编号不能为空，请检查后重试".to_string()));
+            return Err(crate::error::messages::ports::object_number_required());
         }
 
         let context = AuditContext::from(actor);
@@ -242,7 +242,7 @@ impl CustomerAuditPort for FailClosedAuditPort {
     }
 
     async fn persist(&self, _audit: &PreparedCustomerAudit, _executor: &mut dyn Executor) -> Result<()> {
-        Err(Error::Internal("审计端口未接线".to_string()))
+        Err(crate::error::messages::ports::persist_failed())
     }
 }
 

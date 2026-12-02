@@ -34,7 +34,9 @@ impl SupplierCredentialRefreshState {
             Self::ReauthorizationRequired { operation_id, .. } => Ok(Some(operation_id.clone())),
             Self::Ready if expires_at <= now => Ok(None),
             Self::Claimed { operation_id, .. } if expires_at <= now => Ok(Some(operation_id.clone())),
-            _ => Err(Error::ConflictError("原授权未到期、刷新仍在发送期限内或不需要重新授权".into())),
+            _ => Err(Error::ConflictError(
+                crate::error::messages::supplier_credential::REAUTHORIZATION_SOURCE_CONFLICT.into(),
+            )),
         }
     }
 }
@@ -52,7 +54,9 @@ impl SupplierCredential {
         if !(1..=300).contains(&claim.lease_seconds)
             || self.last_completed_refresh_operation_id.as_deref() == Some(claim.operation_id.as_str())
         {
-            return Err(Error::ValidationError("刷新租期或原操作身份无效".into()));
+            return Err(Error::ValidationError(
+                crate::error::messages::supplier_credential::CONTAINS_CLAIM_LEASE_SECONDS_INVALID.into(),
+            ));
         }
 
         let allowed = matches!(self.refresh, SupplierCredentialRefreshState::Ready)
@@ -64,11 +68,16 @@ impl SupplierCredential {
         let until = claim
             .now
             .unix_secs()
-            .checked_add(
-                i64::try_from(claim.lease_seconds)
-                    .map_err(|_| Error::ValidationError("刷新租期超限".into()))?,
-            )
-            .ok_or_else(|| Error::ValidationError("刷新租期超限".into()))?;
+            .checked_add(i64::try_from(claim.lease_seconds).map_err(|_| {
+                Error::ValidationError(
+                    crate::error::messages::supplier_credential::CLAIM_REFRESH_INVALID.into(),
+                )
+            })?)
+            .ok_or_else(|| {
+                Error::ValidationError(
+                    crate::error::messages::supplier_credential::CLAIM_REFRESH_INVALID.into(),
+                )
+            })?;
         let base = self.next_base(claim.now)?;
         self.refresh = SupplierCredentialRefreshState::Claimed {
             owner_id: claim.owner_id.clone(),
@@ -84,10 +93,14 @@ impl SupplierCredential {
     pub fn mark_refresh_sent(&mut self, now: Instant) -> Result<()> {
         let SupplierCredentialRefreshState::Claimed { owner_id, operation_id, lease_until } = &self.refresh
         else {
-            return Err(Error::ConflictError("原刷新没有有效的未发送领取".into()));
+            return Err(Error::ConflictError(
+                crate::error::messages::supplier_credential::MARK_REFRESH_SENT_CONFLICT.into(),
+            ));
         };
         if *lease_until <= now {
-            return Err(Error::ConflictError("原刷新领取已到期，不能发送".into()));
+            return Err(Error::ConflictError(
+                crate::error::messages::supplier_credential::LEASE_UNTIL_NOW_CONFLICT.into(),
+            ));
         }
 
         let state = SupplierCredentialRefreshState::SentUnknown {
@@ -109,7 +122,9 @@ impl SupplierCredential {
     /// `payload` 为本次原刷新成功响应的受控密文，`now` 为保存时间。
     pub fn complete_refresh(&mut self, payload: SupplierCredentialPayload, now: Instant) -> Result<()> {
         let SupplierCredentialRefreshState::SentUnknown { operation_id, .. } = &self.refresh else {
-            return Err(Error::ConflictError("原刷新不允许保存成功结果".into()));
+            return Err(Error::ConflictError(
+                crate::error::messages::supplier_credential::SAVE_RESULT_DISALLOWED.into(),
+            ));
         };
         payload.validate(now)?;
         let operation_id = operation_id.clone();
@@ -133,7 +148,9 @@ impl SupplierCredential {
         let SupplierCredentialRefreshState::SentUnknown { owner_id, operation_id, lease_until, sent_at } =
             &self.refresh
         else {
-            return Err(Error::ConflictError("原刷新不允许标记授权失效".into()));
+            return Err(Error::ConflictError(
+                crate::error::messages::supplier_credential::INVALIDATE_REFRESH_CONFLICT.into(),
+            ));
         };
 
         let state = SupplierCredentialRefreshState::ReauthorizationRequired {
@@ -157,7 +174,9 @@ impl SupplierCredential {
     pub fn release_claim(&mut self, now: Instant) -> Result<()> {
         if !matches!(self.refresh, SupplierCredentialRefreshState::Claimed { lease_until, .. } if lease_until > now)
         {
-            return Err(Error::ConflictError("原刷新已发送或领取无效，不能释放".into()));
+            return Err(Error::ConflictError(
+                crate::error::messages::supplier_credential::MATCHES_REFRESH_LEASE_UNTIL_CONFLICT.into(),
+            ));
         }
         let base = self.next_base(now)?;
         self.refresh = SupplierCredentialRefreshState::Ready;
@@ -188,7 +207,9 @@ impl SupplierCredential {
         self.require_version(recovery.expected_version)?;
         let operation = self.refresh.reauthorization_source(self.expires_at, now)?;
         if self.reauthorization_history.len() >= 256 {
-            return Err(Error::BusinessLogicError("技术凭据授权恢复历史已达上限，需受控归档后处理".into()));
+            return Err(Error::BusinessLogicError(
+                crate::error::messages::supplier_credential::RESTORE_LIMIT_BLOCKED.into(),
+            ));
         }
 
         let base = self.next_base(now)?;
@@ -213,7 +234,9 @@ impl SupplierCredential {
 
 fn validate_reauthorization(recovery: &SupplierCredentialReauthorization) -> Result<()> {
     if !recovery.new_authorization {
-        return Err(Error::ValidationError("必须明确登记新的授权，不能将重试当作重新授权".into()));
+        return Err(Error::ValidationError(
+            crate::error::messages::supplier_credential::RETRY_REQUIRED.into(),
+        ));
     }
     identity(&recovery.operation_id, 128)?;
     identity(&recovery.actor_id, 128)?;
@@ -230,7 +253,7 @@ fn replay_reauthorization(
         || previous.previous_version != recovery.expected_version
         || previous.payload_fingerprint != fingerprint
     {
-        return Err(Error::ConflictError("本次重新授权操作不可更换核验凭证或登录信息，请刷新后重试".into()));
+        return Err(Error::ConflictError(crate::error::messages::supplier_credential::LOGIN_CONFLICT.into()));
     }
     Ok(false)
 }

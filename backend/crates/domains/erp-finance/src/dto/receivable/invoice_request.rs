@@ -75,10 +75,10 @@ impl InvoiceRequestQuery {
     /// 失败条件：范围版本为空或超过 256 个字符，或包含下级但未提供组织时返回 `ValidationError`。
     pub fn validate_scope_filters(&self) -> crate::Result<()> {
         if self.scope_version.as_ref().is_some_and(|version| version.is_empty() || version.len() > 256) {
-            return Err(crate::Error::ValidationError("范围版本非法".into()));
+            return Err(crate::error::messages::receivable::scope_revision_invalid());
         }
         if self.include_descendants == Some(true) && self.org_unit_ids.is_none() {
-            return Err(crate::Error::ValidationError("包含下级时必须提供组织筛选".into()));
+            return Err(crate::error::messages::shared::organization_required());
         }
         Ok(())
     }

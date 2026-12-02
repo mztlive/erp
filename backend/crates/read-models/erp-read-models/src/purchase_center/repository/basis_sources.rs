@@ -36,9 +36,9 @@ pub async fn load_effective_sales_order(
         .sales_orders()
         .find_by_id(sales_order_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("销售单不存在".to_string()))?;
+        .ok_or_else(Error::sales_order_not_found)?;
     if order.commercial_status != CommercialStatus::Effective {
-        return Err(Error::NotFound("销售单未生效，不能作为采购创建依据".to_string()));
+        return Err(Error::sales_order_not_effective_for_purchase());
     }
     Ok(order)
 }

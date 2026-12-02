@@ -8,7 +8,7 @@ use entity_core::BaseModel;
 use erp_core::AccountKind;
 use persistence_core::Executor;
 
-use crate::error::{Error, Result};
+use crate::error::Result;
 
 /// Prepared successful resource audit that inventory can persist through a port.
 ///
@@ -107,7 +107,7 @@ impl PreparedInventoryAudit {
         message: Option<String>,
     ) -> Result<Self> {
         if resource_id.trim().is_empty() {
-            return Err(Error::ValidationError("操作对象标识不能为空".to_string()));
+            return Err(crate::error::messages::ports::object_required());
         }
         let context = AuditContext::from(actor);
         let id = id_generator::next_id();
@@ -167,6 +167,6 @@ impl InventoryAuditPort for FailClosedAuditPort {
     }
 
     async fn persist(&self, _audit: &PreparedInventoryAudit, _executor: &mut dyn Executor) -> Result<()> {
-        Err(Error::Internal("审计端口未接线".to_string()))
+        Err(crate::error::messages::ports::persist_failed())
     }
 }

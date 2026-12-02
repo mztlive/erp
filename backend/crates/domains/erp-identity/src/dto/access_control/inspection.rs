@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::entity::access_control::scope_spec::{self, ScopeSource};
 use crate::service::access_control::resolve::AuthorizedDataScope;
-use crate::{Error, Permission, Result};
+use crate::{Permission, Result};
 
 /// 管理员发起的只读权限检查，拒绝未知请求字段。
 #[derive(Clone, Deserialize)]
@@ -24,18 +24,16 @@ impl AccessInspectionRequest {
     /// 提供单据 ID 时，仅接受销售单的 `detail` 和 `update`。
     pub fn validate(&self) -> Result<()> {
         if self.user_id.trim().is_empty() || self.user_id.len() > 128 {
-            return Err(Error::ValidationError("请选择需要检查的人员".into()));
+            return Err(crate::error::messages::access_control::selection_staff_invalid());
         }
 
         scope_spec::kind(&Permission::parse(format!("{}:{}", self.resource, self.action))?)?;
         if let Some(id) = &self.object_id {
             if id.trim().is_empty() || id.len() > 128 {
-                return Err(Error::ValidationError("请选择有效业务单据".into()));
+                return Err(crate::error::messages::access_control::access_control_selection_invalid());
             }
             if self.resource != "sales_order" || !matches!(self.action.as_str(), "detail" | "update") {
-                return Err(Error::ValidationError(
-                    "具体单据检查支持销售单查看和修改；其他操作请检查配置".into(),
-                ));
+                return Err(crate::error::messages::access_control::sales_order_invalid());
             }
         }
         Ok(())

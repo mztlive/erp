@@ -80,7 +80,7 @@ impl BackgroundJob {
     /// 非失联目录任务或状态不允许结束时拒绝。
     pub fn close_stalled_catalog(&mut self, now: Instant) -> Result<()> {
         if !self.catalog_stalled(now) {
-            return Err(erp_core::Error::from("同步任务仍在运行或已经结束"));
+            return Err(erp_core::Error::from(crate::error::messages::bulk_job::TASK_END_INVALID));
         }
         let message = Some("同步执行中断，将从已保存页面继续".into());
         if self.status == JobStatus::Pending {
@@ -114,15 +114,16 @@ impl BackgroundJob {
     /// 确定性构造；不访问 MongoDB、时钟、全局 ID 生成器、密钥或外部网关。
     pub fn for_supplier_governance(spec: SupplierGovernanceJobSpec) -> Result<Self> {
         if spec.connection_id.trim().is_empty() {
-            return Err(erp_core::Error::from("请选择供应商连接后重试"));
+            return Err(erp_core::Error::from(crate::error::messages::bulk_job::SELECTION_SUPPLIER_INVALID));
         }
         if spec.requested_by.trim().is_empty() {
-            return Err(erp_core::Error::from("发起人不能为空"));
+            return Err(erp_core::Error::from(
+                crate::error::messages::bulk_job::SPEC_REQUESTED_BY_TRIM_INVALID,
+            ));
         }
-        let hash_prefix = spec
-            .idempotency_hash
-            .get(..JOB_NO_HASH_LEN)
-            .ok_or_else(|| erp_core::Error::from("本次操作的提交编号格式无效，请重新发起操作"))?;
+        let hash_prefix = spec.idempotency_hash.get(..JOB_NO_HASH_LEN).ok_or_else(|| {
+            erp_core::Error::from(crate::error::messages::bulk_job::SUBMISSION_NUMBER_INVALID)
+        })?;
         Self::new(
             spec.job_id,
             BackgroundJobData {

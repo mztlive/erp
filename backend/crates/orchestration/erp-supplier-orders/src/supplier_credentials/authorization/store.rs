@@ -98,7 +98,7 @@ impl MongoAuthorizationStore {
                             .await?;
                         this.access
                             .binding(&connection)
-                            .map_err(|_| ProcessError::ConflictError("京东连接配置已变化".into()))?;
+                            .map_err(|_| ProcessError::ConflictError(crate::errors::messages::supplier_credentials::CONNECTION_CONFIGURATION_CHANGED.into()))?;
                     }
 
                     let result = this.apply(mutation, executor).await?;
@@ -182,9 +182,12 @@ impl AuthorizationStore for MongoAuthorizationStore {
                         .access
                         .require(&context.connection_id, &context.actor, "authorize", executor)
                         .await?;
-                    this.access
-                        .binding(&connection)
-                        .map_err(|_| ProcessError::ConflictError("京东连接配置已变化".into()))?;
+                    this.access.binding(&connection).map_err(|_| {
+                        ProcessError::ConflictError(
+                            crate::errors::messages::supplier_credentials::CONNECTION_CONFIGURATION_CHANGED
+                                .into(),
+                        )
+                    })?;
 
                     let result = this
                         .access

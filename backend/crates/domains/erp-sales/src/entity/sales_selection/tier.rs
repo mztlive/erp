@@ -34,24 +34,31 @@ impl TierRule {
     /// 输入约定：
     /// - `self`：原始档位
     pub fn normalize(self) -> Result<Self> {
-        let name = normalize_required_text(self.name, "档位名称不能为空", TIER_NAME_MAX_LEN, "档位名称过长")?;
+        let name = normalize_required_text(
+            self.name,
+            crate::error::messages::sales_selection::NAME_REQUIRED,
+            TIER_NAME_MAX_LEN,
+            crate::error::messages::sales_selection::NAME_TOO_LONG,
+        )?;
         let tier_id = self.tier_id.trim();
         if tier_id.is_empty() {
-            return Err(Error::from("档位身份不能为空"));
+            return Err(Error::from(crate::error::messages::sales_selection::TIER_ID_INVALID));
         }
 
         if self.target_amount <= Amount::zero() {
-            return Err(Error::from("档位目标金额必须大于 0"));
+            return Err(Error::from(crate::error::messages::sales_selection::AMOUNT_MUST_BE_POSITIVE));
         }
         if self.tolerance < Amount::zero() {
-            return Err(Error::from("档位容差必须大于或等于 0"));
+            return Err(Error::from(crate::error::messages::sales_selection::TOLERANCE_ZERO_INVALID));
         }
 
         if !(TIER_PACKAGE_MIN..=TIER_PACKAGE_MAX).contains(&self.expected_count) {
-            return Err(Error::from("每档期望套餐数必须在 1 到 20 之间"));
+            return Err(Error::from(
+                crate::error::messages::sales_selection::CONTAINS_EXPECTED_COUNT_INVALID,
+            ));
         }
         if !(PACKAGE_SKU_MIN..=PACKAGE_SKU_MAX).contains(&self.sku_count) {
-            return Err(Error::from("每套餐独立 SKU 数必须在 2 到 8 之间"));
+            return Err(Error::from(crate::error::messages::sales_selection::NORMALIZE_SKU_REQUIRED));
         }
         let _ = super::pricing::try_add(self.target_amount, self.tolerance)?;
 
@@ -74,7 +81,7 @@ impl TierRule {
 /// - `tiers`：创建顺序的档位
 pub fn normalize_tiers(tiers: Vec<TierRule>) -> Result<Vec<TierRule>> {
     if tiers.len() < super::limits::TIER_COUNT_MIN || tiers.len() > super::limits::TIER_COUNT_MAX {
-        return Err(Error::from("套餐形态必须填写 1 到 10 个档位"));
+        return Err(Error::from(crate::error::messages::sales_selection::TIERS_LEN_SUPER_ERRORS_INVALID));
     }
 
     let mut normalized = Vec::with_capacity(tiers.len());
@@ -83,10 +90,10 @@ pub fn normalize_tiers(tiers: Vec<TierRule>) -> Result<Vec<TierRule>> {
     for tier in tiers {
         let tier = tier.normalize()?;
         if !names.insert(tier.name.clone()) {
-            return Err(Error::from("档位名称在册内不得重复"));
+            return Err(Error::from(crate::error::messages::sales_selection::NAME_DUPLICATE));
         }
         if !ids.insert(tier.tier_id.clone()) {
-            return Err(Error::from("档位身份在册内不得重复"));
+            return Err(Error::from(crate::error::messages::sales_selection::IDS_INSERT_TIER_INVALID));
         }
         normalized.push(tier);
     }

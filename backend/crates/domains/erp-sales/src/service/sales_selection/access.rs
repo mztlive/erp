@@ -54,7 +54,7 @@ impl SelectionAccess {
         executor: &mut dyn Executor,
     ) -> Result<SelectionReadScope> {
         if !matches!(permission.resource(), "sales_selection_booklet" | "sales_selection_proposal") {
-            return Err(Error::ValidationError("不是选品查询资源".into()));
+            return Err(crate::error::messages::sales_selection::selection_query_invalid());
         }
         let compiled = self.authorization.query(actor, permission, executor).await?;
         Ok(SelectionReadScope::from_compiled(Arc::new(compiled), self.authorization.clone()))
@@ -78,12 +78,9 @@ impl SelectionAccess {
     ) -> Result<SalesSelectionBooklet> {
         ensure_snapshot(executor)?;
         self.require_object(actor, "sales_selection_booklet", permission, id, executor).await?;
-        let book = self
-            .db
-            .sales_selection_booklets()
-            .find_by_id(id, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("选品册不存在或无权查看".into()))?;
+        let book = self.db.sales_selection_booklets().find_by_id(id, executor).await?.ok_or_else(
+            crate::error::messages::sales_selection::selection_booklet_not_found_or_inaccessible,
+        )?;
         Ok(book)
     }
 
@@ -105,12 +102,10 @@ impl SelectionAccess {
     ) -> Result<SalesSelectionProposal> {
         ensure_snapshot(executor)?;
         self.require_object(actor, "sales_selection_proposal", permission, id, executor).await?;
-        let proposal = self
-            .db
-            .sales_selection_proposals()
-            .find_by_id(id, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("销售方案不存在或无权查看".into()))?;
+        let proposal =
+            self.db.sales_selection_proposals().find_by_id(id, executor).await?.ok_or_else(
+                crate::error::messages::sales_selection::sales_proposal_not_found_or_inaccessible,
+            )?;
         Ok(proposal)
     }
 
@@ -173,7 +168,7 @@ impl SelectionAccess {
 // 选品对象完整授权后，确认业务读取仍在同一快照内；事务外的对象检查不能代替它。
 fn ensure_snapshot(executor: &mut dyn Executor) -> Result<()> {
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::ValidationError("当前无法一致读取选品册权限与内容，请刷新后重试".into()));
+        return Err(crate::error::messages::sales_selection::read_selection_booklet_unavailable());
     }
     Ok(())
 }
@@ -181,7 +176,7 @@ fn ensure_snapshot(executor: &mut dyn Executor) -> Result<()> {
 // 校验选品动作匹配拥有域确定的册或方案资源类型，不允许通过权限参数改变资源含义。
 fn ensure_resource(permission: &Permission, resource: &str) -> Result<()> {
     if permission.resource() != resource {
-        return Err(Error::ValidationError("选品权限与目标资源不符".into()));
+        return Err(crate::error::messages::sales_selection::selection_permission_invalid());
     }
     Ok(())
 }

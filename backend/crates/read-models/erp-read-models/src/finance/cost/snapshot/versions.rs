@@ -119,7 +119,7 @@ impl CostReadModel {
         let entries =
             self.db.cost_entries().scope_candidate_versions(filter, id, &access.access, executor).await?;
         if entries.len() > ENTRY_LIMIT {
-            return Err(Error::ValidationError("成本查询超过上限，请指定供应商或成本类型".into()));
+            return Err(Error::cost_query_limit());
         }
 
         let ids = entries.iter().map(|row| row.id.clone()).collect::<Vec<_>>();
@@ -127,7 +127,7 @@ impl CostReadModel {
         for chunk in ids.chunks(500) {
             allocations.extend(self.db.cost_allocations().scope_allocation_versions(chunk, executor).await?);
             if allocations.len() > ALLOCATION_LIMIT {
-                return Err(Error::ValidationError("成本分配超过查询上限，请收窄业务条件".into()));
+                return Err(Error::cost_allocation_query_limit());
             }
         }
         Ok(VersionFacts { entries, allocations })

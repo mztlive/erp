@@ -58,7 +58,7 @@ impl PurchaseOrderReadService {
                         .files
                         .into_iter()
                         .find(|file| file.file_asset_id.as_ref() == asset_id)
-                        .ok_or_else(|| Error::NotFound("采购关联销售材料不存在或无权下载".into()))?;
+                        .ok_or_else(Error::purchase_sales_material_not_downloadable)?;
                     validate_materials(&db, std::slice::from_ref(&file), executor).await?;
 
                     scope.validate(executor).await?;

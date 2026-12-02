@@ -88,7 +88,7 @@ impl ProductCategoryAttribute {
 // 非负时返回 `Ok(())`。为负数时返回错误。
 fn ensure_non_negative_sort_order(sort_order: i32) -> Result<()> {
     if sort_order < 0 {
-        return Err(Error::from("展示排序不能为负数"));
+        return Err(Error::from(crate::error::messages::catalog::SORT_ORDER_INVALID));
     }
     Ok(())
 }

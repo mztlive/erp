@@ -8,7 +8,7 @@ use crate::dto::person_scope::{PersonBusinessOption, PersonScopeView, RetiredPer
 use crate::entity::access_control::scope_spec;
 use crate::repository::OrganizationRepository;
 use crate::repository::access_control::person_scope::PersonDataScopeRepositoryExt;
-use crate::{AccessControlExt, AccessTarget, Error, Permission, Result};
+use crate::{AccessControlExt, AccessTarget, Permission, Result};
 
 impl AccessControlService {
     /// 管理员打开人员范围配置页时，同一事务返回既有范围（含退役项）、当前操作候选和保存用的策略版本。
@@ -68,7 +68,7 @@ impl AccessControlService {
             .accounts()
             .find_by_id(user, executor)
             .await?
-            .ok_or_else(|| Error::ValidationError("人员不存在".into()))?;
+            .ok_or_else(crate::error::messages::access_control::staff_not_found)?;
         if !account.is_active_backoffice() {
             return Ok(vec![]);
         }

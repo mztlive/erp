@@ -39,8 +39,8 @@ impl DataTransferProcess {
     /// 非法输入、异内容重试、授权或持久化失败时拒绝。
     pub async fn submit(&self, request: TransferRequest, actor: &AuditActor) -> Result<BackgroundJobView> {
         validate_request(&request)?;
-        let encoded =
-            serde_json::to_string(&request).map_err(|_| Error::ValidationError("任务参数无法编码".into()))?;
+        let encoded = serde_json::to_string(&request)
+            .map_err(|_| crate::errors::messages::data_transfer::task_parameter_unavailable())?;
         let digest = content_fingerprint(&encoded, self.codec.fingerprint_key());
         let identity = CommandFingerprint::from_parts([actor.id().into(), request.request_id.clone()]);
         let request_id = format!("transfer:{}", identity.digest_hex());
@@ -64,7 +64,7 @@ impl DataTransferProcess {
             build_job(id, request_id, digest, source.base.id.clone(), request.kind, &envelope.input, actor)?;
         let context = ContextInput::new(
             &envelope,
-            source.expires_at.ok_or_else(|| Error::Internal("任务输入有效期缺失".into()))?,
+            source.expires_at.ok_or_else(crate::errors::messages::data_transfer::task_input_missing)?,
         )
         .record()?;
         let submission = Submission { job, items, source, context };
@@ -156,7 +156,7 @@ fn ensure_replay(job: &BackgroundJob, digest: &str, actor: &str) -> Result<()> {
         || job.domain_job_type.as_deref() != Some(DOMAIN)
         || job.domain_job_id.as_deref() != Some(digest)
     {
-        return Err(Error::ConflictError("该操作号已用于其他内容，请核对原任务".into()));
+        return Err(crate::errors::messages::data_transfer::job_requested_by_actor_conflict());
     }
     Ok(())
 }
@@ -170,7 +170,7 @@ fn validate_request(request: &TransferRequest) -> Result<()> {
         || !request.input.is_object()
         || serde_json::to_vec(&request.input).map_or(true, |value| value.len() > 75 * 1024 * 1024)
     {
-        return Err(Error::ValidationError("操作号或任务输入无效，单批参数不得超过 75 MiB".into()));
+        return Err(crate::errors::messages::data_transfer::task_input_invalid());
     }
     Ok(())
 }
@@ -198,7 +198,7 @@ fn build_job(
             input_file_asset_id: Some(asset.into()),
             result_file_asset_id: None,
             declared_total_count: u64::try_from(total)
-                .map_err(|_| Error::ValidationError("任务行数超限".into()))?,
+                .map_err(|_| crate::errors::messages::data_transfer::build_job_task_invalid())?,
         },
         drafts.unwrap_or_else(|| {
             vec![BackgroundJobItemDraft {

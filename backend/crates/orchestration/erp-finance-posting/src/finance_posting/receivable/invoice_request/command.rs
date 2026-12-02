@@ -140,7 +140,9 @@ impl ReceivableProcess {
 
 // 已命中原命令的写事务必须回滚，并把已提交证据带入独立授权回读。
 pub(super) fn replay_requires_readback() -> Error {
-    Error::CommittedResultUnavailable("开票申请已提交，请刷新页面查看最新结果".into())
+    Error::CommittedResultUnavailable(
+        crate::errors::messages::finance_posting::INVOICING_SUBMISSION_ALREADY_SUBMITTED.into(),
+    )
 }
 
 /// 回调与事务包装层共享已提交证据，避免只读事务结束失败丢失原命令结果。

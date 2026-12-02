@@ -104,7 +104,7 @@ pub fn supplier_refund_subject_ref(business_object_id: &str) -> Result<SubjectRe
 pub fn require_supplier_refund_binding(
     binding: Option<&ApprovalDefinitionBinding>,
 ) -> Result<&ApprovalDefinitionBinding> {
-    binding.ok_or_else(|| Error::ConflictError("无有效审批绑定的供应商退款单不得提交".to_string()))
+    binding.ok_or_else(crate::errors::messages::reverse_flow::approval_binding_supplier_disallowed)
 }
 
 /// 执行签署的供应商退款单领域动作。
@@ -121,7 +121,7 @@ pub fn execute_supplier_refund_domain_action(
         ApprovalDomainAction::SupplierRefundCancelApproval => {
             cancel_supplier_refund_to_draft(refund).map_err(Error::from)
         },
-        _ => Err(Error::ValidationError("该供应商退款单不支持此审批操作，请从对应审批待办办理".into())),
+        _ => Err(crate::errors::messages::reverse_flow::supplier_refund_unsupported()),
     }
 }
 
@@ -139,7 +139,7 @@ pub fn supplier_refund_object_readable(organization_id: &str, assignee_user_id: 
 /// `organization_id` 为供应商往来主体。返回非空责任组织。往来主体为空时返回校验错误。
 pub fn supplier_refund_responsible_org_id(organization_id: &str) -> Result<String> {
     if organization_id.trim().is_empty() {
-        return Err(Error::ValidationError("供应商退款单缺少往来主体，请补充后再提交".to_string()));
+        return Err(crate::errors::messages::reverse_flow::supplier_refund_missing());
     }
     Ok(organization_id.to_string())
 }

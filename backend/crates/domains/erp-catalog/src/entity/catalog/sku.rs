@@ -167,11 +167,16 @@ impl Sku {
     /// - `id`：实体主键（`erp_core::ids::SkuId`）。
     /// - `created_by`：创建人（账号或系统身份）。
     pub fn new(id: SkuId, data: SkuData, created_by: impl Into<String>) -> Result<Self> {
-        let sku_no = normalize_required_text(data.sku_no, "SKU编号不能为空", SKU_NO_MAX_LEN, "SKU编号过长")?;
+        let sku_no = normalize_required_text(
+            data.sku_no,
+            crate::error::messages::catalog::SKU_NUMBER_REQUIRED,
+            SKU_NO_MAX_LEN,
+            crate::error::messages::catalog::SKU_NUMBER_TOO_LONG,
+        )?;
         let signature = data.specification_signature.trim().to_string();
         validate_specification_signature(&signature)?;
         if data.listing_status.is_listed() && !data.status.is_active() {
-            return Err("停用的 SKU 不能上架".into());
+            return Err(crate::error::messages::catalog::SKU_DISALLOWED.into());
         }
 
         Ok(Self {
@@ -216,7 +221,7 @@ impl Sku {
         updated_by: impl Into<String>,
     ) -> Result<bool> {
         if listing_status.is_listed() && !self.is_active() {
-            return Err("停用的 SKU 不能上架".into());
+            return Err(crate::error::messages::catalog::SKU_DISALLOWED.into());
         }
         if self.listing_status == listing_status {
             return Ok(false);
@@ -267,7 +272,7 @@ impl Sku {
     /// `revision` 为待设为当前版本的不可变 SKU 修订。
     pub fn attach_revision(&mut self, revision: &SkuRevision, updated_by: impl Into<String>) -> Result<()> {
         if revision.sku_id.as_ref() != self.base.id.as_str() {
-            return Err("SKU 修订不属于目标 SKU".into());
+            return Err(crate::error::messages::catalog::REVISION_SKU_ID_AS_REF_ERR.into());
         }
         self.update(SkuUpdate { status: Some(revision.status) }, updated_by)?;
         self.stable.current_revision_id = Some(revision.base.id.clone());
@@ -286,7 +291,7 @@ impl Sku {
     /// SKU 从停用切回启用时返回 `Ok(())`。SKU 已经启用时返回领域错误，防止把普通编辑误标为重新启用。
     pub fn reactivate(&mut self, updated_by: impl Into<String>) -> Result<()> {
         if self.is_active() {
-            return Err("当前 SKU 已经启用".into());
+            return Err(crate::error::messages::catalog::IS_ACTIVE_ERR.into());
         }
         self.update(SkuUpdate { status: Some(EnableStatus::Active) }, updated_by)
     }

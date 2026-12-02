@@ -8,7 +8,7 @@ use super::AuthorizationService;
 use super::resolve::scope_deadline;
 use crate::entity::authorization::AccessContext;
 use crate::service::access_control::resolve::AuthorizedDataScope;
-use crate::{Error, Permission, QualifiedPermissions, Result};
+use crate::{Permission, QualifiedPermissions, Result};
 
 /// 将授权管理入口配对到固定组织读取或变更权限，调用方不能另选范围来源。
 pub(super) fn source(permission: &Permission) -> Option<Permission> {
@@ -71,11 +71,11 @@ impl AuthorizationService {
         if !access.scope.role_clauses.iter().any(|clause| clause.company)
             || access.scope.user_limit.as_ref().is_some_and(|clause| !clause.company)
         {
-            return Err(Error::Forbidden("授权管理需要同角色完整资格和公司组织范围".into()));
+            return Err(crate::error::messages::authorization::role_organization_forbidden());
         }
 
         if scope_deadline(&access).is_some_and(|until| until <= Instant::now()) {
-            return Err(Error::ConflictError("DATA_SCOPE_CHANGED：管理范围已到期，请重新读取".into()));
+            return Err(crate::error::messages::authorization::scope_conflict());
         }
         Ok(access)
     }

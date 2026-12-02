@@ -10,7 +10,7 @@ use crate::{Error, Result};
 
 pub(crate) fn invalid_approval_steps(error: ModelError) -> Error {
     tracing::warn!(%error, "审批环节数量或顺序异常");
-    Error::ValidationError("审批流程的环节数量或顺序有误，请联系管理员核对流程设置".into())
+    Error::approval_steps_invalid()
 }
 
 /// 提交确认和绑定卡共用的节点摘要。
@@ -64,9 +64,7 @@ pub async fn binding_route(
         .load_definition_graph(&binding.approval_process_definition_id, ex)
         .await?
         .filter(|graph| graph.definition.definition_version == binding.approval_definition_version)
-        .ok_or_else(|| {
-            Error::ConflictError("找不到这张单据提交时所用的审批流程，请联系管理员核对流程设置".into())
-        })?;
+        .ok_or_else(Error::approval_binding_route_missing)?;
 
     let nodes = graph
         .ordered_nodes()

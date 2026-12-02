@@ -121,7 +121,7 @@ fn copy_booklet(
 ) -> Result<SalesSelectionBooklet> {
     source.ensure_version(expected_version).map_err(|error| Error::selection_conflict(error.to_string()))?;
     if !customer.active {
-        return Err(Error::ValidationError("客户已停用，不能复制选品册".into()));
+        return Err(crate::error::messages::sales_selection::customer_selection_booklet_disallowed());
     }
     source
         .copied(

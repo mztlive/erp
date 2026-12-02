@@ -85,23 +85,37 @@ pub(crate) fn normalize_scope_targets(
 ) -> Result<Vec<String>> {
     if !scope_type.requires_targets() {
         if !targets.is_empty() {
-            return Err(Error::from(format!("{}范围不允许携带范围目标", scope_type.label())));
+            return Err(Error::from(crate::error::formatting::access_control!(
+                scope_disallowed,
+                scope_type.label()
+            )));
         }
         return Ok(Vec::new());
     }
     if targets.is_empty() {
-        return Err(Error::from(format!("{}范围必须至少指定一个范围目标", scope_type.label())));
+        return Err(Error::from(crate::error::formatting::access_control!(
+            scope_required,
+            scope_type.label()
+        )));
     }
     if targets.len() > MAX_TARGETS {
-        return Err(Error::from(format!("范围目标数量不能超过 {MAX_TARGETS}")));
+        return Err(Error::from(crate::error::formatting::access_control!(
+            scope_quantity_disallowed,
+            MAX_TARGETS = MAX_TARGETS
+        )));
     }
 
     let mut seen = HashSet::new();
     let mut normalized = Vec::with_capacity(targets.len());
     for target in targets {
-        let target = normalize_required_text(target, "范围目标不能为空", TARGET_MAX_LEN, "范围目标过长")?;
+        let target = normalize_required_text(
+            target,
+            crate::error::messages::access_control::SCOPE_REQUIRED,
+            TARGET_MAX_LEN,
+            crate::error::messages::access_control::SCOPE_TOO_LONG,
+        )?;
         if !target.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte)) {
-            return Err(Error::from("范围目标必须为稳定身份，不允许通配符或显示名称"));
+            return Err(Error::from(crate::error::messages::access_control::SCOPE_NAME_REQUIRED));
         }
         if seen.insert(target.clone()) {
             normalized.push(target);

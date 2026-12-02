@@ -13,7 +13,7 @@ use persistence_core::{Executor, Transactional};
 use serde::{Deserialize, Serialize};
 
 use super::SupplierApiReadService;
-use super::jobs::connection_job_failure_note;
+use crate::errors::integration::{connection_job_failure_note, skipped_item_note};
 use crate::{Error, Result};
 
 #[derive(Deserialize)]
@@ -80,7 +80,7 @@ impl SupplierApiReadService {
     /// 连接不存在、分页非法或数据库失败时拒绝。
     pub async fn catalog(&self, id: &str, query: CatalogQuery, actor: &AuditActor) -> Result<CatalogView> {
         if query.page == 0 || !(1..=100).contains(&query.page_size) {
-            return Err(Error::ValidationError("请从第 1 页查询商品，每页可显示 1 至 100 条".into()));
+            return Err(Error::supplier_catalog_pagination_invalid());
         }
         query.filter.validate()?;
 
@@ -126,7 +126,7 @@ impl SupplierApiReadService {
             .transpose()
             .map_err(|error| {
                 tracing::warn!(code = %error.code, class = ?error.class, "供应商商品同步设置不可读取");
-                Error::BusinessLogicError("暂时无法读取供应商商品同步设置，请联系管理员核对供应商连接".into())
+                Error::source_catalog_sync_unavailable()
             })?
             .flatten()
             .map_or(IncrementalSupport::Unsupported, |policy| policy.incremental);
@@ -163,9 +163,7 @@ impl SupplierApiReadService {
         executor: &mut dyn Executor,
     ) -> Result<(CompiledAccess, bool)> {
         if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-            return Err(Error::ValidationError(
-                "暂时无法查看供应商商品目录，请从供应商连接详情重新打开".into(),
-            ));
+            return Err(Error::supplier_catalog_unavailable());
         }
         let can_read_cost = self
             .authorization
@@ -236,37 +234,6 @@ impl SupplierApiReadService {
         }
         Ok(jobs)
     }
-}
-
-fn skipped_item_note(sample: &str) -> String {
-    let fallback = "供应商有一项商品资料未能同步，请核对供应商商品及规格资料";
-    if sample == "商品池授权范围需要核实；已保留本次观察，未按缺项撤回商品" {
-        return "无法确认供应商授权的商品范围，请核对授权；未按缺项撤回商品".into();
-    }
-    let Some((position, details)) = sample.split_once('：') else { return fallback.into() };
-    let code = details.split_once('：').map(|(code, _)| code);
-    let note = super::connection_failure_note(code, fallback);
-    if let Some(sku) = position
-        .strip_prefix("京东 SKU ")
-        .filter(|sku| !sku.is_empty() && sku.len() <= 32 && sku.bytes().all(|byte| byte.is_ascii_digit()))
-    {
-        return format!("京东商品规格 {sku}：{note}");
-    }
-    if let Some((page, product)) = position.strip_prefix("第 ").and_then(|value| value.split_once(" 页第 "))
-        && let Some((product, suffix)) = product.split_once(" 个商品")
-        && let (Ok(page), Ok(product)) = (page.parse::<u32>(), product.parse::<u32>())
-    {
-        let item = format!("第 {page} 页第 {product} 个商品");
-        let spec = suffix
-            .strip_prefix("第 ")
-            .and_then(|value| value.split_once(" 个规格"))
-            .and_then(|(spec, _)| spec.parse::<u32>().ok());
-        return match spec {
-            Some(spec) => format!("{item}第 {spec} 个规格：{note}"),
-            None => format!("{item}：{note}"),
-        };
-    }
-    note.into()
 }
 
 #[cfg(test)]

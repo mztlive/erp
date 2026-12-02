@@ -23,8 +23,9 @@ impl BpmWorkflowRepository<'_> {
         round_no: u32,
         executor: &mut dyn Executor,
     ) -> Result<Vec<ApprovalNodeExecution>> {
-        let limit = i64::try_from(MAX_DEFINITION_NODES + 1)
-            .map_err(|_| Error::EntityMetadataOutOfRange("approval route node limit"))?;
+        let limit = i64::try_from(MAX_DEFINITION_NODES + 1).map_err(|_| {
+            Error::EntityMetadataOutOfRange(crate::error::messages::bpm::APPROVAL_ROUTE_NODE_LIMIT)
+        })?;
         let pipeline = vec![
             doc! { "$match": {
                 "process_instance_id": instance_id.as_ref(),

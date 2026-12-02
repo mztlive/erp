@@ -101,10 +101,7 @@ pub(crate) fn ensure_no_completed_reship_cases(cases: &[SalesReturnCase]) -> Res
         case.resolution_mode == ResolutionMode::Reship
             && case.stable.status() == SalesReturnCaseStatus::Completed
     }) {
-        return Err(Error::ConflictError(format!(
-            "该验收单已支撑补发/重做售后单「{}」结案，不能冲正验收",
-            case.return_no
-        )));
+        return Err(Error::acceptance_cannot_reverse_completed_reship(&case.return_no));
     }
     Ok(())
 }

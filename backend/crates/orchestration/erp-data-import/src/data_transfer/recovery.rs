@@ -24,14 +24,14 @@ impl DataTransferProcess {
         let job = self.owned_job(id, actor).await?;
         let source = self.source(&job).await?;
         if !matches!(source.kind, TransferKind::SupplyBatch | TransferKind::PortalBatch) {
-            return Err(Error::ValidationError("该任务不支持批量结果核对".into()));
+            return Err(crate::errors::messages::data_transfer::task_result_unsupported());
         }
 
         let mut result = self.result(id, actor).await?;
         let mut original: Value = serde_json::from_slice(&result.bytes()?)
-            .map_err(|_| Error::Internal("批量结果格式无效".into()))?;
+            .map_err(|_| crate::errors::messages::data_transfer::result_invalid())?;
         if !has_unknown_rows(&original) {
-            return Err(Error::ConflictError("没有需要核对的原操作结果".into()));
+            return Err(crate::errors::messages::data_transfer::result_conflict());
         }
 
         let fresh = self.handler.recover(source.kind, &source.input, actor).await?;
@@ -43,7 +43,8 @@ impl DataTransferProcess {
         result.content_base64 = TransferResult::file(
             result.file_name.clone(),
             &result.content_type,
-            serde_json::to_vec(&original).map_err(|_| Error::Internal("批量结果编码失败".into()))?,
+            serde_json::to_vec(&original)
+                .map_err(|_| crate::errors::messages::data_transfer::result_code_failed())?,
             result.authorization.clone(),
         )?
         .content_base64;
@@ -119,7 +120,7 @@ fn apply_recovered(
         let item = items
             .iter_mut()
             .find(|item| item.object_id.as_deref() == Some(row_identity(&row.id).as_str()))
-            .ok_or_else(|| Error::Internal("待确认结果与原任务明细不一致".into()))?;
+            .ok_or_else(crate::errors::messages::data_transfer::result_task_mismatch)?;
         if row.succeeded {
             item.confirm_unknown_success()?;
             success += 1;
@@ -134,10 +135,12 @@ fn apply_recovered(
 }
 
 fn merge_confirmed(original: &mut Value, fresh: &Value) -> Result<Vec<RecoveredRow>> {
-    let rows = original["rows"].as_array_mut().ok_or_else(|| Error::Internal("原批量结果缺少明细".into()))?;
+    let rows = original["rows"]
+        .as_array_mut()
+        .ok_or_else(crate::errors::messages::data_transfer::result_line_missing)?;
     let mut confirmed = Vec::new();
     for row in rows.iter_mut().filter(|row| is_unknown(&row["status"])) {
-        let id = row["row_id"].as_str().ok_or_else(|| Error::Internal("原批量结果缺少行身份".into()))?;
+        let id = row["row_id"].as_str().ok_or_else(crate::errors::messages::data_transfer::result_missing)?;
         let found = fresh["rows"].as_array().into_iter().flatten().find(|candidate| {
             candidate["row_id"] == id && (is_success(candidate) || is_sealed_rejection(candidate))
         });

@@ -16,13 +16,13 @@ impl FormFile {
     // 空内容、扩展名、MIME 或内容头不匹配时拒绝。
     pub(crate) fn validate_portal_asset(self) -> Result<ValidatedPortalAsset, Error> {
         if self.content.is_empty() || self.content.len() > MAX_UPLOAD_FILE_BYTES {
-            return Err(Error::BadRequest("文件须为 5 MiB 内的有效图片或 PDF".into()));
+            return Err(Error::invalid_portal_asset());
         }
         if normalized_extension(&self.filename).as_deref() == Some("pdf") {
             if !self.content_type.as_deref().is_some_and(|mime| mime.eq_ignore_ascii_case("application/pdf"))
                 || !self.content.starts_with(b"%PDF-")
             {
-                return Err(Error::BadRequest("PDF 文件后缀与实际内容不一致，请上传有效的 PDF 文件".into()));
+                return Err(Error::portal_pdf_extension_mismatch());
             }
             return Ok(ValidatedPortalAsset {
                 content: self.content,

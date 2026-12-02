@@ -85,9 +85,9 @@ impl PurchaseFreightWaiver {
     ) -> Result<Self> {
         let reason = normalize_required_text(
             reason,
-            "请填写供应商不收运费的原因",
+            crate::error::messages::purchase_order::SUPPLIER_FREIGHT_NORMALIZE_REQUIRED_TEXT,
             WAIVER_REASON_MAX_LEN,
-            "原因不超过 200 字",
+            crate::error::messages::purchase_order::REASON_EXCEEDED,
         )?;
         Ok(Self { sales_order_line_id, reason, waived_by: waived_by.to_string(), waived_at })
     }
@@ -110,8 +110,8 @@ pub fn judge_line_delivery(
             for allocation in allocations {
                 match delivery.policy.judge(mode, &allocation.region_code) {
                     DeliveryTerm::NotDeliverable => {
-                        return Err(Error::from(format!(
-                            "收货地址 {} 不在该供给{}配送范围内",
+                        return Err(Error::from(crate::error::formatting::purchase_order!(
+                            shipping_address_scope_invalid,
                             allocation.region_code.full_name(),
                             mode.label()
                         )));
@@ -123,11 +123,11 @@ pub fn judge_line_delivery(
             Ok(freight_extra)
         },
         FulfillmentResponsibility::Warehouse => {
-            let region =
-                warehouse_region.ok_or_else(|| Error::from("目标仓库未设置所在地区，请先维护仓库资料"))?;
+            let region = warehouse_region
+                .ok_or_else(|| Error::from(crate::error::messages::purchase_order::WAREHOUSE_INVALID))?;
             match delivery.policy.judge(mode, region) {
-                DeliveryTerm::NotDeliverable => Err(Error::from(format!(
-                    "目标仓库所在地区 {} 不在该供给{}配送范围内",
+                DeliveryTerm::NotDeliverable => Err(Error::from(crate::error::formatting::purchase_order!(
+                    warehouse_scope_invalid,
                     region.full_name(),
                     mode.label()
                 ))),
@@ -163,7 +163,10 @@ pub fn ensure_bulk_direct_minimum(lines: &[BulkOrderQuantity<'_>]) -> Result<()>
 
     for (total, minimum) in totals.values() {
         if *total < minimum.to_decimal() {
-            return Err(Error::from(format!("集采直发数量合计须不少于集采起订量 {minimum}")));
+            return Err(Error::from(crate::error::formatting::purchase_order!(
+                ensure_bulk_direct_minimum_quantity_invalid,
+                minimum = minimum
+            )));
         }
     }
     Ok(())

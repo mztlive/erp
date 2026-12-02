@@ -24,5 +24,23 @@ pub enum Error {
     Usage(String),
 }
 
+impl Error {
+    pub(crate) fn password_confirmation_mismatch() -> Self {
+        Self::Usage("两次输入的密码不一致".to_string())
+    }
+
+    pub(crate) fn password_read_failed(error: std::io::Error) -> Self {
+        Self::Usage(format!("无法读取密码: {error}"))
+    }
+
+    pub(crate) fn credential_status_serialization_failed() -> Self {
+        Self::Usage("凭据状态序列化失败；内容已隐藏".into())
+    }
+
+    pub(crate) fn jd_vop_configuration_missing() -> Self {
+        Self::Usage("配置缺少 jd_vop 凭据设置".into())
+    }
+}
+
 /// CLI 结果别名。
 pub type Result<T> = std::result::Result<T, Error>;

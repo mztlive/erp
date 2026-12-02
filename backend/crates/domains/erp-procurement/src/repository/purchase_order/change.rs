@@ -66,8 +66,11 @@ impl<'a> PurchaseOrderDomainRepository<'a> {
         let total = aggregate::count(&collection, filter, stages, executor).await?;
 
         scope.ensure_current(executor)?;
-        let total = i64::try_from(total)
-            .map_err(|_| RepositoryError::EntityMetadataOutOfRange("采购变更总数超限"))?;
+        let total = i64::try_from(total).map_err(|_| {
+            RepositoryError::EntityMetadataOutOfRange(
+                crate::error::messages::purchase_order::PURCHASE_CHANGE_COUNT_OUT_OF_RANGE,
+            )
+        })?;
         Ok(PageResult { items, total })
     }
 

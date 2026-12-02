@@ -206,9 +206,9 @@ impl ReturnsReadService {
                         .customer_refunds()
                         .find_by_id(&id, executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("客户退款单不存在或无权查看".into()))?;
+                        .ok_or_else(Error::customer_refund_not_visible)?;
                     if !this.can_view_customer_refund(&refund, &actor, executor).await? {
-                        return Err(Error::NotFound("客户退款单不存在或无权查看".into()));
+                        return Err(Error::customer_refund_not_visible());
                     }
                     this.load_customer_refund_view(&id, executor).await
                 })
@@ -293,7 +293,7 @@ impl ReturnsReadService {
             .customer_refunds()
             .find_by_id(&id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("客户退款单不存在".to_string()))?;
+            .ok_or_else(Error::customer_refund_not_found)?;
         let binding = super::approval::optional_approval_binding(&self.db, &id, executor).await?;
         let mut facts = CustomerRefundListFacts::from_refund(&refund);
         if let Some(case_id) = refund.sales_return_case_id.as_ref() {
@@ -488,7 +488,7 @@ async fn query_customer_refund_page(
         .as_deref()
         .filter(|field| ["occurred_at", "amount", "created_at"].contains(field))
         .unwrap_or("created_at");
-    let skip = i64::try_from(filter.skip()).map_err(|_| Error::ValidationError("页码超出上限".into()))?;
+    let skip = i64::try_from(filter.skip()).map_err(|_| Error::return_page_number_limit())?;
     let limit = filter.limit();
 
     let mut page_pipeline = prefix.clone();

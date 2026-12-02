@@ -19,7 +19,9 @@ impl WorkItem {
     ) -> Result<()> {
         self.ensure_payment_arrangement()?;
         if date < today {
-            return Err(Error::from("跟进日期不能早于今天"));
+            return Err(Error::from(
+                crate::error::messages::work_item::SCHEDULE_PAYMENT_FOLLOW_UP_DATE_DISALLOWED,
+            ));
         }
         self.record_activity(now)?;
         self.due_at = Some(payment_due_at(date)?);
@@ -41,7 +43,7 @@ impl WorkItem {
         if self.work_item_type != WorkItemType::PurchasePaymentArrangement
             || self.business_object_type != "purchase_order"
         {
-            return Err(Error::from("仅采购付款安排任务支持此操作"));
+            return Err(Error::from(crate::error::messages::work_item::PROCUREMENT_PAYMENT_INVALID));
         }
         Ok(())
     }

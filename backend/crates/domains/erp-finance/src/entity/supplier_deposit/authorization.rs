@@ -65,10 +65,13 @@ impl SupplierDepositAuthorization {
     pub fn manual(id: String, data: ManualDepositAuthorizationData) -> Result<Self> {
         positive(data.amount)?;
         if data.task_version == 0 {
-            return Err(Error::from("人工余额执行须绑定有效付款任务版本"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::BINDING_PAYMENT_INVALID));
         }
-        let valid_until =
-            data.now.unix_secs().checked_add(86_400).ok_or_else(|| Error::from("人工授权期限越界"))?;
+        let valid_until = data
+            .now
+            .unix_secs()
+            .checked_add(86_400)
+            .ok_or_else(|| Error::from(crate::error::messages::supplier_deposit::MANUAL_INVALID))?;
         Ok(Self {
             base: BaseModel::new(required(id, "人工执行授权")?),
             account_id: required(data.account_id, "预存款账户")?,
@@ -102,7 +105,7 @@ impl SupplierDepositAuthorization {
         if matches!(self.mode, DepositAuthorizationMode::Manual { .. })
             && self.committed_amount != self.cumulative_limit
         {
-            return Err(Error::from("人工余额执行尚未绑定原执行组全额预算"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::BINDING_NOT_BOUND));
         }
         if self.account_id != account
             || self.revoked
@@ -112,7 +115,7 @@ impl SupplierDepositAuthorization {
             || (!self.purchase_order_ids.is_empty()
                 && !self.purchase_order_ids.iter().any(|id| id == purchase))
         {
-            return Err(Error::from("预存款自动执行授权已失效或超出范围"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::SCOPE_OUT_OF_RANGE));
         }
         Ok(())
     }
@@ -136,7 +139,7 @@ impl SupplierDepositAuthorization {
         self.validate_mode()?;
         if matches!(self.mode, DepositAuthorizationMode::Manual { .. }) && amount != self.per_execution_limit
         {
-            return Err(Error::from("人工余额执行只能占用原执行组全额预算"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::RESERVATION_RESTRICTED));
         }
         positive(amount)?;
         required(self.authorized_by.clone(), "授权人")?;
@@ -153,12 +156,14 @@ impl SupplierDepositAuthorization {
             || (!self.purchase_order_ids.is_empty()
                 && !self.purchase_order_ids.iter().any(|id| id == purchase))
         {
-            return Err(Error::from("预存款自动执行授权缺失、失效或超出范围"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::SCOPE_MISSING));
         }
 
         let total = add(self.committed_amount, amount)?;
         if self.committed_amount < Amount::zero() || total > self.cumulative_limit {
-            return Err(Error::from("预存款自动执行累计授权额度不足"));
+            return Err(Error::from(
+                crate::error::messages::supplier_deposit::COMMITTED_AMOUNT_ZERO_TOTAL_INVALID,
+            ));
         }
 
         self.committed_amount = total;
@@ -172,7 +177,7 @@ impl SupplierDepositAuthorization {
                 || self.purchase_order_ids.len() != 1
                 || self.per_execution_limit != self.cumulative_limit
             {
-                return Err(Error::from("人工余额执行不得扩展为跨采购或多次自动使用授权"));
+                return Err(Error::from(crate::error::messages::supplier_deposit::PROCUREMENT_DISALLOWED));
             }
         }
         Ok(())

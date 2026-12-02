@@ -38,17 +38,17 @@ pub async fn post_sales_return_reduction(
     executor: &mut dyn Executor,
 ) -> Result<ReceivableAccount> {
     if input.reduction_amount <= Amount::zero() {
-        return Err(Error::BusinessLogicError("销售退货红字冲减金额必须大于零".into()));
+        return Err(crate::error::messages::receivable::sales_return_amount_must_be_positive());
     }
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::Internal("销售退货红字过账需要调用方提供事务".into()));
+        return Err(crate::error::messages::receivable::sales_return_transaction_failed());
     }
 
     let accounts = db.receivable_accounts();
     let mut account = accounts
         .find_primary_by_sales_order(&input.sales_order_id, executor)
         .await?
-        .ok_or_else(|| Error::BusinessLogicError("销售单缺少正式应收子账，不能冲减退货红字".into()))?;
+        .ok_or_else(crate::error::messages::receivable::sales_order_receivable_missing)?;
     let account_id = ReceivableAccountId::new(account.base.id.clone());
     let entries = db.receivable_entries();
     if let Some(entry) =
@@ -79,17 +79,14 @@ fn ensure_invoice_request_reservation_covered(
     reserved_total: Amount,
 ) -> Result<()> {
     if new_open_invoiceable < reserved_total {
-        return Err(Error::BusinessLogicError(
-            "退货红字冲减后的剩余可开票额度不足以覆盖在途或待开票的开票申请占用，请先撤回或关闭多余开票申请"
-                .into(),
-        ));
+        return Err(crate::error::messages::receivable::return_invoicing_blocked());
     }
     Ok(())
 }
 
 fn ensure_replay_amount(entry: &ReceivableEntry, reduction_amount: Amount) -> Result<()> {
     if entry.amount != reduction_amount {
-        return Err(Error::ConflictError("销售退货单已按其他金额过账，请核对原红字分录".into()));
+        return Err(crate::error::messages::receivable::sales_return_amount_conflict());
     }
     Ok(())
 }

@@ -130,20 +130,28 @@ async fn candidate(
         let mut request = load(db, id, executor).await?;
         ensure_expected_version(
             request.base.version,
-            req.expected_version.ok_or_else(|| Error::ValidationError("请刷新申请后重试".into()))?,
+            req.expected_version.ok_or_else(|| {
+                Error::ValidationError(crate::errors::messages::finance_posting::RETRY_INVALID.into())
+            })?,
         )?;
         if request.receivable_account_id.as_ref() != account.base.id {
-            return Err(Error::Forbidden("不能更换申请来源销售单".into()));
+            return Err(Error::Forbidden(
+                crate::errors::messages::finance_posting::SOURCE_SALES_ORDER_DISALLOWED.into(),
+            ));
         }
         if !matches!(request.status, InvoiceRequestStatus::Draft | InvoiceRequestStatus::Rejected) {
-            return Err(Error::ConflictError("申请已提交，请刷新后重试".into()));
+            return Err(Error::ConflictError(
+                crate::errors::messages::finance_posting::SUBMISSION_ALREADY_SUBMITTED.into(),
+            ));
         }
         request.update(data)?;
         return Ok(request);
     }
 
     if req.expected_version.is_some() {
-        return Err(Error::ValidationError("新建申请不能指定已有版本".into()));
+        return Err(Error::ValidationError(
+            crate::errors::messages::finance_posting::REVISION_DISALLOWED.into(),
+        ));
     }
     let request = SalesInvoiceRequest::new(SalesInvoiceRequestId::new(next_id()), account, data, actor.id())?;
     db.sales_invoice_requests().create(&request, executor).await?;
@@ -160,9 +168,9 @@ async fn bind(
     executor: &mut dyn Executor,
 ) -> Result<erp_workflow::entity::document_registry::business_document::ApprovalDefinitionBinding> {
     if let Some(document) = find_registered_document(db, &request.base.id, executor).await? {
-        return document
-            .approval_binding
-            .ok_or_else(|| Error::ConflictError("请先发布开票申请审批流程".into()));
+        return document.approval_binding.ok_or_else(|| {
+            Error::ConflictError(crate::errors::messages::finance_posting::PUBLISH_INVOICING_CONFLICT.into())
+        });
     }
 
     let command = BindPublishedDefinitionCommand {
@@ -174,11 +182,9 @@ async fn bind(
             actor.id().into(),
         ),
     };
-    let binding = rbac
-        .runtime
-        .bind_document(db, &command, actor, executor)
-        .await?
-        .ok_or_else(|| Error::ConflictError("请先发布开票申请审批流程".into()))?;
+    let binding = rbac.runtime.bind_document(db, &command, actor, executor).await?.ok_or_else(|| {
+        Error::ConflictError(crate::errors::messages::finance_posting::PUBLISH_INVOICING_CONFLICT.into())
+    })?;
 
     let mut document: BusinessDocument = new_registered_document(
         &request.base.id,
@@ -218,7 +224,9 @@ async fn start(
         now,
     })?;
     let PreparedExecution::Apply(writes) = prepare_start(input)? else {
-        return Err(Error::ConflictError("申请已提交，请刷新查看结果".into()));
+        return Err(Error::ConflictError(
+            crate::errors::messages::finance_posting::START_SUBMISSION_ALREADY_SUBMITTED.into(),
+        ));
     };
 
     db.bpm_workflow().insert_command_receipt(&writes.receipt, executor).await?;
@@ -264,7 +272,9 @@ async fn mark_request_started(
         )
         .await?;
     if guarded.is_none() {
-        return Err(Error::ConflictError("申请审批状态已变化，请刷新后重试".into()));
+        return Err(Error::ConflictError(
+            crate::errors::messages::finance_posting::MARK_REQUEST_STARTED_APPROVAL_STATUS_CHANGED.into(),
+        ));
     }
     Ok(())
 }

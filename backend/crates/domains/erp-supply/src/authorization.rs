@@ -36,7 +36,9 @@ impl CompiledScope {
     ) -> erp_identity::Result<()> {
         self.ensure_model(permission.resource(), executor)?;
         if self.compiled.permission() != permission {
-            return Err(erp_identity::Error::ValidationError("供应查询授权动作不匹配".into()));
+            return Err(erp_identity::Error::ValidationError(
+                crate::error::messages::authorization::QUERY_MISMATCH.into(),
+            ));
         }
         Ok(())
     }
@@ -75,7 +77,9 @@ impl CompiledScope {
             || model.key.as_str() != resource
             || model.output != QueryOutput::Object
         {
-            return Err(erp_identity::Error::ValidationError("供应查询授权模型不匹配".into()));
+            return Err(erp_identity::Error::ValidationError(
+                crate::error::messages::authorization::ENSURE_MODEL_QUERY_MISMATCH.into(),
+            ));
         }
         Ok(())
     }
@@ -109,11 +113,15 @@ impl AccessMapping for Mapping {
             AccessFact::OrganizationIn(ids) => Ok(QueryFragment::Match(
                 doc! { "business_org_unit_id": { "$in": ids.iter().collect::<Vec<_>>() } },
             )),
-            _ => Err(erp_identity::Error::ValidationError("共享资料未登记该授权维度".into())),
+            _ => Err(erp_identity::Error::ValidationError(
+                crate::error::messages::authorization::PREDICATE_INVALID.into(),
+            )),
         }
     }
     fn relation(&self, _: &RelationKey, _: &AccessContext) -> erp_identity::Result<RelationMapping> {
-        Err(erp_identity::Error::ValidationError("共享资料未登记来源关系".into()))
+        Err(erp_identity::Error::ValidationError(
+            crate::error::messages::authorization::SOURCE_INVALID.into(),
+        ))
     }
 }
 struct Facts {
@@ -151,7 +159,9 @@ fn identity_field(row: &Document, field: &str) -> erp_identity::Result<Option<St
     match row.get(field) {
         None | Some(Bson::Null) => Ok(None),
         Some(Bson::String(value)) => Ok(optional_identity(value)),
-        _ => Err(erp_identity::Error::ValidationError("供应对象归属字段不是账号或组织身份".into())),
+        _ => Err(erp_identity::Error::ValidationError(
+            crate::error::messages::authorization::OBJECT_FIELD_OWNER_MISMATCH.into(),
+        )),
     }
 }
 
@@ -161,7 +171,9 @@ fn owner_field(resource: &str) -> erp_identity::Result<&'static str> {
         "supplier_offering" => Ok("maintainer_user_id"),
         "supplier_fulfillment_order" => Ok("follow_up_user_id"),
         "supplier_settlement_statement" => Ok("prepared_by"),
-        _ => Err(erp_identity::Error::ValidationError("未登记本域归属字段".into())),
+        _ => Err(erp_identity::Error::ValidationError(
+            crate::error::messages::authorization::FIELD_OWNER_MISMATCH.into(),
+        )),
     }
 }
 
@@ -172,12 +184,18 @@ fn object_facts(resource: &str, row: &Document) -> erp_identity::Result<ObjectFa
         id: row
             .get_str("id")
             .map_err(|_| {
-                erp_identity::Error::ValidationError("供应权限信息缺少对象标识，请刷新后重试".into())
+                erp_identity::Error::ValidationError(
+                    crate::error::messages::authorization::PERMISSION_OBJECT_MISSING.into(),
+                )
             })?
             .into(),
         version: row
             .get("version")
-            .ok_or_else(|| erp_identity::Error::ValidationError("授权对象缺少业务版本".into()))?
+            .ok_or_else(|| {
+                erp_identity::Error::ValidationError(
+                    crate::error::messages::authorization::OBJECT_REVISION_MISSING.into(),
+                )
+            })?
             .to_string(),
         owner_id: FactValue::Known(identity_field(row, owner_field(resource)?)?),
         org_unit_id: FactValue::Known(identity_field(row, "business_org_unit_id")?),
@@ -204,7 +222,9 @@ impl Authorization {
     // 调用共享身份域前先拒绝不属于本访问器资源的内置权限；只做接线校验，不读取账号或推导动作政策。
     pub(crate) fn ensure_permission(&self, permission: &Permission) -> erp_identity::Result<()> {
         if permission.resource() != self.resource {
-            return Err(erp_identity::Error::ValidationError("供应权限资源与访问器不符".into()));
+            return Err(erp_identity::Error::ValidationError(
+                crate::error::messages::authorization::PERMISSION_RESOURCE_INVALID.into(),
+            ));
         }
         Ok(())
     }
@@ -242,7 +262,9 @@ fn resource_spec(resource: &str) -> erp_identity::Result<&'static str> {
         "supplier_offering" => Ok("supplier_offerings"),
         "supplier_fulfillment_order" => Ok("supplier_fulfillment_orders"),
         "supplier_settlement_statement" => Ok("supplier_settlement_statements"),
-        _ => Err(erp_identity::Error::ValidationError("未登记本域授权资源".into())),
+        _ => Err(erp_identity::Error::ValidationError(
+            crate::error::messages::authorization::RESOURCE_INVALID.into(),
+        )),
     }
 }
 

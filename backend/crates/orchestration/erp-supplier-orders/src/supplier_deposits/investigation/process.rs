@@ -7,7 +7,7 @@ use erp_supply::ports::connector::funds::{
     SupplierFundsBalance, SupplierFundsObservation, SupplierFundsQuery, SupplierFundsSource,
 };
 
-use crate::{Error, Result};
+use crate::Result;
 
 /// 查询证据与账务处理各自计数，空查询不形成资金结果结论。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -85,22 +85,22 @@ impl FundsInvestigationProcess<'_> {
     /// 任一接收失败停止后续应用和检查点推进；原证据保持可恢复。
     pub async fn run(&self, now: Instant) -> Result<FundsInvestigationRun> {
         if self.source.account_reference() != self.store.account_reference() {
-            return Err(Error::Forbidden("资金查询能力与本地账户归属不一致".into()));
+            return Err(crate::errors::messages::supplier_deposits::query_account_owner_mismatch());
         }
 
         let mut result = self.store.resume().await?;
         let query = self.store.query(now).await?;
         if query.limit.get() > 50 || query.since >= query.through {
-            return Err(Error::ValidationError("资金查询窗口或分页上限无效".into()));
+            return Err(crate::errors::messages::supplier_deposits::query_pagination_invalid());
         }
 
         let page = self
             .source
             .transactions(&query)
             .await
-            .map_err(|_| Error::BusinessLogicError("供应商资金明细读取失败，原调查保持待核实".into()))?;
+            .map_err(|_| crate::errors::messages::supplier_deposits::supplier_line_failed())?;
         if page.items.len() > usize::try_from(query.limit.get()).expect("固定批次不超过50") {
-            return Err(Error::BusinessLogicError("供应商资金明细超过本次分页上限".into()));
+            return Err(crate::errors::messages::supplier_deposits::supplier_line_exceeded());
         }
 
         result.received += self.store.receive_page(&query, page).await?;
@@ -110,7 +110,7 @@ impl FundsInvestigationProcess<'_> {
             .source
             .balance()
             .await
-            .map_err(|_| Error::BusinessLogicError("供应商资金余额读取失败，未修改本地账本".into()))?;
+            .map_err(|_| crate::errors::messages::supplier_deposits::supplier_read_failed())?;
         self.store.observe_balance(balance).await?;
         Ok(result)
     }

@@ -181,7 +181,9 @@ fn page_job_views(
     let files = files.iter().map(|file| (file.base.id.as_str(), file)).collect::<HashMap<_, _>>();
     ids.iter()
         .map(|id| {
-            let job = jobs.get(id.as_ref()).ok_or_else(|| Error::NotFound("导入任务不存在".into()))?;
+            let job = jobs.get(id.as_ref()).ok_or_else(|| {
+                Error::NotFound(crate::errors::messages::product_import::IMPORT_TASK_NOT_FOUND.into())
+            })?;
             let file = job.input_file_asset_id.as_ref().and_then(|id| files.get(id.as_ref()).copied());
             Ok(job_view(job, file_name_of(file)))
         })

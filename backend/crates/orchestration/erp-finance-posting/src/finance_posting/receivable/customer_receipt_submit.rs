@@ -260,7 +260,7 @@ async fn apply_receipt_submit(
 ) -> Result<CustomerReceipt> {
     if !matches!(&input.prepared, PreparedExecution::Apply(_)) {
         return Err(Error::ConflictError(
-            "原回款审批记录不完整，无法核对是否为同一次提交，请先查看回款单审批状态".into(),
+            crate::errors::messages::finance_posting::APPROVAL_RECORD_UNAVAILABLE.into(),
         ));
     }
     current.ensure_draft_editable()?;
@@ -286,11 +286,9 @@ pub(super) async fn authorized_receipt(
     executor: &mut dyn Executor,
 ) -> Result<CustomerReceipt> {
     ensure_receipt_edit_authorized(rbac, actor, id, executor).await?;
-    let receipt = db
-        .customer_receipts()
-        .find_by_id(id, executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("客户回款单不存在".into()))?;
+    let receipt = db.customer_receipts().find_by_id(id, executor).await?.ok_or_else(|| {
+        Error::NotFound(crate::errors::messages::finance_posting::CUSTOMER_NOT_FOUND.into())
+    })?;
     Ok(receipt)
 }
 
@@ -377,12 +375,14 @@ pub(super) async fn require_allocation_sources(
             .receivable_entries()
             .find_by_id(line.receivable_entry_id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::NotFound("核销来源分录不存在".into()))?;
+            .ok_or_else(|| {
+                Error::NotFound(crate::errors::messages::finance_posting::WRITE_OFF_SOURCE_NOT_FOUND.into())
+            })?;
         let account = db
             .receivable_accounts()
             .find_by_id(entry.receivable_account_id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::NotFound("核销来源子账不存在".into()))?;
+            .ok_or_else(|| Error::NotFound(crate::errors::messages::finance_posting::REQUIRE_ALLOCATION_SOURCES_WRITE_OFF_SOURCE_NOT_FOUND.into()))?;
         sources.push(account.sales_order_id.to_string());
     }
 

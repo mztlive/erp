@@ -1,7 +1,9 @@
 use mongodb::bson::{Document, doc};
 
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 use crate::ports::QueryFragment;
-use crate::{Error, Result};
 
 /// 一个集合管道的固定阶段和授权关联；嵌套来源另用独立别名作用域。
 #[derive(Default)]
@@ -21,7 +23,8 @@ impl Fragment {
     /// 登记关联并返回当前管道的临时别名；完整 BSON 编码相同时才复用，编码非法时拒绝。
     pub(super) fn lookup(&mut self, lookup: Document) -> Result<String> {
         // BSON 文档的 PartialEq 忽略字段顺序，不能用于合并含排序或嵌入文档比较的管道。
-        let bytes = lookup.to_vec().map_err(|_| Error::ValidationError("授权关联无法编码为 BSON".into()))?;
+        let bytes =
+            lookup.to_vec().map_err(|_| crate::error::messages::authorization::bson_code_unavailable())?;
         let index = match self.lookups.iter().position(|(existing, _)| *existing == bytes) {
             Some(index) => index,
             None => {
@@ -39,7 +42,7 @@ impl Fragment {
             QueryFragment::Match(filter) => Ok(filter),
             QueryFragment::Exists { collection, bindings, mut pipeline } => {
                 if collection.is_empty() || collection.contains('$') {
-                    return Err(Error::ValidationError("事实关联集合非法".into()));
+                    return Err(crate::error::messages::authorization::collection_contains_invalid());
                 }
                 pipeline.push(doc! { "$limit": 1 });
                 let alias =

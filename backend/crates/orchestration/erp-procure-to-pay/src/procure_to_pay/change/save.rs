@@ -19,7 +19,7 @@ use validator::Validate;
 use super::super::{PurchaseOrderPorts, PurchaseOrderProcess};
 use super::guard::check_change_inputs;
 use super::submit::FrozenChangeSubmission;
-use crate::{Error, Result};
+use crate::Result;
 
 struct SaveTarget {
     change: PurchaseChangeOrder,
@@ -164,8 +164,7 @@ async fn replay_save(
     else {
         return Ok(None);
     };
-    let result = PurchaseCommandReceipt::decode(receipt, identity, fingerprint).map_err(|_| {
-        Error::ConflictError("无法将本次保存与原采购变更记录对应，请刷新后核对保存结果".into())
-    })?;
+    let result = PurchaseCommandReceipt::decode(receipt, identity, fingerprint)
+        .map_err(|_| crate::errors::messages::procure_to_pay::save_procurement_unavailable())?;
     Ok(Some(result.into_payload()))
 }

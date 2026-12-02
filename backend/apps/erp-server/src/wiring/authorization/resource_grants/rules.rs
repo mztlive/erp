@@ -1,6 +1,8 @@
 //! 纯规则；事实读取失败不得构造空目标结果。
+use erp_identity::Result;
 use erp_identity::entity::resource_access::ResourceKind;
-use erp_identity::{Error, Result};
+
+use crate::wiring::errors::authorization as authorization_errors;
 
 pub(crate) struct InvoiceEvidence<'a> {
     pub approved: bool,
@@ -37,9 +39,7 @@ impl InvoiceEvidence<'_> {
             || self.request_sales != self.account_sales
             || !self.historical_recipient
         {
-            return Err(Error::ConflictError(
-                "开票申请的审批、待办或人员分派记录不一致，请核对开票申请".into(),
-            ));
+            return Err(authorization_errors::invoice_grant_assignment_mismatch());
         }
         Ok(())
     }
@@ -66,7 +66,7 @@ impl AssignmentEvidence<'_> {
             || self.blocked
             || !self.participant
         {
-            return Err(Error::ConflictError("审批记录与该步骤的人员分派不一致，请核对审批待办".into()));
+            return Err(authorization_errors::approval_assignment_mismatch());
         }
         Ok(())
     }

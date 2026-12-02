@@ -222,8 +222,12 @@ impl SalesChangeOrder {
         data: SalesChangeOrderData,
         created_by: impl Into<String>,
     ) -> Result<Self> {
-        let reason =
-            normalize_required_text(data.reason, "变更原因不能为空", REASON_MAX_LEN, "变更原因过长")?;
+        let reason = normalize_required_text(
+            data.reason,
+            crate::error::messages::sales_review::REASON_CHANGED,
+            REASON_MAX_LEN,
+            crate::error::messages::sales_review::REASON_CHANGED_TOO_LONG,
+        )?;
         Ok(Self {
             base: BaseModel::new(id.to_string()),
             stable: StableBase::new(SalesChangeOrderStatus::Draft, created_by),
@@ -266,7 +270,9 @@ impl SalesChangeOrder {
     /// - `updated_by`：审批决定人。
     pub fn reject_approval(&mut self, updated_by: impl Into<String>) -> Result<()> {
         if self.stable.status != SalesChangeOrderStatus::InApproval {
-            return Err(Error::from("只有审批中的销售变更单可以驳回"));
+            return Err(Error::from(
+                crate::error::messages::sales_review::REJECT_APPROVAL_REQUIRES_PENDING_APPROVAL,
+            ));
         }
         self.stable.status = SalesChangeOrderStatus::Rejected;
         self.stable.touch(updated_by);
@@ -277,7 +283,9 @@ impl SalesChangeOrder {
     /// 返回当前提交 ID。
     /// 变更单尚未提交审批时返回错误。
     pub fn required_current_submission_id(&self) -> Result<&SalesChangeSubmissionId> {
-        self.current_submission_id.as_ref().ok_or_else(|| Error::from("变更单尚未提交审批"))
+        self.current_submission_id
+            .as_ref()
+            .ok_or_else(|| Error::from(crate::error::messages::sales_review::CHANGE_ORDER_SUBMISSION_CHANGED))
     }
 
     /// 判断销售单当前版本是否仍等于变更基准版本。
@@ -302,8 +310,12 @@ impl SalesChangeOrder {
             self.change_type = change_type;
         }
         if let Some(reason) = update.reason {
-            self.reason =
-                normalize_required_text(reason, "变更原因不能为空", REASON_MAX_LEN, "变更原因过长")?;
+            self.reason = normalize_required_text(
+                reason,
+                crate::error::messages::sales_review::REASON_CHANGED,
+                REASON_MAX_LEN,
+                crate::error::messages::sales_review::REASON_CHANGED_TOO_LONG,
+            )?;
         }
         self.stable.touch(updated_by);
         Ok(())
@@ -334,9 +346,9 @@ impl SalesChangeOrder {
 
         let target_content_hash = normalize_required_text(
             target_content_hash.into(),
-            "变更目标校验标识不能为空",
+            crate::error::messages::sales_review::VALIDATION_CHANGED,
             TARGET_HASH_MAX_LEN,
-            "变更目标校验标识过长",
+            crate::error::messages::sales_review::VALIDATION_CHANGED_TOO_LONG,
         )?;
 
         self.current_submission_id = Some(submission_id);

@@ -26,14 +26,17 @@ impl BackgroundJob {
         at: Instant,
     ) -> Result<()> {
         if !self.can_record_progress() {
-            return Err(Error::from(format!("状态 {:?} 不允许记录导入结果", self.status)));
+            return Err(Error::from(crate::error::formatting::bulk_job!(
+                status_record_disallowed,
+                self.status
+            )));
         }
         let next_processed = add_progress_counts(self.processed_count, success, skipped, failed)?;
         if next_processed > self.total_count {
-            return Err(Error::from("已处理数不能超过目标总数"));
+            return Err(Error::from(crate::error::messages::bulk_job::HANDLE_DISALLOWED_EXCEEDED));
         }
         if all_terminal && next_processed != self.total_count {
-            return Err(Error::from("全部行终态时已处理数必须等于目标总数"));
+            return Err(Error::from(crate::error::messages::bulk_job::HANDLE_REQUIRED));
         }
 
         if success > 0 || skipped > 0 || failed > 0 {

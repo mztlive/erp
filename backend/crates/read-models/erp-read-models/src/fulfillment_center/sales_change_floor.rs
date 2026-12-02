@@ -54,7 +54,7 @@ fn sum_by_line(
         let total = totals.entry(line).or_default();
         *total = total
             .checked_add(quantity.to_decimal())
-            .ok_or_else(|| Error::BusinessLogicError("销售单累计履约数量超出范围".into()))?;
+            .ok_or_else(Error::sales_fulfillment_quantity_overflow)?;
     }
     totals.into_iter().map(|(line, quantity)| Ok((line, Quantity::try_from(quantity)?))).collect()
 }

@@ -4,11 +4,11 @@ use erp_core::ids::CustomerAccountId;
 use mongodb::Database;
 use persistence_core::Executor;
 
+use crate::Result;
 use crate::entity::sales_order::inquiry_source::InquirySalesLineFact;
 use crate::entity::sales_order::{SalesOrderGoodsServiceLineRevision, SalesOrderRevisionLine};
 use crate::repository::sales_order::inquiry_source::inquiry_sources;
 use crate::service::sales_inquiry::SalesInquiryService;
-use crate::{Error, Result};
 
 /// 按完整草稿或提交重算原来源数量；后台刷新及价格编辑不产生重复占用。
 /// 结果：无来源订单保持原行为；变更的来源数量与销售写入原子提交。
@@ -28,7 +28,7 @@ pub async fn reconcile(
     source.ensure_supply_prices(lines)?;
     let updated = source.reconciled(customer, lines)?;
     if source.consumed || source.released {
-        return Err(Error::BusinessLogicError("该销售询价来源已消耗或释放，不能直接编辑".into()));
+        return Err(crate::error::messages::sales_order::sales_inquiry_source_disallowed());
     }
     if source.lines == updated {
         return Ok(());
@@ -116,7 +116,7 @@ fn revision_facts(
             let line = lines
                 .iter()
                 .find(|line| line.base.id == goods.revision_line_id.as_ref())
-                .ok_or_else(|| Error::BusinessLogicError("销售版本商品缺少稳定需求行".into()))?;
+                .ok_or_else(crate::error::messages::sales_order::revision_product_missing)?;
             Ok(InquirySalesLineFact {
                 procurement_supply_price_gross: goods.procurement_supply_price_gross,
                 procurement_price_basis: goods.procurement_price_basis,

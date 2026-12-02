@@ -59,7 +59,7 @@ impl PurchaseOrder {
             || previous.base.is_deleted()
             || source.base.is_deleted()
         {
-            return Err(Error::from("采购单不是可恢复草稿的审批提交"));
+            return Err(Error::from(crate::error::messages::purchase_order::PURCHASE_ORDER_RESTORE_INVALID));
         }
 
         let mut cancelled = previous.clone();
@@ -69,7 +69,7 @@ impl PurchaseOrder {
             cancelled.cancel_approval(self.stable.updated_by.clone())?;
         }
         if &cancelled != self {
-            return Err(Error::from("采购单取消版本或内容已变化"));
+            return Err(Error::from(crate::error::messages::purchase_order::ENSURE_CANCELLED_DRAFT_SOURCE_PURCHASE_ORDER_REVISION_CHANGED));
         }
 
         if source.purchase_order_id.as_ref() != self.base.id
@@ -82,7 +82,7 @@ impl PurchaseOrder {
             || source.submitted_at.is_none()
             || source.submitted_by.is_none()
         {
-            return Err(Error::from("采购取消来源不是当前冻结提交"));
+            return Err(Error::from(crate::error::messages::purchase_order::PROCUREMENT_SOURCE_INVALID));
         }
         Ok(())
     }
@@ -105,7 +105,9 @@ fn ensure_new_draft_identities(
         || new_ids.len() != line_ids.len()
         || new_ids.iter().any(|id| source_ids.contains(id))
     {
-        return Err(Error::from("采购取消草稿必须使用独立的完整头行身份"));
+        return Err(Error::from(
+            crate::error::messages::purchase_order::ENSURE_NEW_DRAFT_IDENTITIES_PROCUREMENT_DRAFT_REQUIRED,
+        ));
     }
     Ok(())
 }

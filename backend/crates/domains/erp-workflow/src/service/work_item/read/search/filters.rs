@@ -3,8 +3,8 @@ use chrono::{FixedOffset, NaiveDate, TimeZone};
 use serde::{Deserialize, Serialize};
 
 use super::SearchDocument;
+use crate::Result;
 use crate::dto::work_item::WorkItemListParams;
-use crate::{Error, Result};
 
 /// 多视图共用查询条件，线协议以 filters JSON 传输。
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -37,9 +37,10 @@ impl WorkspaceFilters {
     /// `raw` 为可选 JSON 条件。
     pub fn parse(raw: Option<&str>) -> Result<Self> {
         let mut value: Self = match raw {
-            Some(raw) if raw.len() <= 32000 => serde_json::from_str(raw)
-                .map_err(|_| Error::ValidationError("工作台筛选条件格式不正确".into()))?,
-            Some(_) => return Err(Error::ValidationError("工作台筛选条件过长".into())),
+            Some(raw) if raw.len() <= 32000 => {
+                serde_json::from_str(raw).map_err(|_| crate::error::messages::work_item::parse_invalid())?
+            },
+            Some(_) => return Err(crate::error::messages::work_item::filters_invalid()),
             None => Self::default(),
         };
 
@@ -54,7 +55,7 @@ impl WorkspaceFilters {
             &mut value.statuses,
         ] {
             if values.len() > 100 || values.iter().any(|s| s.trim().is_empty() || s.chars().count() > 256) {
-                return Err(Error::ValidationError("筛选值不能为空，每项至多256字且最多100项".into()));
+                return Err(crate::error::messages::work_item::values_len_iter_invalid());
             }
             for item in values.iter_mut() {
                 *item = item.trim().to_owned();
@@ -65,14 +66,14 @@ impl WorkspaceFilters {
 
         value.validate_dates()?;
         if value.due.as_deref().is_some_and(|due| !["today", "overdue"].contains(&due)) {
-            return Err(Error::ValidationError("截止条件不支持".into()));
+            return Err(crate::error::messages::work_item::value_due_as_deref_invalid());
         }
         if value.due.is_some() && (value.date_from.is_some() || value.date_to.is_some() || value.undated) {
-            return Err(Error::ValidationError("截止快捷条件不能与日期区间同时使用".into()));
+            return Err(crate::error::messages::work_item::date_disallowed());
         }
 
         if value.option_query.as_ref().is_some_and(|q| q.chars().count() > 128) {
-            return Err(Error::ValidationError("选项检索词不能超过128字".into()));
+            return Err(crate::error::messages::work_item::value_option_query_as_ref_invalid());
         }
         Ok(value)
     }
@@ -80,15 +81,15 @@ impl WorkspaceFilters {
     // 规范化队列筛选时检查日期格式及含首尾的区间是否有效，不把非法日期当成无筛选。
     fn validate_dates(&self) -> Result<()> {
         if self.date_field.as_deref().is_some_and(|v| !["created", "due", "completed"].contains(&v)) {
-            return Err(Error::ValidationError("时间类型不支持".into()));
+            return Err(crate::error::messages::work_item::time_unsupported());
         }
         if self.undated && (self.date_from.is_some() || self.date_to.is_some()) {
-            return Err(Error::ValidationError("未设置日期不能与日期区间同时使用".into()));
+            return Err(crate::error::messages::work_item::validate_dates_date_disallowed());
         }
         let from = self.date_from.as_deref().map(date_seconds).transpose()?;
         let to = self.date_to.as_deref().map(date_seconds).transpose()?;
         if from.zip(to).is_some_and(|(a, b)| a > b) {
-            return Err(Error::ValidationError("开始日期不能晚于结束日期".into()));
+            return Err(crate::error::messages::work_item::start_date_disallowed());
         }
         Ok(())
     }
@@ -182,8 +183,7 @@ fn date_seconds(value: &str) -> Result<i64> {
         .filter(|d| d.format("%Y-%m-%d").to_string() == value)
         .and_then(|d| d.and_hms_opt(0, 0, 0))
         .and_then(|d| FixedOffset::east_opt(8 * 3600)?.from_local_datetime(&d).single());
-    date.map(|d| d.timestamp())
-        .ok_or_else(|| Error::ValidationError("请输入正确的日期格式（例如 2026-01-01）".into()))
+    date.map(|d| d.timestamp()).ok_or_else(crate::error::messages::work_item::input_date_invalid)
 }
 
 /// 工作台 HTTP 查询扩展；保留既有领域调用入参。

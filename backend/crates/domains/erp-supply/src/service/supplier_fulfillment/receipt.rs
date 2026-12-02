@@ -8,12 +8,17 @@ use crate::{Error, Result};
 /// 文本不是整数或值为零时返回 `ValidationError`。
 /// `value`：前后空白会被去掉。
 pub fn parse_positive_version(value: &str, field: &str) -> Result<u64> {
-    let version = value
-        .trim()
-        .parse::<u64>()
-        .map_err(|_| Error::ValidationError(format!("{field}必须为正整数字符串")))?;
+    let version = value.trim().parse::<u64>().map_err(|_| {
+        Error::ValidationError(crate::error::formatting::supplier_fulfillment!(
+            parse_positive_version_invalid,
+            field = field
+        ))
+    })?;
     if version == 0 {
-        return Err(Error::ValidationError(format!("{field}必须为正整数字符串")));
+        return Err(Error::ValidationError(crate::error::formatting::supplier_fulfillment!(
+            parse_positive_version_invalid,
+            field = field
+        )));
     }
     Ok(version)
 }
@@ -22,8 +27,12 @@ pub fn parse_positive_version(value: &str, field: &str) -> Result<u64> {
 /// 返回十六进制摘要。
 /// JSON 序列化失败时返回 `Internal`。
 pub fn serialized_fingerprint<T: Serialize>(command: &T) -> Result<String> {
-    let bytes = serde_json::to_vec(command)
-        .map_err(|error| Error::Internal(format!("命令指纹序列化失败: {error}")))?;
+    let bytes = serde_json::to_vec(command).map_err(|error| {
+        Error::Internal(crate::error::formatting::supplier_fulfillment!(
+            command_serialization_failed,
+            error = error
+        ))
+    })?;
     Ok(hex::encode(Sha256::digest(bytes)))
 }
 

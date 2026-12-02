@@ -7,7 +7,7 @@ use super::targets::TargetFacts;
 use super::work_items::exact_source;
 use crate::entity::authorization::AccessContext;
 use crate::repository::authorization::AccessProof;
-use crate::{Error, QualifiedPermissions, Result};
+use crate::{QualifiedPermissions, Result};
 
 impl AuthorizationService {
     /// 撤回库存调整审批时核实真实调整与仓库。原提交人无需另证库存详情资格；代办管理员须具备同角色管理资格，并独立满足库存详情资格和实际仓库范围。
@@ -21,12 +21,12 @@ impl AuthorizationService {
         let mut sources = Vec::new();
         for object in facts.roots() {
             if object.subject_type.get()? != "stock_adjustment" {
-                return Err(Error::ValidationError("普通撤回的冻结业务类型未登记".into()));
+                return Err(crate::error::messages::authorization::withdraw_invalid());
             }
             let source = exact_source(object, "subject_source", "stock_adjustment")?;
             let warehouse = exact_source(source, "warehouse", "warehouse")?;
             if source.warehouse_id.get()?.as_deref() != Some(warehouse.id.as_str()) {
-                return Err(Error::ValidationError("库存调整来源与真实仓库不一致".into()));
+                return Err(crate::error::messages::authorization::inventory_source_mismatch());
             }
 
             if object.owner_id.get()?.as_deref() == Some(proof.context.actor.id()) {
@@ -39,7 +39,7 @@ impl AuthorizationService {
             ];
             if !qualified.same_role(&required) || !qualified.same_role(&[inventory::STOCK_ADJUSTMENT_DETAIL])
             {
-                return Err(Error::Forbidden("撤回需要原提交人或完整运行管理及独立库存详情资格".into()));
+                return Err(crate::error::messages::authorization::withdraw_submission_forbidden());
             }
 
             let context = AccessContext {

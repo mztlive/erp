@@ -10,7 +10,7 @@ use super::{
     STOCK_RESERVATION_SORT_FIELDS,
 };
 use crate::entity::inventory::{MovementDirection, MovementType, ReservationStatus, StockAdjustmentState};
-use crate::error::{Error, Result};
+use crate::error::Result;
 
 /// 余额可用量筛选；所有条件均在分页前应用。
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -169,7 +169,7 @@ impl StockMovementListParams {
         if let (Some(from), Some(to)) = (self.occurred_from, self.occurred_to)
             && from > to
         {
-            return Err(Error::ValidationError("发生时间区间下界不得晚于上界".to_string()));
+            return Err(crate::error::messages::list::time_disallowed());
         }
 
         Ok(StockMovementListQuery {

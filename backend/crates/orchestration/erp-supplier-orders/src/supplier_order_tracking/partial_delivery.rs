@@ -22,7 +22,9 @@ use persistence_core::Executor;
 use sha2::{Digest, Sha256};
 
 use super::delivery::delegated_actor;
-use crate::{Error, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 
 // 使用同一执行器写入全部包裹、剩余草稿和数量应用凭据。
 //
@@ -122,15 +124,16 @@ fn source_groups<'a>(
 ) -> Result<BTreeMap<String, Vec<(&'a TrackingSourceLine, Quantity)>>> {
     let mut groups = BTreeMap::new();
     for line in &shipment.lines {
-        let source = tracking
-            .source_lines
-            .iter()
-            .find(|source| source.fulfillment_item_id == line.line_id)
-            .ok_or_else(|| Error::ValidationError("包裹明细不属于冻结采购".into()))?;
+        let source =
+            tracking
+                .source_lines
+                .iter()
+                .find(|source| source.fulfillment_item_id == line.line_id)
+                .ok_or_else(crate::errors::messages::supplier_order_tracking::line_procurement_invalid)?;
         let draft = source
             .delivery_id
             .as_ref()
-            .ok_or_else(|| Error::BusinessLogicError("包裹明细缺少原直发草稿，请核对采购分配".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_order_tracking::line_draft_missing)?;
         groups.entry(draft.clone()).or_insert_with(Vec::new).push((source, line.quantity));
     }
     Ok(groups)
@@ -151,7 +154,7 @@ impl MongoQuantityDeliveryApplication<'_> {
             .deliveries()
             .find_by_id(draft_id, executor)
             .await?
-            .ok_or_else(|| Error::ConflictError("原直发草稿不存在或已处理，请核对分批发货".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_order_tracking::draft_handle_not_found)?;
         let id = partition_id(draft_id, shipment)?;
         let mut delivery = draft.observed_partition(DeliveryId::new(&id), next_delivery_no(db).await?)?;
         let original =
@@ -192,11 +195,12 @@ fn split_lines(
         let index = original
             .iter()
             .position(|line| line.base.id == expected)
-            .ok_or_else(|| Error::ConflictError("来源包裹超过原草稿剩余范围，请核对原发货记录".into()))?;
-        let line =
-            remaining[index].take().ok_or_else(|| Error::ConflictError("包裹重复使用同一原直发行".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_order_tracking::source_draft_exceeded)?;
+        let line = remaining[index]
+            .take()
+            .ok_or_else(crate::errors::messages::supplier_order_tracking::split_lines_conflict)?;
         if source.sales_order_line_id.as_deref() != Some(line.sales_order_line_id.as_ref()) {
-            return Err(Error::ConflictError("来源包裹与销售分配不一致".into()));
+            return Err(crate::errors::messages::supplier_order_tracking::source_mismatch());
         }
 
         let (shipped, rest) = line.split_quantity(
@@ -262,7 +266,7 @@ fn package_tracking(shipment: &PendingShipment, lines: &[DeliveryLine]) -> Vec<D
 
 fn partition_id(draft: &str, shipment: &PendingShipment) -> Result<String> {
     let encoded = serde_json::to_vec(&(draft, &shipment.source_order_no, &shipment.shipment_id))
-        .map_err(|_| Error::ValidationError("包裹身份无法保存".into()))?;
+        .map_err(|_| crate::errors::messages::supplier_order_tracking::save_unavailable())?;
     Ok(format!("{}-package-{}", draft, hex::encode(Sha256::digest(encoded))))
 }
 

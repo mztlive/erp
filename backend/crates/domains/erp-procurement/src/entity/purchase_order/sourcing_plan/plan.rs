@@ -241,10 +241,14 @@ fn target_warehouse_for_assignment(
             .target_warehouse_id
             .as_ref()
             .map(|value| Some(WarehouseId::new(value.clone())))
-            .ok_or_else(|| SourcingPlanError::WarehouseContract("仓库履约必须先选择目标收货仓".to_string())),
-        _ if assignment.target_warehouse_id.is_some() => {
-            Err(SourcingPlanError::WarehouseContract("非仓库履约不能指定目标收货仓".to_string()))
-        },
+            .ok_or_else(|| {
+                SourcingPlanError::WarehouseContract(
+                    crate::error::messages::purchase_order::WAREHOUSE_FULFILLMENT_REQUIRED.to_string(),
+                )
+            }),
+        _ if assignment.target_warehouse_id.is_some() => Err(SourcingPlanError::WarehouseContract(
+            crate::error::messages::purchase_order::WAREHOUSE_FULFILLMENT_RECEIVING_DISALLOWED.to_string(),
+        )),
         _ => Ok(None),
     }
 }

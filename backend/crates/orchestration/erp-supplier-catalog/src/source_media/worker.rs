@@ -15,7 +15,7 @@ use persistence_core::{NoTransaction, Transactional};
 use tokio::sync::watch;
 
 use super::SourceMediaPreparer;
-use crate::{Error, Result};
+use crate::Result;
 
 /// 独立且有界的来源媒体处理循环；数据库版本保护跨进程并发。
 pub struct SourceMediaWorker {
@@ -72,14 +72,14 @@ impl SourceMediaWorker {
             .background_jobs()
             .find_by_id(&item.job_id, &mut NoTransaction)
             .await?
-            .ok_or_else(|| Error::NotFound("图片来源同步任务不存在".into()))?;
+            .ok_or_else(crate::errors::messages::source_media::image_source_not_found)?;
         let account = self
             .db
             .accounts()
             .find_by_id(&job.requested_by, &mut NoTransaction)
             .await?
             .filter(|account| account.is_active_backoffice())
-            .ok_or_else(|| Error::Forbidden("图片同步授权人已失效，请重新授权同步".into()))?;
+            .ok_or_else(crate::errors::messages::source_media::image_forbidden)?;
         Ok(AuditActor::new(account.base.id.clone(), account.secret.account().into(), account.kind)
             .with_actor_name_snapshot(Some(account.name))?)
     }
@@ -102,9 +102,9 @@ impl SourceMediaWorker {
                         .supplier_catalog_items()
                         .find_by_id(&expected.base.id, executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("供应商商品不存在".into()))?;
+                        .ok_or_else(crate::errors::messages::shared::supplier_product_not_found)?;
                     if current.base.version != expected.base.version {
-                        return Err(Error::ConflictError("供应商商品已变化，图片将重新处理".into()));
+                        return Err(crate::errors::messages::source_media::supplier_product_changed());
                     }
 
                     media.pending_assets.persist(&db, executor).await?;

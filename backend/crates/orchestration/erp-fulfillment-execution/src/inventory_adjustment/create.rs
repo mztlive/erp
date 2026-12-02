@@ -172,24 +172,27 @@ async fn validate_creation_source(
             executor,
         )
         .await?;
-    db.warehouse()
-        .warehouse(persist.adjustment.warehouse_id.as_ref(), executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("仓库不存在".to_string()))?;
+    db.warehouse().warehouse(persist.adjustment.warehouse_id.as_ref(), executor).await?.ok_or_else(|| {
+        Error::NotFound(crate::errors::messages::inventory_adjustment::WAREHOUSE_NOT_FOUND.to_string())
+    })?;
 
-    let balance = db
-        .inventory()
-        .stock_balance(&persist.balance_id, executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("库存余额不存在".to_string()))?;
+    let balance = db.inventory().stock_balance(&persist.balance_id, executor).await?.ok_or_else(|| {
+        Error::NotFound(crate::errors::messages::inventory_adjustment::INVENTORY_NOT_FOUND.to_string())
+    })?;
     if balance.warehouse_id != persist.adjustment.warehouse_id {
-        return Err(Error::NotFound("库存余额不存在".to_string()));
+        return Err(Error::NotFound(
+            crate::errors::messages::inventory_adjustment::INVENTORY_NOT_FOUND.to_string(),
+        ));
     }
     if !balance.matches_version(persist.expected_balance_version) {
-        return Err(Error::ConflictError("库存余额已变化，请刷新后重试".to_string()));
+        return Err(Error::ConflictError(
+            crate::errors::messages::inventory_adjustment::INVENTORY_CHANGED.to_string(),
+        ));
     }
     if !balance.matches_adjustment_dimensions(&persist.adjustment, &persist.lines) {
-        return Err(Error::ValidationError("库存余额与调整单维度不一致".to_string()));
+        return Err(Error::ValidationError(
+            crate::errors::messages::inventory_adjustment::INVENTORY_MISMATCH.to_string(),
+        ));
     }
     Ok(())
 }
@@ -235,10 +238,13 @@ fn created_adjustment_detail(
     can_submit: bool,
 ) -> Result<StockAdjustmentDetailView> {
     let submit_command = if can_submit {
-        let expected_subject_version = adjustment
-            .approval_subject_version
-            .checked_add(1)
-            .ok_or_else(|| Error::ConflictError("库存调整审批主题版本已达上限".to_string()))?;
+        let expected_subject_version =
+            adjustment.approval_subject_version.checked_add(1).ok_or_else(|| {
+                Error::ConflictError(
+                    crate::errors::messages::inventory_adjustment::INVENTORY_APPROVAL_REVISION_CONFLICT
+                        .to_string(),
+                )
+            })?;
         Some(SubmitStockAdjustmentApprovalTokenView {
             expected_version: adjustment.base.version.to_string(),
             expected_subject_version: expected_subject_version.to_string(),
@@ -274,7 +280,9 @@ async fn persist_bound_document(
     executor: &mut dyn Executor,
 ) -> Result<ApprovalDefinitionBinding> {
     let binding = workflow.bind_document(bind_command, actor, executor).await?;
-    let binding = binding.ok_or_else(|| Error::Internal("库存调整单必须绑定已发布定义".to_string()))?;
+    let binding = binding.ok_or_else(|| {
+        Error::Internal(crate::errors::messages::inventory_adjustment::INVENTORY_BINDING_REQUIRED.to_string())
+    })?;
     attach_published_binding(document, binding.clone())?;
     persist_registered_document(db, document, executor).await.map_err(crate::Error::from)?;
     Ok(binding)

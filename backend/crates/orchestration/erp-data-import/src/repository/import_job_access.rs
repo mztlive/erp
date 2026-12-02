@@ -8,7 +8,9 @@ use erp_support::{BackgroundJob, BulkJobExt};
 use mongodb::Database;
 use persistence_core::{Executor, Transactional};
 
-use crate::{Error, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 
 #[derive(Clone)]
 pub(crate) struct ImportJobAccess {
@@ -52,9 +54,9 @@ impl ImportJobAccess {
             .background_jobs()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("任务不存在".into()))?;
+            .ok_or_else(crate::errors::messages::shared::task_not_found)?;
         if job.domain_job_type.as_deref() != Some(self.domain) {
-            return Err(Error::NotFound("任务不存在".into()));
+            return Err(crate::errors::messages::shared::task_not_found());
         }
         Ok(job)
     }
@@ -100,7 +102,7 @@ impl ImportJobAccess {
 // 任务版本覆盖源身份、归属和状态；变化后必须重新读取源内容。
 fn ensure_same_job_version(original: &BackgroundJob, current: &BackgroundJob) -> Result<()> {
     if original.base.id != current.base.id || original.base.version != current.base.version {
-        return Err(Error::ConflictError("导入任务已变化，请重新下载".into()));
+        return Err(crate::errors::messages::import_job_access::import_task_changed());
     }
     Ok(())
 }

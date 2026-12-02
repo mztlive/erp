@@ -40,25 +40,34 @@ pub use settlement::*;
 pub(crate) use settlement::{DepositSettlementScope, ensure_deposit_entry_balances, validate_deposit_actor};
 
 pub(super) fn required(value: String, label: &str) -> Result<String> {
-    normalize_required_text(value, &format!("{label}不能为空"), 256, &format!("{label}过长"))
+    normalize_required_text(
+        value,
+        &crate::error::formatting::shared!(required_normalize_required_text, label = label),
+        256,
+        &crate::error::formatting::shared!(shared_normalize_required_text, label = label),
+    )
 }
 
 pub(super) fn positive(value: Amount) -> Result<()> {
     if value <= Amount::zero() {
-        return Err(Error::from("预存款金额必须大于零"));
+        return Err(Error::from(crate::error::messages::supplier_deposit::AMOUNT_MUST_BE_POSITIVE));
     }
     Ok(())
 }
 
 pub(super) fn add(left: Amount, right: Amount) -> Result<Amount> {
-    let value =
-        left.to_decimal().checked_add(right.to_decimal()).ok_or_else(|| Error::from("预存款金额溢出"))?;
+    let value = left
+        .to_decimal()
+        .checked_add(right.to_decimal())
+        .ok_or_else(|| Error::from(crate::error::messages::supplier_deposit::AMOUNT_OVERFLOW))?;
     Amount::try_from(value)
 }
 
 pub(super) fn subtract(left: Amount, right: Amount) -> Result<Amount> {
-    let value =
-        left.to_decimal().checked_sub(right.to_decimal()).ok_or_else(|| Error::from("预存款金额溢出"))?;
+    let value = left
+        .to_decimal()
+        .checked_sub(right.to_decimal())
+        .ok_or_else(|| Error::from(crate::error::messages::supplier_deposit::AMOUNT_OVERFLOW))?;
     Amount::try_from(value)
 }
 

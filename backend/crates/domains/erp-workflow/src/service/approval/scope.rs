@@ -11,7 +11,7 @@ use persistence_core::{Executor, NoTransaction};
 use super::policy::{ALL_DOCUMENT_TYPES, DocumentApprovalPolicy, policy_of};
 use crate::entity::approval_qualification::ApprovalQualification;
 use crate::entity::document_registry::DocumentType;
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::ports::ApprovalUpgradeSubjectFacts;
 
 /// 定义管理的类型级可见范围。不是具体单据 对象范围。
@@ -228,7 +228,7 @@ pub(crate) async fn approval_binding_upgrade_authorization_with_executor(
     executor: &mut dyn Executor,
 ) -> Result<ApprovalBindingUpgradeAuthorization> {
     let DocumentApprovalPolicy::ProcessRequired(policy) = policy_of(facts.document_type)? else {
-        return Err(Error::Forbidden("缺少审批类型定义管理资格".into()));
+        return Err(crate::error::messages::approval::approval_binding_upgrade_authorization_with_executor_approval_missing());
     };
     let definition = policy.definition_admin_permission.clone();
     let upgrade = approval_instance::UPGRADE_BINDING.clone();
@@ -236,12 +236,17 @@ pub(crate) async fn approval_binding_upgrade_authorization_with_executor(
     let qualified = authorization
         .permissions(actor, slice::from_ref(&definition), executor)
         .await?
-        .ok_or_else(|| Error::Forbidden("审批绑定升级账号不存在、已停用或身份已变化".into()))?;
+        .ok_or_else(crate::error::messages::approval::approval_binding_not_found)?;
 
     let mut roles = qualified.roles(&definition);
     roles.sort();
-    let actor_role =
-        roles.into_iter().next().ok_or_else(|| Error::Forbidden("没有该类型定义管理权".into()))?.to_string();
+    let actor_role = roles
+        .into_iter()
+        .next()
+        .ok_or_else(
+            crate::error::messages::approval::approval_binding_upgrade_authorization_with_executor_forbidden,
+        )?
+        .to_string();
     Ok(ApprovalBindingUpgradeAuthorization { actor_role })
 }
 

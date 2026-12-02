@@ -16,6 +16,7 @@ pub(crate) use portal_asset::ValidatedPortalAsset;
 use tracing::{error, warn};
 
 use crate::http::errors;
+pub(crate) use crate::http::errors::UploadError as Error;
 use crate::http::middleware::RbacSubject;
 use crate::http::rate_limit::RateLimiter;
 use crate::http::response::ApiResponse;
@@ -75,44 +76,6 @@ fn new_limiter() -> RateLimiter {
         UPLOAD_WINDOW,
         MAX_CONCURRENT_UPLOADS,
     )
-}
-
-/// Multipart 上传解析或校验错误。
-#[derive(Debug, thiserror::Error, PartialEq, Eq)]
-pub(crate) enum Error {
-    #[error("上传文件名无效，请重命名后重试")]
-    InvalidFilename,
-
-    #[error("上传内容格式无效，请重新选择文件上传")]
-    InvalidFormData,
-
-    #[error("上传文件读取失败，请重新选择文件上传")]
-    ReadFailed,
-
-    #[error("上传文件大小不能超过 5 MiB")]
-    FileTooLarge,
-
-    #[error("仅支持 JPG、PNG、WebP 或 GIF 图片格式，请重新选择")]
-    UnsupportedExtension,
-
-    #[error("图片格式不受支持，请上传 JPG、PNG、WebP 或 GIF 图片")]
-    UnsupportedMime,
-
-    #[error("文件后缀与图片类型不一致，请确认文件未损坏后重试")]
-    ExtensionMimeMismatch,
-
-    #[error("文件内容不是受支持的图片格式，请重新选择")]
-    UnsupportedImageContent,
-
-    #[error("文件实际内容与图片格式不一致，请重新选择正确图片")]
-    ImageContentMismatch,
-}
-
-impl From<Error> for errors::Error {
-    // 将 HTTP 上传解析或文件校验失败包装成客户端可修正的 400。
-    fn from(error: Error) -> Self {
-        Self::BadRequest(error.to_string())
-    }
 }
 
 // 认证后的上传路由在解析 Multipart 之前校验主体配额和并发；后台和门户共用准入，缺少认证主体即拒绝。

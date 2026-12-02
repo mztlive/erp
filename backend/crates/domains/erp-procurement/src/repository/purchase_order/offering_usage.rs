@@ -13,8 +13,8 @@ use super::{
     PURCHASE_ORDER_REVISION_LINES, PURCHASE_ORDER_REVISIONS, PURCHASE_ORDER_SUBMISSION_LINES,
     PURCHASE_ORDER_SUBMISSIONS, PURCHASE_ORDERS, PurchaseOrderDomainRepository,
 };
+use crate::Result;
 use crate::entity::purchase_order::{PurchaseOfferingSource, PurchaseOrder, PurchaseOrderStatus};
-use crate::{Error, Result};
 
 /// 当前采购行的精确选源，未关联的历史行不会出现在此结果中。
 #[derive(Debug, Clone, Deserialize)]
@@ -56,14 +56,14 @@ impl PurchaseOrderDomainRepository<'_> {
         executor: &mut dyn Executor,
     ) -> Result<Vec<PurchaseOfferingUsageFact>> {
         if limit == 0 || limit > 10_000 {
-            return Err(Error::ValidationError("采购供给影响查询上限必须在1至10000之间".into()));
+            return Err(crate::error::messages::purchase_order::procurement_query_required());
         }
 
         scope.ensure_current(executor)?;
         let mut rows = self.offering_usage_rows(offering_id, scope, true, limit, executor).await?;
         rows.extend(self.offering_usage_rows(offering_id, scope, false, limit, executor).await?);
         if rows.len() > usize::try_from(limit).unwrap_or(10_000) {
-            return Err(Error::ValidationError("供给关联采购超过查询上限，请收窄采购范围".into()));
+            return Err(crate::error::messages::purchase_order::procurement_query_exceeded());
         }
 
         let mut grouped = BTreeMap::<String, PurchaseOfferingUsageFact>::new();

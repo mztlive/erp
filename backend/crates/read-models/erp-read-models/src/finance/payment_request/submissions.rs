@@ -112,10 +112,10 @@ impl PurchasePaymentRequestReadService {
                         == Some(snapshot.approval_instance_id.as_str())
             })
             .map(|snapshot| snapshot.request)
-            .ok_or_else(|| Error::NotFound("付款申请历史提交不存在或无权查看".into()))?;
+            .ok_or_else(Error::payment_submission_not_visible)?;
 
         if !self.readable(&request, &scope, executor).await? {
-            return Err(Error::NotFound("付款申请历史提交不存在或无权查看".into()));
+            return Err(Error::payment_submission_not_visible());
         }
         Ok((request, scope))
     }

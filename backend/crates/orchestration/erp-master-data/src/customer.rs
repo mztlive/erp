@@ -33,7 +33,7 @@ pub async fn delete_customer(
                 .customer_accounts()
                 .find_customer(&id, executor)
                 .await?
-                .ok_or_else(|| Error::NotFound("客户不存在".into()))?;
+                .ok_or_else(crate::errors::messages::shared::customer_not_found)?;
             db.customer_accounts().soft_delete(&mut account, executor).await?;
             Ok::<(), Error>(())
         })

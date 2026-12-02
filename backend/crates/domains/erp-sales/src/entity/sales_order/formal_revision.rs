@@ -53,11 +53,14 @@ impl FormalRevisionIdentities {
     // - `lines`：已规范化的正式版本行输入
     fn ensure_matches_lines(&self, lines: &[PreparedRevisionLine]) -> Result<()> {
         if self.lines.len() != lines.len() {
-            return Err(Error::from("正式版本身份数量必须与明细行数量一致"));
+            return Err(Error::from(crate::error::messages::sales_order::REVISION_QUANTITY_REQUIRED));
         }
         for (identity, line) in self.lines.iter().zip(lines) {
             if !identity.subtype.matches_line_type(line.line_type) {
-                return Err(Error::from(format!("第 {} 行的正式版本身份与行类型不一致", line.line_no)));
+                return Err(Error::from(crate::error::formatting::sales_order!(
+                    revision_mismatch,
+                    line.line_no
+                )));
             }
         }
         Ok(())
@@ -360,7 +363,7 @@ impl SalesOrderRevisionAggregate {
 // 核对销售单业务性质与提交业务性质一致（正式版本行类型约束以销售单业务性质为准）。
 fn ensure_business_type(expected: BusinessType, actual: BusinessType) -> Result<()> {
     if expected != actual {
-        return Err(Error::from("销售单业务性质与提交不一致"));
+        return Err(Error::from(crate::error::messages::shared::SALES_ORDER_SUBMISSION_MISMATCH));
     }
     Ok(())
 }
@@ -469,7 +472,7 @@ fn append_subtype_line(
             voucher_lines.push(build_voucher_line(id, &identity.revision_line_id, voucher)?);
             Ok(())
         },
-        _ => Err(Error::from(format!("第 {} 行字段组与行类型不一致", line.line_no))),
+        _ => Err(Error::from(crate::error::formatting::sales_order!(field_mismatch, line.line_no))),
     }
 }
 

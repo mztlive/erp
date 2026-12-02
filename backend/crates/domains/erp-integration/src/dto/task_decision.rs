@@ -257,7 +257,7 @@ impl IntegrationTaskCompletionCommand {
 
         required(&self.decision.evidence_policy_id, "证据策略", ID_MAX_LEN)?;
         if self.decision.evidence_policy_version == 0 {
-            return Err(Error::ValidationError("证据策略版本必须大于 0".to_string()));
+            return Err(crate::error::messages::task_decision::revision_must_be_positive());
         }
         required(&self.decision.policy_key.error_type, "策略错误类型", REASON_CODE_MAX_LEN)?;
         required(&self.decision.policy_key.funds_impact, "策略资金影响", REASON_CODE_MAX_LEN)?;
@@ -265,7 +265,7 @@ impl IntegrationTaskCompletionCommand {
 
         validate_evidence_refs(&self.decision.evidence_refs)?;
         if self.decision.evidence_refs.is_empty() {
-            return Err(Error::ValidationError("完成任务必须提供终态证据引用".to_string()));
+            return Err(crate::error::messages::task_decision::task_required());
         }
         Ok(version)
     }
@@ -440,14 +440,14 @@ impl DirectReconciliationCommand {
             } => {
                 required(reason_registry_id, "原因规则", ID_MAX_LEN)?;
                 if *reason_registry_version == 0 {
-                    return Err(Error::ValidationError("原因注册表版本必须大于 0".to_string()));
+                    return Err(crate::error::messages::task_decision::reason_revision_must_be_positive());
                 }
                 required(registered_reason_id, "原因选项", ID_MAX_LEN)?;
                 optional(comment, "备注", COMMENT_MAX_LEN)?;
 
                 validate_evidence_refs(evidence_refs)?;
                 if evidence_refs.is_empty() {
-                    return Err(Error::ValidationError("终态对账必须提供证据引用".to_string()));
+                    return Err(crate::error::messages::task_decision::evidence_refs_invalid());
                 }
                 Ok(())
             },
@@ -606,7 +606,7 @@ fn validate_action(action: &IntegrationNonTerminalTaskAction) -> Result<()> {
 // 证据最多 8 条，且每条记录 ID 与标签去空白后非空且不超长。
 fn validate_evidence_refs(refs: &[ControlledEvidenceRef]) -> Result<()> {
     if refs.len() > EVIDENCE_REF_MAX_COUNT {
-        return Err(Error::ValidationError("证据引用数量超过上限".to_string()));
+        return Err(crate::error::messages::task_decision::quantity_limit_limit_exceeded());
     }
     for evidence in refs {
         required(&evidence.record_id, "证据记录", ID_MAX_LEN)?;
@@ -623,12 +623,17 @@ fn validate_evidence_refs(refs: &[ControlledEvidenceRef]) -> Result<()> {
 // - `allow_zero`：为 false 时拒绝 0。
 fn decimal_version(value: &str, allow_zero: bool, label: &str) -> Result<u64> {
     required(value, label, VERSION_MAX_LEN)?;
-    let version = value
-        .trim()
-        .parse::<u64>()
-        .map_err(|_| Error::ValidationError(format!("{label}必须为十进制整数字符串")))?;
+    let version = value.trim().parse::<u64>().map_err(|_| {
+        Error::ValidationError(crate::error::formatting::task_decision!(
+            decimal_version_invalid,
+            label = label
+        ))
+    })?;
     if !allow_zero && version == 0 {
-        return Err(Error::ValidationError(format!("{label}必须大于 0")));
+        return Err(Error::ValidationError(crate::error::formatting::task_decision!(
+            allow_zero_version_invalid,
+            label = label
+        )));
     }
     Ok(version)
 }
@@ -636,10 +641,16 @@ fn decimal_version(value: &str, allow_zero: bool, label: &str) -> Result<u64> {
 fn required(value: &str, label: &str, max: usize) -> Result<()> {
     let value = value.trim();
     if value.is_empty() {
-        return Err(Error::ValidationError(format!("{label}不能为空")));
+        return Err(Error::ValidationError(crate::error::formatting::task_decision!(
+            value_invalid,
+            label = label
+        )));
     }
     if value.len() > max {
-        return Err(Error::ValidationError(format!("{label}过长")));
+        return Err(Error::ValidationError(crate::error::formatting::task_decision!(
+            value_len_max_invalid,
+            label = label
+        )));
     }
     Ok(())
 }
@@ -647,10 +658,16 @@ fn required(value: &str, label: &str, max: usize) -> Result<()> {
 fn optional(value: &Option<String>, label: &str, max: usize) -> Result<()> {
     if let Some(value) = value {
         if value.trim().is_empty() {
-            return Err(Error::ValidationError(format!("{label}不能为空白")));
+            return Err(Error::ValidationError(crate::error::formatting::task_decision!(
+                value_trim_invalid,
+                label = label
+            )));
         }
         if value.len() > max {
-            return Err(Error::ValidationError(format!("{label}过长")));
+            return Err(Error::ValidationError(crate::error::formatting::task_decision!(
+                value_len_max_invalid,
+                label = label
+            )));
         }
     }
     Ok(())

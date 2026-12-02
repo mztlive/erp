@@ -10,7 +10,7 @@ use super::{
     CatalogDraftEffectiveCommand, CatalogDraftFilter, CatalogPortalExt, NewProductDraft, NewProductInput,
     NormalizedProduct, PackagingInput,
 };
-use crate::{CatalogService, Error, Result};
+use crate::{CatalogService, Result};
 
 /// Catalog delegates all opaque supply commercial terms to their owning domain.
 #[async_trait]
@@ -229,7 +229,7 @@ impl CatalogPortalService {
     ) -> Result<NewProductDraft> {
         let draft = self.load(id, executor).await?;
         if draft.supplier_id != supplier_id {
-            return Err(Error::NotFound("新品申请不存在".into()));
+            return Err(crate::error::messages::portal::draft_supplier_id_not_found());
         }
         Ok(draft)
     }
@@ -244,7 +244,7 @@ impl CatalogPortalService {
             .new_product_drafts()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("新品申请不存在".into()))
+            .ok_or_else(crate::error::messages::portal::draft_supplier_id_not_found)
     }
 
     /// 只列出已认证服务端上下文选定的供应商。
@@ -258,12 +258,15 @@ impl CatalogPortalService {
         executor: &mut dyn Executor,
     ) -> Result<PageResult<NewProductDraft>> {
         if filter.supplier_id.is_empty() || filter.page == 0 || !(1..=100).contains(&filter.page_size) {
-            return Err(Error::ValidationError("供应商或分页参数非法".into()));
+            return Err(crate::error::messages::portal::supplier_pagination_invalid());
         }
         Ok(self.db.new_product_drafts().search(filter, executor).await?)
     }
 }
 
 fn current_submission_id(draft: &NewProductDraft) -> Result<String> {
-    draft.current_submission_id.clone().ok_or_else(|| Error::BusinessLogicError("申请缺少当前提交".into()))
+    draft
+        .current_submission_id
+        .clone()
+        .ok_or_else(crate::error::messages::portal::current_submission_id_submission_missing)
 }

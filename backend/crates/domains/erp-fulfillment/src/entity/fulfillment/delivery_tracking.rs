@@ -35,7 +35,7 @@ impl DeliveryTrackingEntry {
     /// 明细属于其他销售单时拒绝。
     pub fn ensure_sales_order(&self, expected: &SalesOrderId, actual: &SalesOrderId) -> Result<()> {
         if expected != actual {
-            return Err(Error::from("包裹关联的销售明细不属于本销售单"));
+            return Err(Error::from(crate::error::messages::fulfillment::LINE_SALES_ORDER_INVALID));
         }
         Ok(())
     }
@@ -47,15 +47,15 @@ impl DeliveryTrackingEntry {
     pub fn normalized(self) -> Result<Self> {
         let sales_order_line_id = normalize_required_text(
             self.sales_order_line_id.to_string(),
-            "销售明细不能为空",
+            crate::error::messages::fulfillment::NORMALIZED_LINE_REQUIRED,
             SALES_LINE_ID_MAX_LEN,
-            "销售明细标识过长",
+            crate::error::messages::fulfillment::LINE_TOO_LONG,
         )?;
         let tracking_no = normalize_required_text(
             self.tracking_no,
-            "物流单号不能为空",
+            crate::error::messages::fulfillment::ORDER_NO_REQUIRED,
             TRACKING_NO_MAX_LEN,
-            "物流单号过长",
+            crate::error::messages::fulfillment::ORDER_NO_TOO_LONG,
         )?;
         let carrier = normalize_optional_text(self.carrier, "物流承运方", TRACKING_CARRIER_MAX_LEN)?;
         Ok(Self { sales_order_line_id: SalesOrderLineId::new(sales_order_line_id), tracking_no, carrier })
@@ -73,7 +73,7 @@ impl DeliveryTrackingEntries {
     /// 超过5000条、空身份/单号或字段超长时拒绝。
     pub fn new(entries: Vec<DeliveryTrackingEntry>) -> Result<Self> {
         if entries.len() > TRACKING_ENTRIES_MAX {
-            return Err(Error::from("包裹明细关联最多允许5000条"));
+            return Err(Error::from(crate::error::messages::fulfillment::LINE_INVALID));
         }
 
         let mut normalized = Vec::with_capacity(entries.len());
@@ -107,7 +107,7 @@ impl DeliveryTrackingEntries {
                 line.delivery_id.as_ref() == delivery_id
                     && line.sales_order_line_id == entry.sales_order_line_id
             }) {
-                return Err(Error::from("包裹关联的销售明细不属于本次发货"));
+                return Err(Error::from(crate::error::messages::fulfillment::LINE_SHIPMENT_INVALID));
             }
         }
         Ok(())

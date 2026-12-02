@@ -30,7 +30,7 @@ pub async fn ensure_attributable_line(
         .stable
         .current_revision_id
         .clone()
-        .ok_or_else(|| Error::BusinessLogicError("销售单缺少当前生效版本".into()))?;
+        .ok_or_else(crate::error::messages::sales_order::sales_order_effective_revision_missing)?;
     let lines = db
         .sales_order_revision_lines()
         .list_lines_by_revision(&SalesOrderRevisionId::new(revision_id), executor)
@@ -51,5 +51,5 @@ pub async fn ensure_attributable_line(
 }
 
 fn invalid_line() -> Error {
-    Error::ValidationError("归属明细须为销售单当前生效版本中数量大于 0 的明细".into())
+    crate::error::messages::sales_order::line_sales_order_owner_mismatch()
 }

@@ -34,17 +34,17 @@ pub async fn capture_approval_display(
     executor: &mut dyn Executor,
 ) -> Result<ApprovalDisplaySnapshot> {
     let policy = object_policy(WorkItemType::DocumentApproval, document_type.as_str())
-        .ok_or_else(|| Error::ValidationError("此类单据不支持查看审批摘要，请从原单据查看处理进度".into()))?;
+        .ok_or_else(Error::approval_summary_unsupported)?;
     let key = (policy.object_kind, id.to_owned());
     let reader = WorkbenchReadService::new(db.clone());
     let mut facts = reader.load_live_object_facts(&HashSet::from([key.clone()]), executor).await?;
-    let fact = facts.remove(&key).ok_or_else(|| Error::ValidationError("审批单据不存在".into()))?;
+    let fact = facts.remove(&key).ok_or_else(Error::approval_document_missing)?;
 
     let snapshot = ApprovalDisplaySnapshot {
         root_document_id: fact.display.root_document_id,
         counterparty_label: fact.display.counterparty_label,
         impact_summary: fact.display.impact_summary,
-        source: fact.display.brief_source.ok_or_else(|| Error::ValidationError("审批单据摘要缺失".into()))?,
+        source: fact.display.brief_source.ok_or_else(Error::approval_document_summary_missing)?,
         invoice_request: None,
         source_sales: Vec::new(),
     };

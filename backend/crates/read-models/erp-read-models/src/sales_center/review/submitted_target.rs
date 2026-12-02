@@ -26,11 +26,11 @@ pub(super) async fn submitted_content_hash(
         .sales_change_submissions()
         .find_by_id(submission_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("销售变更当前提交不存在".into()))?;
+        .ok_or_else(Error::sales_change_current_submission_missing)?;
     let copy = db
         .sales_order_working_copies()
         .find_by_id(submission.working_copy_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("销售变更提交来源内容不存在".into()))?;
+        .ok_or_else(Error::sales_change_submission_content_missing)?;
     Ok(Some(submission.saved_target_content_hash(change, &copy)?.to_string()))
 }

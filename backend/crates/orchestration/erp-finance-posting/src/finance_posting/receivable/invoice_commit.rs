@@ -18,7 +18,7 @@ use validator::Validate;
 use super::invoice::{ensure_postable_draft, new_invoice, register_created_invoice_document};
 use super::invoice_posting::{InvoicePostingAllocations, InvoicePostingInput, post_invoice_apply};
 use crate::finance_posting::task_access::{TaskPurpose, require_entry};
-use crate::{Error, FinancePostingPorts, Result};
+use crate::{FinancePostingPorts, Result};
 
 /// 本次发票原始命令；授权及回执检查后才解析上传，不保存 S3 字节。
 pub(super) struct InvoiceCommitTransaction {
@@ -107,7 +107,7 @@ impl InvoiceCommitTransaction {
                     .invoices()
                     .find_by_id(&invoice_id, executor)
                     .await?
-                    .ok_or_else(|| Error::NotFound("发票不存在".into()))?;
+                    .ok_or_else(crate::errors::messages::finance_posting::invoice_not_found)?;
                 ensure_expected_version(invoice.base.version, expected_version)?;
                 ensure_sales_invoice(&invoice)?;
                 Ok((invoice, allocations))

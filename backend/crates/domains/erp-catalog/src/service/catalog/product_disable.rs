@@ -96,13 +96,14 @@ async fn write_disabled_product(
         .catalog()
         .product_disable_snapshot(id, session)
         .await?
-        .ok_or_else(|| Error::NotFound("商品不存在或无权查看".to_string()))?;
+        .ok_or_else(crate::error::messages::catalog::product_not_found_or_inaccessible)?;
 
     let mut product = snapshot.product;
     product.disable(actor.id()).map_err(|error| Error::BusinessLogicError(error.to_string()))?;
     let revision_no = next_revision_no(snapshot.latest_revision_no)?;
-    let current_revision =
-        snapshot.current_revision.ok_or_else(|| Error::NotFound("商品当前修订不存在".to_string()))?;
+    let current_revision = snapshot
+        .current_revision
+        .ok_or_else(crate::error::messages::catalog::write_disabled_product_product_not_found)?;
     let revision = current_revision.disabled_successor(
         ProductRevisionId::new(next_id()),
         revision_no,

@@ -46,8 +46,9 @@ pub async fn load_statement_differences(
 /// 身份不同时返回 `ValidationError`。
 pub fn ensure_same_id(path_id: &str, command_id: &str, object_name: &str) -> Result<()> {
     if path_id != command_id {
-        return Err(Error::ValidationError(format!(
-            "当前选择的{object_name}与提交的单据不一致，请返回列表重新选择"
+        return Err(Error::ValidationError(crate::error::formatting::supplier_settlement!(
+            selection_submission_mismatch,
+            object_name = object_name
         )));
     }
     Ok(())

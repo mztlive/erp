@@ -222,7 +222,7 @@ pub async fn customer_assignment_apply(
 // 全部有权客户必须走 `customer_scope:detail` 专用入口。
 fn reject_all_authorized_on_regular_list(scope: CustomerScope) -> std::result::Result<(), Error> {
     if scope == CustomerScope::AllAuthorized {
-        return Err(Error::BadRequest("全部有权客户请使用专用查询入口".to_string()));
+        return Err(Error::use_authorized_customer_search());
     }
     Ok(())
 }

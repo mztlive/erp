@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use erp_core::ids::PartyId;
 use persistence_core::Executor;
 
-use crate::error::{Error, Result};
+use crate::error::Result;
 
 /// 主体用来读取某主体当前是否带有供应商角色的端口。
 ///
@@ -42,6 +42,6 @@ impl SupplierRolePort for FailClosedSupplierRolePort {
         _party_id: &PartyId,
         _executor: &mut dyn Executor,
     ) -> Result<bool> {
-        Err(Error::Internal("供应商角色端口未接线".to_string()))
+        Err(crate::error::messages::ports::supplier_role_failed())
     }
 }

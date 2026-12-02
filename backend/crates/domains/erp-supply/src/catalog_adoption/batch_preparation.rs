@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, Result};
+use crate::Result;
 
 /// 后台准备状态，只有完成后允许进入配置。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,10 +60,12 @@ impl BatchPreparation {
     pub fn advance(&mut self, count: usize, total: usize) -> Result<()> {
         let completed = self.completed.checked_add(count).filter(|value| *value <= total);
         if !self.runnable() || count == 0 || completed.is_none() {
-            return Err(Error::ConflictError("准备进度与本次选择不一致".into()));
+            return Err(crate::error::messages::catalog_adoption::selection_mismatch());
         }
-        let next_page =
-            self.next_page.checked_add(1).ok_or_else(|| Error::ValidationError("准备分块数量超限".into()))?;
+        let next_page = self
+            .next_page
+            .checked_add(1)
+            .ok_or_else(crate::error::messages::catalog_adoption::quantity_invalid)?;
 
         self.completed = completed.expect("已校验累计数量有效");
         self.next_page = next_page;
@@ -78,7 +80,7 @@ impl BatchPreparation {
     /// 已终止或不在准备中的任务拒绝覆盖。
     pub fn fail(&mut self, message: String) -> Result<()> {
         if !self.runnable() {
-            return Err(Error::ConflictError("准备任务已停止，不能覆盖当前状态".into()));
+            return Err(crate::error::messages::catalog_adoption::task_status_disallowed());
         }
         self.status = PreparationStatus::Failed;
         self.error = Some(message);
@@ -99,7 +101,7 @@ impl BatchPreparation {
                 self.status = PreparationStatus::Cancelled;
                 self.error = None;
             },
-            _ => return Err(Error::ConflictError("当前准备状态不允许此操作".into())),
+            _ => return Err(crate::error::messages::catalog_adoption::status_disallowed()),
         }
         Ok(())
     }

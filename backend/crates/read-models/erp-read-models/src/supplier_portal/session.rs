@@ -88,7 +88,7 @@ impl SupplierPortalReadService {
             None => None,
         };
         if pointer.is_some() && profile.is_none() {
-            return Err(Error::BusinessLogicError("供应商商务档案不可用".into()));
+            return Err(Error::supplier_cooperation_unavailable());
         }
 
         let contact = self
@@ -130,7 +130,7 @@ impl SupplierPortalReadService {
             .find_by_id(&actor.supplier_id, executor)
             .await?
             .filter(|supplier| supplier.is_active())
-            .ok_or_else(|| Error::Unauthenticated("认证已失效".into()))
+            .ok_or_else(Error::authentication_expired)
     }
 
     // 补齐供应商门户会话的展示名称时，仅取主体当前名称，隐藏税务、联系人、银行及其他角色资料。
@@ -140,9 +140,6 @@ impl SupplierPortalReadService {
             .party()
             .current_legal_names_by_party_ids(std::slice::from_ref(&supplier.party_id), executor)
             .await?;
-        names
-            .get(supplier.party_id.as_ref())
-            .cloned()
-            .ok_or_else(|| Error::BusinessLogicError("供应商主体资料不可用".into()))
+        names.get(supplier.party_id.as_ref()).cloned().ok_or_else(Error::supplier_party_unavailable)
     }
 }

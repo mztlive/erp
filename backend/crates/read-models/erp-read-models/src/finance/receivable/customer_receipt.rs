@@ -36,7 +36,7 @@ impl ReceivableReadService {
             .customer_receipts()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("客户回款单不存在".to_string()))?;
+            .ok_or_else(Error::customer_receipt_not_found)?;
 
         let allocations = self
             .db

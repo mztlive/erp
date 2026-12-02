@@ -127,7 +127,7 @@ impl CustomerService {
         self.accounts
             .account(actor.id(), executor)
             .await?
-            .ok_or_else(|| Error::NotFound("负责销售账号不存在".into()))?
+            .ok_or_else(|| Error::NotFound(crate::error::messages::customer::CREATE_STAGE_NOT_FOUND.into()))?
             .ensure_can_login()
             .map_err(|error| Error::BusinessLogicError(error.to_string()))?;
         if !self
@@ -137,7 +137,9 @@ impl CustomerService {
             .iter()
             .any(|identity| identity.party_id == account.party_id.as_ref())
         {
-            return Err(Error::NotFound("主体不存在".into()));
+            return Err(Error::NotFound(
+                crate::error::messages::customer::PARTY_IDENTITIES_BY_IDS_STD_NOT_FOUND.into(),
+            ));
         }
 
         let audit =
@@ -210,12 +212,10 @@ impl CustomerService {
     ) -> Result<CustomerView> {
         self.access.require_with(actor.clone(), &customer_permissions::UPDATE, id, executor).await?;
 
-        let mut account = self
-            .db
-            .customer_accounts()
-            .find_customer(id, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("客户不存在".into()))?;
+        let mut account =
+            self.db.customer_accounts().find_customer(id, executor).await?.ok_or_else(|| {
+                Error::NotFound(crate::error::messages::customer::CUSTOMER_NOT_FOUND.into())
+            })?;
         account.ensure_version(req.version).map_err(|error| Error::ConflictError(error.to_string()))?;
 
         account.update(

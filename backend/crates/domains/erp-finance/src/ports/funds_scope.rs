@@ -49,7 +49,7 @@ impl FundsDataScopePort for FailClosedFundsDataScopePort {
     }
 }
 fn unwired() -> Error {
-    Error::Internal("资金组织事实端口未接线".into())
+    crate::error::messages::ports::organization_failed()
 }
 
 #[cfg(test)]

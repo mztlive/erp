@@ -90,7 +90,7 @@ impl SalesExtraCostReadModel {
             .sales_orders()
             .find_authorized(sales_order_id, &scope, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("销售单不存在或无权查看附加费用".into()))?;
+            .ok_or_else(Error::sales_fee_order_not_visible)?;
 
         let (entries, allocations) = order_costs(&self.db, sales_order_id, executor).await?;
         let mut items = SalesExtraCostView::registrations(&entries, &allocations);

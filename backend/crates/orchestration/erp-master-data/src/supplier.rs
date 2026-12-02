@@ -8,7 +8,9 @@ use erp_supplier::{SupplierAccess, SupplierAccountId, SupplierExt};
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::{Error, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 
 /// 软删除供应商角色，并在同一事务中写入成功审计。
 ///
@@ -49,7 +51,7 @@ async fn delete_stage(
         .supplier()
         .account(&SupplierAccountId::new(id), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("供应商不存在".into()))?;
+        .ok_or_else(crate::errors::messages::shared::supplier_not_found)?;
     db.supplier_accounts().soft_delete(&mut account, executor).await?;
     Ok(())
 }

@@ -16,14 +16,14 @@ use crate::{Error, Result};
 // 输入超限或同一身份读取到冲突版本时拒绝，不能交付不完整资金明细。
 pub(super) fn merge_recent<T: HasBaseModel + PartialEq>(recent: Vec<T>, required: Vec<T>) -> Result<Vec<T>> {
     if recent.len() > 100 || required.len() > 1000 {
-        return Err(Error::BusinessLogicError("账户待处理资金记录超过读取上限，请先分批核实原记录".into()));
+        return Err(Error::pending_funds_limit());
     }
 
     let mut records = BTreeMap::new();
     for value in recent.into_iter().chain(required) {
         let id = value.base().id.clone();
         if records.get(&id).is_some_and(|previous| previous != &value) {
-            return Err(Error::ConflictError("资金明细在读取期间发生变化，请刷新账户后重试".into()));
+            return Err(Error::funds_detail_changed());
         }
         records.insert(id, value);
     }

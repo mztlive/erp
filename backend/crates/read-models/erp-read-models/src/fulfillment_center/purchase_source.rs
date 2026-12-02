@@ -102,7 +102,7 @@ pub async fn resolve_lines_purchase_sources(
         if let Ok(Some(id)) = source
             && !orders.contains_key(id.as_ref())
         {
-            *source = Err(Error::BusinessLogicError(format!("来源采购单 {id} 不存在，请核对原履约记录")));
+            *source = Err(Error::source_purchase_order_missing(id));
         }
     }
     Ok(ResolvedPurchaseSources { line_sources, orders })
@@ -120,7 +120,7 @@ fn purchase_reference<'a>(
         let order = line
             .purchase_order_id
             .as_ref()
-            .ok_or_else(|| source_error(&line.fact_id, "直发单缺少原采购单"))?;
+            .ok_or_else(|| Error::direct_shipment_purchase_missing(&line.fact_id))?;
         return Ok(PurchaseReference::Direct(order, line.allocation_id.as_ref(), &line.fact_id));
     }
 
@@ -129,7 +129,7 @@ fn purchase_reference<'a>(
         .as_ref()
         .and_then(|id| reservations.get(id.as_ref()))
         .filter(|row| row.sales_order_line_id == line.sales_order_line_id)
-        .ok_or_else(|| source_error(&line.fact_id, "仓发行缺少有效库存预占"))?;
+        .ok_or_else(|| Error::warehouse_shipment_reservation_missing(&line.fact_id))?;
     match reservation.source_type {
         StockReservationSourceType::ExistingStock => Ok(PurchaseReference::ExistingStock),
         StockReservationSourceType::PurchaseReceipt => {
@@ -139,7 +139,7 @@ fn purchase_reference<'a>(
             let receipt_line = reservation
                 .source_receipt_line_id
                 .as_ref()
-                .ok_or_else(|| source_error(&line.fact_id, "采购入库预占缺少采购分配及来源入库行"))?;
+                .ok_or_else(|| Error::purchase_receipt_source_missing(&line.fact_id))?;
             Ok(PurchaseReference::ReceiptLine(receipt_line.as_ref(), &line.fact_id))
         },
     }
@@ -172,16 +172,16 @@ impl<'a> PurchaseReference<'a> {
             Self::Order(order) | Self::Direct(order, None, _) => order,
             Self::Direct(order, Some(allocation), fact_id) => {
                 if allocation_orders.get(allocation.as_ref()) != Some(order) {
-                    return Err(source_error(fact_id, "直发单与采购分配的原采购单不一致或采购分配无效"));
+                    return Err(Error::direct_shipment_purchase_allocation_mismatch(fact_id));
                 }
                 order
             },
             Self::Allocation(id, fact_id) => allocation_orders
                 .get(id)
-                .ok_or_else(|| source_error(fact_id, "库存预占的采购分配无法追溯原采购单"))?,
-            Self::ReceiptLine(id, fact_id) => receipt_orders
-                .get(id)
-                .ok_or_else(|| source_error(fact_id, "库存预占的入库行无法追溯原采购单"))?,
+                .ok_or_else(|| Error::reservation_purchase_allocation_untraceable(fact_id))?,
+            Self::ReceiptLine(id, fact_id) => {
+                receipt_orders.get(id).ok_or_else(|| Error::reservation_receipt_line_untraceable(fact_id))?
+            },
         };
         Ok(Some(order.clone()))
     }
@@ -250,10 +250,6 @@ async fn load_receipt_orders(
             receipts.get(line.purchase_receipt_id.as_ref()).cloned().map(|order| (line.base.id, order))
         })
         .collect())
-}
-
-fn source_error(fact_id: &str, reason: &str) -> Error {
-    Error::BusinessLogicError(format!("履约批次 {fact_id} 的采购来源无法确认：{reason}"))
 }
 
 pub(crate) struct PurchaseSourceSummary {

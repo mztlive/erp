@@ -507,7 +507,7 @@ async fn keyword_filter(
     let collection = repo.database().collection::<Document>(WAREHOUSE_REVISIONS);
     let ids = mongo_ops::distinct(&collection, "id", name, executor).await?;
     if ids.len() > KEYWORD_REVISION_ID_CAP {
-        return Err(mongodb::error::Error::custom("关键词命中修订过多，请使用更精确的关键词").into());
+        return Err(mongodb::error::Error::custom(crate::error::messages::warehouse::KEY_ERROR).into());
     }
 
     let mut code = Document::new();

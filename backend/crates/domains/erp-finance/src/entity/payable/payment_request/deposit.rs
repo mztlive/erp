@@ -28,7 +28,7 @@ impl PurchasePaymentRequest {
         let frozen_account = self.require_deposit_account(account_id)?;
         if &frozen_account.identity != identity {
             return Err(FinanceError::BusinessLogicError(
-                "预存款账户与原批准的账户信息不一致，请刷新后核对".into(),
+                crate::error::messages::payable::ACCOUNT_MISMATCH.into(),
             ));
         }
 
@@ -38,26 +38,34 @@ impl PurchasePaymentRequest {
                 | PurchasePaymentRequestStatus::PartiallyPaid
                 | PurchasePaymentRequestStatus::Paid
         ) {
-            return Err(FinanceError::BusinessLogicError("原付款申请未批准或授权已关闭".into()));
+            return Err(FinanceError::BusinessLogicError(
+                crate::error::messages::payable::ENSURE_DEPOSIT_RESERVATION_PAYMENT_CLOSE_ALREADY_CLOSED
+                    .into(),
+            ));
         }
         if self.supplier_id != identity.supplier_id
             || self.payer_party_id != identity.payer_party_id
             || self.submission_version != basis.payment_request_version
         {
             return Err(FinanceError::BusinessLogicError(
-                "预存款与原付款申请主体、供应商或审批版本不一致".into(),
+                crate::error::messages::payable::PAYMENT_SUPPLIER_APPROVAL_MISMATCH.into(),
             ));
         }
 
-        let line = self
-            .lines
-            .iter()
-            .find(|line| line.payable_account_id == basis.payable_account_id)
-            .ok_or_else(|| FinanceError::BusinessLogicError("执行采购不在原付款申请内".into()))?;
+        let line =
+            self.lines.iter().find(|line| line.payable_account_id == basis.payable_account_id).ok_or_else(
+                || {
+                    FinanceError::BusinessLogicError(
+                        crate::error::messages::payable::PROCUREMENT_PAYMENT_BLOCKED.into(),
+                    )
+                },
+            )?;
         if line.purchase_order_id != basis.purchase_order_id
             || line.purchase_revision_id != basis.purchase_revision_id
         {
-            return Err(FinanceError::BusinessLogicError("资金执行采购修订与原批准来源不一致".into()));
+            return Err(FinanceError::BusinessLogicError(
+                crate::error::messages::payable::PROCUREMENT_SOURCE_MISMATCH.into(),
+            ));
         }
         Ok(())
     }
@@ -69,18 +77,16 @@ impl PurchasePaymentRequest {
     /// 输入约定：
     /// - `account_id`：原申请采购应付身份。
     pub fn available_to_execute(&self, account_id: &str) -> Result<Amount> {
-        let line = self
-            .lines
-            .iter()
-            .find(|line| line.payable_account_id == account_id)
-            .ok_or_else(|| Error::from("采购应付不在付款申请范围内"))?;
+        let line = self.lines.iter().find(|line| line.payable_account_id == account_id).ok_or_else(|| {
+            Error::from(crate::error::messages::payable::PROCUREMENT_PAYABLE_PAYMENT_INVALID)
+        })?;
         let locked = sum(self
             .deposit_reservations
             .values()
             .filter(|item| item.payable_account_id == account_id)
             .map(|item| item.amount))?;
         if locked > line.remaining() {
-            return Err(Error::from("预存款占用超过付款批准剩余额度"));
+            return Err(Error::from(crate::error::messages::payable::RESERVATION_PAYMENT_EXCEEDED));
         }
         Ok(line.remaining().checked_sub(locked))
     }
@@ -102,7 +108,7 @@ impl PurchasePaymentRequest {
         amount: Amount,
     ) -> Result<()> {
         if !matches!(self.data.execution_method, PaymentRequestExecutionMethod::SupplierDeposit { .. }) {
-            return Err(Error::from("原付款申请未批准预存款执行方式"));
+            return Err(Error::from(crate::error::messages::payable::RESERVE_DEPOSIT_PAYMENT_INVALID));
         }
         positive(amount)?;
         required(reservation_id.into(), "预存款占用", 256)?;
@@ -112,10 +118,10 @@ impl PurchasePaymentRequest {
         ) || self.submission_version != version
             || self.deposit_reservations.contains_key(reservation_id)
         {
-            return Err(Error::from("付款申请未批准、审批版本已变化或已存在原占用"));
+            return Err(Error::from(crate::error::messages::payable::PAYMENT_APPROVAL_CHANGED));
         }
         if amount > self.available_to_execute(account_id)? {
-            return Err(Error::from("付款申请可执行额度不足"));
+            return Err(Error::from(crate::error::messages::payable::PAYMENT_INVALID));
         }
 
         self.deposit_reservations.insert(
@@ -137,9 +143,9 @@ impl PurchasePaymentRequest {
         let item = self
             .deposit_reservations
             .get_mut(reservation_id)
-            .ok_or_else(|| Error::from("付款申请缺少原预存款占用"))?;
+            .ok_or_else(|| Error::from(crate::error::messages::payable::PAYMENT_RESERVATION_MISSING))?;
         if amount > item.amount {
-            return Err(Error::from("金额超过原申请预存款占用"));
+            return Err(Error::from(crate::error::messages::payable::AMOUNT_RESERVATION_EXCEEDED));
         }
         let remaining = item.amount.checked_sub(amount);
         if remaining == Amount::zero() {
@@ -159,12 +165,12 @@ impl PurchasePaymentRequest {
     /// - `amount`：与本次正式核销完全相同的金额。
     pub fn settle_deposit(&mut self, reservation_id: &str, amount: Amount) -> Result<()> {
         if !matches!(self.data.execution_method, PaymentRequestExecutionMethod::SupplierDeposit { .. }) {
-            return Err(Error::from("原付款申请未批准预存款执行方式"));
+            return Err(Error::from(crate::error::messages::payable::RESERVE_DEPOSIT_PAYMENT_INVALID));
         }
         let item = self
             .deposit_reservations
             .get(reservation_id)
-            .ok_or_else(|| Error::from("付款申请缺少原预存款占用"))?
+            .ok_or_else(|| Error::from(crate::error::messages::payable::PAYMENT_RESERVATION_MISSING))?
             .clone();
 
         let mut candidate = self.clone();

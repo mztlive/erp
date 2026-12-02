@@ -29,7 +29,10 @@ use super::{
     SupplierFulfillmentIdentity, SupplierFulfillmentProcess, W26_BUSINESS_OBJECT_TYPE, legacy,
     task_authorization,
 };
-use crate::{Error, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
+use crate::errors::messages::supply_execution::COMPLETION_COMMAND_CONFLICT;
 
 const COMPLETION_COMMAND_PREFIX: &str = "w26-completion-";
 
@@ -156,13 +159,13 @@ impl CompletionReplay {
             .supplier_order_actions()
             .find_by_id(&receipt.terminal_action_id, executor)
             .await?
-            .ok_or_else(|| Error::Internal("W26 任务完成业务证据不存在".to_string()))?;
+            .ok_or_else(crate::errors::messages::supply_execution::task_not_found)?;
         let record = parse_completion_evidence(&action)?;
         if action.supplier_fulfillment_order_id.as_ref() != resource_id
             || record.work_item_id() != self.work_item_id
             || record.resolution() != receipt.resolution
         {
-            return Err(Error::Internal("W26 任务完成幂等收据与业务证据不一致".to_string()));
+            return Err(crate::errors::messages::supply_execution::task_mismatch());
         }
         Ok(Some(completion_result(&self.work_item_id, receipt)))
     }
@@ -176,10 +179,10 @@ impl CompletionReplay {
             &self.work_item_id,
             &stable_digest(self.idempotency_key.trim()),
         )?;
-        stored.verify(&self.fingerprint, None, "本次操作编号已用于其他履约待办，请核对原办理记录")?;
+        stored.verify(&self.fingerprint, None, COMPLETION_COMMAND_CONFLICT)?;
         let resource_id = stored.resource_id;
         let SupplyCommandResult::Completion(receipt) = stored.result else {
-            return Err(Error::Internal("W26 任务完成幂等收据身份非法".to_string()));
+            return Err(crate::errors::messages::supply_execution::task_invalid());
         };
         Ok((resource_id, receipt))
     }
@@ -269,24 +272,24 @@ async fn load_completion_evidence(
         .supplier_fulfillment_orders()
         .find_by_id(command.decision.order_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("供应商履约订单不存在".to_string()))?;
+        .ok_or_else(crate::errors::messages::supply_execution::supplier_fulfillment_not_found)?;
     order
         .ensure_version(command.decision.expected_order_lock_version)
-        .map_err(|_| Error::ConflictError("供应商履约订单版本已变化，请刷新后重试".to_string()))?;
+        .map_err(|_| crate::errors::messages::supply_execution::supplier_fulfillment_changed())?;
     ensure_task_subject_matches_order(work_item, &command.expected_subject_version, order.base.version)?;
 
     let evidence = db
         .supplier_order_actions()
         .find_by_id(command.decision.verified_supplier_action_result_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("没有找到供应商返回的处理结果，请核对履约记录".to_string()))?;
+        .ok_or_else(crate::errors::messages::supply_execution::supplier_handle_not_found)?;
     let evidence_record = verified_terminal_evidence(&evidence, &order, command.decision.resolution)?;
 
     let target_action = db
         .supplier_order_actions()
         .find_by_id(evidence_record.target_supplier_action_id(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("没有找到供应商回复所对应的原操作，请核对履约记录".to_string()))?;
+        .ok_or_else(crate::errors::messages::supply_execution::load_completion_evidence_supplier_not_found)?;
     ensure_current_resolution(&order, &target_action, command.decision.resolution)?;
     Ok((order, evidence))
 }
@@ -386,7 +389,7 @@ async fn load_completion_task(
         .work_items()
         .find_by_id(command.work_item_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("供应商履约任务不存在，请刷新工作台后重试".to_string()))?;
+        .ok_or_else(crate::errors::messages::supply_execution::supplier_fulfillment_task_not_found)?;
     validate_w26_task(
         &work_item,
         command.decision.order_id.as_ref(),

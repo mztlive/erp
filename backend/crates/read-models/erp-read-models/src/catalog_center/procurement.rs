@@ -151,7 +151,7 @@ impl ProductProcurementOwners for MapProductProcurementOwners {
 // 核对商品采购负责人筛选边界时，两种列表均在候选超限时整体拒绝，不截断后继续解析。
 pub(crate) fn ensure_authorized_count(count: usize) -> Result<()> {
     if count > AUTHORIZED_ID_LIMIT {
-        return Err(Error::ValidationError("采购负责人筛选超过上限，请收窄组织或维护人条件".into()));
+        return Err(Error::purchase_owner_filter_limit());
     }
     Ok(())
 }

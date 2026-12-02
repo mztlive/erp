@@ -106,7 +106,7 @@ impl SupplierSettlementStatementListParams {
         let period_from = optional_business_date(self.period_from.as_deref(), "期间开始")?;
         let period_to = optional_business_date(self.period_to.as_deref(), "期间结束")?;
         if period_from.zip(period_to).is_some_and(|(from, to)| from > to) {
-            return Err(crate::Error::ValidationError("期间开始不得晚于期间结束".to_string()));
+            return Err(crate::error::messages::supplier_settlement::start_end_disallowed());
         }
 
         reject_me_ids(self.owner_user_ids.as_ref())?;
@@ -138,7 +138,7 @@ impl SupplierSettlementStatementListParams {
 // 人员筛选出现忽略大小写的 `me` 时拒绝。
 fn reject_me_ids(ids: Option<&application_core::QueryIds>) -> Result<()> {
     if ids.is_some_and(|ids| ids.as_slice().iter().any(|id| id.eq_ignore_ascii_case("me"))) {
-        return Err(crate::Error::ValidationError("人员筛选请选择具体人员，不能填写当前账号简称".into()));
+        return Err(crate::error::messages::supplier_settlement::staff_selection_disallowed());
     }
     Ok(())
 }
@@ -149,8 +149,12 @@ fn optional_business_date(value: Option<&str>, field: &str) -> Result<Option<Bus
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(|value| {
-            BusinessDate::from_str(value)
-                .map_err(|_| crate::Error::ValidationError(format!("{field}不是合法业务日期")))
+            BusinessDate::from_str(value).map_err(|_| {
+                crate::Error::ValidationError(crate::error::formatting::supplier_settlement!(
+                    date_invalid,
+                    field = field
+                ))
+            })
         })
         .transpose()
 }

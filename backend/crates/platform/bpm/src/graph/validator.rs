@@ -1,6 +1,7 @@
 //! 审批定义图的节点顺序、入口、连线形状与完整线性模型校验。
 
 use super::{LinearTransitionDraft, generate_linear_transitions};
+use crate::error::RequiredText;
 use crate::model::node_definition::AUTO_SKIP;
 use crate::model::types::{ApprovalTransitionEvent, ModelError, ModelResult, NODE_KEY_MAX_LEN};
 use crate::model::{ApprovalNodeDefinition, ApprovalProcessDefinition, ApprovalTransitionDefinition};
@@ -16,16 +17,16 @@ pub fn validate_transition(transition: &ApprovalTransitionDefinition) -> ModelRe
 pub fn validate_entry_node(entry_node_key: &str, node_keys: &[String]) -> ModelResult<()> {
     let entry = entry_node_key.trim();
     if entry.is_empty() {
-        return Err(ModelError::InvalidField("入口节点键不能为空"));
+        return Err(RequiredText::ENTRY_NODE_KEY.empty);
     }
     if entry.len() > NODE_KEY_MAX_LEN {
-        return Err(ModelError::InvalidField("入口节点键过长"));
+        return Err(RequiredText::ENTRY_NODE_KEY.too_long);
     }
 
     if node_keys.iter().any(|key| key.trim() == entry) {
         return Ok(());
     }
-    Err(ModelError::InvalidField("入口节点必须存在于节点集合"))
+    Err(ModelError::ENTRY_NODE_NOT_IN_GRAPH)
 }
 
 /// 构图和读取定义时按展示顺序统一排列节点；数量须为 1 至 [`super::MAX_DEFINITION_NODES`]，顺序从 1 连续且无重复，不能依赖持久化顺序。
@@ -50,7 +51,7 @@ pub fn validate_linear_graph(
     let keys = ordered.into_iter().map(|node| node.node_key.clone()).collect::<Vec<_>>();
     validate_entry_node(&definition.entry_node_key, &keys)?;
     if definition.entry_node_key.trim() != keys[0] {
-        return Err(ModelError::InvalidField("入口必须是顺序第一节点"));
+        return Err(ModelError::ENTRY_NODE_NOT_FIRST);
     }
 
     let expected = generate_linear_transitions(&keys)?;
@@ -63,7 +64,7 @@ pub fn validate_linear_graph(
 
 pub(crate) fn ensure_required_approval_node(nodes: &[ApprovalNodeDefinition]) -> ModelResult<()> {
     if nodes.iter().all(|node| node.missing_assignee_policy.as_deref() == Some(AUTO_SKIP)) {
-        return Err(ModelError::InvalidField("至少一个审批节点不能配置自动跳过"));
+        return Err(ModelError::ALL_NODES_OPTIONAL);
     }
     Ok(())
 }
@@ -75,7 +76,7 @@ fn ensure_transitions_match(
     entry: &str,
 ) -> ModelResult<()> {
     if actual.len() != expected.len() {
-        return Err(ModelError::InvalidTransition("连线与线性生成器结果不一致"));
+        return Err(ModelError::NONLINEAR_TRANSITIONS);
     }
 
     let mut actual_keys =
@@ -97,7 +98,7 @@ fn ensure_transitions_match(
     if actual_keys == expected_keys {
         return Ok(());
     }
-    Err(ModelError::InvalidTransition("连线与线性生成器结果不一致"))
+    Err(ModelError::NONLINEAR_TRANSITIONS)
 }
 
 // 为连线对比构造稳定元组；历史驳回回入口边映射为驳回终态，只用于比较，不改写冻结记录。

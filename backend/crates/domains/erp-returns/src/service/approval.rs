@@ -9,7 +9,9 @@ use crate::{Error, Result};
 // 校验审批回调冻结的提交版本与当前原单一致，避免旧实例覆盖或误过账。
 pub fn ensure_approval_subject_version(actual: u32, expected: u32) -> Result<()> {
     if actual != expected {
-        return Err(Error::ConflictError("审批提交版本已变化，请刷新后重试".to_string()));
+        return Err(Error::ConflictError(
+            crate::error::messages::approval::APPROVAL_SUBMISSION_REVISION_CHANGED.to_string(),
+        ));
     }
     Ok(())
 }
@@ -20,7 +22,10 @@ pub fn ensure_approval_subject_version(actual: u32, expected: u32) -> Result<()>
 // 非审批中时返回 `ConflictError`。
 fn ensure_in_approval(in_approval: bool, document_label: &str) -> Result<()> {
     if !in_approval {
-        return Err(Error::ConflictError(format!("只有审批中的{document_label}可以由最终通过动作过账")));
+        return Err(Error::ConflictError(crate::error::formatting::approval!(
+            ensure_in_approval_requires_pending_approval,
+            document_label = document_label
+        )));
     }
     Ok(())
 }
@@ -28,7 +33,10 @@ fn ensure_in_approval(in_approval: bool, document_label: &str) -> Result<()> {
 // 销售售后/采购退货最终通过守卫：非审批中即按单据名拒绝。
 fn ensure_return_in_approval(in_approval: bool, document_label: &str) -> Result<()> {
     if !in_approval {
-        return Err(Error::ConflictError(format!("只有审批中的{document_label}可以由最终通过动作生效")));
+        return Err(Error::ConflictError(crate::error::formatting::approval!(
+            ensure_return_in_approval_requires_pending_approval,
+            document_label = document_label
+        )));
     }
     Ok(())
 }

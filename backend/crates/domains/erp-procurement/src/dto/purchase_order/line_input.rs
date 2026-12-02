@@ -34,15 +34,27 @@ impl SavePurchaseOrderLine {
         let input_tax_rate = parse_optional::<Rate>(self.input_tax_rate.as_deref(), "税率")?;
         let (quantity, unit_cost_gross, gross_amount) = match self.line_type {
             PurchaseLineType::ItemService => {
-                let quantity = parse_optional::<Quantity>(self.quantity.as_deref(), "数量")?
-                    .ok_or_else(|| Error::ValidationError("商品行数量不能为空".to_string()))?;
+                let quantity =
+                    parse_optional::<Quantity>(self.quantity.as_deref(), "数量")?.ok_or_else(|| {
+                        Error::ValidationError(
+                            crate::error::messages::purchase_order::PRODUCT_QUANTITY_REQUIRED.to_string(),
+                        )
+                    })?;
                 let unit_cost = parse_optional::<UnitPrice>(self.unit_cost_gross.as_deref(), "含税单价")?
-                    .ok_or_else(|| Error::ValidationError("商品行含税单价不能为空".to_string()))?;
+                    .ok_or_else(|| {
+                        Error::ValidationError(
+                            crate::error::messages::purchase_order::PRODUCT_UNIT_PRICE_REQUIRED.to_string(),
+                        )
+                    })?;
                 (Some(quantity), Some(unit_cost), None)
             },
             PurchaseLineType::LogisticsFee => {
-                let gross = parse_optional::<Amount>(self.gross_amount.as_deref(), "金额")?
-                    .ok_or_else(|| Error::ValidationError("物流费用行含税金额不能为空".to_string()))?;
+                let gross =
+                    parse_optional::<Amount>(self.gross_amount.as_deref(), "金额")?.ok_or_else(|| {
+                        Error::ValidationError(
+                            crate::error::messages::purchase_order::FEE_AMOUNT_REQUIRED.to_string(),
+                        )
+                    })?;
                 (
                     parse_optional::<Quantity>(self.quantity.as_deref(), "数量")?,
                     parse_optional::<UnitPrice>(self.unit_cost_gross.as_deref(), "含税单价")?,
@@ -116,14 +128,22 @@ fn parse_optional<T: FromStr>(value: Option<&str>, field: &str) -> Result<Option
     value
         .filter(|value| !value.trim().is_empty())
         .map(|value| {
-            value.trim().parse().map_err(|_| Error::ValidationError(format!("非法{field}: {value}")))
+            value.trim().parse().map_err(|_| {
+                Error::ValidationError(crate::error::formatting::purchase_order!(
+                    parse_optional_invalid,
+                    field = field,
+                    value = value
+                ))
+            })
         })
         .transpose()
 }
 
 // 解析业务日期；失败文案保留未经 trim 的原始输入。
 fn parse_business_date(value: &str) -> Result<BusinessDate> {
-    BusinessDate::from_str(value.trim()).map_err(|_| Error::ValidationError(format!("非法业务日期: {value}")))
+    BusinessDate::from_str(value.trim()).map_err(|_| {
+        Error::ValidationError(crate::error::formatting::purchase_order!(date_invalid, value = value))
+    })
 }
 
 #[cfg(test)]

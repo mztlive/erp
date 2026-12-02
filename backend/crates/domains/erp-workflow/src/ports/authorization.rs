@@ -10,7 +10,9 @@ use persistence_core::Executor;
 use super::ApprovalBindingFacts;
 use super::object_facts::OrderTaskSource;
 use crate::entity::document_registry::DocumentType;
-use crate::error::{Error, Result};
+#[cfg(test)]
+use crate::error::Error;
+use crate::error::Result;
 
 /// 单任务来源检查沿用原用例的入口权限，不扩大为其他业务动作。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,7 +47,7 @@ pub trait WorkflowAuthorizationPort: Clone + Send + Sync + 'static {
         _instance: &str,
         _executor: &mut dyn Executor,
     ) -> impl Future<Output = Result<()>> + Send {
-        async { Err(Error::Internal("审批读取授权就绪检查未装配".into())) }
+        async { Err(crate::error::messages::ports::approval_source_readiness_approval_read_failed()) }
     }
 
     /// 在正式审批分配事务追加读取授权事件。
@@ -63,7 +65,7 @@ pub trait WorkflowAuthorizationPort: Clone + Send + Sync + 'static {
             if !writes.create_tasks.is_empty()
                 && matches!(writes.instance.subject.subject_kind(), "sales_order" | "purchase_order")
             {
-                return Err(Error::Internal("审批读取授权事件未装配".into()));
+                return Err(crate::error::messages::ports::approval_read_failed());
             }
             Ok(())
         }
@@ -79,7 +81,7 @@ pub trait WorkflowAuthorizationPort: Clone + Send + Sync + 'static {
         _request_id: &str,
         _executor: &mut dyn Executor,
     ) -> impl Future<Output = Result<bool>> + Send {
-        async { Err(Error::Internal("供应商申请读取范围未装配".into())) }
+        async { Err(crate::error::messages::ports::supplier_read_failed()) }
     }
 
     /// 在当前申请对象范围内证明真实商品与供给业务确认资格。
@@ -92,7 +94,7 @@ pub trait WorkflowAuthorizationPort: Clone + Send + Sync + 'static {
         _request_id: &str,
         _executor: &mut dyn Executor,
     ) -> impl Future<Output = Result<bool>> + Send {
-        async { Err(Error::Internal("供应商申请业务确认资格未装配".into())) }
+        async { Err(crate::error::messages::ports::supplier_failed()) }
     }
 
     /// 按真实来源领域证明管理者可读取整个审批主体。
@@ -106,7 +108,7 @@ pub trait WorkflowAuthorizationPort: Clone + Send + Sync + 'static {
         _document_id: &str,
         _executor: &mut dyn Executor,
     ) -> impl Future<Output = Result<bool>> + Send {
-        async { Err(Error::Internal("审批来源读取授权未装配".into())) }
+        async { Err(crate::error::messages::ports::approval_source_failed()) }
     }
 
     /// 在原提交事务内证明提交者可以读取本次锁定的合同。
@@ -121,7 +123,7 @@ pub trait WorkflowAuthorizationPort: Clone + Send + Sync + 'static {
         _contract_id: &str,
         _executor: &mut dyn Executor,
     ) -> impl Future<Output = Result<bool>> + Send {
-        async { Err(Error::Internal("审批合同材料读取授权未装配".into())) }
+        async { Err(crate::error::messages::ports::approval_contract_failed()) }
     }
 
     /// 读取当前主体的存在性及订单绑定事实，不使用历史责任字段推断部门。
@@ -134,7 +136,7 @@ pub trait WorkflowAuthorizationPort: Clone + Send + Sync + 'static {
         _document_id: &str,
         _executor: &mut dyn Executor,
     ) -> impl Future<Output = Result<ApprovalBindingFacts>> + Send {
-        async { Err(Error::Internal("审批范围事实未装配".into())) }
+        async { Err(crate::error::messages::ports::approval_scope_failed()) }
     }
 
     /// 在原执行器内按任务读取入口独立重验关联业务对象范围。
@@ -148,7 +150,7 @@ pub trait WorkflowAuthorizationPort: Clone + Send + Sync + 'static {
         _action: TaskReadAction,
         _executor: &mut dyn Executor,
     ) -> impl Future<Output = Result<()>> + Send {
-        async { Err(Error::Internal("任务对象范围授权未装配".into())) }
+        async { Err(crate::error::messages::ports::task_object_failed()) }
     }
 }
 

@@ -18,6 +18,7 @@ use super::images::RowMedia;
 use super::legacy;
 use super::media::{PreparedImage, RowImageRole, WorkbookMedia, row_media_targets};
 use super::parse::ParsedProductSheet;
+use crate::errors::messages::product_import as feedback;
 use crate::{Error, Result};
 
 /// 行级清单版本号；版本 4 增加公司参考价，版本 1–3 保留原列序和价格语义。
@@ -160,10 +161,11 @@ pub(super) async fn prepare_row_manifest(
         ManifestPayload::Input(input) => Ok((Some(input), None)),
         ManifestPayload::Object(bytes) => {
             let key = manifest_object_key(&manifest.request_id)?;
-            storage
-                .save_with_content_type(&key, &bytes, Some("application/json"))
-                .await
-                .map_err(|error| Error::Internal(format!("写入行清单失败: {error}")))?;
+            storage.save_with_content_type(&key, &bytes, Some("application/json")).await.map_err(
+                |error| {
+                    Error::Internal(crate::errors::formatting::product_import!(write_failed, error = error))
+                },
+            )?;
             Ok((None, Some(key)))
         },
     }
@@ -178,7 +180,8 @@ enum ManifestPayload {
 // 小清单仍经过拥有领域的私有容量校验，大清单保留相同完整 JSON 字节。
 fn manifest_payload(manifest: &RowManifest) -> Result<ManifestPayload> {
     validate_manifest_request_id(&manifest.request_id)?;
-    let bytes = serde_json::to_vec(manifest).map_err(|_| Error::Internal("行清单序列化失败".into()))?;
+    let bytes = serde_json::to_vec(manifest)
+        .map_err(|_| Error::Internal(crate::errors::messages::product_import::SERIALIZATION_FAILED.into()))?;
     if bytes.len() < BACKGROUND_JOB_INPUT_LIMIT {
         Ok(ManifestPayload::Input(BackgroundJobInput::new(ROW_MANIFEST_INPUT_FORMAT, bytes)?))
     } else {
@@ -195,8 +198,9 @@ fn manifest_payload(manifest: &RowManifest) -> Result<ManifestPayload> {
 // 清单缺失、损坏或版本不一致时返回错误（调用方回退，不直接失败任务）。
 pub(super) async fn read_row_manifest(storage: &S3Storage, request_id: &str) -> Result<RowManifest> {
     let key = manifest_object_key(request_id)?;
-    let bytes =
-        storage.read(&key).await.map_err(|error| Error::Internal(format!("读取行清单失败: {error}")))?;
+    let bytes = storage.read(&key).await.map_err(|error| {
+        Error::Internal(crate::errors::formatting::product_import!(read_failed, error = error))
+    })?;
     decode_row_manifest(&bytes, request_id)
 }
 
@@ -208,10 +212,11 @@ pub(super) async fn read_row_manifest(storage: &S3Storage, request_id: &str) -> 
 //
 // JSON 损坏、请求身份不符或版本不一致时拒绝该来源。
 pub(super) fn decode_row_manifest(bytes: &[u8], request_id: &str) -> Result<RowManifest> {
-    let mut manifest: RowManifest =
-        serde_json::from_slice(bytes).map_err(|_| Error::Internal("行清单损坏".to_string()))?;
+    let mut manifest: RowManifest = serde_json::from_slice(bytes).map_err(|_| {
+        Error::Internal(crate::errors::messages::product_import::DECODE_ROW_MANIFEST_FAILED.to_string())
+    })?;
     if ![1, 2, 3, ROW_MANIFEST_VERSION].contains(&manifest.version) || manifest.request_id != request_id {
-        return Err(Error::Internal("行清单版本不一致".to_string()));
+        return Err(Error::Internal(crate::errors::messages::product_import::REVISION_MISMATCH.to_string()));
     }
 
     if manifest.version == 1 {
@@ -275,7 +280,9 @@ fn validate_manifest_request_id(request_id: &str) -> Result<()> {
         || request_id.len() > 64
         || !request_id.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
     {
-        return Err(Error::ValidationError("本次上传已失效，请重新选择商品报价表".to_string()));
+        return Err(Error::ValidationError(
+            crate::errors::messages::product_import::REQUEST_ID_LEN_CHARS_INVALID.to_string(),
+        ));
     }
     Ok(())
 }
@@ -322,7 +329,9 @@ impl ManifestImageWriter for StoredManifestImages<'_> {
         self.storage
             .save_with_content_type(&object_key, &image.bytes, Some(image.content_type))
             .await
-            .map_err(|error| Error::Internal(format!("保存预提图片失败: {error}")))?;
+            .map_err(|error| {
+                Error::Internal(crate::errors::formatting::product_import!(save_image_failed, error = error))
+            })?;
 
         let registration = RegisterFileAssetRequest {
             storage_object_key: object_key.clone(),
@@ -374,10 +383,6 @@ async fn upload_manifest_row(
     Ok(reader)
 }
 
-pub(super) fn media_failure_message(row_number: u32) -> String {
-    format!("第 {row_number} 行图片未能保存，请检查图片后重新上传；如仍失败，请联系管理员")
-}
-
 // 记录成功对象以供失败补偿；失败时只保存可公开的说明。
 fn record_manifest_upload(
     entry: &mut RowManifestRow,
@@ -397,7 +402,7 @@ fn record_manifest_upload(
         },
         Err(error) => {
             tracing::warn!(row_number = entry.row_number, error_kind = ?std::mem::discriminant(&error), "商品导入图片保存失败");
-            entry.media_error = Some(media_failure_message(entry.row_number));
+            entry.media_error = Some(feedback::row_media_failure(entry.row_number));
             false
         },
     }

@@ -62,8 +62,8 @@ pub(super) async fn persist_approval_outcome(
             persist_purchase_return_order(db, id, action, kind, expected_subject_version, executor).await?;
         },
         other => {
-            return Err(Error::ValidationError(format!(
-                "{}不适用此退货或退款审批操作，请从对应审批待办办理",
+            return Err(Error::ValidationError(crate::errors::formatting::reverse_flow!(
+                return_refund_invalid,
                 other.label()
             )));
         },
@@ -87,7 +87,7 @@ async fn persist_customer_refund(
         .customer_refunds()
         .find_by_id(id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("客户退款单不存在".to_string()))?;
+        .ok_or_else(crate::errors::messages::reverse_flow::customer_refund_not_found)?;
     match kind {
         ApprovalOutcomeKind::Reject => refund.reject_approval(expected_subject_version)?,
         ApprovalOutcomeKind::Cancel => {
@@ -112,7 +112,7 @@ async fn persist_supplier_refund(
         .supplier_refunds()
         .find_by_id(id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("供应商退款单不存在".to_string()))?;
+        .ok_or_else(crate::errors::messages::reverse_flow::supplier_refund_not_found)?;
     match kind {
         ApprovalOutcomeKind::Reject => refund.reject_approval(expected_subject_version)?,
         ApprovalOutcomeKind::Cancel => {
@@ -137,7 +137,7 @@ async fn persist_receipt_reversal(
         .receipt_reversals()
         .find_by_id(id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("回款冲正单不存在".to_string()))?;
+        .ok_or_else(crate::errors::messages::reverse_flow::persist_receipt_reversal_not_found)?;
     match kind {
         ApprovalOutcomeKind::Reject => reversal.reject_approval(expected_subject_version)?,
         ApprovalOutcomeKind::Cancel => {
@@ -162,7 +162,7 @@ async fn persist_payment_reversal(
         .payment_reversals()
         .find_by_id(id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("付款冲正单不存在".to_string()))?;
+        .ok_or_else(crate::errors::messages::reverse_flow::payment_not_found)?;
     match kind {
         ApprovalOutcomeKind::Reject => reversal.reject_approval(expected_subject_version)?,
         ApprovalOutcomeKind::Cancel => {
@@ -182,11 +182,9 @@ async fn persist_sales_return_case(
     expected_subject_version: u32,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let mut case = db
-        .sales_return_cases()
-        .find_by_id(id, executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("销售退货处理单不存在".to_string()))?;
+    let mut case = db.sales_return_cases().find_by_id(id, executor).await?.ok_or_else(
+        crate::errors::messages::reverse_flow::persist_sales_return_case_sales_return_handle_not_found,
+    )?;
     match kind {
         ApprovalOutcomeKind::Reject => case.reject_approval(expected_subject_version)?,
         ApprovalOutcomeKind::Cancel => {
@@ -206,11 +204,9 @@ async fn persist_purchase_return_order(
     expected_subject_version: u32,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let mut order = db
-        .purchase_return_orders()
-        .find_by_id(id, executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("采购退货单不存在".to_string()))?;
+    let mut order = db.purchase_return_orders().find_by_id(id, executor).await?.ok_or_else(
+        crate::errors::messages::reverse_flow::persist_purchase_return_order_purchase_return_not_found,
+    )?;
     match kind {
         ApprovalOutcomeKind::Reject => order.reject_approval(expected_subject_version)?,
         ApprovalOutcomeKind::Cancel => {

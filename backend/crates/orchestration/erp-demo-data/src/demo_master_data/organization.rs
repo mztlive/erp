@@ -70,8 +70,10 @@ impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
             OrganizationOperation::CreateUnit { name, parent_id: None, kind: OrgUnitKind::Department },
         )
         .await?;
-        let created = find_unit(&snap.units, &spec::foundation_spec().root_department, None)?
-            .ok_or_else(|| Error::Internal("创建总部后未返回部门".to_string()))?;
+        let created =
+            find_unit(&snap.units, &spec::foundation_spec().root_department, None)?.ok_or_else(|| {
+                Error::Internal(crate::errors::messages::demo_master_data::CREATE_FAILED.to_string())
+            })?;
         Ok(created.base.id.clone())
     }
 
@@ -97,8 +99,9 @@ impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
             },
         )
         .await?;
-        let created = find_unit(&snap.units, &department.name, Some(root_id))?
-            .ok_or_else(|| Error::Internal(format!("创建{}后未返回部门", department.name)))?;
+        let created = find_unit(&snap.units, &department.name, Some(root_id))?.ok_or_else(|| {
+            Error::Internal(crate::errors::formatting::demo_master_data!(create_failed, department.name))
+        })?;
         Ok(created.base.id.clone())
     }
 
@@ -174,7 +177,10 @@ fn find_unit<'a>(units: &'a [OrgUnit], name: &str, parent_id: Option<&str>) -> R
         .filter(|unit| unit.name == name && unit.parent_id.as_deref() == parent_id)
         .collect::<Vec<_>>();
     if matches.len() > 1 {
-        return Err(Error::ValidationError(format!("部门 {name} 重名，请先合并后重新初始化")));
+        return Err(Error::ValidationError(crate::errors::formatting::demo_master_data!(
+            find_unit_invalid,
+            name = name
+        )));
     }
     Ok(matches.first().copied())
 }
@@ -183,7 +189,10 @@ fn live_unit(unit: &OrgUnit) -> Result<String> {
     if unit.enabled && unit.kind == OrgUnitKind::Department {
         Ok(unit.base.id.clone())
     } else {
-        Err(Error::ValidationError(format!("部门 {} 已停用或类型不匹配", unit.name)))
+        Err(Error::ValidationError(crate::errors::formatting::demo_master_data!(
+            unit_enabled_kind_invalid,
+            unit.name
+        )))
     }
 }
 
@@ -194,7 +203,10 @@ fn active_membership<'a>(snap: &'a OrgSnap, user_id: &str) -> Result<Option<&'a 
         .filter(|row| row.user_id == user_id && row.validity.contains(Instant::now()))
         .collect::<Vec<_>>();
     if matches.len() > 1 {
-        return Err(Error::ValidationError(format!("{user_id} 存在多个有效所属部门")));
+        return Err(Error::ValidationError(crate::errors::formatting::demo_master_data!(
+            matches_len_invalid,
+            user_id = user_id
+        )));
     }
     Ok(matches.first().copied())
 }

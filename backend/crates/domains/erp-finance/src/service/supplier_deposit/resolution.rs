@@ -45,7 +45,7 @@ impl SupplierDepositService {
     ) -> Result<Option<SupplierDepositReservation>> {
         let reservation = self.reservation(id, executor).await?;
         if reservation.account_id != account {
-            return Err(Error::NotFound("原资金占用不属于当前账户".into()));
+            return Err(crate::error::messages::supplier_deposit::reservation_account_not_found());
         }
         if let Some(receipt) = reservation.release_receipts.get(&identity(id, operation)?) {
             ensure_release_replay(receipt, verification, actor)?;
@@ -119,7 +119,7 @@ impl SupplierDepositService {
         require_transaction(executor)?;
         let reservation = self.reservation(id, executor).await?;
         if reservation.account_id != account {
-            return Err(Error::NotFound("原资金占用不属于当前账户".into()));
+            return Err(crate::error::messages::supplier_deposit::reservation_account_not_found());
         }
         let operation_key = identity(id, operation)?;
         if let Some(receipt) = reservation.release_receipts.get(&operation_key) {
@@ -138,9 +138,9 @@ impl SupplierDepositService {
         let usages = usages_for_reservation(&self.db, id, executor).await?;
         let amount = reservation.verified_release_amount(&usages, verification.reason)?;
         let started = i64::try_from(reservation.base.created_at)
-            .map_err(|_| Error::ValidationError("原资金占用开始时间越界".into()))?;
+            .map_err(|_| crate::error::messages::supplier_deposit::reservation_start_out_of_range())?;
         if basis.covered_from > Instant::try_from_unix_secs(started)? {
-            return Err(Error::BusinessLogicError("资金核对未覆盖原占用开始后的完整风险范围".into()));
+            return Err(crate::error::messages::supplier_deposit::reservation_start_blocked());
         }
         self.ensure_release_cutoff(&usages, &basis, last_external_fact_at, executor).await?;
 
@@ -150,7 +150,7 @@ impl SupplierDepositService {
         result
             .release_receipts
             .get_mut(&operation_key)
-            .ok_or_else(|| Error::Internal("风险释放缺少原命令回执".into()))?
+            .ok_or_else(crate::error::messages::supplier_deposit::command_receipt_missing)?
             .verification = Some(verification);
         self.db.supplier_deposit_reservations().update(&mut result, executor).await?;
 
@@ -176,7 +176,7 @@ impl SupplierDepositService {
             let sum = total
                 .to_decimal()
                 .checked_add(value.remaining()?.to_decimal())
-                .ok_or_else(|| Error::BusinessLogicError("账户占用重建金额溢出".into()))?;
+                .ok_or_else(crate::error::messages::supplier_deposit::account_reservation_overflow)?;
             Amount::try_from(sum).map_err(Error::from)
         })?;
 
@@ -186,9 +186,7 @@ impl SupplierDepositService {
             || funds.book_balance < Amount::zero()
             || funds.available()? < Amount::zero()
         {
-            return Err(Error::BusinessLogicError(
-                "对账凭证已变化或账户流水、账面及可用额度不一致，请刷新后重试".into(),
-            ));
+            return Err(crate::error::messages::supplier_deposit::account_changed());
         }
         Ok(())
     }
@@ -204,7 +202,7 @@ impl SupplierDepositService {
             .find_by_id(id, executor)
             .await?
             .filter(|record| record.account_id == account)
-            .ok_or_else(|| Error::NotFound("核对记录不存在或不属于当前资金账户".into()))
+            .ok_or_else(crate::error::messages::supplier_deposit::record_account_not_found)
     }
 
     async fn resolution_fence(
@@ -217,7 +215,7 @@ impl SupplierDepositService {
         let lease = self
             .claim_funds_lease(account, &owner, Instant::now(), 60, executor)
             .await?
-            .ok_or_else(|| Error::ConflictError("账户正在补查资金，请稍后按原操作重试核验".into()))?;
+            .ok_or_else(crate::error::messages::supplier_deposit::account_conflict)?;
         Ok((owner, lease.fencing_token))
     }
 
@@ -238,7 +236,9 @@ impl SupplierDepositService {
         executor: &mut dyn Executor,
     ) -> Result<()> {
         if basis.covered_until < last_external_fact_at {
-            return Err(Error::BusinessLogicError("资金核对早于原订单最终事实，请补查至最新终态之后".into()));
+            return Err(
+                crate::error::messages::supplier_deposit::basis_covered_until_last_external_fact_at_blocked(),
+            );
         }
         if let Some(latest) = latest_reservation_funds_time(
             &self.db,
@@ -249,7 +249,9 @@ impl SupplierDepositService {
         .await?
             && latest > basis.covered_until
         {
-            return Err(Error::BusinessLogicError("资金核对未覆盖最后一笔原执行扣款或返款".into()));
+            return Err(
+                crate::error::messages::supplier_deposit::latest_latest_reservation_funds_time_db_blocked(),
+            );
         }
         for usage in usages {
             let entry = self
@@ -257,9 +259,9 @@ impl SupplierDepositService {
                 .supplier_deposit_ledger()
                 .find_by_id(&usage.ledger_entry_id, executor)
                 .await?
-                .ok_or_else(|| Error::NotFound("原资金使用缺少真实流水".into()))?;
+                .ok_or_else(crate::error::messages::supplier_deposit::ensure_release_cutoff_not_found)?;
             if entry.account_id != basis.account_id || entry.evidence.occurred_at > basis.covered_until {
-                return Err(Error::BusinessLogicError("资金核对未覆盖原执行全部扣款或返款".into()));
+                return Err(crate::error::messages::supplier_deposit::entry_account_id_basis_blocked());
             }
         }
         Ok(())
@@ -268,7 +270,7 @@ impl SupplierDepositService {
 
 fn ensure_version(actual: u64, expected: u64) -> Result<()> {
     if actual != expected {
-        return Err(Error::ConflictError("原资金记录已变化，请刷新后核对".into()));
+        return Err(crate::error::messages::supplier_deposit::record_changed());
     }
     Ok(())
 }
@@ -282,7 +284,7 @@ fn ensure_release_replay(
     expected.verified_at =
         receipt.verification.as_ref().map_or(verification.verified_at, |value| value.verified_at);
     if receipt.verification.as_ref() != Some(&expected) || receipt.actor_id != actor {
-        return Err(Error::ConflictError("同一风险解除操作不可更换原核验凭证，请刷新后重试".into()));
+        return Err(crate::error::messages::supplier_deposit::receipt_verification_as_ref_conflict());
     }
     Ok(())
 }

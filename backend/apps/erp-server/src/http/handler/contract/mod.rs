@@ -57,7 +57,7 @@ pub async fn contract_create(
     Json(req): Json<CreateContractRequest>,
 ) -> Result<ContractView> {
     let _ = (state, actor, req);
-    Err(Error::BadRequest("合同必须通过 PDF 自动识别导入，不接受手填归档".into()))
+    Err(Error::contract_requires_recognition())
 }
 
 /// 查询合同详情（合同 + 全部不可变版本时间线）。
@@ -93,12 +93,12 @@ pub async fn contract_file_preview(
 ) -> std::result::Result<Response, Error> {
     let view = state.application().contract_attachments().preview(&id, &file_id, &actor).await?;
     if view.content_type.as_str() != "application/pdf" {
-        return Err(Error::Unprocessable("当前文件类型不支持在线预览".to_string()));
+        return Err(Error::unsupported_preview_type());
     }
     let content =
         state.application().storage().read(&view.storage_object_key).await.map_err(|storage_error| {
             error!(error = %storage_error, file_asset_id = %file_id, "Failed to read contract PDF");
-            Error::Internal("Object storage operation failed".to_string())
+            Error::object_storage_operation_failed()
         })?;
     let content_type = HeaderValue::from_str(&view.content_type)
         .unwrap_or_else(|_| HeaderValue::from_static("application/pdf"));
@@ -118,7 +118,7 @@ pub async fn contract_archive_revision(
     Json(req): Json<ArchiveContractRevisionRequest>,
 ) -> Result<ContractDetailView> {
     let _ = (state, actor, id, req);
-    Err(Error::BadRequest("合同新版本必须通过 PDF 自动识别导入".into()))
+    Err(Error::contract_revision_requires_recognition())
 }
 
 /// 终止合同（乐观锁；历史销售引用保持不变）。

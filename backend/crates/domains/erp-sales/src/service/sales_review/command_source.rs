@@ -3,9 +3,9 @@
 use persistence_core::Executor;
 
 use super::SalesReviewService;
+use crate::Result;
 use crate::entity::sales_review::SalesChangeOrder;
 use crate::repository::SalesReviewExt;
-use crate::{Error, Result};
 
 impl SalesReviewService {
     /// 读取提交命令的销售状态并检查版本和草稿；必须在流程回执读取之前调用。
@@ -24,7 +24,7 @@ impl SalesReviewService {
     ) -> Result<SalesChangeOrder> {
         let change_order = self.load_versioned_change(id, expected_version, executor).await?;
         if !change_order.is_editable() {
-            return Err(Error::ConflictError("只有草稿或已驳回的销售变更单可以提交审批".to_string()));
+            return Err(crate::error::messages::sales_review::load_for_submission_requires_draft());
         }
         Ok(change_order)
     }
@@ -56,9 +56,9 @@ impl SalesReviewService {
             .sales_change_orders()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("销售变更单不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::sales_review::sales_change_changed)?;
         if !change_order.matches_version(expected_version) {
-            return Err(Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()));
+            return Err(crate::error::messages::shared::update_revision_conflict());
         }
         Ok(change_order)
     }

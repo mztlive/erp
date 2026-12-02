@@ -36,7 +36,10 @@ const MAX_REFERENCES_PER_LINE: usize = 32;
 // 金额为负时返回领域错误。
 fn ensure_non_negative(value: Amount, field: &str) -> Result<()> {
     if value.to_decimal() < Decimal::ZERO {
-        return Err(Error::from(format!("{field}不得为负")));
+        return Err(Error::from(crate::error::formatting::supplier_settlement!(
+            value_to_decimal_invalid,
+            field = field
+        )));
     }
     Ok(())
 }
@@ -44,7 +47,10 @@ fn ensure_non_negative(value: Amount, field: &str) -> Result<()> {
 // 核验含税金额等于不含税加税额，不成立时返回领域错误。
 fn ensure_triple(gross: Amount, net: Amount, tax: Amount, field: &str) -> Result<()> {
     if net.checked_add(tax) != gross {
-        return Err(Error::from(format!("{field}必须满足含税等于不含税加税额")));
+        return Err(Error::from(crate::error::formatting::supplier_settlement!(
+            tax_amount_required,
+            field = field
+        )));
     }
     Ok(())
 }
@@ -52,14 +58,14 @@ fn ensure_triple(gross: Amount, net: Amount, tax: Amount, field: &str) -> Result
 // 规范化证据引用：去空白、限长、排序去重；超限、空白或超长时失败。
 fn normalize_references(values: &mut Vec<String>, max: usize) -> Result<()> {
     if values.len() > max {
-        return Err(Error::from("来源证据引用数量超限"));
+        return Err(Error::from(crate::error::messages::supplier_settlement::SOURCE_QUANTITY_INVALID));
     }
     for value in values.iter_mut() {
         *value = normalize_required_text(
             std::mem::take(value),
-            "来源证据引用不能为空",
+            crate::error::messages::supplier_settlement::NORMALIZE_REFERENCES_SOURCE_REQUIRED,
             EVIDENCE_REFERENCE_MAX_LEN,
-            "来源证据引用过长",
+            crate::error::messages::supplier_settlement::SOURCE_TOO_LONG,
         )?;
     }
     values.sort();
@@ -70,7 +76,7 @@ fn normalize_references(values: &mut Vec<String>, max: usize) -> Result<()> {
 // 把来源摘要规范成小写 SHA-256，失败时改写为来源证据摘要错误。
 fn normalize_hash(value: String) -> Result<String> {
     normalize_statement_sha256(value, "来源证据摘要")
-        .map_err(|_| Error::from("来源对账摘要必须是64位十六进制值"))
+        .map_err(|_| Error::from(crate::error::messages::supplier_settlement::SOURCE_REQUIRED))
 }
 
 #[cfg(test)]

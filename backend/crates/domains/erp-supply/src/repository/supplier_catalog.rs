@@ -97,8 +97,11 @@ pub async fn successful_run(
     full_only: bool,
     executor: &mut dyn Executor,
 ) -> Result<Option<SupplierCatalogRun>> {
-    let config_version = i64::try_from(config_version)
-        .map_err(|_| persistence_core::Error::EntityMetadataOutOfRange("技术配置版本超限"))?;
+    let config_version = i64::try_from(config_version).map_err(|_| {
+        persistence_core::Error::EntityMetadataOutOfRange(
+            crate::error::messages::supplier_catalog::CATALOG_CONFIG_VERSION_OUT_OF_RANGE,
+        )
+    })?;
     let mut filter = doc! { "connection_id": connection, "technical_config_version": config_version,
     "mapping_version": i64::from(mapping_version), "checkpoint_version": i64::from(CATALOG_CHECKPOINT_VERSION), "succeeded": true, "finished": true, "deleted_at": 0_i64 };
     if full_only {
@@ -249,7 +252,9 @@ fn price_filter(filter: &mut Document, query: &CatalogFilter) -> Result<()> {
     for (operator, value) in [("$gte", query.price_min), ("$lte", query.price_max)] {
         if let Some(value) = value {
             let price = Decimal128::from_str(&value.to_string()).map_err(|_| {
-                persistence_core::Error::EntityMetadataOutOfRange("目录报价超过Decimal128范围")
+                persistence_core::Error::EntityMetadataOutOfRange(
+                    crate::error::messages::supplier_catalog::CATALOG_PRICE_OUT_OF_RANGE,
+                )
             })?;
             conditions.push(doc! { operator: [numeric.clone(), Bson::Decimal128(price)] });
         }
@@ -276,7 +281,9 @@ pub async fn filtered_after(
     executor: &mut dyn Executor,
 ) -> Result<Vec<SupplierCatalogItem>> {
     if !(1..=500).contains(&size) {
-        return Err(persistence_core::Error::EntityMetadataOutOfRange("目录遍历页长必须为1至500"));
+        return Err(persistence_core::Error::EntityMetadataOutOfRange(
+            crate::error::messages::supplier_catalog::CATALOG_SCAN_PAGE_LIMIT,
+        ));
     }
     let mut filter = catalog_filter(connection, query)?;
     if let Some(after_id) = after_id {

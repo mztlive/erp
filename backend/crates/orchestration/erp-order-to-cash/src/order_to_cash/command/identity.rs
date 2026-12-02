@@ -12,7 +12,7 @@ use persistence_core::Executor;
 
 use super::super::adapter::{sales_order_object_readable, sales_order_responsible_org_id};
 use super::super::document_type_of_sales_business;
-use crate::{Error, Result};
+use crate::Result;
 
 // 按业务性质构造创建时绑定命令。
 //
@@ -53,7 +53,7 @@ pub(super) async fn persist_bound_sales_document(
     let _ =
         sales_order_object_readable(&bind_command.context.organization_id, &bind_command.context.creator_id)?;
     let binding = approvals.bind_document(db, bind_command, actor, executor).await?;
-    let binding = binding.ok_or_else(|| Error::Internal("销售单必须绑定已发布定义".to_string()))?;
+    let binding = binding.ok_or_else(crate::errors::messages::order_to_cash::sales_order_binding_required)?;
 
     attach_published_binding(document, binding.clone())?;
     db.business_documents().create(document, executor).await?;

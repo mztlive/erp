@@ -56,7 +56,9 @@ impl SupplierSettlementStatement {
             self.status,
             SettlementStatus::PendingReview | SettlementStatus::Confirmed | SettlementStatus::Voided
         ) {
-            return Err(Error::from("当前结算状态禁止改变复核主题"));
+            return Err(Error::from(
+                crate::error::messages::supplier_settlement::UPDATE_SUBJECT_HASH_SETTLEMENT_STATUS_INVALID,
+            ));
         }
         self.subject_hash = normalize_sha256(subject_hash.into(), "主题摘要")?;
         Ok(())
@@ -80,7 +82,10 @@ pub(crate) fn digest_parts(parts: &[String]) -> String {
 pub(crate) fn normalize_sha256(value: String, field: &str) -> Result<String> {
     let value = value.trim().to_ascii_lowercase();
     if value.len() != HASH_LEN || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return Err(Error::from(format!("{field}必须是64位十六进制摘要")));
+        return Err(Error::from(crate::error::formatting::supplier_settlement!(
+            value_len_bytes_invalid,
+            field = field
+        )));
     }
     Ok(value)
 }

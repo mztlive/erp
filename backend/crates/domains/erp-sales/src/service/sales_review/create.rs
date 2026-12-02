@@ -137,7 +137,7 @@ impl SalesReviewService {
             .sales_orders()
             .find_by_id(&req.sales_order_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("销售单不存在".to_string()))?;
+            .ok_or_else(Error::order_not_found)?;
         if let Some(blocker) = order.sales_change_start_blocker() {
             return Err(Error::BusinessLogicError(blocker.to_string()));
         }
@@ -149,16 +149,17 @@ impl SalesReviewService {
             .sales_order_revisions()
             .find_by_id(base_revision_id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::NotFound("销售单当前版本不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::sales_review::sales_order_current_revision_not_found)?;
         if !base_revision.matches_revision_no(req.expected_base_revision_no) {
-            return Err(Error::ConflictError(format!(
-                "销售单当前版本已变更：期望 {}，实际 {}",
-                req.expected_base_revision_no, base_revision.revision.revision_no
+            return Err(Error::ConflictError(crate::error::formatting::sales_review!(
+                sales_order_current_revision_changed,
+                req.expected_base_revision_no,
+                base_revision.revision.revision_no
             )));
         }
 
         if self.has_in_progress_change(&req.sales_order_id, &base_revision_id, executor).await? {
-            return Err(Error::ConflictError("同一基准版本已有进行中的销售变更单".to_string()));
+            return Err(crate::error::messages::sales_review::base_revision_sales_change_changed());
         }
         Ok((order, base_revision))
     }
@@ -246,7 +247,7 @@ fn build_change_working_copy_lines_from_revision(
 ) -> Result<(Vec<SalesOrderWorkingCopyLineData>, Vec<crate::entity::sales_order::SalesOrderWorkingCopyLine>)>
 {
     if revision_lines.is_empty() {
-        return Err(Error::ConflictError("销售单当前版本没有明细，无法发起变更".to_string()));
+        return Err(crate::error::messages::sales_review::sales_order_current_revision_unavailable());
     }
     let mut datas = Vec::with_capacity(revision_lines.len());
     for line in revision_lines {
@@ -254,8 +255,8 @@ fn build_change_working_copy_lines_from_revision(
             .iter()
             .find(|goods| goods.revision_line_id.as_ref() == line.base.id)
             .ok_or_else(|| {
-                Error::ConflictError(format!(
-                    "销售单当前版本第 {} 行缺少实物或服务资料，请核对原单后再办理变更",
+                Error::ConflictError(crate::error::formatting::sales_review!(
+                    sales_order_current_revision_missing,
                     line.line_no
                 ))
             })?;

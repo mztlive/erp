@@ -101,21 +101,21 @@ impl ReconciliationDifference {
     pub fn new(id: ReconciliationDifferenceId, data: ReconciliationDifferenceData) -> Result<Self> {
         let business_object_type = normalize_required_text(
             data.business_object_type,
-            "差异对象类型不能为空",
+            crate::error::messages::integration_ops::OBJECT_REQUIRED,
             BUSINESS_OBJECT_TYPE_MAX_LEN,
-            "差异对象类型过长",
+            crate::error::messages::integration_ops::OBJECT_TOO_LONG,
         )?;
         let business_object_id = normalize_required_text(
             data.business_object_id,
-            "差异对象编号不能为空",
+            crate::error::messages::integration_ops::OBJECT_NUMBER_REQUIRED,
             BUSINESS_OBJECT_ID_MAX_LEN,
-            "差异对象编号过长",
+            crate::error::messages::integration_ops::OBJECT_NUMBER_TOO_LONG,
         )?;
         let difference_type = normalize_required_text(
             data.difference_type,
-            "差异分类不能为空",
+            crate::error::messages::integration_ops::RECONCILIATION_DIFFERENCE_NORMALIZE_REQUIRED_TEXT,
             DIFFERENCE_TYPE_MAX_LEN,
-            "差异分类过长",
+            crate::error::messages::integration_ops::INTEGRATION_OPS_NORMALIZE_REQUIRED_TEXT,
         )?;
 
         let left_fact_reference =
@@ -123,7 +123,9 @@ impl ReconciliationDifference {
         let right_fact_reference =
             normalize_optional_text(data.right_fact_reference, "右侧证据引用", FACT_REFERENCE_MAX_LEN)?;
         if left_fact_reference.is_none() && right_fact_reference.is_none() {
-            return Err(Error::from("差异必须至少提供一侧不可变证据引用"));
+            return Err(Error::from(
+                crate::error::messages::integration_ops::LEFT_FACT_REFERENCE_RIGHT_FACT_REFERENCE_INVALID,
+            ));
         }
 
         let owner_user_id = require_handler_user_id(data.owner_user_id)?;
@@ -165,7 +167,12 @@ impl ReconciliationDifference {
 
 // 规范化并拒绝 `"me"` 占位的处理人 ID。
 fn require_handler_user_id(raw: String) -> Result<String> {
-    let owner = normalize_required_text(raw, "处理人不能为空", OWNER_USER_ID_MAX_LEN, "处理人过长")?;
+    let owner = normalize_required_text(
+        raw,
+        crate::error::messages::integration_ops::ASSIGNEE_REQUIRED,
+        OWNER_USER_ID_MAX_LEN,
+        crate::error::messages::integration_ops::ASSIGNEE_TOO_LONG,
+    )?;
     reject_me_handler(&owner)?;
     Ok(owner)
 }

@@ -6,11 +6,13 @@ use async_trait::async_trait;
 use erp_identity::access_control::ScopeDimension;
 use erp_identity::ports::ScopeTargetPort;
 use erp_identity::service::access_control::AccessControlService;
-use erp_identity::{AuthorizationService, Error, Result, SharedRbacService};
+use erp_identity::{AuthorizationService, Result, SharedRbacService};
 use erp_party::PartyExt;
 use erp_warehouse::WarehouseExt;
 use mongodb::Database;
 use persistence_core::Executor;
+
+use crate::wiring::errors::authorization as authorization_errors;
 
 struct ScopeTargets(Database);
 
@@ -40,11 +42,11 @@ impl ScopeTargetPort for ScopeTargets {
                 .map(|row| row.base.id)
                 .collect::<HashSet<_>>(),
             ScopeDimension::InternalOrg => {
-                return Err(Error::ValidationError("内部组织必须由组织域校验".into()));
+                return Err(authorization_errors::internal_organization_requires_validation());
             },
         };
         if ids.iter().any(|id| !found.contains(id)) {
-            return Err(Error::ValidationError("范围目标在对应身份域不存在或已删除".into()));
+            return Err(authorization_errors::scope_target_missing());
         }
         Ok(())
     }

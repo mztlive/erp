@@ -26,12 +26,12 @@ impl NewProductInput {
     pub fn ensure_submission_images(&self) -> Result<()> {
         validate_assets(&self.image_asset_ids)?;
         if self.skus.is_empty() {
-            return Err(validation("新品至少需要一个 SKU"));
+            return Err(validation(crate::error::messages::portal::SKUS_VALIDATION));
         }
         for sku in &self.skus {
             optional_id(sku.image_asset_id.as_deref(), "SKU 图片")?;
             if self.image_asset_ids.is_empty() && sku.image_asset_id.is_none() {
-                return Err(validation(&format!("SKU {} 须补充自身图片或商品公共图片后提交", sku.row_id)));
+                return Err(validation(&crate::error::formatting::portal!(sku_image_validation, sku.row_id)));
             }
         }
         Ok(())
@@ -46,7 +46,7 @@ impl NewProductInput {
         self.brand.validate_required("品牌")?;
         self.category.validate_required("分类")?;
         if self.skus.is_empty() {
-            return Err(validation("新品至少需要一个 SKU"));
+            return Err(validation(crate::error::messages::portal::SKUS_VALIDATION));
         }
 
         let mut signatures = SpecificationSignatureSet::new();
@@ -54,7 +54,7 @@ impl NewProductInput {
         for sku in &self.skus {
             sku.validate_submission()?;
             if !ordering_codes.insert(sku.ordering_code.trim()) {
-                return Err(validation("SKU 订货编码重复"));
+                return Err(validation(crate::error::messages::portal::SKU_CODE_DUPLICATE));
             }
             let entries = signature_entries(&sku.spec_entries);
             signatures.register(&entries).map_err(|error| validation(&error.to_string()))?;
@@ -73,24 +73,24 @@ impl NewProductInput {
         ensure_category_hierarchy(normalized, self.product_kind)?;
 
         if normalized.sku_mappings.len() != self.skus.len() {
-            return Err(validation("审核映射必须完整包含本次全部 SKU"));
+            return Err(validation(crate::error::messages::portal::SKU_MAPPING_REQUIRED));
         }
         let mut rows = HashSet::new();
         let mut targets = HashSet::new();
         for mapping in &normalized.sku_mappings {
             if !rows.insert(mapping.row_id.as_str()) {
-                return Err(validation("审核映射包含重复 SKU 行"));
+                return Err(validation(crate::error::messages::portal::SKU_MAPPING_DUPLICATE));
             }
             let sku = self
                 .skus
                 .iter()
                 .find(|sku| sku.row_id == mapping.row_id)
-                .ok_or_else(|| validation("审核映射包含非本次提交的 SKU 行"))?;
+                .ok_or_else(|| validation(crate::error::messages::portal::SKU_MAPPING_VALIDATION))?;
             sku.ensure_normalized(mapping)?;
             if let Some(target) = &mapping.target_sku
                 && !targets.insert(target.sku_id.as_str())
             {
-                return Err(validation("多条提报规格不能重复匹配同一 SKU"));
+                return Err(validation(crate::error::messages::portal::SKU_SPECIFICATION_DISALLOWED));
             }
         }
         Ok(())
@@ -111,13 +111,13 @@ impl NewProductInput {
         validate_assets(&self.file_asset_ids)?;
 
         if self.skus.len() > MAX_SKUS {
-            return Err(validation("一张新品提报最多包含 100 个 SKU"));
+            return Err(validation(crate::error::messages::portal::SKUS_LEN_VALIDATION));
         }
         let mut rows = HashSet::new();
         for sku in &self.skus {
             sku.validate_storage()?;
             if !rows.insert(sku.row_id.as_str()) {
-                return Err(validation("SKU 行标识重复"));
+                return Err(validation(crate::error::messages::portal::SKU_DUPLICATE));
             }
         }
         Ok(())
@@ -133,7 +133,7 @@ impl DictionaryInput {
         match (&self.selected_id, self.expected_version) {
             (Some(id), Some(version)) if version > 0 => validate_id(id, field),
             (None, None) => Ok(()),
-            _ => Err(validation(&format!("{field}标识与有效版本必须成对提供"))),
+            _ => Err(validation(&crate::error::formatting::portal!(revision_required, field = field))),
         }
     }
 
@@ -148,12 +148,18 @@ impl DictionaryInput {
     fn ensure_resolved(&self, id: &str, version: u64, field: &str) -> Result<()> {
         validate_id(id, field)?;
         if version == 0 {
-            return Err(validation(&format!("{field}审核版本必须为正数")));
+            return Err(validation(&crate::error::formatting::portal!(
+                revision_must_be_positive,
+                field = field
+            )));
         }
         if let Some(selected) = &self.selected_id
             && (selected != id || self.expected_version != Some(version))
         {
-            return Err(Error::ConflictError(format!("{field}所选对象或版本已变化，请重新核对")));
+            return Err(Error::ConflictError(crate::error::formatting::portal!(
+                object_revision_changed,
+                field = field
+            )));
         }
         Ok(())
     }
@@ -177,7 +183,7 @@ impl DraftSku {
         }
 
         if self.spec_entries.len() > 100 {
-            return Err(validation("SKU 规格属性过多"));
+            return Err(validation(crate::error::messages::portal::SKU_SPECIFICATION_VALIDATION));
         }
         for entry in &self.spec_entries {
             bounded(&entry.attribute_code, "规格名", 64)?;
@@ -185,10 +191,10 @@ impl DraftSku {
         }
 
         if self.available_quantity.is_some_and(|quantity| quantity.to_decimal().is_sign_negative()) {
-            return Err(validation("可供数量不能为负数"));
+            return Err(validation(crate::error::messages::portal::QUANTITY_DISALLOWED));
         }
         if self.reported_at.unix_secs() < 0 {
-            return Err(validation("供应商填报时间无效"));
+            return Err(validation(crate::error::messages::portal::SUPPLIER_TIME_INVALID));
         }
         Ok(())
     }
@@ -201,8 +207,8 @@ impl DraftSku {
 
         for entry in &self.spec_entries {
             if entry.attribute_code.contains(['|', '=']) || entry.attribute_value_code.contains('|') {
-                return Err(validation(&format!(
-                    "SKU {} 规格名不得包含 | 或 =，规格值不得包含 |",
+                return Err(validation(&crate::error::formatting::portal!(
+                    sku_specification_disallowed,
                     self.row_id
                 )));
             }
@@ -215,7 +221,7 @@ impl DraftSku {
             packaging.validate_submission(&self.unit.raw_name)?;
         }
         if !self.supply_terms.is_object() {
-            return Err(validation("SKU 首次供给条款不能为空且必须为对象"));
+            return Err(validation(crate::error::messages::portal::SKU_TERMS_REQUIRED));
         }
         Ok(())
     }
@@ -232,7 +238,7 @@ impl DraftSku {
             validate_id(&target.sku_id, "匹配 SKU")?;
             validate_id(&target.revision_id, "匹配 SKU 修订")?;
             if target.version == 0 {
-                return Err(validation("匹配 SKU 版本必须为正数"));
+                return Err(validation(crate::error::messages::portal::SKU_REVISION_MUST_BE_POSITIVE));
             }
         }
         Ok(())
@@ -247,7 +253,7 @@ impl UnitSynonymConfirmation {
     // `original_unit` 为本行供应商原始基础单位文本。
     pub(crate) fn ensure_for(&self, original_unit: &str) -> Result<()> {
         if self.original_unit != original_unit || !self.same_unit_meaning_confirmed {
-            return Err(validation("单位同义映射须明确确认本行原始基础单位含义"));
+            return Err(validation(crate::error::messages::portal::UNIT_MAPPING_VALIDATION));
         }
         required(&self.reason, "单位同义核对依据", 500)?;
         Ok(())
@@ -258,7 +264,7 @@ impl UnitSynonymConfirmation {
 fn ensure_category_hierarchy(normalized: &NormalizedProduct, kind: ProductKind) -> Result<()> {
     let nodes = &normalized.category_hierarchy;
     if nodes.is_empty() || nodes.len() > 32 {
-        return Err(validation("分类映射须冻结完整根到叶路径"));
+        return Err(validation(crate::error::messages::portal::ENSURE_CATEGORY_HIERARCHY_MAPPING_VALIDATION));
     }
 
     let mut seen = HashSet::new();
@@ -266,14 +272,14 @@ fn ensure_category_hierarchy(normalized: &NormalizedProduct, kind: ProductKind) 
     for node in nodes {
         ensure_category_node(node, kind)?;
         if !seen.insert(node.id.as_str()) || node.parent_id.as_deref() != parent_id {
-            return Err(validation("分类映射冻结路径不完整或存在循环"));
+            return Err(validation(crate::error::messages::portal::MAPPING_VALIDATION));
         }
         parent_id = Some(node.id.as_str());
     }
 
-    let leaf = nodes.last().ok_or_else(|| validation("分类映射路径缺失"))?;
+    let leaf = nodes.last().ok_or_else(|| validation(crate::error::messages::portal::MAPPING_MISSING))?;
     if leaf.id != normalized.category_id || leaf.version != normalized.category_version {
-        return Err(validation("分类映射路径与所选叶分类不一致"));
+        return Err(validation(crate::error::messages::portal::MAPPING_MISMATCH));
     }
     Ok(())
 }
@@ -283,7 +289,7 @@ fn ensure_category_node(node: &CategoryHierarchyNode, kind: ProductKind) -> Resu
     validate_id(&node.id, "分类路径节点")?;
     required(&node.name, "分类路径名称", NAME_MAX_LEN)?;
     if node.version == 0 || node.product_kind != kind {
-        return Err(validation("分类路径节点版本或商品类型无效"));
+        return Err(validation(crate::error::messages::portal::NODE_REVISION_INVALID));
     }
     Ok(())
 }
@@ -295,25 +301,28 @@ fn ensure_category_node(node: &CategoryHierarchyNode, kind: ProductKind) -> Resu
 pub(super) fn ensure_result(normalized: &NormalizedProduct, result: &CatalogDraftResult) -> Result<()> {
     validate_id(&result.product_id, "结果商品")?;
     if result.skus.len() != normalized.sku_mappings.len() {
-        return Err(validation("新品生效结果必须完整包含全部 SKU"));
+        return Err(validation(crate::error::messages::portal::SKU_RESULT_REQUIRED));
     }
 
     let mut rows = HashSet::new();
     let mut sku_ids = HashSet::new();
     for sku in &result.skus {
         if !rows.insert(sku.row_id.as_str()) || !sku_ids.insert(sku.sku_id.as_str()) {
-            return Err(validation("新品生效结果包含重复 SKU"));
+            return Err(validation(crate::error::messages::portal::SKU_RESULT_DUPLICATE));
         }
         validate_id(&sku.sku_id, "结果 SKU")?;
         validate_id(&sku.revision_id, "结果 SKU 修订")?;
-        let offering_id = sku.offering_id.as_deref().ok_or_else(|| validation("新品生效结果缺少供给"))?;
+        let offering_id = sku
+            .offering_id
+            .as_deref()
+            .ok_or_else(|| validation(crate::error::messages::portal::RESULT_MISSING))?;
         validate_id(offering_id, "结果供给")?;
 
         let mapping = normalized
             .sku_mappings
             .iter()
             .find(|mapping| mapping.row_id == sku.row_id)
-            .ok_or_else(|| validation("新品生效结果包含非本次提交的 SKU"))?;
+            .ok_or_else(|| validation(crate::error::messages::portal::SKU_RESULT_VALIDATION))?;
         ensure_sku_result(mapping, sku, result.product_created)?;
     }
     Ok(())
@@ -326,7 +335,7 @@ fn ensure_sku_result(
     product_created: bool,
 ) -> Result<()> {
     if result.sku_created && result.listing_status != ListingStatus::Unlisted {
-        return Err(validation("本次新建 SKU 必须保持未上架"));
+        return Err(validation(crate::error::messages::portal::ENSURE_SKU_RESULT_SKU_REQUIRED));
     }
     match &mapping.target_sku {
         Some(target)
@@ -335,9 +344,9 @@ fn ensure_sku_result(
                 || result.sku_id != target.sku_id
                 || result.revision_id != target.revision_id =>
         {
-            Err(validation("新品结果与明确匹配的已有 SKU 不一致"))
+            Err(validation(crate::error::messages::portal::SKU_RESULT_MISMATCH))
         },
-        None if !result.sku_created => Err(validation("复用已有 SKU 必须显式提供匹配决定")),
+        None if !result.sku_created => Err(validation(crate::error::messages::portal::SKU_REQUIRED)),
         _ => Ok(()),
     }
 }
@@ -378,7 +387,7 @@ fn signature_entries(entries: &[SpecEntryInput]) -> Vec<SpecSignatureEntry> {
 // 名称格式整理仅去首尾空白，实质名称修改须重新提交。
 fn ensure_name(raw: &str, normalized: &str) -> Result<()> {
     if raw.trim() != normalized || normalized.is_empty() {
-        return Err(validation("内部名称只允许整理首尾空白，实质变化须退回供应商确认"));
+        return Err(validation(crate::error::messages::portal::NAME_SUPPLIER_VALIDATION));
     }
     Ok(())
 }
@@ -391,7 +400,7 @@ fn ensure_name(raw: &str, normalized: &str) -> Result<()> {
 pub(super) fn required<'a>(value: &'a str, field: &str, max_len: usize) -> Result<&'a str> {
     let normalized = value.trim();
     if normalized.is_empty() {
-        return Err(validation(&format!("{field}不能为空")));
+        return Err(validation(&crate::error::formatting::portal!(normalized_validation, field = field)));
     }
     bounded(normalized, field, max_len)?;
     Ok(normalized)
@@ -404,7 +413,10 @@ pub(super) fn required<'a>(value: &'a str, field: &str, max_len: usize) -> Resul
 // `value` 为待检查文本，不裁剪。
 pub(super) fn bounded(value: &str, field: &str, max_len: usize) -> Result<()> {
     if value.chars().count() > max_len {
-        return Err(validation(&format!("{field}过长")));
+        return Err(validation(&crate::error::formatting::portal!(
+            value_chars_count_validation,
+            field = field
+        )));
     }
     Ok(())
 }
@@ -423,7 +435,10 @@ fn optional_text(value: Option<&str>, field: &str, max_len: usize) -> Result<()>
 pub(super) fn validate_id(value: &str, field: &str) -> Result<()> {
     let normalized = required(value, field, ID_MAX_LEN)?;
     if normalized != value {
-        return Err(validation(&format!("{field}标识不能含首尾空白")));
+        return Err(validation(&crate::error::formatting::portal!(
+            normalized_value_validation,
+            field = field
+        )));
     }
     Ok(())
 }
@@ -439,13 +454,13 @@ fn optional_id(value: Option<&str>, field: &str) -> Result<()> {
 // 一组媒体引用不能重复或超过允许数量；访问权由文件 Port 重验。
 fn validate_assets(ids: &[String]) -> Result<()> {
     if ids.len() > MAX_ASSETS {
-        return Err(validation("新品图片或附件数量过多"));
+        return Err(validation(crate::error::messages::portal::IMAGE_ATTACHMENT_VALIDATION));
     }
     let mut seen = HashSet::new();
     for id in ids {
         validate_id(id, "图片或附件")?;
         if !seen.insert(id) {
-            return Err(validation("新品图片或附件引用重复"));
+            return Err(validation(crate::error::messages::portal::IMAGE_ATTACHMENT_DUPLICATE));
         }
     }
     Ok(())

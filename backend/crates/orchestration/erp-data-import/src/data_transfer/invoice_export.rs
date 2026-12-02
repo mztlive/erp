@@ -10,7 +10,7 @@ use tokio::task::spawn_blocking;
 
 use super::workbook::{XLSX_MIME, xlsx};
 use super::{BusinessTransfers, TransferKind, TransferResult};
-use crate::{Error, Result};
+use crate::Result;
 
 const MAX_REQUESTS: u64 = 10_000;
 const MAX_TASKS: u64 = 2_000;
@@ -40,7 +40,7 @@ impl BusinessTransfers {
         let name = if source.linked.is_some() { "工作台开票任务.xlsx" } else { "开票申请.xlsx" };
         let bytes = spawn_blocking(move || source.render())
             .await
-            .map_err(|_| Error::Internal("Excel 生成中断".into()))??;
+            .map_err(|_| crate::errors::messages::data_transfer::generate_failed())??;
         let mut result = TransferResult::file(name.into(), XLSX_MIME, bytes, authorization)?;
         result.metadata = json!({"row_count": row_count, "detail_row_count": detail_row_count});
         Ok(result)
@@ -142,7 +142,7 @@ impl InvoiceExportSource {
         for (request, _) in self.requests_with_profiles() {
             count += lines(request).len().max(1);
             if count > MAX_DETAILS {
-                return Err(Error::ValidationError("开票申请明细超过十万行，请缩小导出范围".into()));
+                return Err(crate::errors::messages::data_transfer::invoicing_line_exceeded());
             }
         }
         Ok(count)
@@ -212,22 +212,28 @@ impl InvoiceExportSource {
 
 fn invoice_task_id(row: &Value) -> Result<&str> {
     if row["work_item_type"] != "SALES_INVOICE_EXECUTION" {
-        return Err(Error::Internal("导出包含不支持的任务类型".into()));
+        return Err(crate::errors::messages::data_transfer::export_task_unsupported());
     }
-    row["id"].as_str().filter(|id| !id.is_empty()).ok_or_else(|| Error::Internal("导出任务缺少编号".into()))
+    row["id"]
+        .as_str()
+        .filter(|id| !id.is_empty())
+        .ok_or_else(crate::errors::messages::data_transfer::export_task_missing)
 }
 
 fn ensure_link(id: &str, request: Option<&Value>) -> Result<()> {
     if request.is_some_and(|request| {
         request["data"]["work_item_id"].as_str() != Some(id) || !request["scope_version"].is_string()
     }) {
-        return Err(Error::ConflictError("开票申请关联已变化，请重新导出".into()));
+        return Err(crate::errors::messages::data_transfer::invoicing_changed());
     }
     Ok(())
 }
 
 fn hash_json(hash: &mut Sha256, value: &impl serde::Serialize) -> Result<()> {
-    hash.update(serde_json::to_vec(value).map_err(|_| Error::Internal("导出摘要生成失败".into()))?);
+    hash.update(
+        serde_json::to_vec(value)
+            .map_err(|_| crate::errors::messages::data_transfer::export_generate_failed())?,
+    );
     hash.update(b"\n");
     Ok(())
 }
@@ -417,7 +423,9 @@ pub(super) fn write_decimal(
     if text.is_empty() {
         return Ok(());
     }
-    let decimal = text.parse::<Decimal>().map_err(|_| Error::Internal("导出金额或数量格式无效".into()))?;
+    let decimal = text
+        .parse::<Decimal>()
+        .map_err(|_| crate::errors::messages::data_transfer::export_amount_invalid())?;
     // Excel 只保留 15 位有效数字；超限时保留完整的十进制文本。
     if decimal.normalize().mantissa().unsigned_abs() < 1_000_000_000_000_000
         && let Some(number) = decimal.to_f64()

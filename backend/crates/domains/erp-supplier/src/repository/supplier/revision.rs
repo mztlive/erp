@@ -110,7 +110,7 @@ async fn next_revision_no(
         .map(|row| row.revision_no)
         .unwrap_or(0)
         .checked_add(1)
-        .ok_or(Error::EntityMetadataOutOfRange("supplier revision number"))
+        .ok_or(Error::EntityMetadataOutOfRange(crate::error::messages::supplier::SUPPLIER_REVISION_NUMBER))
 }
 
 impl<'a> SupplierRepository<'a> {

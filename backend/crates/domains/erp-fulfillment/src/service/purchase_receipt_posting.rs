@@ -29,12 +29,12 @@ impl FulfillmentService {
             .purchase_receipts()
             .find_by_id(receipt_id.as_ref(), session)
             .await?
-            .ok_or_else(|| Error::NotFound("采购入库单不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::shared::procurement_not_found)?;
         receipt
             .ensure_draft_version(expected_version)
             .map_err(|error| Error::ConflictError(error.to_string()))?;
         if warehouse_id.as_ref().is_some_and(|requested| requested != &receipt.warehouse_id) {
-            return Err(Error::ValidationError("采购入库单的目标仓库已冻结，不能在过账时变更".to_string()));
+            return Err(crate::error::messages::purchase_receipt_posting::procurement_warehouse_disallowed());
         }
 
         receipt.update(crate::entity::fulfillment::PurchaseReceiptUpdate {

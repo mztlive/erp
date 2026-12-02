@@ -58,7 +58,7 @@ fn task_row(row: &WorkItemView) -> Value {
 fn task_params(query: &Value) -> Result<WorkItemSearchParams> {
     let mut base: WorkItemListParams = input(query)?;
     if base.scope != WorkItemScope::Mine {
-        return Err(Error::ValidationError("请在待我处理的采购付款任务队列导出".into()));
+        return Err(Error::export_payment_queue_required());
     }
     base.work_item_type = Some(WorkItemType::SupplierPaymentExecution);
     base.current_work_item_id = None;
@@ -66,7 +66,7 @@ fn task_params(query: &Value) -> Result<WorkItemSearchParams> {
         Value::Null => None,
         Value::String(value) => Some(value.clone()),
         Value::Object(_) => Some(query["filters"].to_string()),
-        _ => return Err(Error::ValidationError("工作台筛选条件格式不正确".into())),
+        _ => return Err(Error::invalid_workbench_filters()),
     };
     Ok(WorkItemSearchParams { base, filters })
 }
@@ -77,10 +77,11 @@ pub(super) async fn task_detail(
     reveal: bool,
     actor: &AuditActor,
 ) -> Result<Value> {
-    let task_id = required_str(task, "id", "付款任务编号缺失")?;
-    let request_id = required_str(task, "business_object_id", "付款申请编号缺失")?;
-    let subject_version = required_str(task, "subject_version", "付款任务提交版本缺失")?;
-    let task_version = required_str(task, "task_version", "付款任务版本缺失")?;
+    let task_id = required_str(task, "id", Error::payment_task_id_missing)?;
+    let request_id = required_str(task, "business_object_id", Error::payment_request_id_missing)?;
+    let subject_version =
+        required_str(task, "subject_version", Error::payment_task_submission_version_missing)?;
+    let task_version = required_str(task, "task_version", Error::payment_task_version_missing)?;
 
     let read_service = PurchasePaymentRequestReadService::new(state.db(), state.authorization());
     let work_item_auth = Arc::new(state.work_item_authorization());
@@ -91,10 +92,7 @@ pub(super) async fn task_detail(
         || view.request.work_item_id.as_deref() != Some(task_id)
         || !view.allowed_actions.iter().any(|action| action == "PAY")
     {
-        return Err(Error::ConflictError(format!(
-            "{} 已变化或当前不可付款，请刷新列表后重试",
-            view.request.request_no
-        )));
+        return Err(Error::payment_request_changed(&view.request.request_no));
     }
 
     let process = PurchasePaymentRequestProcess::new(
@@ -104,9 +102,11 @@ pub(super) async fn task_detail(
 
     let (recipient, recipient_fp) = match &view.request.data.execution_method {
         PaymentRequestExecutionMethod::BankTransfer => {
-            let frozen = view.request.payee_account.as_ref().ok_or_else(|| {
-                Error::ConflictError(format!("{} 缺少收款账户信息，请刷新后重试", view.request.request_no))
-            })?;
+            let frozen = view
+                .request
+                .payee_account
+                .as_ref()
+                .ok_or_else(|| Error::payment_destination_missing(&view.request.request_no))?;
             let reveal_req = RevealPaymentRecipientRequest {
                 work_item_id: WorkItemId::new(task_id),
                 expected_task_version: task_version.to_owned(),
@@ -380,16 +380,14 @@ fn build_detail_json(
     }))
 }
 
-fn required_str<'a>(value: &'a Value, key: &str, message: &str) -> Result<&'a str> {
-    value[key].as_str().filter(|item| !item.is_empty()).ok_or_else(|| Error::Internal(message.into()))
+fn required_str<'a>(value: &'a Value, key: &str, error: impl FnOnce() -> Error) -> Result<&'a str> {
+    value[key].as_str().filter(|item| !item.is_empty()).ok_or_else(error)
 }
 
 fn sum_amounts(values: impl IntoIterator<Item = Amount>) -> Result<Amount> {
     let mut total = Amount::zero().to_decimal();
     for value in values {
-        total = total
-            .checked_add(value.to_decimal())
-            .ok_or_else(|| Error::ConflictError("付款金额汇总超出范围".into()))?;
+        total = total.checked_add(value.to_decimal()).ok_or_else(Error::payment_sum_out_of_range)?;
     }
     Ok(Amount::try_from(total)?)
 }

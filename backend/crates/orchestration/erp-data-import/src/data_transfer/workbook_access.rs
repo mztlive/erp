@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use super::{BusinessTransfers, TransferKind};
-use crate::{Error, Result};
+use crate::Result;
 
 impl BusinessTransfers {
     pub(super) async fn pool_source(&self, input: &Value, actor: &AuditActor) -> Result<Vec<Value>> {
@@ -16,11 +16,11 @@ impl BusinessTransfers {
         if let Some(ids) = input["selected_ids"].as_array() {
             rows.retain(|row| ids.contains(&row["sku_id"]));
             if rows.len() != ids.len() {
-                return Err(Error::ConflictError("部分勾选商品已失效，请重新选择".into()));
+                return Err(crate::errors::messages::data_transfer::pool_source_product_conflict());
             }
         }
         if rows.is_empty() || rows.len() > 2000 {
-            return Err(Error::ValidationError("请选择 1 至 2000 个商品".into()));
+            return Err(crate::errors::messages::data_transfer::selection_product_invalid());
         }
         Ok(rows)
     }
@@ -35,7 +35,9 @@ impl BusinessTransfers {
             return self.workbook_evidence("rows", &json!(rows), &rows).await;
         }
         let source = self.quote_source(input, actor).await?;
-        let products = source["products"].as_array().ok_or_else(|| Error::Internal("商品资料缺失".into()))?;
+        let products = source["products"]
+            .as_array()
+            .ok_or_else(crate::errors::messages::data_transfer::product_missing)?;
         self.workbook_evidence("source", &source, products).await
     }
     pub(super) async fn workbook_evidence(&self, key: &str, source: &Value, rows: &[Value]) -> Result<Value> {
@@ -49,16 +51,17 @@ impl BusinessTransfers {
                 .file_assets()
                 .find_by_id(id, &mut ReadExecutor::default())
                 .await?
-                .ok_or_else(|| Error::NotFound("商品图片不存在，请核对商品资料".into()))?;
+                .ok_or_else(crate::errors::messages::data_transfer::product_image_not_found)?;
             if asset.destroyed_at.is_some() || asset.expires_at.is_some_and(|at| at <= Instant::now()) {
-                return Err(Error::ConflictError("商品图片已失效，请重新导出".into()));
+                return Err(crate::errors::messages::data_transfer::product_image_conflict());
             }
             images.insert(id.to_owned(), json!({"version":asset.base.version,"hash":asset.content_hmac}));
         }
 
         let signature = json!({key:source,"images":images});
         let hash = hex::encode(Sha256::digest(
-            serde_json::to_vec(&signature).map_err(|_| Error::Internal("导出摘要生成失败".into()))?,
+            serde_json::to_vec(&signature)
+                .map_err(|_| crate::errors::messages::data_transfer::export_generate_failed())?,
         ));
         Ok(json!({"content_hash":hash}))
     }

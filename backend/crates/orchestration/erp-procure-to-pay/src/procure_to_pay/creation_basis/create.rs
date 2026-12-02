@@ -50,6 +50,9 @@ use super::super::procurement_task_sync::{
 use super::super::sourcing_create::sequence::PurchaseCreationEventSequence;
 use super::supplier::CreationBasisSupplierAdapter;
 use super::{procurement_quantity_changed, validate_requested_quantities};
+use crate::errors::messages::procure_to_pay::{
+    PURCHASE_OWNER_AUTHORIZATION_MISSING, WAREHOUSE_RECEIVING_OWNER_AUTHORIZATION_MISSING,
+};
 use crate::procure_to_pay::PurchaseOrderPorts;
 use crate::{Error, Result};
 
@@ -493,7 +496,7 @@ pub(in crate::procure_to_pay) async fn write_prepared_draft(
         .approval
         .bind_document(db, &bind_command, write.actor, executor)
         .await?
-        .ok_or_else(|| Error::Internal("采购单必须绑定已发布定义".to_string()))?;
+        .ok_or_else(crate::errors::messages::procure_to_pay::purchase_order_binding_required)?;
     let mut document = new_registered_document(&write.order.base.id, DocumentType::PurchaseOrder, "")
         .map_err(crate::Error::from)?;
     attach_published_binding(&mut document, binding)?;
@@ -588,10 +591,7 @@ async fn ensure_initial_purchase_order_owner(
     )
     .await
     .map_err(|error| {
-        contextualize_fulfillment_owner_error(
-            Error::from(error),
-            "当前采购责任人账号不可用或缺少后续履约权限，请先调整角色后再创建采购单",
-        )
+        contextualize_fulfillment_owner_error(Error::from(error), PURCHASE_OWNER_AUTHORIZATION_MISSING)
     })
 }
 
@@ -612,19 +612,19 @@ async fn resolve_target_warehouse(
         FulfillmentResponsibility::Warehouse => {
             let id = normalized
                 .map(|value| WarehouseId::new(value.to_string()))
-                .ok_or_else(|| Error::ValidationError("仓库履约必须先选择目标收货仓".to_string()))?;
+                .ok_or_else(crate::errors::messages::procure_to_pay::warehouse_fulfillment_required)?;
             let warehouse = db
                 .warehouses()
                 .find_by_id(&id, executor)
                 .await?
-                .ok_or_else(|| Error::NotFound("目标仓库不存在，请重新选择".to_string()))?;
+                .ok_or_else(crate::errors::messages::procure_to_pay::warehouse_not_found)?;
             if !warehouse.is_active() {
-                return Err(Error::ValidationError("目标仓库已停用，请重新选择后再创建采购单".to_string()));
+                return Err(crate::errors::messages::procure_to_pay::warehouse_invalid());
             }
 
             let handler_user_id =
                 warehouse.fulfillment_handler(WarehouseFulfillmentOperation::Receipt).map_err(|_| {
-                    Error::ValidationError("目标仓库未配置合格入库经办人，请先完成仓库责任配置".to_string())
+                    crate::errors::messages::procure_to_pay::warehouse_configuration_not_configured()
                 })?;
             erp_fulfillment_execution::fulfillment_execution::task::ensure_fulfillment_owner_eligible(
                 db,
@@ -637,12 +637,14 @@ async fn resolve_target_warehouse(
             .map_err(|error| {
                 contextualize_fulfillment_owner_error(
                     Error::from(error),
-                    "目标仓库入库经办人账号不可用或权限不足，请先更新仓库责任配置",
+                    WAREHOUSE_RECEIVING_OWNER_AUTHORIZATION_MISSING,
                 )
             })?;
             Ok(Some(id))
         },
-        _ if normalized.is_some() => Err(Error::ValidationError("非仓库履约不能指定目标收货仓".to_string())),
+        _ if normalized.is_some() => {
+            Err(crate::errors::messages::procure_to_pay::warehouse_fulfillment_disallowed())
+        },
         _ => Ok(None),
     }
 }
@@ -707,25 +709,23 @@ pub(in crate::procure_to_pay) async fn replay_creation(
     ) {
         Ok(receipt) => receipt,
         Err(PurchaseCommandReceiptError::IdentityMismatch | PurchaseCommandReceiptError::PayloadConflict) => {
-            return Err(Error::ConflictError(
-                "本次操作编号已用于其他采购单创建，请核对原建单记录".to_string(),
-            ));
+            return Err(crate::errors::messages::procure_to_pay::number_purchase_order_conflict());
         },
         Err(PurchaseCommandReceiptError::Corrupted(message)) => {
             return Err(Error::Internal(message));
         },
     };
     if receipt_identity.actor_id != actor.id() {
-        return Err(Error::ConflictError("原采购建单记录不属于当前经办人，请核对建单记录".into()));
+        return Err(crate::errors::messages::procure_to_pay::procurement_record_conflict());
     }
 
     let order = db
         .purchase_orders()
         .find_by_id(&receipt.payload().purchase_order_id, executor)
         .await?
-        .ok_or_else(|| Error::Internal("采购创建幂等收据引用的采购单不存在".to_string()))?;
+        .ok_or_else(crate::errors::messages::procure_to_pay::procurement_create_not_found)?;
     if order.base.id != receipt.payload().purchase_order_id {
-        return Err(Error::ConflictError("原建单记录与当前采购单不符，请核对采购单详情".to_string()));
+        return Err(crate::errors::messages::procure_to_pay::record_purchase_order_conflict());
     }
 
     authorization

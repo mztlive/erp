@@ -49,7 +49,7 @@ impl ProductImportProcess {
                 .unit_of_measures()
                 .find_enabled_by_exact_name(PRODUCT_IMPORT_UNIT_NAME, &mut tx)
                 .await?
-                .ok_or_else(|| Error::BusinessLogicError("请先维护计量单位「件」后再导入商品".into()))?,
+                .ok_or_else(crate::errors::messages::product_import::maintenance_unit_blocked)?,
         };
 
         let unit_id = UnitOfMeasureId::new(unit.base.id);
@@ -128,9 +128,7 @@ impl ProductImportProcess {
         if let Some(existing) = self.db.product_categories().find_enabled_by_exact_name(name, &mut tx).await?
         {
             if existing.product_kind != ProductKind::Physical {
-                return Err(Error::BusinessLogicError(
-                    "该分类不允许录入实物商品，请在报价表中改用可登记实物商品的分类".into(),
-                ));
+                return Err(crate::errors::messages::product_import::product_disallowed());
             }
             let id = ProductCategoryId::new(existing.base.id);
             cache.categories.insert(name.to_string(), id.clone());
@@ -177,7 +175,7 @@ impl ProductImportProcess {
             .product_brands()
             .find_enabled_by_exact_name(name, &mut tx)
             .await?
-            .ok_or_else(|| Error::ConflictError("品牌已存在，请刷新后重试".into()))?;
+            .ok_or_else(crate::errors::messages::product_import::read_brand_after_conflict_conflict)?;
         Ok(ProductBrandId::new(existing.base.id))
     }
 
@@ -188,7 +186,7 @@ impl ProductImportProcess {
             .product_categories()
             .find_enabled_by_exact_name(name, &mut tx)
             .await?
-            .ok_or_else(|| Error::ConflictError("分类已存在，请刷新后重试".into()))?;
+            .ok_or_else(crate::errors::messages::product_import::read_category_after_conflict_conflict)?;
         Ok(ProductCategoryId::new(existing.base.id))
     }
 }

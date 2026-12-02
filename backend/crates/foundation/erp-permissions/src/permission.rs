@@ -3,22 +3,8 @@ use std::fmt;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-/// 权限文本解析错误；不依赖身份设施或业务错误类型。
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum ParsePermissionError {
-    #[error("权限必须使用 resource:action 格式")]
-    InvalidFormat,
-    #[error("权限只能包含一个冒号分隔符")]
-    ExtraSeparator,
-    #[error("{0}不能为空")]
-    Empty(&'static str),
-    #[error("{0}长度不能超过128个字符")]
-    TooLong(&'static str),
-    #[error("{0}不能包含斜杠")]
-    Slash(&'static str),
-    #[error("{0}包含非法字符")]
-    InvalidCharacters(&'static str),
-}
+pub use crate::error::ParsePermissionError;
+use crate::error::{PERMISSION_ACTION, PERMISSION_RESOURCE};
 
 /// 已规范化的 `resource:action` 权限。常量借用静态文本，动态输入拥有规范化文本。
 #[derive(Clone, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
@@ -34,8 +20,8 @@ impl Permission {
     /// # Panics
     /// 非法文本在常量求值时导致编译失败，在运行时调用则触发 panic。
     pub const fn new(resource: &'static str, action: &'static str) -> Self {
-        assert!(validate_part(resource, "权限资源", true).is_ok(), "非法的内置权限资源");
-        assert!(validate_part(action, "权限动作", false).is_ok(), "非法的内置权限动作");
+        assert!(validate_part(resource, PERMISSION_RESOURCE, true).is_ok(), "非法的内置权限资源");
+        assert!(validate_part(action, PERMISSION_ACTION, false).is_ok(), "非法的内置权限动作");
         Self { resource: Cow::Borrowed(resource), action: Cow::Borrowed(action) }
     }
 
@@ -48,8 +34,8 @@ impl Permission {
             return Err(ParsePermissionError::ExtraSeparator);
         }
 
-        validate_part(resource, "权限资源", true)?;
-        validate_part(action, "权限动作", false)?;
+        validate_part(resource, PERMISSION_RESOURCE, true)?;
+        validate_part(action, PERMISSION_ACTION, false)?;
         Ok(Self { resource: Cow::Owned(resource.into()), action: Cow::Owned(action.into()) })
     }
 

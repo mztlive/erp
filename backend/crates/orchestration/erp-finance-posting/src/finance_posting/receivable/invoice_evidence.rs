@@ -18,7 +18,7 @@ use super::invoice::register_created_invoice_document;
 use super::invoice_posting::{InvoicePostingAllocations, InvoicePostingInput, post_invoice_apply};
 use super::{InvoiceWithAssetsResult, ReceivableProcess, invoice_attachments};
 use crate::finance_posting::task_access::{TaskPurpose, require_entry};
-use crate::{Error, FinancePostingPorts, Result};
+use crate::{FinancePostingPorts, Result};
 
 impl ReceivableProcess {
     /// 上传附件并按剩余批准金额完成一次开票。
@@ -76,9 +76,9 @@ impl EvidenceCommand {
             .sales_invoice_requests()
             .find_for_task(self.req.work_item_id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::ConflictError("此任务没有已批准的开票申请".into()))?;
+            .ok_or_else(crate::errors::messages::finance_posting::task_invoicing_conflict)?;
         if request.base.version != self.req.expected_request_version {
-            return Err(Error::ConflictError("开票申请额度已变化，请刷新后重新核对".into()));
+            return Err(crate::errors::messages::finance_posting::invoicing_changed());
         }
         Ok(request)
     }
@@ -156,7 +156,7 @@ fn evidence_receipt(
 ) -> Result<CommandReceipt> {
     let manifest = pending.content_manifest();
     if manifest.is_empty() && !pending.is_empty() {
-        return Err(Error::ValidationError("无法核对本次上传的发票文件，请重新上传".into()));
+        return Err(crate::errors::messages::finance_posting::evidence_receipt_invoice_file_unavailable());
     }
     Ok(CommandReceipt::from_payload(
         "sales-invoice-complete-",

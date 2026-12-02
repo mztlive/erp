@@ -16,6 +16,12 @@ use super::pool::PoolSource;
 use super::status::BookletStatus;
 use super::tier::{TierRule, normalize_tiers};
 use super::types::{PrepareKind, SelectionForm, SubmitMode};
+use crate::error::messages::sales_selection::{
+    CREATOR_REQUIRED, CUSTOMER_NUMBER_REQUIRED as CUSTOMER_NO_REQUIRED,
+    CUSTOMER_NUMBER_TOO_LONG as CUSTOMER_NO_TOO_LONG, OPERATOR_REQUIRED, ORGANIZATION_TOO_LONG,
+    OWNER_TOO_LONG, PUBLISHER_REQUIRED, SALES_SELECTION_OWNER_REQUIRED as OWNER_REQUIRED,
+};
+use crate::error::messages::shared::{CUSTOMER_NAME_REQUIRED, CUSTOMER_NAME_TOO_LONG, ORGANIZATION_REQUIRED};
 
 /// 选品册创建数据。
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -148,13 +154,18 @@ impl SalesSelectionBooklet {
     /// - `id`：册身份
     /// - `data`：创建字段
     pub fn new(id: SalesSelectionBookletId, data: SalesSelectionBookletData) -> Result<Self> {
-        let created = normalize_actor(&data.created_by, "创建人不能为空")?;
-        let customer_no = normalize_required_text(data.customer_no, "客户编号不能为空", 64, "客户编号过长")?;
+        let created = normalize_actor(&data.created_by, CREATOR_REQUIRED)?;
+        let customer_no =
+            normalize_required_text(data.customer_no, CUSTOMER_NO_REQUIRED, 64, CUSTOMER_NO_TOO_LONG)?;
         let customer_name =
-            normalize_required_text(data.customer_name, "客户名称不能为空", 128, "客户名称过长")?;
-        let owner =
-            normalize_required_text(data.sales_owner_user_id, "销售负责人不能为空", 64, "销售负责人过长")?;
-        let org = normalize_required_text(data.business_org_unit_id, "业务组织不能为空", 64, "业务组织过长")?;
+            normalize_required_text(data.customer_name, CUSTOMER_NAME_REQUIRED, 128, CUSTOMER_NAME_TOO_LONG)?;
+        let owner = normalize_required_text(data.sales_owner_user_id, OWNER_REQUIRED, 64, OWNER_TOO_LONG)?;
+        let org = normalize_required_text(
+            data.business_org_unit_id,
+            ORGANIZATION_REQUIRED,
+            64,
+            ORGANIZATION_TOO_LONG,
+        )?;
 
         validate_password_hash(data.access_password_hash.as_deref())?;
         let tiers = normalize_form_tiers(data.form, data.tiers)?;
@@ -209,10 +220,12 @@ impl SalesSelectionBooklet {
         actor_id: &str,
     ) -> Result<()> {
         if !self.status.allows_draft_edit() {
-            return Err(Error::from("只有草稿可以修改商品池或档位规则"));
+            return Err(Error::from(
+                crate::error::messages::sales_selection::UPDATE_DRAFT_RULES_REQUIRES_DRAFT,
+            ));
         }
         if pool_source.kind != self.pool_source.kind {
-            return Err(Error::from("商品池来源类型创建后不可修改"));
+            return Err(Error::from(crate::error::messages::sales_selection::PRODUCT_SOURCE_INVALID));
         }
 
         self.tiers = normalize_form_tiers(self.form, tiers)?;
@@ -232,7 +245,7 @@ impl SalesSelectionBooklet {
     /// - `tiers`：新档位；单品必须为空
     pub fn apply_reprepare_rules(&mut self, pool_source: PoolSource, tiers: Vec<TierRule>) -> Result<()> {
         if pool_source.kind != self.pool_source.kind {
-            return Err(Error::from("商品池来源类型创建后不可修改"));
+            return Err(Error::from(crate::error::messages::sales_selection::PRODUCT_SOURCE_INVALID));
         }
         self.tiers = normalize_form_tiers(self.form, tiers)?;
         self.pool_source = pool_source;
@@ -250,16 +263,16 @@ impl SalesSelectionBooklet {
     pub fn begin_prepare(&mut self, task_id: &str, kind: PrepareKind, actor_id: &str) -> Result<()> {
         self.ensure_no_active_task()?;
         if !self.status.allows_prepare() {
-            return Err(Error::from("当前状态不能开始准备"));
+            return Err(Error::from(crate::error::messages::sales_selection::STATUS_START_DISALLOWED));
         }
         if !self.form.is_package() && kind.reuses_current_batch() {
-            return Err(Error::from("单品不支持组合重生成，请整册重新准备"));
+            return Err(Error::from(crate::error::messages::sales_selection::BUNDLE_GENERATE_UNSUPPORTED));
         }
         if matches!(self.status, BookletStatus::Draft) && kind != PrepareKind::FirstPrepare {
-            return Err(Error::from("草稿只能发起首次准备"));
+            return Err(Error::from(crate::error::messages::sales_selection::DRAFT_RESTRICTED));
         }
         if matches!(self.status, BookletStatus::PendingPublish) && kind == PrepareKind::FirstPrepare {
-            return Err(Error::from("待发布请使用重生成或整册重新准备"));
+            return Err(Error::from(crate::error::messages::sales_selection::PUBLISH_GENERATE_INVALID));
         }
         ensure_transition(self.status, BookletStatus::Preparing)?;
 
@@ -326,10 +339,12 @@ impl SalesSelectionBooklet {
         actor_id: &str,
     ) -> Result<()> {
         if !self.status.allows_publish() {
-            return Err(Error::from("只有待发布的选品册可以发布"));
+            return Err(Error::from(
+                crate::error::messages::sales_selection::PUBLISH_REQUIRES_ELIGIBLE_STATE,
+            ));
         }
         if self.current_batch_id.is_none() {
-            return Err(Error::from("没有可发布的准备批次"));
+            return Err(Error::from(crate::error::messages::sales_selection::PUBLISH_BATCH_INVALID));
         }
         ensure_transition(self.status, BookletStatus::Published)?;
 
@@ -340,7 +355,7 @@ impl SalesSelectionBooklet {
         self.link_expires_at = Some(add_days(published_at, LINK_TTL_DAYS));
         self.link_revoked = false;
 
-        self.published_by = Some(normalize_actor(actor_id, "发布人不能为空")?);
+        self.published_by = Some(normalize_actor(actor_id, PUBLISHER_REQUIRED)?);
         self.published_at = Some(published_at);
         self.touch(actor_id)
     }
@@ -359,7 +374,7 @@ impl SalesSelectionBooklet {
         actor_id: &str,
     ) -> Result<()> {
         if self.status != BookletStatus::Published {
-            return Err(Error::from("只有已发布且未提交的选品册可以更换链接"));
+            return Err(Error::from(crate::error::messages::sales_selection::ROTATE_LINK_REQUIRES_PUBLISHED));
         }
         self.link_token_hash = Some(token_hash);
         self.link_token_ciphertext = Some(token_ciphertext);
@@ -386,7 +401,9 @@ impl SalesSelectionBooklet {
     /// 非已提交，或操作人为空、超长时拒绝。
     pub fn revoke_access(&mut self, actor_id: &str) -> Result<()> {
         if self.status != BookletStatus::Submitted {
-            return Err(Error::from("只有已提交的选品册可以撤销链接访问"));
+            return Err(Error::from(
+                crate::error::messages::sales_selection::REVOKE_ACCESS_REQUIRES_ELIGIBLE_STATE,
+            ));
         }
         self.link_revoked = true;
         self.touch(actor_id)
@@ -400,7 +417,7 @@ impl SalesSelectionBooklet {
     /// - `now`：作废时间
     pub fn void(&mut self, now: Instant, actor_id: &str) -> Result<()> {
         if !self.status.allows_void() {
-            return Err(Error::from("当前状态不能作废"));
+            return Err(Error::from(crate::error::messages::sales_selection::STATUS_VOID_DISALLOWED));
         }
         ensure_transition(self.status, BookletStatus::Voided)?;
         self.status = BookletStatus::Voided;
@@ -417,7 +434,9 @@ impl SalesSelectionBooklet {
     /// - `now`：提交时间
     pub fn mark_submitted(&mut self, proposal_id: SalesSelectionProposalId, now: Instant) -> Result<()> {
         if self.proposal_id.is_some() {
-            return Err(Error::from("一本选品册只能有一份销售方案"));
+            return Err(Error::from(
+                crate::error::messages::sales_selection::SELECTION_BOOKLET_SALES_PROPOSAL_RESTRICTED,
+            ));
         }
         ensure_transition(self.status, BookletStatus::Submitted)?;
         self.status = BookletStatus::Submitted;
@@ -435,10 +454,12 @@ impl SalesSelectionBooklet {
     pub fn set_access_password_hash(&mut self, hash: String, actor_id: &str) -> Result<()> {
         self.ensure_no_active_task()?;
         if self.status == BookletStatus::Voided {
-            return Err(Error::from("已作废的选品册不能设置访问密码"));
+            return Err(Error::from(
+                crate::error::messages::sales_selection::VOID_SELECTION_BOOKLET_ALREADY_VOIDED,
+            ));
         }
         validate_password_hash(Some(&hash))?;
-        let actor = normalize_actor(actor_id, "操作人不能为空")?;
+        let actor = normalize_actor(actor_id, OPERATOR_REQUIRED)?;
 
         self.access_password_hash = Some(hash);
         self.updated_by = actor;
@@ -473,10 +494,14 @@ impl SalesSelectionBooklet {
     pub fn ensure_public_write(&self, token_hash: &str, now: Instant) -> Result<()> {
         self.ensure_current_token(token_hash)?;
         if self.link_revoked || self.is_expired(now) {
-            return Err(Error::from("选品已结束"));
+            return Err(Error::from(
+                crate::error::messages::sales_selection::ENSURE_PUBLIC_WRITE_SELECTION_END_ALREADY_ENDED,
+            ));
         }
         if !self.status.allows_session_write() {
-            return Err(Error::from("选品已结束"));
+            return Err(Error::from(
+                crate::error::messages::sales_selection::ENSURE_PUBLIC_WRITE_SELECTION_END_ALREADY_ENDED,
+            ));
         }
         Ok(())
     }
@@ -490,7 +515,9 @@ impl SalesSelectionBooklet {
     pub fn ensure_current_token(&self, token_hash: &str) -> Result<()> {
         match self.link_token_hash.as_deref() {
             Some(current) if current == token_hash => Ok(()),
-            _ => Err(Error::from("选品链接无效")),
+            _ => Err(Error::from(
+                crate::error::messages::sales_selection::ENSURE_CURRENT_TOKEN_SELECTION_LINK_INVALID,
+            )),
         }
     }
 
@@ -502,7 +529,9 @@ impl SalesSelectionBooklet {
     /// - `expected`：请求携带的册版本
     pub fn ensure_version(&self, expected: u64) -> Result<()> {
         if self.base.version != expected {
-            return Err(Error::from("选品册已被更新，请刷新后重试"));
+            return Err(Error::from(
+                crate::error::messages::sales_selection::SELECTION_BOOKLET_UPDATE_INVALID,
+            ));
         }
         Ok(())
     }
@@ -518,7 +547,7 @@ impl SalesSelectionBooklet {
     // 结果：写入更新人后返回 `Ok(())`。
     // 操作人为空或超长时拒绝。
     fn touch(&mut self, actor_id: &str) -> Result<()> {
-        self.updated_by = normalize_actor(actor_id, "操作人不能为空")?;
+        self.updated_by = normalize_actor(actor_id, OPERATOR_REQUIRED)?;
         Ok(())
     }
 
@@ -533,7 +562,9 @@ impl SalesSelectionBooklet {
     // 已有活动任务时拒绝。
     fn ensure_no_active_task(&self) -> Result<()> {
         if self.active_task_id.is_some() || self.status == BookletStatus::Preparing {
-            return Err(Error::from("已有准备任务进行中，请等待完成后再试"));
+            return Err(Error::from(
+                crate::error::messages::sales_selection::ENSURE_NO_ACTIVE_TASK_TASK_INVALID,
+            ));
         }
         Ok(())
     }
@@ -542,7 +573,7 @@ impl SalesSelectionBooklet {
 // 保存选品册密码哈希时拒绝空字符串；仅为历史文档读取及领域构造保留 `None`。
 fn validate_password_hash(hash: Option<&str>) -> Result<()> {
     if hash.is_some_and(|value| value.trim().is_empty()) {
-        return Err(Error::from("访问密码哈希不能为空"));
+        return Err(Error::from(crate::error::messages::sales_selection::HASH_REQUIRED));
     }
     Ok(())
 }
@@ -560,7 +591,7 @@ fn normalize_form_tiers(form: SelectionForm, tiers: Vec<TierRule>) -> Result<Vec
     } else if tiers.is_empty() {
         Ok(Vec::new())
     } else {
-        Err(Error::from("单品形态不填写档位"))
+        Err(Error::from(crate::error::messages::sales_selection::TIERS_INVALID))
     }
 }
 
@@ -571,7 +602,12 @@ fn normalize_form_tiers(form: SelectionForm, tiers: Vec<TierRule>) -> Result<Vec
 // 输入约定：
 // - `empty_message`：为空提示
 fn normalize_actor(actor_id: &str, empty_message: &str) -> Result<String> {
-    normalize_required_text_ref(actor_id, empty_message, 64, "操作人身份过长")
+    normalize_required_text_ref(
+        actor_id,
+        empty_message,
+        64,
+        crate::error::messages::sales_selection::ACTOR_TOO_LONG,
+    )
 }
 
 // 为发布时间加上整天数。

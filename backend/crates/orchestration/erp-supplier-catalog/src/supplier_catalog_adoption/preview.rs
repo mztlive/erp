@@ -14,7 +14,7 @@ use persistence_core::Executor;
 use serde::Serialize;
 
 use super::SupplierCatalogAdoptionProcess;
-use crate::{Error, Result};
+use crate::Result;
 
 #[derive(Serialize)]
 pub struct AdoptionPreviewRow {
@@ -97,9 +97,10 @@ impl SupplierCatalogAdoptionProcess {
             source.ensure_offering_source(&item.supplier_id)?;
         }
 
-        let encoded = serde_json::to_vec(&items).map_err(|_| Error::Internal("选品资料无法编码".into()))?;
+        let encoded = serde_json::to_vec(&items)
+            .map_err(|_| crate::errors::messages::supplier_catalog_adoption::selection_code_unavailable())?;
         if encoded.len() > 8 * 1024 * 1024 {
-            return Err(Error::ValidationError("本次选品资料过多，请缩小范围后分批预览".into()));
+            return Err(crate::errors::messages::supplier_catalog_adoption::selection_invalid());
         }
 
         let total = items.len();
@@ -136,15 +137,15 @@ impl SupplierCatalogAdoptionProcess {
             return Ok(items);
         }
 
-        let filter = request.filter.ok_or_else(|| Error::ValidationError("缺少选品筛选条件".into()))?;
+        let filter = request
+            .filter
+            .ok_or_else(crate::errors::messages::supplier_catalog_adoption::selection_missing)?;
         let mut items = Vec::new();
         for page in 1..=5 {
             let (rows, total) =
                 supplier_catalog::filtered_page(&self.db, connection, &filter, page, 100, executor).await?;
             if total > u64::try_from(MAX_PREVIEW_ROWS).expect("500 可表示") {
-                return Err(Error::ValidationError(
-                    "当前筛选超过 500 个规格，请缩小筛选范围后分批选品".into(),
-                ));
+                return Err(crate::errors::messages::supplier_catalog_adoption::specification_exceeded());
             }
             items.extend(rows);
             if u64::try_from(items.len()).expect("最多500项") >= total {
@@ -152,7 +153,7 @@ impl SupplierCatalogAdoptionProcess {
             }
         }
         if items.is_empty() {
-            return Err(Error::ValidationError("当前筛选没有可选商品".into()));
+            return Err(crate::errors::messages::supplier_catalog_adoption::selected_items_product_invalid());
         }
         Ok(items)
     }
@@ -168,7 +169,7 @@ impl SupplierCatalogAdoptionProcess {
             .find_by_id(id, executor)
             .await?
             .filter(|item| item.connection_id == connection)
-            .ok_or_else(|| Error::NotFound("供应商商品不存在".into()))
+            .ok_or_else(crate::errors::messages::shared::supplier_product_not_found)
     }
 
     // 在原快照核验固定选品资格；资格组合由 identity 统一执行。

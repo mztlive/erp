@@ -41,7 +41,7 @@ impl SupplierAfterSalesProcess {
         let bound =
             SupplierApiService::new(self.db.clone()).load_connection(connection, &mut NoTransaction).await?;
         if bound.supplier_id.as_ref() != supplier {
-            return Err(Error::Forbidden("售后连接不属于原供应商".into()));
+            return Err(crate::errors::messages::supplier_after_sales::connection_supplier_forbidden());
         }
         self.registry.after_sales_connector(&bound).map_err(|e| Error::BusinessLogicError(e.summary))
     }

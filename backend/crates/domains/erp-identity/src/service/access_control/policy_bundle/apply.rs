@@ -10,7 +10,7 @@ use crate::entity::access_control::person_scope::PersonDataScope;
 use crate::entity::authorization_bundle::plan::PolicyPlan;
 use crate::entity::authorization_bundle::receipt::PolicyReceipt;
 use crate::repository::policy_receipt::receipts;
-use crate::{AccessControlExt, Error, Result};
+use crate::{AccessControlExt, Result};
 
 impl PolicyBundleService {
     /// 审核通过后，按预览的策略版本和摘要在同一事务中应用授权文件。
@@ -26,7 +26,7 @@ impl PolicyBundleService {
         request.document.validate_catalog(&self.catalog)?;
         request.idempotency_key = request.idempotency_key.trim().to_owned();
         if request.idempotency_key.is_empty() || request.idempotency_key.len() > 128 {
-            return Err(Error::ValidationError("操作号必须为1至128字节".into()));
+            return Err(crate::error::messages::access_control::request_idempotency_key_len_invalid());
         }
 
         let command = CommandReceipt::from_payload(
@@ -72,11 +72,11 @@ impl PolicyBundleService {
         }
 
         if authorization.policy_version != request.expected_policy_version {
-            return Err(Error::ConflictError("授权版本已变化，请重新预览".into()));
+            return Err(crate::error::messages::access_control::revision_changed());
         }
         let (plan, preview) = self.plan(request.document, &actor, &authorization, executor).await?;
         if preview.review_hash != request.review_hash {
-            return Err(Error::ConflictError("审核文件或目标事实已变化，请重新预览".into()));
+            return Err(crate::error::messages::access_control::file_changed());
         }
 
         let change_count = plan.change_count();
@@ -84,7 +84,7 @@ impl PolicyBundleService {
         let policy_version = request
             .expected_policy_version
             .checked_add(u64::from(changed))
-            .ok_or_else(|| Error::ConflictError("授权版本超限".into()))?;
+            .ok_or_else(crate::error::messages::access_control::revision_conflict)?;
 
         if changed {
             self.persist(plan, &actor, command.id(), executor).await?;

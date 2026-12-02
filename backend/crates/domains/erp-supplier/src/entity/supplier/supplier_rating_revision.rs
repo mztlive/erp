@@ -106,9 +106,9 @@ impl SupplierRatingRevision {
     pub fn new(id: SupplierRatingRevisionId, data: SupplierRatingRevisionData) -> Result<Self> {
         let change_reason = normalize_required_text(
             data.change_reason,
-            "变更原因不能为空",
+            crate::error::messages::supplier::REASON_CHANGED,
             CHANGE_REASON_MAX_LEN,
-            "变更原因过长",
+            crate::error::messages::supplier::REASON_CHANGED_TOO_LONG,
         )?;
         ensure_scores_valid(data.revision_no, data.initial_score, data.current_score)?;
         super::ensure_window_valid(data.valid_from, data.valid_to)?;
@@ -132,13 +132,13 @@ impl SupplierRatingRevision {
     /// `next_valid_from` 不晚于当前 `valid_from`，或无法取得其前一日时返回业务错误。
     pub fn close_before(&mut self, next_valid_from: BusinessDate) -> Result<()> {
         if next_valid_from <= self.valid_from {
-            return Err(Error::from("新评估版本生效日期必须晚于当前版本生效日期"));
+            return Err(Error::from(crate::error::messages::supplier::REVISION_DATE_REQUIRED));
         }
 
         let previous = next_valid_from
             .as_naive_date()
             .pred_opt()
-            .ok_or_else(|| Error::from("评估版本生效日期无法计算前一日"))?;
+            .ok_or_else(|| Error::from(crate::error::messages::supplier::REVISION_DATE_UNAVAILABLE))?;
         self.valid_to = BusinessDate::from_ymd(
             chrono::Datelike::year(&previous),
             chrono::Datelike::month(&previous),
@@ -154,14 +154,14 @@ impl SupplierRatingRevision {
 // `initial_score`：期初评分（可空）
 fn ensure_scores_valid(revision_no: u32, initial_score: Option<u8>, current_score: u8) -> Result<()> {
     if current_score > SCORE_MAX {
-        return Err(Error::from("合作中评分必须在 0–100 百分制区间内"));
+        return Err(Error::from(crate::error::messages::supplier::CURRENT_SCORE_INVALID));
     }
     if let Some(initial_score) = initial_score {
         if revision_no != 1 {
-            return Err(Error::from("期初评分只在首次合作版本填写"));
+            return Err(Error::from(crate::error::messages::supplier::REVISION_INVALID));
         }
         if initial_score > SCORE_MAX {
-            return Err(Error::from("期初评分必须在 0–100 百分制区间内"));
+            return Err(Error::from(crate::error::messages::supplier::INITIAL_SCORE_INVALID));
         }
     }
     Ok(())

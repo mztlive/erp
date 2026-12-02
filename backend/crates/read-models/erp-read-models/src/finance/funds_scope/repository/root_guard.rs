@@ -31,7 +31,7 @@ impl FundsAccess {
         let rows: Vec<Document> =
             aggregate::rows(&self.db.collection(&access.model().collection), pipeline, executor).await?;
         if rows.is_empty() {
-            return Err(crate::Error::NotFound("资金单据不存在或无权查看".into()));
+            return Err(crate::Error::funds_document_not_visible());
         }
         Ok(())
     }

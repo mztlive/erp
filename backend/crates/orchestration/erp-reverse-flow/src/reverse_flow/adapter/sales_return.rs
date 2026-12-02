@@ -89,7 +89,7 @@ pub fn sales_return_subject_ref(business_object_id: &str) -> Result<SubjectRef> 
 pub fn require_sales_return_binding(
     binding: Option<&ApprovalDefinitionBinding>,
 ) -> Result<&ApprovalDefinitionBinding> {
-    binding.ok_or_else(|| Error::ConflictError("无有效审批绑定的销售售后处理单不得提交".to_string()))
+    binding.ok_or_else(crate::errors::messages::reverse_flow::approval_binding_handle_disallowed)
 }
 
 /// 执行签署的销售售后处理单领域动作。
@@ -104,7 +104,7 @@ pub fn execute_sales_return_domain_action(
         ApprovalDomainAction::SalesReturnCaseCancelApproval => {
             cancel_sales_return_case_to_draft(case).map_err(Error::from)
         },
-        _ => Err(Error::ValidationError("该销售售后处理单不支持此审批操作，请从对应审批待办办理".into())),
+        _ => Err(crate::errors::messages::reverse_flow::handle_approval_unsupported()),
     }
 }
 
@@ -116,7 +116,7 @@ pub fn sales_return_object_readable(organization_id: &str, assignee_user_id: &st
 /// 责任组织取来源销售单的结算主体。
 pub fn sales_return_responsible_org_id(organization_id: &str) -> Result<String> {
     if organization_id.trim().is_empty() {
-        return Err(Error::ValidationError("销售售后处理单缺少结算主体，请补充后再提交".to_string()));
+        return Err(crate::errors::messages::reverse_flow::handle_settlement_missing());
     }
     Ok(organization_id.to_string())
 }
@@ -135,9 +135,8 @@ pub fn build_sales_return_snapshot(
         total_decimal += line.requested_quantity.to_decimal();
     }
     let total_quantity = (!total_decimal.is_zero()).then(|| Quantity::try_from(total_decimal)).transpose()?;
-    let line_count = u32::try_from(lines.len()).map_err(|_| {
-        Error::ValidationError("售后明细行数过多，超出审批支持上限，请拆分后提交".to_string())
-    })?;
+    let line_count = u32::try_from(lines.len())
+        .map_err(|_| crate::errors::messages::reverse_flow::line_approval_out_of_range())?;
     Ok(ApprovalSubjectSnapshotPayload {
         document_no: case.return_no.clone(),
         responsible_org_id: sales_return_responsible_org_id(responsible_org_id)?,

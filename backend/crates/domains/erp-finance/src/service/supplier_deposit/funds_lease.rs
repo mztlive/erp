@@ -5,9 +5,9 @@ use erp_core::common::time::Instant;
 use persistence_core::Executor;
 
 use super::{SupplierDepositService, fingerprint, require_transaction};
+use crate::Result;
 use crate::entity::supplier_deposit::{FundsScanLease, funds_lease_expiration, validate_funds_lease_owner};
 use crate::repository::FundsEvidenceExt;
-use crate::{Error, Result};
 
 impl SupplierDepositService {
     /// 启动账户资金调查时按租约领取持有权；账户停用后仍可调查已经发生的资金事实。
@@ -71,7 +71,7 @@ impl SupplierDepositService {
             .funds_scan_leases()
             .find_by_id(&lease_id(account_id)?, executor)
             .await?
-            .ok_or_else(|| Error::ConflictError("账号资金调查持有权不存在".into()))?;
+            .ok_or_else(crate::error::messages::supplier_deposit::assert_funds_lease_conflict)?;
         lease.ensure_owner(owner, fencing_token, now)?;
         self.db.funds_scan_leases().update(&mut lease, executor).await?;
         Ok(())
@@ -98,7 +98,7 @@ impl SupplierDepositService {
             .funds_scan_leases()
             .find_by_id(&lease_id(account_id)?, executor)
             .await?
-            .ok_or_else(|| Error::ConflictError("账号资金调查持有权不存在".into()))?;
+            .ok_or_else(crate::error::messages::supplier_deposit::assert_funds_lease_conflict)?;
         lease.release(owner, fencing_token, now)?;
         self.db.funds_scan_leases().update(&mut lease, executor).await?;
         Ok(())

@@ -169,13 +169,13 @@ impl PartyTaxProfile {
 fn normalize_tax_no(value: String) -> Result<String> {
     let value = value.trim().to_uppercase();
     if value.is_empty() {
-        return Err(Error::from("税号不能为空"));
+        return Err(Error::from(crate::error::messages::party::VALUE_INVALID));
     }
     if value.chars().count() > TAX_NO_MAX_LEN {
-        return Err(Error::from("税号过长"));
+        return Err(Error::from(crate::error::messages::party::VALUE_CHARS_COUNT_INVALID));
     }
     if !value.chars().all(|ch| ch.is_ascii_alphanumeric()) {
-        return Err(Error::from("税号只能包含字母和数字"));
+        return Err(Error::from(crate::error::messages::party::VALUE_CHARS_ALL_INVALID));
     }
     Ok(value)
 }

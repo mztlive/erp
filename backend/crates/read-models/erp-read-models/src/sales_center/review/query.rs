@@ -67,12 +67,12 @@ impl SalesChangeReadService {
 
         let snapshot = self.change_list_snapshot(params, actor).await?;
         if expected.is_some_and(|value| value != snapshot.scope_version) {
-            return Err(crate::support::data_scope_changed("数据范围已变化，请从第一页刷新"));
+            return Err(Error::data_scope_requires_refresh());
         }
 
         let current = self.change_scope_fingerprint(params, actor).await?;
         if current != snapshot.scope_version {
-            return Err(crate::support::data_scope_changed("数据范围或业务单据已变化，请刷新"));
+            return Err(Error::data_scope_or_document_changed());
         }
         Ok(snapshot)
     }
@@ -124,9 +124,7 @@ impl SalesChangeReadService {
         ]
         .contains(permission)
         {
-            return Err(Error::ValidationError(
-                "此处无法查看销售变更处理结果，请打开销售变更单核对当前状态".into(),
-            ));
+            return Err(Error::sales_change_command_result_unavailable());
         }
         Ok(load_authorized_change(&self.db, &self.rbac, actor, id, permission).await?.0)
     }
@@ -191,7 +189,7 @@ async fn load_change_snapshot(
         .sales_change_orders()
         .find_by_id(id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("销售变更单不存在或无权查看".into()))?;
+        .ok_or_else(Error::sales_change_not_visible)?;
     SalesAccess::new(db.clone(), rbac.clone())
         .require_object(actor, &sales_order_permissions::DETAIL, change.sales_order_id.as_ref(), executor)
         .await?;
@@ -229,14 +227,14 @@ async fn load_change_facts(
         .sales_change_orders()
         .find_by_id(id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("销售变更单不存在或无权查看".to_string()))?;
+        .ok_or_else(Error::sales_change_not_visible)?;
     let access = SalesAccess::new(db.clone(), rbac.clone());
     let (context, scope) = access.resolve(actor, &sales_order_permissions::DETAIL, executor).await?;
     let order = db
         .sales_orders()
         .find_authorized(change.sales_order_id.as_ref(), &scope, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("销售变更单不存在或无权查看".to_string()))?;
+        .ok_or_else(Error::sales_change_not_visible)?;
 
     let version =
         format!("{}:{}:{}:{}", context.scope_version, order.base.id, order.base.version, change.base.version);
@@ -268,7 +266,7 @@ async fn runtime_detail_view(
             db.bpm_workflow()
                 .load_definition_graph(&binding.approval_process_definition_id, executor)
                 .await?
-                .ok_or_else(|| Error::ConflictError("销售变更绑定的审批定义不存在".to_string()))?,
+                .ok_or_else(Error::sales_change_approval_definition_missing)?,
         ),
         None => None,
     };

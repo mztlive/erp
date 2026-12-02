@@ -26,9 +26,7 @@ impl fmt::Debug for PurchaseMailConfig {
 }
 impl PurchaseMailConfig {
     pub(crate) fn validate(&self) -> Result<()> {
-        let invalid = || {
-            Error::Invalid("purchase_mail requires HTTPS endpoint, API key, sender and timeout 1..60".into())
-        };
+        let invalid = || Error::invalid_purchase_mail_settings();
         let url = Url::parse(&self.endpoint).map_err(|_| invalid())?;
         if url.scheme() != "https"
             || url.host_str().is_none()

@@ -36,7 +36,7 @@ pub(crate) async fn advance(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::Internal("授权版本更新必须使用快照事务".into()));
+        return Err(crate::error::messages::resource_grants::revision_update_required());
     }
     let collection = db.collection::<Document>(REVISIONS);
     for resource in resources {

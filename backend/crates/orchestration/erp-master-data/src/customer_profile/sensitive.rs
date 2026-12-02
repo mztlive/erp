@@ -85,7 +85,7 @@ impl CustomerProfileProcess {
                     .party_contacts()
                     .find_contact(record_id, executor)
                     .await?
-                    .ok_or_else(|| Error::NotFound("联系人不存在".to_string()))?;
+                    .ok_or_else(crate::errors::messages::shared::contact_not_found)?;
                 record.ensure_party(party_id).map_err(|error| Error::Forbidden(error.to_string()))?;
                 Ok(record.mobile_ciphertext)
             },
@@ -95,7 +95,7 @@ impl CustomerProfileProcess {
                     .party_addresses()
                     .find_address(record_id, executor)
                     .await?
-                    .ok_or_else(|| Error::NotFound("地址不存在".to_string()))?;
+                    .ok_or_else(crate::errors::messages::shared::address_not_found)?;
                 record.ensure_party(party_id).map_err(|error| Error::Forbidden(error.to_string()))?;
                 Ok(record.address_ciphertext)
             },
@@ -105,7 +105,7 @@ impl CustomerProfileProcess {
                     .party_bank_accounts()
                     .find_bank_account(record_id, executor)
                     .await?
-                    .ok_or_else(|| Error::NotFound("银行账户不存在".to_string()))?;
+                    .ok_or_else(crate::errors::messages::shared::account_not_found)?;
                 record.ensure_party(party_id).map_err(|error| Error::Forbidden(error.to_string()))?;
                 Ok(record.account_number_ciphertext)
             },
@@ -115,7 +115,8 @@ impl CustomerProfileProcess {
 
 // 读取当前时刻的 Unix 秒；负值或溢出不能签发令牌。
 fn unix_now() -> Result<u64> {
-    u64::try_from(Instant::now().unix_secs()).map_err(|_| Error::Internal("系统时间非法".to_string()))
+    u64::try_from(Instant::now().unix_secs())
+        .map_err(|_| crate::errors::messages::shared::system_time_invalid())
 }
 
 // 每类字段保留独立的详情与揭示资格。

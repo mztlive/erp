@@ -3,13 +3,15 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use erp_identity::entity::authorization::{AccessContext, ObjectFacts, RelatedObjects, RelationKey};
-use erp_identity::{AccessFactsPort, AccessMapping, Error, ResourceTargets, Result};
+use erp_identity::{AccessFactsPort, AccessMapping, ResourceTargets, Result};
 use erp_permissions::{internal, sales_order};
 use erp_read_models::customer_quality::QualitySalesMapping;
 use erp_read_models::sales_center::access::{SalesFacts, SalesMapping};
 use erp_sales::repository::SalesOrderExt;
 use mongodb::Database;
 use persistence_core::Executor;
+
+use crate::wiring::errors::authorization as authorization_errors;
 
 pub(super) struct SalesObjects {
     pub db: Database,
@@ -35,9 +37,9 @@ impl AccessFactsPort for SalesObjects {
                 .sales_orders()
                 .find_by_id(&object.id, executor)
                 .await?
-                .ok_or_else(|| Error::NotFound("销售单不存在".into()))?;
+                .ok_or_else(authorization_errors::sales_order_missing)?;
             if object.version != order.base.version.to_string() {
-                return Err(Error::ConflictError("销售事实读取期间发生变化".into()));
+                return Err(authorization_errors::sales_facts_changed());
             }
             let id = order.customer_id.to_string();
             let customer_context =

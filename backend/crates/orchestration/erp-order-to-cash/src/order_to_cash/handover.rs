@@ -38,6 +38,7 @@ use validator::Validate;
 use super::SalesOrderCommandProcess;
 use super::authorization::SalesCommandAccess;
 use super::command_event::{SalesCommandEvent, load_command_receipt};
+use crate::errors::messages::order_to_cash as messages;
 use crate::{Error, Result};
 
 /// 客户验收完整执行权限的固定对象类型。
@@ -60,11 +61,11 @@ impl SalesOrderCommandProcess {
         req.validate()?;
         let idempotency_key = req.idempotency_key.trim().to_string();
         if idempotency_key.is_empty() {
-            return Err(Error::ValidationError("缺少本次操作编号，请重新打开当前页面后再办理".to_string()));
+            return Err(Error::ValidationError(messages::NUMBER_MISSING.to_string()));
         }
         let reason = req.reason.trim().to_string();
         if reason.is_empty() {
-            return Err(Error::ValidationError("交接原因不能为空".to_string()));
+            return Err(Error::ValidationError(messages::REASON_REQUIRED.to_string()));
         }
 
         let target = req.target_owner_user_id.trim().to_string();
@@ -101,7 +102,7 @@ impl SalesOrderCommandProcess {
             Ok(None) => self
                 .replay_sales_handover(&audit_id, &fingerprint, &expected_key_hash, id, actor)
                 .await?
-                .ok_or_else(|| Error::Internal("销售交接幂等收据缺失".to_string())),
+                .ok_or_else(|| Error::Internal(messages::HANDOVER_SALES_ORDER_FAILED.to_string())),
             Err(error) => recover_command(
                 error,
                 self.replay_sales_handover(&audit_id, &fingerprint, &expected_key_hash, id, actor).await,
@@ -348,10 +349,12 @@ async fn prepare_handover_order(
     let access = SalesAccess::new(db.clone(), authorization.clone());
     let mut order = access.require_object(actor, &sales_order_permissions::HANDOVER, id, executor).await?;
     if order.base.version != req.expected_version {
-        return Err(Error::ConflictError("销售单责任或版本已变化，请刷新后重试".into()));
+        return Err(Error::ConflictError(
+            messages::PREPARE_HANDOVER_ORDER_SALES_ORDER_REVISION_CHANGED.into(),
+        ));
     }
     if target == order.sales_owner_user_id {
-        return Err(Error::BusinessLogicError("目标已是当前负责人，无需交接".into()));
+        return Err(Error::BusinessLogicError(messages::OWNER_BLOCKED.into()));
     }
 
     ensure_target_qualified(db, authorization, target, executor).await?;
@@ -368,7 +371,7 @@ async fn prepare_handover_order(
 
     access.require_loaded(actor, &sales_order_permissions::HANDOVER, &order, executor).await?;
     if !target_can_read_order(db, authorization, target, &order, executor).await? {
-        return Err(Error::Forbidden("接收人无权读取交接后的销售单，请核对数据范围和个人上限".into()));
+        return Err(Error::Forbidden(messages::READ_SALES_ORDER_FORBIDDEN.into()));
     }
     Ok(order)
 }
@@ -397,7 +400,7 @@ async fn replay_handover_with_executor(
         return Ok(None);
     };
     if !matches!(receipt.result, SalesCommandResult::HandedOver { .. }) {
-        return Err(Error::Internal("销售交接回执结果种类无效".to_string()));
+        return Err(Error::Internal(messages::RECEIPT_RESULT_INVALID.to_string()));
     }
 
     let order = access.current(sales_order_id, executor).await?;
@@ -438,7 +441,7 @@ async fn ensure_target_qualified(
     if acceptance_qualification(db, authorization, target, executor).await?.is_some() {
         return Ok(());
     }
-    Err(Error::Forbidden("目标账号不存在、已失效或不具备销售验收读取与执行资格".to_string()))
+    Err(Error::Forbidden(messages::ACCEPTANCE_READ_NOT_FOUND.to_string()))
 }
 
 // 按销售审批政策校验交接目标与开放审批任务的人员关系。
@@ -456,9 +459,8 @@ async fn ensure_handover_separation(
 ) -> Result<()> {
     let approvers = open_approval_assignees(db, sales_order_id, executor).await?;
     let policy = require_process_required(DocumentType::SalesOrder)?;
-    ensure_separation_of_duties(policy.separation_of_duties_policy, target, &approvers).map_err(|_| {
-        Error::Forbidden("拟交接的负责人是当前审批人，不能同时负责提交和审批，请另选负责人".into())
-    })?;
+    ensure_separation_of_duties(policy.separation_of_duties_policy, target, &approvers)
+        .map_err(|_| Error::Forbidden(messages::OWNER_APPROVER_DISALLOWED.into()))?;
     Ok(())
 }
 

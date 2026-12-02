@@ -5,7 +5,7 @@ use erp_core::common::time::Instant;
 use rust_decimal::Decimal;
 
 use super::*;
-use crate::{Error, Result};
+use crate::Result;
 
 impl SalesInquiry {
     /// 销售补录或修改询价需求时仅保存工作副本，已提交的需求快照继续为原轮次提供依据。
@@ -100,12 +100,12 @@ impl SalesInquiry {
             || line_ids.iter().any(|id| !requirement.data.lines.iter().any(|line| &line.line_id == id))
             || data.lines.iter().any(|line| !line_ids.contains(&line.line_id))
         {
-            return Err(Error::Forbidden("采购工作包含当前责任范围外的需求".into()));
+            return Err(crate::error::messages::sales_inquiry::procurement_scope_forbidden());
         }
 
         self.prepare_feedback_fees(actor, &line_ids, &mut data)?;
         if data.lines.iter().any(|line| line.prices.len() > 1) {
-            return Err(Error::ValidationError("每件商品最多保存一条报价".into()));
+            return Err(crate::error::messages::sales_inquiry::product_save_invalid());
         }
 
         for work in &mut self.feedback_work {
@@ -140,12 +140,14 @@ impl SalesInquiry {
         self.ensure_processing(expected_version)?;
         data.validate(&self.current_requirement()?.data, now)?;
         if data.fees.iter().any(|fee| fee.line_ids.is_empty()) && self.shared_fee_owner_user_id.is_none() {
-            return Err(Error::BusinessLogicError("整单费用须明确责任采购后发布".into()));
+            return Err(crate::error::messages::sales_inquiry::fee_procurement_blocked());
         }
         self.validate_feedback_floor(&data)?;
 
-        let round =
-            self.feedback_round.checked_add(1).ok_or_else(|| Error::Internal("反馈轮次超出范围".into()))?;
+        let round = self
+            .feedback_round
+            .checked_add(1)
+            .ok_or_else(crate::error::messages::sales_inquiry::scope_out_of_range)?;
         self.feedbacks.push(InquiryFeedbackSnapshot {
             round,
             requirement_version: self.requirement_version,
@@ -170,14 +172,14 @@ impl SalesInquiry {
         self.ensure_version(expected_version)?;
         self.ensure_state(&[InquiryStatus::AwaitingSales])?;
         if round != self.feedback_round {
-            return Err(Error::ConflictError("反馈轮次已变化".into()));
+            return Err(crate::error::messages::sales_inquiry::round_feedback_round_conflict());
         }
 
         let feedback = self
             .feedbacks
             .iter()
             .find(|feedback| feedback.round == round)
-            .ok_or_else(|| Error::Internal("当前反馈快照缺失".into()))?;
+            .ok_or_else(crate::error::messages::sales_inquiry::accept_failed)?;
         self.validate_feedback_floor(&feedback.data)?;
 
         self.acceptances.push(InquiryAcceptance {
@@ -273,7 +275,7 @@ impl SalesInquiry {
     pub fn close(&mut self, expected_version: u64, actor: &str, reason: String, now: Instant) -> Result<()> {
         self.ensure_version(expected_version)?;
         if self.status == InquiryStatus::Closed {
-            return Err(Error::BusinessLogicError("询价已关闭".into()));
+            return Err(crate::error::messages::sales_inquiry::inquiry_close_already_closed());
         }
         validate_text(&reason, "关闭原因", 2000)?;
         self.freeze_work();
@@ -292,7 +294,7 @@ impl SalesInquiry {
         let version = self
             .requirement_version
             .checked_add(1)
-            .ok_or_else(|| Error::Internal("需求版本超出范围".into()))?;
+            .ok_or_else(crate::error::messages::sales_inquiry::revision_scope_out_of_range)?;
         self.requirements.push(InquiryRequirementSnapshot {
             version,
             submitted_by: actor.into(),
@@ -312,12 +314,14 @@ impl SalesInquiry {
 
     fn validate_reinquiry_scope(&self, data: &InquiryReinquiryData) -> Result<()> {
         let demand = &self.current_requirement()?.data;
-        let feedback =
-            self.feedbacks.last().ok_or_else(|| Error::BusinessLogicError("尚无反馈可重询".into()))?;
+        let feedback = self
+            .feedbacks
+            .last()
+            .ok_or_else(crate::error::messages::sales_inquiry::validate_reinquiry_scope_blocked)?;
         if data.line_ids.iter().any(|id| !demand.lines.iter().any(|line| &line.line_id == id))
             || data.fee_ids.iter().any(|id| !feedback.data.fees.iter().any(|fee| &fee.fee_id == id))
         {
-            return Err(Error::ValidationError("重询范围包含未知商品或费用".into()));
+            return Err(crate::error::messages::sales_inquiry::scope_product_invalid());
         }
         Ok(())
     }
@@ -329,22 +333,20 @@ impl SalesInquiry {
             self.quantity_ledger.iter().filter(|entry| entry.state != InquiryReservationState::Released)
         {
             for selection in &reservation.selections {
-                let line = data
-                    .lines
-                    .iter()
-                    .find(|line| line.line_id == selection.line_id)
-                    .ok_or_else(|| Error::BusinessLogicError("已有来源占用的需求行不得删除".into()))?;
+                let line = data.lines.iter().find(|line| line.line_id == selection.line_id).ok_or_else(
+                    crate::error::messages::sales_inquiry::source_reservation_delete_disallowed,
+                )?;
                 if self.used_quantity(&line.line_id, None, None)? > line.quantity.to_decimal() {
-                    return Err(Error::BusinessLogicError("新需求数量低于已占用及已消耗数量".into()));
+                    return Err(crate::error::messages::sales_inquiry::quantity_reservation_blocked());
                 }
 
                 if let Some(id) = &selection.allocation_id {
                     let allocation =
-                        line.allocations.iter().find(|row| &row.allocation_id == id).ok_or_else(|| {
-                            Error::BusinessLogicError("已有来源占用的配送地址不得删除".into())
-                        })?;
+                        line.allocations.iter().find(|row| &row.allocation_id == id).ok_or_else(
+                            crate::error::messages::sales_inquiry::source_reservation_disallowed,
+                        )?;
                     if self.used_quantity(&line.line_id, Some(id), None)? > allocation.quantity.to_decimal() {
-                        return Err(Error::BusinessLogicError("新地址数量低于已占用及已消耗数量".into()));
+                        return Err(crate::error::messages::sales_inquiry::address_quantity_blocked());
                     }
                 }
             }
@@ -355,7 +357,7 @@ impl SalesInquiry {
     fn validate_stable_identities(&self, data: &InquiryRequirementData) -> Result<()> {
         for old in self.requirements.iter().flat_map(|snapshot| &snapshot.data.lines) {
             if data.lines.iter().any(|line| line.line_id == old.line_id && line.sku_id != old.sku_id) {
-                return Err(Error::ValidationError("更换 SKU 必须建立新的需求行身份".into()));
+                return Err(crate::error::messages::sales_inquiry::sku_required());
             }
             for previous in &old.allocations {
                 for line in &data.lines {
@@ -370,9 +372,7 @@ impl SalesInquiry {
                         || previous.region_code != allocation.region_code
                         || previous.address != allocation.address
                     {
-                        return Err(Error::ValidationError(
-                            "更换需求行或收件地址必须建立新的配送身份".into(),
-                        ));
+                        return Err(crate::error::messages::sales_inquiry::address_required());
                     }
                 }
             }
@@ -386,14 +386,14 @@ impl SalesInquiry {
                 .lines
                 .iter()
                 .find(|line| line.line_id == demand.line_id)
-                .ok_or_else(|| Error::ValidationError("反馈缺少需求行".into()))?;
+                .ok_or_else(crate::error::messages::sales_inquiry::validate_feedback_floor_invalid)?;
             if self.used_quantity(&line.line_id, None, None)? > line.available_quantity.to_decimal() {
-                return Err(Error::BusinessLogicError("可供量不得低于已占用及已消耗量".into()));
+                return Err(crate::error::messages::sales_inquiry::reservation_disallowed());
             }
             for allocation in &demand.allocations {
                 let offered = allocation.quantity.to_decimal();
                 if self.used_quantity(&line.line_id, Some(&allocation.allocation_id), None)? > offered {
-                    return Err(Error::BusinessLogicError("地址可供量不得低于已占用及已消耗量".into()));
+                    return Err(crate::error::messages::sales_inquiry::address_reservation_disallowed());
                 }
             }
         }
@@ -413,9 +413,9 @@ impl SalesInquiry {
                 .fees
                 .iter()
                 .find(|fee| fee.fee_id == old.fee_id)
-                .ok_or_else(|| Error::BusinessLogicError("已分摊或已占用费用不得删除".into()))?;
+                .ok_or_else(crate::error::messages::sales_inquiry::reservation_fee_disallowed)?;
             if current.amount_gross.to_decimal() < used.max(allocated) || old.line_ids != current.line_ids {
-                return Err(Error::BusinessLogicError("费用新结果低于来源占用或改写已有办理身份".into()));
+                return Err(crate::error::messages::sales_inquiry::fee_result_blocked());
             }
         }
         Ok(())

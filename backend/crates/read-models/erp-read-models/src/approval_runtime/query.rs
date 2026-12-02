@@ -23,7 +23,7 @@ use crate::{Error, Result};
 pub(crate) fn read_subject_ref(kind: DocumentType, id: &str) -> Result<SubjectRef> {
     workflow_subject_ref_for(kind, id).map_err(|error| {
         tracing::debug!(document_type = kind.as_str(), %error, "无法识别审批单据");
-        Error::ValidationError(format!("未选中有效的{}，请从单据列表重新打开", kind.label()))
+        Error::approval_subject_id_invalid(kind.label())
     })
 }
 
@@ -93,7 +93,7 @@ pub(crate) async fn load_document_runtime_for_instance(
         .find_instance_by_id(&ApprovalProcessInstanceId::new(instance_id), executor)
         .await?
         .filter(|instance| instance.base.id == instance_id)
-        .ok_or_else(|| Error::ConflictError("找不到这张单据本次提交的审批记录，请联系管理员核对".into()))?;
+        .ok_or_else(Error::approval_instance_record_missing)?;
     ensure_instance_binding(&instance, kind, id, binding, Some((instance_id, subject_version)))?;
     load_runtime_facts(db, instance, executor).await
 }
@@ -115,9 +115,7 @@ fn ensure_instance_binding(
                 || instance.definition_version != binding.approval_definition_version
         })
     {
-        return Err(Error::ConflictError(
-            "审批记录与这张单据提交时的流程或版本不一致，请刷新后核对；如仍有问题，请联系管理员".into(),
-        ));
+        return Err(Error::approval_instance_binding_mismatch());
     }
     Ok(())
 }
@@ -184,9 +182,7 @@ fn ensure_current_execution(
         {
             Ok(())
         },
-        _ => Err(Error::ConflictError(
-            "审批记录与当前审批环节不一致，请刷新后查看；如仍有问题，请联系管理员".into(),
-        )),
+        _ => Err(Error::approval_execution_mismatch()),
     }
 }
 
@@ -199,7 +195,7 @@ fn ensure_runtime_tasks(
     if tasks.len() > current.map_or(0, |execution| 1 + execution.additional_assignees.len())
         || tasks.iter().map(|task| &task.owner_user_id).collect::<HashSet<_>>().len() != tasks.len()
     {
-        return Err(Error::ConflictError("当前审批环节的待办数量异常，请联系管理员核对审批待办".into()));
+        return Err(Error::approval_task_count_invalid());
     }
     for task in tasks {
         if current.is_none_or(|execution| {
@@ -208,9 +204,7 @@ fn ensure_runtime_tasks(
         }) || !task.matches_business_object(instance.subject.subject_kind(), instance.subject.subject_id())
             || !task.matches_subject_version(&instance.subject_version.to_string())
         {
-            return Err(Error::ConflictError(
-                "审批待办与当前单据、提交版本或审批人不一致，请从待办列表重新打开".into(),
-            ));
+            return Err(Error::approval_task_binding_mismatch());
         }
     }
     Ok(())

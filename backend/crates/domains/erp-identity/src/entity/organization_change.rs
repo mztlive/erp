@@ -10,7 +10,9 @@ use serde::{Deserialize, Serialize};
 
 use super::organization::*;
 use super::person_profile_change::PersonProfileChange;
-use crate::{Error, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 
 /// 同一事务中的组织事实快照，供变更计算和审计对照。
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -141,12 +143,12 @@ impl OrganizationChangeRequest {
             },
             OrganizationOperation::TransferMembers { user_ids, .. } => {
                 if user_ids.is_empty() {
-                    return Err(Error::ValidationError("请选择人员".into()));
+                    return Err(crate::error::messages::organization_change::selection_staff_invalid());
                 }
                 if user_ids.iter().any(String::is_empty)
                     || user_ids.iter().collect::<BTreeSet<_>>().len() != user_ids.len()
                 {
-                    return Err(Error::ValidationError("人员重复或为空".into()));
+                    return Err(crate::error::messages::organization_change::staff_duplicate());
                 }
             },
             _ => {},
@@ -156,10 +158,10 @@ impl OrganizationChangeRequest {
             || self.idempotency_key.len() > 128
             || !self.idempotency_key.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
         {
-            return Err(Error::ValidationError("本次操作的提交编号格式无效，请刷新页面后重试".into()));
+            return Err(crate::error::messages::organization_change::submission_number_invalid());
         }
         if self.reason.trim().is_empty() || self.reason.chars().count() > 1000 {
-            return Err(Error::ValidationError("必须填写不超过1000字的变更原因".into()));
+            return Err(crate::error::messages::organization_change::reason_required());
         }
         Ok(())
     }
@@ -178,7 +180,7 @@ impl OrganizationState {
     ) -> Result<Self> {
         request.validate()?;
         if request.expected_version != self.version {
-            return Err(Error::ConflictError("组织范围已变化，请刷新后重试".into()));
+            return Err(crate::error::messages::organization_change::organization_scope_changed());
         }
 
         let mut next = self.clone();
@@ -187,7 +189,10 @@ impl OrganizationState {
         OrgTree::new(&next.units)?;
         next.validate_memberships()?;
 
-        next.version = self.version.checked_add(1).ok_or_else(|| Error::Internal("组织版本溢出".into()))?;
+        next.version = self
+            .version
+            .checked_add(1)
+            .ok_or_else(crate::error::messages::organization_change::organization_revision_overflow)?;
         Ok(next)
     }
 
@@ -208,7 +213,7 @@ impl OrganizationState {
             .windows(2)
             .any(|pair| pair[0].user_id == pair[1].user_id && pair[0].validity.overlaps(&pair[1].validity))
         {
-            return Err(Error::ConflictError("同一用户主属组织有效期不得重叠".into()));
+            return Err(crate::error::messages::organization_change::user_primary_organization_disallowed());
         }
         Ok(())
     }
@@ -240,7 +245,7 @@ impl OrganizationState {
             },
             OrganizationOperation::SetLeader { org_unit_id, user_id } => {
                 if user_id.as_ref().is_some_and(|id| id.trim().is_empty()) {
-                    return Err(Error::ValidationError("请选择负责人，或明确清除负责人".into()));
+                    return Err(crate::error::messages::organization_change::selection_owner_invalid());
                 }
                 self.unit_mut(org_unit_id, actor, reason)?.leader = user_id.as_ref().map(|user| OrgLeader {
                     assignment_id: id.into(),
@@ -302,7 +307,12 @@ impl OrganizationState {
 
     // 先校验并规范化新名称，再更新可用节点的名称及审计信息。
     fn rename_unit(&mut self, id: &str, name: &str, actor: &str, reason: &str) -> Result<()> {
-        let name = normalize_required_text(name.into(), "组织名称不能为空", 100, "组织名称过长")?;
+        let name = normalize_required_text(
+            name.into(),
+            crate::error::messages::shared::ORGANIZATION_NAME_REQUIRED,
+            100,
+            crate::error::messages::shared::ORGANIZATION_NAME_TOO_LONG,
+        )?;
         self.unit_mut(id, actor, reason)?.name = name;
         Ok(())
     }
@@ -329,7 +339,7 @@ impl OrganizationState {
             .any(|m| m.org_unit_id == id && m.validity.valid_to.is_none_or(|end| end > at));
         let children = self.units.iter().any(|u| u.enabled && u.parent_id.as_deref() == Some(id));
         if pending_members || children {
-            return Err(Error::ConflictError("组织仍有成员或有效下级，请先完成交接".into()));
+            return Err(crate::error::messages::organization_change::organization_conflict());
         }
 
         self.unit_mut(id, actor, reason)?.enabled = false;
@@ -349,7 +359,7 @@ impl OrganizationState {
     ) -> Result<()> {
         self.ensure_enabled(org)?;
         if self.own_org(user, at)? == Some(org) {
-            return Err(Error::ConflictError("用户已属于该组织".into()));
+            return Err(crate::error::messages::organization_change::user_organization_conflict());
         }
 
         self.end_membership(user, actor, reason, at)?;
@@ -369,7 +379,9 @@ impl OrganizationState {
         for membership in self.memberships.iter_mut().filter(|m| m.user_id == user && m.validity.contains(at))
         {
             if membership.validity.valid_from >= at {
-                return Err(Error::ConflictError("关系刚生效，请稍后再调岗".into()));
+                return Err(
+                    crate::error::messages::organization_change::membership_validity_valid_from_conflict(),
+                );
             }
             membership.validity.valid_to = Some(at);
             membership.changed_by = actor.into();
@@ -381,7 +393,7 @@ impl OrganizationState {
     // 借助已校验的树确认目标存在，且目标至根的路径全部启用。
     fn ensure_enabled(&self, id: &str) -> Result<()> {
         if !OrgTree::new(&self.units)?.is_active(id)? {
-            return Err(Error::ValidationError("组织已停用".into()));
+            return Err(crate::error::messages::organization_change::organization_invalid());
         }
         Ok(())
     }

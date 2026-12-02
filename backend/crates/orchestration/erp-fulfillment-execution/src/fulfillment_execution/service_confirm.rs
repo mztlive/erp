@@ -194,11 +194,9 @@ pub(super) async fn ensure_service_evidence_asset(
     if pending_assets.contains_id(asset_id) {
         return Ok(());
     }
-    let asset = db
-        .file_assets()
-        .find_by_id(asset_id.as_ref(), session)
-        .await?
-        .ok_or_else(|| Error::NotFound("现场图片凭证不存在".to_string()))?;
+    let asset = db.file_assets().find_by_id(asset_id.as_ref(), session).await?.ok_or_else(|| {
+        Error::NotFound(crate::errors::messages::fulfillment_execution::IMAGE_NOT_FOUND.to_string())
+    })?;
     let (sensitivity, retention) = evidence_metadata(asset.sensitivity_class, asset.retention_class);
     ServiceEvidencePolicy::validate(&asset.content_type, sensitivity, retention, asset.destroyed_at.is_some())
         .map_err(|error| Error::ValidationError(error.to_string()))
@@ -329,7 +327,12 @@ impl ServiceConfirmationPort for MongoServiceConfirmation<'_> {
             .purchase_orders()
             .find_by_id(record.purchase_order_id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::NotFound("来源采购单不存在".to_string()))?;
+            .ok_or_else(|| {
+                Error::NotFound(
+                    crate::errors::messages::fulfillment_execution::SOURCE_PURCHASE_ORDER_NOT_FOUND
+                        .to_string(),
+                )
+            })?;
         ensure_po_fulfillable(&po)?;
         guard_fulfillment_sales_order(self.db, &po.sales_order_id, executor).await?;
         self.db.purchase_orders().update(&mut po, executor).await?;

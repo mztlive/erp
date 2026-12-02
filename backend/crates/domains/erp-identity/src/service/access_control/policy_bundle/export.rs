@@ -9,7 +9,7 @@ use super::PolicyBundleService;
 use crate::dto::authorization_bundle::{ExportPolicyRequest, PolicyExport};
 use crate::entity::authorization_bundle::normalize_id;
 use crate::entity::role::ROOT_ROLE_ID;
-use crate::{Error, Result, RoleId};
+use crate::{Result, RoleId};
 
 impl PolicyBundleService {
     /// 导出显式选中的角色和人员的当前配置，供后续预览。角色和人员各最多选择 100 个。
@@ -45,7 +45,7 @@ impl PolicyBundleService {
 
         let facts = self.facts(roles.clone(), users, executor).await?;
         if roles.iter().any(|id| !facts.roles.contains_key(id)) {
-            return Err(Error::NotFound("所选角色不存在".into()));
+            return Err(crate::error::messages::access_control::role_not_found());
         }
         let output = facts.export(authorization.policy_version)?;
         output.document.validate_catalog(&self.catalog)?;
@@ -65,21 +65,21 @@ fn export_selection(request: ExportPolicyRequest) -> Result<(BTreeSet<String>, V
         || request.user_ids.len() > 100
         || (request.role_ids.is_empty() && request.user_ids.is_empty())
     {
-        return Err(Error::ValidationError("导出须选择1至100个角色或人员".into()));
+        return Err(crate::error::messages::access_control::export_selection_invalid());
     }
 
     let role_ids = request.role_ids.into_iter().map(RoleId::parse).collect::<erp_core::Result<Vec<_>>>()?;
     let mut roles = BTreeSet::new();
     for id in role_ids {
         if id.as_str() == ROOT_ROLE_ID || !roles.insert(id.to_string()) {
-            return Err(Error::ValidationError("系统角色或重复角色不能写入策略文件".into()));
+            return Err(crate::error::messages::shared::system_role_duplicate());
         }
     }
 
     let mut users = BTreeSet::new();
     for id in request.user_ids {
         if !users.insert(normalize_id(&id)?) {
-            return Err(Error::ValidationError("重复人员绑定或角色数超过100".into()));
+            return Err(crate::error::messages::shared::staff_binding_duplicate());
         }
     }
     Ok((roles, users.into_iter().collect()))

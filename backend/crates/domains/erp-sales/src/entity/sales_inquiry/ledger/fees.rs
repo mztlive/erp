@@ -7,7 +7,7 @@ use super::super::{
     InquiryFee, InquiryFeeAllocation, InquiryFeeReservation, InquiryReservationState, InquiryStatus,
     SalesInquiry, sum_decimal, validate_text,
 };
-use crate::{Error, Result};
+use crate::Result;
 
 impl SalesInquiry {
     /// 对一张销售明确分摊已接受的费用金额。
@@ -39,7 +39,7 @@ impl SalesInquiry {
                 .checked_add(amount.to_decimal())
                 .is_none_or(|total| total > fee.amount_gross.to_decimal())
         {
-            return Err(Error::BusinessLogicError("费用分摊合计超过来源金额".into()));
+            return Err(crate::error::messages::sales_inquiry::fee_source_exceeded());
         }
 
         self.fee_allocations.push(InquiryFeeAllocation {
@@ -72,7 +72,7 @@ impl SalesInquiry {
             if existing == &reservation {
                 return Ok(());
             }
-            return Err(Error::ConflictError("费用来源占用已用于其他内容".into()));
+            return Err(crate::error::messages::sales_inquiry::fee_source_reservation_conflict());
         }
         if reservation.state != InquiryReservationState::Reserved
             || self.fee_ledger.iter().any(|row| {
@@ -81,7 +81,7 @@ impl SalesInquiry {
                     && row.state != InquiryReservationState::Released
             })
         {
-            return Err(Error::ConflictError("费用办理明细已登记来源".into()));
+            return Err(crate::error::messages::sales_inquiry::fee_line_conflict());
         }
 
         self.validate_fee_reservation(&reservation, None, now)?;
@@ -99,7 +99,7 @@ impl SalesInquiry {
             .fee_ledger
             .iter()
             .find(|row| row.reservation_id == reservation_id)
-            .ok_or_else(|| Error::NotFound("费用来源占用".into()))?
+            .ok_or_else(crate::error::messages::sales_inquiry::fee_source_reservation_not_found)?
             .feedback_round;
         self.adjust_fee_for_round(reservation_id, amount, round, now)
     }
@@ -120,7 +120,7 @@ impl SalesInquiry {
             .fee_ledger
             .iter()
             .position(|row| row.reservation_id == reservation_id)
-            .ok_or_else(|| Error::NotFound("费用来源占用".into()))?;
+            .ok_or_else(crate::error::messages::sales_inquiry::fee_source_reservation_not_found)?;
         let mut adjusted = self.fee_ledger[index].clone();
         if adjusted.amount == amount
             && adjusted.feedback_round == round
@@ -129,7 +129,7 @@ impl SalesInquiry {
             return Ok(());
         }
         if adjusted.state == InquiryReservationState::Handled || amount.to_decimal() < Decimal::ZERO {
-            return Err(Error::BusinessLogicError("已发生费用或负金额不能调整".into()));
+            return Err(crate::error::messages::sales_inquiry::fee_amount_disallowed());
         }
 
         let increased = amount > adjusted.amount || adjusted.state == InquiryReservationState::Released;
@@ -161,9 +161,9 @@ impl SalesInquiry {
             .fee_ledger
             .iter_mut()
             .find(|row| row.reservation_id == reservation_id)
-            .ok_or_else(|| Error::NotFound("费用来源占用".into()))?;
+            .ok_or_else(crate::error::messages::sales_inquiry::fee_source_reservation_not_found)?;
         if entry.state == InquiryReservationState::Released {
-            return Err(Error::BusinessLogicError("已释放费用来源不能登记发生".into()));
+            return Err(crate::error::messages::sales_inquiry::fee_source_disallowed());
         }
         entry.state = InquiryReservationState::Handled;
         Ok(())
@@ -179,9 +179,9 @@ impl SalesInquiry {
             .fee_ledger
             .iter_mut()
             .find(|row| row.reservation_id == reservation_id)
-            .ok_or_else(|| Error::NotFound("费用来源占用".into()))?;
+            .ok_or_else(crate::error::messages::sales_inquiry::fee_source_reservation_not_found)?;
         if entry.state == InquiryReservationState::Handled {
-            return Err(Error::BusinessLogicError("已发生或已登记费用不能直接释放".into()));
+            return Err(crate::error::messages::sales_inquiry::fee_disallowed());
         }
         entry.state = InquiryReservationState::Released;
         Ok(())
@@ -211,7 +211,7 @@ impl SalesInquiry {
     ) -> Result<()> {
         let existing = self.fee_allocations[index].clone();
         if existing.sales_order_id != sales_order_id || existing.fee_id != fee_id {
-            return Err(Error::ConflictError("费用分摊身份不得改换销售或来源费用".into()));
+            return Err(crate::error::messages::sales_inquiry::resize_fee_allocation_fee_source_disallowed());
         }
         if existing.feedback_round == round && existing.amount == amount {
             return Ok(());
@@ -227,7 +227,7 @@ impl SalesInquiry {
                 .map(|row| row.amount.to_decimal()),
         )?;
         if amount.to_decimal() < used || amount.to_decimal() < Decimal::ZERO {
-            return Err(Error::BusinessLogicError("费用分摊不得低于已有有效占用及办理金额".into()));
+            return Err(crate::error::messages::sales_inquiry::fee_reservation_disallowed());
         }
 
         if round != existing.feedback_round {
@@ -246,7 +246,7 @@ impl SalesInquiry {
                 .checked_add(amount.to_decimal())
                 .is_none_or(|total| total > fee.amount_gross.to_decimal())
             {
-                return Err(Error::BusinessLogicError("费用分摊合计超过当前已接受金额".into()));
+                return Err(crate::error::messages::sales_inquiry::fee_amount_exceeded());
             }
         }
 
@@ -282,7 +282,7 @@ impl SalesInquiry {
             .fee_allocations
             .iter()
             .find(|row| row.allocation_id == allocation_id && row.fee_id == fee_id)
-            .ok_or_else(|| Error::BusinessLogicError("费用尚无有效销售金额归属".into()))?;
+            .ok_or_else(crate::error::messages::sales_inquiry::fee_amount_missing)?;
 
         let used = sum_decimal(
             self.fee_ledger
@@ -296,19 +296,19 @@ impl SalesInquiry {
             .amount_gross
             .to_decimal()
             .checked_sub(self.used_fee(fee_id, None)?)
-            .ok_or_else(|| Error::ValidationError("费用余额计算溢出".into()))?;
+            .ok_or_else(crate::error::messages::sales_inquiry::fee_overflow)?;
         let allocation_remaining = allocation
             .amount
             .to_decimal()
             .checked_sub(used)
-            .ok_or_else(|| Error::ValidationError("费用分摊余额计算溢出".into()))?;
+            .ok_or_else(crate::error::messages::sales_inquiry::fee_available_amount_fee_overflow)?;
         Ok(Amount::try_from(fee_remaining.min(allocation_remaining).max(Decimal::ZERO))?)
     }
 
     fn available_fee(&self, round: u32, fee_id: &str, now: Instant) -> Result<&InquiryFee> {
         let fee = self.accepted_fee(round, fee_id, now)?;
         if fee.amount_gross.to_decimal() <= Decimal::ZERO {
-            return Err(Error::BusinessLogicError("零额费用不能新增办理".into()));
+            return Err(crate::error::messages::sales_inquiry::available_fee_fee_disallowed());
         }
         Ok(fee)
     }
@@ -320,7 +320,7 @@ impl SalesInquiry {
             .fees
             .iter()
             .find(|row| row.fee_id == fee_id)
-            .ok_or_else(|| Error::NotFound("已接受费用".into()))?;
+            .ok_or_else(crate::error::messages::sales_inquiry::fee_not_found)?;
 
         if self.status != InquiryStatus::Confirmed {
             let (has_active, affected) = self
@@ -336,7 +336,7 @@ impl SalesInquiry {
                     )
                 });
             if !has_active || affected {
-                return Err(Error::BusinessLogicError("费用正在重新询价".into()));
+                return Err(crate::error::messages::sales_inquiry::fee_inquiry_blocked());
             }
         }
         Ok(fee)
@@ -357,7 +357,7 @@ impl SalesInquiry {
                     && row.sales_order_id == reservation.sales_order_id
                     && row.fee_id == reservation.fee_id
             })
-            .ok_or_else(|| Error::BusinessLogicError("须先明确费用对销售单的金额分摊".into()))?;
+            .ok_or_else(crate::error::messages::sales_inquiry::fee_sales_order_blocked)?;
 
         let allocated_used = sum_decimal(
             self.fee_ledger
@@ -377,7 +377,7 @@ impl SalesInquiry {
                 .checked_add(amount)
                 .is_none_or(|sum| sum > fee.amount_gross.to_decimal())
         {
-            return Err(Error::BusinessLogicError("费用来源或销售分摊可用余额不足".into()));
+            return Err(crate::error::messages::sales_inquiry::fee_source_blocked());
         }
         Ok(())
     }

@@ -10,12 +10,12 @@ use persistence_core::{
     insert_literal_regex_filter,
 };
 
+use crate::Result;
 use crate::authorization::{WarehouseQuery, ensure_warehouse_query};
 use crate::dto::warehouse::WAREHOUSE_SORT_FIELDS;
 use crate::repository::warehouse::sort_doc;
 use crate::repository::warehouse_projection::warehouse_projection;
 use crate::repository::{WarehouseExt, WarehouseFilter, WarehouseRow};
-use crate::{Error, Result};
 
 // 用原事务及完整仓库授权查询轻量目录，最多取 `10001` 项，以便服务识别并拒绝超限；数据库读取或反序列化失败保留原错误。
 pub(crate) async fn snapshot(
@@ -77,7 +77,8 @@ pub(crate) async fn warehouses(
     let total = aggregate::count(&collection, doc! {}, prefix, executor).await?;
 
     scope.ensure_current(executor)?;
-    let total = i64::try_from(total).map_err(|_| Error::ValidationError("仓库总数超过上限".into()))?;
+    let total = i64::try_from(total)
+        .map_err(|_| crate::error::messages::directory::warehouse_limit_limit_exceeded())?;
     Ok(PageResult { items, total })
 }
 

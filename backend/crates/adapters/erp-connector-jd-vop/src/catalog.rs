@@ -19,7 +19,9 @@ use sha2::Sha256;
 use super::delivery::observed;
 use super::transport::JdVopReadRequest;
 use super::wire::{Category, PoolPage, Pools, SellPrice, SkuDetail, SkuImages};
-use super::{JdVopConnector, JdVopOffer, error, mapping, protocol_required};
+use super::{JdVopConnector, JdVopOffer, protocol_required};
+#[cfg(test)]
+use super::{error, mapping};
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -65,7 +67,7 @@ impl OfferSource for JdVopConnector {
             })
             .await?;
         if page.skus.len() > usize::try_from(scan.limit.get()).expect("页大小不超过100") {
-            return Err(mapping("京东目录返回数量超过请求上限"));
+            return Err(crate::errors::catalog::catalog_quantity_exceeded());
         }
 
         let ids = page.skus.into_iter().map(|id| id.0).collect::<BTreeSet<_>>();
@@ -90,15 +92,11 @@ impl OfferSource for JdVopConnector {
 
     async fn offer(&self, sku: &SupplierSku) -> ConnectorResult<Lookup<Snapshot<Offer>>> {
         if sku.spec_id.is_empty() || !sku.spec_id.bytes().all(|byte| byte.is_ascii_digit()) {
-            return Err(mapping("京东订货编号格式无效"));
+            return Err(crate::errors::catalog::number_format_invalid());
         }
         let offer = self.read_offer(&sku.spec_id).await?;
         if sku.product_id.is_some() && sku.product_id != offer.sku.product_id {
-            return Err(error(
-                SupplierFailureClass::MappingError,
-                "JD_VOP_SOURCE_GROUP_CHANGED",
-                "京东商品分组已变化，请先核验来源身份",
-            ));
+            return Err(crate::errors::catalog::source_group_changed());
         }
         Ok(Lookup::Found(observed(offer)))
     }
@@ -138,10 +136,10 @@ impl JdVopConnector {
         let pools: Pools = reader.read(JdVopReadRequest::Pools).await?;
         let pools = pools.sku_pool_list.into_iter().map(|pool| pool.biz_pool_id.0).collect::<Vec<_>>();
         if pools.iter().any(|id| id == "0") {
-            return Err(mapping("京东授权商品池编号无效"));
+            return Err(crate::errors::catalog::authorization_product_pool_invalid());
         }
         CatalogPoolScope::new(self.account_scope.clone(), pools)
-            .map_err(|_| mapping("京东授权商品池范围无效或过大"))
+            .map_err(|_| crate::errors::catalog::authorization_product_pool_scope_invalid())
     }
 
     async fn membership_proof(
@@ -153,7 +151,7 @@ impl JdVopConnector {
         members: Vec<SupplierSku>,
     ) -> ConnectorResult<CatalogMembershipPage> {
         let scope = CatalogPoolScope::new(self.account_scope.clone(), cursor.pools.clone())
-            .map_err(|_| mapping("京东授权商品池范围无效"))?;
+            .map_err(|_| crate::errors::catalog::membership_proof_authorization_product_pool_invalid())?;
         let confirmed_scope = if scan_finished { Some(self.pool_scope().await?) } else { None };
         let proof = CatalogMembershipPage {
             scope,
@@ -165,7 +163,7 @@ impl JdVopConnector {
             confirmed_scope,
             members,
         };
-        proof.validate().map_err(|_| mapping("京东商品池页面范围证据无效"))?;
+        proof.validate().map_err(|_| crate::errors::catalog::product_pool_page_invalid())?;
         Ok(proof)
     }
 
@@ -174,14 +172,14 @@ impl JdVopConnector {
         let detail: SkuDetail =
             reader.read(JdVopReadRequest::Detail { sku_id: id.into(), query_ext_set: vec![13] }).await?;
         if detail.sku_id.0 != id {
-            return Err(mapping("京东商品详情与请求编号不一致"));
+            return Err(crate::errors::catalog::product_request_mismatch());
         }
 
         let price: Vec<SellPrice> =
             reader.read(JdVopReadRequest::Price { sku_id: id.into(), quantity: "1".into() }).await?;
         let images: Vec<SkuImages> = reader.read(JdVopReadRequest::Images { sku_id: id.into() }).await?;
         if price.len() > 1 || images.len() > 1 {
-            return Err(mapping("京东单项读取返回重复商品"));
+            return Err(crate::errors::catalog::read_product_duplicate());
         }
 
         let category_ids = detail
@@ -193,7 +191,7 @@ impl JdVopConnector {
             .map(str::to_owned)
             .collect::<Vec<_>>();
         if category_ids.len() > 3 {
-            return Err(mapping("京东商品类目层级超出合同范围"));
+            return Err(crate::errors::catalog::product_contract_out_of_range());
         }
         let categories: Vec<Category> = if category_ids.is_empty() {
             vec![]
@@ -212,7 +210,8 @@ impl JdVopConnector {
     }
 
     fn encode_cursor(&self, cursor: &Cursor) -> ConnectorResult<String> {
-        let body = serde_json::to_vec(cursor).map_err(|_| mapping("京东目录检查点编码失败"))?;
+        let body =
+            serde_json::to_vec(cursor).map_err(|_| crate::errors::catalog::catalog_checkpoint_failed())?;
         let mut mac = cursor_mac(&self.cursor_secret);
         mac.update(&body);
         Ok(format!("{}.{}", hex::encode(&body), hex::encode(mac.finalize().into_bytes())))
@@ -220,16 +219,22 @@ impl JdVopConnector {
 
     fn decode_cursor(&self, encoded: &str) -> ConnectorResult<Cursor> {
         if encoded.len() > 131_072 {
-            return Err(mapping("京东目录检查点过大"));
+            return Err(crate::errors::catalog::catalog_checkpoint_invalid());
         }
-        let (body, signature) = encoded.split_once('.').ok_or_else(|| mapping("京东目录检查点无效"))?;
-        let body = hex::decode(body).map_err(|_| mapping("京东目录检查点无效"))?;
-        let signature = hex::decode(signature).map_err(|_| mapping("京东目录检查点无效"))?;
+        let (body, signature) = encoded
+            .split_once('.')
+            .ok_or_else(crate::errors::catalog::decode_cursor_catalog_checkpoint_invalid)?;
+        let body = hex::decode(body)
+            .map_err(|_| crate::errors::catalog::decode_cursor_catalog_checkpoint_invalid())?;
+        let signature = hex::decode(signature)
+            .map_err(|_| crate::errors::catalog::decode_cursor_catalog_checkpoint_invalid())?;
         let mut mac = cursor_mac(&self.cursor_secret);
         mac.update(&body);
-        mac.verify_slice(&signature).map_err(|_| mapping("京东目录检查点已失效"))?;
+        mac.verify_slice(&signature)
+            .map_err(|_| crate::errors::catalog::catalog_catalog_checkpoint_invalid())?;
 
-        let cursor: Cursor = serde_json::from_slice(&body).map_err(|_| mapping("京东目录检查点格式无效"))?;
+        let cursor: Cursor = serde_json::from_slice(&body)
+            .map_err(|_| crate::errors::catalog::catalog_checkpoint_format_invalid())?;
         if cursor.binding != self.binding
             || cursor.pool >= cursor.pools.len()
             || cursor.pools.len() > 1000
@@ -237,7 +242,7 @@ impl JdVopConnector {
             || cursor.offset.is_empty()
             || !cursor.offset.bytes().all(|byte| byte.is_ascii_digit())
         {
-            return Err(mapping("京东目录检查点与当前连接不符"));
+            return Err(crate::errors::catalog::catalog_checkpoint_mismatch());
         }
         Ok(cursor)
     }
@@ -247,7 +252,7 @@ impl Cursor {
     fn advance(&mut self, offset: &str, remaining: &str) -> ConnectorResult<bool> {
         if remaining != "0" {
             if offset == self.offset {
-                return Err(mapping("京东目录偏移量未推进"));
+                return Err(crate::errors::catalog::catalog_invalid());
             }
             self.offset = offset.into();
             return Ok(true);
@@ -266,14 +271,10 @@ fn cursor_mac(secret: &str) -> HmacSha256 {
 
 fn validate_scan(scan: &Scan) -> ConnectorResult<()> {
     if !matches!(scan.window, ScanWindow::Full) {
-        return Err(error(
-            SupplierFailureClass::CapabilityGap,
-            "JD_VOP_INCREMENTAL_UNSUPPORTED",
-            "京东目录变更须通过消息定向补查或完整校对",
-        ));
+        return Err(crate::errors::catalog::incremental_unsupported());
     }
     if scan.limit.get() > 100 {
-        return Err(mapping("京东目录页大小不能超过100"));
+        return Err(crate::errors::catalog::catalog_disallowed());
     }
     Ok(())
 }

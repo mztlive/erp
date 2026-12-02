@@ -40,7 +40,7 @@ impl SettlementAccess {
 
     // 提供已注入的身份设施，禁止默认扩大范围。
     fn authorization(&self) -> Result<&Authorization> {
-        self.authorization.as_ref().ok_or_else(|| Error::Internal("供应链授权未接线".into()))
+        self.authorization.as_ref().ok_or_else(crate::error::messages::shared::authorization_failed)
     }
 
     pub(crate) async fn require_operation(
@@ -82,11 +82,9 @@ impl SettlementAccess {
         executor: &mut dyn Executor,
     ) -> Result<SupplierSettlementStatement> {
         self.authorization()?.require(actor, permission, id, executor).await?;
-        self.db
-            .supplier_settlement_statements()
-            .find_by_id(id, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("结算单不存在或无权访问".into()))
+        self.db.supplier_settlement_statements().find_by_id(id, executor).await?.ok_or_else(
+            crate::error::messages::supplier_settlement::settlement_order_not_found_or_inaccessible,
+        )
     }
 
     /// 在交接事务内同时检查原结算单资格与拟保存的目标归属。
@@ -177,9 +175,9 @@ impl SettlementAccess {
         let owner_org = OrganizationDirectoryService::new(self.db.clone())
             .own_org(owner_user_id, erp_core::common::time::Instant::now(), executor)
             .await?
-            .ok_or_else(|| Error::ValidationError("请先维护对账负责人的有效主属组织".into()))?;
+            .ok_or_else(crate::error::messages::supplier_settlement::maintenance_owner_invalid)?;
         if owner_org == "company" {
-            return Err(Error::ValidationError("请先维护对账负责人的有效主属组织".into()));
+            return Err(crate::error::messages::supplier_settlement::maintenance_owner_invalid());
         }
 
         self.authorization()?

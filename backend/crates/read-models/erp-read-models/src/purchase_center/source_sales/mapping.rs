@@ -29,18 +29,21 @@ pub(super) fn source_revision_id(
     let sales = sales_lines.iter().map(|line| (line.base.id.as_str(), line)).collect::<BTreeMap<_, _>>();
     let mut revisions = BTreeSet::new();
     for purchase in purchase_lines.iter().filter(|line| line.line_type == PurchaseLineType::ItemService) {
-        let id = purchase.sales_order_revision_line_id.as_deref().ok_or_else(missing_relation)?;
-        let line = sales.get(id).ok_or_else(missing_relation)?;
+        let id = purchase
+            .sales_order_revision_line_id
+            .as_deref()
+            .ok_or_else(Error::purchase_sales_line_mismatch)?;
+        let line = sales.get(id).ok_or_else(Error::purchase_sales_line_mismatch)?;
         if line.line_type != LineType::GoodsService
             || purchase.sales_order_line_id.as_deref() != Some(line.sales_order_line_id.as_ref())
         {
-            return Err(missing_relation());
+            return Err(Error::purchase_sales_line_mismatch());
         }
         revisions.insert(line.sales_order_revision_id.to_string());
     }
 
     if revisions.len() > 1 {
-        return Err(Error::BusinessLogicError("采购明细关联多个销售版本，请联系经办人核对".into()));
+        return Err(Error::purchase_source_revision_ambiguous());
     }
     Ok(revisions
         .into_iter()
@@ -67,7 +70,7 @@ pub(super) fn sales_line_views(
         .iter()
         .filter(|line| line.line_type == LineType::GoodsService)
         .map(|line| {
-            let goods = goods.get(line.base.id.as_str()).ok_or_else(missing_relation)?;
+            let goods = goods.get(line.base.id.as_str()).ok_or_else(Error::purchase_sales_line_mismatch)?;
             Ok(PurchaseSourceSalesLineView {
                 sales_prices: None,
                 sales_order_revision_line_id: line.base.id.clone(),
@@ -101,11 +104,6 @@ pub(super) fn material_view(
         content_type: file.content_type.clone(),
         byte_size: file.byte_size,
     }
-}
-
-// 处理采购关联销售来源时，关系缺失使用完整性错误，不把缺失成交价解释为零价。
-fn missing_relation() -> Error {
-    Error::BusinessLogicError("采购关联销售明细缺失或不一致，请联系经办人核对".into())
 }
 
 #[cfg(test)]

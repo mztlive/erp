@@ -7,7 +7,7 @@ use erp_party::{Party, PartyExt};
 use persistence_core::Executor;
 
 use super::CustomerProfileProcess;
-use crate::{Error, Result};
+use crate::Result;
 impl CustomerProfileProcess {
     // 按主键加载客户角色。
     //
@@ -25,7 +25,7 @@ impl CustomerProfileProcess {
             .customer_accounts()
             .find_customer(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("客户不存在".to_string()))
+            .ok_or_else(crate::errors::messages::shared::customer_not_found)
     }
 
     // 加载客户关联的主体。
@@ -40,6 +40,6 @@ impl CustomerProfileProcess {
             .parties()
             .find_party(party_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("客户关联主体不存在".to_string()))
+            .ok_or_else(crate::errors::messages::customer_profile::customer_not_found)
     }
 }

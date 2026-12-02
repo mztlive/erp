@@ -260,10 +260,10 @@ fn validate_creation_cardinality(
     validate_profile_selection(&inputs.capability_codes, &selections)?;
 
     if ids.capability_ids.len() != inputs.capability_codes.len() {
-        return Err(erp_core::Error::from("供应商能力与能力配置数量不一致，请核对后重试"));
+        return Err(erp_core::Error::from(crate::error::messages::supplier::SUPPLIER_CONFIGURATION_MISMATCH));
     }
     if ids.qualification_ids.len() != inputs.qualifications.len() {
-        return Err(erp_core::Error::from("供应商资质与资质信息数量不一致，请核对后重试"));
+        return Err(erp_core::Error::from(crate::error::messages::supplier::SUPPLIER_QUANTITY_MISMATCH));
     }
     Ok(())
 }
@@ -427,8 +427,10 @@ fn build_creation_rating(
             },
         )?)),
         (None, None) => Ok(None),
-        (Some(_), None) => Err(erp_core::Error::from("缺少供应商评级信息，请刷新后重试")),
-        (None, Some(_)) => Err(erp_core::Error::from("请填写供应商评级信息")),
+        (Some(_), None) => Err(erp_core::Error::from(crate::error::messages::supplier::SUPPLIER_MISSING)),
+        (None, Some(_)) => Err(erp_core::Error::from(
+            crate::error::messages::supplier::BUILD_CREATION_RATING_SUPPLIER_INVALID,
+        )),
     }
 }
 
@@ -440,7 +442,7 @@ fn capability_owner(owners: &[(CapabilityCode, String)], code: CapabilityCode) -
         .iter()
         .find(|(item, owner)| *item == code && !owner.trim().is_empty())
         .map(|(_, owner)| owner.as_str())
-        .ok_or_else(|| erp_core::Error::from("请为该供给能力选择负责人"))
+        .ok_or_else(|| erp_core::Error::from(crate::error::messages::supplier::SELECTION_OWNER_INVALID))
 }
 
 #[cfg(test)]

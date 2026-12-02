@@ -90,15 +90,23 @@ impl Product {
     /// - `id`：实体主键（`erp_core::ids::ProductId`）。
     /// - `created_by`：创建人（账号或系统身份）。
     pub fn new(id: ProductId, data: ProductData, created_by: impl Into<String>) -> Result<Self> {
-        let product_no =
-            normalize_required_text(data.product_no, "商品编号不能为空", PRODUCT_NO_MAX_LEN, "商品编号过长")?;
-        let maintainer_user_id =
-            normalize_required_text(data.maintainer_user_id, "商品维护人不能为空", 128, "商品维护人过长")?;
+        let product_no = normalize_required_text(
+            data.product_no,
+            crate::error::messages::catalog::PRODUCT_NUMBER_REQUIRED,
+            PRODUCT_NO_MAX_LEN,
+            crate::error::messages::catalog::PRODUCT_NUMBER_TOO_LONG,
+        )?;
+        let maintainer_user_id = normalize_required_text(
+            data.maintainer_user_id,
+            crate::error::messages::catalog::CATALOG_PRODUCT_MAINTENANCE_REQUIRED,
+            128,
+            crate::error::messages::catalog::PRODUCT_MAINTENANCE_TOO_LONG,
+        )?;
         let business_org_unit_id = normalize_required_text(
             data.business_org_unit_id,
-            "维护人缺少有效主属组织，请先维护组织成员关系",
+            crate::error::messages::catalog::CATALOG_MAINTENANCE_PRIMARY_ORGANIZATION_MISSING,
             128,
-            "商品业务组织过长",
+            crate::error::messages::catalog::PRODUCT_ORGANIZATION_TOO_LONG,
         )?;
 
         Ok(Self {
@@ -150,7 +158,7 @@ impl Product {
         updated_by: impl Into<String>,
     ) -> Result<()> {
         if revision.product_id.as_ref() != self.base.id.as_str() {
-            return Err("商品修订不属于目标商品".into());
+            return Err(crate::error::messages::catalog::PRODUCT_ERR.into());
         }
         self.stable.current_revision_id = Some(revision.base.id.clone());
         self.stable.status = revision.status;
@@ -163,7 +171,7 @@ impl Product {
     /// 状态由启用切换为停用时返回 `Ok(())`。商品已经停用时返回领域错误，避免重复生成停用修订。
     pub fn disable(&mut self, updated_by: impl Into<String>) -> Result<()> {
         if !self.is_active() {
-            return Err("商品已经停用".into());
+            return Err(crate::error::messages::catalog::DISABLE_PRODUCT_ERR.into());
         }
         self.update(ProductUpdate { status: Some(EnableStatus::Disabled) }, updated_by)
     }
@@ -184,7 +192,9 @@ impl Product {
     /// 具备维护责任时返回 `Ok(())`。缺少维护人或主属组织时返回业务逻辑错误。
     pub fn ensure_has_responsibility(&self) -> crate::error::Result<()> {
         if !self.has_responsibility() {
-            return Err(crate::error::Error::BusinessLogicError("商品缺少维护人或主属组织，请先交接".into()));
+            return Err(crate::error::Error::BusinessLogicError(
+                crate::error::messages::catalog::PRODUCT_MAINTENANCE_MISSING.into(),
+            ));
         }
         Ok(())
     }
@@ -204,17 +214,29 @@ impl Product {
         target_org_unit_id: Option<String>,
         updated_by: impl Into<String>,
     ) -> Result<bool> {
-        let target = normalize_required_text(target_user_id, "目标维护人不能为空", 128, "目标维护人过长")?;
+        let target = normalize_required_text(
+            target_user_id,
+            crate::error::messages::catalog::MAINTENANCE_REQUIRED,
+            128,
+            crate::error::messages::catalog::MAINTENANCE_TOO_LONG,
+        )?;
         let next_org = match target_org_unit_id {
-            Some(org) => normalize_required_text(org, "目标业务组织不能为空", 128, "目标业务组织过长")?,
+            Some(org) => normalize_required_text(
+                org,
+                crate::error::messages::catalog::ORGANIZATION_REQUIRED,
+                128,
+                crate::error::messages::catalog::ORGANIZATION_TOO_LONG,
+            )?,
             None => self.business_org_unit_id.clone(),
         };
         if next_org.is_empty() {
-            return Err("维护人缺少有效主属组织，请先维护组织成员关系".into());
+            return Err(
+                crate::error::messages::catalog::HANDOVER_MAINTENANCE_PRIMARY_ORGANIZATION_MISSING.into()
+            );
         }
 
         if target == self.maintainer_user_id && next_org == self.business_org_unit_id {
-            return Err("目标已是当前维护人，无需交接".into());
+            return Err(crate::error::messages::catalog::MAINTENANCE_ERR.into());
         }
 
         self.maintainer_user_id = target;

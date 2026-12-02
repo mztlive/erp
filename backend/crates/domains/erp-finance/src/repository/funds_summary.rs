@@ -11,9 +11,9 @@ use persistence_core::{Executor, mongo_ops};
 use serde::Deserialize;
 
 use super::{PayableExt, ReceivableExt};
+use crate::Result;
 use crate::entity::payable::PayableSourceType;
 use crate::entity::receivable::AllocationAction;
-use crate::{Error, Result};
 
 /// 一条原始分配的必要金额与本域解析的来源，不携带展示 DTO 或外域事实。
 pub struct FinancialSummaryLink {
@@ -144,7 +144,7 @@ impl<'a> FundsSummaryRepository<'a> {
                     Kind::Receipt => entry.receivable_account_id,
                     Kind::Payment => entry.payable_account_id,
                 }
-                .ok_or_else(|| Error::Internal("核销分录子账引用缺失".into()))?;
+                .ok_or_else(crate::error::messages::funds_summary::write_off_missing)?;
                 mapped.insert(entry.id, account);
             }
         }
@@ -178,12 +178,12 @@ impl<'a> FundsSummaryRepository<'a> {
             for account in accounts {
                 match kind {
                     Kind::Receipt if account.sales_order_id.is_none() => {
-                        return Err(Error::Internal("应收子账来源引用缺失".into()));
+                        return Err(crate::error::messages::funds_summary::receivable_source_missing());
                     },
                     Kind::Payment
                         if account.source_document_id.is_none() || account.source_type.is_none() =>
                     {
-                        return Err(Error::Internal("应付子账来源引用缺失".into()));
+                        return Err(crate::error::messages::funds_summary::payable_source_missing());
                     },
                     _ => {},
                 }
@@ -213,7 +213,9 @@ impl AmountRow {
             Kind::Receipt => self.customer_receipt_id.as_ref(),
             Kind::Payment => self.supplier_payment_id.as_ref(),
         };
-        parent.zip(self.entry(kind)).ok_or_else(|| Error::Internal("核销分配必要引用缺失".into()))
+        parent
+            .zip(self.entry(kind))
+            .ok_or_else(crate::error::messages::funds_summary::required_ids_write_off_missing)
     }
 
     // 提供对应资源的真实分录引用。

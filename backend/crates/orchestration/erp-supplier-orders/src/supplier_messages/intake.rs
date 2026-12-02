@@ -10,7 +10,7 @@ use erp_supply::ports::connector::messages::{MessageInterpretation, MessageRefre
 use erp_supply::ports::connector::order::OrderKey;
 use sha2::{Digest, Sha256};
 
-use crate::{Error, Result};
+use crate::Result;
 
 pub(super) fn receive(
     account: &str,
@@ -20,7 +20,7 @@ pub(super) fn receive(
     at: Instant,
 ) -> Result<SupplierPulledMessage> {
     if incoming.body.len() > 1024 * 1024 {
-        return Err(Error::ValidationError("供应商消息正文超过接收上限".into()));
+        return Err(crate::errors::messages::supplier_messages::supplier_limit_exceeded());
     }
 
     let content_fingerprint = hash(&[incoming.message_type.as_bytes(), &incoming.body]);

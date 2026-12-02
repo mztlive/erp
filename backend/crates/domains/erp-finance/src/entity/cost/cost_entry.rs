@@ -300,7 +300,7 @@ impl CostEntry {
     pub fn new(id: CostEntryId, data: CostEntryData) -> Result<Self> {
         validate_amounts(data.gross_amount, data.net_amount, data.tax_amount)?;
         if data.input_tax_rate.to_decimal().is_sign_negative() {
-            return Err(Error::from("进项税率不得为负"));
+            return Err(Error::from(crate::error::messages::cost::TAX_RATE_DISALLOWED));
         }
         validate_basis(data.cost_scope, data.cost_basis)?;
 
@@ -338,7 +338,7 @@ impl CostEntry {
     /// 拒绝改写已过账成本事实，差额或冲减应追加对应阶段的成本记录。
     pub fn update(&mut self, update: CostEntryData, updated_by: impl Into<String>) -> Result<()> {
         let _ = (update, updated_by);
-        Err(Error::from("正式事实过账后不可更新，请追加差额成本事实"))
+        Err(Error::from(crate::error::messages::cost::UPDATE_INVALID))
     }
 
     /// 判断成本事实是否进入一期实际盈亏。
@@ -366,23 +366,28 @@ impl SourceKey {
         Ok(Self {
             fact_type: normalize_required_text(
                 fact_type,
-                "来源事实类型不能为空",
+                crate::error::messages::shared::SOURCE_REQUIRED,
                 FACT_TYPE_MAX_LEN,
-                "来源事实类型过长",
+                crate::error::messages::shared::SOURCE_TOO_LONG,
             )?,
             document_id: normalize_required_text(
                 document_id,
-                "来源单据不能为空",
+                crate::error::messages::shared::NORMALIZE_SOURCE_REQUIRED,
                 DOCUMENT_ID_MAX_LEN,
-                "来源单据编号过长",
+                crate::error::messages::shared::SOURCE_NUMBER_TOO_LONG,
             )?,
             line_id: normalize_required_text(
                 line_id,
-                "来源明细行不能为空",
+                crate::error::messages::cost::SOURCE_LINE_REQUIRED,
                 LINE_ID_MAX_LEN,
-                "来源明细行编号过长",
+                crate::error::messages::cost::SOURCE_LINE_TOO_LONG,
             )?,
-            version: normalize_required_text(version, "来源版本不能为空", VERSION_MAX_LEN, "来源版本过长")?,
+            version: normalize_required_text(
+                version,
+                crate::error::messages::shared::SOURCE_REVISION_REQUIRED,
+                VERSION_MAX_LEN,
+                crate::error::messages::cost::SOURCE_REVISION_TOO_LONG,
+            )?,
         })
     }
 }
@@ -402,10 +407,10 @@ fn validate_amounts(gross: Amount, net: Amount, tax: Amount) -> Result<()> {
         || net.to_decimal().is_sign_negative()
         || tax.to_decimal().is_sign_negative()
     {
-        return Err(Error::from("成本金额不得为负"));
+        return Err(Error::from(crate::error::messages::cost::VALIDATE_AMOUNTS_AMOUNT_DISALLOWED));
     }
     if gross != net.checked_add(tax) {
-        return Err(Error::from("含税金额必须等于不含税金额加税额"));
+        return Err(Error::from(crate::error::messages::shared::AMOUNT_TAX_AMOUNT_REQUIRED));
     }
     Ok(())
 }
@@ -422,8 +427,10 @@ fn validate_amounts(gross: Amount, net: Amount, tax: Amount) -> Result<()> {
 // - `basis`：成本取值基础
 fn validate_basis(scope: CostScope, basis: Option<CostBasis>) -> Result<()> {
     match basis {
-        Some(CostBasis::None) => Err(Error::from("无需生成成本记录时不会记录零成本金额")),
-        None if scope == CostScope::MallConsumption => Err(Error::from("商城消费成本必填取值基础")),
+        Some(CostBasis::None) => Err(Error::from(crate::error::messages::cost::GENERATE_RECORD_INVALID)),
+        None if scope == CostScope::MallConsumption => {
+            Err(Error::from(crate::error::messages::cost::VALIDATE_BASIS_INVALID))
+        },
         _ => Ok(()),
     }
 }

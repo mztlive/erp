@@ -20,6 +20,7 @@ use erp_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 
 use super::{ensure_non_negative_quantities, ensure_positive_quantity};
+use crate::error::messages::inventory::{RESERVATION_MOVEMENT_NOT_POSITIVE, RESERVATION_QUANTITIES_NEGATIVE};
 
 /// 来源单据标识最大长度。
 const SOURCE_DOCUMENT_MAX_LEN: usize = 256;
@@ -221,7 +222,7 @@ impl StockReservation {
             data.reserved_quantity,
             data.consumed_quantity,
             data.released_quantity,
-            "预占、消耗与释放数量均不得为负",
+            RESERVATION_QUANTITIES_NEGATIVE,
         )?;
         ensure_status_coherent(
             data.status,
@@ -256,7 +257,7 @@ impl StockReservation {
         let consumed = update.consumed_quantity.unwrap_or(self.consumed_quantity);
         let released = update.released_quantity.unwrap_or(self.released_quantity);
         let status = update.status.unwrap_or(self.status);
-        ensure_non_negative_quantities(reserved, consumed, released, "预占、消耗与释放数量均不得为负")?;
+        ensure_non_negative_quantities(reserved, consumed, released, RESERVATION_QUANTITIES_NEGATIVE)?;
         ensure_status_coherent(status, reserved, consumed, released)?;
 
         self.reserved_quantity = reserved;
@@ -272,26 +273,27 @@ fn normalize_reservation_source(data: &StockReservationData) -> Result<Option<St
     match data.source_type {
         StockReservationSourceType::PurchaseReceipt => {
             if data.purchase_line_sales_allocation_id.is_none() || data.source_receipt_line_id.is_none() {
-                return Err(Error::from("采购入库预占必须关联采购销售分配和入库行"));
+                return Err(Error::from(crate::error::messages::inventory::PROCUREMENT_REQUIRED));
             }
             if data.source_allocation_id.is_some() {
-                return Err(Error::from("采购入库预占不得携带现有库存分配身份"));
+                return Err(Error::from(crate::error::messages::inventory::PROCUREMENT_INVENTORY_DISALLOWED));
             }
             Ok(None)
         },
         StockReservationSourceType::ExistingStock => {
             if data.purchase_line_sales_allocation_id.is_some() || data.source_receipt_line_id.is_some() {
-                return Err(Error::from("现有库存预占不得关联采购销售分配或入库行"));
+                return Err(Error::from(crate::error::messages::inventory::INVENTORY_PROCUREMENT_DISALLOWED));
             }
-            let source_allocation_id = data
-                .source_allocation_id
-                .as_deref()
-                .ok_or_else(|| Error::from("现有库存预占必须关联分配动作"))?;
+            let source_allocation_id = data.source_allocation_id.as_deref().ok_or_else(|| {
+                Error::from(
+                    crate::error::messages::inventory::NORMALIZE_RESERVATION_SOURCE_INVENTORY_REQUIRED,
+                )
+            })?;
             normalize_required_text_ref(
                 source_allocation_id,
-                "现有库存分配身份不能为空",
+                crate::error::messages::inventory::INVENTORY_REQUIRED,
                 SOURCE_DOCUMENT_MAX_LEN,
-                "现有库存分配身份过长",
+                crate::error::messages::inventory::INVENTORY_TOO_LONG,
             )
             .map(Some)
         },
@@ -319,7 +321,7 @@ fn ensure_status_coherent(
         ReservationStatus::Released => !reserved_positive && released_positive,
     };
     if !coherent {
-        return Err(Error::from("预占状态与数量不一致"));
+        return Err(Error::from(crate::error::messages::inventory::STATUS_QUANTITY_MISMATCH));
     }
     Ok(())
 }
@@ -364,12 +366,12 @@ impl StockReservationEntry {
     /// `id` 为实体主键（`erp_core::ids::StockReservationEntryId`）。
     /// 数量非正或来源单据为空/超长时返回错误。
     pub fn new(id: StockReservationEntryId, data: StockReservationEntryData) -> Result<Self> {
-        ensure_positive_quantity(data.quantity, "预占流水数量必须为正数")?;
+        ensure_positive_quantity(data.quantity, RESERVATION_MOVEMENT_NOT_POSITIVE)?;
         let source_document_id = normalize_required_text(
             data.source_document_id,
-            "来源单据不能为空",
+            crate::error::messages::inventory::SOURCE_REQUIRED,
             SOURCE_DOCUMENT_MAX_LEN,
-            "来源单据过长",
+            crate::error::messages::inventory::INVENTORY_SOURCE_TOO_LONG,
         )?;
 
         Ok(Self {

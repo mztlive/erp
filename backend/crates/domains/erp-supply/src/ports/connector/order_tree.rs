@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 
 use super::common::SupplierSku;
 use super::order::{ConfirmationState, OrderAmounts, OrderLine};
+use crate::Result;
 use crate::entity::supplier_fulfillment::{CancelStatus, FulfillmentStatus, RefundStatus};
-use crate::{Error, Result};
 
 /// 叶子资格必须由供应商明确证明；暂未返回子单不构成叶子证明。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,13 +92,13 @@ impl OrderTree {
         next.validate(frozen)?;
 
         if next.root_order_no != self.root_order_no || next.version < self.version {
-            return Err(Error::ConflictError("供应商根单或订单关系版本不一致".into()));
+            return Err(crate::error::messages::ports::supplier_revision_mismatch());
         }
         if next.version == self.version {
             return if next == *self {
                 Ok(next)
             } else {
-                Err(Error::ConflictError("同一订单关系版本返回不同内容".into()))
+                Err(crate::error::messages::ports::revision_conflict())
             };
         }
 
@@ -106,7 +106,7 @@ impl OrderTree {
         for old in &self.nodes {
             let current = incoming
                 .get(old.external_order_no.as_str())
-                .ok_or_else(|| Error::ConflictError("新订单关系缺失历史供应商订单".into()))?;
+                .ok_or_else(crate::error::messages::ports::merge_supplier_missing)?;
             validate_history(old, current)?;
         }
         Ok(next)
@@ -114,7 +114,7 @@ impl OrderTree {
 
     fn node_map(&self) -> Result<BTreeMap<&str, &OrderNode>> {
         if self.root_order_no.trim().is_empty() || self.version == 0 || self.nodes.is_empty() {
-            return Err(Error::ValidationError("供应商订单关系尚不完整".into()));
+            return Err(crate::error::messages::ports::node_map_supplier_invalid());
         }
 
         let mut nodes = BTreeMap::new();
@@ -122,7 +122,7 @@ impl OrderTree {
             if node.external_order_no.trim().is_empty()
                 || nodes.insert(node.external_order_no.as_str(), node).is_some()
             {
-                return Err(Error::ValidationError("供应商订单号为空或重复".into()));
+                return Err(crate::error::messages::ports::supplier_order_no_empty());
             }
         }
         Ok(nodes)
@@ -135,9 +135,9 @@ impl OrderTree {
     ) -> Result<()> {
         let root = nodes
             .get(self.root_order_no.as_str())
-            .ok_or_else(|| Error::ValidationError("缺少原始供应商根单".into()))?;
+            .ok_or_else(crate::error::messages::ports::validate_root_supplier_missing)?;
         if root.parent_order_no.is_some() {
-            return Err(Error::ValidationError("供应商根单不能再有父单".into()));
+            return Err(crate::error::messages::ports::supplier_disallowed());
         }
 
         let quantities = line_quantities(root, frozen)?;
@@ -179,7 +179,7 @@ impl OrderTree {
                 }
                 ensure_same_quantities(&quantities, &total)
             },
-            _ => Err(Error::ValidationError("供应商叶子订单未完整核实".into())),
+            _ => Err(crate::error::messages::ports::supplier_invalid()),
         }
     }
 
@@ -188,16 +188,16 @@ impl OrderTree {
         let mut current = node;
         loop {
             if !visited.insert(current.external_order_no.as_str()) {
-                return Err(Error::ValidationError("供应商订单关系存在循环".into()));
+                return Err(crate::error::messages::ports::ports_supplier_invalid());
             }
             match &current.parent_order_no {
                 Some(parent) => {
                     current = nodes
                         .get(parent.as_str())
-                        .ok_or_else(|| Error::ValidationError("供应商父订单缺失".into()))?;
+                        .ok_or_else(crate::error::messages::ports::supplier_missing)?;
                 },
                 None if current.external_order_no == self.root_order_no => return Ok(()),
-                None => return Err(Error::ValidationError("供应商订单不属于原始根单".into())),
+                None => return Err(crate::error::messages::ports::ensure_connected_supplier_invalid()),
             }
         }
     }
@@ -232,11 +232,11 @@ fn frozen_map(lines: &[OrderLine]) -> Result<BTreeMap<&str, &OrderLine>> {
             || line.quantity.to_decimal() <= Decimal::ZERO
             || values.insert(line.line_id.as_str(), line).is_some()
         {
-            return Err(Error::ValidationError("冻结采购行身份或数量无效".into()));
+            return Err(crate::error::messages::ports::procurement_quantity_invalid());
         }
     }
     if values.is_empty() {
-        return Err(Error::ValidationError("冻结采购行不能为空".into()));
+        return Err(crate::error::messages::ports::procurement_required());
     }
     Ok(values)
 }
@@ -249,16 +249,16 @@ fn line_quantities(
     for line in &node.lines {
         let original = frozen
             .get(line.line_id.as_str())
-            .ok_or_else(|| Error::ValidationError("供应商订单存在无归属明细".into()))?;
+            .ok_or_else(crate::error::messages::ports::supplier_line_owner_mismatch)?;
         if original.sku != line.sku
             || line.quantity.to_decimal() <= Decimal::ZERO
             || values.insert(line.line_id.clone(), line.quantity).is_some()
         {
-            return Err(Error::ValidationError("供应商订单明细身份、数量或重复映射无效".into()));
+            return Err(crate::error::messages::ports::supplier_line_duplicate());
         }
     }
     if values.is_empty() {
-        return Err(Error::ValidationError("供应商订单缺少明细数量证据".into()));
+        return Err(crate::error::messages::ports::supplier_line_missing());
     }
     Ok(values)
 }
@@ -267,7 +267,7 @@ fn add_quantity(total: &mut BTreeMap<String, Quantity>, id: String, quantity: Qu
     let previous = total.get(&id).map(|value| value.to_decimal()).unwrap_or(Decimal::ZERO);
     let sum = previous
         .checked_add(quantity.to_decimal())
-        .ok_or_else(|| Error::ValidationError("供应商订单数量溢出".into()))?;
+        .ok_or_else(crate::error::messages::ports::supplier_quantity_overflow)?;
     total.insert(id, Quantity::try_from(sum)?);
     Ok(())
 }
@@ -277,7 +277,7 @@ fn ensure_same_quantities(
     right: &BTreeMap<String, Quantity>,
 ) -> Result<()> {
     if left != right {
-        return Err(Error::ValidationError("供应商订单拆分数量与冻结采购行不守恒".into()));
+        return Err(crate::error::messages::ports::supplier_quantity_invalid());
     }
     Ok(())
 }
@@ -292,7 +292,7 @@ fn validate_history(old: &OrderNode, current: &OrderNode) -> Result<()> {
         || old.confirmation == Some(ConfirmationState::Confirmed)
             && current.confirmation != Some(ConfirmationState::Confirmed)
     {
-        return Err(Error::ConflictError("供应商订单历史关系、数量或确认事实发生冲突".into()));
+        return Err(crate::error::messages::ports::supplier_quantity_conflict());
     }
     Ok(())
 }

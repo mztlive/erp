@@ -15,7 +15,9 @@ use super::write::{
 use super::{CloseWorkItemRequest, WorkItemMutationOutcome, WorkItemService};
 use crate::entity::work_item::{WorkItem, WorkItemCloseData};
 use crate::entity::work_item_command::{WorkItemCommandReceipt, WorkItemCommandResult};
-use crate::error::{Error, Result};
+#[cfg(test)]
+use crate::error::Error;
+use crate::error::Result;
 use crate::ports::{PreparedWorkflowAudit, W29CloseFact, WorkflowAuditOperation, WorkflowAuthorizationPort};
 use crate::repository::{WorkItemCommandExt, WorkItemExt};
 
@@ -63,12 +65,18 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
         actor: AuditActor,
     ) -> Result<CloseCommand> {
         req.validate()?;
-        let key = required_text(&req.idempotency_key, "缺少本次操作的提交编号，请重新发起操作")?;
-        let reason = required_text(&req.reason_code, "关闭原因代码不能为空")?;
+        let key = required_text(
+            &req.idempotency_key,
+            crate::error::messages::work_item::CLOSE_COMMAND_SUBMISSION_NUMBER_MISSING,
+        )?;
+        let reason = required_text(
+            &req.reason_code,
+            crate::error::messages::work_item::CLOSE_COMMAND_CLOSE_REASON_REQUIRED,
+        )?;
         let replacement = req
             .replacement_work_item_id
             .as_deref()
-            .map(|value| required_text(value, "替代任务ID不能为空"))
+            .map(|value| required_text(value, crate::error::messages::work_item::TASK_REQUIRED))
             .transpose()?;
         let decision =
             self.facts.prepare_w29_close(&reason, req.comment.as_deref(), replacement.as_deref())?;
@@ -93,7 +101,7 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
             return Ok(WorkItemWriteOutcome::VersionConflict);
         }
         if !item.is_w29_closable() {
-            return Err(Error::BusinessLogicError("只有异常协调台登记的异常任务才允许关闭".into()).into());
+            return Err(crate::error::messages::work_item::task_close_failed().into());
         }
         if let Some(id) = command.decision.replacement_work_item_id.as_deref() {
             self.ensure_w29_replacement(&item, id, &command.actor, executor).await?;
@@ -112,11 +120,11 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
         executor: &mut dyn Executor,
     ) -> Result<()> {
         if replacement_id == current.base.id {
-            return Err(Error::ValidationError("替代任务不能引用自身".into()));
+            return Err(crate::error::messages::work_item::task_disallowed());
         }
         let replacement = self.managed_item(replacement_id, actor, executor).await?;
         if !replacement.is_w29_replacement_for(current) {
-            return Err(Error::ConflictError("替代任务必须是同类型的待办任务，请重新选择".into()));
+            return Err(crate::error::messages::work_item::task_work_item_required());
         }
         Ok(())
     }

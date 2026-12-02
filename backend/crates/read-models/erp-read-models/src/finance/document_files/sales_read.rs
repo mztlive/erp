@@ -49,7 +49,7 @@ impl SalesFilesRead for BusinessFinanceFiles {
             .sales_orders()
             .find_authorized(id, &access.1, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("销售单不存在或无权查看".into()))?;
+            .ok_or_else(Error::sales_order_not_visible)?;
         self.sales_files(id, executor).await
     }
 

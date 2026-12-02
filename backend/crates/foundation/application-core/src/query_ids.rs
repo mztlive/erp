@@ -20,14 +20,14 @@ fn is_valid_query_id(id: &str) -> bool {
 fn parse_query_ids(raw: &str) -> Result<Vec<String>, &'static str> {
     let parts = raw.split(',');
     if parts.clone().nth(MAX_QUERY_IDS).is_some() {
-        return Err("一次最多选择 100 人，请减少选择人数");
+        return Err(crate::error::TOO_MANY_QUERY_IDS);
     }
 
     let mut ids = BTreeSet::new();
     for part in parts {
         let id = part.trim();
         if !is_valid_query_id(id) {
-            return Err("人员筛选中有无效选项，请重新选择人员");
+            return Err(crate::error::INVALID_QUERY_ID);
         }
         ids.insert(id);
     }

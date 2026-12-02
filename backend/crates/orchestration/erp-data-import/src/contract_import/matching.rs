@@ -34,9 +34,7 @@ impl ContractImportProcess {
 
         let (customer, customer_party) = self.customer(task, values, allow_create, actor, executor).await?;
         if task.command.expected_customer_id.as_ref().is_some_and(|id| id != &customer.base.id) {
-            return Err(Error::BusinessLogicError(
-                "合同对方主体与当前销售单客户不一致，请上传同一客户的合同".into(),
-            ));
+            return Err(crate::errors::messages::contract_import::contract_sales_order_mismatch());
         }
 
         Ok(RecognitionProof {
@@ -51,7 +49,7 @@ impl ContractImportProcess {
             extraction: task
                 .extraction
                 .clone()
-                .ok_or_else(|| Error::ValidationError("缺少识别结果".into()))?,
+                .ok_or_else(crate::errors::messages::contract_import::match_all_result_missing)?,
         })
     }
 
@@ -78,12 +76,11 @@ impl ContractImportProcess {
             })
             .collect();
         match_identity(name, credit.as_deref(), candidates).map_err(|error| {
-            let message = if error.code == "MASTER_NOT_FOUND" {
-                "未匹配到启用的我方公司，请选择已维护的我方签约主体".into()
+            if error.code == "MASTER_NOT_FOUND" {
+                crate::errors::messages::contract_import::own_company_unmatched()
             } else {
-                format!("我方签约主体：{}", error.message)
-            };
-            Error::BusinessLogicError(message)
+                crate::errors::messages::contract_import::own_company_matching_failed(&error.message)
+            }
         })
     }
 
@@ -101,7 +98,7 @@ impl ContractImportProcess {
             .contracts()
             .find_by_id(&target.contract_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("原合同不存在".into()))?;
+            .ok_or_else(crate::errors::messages::contract_import::contract_not_found)?;
         if original.settlement_party_id.as_ref() == company.id {
             return Ok(company.clone());
         }
@@ -119,13 +116,13 @@ impl ContractImportProcess {
             .find_party(party_id, executor)
             .await?
             .filter(|party| party.is_active() && !party.base.is_deleted())
-            .ok_or_else(|| Error::BusinessLogicError("原合同结算主体不可用，请先维护主体".into()))?;
+            .ok_or_else(crate::errors::messages::contract_import::contract_settlement_unavailable)?;
 
         let revision_id = party
             .stable
             .current_revision_id
             .as_ref()
-            .ok_or_else(|| Error::BusinessLogicError("原合同结算主体缺少当前资料".into()))?;
+            .ok_or_else(crate::errors::messages::contract_import::contract_settlement_missing)?;
         let revision = self
             .db
             .party_revisions()
@@ -134,7 +131,9 @@ impl ContractImportProcess {
             .filter(|revision| {
                 revision.party_id == PartyId::new(party.base.id.clone()) && !revision.base.is_deleted()
             })
-            .ok_or_else(|| Error::BusinessLogicError("原合同结算主体资料不可用".into()))?;
+            .ok_or_else(
+                crate::errors::messages::contract_import::party_identity_contract_settlement_unavailable,
+            )?;
 
         Ok(MatchedIdentity {
             id: party.base.id,
@@ -162,7 +161,7 @@ pub(super) fn identity_from_candidates(
         return Ok(None);
     }
     if candidates.iter().any(|candidate| candidate.legal_name.is_none()) {
-        return Err(Error::BusinessLogicError("已有主体缺少当前身份资料，请先修复，不能重复建档".into()));
+        return Err(crate::errors::messages::contract_import::candidates_iter_any_blocked());
     }
 
     let matches = candidates
@@ -181,14 +180,14 @@ pub(super) fn identity_from_candidates(
         } else {
             ""
         };
-        Error::BusinessLogicError(format!("对方签约主体：{}{visibility_hint}", error.message))
+        Error::BusinessLogicError(crate::errors::formatting::contract_import!(identity_from_candidates_blocked, error.message, visibility_hint = visibility_hint))
     })?;
 
     if candidates.iter().any(|candidate| {
         candidate.party.base.id == identity.id
             && (!candidate.party.is_active() || candidate.party.base.is_deleted())
     }) {
-        return Err(Error::BusinessLogicError("已有主体已停用或删除，请先恢复，不能重复建档".into()));
+        return Err(crate::errors::messages::contract_import::delete_blocked());
     }
     Ok(Some(identity))
 }

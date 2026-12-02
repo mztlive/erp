@@ -122,7 +122,7 @@ impl SupplierApiOrderProcess {
             .load_connection(&execution.connection_id, &mut NoTransaction)
             .await?;
         if connection.supplier_id.as_ref() != execution.supplier_id {
-            return Err(Error::ConflictError("取消连接不属于原供应商".into()));
+            return Err(crate::errors::messages::supplier_api_orders::connection_supplier_conflict());
         }
         let connector = self
             .runtime
@@ -150,7 +150,7 @@ impl SupplierApiOrderProcess {
             .await
             .map_err(|error| Error::BusinessLogicError(error.summary))?;
         let Lookup::Found(observed) = observed else {
-            return Err(Error::BusinessLogicError("原取消订单暂不可见，继续查询原结果".into()));
+            return Err(crate::errors::messages::supplier_api_orders::query_result_blocked());
         };
         self.apply_cancellation_tree(execution, observed.value, &frozen.lines).await
     }
@@ -163,37 +163,34 @@ impl SupplierApiOrderProcess {
     ) -> Result<()> {
         let tree = observed
             .topology
-            .ok_or_else(|| Error::BusinessLogicError("原取消订单当前子单尚未完整核实".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_api_orders::apply_cancellation_tree_blocked)?;
         execution.pending_order_tree = Some(tree.clone());
         let original = self
             .db
             .supplier_fulfillment_orders()
             .find_by_id(&execution.base.id, &mut NoTransaction)
             .await?
-            .ok_or_else(|| Error::NotFound("原供应商履约订单不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_api_orders::supplier_fulfillment_not_found)?;
         if original.external_order_no.as_deref() != Some(tree.root_order_no.as_str())
             || observed.reference.merchant_order_no != execution.base.id
             || observed.reference.external_order_no != tree.root_order_no
         {
-            return Err(Error::ConflictError("取消结果与原始供应商根单不一致".into()));
+            return Err(crate::errors::messages::supplier_api_orders::result_supplier_mismatch());
         }
 
         execution.apply_observed_tree(tree, frozen)?;
         execution.observe_cancellations()?;
 
-        let tree = execution
-            .order_tree
-            .as_ref()
-            .ok_or_else(|| Error::BusinessLogicError("原取消范围未核实".into()))?;
+        let tree = execution.order_tree.as_ref().ok_or_else(
+            crate::errors::messages::supplier_api_orders::apply_cancellation_tree_scope_blocked,
+        )?;
         if tree
             .action_targets()
             .iter()
             .any(|leaf| !execution.cancellation_actions.contains_key(&leaf.external_order_no))
         {
             execution.stage = ApiOrderStage::CancellationUnknown;
-            return Err(Error::BusinessLogicError(
-                "原取消范围发生再次拆单，请先核实全部新子单；系统不会重复发送取消".into(),
-            ));
+            return Err(crate::errors::messages::supplier_api_orders::scope_blocked());
         }
         Ok(())
     }

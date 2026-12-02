@@ -90,7 +90,7 @@ impl SalesInquiryAccess {
         let item = self.authorized_task(actor, permission, task_id, executor).await?;
         let inquiry = self.current_task_inquiry(id, &item, executor).await?;
         if task_version.is_some_and(|version| version != item.base.version) {
-            return Err(Error::ConflictError("询价任务责任或版本已变化，请刷新".into()));
+            return Err(crate::errors::messages::sales_inquiry::inquiry_task_changed());
         }
         Ok((inquiry, item))
     }
@@ -196,7 +196,7 @@ impl SalesInquiryAccess {
             .await
             .map_err(|error| match error {
                 erp_procure_to_pay::Error::Forbidden(_) => {
-                    Error::Forbidden("当前账号不具备此次询价操作所需的全部权限，请联系管理员".into())
+                    crate::errors::messages::sales_inquiry::inquiry_permission_forbidden()
                 },
                 other => other.into(),
             })
@@ -204,5 +204,5 @@ impl SalesInquiryAccess {
 }
 
 fn task_missing() -> Error {
-    Error::NotFound("当前询价任务不存在或无权操作".into())
+    crate::errors::messages::sales_inquiry::inquiry_task_not_found_or_inaccessible()
 }

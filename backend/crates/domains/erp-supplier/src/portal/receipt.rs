@@ -4,7 +4,7 @@ use entity_macros::Entity;
 use serde::{Deserialize, Serialize};
 
 use super::{CooperationApplication, CooperationResult, CooperationStatus};
-use crate::{Error, Result};
+use crate::Result;
 
 /// 成功命令回执：规范命令事实与原始返回结果同事务存储。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Entity)]
@@ -33,7 +33,7 @@ pub fn cooperation_command<T: Serialize>(
     payload: &T,
 ) -> Result<CommandReceipt> {
     if supplier_id.trim().is_empty() {
-        return Err(Error::Forbidden("所选供应商与当前登录账号的合作关系不符，请重新选择".into()));
+        return Err(crate::error::messages::portal::supplier_login_forbidden());
     }
 
     let canonical = CommandReceipt::from_payload(
@@ -62,7 +62,7 @@ impl CooperationReceipt {
     /// `application`：同事务最终申请。
     pub fn new(command: &CommandReceipt, application: &CooperationApplication) -> Result<Self> {
         if command.scope_id() != Some(application.base.id.as_str()) {
-            return Err(Error::ValidationError("本次操作与所选合作条款申请不一致，请刷新后重新选择".into()));
+            return Err(crate::error::messages::portal::portal_terms_mismatch());
         }
         Ok(Self {
             base: BaseModel::new(command.id().into()),
@@ -88,9 +88,7 @@ impl CooperationReceipt {
             || (self.result.is_some() != (self.status == CooperationStatus::Effective))
             || command.match_structured(&self.command) != StructuredReceiptMatch::SamePayload
         {
-            return Err(Error::ConflictError(
-                "本次提交编号已用于另一项合作条款操作，请核对申请状态后再操作".into(),
-            ));
+            return Err(crate::error::messages::portal::submission_number_conflict());
         }
         Ok(())
     }

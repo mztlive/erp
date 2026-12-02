@@ -88,14 +88,14 @@ impl SupplierOfferingAvailability {
     /// 倒退或字段非法时返回错误。
     pub fn apply(&mut self, data: SupplierOfferingAvailabilityData) -> Result<()> {
         if data.supplier_offering_id != self.supplier_offering_id {
-            return Err(Error::from("可供状态只能更新到原供给记录，请核对所选供给"));
+            return Err(Error::from(crate::error::messages::supplier_offering::STATUS_UPDATE_RESTRICTED));
         }
         if matches!((data.source_updated_at, self.source_updated_at), (Some(incoming), Some(previous)) if incoming < previous)
         {
-            return Err(Error::from("可供来源时间早于当前数据"));
+            return Err(Error::from(crate::error::messages::supplier_offering::SOURCE_TIME_INVALID));
         }
         if data.received_at < self.received_at {
-            return Err(Error::from("可供观察时间早于当前数据"));
+            return Err(Error::from(crate::error::messages::supplier_offering::TIME_DATA_INVALID));
         }
 
         let source_revision_token =
@@ -118,7 +118,7 @@ impl SupplierOfferingAvailability {
     /// 版本不一致时返回领域错误。
     pub fn ensure_version(&self, expected: u64) -> Result<()> {
         if self.base.version != expected {
-            return Err(Error::from("可供状态版本不一致，请刷新供给资料后重试"));
+            return Err(Error::from(crate::error::messages::supplier_offering::STATUS_REVISION_MISMATCH));
         }
         Ok(())
     }
@@ -130,7 +130,7 @@ impl SupplierOfferingAvailability {
         self.base
             .version
             .checked_add(1)
-            .ok_or_else(|| Error::from("此供给的可供状态无法继续更新，请联系支持人员"))
+            .ok_or_else(|| Error::from(crate::error::messages::supplier_offering::STATUS_UPDATE_UNAVAILABLE))
     }
 
     /// 返回当前可供事实对应的销售安全中断原因。
@@ -163,10 +163,10 @@ impl SupplierOfferingAvailability {
 
 fn ensure_valid(quantity: Option<Quantity>, updated_by: &str) -> Result<()> {
     if quantity.is_some_and(|value| value.to_decimal().is_sign_negative()) {
-        return Err(Error::from("可供数量不能为负"));
+        return Err(Error::from(crate::error::messages::supplier_offering::QUANTITY_DISALLOWED));
     }
     if updated_by.is_empty() {
-        return Err(Error::from("可供更新人不能为空"));
+        return Err(Error::from(crate::error::messages::supplier_offering::UPDATE_REQUIRED));
     }
     Ok(())
 }

@@ -104,7 +104,7 @@ impl PurchasePaymentRequestRepositoryExt for Repository<'_, PurchasePaymentReque
         if access.model().collection != self.collection().name()
             || access.model().output != QueryOutput::Object
         {
-            return Err(crate::Error::ValidationError("付款申请授权查询模型不匹配".into()));
+            return Err(crate::error::messages::payable::payment_query_mismatch());
         }
         access.ensure_current(executor)?;
 
@@ -157,8 +157,11 @@ impl PurchasePaymentRequestRepositoryExt for Repository<'_, PurchasePaymentReque
         let filter = query_doc(query);
         let items = mongo_ops::find_many(&self.collection(), filter.clone(), options, executor).await?;
         let total = mongo_ops::count_documents(&self.collection(), filter, executor).await?;
-        let total =
-            i64::try_from(total).map_err(|_| Error::EntityMetadataOutOfRange("付款申请总数超过范围"))?;
+        let total = i64::try_from(total).map_err(|_| {
+            Error::EntityMetadataOutOfRange(
+                crate::error::messages::payable::PAYMENT_REQUEST_COUNT_OUT_OF_RANGE,
+            )
+        })?;
         Ok(PageResult { items, total })
     }
 

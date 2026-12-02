@@ -17,6 +17,9 @@ use serde::{Deserialize, Serialize};
 
 use super::ResourceGrantRuntime;
 use super::facts::Facts;
+use crate::wiring::errors::authorization::{
+    GRANT_HISTORY_BACKFILL_INELIGIBLE, incomplete_resource_grant_history as invalid_history,
+};
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -88,7 +91,7 @@ impl ResourceGrantRuntime {
                 Err(Error::ValidationError(_)) => {
                     report.invalid.push(BackfillProblem {
                         record_id: id,
-                        reason: "原审批或人员分派资料不符合补齐查看权限的要求，请核对该笔记录".into(),
+                        reason: GRANT_HISTORY_BACKFILL_INELIGIBLE.into(),
                     });
                     continue;
                 },
@@ -150,10 +153,10 @@ impl ResourceGrantRuntime {
                     .sales_invoice_requests()
                     .find_by_id(&invoice_request_id, ex)
                     .await?
-                    .ok_or_else(invalid)?;
-                let task_id = request.work_item_id.as_deref().ok_or_else(invalid)?;
-                let task = self.db.work_items().find_by_id(task_id, ex).await?.ok_or_else(invalid)?;
-                let recipient = task.responsibility_actor_ids.first().ok_or_else(invalid)?.clone();
+                    .ok_or_else(invalid_history)?;
+                let task_id = request.work_item_id.as_deref().ok_or_else(invalid_history)?;
+                let task = self.db.work_items().find_by_id(task_id, ex).await?.ok_or_else(invalid_history)?;
+                let recipient = task.responsibility_actor_ids.first().ok_or_else(invalid_history)?.clone();
 
                 Ok(vec![GrantEventEvidence {
                     payload: GrantEventPayload::InvoiceApproved {
@@ -167,13 +170,14 @@ impl ResourceGrantRuntime {
                 }])
             },
             GrantHistoryEntry::Assignment { events, .. } => Ok(events),
-            GrantHistoryEntry::InvalidAssignment { .. } => Err(invalid()),
+            GrantHistoryEntry::InvalidAssignment { .. } => Err(invalid_history()),
             GrantHistoryEntry::Reassignment { receipt, .. } => {
                 let WorkItemCommandResult::Reassigned { work_item_id, .. } = &receipt.result else {
-                    return Err(invalid());
+                    return Err(invalid_history());
                 };
-                let task = self.db.work_items().find_by_id(work_item_id, ex).await?.ok_or_else(invalid)?;
-                Ok(receipt.invoice_grant(&task).map_err(|_| invalid())?.into_iter().collect())
+                let task =
+                    self.db.work_items().find_by_id(work_item_id, ex).await?.ok_or_else(invalid_history)?;
+                Ok(receipt.invoice_grant(&task).map_err(|_| invalid_history())?.into_iter().collect())
             },
         }
     }
@@ -184,10 +188,6 @@ struct PreparedHistory {
     events: Vec<GrantEvent>,
     existing: usize,
     terminated: usize,
-}
-
-fn invalid() -> Error {
-    Error::ConflictError("原审批、待办或人员分派记录缺失或不一致，无法补齐查看权限，请核对该笔记录".into())
 }
 
 #[cfg(test)]

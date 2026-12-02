@@ -11,7 +11,7 @@ use persistence_core::Executor;
 
 use crate::authorization::CompiledScope;
 use crate::entity::catalog::Product;
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::repository::CatalogExt;
 
 /// 商品对象访问范围；列表、详情、候选、导出和写命令复用同一解析。
@@ -37,7 +37,7 @@ impl CatalogAccess {
         executor: &mut dyn Executor,
     ) -> Result<CompiledScope> {
         if permission.resource() != "product" {
-            return Err(Error::ValidationError("商品访问器不能使用其他资源权限".into()));
+            return Err(crate::error::messages::catalog::product_resource_disallowed());
         }
         let query = self.authorization.query(actor, permission, executor).await?;
         let compiled = Arc::new(query);
@@ -62,7 +62,7 @@ impl CatalogAccess {
             .products()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("对象不存在或无权访问".into()))
+            .ok_or_else(crate::error::messages::catalog::object_not_found_or_inaccessible)
     }
 
     /// 写入既有商品前，在原业务事务中核对固定权限和对象范围，但不重复装载业务实体。
@@ -75,7 +75,7 @@ impl CatalogAccess {
         executor: &mut dyn Executor,
     ) -> Result<()> {
         if permission.resource() != "product" {
-            return Err(Error::ValidationError("商品访问器不能使用其他资源权限".into()));
+            return Err(crate::error::messages::catalog::product_resource_disallowed());
         }
         Ok(self.authorization.require(actor, permission, AccessTarget::record(id)?, executor).await?)
     }
@@ -150,12 +150,13 @@ impl CatalogAccess {
     ) -> Result<(String, String)> {
         let maintainer = requested.map(str::trim).filter(|value| !value.is_empty()).unwrap_or(actor.id());
         if maintainer.is_empty() {
-            return Err(Error::ValidationError("商品维护人不能为空".into()));
+            return Err(crate::error::messages::catalog::product_maintenance_required());
         }
         let as_of = erp_core::common::time::Instant::now();
-        let org = self.own_org(maintainer, as_of, executor).await?.ok_or_else(|| {
-            Error::BusinessLogicError("维护人缺少有效主属组织，请先维护组织成员关系".into())
-        })?;
+        let org = self
+            .own_org(maintainer, as_of, executor)
+            .await?
+            .ok_or_else(crate::error::messages::catalog::maintenance_primary_organization_missing)?;
         Ok((maintainer.to_string(), org))
     }
 
@@ -168,10 +169,10 @@ impl CatalogAccess {
         executor: &mut dyn Executor,
     ) -> Result<()> {
         if permission.resource() != "product" {
-            return Err(Error::ValidationError("商品访问器不能使用其他资源权限".into()));
+            return Err(crate::error::messages::catalog::product_resource_disallowed());
         }
         if !self.authorization.has_permission(actor, permission, executor).await? {
-            return Err(Error::Forbidden("没有商品写入权限".into()));
+            return Err(crate::error::messages::catalog::product_write_forbidden());
         }
         Ok(())
     }

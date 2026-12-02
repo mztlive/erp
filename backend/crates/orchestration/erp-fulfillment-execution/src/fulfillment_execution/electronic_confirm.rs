@@ -23,7 +23,7 @@ use super::fulfillment_actual_cost::{ActualCostSource, post as post_actual_cost}
 use super::purchase_context::{
     ensure_allocation_valid, ensure_po_fulfillable, guard_fulfillment_sales_order,
 };
-use crate::{Error, Result};
+use crate::Result;
 
 struct Confirmation {
     request: ConfirmElectronicDeliveryRequest,
@@ -114,7 +114,7 @@ async fn confirm(
     let domain = FulfillmentService::new(db.clone());
     let mut record = domain.prepare_electronic_confirmation(id, executor).await?;
     if record.base.version != confirmation.request.version {
-        return Err(Error::ConflictError("电子交付草稿版本已变化，请刷新后重试".into()));
+        return Err(crate::errors::messages::fulfillment_execution::draft_revision_changed());
     }
 
     let mut order = purchase_context(db, &record, executor).await?;
@@ -142,11 +142,10 @@ async fn purchase_context(
     record: &ElectronicDelivery,
     executor: &mut dyn Executor,
 ) -> Result<PurchaseOrder> {
-    let order = db
-        .purchase_orders()
-        .find_by_id(record.purchase_order_id.as_ref(), executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("来源采购单不存在".into()))?;
+    let order =
+        db.purchase_orders().find_by_id(record.purchase_order_id.as_ref(), executor).await?.ok_or_else(
+            crate::errors::messages::fulfillment_execution::source_context_source_purchase_order_not_found,
+        )?;
     ensure_po_fulfillable(&order)?;
     ensure_allocation_valid(
         db,

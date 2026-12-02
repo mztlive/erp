@@ -82,7 +82,7 @@ impl FulfillmentCommandReceipt {
         match command.match_structured(&self.command) {
             StructuredReceiptMatch::SamePayload => Ok(self.result.id().to_string()),
             StructuredReceiptMatch::DifferentPayload => {
-                Err(Error::ConflictError("同一操作号已用于不同提交，请重新发起操作".to_string()))
+                Err(crate::error::messages::command_receipt::submission_conflict())
             },
             StructuredReceiptMatch::Corrupted => Err(corrupted()),
         }
@@ -105,7 +105,7 @@ fn result_for_command(action: &str, resource_type: &str, id: String) -> Result<F
 }
 // 回执损坏按内部错误暴露，不视为命令未执行，以免重试产生第二次业务效果。
 fn corrupted() -> Error {
-    Error::Internal("业务命令收据格式无效".to_string())
+    crate::error::messages::command_receipt::command_invalid()
 }
 
 #[cfg(test)]

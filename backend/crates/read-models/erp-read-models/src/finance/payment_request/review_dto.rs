@@ -78,7 +78,7 @@ impl PaymentReviewSettlement {
         let mut rows = rows.into_values().collect::<Vec<_>>();
         for row in &mut rows {
             if row.reversed_amount > row.amount {
-                return Err(Error::ConflictError("采购历史冲正超过有效付款".into()));
+                return Err(Error::purchase_reversal_exceeds_effective_payment());
             }
             row.effective_amount = row.amount.checked_sub(row.reversed_amount);
         }
@@ -145,7 +145,7 @@ fn checked_sum(left: Amount, right: Amount) -> Result<Amount> {
     let sum = left
         .to_decimal()
         .checked_add(right.to_decimal())
-        .ok_or_else(|| Error::ConflictError("采购历史金额汇总溢出".into()))?;
+        .ok_or_else(Error::purchase_historical_total_overflow)?;
     Ok(Amount::try_from(sum)?)
 }
 

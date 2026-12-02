@@ -67,12 +67,12 @@ impl PoolFilterSnapshot {
         if self.sales_price_min.is_some_and(|value| value < Amount::zero())
             || self.sales_price_max.is_some_and(|value| value < Amount::zero())
         {
-            return Err(Error::from("销售价不能为负数"));
+            return Err(Error::from(crate::error::messages::sales_selection::SALE_PRICE_DISALLOWED));
         }
         if let (Some(min), Some(max)) = (self.sales_price_min, self.sales_price_max)
             && min > max
         {
-            return Err(Error::from("销售价下限不能大于上限"));
+            return Err(Error::from(crate::error::messages::sales_selection::SALE_PRICE_LIMIT_DISALLOWED));
         }
 
         let delivery_region_code = blank_to_none(self.delivery_region_code)
@@ -160,13 +160,13 @@ pub fn normalize_selected_sku_ids(sku_ids: Vec<SkuId>) -> Result<Vec<SkuId>> {
     for sku_id in sku_ids {
         let value = sku_id.as_ref().trim();
         if value.is_empty() {
-            return Err(Error::from("勾选的商品身份无效"));
+            return Err(Error::from(crate::error::messages::sales_selection::PRODUCT_INVALID));
         }
         unique.insert(value.to_string());
     }
 
     if unique.len() < POOL_SKU_MIN || unique.len() > POOL_SKU_MAX {
-        return Err(Error::from("勾选商品数量必须在 1 到 500 之间"));
+        return Err(Error::from(crate::error::messages::sales_selection::PRODUCT_QUANTITY_REQUIRED));
     }
     Ok(unique.into_iter().map(SkuId::new).collect())
 }

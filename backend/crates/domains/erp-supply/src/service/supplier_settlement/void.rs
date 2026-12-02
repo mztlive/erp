@@ -4,9 +4,11 @@ use persistence_core::Executor;
 use validator::Validate;
 
 use super::{SettlementAccess, SettlementAction, SupplierSettlementService};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 use crate::dto::supplier_settlement::*;
 use crate::entity::supplier_settlement::*;
-use crate::{Error, Result};
 impl SupplierSettlementService {
     /// 在原执行器授权后准备作废；已作废回放仍核验同一作废资格。
     /// 返回结算单和是否已经作废。`true` 表示进入函数时已作废，本次不再改状态；`false` 表示已在内存中作废，
@@ -45,11 +47,11 @@ async fn prepare_void_with<'a>(
     }
 
     if !statement.is_editable() {
-        return Err(Error::BusinessLogicError("只有经办人可以作废尚未提交复核的结算草稿".to_string()));
+        return Err(crate::error::messages::supplier_settlement::prepare_void_with_requires_draft());
     }
     statement
         .ensure_version(req.version)
-        .map_err(|_| Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()))?;
+        .map_err(|_| crate::error::messages::shared::update_revision_conflict())?;
 
     statement.void_draft()?;
     Ok((statement, false))

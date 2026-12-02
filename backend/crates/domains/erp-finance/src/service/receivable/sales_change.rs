@@ -128,7 +128,7 @@ fn build_sales_change_receivable(
     };
 
     let mut account = existing_account
-        .ok_or_else(|| Error::BusinessLogicError("销售单缺少正式应收子账，不能生效销售变更".to_string()))?;
+        .ok_or_else(crate::error::messages::receivable::sales_order_receivable_missing_disallowed)?;
     account.apply_sales_change_delta(delta, &input.updated_by).map_err(sales_change_balance_error)?;
 
     let entry = ReceivableEntry::new(

@@ -11,7 +11,7 @@ use erp_sales::repository::SalesOrderExt;
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::{Error, Result};
+use crate::Result;
 
 // 用销售当前版本和其他有效采购安排复验本单交付调整。
 //
@@ -32,9 +32,10 @@ pub(super) async fn validate_delivery(
         .sales_orders()
         .find_by_id(order.sales_order_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("来源销售单不存在".into()))?;
-    let revision_id =
-        sales.stable.current_revision_id.ok_or_else(|| Error::ConflictError("销售单缺少生效版本".into()))?;
+        .ok_or_else(crate::errors::messages::procure_to_pay::enrich_change_lines_with_current_sales_revision_source_sales_order_not_found)?;
+    let revision_id = sales.stable.current_revision_id.ok_or_else(
+        crate::errors::messages::procure_to_pay::validate_delivery_sales_order_effective_revision_missing,
+    )?;
     let facts = load_procurement_coverage_facts(
         db,
         &SalesOrderRevisionId::new(revision_id),
@@ -57,7 +58,7 @@ fn validate_edits(
             && facts.current_goods_line(edit.sales_order_line_id).is_none()
     });
     if removed {
-        return Err(Error::ConflictError("销售商品行已变化，请重新核对交付安排".into()));
+        return Err(crate::errors::messages::procure_to_pay::product_changed());
     }
     Ok(facts.validate_delivery_edits(order, edits)?)
 }

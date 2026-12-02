@@ -37,7 +37,11 @@ pub async fn load_payable_offset_facts(
         entries,
         &unique_entry_ids,
         |entry| entry.base.id.clone(),
-        |_| Error::NotFound("应付分录不存在".to_string()),
+        |_| {
+            Error::NotFound(
+                crate::error::messages::payable::LOAD_PAYABLE_OFFSET_FACTS_PAYABLE_NOT_FOUND.to_string(),
+            )
+        },
     )?;
 
     let unique_account_ids = unique_account_ids_for_entries(&entries, &unique_entry_ids, |entry| {
@@ -49,7 +53,7 @@ pub async fn load_payable_offset_facts(
         accounts,
         &unique_account_ids,
         |account| account.base.id.clone(),
-        |_| Error::NotFound("应付往来子账不存在".to_string()),
+        |_| Error::NotFound(crate::error::messages::payable::PAYABLE_PAYABLE_NOT_FOUND.to_string()),
     )?;
     Ok(OffsetFacts { entries, accounts })
 }

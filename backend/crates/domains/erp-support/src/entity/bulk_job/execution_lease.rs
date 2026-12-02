@@ -17,7 +17,7 @@ impl BackgroundJob {
             && self.job_type == JobType::Import
             && self.status != JobStatus::Pending
         {
-            return Err(Error::from("该导入任务已开始处理，请等待结果后核对，不能中途取消"));
+            return Err(Error::from(crate::error::messages::bulk_job::IMPORT_TASK_INVALID));
         }
         Ok(())
     }
@@ -47,7 +47,7 @@ impl BackgroundJob {
         if !self.can_record_progress()
             || self.last_progress_at.is_none_or(|at| now.unix_secs() - at.unix_secs() >= 120)
         {
-            return Err(Error::from("任务执行权已失效，请查询原任务"));
+            return Err(Error::from(crate::error::messages::bulk_job::HEARTBEAT_EXECUTION_TASK_INVALID));
         }
         self.last_progress_at = Some(now);
         Ok(())

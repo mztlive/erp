@@ -33,18 +33,18 @@ impl SupplierDepositService {
     ) -> Result<SupplierDepositReservation> {
         let reservation = reservation_for_execution(&self.db, execution_group_id, executor)
             .await?
-            .ok_or_else(|| Error::BusinessLogicError("余额待占用：本执行组尚无专属资金保障".into()))?;
+            .ok_or_else(crate::error::messages::supplier_deposit::reservation_missing)?;
         if reservation.basis.purchase_order_id != purchase_order_id
             || reservation.basis.purchase_revision_id != purchase_revision_id
             || reservation.amount != approved_total
             || reservation.released_amount > Amount::zero()
         {
-            return Err(Error::BusinessLogicError("采购修订或批准预算已变化，请核实原资金执行".into()));
+            return Err(crate::error::messages::supplier_deposit::procurement_changed());
         }
 
         let account = self.account(&reservation.account_id, executor).await?;
         if !account.enabled || account.reconciliation_required {
-            return Err(Error::BusinessLogicError("预存款账户停用或资金待对账".into()));
+            return Err(crate::error::messages::supplier_deposit::account_blocked());
         }
         self.request_for_reservation(&account.base.id, &account.identity, &reservation.basis, executor)
             .await?;
@@ -53,7 +53,7 @@ impl SupplierDepositService {
             .supplier_deposit_authorizations()
             .find_by_id(&reservation.basis.authorization_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("财务余额执行授权不存在".into()))?;
+            .ok_or_else(crate::error::messages::supplier_deposit::execution_coverage_not_found)?;
         authorization.ensure_active(
             &reservation.account_id,
             purchase_order_id,
@@ -67,11 +67,11 @@ impl SupplierDepositService {
                 .to_decimal()
                 .checked_add(usage.amount.to_decimal())
                 .and_then(|value| value.checked_sub(usage.returned_amount.to_decimal()))
-                .ok_or_else(|| Error::BusinessLogicError("执行组资金合计溢出".into()))?;
+                .ok_or_else(crate::error::messages::supplier_deposit::execution_coverage_blocked)?;
             Amount::try_from(value).map_err(Error::from)
         })?;
         if reservation.remaining()?.checked_add(net_debits) < approved_total {
-            return Err(Error::BusinessLogicError("本执行组资金占用和已核实扣款不足".into()));
+            return Err(crate::error::messages::supplier_deposit::reservation_blocked());
         }
         Ok(reservation)
     }
@@ -85,7 +85,7 @@ impl SupplierDepositService {
             .supplier_deposit_accounts()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("预存款账户不存在".into()))
+            .ok_or_else(crate::error::messages::supplier_deposit::account_account_not_found)
     }
 
     pub(super) async fn request_for_reservation(
@@ -100,7 +100,7 @@ impl SupplierDepositService {
             .purchase_payment_requests()
             .find_by_id(&basis.payment_request_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("采购付款申请不存在".into()))?;
+            .ok_or_else(crate::error::messages::supplier_deposit::procurement_payment_not_found)?;
         request.ensure_deposit_reservation(account_id, identity, basis)?;
         Ok(request)
     }

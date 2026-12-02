@@ -114,7 +114,7 @@ impl PurchaseChangePayableDelta {
     // - `new_gross`：本次目标版本金额
     pub(crate) fn between(base_gross: Amount, new_gross: Amount) -> Result<Option<Self>> {
         if base_gross < Amount::zero() || new_gross < Amount::zero() {
-            return Err(Error::from("采购版本含税金额不得为负"));
+            return Err(Error::from(crate::error::messages::payable::PROCUREMENT_REVISION_DISALLOWED));
         }
         let difference = new_gross.to_decimal() - base_gross.to_decimal();
         if difference.is_zero() {
@@ -130,7 +130,7 @@ impl PurchaseChangePayableDelta {
             EntryDirection::Increase => current.to_decimal().checked_add(self.amount.to_decimal()),
             EntryDirection::Decrease => current.to_decimal().checked_sub(self.amount.to_decimal()),
         }
-        .ok_or_else(|| Error::from("采购变更后应付金额超出可表示范围"))?;
+        .ok_or_else(|| Error::from(crate::error::messages::payable::PROCUREMENT_PAYABLE_CHANGED))?;
         Amount::try_from(total)
     }
 }
@@ -225,9 +225,9 @@ impl PayableAccount {
     ) -> Result<Self> {
         let source_document_id = normalize_required_text(
             data.source_document_id,
-            "来源单据不能为空",
+            crate::error::messages::shared::NORMALIZE_SOURCE_REQUIRED,
             DOCUMENT_ID_MAX_LEN,
-            "来源单据编号过长",
+            crate::error::messages::shared::SOURCE_NUMBER_TOO_LONG,
         )?;
         ensure_non_negative_totals(
             data.gross_total,
@@ -310,7 +310,9 @@ impl PayableAccount {
             || self.source_document_id != purchase_order_id.as_ref()
             || &self.supplier_id != supplier_id
         {
-            return Err(Error::from("采购变更应付来源或供应商不一致"));
+            return Err(Error::from(
+                crate::error::messages::payable::PROCUREMENT_PAYABLE_SOURCE_CHANGED_MISMATCH,
+            ));
         }
         let (gross_total, invoiceable_total) = self.purchase_change_targets(base_gross, new_gross)?;
         self.recompute_totals_allowing_over(
@@ -329,20 +331,22 @@ impl PayableAccount {
         let gross_total = delta.apply_to(self.gross_total)?;
         let invoiceable_total = delta.apply_to(self.invoiceable_total)?;
         if gross_total < Amount::zero() || invoiceable_total < Amount::zero() {
-            return Err(Error::from("采购变更后的应付净额和可收票净额不得为负"));
+            return Err(Error::from(crate::error::messages::payable::PROCUREMENT_PAYABLE_CHANGED_DISALLOWED));
         }
 
         if delta.direction == EntryDirection::Decrease {
             if gross_total < self.settled_total {
-                return Err(Error::from(format!(
-                    "改单后的含税应付净额 {gross_total} 低于已付款 {}，请办理供应商退款后再改单",
-                    self.settled_total
+                return Err(Error::from(crate::error::formatting::payable!(
+                    payable_payment_invalid,
+                    self.settled_total,
+                    gross_total = gross_total
                 )));
             }
             if invoiceable_total < self.invoiced_total {
-                return Err(Error::from(format!(
-                    "改单后的可收票净额 {invoiceable_total} 低于已收票 {}，请办理进项红票后再改单",
-                    self.invoiced_total
+                return Err(Error::from(crate::error::formatting::payable!(
+                    invoiceable_total_invoiced_total_invalid,
+                    self.invoiced_total,
+                    invoiceable_total = invoiceable_total
                 )));
             }
             self.ensure_payment_reservation_covered(gross_total)?;
@@ -353,10 +357,10 @@ impl PayableAccount {
     /// 将已确认采购退货从应付和可收票总额中冲减，保留付款与收票的净发生额。
     pub(crate) fn apply_purchase_return_reduction(&mut self, amount: Amount, updated_by: &str) -> Result<()> {
         if amount <= Amount::zero() {
-            return Err(Error::from("采购退货红字金额必须大于零"));
+            return Err(Error::from(crate::error::messages::payable::APPLY_PURCHASE_RETURN_REDUCTION_PURCHASE_RETURN_AMOUNT_MUST_BE_POSITIVE));
         }
         if amount > self.gross_total || amount > self.invoiceable_total {
-            return Err(Error::from("采购退货红字金额不得超过应付总额或可收票总额"));
+            return Err(Error::from(crate::error::messages::payable::PURCHASE_RETURN_AMOUNT_DISALLOWED));
         }
         let gross_total = self.gross_total.checked_sub(amount);
         self.ensure_payment_reservation_covered(gross_total)?;
@@ -372,7 +376,7 @@ impl PayableAccount {
     fn ensure_payment_reservation_covered(&self, gross_total: Amount) -> Result<()> {
         let open_total = gross_total.checked_sub(self.settled_total).max(Amount::zero());
         if open_total < self.payment_request_reserved_total {
-            return Err(Error::from("调整后未付余额不足以覆盖在途付款申请占用，请先释放或关闭在途付款申请"));
+            return Err(Error::from(crate::error::messages::payable::PAYMENT_RESERVATION_INVALID));
         }
         Ok(())
     }
@@ -415,7 +419,7 @@ fn ensure_non_negative_totals(
         .into_iter()
         .any(|amount| amount < Amount::zero())
     {
-        return Err(Error::from("子账汇总金额不得为负"));
+        return Err(Error::from(crate::error::messages::shared::TOTAL_AMOUNT_DISALLOWED));
     }
     Ok(())
 }
@@ -427,10 +431,10 @@ fn ensure_progress_bounds(
     invoiced_limit: Amount,
 ) -> Result<()> {
     if settled_total > settled_limit {
-        return Err(Error::from("已核销总额不得超过含税应付总额"));
+        return Err(Error::from(crate::error::messages::payable::WRITE_OFF_PAYABLE_DISALLOWED));
     }
     if invoiced_total > invoiced_limit {
-        return Err(Error::from("净已收票金额不得超过可收票总额"));
+        return Err(Error::from(crate::error::messages::payable::AMOUNT_DISALLOWED));
     }
     Ok(())
 }

@@ -8,7 +8,7 @@ use validator::Validate;
 
 use super::{SortDir, normalize_sort};
 use crate::entity::customer::{AssignmentRole, CustomerAccount, CustomerAccountStatus, CustomerAssignment};
-use crate::error::{Error, Result};
+use crate::error::Result;
 
 /// 客户角色列表允许的排序字段白名单（api-contract §4：Service 层校验）。
 pub(crate) const CUSTOMER_SORT_FIELDS: &[&str] = &["created_at", "updated_at", "customer_no", "status"];
@@ -301,7 +301,7 @@ impl CustomerListParams {
     pub(crate) fn normalized(&self) -> Result<CustomerListQuery> {
         let (sort_by, sort_dir) = normalize_sort(&self.sort_by, &self.sort_dir, CUSTOMER_SORT_FIELDS)?;
         if self.include_descendants == Some(true) && self.org_unit_ids.is_none() {
-            return Err(Error::ValidationError("请选择一个组织后再勾选包含下级组织".into()));
+            return Err(crate::error::messages::customer::selection_organization_invalid());
         }
         Ok(CustomerListQuery {
             owner_user_ids: self.owner_user_ids.clone(),

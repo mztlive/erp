@@ -28,12 +28,9 @@ pub(super) async fn ensure_tracking_sources(
     }
 
     let purchase = if let Some(id) = &delivery.purchase_order_id {
-        Some(
-            db.purchase_orders()
-                .find_by_id(id.as_ref(), executor)
-                .await?
-                .ok_or_else(|| Error::NotFound("来源采购单不存在".into()))?,
-        )
+        Some(db.purchase_orders().find_by_id(id.as_ref(), executor).await?.ok_or_else(
+            crate::errors::messages::fulfillment_execution::source_context_source_purchase_order_not_found,
+        )?)
     } else {
         None
     };
@@ -47,7 +44,7 @@ pub(super) async fn ensure_tracking_sources(
             .sales_order_lines()
             .find_by_id(entry.sales_order_line_id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::ValidationError("包裹关联的销售明细不存在".into()))?;
+            .ok_or_else(crate::errors::messages::fulfillment_execution::line_not_found)?;
         entry
             .ensure_sales_order(&delivery.sales_order_id, &sales_line.sales_order_id)
             .map_err(|error| Error::ValidationError(error.to_string()))?;
@@ -56,11 +53,11 @@ pub(super) async fn ensure_tracking_sources(
             let line = lines
                 .iter()
                 .find(|line| line.sales_order_line_id == entry.sales_order_line_id)
-                .ok_or_else(|| Error::ValidationError("包裹关联明细不在本次发货中".into()))?;
+                .ok_or_else(crate::errors::messages::fulfillment_execution::line_shipment_invalid)?;
             let allocation = line
                 .purchase_line_sales_allocation_id
                 .as_ref()
-                .ok_or_else(|| Error::ValidationError("直发包裹明细缺少采购销售分配".into()))?;
+                .ok_or_else(crate::errors::messages::fulfillment_execution::line_procurement_missing)?;
             ensure_allocation_valid(db, executor, purchase, allocation, &entry.sales_order_line_id).await?;
         }
     }

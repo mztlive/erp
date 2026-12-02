@@ -19,10 +19,13 @@ impl SupplierApiGovernanceProcess {
     // 连接不存在或配置未登记时拒绝。
     pub(super) fn deployment(&self, connection: &SupplierApiConnection) -> Result<Deployment> {
         let target = SupplierReferenceTarget::from(connection);
-        let config = self
-            .reference_registry
-            .deployment_config(&target)
-            .map_err(|error| Error::BusinessLogicError(format!("{}: {}", error.code, error.summary)))?;
+        let config = self.reference_registry.deployment_config(&target).map_err(|error| {
+            Error::BusinessLogicError(crate::errors::formatting::supply_governance!(
+                deployment_blocked,
+                error.code,
+                error.summary
+            ))
+        })?;
         Ok(Deployment { target, config })
     }
 }
@@ -36,7 +39,7 @@ impl Deployment {
     // 连接身份变化或实体配置更新失败时拒绝。
     pub(super) fn apply(&self, connection: &mut SupplierApiConnection, actor: &str) -> Result<bool> {
         if SupplierReferenceTarget::from(&*connection) != self.target {
-            return Err(Error::ConflictError("连接身份已变化，请刷新后重试".into()));
+            return Err(crate::errors::messages::supply_governance::apply_connection_changed());
         }
         Ok(connection.apply_deployment(&self.config, actor)?)
     }

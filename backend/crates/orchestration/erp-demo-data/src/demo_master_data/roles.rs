@@ -33,12 +33,19 @@ impl DemoRole {
         let mut permissions = builtin_role_templates()?
             .into_iter()
             .find(|template| template.id == account.role_id)
-            .ok_or_else(|| Error::ValidationError(format!("未登记的演示岗位模板：{}", account.role_id)))?
+            .ok_or_else(|| {
+                Error::ValidationError(crate::errors::formatting::demo_master_data!(
+                    position_template_invalid,
+                    account.role_id
+                ))
+            })?
             .permissions;
-        let required = foundation
-            .required_permissions
-            .get(&account.key)
-            .ok_or_else(|| Error::ValidationError(format!("未声明演示岗位 {} 的必要权限", account.key)))?;
+        let required = foundation.required_permissions.get(&account.key).ok_or_else(|| {
+            Error::ValidationError(crate::errors::formatting::demo_master_data!(
+                position_permission_invalid,
+                account.key
+            ))
+        })?;
         for permission in required {
             permissions.push(Permission::parse(permission)?);
         }

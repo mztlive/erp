@@ -1,7 +1,7 @@
 //! 附加费用的来源资格由销售单当前性质和商业状态决定。
 use super::{CommercialStatus, SalesOrder};
+use crate::Result;
 use crate::entity::sales_order::BusinessType;
-use crate::{Error, Result};
 
 impl SalesOrder {
     /// 判断本单是否可接收询价费用分摊。
@@ -18,10 +18,10 @@ impl SalesOrder {
     /// 失败条件：卡券、草稿、审批中或作废销售单返回业务错误。
     pub fn ensure_extra_cost_source(&self) -> Result<()> {
         if self.business_type != BusinessType::GoodsService {
-            return Err(Error::BusinessLogicError("卡券销售单不登记附加费用".into()));
+            return Err(crate::error::messages::sales_order::sales_order_fee_blocked());
         }
         if self.commercial_status != CommercialStatus::Effective {
-            return Err(Error::BusinessLogicError("仅已生效且未作废的销售单可追加费用".into()));
+            return Err(crate::error::messages::sales_order::ensure_extra_cost_source_requires_active_order());
         }
         Ok(())
     }

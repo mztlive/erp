@@ -12,8 +12,8 @@ use erp_sales::service::sales_review::SalesReviewService;
 use persistence_core::{Executor, Transactional};
 
 use super::SalesChangeProcess;
+use crate::Result;
 use crate::order_to_cash::adapters::catalog::CatalogQualificationAdapter;
-use crate::{Error, Result};
 
 impl SalesChangeProcess {
     /// 沿来源销售单修改权限读取原变更草稿。
@@ -43,20 +43,18 @@ impl SalesChangeProcess {
             .resolve(actor, &internal::SALES_CHANGE_DRAFT_READ, executor)
             .await?;
 
-        let change = self
-            .db
-            .sales_change_orders()
-            .find_by_id(id, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("销售变更单不存在或无权操作".into()))?;
+        let change =
+            self.db.sales_change_orders().find_by_id(id, executor).await?.ok_or_else(
+                crate::errors::messages::sales_change::cancel_change_stage_sales_change_changed,
+            )?;
         let order = self
             .db
             .sales_orders()
             .find_authorized(change.sales_order_id.as_ref(), &scope, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("销售变更单不存在或无权操作".into()))?;
+            .ok_or_else(crate::errors::messages::sales_change::cancel_change_stage_sales_change_changed)?;
         if order.current_revision_id() != Some(change.base_revision_id.as_ref()) {
-            return Err(Error::ConflictError("销售单当前版本已变化，请重新核对变更基准".into()));
+            return Err(crate::errors::messages::sales_change::sales_order_current_revision_changed());
         }
 
         let view = SalesReviewService::new(self.db.clone()).draft(id, executor).await?;
@@ -109,18 +107,16 @@ impl SalesChangeProcess {
             .require(actor, &sales_review::SALES_CHANGE_DRAFT, AccessTarget::Operation, executor)
             .await?;
 
-        let change = self
-            .db
-            .sales_change_orders()
-            .find_by_id(id, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("销售变更单不存在或无权操作".into()))?;
+        let change =
+            self.db.sales_change_orders().find_by_id(id, executor).await?.ok_or_else(
+                crate::errors::messages::sales_change::cancel_change_stage_sales_change_changed,
+            )?;
         let order = self
             .command_access(actor, &sales_order::HANDOVER)
             .current(change.sales_order_id.as_ref(), executor)
             .await?;
         if order.current_revision_id() != Some(change.base_revision_id.as_ref()) {
-            return Err(Error::ConflictError("销售单当前版本已变化，请重新核对变更基准".into()));
+            return Err(crate::errors::messages::sales_change::sales_order_current_revision_changed());
         }
         Ok(())
     }

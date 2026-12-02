@@ -103,7 +103,7 @@ impl SupplierMessageWorker {
             return Ok(0);
         };
         if connector.connection_id().as_ref() != connection.base.id {
-            return Err(Error::Forbidden("供应商消息能力与当前连接归属不一致".into()));
+            return Err(crate::errors::messages::supplier_messages::supplier_connection_owner_mismatch());
         }
 
         if !self.polls.lock().await.claim(source.account_scope(), source.poll_interval(), Instant::now()) {

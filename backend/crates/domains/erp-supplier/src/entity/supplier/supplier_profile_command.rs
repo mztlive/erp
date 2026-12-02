@@ -75,9 +75,9 @@ impl SupplierProfileCommand {
     pub fn new(id: impl Into<String>, data: SupplierProfileCommandData) -> Result<Self> {
         let idempotency_key = normalize_required_text(
             data.idempotency_key,
-            "缺少本次操作的提交编号，请重新发起操作",
+            crate::error::messages::supplier::SUBMISSION_NUMBER_MISSING,
             IDEMPOTENCY_KEY_MAX_LEN,
-            "提交标识过长，请刷新页面后重试",
+            crate::error::messages::supplier::SUBMISSION_TOO_LONG,
         )?;
         if data.supplier_id.trim().is_empty()
             || data.supplier_no.trim().is_empty()
@@ -85,7 +85,7 @@ impl SupplierProfileCommand {
             || data.request_fingerprint.trim().is_empty()
             || data.change_reason.trim().is_empty()
         {
-            return Err(Error::from("供应商资料保存结果不完整或缺少变更原因，请核对后重试"));
+            return Err(Error::from(crate::error::messages::supplier::SUPPLIER_SAVE_MISSING));
         }
         ProfileFingerprint::parse(&data.request_fingerprint)?;
 
@@ -117,10 +117,12 @@ impl SupplierProfileCommand {
     ) -> Result<()> {
         if self.operation != operation || !fingerprints_match(&self.request_fingerprint, request_fingerprint)
         {
-            return Err(Error::from("本次提交标识已用于不同的供应商资料保存，请刷新页面后重试"));
+            return Err(Error::from(crate::error::messages::supplier::SUBMISSION_SUPPLIER_INVALID));
         }
         if supplier_id.is_some_and(|expected| self.supplier_id != expected) {
-            return Err(Error::from("本次提交标识已用于其他供应商操作，请刷新页面后重试"));
+            return Err(Error::from(
+                crate::error::messages::supplier::ENSURE_REPLAYABLE_SUBMISSION_SUPPLIER_INVALID,
+            ));
         }
         Ok(())
     }
@@ -131,7 +133,7 @@ impl SupplierProfileCommand {
     /// 纯内存比较，不触及外部状态。
     pub fn ensure_version(actual: u64, expected: u64) -> Result<()> {
         if actual != expected {
-            return Err(Error::from("当前资料已有更新版本，请刷新核对后再试"));
+            return Err(Error::from(crate::error::messages::supplier::UPDATE_REVISION_INVALID));
         }
         Ok(())
     }
@@ -142,7 +144,12 @@ impl SupplierProfileCommand {
     /// 仅做存在性校验，不触及持久化。
     /// `value`：可空版本输入。
     pub fn required_update_version(value: Option<u64>, object: &str) -> Result<u64> {
-        value.ok_or_else(|| Error::from(format!("修订供应商时{object}版本不能为空")))
+        value.ok_or_else(|| {
+            Error::from(crate::error::formatting::supplier!(
+                required_update_version_supplier_revision_required,
+                object = object
+            ))
+        })
     }
 
     /// 校验创建场景必填的稳定业务编号。
@@ -151,11 +158,12 @@ impl SupplierProfileCommand {
     /// 仅做空白与存在性校验，不触及唯一性查询。
     /// `value`：可空输入。
     pub fn required_create_identity(value: Option<&str>, field: &str) -> Result<String> {
-        value
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(ToString::to_string)
-            .ok_or_else(|| Error::from(format!("创建供应商时{field}不能为空")))
+        value.map(str::trim).filter(|value| !value.is_empty()).map(ToString::to_string).ok_or_else(|| {
+            Error::from(crate::error::formatting::supplier!(
+                required_create_identity_create_supplier_required,
+                field = field
+            ))
+        })
     }
 }
 
@@ -170,7 +178,7 @@ impl<'a> ProfileFingerprint<'a> {
             || !digest.bytes().all(|b| b.is_ascii_hexdigit())
             || value.trim() != value
         {
-            return Err(Error::from("提交校验标识格式无效，请刷新页面后重试"));
+            return Err(Error::from(crate::error::messages::supplier::SUBMISSION_VALIDATION_INVALID));
         }
         Ok(Self(digest))
     }

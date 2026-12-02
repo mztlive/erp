@@ -21,9 +21,13 @@ pub(super) async fn revalidate(
         .purchase_payment_request_snapshots()
         .find_for_version(&request.base.id, request.submission_version, executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("原付款没有获批申请记录，请联系财务核对".into()))?;
+        .ok_or_else(|| {
+            Error::ConflictError(crate::errors::messages::finance_posting::PAYMENT_RECORD_CONFLICT.into())
+        })?;
     if request.approval_instance_id.as_deref() != Some(snapshot.approval_instance_id.as_str()) {
-        return Err(Error::ConflictError("原付款与对应申请的审批记录不符，请联系财务核对".into()));
+        return Err(Error::ConflictError(
+            crate::errors::messages::finance_posting::PAYMENT_APPROVAL_CONFLICT.into(),
+        ));
     }
 
     validate_snapshot(payment, &snapshot)?;
@@ -43,7 +47,9 @@ fn validate_reversal_allocations(
                 })
         })
     {
-        return Err(Error::ConflictError("冲正采购或金额不属于原付款分配".into()));
+        return Err(Error::ConflictError(
+            crate::errors::messages::finance_posting::PROCUREMENT_AMOUNT_CONFLICT.into(),
+        ));
     }
     Ok(())
 }
@@ -77,7 +83,7 @@ pub(super) fn validate_snapshot(
         })
     {
         return Err(Error::ConflictError(
-            "原付款与申请获批时的付款主体、收款账户或各采购单的付款金额不符，请联系财务核对".into(),
+            crate::errors::messages::finance_posting::PAYMENT_COLLECTION_CONFLICT.into(),
         ));
     }
     Ok(())

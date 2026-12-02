@@ -33,7 +33,7 @@ impl PackageImageGenerator for FirstNonEmptyMemberImage {
     fn generate(&self, member_image_urls: &[Option<String>]) -> Result<String> {
         first_non_empty_url(member_image_urls)
             .map(ToOwned::to_owned)
-            .ok_or_else(|| Error::from("套餐成员均无可用图片，不能生成套餐主图"))
+            .ok_or_else(|| Error::from(crate::error::messages::sales_selection::IMAGE_GENERATE_DISALLOWED))
     }
 
     // 返回 P0 兜底实现版本。
@@ -84,7 +84,7 @@ impl PackageCoverRef {
         let file_asset_id = file_asset_id.trim();
         let content_checksum = content_checksum.trim();
         if file_asset_id.is_empty() || content_checksum.is_empty() {
-            return Err(Error::from("套餐主图必须登记有效的文件资产引用"));
+            return Err(Error::from(crate::error::messages::sales_selection::FILE_REQUIRED));
         }
         Ok(Self {
             file_asset_id: file_asset_id.to_string(),

@@ -5,7 +5,9 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use persistence_core::Executor;
 
-use crate::error::{Error, Result};
+#[cfg(test)]
+use crate::error::Error;
+use crate::error::Result;
 
 /// 合同域消费的合法参与事实；adapter 读取工作流参与记录。
 #[async_trait]
@@ -44,7 +46,7 @@ impl ContractParticipantPort for FailClosedContractParticipantPort {
         _ids: &[String],
         _executor: &mut dyn Executor,
     ) -> Result<Vec<String>> {
-        Err(Error::Internal("合同参与端口未接线".into()))
+        Err(crate::error::messages::ports::contract_failed())
     }
 }
 

@@ -25,8 +25,10 @@ impl SalesReturnQueryService {
     }
 }
 
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 use crate::dto::{SalesReturnCaseListParams, SalesReturnCaseView, SalesReturnLineView};
-use crate::{Error, Result};
 /// 销售退货处理单列表筛选条件类型（经 `ReturnsExt` 关联类型跨 crate 可达）。
 type SalesReturnCaseFilter = <Database as ReturnsExt>::SalesReturnCaseFilter;
 
@@ -145,7 +147,7 @@ impl ReturnsService {
             .sales_return_cases()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("销售退货处理单不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::sales_return_query::sales_return_handle_not_found)?;
 
         let lines = self
             .db

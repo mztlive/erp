@@ -63,7 +63,7 @@ impl PurchaseOrderReadService {
                 Box::pin(async move {
                     let (order, _, scope) = access.resolve_detail(&actor, &id, executor).await?;
                     if order.base.version != expected_version {
-                        return Err(Error::ConflictError("采购版本已变化，请刷新后查看资金进度".into()));
+                        return Err(Error::purchase_revision_changed());
                     }
 
                     let Some(revision_id) = order.stable.current_revision_id.as_deref() else {
@@ -75,7 +75,7 @@ impl PurchaseOrderReadService {
                         .find_by_id(revision_id, executor)
                         .await?
                         .filter(|revision| revision.purchase_order_id.as_ref() == order.base.id)
-                        .ok_or_else(|| Error::NotFound("采购当前版本缺失".into()))?;
+                        .ok_or_else(Error::purchase_current_revision_not_found)?;
                     let executions = for_purchase(&db, &order.base.id, Some(revision_id), executor).await?;
                     scope.validate(executor).await?;
 
@@ -113,7 +113,7 @@ impl DepositPurchaseContext<'_> {
         executor: &mut dyn Executor,
     ) -> Result<Option<DepositExecutionFundsSummary>> {
         if execution.supplier_id != self.order.supplier_id.as_ref() {
-            return Err(Error::Forbidden("资金执行与原采购供应商不一致".into()));
+            return Err(Error::funds_execution_supplier_mismatch());
         }
 
         let Some(reservation) = reservation_for_execution(db, &execution.base.id, executor).await? else {
@@ -125,7 +125,7 @@ impl DepositPurchaseContext<'_> {
             || account.identity.supplier_id != self.order.supplier_id.as_ref()
             || account.identity.payer_party_id != self.revision.payment_subject.settlement_party_id.as_ref()
         {
-            return Err(Error::Forbidden("资金记录与采购、付款主体或供应商归属不一致".into()));
+            return Err(Error::funds_record_scope_mismatch());
         }
 
         let usages = usages_for_reservation(db, &reservation.base.id, executor).await?;

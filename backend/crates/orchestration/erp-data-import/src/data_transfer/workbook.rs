@@ -49,9 +49,9 @@ impl BusinessTransfers {
 
         let bytes = spawn_blocking(move || pool_workbook(&rows, &images))
             .await
-            .map_err(|_| Error::Internal("Excel 生成中断".into()))??;
+            .map_err(|_| crate::errors::messages::data_transfer::generate_failed())??;
         if bytes.len() > 5 * 1024 * 1024 {
-            return Err(Error::ValidationError("导出文件超过询价可导入的 5 MiB，请减少商品".into()));
+            return Err(crate::errors::messages::data_transfer::export_file_exceeded());
         }
 
         let mut result = TransferResult::file("公司商品池.xlsx".into(), XLSX_MIME, bytes, authorization)?;
@@ -69,22 +69,22 @@ impl BusinessTransfers {
                 .file_assets()
                 .find_by_id(id, &mut ReadExecutor::default())
                 .await?
-                .ok_or_else(|| Error::NotFound("商品图片不存在，请核对商品资料".into()))?;
+                .ok_or_else(crate::errors::messages::data_transfer::product_image_not_found)?;
             if asset.destroyed_at.is_some()
                 || asset.expires_at.is_some_and(|at| at <= Instant::now())
                 || asset.byte_size > 20 * 1024 * 1024
             {
-                return Err(Error::ValidationError("商品图片不可用或超过 20 MiB".into()));
+                return Err(crate::errors::messages::data_transfer::product_image_unavailable());
             }
 
             let bytes = timeout(Duration::from_secs(60), self.storage.read(&asset.storage_object_key))
                 .await
-                .map_err(|_| Error::Internal("商品图片读取超时，请重试".into()))?
-                .map_err(|_| Error::Internal("商品图片读取失败，请重试".into()))?;
+                .map_err(|_| crate::errors::messages::data_transfer::product_image_read_failed())?
+                .map_err(|_| crate::errors::messages::data_transfer::product_image_failed())?;
 
             let jpeg = spawn_blocking(move || thumbnail(bytes))
                 .await
-                .map_err(|_| Error::Internal("商品图片转换中断".into()))??;
+                .map_err(|_| crate::errors::messages::data_transfer::product_image_conversion_failed())??;
             images.insert(id.into(), jpeg);
         }
         Ok(images)
@@ -135,18 +135,22 @@ fn jpeg_image(bytes: &[u8]) -> Result<DynamicImage> {
 }
 
 fn image_error() -> Error {
-    Error::ValidationError("图片格式或尺寸无效，请维护商品图片".into())
+    crate::errors::messages::data_transfer::image_invalid()
 }
 pub(super) fn xlsx(error: XlsxError) -> Error {
     let _ = error;
-    Error::Internal("Excel 文件生成失败".into())
+    crate::errors::messages::data_transfer::file_generate_failed()
 }
 pub(super) fn text(row: &Value, field: &str) -> String {
     row[field].as_str().map(str::to_owned).unwrap_or_default()
 }
 pub(super) fn write_row(sheet: &mut Worksheet, row: u32, values: &[String]) -> StdResult<(), XlsxError> {
     for (index, value) in values.iter().enumerate() {
-        let col = u16::try_from(index).map_err(|_| XlsxError::ParameterError("列数超限".into()))?;
+        let col = u16::try_from(index).map_err(|_| {
+            XlsxError::ParameterError(
+                crate::errors::messages::data_transfer::WRITE_ROW_PARAMETER_ERROR.into(),
+            )
+        })?;
         sheet.write_string_with_format(
             row,
             col,
@@ -190,7 +194,8 @@ fn pool_book(rows: &[Value], images: &HashMap<String, Vec<u8>>) -> Result<Workbo
         .add_table(
             1,
             0,
-            u32::try_from(rows.len() + 1).map_err(|_| Error::ValidationError("商品数量超限".into()))?,
+            u32::try_from(rows.len() + 1)
+                .map_err(|_| crate::errors::messages::data_transfer::product_quantity_invalid())?,
             19,
             &Table::new()
                 .set_name(POOL_TABLE_NAME)
@@ -243,7 +248,11 @@ fn configure_pool_sheet(sheet: &mut Worksheet) -> StdResult<(), XlsxError> {
     sheet.set_row_height(0, 32)?;
     sheet.set_row_height(1, 36)?;
     for (col, width) in POOL_WIDTHS.iter().enumerate() {
-        let col = u16::try_from(col).map_err(|_| XlsxError::ParameterError("列数超限".into()))?;
+        let col = u16::try_from(col).map_err(|_| {
+            XlsxError::ParameterError(
+                crate::errors::messages::data_transfer::WRITE_ROW_PARAMETER_ERROR.into(),
+            )
+        })?;
         sheet.set_column_width(col, *width)?;
     }
     sheet.set_column_width_pixels(0, IMAGE_CELL_WIDTH)?;
@@ -263,7 +272,11 @@ fn delivery_sheet(book: &mut Workbook, rows: &[Value]) -> StdResult<(), XlsxErro
         if row["product_kind"] == "VOUCHER" {
             continue;
         }
-        let n = u32::try_from(i + 1).map_err(|_| XlsxError::ParameterError("行数超限".into()))?;
+        let n = u32::try_from(i + 1).map_err(|_| {
+            XlsxError::ParameterError(
+                crate::errors::messages::data_transfer::DELIVERY_SHEET_PARAMETER_ERROR.into(),
+            )
+        })?;
         sheet.set_row_height(n, 42)?;
         quantity_checks(sheet, n)?;
         for (col, field) in [(0, "商品名称"), (1, "SKU 编号"), (2, "SPU 编号"), (9, "需求数量")] {
@@ -283,7 +296,11 @@ fn configure_delivery_sheet(sheet: &mut Worksheet) -> StdResult<(), XlsxError> {
     let widths = [32, 24, 24, 16, 22, 16, 16, 16, 40, 16, 20, 28, 16, 16, 16, 24, 16, 24];
     sheet.set_row_height(0, 36)?;
     for (col, width) in widths.iter().enumerate() {
-        let col = u16::try_from(col).map_err(|_| XlsxError::ParameterError("列数超限".into()))?;
+        let col = u16::try_from(col).map_err(|_| {
+            XlsxError::ParameterError(
+                crate::errors::messages::data_transfer::WRITE_ROW_PARAMETER_ERROR.into(),
+            )
+        })?;
         let format = if col == 9 || (12..=14).contains(&col) {
             catalog_format().set_align(FormatAlign::Right).set_indent(1)
         } else {
@@ -331,7 +348,11 @@ fn quantity_checks(sheet: &mut Worksheet, row: u32) -> StdResult<(), XlsxError> 
     for (i, formula) in formulas.iter().enumerate() {
         sheet.write_formula(
             row,
-            u16::try_from(i + 12).map_err(|_| XlsxError::ParameterError("列数超限".into()))?,
+            u16::try_from(i + 12).map_err(|_| {
+                XlsxError::ParameterError(
+                    crate::errors::messages::data_transfer::WRITE_ROW_PARAMETER_ERROR.into(),
+                )
+            })?,
             Formula::new(formula).set_result(""),
         )?;
     }
@@ -341,7 +362,8 @@ fn quantity_checks(sheet: &mut Worksheet, row: u32) -> StdResult<(), XlsxError> 
 fn pool_rows(sheet: &mut Worksheet, rows: &[Value], images: &HashMap<String, Vec<u8>>) -> Result<()> {
     let formats: Vec<_> = (0..HEADERS.len()).map(pool_cell_format).collect();
     for (i, row) in rows.iter().enumerate() {
-        let n = u32::try_from(i + 2).map_err(|_| Error::ValidationError("商品数量超限".into()))?;
+        let n = u32::try_from(i + 2)
+            .map_err(|_| crate::errors::messages::data_transfer::product_quantity_invalid())?;
         let image = row["main_image_asset_id"].as_str().and_then(|id| images.get(id));
         let mut values = pool_values(row, i);
         if image.is_some() {
@@ -349,7 +371,8 @@ fn pool_rows(sheet: &mut Worksheet, rows: &[Value], images: &HashMap<String, Vec
         }
 
         for (col, value) in values.iter().enumerate() {
-            let column = u16::try_from(col).map_err(|_| Error::ValidationError("列数超限".into()))?;
+            let column = u16::try_from(col)
+                .map_err(|_| crate::errors::messages::data_transfer::pool_rows_invalid())?;
             sheet.write_string_with_format(n, column, value, &formats[col]).map_err(xlsx)?;
         }
         sheet.set_row_height_pixels(n, PRODUCT_ROW_HEIGHT).map_err(xlsx)?;

@@ -49,7 +49,7 @@ impl ReceivableProcess {
                         .receivable_accounts()
                         .find_by_id(request.receivable_account_id.as_ref(), executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("销售应收不存在".into()))?;
+                        .ok_or_else(|| Error::NotFound(crate::errors::messages::finance_posting::UPDATE_INVOICE_REQUEST_RECEIVABLE_NOT_FOUND.into()))?;
                     let data = invoice_request_source::load(&db, &account, executor)
                         .await?
                         .prepare_data(req.data, None)?;

@@ -26,18 +26,15 @@ pub async fn reject_order(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     let order_id = SalesOrderId::new(id);
-    let mut order = db
-        .sales_orders()
-        .find_by_id(&order_id, executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("销售单不存在".into()))?;
+    let mut order =
+        db.sales_orders().find_by_id(&order_id, executor).await?.ok_or_else(Error::order_not_found)?;
     let mut submission = db
         .sales_order_submissions()
         .find_latest_by_order(&order_id, executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("销售单缺少当前审批提交".into()))?;
+        .ok_or_else(crate::error::messages::sales_order::sales_order_approval_submission_missing)?;
     if submission.submission_no != subject_version {
-        return Err(Error::ConflictError("销售单审批提交版本已变化".into()));
+        return Err(crate::error::messages::sales_order::sales_order_approval_submission_changed());
     }
 
     order.reject_approval_submission(actor_id)?;

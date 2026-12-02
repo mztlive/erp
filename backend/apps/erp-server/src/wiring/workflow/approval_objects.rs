@@ -65,7 +65,7 @@ async fn order(
         .order_scope_source
         .as_ref()
         .filter(|source| source.matches_kind(fact_kind))
-        .ok_or_else(|| Error::Internal("审批订单缺少权威来源".into()))?;
+        .ok_or_else(Error::authoritative_approval_order_missing)?;
     let result = match source {
         OrderTaskSource::Sales(id) => {
             db.sales_orders().find_by_id(id, executor).await?.map(|row| ApprovalBindingFacts {

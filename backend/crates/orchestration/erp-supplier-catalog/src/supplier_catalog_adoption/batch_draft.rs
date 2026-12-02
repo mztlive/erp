@@ -63,7 +63,7 @@ impl SupplierCatalogAdoptionProcess {
                     batch.ensure_version(request.expected_version)?;
                     batch.ensure_draft_available(Instant::now().unix_secs())?;
                     if has_inflight_batch_items(&process.db, &id, executor).await? {
-                        return Err(Error::ConflictError("入库正在执行，请先查看结果".into()));
+                        return Err(crate::errors::messages::supplier_catalog_adoption::has_inflight_batch_items_process_db_conflict());
                     }
                     process.update_batch_settings(&mut batch, &request, &[])?;
                     process.db.catalog_adoption_batches().update(&mut batch, executor).await?;
@@ -83,11 +83,11 @@ impl SupplierCatalogAdoptionProcess {
             .as_deref()
             .is_some_and(|step| !["PRICING", "DETAILS", "REVIEW", "RESULT", "RECOVERY"].contains(&step))
         {
-            return Err(Error::ValidationError("入库步骤无效".into()));
+            return Err(crate::errors::messages::supplier_catalog_adoption::step_invalid());
         }
         let mut seen = HashSet::new();
         if request.items.iter().any(|edit| edit.item_id.trim().is_empty() || !seen.insert(&edit.item_id)) {
-            return Err(Error::ValidationError("单项调整身份不能为空或重复".into()));
+            return Err(crate::errors::messages::supplier_catalog_adoption::request_items_iter_invalid());
         }
         Ok(())
     }
@@ -101,7 +101,10 @@ impl SupplierCatalogAdoptionProcess {
         actor: &AuditActor,
     ) -> Result<()> {
         let (batch, mut rows) = self.batch_work_rows(batch, token, actor).await?;
-        let work = batch.work.as_ref().ok_or_else(|| Error::Internal("草稿任务缺失".into()))?;
+        let work = batch
+            .work
+            .as_ref()
+            .ok_or_else(crate::errors::messages::supplier_catalog_adoption::draft_task_missing)?;
         let before = rows.iter().map(draft_digest).collect::<Result<Vec<_>>>()?;
         let mut desired = batch.clone();
         desired.preview_version = work.previous_preview;
@@ -184,7 +187,7 @@ impl SupplierCatalogAdoptionProcess {
                     batch
                         .work
                         .as_mut()
-                        .ok_or_else(|| Error::Internal("草稿任务缺失".into()))?
+                        .ok_or_else(crate::errors::messages::supplier_catalog_adoption::draft_task_missing)?
                         .advance(count, after)?;
                     batch.draft_started_at = Some(Instant::now().unix_secs());
                     process.db.catalog_adoption_batches().update(&mut batch, executor).await?;
@@ -218,9 +221,14 @@ impl SupplierCatalogAdoptionProcess {
                 Box::pin(async move {
                     let mut batch =
                         process.check_batch_draft(&connection, &id, &token, &actor, executor).await?;
-                    let work = batch.work.as_mut().ok_or_else(|| Error::Internal("草稿任务缺失".into()))?;
+                    let work = batch
+                        .work
+                        .as_mut()
+                        .ok_or_else(crate::errors::messages::supplier_catalog_adoption::draft_task_missing)?;
                     if work.completed != work.total {
-                        return Err(Error::ConflictError("草稿保存尚未完成".into()));
+                        return Err(
+                            crate::errors::messages::supplier_catalog_adoption::draft_save_incomplete(),
+                        );
                     }
 
                     batch.rules = desired.rules;
@@ -284,11 +292,13 @@ impl SupplierCatalogAdoptionProcess {
         let mut edited = HashSet::new();
         for edit in &request.items {
             if !edited.insert(&edit.item_id) {
-                return Err(Error::ValidationError("同一来源规格不能重复调整".into()));
+                return Err(
+                    crate::errors::messages::supplier_catalog_adoption::source_specification_disallowed(),
+                );
             }
             let index = row_indices
                 .get(&edit.item_id)
-                .ok_or_else(|| Error::ValidationError("调整项不属于本批来源范围".into()))?;
+                .ok_or_else(crate::errors::messages::supplier_catalog_adoption::source_scope_invalid)?;
             self.edit_batch_item(batch, &mut rows[*index], edit.clone())?;
         }
         Ok(())
@@ -304,7 +314,7 @@ impl SupplierCatalogAdoptionProcess {
             row.status == BatchItemStatus::Processing
                 || (row.status == BatchItemStatus::Ready && row.operation_id.is_some())
         }) {
-            return Err(Error::ConflictError("本批正在执行，请完成后处理剩余项".into()));
+            return Err(crate::errors::messages::supplier_catalog_adoption::rows_iter_any_conflict());
         }
 
         if let Some(rules) = &request.rules {
@@ -322,7 +332,7 @@ impl SupplierCatalogAdoptionProcess {
         }
         if let Some(step) = &request.step {
             if !["PRICING", "DETAILS", "REVIEW", "RESULT", "RECOVERY"].contains(&step.as_str()) {
-                return Err(Error::ValidationError("入库步骤无效".into()));
+                return Err(crate::errors::messages::supplier_catalog_adoption::step_invalid());
             }
             batch.step = step.clone();
         }
@@ -337,12 +347,14 @@ impl SupplierCatalogAdoptionProcess {
     ) -> Result<()> {
         let Some(excluded) = excluded else { return Ok(()) };
         if batch.submitted {
-            return Err(Error::ConflictError("已提交批次不能修改选择范围".into()));
+            return Err(
+                crate::errors::messages::supplier_catalog_adoption::submission_batch_already_submitted(),
+            );
         }
         let ids: HashSet<_> = rows.iter().map(|row| row.source.base.id.as_str()).collect();
         let unique: HashSet<_> = excluded.iter().collect();
         if unique.len() != excluded.len() || excluded.iter().any(|id| !ids.contains(id.as_str())) {
-            return Err(Error::ValidationError("排除项必须属于本批且不能重复".into()));
+            return Err(crate::errors::messages::supplier_catalog_adoption::unique_len_excluded_invalid());
         }
 
         batch.excluded_ids = excluded.to_vec();
@@ -365,7 +377,7 @@ impl SupplierCatalogAdoptionProcess {
         edit: BatchItemEdit,
     ) -> Result<()> {
         if !row.editable() {
-            return Err(Error::ConflictError("该项已完成或结果待核实，不能修改原操作".into()));
+            return Err(crate::errors::messages::supplier_catalog_adoption::result_disallowed());
         }
         let existing = row.resolution.as_ref().is_some_and(|value| value.kind == "EXISTING");
         let content_changed = edit.changes_content();

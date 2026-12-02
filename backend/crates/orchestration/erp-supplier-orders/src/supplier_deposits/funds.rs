@@ -39,13 +39,19 @@ impl SupplierDepositFundsAdapter {
             .supplier_api_order_executions()
             .find_by_id(&query.execution_group_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("采购直连订单执行记录不存在，请刷新后核对".into()))?;
+            .ok_or_else(|| {
+                Error::NotFound(
+                    crate::errors::messages::supplier_deposits::COVERAGE_PROCUREMENT_RECORD_NOT_FOUND.into(),
+                )
+            })?;
         if execution.connection_id != query.connection_id
             || execution.supplier_id != query.supplier_id
             || execution.purchase_order_id != query.purchase_order_id
             || execution.purchase_order_revision_id != query.purchase_revision_id
         {
-            return Err(Error::BusinessLogicError("资金资格来源与冻结采购执行不一致".into()));
+            return Err(Error::BusinessLogicError(
+                crate::errors::messages::supplier_deposits::SOURCE_PROCUREMENT_MISMATCH.into(),
+            ));
         }
 
         let account = self.bound_account(&execution, executor).await?;
@@ -60,7 +66,9 @@ impl SupplierDepositFundsAdapter {
             )
             .await?;
         if reservation.account_id != account.base.id {
-            return Err(Error::BusinessLogicError("原资金占用不属于当前连接账号".into()));
+            return Err(Error::BusinessLogicError(
+                crate::errors::messages::supplier_deposits::RESERVATION_CONNECTION_BLOCKED.into(),
+            ));
         }
         Ok(OrderFundsCoverage {
             reservation_id: reservation.base.id,
@@ -78,31 +86,42 @@ impl SupplierDepositFundsAdapter {
             .supplier_api_connections()
             .find_by_id(&execution.connection_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("供应商连接不存在".into()))?;
-        let account_id = connection
-            .supplier_deposit_account_id
-            .as_deref()
-            .ok_or_else(|| Error::BusinessLogicError("请先核验并绑定供应商预存款账户".into()))?;
-        let account = self
-            .db
-            .supplier_deposit_accounts()
-            .find_by_id(account_id, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("连接预存款账户不存在".into()))?;
+            .ok_or_else(|| {
+                Error::NotFound(
+                    crate::errors::messages::supplier_deposits::SUPPLIER_CONNECTION_NOT_FOUND.into(),
+                )
+            })?;
+        let account_id = connection.supplier_deposit_account_id.as_deref().ok_or_else(|| {
+            Error::BusinessLogicError(
+                crate::errors::messages::supplier_deposits::BINDING_SUPPLIER_ACCOUNT_BLOCKED.into(),
+            )
+        })?;
+        let account =
+            self.db.supplier_deposit_accounts().find_by_id(account_id, executor).await?.ok_or_else(|| {
+                Error::NotFound(
+                    crate::errors::messages::supplier_deposits::CONNECTION_ACCOUNT_NOT_FOUND.into(),
+                )
+            })?;
 
         let revision = self
             .db
             .purchase_order_revisions()
             .find_by_id(&execution.purchase_order_revision_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("冻结采购版本不存在".into()))?;
+            .ok_or_else(|| {
+                Error::NotFound(
+                    crate::errors::messages::supplier_deposits::PROCUREMENT_REVISION_NOT_FOUND.into(),
+                )
+            })?;
         if connection.supplier_id.as_ref() != execution.supplier_id
             || account.identity.supplier_id != execution.supplier_id
             || account.identity.payer_party_id != revision.payment_subject.settlement_party_id.as_ref()
             || connection.supplier_deposit_external_account_ref.as_ref()
                 != Some(&account.identity.external_account_ref)
         {
-            return Err(Error::BusinessLogicError("连接、付款主体或外部资金账号与资金保障不一致".into()));
+            return Err(Error::BusinessLogicError(
+                crate::errors::messages::supplier_deposits::CONNECTION_PAYMENT_MISMATCH.into(),
+            ));
         }
         Ok(account)
     }

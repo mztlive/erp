@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::common::{ConnectorResult, Snapshot};
 use super::order::CoordinateSystem;
-use crate::{Error, Result};
+use crate::Result;
 
 /// 明确地址准备要求，流程不得对所有供应商统一要求地图坐标。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -95,12 +95,12 @@ impl ConfirmedSupplierAddress {
             || self.snapshot_reference != snapshot
             || self.address_fingerprint != fingerprint
         {
-            return Err(Error::BusinessLogicError("供应商收货地址已变化，请重新确认四级地址".into()));
+            return Err(crate::error::messages::ports::supplier_shipping_address_changed());
         }
 
         for level in [&self.province, &self.city, &self.county, &self.town] {
             if level.code.trim().is_empty() || level.name.trim().is_empty() {
-                return Err(Error::ValidationError("请完整确认供应商四级收货地址".into()));
+                return Err(crate::error::messages::ports::supplier_shipping_address_invalid());
             }
         }
         Ok(())

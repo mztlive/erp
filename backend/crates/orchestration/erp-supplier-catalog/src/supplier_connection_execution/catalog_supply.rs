@@ -13,7 +13,7 @@ use erp_supply::service::supplier_offering::SupplierOfferingService;
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::{Error, Result};
+use crate::Result;
 
 pub(crate) async fn apply_source_supply(
     db: &Database,
@@ -35,7 +35,7 @@ pub(crate) async fn apply_source_supply(
                 && offering.supplier_sku_code == item.spec_id
                 && item.sku_id.as_deref() == Some(offering.sku_id.as_ref())
         })
-        .ok_or_else(|| Error::ConflictError("目录与正式API供给来源不一致".into()))?;
+        .ok_or_else(crate::errors::messages::supplier_connection_execution::api_catalog_mismatch)?;
 
     SupplierOfferingService::new(db.clone()).sync_source_price(&mut offering, item, actor, executor).await?;
     apply_availability(db, item, &offering, actor, executor).await?;
@@ -60,7 +60,7 @@ async fn apply_availability(
         .supplier_offering_availabilities()
         .find_by_offering_id(&SupplierOfferingId::new(&offering.base.id), executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("已选品供给缺少可供事实".into()))?;
+        .ok_or_else(crate::errors::messages::supplier_connection_execution::selection_missing)?;
 
     let status = if item.requires_identity_review {
         AvailabilityStatus::Stale
@@ -77,12 +77,10 @@ async fn apply_availability(
             _ => AvailabilityStatus::Stale,
         }
     };
-    let quantity = item
-        .available_quantity
-        .as_deref()
-        .map(str::parse)
-        .transpose()
-        .map_err(|_| Error::ValidationError("来源可供数量无法解析".into()))?;
+    let quantity =
+        item.available_quantity.as_deref().map(str::parse).transpose().map_err(|_| {
+            crate::errors::messages::supplier_connection_execution::source_quantity_unavailable()
+        })?;
 
     availability.apply(SupplierOfferingAvailabilityData {
         supplier_offering_id: SupplierOfferingId::new(&offering.base.id),

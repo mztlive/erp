@@ -8,7 +8,7 @@ use crate::{Error, Result};
 // 追加原图参数，防止自动压缩改变文件大小或指纹。其他 URL 返回 None 以保留原请求，
 // 无法解析的 URL 返回存储错误，避免发送未检查的读取请求。
 pub(crate) fn original_image_uri(uri: &str) -> Result<Option<String>> {
-    let mut url = Url::parse(uri).map_err(|_| Error::S3("对象读取地址无效".into()))?;
+    let mut url = Url::parse(uri).map_err(|_| Error::invalid_object_read_url())?;
     let host = url.host_str().unwrap_or_default();
     let is_cos = host.ends_with(".myqcloud.com") && (host.starts_with("cos.") || host.contains(".cos."));
     if !is_cos {

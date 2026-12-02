@@ -167,9 +167,9 @@ pub fn correlation_id(headers: &HeaderMap) -> String {
 pub fn parse_version(value: &str, _label: &str, headers: &HeaderMap) -> Result<u64, ApprovalHttpError> {
     let bytes = value.as_bytes();
     if bytes.is_empty() || !matches!(bytes[0], b'1'..=b'9') || !bytes[1..].iter().all(u8::is_ascii_digit) {
-        return Err(ApprovalHttpError::bad_request("页面数据已失效，请刷新后重试", headers));
+        return Err(ApprovalHttpError::stale_page_version(headers));
     }
-    value.parse::<u64>().map_err(|_| ApprovalHttpError::bad_request("页面数据已失效，请刷新后重试", headers))
+    value.parse::<u64>().map_err(|_| ApprovalHttpError::stale_page_version(headers))
 }
 
 /// 可缺省的版本字段未提供时保持为空；存在时执行和必填版本相同的正十进制校验，非法值返回 400。
@@ -206,6 +206,50 @@ fn status_of(code: ErrorCode) -> StatusCode {
         ErrorClass::Forbidden => StatusCode::FORBIDDEN,
     }
 }
+
+impl ApprovalHttpError {
+    pub(crate) fn invalid_query(headers: &HeaderMap) -> Self {
+        Self::unprocessable("查询参数不符合要求", headers)
+    }
+
+    pub(crate) fn invalid_page(headers: &HeaderMap) -> Self {
+        Self::unprocessable("页码必须大于0", headers)
+    }
+
+    pub(crate) fn conflicting_page_sizes(headers: &HeaderMap) -> Self {
+        Self::unprocessable("limit 与 page_size 不能同时指定不同的值", headers)
+    }
+
+    pub(crate) fn invalid_workbench_filter(headers: &HeaderMap) -> Self {
+        Self::unprocessable("工作台筛选条件不正确", headers)
+    }
+
+    pub(crate) fn structured_filter_requires_page(headers: &HeaderMap) -> Self {
+        Self::unprocessable("结构化筛选必须同时提供page", headers)
+    }
+
+    pub(crate) fn page_conflicts_with_cursor(headers: &HeaderMap) -> Self {
+        Self::unprocessable("页码查询不能同时提供cursor", headers)
+    }
+
+    pub(crate) fn missing_reason(headers: &HeaderMap) -> Self {
+        Self::unprocessable("请填写原因后再提交", headers)
+    }
+
+    pub(crate) fn stale_page_version(headers: &HeaderMap) -> Self {
+        Self::bad_request("页面数据已失效，请刷新后重试", headers)
+    }
+}
+
+pub(crate) const CURSOR_SORT_FIELDS_MISSING: &str = "cursor 必须包含当前 view 的两个排序字段";
+
+pub(crate) const CURSOR_VIEW_MISMATCH: &str = "cursor 不得跨 view 使用";
+
+pub(crate) const CURSOR_EMPTY: &str = "cursor 不能为空";
+
+pub(crate) const MINE_CURSOR_NEGATIVE_SORT_TIME: &str = "mine cursor sort_time 不能为负数";
+
+pub(crate) const CURSOR_VIEW_UNKNOWN: &str = "cursor 包含未知 view";
 
 #[cfg(test)]
 mod tests {
@@ -321,3 +365,7 @@ mod tests {
         assert_eq!(unauthorized.1["errorMessage"], "库存调整单不存在，请刷新后重新选择");
     }
 }
+
+pub(super) const CURSOR_SORT_TIME_INVALID: &str = "cursor 的排序时间必须是整数";
+
+pub(super) const CURSOR_EXECUTION_NUMBER_INVALID: &str = "cursor 必须是执行序号";

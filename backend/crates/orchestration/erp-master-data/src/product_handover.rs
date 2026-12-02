@@ -242,7 +242,7 @@ async fn ensure_target_qualified(
     if target_qualified(db, rbac, target, &catalog::PRODUCT_PRODUCT_UPDATE, executor).await? {
         return Ok(());
     }
-    Err(Error::Forbidden("目标账号不存在、已失效或不具备商品维护资格".into()))
+    Err(Error::Forbidden(crate::errors::messages::product_handover::PRODUCT_MAINTENANCE_NOT_FOUND.into()))
 }
 
 // 计算交接命令指纹，供幂等回放比对。
@@ -267,7 +267,9 @@ fn handover_fingerprint(
         req.expected_version,
         key,
     ))
-    .map_err(|error| Error::Internal(format!("商品交接命令序列化失败: {error}")))
+    .map_err(|error| {
+        Error::Internal(crate::errors::formatting::product_handover!(product_command_failed, error = error))
+    })
 }
 
 #[cfg(test)]

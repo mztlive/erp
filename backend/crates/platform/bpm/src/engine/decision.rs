@@ -80,7 +80,7 @@ pub fn reject_terminal(
     command: DecideCommand,
 ) -> EngineResult<TransitionPlan> {
     if command.decision != ApprovalDecision::Reject {
-        return Err(EngineError::InvalidCommand("终态驳回只接受驳回命令"));
+        return Err(EngineError::TERMINAL_REJECTION_REQUIRES_REJECT_COMMAND);
     }
     decide(instance, current, graph, command)
 }
@@ -94,17 +94,17 @@ fn ensure_actor(
     if current.assignee_participant_id != *node.assignee()?
         || current.additional_assignees != node.additional_assignees
     {
-        return Err(EngineError::InvalidCommand("执行参与人必须匹配冻结定义"));
+        return Err(EngineError::EXECUTION_PARTICIPANT_MISMATCH);
     }
 
     if !current.has_participant(command.actor.as_str())
         || command.current_eligibility.participant_ref() != &command.actor
         || matches!(command.current_eligibility, Eligibility::AnyOf { .. })
     {
-        return Err(EngineError::InvalidCommand("决定人及资格必须属于当前节点"));
+        return Err(EngineError::DECISION_ACTOR_MISMATCH);
     }
     if !current.additional_assignees.is_empty() && command.current_eligibility.blocked_code().is_some() {
-        return Err(EngineError::InvalidCommand("当前或签审批人资格已失效"));
+        return Err(EngineError::DECISION_ACTOR_INELIGIBLE);
     }
     Ok(())
 }
@@ -152,7 +152,7 @@ fn apply_reject(
         .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty())
-        .ok_or(EngineError::InvalidCommand("驳回原因不能为空"))?;
+        .ok_or(EngineError::MISSING_REJECTION_REASON)?;
     ensure_reject_transition(graph, reject_edge)?;
 
     current.record_reject(command.actor.clone(), reason, command.now)?;
@@ -239,16 +239,16 @@ fn ensure_current_token(
     current: &ApprovalNodeExecution,
 ) -> EngineResult<()> {
     if instance.status.is_terminal() {
-        return Err(EngineError::InvalidCommand("终态实例不得提交决定"));
+        return Err(EngineError::TERMINAL_INSTANCE_DECISION);
     }
     let Some(current_id) = instance.current_node_execution_id.as_ref() else {
-        return Err(EngineError::InvalidCommand("实例缺少当前执行"));
+        return Err(EngineError::MISSING_CURRENT_EXECUTION);
     };
     if current_id.as_ref() != current.base.id.as_str() {
-        return Err(EngineError::InvalidCommand("执行不是实例当前令牌"));
+        return Err(EngineError::EXECUTION_NOT_CURRENT_TOKEN);
     }
     if current.status != ApprovalNodeExecutionStatus::Active {
-        return Err(EngineError::InvalidCommand("只有活动执行可以接受决定"));
+        return Err(EngineError::INACTIVE_EXECUTION_DECISION);
     }
     Ok(())
 }

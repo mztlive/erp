@@ -29,22 +29,22 @@ impl SettlementReviewRejectReason {
     pub fn parse(value: &str) -> Result<Self> {
         let normalized = value.trim().to_ascii_uppercase();
         if normalized.is_empty() {
-            return Err(Error::from("驳回原因代码不能为空"));
+            return Err(Error::from(crate::error::messages::supplier_settlement::PARSE_REASON_REQUIRED));
         }
         if normalized.len() > 64 {
-            return Err(Error::from("驳回原因代码长度不能超过64"));
+            return Err(Error::from(crate::error::messages::supplier_settlement::REASON_DISALLOWED_EXCEEDED));
         }
         if !normalized.bytes().all(|byte| {
             byte.is_ascii_uppercase() || byte.is_ascii_digit() || matches!(byte, b'_' | b'-' | b'.')
         }) {
-            return Err(Error::from("驳回原因代码只能包含大写字母、数字、下划线、连字符或点"));
+            return Err(Error::from(crate::error::messages::supplier_settlement::PARSE_REASON_RESTRICTED));
         }
 
         match normalized.as_str() {
             "NEEDS_MORE_EVIDENCE" => Ok(Self::NeedsMoreEvidence),
             "AMOUNT_MISMATCH" => Ok(Self::AmountMismatch),
             "OTHER" => Ok(Self::Other),
-            _ => Err(Error::from("结算驳回原因代码不受支持")),
+            _ => Err(Error::from(crate::error::messages::supplier_settlement::SETTLEMENT_REASON_INVALID)),
         }
     }
 

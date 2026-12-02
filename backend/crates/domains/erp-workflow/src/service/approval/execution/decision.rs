@@ -13,7 +13,7 @@ use super::authorization::ensure_triple_responsibility;
 use super::idempotency::{ReceiptBranch, decision_identity};
 use super::start::{approval_receipt_error, map_engine_error};
 use super::{ExecutionCommandInput, PreparedExecution};
-use crate::error::{Error, Result};
+use crate::error::Result;
 
 /// 决定编排输入。
 #[derive(Debug, Clone)]
@@ -71,7 +71,7 @@ pub fn prepare_decision(input: DecisionExecutionInput) -> Result<PreparedExecuti
     }
 
     if !input.current.has_participant(input.actor.as_str()) {
-        return Err(Error::ConflictError("当前审批任务的处理人已发生变化，请刷新审批页面后重试".into()));
+        return Err(crate::error::messages::approval::approval_task_assignee_conflict());
     }
     ensure_triple_responsibility(
         input.actor.as_str(),

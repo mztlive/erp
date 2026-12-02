@@ -16,6 +16,7 @@ use super::{
 use crate::AccessControlExt;
 use crate::entity::rbac::{Permission, PermissionSet, RoleId, RoleIdSet};
 use crate::entity::role::Role;
+use crate::error::messages::rbac::{GRANT_SCOPE_NOT_COVERED, MANAGEMENT_SCOPE_NOT_COVERED};
 use crate::error::{Error, Result};
 use crate::repository::policy_store::PolicySnapshot;
 use crate::repository::prelude::*;
@@ -221,7 +222,7 @@ impl RbacService {
 /// 授权预检或绑定写入时，核对实际找到的有效角色数与请求数；数量不符按角色缺失或停用报业务错误。
 pub(super) fn ensure_all_roles_assignable(requested_count: usize, existing_count: usize) -> Result<()> {
     if existing_count != requested_count {
-        return Err(Error::BusinessLogicError("角色不存在或已停用".to_string()));
+        return Err(crate::error::messages::iam::ensure_all_roles_assignable_role_not_found());
     }
     Ok(())
 }
@@ -229,9 +230,7 @@ pub(super) fn ensure_all_roles_assignable(requested_count: usize, existing_count
 /// 普通管理入口授予角色前检查其可分配性；包含内建 `role-root`、系统角色或停用角色时返回 `Forbidden`。
 pub(super) fn ensure_roles_delegable(roles: &[Role]) -> Result<()> {
     roles.iter().try_for_each(|role| {
-        role.ensure_assignable().map_err(|_| {
-            Error::Forbidden("系统内置角色或已停用角色不支持在当前页面直接分配，请联系管理员".into())
-        })
+        role.ensure_assignable().map_err(|_| crate::error::messages::iam::system_role_unsupported())
     })
 }
 
@@ -261,9 +260,7 @@ pub(super) fn ensure_target_roles_manageable(
         role_id.as_str() == ROOT_ROLE_ID || roles.get(role_id.as_str()).is_none_or(|role| role.system)
     });
     if protected {
-        return Err(Error::Forbidden(
-            "已绑定系统内置角色的账号不支持在当前页面修改，请联系管理员".to_string(),
-        ));
+        return Err(crate::error::messages::iam::binding_system_unsupported());
     }
     Ok(())
 }
@@ -274,20 +271,18 @@ fn ensure_requested_roles_assignable(role_ids: &RoleIdSet, roles: &HashMap<Strin
         role_ids.iter().filter_map(|role_id| roles.get(role_id.as_str())).collect::<Vec<_>>();
     ensure_all_roles_assignable(role_ids.len(), requested_roles.len())?;
     requested_roles.into_iter().try_for_each(|role| {
-        role.ensure_assignable().map_err(|_| {
-            Error::Forbidden("系统内置角色或已停用角色不支持在当前页面直接分配，请联系管理员".into())
-        })
+        role.ensure_assignable().map_err(|_| crate::error::messages::iam::system_role_unsupported())
     })
 }
 
 /// 授予角色或权限前，要求操作人权限覆盖待授予集合；越出授予上限时返回 `Forbidden`。
 pub(super) fn ensure_permission_subset(actor: &PermissionSet, required: &PermissionSet) -> Result<()> {
-    ensure_covers(actor, required, "不能授予超出自身权限范围的角色或权限")
+    ensure_covers(actor, required, GRANT_SCOPE_NOT_COVERED)
 }
 
 /// 管理已有账号或角色前，要求操作人权限覆盖目标的当前权限；目标越界时返回 `Forbidden`。
 pub(super) fn ensure_management_subset(actor: &PermissionSet, target: &PermissionSet) -> Result<()> {
-    ensure_covers(actor, target, "不能管理权限范围高于自身的账号或角色")
+    ensure_covers(actor, target, MANAGEMENT_SCOPE_NOT_COVERED)
 }
 
 // 供管理和授予两类子集检查共用权限覆盖规则，越界时用对应场景的文案拒绝。

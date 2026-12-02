@@ -86,10 +86,7 @@ async fn refresh_money_progress(
     fulfillment: Option<FulfillmentProgress>,
     now: impl FnOnce() -> Instant + Send,
 ) -> Result<()> {
-    let mut order = store
-        .load(sales_order_id, executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("销售单不存在".to_string()))?;
+    let mut order = store.load(sales_order_id, executor).await?.ok_or_else(Error::order_not_found)?;
 
     let accounts = port.receivable_balances(sales_order_id, executor).await?;
     let collection = CollectionProgress::from_receivable_balances(

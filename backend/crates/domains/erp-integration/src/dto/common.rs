@@ -25,7 +25,10 @@ pub(super) use application_core::non_blank;
 // `ids` 为已解析的稳定人员 ID。
 pub(crate) fn reject_me_ids(ids: &[String], field: &str) -> crate::Result<()> {
     if ids.iter().any(|id| id.eq_ignore_ascii_case("me")) {
-        return Err(crate::Error::ValidationError(format!("{field}请选择具体人员，不能填写当前账号简称")));
+        return Err(crate::Error::ValidationError(crate::error::formatting::shared!(
+            selection_staff_disallowed,
+            field = field
+        )));
     }
     Ok(())
 }
@@ -81,10 +84,10 @@ pub(crate) fn check_scoped_version(
     include_descendants: Option<bool>,
 ) -> crate::Result<()> {
     if scope_version.as_ref().is_some_and(|version| version.is_empty() || version.len() > 256) {
-        return Err(crate::Error::ValidationError("范围版本非法".into()));
+        return Err(crate::error::messages::shared::scope_revision_invalid());
     }
     if include_descendants == Some(true) && org_unit_ids.is_none() {
-        return Err(crate::Error::ValidationError("包含下级时必须提供组织筛选".into()));
+        return Err(crate::error::messages::shared::organization_required());
     }
     Ok(())
 }

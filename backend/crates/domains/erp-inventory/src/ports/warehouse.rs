@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use async_trait::async_trait;
 use persistence_core::Executor;
 
-use crate::error::{Error, Result};
+use crate::error::Result;
 
 /// Minimal warehouse identity used to hydrate inventory list/detail views.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,7 +64,7 @@ pub struct FailClosedWarehouseFacts;
 #[async_trait]
 impl WarehouseFactsPort for FailClosedWarehouseFacts {
     async fn warehouse_exists(&self, _id: &str, _executor: &mut dyn Executor) -> Result<bool> {
-        Err(Error::Internal("仓库事实端口未接线".to_string()))
+        Err(crate::error::messages::ports::warehouse_failed())
     }
 
     async fn warehouses_by_ids(
@@ -72,7 +72,7 @@ impl WarehouseFactsPort for FailClosedWarehouseFacts {
         _ids: &[String],
         _executor: &mut dyn Executor,
     ) -> Result<HashMap<String, WarehouseFact>> {
-        Err(Error::Internal("仓库事实端口未接线".to_string()))
+        Err(crate::error::messages::ports::warehouse_failed())
     }
 
     async fn warehouse_revisions_by_ids(
@@ -80,6 +80,6 @@ impl WarehouseFactsPort for FailClosedWarehouseFacts {
         _ids: &[String],
         _executor: &mut dyn Executor,
     ) -> Result<HashMap<String, WarehouseRevisionFact>> {
-        Err(Error::Internal("仓库事实端口未接线".to_string()))
+        Err(crate::error::messages::ports::warehouse_failed())
     }
 }

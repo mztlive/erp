@@ -19,7 +19,7 @@ use storage::S3Storage;
 use tokio::task::spawn_blocking;
 use tokio::time::{Instant, timeout_at};
 
-use crate::{Error, Result};
+use crate::Result;
 
 mod cleanup;
 mod image;
@@ -81,11 +81,14 @@ impl SourceImageStore for S3SourceImages {
         self.0
             .save_with_content_type(key, bytes, Some(content_type))
             .await
-            .map_err(|_| Error::Internal("保存供应商商品图片失败，请重试".into()))
+            .map_err(|_| crate::errors::messages::source_media::save_supplier_failed())
     }
 
     async fn delete(&self, key: &str) -> Result<()> {
-        self.0.delete(key).await.map_err(|_| Error::Internal("清理未使用的供应商图片失败".into()))
+        self.0
+            .delete(key)
+            .await
+            .map_err(|_| crate::errors::messages::source_media::delete_supplier_image_failed())
     }
 }
 
@@ -247,7 +250,7 @@ impl SourceMediaPreparer {
         secret: Vec<u8>,
     ) -> Result<Self> {
         if secret.is_empty() {
-            return Err(Error::ValidationError("来源图片内容校验密钥未配置".into()));
+            return Err(crate::errors::messages::source_media::source_image_not_configured());
         }
         Ok(Self { transport, store, secret: secret.into() })
     }
@@ -309,7 +312,7 @@ impl SourceMediaPreparer {
         let count =
             item.images.as_ref().map_or(0, Vec::len) + item.detail_images.as_ref().map_or(0, Vec::len);
         if count > MAX_SOURCE_IMAGES {
-            return Err(Error::ValidationError("供应商商品图片超过 100 张，请分批处理".into()));
+            return Err(crate::errors::messages::source_media::supplier_product_image_exceeded());
         }
 
         let previous = previous
@@ -385,7 +388,7 @@ impl SourceMediaPreparer {
                 ),
             )
             .await
-            .map_err(|_| Error::BusinessLogicError("商品图片准备超时，部分图片等待重新核验".into()))
+            .map_err(|_| crate::errors::messages::source_media::product_image_blocked())
             .and_then(|result| result);
             let (source, reference) = match result {
                 Ok(prepared) => prepared,
@@ -422,7 +425,7 @@ impl SourceMediaPreparer {
         let downloaded = self.transport.download(&source.url).await?;
         let image = spawn_blocking(move || image::validate(downloaded))
             .await
-            .map_err(|_| Error::Internal("供应商商品图片核验中断，请重试".into()))??;
+            .map_err(|_| crate::errors::messages::source_media::supplier_product_failed())??;
 
         if let Some(id) = previous.iter().find_map(|previous| verified_existing(previous, &image.digest)) {
             let source = CatalogImage {

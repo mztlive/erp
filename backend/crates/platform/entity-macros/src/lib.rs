@@ -1,7 +1,9 @@
 use proc_macro::TokenStream;
 use quote::__private::TokenStream as TokenStream2;
 use quote::quote;
-use syn::{Data, DeriveInput, Error, Fields, Ident, Result, parse_macro_input};
+use syn::{Data, DeriveInput, Fields, Ident, Result, parse_macro_input};
+
+mod error;
 
 /// 为嵌入 `base: entity_core::BaseModel` 的业务实体派生 `HasBaseModel`，让仓储统一访问元数据。
 /// 只能用于含 `base` 字段的具名结构体；无法解析或形态不符时在编译阶段报错。
@@ -20,13 +22,13 @@ pub fn derive_entity(input: TokenStream) -> TokenStream {
 fn expand_derive_entity(input: &DeriveInput) -> Result<TokenStream2> {
     let name = &input.ident;
     let Data::Struct(data) = &input.data else {
-        return Err(Error::new_spanned(name, "Entity 派生仅支持结构体"));
+        return Err(error::entity_derive_requires_struct(name));
     };
     let Fields::Named(fields) = &data.fields else {
-        return Err(Error::new_spanned(name, "Entity 派生要求具名结构体并含有 base 字段"));
+        return Err(error::entity_derive_requires_named_fields(name));
     };
     if !fields.named.iter().any(|field| field.ident.as_ref().is_some_and(|id| id == "base")) {
-        return Err(Error::new_spanned(name, "Entity 派生要求含有 base 字段"));
+        return Err(error::entity_derive_requires_base(name));
     }
 
     let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();

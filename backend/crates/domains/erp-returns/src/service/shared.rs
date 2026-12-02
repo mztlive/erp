@@ -31,7 +31,7 @@ pub fn ensure_posted_source(
     not_posted_message: &str,
 ) -> Result<()> {
     if actual_version != expected_version {
-        return Err(Error::ConflictError("原资金记录已变化，请刷新后重试".to_string()));
+        return Err(Error::ConflictError(crate::error::messages::shared::RECORD_CHANGED.to_string()));
     }
     if !is_posted {
         return Err(Error::BusinessLogicError(not_posted_message.to_string()));

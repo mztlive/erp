@@ -132,8 +132,12 @@ impl Contract {
     /// 当 contract_no 为空或超长时返回错误。
     pub fn new(id: ContractId, data: ContractData, created_by: impl Into<String>) -> Result<Self> {
         let contract_no = ContractSnapshot::new(data.contract_no)?.contract_no;
-        let sales_owner_user_id =
-            normalize_required_text(created_by.into(), "合同负责销售不能为空", 128, "负责销售账号过长")?;
+        let sales_owner_user_id = normalize_required_text(
+            created_by.into(),
+            crate::error::messages::contract::CONTRACT_CONTRACT_REQUIRED,
+            128,
+            crate::error::messages::contract::ENTITY_NORMALIZE_REQUIRED_TEXT,
+        )?;
 
         Ok(Self {
             base: BaseModel::new(id.to_string()),
@@ -153,17 +157,17 @@ impl Contract {
     /// 人数过多、账号为空或过长时返回错误。
     pub fn set_shared_sales(&mut self, users: Vec<String>) -> Result<()> {
         if self.sales_owner_user_id.is_empty() {
-            return Err(Error::from("请先核对并补齐合同负责销售，再调整共享人员"));
+            return Err(Error::from(crate::error::messages::contract::CONTRACT_STAFF_INVALID));
         }
         if users.len() > 100 {
-            return Err(Error::from("一份合同最多共享给100名销售"));
+            return Err(Error::from(crate::error::messages::contract::CONTRACT_INVALID));
         }
 
         let mut normalized = Vec::new();
         for user in users {
             let user = user.trim();
             if user.is_empty() || user.len() > 128 {
-                return Err(Error::from("共享销售账号无效"));
+                return Err(Error::from(crate::error::messages::contract::USER_LEN_INVALID));
             }
             if user != self.sales_owner_user_id {
                 normalized.push(user.to_string());
@@ -236,7 +240,7 @@ impl Contract {
     // 已终止或已到期时返回错误。
     fn ensure_mutable(&self) -> Result<()> {
         if matches!(self.stable.status, ContractStatus::Terminated | ContractStatus::Expired) {
-            return Err(Error::from("已终止或已到期的合同不允许修改"));
+            return Err(Error::from(crate::error::messages::contract::CONTRACT_DISALLOWED));
         }
         Ok(())
     }

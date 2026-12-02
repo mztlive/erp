@@ -12,7 +12,9 @@ use erp_permissions::{Permission, customer, internal};
 use persistence_core::{Executor, Transactional};
 
 use super::CustomerProfileProcess;
-use crate::{Error, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 
 impl CustomerProfileProcess {
     /// 按原幂等键查证客户资料命令时，在同一快照验证详情功能资格。命中时返回稳定结果，无记录时返回 `None`。
@@ -100,7 +102,7 @@ impl CustomerProfileProcess {
                 .access
                 .require_with(actor.clone(), &customer::UPDATE, &command.customer_id, executor)
                 .await?),
-            _ => Err(Error::ValidationError("客户资料不支持此操作，请从客户详情重新选择".into())),
+            _ => Err(crate::errors::messages::customer_profile::customer_unsupported()),
         }
     }
 
@@ -133,11 +135,7 @@ impl CustomerProfileProcess {
                                         .require_with(
                                             actor.clone(),
                                             &customer::UPDATE,
-                                            context.customer_id().ok_or_else(|| {
-                                                Error::ValidationError(
-                                                    "未选择要修订的客户，请返回客户列表重新选择".into(),
-                                                )
-                                            })?,
+                                            context.customer_id().ok_or_else(crate::errors::messages::customer_profile::selection_customer_invalid)?,
                                             executor,
                                         )
                                         .await?
@@ -167,9 +165,9 @@ pub(super) fn checked_command_view(
     command: CustomerProfileCommand,
     context: &CustomerProfileReplayContext,
 ) -> Result<CustomerProfileMutationView> {
-    command.ensure_replay_matches(context).map_err(|_| {
-        Error::ConflictError("本次操作编号已用于另一项客户资料办理，请核对原操作记录".to_string())
-    })?;
+    command
+        .ensure_replay_matches(context)
+        .map_err(|_| crate::errors::messages::customer_profile::number_customer_conflict())?;
     Ok(command_view(command))
 }
 

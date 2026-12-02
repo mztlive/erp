@@ -8,6 +8,9 @@ use erp_supplier::repository::prelude::*;
 use persistence_core::{Executor, Transactional};
 
 use super::SupplierProfileProcess;
+use crate::errors::messages::supplier_profile::{
+    IMPORT_ROW_ALREADY_COMPLETED, IMPORT_ROW_DUPLICATE_SUPPLIER,
+};
 use crate::{Error, Result};
 
 impl SupplierProfileProcess {
@@ -22,7 +25,7 @@ impl SupplierProfileProcess {
         actor: &AuditActor,
     ) -> Result<Vec<SupplierImportResult>> {
         if request.rows.is_empty() || request.rows.len() > 500 {
-            return Err(Error::ValidationError("每次导入应为 1–500 行".into()));
+            return Err(crate::errors::messages::supplier_profile::import_invalid());
         }
 
         let mut results = Vec::with_capacity(request.rows.len());
@@ -43,7 +46,7 @@ impl SupplierProfileProcess {
             return Ok(row_result(
                 row,
                 "skipped",
-                "供应商已导入，本行未重复写入",
+                IMPORT_ROW_ALREADY_COMPLETED,
                 Some(done.supplier_id),
                 Some(done.supplier_no),
             ));
@@ -66,7 +69,7 @@ impl SupplierProfileProcess {
                         return Ok::<_, Error>(Err(row_result(
                             &row_owned,
                             "skipped",
-                            "系统已有同名供应商，本行未写入",
+                            IMPORT_ROW_DUPLICATE_SUPPLIER,
                             Some(existing.base.id),
                             Some(existing.supplier_no),
                         )));
@@ -107,7 +110,7 @@ impl SupplierProfileProcess {
                     return Ok(row_result(
                         row,
                         "skipped",
-                        "供应商已导入，本行未重复写入",
+                        IMPORT_ROW_ALREADY_COMPLETED,
                         Some(done.supplier_id),
                         Some(done.supplier_no),
                     ));
@@ -123,12 +126,12 @@ impl SupplierProfileProcess {
         name: &str,
         executor: &mut dyn Executor,
     ) -> Result<erp_core::ids::PartyId> {
-        let company = self
-            .db
-            .parties()
-            .company_by_name(name, executor)
-            .await?
-            .ok_or_else(|| Error::ValidationError(format!("公司主体“{name}”尚未维护或已停用")))?;
+        let company = self.db.parties().company_by_name(name, executor).await?.ok_or_else(|| {
+            Error::ValidationError(crate::errors::formatting::supplier_profile!(
+                maintenance_invalid,
+                name = name
+            ))
+        })?;
         Ok(erp_core::ids::PartyId::new(company.base.id))
     }
 

@@ -15,7 +15,9 @@ use erp_workflow::DocumentRegistryExt;
 use persistence_core::Executor;
 
 use super::formalize::{FormalizedSubmissionWrite, persist_procurement_work_items};
-use crate::{Error, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 
 /// 每个变体是既有副作用边界之一，顺序与下方生产顺序一致。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -164,7 +166,7 @@ async fn post_receivable(write: &FormalizedSubmissionWrite, executor: &mut dyn E
         .customer_accounts()
         .find_by_id(order.customer_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("销售单客户不存在，无法形成应收".into()))?;
+        .ok_or_else(crate::errors::messages::order_to_cash::sales_order_customer_not_found)?;
 
     create_initial_receivable(
         &write.db,

@@ -35,7 +35,7 @@ const MAX_AUTHORIZED_INSTANCES: u64 = 20_000;
 // 本人发起与管理实例视图共用固定查询结果上限，超过时维持原有拒绝错误。
 fn ensure_runtime_result_limit(total: u64) -> Result<()> {
     if total > MAX_AUTHORIZED_INSTANCES {
-        return Err(Error::ValidationError("审批查询授权结果超过 20000 条，请增加类型或业务筛选".into()));
+        return Err(Error::ValidationError(crate::error::messages::approval::APPROVAL_QUERY_EXCEEDED.into()));
     }
     Ok(())
 }
@@ -117,7 +117,7 @@ impl<A: crate::ports::WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
             .map(|cursor| {
                 if cursor.sort_time < 0 {
                     return Err(Error::ValidationError(
-                        "我的待审批列表的翻页位置无效，请返回第一页重新查询".to_string(),
+                        crate::error::messages::approval::MINE_TASK_PAGE_APPROVAL_INVALID.to_string(),
                     ));
                 }
                 Ok((cursor.sort_time, cursor.id.as_str()))
@@ -195,7 +195,9 @@ impl<A: crate::ports::WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
     ) -> Result<(Vec<RuntimeInstanceListItem>, Option<RuntimeInstanceListCursor>)> {
         query.validate()?;
         if query.view != RuntimeInstanceListView::Started {
-            return Err(Error::ValidationError("工作台审批查询只允许本人发起范围".into()));
+            return Err(Error::ValidationError(
+                crate::error::messages::approval::APPROVAL_QUERY_INVALID.into(),
+            ));
         }
         self.scan_scoped_workspace_page(actor, query, executor).await
     }

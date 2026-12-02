@@ -6,7 +6,7 @@ use erp_core::common::time::Instant;
 use erp_core::ids::SupplierApiConnectionId;
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, Result};
+use crate::Result;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Entity)]
 pub struct SupplierMessageConsumer {
@@ -32,7 +32,7 @@ impl SupplierMessageConsumer {
             || account_scope.len() > 256
             || connection_id.is_empty()
         {
-            return Err(Error::ValidationError("供应商消息账号绑定无效".into()));
+            return Err(crate::error::messages::supplier_message_consumer::supplier_binding_invalid());
         }
         Ok(Self {
             base: BaseModel::new(id),
@@ -52,7 +52,7 @@ impl SupplierMessageConsumer {
     pub fn require_lease(&self, owner: &str, epoch: i64, now: Instant) -> Result<()> {
         if self.lease_owner.as_deref() != Some(owner) || self.lease_epoch != epoch || self.lease_until <= now
         {
-            return Err(Error::ConflictError("供应商消息消费资格已失效".into()));
+            return Err(crate::error::messages::supplier_message_consumer::supplier_conflict());
         }
         Ok(())
     }

@@ -14,7 +14,9 @@ use super::command::{
     write_receipt,
 };
 use super::mapping::detail_with_copies;
-use crate::error::{Error, Result};
+#[cfg(test)]
+use crate::error::Error;
+use crate::error::Result;
 use crate::repository::BpmExt;
 
 impl ApprovalDefinitionService {
@@ -178,10 +180,10 @@ fn retire_target(
     requested_id: &str,
     expected_lock: u64,
 ) -> Result<ApprovalProcessDefinition> {
-    let published =
-        published.ok_or_else(|| Error::BusinessLogicError("当前没有可停用的已发布审批流程".into()))?;
+    let published = published
+        .ok_or_else(crate::error::messages::approval::publish_approval_workflow_already_published)?;
     if published.base.id != requested_id {
-        return Err(Error::BusinessLogicError("只能停用当前已发布的审批流程，请刷新后重试".into()));
+        return Err(crate::error::messages::approval::publish_approval_workflow_restricted());
     }
     ensure_lock(&published, expected_lock)?;
     Ok(published)

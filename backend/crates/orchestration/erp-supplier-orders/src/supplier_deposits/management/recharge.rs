@@ -25,7 +25,7 @@ use super::{
     ApproveDepositRecharge, DepositManagementContext, PayDepositRecharge, ReceiveDepositRecharge,
     RequestDepositRecharge, SupplierDepositManagementProcess,
 };
-use crate::{Error, Result};
+use crate::Result;
 
 impl SupplierDepositManagementProcess {
     /// 登记本账户待批准充值申请。
@@ -137,32 +137,31 @@ async fn validate_bank_evidence(
     actor: &AuditActor,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let supplier = db
-        .supplier_accounts()
-        .find_by_id(supplier, executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("供应商不存在".into()))?;
+    let supplier =
+        db.supplier_accounts().find_by_id(supplier, executor).await?.ok_or_else(
+            crate::errors::messages::supplier_deposits::validate_bank_evidence_supplier_not_found,
+        )?;
     let accounts =
         db.party_bank_accounts().list_active_on(&supplier.party_id, BusinessDate::today(), executor).await?;
     let account = accounts
         .into_iter()
         .find(|account| account.base.id == command.payee_bank_account_id)
-        .ok_or_else(|| Error::BusinessLogicError("充值收款账户不属于供应商或已失效".into()))?;
+        .ok_or_else(crate::errors::messages::supplier_deposits::collection_account_blocked)?;
     if !db
         .party_bank_accounts()
         .lock_for_payment_request(&account.base.id, account.base.version, executor)
         .await?
     {
-        return Err(Error::ConflictError("充值收款账户已变化".into()));
+        return Err(crate::errors::messages::supplier_deposits::collection_account_changed());
     }
 
     let asset = db
         .file_assets()
         .find_by_id(&command.bank_receipt_asset_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("银行回单不存在".into()))?;
+        .ok_or_else(crate::errors::messages::supplier_deposits::validate_bank_evidence_not_found)?;
     if !asset.is_usable_at(Instant::now()) {
-        return Err(Error::Forbidden("银行回单已不可用".into()));
+        return Err(crate::errors::messages::supplier_deposits::asset_is_usable_at_now_forbidden());
     }
     require_owned(authorization, actor, &[&command.bank_receipt_asset_id], executor).await?;
     Ok(())
@@ -228,7 +227,7 @@ async fn apply_pay_recharge(
         .find_by_id(&request, executor)
         .await?
         .filter(|request| request.account_id == account)
-        .ok_or_else(|| Error::NotFound("充值申请不存在".into()))?;
+        .ok_or_else(crate::errors::messages::supplier_deposits::apply_pay_recharge_not_found)?;
     validate_bank_evidence(&db, &authorization, &source.identity.supplier_id, &command, &actor, executor)
         .await?;
 
@@ -271,28 +270,27 @@ async fn apply_receive_recharge(
         .find_by_id(&command.recharge_request_id, executor)
         .await?
         .filter(|request| request.account_id == account)
-        .ok_or_else(|| Error::NotFound("充值申请不存在".into()))?;
+        .ok_or_else(crate::errors::messages::supplier_deposits::apply_pay_recharge_not_found)?;
     let payment_id = request
         .supplier_payment_id
-        .ok_or_else(|| Error::BusinessLogicError("请先登记该充值申请的实际银行付款".into()))?;
-    let payment = db
-        .supplier_payments()
-        .find_by_id(&payment_id, executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("实际充值付款不存在".into()))?;
+        .ok_or_else(crate::errors::messages::supplier_deposits::payment_blocked)?;
+    let payment =
+        db.supplier_payments().find_by_id(&payment_id, executor).await?.ok_or_else(
+            crate::errors::messages::supplier_deposits::apply_receive_recharge_payment_not_found,
+        )?;
 
     let evidence = DepositRechargeEvidence {
         approved_request_id: request.base.id,
         approval_reference: request
             .approval_reference
-            .ok_or_else(|| Error::BusinessLogicError("充值缺少批准依据".into()))?,
+            .ok_or_else(crate::errors::messages::supplier_deposits::apply_receive_recharge_blocked)?,
         supplier_payment_id: payment_id,
         bank_reference: payment
             .bank_reference
-            .ok_or_else(|| Error::BusinessLogicError("充值缺少银行流水".into()))?,
+            .ok_or_else(crate::errors::messages::supplier_deposits::supplier_deposits_blocked)?,
         bank_receipt_asset_id: payment
             .bank_receipt_asset_id
-            .ok_or_else(|| Error::BusinessLogicError("充值缺少银行回单".into()))?
+            .ok_or_else(crate::errors::messages::supplier_deposits::recharge_blocked)?
             .to_string(),
         external_transaction_id: command.external_transaction_id,
         external_evidence_reference: command.evidence_reference,

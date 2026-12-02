@@ -14,7 +14,7 @@ use mongodb::Database;
 use persistence_core::{Executor, NoTransaction, Transactional};
 
 use super::{SupplierOrderTrackingProcess, later};
-use crate::{Error, Result};
+use crate::Result;
 
 impl SupplierOrderTrackingProcess {
     // 在事务中取得单个订单的有期查询权。
@@ -35,7 +35,7 @@ impl SupplierOrderTrackingProcess {
                         .supplier_order_tracking()
                         .find_by_id(&id, executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("订单跟踪记录不存在".into()))?;
+                        .ok_or_else(crate::errors::messages::supplier_order_tracking::record_not_found)?;
                     let now = Instant::now();
                     if is_superseded(&db, &id, executor).await? {
                         tracking.stop_for_purchase_change();
@@ -128,7 +128,7 @@ impl SupplierOrderTrackingProcess {
                         .supplier_api_order_executions()
                         .find_by_id(&claimed.base.id, executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("原 API 执行不存在".into()))?;
+                        .ok_or_else(crate::errors::messages::shared::api_not_found)?;
                     execution.pending_order_tree = Some(tree);
                     db.supplier_api_order_executions().update(&mut execution, executor).await?;
                     Ok(())
@@ -196,15 +196,15 @@ pub(super) async fn load_claimed(
     executor: &mut dyn Executor,
 ) -> Result<OrderTracking> {
     if is_superseded(db, &claimed.base.id, executor).await? {
-        return Err(Error::ConflictError("原供应商执行已被采购变更替代，停止应用迟到结果".into()));
+        return Err(crate::errors::messages::supplier_order_tracking::supplier_procurement_changed());
     }
     let current = db
         .supplier_order_tracking()
         .find_by_id(&claimed.base.id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("订单跟踪记录不存在".into()))?;
+        .ok_or_else(crate::errors::messages::supplier_order_tracking::record_not_found)?;
     if current.lease_id != claimed.lease_id || current.lease_id.is_none() {
-        return Err(Error::ConflictError("订单跟踪已由其他任务接管".into()));
+        return Err(crate::errors::messages::supplier_order_tracking::task_conflict());
     }
     Ok(current)
 }
@@ -229,9 +229,9 @@ fn ensure_source_progress(previous: Option<&OrderObservation>, current: &OrderOb
         return Ok(());
     };
     match current.source_revision.compare(&previous.source_revision) {
-        Some(Ordering::Less) => Err(Error::ConflictError("供应商返回旧版本订单，请稍后补查".into())),
+        Some(Ordering::Less) => Err(crate::errors::messages::supplier_order_tracking::ensure_source_progress_supplier_revision_conflict()),
         Some(Ordering::Equal) if !current.same_content(previous) => {
-            Err(Error::ConflictError("供应商同一订单版本内容冲突，请核对".into()))
+            Err(crate::errors::messages::supplier_order_tracking::supplier_revision_conflict())
         },
         _ => Ok(()),
     }
@@ -247,7 +247,7 @@ async fn apply_supplier_state(
         .supplier_fulfillment_orders()
         .find_by_id(order_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("供应商订单不存在".into()))?;
+        .ok_or_else(crate::errors::messages::shared::supplier_not_found)?;
 
     let mut changed = false;
     if let Some(status) = observation.fulfillment {
@@ -284,10 +284,10 @@ async fn persist_topology(
         .supplier_api_order_executions()
         .find_by_id(&tracking.base.id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("原 API 执行不存在".into()))?;
+        .ok_or_else(crate::errors::messages::shared::api_not_found)?;
     let Some(next) = &observation.topology else {
         if execution.order_tree.is_some() {
-            return Err(Error::BusinessLogicError("本次查询缺少完整子单关系，请继续调查原订单".into()));
+            return Err(crate::errors::messages::supplier_order_tracking::query_missing());
         }
         return Ok(());
     };

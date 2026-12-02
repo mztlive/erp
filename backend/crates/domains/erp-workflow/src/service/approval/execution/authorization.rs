@@ -43,11 +43,11 @@ pub fn converge_eligibility(
     name_snapshot: &str,
     failure: Option<AuthorizationFailure>,
 ) -> Result<Eligibility> {
-    let participant = ParticipantId::new(participant)
-        .map_err(|_| Error::ValidationError("所选处理人无效，请重新选择".to_string()))?;
+    let participant =
+        ParticipantId::new(participant).map_err(|_| crate::error::messages::approval::assignee_invalid())?;
     let name = name_snapshot.trim();
     if name.is_empty() {
-        return Err(Error::ValidationError("审批人显示名不能为空".to_string()));
+        return Err(crate::error::messages::approval::approver_required());
     }
     match failure {
         None => Ok(Eligibility::Eligible { participant, assignee_name_snapshot: name.to_string() }),
@@ -70,7 +70,7 @@ pub fn requires_blocked_cancel(code: ApprovalBlockerCode) -> bool {
 /// 幂等回读失权时不得泄露资源存在性。
 /// 返回不包含资源细节的禁止错误。
 pub fn hidden_forbidden() -> Error {
-    Error::Forbidden("无权执行该审批动作".to_string())
+    crate::error::messages::approval::approval_forbidden()
 }
 
 /// 三方责任必须一致：任务 owner、执行 assignee、实例节点当前审批人。
@@ -89,7 +89,7 @@ pub fn ensure_triple_responsibility(
     if actor_id == task_owner_id && actor_id == execution_assignee && actor_id == instance_assignee {
         return Ok(());
     }
-    Err(Error::ConflictError("当前审批任务的处理人已发生变化，请刷新审批页面后重试".to_string()))
+    Err(crate::error::messages::approval::approval_task_assignee_conflict())
 }
 
 /// 按定义顺序重验同节点全部参与人并组合或签资格。
@@ -115,7 +115,7 @@ pub fn converge_node_eligibility(
         .collect::<Result<Vec<_>>>()?;
     Eligibility::any_of(members).map_err(|error| {
         tracing::debug!(%error, "审批人资格配置校验失败");
-        Error::ValidationError("当前审批节点的审批人配置无效，请联系审批管理员核对".into())
+        crate::error::messages::approval::approval_node_invalid()
     })
 }
 

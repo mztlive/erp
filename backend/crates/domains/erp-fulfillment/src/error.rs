@@ -1,5 +1,7 @@
 //! 履约领域应用错误，并保留原有唯一索引冲突文案映射。
 
+pub(crate) mod messages;
+
 use application_core::{ErrorClass, ValidationIssues, impl_application_error_conversions};
 use erp_identity::Error as IdentityError;
 use persistence_core::impl_repository_error;

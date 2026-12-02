@@ -23,7 +23,7 @@ impl PurchaseOrderService {
             .purchase_orders()
             .find_by_id(&change.purchase_order_id, &mut NoTransaction)
             .await?
-            .ok_or_else(|| Error::NotFound("原采购单不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::purchase_order::purchase_order_not_found)?;
         change
             .ensure_base_revision_current(order.stable.current_revision_id.as_deref())
             .map_err(|error| Error::BusinessLogicError(error.to_string()))?;
@@ -38,7 +38,7 @@ impl PurchaseOrderService {
             .purchase_order_revisions()
             .find_by_id(&change.base_revision_id, &mut NoTransaction)
             .await?
-            .ok_or_else(|| Error::NotFound("基准版本不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::purchase_order::prepare_purchase_effective_change_base_revision_not_found)?;
 
         Ok((
             EffectiveChangeWrite { order, change: change.clone(), submission, revision, revision_lines },
@@ -56,10 +56,10 @@ impl PurchaseOrderService {
             .purchase_change_submissions()
             .find_by_id(submission_id, &mut NoTransaction)
             .await?
-            .ok_or_else(|| Error::NotFound("变更提交不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::purchase_order::change_submission_changed)?;
         submission
             .ensure_pending()
-            .map_err(|_| Error::ConflictError("变更提交已处理，请勿重复生效".to_string()))?;
+            .map_err(|_| crate::error::messages::purchase_order::change_submission_handle_changed())?;
 
         let lines = self
             .db
@@ -70,7 +70,7 @@ impl PurchaseOrderService {
     }
     /// 拒绝客户端绕过审批直接生效采购变更，固定返回 `ConflictError`；正式生效只允许由审批运行时发起。
     pub fn reject_client_effect() -> Result<PurchaseChangeEffectResult> {
-        Err(Error::ConflictError("采购变更生效须在审批最终通过后自动执行，不可直接操作".to_string()))
+        Err(crate::error::messages::purchase_order::procurement_approval_changed())
     }
 }
 

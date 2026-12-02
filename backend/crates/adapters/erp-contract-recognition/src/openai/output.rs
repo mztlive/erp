@@ -5,7 +5,6 @@ use erp_contract::entity::recognition::{ContractExtraction, ContractField, Extra
 use rig_core::completion::{CompletionResponse, FinishReason};
 use rig_core::schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 use super::PROMPT_VERSION;
 
@@ -70,27 +69,7 @@ impl From<FieldName> for ContractField {
     }
 }
 
-#[derive(Debug, thiserror::Error)]
-pub(super) enum DecodeError {
-    #[error("finish_reason: expected ToolCalls, received {0:?}")]
-    FinishReason(Option<FinishReason>),
-    #[error("response_state: status={status}, error={error}, incomplete_details={incomplete}")]
-    ResponseState { status: Box<Value>, error: Box<Value>, incomplete: Box<Value> },
-    #[error("response_shape: {0}")]
-    Shape(&'static str),
-    #[error("output_item: index={index}, type={kind}, status={status}")]
-    OutputItem { index: usize, kind: Box<Value>, status: Box<Value> },
-    #[error("json_encode: {0}")]
-    Json(#[from] serde_json::Error),
-    #[error("reported_model: invalid model {0:?}")]
-    Model(String),
-    #[error("output_limit: {path}={actual}, maximum={maximum}")]
-    Limit { path: &'static str, actual: usize, maximum: usize },
-    #[error("invalid_field: field={field:?}, reason={reason}")]
-    Field { field: ContractField, reason: &'static str },
-    #[error("duplicate_field: {0:?}")]
-    Duplicate(ContractField),
-}
+pub(super) use crate::errors::openai::DecodeError;
 
 type DecodeResult<T> = std::result::Result<T, DecodeError>;
 
@@ -109,7 +88,7 @@ pub(super) fn validate_response(response: &CompletionResponse) -> DecodeResult<(
         });
     }
 
-    let output = raw["output"].as_array().ok_or(DecodeError::Shape("output must be an array"))?;
+    let output = raw["output"].as_array().ok_or(crate::errors::openai::output_array())?;
     let mut submitted = false;
     for (index, item) in output.iter().enumerate() {
         match item["type"].as_str() {
@@ -119,9 +98,8 @@ pub(super) fn validate_response(response: &CompletionResponse) -> DecodeResult<(
                     && item["name"] == "submit"
                     && (item["status"].is_null() || item["status"] == "completed") =>
             {
-                let arguments = item["arguments"]
-                    .as_str()
-                    .ok_or(DecodeError::Shape("submit arguments must be a string"))?;
+                let arguments =
+                    item["arguments"].as_str().ok_or(crate::errors::openai::submit_arguments_string())?;
                 limit("submit_argument_bytes", arguments.len(), 256_000)?;
                 submitted = true;
             },
@@ -135,7 +113,7 @@ pub(super) fn validate_response(response: &CompletionResponse) -> DecodeResult<(
         }
     }
     if !submitted {
-        return Err(DecodeError::Shape("output is missing a submit call"));
+        return Err(crate::errors::openai::output_missing_submit_call());
     }
     Ok(())
 }
@@ -164,12 +142,12 @@ pub(super) fn convert(
     for field in output.fields {
         let name = ContractField::from(field.field);
         if field.value.trim().is_empty() {
-            return Err(DecodeError::Field { field: name, reason: "value is empty" });
+            return Err(DecodeError::Field { field: name, reason: crate::errors::openai::VALUE_EMPTY });
         }
         limit("field.value_bytes", field.value.len(), 4096)?;
         limit("field.quote_bytes", field.quote.len(), 8192)?;
         if !(1..=200).contains(&field.page) {
-            return Err(DecodeError::Field { field: name, reason: "page must be within 1..=200" });
+            return Err(DecodeError::Field { field: name, reason: crate::errors::openai::PAGE_WITHIN });
         }
         let evidence = ExtractedField { value: field.value, page: field.page, quote: field.quote };
         if fields.insert(name, evidence).is_some() {

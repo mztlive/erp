@@ -21,7 +21,7 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 use self::admin::XxlAdmin;
-use crate::runtime::Result;
+use crate::runtime::{Result, errors as runtime_errors};
 use crate::wiring::Application;
 
 /// 固定启动配置与持久化执行入口。
@@ -40,8 +40,9 @@ impl XxlExecutor {
         config: XxlJobConfig,
         catalog: Arc<SupplierCatalogTaskAdapter>,
     ) -> Result<Arc<Self>> {
-        let tracking =
-            state.supplier_order_tracking_process().ok_or("Worker 未装配供应商跟踪能力，不能启动履约任务")?;
+        let tracking = state
+            .supplier_order_tracking_process()
+            .ok_or(runtime_errors::SUPPLIER_TRACKING_NOT_CONFIGURED)?;
         let admin = Arc::new(XxlAdmin::new(config.clone())?);
         let work = Arc::new(Jobs { catalog, tracking });
         let process = Arc::new(ScheduledExecutionProcess::new(
@@ -126,10 +127,13 @@ struct Jobs {
 #[async_trait]
 impl ScheduledWork for Jobs {
     async fn run(&self, handler: ScheduledHandler) -> std::result::Result<usize, &'static str> {
-        const UNCONFIRMED: &str = "本轮扫描未确认完成，请核对 ERP 原记录和执行日志";
         match handler {
-            ScheduledHandler::Catalog => self.catalog.schedule_due().await.map_err(|_| UNCONFIRMED),
-            ScheduledHandler::Tracking => self.tracking.poll_due().await.map_err(|_| UNCONFIRMED),
+            ScheduledHandler::Catalog => {
+                self.catalog.schedule_due().await.map_err(|_| runtime_errors::SCHEDULER_SCAN_UNCONFIRMED)
+            },
+            ScheduledHandler::Tracking => {
+                self.tracking.poll_due().await.map_err(|_| runtime_errors::SCHEDULER_SCAN_UNCONFIRMED)
+            },
         }
     }
 }

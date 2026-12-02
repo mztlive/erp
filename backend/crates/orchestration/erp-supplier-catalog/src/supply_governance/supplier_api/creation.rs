@@ -71,7 +71,7 @@ impl SupplierApiGovernanceProcess {
                     db.supplier_accounts()
                         .find_by_id(&supplier_id, executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("API 供应商不存在".into()))?;
+                        .ok_or_else(crate::errors::messages::supply_governance::api_supplier_not_found)?;
 
                     SupplierApiService::new(db.clone())
                         .persist_created_connection(&connection_tx, executor)

@@ -22,7 +22,7 @@ use erp_workflow::entity::work_item::{WorkItem, WorkItemType};
 use erp_workflow::repository::prelude::*;
 use persistence_core::Executor;
 
-use crate::{Error, Result};
+use crate::Result;
 
 mod command;
 mod creation;
@@ -102,15 +102,11 @@ impl FulfillmentTaskObject<'_> {
                 (WAREHOUSE_INBOUND_ROLE, format!("warehouse:{}:receipt", receipt.warehouse_id))
             },
             Self::Delivery(delivery) if delivery.delivery_type == DeliveryType::WarehouseShip => {
-                let warehouse_id = delivery.warehouse_id.as_ref().ok_or_else(|| {
-                    Error::BusinessLogicError("仓发单缺少发货仓库，无法校验责任任务".to_string())
-                })?;
+                let warehouse_id = delivery.warehouse_id.as_ref().ok_or_else(crate::errors::messages::fulfillment_execution::shipment_warehouse_validation_missing_unavailable)?;
                 (WAREHOUSE_OUTBOUND_ROLE, format!("warehouse:{warehouse_id}:warehouse_ship"))
             },
             Self::Delivery(delivery) => {
-                let purchase_order_id = delivery.purchase_order_id.as_ref().ok_or_else(|| {
-                    Error::BusinessLogicError("供应商直发单缺少采购单，无法校验责任任务".to_string())
-                })?;
+                let purchase_order_id = delivery.purchase_order_id.as_ref().ok_or_else(crate::errors::messages::fulfillment_execution::supplier_purchase_order_validation_missing_unavailable)?;
                 (PURCHASE_ORDER_OWNER_ROLE, format!("purchase_order:{purchase_order_id}"))
             },
             Self::ElectronicDelivery(delivery) => {
@@ -232,7 +228,7 @@ fn ensure_frozen_identity_fields(
     if matches {
         return Ok(());
     }
-    Err(Error::BusinessLogicError("履约任务责任身份与业务对象不一致，请联系管理员修复后重试".to_string()))
+    Err(crate::errors::messages::fulfillment_execution::fulfillment_task_object_mismatch())
 }
 
 // 开放履约任务必须恰好一条；缺失或重复都失败关闭。
@@ -245,12 +241,8 @@ pub(super) async fn load_single_open_task(
     let tasks = open_fulfillment_tasks(db, business_object_type, business_object_id, executor).await?;
     match tasks.as_slice() {
         [task] => Ok(task.clone()),
-        [] => Err(Error::BusinessLogicError(
-            "当前履约单缺少待处理的执行任务，请联系管理员补齐责任后重试".to_string(),
-        )),
-        _ => Err(Error::BusinessLogicError(
-            "当前履约单存在多个待处理的执行任务，请联系管理员处理后重试".to_string(),
-        )),
+        [] => Err(crate::errors::messages::fulfillment_execution::fulfillment_handle_missing()),
+        _ => Err(crate::errors::messages::fulfillment_execution::fulfillment_handle_blocked()),
     }
 }
 
@@ -279,27 +271,28 @@ async fn resolve_task_owner(
         FulfillmentTaskObject::PurchaseReceipt(receipt) => {
             let order =
                 db.purchase_orders().find_by_id(&receipt.purchase_order_id, executor).await?.ok_or_else(
-                    || Error::BusinessLogicError("采购入库单来源采购单不存在，无法形成责任任务".to_string()),
+                    crate::errors::messages::fulfillment_execution::procurement_source_not_found,
                 )?;
             if order.target_warehouse_for_receipt()? != &receipt.warehouse_id {
-                return Err(Error::BusinessLogicError(
-                    "采购入库仓与采购单目标仓不一致，请修正后重试".to_string(),
-                ));
+                return Err(
+                    crate::errors::messages::fulfillment_execution::procurement_purchase_order_mismatch(),
+                );
             }
             warehouse_owner(db, &receipt.warehouse_id, WarehouseFulfillmentOperation::Receipt, executor).await
         },
         FulfillmentTaskObject::Delivery(delivery) => match delivery.delivery_type {
             DeliveryType::WarehouseShip => {
-                let warehouse_id = delivery.warehouse_id.as_ref().ok_or_else(|| {
-                    Error::BusinessLogicError("仓发单缺少发货仓库，无法形成责任任务".to_string())
-                })?;
+                let warehouse_id = delivery
+                    .warehouse_id
+                    .as_ref()
+                    .ok_or_else(crate::errors::messages::fulfillment_execution::shipment_warehouse_missing)?;
                 warehouse_owner(db, warehouse_id, WarehouseFulfillmentOperation::WarehouseShip, executor)
                     .await
             },
             DeliveryType::SupplierDirect => {
-                let purchase_order_id = delivery.purchase_order_id.as_ref().ok_or_else(|| {
-                    Error::BusinessLogicError("供应商直发单缺少采购单，无法形成责任任务".to_string())
-                })?;
+                let purchase_order_id = delivery.purchase_order_id.as_ref().ok_or_else(
+                    crate::errors::messages::fulfillment_execution::supplier_purchase_order_missing,
+                )?;
                 purchase_order_owner(db, purchase_order_id.as_ref(), executor).await
             },
         },
@@ -323,7 +316,7 @@ async fn warehouse_owner(
         .warehouses()
         .find_by_id(warehouse_id, executor)
         .await?
-        .ok_or_else(|| Error::BusinessLogicError("履约仓库不存在，请重新选择".to_string()))?;
+        .ok_or_else(crate::errors::messages::fulfillment_execution::fulfillment_warehouse_not_found)?;
     let owner_user_id = warehouse.fulfillment_handler(operation)?.to_string();
     let (owner_role, suffix) = match operation {
         WarehouseFulfillmentOperation::Receipt => (WAREHOUSE_INBOUND_ROLE, "receipt"),
@@ -347,11 +340,12 @@ async fn purchase_order_owner(
         .purchase_orders()
         .find_by_id(&erp_core::ids::PurchaseOrderId::new(purchase_order_id.to_string()), executor)
         .await?
-        .ok_or_else(|| Error::BusinessLogicError("履约来源采购单不存在，无法形成责任任务".to_string()))?;
-    let sales_order =
-        db.sales_orders().find_by_id(&order.sales_order_id, executor).await?.ok_or_else(|| {
-            Error::BusinessLogicError("采购单来源销售单不存在，无法形成责任任务".to_string())
-        })?;
+        .ok_or_else(crate::errors::messages::fulfillment_execution::fulfillment_source_not_found)?;
+    let sales_order = db
+        .sales_orders()
+        .find_by_id(&order.sales_order_id, executor)
+        .await?
+        .ok_or_else(crate::errors::messages::fulfillment_execution::purchase_order_source_not_found)?;
     Ok(FulfillmentTaskOwner {
         owner_user_id: order.current_owner_user_id()?.to_string(),
         owner_role: PURCHASE_ORDER_OWNER_ROLE,
@@ -377,7 +371,7 @@ pub async fn ensure_fulfillment_owner_eligible(
         business_object_type,
         "purchase_receipt" | "delivery" | "electronic_delivery" | "service_fulfillment"
     ) {
-        return Err(Error::Internal("履约对象未登记完整执行权限，请联系管理员修复后重试".into()));
+        return Err(crate::errors::messages::fulfillment_execution::fulfillment_object_failed());
     }
 
     let actor = AuditActor::new(owner_user_id.into(), owner_user_id.into(), AccountKind::Admin);
@@ -397,9 +391,9 @@ pub async fn ensure_fulfillment_owner_eligible(
         .await
     {
         Ok(()) => Ok(()),
-        Err(IdentityError::Forbidden(_)) => Err(Error::BusinessLogicError(
-            "履约责任人账号无效或缺少完成当前操作所需权限，请先调整角色或责任配置".into(),
-        )),
+        Err(IdentityError::Forbidden(_)) => {
+            Err(crate::errors::messages::fulfillment_execution::fulfillment_permission_invalid())
+        },
         Err(error) => Err(error.into()),
     }
 }

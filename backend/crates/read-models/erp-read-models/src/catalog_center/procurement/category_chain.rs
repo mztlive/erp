@@ -120,7 +120,7 @@ impl CategoryChain {
     fn advance(&mut self, parents: &HashMap<String, Option<String>>) -> Result<Option<String>> {
         while let Some(id) = self.current.as_ref() {
             if self.seen.contains(id) || self.ids.len() >= CATEGORY_CHAIN_LIMIT {
-                return Err(Error::ValidationError("商品分类链非法".into()));
+                return Err(Error::product_category_chain_invalid());
             }
             let Some(parent) = parents.get(id) else {
                 return Ok(Some(id.clone()));

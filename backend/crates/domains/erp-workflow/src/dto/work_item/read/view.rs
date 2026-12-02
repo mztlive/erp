@@ -130,7 +130,7 @@ impl WorkItemView {
                 .links
                 .iter()
                 .find(|link| link.object_type() == "sales_return_case")
-                .ok_or_else(|| Error::ValidationError("售后退换货任务缺少售后处理单".into()))?;
+                .ok_or_else(crate::error::messages::work_item::replacement_task_missing)?;
             route.route_context = Some(WorkItemRouteContext {
                 sales_return_case_id: Some(case.object_id().to_owned()),
                 ..Default::default()
@@ -140,7 +140,7 @@ impl WorkItemView {
                 .links
                 .iter()
                 .find(|link| link.object_type() == "purchase_return_order")
-                .ok_or_else(|| Error::ValidationError("采购退货出库任务缺少采购退货单".into()))?;
+                .ok_or_else(crate::error::messages::work_item::purchase_return_task_missing)?;
             let sales_return_case_id = inner
                 .links
                 .iter()
@@ -334,7 +334,7 @@ pub(crate) fn handler_route(
 
     let mut route_context = if work_item_type == WorkItemType::ImportBusinessConfirmation {
         let scope = w18_confirmation_scope(owner_role)
-            .ok_or_else(|| Error::ValidationError("IMPORT_CONFIRMATION_SCOPE_UNMAPPED".to_string()))?;
+            .ok_or_else(crate::error::messages::work_item::import_confirmation_scope_unmapped)?;
         Some(WorkItemRouteContext { confirmation_scope: Some(scope.to_string()), ..Default::default() })
     } else {
         None
@@ -516,9 +516,9 @@ fn handler_destination(kind: WorkItemType, object: &str) -> Result<(&'static str
         | WorkItemType::OwnershipMigrationFinanceConfirmation
         | WorkItemType::InventoryAdjustmentReview
         | WorkItemType::FinanceCorrectionReview => {
-            Err(Error::ValidationError("WORK_ITEM_TYPE_RETIRED".into()))
+            Err(crate::error::messages::work_item::work_item_type_retired())
         },
-        _ => Err(Error::ValidationError("WORK_ITEM_HANDLER_UNMAPPED".into())),
+        _ => Err(crate::error::messages::work_item::work_item_handler_unmapped()),
     }
 }
 
@@ -548,7 +548,7 @@ fn exception_destination(kind: WorkItemType, object: &str) -> Result<(&'static s
         (WorkItemType::BusinessException, "integration_error_task" | "reconciliation_difference") => {
             Ok(("business_exception", "W29"))
         },
-        _ => Err(Error::ValidationError("WORK_ITEM_HANDLER_UNMAPPED".into())),
+        _ => Err(crate::error::messages::work_item::work_item_handler_unmapped()),
     }
 }
 
@@ -584,7 +584,7 @@ fn document_approval_route(business_object_type: &str) -> Result<(&'static str, 
         "purchase_payment_request" | "supplier_refund" | "payment_reversal" => {
             Ok(("document_approval", "W12"))
         },
-        _ => Err(Error::ValidationError("APPROVAL_DOCUMENT_ROUTE_UNMAPPED".to_string())),
+        _ => Err(crate::error::messages::work_item::approval_document_route_unmapped()),
     }
 }
 

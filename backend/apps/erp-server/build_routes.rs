@@ -2,6 +2,7 @@
 use syn::visit::{self, Visit};
 use syn::{Expr, ExprCall, ExprMethodCall, ExprPath, Lit};
 
+use crate::build_errors as errors;
 use crate::build_permissions::RouteHandler;
 
 // 按注册顺序从路由源码提取权限引用和处理器；受保护表达式不能识别时中止生成，不静默漏掉接口。
@@ -47,12 +48,12 @@ impl<'ast> Visit<'ast> for Routes {
 
 fn route_arguments(call: &ExprMethodCall) -> Result<(String, &Expr), String> {
     let Some(Expr::Lit(path)) = call.args.first() else {
-        return Err("路由路径必须是字符串字面量".into());
+        return Err(errors::ROUTE_PATH_NOT_LITERAL.into());
     };
     let Lit::Str(path) = &path.lit else {
-        return Err("路由路径必须是字符串字面量".into());
+        return Err(errors::ROUTE_PATH_NOT_LITERAL.into());
     };
-    let expression = call.args.iter().nth(1).ok_or("路由必须指定处理器")?;
+    let expression = call.args.iter().nth(1).ok_or(errors::ROUTE_HANDLER_MISSING)?;
     Ok((path.value(), expression))
 }
 
@@ -69,13 +70,13 @@ fn handlers(
             if is_method(&call.method.to_string()) {
                 push_handler(&call.method.to_string(), call.args.first(), path, permission, out)?;
             } else if call.method == "merge" {
-                handlers(call.args.first().ok_or("merge 缺少路由")?, path, permission, out)?;
+                handlers(call.args.first().ok_or(errors::MERGED_ROUTE_MISSING)?, path, permission, out)?;
             }
             Ok(())
         },
         Expr::Paren(expression) => handlers(&expression.expr, path, permission, out),
         Expr::Path(_) if permission.is_empty() => Ok(()),
-        _ => Err(format!("路由 {path} 使用了无法解析的处理器表达式")),
+        _ => Err(errors::invalid_route_handler(path)),
     }
 }
 
@@ -86,28 +87,28 @@ fn call_handlers(
     out: &mut Vec<RouteHandler>,
 ) -> Result<(), String> {
     let Expr::Path(function) = call.func.as_ref() else {
-        return Err(format!("路由 {path} 的处理器必须是函数路径"));
+        return Err(errors::route_handler_not_path(path));
     };
-    let name = function.path.segments.last().ok_or("缺少函数名")?.ident.to_string();
+    let name = function.path.segments.last().ok_or(errors::ROUTE_FUNCTION_NAME_MISSING)?.ident.to_string();
     if name == "permission_route" {
         if call.args.len() != 2 {
-            return Err(format!("路由 {path} 的权限目录标记必须包含路由与权限两个参数"));
+            return Err(errors::invalid_permission_marker(path));
         }
-        let required = permission_symbol(call.args.iter().nth(1).ok_or("缺少权限定义")?)?;
-        let route = call.args.first().ok_or("缺少目录标记对应的路由")?;
+        let required = permission_symbol(call.args.iter().nth(1).ok_or(errors::ROUTE_PERMISSION_MISSING)?)?;
+        let route = call.args.first().ok_or(errors::MARKED_ROUTE_MISSING)?;
         let before = out.len();
         let mut guards = permission.to_vec();
         guards.push(required);
         handlers(route, path, &guards, out)?;
         if out.len() == before {
-            return Err(format!("路由 {path} 的权限未绑定到 HTTP 方法"));
+            return Err(errors::route_permission_method_missing(path));
         }
         Ok(())
     } else if is_method(&name) {
         push_handler(&name, call.args.first(), path, permission, out)
     } else {
         // multipart_route 等包装器的首参数是 MethodRouter，其他参数是大小配置。
-        handlers(call.args.first().ok_or("路由包装器缺少参数")?, path, permission, out)
+        handlers(call.args.first().ok_or(errors::ROUTE_WRAPPER_ARGUMENT_MISSING)?, path, permission, out)
     }
 }
 
@@ -116,12 +117,12 @@ fn permission_symbol(expression: &Expr) -> Result<String, String> {
         return permission_symbol(&reference.expr);
     }
     let Expr::Path(reference) = expression else {
-        return Err("路由必须直接引用显式权限常量".into());
+        return Err(errors::ROUTE_PERMISSION_NOT_CONSTANT.into());
     };
     path_name(reference)
         .strip_prefix("permissions::")
         .map(str::to_owned)
-        .ok_or_else(|| "权限引用必须使用 permissions:: 前缀".into())
+        .ok_or_else(|| errors::ROUTE_PERMISSION_PREFIX_MISSING.into())
 }
 
 fn push_handler(
@@ -132,7 +133,7 @@ fn push_handler(
     out: &mut Vec<RouteHandler>,
 ) -> Result<(), String> {
     let Some(Expr::Path(handler)) = expression else {
-        return Err(format!("路由 {path} 的 {method} 处理器必须是函数路径"));
+        return Err(errors::route_method_handler_not_path(path, method));
     };
     out.push(RouteHandler {
         method: method.to_uppercase(),

@@ -11,6 +11,7 @@ use persistence_core::NoTransaction;
 use persistence_core::testing::SnapshotExecutor;
 
 use super::*;
+use crate::Error;
 
 // 为登记读取测试接入故意不可用的授权设施及认证主体，使入口验证可以在不连接数据库时运行。
 fn service_and_actor() -> (DocumentRegistryService, AuditActor) {

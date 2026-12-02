@@ -69,7 +69,7 @@ impl AddressTicket {
             address_fingerprint: execution
                 .address_fingerprint
                 .clone()
-                .ok_or_else(|| Error::BusinessLogicError("冻结收货地址尚未建立，请等待系统准备".into()))?,
+                .ok_or_else(crate::errors::messages::supplier_api_orders::shipping_address_blocked)?,
             expires_at: Instant::from_unix_secs(now.unix_secs().saturating_add(900)),
             path,
         })
@@ -85,7 +85,7 @@ impl AddressTicket {
             || self.expires_at <= now
             || self.path.len() > 4
         {
-            return Err(Error::ConflictError("地址候选已失效或不属于当前订单，请重新选择".into()));
+            return Err(crate::errors::messages::supplier_api_orders::address_conflict());
         }
 
         for (index, candidate) in self.path.iter().enumerate() {
@@ -95,7 +95,7 @@ impl AddressTicket {
                 || candidate.code.trim().is_empty()
                 || candidate.name.trim().is_empty()
             {
-                return Err(Error::ValidationError("供应商地址候选关系无效，请重新选择".into()));
+                return Err(crate::errors::messages::supplier_api_orders::supplier_address_invalid());
             }
         }
         Ok(())
@@ -103,7 +103,7 @@ impl AddressTicket {
 
     fn into_address(self) -> Result<ConfirmedSupplierAddress> {
         if self.path.len() != 4 {
-            return Err(Error::ValidationError("请完整选择省、市、区县及街道".into()));
+            return Err(crate::errors::messages::supplier_api_orders::selection_invalid());
         }
         let level = |index: usize| SupplierAddressLevel {
             code: self.path[index].code.clone(),
@@ -139,7 +139,7 @@ impl SupplierApiOrderProcess {
         let (execution, connector) = self.address_context(id, actor).await?;
         ensure_address_editable(&execution, &self.decode(&execution)?)?;
         if connector.address_requirement() != AddressRequirement::FourLevel {
-            return Err(Error::ValidationError("当前供应商不使用四级地址选择".into()));
+            return Err(crate::errors::messages::supplier_api_orders::supplier_address_selection_invalid());
         }
 
         let path = self.parent_address_path(&execution, &query)?;
@@ -154,7 +154,7 @@ impl SupplierApiOrderProcess {
 
         let (fresh, _) = self.address_context(id, actor).await?;
         if fresh.base.version != execution.base.version {
-            return Err(Error::ConflictError("执行资料已变化，请重新选择地址".into()));
+            return Err(crate::errors::messages::supplier_api_orders::fresh_base_version_conflict());
         }
         self.address_candidates(&execution, &path, candidates)
     }
@@ -191,8 +191,8 @@ impl SupplierApiOrderProcess {
             let mut selected = path.to_vec();
             selected.push(candidate.clone());
             let ticket = AddressTicket::for_execution(execution, selected, Instant::now())?;
-            let text =
-                serde_json::to_string(&ticket).map_err(|_| Error::Internal("地址候选无法保存".into()))?;
+            let text = serde_json::to_string(&ticket)
+                .map_err(|_| crate::errors::messages::supplier_api_orders::address_save_unavailable())?;
             result.push(ExecutionAddressCandidate {
                 level: candidate.depth,
                 code: candidate.code,
@@ -228,7 +228,7 @@ impl SupplierApiOrderProcess {
         proof.validate(execution, Instant::now())?;
         let address = proof.into_address()?;
         if connector.address_requirement() != AddressRequirement::FourLevel {
-            return Err(Error::ValidationError("当前供应商不使用四级地址选择".into()));
+            return Err(crate::errors::messages::supplier_api_orders::supplier_address_selection_invalid());
         }
 
         let valid = connector
@@ -238,7 +238,7 @@ impl SupplierApiOrderProcess {
             .await
             .map_err(|error| Error::BusinessLogicError(error.summary))?;
         if !valid.value {
-            return Err(Error::BusinessLogicError("供应商不接受所选收货地址，请重新选择".into()));
+            return Err(crate::errors::messages::supplier_api_orders::supplier_shipping_address_blocked());
         }
 
         snapshot.recipient.supplier_address = Some(address);
@@ -265,27 +265,28 @@ impl SupplierApiOrderProcess {
             vec![]
         };
         if path.len() != depth_index(query.level) {
-            return Err(Error::ValidationError("请按省、市、区县及街道逐级选择地址".into()));
+            return Err(crate::errors::messages::supplier_api_orders::selection_address_invalid());
         }
         Ok(path)
     }
 
     fn decode_address_ticket(&self, ticket: &str) -> Result<AddressTicket> {
         if ticket.len() > 16_384 {
-            return Err(Error::ValidationError("地址候选无效，请重新选择".into()));
+            return Err(crate::errors::messages::supplier_api_orders::address_invalid());
         }
         let plain = self
             .codec
             .decrypt(ticket)
-            .map_err(|_| Error::ValidationError("地址候选无效，请重新选择".into()))?;
-        serde_json::from_str(&plain).map_err(|_| Error::ValidationError("地址候选无效，请重新选择".into()))
+            .map_err(|_| crate::errors::messages::supplier_api_orders::address_invalid())?;
+        serde_json::from_str(&plain)
+            .map_err(|_| crate::errors::messages::supplier_api_orders::address_invalid())
     }
 }
 
 fn ensure_address_editable(execution: &ApiOrderExecution, snapshot: &ExecutionSnapshot) -> Result<()> {
     execution.ensure_unsent_for_purchase_change()?;
     if execution.stage != ApiOrderStage::AwaitingSetup || snapshot.context.is_some() {
-        return Err(Error::ConflictError("供应商地址已准备或执行已推进，请刷新后核对".into()));
+        return Err(crate::errors::messages::supplier_api_orders::supplier_address_conflict());
     }
     Ok(())
 }
@@ -314,7 +315,7 @@ fn validate_candidates(
             || candidate.name.len() > 256
             || !codes.insert(&candidate.code)
         {
-            return Err(Error::BusinessLogicError("供应商地址候选关系或内容异常，请联系管理员核实".into()));
+            return Err(crate::errors::messages::supplier_api_orders::supplier_address_failed());
         }
     }
     Ok(())

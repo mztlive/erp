@@ -79,8 +79,11 @@ pub async fn send(
     req: SendPurchaseEmail,
     actor: &AuditActor,
 ) -> Result<PurchaseEmailResult> {
-    let config =
-        config.ok_or_else(|| Error::ValidationError("尚未配置采购邮件服务，请联系系统管理员".into()))?;
+    let config = config.ok_or_else(|| {
+        Error::ValidationError(
+            crate::errors::messages::purchase_correspondence::CONFIGURATION_PROCUREMENT_NOT_CONFIGURED.into(),
+        )
+    })?;
     let recipient = req.recipient()?;
     let key = digest(&(actor.id(), id, &req.idempotency_key))?;
     let fingerprint = digest(&(id, req.expected_version, &recipient))?;
@@ -215,7 +218,9 @@ fn replay_intent(command: &EmailIntent, record: &PurchaseEmail) -> Result<Purcha
         || record.actor_id != command.actor.id()
         || record.purchase_order_id != command.purchase_order_id
     {
-        return Err(Error::ConflictError("已有采购邮件记录与本次发送内容不符，请先核对发件记录".into()));
+        return Err(Error::ConflictError(
+            crate::errors::messages::purchase_correspondence::PROCUREMENT_RECORD_CONFLICT.into(),
+        ));
     }
     replay(record, &command.fingerprint)
 }
@@ -244,9 +249,9 @@ async fn read_order(
     Ok(PurchaseOrderReadService::new(db.clone(), rbac, scope).purchase_order_detail(id, Some(actor)).await?)
 }
 fn digest(value: &impl Serialize) -> Result<String> {
-    Ok(hex::encode(Sha256::digest(
-        serde_json::to_vec(value).map_err(|_| Error::Internal("发件命令编码失败".into()))?,
-    )))
+    Ok(hex::encode(Sha256::digest(serde_json::to_vec(value).map_err(|_| {
+        Error::Internal(crate::errors::messages::purchase_correspondence::COMMAND_CODE_FAILED.into())
+    })?)))
 }
 fn replay(record: &PurchaseEmail, fingerprint: &str) -> Result<PurchaseEmailResult> {
     record.validate_replay(fingerprint)?;

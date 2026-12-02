@@ -40,7 +40,7 @@ impl PurchaseOrderProcess {
         let change = self.domain().load_change(change_id, &mut NoTransaction).await?;
         change
             .ensure_expected_version(req.expected_lock_version)
-            .map_err(|_| Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()))?;
+            .map_err(|_| crate::errors::messages::procure_to_pay::update_revision_conflict())?;
         execute_purchase_change_domain_action(
             &mut change.clone(),
             ApprovalDomainAction::PurchaseChangeOrderApplyEffectiveChange,

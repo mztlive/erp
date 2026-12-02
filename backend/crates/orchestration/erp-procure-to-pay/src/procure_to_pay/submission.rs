@@ -228,25 +228,33 @@ impl PurchaseOrderProcess {
         };
         let receipt = decode_submit_receipt(record, identity, expected_fingerprint)?;
 
-        let order = self
-            .db
-            .purchase_orders()
-            .find_by_id(purchase_order_id, executor)
-            .await?
-            .ok_or_else(|| Error::Internal("采购提交幂等收据引用的采购单不存在".to_string()))?;
+        let order =
+            self.db.purchase_orders().find_by_id(purchase_order_id, executor).await?.ok_or_else(|| {
+                Error::Internal(
+                    crate::errors::messages::procure_to_pay::PROCUREMENT_SUBMISSION_PURCHASE_ORDER_NOT_FOUND
+                        .to_string(),
+                )
+            })?;
         let submission = self
             .db
             .purchase_order_submissions()
             .find_by_id(&receipt.submission_id, executor)
             .await?
-            .ok_or_else(|| Error::Internal("采购提交幂等回执引用的不可变提交不存在".to_string()))?;
+            .ok_or_else(|| {
+                Error::Internal(
+                    crate::errors::messages::procure_to_pay::PROCUREMENT_SUBMISSION_RECEIPT_NOT_FOUND
+                        .to_string(),
+                )
+            })?;
 
         if submission.purchase_order_id.as_ref() != purchase_order_id
             || submission.submission_no != receipt.submission_no
             || order.purchase_no != receipt.purchase_no
             || order.base.version < receipt.lock_version
         {
-            return Err(Error::Internal("采购提交幂等回执与领域结果事实不一致".to_string()));
+            return Err(Error::Internal(
+                crate::errors::messages::procure_to_pay::PROCUREMENT_SUBMISSION_MISMATCH.to_string(),
+            ));
         }
 
         Ok(Some(SubmitPurchaseOrderResult {
@@ -354,12 +362,12 @@ fn decode_submit_receipt(
     PurchaseCommandReceipt::<PurchaseSubmitReceipt>::decode(record, identity, expected_fingerprint)
         .map(PurchaseCommandReceipt::into_payload)
         .map_err(|error| match error {
-            PurchaseCommandReceiptError::IdentityMismatch => {
-                Error::Internal("采购提交幂等收据与业务对象不一致".to_string())
-            },
-            PurchaseCommandReceiptError::PayloadConflict => {
-                Error::ConflictError("本次操作编号已用于其他采购提交，请核对原提交记录".to_string())
-            },
+            PurchaseCommandReceiptError::IdentityMismatch => Error::Internal(
+                crate::errors::messages::procure_to_pay::PROCUREMENT_SUBMISSION_OBJECT_MISMATCH.to_string(),
+            ),
+            PurchaseCommandReceiptError::PayloadConflict => Error::ConflictError(
+                crate::errors::messages::procure_to_pay::NUMBER_PROCUREMENT_CONFLICT.to_string(),
+            ),
             PurchaseCommandReceiptError::Corrupted(message) => Error::Internal(message),
         })
 }

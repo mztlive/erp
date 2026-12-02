@@ -56,7 +56,9 @@ impl ContractService {
         executor: &mut dyn Executor,
     ) -> Result<ContractListView> {
         if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-            return Err(Error::ValidationError("合同列表必须使用快照事务".into()));
+            return Err(Error::ValidationError(
+                crate::error::messages::contract::CONTRACT_TRANSACTION_REQUIRED.into(),
+            ));
         }
 
         let snapshot = self.list_snapshot(query, actor, executor).await?;

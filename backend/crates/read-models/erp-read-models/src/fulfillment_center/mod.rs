@@ -50,26 +50,18 @@ impl FulfillmentReadService {
         let boundary = executor
             .boundary()
             .filter(|boundary| boundary.is_snapshot() && boundary.is_current(executor))
-            .ok_or_else(|| {
-                Error::ValidationError(
-                    "暂时无法查看本次验收结果，请在销售单中核对验收进度，勿重复提交".into(),
-                )
-            })?;
+            .ok_or_else(Error::acceptance_command_result_unavailable)?;
 
         let acceptance = self.domain.load_customer_acceptance(acceptance_id, executor).await?.acceptance;
         if acceptance.sales_order_id != sales_order_id.as_ref() {
-            return Err(Error::ConflictError(
-                "验收结果与当前销售单不一致，请在原销售单中核对验收记录".into(),
-            ));
+            return Err(Error::acceptance_sales_order_mismatch());
         }
 
         let remaining_eligibility =
             self.load_acceptance_eligibility(sales_order_id.as_ref(), executor).await?;
 
         if !boundary.is_current(executor) {
-            return Err(Error::ValidationError(
-                "本次验收结果查询已失效，请刷新销售单后核对验收进度，勿重复提交".into(),
-            ));
+            return Err(Error::acceptance_command_result_expired());
         }
         Ok(CommitCustomerAcceptanceView { acceptance, remaining_eligibility })
     }

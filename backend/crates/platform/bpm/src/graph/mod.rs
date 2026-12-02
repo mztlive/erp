@@ -10,6 +10,7 @@ pub use linear::{LinearTransitionDraft, build_linear_transitions, generate_linea
 pub use validator::{ordered_nodes, validate_entry_node, validate_linear_graph, validate_transition};
 
 use crate::engine::{EngineError, EngineResult};
+use crate::error::RequiredText;
 use crate::ids::{ApprovalNodeDefinitionId, ApprovalProcessDefinitionId, ApprovalTransitionDefinitionId};
 use crate::model::types::{
     ApprovalDecision, ApprovalTransitionEvent, ModelError, ModelResult, NODE_KEY_MAX_LEN, normalize_required,
@@ -68,16 +69,15 @@ impl NodeReplacementDraft {
         assignee_participant_id: impl Into<Option<ParticipantId>>,
     ) -> ModelResult<Self> {
         if display_order == 0 {
-            return Err(ModelError::InvalidField("节点顺序必须从 1 开始"));
+            return Err(ModelError::NODE_ORDER_MUST_START_AT_ONE);
         }
         if existing_node_id.as_ref().is_some_and(|existing| existing.as_ref().trim().is_empty()) {
-            return Err(ModelError::InvalidField("已有节点ID不能为空"));
+            return Err(ModelError::MISSING_EXISTING_NODE_ID);
         }
         if new_node_id.as_ref().trim().is_empty() {
-            return Err(ModelError::InvalidField("新节点ID不能为空"));
+            return Err(ModelError::MISSING_NEW_NODE_ID);
         }
-        let new_node_key =
-            normalize_required(new_node_key, "节点键不能为空", NODE_KEY_MAX_LEN, "节点键过长")?;
+        let new_node_key = normalize_required(new_node_key, RequiredText::NODE_KEY, NODE_KEY_MAX_LEN)?;
 
         Ok(Self {
             existing_node_id,
@@ -137,7 +137,7 @@ impl DefinitionGraph {
     /// 草稿或退役返回状态错误，发布图不满足线性规则也不得绑定。
     pub fn validate_published_linear(&self) -> ModelResult<()> {
         if !self.definition.is_published() {
-            return Err(ModelError::InvalidStatus("只有已发布定义可以绑定"));
+            return Err(ModelError::UNPUBLISHED_DEFINITION_BINDING);
         }
         ensure_definition_nodes(&self.nodes)?;
         self.validate_linear()
@@ -159,7 +159,7 @@ impl DefinitionGraph {
 
         if decision == ApprovalDecision::Reject {
             if edge.to_node_key.as_deref().is_some_and(|key| key != self.definition.entry_node_key) {
-                return Err(ModelError::InvalidTransition("历史驳回连线必须指向入口"));
+                return Err(ModelError::LEGACY_REJECTION_TARGET_NOT_ENTRY);
             }
             return Ok(None);
         }
@@ -192,9 +192,7 @@ impl DefinitionGraph {
     ) -> EngineResult<Option<&'a ApprovalNodeDefinition>> {
         for _ in 0..self.nodes.len() {
             let Some(key) = target else { return Ok(None) };
-            let node = self
-                .node(key)
-                .ok_or(EngineError::Uncommittable("定义图缺少目标节点，无法形成合法阻塞快照"))?;
+            let node = self.node(key).ok_or(EngineError::MISSING_TARGET_NODE)?;
             if !node.resolved_skipped {
                 return Ok(Some(node));
             }
@@ -221,12 +219,12 @@ impl DefinitionGraph {
     ) -> ModelResult<&ApprovalTransitionDefinition> {
         let mut matches =
             self.transitions.iter().filter(|item| item.from_node_key == from_node_key && item.event == event);
-        let edge = matches.next().ok_or(ModelError::InvalidTransition("审批定义缺少决定连线"))?;
+        let edge = matches.next().ok_or(ModelError::MISSING_DECISION_TRANSITION)?;
         if matches.next().is_some() {
-            return Err(ModelError::InvalidTransition("审批定义存在重复决定连线"));
+            return Err(ModelError::DUPLICATE_DECISION_TRANSITION);
         }
         if edge.process_definition_id.as_ref() != self.definition.base.id {
-            return Err(ModelError::InvalidTransition("连线归属定义不一致"));
+            return Err(ModelError::TRANSITION_DEFINITION_MISMATCH);
         }
         Ok(edge)
     }
@@ -375,7 +373,7 @@ pub fn copy_nodes_for_definition(
 ) -> ModelResult<Vec<ApprovalNodeDefinition>> {
     let ordered = ordered_nodes(source)?;
     if ordered.len() != identities.len() {
-        return Err(ModelError::InvalidField("复制节点身份数量不匹配"));
+        return Err(ModelError::COPIED_NODE_ID_COUNT_MISMATCH);
     }
 
     let mut copied = Vec::with_capacity(ordered.len());
@@ -402,7 +400,7 @@ pub fn copy_nodes_for_definition(
 
 fn ensure_definition_nodes(nodes: &[ApprovalNodeDefinition]) -> ModelResult<()> {
     if nodes.iter().any(|node| node.resolved_skipped) {
-        return Err(ModelError::InvalidField("定义节点不能保存运行时跳过状态"));
+        return Err(ModelError::DEFINITION_NODE_CANNOT_STORE_SKIP);
     }
     Ok(())
 }
@@ -413,12 +411,12 @@ pub(crate) fn ordered_by_display_order<T>(
     display_order: impl Fn(&T) -> u32,
 ) -> ModelResult<Vec<&T>> {
     if !(1..=MAX_DEFINITION_NODES).contains(&items.len()) {
-        return Err(ModelError::InvalidField("审批节点数量必须在 1 到 20 之间"));
+        return Err(ModelError::INVALID_NODE_COUNT);
     }
     let mut ordered = items.iter().collect::<Vec<_>>();
     ordered.sort_by_key(|item| display_order(item));
     if ordered.iter().zip(1_u32..).any(|(item, expected)| display_order(item) != expected) {
-        return Err(ModelError::InvalidField("节点顺序必须从 1 连续且无重复"));
+        return Err(ModelError::INVALID_NODE_ORDER);
     }
     Ok(ordered)
 }
@@ -434,14 +432,12 @@ fn replacement_identity(
         return Ok((draft.new_node_id.clone(), draft.new_node_key.clone()));
     };
     if !seen_existing.insert(existing_id.as_ref().to_string()) {
-        return Err(ModelError::InvalidField("节点ID不能重复"));
+        return Err(ModelError::DUPLICATE_NODE_ID);
     }
 
-    let node = existing
-        .get(existing_id.as_ref())
-        .ok_or(ModelError::InvalidField("节点不属于当前草稿，不能跨定义引用或改写已删除节点"))?;
+    let node = existing.get(existing_id.as_ref()).ok_or(ModelError::NODE_NOT_IN_CURRENT_DRAFT)?;
     if node.process_definition_id.as_ref() != definition_id {
-        return Err(ModelError::InvalidField("节点归属定义不一致"));
+        return Err(ModelError::NODE_DEFINITION_MISMATCH);
     }
     Ok((ApprovalNodeDefinitionId::new(node.base.id.clone()), node.node_key.clone()))
 }
@@ -452,10 +448,10 @@ fn ensure_unique_node_identities(nodes: &[ApprovalNodeDefinition]) -> ModelResul
     let mut keys = HashSet::new();
     for node in nodes {
         if !ids.insert(node.base.id.as_str()) {
-            return Err(ModelError::InvalidField("节点ID不能重复"));
+            return Err(ModelError::DUPLICATE_NODE_ID);
         }
         if !keys.insert(node.node_key.as_str()) {
-            return Err(ModelError::InvalidField("节点键不能重复"));
+            return Err(ModelError::DUPLICATE_NODE_KEY);
         }
     }
     Ok(())
@@ -479,7 +475,7 @@ fn ensure_nodes_belong_to_definition(
     if nodes.iter().all(|node| node.process_definition_id.as_ref() == definition_id) {
         return Ok(());
     }
-    Err(ModelError::InvalidField("节点归属定义不一致"))
+    Err(ModelError::NODE_DEFINITION_MISMATCH)
 }
 
 #[cfg(test)]

@@ -4,7 +4,7 @@ use std::collections::HashSet;
 
 use erp_core::common::time::Instant;
 use erp_integration::dto::{DifferenceView, ErrorTaskView};
-use erp_integration::entity::integration_ops::{ErrorClass, IntegrationErrorTask, ReconciliationDifference};
+use erp_integration::entity::integration_ops::{IntegrationErrorTask, ReconciliationDifference};
 use erp_workflow::dto::work_item::role_label;
 use persistence_core::Executor;
 
@@ -15,9 +15,9 @@ use super::{
     ObjectKind, WorkbenchFactsReader, WorkbenchObjectFact, WorkbenchObjectFactMap, brief, object_ids,
 };
 use crate::errors::Result;
+use crate::errors::integration::{integration_attempt_note, integration_error_next_step};
 use crate::integration_center::display::object_labels;
 use crate::integration_center::error_labels::{IntegrationTaskLabels, integration_error_labels};
-use crate::integration_center::integration_attempt_note;
 
 // 处理集成异常与对账简报时，组装集成错误任务的结构化简报。
 //
@@ -85,26 +85,6 @@ fn integration_error_brief_source(
             attempt_note,
         ]),
         extra_sections: sections,
-    }
-}
-
-// 依据固定错误分类返回可执行且安全的下一步。
-//
-// 调用参数：
-// * `error_class` - 错误分类
-//
-// 返回不泄露内部实现的处理指引。
-fn integration_error_next_step(error_class: ErrorClass) -> &'static str {
-    match error_class {
-        ErrorClass::CapabilityGap => "请确认对方是否支持这项操作；如不支持，请联系经办人转人工处理",
-        ErrorClass::MappingError => "请核对并修正两边的单据或商品对应关系，再重新处理原记录",
-        ErrorClass::BusinessRejected => "请核对拒绝原因并修正业务资料，再重新提交",
-        ErrorClass::TransientFailure | ErrorClass::RateLimited => {
-            "请核对最近处理结果，再从原异常待办重试，不要新建单据"
-        },
-        ErrorClass::ResultUnknown => "请先查询原操作结果，确认未处理后再重新发起",
-        ErrorClass::AuthSignature => "请联系管理员核对连接授权，验证通过后再重试",
-        ErrorClass::OutOfOrder => "请补齐此前缺少的业务记录并确认先后顺序，再重新处理",
     }
 }
 

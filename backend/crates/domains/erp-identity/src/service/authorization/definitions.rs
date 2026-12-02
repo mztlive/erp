@@ -6,7 +6,7 @@ use persistence_core::{ExecutionBoundary, Executor};
 
 use super::AuthorizationService;
 use crate::entity::authorization::{AccessTarget, ObjectFacts};
-use crate::{Error, Permission, QualifiedPermissions, Result};
+use crate::{Permission, QualifiedPermissions, Result};
 
 /// 在目标检查时匹配审批定义专用入口：写入须携带真实类型候选，只有定义详情也接受无对象操作。
 pub(super) fn target(permission: &Permission, target: &AccessTarget) -> Option<bool> {
@@ -36,15 +36,16 @@ pub(super) fn entry(permission: &Permission) -> Option<Permission> {
 // 按服务端候选的冻结主体类型匹配管理资格。动作与类型资格独立取证，定义详情还可由该类型运行管理员读取。
 fn allows(permission: &Permission, object: &ObjectFacts, qualified: &QualifiedPermissions) -> Result<bool> {
     if object.resource != "approval_process" || !object.id.is_empty() || !object.version.is_empty() {
-        return Err(Error::ValidationError("审批定义必须使用服务端确认的主体类型候选".into()));
+        return Err(crate::error::messages::authorization::approval_definition_service_required());
     }
 
     let subject = object.subject_type.get()?;
     let (_, definition, runtime) = approval_admin::TYPES
         .iter()
         .find(|(kind, _, _)| *kind == subject)
-        .ok_or_else(|| Error::ValidationError("审批定义主体类型未登记".into()))?;
-    let entry = entry(permission).ok_or_else(|| Error::ValidationError("未知审批定义入口".into()))?;
+        .ok_or_else(crate::error::messages::authorization::approval_definition_invalid)?;
+    let entry = entry(permission)
+        .ok_or_else(crate::error::messages::authorization::allows_approval_definition_invalid)?;
     Ok(qualified.same_role(&[entry])
         && (qualified.same_role(std::slice::from_ref(definition))
             || (permission == &approval_process::DEFINITION_DETAIL
@@ -63,7 +64,7 @@ impl AuthorizationService {
         executor: &mut dyn Executor,
     ) -> Result<()> {
         let AccessTarget::Candidate(object) = target else {
-            return Err(Error::ValidationError("审批定义动作缺少真实主体类型".into()));
+            return Err(crate::error::messages::authorization::approval_definition_missing());
         };
         let mut requested = vec![entry(permission).expect("固定审批定义入口")];
         for (_, definition, runtime) in approval_admin::TYPES {
@@ -73,14 +74,16 @@ impl AuthorizationService {
         let boundary = executor
             .boundary()
             .filter(ExecutionBoundary::is_snapshot)
-            .ok_or_else(|| Error::ValidationError("审批定义授权必须使用快照事务".into()))?;
+            .ok_or_else(crate::error::messages::authorization::approval_definition_transaction_required)?;
         let qualified = self.permissions(actor, &requested, executor).await?;
         if !qualified.as_ref().map(|q| allows(permission, object, q)).transpose()?.unwrap_or(false) {
-            return Err(Error::Forbidden("账号缺少审批定义动作或该主体类型的管理资格".into()));
+            return Err(
+                crate::error::messages::authorization::require_definition_approval_definition_missing(),
+            );
         }
 
         if !boundary.is_current(executor) || object.valid_until.is_some_and(|until| until <= Instant::now()) {
-            return Err(Error::ConflictError("DATA_SCOPE_CHANGED：审批定义授权目标或执行阶段已失效".into()));
+            return Err(crate::error::messages::authorization::approval_definition_conflict());
         }
         Ok(())
     }

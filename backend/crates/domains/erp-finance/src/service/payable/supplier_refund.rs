@@ -9,13 +9,13 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use super::offset_batch::{OffsetFacts, load_payable_offset_facts};
+use crate::Result;
 use crate::entity::payable::{
     AllocationAction as PayableAllocationAction, PayableAccount, PayableEntry, PayableSourceType,
     PaymentAllocation, PaymentAllocationData, SupplierPayment, SupplierPaymentStatus,
 };
 use crate::repository::PayableExt;
 use crate::repository::prelude::*;
-use crate::{Error, Result};
 
 /// 财务执行只消费退款稳定身份、金额和原发生时点。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,9 +46,9 @@ pub async fn load_posted_payment_for_refund(
         .supplier_payments()
         .find_by_id(payment_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("原付款不存在".to_string()))?;
+        .ok_or_else(crate::error::messages::payable::payment_not_found)?;
     if payment.status != SupplierPaymentStatus::Posted {
-        return Err(Error::BusinessLogicError("只有已过账付款可以退款".to_string()));
+        return Err(crate::error::messages::payable::load_posted_payment_for_refund_requires_eligible_state());
     }
     Ok(payment)
 }
@@ -159,13 +159,13 @@ async fn revert_settlements<P: RefundPostingPort>(
         let entry = facts
             .entries
             .get(chunk.increase_entry_id.as_ref())
-            .ok_or_else(|| Error::NotFound("应付分录不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::payable::apply_payment_ledger_payable_not_found)?;
         let account = facts
             .accounts
             .get(entry.payable_account_id.as_ref())
-            .ok_or_else(|| Error::NotFound("应付往来子账不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::payable::payable_subledger_missing)?;
         if account.supplier_id != payment.supplier_id {
-            return Err(Error::BusinessLogicError("禁止跨供应商退款".to_string()));
+            return Err(crate::error::messages::payable::supplier_refund_blocked());
         }
 
         revert_supplier_refund_settlement(port, entry, chunk, actor_id, session).await?;
@@ -190,7 +190,7 @@ async fn revert_supplier_refund_settlement<P: RefundPostingPort>(
     let reverted =
         port.revert_settlement(&entry.payable_account_id, &chunk.amount, actor_id, session).await?;
     if !reverted {
-        return Err(Error::BusinessLogicError("退款冲减超过已核销金额".to_string()));
+        return Err(crate::error::messages::shared::refund_write_off_exceeded());
     }
     Ok(())
 }
@@ -392,6 +392,8 @@ mod tests {
         OffsetFacts { entries, accounts: HashMap::from([("account".into(), account)]) }
     }
     use persistence_core::ReadExecutor;
+
+    use crate::Error;
     #[derive(Default)]
     struct Recorded {
         calls: Vec<&'static str>,

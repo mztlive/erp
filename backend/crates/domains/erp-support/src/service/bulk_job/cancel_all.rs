@@ -7,7 +7,7 @@ use validator::Validate;
 
 use super::{BulkJobService, CancelAllBackgroundJobsRequest, CancelAllBackgroundJobsResponse};
 use crate::repository::prelude::*;
-use crate::{BackgroundJob, BulkJobExt, CancelBackgroundJobFailure, Error, Result};
+use crate::{BackgroundJob, BulkJobExt, CancelBackgroundJobFailure, Result};
 
 impl BulkJobService {
     /// 管理员批量取消未完成任务时，可按任务类型收窄候选。先在读取快照验权取候选，再逐个在各自事务中复验权限、读最新版本并取消。
@@ -79,7 +79,7 @@ impl BulkJobService {
                         .background_jobs()
                         .find_by_id(&id, executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("后台任务不存在".into()))?;
+                        .ok_or_else(crate::error::messages::bulk_job::cancel_candidate_task_not_found)?;
                     if job.is_terminal() || job.cancel(Instant::now()).is_err() {
                         return Ok(false);
                     }

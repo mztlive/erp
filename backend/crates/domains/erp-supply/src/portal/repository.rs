@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{OfferingApplication, QuoteAccessGrant};
-use crate::{Error, Result};
+use crate::Result;
 
 /// 所有门户命令独立保存成功结果，不依赖审计展示。
 #[derive(Debug, Clone, Serialize, Deserialize, Entity)]
@@ -53,7 +53,7 @@ impl PortalCommandReceipt {
     /// 损坏或未知schema失败关闭。
     pub fn validate(&self) -> Result<()> {
         CommandFingerprint::parse(self.fingerprint.clone())
-            .map_err(|_| Error::Internal("门户命令回执指纹损坏".into()))?;
+            .map_err(|_| crate::error::messages::portal::command_receipt_corrupt())?;
         if self.schema_version != 1
             || self.base.is_deleted()
             || self.base.version == 0
@@ -63,13 +63,13 @@ impl PortalCommandReceipt {
                 .iter()
                 .any(|v| v.trim().is_empty())
         {
-            return Err(Error::Internal("门户命令回执身份损坏".into()));
+            return Err(crate::error::messages::portal::portal_command_receipt_corrupt());
         }
         if self.scope_id.as_deref().is_some_and(|scope| scope != self.supplier_id) {
-            return Err(Error::Internal("门户命令回执供应商归属损坏".into()));
+            return Err(crate::error::messages::portal::command_receipt_owner_mismatch());
         }
         if self.key_hash.len() != 64 || !self.key_hash.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Err(Error::Internal("门户命令回执指纹损坏".into()));
+            return Err(crate::error::messages::portal::command_receipt_corrupt());
         }
         Ok(())
     }
@@ -87,11 +87,11 @@ impl PortalCommandReceipt {
             || self.scope_id.as_deref() != command.scope_id()
             || self.key_hash != command.idempotency_key_hash().digest_hex()
         {
-            return Err(Error::Internal("门户命令回执身份不匹配".into()));
+            return Err(crate::error::messages::portal::command_receipt_mismatch());
         }
 
         if self.fingerprint != command.fingerprint().as_str() {
-            return Err(Error::ConflictError("同一操作号已用于不同提交".into()));
+            return Err(crate::error::messages::portal::submission_conflict());
         }
         Ok(self.result.clone())
     }

@@ -45,7 +45,7 @@ pub(crate) async fn source_sales(
         .sales_orders()
         .find_by_id(&order.sales_order_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("采购来源销售单不存在".into()))?;
+        .ok_or_else(Error::purchase_related_sales_not_found)?;
     let names =
         db.accounts().names_by_ids(std::slice::from_ref(&sales.sales_owner_user_id), executor).await?;
 
@@ -114,9 +114,9 @@ async fn source_revision(
         .sales_order_revisions()
         .find_by_id(&revision_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("采购关联销售版本不存在".into()))?;
+        .ok_or_else(Error::purchase_sales_revision_not_found)?;
     if revision.sales_order_id != order.sales_order_id {
-        return Err(Error::BusinessLogicError("采购关联销售版本不属于来源销售单".into()));
+        return Err(Error::purchase_source_revision_owner_mismatch());
     }
     Ok(revision)
 }

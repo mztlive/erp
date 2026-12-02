@@ -9,7 +9,7 @@ use erp_supplier::{Error as SupplierError, SupplierAccount, SupplierExt};
 use persistence_core::Executor;
 
 use super::SupplierPortalProcess;
-use crate::{Error, Result};
+use crate::Result;
 
 impl SupplierPortalProcess {
     /// 在调用方执行器中重验旧会话及供应商状态。
@@ -54,9 +54,9 @@ impl SupplierPortalProcess {
             .supplier_accounts()
             .find_by_id(supplier_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("供应商不存在".into()))?;
+            .ok_or_else(crate::errors::messages::shared::supplier_not_found)?;
         if !supplier.is_active() {
-            return Err(Error::Forbidden("供应商已停用".into()));
+            return Err(crate::errors::messages::supplier_portal::active_supplier_supplier_forbidden());
         }
         Ok(supplier)
     }
@@ -95,15 +95,17 @@ impl SupplierPortalProcess {
     // 不是内部账号时返回 `Forbidden`；账号不存在或已失效时返回 `Unauthenticated`。读取失败时返回对应错误。
     pub(super) async fn internal_actor(&self, actor: &AuditActor, executor: &mut dyn Executor) -> Result<()> {
         if actor.kind() != AccountKind::Admin {
-            return Err(Error::Forbidden("供应商身份不能操作内部审核".into()));
+            return Err(crate::errors::messages::supplier_portal::supplier_disallowed());
         }
 
         let current = AccountDirectoryService::new(self.db.clone())
             .account(actor.id(), executor)
             .await?
-            .ok_or_else(|| Error::Unauthenticated("内部账号不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_portal::internal_actor_unauthenticated)?;
         if !current.matches_actor(actor) {
-            return Err(Error::Unauthenticated("内部账号已失效".into()));
+            return Err(
+                crate::errors::messages::supplier_portal::current_matches_actor_actor_unauthenticated(),
+            );
         }
         Ok(())
     }
@@ -133,7 +135,7 @@ impl SupplierPortalProcess {
             )
             .await?;
         if current.supplier_id != supplier_id {
-            return Err(Error::Forbidden("原始提交人供应商绑定已失效".into()));
+            return Err(crate::errors::messages::supplier_portal::submission_supplier_forbidden());
         }
         current.require_write()?;
         Ok(())
@@ -174,9 +176,9 @@ impl SupplierPortalProcess {
         let qualified = service
             .permissions(&actor, permissions, executor)
             .await?
-            .ok_or_else(|| Error::Forbidden("请先配置当前启用且具确认资格的内部处理人".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_portal::configuration_assignee_forbidden)?;
         if !qualified.permissions().covers(&PermissionSet::new(permissions.to_vec())) {
-            return Err(Error::Forbidden("当前账号缺少供应商门户管理或确认权限".into()));
+            return Err(crate::errors::messages::supplier_portal::supplier_permission_missing());
         }
 
         let account = qualified.account();

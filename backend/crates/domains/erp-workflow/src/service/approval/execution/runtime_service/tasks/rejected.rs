@@ -7,10 +7,10 @@ use erp_core::common::time::Instant;
 use mongodb::Database;
 use persistence_core::Executor;
 
+use crate::Result;
 use crate::entity::work_item::{ApprovalRuntimeTaskEnding, WorkItem};
 use crate::repository::prelude::*;
 use crate::repository::{BpmExt, WorkItemExt};
-use crate::{Error, Result};
 
 // 在驳回原事务中关闭本实例各执行的所有剩余开放任务。
 // 当前已完成任务保持不变，其余开放审批任务全部关闭。
@@ -26,7 +26,7 @@ pub(in crate::service::approval::execution::runtime_service) async fn close_reje
     executor: &mut dyn Executor,
 ) -> Result<()> {
     if instance.status != ApprovalProcessInstanceStatus::Rejected {
-        return Err(Error::ConflictError("仅已驳回实例可以关闭残留审批任务".into()));
+        return Err(crate::error::messages::approval::close_rejected_tasks_requires_eligible_state());
     }
     close_instance_tasks(&MongoRejectionTasks(db), &instance.typed_id(), actor_id, now, executor).await
 }
@@ -110,7 +110,7 @@ fn page_execution_ids(
     let mut ids = Vec::with_capacity(executions.len());
     for execution in executions {
         if &execution.process_instance_id != instance_id || execution.execution_no <= previous {
-            return Err(Error::ConflictError("驳回清理执行归属或分页序号不一致".into()));
+            return Err(crate::error::messages::approval::pagination_owner_mismatch());
         }
         previous = execution.execution_no;
         ids.push(execution.typed_id());
@@ -141,7 +141,7 @@ fn close_page_tasks(
         )?);
     }
     if !tasks.is_empty() {
-        return Err(Error::ConflictError("驳回清理任务不属于本实例执行".into()));
+        return Err(crate::error::messages::approval::task_conflict());
     }
     Ok(ended)
 }
@@ -156,6 +156,7 @@ mod tests {
     use persistence_core::NoTransaction;
 
     use super::*;
+    use crate::Error;
     use crate::entity::work_item::{
         DocumentApprovalWorkItemData, WorkItemPriority, WorkItemStatus, WorkItemType,
     };

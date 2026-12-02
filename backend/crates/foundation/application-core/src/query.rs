@@ -90,7 +90,7 @@ fn resolve_sort_field(
             .iter()
             .find(|allowed| **allowed == field)
             .copied()
-            .ok_or_else(|| Error::ValidationError("列表不支持按此项排序，请重新选择排序项".into())),
+            .ok_or_else(Error::unsupported_sort_field),
         None => Ok(DEFAULT_SORT_FIELD),
     }
 }
@@ -100,7 +100,7 @@ fn resolve_sort_dir(sort_dir: Option<&str>) -> Result<SortDir> {
     match trimmed_query(sort_dir) {
         Some("asc") => Ok(SortDir::Asc),
         Some("desc") | None => Ok(DEFAULT_SORT_DIR),
-        Some(_) => Err(Error::ValidationError("排序方向无效，请重新选择升序或降序".into())),
+        Some(_) => Err(Error::invalid_sort_direction()),
     }
 }
 
@@ -142,7 +142,7 @@ impl<T> Default for PageView<T> {
 /// 在 validator 校验中拒绝纯空白的必填文本；裁剪后为空时返回代码「不能为空白」，不修改输入。
 pub fn non_blank(value: &str) -> std::result::Result<(), validator::ValidationError> {
     if is_blank(value) {
-        return Err(validator::ValidationError::new("不能为空白"));
+        return Err(crate::error::non_blank_validation());
     }
     Ok(())
 }

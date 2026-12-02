@@ -5,7 +5,7 @@ use entity_macros::Entity;
 use serde::{Deserialize, Serialize};
 
 use super::SalesChangeSubmission;
-use crate::{Error, Result};
+use crate::Result;
 
 /// 本次请求的稳定去重身份及完整载荷摘要。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -43,7 +43,7 @@ impl SalesChangeSubmissionCommand {
             || reason.chars().count() > 1000
             || source_version == 0
         {
-            return Err(Error::ValidationError("销售变更提交命令身份或载荷无效".into()));
+            return Err(crate::error::messages::sales_review::change_submission_command_changed());
         }
 
         let key_hash = CommandFingerprint::from_parts([key.to_string()]);
@@ -145,13 +145,11 @@ impl SalesChangeSubmissionReceipt {
             || self.submission.submission_id.trim().is_empty()
             || self.submission.submission_no == 0
         {
-            return Err(Error::ConflictError(
-                "无法核对销售变更的提交结果，请先查看销售变更单；如仍有疑问，请联系支持人员".into(),
-            ));
+            return Err(crate::error::messages::sales_review::submission_result_unavailable());
         }
 
         if &self.command != expected {
-            return Err(Error::ConflictError("同一操作号已用于不同的销售变更提交请求".into()));
+            return Err(crate::error::messages::sales_review::change_submission_request_changed());
         }
 
         if &self.submission != persisted
@@ -159,9 +157,7 @@ impl SalesChangeSubmissionReceipt {
             || persisted.source_version != Some(expected.source_version)
             || persisted.submitted_by != expected.actor_id
         {
-            return Err(Error::ConflictError(
-                "原提交结果与本次销售变更的版本或内容不一致，请先查看原提交结果".into(),
-            ));
+            return Err(crate::error::messages::sales_review::submission_result_changed());
         }
         Ok(())
     }

@@ -107,18 +107,16 @@ impl ImportApplyProcess {
             .require(actor, &legacy_import::BATCH_APPLY, AccessTarget::Operation, executor)
             .await?;
 
-        let mut batch = self
-            .db
-            .legacy_import_batches()
-            .find_by_id(batch_id, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("导入批次不存在".to_string()))?;
+        let mut batch =
+            self.db.legacy_import_batches().find_by_id(batch_id, executor).await?.ok_or_else(
+                crate::errors::messages::import_apply::apply_batch_stage_import_batch_not_found,
+            )?;
         if batch.is_terminal() {
             tracing::info!(batch_id, status = ?batch.status, "批次已终态，按幂等返回");
             return self.batch_view_of(batch, executor).await;
         }
         if !batch.is_importing() {
-            return Err(Error::BusinessLogicError("当前批次未到导入阶段，请先完成试算与确认".to_string()));
+            return Err(crate::errors::messages::import_apply::batch_import_blocked());
         }
         let job = self.load_running_import_job(&batch, executor).await?;
 
@@ -159,9 +157,9 @@ impl ImportApplyProcess {
             .background_jobs()
             .find_by_request_id(&batch.batch_no, executor)
             .await?
-            .ok_or_else(|| Error::Internal("导入批次后台任务缺失".to_string()))?;
+            .ok_or_else(crate::errors::messages::import_apply::import_batch_task_missing)?;
         if !matches!(job.status, JobStatus::Running | JobStatus::PartiallySucceeded) {
-            return Err(Error::BusinessLogicError("后台导入尚未开始，请先在批次页面启动导入".to_string()));
+            return Err(crate::errors::messages::import_apply::import_start_blocked());
         }
         Ok(job)
     }
@@ -268,7 +266,7 @@ fn collect_apply_deltas(
     for item in result_set.items() {
         let row = rows
             .get_mut(item.row_id().as_ref())
-            .ok_or_else(|| Error::Internal("应用范围缺失已确认存在的导入行".to_string()))?;
+            .ok_or_else(crate::errors::messages::import_apply::scope_import_missing)?;
         if row.import_status != ImportStatus::PendingImport {
             continue;
         }
@@ -331,7 +329,7 @@ fn ensure_no_missing_apply_rows(missing: &[LegacyImportRowId]) -> Result<()> {
     if missing.is_empty() {
         return Ok(());
     }
-    Err(Error::ValidationError("选中的导入行不属于当前批次或已不存在，请刷新批次后重新选择".into()))
+    Err(crate::errors::messages::import_apply::ensure_no_missing_apply_rows_import_batch_not_found())
 }
 
 // 按本批 delta 更新批次计数并派生应用状态。
@@ -347,11 +345,11 @@ fn advance_batch_counts(
     let success_rows = batch
         .success_rows
         .checked_add(deltas.success)
-        .ok_or_else(|| Error::BusinessLogicError("成功行计数溢出".to_string()))?;
+        .ok_or_else(crate::errors::messages::import_apply::import_apply_blocked)?;
     let failed_rows = batch
         .failed_rows
         .checked_add(deltas.failed)
-        .ok_or_else(|| Error::BusinessLogicError("失败行计数溢出".to_string()))?;
+        .ok_or_else(crate::errors::messages::import_apply::advance_batch_counts_blocked)?;
     batch.update_counts(batch.total_rows, success_rows, failed_rows)?;
     batch.advance(LegacyImportBatch::application_outcome(pending_rows, failed_rows))?;
     Ok(())

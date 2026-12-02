@@ -196,7 +196,7 @@ async fn list_query(
 // 超过 10000 行时返回原有查询上限错误。
 fn list_scope_version(scope_version: &str, versions: &[PurchaseVersion]) -> Result<String> {
     if versions.len() > 10_000 {
-        return Err(Error::ValidationError("采购单查询超过上限，请收窄供应商或负责人条件".into()));
+        return Err(Error::purchase_order_query_limit());
     }
     let mut fingerprint = DefaultHasher::new();
     versions.hash(&mut fingerprint);

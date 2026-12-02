@@ -22,6 +22,10 @@ use super::common::{
 };
 use super::draft_edit::FinancialDraftEditPolicy;
 use crate::Result as DraftEditResult;
+use crate::error::messages::shared::REFUND_AMOUNT_NOT_POSITIVE;
+use crate::error::messages::supplier_refund::{
+    REFUND_PAYABLE_ALSO_SET, REFUND_PAYABLE_SOURCE_REQUIRED, SUPPLIER_REFUND_APPROVAL_STARTED,
+};
 
 /// 退款状态（合同 §4.4.1 / §4.4.2：复核态收敛为唯一 `IN_APPROVAL`）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -205,7 +209,7 @@ impl SupplierRefund {
         if self.handled_by != self.reviewed_by {
             return Ok(());
         }
-        Err(Error::from("退款经办人不得兼任复核人"))
+        Err(Error::from(crate::error::messages::returns::REFUND_HANDLER_DISALLOWED))
     }
 
     /// 创建供应商退款（初始状态为草稿）。
@@ -218,16 +222,20 @@ impl SupplierRefund {
         data: SupplierRefundData,
         created_by: impl Into<String>,
     ) -> Result<Self> {
-        let refund_no =
-            normalize_required_text(data.refund_no, "退款单号不能为空", DOCUMENT_NO_MAX_LEN, "退款单号过长")?;
+        let refund_no = normalize_required_text(
+            data.refund_no,
+            crate::error::messages::returns::REFUND_ORDER_NO_REQUIRED,
+            DOCUMENT_NO_MAX_LEN,
+            crate::error::messages::returns::REFUND_ORDER_NO_TOO_LONG,
+        )?;
         let reason_text = normalize_required_text(
             data.reason_text,
-            "退款原因不能为空",
+            crate::error::messages::returns::REFUND_REASON_REQUIRED,
             REASON_TEXT_MAX_LEN,
-            "退款原因过长",
+            crate::error::messages::returns::REFUND_REASON_TOO_LONG,
         )?;
         let reason_code = normalize_optional_text(data.reason_code, "原因代码", REASON_CODE_MAX_LEN)?;
-        ensure_positive_amount(data.amount, "退款金额必须为正数")?;
+        ensure_positive_amount(data.amount, REFUND_AMOUNT_NOT_POSITIVE)?;
 
         let (handled_by, reviewed_by) = validate_actor_pair(data.handled_by, data.reviewed_by)?;
         let created_by = normalize_created_by(created_by)?;
@@ -235,8 +243,8 @@ impl SupplierRefund {
         validate_exclusive_target(
             &data.original_payment_id,
             &data.original_payable_entry_id,
-            "原付款与原应付只能指向其一",
-            "退款必须指向原付款或原应付",
+            REFUND_PAYABLE_ALSO_SET,
+            REFUND_PAYABLE_SOURCE_REQUIRED,
         )?;
 
         Ok(Self {
@@ -270,7 +278,7 @@ impl SupplierRefund {
         ensure_initial_approval(
             self.status == SupplierRefundStatus::Draft,
             self.approval_subject_version,
-            "供应商退款单已经提交或启动过审批",
+            SUPPLIER_REFUND_APPROVAL_STARTED,
         )
     }
 
@@ -279,19 +287,19 @@ impl SupplierRefund {
     /// 当状态不可编辑或更新字段校验失败时返回错误。
     pub fn update(&mut self, update: SupplierRefundUpdate) -> Result<()> {
         if !matches!(self.status, SupplierRefundStatus::Draft | SupplierRefundStatus::Rejected) {
-            return Err(Error::from("只有草稿或已驳回的退款可编辑"));
+            return Err(Error::from(crate::error::messages::returns::RETURNS_UPDATE_REQUIRES_DRAFT));
         }
 
         if let Some(amount) = update.amount {
-            ensure_positive_amount(amount, "退款金额必须为正数")?;
+            ensure_positive_amount(amount, REFUND_AMOUNT_NOT_POSITIVE)?;
             self.amount = amount;
         }
         if let Some(reason_text) = update.reason_text {
             self.reason_text = normalize_required_text(
                 reason_text,
-                "退款原因不能为空",
+                crate::error::messages::returns::REFUND_REASON_REQUIRED,
                 REASON_TEXT_MAX_LEN,
-                "退款原因过长",
+                crate::error::messages::returns::REFUND_REASON_TOO_LONG,
             )?;
         }
         if let Some(reason_code) = update.reason_code {
@@ -319,7 +327,9 @@ impl SupplierRefund {
     /// 状态不可提交或审批版本溢出时返回 `LogicError`。
     pub fn start_approval(&mut self) -> Result<u32> {
         if !matches!(self.status, SupplierRefundStatus::Draft | SupplierRefundStatus::Rejected) {
-            return Err(Error::from("只有草稿或已驳回状态的供应商退款单可以提交审批"));
+            return Err(Error::from(
+                crate::error::messages::returns::SUPPLIER_REFUND_SUBMISSION_REQUIRES_DRAFT_OR_REJECTED,
+            ));
         }
         let next = next_approval_version(self.approval_subject_version)?;
         self.approval_subject_version = next;
@@ -333,10 +343,12 @@ impl SupplierRefund {
     /// 非审批中时拒绝，禁止重复驳回或更改已过账事实。
     pub fn reject_approval(&mut self, expected_subject_version: u32) -> Result<()> {
         if self.approval_subject_version != expected_subject_version {
-            return Err(Error::from("审批提交版本已变化，请刷新后重试"));
+            return Err(Error::from(crate::error::messages::returns::APPROVAL_SUBMISSION_REVISION_CHANGED));
         }
         if self.status != SupplierRefundStatus::InApproval {
-            return Err(Error::from("只有审批中的供应商退款单可以驳回"));
+            return Err(Error::from(
+                crate::error::messages::returns::SUPPLIER_REFUND_REJECT_APPROVAL_REQUIRES_PENDING_APPROVAL,
+            ));
         }
 
         self.status = SupplierRefundStatus::Rejected;
@@ -348,7 +360,9 @@ impl SupplierRefund {
     /// 非审批中时返回 `LogicError`。
     pub fn cancel_approval(&mut self) -> Result<()> {
         if self.status != SupplierRefundStatus::InApproval {
-            return Err(Error::from("只有审批中的供应商退款单可以撤回审批"));
+            return Err(Error::from(
+                crate::error::messages::returns::SUPPLIER_REFUND_CANCEL_APPROVAL_REQUIRES_PENDING_APPROVAL,
+            ));
         }
         self.status = SupplierRefundStatus::Draft;
         Ok(())
@@ -359,7 +373,9 @@ impl SupplierRefund {
     /// 状态不是审批中时返回 `LogicError`。
     pub fn mark_posted(&mut self) -> Result<()> {
         if self.status != SupplierRefundStatus::InApproval {
-            return Err(Error::from("只有审批中的供应商退款单可以由最终通过动作过账"));
+            return Err(Error::from(
+                crate::error::messages::returns::SUPPLIER_REFUND_POSTING_REQUIRES_PENDING_APPROVAL,
+            ));
         }
         self.status = SupplierRefundStatus::Posted;
         Ok(())

@@ -180,9 +180,9 @@ impl ApprovalNotificationOutbox {
             base: BaseModel::new(id.to_string()),
             dedup_key: normalize_required_text(
                 dedup_key.into(),
-                "去重键不能为空",
+                crate::error::messages::approval_integration::KEY_REQUIRED,
                 DEDUP_KEY_MAX_LEN,
-                "去重键过长",
+                crate::error::messages::approval_integration::KEY_TOO_LONG,
             )?,
             event_kind,
             recipient_user_ids: normalize_recipients(recipient_user_ids)?,
@@ -211,14 +211,14 @@ impl ApprovalNotificationOutbox {
     ) -> Result<()> {
         self.ensure_retryable(now)?;
         if lease_until.unix_secs() <= now.unix_secs() {
-            return Err(Error::from("租约截止必须晚于当前时间"));
+            return Err(Error::from(crate::error::messages::approval_integration::TIME_REQUIRED));
         }
 
         self.lease_owner = Some(normalize_required_text(
             worker_id.into(),
-            "租约持有者不能为空",
+            crate::error::messages::approval_integration::ACQUIRE_LEASE_NORMALIZE_REQUIRED_TEXT,
             WORKER_ID_MAX_LEN,
-            "租约持有者过长",
+            crate::error::messages::approval_integration::APPROVAL_INTEGRATION_NORMALIZE_REQUIRED_TEXT,
         )?);
         self.lease_until = Some(lease_until);
         self.delivery_status = ApprovalNotificationDeliveryStatus::InFlight;
@@ -231,7 +231,9 @@ impl ApprovalNotificationOutbox {
     /// 当前不是投递中时返回错误。
     pub fn mark_delivered(&mut self) -> Result<()> {
         if self.delivery_status != ApprovalNotificationDeliveryStatus::InFlight {
-            return Err(Error::from("只有投递中的消息可以标记成功"));
+            return Err(Error::from(
+                crate::error::messages::approval_integration::MARK_DELIVERED_REQUIRES_ELIGIBLE_STATE,
+            ));
         }
         self.delivery_status = ApprovalNotificationDeliveryStatus::Delivered;
         self.lease_owner = None;
@@ -245,17 +247,21 @@ impl ApprovalNotificationOutbox {
     /// 当前不是投递中、错误分类为空或过长，或尝试次数溢出时返回错误。
     pub fn mark_failure(&mut self, error_class: impl Into<String>, failed_at: Instant) -> Result<()> {
         if self.delivery_status != ApprovalNotificationDeliveryStatus::InFlight {
-            return Err(Error::from("只有投递中的消息可以记录失败"));
+            return Err(Error::from(
+                crate::error::messages::approval_integration::MARK_FAILURE_REQUIRES_ELIGIBLE_STATE,
+            ));
         }
 
         self.last_error_class = Some(normalize_required_text(
             error_class.into(),
-            "错误分类不能为空",
+            crate::error::messages::approval_integration::MARK_FAILURE_NORMALIZE_REQUIRED_TEXT,
             ERROR_CLASS_MAX_LEN,
-            "错误分类过长",
+            crate::error::messages::approval_integration::ERROR_CATEGORY_TOO_LONG,
         )?);
-        self.attempt_count =
-            self.attempt_count.checked_add(1).ok_or_else(|| Error::from("投递尝试次数溢出"))?;
+        self.attempt_count = self
+            .attempt_count
+            .checked_add(1)
+            .ok_or_else(|| Error::from(crate::error::messages::approval_integration::MARK_FAILURE_INVALID))?;
 
         self.lease_owner = None;
         self.lease_until = None;
@@ -287,13 +293,17 @@ impl ApprovalNotificationOutbox {
 // 列表为空或任一收件人非法时返回错误。
 fn normalize_recipients(recipient_user_ids: Vec<String>) -> Result<Vec<String>> {
     if recipient_user_ids.is_empty() {
-        return Err(Error::from("收件人不能为空"));
+        return Err(Error::from(crate::error::messages::approval_integration::RECIPIENT_USER_IDS_INVALID));
     }
 
     let mut normalized = Vec::with_capacity(recipient_user_ids.len());
     for recipient in recipient_user_ids {
-        let recipient =
-            normalize_required_text(recipient, "收件人不能为空", RECIPIENT_MAX_LEN, "收件人过长")?;
+        let recipient = normalize_required_text(
+            recipient,
+            crate::error::messages::approval_integration::NORMALIZE_RECIPIENTS_NORMALIZE_REQUIRED_TEXT,
+            RECIPIENT_MAX_LEN,
+            crate::error::messages::approval_integration::NOTIFICATION_OUTBOX_NORMALIZE_REQUIRED_TEXT,
+        )?;
         if !normalized.iter().any(|item| item == &recipient) {
             normalized.push(recipient);
         }
@@ -309,27 +319,27 @@ fn normalize_template_params(
     Ok(ApprovalNotificationTemplateParams {
         document_type_label: normalize_required_text(
             params.document_type_label,
-            "单据类型名称不能为空",
+            crate::error::messages::approval_integration::NAME_REQUIRED,
             TEMPLATE_TEXT_MAX_LEN,
-            "单据类型名称过长",
+            crate::error::messages::approval_integration::NAME_TOO_LONG,
         )?,
         document_no: normalize_required_text(
             params.document_no,
-            "单据编号不能为空",
+            crate::error::messages::shared::NUMBER_REQUIRED,
             TEMPLATE_TEXT_MAX_LEN,
-            "单据编号过长",
+            crate::error::messages::shared::NUMBER_TOO_LONG,
         )?,
         current_node_name: normalize_required_text(
             params.current_node_name,
-            "节点名称不能为空",
+            crate::error::messages::approval_integration::NODE_NAME_REQUIRED,
             TEMPLATE_TEXT_MAX_LEN,
-            "节点名称过长",
+            crate::error::messages::approval_integration::NODE_NAME_TOO_LONG,
         )?,
         current_approver_display_name: normalize_required_text(
             params.current_approver_display_name,
-            "审批人显示名不能为空",
+            crate::error::messages::approval_integration::APPROVER_REQUIRED,
             TEMPLATE_TEXT_MAX_LEN,
-            "审批人显示名过长",
+            crate::error::messages::approval_integration::APPROVER_TOO_LONG,
         )?,
         round_no: params.round_no,
         reject_reason_summary: normalize_optional_text(
@@ -345,7 +355,7 @@ fn normalize_template_params(
 fn next_attempt_at(attempt_count: u32, failed_at: Instant) -> Result<Instant> {
     let index = usize::try_from(attempt_count.saturating_sub(1)).unwrap_or(usize::MAX);
     let Some(delay) = RETRY_BACKOFF_SECS.get(index).copied() else {
-        return Err(Error::from("没有更多退避间隔"));
+        return Err(Error::from(crate::error::messages::approval_integration::NEXT_ATTEMPT_AT_INVALID));
     };
     Ok(Instant::from_unix_secs(failed_at.unix_secs().saturating_add(delay)))
 }
@@ -355,17 +365,23 @@ impl ApprovalNotificationOutbox {
     // 领取前检查消息已到投递时点，或仍在投递中但租约过期；其他状态或未来到期消息不可再次取得。
     fn ensure_retryable(&self, now: Instant) -> Result<()> {
         match self.delivery_status {
-            ApprovalNotificationDeliveryStatus::Delivered => Err(Error::from("已投递消息不得再次取得")),
-            ApprovalNotificationDeliveryStatus::DeadLetter => Err(Error::from("死信消息不得再次取得")),
+            ApprovalNotificationDeliveryStatus::Delivered => {
+                Err(Error::from(crate::error::messages::approval_integration::ENSURE_RETRYABLE_INVALID))
+            },
+            ApprovalNotificationDeliveryStatus::DeadLetter => {
+                Err(Error::from(crate::error::messages::approval_integration::NOTIFICATION_OUTBOX_INVALID))
+            },
             ApprovalNotificationDeliveryStatus::Pending => {
                 if self.next_attempt_at.unix_secs() > now.unix_secs() {
-                    return Err(Error::from("尚未到达下次尝试时间"));
+                    return Err(Error::from(crate::error::messages::approval_integration::TIME_INVALID));
                 }
                 Ok(())
             },
             ApprovalNotificationDeliveryStatus::InFlight => match self.lease_until {
                 Some(until) if until.unix_secs() <= now.unix_secs() => Ok(()),
-                _ => Err(Error::from("租约尚未到期")),
+                _ => Err(Error::from(
+                    crate::error::messages::approval_integration::APPROVAL_INTEGRATION_INVALID,
+                )),
             },
         }
     }

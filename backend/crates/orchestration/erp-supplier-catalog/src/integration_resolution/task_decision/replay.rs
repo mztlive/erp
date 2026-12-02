@@ -15,7 +15,9 @@ use super::super::IntegrationResolutionProcess;
 use super::direct::ensure_no_work_item;
 use super::guard::authorize_replay_task;
 use super::{TASK_ACTION_AUDIT, TASK_COMPLETION_AUDIT};
-use crate::{Error, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 
 /// 回放目标只由当前强类型业务命令确定。
 pub(super) enum ReplayTarget {
@@ -56,7 +58,7 @@ trait ReplayPort: Sync {
 // 未授权、无快照或当前责任变化时，禁止读取收据并返回旧结果。
 async fn replay<P: ReplayPort>(port: &P, executor: &mut dyn Executor) -> Result<Option<P::Payload>> {
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::Internal("命令回放必须使用快照事务".into()));
+        return Err(crate::errors::messages::integration_resolution::command_transaction_required());
     }
     port.authorize(executor).await?;
     port.receipt(executor).await
@@ -80,7 +82,7 @@ impl<T> MongoReplay<T> {
         let permission = match self.receipt.action() {
             TASK_ACTION_AUDIT => integration_ops::INTEGRATION_TASK_ACTION,
             TASK_COMPLETION_AUDIT => integration_ops::INTEGRATION_TASK_COMPLETION,
-            _ => return Err(Error::ValidationError("未知任务回放命令".into())),
+            _ => return Err(crate::errors::messages::integration_resolution::task_command_invalid()),
         };
         self.process
             .authorization
@@ -93,7 +95,7 @@ impl<T> MongoReplay<T> {
             .work_items()
             .find_by_id(self.receipt.resource_id(), executor)
             .await?
-            .ok_or_else(|| Error::Internal("W29 命令回执对应任务缺失".into()))?;
+            .ok_or_else(crate::errors::messages::integration_resolution::command_receipt_missing)?;
         let work_items = (self.process.work_items_factory)();
         authorize_replay_task(&self.process.db, work_items.as_ref(), &item, action, &self.actor, executor)
             .await

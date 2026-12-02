@@ -59,14 +59,14 @@ impl DepositAutomaticSettlementPlan {
                 continue;
             }
             if pending.len() >= 100 {
-                return Err(Error::from("自动核销分录超过一百条，请核对原资金使用"));
+                return Err(Error::from(crate::error::messages::supplier_deposit::WRITE_OFF_EXCEEDED));
             }
             pending.push(PendingPaymentAllocation::new(PayableEntryId::new(&entry.base.id), allocated)?);
             remaining = subtract(remaining, allocated)?;
         }
 
         if remaining != Amount::zero() {
-            return Err(Error::from("原批准采购的正式开放分录不足，真实扣款保留待核销"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::PROCUREMENT_WRITE_OFF_INVALID));
         }
         Ok(Self { amount, allocations: pending })
     }
@@ -78,7 +78,7 @@ impl DepositAutomaticSettlementPlan {
         let net_usage = subtract(usage.amount, usage.returned_amount)?;
         let covered = SupplierDepositSettlement::batch_total(&usage.batches)?;
         if net_usage < Amount::zero() || settled < Amount::zero() || covered != usage.amount {
-            return Err(Error::from("实际扣款缺少完整原资金来源或使用金额不守恒"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::SOURCE_AMOUNT_MISSING));
         }
         let amount = subtract(net_usage, settled)?;
         positive(amount)?;
@@ -102,18 +102,19 @@ impl DepositAutomaticSettlementPlan {
                 PurchasePaymentRequestStatus::Approved | PurchasePaymentRequestStatus::PartiallyPaid
             )
         {
-            return Err(Error::from("自动核销不属于原批准付款申请及执行组"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::WRITE_OFF_PAYMENT_INVALID));
         }
 
         let line = request
             .lines
             .iter()
             .find(|line| line.payable_account_id == basis.payable_account_id)
-            .ok_or_else(|| Error::from("原付款申请缺少本采购批准金额"))?;
-        let locked = request
-            .deposit_reservations
-            .get(&reservation.base.id)
-            .ok_or_else(|| Error::from("原付款申请缺少本执行组资金占用"))?;
+            .ok_or_else(|| {
+                Error::from(crate::error::messages::supplier_deposit::PAYMENT_PROCUREMENT_AMOUNT_MISSING)
+            })?;
+        let locked = request.deposit_reservations.get(&reservation.base.id).ok_or_else(|| {
+            Error::from(crate::error::messages::supplier_deposit::PAYMENT_RESERVATION_MISSING)
+        })?;
         let remaining = subtract(subtract(line.requested_amount, line.paid_amount)?, line.closed_amount)?;
         if line.purchase_order_id != basis.purchase_order_id
             || line.purchase_revision_id != basis.purchase_revision_id
@@ -122,7 +123,7 @@ impl DepositAutomaticSettlementPlan {
             || amount > locked.amount
             || amount > remaining
         {
-            return Err(Error::from("自动核销金额超过该采购单已批准的专款可用额度，请核对后重试"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::WRITE_OFF_AMOUNT_EXCEEDED));
         }
         Ok(())
     }
@@ -143,7 +144,9 @@ impl DepositAutomaticSettlementPlan {
                 || entry.direction != EntryDirection::Increase
                 || !ids.insert(entry.base.id.as_str())
             {
-                return Err(Error::from("自动核销候选必须为本采购的唯一正式增加分录"));
+                return Err(Error::from(
+                    crate::error::messages::supplier_deposit::WRITE_OFF_PROCUREMENT_REQUIRED,
+                ));
             }
         }
 
@@ -153,7 +156,9 @@ impl DepositAutomaticSettlementPlan {
             if !ids.contains(allocation.payable_entry_id.as_ref())
                 || !allocation_ids.insert(&allocation.base.id)
             {
-                return Err(Error::from("自动核销分配重复或不属于候选应付分录"));
+                return Err(Error::from(
+                    crate::error::messages::supplier_deposit::WRITE_OFF_PAYABLE_DUPLICATE,
+                ));
             }
         }
 
@@ -161,7 +166,9 @@ impl DepositAutomaticSettlementPlan {
         for offset in offsets {
             positive(offset.offset_amount)?;
             if !ids.contains(offset.increase_entry_id.as_ref()) || !offset_ids.insert(&offset.base.id) {
-                return Err(Error::from("自动核销抵销重复或不属于候选应付分录"));
+                return Err(Error::from(
+                    crate::error::messages::supplier_deposit::VALIDATE_RECORDS_WRITE_OFF_PAYABLE_DUPLICATE,
+                ));
             }
         }
         Ok(())
@@ -186,7 +193,7 @@ impl DepositAutomaticSettlementPlan {
             .try_fold(Amount::zero(), |sum, row| add(sum, row.offset_amount))?;
         let open = subtract(subtract(entry.amount, settled)?, decreased)?;
         if settled < Amount::zero() || open < Amount::zero() {
-            return Err(Error::from("正式应付分录的核销或抵销金额不守恒"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::PAYABLE_WRITE_OFF_INVALID));
         }
         Ok(open)
     }
@@ -208,7 +215,7 @@ impl SupplierDepositSettlement {
             || self.amount > usage.settled_amount
             || self.allocation_ids.is_empty()
         {
-            return Err(Error::from("自动核销操作与原资金使用记录不一致，请刷新后核对"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::WRITE_OFF_RECORD_MISMATCH));
         }
         Ok(())
     }

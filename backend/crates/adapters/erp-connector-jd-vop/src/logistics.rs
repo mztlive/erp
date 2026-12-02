@@ -10,7 +10,7 @@ use serde::Serialize;
 use super::transport::JdVopReadRequest;
 use super::wire_logistics::DeliveryInfo;
 use super::wire_order::{JdOrder, Logistics, TrackEvent};
-use super::{JdVopConnector, mapping, protocol_required};
+use super::{JdVopConnector, protocol_required};
 
 #[derive(Serialize)]
 pub(super) struct LogisticsEvidence {
@@ -60,14 +60,14 @@ impl JdVopConnector {
         for track in &tracks.third_ps_show_result {
             validate_waybill(&track.third_id)?;
             if !seen.insert(&track.third_id) {
-                return Err(mapping("京东同一子单返回重复三方运单，请核对物流资料"));
+                return Err(crate::errors::delivery::child_order_waybill_duplicate());
             }
             let shipment = shipments
                 .entry(track.third_id.clone())
                 .or_insert_with(|| shipment(external, Some(track.third_id.clone()), None));
             let track_carrier = carrier(&track.third_name)?;
             if shipment.carrier.is_some() && track_carrier.is_some() && shipment.carrier != track_carrier {
-                return Err(mapping("京东同一运单返回冲突承运信息，请核对原结果"));
+                return Err(crate::errors::delivery::waybill_conflict());
             }
             if shipment.carrier.is_none() {
                 shipment.carrier = track_carrier;
@@ -105,12 +105,14 @@ impl JdVopConnector {
             .into_iter()
             .map(|event| {
                 if event.order_id.0 != external || event.content.len() > 16384 || event.msg_time.len() > 64 {
-                    return Err(mapping("京东物流轨迹身份或长度无效"));
+                    return Err(crate::errors::delivery::identity_invalid());
                 }
                 if NaiveDateTime::parse_from_str(&event.msg_time, "%Y-%m-%d %H:%M:%S").is_err() {
-                    return Err(mapping("京东物流轨迹来源时间格式无效"));
+                    return Err(crate::errors::delivery::source_time_invalid());
                 }
-                let encrypted = codec.encrypt(&event.content).map_err(|_| mapping("京东物流轨迹加密失败"))?;
+                let encrypted = codec
+                    .encrypt(&event.content)
+                    .map_err(|_| crate::errors::delivery::encryption_failed())?;
                 Ok(ShipmentEvent {
                     source_time_text: event.msg_time,
                     description: "物流信息已更新".into(),
@@ -124,7 +126,7 @@ impl JdVopConnector {
 
 fn validate_delivery(order: &JdOrder, delivery: &DeliveryInfo) -> ConnectorResult<()> {
     if delivery.jd_order_id != order.jd_order_id || delivery.third_order_id != order.third_order_id {
-        return Err(mapping("京东配送信息与原子单或第三方订单归属不一致"));
+        return Err(crate::errors::delivery::delivery_child_order_owner_mismatch());
     }
     for waybill in &delivery.logistic_info_list {
         if waybill.jd_order_id != order.jd_order_id
@@ -133,7 +135,7 @@ fn validate_delivery(order: &JdOrder, delivery: &DeliveryInfo) -> ConnectorResul
                 .as_ref()
                 .is_some_and(|parent| parent.0 != "0" && order.parent_jd_order_id.as_ref() != Some(parent))
         {
-            return Err(mapping("京东运单不属于当前已核实子单，请核对拆单后的物流资料"));
+            return Err(crate::errors::delivery::waybill_verification_invalid());
         }
     }
     Ok(())
@@ -149,7 +151,7 @@ fn delivery_shipments(
         let carrier = waybill.delivery_carrier.as_deref().map(carrier).transpose()?.flatten();
         if let Some(previous) = shipments.get(&waybill.delivery_order_id) {
             if previous.carrier != carrier {
-                return Err(mapping("京东同一运单返回冲突承运信息，请核对原结果"));
+                return Err(crate::errors::delivery::waybill_conflict());
             }
         } else {
             shipments.insert(
@@ -181,14 +183,14 @@ fn validate_waybill(value: &str) -> ConnectorResult<()> {
         || value.len() > 256
         || value.chars().any(char::is_control)
     {
-        return Err(mapping("京东运单号缺失或格式无效"));
+        return Err(crate::errors::delivery::waybill_format_missing());
     }
     Ok(())
 }
 
 fn carrier(value: &str) -> ConnectorResult<Option<String>> {
     if value.len() > 256 || value.chars().any(char::is_control) {
-        return Err(mapping("京东承运信息格式无效"));
+        return Err(crate::errors::delivery::format_invalid());
     }
     Ok((!value.trim().is_empty()).then(|| value.trim().into()))
 }

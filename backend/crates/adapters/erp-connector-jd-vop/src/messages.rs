@@ -13,7 +13,7 @@ use serde_json::value::RawValue;
 
 use super::transport::{JdVopReadRequest, JdVopWriteRequest, WriteClient};
 use super::wire::{WireId, WireText};
-use super::{JdVopConnector, mapping, protocol_required};
+use super::{JdVopConnector, protocol_required};
 
 pub(super) struct MessageRuntime {
     pub writer: Arc<WriteClient>,
@@ -54,7 +54,7 @@ impl SupplierMessageSource for JdVopConnector {
     async fn pull(&self, limit: NonZeroU32) -> ConnectorResult<Vec<PulledMessage>> {
         let (types, source_type, _) = self.message_settings()?;
         if types.is_empty() || types.len() > 100 || self.account_scope.trim().is_empty() {
-            return Err(mapping("京东消息订阅及消费账号尚未完整核验"));
+            return Err(crate::errors::messaging::subscription_account_unverified());
         }
 
         let reader = self.reader.as_ref().ok_or_else(protocol_required)?;
@@ -69,7 +69,7 @@ impl SupplierMessageSource for JdVopConnector {
         // 官方查询没有条数参数；只接收本地批次上限，其他远端消息继续保留而不删除。
         records
             .into_iter()
-            .take(usize::try_from(limit.get()).map_err(|_| mapping("消息批次上限无效"))?)
+            .take(usize::try_from(limit.get()).map_err(|_| crate::errors::messaging::batch_limit_invalid())?)
             .map(|record| super::wire_messages::pulled(record.as_ref(), types))
             .collect()
     }
@@ -77,7 +77,7 @@ impl SupplierMessageSource for JdVopConnector {
     async fn acknowledge(&self, source_id: &str) -> ConnectorResult<MessageAcknowledgement> {
         let (_, source_type, writer) = self.message_settings()?;
         let id: WireId = serde_json::from_value(serde_json::Value::String(source_id.into()))
-            .map_err(|_| mapping("京东来源消息号无效"))?;
+            .map_err(|_| crate::errors::messaging::source_message_id_invalid())?;
 
         let result: WireText =
             match writer.send(JdVopWriteRequest::DeleteMessages { ids: vec![id.0], source_type }).await {

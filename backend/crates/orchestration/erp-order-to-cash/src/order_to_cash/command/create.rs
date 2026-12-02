@@ -39,7 +39,7 @@ impl CreationIdentity {
     fn new(req: &mut CreateSalesOrderRequest, actor: &AuditActor) -> Result<Self> {
         let idempotency_key = req.idempotency_key.trim().to_string();
         if idempotency_key.is_empty() {
-            return Err(Error::ValidationError("缺少本次操作编号，请重新打开当前页面后再办理".to_string()));
+            return Err(crate::errors::messages::order_to_cash::order_to_cash_number_missing());
         }
         req.idempotency_key.clone_from(&idempotency_key);
         Ok(Self {
@@ -103,7 +103,7 @@ impl SalesOrderCommandProcess {
         let revision_id = editable
             .requested_contract_revision_id
             .as_ref()
-            .ok_or_else(|| Error::ValidationError("有关同时必须选择合同版本".into()))?;
+            .ok_or_else(crate::errors::messages::order_to_cash::selection_contract_required)?;
 
         let contract = access.load_contract(contract_id.as_ref(), executor).await?;
         ensure_contract_customer(&contract.customer_id, customer_id.as_ref())?;
@@ -111,7 +111,7 @@ impl SalesOrderCommandProcess {
 
         let customer = access.load_customer(contract.customer_id.as_ref(), executor).await?;
         if !customer.is_active() {
-            return Err(Error::BusinessLogicError("客户已停用，禁止创建新销售单".to_string()));
+            return Err(crate::errors::messages::order_to_cash::customer_create_blocked());
         }
 
         let settlement_id =
@@ -147,10 +147,10 @@ impl SalesOrderCommandProcess {
         executor: &mut dyn Executor,
     ) -> Result<ContractRevision> {
         if contract.stable.status != ContractStatus::Effective {
-            return Err(Error::BusinessLogicError("合同当前不可用于新销售提交".to_string()));
+            return Err(crate::errors::messages::order_to_cash::contract_submission_unavailable());
         }
         if contract.stable.current_revision_id.as_deref() != Some(revision_id.as_ref()) {
-            return Err(Error::ConflictError("所选合同版本已不是当前可用版本，请刷新后重新选择".to_string()));
+            return Err(crate::errors::messages::order_to_cash::contract_revision_conflict());
         }
 
         let revision = self
@@ -158,12 +158,12 @@ impl SalesOrderCommandProcess {
             .contract_revisions()
             .find_by_id(revision_id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::NotFound("合同版本不存在".to_string()))?;
+            .ok_or_else(crate::errors::messages::order_to_cash::contract_revision_not_found)?;
         if !revision.belongs_to_contract(&ContractId::new(contract.base.id.clone())) {
-            return Err(Error::ValidationError("合同版本不属于所选合同".to_string()));
+            return Err(crate::errors::messages::order_to_cash::contract_revision_invalid());
         }
         if !revision.matches_settlement_party(&contract.settlement_party_id) {
-            return Err(Error::ConflictError("合同当前结算主体与所选版本不一致，请刷新后重试".to_string()));
+            return Err(crate::errors::messages::order_to_cash::contract_settlement_mismatch());
         }
         Ok(revision)
     }
@@ -317,7 +317,8 @@ async fn command_customer_id(
         ensure_contract_customer(&contract.customer_id, customer_id.as_ref())?;
         return Ok(contract.customer_id);
     }
-    let customer_id = customer_id.ok_or_else(|| Error::ValidationError("无合同销售单必须选择客户".into()))?;
+    let customer_id =
+        customer_id.ok_or_else(crate::errors::messages::order_to_cash::contract_sales_order_required)?;
     let customer = access.load_customer(customer_id.as_ref(), executor).await?;
     Ok(CustomerAccountId::new(customer.base.id))
 }
@@ -357,14 +358,16 @@ async fn replay_creation_with_executor(
         return Ok(None);
     };
     let SalesCommandResult::Created { sales_order_id } = receipt.result else {
-        return Err(Error::Internal("销售建单回执结果种类无效".to_string()));
+        return Err(
+            crate::errors::messages::order_to_cash::replay_creation_with_executor_receipt_result_invalid(),
+        );
     };
 
     let order = db
         .sales_orders()
         .find_by_id(sales_order_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::Internal("销售建单幂等收据对应销售单缺失".to_string()))?;
+        .ok_or_else(crate::errors::messages::order_to_cash::sales_order_missing)?;
     validate_creation_fact(sales_order_id.as_ref(), &order.base.id, &order.stable.created_by, actor_id)?;
     access.current(sales_order_id.as_ref(), executor).await?;
     Ok(Some(sales_order_id.to_string()))
@@ -378,7 +381,7 @@ fn validate_creation_fact(
     actor_id: &str,
 ) -> Result<()> {
     if expected_id != persisted_id || created_by != actor_id {
-        return Err(Error::Internal("销售建单幂等收据与创建人不一致".to_string()));
+        return Err(crate::errors::messages::order_to_cash::create_mismatch());
     }
     Ok(())
 }

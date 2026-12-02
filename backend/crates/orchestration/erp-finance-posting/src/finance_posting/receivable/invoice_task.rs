@@ -47,11 +47,10 @@ pub async fn sync_sales_invoice_task(
     change: SalesInvoiceTaskChange,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let account = db
-        .receivable_accounts()
-        .find_by_id(account_id, executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("应收往来子账不存在".to_string()))?;
+    let account =
+        db.receivable_accounts().find_by_id(account_id, executor).await?.ok_or_else(
+            crate::errors::messages::finance_posting::sync_sales_invoice_task_receivable_not_found,
+        )?;
     // 只有蓝票登记与应收调减会压缩可开票额度；红冲、应收调增与关闭申请均不阻断退货后遗留超开状态的恢复。
     if change.requires_reserved_capacity() {
         super::invoice_request::ensure_reserved_capacity(db, &account, executor).await?;
@@ -82,34 +81,30 @@ pub(crate) async fn record_invoice_execution(
 ) -> Result<String> {
     let InvoiceExecutionInput { work_item_id, expected_task_version, party_id, account_ids, invoice_amount } =
         input;
-    let mut task = db
-        .work_items()
-        .find_by_id(work_item_id, executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("销项开票执行任务不存在".to_string()))?;
+    let mut task = db.work_items().find_by_id(work_item_id, executor).await?.ok_or_else(
+        crate::errors::messages::finance_posting::record_invoice_execution_invoicing_task_not_found,
+    )?;
     if task.base.version != expected_task_version {
-        return Err(Error::ConflictError("开票任务版本已变化，请刷新工作台任务后重试".to_string()));
+        return Err(crate::errors::messages::finance_posting::invoicing_task_changed());
     }
 
     let account = db
         .receivable_accounts()
         .find_by_id(&task.business_object_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("开票任务关联的应收往来子账不存在".to_string()))?;
+        .ok_or_else(crate::errors::messages::finance_posting::invoicing_task_not_found)?;
     ensure_task_identity(&task, &account)?;
     if task.status != WorkItemStatus::Open {
-        return Err(Error::Forbidden("当前开票任务已关闭或您不是当前责任人，请刷新工作台后核对".to_string()));
+        return Err(crate::errors::messages::finance_posting::invoicing_task_already_closed());
     }
     require_task(rbac, actor, &task, TaskPurpose::Invoice, executor).await?;
     rbac.tasks.ensure_domain_decision_access(actor, &task, executor).await?;
 
     if &account.counterparty_party_id != party_id {
-        return Err(Error::BusinessLogicError("发票往来主体与当前任务的应收子账不一致".to_string()));
+        return Err(crate::errors::messages::finance_posting::invoice_task_mismatch());
     }
     if account_ids.iter().any(|account_id| account_id.as_ref() != task.business_object_id) {
-        return Err(Error::BusinessLogicError(
-            "本次销项开票只能关联当前待办对应的应收账款，请核对所选账款".to_string(),
-        ));
+        return Err(crate::errors::messages::finance_posting::invoicing_work_item_restricted());
     }
 
     let request_id = super::invoice_request::consume_authorization(
@@ -132,7 +127,7 @@ fn ensure_task_identity(task: &WorkItem, account: &ReceivableAccount) -> Result<
     if matches_sales_invoice_identity(task, &account.base.id) {
         return Ok(());
     }
-    Err(Error::BusinessLogicError("销项开票任务责任身份与应收子账不一致，请联系管理员修复后重试".to_string()))
+    Err(crate::errors::messages::finance_posting::invoicing_task_mismatch())
 }
 
 #[cfg(test)]

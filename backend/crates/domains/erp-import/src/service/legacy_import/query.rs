@@ -10,7 +10,9 @@ use crate::dto::legacy_import::{
     LegacyImportRowView, PageView,
 };
 use crate::entity::legacy_import::{LegacyImportBatch, LegacyImportBatchId};
-use crate::error::{Error, Result};
+#[cfg(test)]
+use crate::error::Error;
+use crate::error::{Result, legacy_import as import_errors};
 use crate::repository::prelude::*;
 use crate::repository::{
     LegacyImportBatchFilter, LegacyImportBatchRow, LegacyImportExt, LegacyImportRowFilter, LegacyImportRowRow,
@@ -65,7 +67,7 @@ impl LegacyImportService {
             .legacy_import_batches()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("导入批次不存在".to_string()))?;
+            .ok_or_else(import_errors::batch_not_found)?;
 
         self.batch_view_of(batch, executor).await
     }
@@ -143,7 +145,7 @@ impl LegacyImportService {
             .legacy_import_batches()
             .find_by_id(batch_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("导入批次不存在".to_string()))?;
+            .ok_or_else(import_errors::batch_not_found)?;
         Ok(())
     }
 }
@@ -151,7 +153,7 @@ impl LegacyImportService {
 // 在授权或批次读取前拒绝非快照执行器，保证资格、批次与关联读取不被拆成多个边界。
 fn ensure_batch_snapshot(executor: &dyn Executor) -> Result<()> {
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::ValidationError("导入批次读取必须使用快照事务".into()));
+        return Err(import_errors::batch_snapshot_required());
     }
     Ok(())
 }

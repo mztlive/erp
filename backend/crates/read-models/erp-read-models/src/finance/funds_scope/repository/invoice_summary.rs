@@ -107,7 +107,7 @@ fn assemble_summary_rows(
     let headers = versions
         .iter()
         .map(|row| {
-            let header = row.summary.as_ref().ok_or_else(|| Error::Internal("发票汇总资格缺失".into()))?;
+            let header = row.summary.as_ref().ok_or_else(Error::invoice_summary_access_missing)?;
             Ok((row.id.as_str(), header))
         })
         .collect::<Result<HashMap<_, _>>>()?;

@@ -87,18 +87,24 @@ impl BusinessCapabilityConfirmation {
     /// 必填字段为空、引用过长、证据超限或对象版本为零时返回错误。
     pub fn new(id: impl Into<String>, data: BusinessCapabilityConfirmationData) -> Result<Self> {
         if data.connection_version == 0 || data.capability_version == 0 {
-            return Err(Error::from("业务确认的对象版本必须大于零"));
+            return Err(Error::from(crate::error::messages::supplier_api::OBJECT_REVISION_MUST_BE_POSITIVE));
         }
         if data.evidence_references.len() > MAX_EVIDENCE_REFERENCES {
-            return Err(Error::from("业务确认的证据引用不能超过20条"));
+            return Err(Error::from(
+                crate::error::messages::supplier_api::DATA_EVIDENCE_REFERENCES_LEN_INVALID,
+            ));
         }
 
         let applicability_reference =
             normalize_optional_text(data.applicability_reference, "适用范围引用", REFERENCE_MAX_LEN)?;
         let mut evidence_references = Vec::with_capacity(data.evidence_references.len());
         for reference in data.evidence_references {
-            let normalized =
-                normalize_required_text(reference, "证据引用不能为空", REFERENCE_MAX_LEN, "证据引用过长")?;
+            let normalized = normalize_required_text(
+                reference,
+                crate::error::messages::shared::CONFIRMATION_NORMALIZE_REQUIRED_TEXT,
+                REFERENCE_MAX_LEN,
+                crate::error::messages::shared::SHARED_NORMALIZE_REQUIRED_TEXT,
+            )?;
             if !evidence_references.contains(&normalized) {
                 evidence_references.push(normalized);
             }

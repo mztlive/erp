@@ -18,8 +18,9 @@ struct StoredInquiryImportPreview {
 
 impl StoredInquiryImportPreview {
     fn new(preview: &InquiryImportPreview) -> Result<Self> {
-        let milliseconds =
-            preview.expires_at.checked_mul(1000).ok_or(Error::EntityMetadataOutOfRange("预览到期时间"))?;
+        let milliseconds = preview.expires_at.checked_mul(1000).ok_or(Error::EntityMetadataOutOfRange(
+            crate::error::messages::sales_inquiry_import::PREVIEW_EXPIRY_TIME,
+        ))?;
         Ok(Self { preview: preview.clone(), expires_at_date: DateTime::from_millis(milliseconds) })
     }
 }

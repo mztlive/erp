@@ -7,7 +7,6 @@ use serde::{Serialize, Serializer as SerdeSerializer};
 use serde_json::value::{RawValue, to_raw_value};
 use serde_json::{Value, json};
 
-use super::mapping;
 use super::order_payload::{identifier, identifier_or_zero};
 use super::transport::{JdVopReadRequest, JdVopWriteRequest};
 
@@ -26,14 +25,14 @@ impl JdVopRequestContext {
     /// 渠道必须能表示为正 Java `int`，否则返回脱敏映射错误。
     pub fn new(source_type: u32) -> ConnectorResult<Self> {
         if source_type == 0 || source_type > u32::try_from(i32::MAX).expect("int正上限可表示") {
-            return Err(mapping("京东调用渠道超出接口范围"));
+            return Err(crate::errors::protocol::call_channel_out_of_range());
         }
         Ok(Self { source_type })
     }
 
     fn source(&self, source: u32) -> ConnectorResult<()> {
         if source != self.source_type {
-            return Err(mapping("京东请求渠道与受控账号不一致"));
+            return Err(crate::errors::protocol::request_channel_mismatch());
         }
         Ok(())
     }
@@ -90,7 +89,8 @@ fn envelope<T: Serialize>(
     value: &T,
     outer: Option<&JdVopRequestContext>,
 ) -> ConnectorResult<Box<RawValue>> {
-    to_raw_value(&Envelope { name, value, outer }).map_err(|_| mapping("京东业务请求无法编码"))
+    to_raw_value(&Envelope { name, value, outer })
+        .map_err(|_| crate::errors::protocol::request_encoding_unavailable())
 }
 
 fn nested(
@@ -103,7 +103,8 @@ fn nested(
 
 // 京东方法要求顶层业务参数时，用稳定字段顺序输出原始 JSON，保留长编号精度供签名和发送复用。
 fn flat(fields: Value, context: &JdVopRequestContext) -> ConnectorResult<Box<RawValue>> {
-    to_raw_value(&fields_with_source(fields, context)?).map_err(|_| mapping("京东业务请求无法编码"))
+    to_raw_value(&fields_with_source(fields, context)?)
+        .map_err(|_| crate::errors::protocol::request_encoding_unavailable())
 }
 
 // 在方法指定的唯一参数层注入部署渠道，避免调用方另填 sourceType；网关系统字段不在这里生成。
@@ -112,7 +113,7 @@ fn fields_with_source(
     context: &JdVopRequestContext,
 ) -> ConnectorResult<BTreeMap<String, Value>> {
     let Value::Object(fields) = fields else {
-        return Err(mapping("京东业务请求结构无效"));
+        return Err(crate::errors::protocol::request_invalid());
     };
     // 不让依赖是否启用 serde_json/preserve_order 改变业务参数的固定字节顺序。
     let mut object: BTreeMap<String, Value> = fields.into_iter().collect();
@@ -122,14 +123,14 @@ fn fields_with_source(
 
 fn merchant(value: &str) -> ConnectorResult<()> {
     if value.trim().is_empty() || value.chars().count() > 100 || value.chars().any(char::is_control) {
-        return Err(mapping("京东原第三方订单号无效"));
+        return Err(crate::errors::protocol::order_no_invalid());
     }
     Ok(())
 }
 
 fn ids(values: &[String], maximum: usize) -> ConnectorResult<Vec<u64>> {
     if values.is_empty() || values.len() > maximum {
-        return Err(mapping("京东请求编号数量超过接口范围"));
+        return Err(crate::errors::protocol::request_number_exceeded());
     }
     values.iter().map(|value| identifier(value)).collect()
 }

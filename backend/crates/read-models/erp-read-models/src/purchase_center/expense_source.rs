@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::sales_center::access::{SalesAccess, SalesReadContext};
 use crate::sales_center::order::SalesOrderReadService;
-use crate::support::{data_scope_changed, ensure_deep_page};
+use crate::support::ensure_deep_page;
 use crate::{Error, Result};
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -119,14 +119,14 @@ impl ExpenseSourceReadService {
     ) -> Result<ExpenseSourceList> {
         let page = params.page.unwrap_or(1);
         if page == 0 || params.q.as_ref().is_some_and(|q| q.chars().count() > 100) {
-            return Err(Error::ValidationError("页码须大于零，搜索内容不能超过 100 字".into()));
+            return Err(Error::purchase_pagination_invalid());
         }
         ensure_deep_page(page, params.scope_version.as_deref())?;
 
         let (access, scope) = self.scope(actor, executor).await?;
         let version = access.scope_version.clone();
         if params.scope_version.as_ref().is_some_and(|expected| expected != &version) {
-            return Err(data_scope_changed("数据范围已变化，请从第一页刷新"));
+            return Err(Error::data_scope_requires_refresh());
         }
 
         let sales = SalesOrderReadService::new(self.db.clone(), self.rbac.clone());
@@ -200,7 +200,7 @@ impl ExpenseSourceReadService {
             .sales_orders()
             .find_authorized(id, scope, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("销售单不存在或不在费用采购可选范围内".into()))?;
+            .ok_or_else(Error::sales_order_not_eligible_for_fee_purchase)?;
         order.ensure_extra_cost_source()?;
         Ok(order)
     }
@@ -264,7 +264,7 @@ impl ExpenseSourceReadService {
             .stable
             .current_revision_id
             .as_ref()
-            .ok_or_else(|| Error::BusinessLogicError("销售单缺少当前生效版本".into()))?;
+            .ok_or_else(Error::purchase_detail_sales_revision_missing)?;
         let lines = self
             .db
             .sales_order_revision_lines()

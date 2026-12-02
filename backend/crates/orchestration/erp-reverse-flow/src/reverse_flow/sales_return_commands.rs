@@ -106,7 +106,7 @@ impl ReturnsProcess {
         let can_view_sales_order =
             has_sales_order_detail_access(&self.rbac, actor, case.sales_order_id.as_ref(), executor).await?;
         if purchase_ids.is_empty() && !can_view_sales_order {
-            return Err(Error::Forbidden("当前账号无权处理该销售售后单".into()));
+            return Err(crate::errors::messages::reverse_flow::handle_forbidden());
         }
         for purchase_id in &purchase_ids {
             self.rbac
@@ -118,14 +118,14 @@ impl ReturnsProcess {
             return self.return_command_view(id, can_view_sales_order, executor).await;
         }
         if purchase_ids.is_empty() {
-            return Err(Error::BusinessLogicError(
-                "当前售后退货无关联采购单或实收数量为零，无需办理留仓处置".into(),
-            ));
+            return Err(crate::errors::messages::reverse_flow::return_purchase_order_blocked());
         }
 
         ensure_inspected(&self.db, id, &lines, executor).await?;
         if has_active_linked_purchase_return(&self.db, id, executor).await? {
-            return Err(Error::BusinessLogicError("已关联非作废采购退货单，不能确认留仓自售".into()));
+            return Err(
+                crate::errors::messages::reverse_flow::keep_in_warehouse_void_purchase_return_disallowed(),
+            );
         }
         case.confirm_keep_in_warehouse(Instant::now(), actor.id(), req.note)
             .map_err(|error| Error::BusinessLogicError(error.to_string()))?;
@@ -224,7 +224,7 @@ pub(super) async fn load_case_and_lines(
         .sales_return_cases()
         .find_by_id(id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("销售异常/退货处理单不存在".into()))?;
+        .ok_or_else(crate::errors::messages::reverse_flow::return_handle_failed)?;
     let lines = db.sales_return_lines().find_lines_by_cases(&[SalesReturnCaseId::new(id)], executor).await?;
     Ok((case, lines))
 }
@@ -236,7 +236,7 @@ async fn ensure_inspected(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     if !warehouse_inspection_complete(db, id, lines, executor).await? {
-        return Err(Error::BusinessLogicError("请先完成全部退货明细的仓储验收".into()));
+        return Err(crate::errors::messages::reverse_flow::return_line_blocked());
     }
     Ok(())
 }

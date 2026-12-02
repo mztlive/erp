@@ -37,7 +37,7 @@ pub async fn upload(
     state.application().contract_import_process().prepare_attachment_upload(&actor).await?;
     let file = read_file(&mut multipart).await?;
     if file.content_type != "application/pdf" {
-        return Err(Error::BadRequest("合同仅支持 PDF".into()));
+        return Err(Error::contract_requires_pdf());
     }
     let command = parse_command(&mut multipart).await?;
     command.validate()?;
@@ -64,26 +64,21 @@ pub async fn upload(
 
 async fn parse_command(multipart: &mut Multipart) -> std::result::Result<ImportCommand, Error> {
     let mut command = None;
-    while let Some(field) = multipart
-        .next_field()
-        .await
-        .map_err(|_| Error::BadRequest("上传内容格式无效，请重新选择文件上传".into()))?
-    {
+    while let Some(field) = multipart.next_field().await.map_err(|_| Error::invalid_multipart())? {
         if field.name() != Some("command") || command.is_some() {
-            return Err(Error::BadRequest("每次导入仅支持上传一份合同文件".into()));
+            return Err(Error::multiple_contract_files());
         }
-        let bytes = field.bytes().await.map_err(|_| Error::BadRequest("导入信息读取失败，请重试".into()))?;
+        let bytes = field.bytes().await.map_err(|_| Error::contract_import_command_read_failed())?;
         if bytes.len() > 4096 {
-            return Err(Error::BadRequest("导入信息过长，请精简后重试".into()));
+            return Err(Error::contract_import_command_too_long());
         }
         command = Some(decode_command(&bytes)?);
     }
-    command.ok_or_else(|| Error::BadRequest("缺少导入信息，请刷新页面后重试".into()))
+    command.ok_or_else(Error::contract_import_command_missing)
 }
 
 fn decode_command(bytes: &[u8]) -> std::result::Result<ImportCommand, Error> {
-    serde_json::from_slice(bytes)
-        .map_err(|_| Error::BadRequest("导入信息无效，不允许手填合同业务字段".into()))
+    serde_json::from_slice(bytes).map_err(|_| Error::invalid_contract_import_command())
 }
 
 /// 分页查看本人的导入任务。
@@ -119,7 +114,7 @@ pub async fn run(
     body: axum::body::Bytes,
 ) -> Result<ImportView> {
     if !body.is_empty() {
-        return Err(Error::BadRequest("识别请求不接受手填字段".into()));
+        return Err(Error::manual_recognition_fields());
     }
     Ok(ApiResponse::ok_with_data(import_execution::start(state, actor, id).await?))
 }
@@ -148,7 +143,7 @@ pub async fn preview(
         .storage()
         .read(&source.storage_object_key)
         .await
-        .map_err(|_| Error::Internal("合同文件读取失败".into()))?;
+        .map_err(|_| Error::contract_file_read_failed())?;
     let mut response = Response::new(Body::from(pdf));
     response.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("application/pdf"));
     response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
@@ -161,22 +156,21 @@ async fn read_file(multipart: &mut Multipart) -> std::result::Result<AssetFile, 
     let mut field = multipart
         .next_field()
         .await
-        .map_err(|_| Error::BadRequest("上传内容格式无效，请重新选择文件上传".into()))?
-        .ok_or_else(|| Error::BadRequest("缺少合同 PDF 文件，请选择后上传".into()))?;
+        .map_err(|_| Error::invalid_multipart())?
+        .ok_or_else(Error::contract_pdf_missing)?;
     if field.name() != Some("file") {
-        return Err(Error::BadRequest("首个字段必须是合同文件，不接受手填信息".into()));
+        return Err(Error::first_field_must_be_contract_file());
     }
     let file_name = field
         .file_name()
         .filter(|name| !name.trim().is_empty())
-        .ok_or_else(|| Error::BadRequest("缺少文件名".into()))?
+        .ok_or_else(Error::contract_file_name_missing)?
         .to_string();
-    let content_type =
-        field.content_type().ok_or_else(|| Error::BadRequest("缺少文件类型".into()))?.to_string();
+    let content_type = field.content_type().ok_or_else(Error::contract_file_type_missing)?.to_string();
     let mut content = Vec::new();
-    while let Some(chunk) = field.chunk().await.map_err(|_| Error::BadRequest("合同读取失败".into()))? {
+    while let Some(chunk) = field.chunk().await.map_err(|_| Error::contract_upload_read_failed())? {
         if content.len().saturating_add(chunk.len()) > upload::MAX_CONTRACT_PDF_BYTES {
-            return Err(Error::BadRequest("合同文件过大".into()));
+            return Err(Error::contract_file_too_large());
         }
         content.extend_from_slice(&chunk);
     }

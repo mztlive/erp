@@ -112,10 +112,14 @@ impl ApprovalDefinitionService {
         executor: &mut dyn Executor,
     ) -> Result<()> {
         if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-            return Err(Error::ValidationError("审批定义授权必须使用快照事务".into()));
+            return Err(Error::ValidationError(
+                crate::error::messages::approval::APPROVAL_DEFINITION_TRANSACTION_REQUIRED.into(),
+            ));
         }
         if !self.authorization.has_permission(actor, permission, executor).await? {
-            return Err(Error::Forbidden("账号缺少审批定义动作资格".into()));
+            return Err(Error::Forbidden(
+                crate::error::messages::approval::APPROVAL_DEFINITION_MISSING.into(),
+            ));
         }
 
         let process_kind = self
@@ -402,9 +406,9 @@ pub(super) fn parse_idempotency_key(raw: &str) -> Result<IdempotencyKey> {
     IdempotencyKey::parse(raw.to_string()).map_err(|error| match error {
         ModelError::InvalidField(detail) => {
             tracing::debug!(detail, "审批流程设置的提交编号无效");
-            Error::ValidationError("本次流程设置的提交编号无效，请刷新后重新操作".into())
+            Error::ValidationError(crate::error::messages::approval::SUBMISSION_NUMBER_INVALID.into())
         },
-        other => Error::Internal(format!("审批命令幂等键构造失败: {other}")),
+        other => Error::Internal(crate::error::formatting::approval!(approval_command_failed, other = other)),
     })
 }
 
@@ -488,7 +492,9 @@ pub(super) fn lock_command_identity(
             actor_id: actor_id.to_string(),
         },
         _ => {
-            return Err(Error::Internal("定义锁命令种类不属于发布或退役".to_string()));
+            return Err(Error::Internal(
+                crate::error::messages::approval::COMMAND_PUBLISH_FAILED.to_string(),
+            ));
         },
     };
     Ok(PreparedDefinitionIdentity {
@@ -611,7 +617,9 @@ pub(super) fn map_model_error(error: ModelError) -> Error {
         ModelError::InvalidStatus(message) => Error::ConflictError(message.to_string()),
         ModelError::Overflow(detail) => {
             tracing::debug!(detail, "审批定义版本达到上限");
-            Error::BusinessLogicError("审批流程版本已达到上限，请联系审批管理员".into())
+            Error::BusinessLogicError(
+                crate::error::messages::approval::APPROVAL_WORKFLOW_REVISION_BLOCKED.into(),
+            )
         },
         other => Error::BusinessLogicError(other.to_string()),
     }
@@ -628,7 +636,7 @@ pub(super) fn map_bpm_error(error: bpm::Error) -> Error {
 
 // 将服务端固定命令域生成 V3 身份失败分类为内部错误，不归咎于调用者载荷。
 fn map_identity_error(error: ModelError) -> Error {
-    Error::Internal(format!("审批定义命令身份构造失败: {error}"))
+    Error::Internal(crate::error::formatting::approval!(approval_definition_command_failed, error = error))
 }
 
 // 提供稳定幂等载荷冲突。
@@ -745,7 +753,7 @@ pub(super) fn stale_lock_error() -> Error {
 // 不泄露存在性的未找到错误。
 // 返回“审批流程定义不存在”。
 pub(super) fn definition_not_found() -> Error {
-    Error::NotFound("审批流程定义不存在".to_string())
+    Error::NotFound(crate::error::messages::approval::APPROVAL_WORKFLOW_NOT_FOUND.to_string())
 }
 
 #[cfg(test)]

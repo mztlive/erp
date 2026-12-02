@@ -35,7 +35,7 @@ impl CatalogPoolScope {
             || self.pool_ids.iter().any(|id| !identifier(id))
             || self.pool_ids.windows(2).any(|pair| pair[0] >= pair[1])
         {
-            return Err(Error::ValidationError("供应商授权商品池范围无效".into()));
+            return Err(crate::error::messages::catalog_membership::supplier_product_invalid());
         }
         Ok(())
     }
@@ -73,7 +73,7 @@ impl CatalogMembershipPage {
             || (!self.scan_finished && self.confirmed_scope.is_some())
             || (self.scan_finished && !self.pool_finished)
         {
-            return Err(Error::ValidationError("商品池页面或成员证据不完整".into()));
+            return Err(crate::error::messages::catalog_membership::product_invalid());
         }
         self.validate_pool()
     }
@@ -81,10 +81,12 @@ impl CatalogMembershipPage {
     fn validate_pool(&self) -> Result<()> {
         if self.scope.pool_ids.is_empty() {
             if self.pool_id.is_some() || !self.members.is_empty() || !self.scan_finished {
-                return Err(Error::ValidationError("空商品池范围不能携带成员或后续页面".into()));
+                return Err(
+                    crate::error::messages::catalog_membership::validate_pool_product_scope_disallowed(),
+                );
             }
         } else if self.pool_id.as_ref().is_none_or(|pool| !self.scope.pool_ids.contains(pool)) {
-            return Err(Error::ValidationError("成员页面不属于已冻结的商品池范围".into()));
+            return Err(crate::error::messages::catalog_membership::product_scope_invalid());
         }
         Ok(())
     }
@@ -126,7 +128,7 @@ impl CatalogMembershipScan {
     /// 跨连接、跨供应商或账号范围变化时拒绝复用。
     pub fn validate_binding(&self, connection: &str, supplier: &str, scope: &CatalogPoolScope) -> Result<()> {
         if self.connection_id != connection || self.supplier_id != supplier || &self.scope != scope {
-            return Err(Error::ConflictError("目录池扫描账号、连接或供应商归属已变化".into()));
+            return Err(crate::error::messages::catalog_membership::catalog_connection_owner_mismatch());
         }
         Ok(())
     }
@@ -137,7 +139,7 @@ impl CatalogMembershipScan {
     pub fn new(job: &str, connection: &str, supplier: &str, scope: CatalogPoolScope) -> Result<Self> {
         scope.validate()?;
         if !identifier(job) || !identifier(connection) || !identifier(supplier) {
-            return Err(Error::ValidationError("商品池扫描任务或归属无效".into()));
+            return Err(crate::error::messages::catalog_membership::product_task_owner_mismatch());
         }
         Ok(Self {
             base: BaseModel::new(job.into()),
@@ -166,7 +168,7 @@ impl CatalogMembershipScan {
             || page.pool_id.as_ref()
                 != self.scope.pool_ids.get(usize::try_from(self.next_pool_index).map_err(|_| range_error())?)
         {
-            return Err(Error::ConflictError("商品池页面与原检查点不一致，请恢复原页面".into()));
+            return Err(crate::error::messages::catalog_membership::product_mismatch());
         }
 
         let next_pool = self
@@ -175,7 +177,7 @@ impl CatalogMembershipScan {
             .ok_or_else(range_error)?;
         let finished = usize::try_from(next_pool).map_err(|_| range_error())? == self.scope.pool_ids.len();
         if finished != page.scan_finished {
-            return Err(Error::ConflictError("商品池范围尚未完整扫描，不能声明结束".into()));
+            return Err(crate::error::messages::catalog_membership::product_scope_disallowed());
         }
         let pages = self.pages.checked_add(1).ok_or_else(range_error)?;
 
@@ -222,7 +224,9 @@ impl CatalogMembershipScan {
     /// 调用方须在同一事务证明没有剩余待核对成员。
     pub fn finish_reconciliation(&mut self) -> Result<()> {
         if !self.can_reconcile() {
-            return Err(Error::ConflictError("商品池范围未核实，不能完成负向核对".into()));
+            return Err(
+                crate::error::messages::catalog_membership::finish_reconciliation_product_scope_disallowed(),
+            );
         }
         self.state = CatalogMembershipState::Reconciled;
         self.active = false;
@@ -277,7 +281,7 @@ impl CatalogPoolMember {
             || !identifier(&sku.spec_id)
             || sku.product_id.as_deref().is_some_and(|id| !identifier(id))
         {
-            return Err(Error::ValidationError("商品池成员不属于本轮来源范围".into()));
+            return Err(crate::error::messages::catalog_membership::product_source_invalid());
         }
         Ok(Self {
             base: BaseModel::new(Self::identity(
@@ -333,7 +337,7 @@ fn identifier(value: &str) -> bool {
         && !value.chars().any(char::is_control)
 }
 fn range_error() -> Error {
-    Error::ValidationError("商品池扫描进度超出范围".into())
+    crate::error::messages::catalog_membership::product_scope_out_of_range()
 }
 
 #[cfg(test)]

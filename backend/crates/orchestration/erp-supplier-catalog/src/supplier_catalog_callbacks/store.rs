@@ -14,8 +14,10 @@ use persistence_core::{Executor, NoTransaction, Transactional};
 
 use super::query::CatalogUpdate;
 use super::{Context, SupplierCatalogCallbackProcess, after};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 use crate::supplier_connection_execution::{guard_catalog_refresh, save_catalog_observation};
-use crate::{Error, Result};
 
 impl SupplierCatalogCallbackProcess {
     // 按候选记录版本领取到期回调。
@@ -130,13 +132,13 @@ async fn load_claimed(
         .supplier_callback_receipts()
         .find_by_id(&receipt.base.id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("未找到对应的商品同步通知记录，请刷新后核对".into()))?;
+        .ok_or_else(crate::errors::messages::supplier_catalog_callbacks::product_record_not_found)?;
     if current.status != "received"
         || current.base.version != receipt.base.version
         || current.connection_id != receipt.connection_id
         || current.next_attempt_at.is_none_or(|until| until <= Instant::now())
     {
-        return Err(Error::ConflictError("商品同步通知的处理领取已失效，请等待下一轮自动恢复".into()));
+        return Err(crate::errors::messages::supplier_catalog_callbacks::product_handle_conflict());
     }
     Ok(current)
 }
@@ -156,14 +158,15 @@ async fn apply_update(
                 .await?
                 .is_some_and(|current| current.observed_at > item.observed_at)
             {
-                return Err(Error::ConflictError("已有更新商品观察，请重新查询".into()));
+                return Err(crate::errors::messages::supplier_catalog_callbacks::update_product_conflict());
             }
             save_catalog_observation(db, catalog, *item, actor, executor).await
         },
         CatalogUpdate::Regions { id, regions } => {
-            let mut item = db.supplier_catalog_items().find_by_id(&id, executor).await?.ok_or_else(|| {
-                Error::NotFound("城市覆盖更新对应的商品目录不存在，请先同步供应商目录".into())
-            })?;
+            let mut item =
+                db.supplier_catalog_items().find_by_id(&id, executor).await?.ok_or_else(
+                    crate::errors::messages::supplier_catalog_callbacks::update_product_not_found,
+                )?;
             item.apply_service_regions(regions)?;
             db.supplier_catalog_items().update(&mut item, executor).await?;
 

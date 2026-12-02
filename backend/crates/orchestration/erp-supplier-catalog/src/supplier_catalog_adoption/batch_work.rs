@@ -71,7 +71,7 @@ impl SupplierCatalogAdoptionProcess {
                     let fingerprint = adoption_identity(&[&encoded.to_string()]);
                     if let Some(existing) = work_requests(&process.db).find_by_id(&key, executor).await? {
                         if existing.fingerprint != fingerprint {
-                            return Err(Error::ConflictError("原版本已用于其他修改，请重新读取批次".into()));
+                            return Err(crate::errors::messages::supplier_catalog_adoption::revision_conflict());
                         }
                         return Ok(batch_summary(batch));
                     }
@@ -79,7 +79,7 @@ impl SupplierCatalogAdoptionProcess {
                     batch.ensure_version(payload.version())?;
                     batch.ensure_draft_available(Instant::now().unix_secs())?;
                     if has_inflight_batch_items(&process.db, &id, executor).await? {
-                        return Err(Error::ConflictError("入库正在执行，请先查看结果".into()));
+                        return Err(crate::errors::messages::supplier_catalog_adoption::has_inflight_batch_items_process_db_conflict());
                     }
                     process.register_work(&mut batch, &payload, key.clone(), &actor)?;
                     let request = BatchWorkRequest {
@@ -125,7 +125,7 @@ impl SupplierCatalogAdoptionProcess {
                 .base
                 .version
                 .checked_add(1)
-                .ok_or_else(|| Error::ValidationError("批次版本超限".into()))?,
+                .ok_or_else(crate::errors::messages::supplier_catalog_adoption::batch_revision_invalid)?,
             previous_preview: batch.preview_version,
             review_after_save,
             error: None,
@@ -178,7 +178,10 @@ impl SupplierCatalogAdoptionProcess {
     /// 失败记录到原任务，不发布部分核对结果。
     pub async fn process_batch_work(&self, id: &str) -> Result<()> {
         let Some(batch) = self.claim_batch_work(id).await? else { return Ok(()) };
-        let token = batch.draft_operation.as_deref().ok_or_else(|| Error::Internal("处理标记缺失".into()))?;
+        let token = batch
+            .draft_operation
+            .as_deref()
+            .ok_or_else(crate::errors::messages::supplier_catalog_adoption::handle_missing)?;
         let result = self.execute_batch_work(&batch, token).await;
         if let Err(error) = &result {
             self.fail_batch_work(&batch, token, error).await?;
@@ -191,7 +194,7 @@ impl SupplierCatalogAdoptionProcess {
         let (phase, payload, actor) = self.batch_work_request(batch, token).await?;
         if phase == BatchWorkPhase::Saving {
             let WorkPayload::Save(save) = &payload else {
-                return Err(Error::Internal("保存任务类型不一致".into()));
+                return Err(crate::errors::messages::supplier_catalog_adoption::save_task_mismatch());
             };
             self.save_batch_work(batch, token, save, &actor).await?;
         }
@@ -218,18 +221,24 @@ impl SupplierCatalogAdoptionProcess {
         batch: &CatalogAdoptionBatch,
         token: &str,
     ) -> Result<(BatchWorkPhase, WorkPayload, AuditActor)> {
-        let work = batch.work.as_ref().ok_or_else(|| Error::Internal("处理任务缺失".into()))?;
+        let work = batch
+            .work
+            .as_ref()
+            .ok_or_else(crate::errors::messages::supplier_catalog_adoption::handle_task_missing)?;
         let (connection, id, actor_id, token) =
             (batch.connection_id.clone(), batch.base.id.clone(), work.actor_id.clone(), token.to_owned());
         self.with_snapshot(move |process, executor| {
             Box::pin(async move {
                 let actor = process.batch_actor(&actor_id, executor).await?;
                 let current = process.check_batch_draft(&connection, &id, &token, &actor, executor).await?;
-                let work = current.work.as_ref().ok_or_else(|| Error::Internal("处理任务缺失".into()))?;
+                let work = current
+                    .work
+                    .as_ref()
+                    .ok_or_else(crate::errors::messages::supplier_catalog_adoption::handle_task_missing)?;
                 let request = work_requests(&process.db)
                     .find_by_id(&work.id, executor)
                     .await?
-                    .ok_or_else(|| Error::Internal("原处理请求缺失".into()))?;
+                    .ok_or_else(crate::errors::messages::supplier_catalog_adoption::handle_request_missing)?;
                 let payload = serde_json::from_value(request.payload)
                     .map_err(|error| Error::Internal(error.to_string()))?;
                 Ok((work.phase, payload, actor))
@@ -312,13 +321,11 @@ impl SupplierCatalogAdoptionProcess {
             .with_transaction(move |executor| {
                 Box::pin(async move {
                     let mut batch = process.load_batch(&connection, &id, &actor, executor).await?;
-                    let work = batch
-                        .work
-                        .as_mut()
-                        .filter(|work| work.id == work_id)
-                        .ok_or_else(|| Error::ConflictError("处理任务已变化，请重新读取".into()))?;
+                    let work = batch.work.as_mut().filter(|work| work.id == work_id).ok_or_else(
+                        crate::errors::messages::supplier_catalog_adoption::handle_task_changed,
+                    )?;
                     if work.status != BatchWorkStatus::Failed {
-                        return Err(Error::ConflictError("只能操作已中断的任务".into()));
+                        return Err(crate::errors::messages::supplier_catalog_adoption::task_restricted());
                     }
 
                     if retry {
@@ -327,9 +334,9 @@ impl SupplierCatalogAdoptionProcess {
                         batch.draft_operation = Some(work.id.clone());
                     } else {
                         if work.phase == BatchWorkPhase::Saving && work.completed > 0 {
-                            return Err(Error::ConflictError(
-                                "已有部分草稿写入，请先重试完成本次保存".into(),
-                            ));
+                            return Err(
+                                crate::errors::messages::supplier_catalog_adoption::draft_write_conflict(),
+                            );
                         }
                         work.status = BatchWorkStatus::Completed;
                         batch.draft_operation = None;

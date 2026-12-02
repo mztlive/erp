@@ -8,7 +8,7 @@ use mongodb::Database;
 use persistence_core::Executor;
 use sha2::{Digest, Sha256};
 
-use crate::{Error, Result};
+use crate::Result;
 
 /// 采购单正式化时，在调用方根事务登记 API 供给的执行意图，不调用供应商；手工供给不入队。
 /// 按连接、采购行和冻结收件分配分组，沿用采购修订派生的执行 ID；仓库收货使用默认分配。
@@ -29,7 +29,9 @@ pub async fn enqueue_purchase(
             .supplier_offerings()
             .find_by_id(source.supplier_offering_id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::NotFound("采购冻结供给不存在".into()))?;
+            .ok_or_else(
+                crate::errors::messages::supplier_api_orders::enqueue_purchase_procurement_not_found,
+            )?;
         if offering.source_type != OfferingSourceType::Api {
             continue;
         }
@@ -37,7 +39,7 @@ pub async fn enqueue_purchase(
         let connection = offering
             .source_connection_id
             .as_ref()
-            .ok_or_else(|| Error::BusinessLogicError("API 供给缺少连接".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_api_orders::api_connection_missing)?;
         let allocations = allocations_for(line)?;
         for (index, quantity, key) in allocations {
             let rows =
@@ -66,7 +68,7 @@ async fn persist_groups(
         .stable
         .current_revision_id
         .as_ref()
-        .ok_or_else(|| Error::BusinessLogicError("采购尚未生效".into()))?;
+        .ok_or_else(crate::errors::messages::supplier_api_orders::procurement_not_effective)?;
     for ((connection, key), mut rows) in groups {
         let id = format!(
             "api-{}",
@@ -107,9 +109,11 @@ async fn persist_groups(
 fn allocations_for(
     line: &PurchaseOrderRevisionLine,
 ) -> Result<Vec<(u32, erp_core::money::Quantity, String)>> {
-    let quantity = line.quantity.ok_or_else(|| Error::BusinessLogicError("采购数量缺失".into()))?;
+    let quantity = line.quantity.ok_or_else(
+        crate::errors::messages::supplier_api_orders::allocations_for_procurement_quantity_missing,
+    )?;
     if quantity.to_decimal().is_sign_negative() {
-        return Err(Error::ValidationError("采购数量不能为负".into()));
+        return Err(crate::errors::messages::supplier_api_orders::procurement_quantity_disallowed());
     }
     if quantity.to_decimal().is_zero() {
         return Ok(Vec::new());
@@ -120,11 +124,12 @@ fn allocations_for(
 
     let total =
         line.delivery_allocations.iter().try_fold(rust_decimal::Decimal::ZERO, |sum, allocation| {
-            sum.checked_add(allocation.quantity.to_decimal())
-                .ok_or_else(|| Error::ValidationError("采购地址数量超限".into()))
+            sum.checked_add(allocation.quantity.to_decimal()).ok_or_else(
+                crate::errors::messages::supplier_api_orders::procurement_address_quantity_invalid,
+            )
         })?;
     if total != quantity.to_decimal() {
-        return Err(Error::BusinessLogicError("采购冻结地址数量合计与采购行不一致".into()));
+        return Err(crate::errors::messages::supplier_api_orders::procurement_address_mismatch());
     }
 
     line.delivery_allocations
@@ -138,9 +143,10 @@ fn allocations_for(
                 allocation.address.as_str(),
                 line.expected_delivery_date,
             ))
-            .map_err(|_| Error::Internal("采购地址分组失败".into()))?;
+            .map_err(|_| crate::errors::messages::supplier_api_orders::procurement_address_failed())?;
             Ok((
-                u32::try_from(index).map_err(|_| Error::ValidationError("地址数量超限".into()))?,
+                u32::try_from(index)
+                    .map_err(|_| crate::errors::messages::supplier_api_orders::address_quantity_invalid())?,
                 allocation.quantity,
                 key,
             ))

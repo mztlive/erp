@@ -59,17 +59,20 @@ impl SalesSelectionProcess {
         let hash = service
             .public_password_hash(&token, &mut ReadExecutor::default())
             .await?
-            .ok_or_else(|| Error::Forbidden("选品册尚未设置访问密码，请联系业务员".into()))?;
+            .ok_or_else(crate::errors::messages::sales_selection::selection_booklet_forbidden)?;
         let verify_hash = hash.clone();
-        let permit = PASSWORD_WORK.acquire().await.map_err(|_| Error::Internal("密码验证暂不可用".into()))?;
+        let permit = PASSWORD_WORK
+            .acquire()
+            .await
+            .map_err(|_| crate::errors::messages::sales_selection::sales_selection_failed())?;
         let accepted = tokio::task::spawn_blocking(move || {
             let _permit = permit;
             verify_selection_password(&req.password, &verify_hash)
         })
         .await
-        .map_err(|_| Error::Internal("密码验证失败".into()))?;
+        .map_err(|_| crate::errors::messages::sales_selection::public_unlock_failed())?;
         if !accepted {
-            return Err(Error::Forbidden("访问密码有误，请核对后重新输入".into()));
+            return Err(crate::errors::messages::sales_selection::accepted_forbidden());
         }
 
         Ok(service
@@ -193,24 +196,27 @@ impl SalesSelectionProcess {
         let key = format!("participant:{kind}:{}", token_hash(session_id));
         let window = Instant::now().unix_secs() / 60;
         if !self.db.sales_selection_rate().admit(&key, limit, window).await? {
-            return Err(Error::BusinessLogicError("请求过于频繁，请稍后重试".into()));
+            return Err(crate::errors::messages::sales_selection::request_blocked());
         }
         Ok(())
     }
 
     fn decode_grant(&self, encoded: &str) -> Result<SelectionGrant> {
         SelectionGrant::decode(encoded, &self.crypto)
-            .map_err(|_| Error::Forbidden("请先输入选品访问密码".into()))
+            .map_err(|_| crate::errors::messages::sales_selection::input_selection_forbidden())
     }
 }
 
 pub(super) async fn password_hash(password: String) -> Result<String> {
-    let permit = PASSWORD_WORK.acquire().await.map_err(|_| Error::Internal("密码设置暂不可用".into()))?;
+    let permit = PASSWORD_WORK
+        .acquire()
+        .await
+        .map_err(|_| crate::errors::messages::sales_selection::public_access_failed())?;
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
         hash_selection_password(&password)
     })
     .await
-    .map_err(|_| Error::Internal("密码设置失败".into()))?
-    .map_err(|_| Error::ValidationError("访问密码须为8至64个字符".into()))
+    .map_err(|_| crate::errors::messages::sales_selection::password_hash_failed())?
+    .map_err(|_| crate::errors::messages::sales_selection::password_hash_invalid())
 }

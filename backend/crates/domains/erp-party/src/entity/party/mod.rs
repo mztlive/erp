@@ -60,7 +60,7 @@ pub(crate) fn ensure_base_version(base: &entity_core::BaseModel, expected: u64) 
     if base.version == expected {
         return Ok(());
     }
-    Err(Error::from("当前资料已有更新版本，请刷新核对后再试"))
+    Err(Error::from(crate::error::messages::party::UPDATE_REVISION_INVALID))
 }
 
 // 校验从属事实生效区间（erp-party-010）。
@@ -79,7 +79,7 @@ pub(crate) fn ensure_valid_window(valid_from: BusinessDate, valid_to: Option<Bus
     if let Some(valid_to) = valid_to
         && valid_to <= valid_from
     {
-        return Err(Error::from("生效结束日期必须晚于生效开始日期"));
+        return Err(Error::from(crate::error::messages::party::END_DATE_REQUIRED));
     }
     Ok(())
 }
@@ -103,7 +103,7 @@ pub trait PartyOwned {
         if self.party_id() == expected {
             return Ok(());
         }
-        Err(Error::from("资料事实不属于指定主体"))
+        Err(Error::from(crate::error::messages::party::ENSURE_PARTY_INVALID))
     }
 }
 

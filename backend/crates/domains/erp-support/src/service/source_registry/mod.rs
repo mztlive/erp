@@ -141,7 +141,7 @@ impl SourceRegistryService {
                         .source_systems()
                         .find_by_id(&id, executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("来源系统不存在".into()))?;
+                        .ok_or_else(crate::error::messages::source_registry::source_system_not_found)?;
                     check_expected_version(system.base.version, req.version)?;
                     system.update(SourceSystemUpdate { name: req.name, status: req.status }, actor.id())?;
 
@@ -196,7 +196,7 @@ impl SourceRegistryService {
                     db.source_systems()
                         .find_by_id(&req.source_system_id, executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("来源系统不存在".into()))?;
+                        .ok_or_else(crate::error::messages::source_registry::source_system_not_found)?;
 
                     let (map, target) = build_identity_link(req)?;
                     let audit = audit_port.resource_log(

@@ -101,11 +101,13 @@ impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
 
             flags.extend(found.items.iter().map(|rule| rule.is_active()));
             let counted = i64::try_from(flags.len())
-                .map_err(|_| Error::Internal("采购责任规则数量溢出".to_string()))?;
+                .map_err(|_| crate::errors::messages::demo_master_data::procurement_quantity_overflow())?;
             if counted >= found.total || batch == 0 {
                 return Ok(flags);
             }
-            page = page.checked_add(1).ok_or_else(|| Error::Internal("采购责任规则分页溢出".to_string()))?;
+            page = page
+                .checked_add(1)
+                .ok_or_else(crate::errors::messages::demo_master_data::procurement_pagination_overflow)?;
         }
     }
 
@@ -197,14 +199,17 @@ fn ensure_finance_owner(
     if eligible {
         return Ok(());
     }
-    Err(Error::ValidationError(format!(
-        "已启用的默认{}责任人 {owner_user_id} 不可用或缺少完整执行权限，请维护财务责任配置后重新生成",
-        operation.label()
+    Err(Error::ValidationError(crate::errors::formatting::demo_master_data!(
+        permission_unavailable,
+        operation.label(),
+        owner_user_id = owner_user_id
     )))
 }
 
 fn account_id(accounts: &PreparedAccounts, key: &str) -> Result<String> {
-    accounts.by_key.get(key).cloned().ok_or_else(|| Error::NotFound(format!("责任人 {key} 尚未建号")))
+    accounts.by_key.get(key).cloned().ok_or_else(|| {
+        Error::NotFound(crate::errors::formatting::demo_master_data!(account_id_not_found, key = key))
+    })
 }
 
 // 仅在同层没有启用默认规则时补建；停用规则不参与责任解析，不能作为跳过补建的理由。

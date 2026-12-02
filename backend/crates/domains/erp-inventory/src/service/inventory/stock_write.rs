@@ -28,7 +28,7 @@ pub async fn apply_posted_adjustment(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     if lines.is_empty() {
-        return Err(Error::ValidationError("库存调整单没有明细，无法过账".to_string()));
+        return Err(crate::error::messages::inventory::apply_posted_adjustment_inventory_line_unavailable());
     }
 
     let occurred_at = Instant::now();
@@ -80,13 +80,11 @@ async fn post_adjustment_line(
         .stock_balances()
         .find_by_dimensions(&adjustment.warehouse_id, &line.sku_id, executor)
         .await?
-        .ok_or_else(|| {
-            Error::BusinessLogicError("对应仓库与商品的库存余额不存在，请先建立期初或办理入库".to_string())
-        })?;
+        .ok_or_else(crate::error::messages::inventory::warehouse_product_not_found)?;
     match line.direction {
         MovementDirection::Increase => {
             if !db.stock_balances().increase_on_hand(&balance.base.id, line.quantity, executor).await? {
-                return Err(Error::BusinessLogicError("库存余额行不存在".to_string()));
+                return Err(crate::error::messages::shared::inventory_not_found());
             }
         },
         MovementDirection::Decrease => {
@@ -100,14 +98,14 @@ async fn post_adjustment_line(
             )
             .await?;
             if !db.stock_balances().deduct_available(&balance.base.id, line.quantity, executor).await? {
-                return Err(Error::BusinessLogicError("可用库存不足，无法过账库存调整".to_string()));
+                return Err(crate::error::messages::inventory::inventory_unavailable());
             }
         },
     }
 
     // 余额记录最后流水（台账「最后变动」列），与数量增减同事务
     if !db.stock_balances().apply_last_movement(&balance.base.id, &movement.base.id, executor).await? {
-        return Err(Error::BusinessLogicError("库存余额行不存在".to_string()));
+        return Err(crate::error::messages::shared::inventory_not_found());
     }
     Ok(())
 }
@@ -145,9 +143,7 @@ async fn release_applicable_reservations(
         // 同步余额预占（释放量从 reserved 转入 available），否则后续
         // deduct_available 会因可用量不足而误拒盘亏/损坏过账。
         if !db.stock_balances().release_reserved(balance_id, reservation.reserved_quantity, executor).await? {
-            return Err(Error::BusinessLogicError(
-                "库存余额预占与预占记录不一致，无法过账库存调整".to_string(),
-            ));
+            return Err(crate::error::messages::inventory::inventory_record_mismatch());
         }
 
         db.stock_reservation_entries()

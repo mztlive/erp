@@ -390,11 +390,9 @@ async fn load_customer_responsible_org_id(
     customer_id: &CustomerAccountId,
     executor: &mut dyn Executor,
 ) -> Result<String> {
-    let customer = db
-        .customer_accounts()
-        .find_by_id(customer_id, executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("客户不存在".to_string()))?;
+    let customer = db.customer_accounts().find_by_id(customer_id, executor).await?.ok_or_else(
+        crate::errors::messages::reverse_flow::load_customer_responsible_org_id_customer_not_found,
+    )?;
     customer_refund_responsible_org_id(customer.party_id.as_ref())
 }
 
@@ -435,7 +433,7 @@ async fn persist_bound_customer_refund_document(
         &bind_command.context.creator_id,
     )?;
     let binding = rbac.runtime.bind_document(db, bind_command, actor, executor).await?;
-    let binding = binding.ok_or_else(|| Error::Internal("客户退款单必须绑定已发布定义".to_string()))?;
+    let binding = binding.ok_or_else(crate::errors::messages::reverse_flow::customer_refund_required)?;
     attach_published_binding(&mut document, binding.clone())?;
     db.business_documents().create(&document, executor).await?;
     Ok(binding)

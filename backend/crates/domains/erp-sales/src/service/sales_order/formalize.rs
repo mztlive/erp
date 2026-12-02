@@ -31,7 +31,7 @@ pub async fn load_latest_submission(
         .sales_order_submissions()
         .find_latest_by_order(&order_id, executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("销售单没有可形式化的提交".to_string()))?;
+        .ok_or_else(crate::error::messages::sales_order::sales_order_submission_conflict)?;
     let submission_id = SalesOrderSubmissionId::new(submission.base.id.clone());
     let lines =
         db.sales_order_submission_lines().list_lines_by_submissions(&[submission_id], executor).await?;

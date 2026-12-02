@@ -56,7 +56,7 @@ impl SalesOrderReadService {
         id: &str,
         actor: Option<&AuditActor>,
     ) -> Result<SalesOrderDetailView> {
-        let actor = actor.ok_or_else(|| Error::Unauthenticated("销售详情必须提供当前账号".into()))?.clone();
+        let actor = actor.ok_or_else(Error::sales_detail_actor_required)?.clone();
         let id = id.to_string();
         let this = Self::new(self.db.clone(), self.authorization.clone());
         self.db
@@ -73,7 +73,7 @@ impl SalesOrderReadService {
                         .sales_orders()
                         .find_by_id(&id, executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("销售单不存在或无权查看".into()))?;
+                        .ok_or_else(Error::sales_order_not_visible)?;
                     let view = this.detail_view(order, &actor, executor).await?;
 
                     let (context, scope) = SalesAccess::new(this.db.clone(), this.authorization.clone())
@@ -83,7 +83,7 @@ impl SalesOrderReadService {
                         .sales_orders()
                         .find_authorized(&id, &scope, executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("销售单不存在或无权查看".into()))?;
+                        .ok_or_else(Error::sales_order_not_visible)?;
                     context.validate(executor).await?;
                     Ok(view)
                 })
@@ -112,9 +112,7 @@ impl SalesOrderReadService {
         if permission.resource() != "sales_order"
             || !executor.boundary().is_some_and(|boundary| boundary.is_snapshot())
         {
-            return Err(Error::ValidationError(
-                "暂时无法从此处查看销售处理结果，请打开原销售单核对当前状态，勿重复操作".into(),
-            ));
+            return Err(Error::sales_command_result_unavailable());
         }
         self.authorization.require(actor, permission, AccessTarget::record(id)?, executor).await?;
 
@@ -123,7 +121,7 @@ impl SalesOrderReadService {
             .sales_orders()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("销售单不存在或无权查看".into()))?;
+            .ok_or_else(Error::sales_order_not_visible)?;
         let view = self.detail_view(order, actor, executor).await?;
 
         self.authorization.require(actor, permission, AccessTarget::record(id)?, executor).await?;

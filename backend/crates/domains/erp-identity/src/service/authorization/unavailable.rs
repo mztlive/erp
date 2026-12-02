@@ -58,7 +58,7 @@ struct Unavailable;
 
 // 为测试身份设施故障返回统一内部错误，便于断言错误未被降级。
 fn unavailable() -> Error {
-    Error::Internal("测试授权设施不可用".into())
+    crate::error::messages::authorization::unavailable_failed()
 }
 
 #[async_trait]

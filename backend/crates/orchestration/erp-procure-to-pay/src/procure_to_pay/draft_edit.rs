@@ -270,7 +270,7 @@ pub(super) async fn advance_guard_and_load_coverage(
         .sales_orders()
         .find_by_id(&order.sales_order_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("来源销售单不存在".to_string()))?;
+        .ok_or_else(crate::errors::messages::procure_to_pay::enrich_change_lines_with_current_sales_revision_source_sales_order_not_found)?;
     sales_order.advance_procurement_guard(actor_id)?;
     db.sales_orders().update(&mut sales_order, executor).await?;
     load_sales_procurement_coverage(db, &sales_order, executor).await.map_err(crate::Error::from)
@@ -366,9 +366,9 @@ async fn replay_saved_draft(
             Err(
                 PurchaseCommandReceiptError::IdentityMismatch | PurchaseCommandReceiptError::PayloadConflict,
             ) => {
-                return Err(Error::ConflictError(
-                    "本次操作编号已用于其他采购操作，请核对原办理记录".to_string(),
-                ));
+                return Err(
+                    crate::errors::messages::procure_to_pay::replay_saved_draft_number_procurement_conflict(),
+                );
             },
             Err(PurchaseCommandReceiptError::Corrupted(message)) => {
                 return Err(Error::Internal(message));
@@ -376,11 +376,11 @@ async fn replay_saved_draft(
         };
 
     if receipt.payload().purchase_order_id != purchase_order_id {
-        return Err(Error::ConflictError("原保存记录不属于当前采购草稿，请核对所选采购单".to_string()));
+        return Err(crate::errors::messages::procure_to_pay::save_record_conflict());
     }
     let order = load_purchase_order(db, purchase_order_id, executor).await?;
     if order.base.version < receipt.payload().lock_version {
-        return Err(Error::Internal("采购草稿保存收据版本超前".to_string()));
+        return Err(crate::errors::messages::procure_to_pay::procurement_draft_failed());
     }
     Ok(Some(receipt.into_payload().into_result()))
 }

@@ -13,6 +13,9 @@ use persistence_core::{Error as PersistenceError, Executor, NoTransaction, Trans
 use sha2::{Digest, Sha256};
 
 use super::{BatchView, SubmitBatchRequest, SupplierCatalogAdoptionProcess};
+use crate::errors::messages::supplier_catalog_adoption::{
+    IMPORT_RESULT_AWAITS_CONFIRMATION, IMPORT_RESULT_RECOVERY_IN_PROGRESS,
+};
 use crate::{Error, Result};
 
 impl SupplierCatalogAdoptionProcess {
@@ -101,11 +104,9 @@ impl SupplierCatalogAdoptionProcess {
             batch.ensure_version(request.expected_version)?;
             batch.ensure_submission(request.preview_version, &request.item_ids)?;
             for item in &request.item_ids {
-                let mut row = rows
-                    .iter()
-                    .find(|row| row.source.base.id == *item)
-                    .cloned()
-                    .ok_or_else(|| Error::ValidationError("确认项不属于本批冻结范围".into()))?;
+                let mut row = rows.iter().find(|row| row.source.base.id == *item).cloned().ok_or_else(
+                    crate::errors::messages::supplier_catalog_adoption::submission_preflight_scope_invalid,
+                )?;
                 row.freeze(command.clone(), request.preview_version)?;
             }
         }
@@ -128,7 +129,9 @@ impl SupplierCatalogAdoptionProcess {
         let command = adoption_identity(&[connection, actor.id(), &request.idempotency_key]);
         if let Some(existing) = self.db.catalog_adoption_commands().find_by_id(&command, executor).await? {
             if existing.base.is_deleted() || existing.fingerprint != fingerprint {
-                return Err(Error::ConflictError("同一操作号已用于不同入库确认".into()));
+                return Err(
+                    crate::errors::messages::supplier_catalog_adoption::freeze_batch_header_conflict(),
+                );
             }
             return Ok(command);
         }
@@ -167,7 +170,7 @@ impl SupplierCatalogAdoptionProcess {
             .iter()
             .find(|value| value.operation_id == command)
             .cloned()
-            .ok_or_else(|| Error::Internal("原入库确认记录缺失".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_catalog_adoption::record_missing)?;
         let actor = self.batch_actor(&confirmation.actor_id, &mut NoTransaction).await?;
 
         for item in &confirmation.item_ids {
@@ -190,12 +193,12 @@ impl SupplierCatalogAdoptionProcess {
                             return Ok::<_, Error>(());
                         }
                         if batch.draft_operation.as_deref() != Some(format!("submit:{command}").as_str()) {
-                            return Err(Error::ConflictError("原入库确认已中断，请重新核对".into()));
+                            return Err(crate::errors::messages::supplier_catalog_adoption::batch_draft_operation_as_deref_conflict());
                         }
 
                         let mut row = batch_item_by_source(&process.db, &batch_id, &item, executor)
                             .await?
-                            .ok_or_else(|| Error::Internal("原确认行缺失".into()))?;
+                            .ok_or_else(crate::errors::messages::supplier_catalog_adoption::prepare_batch_operation_failed)?;
                         if row.operation_id.as_deref() == Some(&command) {
                             return Ok(());
                         }
@@ -259,7 +262,7 @@ impl SupplierCatalogAdoptionProcess {
             .catalog_adoption_batches()
             .find_by_id(&original.base.id, &mut NoTransaction)
             .await?
-            .ok_or_else(|| Error::NotFound("入库批次不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_catalog_adoption::batch_not_found)?;
         if batch.published_operations.iter().any(|value| value == command) {
             return Ok(());
         }
@@ -268,7 +271,9 @@ impl SupplierCatalogAdoptionProcess {
             .confirmations
             .iter()
             .find(|value| value.operation_id == command)
-            .ok_or_else(|| Error::Internal("原确认记录缺失".into()))?;
+            .ok_or_else(
+            crate::errors::messages::supplier_catalog_adoption::abort_unpublished_operation_record_missing,
+        )?;
         let mut rows = self.all_batch_items(&batch.base.id, &mut NoTransaction).await?;
         for row in &mut rows {
             if confirmation.item_ids.contains(&row.source.base.id)
@@ -301,7 +306,7 @@ impl SupplierCatalogAdoptionProcess {
             .find_by_id(id, &mut NoTransaction)
             .await?
             .filter(|batch| batch.selection_complete && batch.execution_pending)
-            .ok_or_else(|| Error::NotFound("无待执行入库任务".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_catalog_adoption::task_not_found)?;
 
         for confirmation in batch.confirmations.clone() {
             if !batch.published_operations.contains(&confirmation.operation_id)
@@ -324,7 +329,7 @@ impl SupplierCatalogAdoptionProcess {
             .catalog_adoption_batches()
             .find_by_id(id, &mut NoTransaction)
             .await?
-            .ok_or_else(|| Error::NotFound("入库批次不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_catalog_adoption::batch_not_found)?;
         self.reconcile_batch_rows(&batch, None).await?;
         let claimed = self.execute_batch_queue(&batch).await?;
 
@@ -373,10 +378,9 @@ impl SupplierCatalogAdoptionProcess {
     }
 
     async fn batch_execution_actor(&self, row: &CatalogAdoptionBatchItem) -> Result<AuditActor> {
-        let id = row
-            .submitted_by
-            .as_deref()
-            .ok_or_else(|| Error::Forbidden("入库确认人缺失，请人工核查原操作".into()))?;
+        let id = row.submitted_by.as_deref().ok_or_else(
+            crate::errors::messages::supplier_catalog_adoption::batch_execution_actor_forbidden,
+        )?;
         self.batch_actor(id, &mut NoTransaction).await
     }
 
@@ -394,7 +398,7 @@ impl SupplierCatalogAdoptionProcess {
             .find_by_id(id, executor)
             .await?
             .filter(|account| account.is_active_backoffice())
-            .ok_or_else(|| Error::Forbidden("入库确认账号已失效，请恢复授权后查询原操作".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_catalog_adoption::batch_actor_forbidden)?;
         Ok(AuditActor::new(account.base.id.clone(), account.secret.account().into(), account.kind)
             .with_actor_name_snapshot(Some(account.name))?)
     }
@@ -437,7 +441,7 @@ impl SupplierCatalogAdoptionProcess {
 
             for mut row in rows {
                 if row.status == BatchItemStatus::Processing {
-                    row.mark_unknown("执行中断，正在查询原入库结果".into())?;
+                    row.mark_unknown(IMPORT_RESULT_RECOVERY_IN_PROGRESS.into())?;
                 }
                 match self.reconcile_batch_row(batch, &row, query_actor).await {
                     Ok(Some(result)) => row.complete(result)?,
@@ -469,7 +473,7 @@ impl SupplierCatalogAdoptionProcess {
                 let original = row
                     .frozen_row
                     .as_ref()
-                    .ok_or_else(|| Error::Internal("原入库资料缺失，禁止重复提交".into()))?;
+                    .ok_or_else(crate::errors::messages::supplier_catalog_adoption::submission_missing)?;
                 process.replay(&row.source.base.id, original, &actor, executor).await
             })
         })
@@ -483,7 +487,9 @@ fn submission_fingerprint(
     rows: &[CatalogAdoptionBatchItem],
 ) -> Result<String> {
     if request.idempotency_key.trim().is_empty() || request.idempotency_key.len() > 128 {
-        return Err(Error::ValidationError("请提供有效入库操作号".into()));
+        return Err(
+            crate::errors::messages::supplier_catalog_adoption::request_idempotency_key_trim_invalid(),
+        );
     }
 
     let fingerprints = request
@@ -493,13 +499,15 @@ fn submission_fingerprint(
             rows.iter()
                 .find(|row| row.source.base.id == *item)
                 .and_then(|row| row.frozen_row.as_ref())
-                .ok_or_else(|| Error::ConflictError("确认项尚未完成核对".into()))?
+                .ok_or_else(
+                    crate::errors::messages::supplier_catalog_adoption::submission_fingerprint_conflict,
+                )?
                 .fingerprint()
                 .map_err(Error::from)
         })
         .collect::<Result<Vec<_>>>()?;
     let payload = serde_json::to_vec(&(id, request.preview_version, &request.item_ids, fingerprints))
-        .map_err(|_| Error::Internal("入库确认无法编码".into()))?;
+        .map_err(|_| crate::errors::messages::supplier_catalog_adoption::code_unavailable())?;
     Ok(hex::encode(Sha256::digest(payload)))
 }
 
@@ -514,7 +522,7 @@ fn record_execution_result(row: &mut CatalogAdoptionBatchItem, result: Result<Ad
     match result {
         Ok(result) => row.complete(result)?,
         Err(error) if unknown_outcome(&error) => {
-            row.mark_unknown("操作结果暂无法确认，正在查询原入库结果，请勿重复提交".into())?
+            row.mark_unknown(IMPORT_RESULT_AWAITS_CONFIRMATION.into())?
         },
         Err(error) => row.mark_failed(error.row_message())?,
     }

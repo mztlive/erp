@@ -104,7 +104,7 @@ pub fn receipt_reversal_subject_ref(business_object_id: &str) -> Result<SubjectR
 pub fn require_receipt_reversal_binding(
     binding: Option<&ApprovalDefinitionBinding>,
 ) -> Result<&ApprovalDefinitionBinding> {
-    binding.ok_or_else(|| Error::ConflictError("无有效审批绑定的回款冲正单不得提交".to_string()))
+    binding.ok_or_else(crate::errors::messages::reverse_flow::approval_binding_submission_disallowed)
 }
 
 /// 执行签署的回款冲正单领域动作。
@@ -123,7 +123,7 @@ pub fn execute_receipt_reversal_domain_action(
         ApprovalDomainAction::ReceiptReversalCancelApproval => {
             cancel_receipt_reversal_to_draft(reversal).map_err(Error::from)
         },
-        _ => Err(Error::ValidationError("该回款冲正单不支持此审批操作，请从对应审批待办办理".into())),
+        _ => Err(crate::errors::messages::reverse_flow::approval_unsupported()),
     }
 }
 
@@ -141,7 +141,7 @@ pub fn receipt_reversal_object_readable(organization_id: &str, assignee_user_id:
 /// `organization_id` 为原回款往来主体。返回非空责任组织。往来主体为空时返回校验错误。
 pub fn receipt_reversal_responsible_org_id(organization_id: &str) -> Result<String> {
     if organization_id.trim().is_empty() {
-        return Err(Error::ValidationError("回款冲正单缺少往来主体，请补充后再提交".to_string()));
+        return Err(crate::errors::messages::reverse_flow::organization_id_trim_invalid());
     }
     Ok(organization_id.to_string())
 }

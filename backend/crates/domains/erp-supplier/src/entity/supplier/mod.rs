@@ -86,7 +86,7 @@ pub(crate) fn ensure_window_valid(
     if let Some(valid_to) = valid_to
         && valid_to <= valid_from
     {
-        return Err(erp_core::Error::from("生效结束日期必须晚于生效开始日期"));
+        return Err(erp_core::Error::from(crate::error::messages::supplier::END_DATE_REQUIRED));
     }
     Ok(())
 }
@@ -100,7 +100,7 @@ pub fn next_supplier_revision_no(revision_numbers: impl IntoIterator<Item = u32>
         .max()
         .unwrap_or(0)
         .checked_add(1)
-        .ok_or_else(|| erp_core::Error::from("供应商资料修订号已达上限"))
+        .ok_or_else(|| erp_core::Error::from(crate::error::messages::supplier::SUPPLIER_LIMIT_INVALID))
 }
 
 /// 根资料命令中的资质选择项借用视图。
@@ -124,17 +124,19 @@ pub fn validate_profile_selection(
     let capability_set: std::collections::HashSet<CapabilityCode> =
         capability_codes.iter().copied().collect();
     if capability_set.len() != capability_codes.len() {
-        return Err(erp_core::Error::from("供应商能力不能重复"));
+        return Err(erp_core::Error::from(crate::error::messages::supplier::SUPPLIER_DISALLOWED));
     }
 
     let mut qualification_keys = std::collections::HashSet::new();
     for qualification in qualifications {
         let key = qualification_identity_key(qualification.qualification_type, qualification.certificate_no);
         if !qualification_keys.insert(key) {
-            return Err(erp_core::Error::from("同类资质编号不能重复"));
+            return Err(erp_core::Error::from(crate::error::messages::supplier::NUMBER_DISALLOWED));
         }
         if qualification.capability_codes.iter().any(|code| !capability_set.contains(code)) {
-            return Err(erp_core::Error::from("资质关联的供给能力尚未启用，请先启用或重新选择"));
+            return Err(erp_core::Error::from(
+                crate::error::messages::supplier::QUALIFICATION_CAPABILITY_CODES_ITER_INVALID,
+            ));
         }
     }
     Ok(())

@@ -5,21 +5,10 @@ use std::path::Path;
 
 use serde::de::DeserializeOwned;
 
+pub use crate::input_error::InputError;
+
 /// 单份授权 JSON 的最大字节数，包含空白和所有字段。
 pub const MAX_CREDENTIAL_INPUT_BYTES: u64 = 65_536;
-
-/// 输入错误不保留底层错误，防止 JSON 值或路径被打印。
-#[derive(Debug, PartialEq, Eq, thiserror::Error)]
-pub enum InputError {
-    #[error("凭据输入读取失败；请检查本地文件或标准输入")]
-    Read,
-    #[error("凭据输入必须为本地普通文件；使用 --file - 读取标准输入")]
-    NotRegularFile,
-    #[error("凭据输入超过 65536 字节上限")]
-    TooLarge,
-    #[error("凭据 JSON 格式或字段无效；输入内容已隐藏")]
-    InvalidJson,
-}
 
 /// 为京东授权导入打开本地普通文件；`-` 表示从标准输入读取。两种来源都走
 /// [`read_json`] 的字节上限和脱敏解析，错误不会带出路径或授权内容。

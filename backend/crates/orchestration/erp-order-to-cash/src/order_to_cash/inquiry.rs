@@ -16,8 +16,8 @@ use mongodb::Database;
 use persistence_core::{Executor, Transactional};
 
 use super::SalesOrderCommandProcess;
+use crate::Result;
 use crate::sales_inquiry::access::SalesInquiryAccess;
-use crate::{Error, Result};
 
 impl SalesOrderCommandProcess {
     /// 读取当前已接受结果的安全开单依据与可转数量，提交时继续在事务内重验。
@@ -73,9 +73,7 @@ impl SalesOrderCommandProcess {
             return Ok(request.draft.clone());
         };
         if request.business_type != BusinessType::GoodsService || request.selection_proposal_id.is_some() {
-            return Err(Error::ValidationError(
-                "询价来源只适用于实物与服务销售，不能同时使用选品方案来源".into(),
-            ));
+            return Err(crate::errors::messages::order_to_cash::inquiry_source_disallowed());
         }
 
         let inquiry = SalesInquiryAccess::new(self.db.clone(), self.authorization.clone())
@@ -87,7 +85,7 @@ impl SalesOrderCommandProcess {
             )
             .await?;
         if request.customer_id.as_ref().is_some_and(|id| id.as_ref() != inquiry.customer_id) {
-            return Err(Error::ValidationError("销售客户必须与询价客户一致".into()));
+            return Err(crate::errors::messages::order_to_cash::customer_inquiry_required());
         }
         Ok(request.draft.with_inquiry_source(&inquiry, source, Instant::now())?)
     }
@@ -120,7 +118,7 @@ pub(super) async fn reserve_inquiry_creation(
         )
         .await?;
     if order.customer_id.as_ref() != inquiry.customer_id {
-        return Err(Error::ValidationError("销售客户必须与询价客户一致".into()));
+        return Err(crate::errors::messages::order_to_cash::customer_inquiry_required());
     }
 
     let source = SalesOrderInquirySource::from_inquiry(

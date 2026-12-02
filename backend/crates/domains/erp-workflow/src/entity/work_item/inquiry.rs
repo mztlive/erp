@@ -28,7 +28,7 @@ impl InquiryTaskAssignments {
     pub fn new(mut assignments: Vec<InquiryTaskAssignment>, line_ids: &[String]) -> Result<Self> {
         let expected: BTreeSet<_> = line_ids.iter().cloned().collect();
         if expected.is_empty() || expected.len() != line_ids.len() || assignments.is_empty() {
-            return Err(Error::from("询价必须完整分派有效需求行"));
+            return Err(Error::from(crate::error::messages::work_item::INQUIRY_REQUIRED));
         }
 
         let mut owners = BTreeSet::new();
@@ -39,18 +39,18 @@ impl InquiryTaskAssignments {
                 || !owners.insert(item.owner_user_id.clone())
                 || item.line_ids.is_empty()
             {
-                return Err(Error::from("询价采购责任人或责任行为空、重复"));
+                return Err(Error::from(crate::error::messages::work_item::INQUIRY_PROCUREMENT_EMPTY));
             }
             for id in &item.line_ids {
                 if !expected.contains(id) || !actual.insert(id.clone()) {
-                    return Err(Error::from("询价责任行不存在或重复分派"));
+                    return Err(Error::from(crate::error::messages::work_item::INQUIRY_NOT_FOUND));
                 }
             }
             item.line_ids.sort();
         }
 
         if actual != expected {
-            return Err(Error::from("询价存在未分派的需求行"));
+            return Err(Error::from(crate::error::messages::work_item::INQUIRY_INVALID));
         }
         Ok(Self(assignments))
     }

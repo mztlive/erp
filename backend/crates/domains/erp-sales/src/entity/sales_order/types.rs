@@ -282,7 +282,7 @@ pub struct GoodsLineFields {
 
 pub(crate) fn ensure_positive_sales_price(unit_price_gross: UnitPrice) -> Result<()> {
     if unit_price_gross.to_decimal() <= Decimal::ZERO {
-        return Err(Error::from("含税成交单价必须大于 0"));
+        return Err(Error::from(crate::error::messages::sales_order::UNIT_PRICE_MUST_BE_POSITIVE));
     }
     Ok(())
 }
@@ -378,7 +378,7 @@ impl BuiltLineGroups {
         if self.goods.as_ref().is_some_and(|goods| {
             !goods.quantity.to_decimal().is_zero() && goods.procurement_supply_price_gross.is_none()
         }) {
-            return Err(Error::from("请填写采购供给价"));
+            return Err(Error::from(crate::error::messages::sales_order::PROCUREMENT_INVALID));
         }
         Ok(())
     }
@@ -436,9 +436,7 @@ pub(crate) fn build_line_groups(
             line_amounts(voucher.unit_price_gross, quantity, sales_tax_rate)
         },
         _ => {
-            return Err(Error::from(
-                "行类型与字段组不一致：实物及服务行必须提供商品字段组，卡券行必须提供卡券字段组",
-            ));
+            return Err(Error::from(crate::error::messages::sales_order::FIELD_SERVICE_MISMATCH));
         },
     };
 
@@ -466,18 +464,18 @@ pub(crate) fn build_line_groups(
 fn normalize_goods(mut fields: GoodsLineFields) -> Result<GoodsLineFields> {
     // 历史零价行仍可重建工作副本；写入新成交明细时另行校验正价。
     if fields.unit_price_gross.to_decimal() < Decimal::ZERO {
-        return Err(Error::from("含税成交单价不能为负数"));
+        return Err(Error::from(crate::error::messages::sales_order::UNIT_PRICE_DISALLOWED));
     }
     fields.delivery_allocations =
         SalesDeliveryAllocation::validate_all(fields.delivery_allocations, fields.quantity)?;
     fields.base_unit_code = normalize_required_text(
         fields.base_unit_code,
-        "基础单位不能为空",
+        crate::error::messages::sales_order::UNIT_REQUIRED,
         BASE_UNIT_CODE_MAX_LEN,
-        "基础单位过长",
+        crate::error::messages::sales_order::UNIT_TOO_LONG,
     )?;
     if fields.procurement_supply_price_gross.is_some_and(|price| price.to_decimal().is_sign_negative()) {
-        return Err(Error::from("采购供给价不能为负数"));
+        return Err(Error::from(crate::error::messages::sales_order::PROCUREMENT_DISALLOWED));
     }
     Ok(fields)
 }
@@ -494,18 +492,18 @@ fn normalize_goods(mut fields: GoodsLineFields) -> Result<GoodsLineFields> {
 fn validate_voucher_draft(draft: &VoucherLineDraft) -> Result<Rate> {
     let amounts = derive_voucher_amounts(draft.face_value, draft.card_count, draft.unit_price_gross)?;
     if draft.face_value_total != amounts.face_value_total {
-        return Err(Error::from("面额小计必须等于面额乘卡张数"));
+        return Err(Error::from(crate::error::messages::sales_order::DRAFT_FACE_VALUE_TOTAL_AMOUNTS_INVALID));
     }
     if draft.transaction_amount != amounts.transaction_amount {
-        return Err(Error::from("成交金额必须等于单卡含税单价乘卡张数并按约定舍入"));
+        return Err(Error::from(crate::error::messages::sales_order::AMOUNT_UNIT_PRICE_REQUIRED));
     }
     if draft.gift_amount != amounts.gift_amount {
-        return Err(Error::from("配赠金额必须等于面额小计减成交金额"));
+        return Err(Error::from(crate::error::messages::sales_order::AMOUNT_REQUIRED));
     }
     if let Some(gift_rate) = draft.gift_rate
         && gift_rate != amounts.gift_rate
     {
-        return Err(Error::from("配赠率与配赠金额、成交金额不一致"));
+        return Err(Error::from(crate::error::messages::sales_order::AMOUNT_MISMATCH));
     }
     Ok(amounts.gift_rate)
 }
@@ -536,13 +534,13 @@ pub(crate) fn derive_voucher_amounts(
     unit_price_gross: UnitPrice,
 ) -> Result<VoucherAmounts> {
     if card_count == 0 {
-        return Err(Error::from("卡券行卡张数必须为正整数"));
+        return Err(Error::from(crate::error::messages::sales_order::DATA_CARD_COUNT_INVALID));
     }
 
     let face_value_total = face_value.to_decimal() * Decimal::from(card_count);
     let transaction_amount = round_to_cent(unit_price_gross.to_decimal() * Decimal::from(card_count));
     if transaction_amount.is_zero() {
-        return Err(Error::from("成交金额为零时拒绝生效（配赠率无定义）"));
+        return Err(Error::from(crate::error::messages::sales_order::AMOUNT_INVALID));
     }
 
     let gift_amount = face_value_total - transaction_amount;
@@ -577,31 +575,31 @@ pub(crate) struct LineSummary {
 // - `lines`：行清单摘要
 pub(crate) fn validate_line_list(business_type: BusinessType, lines: &[LineSummary]) -> Result<()> {
     if lines.is_empty() {
-        return Err(Error::from("销售单明细不能为空"));
+        return Err(Error::from(crate::error::messages::sales_order::SALES_ORDER_LINE_REQUIRED));
     }
     let mut line_nos = HashSet::new();
     let mut line_ids = HashSet::new();
     for line in lines {
         if line.line_no == 0 {
-            return Err(Error::from("行号必须为正整数"));
+            return Err(Error::from(crate::error::messages::shared::LINE_NO_MUST_BE_POSITIVE));
         }
         if !line_nos.insert(line.line_no) {
-            return Err(Error::from("行号不能重复"));
+            return Err(Error::from(crate::error::messages::sales_order::LINE_NO_DISALLOWED));
         }
         if !line_ids.insert(&line.line_id) {
-            return Err(Error::from("稳定明细身份不能重复"));
+            return Err(Error::from(crate::error::messages::sales_order::LINE_DISALLOWED));
         }
     }
 
     match business_type {
         BusinessType::Voucher => {
             if lines.len() != 1 || lines[0].line_type != LineType::Voucher {
-                return Err(Error::from("卡券销售单每个版本必须恰好包含一条卡券明细"));
+                return Err(Error::from(crate::error::messages::sales_order::SALES_ORDER_REVISION_REQUIRED));
             }
         },
         BusinessType::GoodsService => {
             if lines.iter().any(|line| line.line_type != LineType::GoodsService) {
-                return Err(Error::from("实物及服务销售单只能包含实物及服务行"));
+                return Err(Error::from(crate::error::messages::sales_order::SERVICE_SALES_ORDER_RESTRICTED));
             }
         },
     }
@@ -620,7 +618,7 @@ pub(crate) fn validate_line_list(business_type: BusinessType, lines: &[LineSumma
 pub(crate) fn integer_quantity(count: u32) -> Result<Quantity> {
     Quantity::try_from(Decimal::from(count)).map_err(|error| {
         tracing::warn!(%error, "卡张数超出数量精度");
-        Error::from("卡张数超出允许的范围或精度，请核对数量")
+        Error::from(crate::error::messages::sales_order::SCOPE_OUT_OF_RANGE)
     })
 }
 

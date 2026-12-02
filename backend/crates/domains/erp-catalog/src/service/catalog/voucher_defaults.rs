@@ -4,7 +4,7 @@ use persistence_core::Executor;
 
 use super::CatalogService;
 use crate::entity::catalog::{ProductBrandId, ProductCategoryId, UnitOfMeasureId, VoucherCatalogDefaults};
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::repository::CatalogExt;
 
 impl CatalogService {
@@ -104,9 +104,8 @@ impl CatalogService {
 //
 // `category` 为按默认稳定代码查询到的分类。
 fn ensure_voucher_root_compatible(category: &crate::entity::catalog::ProductCategory) -> Result<()> {
-    VoucherCatalogDefaults::ensure_root_category_compatible(category).map_err(|_| {
-        Error::BusinessLogicError("系统的卡券根分类未设为卡券类型，请调整分类后再创建卡券类目".to_string())
-    })
+    VoucherCatalogDefaults::ensure_root_category_compatible(category)
+        .map_err(|_| crate::error::messages::catalog::system_blocked())
 }
 
 // 把默认基础单位启用规则映射为稳定的 Service 业务错误。
@@ -116,5 +115,5 @@ fn ensure_voucher_root_compatible(category: &crate::entity::catalog::ProductCate
 // `unit` 为按默认稳定代码查询到的计量单位。
 fn ensure_voucher_default_unit_active(unit: &crate::entity::catalog::UnitOfMeasure) -> Result<()> {
     VoucherCatalogDefaults::ensure_unit_active(unit)
-        .map_err(|_| Error::BusinessLogicError("默认单位“张”已停用，请启用后再创建卡券类目".to_string()))
+        .map_err(|_| crate::error::messages::catalog::ensure_voucher_default_unit_active_unit_blocked())
 }

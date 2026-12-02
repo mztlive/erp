@@ -51,7 +51,7 @@ impl CopyReadRequest {
             || self.ids.len() > 100
             || self.ids.iter().any(|id| id.trim().is_empty() || id.len() > 128 || id.trim() != id)
         {
-            return Err(Error::ValidationError("请选择 1 至 100 条抄送记录".into()));
+            return Err(crate::error::messages::approval::selection_record_invalid());
         }
         self.ids.sort();
         self.ids.dedup();
@@ -70,7 +70,7 @@ impl<A: WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
         if query.page.is_some_and(|p| p == 0 || p > 100_000)
             || query.query.as_ref().is_some_and(|q| q.len() > 128)
         {
-            return Err(Error::ValidationError("抄送查询条件无效".into()));
+            return Err(crate::error::messages::approval::query_invalid());
         }
         query.query = query.query.map(|q| q.trim().to_owned()).filter(|q| !q.is_empty());
 
@@ -131,13 +131,13 @@ impl<A: WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
             .boundary()
             .is_some_and(|boundary| boundary.is_snapshot() && boundary.is_current(executor))
         {
-            return Err(Error::ValidationError("抄送资料读取必须使用快照事务".into()));
+            return Err(crate::error::messages::approval::read_transaction_required());
         }
 
         let (receipt, snapshot, instance, access) = self.copy_subject(actor, id, executor).await?;
 
         let mut display =
-            snapshot.display.ok_or_else(|| Error::ConflictError("该审批未保存可预览资料".into()))?;
+            snapshot.display.ok_or_else(crate::error::messages::approval::approval_save_conflict)?;
         if display.source.needs_submitter_name(&snapshot.payload.submitted_by) {
             let account = self.identity.directory().account(&snapshot.payload.submitted_by, executor).await?;
             display.source.resolve_submitter_name(
@@ -180,7 +180,7 @@ impl<A: WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
         executor: &mut dyn Executor,
     ) -> Result<()> {
         if access.permission() != &internal::APPROVAL_COPY_DETAIL {
-            return Err(Error::ValidationError("抄送交付凭证权限错配".into()));
+            return Err(crate::error::messages::approval::permission_invalid());
         }
         Ok(self.authorization.validate(access, executor).await?)
     }
@@ -231,7 +231,7 @@ impl<A: WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
         after: Option<&str>,
     ) -> Result<CopyHistoryPage> {
         if after.is_some_and(|id| id.is_empty() || id.len() > 128) {
-            return Err(Error::ValidationError("抄送列表翻页位置无效，请返回第一页重新查询".into()));
+            return Err(crate::error::messages::approval::after_is_some_and_id_invalid());
         }
         let service = self.clone();
         let actor = actor.clone();
@@ -350,7 +350,7 @@ impl<A: WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
     }
 }
 fn copy_not_found() -> Error {
-    Error::NotFound("抄送资料不存在或当前不可读取".into())
+    crate::error::messages::approval::read_not_found()
 }
 
 #[cfg(test)]

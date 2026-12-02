@@ -16,8 +16,7 @@ impl JdVopCredentialRuntime {
     /// 且不启动远端调用或刷新任务。
     pub async fn connect(source: &ConfigArgs) -> Result<Self> {
         let config = source.load().await?;
-        let settings =
-            config.jd_vop.as_ref().ok_or_else(|| Error::Usage("配置缺少 jd_vop 凭据设置".into()))?;
+        let settings = config.jd_vop.as_ref().ok_or_else(Error::jd_vop_configuration_missing)?;
         settings.validate_credential_settings()?;
         let (_, db) = persistence_core::connect(&config.database.uri, &config.database.db_name).await?;
         Ok(Self { process: JdVopCredentialProcess::new(db, settings)? })

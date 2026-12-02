@@ -184,12 +184,12 @@ impl BusinessFinanceFiles {
         executor: &mut dyn Executor,
     ) -> Result<Vec<FinancialFileView>> {
         if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-            return Err(Error::ValidationError("暂时无法查看履约回单，请从原履约单据重新打开".into()));
+            return Err(Error::fulfillment_receipt_unavailable());
         }
 
         let (task, access) = auth.authorize(task_id, actor, executor).await?;
         if task.work_item_type != WorkItemType::FulfillmentOperation {
-            return Err(Error::NotFound("采购履约任务不存在或无权查看".into()));
+            return Err(Error::purchase_fulfillment_task_not_visible());
         }
 
         let purchase_id =
@@ -207,7 +207,7 @@ impl BusinessFinanceFiles {
         id: &str,
         executor: &mut dyn Executor,
     ) -> Result<PurchaseOrderId> {
-        let missing = || Error::NotFound("采购履约来源不存在".into());
+        let missing = || Error::purchase_fulfillment_source_not_found();
         match kind {
             "purchase_receipt" => Ok(self
                 .db
@@ -305,7 +305,7 @@ pub fn matching_file<'a>(
     files
         .iter()
         .find(|file| file.document_id == document_id && asset_id.is_none_or(|id| file.file_asset_id == id))
-        .ok_or_else(|| Error::NotFound("财务文件不存在或无权下载".into()))
+        .ok_or_else(Error::financial_file_not_downloadable)
 }
 
 #[cfg(test)]

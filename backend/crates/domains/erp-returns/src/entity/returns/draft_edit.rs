@@ -1,6 +1,8 @@
 //! 财务纠错原单编辑的经办岗位分离与草稿状态。
 
-use crate::{Error, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 
 /// 财务纠错单据的草稿编辑约束。
 pub(crate) struct FinancialDraftEditPolicy;
@@ -12,7 +14,7 @@ impl FinancialDraftEditPolicy {
     // 经办人兼任复核人时返回 `Forbidden`。
     pub(crate) fn ensure_separation(handled_by: &str, reviewed_by: &str) -> Result<()> {
         if handled_by == reviewed_by {
-            return Err(Error::Forbidden("财务经办人不得兼任复核人".into()));
+            return Err(crate::error::messages::returns::handler_disallowed());
         }
         Ok(())
     }
@@ -25,7 +27,7 @@ impl FinancialDraftEditPolicy {
     pub(crate) fn ensure(handled_by: &str, reviewed_by: &str, is_draft: bool) -> Result<()> {
         Self::ensure_separation(handled_by, reviewed_by)?;
         if !is_draft {
-            return Err(Error::ConflictError("只有草稿或已驳回单据可以修改".into()));
+            return Err(crate::error::messages::returns::ensure_requires_draft());
         }
         Ok(())
     }

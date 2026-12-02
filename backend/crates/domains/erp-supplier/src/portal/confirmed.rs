@@ -5,7 +5,7 @@ use erp_core::ids::SupplierCommercialProfileRevisionId;
 use super::application::ensure_actor;
 use super::{CooperationApplication, CooperationRequest, CooperationResult};
 use crate::profile_change::{PlanCommercialProfileRevisionParams, plan_commercial_profile_revision};
-use crate::{Error, Result, SupplierAccount, SupplierCommercialProfileRevision};
+use crate::{Result, SupplierAccount, SupplierCommercialProfileRevision};
 
 /// 正式写入计划；不触及已有采购订单的冻结快照。
 #[derive(Debug)]
@@ -32,15 +32,18 @@ pub fn plan_confirmed_cooperation(
 
     let revision_key: &str = revision_id.as_ref();
     if revision_key.trim().is_empty() || revision_key == current.base.id {
-        return Err(Error::ValidationError("新商务修订身份无效".into()));
+        return Err(crate::error::messages::portal::revision_key_trim_current_invalid());
     }
     let revision_no = current
         .revision
         .revision_no
         .checked_add(1)
-        .ok_or_else(|| Error::ConflictError("商务修订版本超限".into()))?;
-    let supplier_version =
-        supplier.base.version.checked_add(1).ok_or_else(|| Error::ConflictError("供应商版本超限".into()))?;
+        .ok_or_else(crate::error::messages::portal::revision_conflict)?;
+    let supplier_version = supplier
+        .base
+        .version
+        .checked_add(1)
+        .ok_or_else(crate::error::messages::portal::supplier_revision_conflict)?;
 
     let mut supplier = supplier.clone();
     let profile = plan_commercial_profile_revision(PlanCommercialProfileRevisionParams {
@@ -82,7 +85,7 @@ fn ensure_current(
         || supplier.base.id != application.supplier_id
         || current.supplier_id.as_ref() != supplier.base.id
     {
-        return Err(Error::Forbidden("供应商当前状态不允许确认合作条款".into()));
+        return Err(crate::error::messages::portal::supplier_status_disallowed());
     }
 
     if supplier.base.version != proposal.expected_supplier_version
@@ -91,7 +94,7 @@ fn ensure_current(
         || supplier.current_commercial_profile_revision_id.as_ref().map(|id| id.as_ref())
             != Some(proposal.expected_profile_id.as_str())
     {
-        return Err(Error::ConflictError("供应商商务档案已改变，请退回供应商重新核对提交".into()));
+        return Err(crate::error::messages::portal::supplier_conflict());
     }
     Ok(())
 }

@@ -115,7 +115,7 @@ impl SupplierSettlementSourceEvidence {
     pub fn ensure_unique_item_ids(item_ids: &[SupplierFulfillmentItemId]) -> Result<()> {
         let mut unique = HashSet::with_capacity(item_ids.len());
         if item_ids.iter().any(|item_id| !unique.insert(item_id)) {
-            return Err(Error::from("来源证据不得重复同一供应商履约明细"));
+            return Err(Error::from(crate::error::messages::supplier_settlement::SOURCE_SUPPLIER_DUPLICATE));
         }
         Ok(())
     }
@@ -125,7 +125,10 @@ impl SupplierSettlementSourceEvidence {
     /// 候选版本小于等于当前版本时返回领域错误。
     pub fn ensure_newer_source_version(&self, candidate: u64) -> Result<()> {
         if candidate <= self.source_version {
-            return Err(Error::from(format!("来源版本必须高于当前版本 {}", self.source_version)));
+            return Err(Error::from(crate::error::formatting::supplier_settlement!(
+                source_revision_required,
+                self.source_version
+            )));
         }
         Ok(())
     }
@@ -142,60 +145,64 @@ impl SupplierSettlementSourceEvidence {
     pub fn new(id: impl Into<String>, data: SupplierSettlementSourceEvidenceData) -> Result<Self> {
         SettlementPeriod::new(data.period_start, data.period_end, &data.timezone)?;
         if data.source_version == 0 {
-            return Err(Error::from("来源版本必须大于零"));
+            return Err(Error::from(
+                crate::error::messages::supplier_settlement::SOURCE_REVISION_MUST_BE_POSITIVE,
+            ));
         }
         if data.lines.is_empty() || data.lines.len() > MAX_LINES {
-            return Err(Error::from("来源证据行数必须在 1-1000 之间"));
+            return Err(Error::from(
+                crate::error::messages::supplier_settlement::SUPPLIER_SETTLEMENT_SOURCE_REQUIRED,
+            ));
         }
 
         let request_id = normalize_required_text(
             data.request_id,
-            "来源对账提交编号不能为空",
+            crate::error::messages::supplier_settlement::SOURCE_SUBMISSION_REQUIRED,
             COMMAND_ID_MAX_LEN,
-            "来源对账提交编号过长",
+            crate::error::messages::supplier_settlement::SOURCE_SUBMISSION_TOO_LONG,
         )?;
         let period_policy_id = normalize_required_text(
             data.period_policy_id,
-            "结算期间策略不能为空",
+            crate::error::messages::supplier_settlement::SETTLEMENT_REQUIRED,
             POLICY_VALUE_MAX_LEN,
-            "结算期间策略过长",
+            crate::error::messages::supplier_settlement::SUPPLIER_SETTLEMENT_SETTLEMENT_TOO_LONG,
         )?;
         let period_policy_version = normalize_required_text(
             data.period_policy_version,
-            "结算期间策略版本不能为空",
+            crate::error::messages::supplier_settlement::SETTLEMENT_REVISION_REQUIRED,
             POLICY_VALUE_MAX_LEN,
-            "结算期间策略版本过长",
+            crate::error::messages::supplier_settlement::SETTLEMENT_REVISION_TOO_LONG,
         )?;
         let timezone = normalize_required_text(
             data.timezone,
-            "结算期间策略时区不能为空",
+            crate::error::messages::supplier_settlement::SUPPLIER_SETTLEMENT_SETTLEMENT_REQUIRED,
             TIMEZONE_MAX_LEN,
-            "结算期间策略时区过长",
+            crate::error::messages::supplier_settlement::SETTLEMENT_TOO_LONG,
         )?;
 
         let external_bill_no = normalize_required_text(
             data.external_bill_no,
-            "外部账单号不能为空",
+            crate::error::messages::supplier_settlement::ORDER_NO_REQUIRED,
             BILL_VALUE_MAX_LEN,
-            "外部账单号过长",
+            crate::error::messages::supplier_settlement::ORDER_NO_TOO_LONG,
         )?;
         let external_bill_version = normalize_required_text(
             data.external_bill_version,
-            "外部账单版本不能为空",
+            crate::error::messages::supplier_settlement::SUPPLIER_SETTLEMENT_REVISION_REQUIRED,
             BILL_VALUE_MAX_LEN,
-            "外部账单版本过长",
+            crate::error::messages::supplier_settlement::SUPPLIER_SETTLEMENT_REVISION_TOO_LONG,
         )?;
         let external_bill_evidence_reference_id = normalize_required_text(
             data.external_bill_evidence_reference_id,
-            "外部账单证据引用不能为空",
+            crate::error::messages::supplier_settlement::BATCH_NORMALIZE_REQUIRED_TEXT,
             EVIDENCE_REFERENCE_MAX_LEN,
-            "外部账单证据引用过长",
+            crate::error::messages::supplier_settlement::EXTERNAL_BILL_EVIDENCE_REFERENCE_TOO_LONG,
         )?;
         let recorded_by = normalize_required_text(
             data.recorded_by,
-            "来源证据记录人不能为空",
+            crate::error::messages::supplier_settlement::SOURCE_RECORD_REQUIRED,
             ACTOR_MAX_LEN,
-            "来源证据记录人过长",
+            crate::error::messages::supplier_settlement::SOURCE_RECORD_TOO_LONG,
         )?;
         let source_hash = normalize_hash(data.source_hash)?;
         let request_hash = normalize_hash(data.request_hash)?;
@@ -209,7 +216,9 @@ impl SupplierSettlementSourceEvidence {
                 line.supplier_fulfillment_item_id.to_string(),
             );
             if !identities.insert(identity) {
-                return Err(Error::from("来源证据不得重复同一供应商订单明细"));
+                return Err(Error::from(
+                    crate::error::messages::supplier_settlement::SOURCE_SUPPLIER_LINE_DUPLICATE,
+                ));
             }
         }
         lines.sort_by(|left, right| {

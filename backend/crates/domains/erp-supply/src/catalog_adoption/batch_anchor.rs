@@ -4,8 +4,8 @@ use erp_core::common::time::Instant;
 use serde::{Deserialize, Serialize};
 
 use super::{AdoptionMapping, CatalogAdoptionPreview};
+use crate::Result;
 use crate::entity::supplier_catalog::SupplierCatalogItem;
-use crate::{Error, Result};
 
 /// 已由自动身份匹配及商品权限确认的公司目标快照。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -43,7 +43,7 @@ impl BatchMatchAnchor {
             || self.source.supplier_id != current.supplier_id
             || self.source.product_id != current.product_id
         {
-            return Err(Error::ConflictError("同源规格关联的公司商品不一致，请重新核对".into()));
+            return Err(crate::error::messages::catalog_adoption::specification_product_mismatch());
         }
 
         let mut source = self.source.clone();
@@ -69,7 +69,7 @@ impl BatchMatchAnchor {
             && self.target.sku_version == current.sku_version
             && self.target.product_revision_id == current.product_revision_id;
         if !stable || (self.target.product_version != current.product_version && !same_operation_product) {
-            return Err(Error::ConflictError("同源规格关联的公司商品或 SKU 已变化，请重新核对".into()));
+            return Err(crate::error::messages::catalog_adoption::sku_specification_changed());
         }
         Ok(())
     }

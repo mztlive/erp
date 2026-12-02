@@ -42,6 +42,117 @@ impl Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
+impl Error {
+    pub(crate) fn assignees_required() -> Self {
+        Self::from("负责人池至少需要一名负责人")
+    }
+
+    pub(crate) fn assignee_count_out_of_range() -> Self {
+        Self::from("负责人池人数必须在 1 至 100 之间")
+    }
+
+    pub(crate) fn duplicate_assignee() -> Self {
+        Self::from("负责人池不能重复选择同一负责人")
+    }
+
+    pub(crate) fn invalid_dropship_region_rule() -> Self {
+        Self::from("代发价已含运费，代发规则只能选择配送或不配送")
+    }
+
+    pub(crate) fn region_not_found() -> Self {
+        Self::from("找不到该地区，请重新选择")
+    }
+
+    pub(crate) fn recipient_district_required() -> Self {
+        Self::from("收货地区须选择到区县")
+    }
+
+    pub(crate) fn invalid_region() -> Self {
+        Self::from("所选地区无效，请重新选择")
+    }
+
+    pub(crate) fn revision_overflow() -> Self {
+        Self::from("修订序号已达上限")
+    }
+
+    pub(crate) fn invalid_date() -> Self {
+        Self::from("请填写有效日期，例如 2026-08-05")
+    }
+
+    pub(crate) fn timestamp_out_of_range() -> Self {
+        Self::from("Unix 时间戳超出可表示范围")
+    }
+}
+
+impl Error {
+    pub(crate) fn calendar_period_out_of_range() -> Self {
+        Self::from("自然周期日期超出支持范围")
+    }
+
+    pub(crate) fn delivery_region_limit(mode: &str, maximum: usize) -> Self {
+        Self::from(format!("{mode}规则最多 {maximum} 个地区"))
+    }
+
+    pub(crate) fn duplicate_delivery_region(mode: &str, region: impl std::fmt::Display) -> Self {
+        Self::from(format!("{mode}规则中地区 {region} 重复"))
+    }
+
+    pub(crate) fn decimal_scale_exceeded(label: &str, scale: u32) -> Self {
+        Self::from(format!("{label}最多保留 {scale} 位小数，请修改后重试"))
+    }
+
+    pub(crate) fn invalid_decimal(label: &str) -> Self {
+        Self::from(format!("请填写有效的{label}"))
+    }
+
+    pub(crate) fn contact_too_long(message: &str, maximum: usize) -> Self {
+        Self::from(format!("{message}，最多支持 {maximum} 个字符，请缩短后重试"))
+    }
+}
+
+pub(crate) const EMPTY_ASSIGNEE: &str = "负责人不能为空";
+pub(crate) const ASSIGNEE_TOO_LONG: &str = "负责人过长";
+
+pub(crate) const DECIMAL128_BYTE_LENGTH: &str = "Decimal128 必须为 16 字节";
+
+pub(crate) const EMAIL_TOO_LONG: &str = "邮箱长度过长";
+pub(crate) const INVALID_EMAIL: &str = "邮箱格式不正确";
+pub(crate) const PHONE_TOO_LONG: &str = "手机号长度过长";
+pub(crate) const INVALID_PHONE: &str = "手机号格式不正确";
+
+pub(crate) fn invalid_text_length(label: &str) -> String {
+    format!("{label}长度不符合要求")
+}
+
+pub(crate) fn phone_validation_error() -> validator::ValidationError {
+    validator::ValidationError::new("无效的手机号码格式")
+}
+
+pub(crate) fn email_validation_error() -> validator::ValidationError {
+    validator::ValidationError::new("无效的邮箱格式")
+}
+
+pub(crate) fn decimal_requires_string<E: serde::de::Error>(value: f64) -> E {
+    E::custom(format!("金额必须用字符串传输，不接受 JSON 浮点数 {value}，见 P0-4.1"))
+}
+
+pub(crate) fn unknown_decimal_extension<E: serde::de::Error>(key: &str) -> E {
+    E::custom(format!("未知金额扩展键：{key}"))
+}
+
+pub(crate) fn decimal_value_missing<E: serde::de::Error>() -> E {
+    E::custom("缺少金额值")
+}
+
+pub(crate) fn timestamp_out_of_i64_range<E: serde::de::Error>() -> E {
+    E::custom("时间戳超出 i64 可表示范围")
+}
+
+// 为两条整数解码路径统一提示 P0-4.1 的字符串传输约束，并示例如何传该值。
+pub(crate) fn json_integer_rejected<E: serde::de::Error>(value: impl std::fmt::Display) -> E {
+    E::custom(format!("金额必须用字符串传输（如 \"{value}\"），见 P0-4.1，不接受 JSON 数字"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::Error;

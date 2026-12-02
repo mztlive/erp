@@ -5,7 +5,7 @@ use erp_identity::entity::authorization::{
     AccessContext, AccessFact, FactKind, QueryModel, QueryModelKey, QueryOutput, RelationKey,
 };
 use erp_identity::ports::{QueryFragment, RelationMapping};
-use erp_identity::{AccessMapping, Error as IdentityError, Result as IdentityResult};
+use erp_identity::{AccessMapping, Result as IdentityResult};
 use erp_supply::repository::SupplierSettlementExt;
 use mongodb::Database;
 use mongodb::bson::{Bson, doc};
@@ -52,11 +52,11 @@ impl AccessMapping for SettlementMapping {
             AccessFact::OrganizationIn(ids) => {
                 doc! { "business_org_unit_id": { "$in": ids.iter().collect::<Vec<_>>() } }
             },
-            _ => return Err(IdentityError::ValidationError("结算单不支持该授权事实".into())),
+            _ => return Err(crate::errors::finance::settlement_fact_unsupported()),
         }))
     }
     fn relation(&self, _: &RelationKey, _: &AccessContext) -> IdentityResult<RelationMapping> {
-        Err(IdentityError::ValidationError("结算来源不存在下级授权关系".into()))
+        Err(crate::errors::finance::settlement_source_descendant_relation_missing())
     }
 }
 

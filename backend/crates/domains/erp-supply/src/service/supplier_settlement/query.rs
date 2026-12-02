@@ -16,6 +16,7 @@ use crate::dto::supplier_settlement::{
 use crate::entity::supplier_settlement::{
     SettlementStatus, SupplierSettlementDifference, SupplierSettlementItem, SupplierSettlementStatement,
 };
+use crate::error::messages::supplier_settlement as messages;
 use crate::repository::SupplierSettlementExt;
 use crate::repository::prelude::*;
 use crate::repository::supplier_settlement::{
@@ -63,16 +64,22 @@ impl SupplierSettlementService {
 
 // 后续页必须携带当前范围版本。
 fn ensure_page(page: u64, version: Option<&str>) -> Result<()> {
-    ScopeVersion::new(version, EmptyScopeVersion::Missing)
-        .require_for_page(page)
-        .map_err(|error| Error::ConflictError(format!("DATA_SCOPE_CHANGED：{}", error.detail())))
+    ScopeVersion::new(version, EmptyScopeVersion::Missing).require_for_page(page).map_err(|error| {
+        Error::ConflictError(crate::error::formatting::supplier_settlement!(
+            data_scope_changed,
+            error.detail()
+        ))
+    })
 }
 
 // 客户端回传的范围版本必须与当前快照一致。
 fn ensure_scope_version(expected: Option<&str>, actual: &str) -> Result<()> {
-    ScopeVersion::new(expected, EmptyScopeVersion::Provided)
-        .verify(actual)
-        .map_err(|error| Error::ConflictError(format!("DATA_SCOPE_CHANGED：{}", error.detail())))
+    ScopeVersion::new(expected, EmptyScopeVersion::Provided).verify(actual).map_err(|error| {
+        Error::ConflictError(crate::error::formatting::supplier_settlement!(
+            data_scope_changed,
+            error.detail()
+        ))
+    })
 }
 
 async fn expand_org_filter(
@@ -276,7 +283,7 @@ fn extend_edit_actions(
         blockers.push(super::review::review_blocker(
             "EDIT_DRAFT",
             "STATEMENT_NOT_EDITABLE",
-            "当前结算状态不允许刷新、补证或处理差异",
+            messages::STATEMENT_NOT_EDITABLE,
         ));
         return;
     }
@@ -287,7 +294,7 @@ fn extend_edit_actions(
         blockers.push(super::review::review_blocker(
             "APPEND_EVIDENCE",
             "ACTION_NOT_AUTHORIZED",
-            "当前账号无权追加证据",
+            messages::APPEND_EVIDENCE_FORBIDDEN,
         ));
     }
     extend_preparer_actions(access, pending, actions, blockers);
@@ -298,7 +305,7 @@ fn extend_edit_actions(
         blockers.push(super::review::review_blocker(
             "RESOLVE_DIFFERENCE",
             "DIFFERENCE_HANDLER_REQUIRED",
-            "该动作仅允许当前差异处理人执行",
+            messages::CURRENT_DIFFERENCE_HANDLER_REQUIRED,
         ));
     }
 }
@@ -316,7 +323,7 @@ fn extend_preparer_actions(
             blockers.push(super::review::review_blocker(
                 action,
                 "ACTION_NOT_AUTHORIZED",
-                "当前账号无权执行该动作",
+                messages::STATEMENT_ACTION_FORBIDDEN,
             ));
         }
     }
@@ -325,7 +332,7 @@ fn extend_preparer_actions(
         blockers.push(super::review::review_blocker(
             "SUBMIT_REVIEW",
             "ACTION_NOT_AUTHORIZED",
-            "当前账号无权提交财务复核",
+            messages::SUBMIT_REVIEW_FORBIDDEN,
         ));
     } else if pending == 0 {
         actions.push("SUBMIT_REVIEW".into());
@@ -333,7 +340,7 @@ fn extend_preparer_actions(
         blockers.push(super::review::review_blocker(
             "SUBMIT_REVIEW",
             "PENDING_DIFFERENCES",
-            "存在未处理差异，禁止提交财务复核",
+            messages::PENDING_DIFFERENCES_BLOCK_REVIEW,
         ));
     }
 }

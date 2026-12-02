@@ -6,6 +6,7 @@ use erp_identity::{AuthRequest, AuthResponse, BackofficeAuthResult, BackofficeAu
 use tracing::{info, instrument, warn};
 
 use crate::http::auth::jwt::TokenPayload;
+use crate::http::errors::requests::INVALID_CREDENTIALS_MESSAGE;
 use crate::http::errors::{Error, Result};
 use crate::http::extractor::Json;
 use crate::http::rate_limit::RateLimiter;
@@ -71,8 +72,8 @@ async fn handle_login_success(
 // 凭证校验未通过时记录不关联账号 ID 的失败审计，并返回统一的用户名或密码错误，不区分账号是否存在。
 async fn handle_login_failure(state: &HttpState, request: &AuthRequest) -> Result<AuthResponse> {
     info!(account_kind = ?request.account_kind, "Backoffice login failed");
-    record_login_audit(state, request, None, false, Some("用户名或密码错误".to_string())).await;
-    Err(Error::Unauthorized("用户名或密码错误".to_string()))
+    record_login_audit(state, request, None, false, Some(INVALID_CREDENTIALS_MESSAGE.to_string())).await;
+    Err(Error::invalid_credentials())
 }
 
 // 尽力保存登录成功或失败事件；审计写入异常只记警告，不改写原认证结果。

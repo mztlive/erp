@@ -10,7 +10,7 @@ use persistence_core::NoTransaction;
 
 use super::steps::{freeze_action, record_failure};
 use super::{SupplierApiOrderProcess, missing_capability};
-use crate::{Error, Result};
+use crate::Result;
 
 impl SupplierApiOrderProcess {
     pub(super) async fn confirm_payment(&self, mut execution: ApiOrderExecution) -> Result<()> {
@@ -27,7 +27,7 @@ impl SupplierApiOrderProcess {
             .supplier_fulfillment_orders()
             .find_by_id(&execution.base.id, &mut NoTransaction)
             .await?
-            .ok_or_else(|| Error::NotFound("供应商订单不存在".into()))?;
+            .ok_or_else(crate::errors::messages::shared::supplier_not_found)?;
         if order.cancel_status == CancelStatus::Canceled {
             execution.stage = ApiOrderStage::Stopped;
             execution.defer("供应商已明确取消原订单，已停止履约通知");
@@ -38,7 +38,7 @@ impl SupplierApiOrderProcess {
             merchant_order_no: execution.base.id.clone(),
             external_order_no: order
                 .external_order_no
-                .ok_or_else(|| Error::BusinessLogicError("供应商订单号尚未确认".into()))?,
+                .ok_or_else(crate::errors::messages::supplier_api_orders::supplier_order_no_blocked)?,
         };
         // 这是履约通知业务编号，不是银行流水或 ERP 付款凭证。
         let transaction_no = format!("{}-fulfillment-notice", execution.base.id);

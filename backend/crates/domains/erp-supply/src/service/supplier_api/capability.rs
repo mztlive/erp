@@ -4,9 +4,9 @@ use persistence_core::Executor;
 use super::SupplierApiService;
 use super::command::{apply_validated_changes, map_capability_change_rejection};
 use super::context::ensure_version;
+use crate::Result;
 use crate::entity::supplier_api::*;
 use crate::repository::SupplierApiExt;
-use crate::{Error, Result};
 impl SupplierApiService {
     /// 执行原能力变更全部本域读取/校验/批量写入，不开启事务。
     /// 返回已推进版本的连接。
@@ -25,10 +25,10 @@ impl SupplierApiService {
             .supplier_api()
             .connection(&SupplierApiConnectionId::new(id), executor)
             .await?
-            .ok_or_else(|| Error::NotFound("连接不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::supplier_api::connection_not_found)?;
         ensure_version(connection.base.version, expected_version)?;
         if connection.stable.status == SupplierApiConnectionStatus::Active {
-            return Err(Error::BusinessLogicError("连接启用期间不能修改能力，请先停用连接".to_string()));
+            return Err(crate::error::messages::supplier_api::connection_disallowed());
         }
 
         let capabilities = self

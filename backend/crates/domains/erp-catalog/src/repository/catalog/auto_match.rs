@@ -6,10 +6,10 @@ use mongodb::options::FindOptions;
 use persistence_core::{Executor, mongo_ops};
 
 use super::CatalogRepository;
+use crate::Result;
 use crate::entity::catalog::auto_match::match_text;
 use crate::entity::catalog::{Product, ProductRevision, Sku};
 use crate::repository::CatalogExt;
-use crate::{Error, Result};
 
 impl CatalogRepository<'_> {
     /// 在商品写入的同一事务中争用名称，防止并发查询无结果后重复建档。
@@ -19,7 +19,7 @@ impl CatalogRepository<'_> {
     /// `name` 为完整商品名；`executor` 必须持有事务。
     pub async fn lock_match_name(&self, name: &str, executor: &mut dyn Executor) -> Result<()> {
         if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-            return Err(Error::Internal("商品匹配写入必须使用事务".into()));
+            return Err(crate::error::messages::catalog::product_write_transaction_required());
         }
 
         mongo_ops::update_one(
@@ -65,9 +65,10 @@ impl CatalogRepository<'_> {
         version: u64,
         executor: &mut dyn Executor,
     ) -> Result<()> {
-        let version = i64::try_from(version).map_err(|_| Error::Internal("商品版本超出存储范围".into()))?;
+        let version = i64::try_from(version)
+            .map_err(|_| crate::error::messages::catalog::product_revision_out_of_range())?;
         if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-            return Err(Error::Internal("商品匹配锁定必须使用事务".into()));
+            return Err(crate::error::messages::catalog::product_transaction_required());
         }
 
         let result = mongo_ops::update_one(
@@ -79,7 +80,7 @@ impl CatalogRepository<'_> {
         )
         .await?;
         if result.matched_count != 1 {
-            return Err(Error::ConflictError("匹配商品已变化，请重新匹配".into()));
+            return Err(crate::error::messages::catalog::product_changed());
         }
         Ok(())
     }
@@ -95,11 +96,11 @@ impl CatalogRepository<'_> {
             .products()
             .find_by_id(product_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("公司商品不存在".into()))?;
+            .ok_or_else(crate::error::messages::catalog::product_not_found)?;
         let revision = self
             .current_product_revision(&product, executor)
             .await?
-            .ok_or_else(|| Error::ConflictError("公司商品缺少当前资料".into()))?;
+            .ok_or_else(crate::error::messages::catalog::product_missing)?;
         self.lock_match_name(&revision.name, executor).await
     }
 
@@ -110,9 +111,7 @@ impl CatalogRepository<'_> {
     /// `name` 为完整来源名称，执行器沿用调用事务。
     pub async fn match_products(&self, name: &str, executor: &mut dyn Executor) -> Result<Vec<Product>> {
         if self.db.product_revisions().exists(doc! {"match_name": null}, executor).await? {
-            return Err(Error::ConflictError(
-                "商品名称查重数据尚未准备就绪，请联系管理员处理后再入库".into(),
-            ));
+            return Err(crate::error::messages::catalog::product_name_conflict());
         }
 
         let revisions: Vec<ProductRevision> = mongo_ops::find_many(
@@ -123,7 +122,7 @@ impl CatalogRepository<'_> {
         )
         .await?;
         if revisions.len() > 1000 {
-            return Err(Error::ConflictError("同名商品资料过多，请先整理公司商品".into()));
+            return Err(crate::error::messages::catalog::product_conflict());
         }
 
         let ids: Vec<_> = revisions.iter().map(|r| r.product_id.to_string()).collect();
@@ -135,16 +134,15 @@ impl CatalogRepository<'_> {
         )
         .await?;
         if products.len() > 200 {
-            return Err(Error::ConflictError("同名公司商品超过 200 项，请先整理重复商品".into()));
+            return Err(crate::error::messages::catalog::product_exceeded());
         }
 
         let current = self.current_product_revisions(&products, executor).await?;
         let key = match_text(name);
         let mut matches = Vec::new();
         for product in products {
-            let revision = current
-                .get(&product.base.id)
-                .ok_or_else(|| Error::ConflictError("公司商品缺少当前资料".into()))?;
+            let revision =
+                current.get(&product.base.id).ok_or_else(crate::error::messages::catalog::product_missing)?;
             if match_text(&revision.name) == key {
                 matches.push(product);
             }
@@ -166,7 +164,7 @@ impl CatalogRepository<'_> {
         )
         .await?;
         if skus.len() > 500 {
-            return Err(Error::ConflictError("公司商品规格过多，请先整理后重新入库".into()));
+            return Err(crate::error::messages::catalog::product_specification_conflict());
         }
         Ok(skus)
     }
@@ -190,7 +188,7 @@ impl CatalogRepository<'_> {
         )
         .await?;
         if revisions.len() > 1000 {
-            return Err(Error::ConflictError("条码历史资料过多，请先核对归属".into()));
+            return Err(crate::error::messages::catalog::revisions_len_conflict());
         }
 
         ids.extend(revisions.into_iter().map(|r| r.sku_id.to_string()));

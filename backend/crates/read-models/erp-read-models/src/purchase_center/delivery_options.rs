@@ -68,7 +68,7 @@ async fn delivery_snapshot(
     executor: &mut dyn Executor,
 ) -> Result<PurchaseDeliveryOptionsView> {
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::ValidationError("暂时无法查看采购交付安排，请从采购单详情重新打开".into()));
+        return Err(Error::purchase_delivery_unavailable());
     }
 
     let access =
@@ -79,7 +79,7 @@ async fn delivery_snapshot(
         .purchase_orders()
         .find_authorized(id, &scope, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("采购单不存在或无权查看".into()))?;
+        .ok_or_else(Error::purchase_order_not_visible)?;
 
     let view = delivery_options_view(db, &order, executor).await?;
     scope.validate(executor).await?;
@@ -112,10 +112,8 @@ async fn draft_delivery_options_view(
         .sales_orders()
         .find_by_id(order.sales_order_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("来源销售单不存在".into()))?;
-    let revision_id = sales
-        .current_revision_id()
-        .ok_or_else(|| Error::BusinessLogicError("来源销售单缺少当前版本".into()))?;
+        .ok_or_else(Error::source_sales_order_not_found)?;
+    let revision_id = sales.current_revision_id().ok_or_else(Error::delivery_source_revision_missing)?;
 
     let facts = load_procurement_coverage_facts(
         db,

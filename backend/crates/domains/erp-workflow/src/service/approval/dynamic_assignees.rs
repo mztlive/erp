@@ -57,7 +57,7 @@ pub async fn resolve_graph(
     }
 
     if graph.nodes.iter().all(|node| node.resolved_skipped) {
-        return Err(Error::ValidationError("审批流程没有有效节点，不能启动审批实例".into()));
+        return Err(crate::error::messages::approval::approval_workflow_node_disallowed());
     }
     let policy = require_process_required(document_type)?;
     ensure_separation_of_duties(policy.separation_of_duties_policy, applicant, &graph.assignee_ids())?;
@@ -75,11 +75,11 @@ pub async fn revalidate_assignments(
     ex: &mut dyn Executor,
 ) -> Result<()> {
     if graph.definition.process_kind != instance.process_kind {
-        return Err(Error::ConflictError("审批人绑定与本次审批流程不一致，请重新提交".into()));
+        return Err(crate::error::messages::approval::approver_binding_mismatch());
     }
     let frozen_graph = graph.clone().with_frozen_assignees(instance, assignments).map_err(|error| {
         tracing::debug!(%error, "无法还原本次提交的冻结审批人绑定");
-        Error::ConflictError("审批人绑定与本次审批流程不一致，请重新提交".into())
+        crate::error::messages::approval::approver_binding_mismatch()
     })?;
     let document_type = document_type_of(instance.process_kind);
     for node in &frozen_graph.nodes {
@@ -159,7 +159,7 @@ fn resolution_subject(context: ApproverResolutionContext<'_>, source: AssigneeSo
 }
 
 fn node_validation_error(node: &ApprovalNodeDefinition, error: impl std::fmt::Display) -> Error {
-    Error::ValidationError(format!("“{}”节点：{error}", node.node_name))
+    Error::ValidationError(crate::error::formatting::approval!(node_invalid, node.node_name, error = error))
 }
 
 #[cfg(test)]

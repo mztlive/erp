@@ -8,7 +8,7 @@ use erp_supply::ports::offering_qualification::PortalQuoteQualificationPort;
 use persistence_core::Executor;
 
 use super::MongoOfferingQualification;
-use crate::{Error, Result};
+use crate::Result;
 
 #[async_trait]
 impl PortalQuoteQualificationPort for MongoOfferingQualification {
@@ -18,13 +18,13 @@ impl PortalQuoteQualificationPort for MongoOfferingQualification {
             .skus()
             .find_by_id(sku_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("公司SKU不存在".into()))?;
+            .ok_or_else(crate::errors::messages::shared::sku_not_found)?;
         let product = self
             .db
             .products()
             .find_by_id(&sku.product_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("公司商品不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supply_governance::quote_target_product_not_found)?;
 
         let (sku_revision_id, product_revision_id) = target_revision_ids(&sku, &product)?;
         let sku_revision = self
@@ -33,14 +33,14 @@ impl PortalQuoteQualificationPort for MongoOfferingQualification {
             .find_by_id(sku_revision_id, executor)
             .await?
             .filter(|revision| revision.sku_id.as_ref() == sku.base.id && revision.is_active())
-            .ok_or_else(|| Error::BusinessLogicError("公司SKU当前修订无效".into()))?;
+            .ok_or_else(crate::errors::messages::supply_governance::sku_invalid)?;
         let product_revision = self
             .db
             .product_revisions()
             .find_by_id(product_revision_id, executor)
             .await?
             .filter(|revision| revision.product_id.as_ref() == product.base.id && revision.is_active())
-            .ok_or_else(|| Error::BusinessLogicError("公司商品当前修订无效".into()))?;
+            .ok_or_else(crate::errors::messages::supply_governance::product_invalid)?;
 
         let unit = self
             .db
@@ -48,7 +48,7 @@ impl PortalQuoteQualificationPort for MongoOfferingQualification {
             .find_by_id(&sku.base_unit_id, executor)
             .await?
             .filter(|unit| unit.is_active())
-            .ok_or_else(|| Error::BusinessLogicError("SKU基础单位不存在或已停用".into()))?;
+            .ok_or_else(crate::errors::messages::supply_governance::sku_unit_not_found)?;
 
         Ok(QuoteTargetVersion {
             sku_version: sku.base.version,
@@ -67,18 +67,18 @@ impl PortalQuoteQualificationPort for MongoOfferingQualification {
 // 核对目标启用状态与正式指针，不以其他修订补齐缺失引用。
 fn target_revision_ids<'a>(sku: &'a Sku, product: &'a Product) -> Result<(&'a str, &'a str)> {
     if !sku.is_active() || !product.is_active() || sku.product_id.as_ref() != product.base.id {
-        return Err(Error::BusinessLogicError("公司SKU或所属商品未启用或引用无效".into()));
+        return Err(crate::errors::messages::supply_governance::sku_product_invalid());
     }
     let sku_revision = sku
         .stable
         .current_revision_id
         .as_deref()
-        .ok_or_else(|| Error::BusinessLogicError("公司SKU缺少当前正式修订".into()))?;
+        .ok_or_else(crate::errors::messages::supply_governance::sku_missing)?;
     let product_revision = product
         .stable
         .current_revision_id
         .as_deref()
-        .ok_or_else(|| Error::BusinessLogicError("公司商品缺少当前正式修订".into()))?;
+        .ok_or_else(crate::errors::messages::supply_governance::product_missing)?;
     Ok((sku_revision, product_revision))
 }
 

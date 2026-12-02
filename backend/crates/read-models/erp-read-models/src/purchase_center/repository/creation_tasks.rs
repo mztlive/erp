@@ -5,7 +5,7 @@ use erp_identity::entity::authorization::{
 };
 use erp_identity::ports::{AccessMapping, QueryFragment, RelationMapping};
 use erp_identity::repository::organization::primary_membership_query;
-use erp_identity::{CompiledAccess, Error as IdentityError, Result as IdentityResult};
+use erp_identity::{CompiledAccess, Result as IdentityResult};
 use erp_workflow::WorkItemExt;
 use erp_workflow::entity::work_item::{WorkItem, WorkItemStatus, WorkItemType};
 use mongodb::Database;
@@ -97,11 +97,11 @@ impl AccessMapping for CreationTaskMapping {
             AccessFact::OrganizationIn(ids) => {
                 Ok(primary_membership_query("$owner_user_id".into(), Some(ids), context.as_of))
             },
-            _ => Err(IdentityError::ValidationError("采购创建任务不提供该事实维度".into())),
+            _ => Err(crate::errors::procurement::purchase_creation_task_fact_unsupported()),
         }
     }
     fn relation(&self, _: &RelationKey, _: &AccessContext) -> IdentityResult<RelationMapping> {
-        Err(IdentityError::ValidationError("采购创建任务没有来源授权关系".into()))
+        Err(crate::errors::procurement::purchase_creation_task_source_relation_missing())
     }
 }
 

@@ -66,7 +66,7 @@ impl SupplierProfileProcess {
                 .iter()
                 .find(|item| item.capability_code == code && !item.owner_user_id.trim().is_empty())
                 .map(|item| item.owner_user_id.trim().to_string())
-                .ok_or_else(|| Error::ValidationError("请选择供给能力负责人".to_string()))?;
+                .ok_or_else(crate::errors::messages::supplier_profile::selection_owner_invalid)?;
             let (capability, revision) = profile_change::new_capability(
                 supplier_id,
                 code,
@@ -96,7 +96,7 @@ impl SupplierProfileProcess {
         for toggle in toggles {
             let mut capability = existing_by_code
                 .remove(toggle.code.as_str())
-                .ok_or_else(|| Error::Internal("能力计划与已加载事实不一致".to_string()))?;
+                .ok_or_else(crate::errors::messages::supplier_profile::prepare_capability_toggles_failed)?;
             capability
                 .update(
                     SupplierCapabilityUpdate {

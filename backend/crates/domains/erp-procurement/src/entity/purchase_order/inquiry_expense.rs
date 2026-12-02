@@ -30,10 +30,15 @@ impl InquiryExpenseSource {
     /// 返回规范化的来源引用。身份为空、超长或反馈轮次为零时拒绝。
     pub fn normalized(&self) -> Result<Self> {
         if self.feedback_round == 0 {
-            return Err(Error::from("询价反馈轮次无效"));
+            return Err(Error::from(crate::error::messages::purchase_order::INQUIRY_INVALID));
         }
         let text = |value: &String| {
-            normalize_required_text(value.clone(), "询价费用来源不能为空", 128, "询价费用来源过长")
+            normalize_required_text(
+                value.clone(),
+                crate::error::messages::purchase_order::INQUIRY_FEE_SOURCE_REQUIRED,
+                128,
+                crate::error::messages::purchase_order::INQUIRY_FEE_SOURCE_TOO_LONG,
+            )
         };
         Ok(Self {
             inquiry_id: text(&self.inquiry_id)?,

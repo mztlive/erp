@@ -31,7 +31,7 @@ impl PurchaseChangeOrder {
             || lines.is_empty()
             || lines.iter().any(|line| line.purchase_change_submission_id.as_ref() != submission.base.id)
         {
-            return Err(Error::from("采购变更保存必须使用独立的完整草稿提交"));
+            return Err(Error::from(crate::error::messages::purchase_order::PROCUREMENT_SAVE_CHANGED));
         }
 
         self.update(
@@ -52,7 +52,7 @@ impl PurchaseChangeOrder {
     pub fn ensure_draft_origin(&self, order: &PurchaseOrder) -> Result<()> {
         self.ensure_draft_for_submission()?;
         if order.base.id != self.purchase_order_id.as_ref() {
-            return Err(Error::from("采购变更来源采购单不一致"));
+            return Err(Error::from(crate::error::messages::purchase_order::PROCUREMENT_SOURCE_CHANGED));
         }
         self.ensure_base_revision_current(order.stable.current_revision_id.as_ref().map(AsRef::as_ref))
     }
@@ -74,7 +74,9 @@ impl PurchaseChangeOrder {
             || lines.is_empty()
             || lines.iter().any(|line| line.purchase_order_revision_id != self.base_revision_id)
         {
-            return Err(Error::from("采购变更基准版本或明细不一致"));
+            return Err(Error::from(
+                crate::error::messages::purchase_order::PROCUREMENT_BASE_REVISION_LINE_CHANGED_MISMATCH,
+            ));
         }
         Ok(())
     }
@@ -97,7 +99,9 @@ impl PurchaseChangeOrder {
             || lines.is_empty()
             || lines.iter().any(|line| line.purchase_change_submission_id.as_ref() != submission.base.id)
         {
-            return Err(Error::from("采购变更当前冻结提交或明细不一致"));
+            return Err(Error::from(
+                crate::error::messages::purchase_order::PROCUREMENT_SUBMISSION_LINE_CHANGED_MISMATCH,
+            ));
         }
         Ok(())
     }
@@ -112,7 +116,9 @@ impl PurchaseChangeSubmission {
             || self.submitted_at.is_some()
             || self.submitted_by.is_some()
         {
-            return Err(Error::from("历史采购变更提交不得改为编辑副本"));
+            return Err(Error::from(
+                crate::error::messages::purchase_order::PROCUREMENT_CHANGE_SUBMISSION_CHANGED,
+            ));
         }
         self.submission_no = format!("DRAFT-{}", self.base.id);
         Ok(())

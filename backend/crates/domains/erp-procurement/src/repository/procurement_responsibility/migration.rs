@@ -117,7 +117,9 @@ fn merged_owners(rules: &[LegacyPool]) -> Result<Vec<String>> {
     }
 
     if owners.is_empty() || owners.len() > 100 {
-        return Err(Error::UnsupportedDeployment("默认负责人池须包含 1 至 100 人，请维护旧规则后重新启动"));
+        return Err(Error::UnsupportedDeployment(
+            crate::error::messages::procurement_responsibility::OWNER_UNSUPPORTED_DEPLOYMENT,
+        ));
     }
     Ok(owners)
 }

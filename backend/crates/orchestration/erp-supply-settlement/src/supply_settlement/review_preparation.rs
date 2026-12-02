@@ -12,7 +12,9 @@ use erp_supply::entity::supplier_settlement::{
 };
 use erp_workflow::entity::work_item::WorkItem;
 
-use crate::{Error, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 pub(super) struct ReviewInput<'a> {
     pub request: &'a dto::SettlementReviewCommand,
     pub reject_reason: Option<SettlementReviewRejectReason>,
@@ -53,9 +55,9 @@ impl FinancePreparation for Finance {
 }
 fn prepare_cost_delta(delta: &SettlementCostDeltaFact) -> Result<Vec<CostEntry>> {
     build_settlement_cost_delta(delta).map_err(|error| match error {
-        erp_finance::Error::BusinessLogicError(_) => Error::BusinessLogicError(
-            "目前无法确认结算差额所需的原成本、税率及费用分摊，暂不能完成复核，请联系财务核对".into(),
-        ),
+        erp_finance::Error::BusinessLogicError(_) => {
+            crate::errors::messages::supply_settlement::settlement_tax_rate_unavailable()
+        },
         other => other.into(),
     })
 }
@@ -79,7 +81,7 @@ fn execute(
                 SettlementStatus::HasDifference
             };
             let Some(reason) = input.reject_reason else {
-                return Err(Error::ValidationError("驳回结算单前请选择驳回原因".to_string()));
+                return Err(crate::errors::messages::supply_settlement::settlement_order_selection_invalid());
             };
             statement.record_review(
                 SettlementReviewDecision::Reject {

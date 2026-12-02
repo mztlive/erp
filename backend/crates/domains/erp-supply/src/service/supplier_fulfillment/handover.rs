@@ -39,7 +39,7 @@ async fn persist_handover(
 ) -> Result<HandoverFulfillmentOrderView> {
     let mut order = access.require_order(actor, &supplier_fulfillment::ORDER_HANDOVER, id, executor).await?;
     if order.base.version != req.expected_version {
-        return Err(Error::ConflictError("供应商履约订单责任或版本已变化，请刷新后重试".into()));
+        return Err(crate::error::messages::supplier_fulfillment::supplier_fulfillment_changed());
     }
 
     authorize_handover(access, &mut order, req, actor, executor).await?;

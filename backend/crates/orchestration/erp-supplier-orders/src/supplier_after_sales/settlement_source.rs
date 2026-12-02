@@ -9,7 +9,7 @@ use erp_supply::repository::SupplierFulfillmentExt;
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::{Error, Result};
+use crate::Result;
 
 /// 在结算调用方事务内关联已采集的原来源流水，不创建新业务事实。
 ///
@@ -32,7 +32,7 @@ pub async fn link(
         }
     }
     if ids.len() > 1000 {
-        return Err(Error::ValidationError("结算来源引用超过上限".into()));
+        return Err(crate::errors::messages::supplier_after_sales::settlement_source_limit_exceeded());
     }
 
     let mut rows = Vec::new();
@@ -41,12 +41,12 @@ pub async fn link(
             .api_settlement_evidence()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("原 API 结算来源流水不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_after_sales::api_settlement_not_found)?;
         let order = db
             .supplier_fulfillment_orders()
             .find_by_id(&row.evidence.value.order.merchant_order_no, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("结算来源尚未匹配原履约订单".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_after_sales::settlement_source_not_found)?;
         let execution = db.supplier_api_order_executions().find_by_id(&order.base.id, executor).await?;
         let external = &row.evidence.value.order.external_order_no;
         let known = order.external_order_no.as_ref() == Some(external)
@@ -58,7 +58,7 @@ pub async fn link(
             || order.connection_id.as_ref() != row.connection_id
             || order.supplier_id.as_ref() != row.supplier_id
         {
-            return Err(Error::ConflictError("结算来源的订单或技术账号不匹配".into()));
+            return Err(crate::errors::messages::supplier_after_sales::settlement_source_mismatch());
         }
 
         validate_refund_reference(db, source, &row, executor).await?;
@@ -107,5 +107,5 @@ async fn validate_refund_reference(
             return Ok(());
         }
     }
-    Err(Error::BusinessLogicError("结算退款流水尚未对应正式退款事实，请先完成原退款核对与分配".into()))
+    Err(crate::errors::messages::supplier_after_sales::settlement_refund_blocked())
 }

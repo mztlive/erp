@@ -103,7 +103,7 @@ impl QualificationType {
         end: Option<BusinessDate>,
     ) -> Result<()> {
         if self != Self::Contract && start.is_none() {
-            return Err(Error::from("资质生效开始日期不能为空"));
+            return Err(Error::from(crate::error::messages::supplier::START_DATE_REQUIRED));
         }
         if let Some(start) = start {
             super::ensure_window_valid(start, end)?;
@@ -294,9 +294,9 @@ impl SupplierQualification {
     ) -> Result<Self> {
         let certificate_no = normalize_required_text(
             data.certificate_no,
-            "证书编号不能为空",
+            crate::error::messages::supplier::CERTIFICATE_NUMBER_REQUIRED,
             CERTIFICATE_NO_MAX_LEN,
-            "证书编号过长",
+            crate::error::messages::supplier::CERTIFICATE_NUMBER_TOO_LONG,
         )?;
         let issuer = normalize_optional_text(data.issuer, "发证机构", ISSUER_MAX_LEN)?;
         data.qualification_type.ensure_validity_window(data.valid_from, data.valid_to)?;
@@ -370,13 +370,13 @@ impl SupplierQualification {
         let date = as_of
             .as_naive_date()
             .checked_add_days(chrono::Days::new(days))
-            .ok_or_else(|| Error::from("无法计算资质到期筛选窗口"))?;
+            .ok_or_else(|| Error::from(crate::error::messages::supplier::EXPIRY_CUTOFF_INVALID))?;
         BusinessDate::from_ymd(
             chrono::Datelike::year(&date),
             chrono::Datelike::month(&date),
             chrono::Datelike::day(&date),
         )
-        .ok_or_else(|| Error::from("无法计算资质到期筛选窗口"))
+        .ok_or_else(|| Error::from(crate::error::messages::supplier::EXPIRY_CUTOFF_INVALID))
     }
 
     /// 返回由资质类型和规范化证书编号组成的稳定身份键。

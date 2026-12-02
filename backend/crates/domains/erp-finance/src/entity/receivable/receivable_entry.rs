@@ -176,28 +176,28 @@ impl ReceivableEntry {
     pub fn new(id: ReceivableEntryId, data: ReceivableEntryData) -> Result<Self> {
         let source_fact_type = normalize_required_text(
             data.source_fact_type,
-            "来源事实类型不能为空",
+            crate::error::messages::shared::SOURCE_REQUIRED,
             FACT_TYPE_MAX_LEN,
-            "来源事实类型过长",
+            crate::error::messages::shared::SOURCE_TOO_LONG,
         )?;
         let source_document_id = normalize_required_text(
             data.source_document_id,
-            "来源单据不能为空",
+            crate::error::messages::shared::NORMALIZE_SOURCE_REQUIRED,
             DOCUMENT_ID_MAX_LEN,
-            "来源单据编号过长",
+            crate::error::messages::shared::SOURCE_NUMBER_TOO_LONG,
         )?;
         let source_revision_id = normalize_required_text(
             data.source_revision_id,
-            "来源版本不能为空",
+            crate::error::messages::shared::SOURCE_REVISION_REQUIRED,
             REVISION_ID_MAX_LEN,
-            "来源版本编号过长",
+            crate::error::messages::shared::SOURCE_REVISION_TOO_LONG,
         )?;
 
         if data.amount.to_decimal().is_sign_negative() || data.amount.to_decimal().is_zero() {
-            return Err(Error::from("应收分录金额必须为正数"));
+            return Err(Error::from(crate::error::messages::receivable::RECEIVABLE_AMOUNT_MUST_BE_POSITIVE));
         }
         if data.source_sequence == 0 {
-            return Err(Error::from("来源内序号必须从 1 开始"));
+            return Err(Error::from(crate::error::messages::shared::SOURCE_START_REQUIRED));
         }
         validate_direction_consistency(data.entry_type, data.direction)?;
 
@@ -219,7 +219,7 @@ impl ReceivableEntry {
     /// 拒绝改写正式应收分录；用追加的反向分录纠错而不覆盖客户欠款历史。
     pub fn update(&mut self, update: ReceivableEntryData, updated_by: impl Into<String>) -> Result<()> {
         let _ = (update, updated_by);
-        Err(Error::from("正式事实过账后不可更新，纠错请追加反向分录"))
+        Err(Error::from(crate::error::messages::shared::UPDATE_INVALID))
     }
 }
 
@@ -245,7 +245,11 @@ fn validate_direction_consistency(entry_type: ReceivableEntryType, direction: En
     if let Some(fixed) = fixed
         && direction != fixed
     {
-        return Err(Error::from(format!("{} 分录方向必须为 {}", entry_type.label(), fixed.label())));
+        return Err(Error::from(crate::error::formatting::shared!(
+            fixed_direction_invalid,
+            entry_type.label(),
+            fixed.label()
+        )));
     }
     Ok(())
 }

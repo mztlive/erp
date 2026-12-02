@@ -79,7 +79,7 @@ impl OfferingHandoverReceipt {
         match command.match_structured(&self.command) {
             StructuredReceiptMatch::SamePayload => Ok(()),
             StructuredReceiptMatch::DifferentPayload => {
-                Err(Error::ConflictError("本次供给交接与之前提交的内容不一致，请先查询原交接结果".into()))
+                Err(crate::error::messages::handover_receipt::submission_mismatch())
             },
             StructuredReceiptMatch::Corrupted => Err(corrupted()),
         }
@@ -88,7 +88,7 @@ impl OfferingHandoverReceipt {
 
 // 损坏回执统一失败分类。
 fn corrupted() -> Error {
-    Error::Internal("供给交接命令回执无效".into())
+    crate::error::messages::handover_receipt::command_receipt_invalid()
 }
 
 #[cfg(test)]

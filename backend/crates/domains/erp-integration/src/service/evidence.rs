@@ -145,7 +145,9 @@ pub fn ensure_completion_policy(
         || submitted_version != expected.evidence_policy_version
         || submitted_key != &expected.key
     {
-        return Err(Error::ConflictError("终态证据策略已变化，请刷新后重试".to_string()));
+        return Err(Error::ConflictError(
+            crate::error::messages::evidence::SUBMITTED_ID_EXPECTED_EVIDENCE_POLICY_ID_CONFLICT.to_string(),
+        ));
     }
 
     kinds_subset(
@@ -174,17 +176,19 @@ pub fn ensure_direct_reason(
 ) -> Result<()> {
     let registry = domain_reason_registry();
     if registry_id != registry.id || registry_version != registry.version {
-        return Err(Error::ConflictError("对账原因注册表已变化，请刷新后重试".to_string()));
+        return Err(Error::ConflictError(crate::error::messages::evidence::REASON_CHANGED.to_string()));
     }
 
     if registered_reason_id != reason_code.as_str() {
-        return Err(Error::ValidationError("所选对账原因与原因类型不一致，请重新选择".to_string()));
+        return Err(Error::ValidationError(
+            crate::error::messages::evidence::ENSURE_DIRECT_REASON_REASON_MISMATCH.to_string(),
+        ));
     }
-    let reason = registry
-        .find(registered_reason_id)
-        .ok_or_else(|| Error::ValidationError("对账原因未注册".to_string()))?;
+    let reason = registry.find(registered_reason_id).ok_or_else(|| {
+        Error::ValidationError(crate::error::messages::evidence::REASON_NOT_REGISTERED.to_string())
+    })?;
     if dto_conclusion(reason.conclusion) != conclusion {
-        return Err(Error::ValidationError("对账原因与结论不一致".to_string()));
+        return Err(Error::ValidationError(crate::error::messages::evidence::REASON_MISMATCH.to_string()));
     }
 
     kinds_subset(&domain_kinds(evidence_refs), reason.required)
@@ -197,7 +201,7 @@ fn kinds_subset(submitted: &[RequiredEvidenceKind], required: &[RequiredEvidence
     if required.iter().all(|kind| submitted.contains(kind)) {
         return Ok(());
     }
-    Err(Error::BusinessLogicError("终态证据尚未满足固定策略要求".to_string()))
+    Err(Error::BusinessLogicError(crate::error::messages::evidence::KINDS_SUBSET_BLOCKED.to_string()))
 }
 
 /// 提交决定或补证前，在调用方执行器上按请求顺序逐条重验受控引用。
@@ -210,7 +214,7 @@ pub async fn verify_evidence_refs(
     executor: &mut dyn Executor,
 ) -> Result<Vec<VerifiedEvidence>> {
     if refs.is_empty() {
-        return Err(Error::ValidationError("必须提供受控证据引用".to_string()));
+        return Err(Error::ValidationError(crate::error::messages::evidence::REFS_INVALID.to_string()));
     }
 
     let mut verified = Vec::with_capacity(refs.len());

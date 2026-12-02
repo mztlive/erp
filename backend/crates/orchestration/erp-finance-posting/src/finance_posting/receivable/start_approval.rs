@@ -29,6 +29,7 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use super::adapter::customer_receipt_object_readable;
+use crate::errors::messages::finance_posting::RECEIPT_APPROVAL_DEFINITION_MISSING;
 use crate::{Error, FinancePostingPorts, Result};
 
 // 使用调用方执行器加载绑定定义图。
@@ -39,7 +40,7 @@ pub(crate) async fn load_bound_definition_graph_with_executor(
     binding: &ApprovalDefinitionBinding,
     executor: &mut dyn Executor,
 ) -> Result<DefinitionGraph> {
-    read::bound_definition_graph(db, binding, "客户回款单绑定的审批定义不存在", executor)
+    read::bound_definition_graph(db, binding, RECEIPT_APPROVAL_DEFINITION_MISSING, executor)
         .await
         .map_err(Error::from)
 }
@@ -132,12 +133,12 @@ pub(crate) fn build_document_start_input(input: DocumentStartInput<'_>) -> Resul
         now,
     } = input;
     if graph.definition.definition_version != binding.approval_definition_version {
-        return Err(Error::ConflictError("客户回款单的审批流程版本不一致，请联系管理员核对".to_string()));
+        return Err(crate::errors::messages::finance_posting::customer_approval_workflow_mismatch());
     }
 
     let idempotency_key = normalize_idempotency_key(idempotency_key)?;
     let actor = ParticipantId::new(actor_id)
-        .map_err(|_| Error::ValidationError("无法确认提交人账号，请重新登录后再提交".to_string()))?;
+        .map_err(|_| crate::errors::messages::finance_posting::submission_unavailable())?;
     let timestamp = Timestamp::from_utc(now.as_utc());
 
     let bindings = start_bindings_from_graph(&graph, organization_id)?;
@@ -292,9 +293,7 @@ async fn claim_receipt_start(
         )
         .await?;
     if guarded.is_none() {
-        return Err(Error::ConflictError(
-            "客户回款单的审批状态已变化，未能提交审批，请刷新后核对".to_string(),
-        ));
+        return Err(crate::errors::messages::finance_posting::customer_approval_changed());
     }
     Ok(())
 }

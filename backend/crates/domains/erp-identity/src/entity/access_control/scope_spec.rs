@@ -5,6 +5,7 @@ pub(crate) use catalog::INVENTORY_WAREHOUSE_ENTRIES;
 use erp_permissions::MODULES;
 
 use crate::entity::access_control::{DataScopeType, ScopeDimension};
+use crate::error::formatting::access_control as scope_error;
 use crate::{Error, Permission, Result};
 
 /// 范围配置的取得方式。不表达任务、功能资格或真实来源关系。
@@ -168,8 +169,8 @@ pub(crate) fn require_action(resource: &str, action: &str) -> Result<&'static Sc
         return Ok(spec);
     }
     if action_kind(resource, action).is_some() {
-        return Err(Error::ValidationError(format!(
-            "此操作不接受独立数据范围：{}",
+        return Err(Error::ValidationError(scope_error!(
+            require_action_data_scope_invalid,
             action_description(resource, action)?
         )));
     }
@@ -189,12 +190,13 @@ pub(crate) fn require_runtime(permission: &Permission) -> Result<&'static ScopeS
 pub(crate) fn runtime_source(spec: &ScopeSpec) -> Result<&'static ScopeSpec> {
     match &spec.source {
         ScopeSource::Current | ScopeSource::Company => find(&spec.permission)
-            .ok_or_else(|| Error::ValidationError(format!("{} 的范围定义不在目录中", spec.permission))),
+            .ok_or_else(|| Error::ValidationError(scope_error!(scope_catalog_invalid, spec.permission))),
         ScopeSource::Permission(permission) => {
-            let source = find(permission)
-                .ok_or_else(|| Error::ValidationError(format!("{} 的范围来源未登记", spec.permission)))?;
+            let source = find(permission).ok_or_else(|| {
+                Error::ValidationError(scope_error!(runtime_source_scope_source_invalid, spec.permission))
+            })?;
             if !matches!(source.source, ScopeSource::Current) || source.permission == spec.permission {
-                return Err(Error::ValidationError(format!("{} 的范围来源无效或成环", spec.permission)));
+                return Err(Error::ValidationError(scope_error!(scope_source_invalid, spec.permission)));
             }
             Ok(source)
         },
@@ -283,13 +285,10 @@ pub(crate) fn configurable_dimensions(resource: &str, actions: &[String]) -> Vec
 pub(crate) fn validate_scope_type(resource: &str, scope_type: DataScopeType) -> Result<()> {
     let spec = raw_specs().iter().find(|spec| spec.permission.resource() == resource).ok_or_else(|| {
         tracing::debug!(resource, "未登记授权策略");
-        Error::ValidationError("该业务模块暂不支持设置数据范围，请联系权限管理员".into())
+        crate::error::messages::access_control::data_scope_unsupported()
     })?;
     if !spec.scope_types().contains(&scope_type) {
-        return Err(Error::ValidationError(format!(
-            "此业务不支持「{}」范围，请选择其他范围类型",
-            scope_type.label()
-        )));
+        return Err(Error::ValidationError(scope_error!(scope_unsupported, scope_type.label())));
     }
     Ok(())
 }
@@ -308,9 +307,7 @@ pub(crate) fn validate_target_dimension(
                 ScopeDimension::SettlementParty => "结算主体",
                 ScopeDimension::Warehouse => "仓库",
             };
-            return Err(Error::ValidationError(format!(
-                "所选操作不支持按{dimension}设置数据范围，请调整授权范围"
-            )));
+            return Err(Error::ValidationError(scope_error!(data_scope_unsupported, dimension = dimension)));
         }
     }
     Ok(())
@@ -337,7 +334,7 @@ pub(crate) fn action_description(resource: &str, action: &str) -> Result<&'stati
 /// 汇总所选动作的政策说明；相同说明只展示一次，不同说明按动作列出，空动作集报错。
 pub(crate) fn policy_description(resource: &str, actions: &[String]) -> Result<String> {
     if actions.is_empty() {
-        return Err(Error::ValidationError("缺少操作权限".into()));
+        return Err(crate::error::messages::access_control::permission_missing());
     }
     let texts = actions
         .iter()
@@ -356,7 +353,7 @@ pub(crate) fn validate_catalog() -> Result<()> {
     for spec in raw_specs() {
         let key = (spec.permission.resource(), spec.permission.action());
         if seen.contains(&key) {
-            return Err(Error::ValidationError(format!("{} 范围定义重复", spec.permission)));
+            return Err(Error::ValidationError(scope_error!(scope_duplicate, spec.permission)));
         }
         seen.push(key);
         validate_scope(spec)?;
@@ -364,10 +361,13 @@ pub(crate) fn validate_catalog() -> Result<()> {
 
     for (permission, kind) in fixed_actions() {
         if find(permission).is_some() {
-            return Err(Error::ValidationError(format!("{permission} 同时声明了范围和无范围动作")));
+            return Err(Error::ValidationError(scope_error!(scope_invalid, permission = permission)));
         }
         if kind == ActionKind::Scope {
-            return Err(Error::ValidationError(format!("{permission} 的无范围分类无效")));
+            return Err(Error::ValidationError(scope_error!(
+                validate_catalog_scope_invalid,
+                permission = permission
+            )));
         }
     }
 
@@ -377,14 +377,14 @@ pub(crate) fn validate_catalog() -> Result<()> {
 // 核对单条规格的维度、本人基础、历史读取和复用来源是否符合静态目录约束。
 fn validate_scope(spec: &ScopeSpec) -> Result<()> {
     if spec.dimensions.is_empty() || spec.scope_types.is_empty() {
-        return Err(Error::ValidationError(format!("{} 缺少范围维度或类型", spec.permission)));
+        return Err(Error::ValidationError(scope_error!(scope_missing, spec.permission)));
     }
 
     if spec.default_self && !matches!(&spec.source, ScopeSource::Current) {
-        return Err(Error::ValidationError(format!("{} 不能声明本人基础", spec.permission)));
+        return Err(Error::ValidationError(scope_error!(spec_default_self_matches_invalid, spec.permission)));
     }
     if spec.default_self && spec.dimensions != [ScopeDimension::InternalOrg] {
-        return Err(Error::ValidationError(format!("{} 的本人基础只能使用内部组织", spec.permission)));
+        return Err(Error::ValidationError(scope_error!(organization_restricted, spec.permission)));
     }
 
     if spec.allows_history
@@ -399,19 +399,20 @@ fn validate_scope(spec: &ScopeSpec) -> Result<()> {
                 | "delivery_options_read"
         )
     {
-        return Err(Error::ValidationError(format!("{} 的历史读取只适用于读取", spec.permission)));
+        return Err(Error::ValidationError(scope_error!(read_invalid, spec.permission)));
     }
     if spec.allows_history && spec.dimensions != [ScopeDimension::InternalOrg] {
-        return Err(Error::ValidationError(format!("{} 的历史读取只能使用内部组织", spec.permission)));
+        return Err(Error::ValidationError(scope_error!(read_organization_restricted, spec.permission)));
     }
 
     let source = runtime_source(spec)?;
     if let ScopeSource::Permission(_) = &spec.source
         && source.dimensions.iter().any(|dimension| !spec.dimensions.contains(dimension))
     {
-        return Err(Error::ValidationError(format!(
-            "{} 不支持来源 {} 的范围维度",
-            spec.permission, source.permission
+        return Err(Error::ValidationError(scope_error!(
+            source_scope_unsupported,
+            spec.permission,
+            source.permission
         )));
     }
 
@@ -423,7 +424,7 @@ fn validate_scope_types(spec: &ScopeSpec) -> Result<()> {
     let siblings =
         raw_specs().iter().filter(|other| other.permission.resource() == spec.permission.resource());
     if siblings.clone().any(|other| other.scope_types != spec.scope_types) {
-        return Err(Error::ValidationError(format!("{} 的范围类型不一致", spec.permission.resource())));
+        return Err(Error::ValidationError(scope_error!(scope_mismatch, spec.permission.resource())));
     }
     Ok(())
 }
@@ -441,14 +442,14 @@ fn unwired(permission: &Permission) -> Error {
 // 记录未开放动作的技术上下文，返回面向配置人员的校验提示。
 fn scope_unavailable(resource: &str, action: &str) -> Error {
     tracing::debug!(resource, action, "操作未开放数据范围配置");
-    Error::ValidationError("所选操作暂不支持配置数据范围，请核对授权设置".into())
+    crate::error::messages::access_control::configuration_data_scope_unsupported()
 }
 
 // 用已登记的政策说明解释为何不允许给指定权限单独配置范围。
 fn independent_scope_rejected(permission: &Permission) -> Error {
     let text = action_description(permission.resource(), permission.action())
         .unwrap_or("此动作没有独立数据范围配置");
-    Error::ValidationError(format!("此操作不接受独立数据范围：{text}"))
+    Error::ValidationError(scope_error!(data_scope_invalid, text = text))
 }
 
 // 按资源特例和入口分类选择中文说明；说明不参与授权判断。

@@ -47,14 +47,12 @@ impl SupplierApiOrderProcess {
         executor: &mut dyn Executor,
     ) -> Result<ApiOrderExecution> {
         if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-            return Err(Error::Internal("直连订单执行资料必须在授权快照内读取".into()));
+            return Err(Error::Internal(crate::errors::messages::supplier_api_orders::READ_REQUIRED.into()));
         }
         self.authorization.require(actor, permission, AccessTarget::record(id)?, executor).await?;
-        self.db
-            .supplier_api_order_executions()
-            .find_by_id(id, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("此订单未登记供应商自动处理记录，请从采购单核对下单方式".into()))
+        self.db.supplier_api_order_executions().find_by_id(id, executor).await?.ok_or_else(|| {
+            Error::NotFound(crate::errors::messages::supplier_api_orders::SUPPLIER_HANDLE_NOT_FOUND.into())
+        })
     }
 
     pub(in super::super) async fn setup_view(
@@ -80,15 +78,19 @@ impl SupplierApiOrderProcess {
         let access = FulfillmentOrderAccess::new(self.db.clone(), self.authorization.clone())
             .resolve(actor, permission, executor)
             .await?;
-        self.db
-            .supplier_fulfillment_orders()
-            .find_authorized(id, &access, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("对象不存在或无权访问".into()))?;
+        self.db.supplier_fulfillment_orders().find_authorized(id, &access, executor).await?.ok_or_else(
+            || {
+                Error::NotFound(
+                    crate::errors::messages::supplier_api_orders::OBJECT_NOT_FOUND_OR_INACCESSIBLE.into(),
+                )
+            },
+        )?;
 
         let execution =
             self.db.supplier_api_order_executions().find_by_id(id, executor).await?.ok_or_else(|| {
-                Error::NotFound("此订单未登记供应商自动处理记录，请从采购单核对下单方式".into())
+                Error::NotFound(
+                    crate::errors::messages::supplier_api_orders::SUPPLIER_HANDLE_NOT_FOUND.into(),
+                )
             })?;
         Ok((access, execution))
     }

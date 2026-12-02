@@ -26,7 +26,7 @@ use erp_identity::AuthorizationService;
 use erp_procurement::service::purchase_order::PurchaseOrderService;
 use mongodb::Database;
 
-use crate::{Error, Result};
+use crate::Result;
 mod adapter;
 mod adapters;
 mod allocation_maintenance;
@@ -119,15 +119,13 @@ pub async fn cancel_order_approval(
     actor: &AuditActor,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let mut order = db
-        .purchase_orders()
-        .find_by_id(id, executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("采购单不存在".to_string()))?;
+    let mut order = db.purchase_orders().find_by_id(id, executor).await?.ok_or_else(
+        crate::errors::messages::procure_to_pay::persist_formalized_order_write_purchase_order_not_found,
+    )?;
     let submission_id = order
         .current_submission_id
         .clone()
-        .ok_or_else(|| Error::ConflictError("采购单缺少当前审批提交".to_string()))?;
+        .ok_or_else(crate::errors::messages::procure_to_pay::purchase_order_approval_submission_missing)?;
 
     adapter::execute_purchase_order_domain_action(&mut order, action, submission_id.as_ref(), actor.id())?;
     erp_procurement::service::purchase_order::cancel_approval::persist_cancelled_order(
@@ -153,11 +151,10 @@ pub async fn cancel_change_approval_apply(
     actor: &AuditActor,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let mut change = db
-        .purchase_change_orders()
-        .find_by_id(id, executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("采购变更单不存在".to_string()))?;
+    let mut change =
+        db.purchase_change_orders().find_by_id(id, executor).await?.ok_or_else(
+            crate::errors::messages::procure_to_pay::procurement_change_order_changed_not_found,
+        )?;
 
     change_adapter::execute_purchase_change_domain_action(&mut change, action, actor.id())?;
     db.purchase_change_orders().update(&mut change, executor).await?;

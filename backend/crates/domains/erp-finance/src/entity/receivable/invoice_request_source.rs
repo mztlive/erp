@@ -43,7 +43,7 @@ impl InvoiceRequestSource {
 
     fn validate_identity(&self, data: &InvoiceRequestData) -> Result<()> {
         if data.invoice_title.trim() != self.invoice_title || data.tax_number.trim() != self.tax_number {
-            return Err(Error::from("开票抬头或税号与结算主体档案不一致，请刷新后重新核对"));
+            return Err(Error::from(crate::error::messages::receivable::INVOICING_SETTLEMENT_MISMATCH));
         }
         Ok(())
     }
@@ -59,12 +59,12 @@ impl InvoiceRequestSource {
         }
         self.validate_identity(&data)?;
         if data.lines.is_empty() {
-            return Err(Error::from("请填写至少一条开票明细"));
+            return Err(Error::from(crate::error::messages::receivable::PREPARE_DATA_INVOICING_LINE_INVALID));
         }
         if data.seller_name.as_ref().is_some_and(|name| name.trim() != self.seller_name)
             || data.seller_tax_number.as_ref().is_some_and(|tax| tax.trim() != self.seller_tax_number)
         {
-            return Err(Error::from("我方开票主体资料已变化，请刷新后重新核对"));
+            return Err(Error::from(crate::error::messages::receivable::PREPARE_DATA_INVOICING_CHANGED));
         }
         data.seller_name = Some(self.seller_name.clone());
         data.seller_tax_number = Some(self.seller_tax_number.clone());

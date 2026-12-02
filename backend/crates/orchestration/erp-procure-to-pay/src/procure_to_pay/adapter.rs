@@ -81,7 +81,7 @@ fn adapter_from_spec(spec: ApprovalAdapterSpec) -> Result<PurchaseOrderAdapter> 
         || !spec.subject_snapshot_fields.contains(&ApprovalSubjectSnapshotField::TotalAmount)
         || !spec.subject_snapshot_fields.contains(&ApprovalSubjectSnapshotField::TotalQuantity)
     {
-        return Err(Error::Internal("采购单审批适配器登记不完整".to_string()));
+        return Err(crate::errors::messages::procure_to_pay::purchase_order_approval_failed());
     }
 
     Ok(PurchaseOrderAdapter {
@@ -117,9 +117,7 @@ pub fn purchase_order_subject_ref(business_object_id: &str) -> Result<SubjectRef
 pub fn require_frozen_binding(
     binding: Option<&ApprovalDefinitionBinding>,
 ) -> Result<&ApprovalDefinitionBinding> {
-    binding.ok_or_else(|| {
-        Error::ConflictError("该采购单没有可用的审批流程，请联系管理员核对流程后再提交".to_string())
-    })
+    binding.ok_or_else(crate::errors::messages::procure_to_pay::purchase_order_approval_workflow_conflict)
 }
 
 /// 执行签署的采购单领域动作。
@@ -147,7 +145,7 @@ pub fn execute_purchase_order_domain_action(
         ApprovalDomainAction::PurchaseOrderCancelApproval => {
             Ok(cancel_purchase_order_to_draft(order, updated_by)?)
         },
-        _ => Err(Error::ValidationError("该采购单不支持此审批操作，请从对应审批待办办理".into())),
+        _ => Err(crate::errors::messages::procure_to_pay::purchase_order_approval_unsupported()),
     }
 }
 
@@ -170,7 +168,7 @@ pub fn purchase_order_object_readable(organization_id: &str, assignee_user_id: &
 pub fn purchase_order_responsible_org_id(order: &PurchaseOrder) -> Result<String> {
     let org = order.business_org_unit_id.clone();
     if org.trim().is_empty() {
-        return Err(Error::ValidationError("采购单缺少业务部门，请补充后再提交审批".to_string()));
+        return Err(crate::errors::messages::procure_to_pay::purchase_order_missing());
     }
     Ok(org)
 }
@@ -191,10 +189,10 @@ pub fn build_purchase_order_snapshot(
     submitted_at: Instant,
 ) -> Result<ApprovalSubjectSnapshotPayload> {
     if order.purchase_no.trim().is_empty() {
-        return Err(Error::ValidationError("采购单尚未生成采购单号，请刷新后重试".to_string()));
+        return Err(crate::errors::messages::procure_to_pay::purchase_order_generate_invalid());
     }
     if lines.is_empty() {
-        return Err(Error::ValidationError("采购单没有明细，无法启动审批".to_string()));
+        return Err(crate::errors::messages::procure_to_pay::purchase_order_line_unavailable());
     }
 
     Ok(ApprovalSubjectSnapshotPayload {
@@ -208,7 +206,7 @@ pub fn build_purchase_order_snapshot(
         total_amount: Some(submission.gross_amount),
         total_quantity: Some(sum_line_quantity(lines)?),
         line_count: u32::try_from(lines.len())
-            .map_err(|_| Error::ValidationError("采购明细行数过多，请分单处理".to_string()))?,
+            .map_err(|_| crate::errors::messages::procure_to_pay::purchase_line_invalid())?,
     })
 }
 
@@ -221,7 +219,7 @@ fn sum_line_quantity(lines: &[PurchaseOrderSubmissionLine]) -> Result<Quantity> 
 
     let mut quantities = lines.iter().filter_map(|line| line.quantity);
     let Some(first) = quantities.next() else {
-        return Err(Error::ValidationError("采购明细没有数量，无法启动审批".to_string()));
+        return Err(crate::errors::messages::procure_to_pay::purchase_line_quantity_unavailable());
     };
     let mut total = first.to_decimal();
     for quantity in quantities {

@@ -35,12 +35,18 @@ impl SupplierApiGovernanceProcess {
             })
             .await?;
 
-        let gateway =
-            self.gateway.as_ref().ok_or_else(|| Error::BusinessLogicError("供应商连接检查未配置".into()))?;
-        gateway
-            .health_check(&connection, SupplierHealthCheckType::Authentication)
-            .await
-            .map_err(|error| Error::BusinessLogicError(format!("连接检查失败：{}", error.summary)))?;
+        let gateway = self
+            .gateway
+            .as_ref()
+            .ok_or_else(crate::errors::messages::supply_governance::supplier_connection_not_configured)?;
+        gateway.health_check(&connection, SupplierHealthCheckType::Authentication).await.map_err(
+            |error| {
+                Error::BusinessLogicError(crate::errors::formatting::supply_governance!(
+                    connection_failed,
+                    error.summary
+                ))
+            },
+        )?;
         Ok(deployment)
     }
 
@@ -57,7 +63,7 @@ impl SupplierApiGovernanceProcess {
 
         let mut connection = self.domain().load_connection(id, executor).await?;
         if connection.base.version != version {
-            return Err(Error::ConflictError("连接已变化，请刷新后重试".into()));
+            return Err(crate::errors::messages::supply_governance::connection_changed());
         }
 
         let capabilities = self
@@ -65,9 +71,7 @@ impl SupplierApiGovernanceProcess {
             .capabilities(&SupplierReferenceTarget::from(&connection))
             .map_err(|error| Error::BusinessLogicError(error.summary))?;
         if !capabilities.contains(&SupplierApiCapabilityCode::Order) {
-            return Err(Error::BusinessLogicError(
-                "当前供应商不支持自动下单，请联系管理员核对已开通的订货方式".into(),
-            ));
+            return Err(crate::errors::messages::supply_governance::supplier_unsupported());
         }
 
         let deployment = self.deployment(&connection)?;

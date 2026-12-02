@@ -75,7 +75,7 @@ pub(crate) async fn sources(
             let revision = revisions
                 .iter()
                 .find(|row| row.base.id == source.revision_id)
-                .ok_or_else(|| Error::ConflictError("来源销售版本不存在".into()))?;
+                .ok_or_else(Error::source_sales_revision_missing)?;
             source_view(source, revision, &lines, &commercial)
         })
         .collect()
@@ -102,7 +102,7 @@ fn source_view(
                 .iter()
                 .find(|view| view.id == line.base.id)
                 .cloned()
-                .ok_or_else(|| Error::ConflictError("来源销售成交明细不完整".into()))
+                .ok_or_else(Error::source_sales_deal_lines_incomplete)
         })
         .collect::<Result<Vec<_>>>()?;
     Ok(ApprovalSourceSalesOrder {
@@ -144,7 +144,7 @@ fn validate_source(
         || source.revision_no != revision_no
         || expected != u32::try_from(count).ok()
     {
-        return Err(Error::ConflictError("来源销售版本与本次审批资料不一致".into()));
+        return Err(Error::source_sales_revision_approval_mismatch());
     }
     Ok(())
 }

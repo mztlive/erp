@@ -147,12 +147,10 @@ impl SupplierPortalReadService {
         executor: &mut dyn Executor,
     ) -> Result<Value> {
         if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-            return Err(Error::ValidationError(
-                "暂时无法查看供应商门户管理资料，请刷新页面后重新打开".into(),
-            ));
+            return Err(Error::supplier_portal_management_unavailable());
         }
         if !self.internal_authorization()?.request_readable(actor, id, executor).await? {
-            return Err(hidden_target());
+            return Err(Error::supplier_application_not_visible());
         }
 
         let mut data =
@@ -176,15 +174,8 @@ impl SupplierPortalReadService {
     //
     // 未装配授权时返回 `Forbidden`。
     pub(super) fn internal_authorization(&self) -> Result<&dyn PortalReadAuthorizationPort> {
-        self.authorization
-            .as_deref()
-            .ok_or_else(|| Error::Forbidden("暂时无法确认当前账号可查看的供应商申请，请联系管理员".into()))
+        self.authorization.as_deref().ok_or_else(Error::supplier_application_scope_unavailable)
     }
-}
-
-// 处理门户供应商申请时，不存在或范围外目标使用一致错误。
-fn hidden_target() -> Error {
-    Error::NotFound("申请不存在或无权查看".into())
 }
 
 #[cfg(test)]

@@ -202,7 +202,8 @@ impl FundsAccess {
     ) -> Result<FundsScopedPage<ScopedPurchaseInvoiceAllocationRow>> {
         let (authorization, snapshot) = self.allocation_projection(query, actor, true, executor).await?;
         let version = allocation_scope_version(&authorization, &snapshot.versions);
-        ensure_version(params.scope_version.as_deref(), &version).map_err(|_| changed())?;
+        ensure_version(params.scope_version.as_deref(), &version)
+            .map_err(|_| Error::data_scope_requires_refresh())?;
 
         let summary = snapshot.summary(&version)?;
         let items = snapshot.items.iter().map(allocation_page_row).collect();

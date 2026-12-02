@@ -57,7 +57,7 @@ impl SpecificationSignatureSet {
     /// 首次登记时返回 `Ok(())`。同一商品编辑中已存在相同签名时返回领域错误。
     pub fn register_signature(&mut self, signature: String) -> Result<()> {
         if !self.signatures.insert(signature) {
-            return Err(Error::from("规格集合中存在重复签名"));
+            return Err(Error::from(crate::error::messages::catalog::SPECIFICATION_DUPLICATE));
         }
         Ok(())
     }
@@ -77,10 +77,18 @@ pub fn compute_specification_signature(entries: &[SpecSignatureEntry]) -> Result
 
     let mut normalized: Vec<(String, String)> = Vec::with_capacity(entries.len());
     for entry in entries {
-        let attribute_code =
-            normalize_required_text_ref(&entry.attribute_code, "规格名不能为空", CODE_MAX_LEN, "规格名过长")?;
-        let value_code =
-            normalize_required_text_ref(&entry.value_code, "规格值不能为空", CODE_MAX_LEN, "规格值过长")?;
+        let attribute_code = normalize_required_text_ref(
+            &entry.attribute_code,
+            crate::error::messages::catalog::CATALOG_SPECIFICATION_REQUIRED,
+            CODE_MAX_LEN,
+            crate::error::messages::catalog::COMPUTE_SPECIFICATION_SIGNATURE_SPECIFICATION_TOO_LONG,
+        )?;
+        let value_code = normalize_required_text_ref(
+            &entry.value_code,
+            crate::error::messages::catalog::COMPUTE_SPECIFICATION_SIGNATURE_SPECIFICATION_REQUIRED,
+            CODE_MAX_LEN,
+            crate::error::messages::catalog::SPECIFICATION_TOO_LONG,
+        )?;
         normalized.push((attribute_code, value_code));
     }
     normalized.sort();
@@ -89,7 +97,7 @@ pub fn compute_specification_signature(entries: &[SpecSignatureEntry]) -> Result
     let mut previous_attribute: Option<&str> = None;
     for (attribute_code, value_code) in &normalized {
         if previous_attribute == Some(attribute_code.as_str()) {
-            return Err(Error::from("同一规格名在 SKU 规格中出现多次"));
+            return Err(Error::from(crate::error::messages::catalog::SKU_SPECIFICATION_INVALID));
         }
         if !signature.is_empty() {
             signature.push('|');
@@ -101,7 +109,7 @@ pub fn compute_specification_signature(entries: &[SpecSignatureEntry]) -> Result
     }
 
     if signature.chars().count() > SIGNATURE_MAX_LEN {
-        return Err(Error::from("规格签名过长"));
+        return Err(Error::from(crate::error::messages::catalog::CATALOG_SPECIFICATION_TOO_LONG));
     }
     Ok(signature)
 }
@@ -138,14 +146,16 @@ pub fn parse_specification_signature(signature: &str) -> Result<Vec<SpecSignatur
     let mut entries = Vec::new();
     for fragment in signature.split('|') {
         let Some((name, value)) = fragment.split_once('=') else {
-            return Err(Error::from("规格签名格式非法"));
+            return Err(Error::from(crate::error::messages::catalog::CATALOG_SPECIFICATION_INVALID));
         };
         entries.push(SpecSignatureEntry { attribute_code: name.to_string(), value_code: value.to_string() });
     }
 
     let canonical = compute_specification_signature(&entries)?;
     if canonical != signature {
-        return Err(Error::from("规格签名不是规范形态"));
+        return Err(Error::from(
+            crate::error::messages::catalog::PARSE_SPECIFICATION_SIGNATURE_SPECIFICATION_INVALID,
+        ));
     }
     Ok(entries)
 }
@@ -159,12 +169,12 @@ pub fn validate_specification_signature(signature: &str) -> Result<()> {
     let trimmed = signature.trim();
     if trimmed.is_empty() {
         if signature != EMPTY_SPEC_SIGNATURE {
-            return Err(Error::from("空规格签名必须为固定空规格签名"));
+            return Err(Error::from(crate::error::messages::catalog::SPECIFICATION_REQUIRED));
         }
         return Ok(());
     }
     if trimmed.chars().count() > SIGNATURE_MAX_LEN {
-        return Err(Error::from("规格签名过长"));
+        return Err(Error::from(crate::error::messages::catalog::CATALOG_SPECIFICATION_TOO_LONG));
     }
     Ok(())
 }
@@ -180,10 +190,13 @@ pub fn validate_specification_signature(signature: &str) -> Result<()> {
 pub fn validate_identity_positions(positions: &[u32]) -> Result<()> {
     let mut seen = vec![false; positions.len()];
     for &position in positions {
-        let index = usize::try_from(position).map_err(|_| Error::from("身份排序位超出可用范围"))?;
-        let slot = seen.get_mut(index).ok_or_else(|| Error::from("身份排序位越界"))?;
+        let index = usize::try_from(position)
+            .map_err(|_| Error::from(crate::error::messages::catalog::SCOPE_OUT_OF_RANGE))?;
+        let slot = seen.get_mut(index).ok_or_else(|| {
+            Error::from(crate::error::messages::catalog::VALIDATE_IDENTITY_POSITIONS_INVALID)
+        })?;
         if *slot {
-            return Err(Error::from("身份排序位重复"));
+            return Err(Error::from(crate::error::messages::catalog::SLOT_INVALID));
         }
         *slot = true;
     }

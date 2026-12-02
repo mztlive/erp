@@ -27,7 +27,9 @@ pub(super) async fn ensure_source_unaffected(
         .sales_orders()
         .find_by_id(&SalesOrderId::new(order.sales_order_id.as_ref()), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("来源销售单不存在".to_string()))?;
+        .ok_or_else(|| {
+            Error::NotFound(crate::errors::messages::procure_to_pay::SOURCE_SALES_ORDER_NOT_FOUND.to_string())
+        })?;
     if references_current(sales.current_revision_id(), order) {
         return Ok(());
     }

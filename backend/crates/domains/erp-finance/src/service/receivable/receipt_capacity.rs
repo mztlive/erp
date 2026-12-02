@@ -6,11 +6,11 @@ use erp_core::ids::{ReceivableAccountId, ReceivableEntryId};
 use mongodb::Database;
 use persistence_core::Executor;
 
+use crate::Result;
 use crate::entity::receivable::receipt_capacity::{ReceiptAccountCapacity, ReceiptCapacity};
 use crate::entity::receivable::{CustomerReceipt, EntryDirection, ReceivableAccount};
 use crate::repository::ReceivableExt;
 use crate::repository::prelude::*;
-use crate::{Error, Result};
 
 /// 向已授权调用方提供应收子账此刻的可核销额度，供校验分配；沿用原执行器，不写入或另开事务。
 /// 结果：扣除已核销、冲减、审批占用并受子账余额限制的项目额度。
@@ -80,7 +80,7 @@ async fn lock_receipt_accounts(
             .receivable_accounts()
             .find_by_id(&id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("应收子账不存在".into()))?;
+            .ok_or_else(crate::error::messages::receivable::insert_receivable_not_found)?;
         // 与其他回款提交、实际核销及销售应收变更竞争同一文档的 CAS 写入。
         db.receivable_accounts().update(&mut account, executor).await?;
         accounts.push(account);

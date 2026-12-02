@@ -2,10 +2,10 @@ use async_trait::async_trait;
 use erp_finance::entity::receivable::InvoiceRequestStatus;
 use erp_finance::repository::extensions::ReceivableExt;
 use erp_finance::repository::receivable::SalesInvoiceRequestRepositoryExt;
+use erp_identity::Result;
 use erp_identity::entity::resource_access::event::{GrantEvent, GrantEventPayload};
 use erp_identity::entity::resource_access::{GrantTarget, ResourceKind, SourceUpdate};
 use erp_identity::ports::ResourceGrantFacts;
-use erp_identity::{Error, Result};
 use erp_procurement::repository::extensions::PurchaseOrderExt;
 use erp_sales::repository::extensions::SalesOrderExt;
 use erp_workflow::authorization::grant_facts::{
@@ -17,6 +17,7 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use super::rules::{AssignmentEvidence, InvoiceEvidence};
+use crate::wiring::errors::authorization as authorization_errors;
 
 pub(super) struct Facts {
     pub(super) db: Database,
@@ -35,7 +36,7 @@ impl ResourceGrantFacts for Facts {
                 },
             };
             if !exists {
-                return Err(Error::ConflictError("找不到要授权查看的销售单或采购单，请核对所选单据".into()));
+                return Err(authorization_errors::grant_target_order_missing());
             }
         }
         Ok(())
@@ -46,7 +47,7 @@ impl ResourceGrantFacts for Facts {
         if event.source != event.evidence.payload.source(&event.evidence.recipient)?
             || version < event.evidence.fact_version
         {
-            return Err(conflict());
+            return Err(authorization_errors::grant_relationship_mismatch());
         }
 
         Ok(SourceUpdate {
@@ -112,17 +113,32 @@ impl Facts {
         receipt_id: &str,
         ex: &mut dyn Executor,
     ) -> Result<(GrantTarget, u64)> {
-        let task = db.work_items().find_by_id(task_id, ex).await?.ok_or_else(conflict)?;
-        let receipt =
-            db.work_item_command_receipts().find_by_id(receipt_id, ex).await?.ok_or_else(conflict)?;
-        let expected = receipt.invoice_grant(&task).map_err(|_| conflict())?.ok_or_else(conflict)?;
+        let task = db
+            .work_items()
+            .find_by_id(task_id, ex)
+            .await?
+            .ok_or_else(authorization_errors::grant_relationship_mismatch)?;
+        let receipt = db
+            .work_item_command_receipts()
+            .find_by_id(receipt_id, ex)
+            .await?
+            .ok_or_else(authorization_errors::grant_relationship_mismatch)?;
+        let expected = receipt
+            .invoice_grant(&task)
+            .map_err(|_| authorization_errors::grant_relationship_mismatch())?
+            .ok_or_else(authorization_errors::grant_relationship_mismatch)?;
         if expected != event.evidence {
-            return Err(conflict());
+            return Err(authorization_errors::grant_relationship_mismatch());
         }
 
-        let request = db.sales_invoice_requests().find_for_task(task_id, ex).await?.ok_or_else(conflict)?;
-        let approval =
-            find_latest_invoice_approval_snapshot(db, &request.base.id, ex).await?.ok_or_else(conflict)?;
+        let request = db
+            .sales_invoice_requests()
+            .find_for_task(task_id, ex)
+            .await?
+            .ok_or_else(authorization_errors::grant_relationship_mismatch)?;
+        let approval = find_latest_invoice_approval_snapshot(db, &request.base.id, ex)
+            .await?
+            .ok_or_else(authorization_errors::grant_relationship_mismatch)?;
 
         let (target, _) = Self::invoice(db, event, &request.base.id, &approval.id, task_id, ex).await?;
         Ok((target, task.base.version))
@@ -136,14 +152,24 @@ impl Facts {
         task_id: &str,
         ex: &mut dyn Executor,
     ) -> Result<(GrantTarget, u64)> {
-        let request = db.sales_invoice_requests().find_by_id(request_id, ex).await?.ok_or_else(conflict)?;
-        let approval = find_approval_snapshot(db, approval_id, ex).await?.ok_or_else(conflict)?;
-        let task = db.work_items().find_by_id(task_id, ex).await?.ok_or_else(conflict)?;
+        let request = db
+            .sales_invoice_requests()
+            .find_by_id(request_id, ex)
+            .await?
+            .ok_or_else(authorization_errors::grant_relationship_mismatch)?;
+        let approval = find_approval_snapshot(db, approval_id, ex)
+            .await?
+            .ok_or_else(authorization_errors::grant_relationship_mismatch)?;
+        let task = db
+            .work_items()
+            .find_by_id(task_id, ex)
+            .await?
+            .ok_or_else(authorization_errors::grant_relationship_mismatch)?;
         let account = db
             .receivable_accounts()
             .find_by_id(request.receivable_account_id.as_ref(), ex)
             .await?
-            .ok_or_else(conflict)?;
+            .ok_or_else(authorization_errors::grant_relationship_mismatch)?;
 
         InvoiceEvidence {
             approved: approval.approved,
@@ -188,7 +214,7 @@ impl Facts {
         let (instance, execution) =
             find_assignment_snapshots(db, instance_id, assignment, &event.evidence.recipient, ex)
                 .await?
-                .ok_or_else(conflict)?;
+                .ok_or_else(authorization_errors::grant_relationship_mismatch)?;
 
         AssignmentEvidence {
             subject_kind: &instance.subject_kind,
@@ -205,7 +231,4 @@ impl Facts {
         .validate()?;
         Ok((target, instance.version))
     }
-}
-fn conflict() -> Error {
-    Error::ConflictError("自动授权业务关联或正式分配事实不一致".into())
 }

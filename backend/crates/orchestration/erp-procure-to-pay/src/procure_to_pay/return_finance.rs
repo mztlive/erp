@@ -130,18 +130,16 @@ async fn create_task(
     amount: Amount,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let revision = order
-        .stable
-        .current_revision_id
-        .as_ref()
-        .ok_or_else(|| Error::ConflictError("采购生效版本缺失".into()))?;
+    let revision = order.stable.current_revision_id.as_ref().ok_or_else(
+        crate::errors::messages::procure_to_pay::arrangement_task_procurement_effective_revision_missing,
+    )?;
     let counterparty = if kind == WorkItemType::PurchaseReturnRefund {
         order.supplier_id.to_string()
     } else {
         db.sales_orders()
             .find_by_id(order.sales_order_id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::NotFound("来源销售单不存在".into()))?
+            .ok_or_else(crate::errors::messages::procure_to_pay::enrich_change_lines_with_current_sales_revision_source_sales_order_not_found)?
             .customer_id
             .to_string()
     };

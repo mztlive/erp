@@ -6,7 +6,9 @@ use id_generator::next_id;
 use serde::{Deserialize, Serialize};
 
 use super::{GrantRule, SourceKey};
-use crate::{Error, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 
 /// 业务触发与必需证据。开票仅在最终审批通过并创建执行任务后产生事件。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -83,9 +85,9 @@ impl GrantEventPayload {
         };
 
         for &id in ids {
-            if normalize_required_text_ref(id, "业务事件证据不能为空", 128, "业务事件证据过长")? != *id
+            if normalize_required_text_ref(id, crate::error::messages::resource_access::NORMALIZE_REQUIRED_TEXT_REF_ID_NORMALIZE_REQUIRED_TEXT_REF, 128, crate::error::messages::resource_access::SOURCE_NORMALIZE_REQUIRED_TEXT_REF)? != *id
             {
-                return Err(Error::ValidationError("业务事件证据不能带首尾空白".into()));
+                return Err(crate::error::messages::resource_access::normalize_required_text_ref_id_invalid());
             }
         }
 
@@ -163,7 +165,7 @@ impl GrantEvent {
     pub fn new(evidence: GrantEventEvidence) -> Result<Self> {
         let source = evidence.payload.source(&evidence.recipient)?;
         if evidence.fact_version == 0 || evidence.occurred_at == 0 {
-            return Err(Error::ValidationError("业务事件事实版本和发生时间必须为正数".into()));
+            return Err(crate::error::messages::resource_access::revision_time_must_be_positive());
         }
 
         let dedup_key = serde_json::to_string(&(
@@ -192,7 +194,7 @@ impl GrantEvent {
             || self.source != incoming.source
             || self.evidence != incoming.evidence
         {
-            return Err(Error::ConflictError("同事件键的业务证据不一致".into()));
+            return Err(crate::error::messages::resource_access::key_mismatch());
         }
         Ok(())
     }
@@ -203,7 +205,7 @@ impl GrantEvent {
     /// 未完成事件须仍在处理中，且持有与原快照相同的非空领取令牌；否则返回冲突。
     pub fn ensure_claim(&self, claim: &Self) -> Result<()> {
         if self.base.id != claim.base.id {
-            return Err(Error::ConflictError("授权事件记录不一致".into()));
+            return Err(crate::error::messages::resource_access::record_mismatch());
         }
         self.ensure_replay(claim)?;
 
@@ -214,7 +216,7 @@ impl GrantEvent {
             || self.lease_owner.as_deref().is_none_or(str::is_empty)
             || self.lease_owner != claim.lease_owner
         {
-            return Err(Error::ConflictError("授权事件领取已失效".into()));
+            return Err(crate::error::messages::resource_access::status_lease_owner_as_deref_conflict());
         }
         Ok(())
     }

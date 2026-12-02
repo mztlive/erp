@@ -69,17 +69,17 @@ pub(super) async fn persist_cancel_notifications(
 ) -> Result<()> {
     if !writes.create_tasks.is_empty() || !writes.complete_tasks.is_empty() || !writes.close_tasks.is_empty()
     {
-        return Err(Error::Internal("受阻取消计划不得创建、完成或关闭审批任务".to_string()));
+        return Err(crate::error::messages::approval::create_close_disallowed());
     }
     let [intent] = writes.notifications.as_slice() else {
-        return Err(Error::Internal("受阻取消必须且只能产生一条通知意图".to_string()));
+        return Err(crate::error::messages::approval::persist_cancel_notifications_failed());
     };
     let expected_dedup = format!("blocked_cancelled:{}", writes.instance.base.id);
     if intent.event_kind
         != crate::entity::approval_integration::ApprovalNotificationEventKind::BlockedCancelled
         || intent.dedup_key != expected_dedup
     {
-        return Err(Error::Internal("受阻取消通知意图不匹配".to_string()));
+        return Err(crate::error::messages::approval::intent_event_kind_crate_errors_failed());
     }
 
     let record = crate::entity::approval_integration::ApprovalNotificationOutbox::enqueue(
@@ -170,12 +170,12 @@ pub(super) async fn persist_decision_notifications(
     use crate::entity::approval_integration::ApprovalNotificationEventKind as EventKind;
 
     if writes.notifications.is_empty() {
-        return Err(Error::Internal("审批决定计划缺少通知意图".to_string()));
+        return Err(crate::error::messages::approval::approval_missing());
     }
     let mut seen = HashSet::with_capacity(writes.notifications.len());
     for intent in &writes.notifications {
         if !seen.insert(intent.dedup_key.as_str()) {
-            return Err(Error::Internal("审批决定计划包含重复通知意图".to_string()));
+            return Err(crate::error::messages::approval::approval_duplicate());
         }
         let event_execution = decision_event_execution(writes, &facts, intent)?;
         let recipients = match intent.event_kind {
@@ -270,22 +270,22 @@ pub(super) async fn persist_resume_notifications(
     use crate::entity::approval_integration::ApprovalNotificationEventKind as EventKind;
 
     if writes.notifications.len() != 2 {
-        return Err(Error::Internal("原审批人恢复必须产生进入节点和恢复两条通知意图".to_string()));
+        return Err(crate::error::messages::approval::approver_restore_node_required());
     }
     let mut seen = HashSet::with_capacity(2);
     for intent in &writes.notifications {
         if !seen.insert(intent.event_kind) {
-            return Err(Error::Internal("原审批人恢复包含重复通知意图".to_string()));
+            return Err(crate::error::messages::approval::approver_restore_duplicate());
         }
         let expected_dedup = match intent.event_kind {
             EventKind::Entered => format!("entered:{}", facts.new_execution.base.id),
             EventKind::Resumed => format!("resumed:{}", facts.new_execution.base.id),
             _ => {
-                return Err(Error::Internal("原审批人恢复包含非进入节点或恢复通知".to_string()));
+                return Err(crate::error::messages::approval::approver_restore_failed());
             },
         };
         if intent.dedup_key != expected_dedup {
-            return Err(Error::Internal("原审批人恢复通知去重键不匹配".to_string()));
+            return Err(crate::error::messages::approval::approver_restore_mismatch());
         }
 
         let primary = facts.new_execution.assignee_participant_id.as_str();
@@ -325,22 +325,20 @@ fn decision_event_execution<'a>(
 
     let event_execution = match intent.event_kind {
         EventKind::Entered | EventKind::NodeApproved | EventKind::NodeRejected | EventKind::Blocked => {
-            let execution_id = intent
-                .dedup_key
-                .split_once(':')
-                .map(|(_, id)| id)
-                .filter(|id| !id.is_empty())
-                .ok_or_else(|| Error::Internal("审批决定通知缺少执行引用".to_string()))?;
+            let execution_id =
+                intent.dedup_key.split_once(':').map(|(_, id)| id).filter(|id| !id.is_empty()).ok_or_else(
+                    crate::error::messages::approval::decision_event_execution_approval_missing,
+                )?;
             writes
                 .created_executions
                 .iter()
                 .chain(writes.updated_executions.iter())
                 .find(|execution| execution.base.id == execution_id)
                 .or_else(|| (facts.ended_execution.base.id == execution_id).then_some(facts.ended_execution))
-                .ok_or_else(|| Error::Internal("审批决定通知执行引用不存在".to_string()))?
+                .ok_or_else(crate::error::messages::approval::approval_not_found)?
         },
         EventKind::Completed => facts.ended_execution,
-        _ => return Err(Error::Internal("审批决定计划包含非决定通知事件".to_string())),
+        _ => return Err(crate::error::messages::approval::approval_failed()),
     };
 
     let expected_dedup = match intent.event_kind {
@@ -352,7 +350,7 @@ fn decision_event_execution<'a>(
         _ => unreachable!("unsupported decision event was rejected above"),
     };
     if intent.dedup_key != expected_dedup {
-        return Err(Error::Internal("审批决定通知去重键不匹配".to_string()));
+        return Err(crate::error::messages::approval::approval_key_mismatch());
     }
     Ok(event_execution)
 }

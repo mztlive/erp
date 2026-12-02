@@ -40,13 +40,13 @@ pub(in crate::supplier_portal) async fn actual_open_tasks(
 ) -> Result<Vec<WorkItem>> {
     let receipts=aggregate::<ReceiptId>(db.purchase_receipts().collection().clone_with_type::<Document>(),vec![doc! {"$match":{"purchase_order_id":&order.base.id,"status":"DRAFT","deleted_at":NOT_DELETED_TIMESTAMP_BSON}},doc! {"$project":{"_id":0,"id":1}},doc! {"$limit":1001}],executor).await?;
     if receipts.len() > 1000 {
-        return Err(Error::ValidationError("采购未完成入库作业超过影响读取上限".into()));
+        return Err(Error::purchase_impact_open_restock_limit());
     }
 
     let receipt_ids = receipts.into_iter().map(|receipt| receipt.id).collect::<Vec<_>>();
     let tasks=aggregate::<WorkItem>(db.work_items().collection().clone_with_type::<Document>(),vec![doc! {"$match":{"work_item_type":"FULFILLMENT_OPERATION","status":"OPEN","deleted_at":NOT_DELETED_TIMESTAMP_BSON,"$or":[{"responsibility_key":format!("purchase_order:{}",order.base.id)},{"business_object_type":"purchase_receipt","business_object_id":{"$in":receipt_ids}}]}},doc! {"$sort":{"created_at":1,"id":1}},doc! {"$limit":1001}],executor).await?;
     if tasks.len() > 1000 {
-        return Err(Error::ValidationError("采购未完成履约任务超过影响读取上限".into()));
+        return Err(Error::purchase_impact_open_fulfillment_limit());
     }
 
     let facts = current_operation_facts(db, &tasks, executor).await?;

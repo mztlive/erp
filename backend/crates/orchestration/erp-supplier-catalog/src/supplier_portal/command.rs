@@ -318,7 +318,9 @@ fn decode<T: DeserializeOwned>(value: serde_json::Value) -> Result<T> {
     if let Some(rejection) = rejection(&value)? {
         return Err(rejection.into_error());
     }
-    serde_json::from_value(value).map_err(|error| Error::Internal(format!("门户命令回执结果损坏: {error}")))
+    serde_json::from_value(value).map_err(|error| {
+        Error::Internal(crate::errors::formatting::supplier_portal!(command_receipt_corrupt, error = error))
+    })
 }
 
 // 门户写命令进入回执查找前，按操作人、供应商、动作和原幂等键构造身份，载荷用于计算匹配指纹。

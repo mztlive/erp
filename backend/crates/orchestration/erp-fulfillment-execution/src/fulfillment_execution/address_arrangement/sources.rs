@@ -10,7 +10,7 @@ use persistence_core::Executor;
 
 use super::super::FulfillmentProcess;
 use super::context::Context;
-use crate::{Error, Result};
+use crate::Result;
 
 pub(super) struct Sources {
     pub versions: BTreeMap<String, String>,
@@ -50,7 +50,7 @@ impl Sources {
             let source = rows
                 .iter()
                 .find(|row| row.base.id == allocation.purchase_order_revision_line_id.as_ref())
-                .ok_or_else(|| Error::ConflictError("采购商品明细不存在".into()))?;
+                .ok_or_else(crate::errors::messages::fulfillment_execution::procurement_product_not_found)?;
             mapped.insert(
                 allocation.base.id,
                 source
@@ -79,7 +79,10 @@ impl Sources {
             self.versions
                 .get(id.as_ref())
                 .filter(|version| !version.is_empty())
-                .ok_or_else(|| Error::ConflictError("采购单缺少生效版本，请核对来源".into()))?
+                .ok_or_else(|| {
+                    crate::errors::messages::fulfillment_execution::purchase_order_effective_revision_missing(
+                    )
+                })?
                 .as_str()
         } else {
             "warehouse"
@@ -101,7 +104,9 @@ impl Sources {
             let mut allocations = if let Some(id) = &line.purchase_line_sales_allocation_id {
                 self.allocations
                     .get(id.as_ref())
-                    .ok_or_else(|| Error::ConflictError("采购销售分配不存在".into()))?
+                    .ok_or_else(
+                        crate::errors::messages::fulfillment_execution::original_procurement_not_found,
+                    )?
                     .clone()
             } else {
                 context

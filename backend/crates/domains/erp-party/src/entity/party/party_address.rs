@@ -291,10 +291,10 @@ impl PartyAddress {
 fn normalize_required_address(value: String) -> Result<String> {
     let address = normalize_address(&value);
     if address.is_empty() {
-        return Err(Error::from("地址不能为空"));
+        return Err(Error::from(crate::error::messages::party::ADDRESS_REQUIRED));
     }
     if address.chars().count() > ADDRESS_MAX_LEN {
-        return Err(Error::from("地址过长"));
+        return Err(Error::from(crate::error::messages::party::ADDRESS_TOO_LONG));
     }
     Ok(address)
 }

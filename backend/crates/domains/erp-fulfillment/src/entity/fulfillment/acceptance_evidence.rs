@@ -36,23 +36,23 @@ impl AcceptanceEvidencePolicy {
             Some("jpg" | "jpeg") => "image/jpeg",
             Some("png") => "image/png",
             Some("webp") => "image/webp",
-            _ => return Err(Error::from("签收单凭证仅支持 PDF、JPG、PNG 或 WebP")),
+            _ => return Err(Error::from(crate::error::messages::fulfillment::PDF_RECEIPT_UNSUPPORTED)),
         };
         if metadata.content_type != expected_mime {
-            return Err(Error::from("签收单凭证扩展名与文件类型不一致"));
+            return Err(Error::from(crate::error::messages::fulfillment::RECEIPT_FILE_MISMATCH));
         }
         if metadata.byte_size == 0 || metadata.byte_size > 5 * 1024 * 1024 {
-            return Err(Error::from("签收单凭证不能为空且大小不能超过 5 兆字节"));
+            return Err(Error::from(crate::error::messages::fulfillment::RECEIPT_REQUIRED));
         }
 
         if metadata.sensitivity == EvidenceSensitivity::General {
-            return Err(Error::from("签收单凭证必须按敏感文件保存"));
+            return Err(Error::from(crate::error::messages::fulfillment::RECEIPT_FILE_REQUIRED));
         }
         if metadata.retention != EvidenceRetention::LongTerm {
-            return Err(Error::from("签收单凭证必须长期保留"));
+            return Err(Error::from(crate::error::messages::fulfillment::FULFILLMENT_RECEIPT_REQUIRED));
         }
         if metadata.destroyed || metadata.security_blocked {
-            return Err(Error::from("签收单凭证不可用，请重新上传"));
+            return Err(Error::from(crate::error::messages::fulfillment::RECEIPT_UNAVAILABLE));
         }
         Ok(())
     }

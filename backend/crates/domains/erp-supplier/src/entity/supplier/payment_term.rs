@@ -90,7 +90,7 @@ impl SupplierPaymentTerm {
             "CASH_ON_APPROVAL" | "CASH-ON-APPROVAL" | "现结" => Ok(Self::CashOnApproval),
             "POSTPAY_NET15" | "POSTPAY-NET15" | "NET15" | "NET-15" => Ok(Self::PostpayNet15),
             "POSTPAY_NET30" | "POSTPAY-NET30" | "NET30" | "NET-30" => Ok(Self::PostpayNet30),
-            _ => Err(Error::from("付款条件缺少可计算规则，请在供应商资料中选择具体付款条件")),
+            _ => Err(Error::from(crate::error::messages::supplier::PAYMENT_MISSING)),
         }
     }
 
@@ -151,20 +151,22 @@ impl SupplierPaymentTerm {
 
     // 解读可持久化的自然周期规则；限制付款间隔并拒绝不完整代码。
     fn parse_periodic(code: &str) -> Result<Self> {
-        let rest = code.strip_prefix("PERIOD_").ok_or("周期付款条件无效")?;
-        let (period, days) = rest.rsplit_once('_').ok_or("周期付款条件缺少付款天数")?;
+        let rest = code.strip_prefix("PERIOD_").ok_or(crate::error::messages::supplier::PAYMENT_INVALID)?;
+        let (period, days) =
+            rest.rsplit_once('_').ok_or(crate::error::messages::supplier::PARSE_PERIODIC_PAYMENT_MISSING)?;
         let period = match period {
             "WEEK" => CalendarPeriod::Week,
             "MONTH" => CalendarPeriod::Month,
             "QUARTER" => CalendarPeriod::Quarter,
             "HALF_YEAR" => CalendarPeriod::HalfYear,
             "YEAR" => CalendarPeriod::Year,
-            _ => return Err(Error::from("结算周期无效")),
+            _ => return Err(Error::from(crate::error::messages::supplier::SETTLEMENT_INVALID)),
         };
 
-        let days: u16 = days.parse().map_err(|_| Error::from("付款天数必须是整数"))?;
+        let days: u16 =
+            days.parse().map_err(|_| Error::from(crate::error::messages::supplier::PAYMENT_REQUIRED))?;
         if days > 366 {
-            return Err(Error::from("付款天数不能超过 366 天"));
+            return Err(Error::from(crate::error::messages::supplier::PAYMENT_DISALLOWED));
         }
         Ok(Self::Periodic { period, days })
     }

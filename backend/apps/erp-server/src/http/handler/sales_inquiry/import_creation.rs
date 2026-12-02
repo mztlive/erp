@@ -6,7 +6,7 @@ use axum::extract::{Multipart, State};
 use erp_data_import::sales_inquiry_import::{CreateInquiryImportCommand, InquiryImportPreviewView};
 use erp_sales::entity::sales_inquiry_import::{INQUIRY_IMPORT_MAX_BYTES, InquiryImportResult};
 
-use super::import::{read_field, upload_error, validate_workbook_type};
+use super::import::{read_field, validate_workbook_type};
 use crate::http::errors::{Error, Result};
 use crate::http::extractor::Json;
 use crate::http::response::ApiResponse;
@@ -48,25 +48,24 @@ pub async fn creation_confirm(
 async fn read_upload(mut multipart: Multipart) -> std::result::Result<(String, String, Vec<u8>), Error> {
     let mut customer = None;
     let mut file = None;
-    while let Some(mut field) = multipart.next_field().await.map_err(upload_error)? {
+    while let Some(mut field) =
+        multipart.next_field().await.map_err(|_| Error::inquiry_upload_read_failed())?
+    {
         match field.name() {
             Some("customer_id") if customer.is_none() => {
                 let bytes = read_field(&mut field, 128).await?;
                 customer = Some(parse_customer(&bytes)?);
             },
             Some("file") if file.is_none() => {
-                let name = field
-                    .file_name()
-                    .ok_or_else(|| Error::BadRequest("请上传 Excel 工作簿".into()))?
-                    .to_string();
+                let name = field.file_name().ok_or_else(Error::inquiry_workbook_missing)?.to_string();
                 validate_workbook_type(&name, field.content_type())?;
                 file = Some((name, read_field(&mut field, INQUIRY_IMPORT_MAX_BYTES).await?));
             },
-            _ => return Err(Error::BadRequest("只接受一个客户和一个工作簿".into())),
+            _ => return Err(Error::invalid_inquiry_creation_upload()),
         }
     }
-    let customer = customer.ok_or_else(|| Error::BadRequest("请选择客户".into()))?;
-    let (name, bytes) = file.ok_or_else(|| Error::BadRequest("请上传 Excel 工作簿".into()))?;
+    let customer = customer.ok_or_else(Error::inquiry_customer_missing)?;
+    let (name, bytes) = file.ok_or_else(Error::inquiry_workbook_missing)?;
     Ok((customer, name, bytes))
 }
 
@@ -75,7 +74,7 @@ fn parse_customer(bytes: &[u8]) -> std::result::Result<String, Error> {
         .ok()
         .map(str::trim)
         .filter(|value| !value.is_empty())
-        .ok_or_else(|| Error::BadRequest("请选择有效客户".into()))?;
+        .ok_or_else(Error::invalid_inquiry_customer)?;
     Ok(customer.into())
 }
 

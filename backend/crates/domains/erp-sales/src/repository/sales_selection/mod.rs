@@ -184,7 +184,10 @@ pub fn validate_book_sort(sort_by: Option<&str>, sort_ascending: bool) -> crate:
     if BOOK_SORT_FIELDS.contains(&field) {
         return Ok((field.to_string(), sort_ascending));
     }
-    Err(crate::Error::ValidationError(format!("不支持的排序字段: {field}")))
+    Err(crate::Error::ValidationError(crate::error::formatting::sales_selection!(
+        field_unsupported,
+        field = field
+    )))
 }
 
 /// 域专用仓储：跨集合、多步骤且必须位于事务内的聚合写入与列表查询。
@@ -242,7 +245,8 @@ impl<'a> SalesSelectionDomainRepository<'a> {
         authorized_scope.ensure_current(BOOKLETS, executor)?;
         Ok(PageResult {
             items,
-            total: i64::try_from(total).map_err(|_| crate::Error::Internal("选品计数超限".into()))?,
+            total: i64::try_from(total)
+                .map_err(|_| crate::error::messages::sales_selection::search_booklets_selection_failed())?,
         })
     }
 

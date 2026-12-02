@@ -122,7 +122,7 @@ impl SalesAccess {
                         .sales_orders()
                         .find_authorized(&id, &scope, executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("销售单不存在或无权查看".into()))?;
+                        .ok_or_else(Error::sales_order_not_visible)?;
                     let version =
                         format!("{}:{}:{}", context.scope_version, order.base.id, order.base.version);
                     context.validate(executor).await?;
@@ -171,11 +171,7 @@ impl SalesAccess {
     ) -> Result<SalesOrder> {
         ensure_sales_permission(permission)?;
         self.rbac.require(actor, permission, AccessTarget::record(id)?, executor).await?;
-        self.db
-            .sales_orders()
-            .find_by_id(id, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("销售单不存在或无权操作".into()))
+        self.db.sales_orders().find_by_id(id, executor).await?.ok_or_else(Error::sales_order_not_actionable)
     }
     /// 确定销售对象范围的适用条件时，检查本次命令已经确定的完整销售责任事实。
     ///
@@ -328,7 +324,7 @@ pub use super::repository::authorization::{SalesFacts, SalesMapping};
 // 核对销售对象范围边界时，访问器只解释销售根，其他资源的许可不能用来读取同名销售身份。
 fn ensure_sales_permission(permission: &AccessPermission) -> Result<()> {
     if permission.resource() != sales_order::DETAIL.resource() {
-        return Err(Error::ValidationError("销售访问器收到其他资源权限".into()));
+        return Err(Error::sales_order_access_permission_mismatch());
     }
     Ok(())
 }

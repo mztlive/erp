@@ -547,9 +547,11 @@ fn ensure_authorized_model(
     collection: &str,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    access
-        .ensure_current(executor)
-        .map_err(|_| PersistenceError::EntityMetadataOutOfRange("集成授权阶段已失效"))?;
+    access.ensure_current(executor).map_err(|_| {
+        PersistenceError::EntityMetadataOutOfRange(
+            crate::error::messages::integration_ops::INTEGRATION_ACCESS_EXPIRED,
+        )
+    })?;
     let model = access.model();
     if model.resource != resource
         || model.collection != collection
@@ -557,7 +559,9 @@ fn ensure_authorized_model(
         || model.id_field != "id"
         || model.output != QueryOutput::Object
     {
-        return Err(PersistenceError::EntityMetadataOutOfRange("集成授权模型与仓储不匹配"));
+        return Err(PersistenceError::EntityMetadataOutOfRange(
+            crate::error::messages::integration_ops::INTEGRATION_ACCESS_MODEL_MISMATCH,
+        ));
     }
     Ok(())
 }

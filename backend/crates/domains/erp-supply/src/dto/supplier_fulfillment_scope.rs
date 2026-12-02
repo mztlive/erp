@@ -96,7 +96,7 @@ pub struct FulfillmentHandoverCandidateView {
 pub fn validate_handover_request(req: &HandoverFulfillmentOrderRequest) -> Result<()> {
     req.validate()?;
     if req.target_user_id.trim().is_empty() {
-        return Err(crate::Error::ValidationError("目标跟进人不能为空".into()));
+        return Err(crate::error::messages::supplier_fulfillment_scope::req_target_user_id_trim_invalid());
     }
     Ok(())
 }

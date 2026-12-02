@@ -12,7 +12,7 @@ static PASSWORD_WORK_SLOTS: Semaphore = Semaphore::const_new(PASSWORD_WORK_LIMIT
 pub async fn verify_password(secret: Option<Secret>, password: String) -> Result<bool> {
     run_password_work(
         move || Ok(Secret::verify_password_or_dummy(secret.as_ref(), password.as_str())),
-        |_| Error::Internal("密码处理失败".to_string()),
+        |_| Error::Internal(crate::error::messages::auth::HANDLE_FAILED.to_string()),
     )
     .await
 }
@@ -44,7 +44,7 @@ where
         work()
     })
     .await
-    .map_err(|_| Error::Internal("密码处理任务失败".to_string()))?;
+    .map_err(|_| Error::Internal(crate::error::messages::auth::HANDLE_TASK_FAILED.to_string()))?;
     result.map_err(map_error)
 }
 

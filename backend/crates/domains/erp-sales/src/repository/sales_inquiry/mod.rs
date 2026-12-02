@@ -6,9 +6,9 @@ use mongodb::options::FindOptions;
 use persistence_core::{Executor, PageResult, Result, aggregate, insert_literal_regex_filter, mongo_ops};
 pub use scope::InquiryReadScope;
 
+use crate::Result as SalesResult;
 use crate::entity::sales_inquiry::{InquiryStatus, SalesInquiry};
 use crate::repository::SalesInquiryExt;
-use crate::{Error, Result as SalesResult};
 
 /// 询价业务筛选；授权凭证由仓储入口独立接收。
 #[derive(Debug, Clone)]
@@ -170,7 +170,7 @@ impl<'a> SalesInquiryRepository<'a> {
         executor: &mut dyn Executor,
     ) -> SalesResult<Vec<SalesInquiry>> {
         if ids.len() > 10_000 {
-            return Err(Error::ValidationError("询价批量读取最多 10000 个身份".into()));
+            return Err(crate::error::messages::sales_inquiry::inquiry_read_invalid());
         }
         Ok(self.db.sales_inquiries().list_active_by_ids(ids, executor).await?)
     }
@@ -197,9 +197,10 @@ impl<'a> SalesInquiryRepository<'a> {
 
 // 写入询价聚合前检查 BSON 大小，给 MongoDB 元数据留出空间，不能通过截断已发布历史完成保存。
 fn ensure_document_size(inquiry: &SalesInquiry) -> SalesResult<()> {
-    let bytes = serialize_to_vec(inquiry).map_err(|_| Error::Internal("询价资料无法持久化".into()))?;
+    let bytes = serialize_to_vec(inquiry)
+        .map_err(|_| crate::error::messages::sales_inquiry::inquiry_unavailable())?;
     if bytes.len() > 14 * 1024 * 1024 {
-        return Err(Error::BusinessLogicError("询价历史已达到容量限制，请复制为新询价继续处理".into()));
+        return Err(crate::error::messages::sales_inquiry::inquiry_blocked());
     }
     Ok(())
 }

@@ -121,24 +121,24 @@ impl SupplierOrderStatusHistory {
     pub fn new(id: SupplierOrderStatusHistoryId, data: SupplierOrderStatusHistoryData) -> Result<Self> {
         let supplier_status_version = normalize_required_text(
             data.supplier_status_version,
-            "供应商状态版本不能为空",
+            crate::error::messages::supplier_fulfillment::SUPPLIER_STATUS_REQUIRED,
             STATUS_VERSION_MAX_LEN,
-            "供应商状态版本过长",
+            crate::error::messages::supplier_fulfillment::SUPPLIER_STATUS_TOO_LONG,
         )?;
         let external_event_id = normalize_required_text(
             data.external_event_id,
-            "外部事件编号不能为空",
+            crate::error::messages::supplier_fulfillment::NUMBER_REQUIRED,
             EXTERNAL_EVENT_ID_MAX_LEN,
-            "外部事件编号过长",
+            crate::error::messages::supplier_fulfillment::NUMBER_TOO_LONG,
         )?;
 
         if data.previous_status == data.new_status {
-            return Err(Error::from("原状态与新状态不得相同"));
+            return Err(Error::from(crate::error::messages::supplier_fulfillment::STATUS_DISALLOWED));
         }
         ensure_transition(data.previous_status, data.new_status)?;
 
         if data.received_at < data.occurred_at {
-            return Err(Error::from("接收时间不得早于发生时间"));
+            return Err(Error::from(crate::error::messages::supplier_fulfillment::TIME_DISALLOWED));
         }
 
         Ok(Self {

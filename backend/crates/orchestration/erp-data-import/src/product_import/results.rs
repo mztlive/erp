@@ -74,7 +74,7 @@ impl ProductImportProcess {
                     let current = access.reload(&job, &actor, executor).await?;
                     submit::authorize(&access.service, &actor, executor).await?;
                     let page_size = u32::try_from(current.total_count.max(1))
-                        .map_err(|_| Error::Internal("导入任务行数无效".into()))?;
+                        .map_err(|_| crate::errors::messages::product_import::import_task_invalid())?;
                     let items = db
                         .background_job_items()
                         .search_job_items(
@@ -86,7 +86,7 @@ impl ProductImportProcess {
                         )
                         .await?;
                     if usize::try_from(items.total) != Ok(items.items.len()) {
-                        return Err(Error::Internal("导入任务明细不完整".into()));
+                        return Err(crate::errors::messages::product_import::import_task_failed());
                     }
                     export_rows(source, items.items)
                 })
@@ -98,10 +98,10 @@ impl ProductImportProcess {
 // 源文件含报价等数据，只交付已结束任务的原提交人。
 fn ensure_download(job: &BackgroundJob, actor: &AuditActor) -> Result<()> {
     if job.requested_by != actor.id() {
-        return Err(Error::Forbidden("仅任务发起人可下载商品导入行".into()));
+        return Err(crate::errors::messages::product_import::task_product_forbidden());
     }
     if job.finished_at.is_none() {
-        return Err(Error::ConflictError("请等待任务结束后下载导入结果".into()));
+        return Err(crate::errors::messages::product_import::task_end_conflict());
     }
     Ok(())
 }
@@ -124,7 +124,7 @@ fn export_rows(source: JobRowSource, items: Vec<BackgroundJobItemRow>) -> Result
         width if width == PRODUCT_IMPORT_HEADERS.len() => PRODUCT_IMPORT_HEADERS,
         legacy::SUPPLY_COLUMNS => &PRODUCT_IMPORT_HEADERS[..legacy::SUPPLY_COLUMNS],
         width if width == legacy::COMPACT_HEADERS.len() => legacy::COMPACT_HEADERS,
-        _ => return Err(Error::Internal("导入源数据的模板列数无效".into())),
+        _ => return Err(crate::errors::messages::product_import::import_data_invalid()),
     };
 
     let rows = items
@@ -133,7 +133,10 @@ fn export_rows(source: JobRowSource, items: Vec<BackgroundJobItemRow>) -> Result
             let source_row_no = item.source_row_no.unwrap_or(item.item_no);
             let cells =
                 source_rows.remove(&source_row_no).filter(|cells| cells.len() == width).ok_or_else(|| {
-                    Error::BusinessLogicError(format!("Excel 第 {source_row_no} 行的源数据无法读取"))
+                    Error::BusinessLogicError(crate::errors::formatting::product_import!(
+                        data_read_unreadable,
+                        source_row_no = source_row_no
+                    ))
                 })?;
             Ok(ProductImportResultRow {
                 source_row_no,

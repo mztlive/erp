@@ -65,7 +65,7 @@ impl PartyRevision {
     /// 修订属于其他 Party 或修订号已达到上限时返回错误。
     pub fn next_revision_no(party_id: &PartyId, revisions: &[Self]) -> Result<u32> {
         if revisions.iter().any(|revision| &revision.party_id != party_id) {
-            return Err(erp_core::Error::from("所选资料版本不属于该往来主体，请刷新后重新选择"));
+            return Err(erp_core::Error::from(crate::error::messages::party::REVISION_INVALID));
         }
         revisions
             .iter()
@@ -73,7 +73,7 @@ impl PartyRevision {
             .max()
             .unwrap_or(0)
             .checked_add(1)
-            .ok_or_else(|| erp_core::Error::from("主体修订号已达到上限"))
+            .ok_or_else(|| erp_core::Error::from(crate::error::messages::party::LIMIT_INVALID))
     }
 
     /// 校验名称资料并构造不可变修订，供主体新增或维护时保存新的法定资料版本。
@@ -88,14 +88,18 @@ impl PartyRevision {
     ///
     /// 当必填字段为空或超长时返回错误。
     pub fn new(id: PartyRevisionId, data: PartyRevisionData) -> Result<Self> {
-        let legal_name =
-            normalize_required_text(data.legal_name, "法定名称不能为空", LEGAL_NAME_MAX_LEN, "法定名称过长")?;
+        let legal_name = normalize_required_text(
+            data.legal_name,
+            crate::error::messages::party::NAME_REQUIRED,
+            LEGAL_NAME_MAX_LEN,
+            crate::error::messages::party::NAME_TOO_LONG,
+        )?;
         let short_name = normalize_optional_text(data.short_name, "简称", SHORT_NAME_MAX_LEN)?;
         let change_reason = normalize_required_text(
             data.change_reason,
-            "变更原因不能为空",
+            crate::error::messages::party::REASON_CHANGED,
             CHANGE_REASON_MAX_LEN,
-            "变更原因过长",
+            crate::error::messages::party::REASON_CHANGED_TOO_LONG,
         )?;
 
         Ok(Self {

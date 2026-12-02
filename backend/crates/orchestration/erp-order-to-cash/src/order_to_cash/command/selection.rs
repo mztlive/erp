@@ -12,7 +12,7 @@ use erp_sales::repository::sales_selection::{
 use persistence_core::{Executor, Transactional};
 
 use super::super::SalesOrderCommandProcess;
-use crate::{Error, Result};
+use crate::Result;
 
 impl SalesOrderCommandProcess {
     /// 读取已授权按份采购方案的开单预填。
@@ -42,7 +42,7 @@ impl SalesOrderCommandProcess {
         let proposal = SalesSelectionDomainRepository::new(&self.db)
             .find_authorized_proposal(id, &scope, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("销售方案不存在或无权查看".into()))?;
+            .ok_or_else(crate::errors::messages::order_to_cash::sales_proposal_not_found_or_inaccessible)?;
         let lines = self.db.sales_selection_proposal_sku_lines().list_by_proposal(id, executor).await?;
 
         let basis = SelectionOrderBasis::from_proposal(&proposal, lines)?;

@@ -9,7 +9,9 @@ use erp_core::money::{Amount, Quantity, UnitPrice, round_to_cent};
 use super::common::{ConnectorResult, Snapshot, SupplierSku};
 use super::offer::DeliveryContext;
 use super::order::CreateOrder;
-use crate::{Error, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 
 /// 来源对本次请求数量的验证；不得把该数量存为全局库存。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,20 +51,20 @@ impl PreflightProof {
             || self.valid_until.is_some_and(|until| until <= now)
             || !self.remote_payment_available
         {
-            return Err(Error::BusinessLogicError("地址或支付条件需要重新核验".into()));
+            return Err(crate::error::messages::ports::address_blocked());
         }
 
         let expected: BTreeMap<_, _> =
             request.lines.iter().map(|line| (line.line_id.as_str(), line)).collect();
         if expected.is_empty() || expected.len() != request.lines.len() || self.lines.len() != expected.len()
         {
-            return Err(Error::ValidationError("下单预检明细未完整覆盖冻结采购行".into()));
+            return Err(crate::error::messages::ports::line_procurement_invalid());
         }
         let mut observed = BTreeMap::new();
         for line in &self.lines {
             let frozen = expected
                 .get(line.line_id.as_str())
-                .ok_or_else(|| Error::ValidationError("下单预检存在无归属明细".into()))?;
+                .ok_or_else(crate::error::messages::ports::line_owner_mismatch)?;
             if observed.insert(line.line_id.as_str(), ()).is_some()
                 || line.sku != frozen.sku
                 || line.quantity != frozen.quantity
@@ -73,7 +75,7 @@ impl PreflightProof {
                 || !line.quantity_satisfied
                 || !line.purchase_allowed
             {
-                return Err(Error::BusinessLogicError("商品数量、采购限制或报价未通过下单核验".into()));
+                return Err(crate::error::messages::ports::product_quantity_blocked());
             }
         }
 
@@ -86,13 +88,13 @@ impl PreflightProof {
                 .to_decimal()
                 .checked_mul(line.quantity.to_decimal())
                 .and_then(|value| total.checked_add(round_to_cent(value)))
-                .ok_or_else(|| Error::ValidationError("下单预检金额溢出".into()))
+                .ok_or_else(crate::error::messages::ports::amount_overflow)
         })?;
         let total = self
             .goods_amount
             .to_decimal()
             .checked_add(self.shipping_amount.to_decimal())
-            .ok_or_else(|| Error::ValidationError("下单预检总额溢出".into()))?;
+            .ok_or_else(crate::error::messages::ports::validate_amounts_invalid)?;
 
         if goods < Amount::zero().to_decimal()
             || self.shipping_amount < Amount::zero()
@@ -101,7 +103,7 @@ impl PreflightProof {
             || self.shipping_amount > request.delivery.shipping_fee
             || self.payable_amount > request.approved_total
         {
-            return Err(Error::BusinessLogicError("供应商商品金额或运费超出已批准执行范围".into()));
+            return Err(crate::error::messages::ports::supplier_product_out_of_range());
         }
         Ok(())
     }

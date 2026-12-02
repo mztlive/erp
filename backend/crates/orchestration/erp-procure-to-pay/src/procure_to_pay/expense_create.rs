@@ -39,10 +39,10 @@ use super::creation_basis::create::{PreparedDraftWrite, replay_creation, write_p
 use super::creation_basis::supplier::CreationBasisSupplierAdapter;
 use super::payment_subject::load_payment_subject;
 use super::sourcing_create::sequence::PurchaseCreationEventSequence;
+use crate::Result;
 use crate::procure_to_pay::PurchaseOrderPorts;
 use crate::procure_to_pay::inquiry_expense::reserve_purchase;
 use crate::procure_to_pay::responsibility::eligibility::ProcurementInquiryEligibility;
-use crate::{Error, Result};
 
 const EXPENSE_RECEIPT_PREFIX: &str = "purchase-order-expense-command-";
 
@@ -251,7 +251,7 @@ async fn new_expense_order(
         .stable
         .current_revision_id
         .clone()
-        .ok_or_else(|| Error::BusinessLogicError("销售单缺少当前生效版本".into()))?;
+        .ok_or_else(crate::errors::messages::procure_to_pay::sales_order_effective_revision_missing)?;
     let id = next_id();
     PurchaseOrder::new(
         PurchaseOrderId::new(id.clone()),
@@ -285,7 +285,7 @@ async fn supplier_name(
     names
         .get(req.supplier_id.as_ref())
         .cloned()
-        .ok_or_else(|| Error::ValidationError("收款供应商不存在，请先建立供应商档案".into()))
+        .ok_or_else(crate::errors::messages::procure_to_pay::collection_supplier_not_found)
 }
 
 // 写入可回放的建单回执与创建审计。

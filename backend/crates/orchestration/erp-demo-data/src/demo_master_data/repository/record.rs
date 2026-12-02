@@ -97,7 +97,7 @@ pub(in crate::demo_master_data) async fn ensure_owned(db: &Database, key: &str, 
 // 只允许继续处理与登记主键相同的实体，避免恢复或认领同编号的正式记录。
 fn check_owner(record: Option<&DemoMasterRecord>, id: &str) -> Result<()> {
     if record.is_none_or(|row| row.entity_id != id) {
-        return Err(Error::BusinessLogicError("演示编号已被未登记的资料占用，请先核对资料归属".into()));
+        return Err(crate::errors::messages::demo_master_data::number_reservation_blocked());
     }
     Ok(())
 }

@@ -37,16 +37,25 @@ pub fn ensure_void_target(
     actor_id: &str,
 ) -> Result<()> {
     if created_by != actor_id {
-        return Err(Error::NotFound("采购单不存在或不可作废".to_string()));
+        return Err(Error::NotFound(
+            crate::error::messages::purchase_order::PURCHASE_ORDER_VOID_NOT_FOUND.to_string(),
+        ));
     }
     if status == PurchaseOrderStatus::Voided {
-        return Err(Error::ConflictError("采购单已作废，当前请求没有匹配的作废收据".to_string()));
+        return Err(Error::ConflictError(
+            crate::error::messages::purchase_order::PURCHASE_ORDER_VOID_ALREADY_VOIDED.to_string(),
+        ));
     }
     if current_version != expected_lock_version {
-        return Err(Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()));
+        return Err(Error::ConflictError(
+            crate::error::messages::purchase_order::LOAD_CHANGEABLE_ORDER_UPDATE_REVISION_CONFLICT
+                .to_string(),
+        ));
     }
     if !matches!(status, PurchaseOrderStatus::Draft | PurchaseOrderStatus::Rejected) {
-        return Err(Error::BusinessLogicError("只有草稿状态且没有下游事实的采购单可以作废".to_string()));
+        return Err(Error::BusinessLogicError(
+            crate::error::messages::purchase_order::ENSURE_VOID_TARGET_REQUIRES_DRAFT.to_string(),
+        ));
     }
     Ok(())
 }
@@ -63,17 +72,19 @@ pub async fn ensure_current_submission_is_draft(
     order: &PurchaseOrder,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let submission_id = order
-        .current_submission_id
-        .as_deref()
-        .ok_or_else(|| Error::BusinessLogicError("采购单缺少当前草稿提交".to_string()))?;
-    let submission = db
-        .purchase_order_submissions()
-        .find_by_id(submission_id, executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("采购草稿提交不存在".to_string()))?;
+    let submission_id = order.current_submission_id.as_deref().ok_or_else(|| {
+        Error::BusinessLogicError(
+            crate::error::messages::purchase_order::PURCHASE_ORDER_DRAFT_MISSING.to_string(),
+        )
+    })?;
+    let submission =
+        db.purchase_order_submissions().find_by_id(submission_id, executor).await?.ok_or_else(|| {
+            Error::NotFound(crate::error::messages::purchase_order::PROCUREMENT_DRAFT_NOT_FOUND.to_string())
+        })?;
     if submission.status != SubmissionStatus::Draft {
-        return Err(Error::BusinessLogicError("采购提交已冻结，不能直接作废采购单".to_string()));
+        return Err(Error::BusinessLogicError(
+            crate::error::messages::purchase_order::PROCUREMENT_SUBMISSION_DISALLOWED.to_string(),
+        ));
     }
     Ok(())
 }

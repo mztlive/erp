@@ -132,10 +132,10 @@ impl PaymentAllocation {
         if data.allocated_amount.to_decimal().is_sign_negative()
             || data.allocated_amount.to_decimal().is_zero()
         {
-            return Err(Error::from("核销金额必须为正数"));
+            return Err(Error::from(crate::error::messages::shared::WRITE_OFF_AMOUNT_MUST_BE_POSITIVE));
         }
         if data.allocation_seq == 0 {
-            return Err(Error::from("分配序号必须从 1 开始"));
+            return Err(Error::from(crate::error::messages::shared::START_REQUIRED));
         }
         validate_action_reference(data.allocation_action.into(), data.reverses_allocation_id.is_some())?;
 
@@ -154,7 +154,7 @@ impl PaymentAllocation {
     /// 拒绝改写或删除已过账付款核销分配，保留原付款和应付分录之间的账务证据。
     pub fn update(&mut self, update: PaymentAllocationData, updated_by: impl Into<String>) -> Result<()> {
         let _ = (update, updated_by);
-        Err(Error::from("正式事实过账后不可更新或删除"))
+        Err(Error::from(crate::error::messages::shared::UPDATE_DELETE_INVALID))
     }
 }
 
@@ -192,7 +192,9 @@ impl PaymentAllocation {
         let max = allocations.iter().map(|a| a.allocation_seq).max();
         match max {
             None => Ok(1),
-            Some(value) if value == u32::MAX => Err(Error::from("付款核销分配序号已达上限")),
+            Some(value) if value == u32::MAX => {
+                Err(Error::from(crate::error::messages::payable::PAYMENT_WRITE_OFF_INVALID))
+            },
             Some(value) => Ok(value + 1),
         }
     }
@@ -210,10 +212,11 @@ impl PaymentAllocation {
             return Ok(Vec::new());
         }
         let start = Self::next_allocation_seq(allocations)?;
-        let count = u32::try_from(count).map_err(|_| Error::from("付款核销分配序号区间溢出"))?;
+        let count = u32::try_from(count)
+            .map_err(|_| Error::from(crate::error::messages::payable::PAYMENT_WRITE_OFF_OVERFLOW))?;
         let end = start
             .checked_add(count.saturating_sub(1))
-            .ok_or_else(|| Error::from("付款核销分配序号区间溢出"))?;
+            .ok_or_else(|| Error::from(crate::error::messages::payable::PAYMENT_WRITE_OFF_OVERFLOW))?;
         Ok((start..=end).collect())
     }
 
@@ -232,13 +235,13 @@ impl PaymentAllocation {
         amount: Amount,
     ) -> Result<(Vec<PaymentReversePlanRow>, Vec<PaymentReverseChunk>)> {
         if allocations.windows(2).any(|pair| pair[0].source != pair[1].source) {
-            return Err(Error::from("反向核销不得混用资金来源"));
+            return Err(Error::from(crate::error::messages::payable::WRITE_OFF_SOURCE_DISALLOWED));
         }
         if amount.to_decimal().is_zero() {
             return Ok((Vec::new(), Vec::new()));
         }
         if amount.to_decimal().is_sign_negative() {
-            return Err(Error::from("反向金额必须为正数"));
+            return Err(Error::from(crate::error::messages::shared::PLAN_REVERSE_AMOUNT_MUST_BE_POSITIVE));
         }
 
         let reverse_sums = Self::reversed_amounts(allocations);
@@ -275,7 +278,7 @@ impl PaymentAllocation {
         }
 
         if !remaining.to_decimal().is_zero() {
-            return Err(Error::from("原付款有效分配不足，无法全额反向"));
+            return Err(Error::from(crate::error::messages::payable::PAYMENT_UNAVAILABLE));
         }
         Ok((rows, chunks))
     }

@@ -5,7 +5,7 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use super::{ApiOrderExecution, ApiOrderExt, for_purchase, for_sales_lines};
-use crate::{Error, Result};
+use crate::Result;
 
 /// 按正式销售行唤醒既有供应商执行的独立收货核验。
 /// 原执行取得待核验标记，不发送请求或记录肯定通知。
@@ -33,7 +33,7 @@ pub async fn wake_purchase_receipts(
 
 async fn wake(db: &Database, rows: Vec<ApiOrderExecution>, executor: &mut dyn Executor) -> Result<()> {
     if rows.len() > 1000 {
-        return Err(Error::BusinessLogicError("实际收货关联执行过多，请分批处理原业务单据".into()));
+        return Err(crate::error::messages::api_order::receiving_blocked());
     }
     for mut execution in rows {
         execution.wake_receipt_confirmation(Instant::now());

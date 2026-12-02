@@ -64,7 +64,9 @@ impl AuditedCommand for ArchiveImport {
         if !created {
             return Ok(AuditedWrite::Replayed(result));
         }
-        let contract = result.result.as_ref().ok_or_else(|| Error::Internal("归档结果缺失".into()))?;
+        let contract = result.result.as_ref().ok_or_else(|| {
+            Error::Internal(crate::errors::messages::contract_import::RESULT_MISSING.into())
+        })?;
         Ok(AuditedWrite::Fresh {
             content: content(contract.id.clone(), Some(contract.contract_no.clone())),
             result,

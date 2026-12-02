@@ -71,7 +71,7 @@ impl PurchasePaymentRequestReadService {
         let scope = authorization
             .purchase_scope
             .clone()
-            .ok_or_else(|| Error::ValidationError("付款申请缺少采购来源".into()))?;
+            .ok_or_else(Error::payment_request_purchase_source_missing)?;
         Ok(PaymentReadScope { scope, authorization })
     }
 

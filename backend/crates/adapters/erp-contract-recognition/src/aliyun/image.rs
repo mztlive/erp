@@ -18,9 +18,7 @@ pub(super) fn inspect(bytes: Vec<u8>) -> Result<RenderedPage, ImportFailure> {
     limits.max_image_height = Some(3200);
     limits.max_alloc = Some(64 * 1024 * 1024);
     reader.limits(limits);
-    let image = reader
-        .decode()
-        .map_err(|_| ImportFailure::new("OCR_RENDER_FAILED", "页面图片无法完整解码，请检查 PDF 后重试"))?;
+    let image = reader.decode().map_err(|_| crate::errors::ocr::ocr_render_failed())?;
 
     let blank = image.into_rgba8().pixels().all(|pixel| pixel.0 == [255, 255, 255, 255]);
     Ok(RenderedPage { bytes, blank })

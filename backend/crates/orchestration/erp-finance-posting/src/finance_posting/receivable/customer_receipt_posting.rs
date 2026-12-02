@@ -47,7 +47,7 @@ use super::start_approval::{
     load_bound_definition_graph_with_executor, load_start_receipt_with_executor,
     persist_customer_receipt_start_apply,
 };
-use crate::{Error, FinancePostingPorts, Result};
+use crate::{FinancePostingPorts, Result};
 
 /// 提交事务的已捆绑输入：待提交候选、冻结分配与幂等身份。
 pub(super) struct CommitTransactionRequest {
@@ -152,9 +152,9 @@ pub async fn post_customer_receipt_apply(
         .customer_receipts()
         .find_by_id(receipt_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("客户回款单不存在".to_string()))?;
+        .ok_or_else(crate::errors::messages::finance_posting::load_customer_receipt_customer_not_found)?;
     if receipt.status == CustomerReceiptStatus::Reversed {
-        return Err(Error::BusinessLogicError("已冲正回款不能再核销".to_string()));
+        return Err(crate::errors::messages::finance_posting::write_off_disallowed());
     }
     ensure_final_approve_posting(&receipt)?;
 
@@ -204,7 +204,7 @@ pub async fn cancel_customer_receipt_approval_apply(
         .customer_receipts()
         .find_by_id(receipt_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("客户回款单不存在".to_string()))?;
+        .ok_or_else(crate::errors::messages::finance_posting::load_customer_receipt_customer_not_found)?;
     execute_customer_receipt_domain_action(&mut receipt, action)?;
     db.customer_receipts().update(&mut receipt, executor).await?;
 
@@ -232,9 +232,9 @@ pub async fn reject_customer_receipt_approval_apply(
         .customer_receipts()
         .find_by_id(receipt_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("客户回款单不存在".into()))?;
+        .ok_or_else(crate::errors::messages::finance_posting::load_customer_receipt_customer_not_found)?;
     if receipt.approval_subject_version != expected_subject_version {
-        return Err(Error::ConflictError("审批主题版本已变化，请刷新后重试".into()));
+        return Err(crate::errors::messages::finance_posting::approval_revision_changed());
     }
 
     receipt.reject_approval()?;
@@ -328,7 +328,7 @@ pub(super) async fn persist_bound_customer_receipt_document(
         &bind_command.context.creator_id,
     )?;
     let binding = rbac.runtime.bind_document(db, bind_command, actor, executor).await?;
-    let binding = binding.ok_or_else(|| Error::Internal("客户回款单必须绑定已发布定义".to_string()))?;
+    let binding = binding.ok_or_else(crate::errors::messages::finance_posting::customer_binding_required)?;
     attach_published_binding(&mut document, binding.clone())?;
     db.business_documents().create(&document, executor).await?;
     Ok(binding)
@@ -399,7 +399,7 @@ pub(super) async fn create_new_commit_records(
     executor: &mut dyn Executor,
 ) -> Result<(CustomerReceipt, ApprovalDefinitionBinding)> {
     if db.customer_receipts().find_by_receipt_no(&candidate.receipt_no, executor).await?.is_some() {
-        return Err(Error::ConflictError("回款单号已存在，请刷新后重试".to_string()));
+        return Err(crate::errors::messages::finance_posting::order_no_duplicate());
     }
 
     let organization_id = customer_receipt_responsible_org_id(&candidate)?;
@@ -437,12 +437,12 @@ async fn load_existing_commit_records(
         .customer_receipts()
         .find_by_id(receipt_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("客户回款单不存在".to_string()))?;
+        .ok_or_else(crate::errors::messages::finance_posting::load_customer_receipt_customer_not_found)?;
     ensure_expected_version(receipt.base.version, expected_version)?;
 
-    let binding = find_approval_binding(db, receipt_id, executor).await?.ok_or_else(|| {
-        Error::ConflictError("该客户回款单没有可用的审批流程，请联系管理员核对".to_string())
-    })?;
+    let binding = find_approval_binding(db, receipt_id, executor)
+        .await?
+        .ok_or_else(crate::errors::messages::finance_posting::customer_approval_workflow_conflict)?;
     Ok((receipt, binding))
 }
 
@@ -477,12 +477,11 @@ pub(super) async fn load_commit_receipt(
     match new_receipt {
         Some(candidate) => create_new_commit_records(db, rbac, candidate, actor, executor).await,
         None => {
-            let receipt_id = requested_id.as_deref().ok_or_else(|| {
-                Error::ValidationError("提交已有回款草稿时缺少回款单据信息，请刷新后重试".to_string())
-            })?;
-            let version = expected_version.ok_or_else(|| {
-                Error::ValidationError("提交已有回款草稿时缺少版本信息，请刷新页面核对后再试".to_string())
-            })?;
+            let receipt_id = requested_id
+                .as_deref()
+                .ok_or_else(crate::errors::messages::finance_posting::submission_draft_missing)?;
+            let version = expected_version
+                .ok_or_else(crate::errors::messages::finance_posting::submission_draft_revision_missing)?;
             let (receipt, binding) = load_existing_commit_records(db, receipt_id, version, executor).await?;
 
             super::receipt_access::require_receipt_owner(&rbac.authorization, actor, receipt_id, executor)

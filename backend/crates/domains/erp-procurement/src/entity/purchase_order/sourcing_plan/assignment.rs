@@ -62,29 +62,29 @@ impl SourcingAssignment {
         let sales_order_line_id = sales_order_line_id.trim().to_string();
         let basis_id = basis_id.trim().to_string();
         if sales_order_line_id.is_empty() {
-            return Err(Error::from("销售行不能为空"));
+            return Err(Error::from(crate::error::messages::purchase_order::SALES_ORDER_LINE_ID_INVALID));
         }
         if basis_id.is_empty() {
-            return Err(Error::from("履约方案不能为空"));
+            return Err(Error::from(crate::error::messages::purchase_order::FULFILLMENT_REQUIRED));
         }
 
         let quantity = Quantity::from_str(quantity.trim()).map_err(|error| {
             tracing::warn!(%error, "本次分配数量非法");
-            Error::from("本次分配数量格式无效或超出允许范围，请检查数量")
+            Error::from(crate::error::messages::purchase_order::QUANTITY_SCOPE_INVALID)
         })?;
         let expected_delivery_date =
             BusinessDate::from_str(expected_delivery_date.trim()).map_err(|error| {
                 tracing::warn!(%error, "预计交付日非法");
-                Error::from("预计交付日期无效，请选择有效日期")
+                Error::from(crate::error::messages::purchase_order::DATE_INVALID)
             })?;
 
         let target_warehouse_id =
             target_warehouse_id.map(str::trim).filter(|value| !value.is_empty()).map(str::to_string);
         if source_type == SupplySourceType::ExistingStock && target_warehouse_id.is_some() {
-            return Err(Error::from("现有库存由所选库存余额确定仓库，不能另行指定目标仓"));
+            return Err(Error::from(crate::error::messages::purchase_order::INVENTORY_WAREHOUSE_DISALLOWED));
         }
         if quantity <= zero_quantity() {
-            return Err(Error::from("本次分配数量必须大于 0"));
+            return Err(Error::from(crate::error::messages::purchase_order::QUANTITY_MUST_BE_POSITIVE));
         }
 
         Ok(Self {
@@ -118,12 +118,14 @@ impl SourcingAssignmentSet {
         let mut normalized = Vec::with_capacity(assignments.len());
         for assignment in assignments {
             if !seen.insert((assignment.sales_order_line_id.as_str(), assignment.basis_id.as_str())) {
-                return Err(Error::from("同一销售行不能重复使用同一履约方案"));
+                return Err(Error::from(crate::error::messages::purchase_order::FULFILLMENT_DISALLOWED));
             }
             if assignment.source_type == SupplySourceType::ExistingStock
                 && !assignment.delivery_allocations.is_empty()
             {
-                return Err(Error::from("现有库存的客户地址在仓库发货时安排"));
+                return Err(Error::from(
+                    crate::error::messages::purchase_order::INVENTORY_CUSTOMER_ADDRESS_INVALID,
+                ));
             }
             normalized.push(assignment.clone());
         }

@@ -45,13 +45,13 @@ impl StockAdjustmentApprovalSnapshot {
         submitted_at: Instant,
     ) -> Result<StockAdjustmentSnapshotFact> {
         let Some((first, remaining)) = lines.split_first() else {
-            return Err(Error::from("库存调整单没有明细，无法启动审批"));
+            return Err(Error::from(crate::error::messages::inventory::INVENTORY_LINE_UNAVAILABLE));
         };
         if adjustment.warehouse_id.as_ref().trim().is_empty() {
-            return Err(Error::from("请为库存调整单选择仓库后再提交审批"));
+            return Err(Error::from(crate::error::messages::inventory::INVENTORY_SELECTION_INVALID));
         }
         if submitted_by.trim().is_empty() {
-            return Err(Error::from("提交人不能为空"));
+            return Err(Error::from(crate::error::messages::inventory::SUBMISSION_REQUIRED));
         }
 
         Ok(StockAdjustmentSnapshotFact {
@@ -61,7 +61,8 @@ impl StockAdjustmentApprovalSnapshot {
             submitted_at,
             warehouse_id: adjustment.warehouse_id.clone(),
             total_quantity: sum_line_quantity(first, remaining)?,
-            line_count: u32::try_from(lines.len()).map_err(|_| Error::from("调整明细行数溢出"))?,
+            line_count: u32::try_from(lines.len())
+                .map_err(|_| Error::from(crate::error::messages::inventory::LINE_OVERFLOW))?,
         })
     }
 }
@@ -75,7 +76,7 @@ fn sum_line_quantity(first: &StockAdjustmentLine, remaining: &[StockAdjustmentLi
     for line in remaining {
         total = total
             .checked_add(line.quantity.to_decimal())
-            .ok_or_else(|| Error::from("库存调整数量合计溢出"))?;
+            .ok_or_else(|| Error::from(crate::error::messages::inventory::INVENTORY_QUANTITY_OVERFLOW))?;
     }
     Quantity::try_from(total).map_err(|error| Error::from(error.to_string()))
 }

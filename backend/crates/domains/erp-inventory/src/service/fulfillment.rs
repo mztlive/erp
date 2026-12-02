@@ -17,7 +17,7 @@ use crate::entity::inventory::reservation_shipment::ReservationFact;
 use crate::entity::inventory::zero_quantity;
 use crate::repository::prelude::*;
 use crate::{
-    Error, InventoryExt, MovementDirection, MovementType, ReservationEntryType, ReservationStatus, Result,
+    InventoryExt, MovementDirection, MovementType, ReservationEntryType, ReservationStatus, Result,
     StockBalance, StockBalanceData, StockMovement, StockMovementData, StockReservation, StockReservationData,
     StockReservationEntry, StockReservationEntryData, StockReservationSourceType,
 };
@@ -314,7 +314,7 @@ async fn post_receipt_stock_with_store(
 
     // 余额记录最后流水（台账「最后变动」列），与数量增减同事务
     if !store.last_movement(&balance_id, &movement.base.id, executor).await? {
-        return Err(Error::BusinessLogicError("库存余额行不存在".to_string()));
+        return Err(crate::error::messages::shared::inventory_not_found());
     }
     Ok(balance_id)
 }
@@ -332,7 +332,7 @@ async fn ensure_or_create_balance(
 ) -> Result<String> {
     if let Some(balance_id) = store.balance(warehouse_id, sku_id, session).await? {
         if !store.increase(&balance_id, quantity, session).await? {
-            return Err(Error::BusinessLogicError("库存余额行不存在".to_string()));
+            return Err(crate::error::messages::shared::inventory_not_found());
         }
         return Ok(balance_id);
     }
@@ -408,7 +408,7 @@ async fn establish_receipt_reservation_with_store(
     store.create_reservation(&reservation, executor).await?;
 
     if !store.reserve(fact.balance_id, fact.quantity, executor).await? {
-        return Err(Error::BusinessLogicError("可用库存不足，无法建立销售预占".to_string()));
+        return Err(crate::error::messages::fulfillment::inventory_unavailable());
     }
 
     let entry = StockReservationEntry::new(
@@ -431,6 +431,7 @@ mod receipt_store_tests {
     use persistence_core::ReadExecutor;
 
     use super::*;
+    use crate::Error;
     struct RecordingStore {
         calls: Vec<&'static str>,
         executor: usize,

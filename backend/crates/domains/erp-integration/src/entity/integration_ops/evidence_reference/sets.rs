@@ -4,6 +4,7 @@ use erp_core::Result;
 
 use super::parse::{encode_set, parse_kind};
 use super::{CanonicalEvidenceReference, EvidenceRecordRef};
+use crate::error::messages::integration_ops::{EVIDENCE_SET_TOO_LONG, VALUE_INVALID, VALUE_LEN_INVALID};
 
 /// 终态证据引用集合：分号连接、排序、去重、512 字节上限。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,7 +28,7 @@ impl EvidenceReferenceSet {
             refs.into_iter().map(CanonicalEvidenceReference::into_wire),
             ';',
             true,
-            "终态证据引用为空或过长",
+            VALUE_LEN_INVALID,
         )?;
         Ok(Self { encoded })
     }
@@ -77,7 +78,7 @@ impl CompactEvidenceSet {
             return Ok(None);
         }
 
-        let encoded = encode_set(encoded, ',', false, "证据引用汇总过长")?;
+        let encoded = encode_set(encoded, ',', false, EVIDENCE_SET_TOO_LONG)?;
         Ok(Some(Self { encoded }))
     }
 
@@ -108,7 +109,7 @@ impl CompactEvidenceSet {
 //
 // `kind_code` 为证据类型稳定代码。
 fn encode_compact_member(kind_code: &str, record_id: &str) -> Result<String> {
-    let kind_code = parse_kind(kind_code.trim(), "证据引用格式无效，请重新选择有效证据")?;
+    let kind_code = parse_kind(kind_code.trim(), VALUE_INVALID)?;
     let record = EvidenceRecordRef::parse(record_id)?;
     Ok(format!("{kind_code}:{record}"))
 }

@@ -43,7 +43,7 @@ impl SupplierOfferingReadService {
         executor: &mut dyn Executor,
     ) -> Result<SupplierOfferingView> {
         if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-            return Err(Error::ValidationError("暂时无法查看供给详情，请从供给列表重新打开".into()));
+            return Err(Error::offering_detail_unavailable());
         }
 
         let context = self.access.resolve(actor, &supplier_offering_permissions::DETAIL, executor).await?;
@@ -54,11 +54,8 @@ impl SupplierOfferingReadService {
             ..Default::default()
         };
         let bundle = repository_page(&self.db, &query, executor).await?;
-        let mut view = page_view(bundle, &query)
-            .items
-            .into_iter()
-            .next()
-            .ok_or_else(|| Error::NotFound("供给不存在或无权查看".into()))?;
+        let mut view =
+            page_view(bundle, &query).items.into_iter().next().ok_or_else(Error::offering_not_visible)?;
 
         let names = self.db.accounts().names_by_ids(&[view.maintainer_user_id.clone()], executor).await?;
         view.maintainer_user_name = names.get(&view.maintainer_user_id).cloned();

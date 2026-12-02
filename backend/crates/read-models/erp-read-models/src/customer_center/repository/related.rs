@@ -8,7 +8,7 @@ use erp_sales::entity::sales_order::{CloseStatus, CommercialStatus};
 use erp_sales::repository::SalesOrderExt;
 use mongodb::Database;
 use mongodb::bson::{Document, doc};
-use persistence_core::{Error, Executor, Result};
+use persistence_core::{Executor, Result};
 use serde::Deserialize;
 
 const CONTRACTS: &str = <Database as ContractExt>::CONTRACTS;
@@ -72,7 +72,7 @@ impl<'a> CustomerCenterRepository<'a> {
     ) -> Result<Option<CustomerCenterRelatedRow>> {
         let recent_limit = i64::from(recent_limit);
         if recent_limit == 0 {
-            return Err(Error::EntityMetadataOutOfRange("customer_center_recent_limit"));
+            return Err(crate::errors::customers::recent_customer_document_limit());
         }
 
         let denied = [doc! { "$match": { "$expr": false } }];

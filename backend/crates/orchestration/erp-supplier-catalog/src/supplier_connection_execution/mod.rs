@@ -13,8 +13,8 @@ use erp_support::{BulkJobExt, SUPPLIER_CATALOG_SYNC_JOB_TYPE, SUPPLIER_HEALTH_CH
 use mongodb::Database;
 use persistence_core::NoTransaction;
 
+use crate::Result;
 use crate::source_media::SourceMediaPreparer;
-use crate::{Error, Result};
 
 mod message_writer;
 pub use message_writer::CatalogMessageWriter;
@@ -87,7 +87,7 @@ impl SupplierConnectionExecutionProcess {
         self.gateway.catalog_policy(connection)?.ok_or_else(|| ClassifiedError {
             class: SupplierFailureClass::CapabilityGap,
             code: "CATALOG_SYNC_ADAPTER_UNAVAILABLE".into(),
-            summary: "当前供应商尚未开通商品同步，请联系管理员核对连接功能".into(),
+            summary: crate::errors::messages::supplier_connection_execution::CATALOG_SYNC_NOT_ENABLED.into(),
         })
     }
 
@@ -119,12 +119,10 @@ impl SupplierConnectionExecutionProcess {
     ///
     /// 任务不存在、任务类型不属于连接治理，或对应执行的启动与结果事务失败时返回错误。
     pub async fn process_connection_job(&self, job_id: &str, actor: &AuditActor) -> Result<()> {
-        let job = self
-            .db
-            .background_jobs()
-            .find_by_id(job_id, &mut NoTransaction)
-            .await?
-            .ok_or_else(|| Error::NotFound("连接后台任务不存在".to_string()))?;
+        let job =
+            self.db.background_jobs().find_by_id(job_id, &mut NoTransaction).await?.ok_or_else(
+                crate::errors::messages::supplier_connection_execution::connection_task_not_found,
+            )?;
         if job.is_terminal() {
             return Ok(());
         }
@@ -132,9 +130,7 @@ impl SupplierConnectionExecutionProcess {
         match job.domain_job_type.as_deref() {
             Some(SUPPLIER_HEALTH_CHECK_JOB_TYPE) => self.process_health_job(job, actor).await,
             Some(SUPPLIER_CATALOG_SYNC_JOB_TYPE) => self.process_catalog_job(job, actor).await,
-            _ => Err(Error::BusinessLogicError(
-                "此任务不是供应商连接检查或商品同步任务，请从对应连接重新选择任务".to_string(),
-            )),
+            _ => Err(crate::errors::messages::supplier_connection_execution::task_supplier_blocked()),
         }
     }
 }

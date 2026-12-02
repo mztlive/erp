@@ -10,6 +10,7 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use super::offset_batch::load_payable_offset_facts;
+use crate::Result;
 use crate::entity::payable::{
     AllocationAction as PayableAllocationAction, PaymentAllocation, PaymentAllocationData,
     PaymentRequestAllocation, PaymentReversePlanRow, SupplierPayment, SupplierPaymentStatus,
@@ -17,7 +18,6 @@ use crate::entity::payable::{
 use crate::repository::PayableExt;
 use crate::repository::prelude::*;
 use crate::repository::supplier_credit::has_payment_credit;
-use crate::{Error, Result};
 
 /// 反向财务分配实际消费的金额与原发生时间。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,14 +52,14 @@ pub async fn load_posted_payment_for_reversal(
         .supplier_payments()
         .find_by_id(payment_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("原付款不存在".to_string()))?;
+        .ok_or_else(crate::error::messages::payable::payment_not_found)?;
     if payment.status != SupplierPaymentStatus::Posted {
-        return Err(Error::BusinessLogicError("只有已过账付款可以冲正".to_string()));
+        return Err(
+            crate::error::messages::payable::load_posted_payment_for_reversal_requires_eligible_state(),
+        );
     }
     if has_payment_credit(db, payment_id.as_ref(), executor).await? {
-        return Err(Error::ConflictError(
-            "原付款已形成供应商留抵，不能直接冲正；请按对应采购办理退货款处理".into(),
-        ));
+        return Err(crate::error::messages::payable::payment_supplier_disallowed());
     }
     payment.require_payment_request_basis()?;
     Ok(payment)
@@ -115,13 +115,13 @@ impl PaymentReversalWrite {
             let entry = entries
                 .iter()
                 .find(|entry| entry.base.id == row.entry_id.as_ref())
-                .ok_or_else(|| Error::NotFound("冲正应付分录不存在".into()))?;
+                .ok_or_else(crate::error::messages::payable::payable_not_found)?;
             let total = totals.entry(entry.payable_account_id.to_string()).or_insert(Amount::zero());
             *total = Amount::try_from(
                 total
                     .to_decimal()
                     .checked_add(row.amount.to_decimal())
-                    .ok_or_else(|| Error::BusinessLogicError("冲正金额汇总溢出".into()))?,
+                    .ok_or_else(crate::error::messages::payable::amount_overflow)?,
             )?;
         }
         Ok((
@@ -176,9 +176,9 @@ async fn revert_payment_settlements(
         let entry = facts
             .entries
             .get(chunk.increase_entry_id.as_ref())
-            .ok_or_else(|| Error::NotFound("应付分录不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::payable::apply_payment_ledger_payable_not_found)?;
         if !facts.accounts.contains_key(entry.payable_account_id.as_ref()) {
-            return Err(Error::NotFound("应付往来子账不存在".to_string()));
+            return Err(crate::error::messages::payable::payable_subledger_missing());
         }
 
         let reverted = db
@@ -186,7 +186,7 @@ async fn revert_payment_settlements(
             .revert_settlement(&entry.payable_account_id, &chunk.amount, actor_id, session)
             .await?;
         if !reverted {
-            return Err(Error::BusinessLogicError("冲正冲减超过已核销金额".to_string()));
+            return Err(crate::error::messages::shared::write_off_amount_exceeded());
         }
         affected_accounts.insert(entry.payable_account_id.clone());
     }
@@ -200,7 +200,7 @@ fn build_reverse_allocations(
     seqs: &[u32],
 ) -> Result<Vec<PaymentAllocation>> {
     if reverse_rows.len() != seqs.len() {
-        return Err(Error::Internal("反向分配与序号数量不一致".into()));
+        return Err(crate::error::messages::payable::quantity_mismatch());
     }
 
     let mut allocations = Vec::with_capacity(reverse_rows.len());

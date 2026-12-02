@@ -102,10 +102,10 @@ impl RateLimitPolicy {
     /// 当最大请求数或窗口时长为零时返回错误。
     pub fn new(max_requests: u32, window_secs: u32) -> Result<Self> {
         if max_requests == 0 {
-            return Err(Error::from("限流最大请求数必须大于零"));
+            return Err(Error::from(crate::error::messages::supplier_api::REQUEST_MUST_BE_POSITIVE));
         }
         if window_secs == 0 {
-            return Err(Error::from("限流窗口时长必须大于零"));
+            return Err(Error::from(crate::error::messages::supplier_api::WINDOW_SECS_INVALID));
         }
         Ok(Self { max_requests, window_secs })
     }
@@ -250,8 +250,12 @@ impl SupplierApiConnection {
         data: SupplierApiConnectionData,
         created_by: impl Into<String>,
     ) -> Result<Self> {
-        let connection_code =
-            normalize_required_text(data.connection_code, "连接代码不能为空", CODE_MAX_LEN, "连接代码过长")?;
+        let connection_code = normalize_required_text(
+            data.connection_code,
+            crate::error::messages::supplier_api::CONNECTION_REQUIRED,
+            CODE_MAX_LEN,
+            crate::error::messages::supplier_api::CONNECTION_TOO_LONG,
+        )?;
         let endpoint_reference = normalize_optional_text(
             Some(data.endpoint_reference),
             "地址配置引用",
@@ -293,9 +297,18 @@ impl SupplierApiConnection {
         external_account_ref: String,
         actor: &str,
     ) -> Result<()> {
-        let account_id = normalize_required_text(account_id, "预存款账户不能为空", 256, "预存款账户过长")?;
-        let external_account_ref =
-            normalize_required_text(external_account_ref, "外部资金账号不能为空", 256, "外部资金账号过长")?;
+        let account_id = normalize_required_text(
+            account_id,
+            crate::error::messages::supplier_api::ACCOUNT_REQUIRED,
+            256,
+            crate::error::messages::supplier_api::ACCOUNT_TOO_LONG,
+        )?;
+        let external_account_ref = normalize_required_text(
+            external_account_ref,
+            crate::error::messages::supplier_api::BIND_SUPPLIER_DEPOSIT_NORMALIZE_REQUIRED_TEXT,
+            256,
+            crate::error::messages::supplier_api::SUPPLIER_API_NORMALIZE_REQUIRED_TEXT,
+        )?;
 
         if self.supplier_deposit_account_id.as_ref().is_some_and(|id| id != &account_id)
             || self
@@ -303,7 +316,7 @@ impl SupplierApiConnection {
                 .as_ref()
                 .is_some_and(|id| id != &external_account_ref)
         {
-            return Err(Error::from("更换供应商资金账号须建立新连接"));
+            return Err(Error::from(crate::error::messages::supplier_api::SUPPLIER_CONNECTION_INVALID));
         }
         if self.supplier_deposit_account_id.as_ref() == Some(&account_id)
             && self.supplier_deposit_external_account_ref.as_ref() == Some(&external_account_ref)
@@ -381,9 +394,9 @@ impl SupplierApiConnection {
     ) -> Result<()> {
         self.business_profile_reference = Some(normalize_required_text(
             reference,
-            "业务资料引用不能为空",
+            crate::error::messages::supplier_api::UPDATE_BUSINESS_PROFILE_NORMALIZE_REQUIRED_TEXT,
             ENDPOINT_REFERENCE_MAX_LEN,
-            "业务资料引用过长",
+            crate::error::messages::supplier_api::CONNECTION_NORMALIZE_REQUIRED_TEXT,
         )?);
         self.stable.touch(updated_by);
         Ok(())
@@ -453,12 +466,12 @@ impl SupplierApiConnection {
     pub fn ensure_active(&self) -> Result<()> {
         match self.stable.status() {
             SupplierApiConnectionStatus::Active => Ok(()),
-            SupplierApiConnectionStatus::Disabled => {
-                Err(Error::LogicError("供应商平台连接已停用，请先启用连接后重试".into()))
-            },
-            SupplierApiConnectionStatus::Fault => {
-                Err(Error::LogicError("供应商平台连接处于故障状态，请先排查故障并恢复启用后重试".into()))
-            },
+            SupplierApiConnectionStatus::Disabled => Err(Error::LogicError(
+                crate::error::messages::supplier_api::ENSURE_ACTIVE_SUPPLIER_CONNECTION_LOGIC_ERROR.into(),
+            )),
+            SupplierApiConnectionStatus::Fault => Err(Error::LogicError(
+                crate::error::messages::supplier_api::SUPPLIER_CONNECTION_STATUS_LOGIC_ERROR.into(),
+            )),
         }
     }
 
@@ -467,10 +480,14 @@ impl SupplierApiConnection {
     /// 已删除、未选择协议或故障连接拒绝选品。
     pub fn ensure_catalog_available(&self) -> Result<()> {
         if self.base.is_deleted() || self.connector_type.is_none() {
-            return Err(Error::LogicError("暂时无法连接供应商，请检查供应商连接配置".into()));
+            return Err(Error::LogicError(
+                crate::error::messages::supplier_api::CONNECTION_SUPPLIER_UNAVAILABLE.into(),
+            ));
         }
         if self.stable.status == SupplierApiConnectionStatus::Fault {
-            return Err(Error::LogicError("供应商连接异常，请检查连接配置".into()));
+            return Err(Error::LogicError(
+                crate::error::messages::supplier_api::SUPPLIER_CONNECTION_FAILED.into(),
+            ));
         }
         Ok(())
     }
@@ -480,7 +497,9 @@ impl SupplierApiConnection {
     /// 优先返回归属不一致；归属一致时返回具体状态错误。
     pub fn ensure_offering_source(&self, supplier_id: &str) -> Result<()> {
         if self.supplier_id.as_ref() != supplier_id {
-            return Err(Error::LogicError("供应商平台连接不属于该供应商，请核对连接归属".into()));
+            return Err(Error::LogicError(
+                crate::error::messages::supplier_api::SUPPLIER_CONNECTION_LOGIC_ERROR.into(),
+            ));
         }
         self.ensure_catalog_available()
     }
@@ -492,9 +511,9 @@ impl SupplierApiConnection {
         if let Some(endpoint_reference) = endpoint_reference {
             let endpoint_reference = normalize_required_text(
                 endpoint_reference,
-                "地址配置引用不能为空",
+                crate::error::messages::supplier_api::ADDRESS_CONFIGURATION_REQUIRED,
                 ENDPOINT_REFERENCE_MAX_LEN,
-                "地址配置引用过长",
+                crate::error::messages::supplier_api::ADDRESS_CONFIGURATION_TOO_LONG,
             )?;
             let changed = self.endpoint_reference != endpoint_reference || !self.endpoint_reference_bound;
             self.endpoint_reference = endpoint_reference;
@@ -514,7 +533,7 @@ impl SupplierApiConnection {
                 "密钥引用",
                 CREDENTIAL_REFERENCE_MAX_LEN,
             )?
-            .ok_or_else(|| Error::from("密钥引用不能为空"))?;
+            .ok_or_else(|| Error::from(crate::error::messages::supplier_api::CREDENTIAL_REFERENCE_INVALID))?;
             let changed = self.credential_reference.as_deref() != Some(credential_reference.as_str())
                 || !self.credential_reference_bound;
             self.credential_reference = Some(credential_reference);
@@ -542,7 +561,7 @@ impl SupplierApiConnection {
         last_health_result: Option<HealthCheckResult>,
     ) -> Result<()> {
         if last_health_at.is_some() != last_health_result.is_some() {
-            return Err(Error::from("健康检查时间与结果必须同时提供或同时省略"));
+            return Err(Error::from(crate::error::messages::supplier_api::TIME_RESULT_REQUIRED));
         }
         if let Some(last_health_at) = last_health_at {
             self.last_health_at = Some(last_health_at);
@@ -561,8 +580,9 @@ impl SupplierApiConnection {
 
     // 技术配置变更后递增版本并清掉旧的成功健康证据；版本溢出时失败。
     fn bump_technical_config_version(&mut self) -> Result<()> {
-        self.technical_config_version =
-            self.technical_config_version.checked_add(1).ok_or_else(|| Error::from("技术配置版本溢出"))?;
+        self.technical_config_version = self.technical_config_version.checked_add(1).ok_or_else(|| {
+            Error::from(crate::error::messages::supplier_api::CONFIGURATION_REVISION_OVERFLOW)
+        })?;
         self.last_healthy_technical_config_version = None;
         Ok(())
     }

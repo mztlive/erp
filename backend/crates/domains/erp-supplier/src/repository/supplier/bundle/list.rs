@@ -67,11 +67,13 @@ pub(super) fn qualification_constraint_kind(
 // 日期格式非法或计算溢出时返回错误。
 // 纯日期计算，不触及 I/O；窗口长度固定为 30 天。
 pub(super) fn qualification_expiry_cutoff(as_of: &str) -> Result<String> {
-    let as_of = as_of
-        .parse::<erp_core::common::time::BusinessDate>()
-        .map_err(|_| Error::EntityMetadataOutOfRange("supplier business date"))?;
+    let as_of = as_of.parse::<erp_core::common::time::BusinessDate>().map_err(|_| {
+        Error::EntityMetadataOutOfRange(crate::error::messages::supplier::SUPPLIER_BUSINESS_DATE)
+    })?;
     Ok(SupplierQualification::expiry_cutoff(as_of, 30)
-        .map_err(|_| Error::EntityMetadataOutOfRange("supplier expiry cutoff"))?
+        .map_err(|_| {
+            Error::EntityMetadataOutOfRange(crate::error::messages::supplier::SUPPLIER_EXPIRY_CUTOFF)
+        })?
         .to_string())
 }
 

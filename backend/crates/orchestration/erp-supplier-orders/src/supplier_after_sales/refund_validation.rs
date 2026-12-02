@@ -10,7 +10,7 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use super::linkage::ValidatedRefundLine;
-use crate::{Error, Result};
+use crate::Result;
 
 pub(super) async fn validate_finance(
     db: &Database,
@@ -22,7 +22,7 @@ pub(super) async fn validate_finance(
         .supplier_api_order_executions()
         .find_by_id(&row.request.order.merchant_order_no, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("原采购执行不存在".into()))?;
+        .ok_or_else(crate::errors::messages::shared::procurement_not_found)?;
 
     let mut validated = Vec::with_capacity(request.allocations.len());
     for allocation in &request.allocations {
@@ -41,29 +41,29 @@ async fn validate_line(
         .source_lines
         .iter()
         .find(|source| source.fulfillment_item_id == line.supplier_fulfillment_item_id.as_ref())
-        .ok_or_else(|| Error::ConflictError("退款分配缺少原采购来源行".into()))?;
+        .ok_or_else(crate::errors::messages::supplier_after_sales::refund_procurement_missing)?;
     let cost = db
         .cost_entries()
         .find_by_id(line.original_cost_entry_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("原成本事实不存在".into()))?;
+        .ok_or_else(crate::errors::messages::supplier_after_sales::validate_line_not_found)?;
     validate_cost_line(db, source, &cost, executor).await?;
 
     let allocation = db
         .cost_allocations()
         .find_by_id(line.original_cost_allocation_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("原成本归属不存在".into()))?;
+        .ok_or_else(crate::errors::messages::supplier_after_sales::refund_validation_not_found)?;
     let payable = db
         .payable_entries()
         .find_by_id(line.original_payable_entry_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("原应付事实不存在".into()))?;
+        .ok_or_else(crate::errors::messages::supplier_after_sales::payable_not_found)?;
     let account = db
         .payable_accounts()
         .find_by_id(payable.payable_account_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("原应付账户不存在".into()))?;
+        .ok_or_else(crate::errors::messages::supplier_after_sales::payable_account_not_found)?;
 
     if cost.supplier_id.as_ref().map(|id| id.as_ref()) != Some(execution.supplier_id.as_str())
         || ![execution.base.id.as_str(), execution.purchase_order_id.as_str()]
@@ -77,7 +77,7 @@ async fn validate_line(
         || line.net_amount > allocation.allocated_net_amount
         || line.gross_amount > payable.amount
     {
-        return Err(Error::ConflictError("退款财务分配不属于原采购成本、归属或应付范围".into()));
+        return Err(crate::errors::messages::supplier_after_sales::refund_procurement_owner_mismatch());
     }
 
     validate_payment(db, line, executor).await?;
@@ -94,21 +94,21 @@ async fn validate_payment(
             .payment_allocations()
             .find_by_id(payment_id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::NotFound("原付款分配不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_after_sales::payment_not_found)?;
         if payment.allocation_action != AllocationAction::Apply
             || payment.source.supplier_payment_id().is_none()
         {
-            return Err(Error::ConflictError(
-                "现金退款必须引用原普通付款的正向分配；预存款返还须由资金调查独立核实".into(),
-            ));
+            return Err(
+                crate::errors::messages::supplier_after_sales::validate_payment_refund_payment_required(),
+            );
         }
         if payment.payable_entry_id != line.original_payable_entry_id
             || line.cash_refund_amount > payment.allocated_amount
         {
-            return Err(Error::ConflictError("现金退款分配不属于原应付付款".into()));
+            return Err(crate::errors::messages::supplier_after_sales::refund_payable_conflict());
         }
     } else if line.cash_refund_amount != Amount::zero() {
-        return Err(Error::ConflictError("现金退款必须关联原付款分配".into()));
+        return Err(crate::errors::messages::supplier_after_sales::refund_payment_required());
     }
     Ok(())
 }
@@ -129,10 +129,10 @@ async fn validate_cost_line(
             .purchase_line_sales_allocations()
             .find_by_id(&cost.source_line_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("原实际履约成本的采购分配不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_after_sales::fulfillment_procurement_not_found)?;
         if allocation.purchase_order_revision_line_id.as_ref() == source.purchase_order_revision_line_id {
             return Ok(());
         }
     }
-    Err(Error::ConflictError("原成本尚未证明属于退款采购明细，不按名称、行序或金额猜测归属".into()))
+    Err(crate::errors::messages::supplier_after_sales::refund_purchase_line_owner_mismatch())
 }

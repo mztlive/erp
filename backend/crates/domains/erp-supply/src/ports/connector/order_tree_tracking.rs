@@ -7,8 +7,8 @@ use rust_decimal::Decimal;
 
 use super::order::OrderLine;
 use super::order_tree::OrderTree;
+use crate::Result;
 use crate::order_tracking::TrackingSourceLine;
-use crate::{Error, Result};
 
 impl OrderTree {
     /// 使用跟踪冻结数量核对完整树结构；不生成订单、报价或资金依据。
@@ -30,7 +30,9 @@ impl OrderTree {
         next.version = if self.nodes == next.nodes && self.root_order_no == next.root_order_no {
             self.version
         } else {
-            self.version.checked_add(1).ok_or_else(|| Error::ConflictError("订单关系版本超限".into()))?
+            self.version
+                .checked_add(1)
+                .ok_or_else(crate::error::messages::ports::merge_tracking_revision_conflict)?
         };
         self.merge(next, &lines)
     }
@@ -56,7 +58,7 @@ impl OrderTree {
             .nodes
             .iter()
             .find(|node| node.external_order_no == self.root_order_no)
-            .ok_or_else(|| Error::ValidationError("供应商订单缺少原根节点".into()))?;
+            .ok_or_else(crate::error::messages::ports::supplier_node_missing)?;
 
         let mut seen = BTreeMap::new();
         for source in sources {
@@ -64,7 +66,7 @@ impl OrderTree {
                 .lines
                 .iter()
                 .find(|line| line.line_id == source.fulfillment_item_id)
-                .ok_or_else(|| Error::ValidationError("原订单树与冻结采购行不一致".into()))?;
+                .ok_or_else(crate::error::messages::ports::procurement_mismatch)?;
             // validate/merge 仅读取 SKU 和数量，零单价不是来源报价或下单批准金额。
             let value = OrderLine {
                 source_purchase_terms: None,
@@ -75,7 +77,7 @@ impl OrderTree {
                 attributes: vec![],
             };
             if seen.insert(value.line_id.clone(), value).is_some() {
-                return Err(Error::ValidationError("订单跟踪冻结行重复".into()));
+                return Err(crate::error::messages::ports::seen_insert_value_invalid());
             }
         }
         Ok(seen.into_values().collect())

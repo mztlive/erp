@@ -45,8 +45,8 @@ pub async fn status(source: &ConfigArgs) -> Result<()> {
 // 在预览、写入和查询结束后，只向标准输出打印操作模式与用例生成的脱敏状态。
 // 序列化失败时返回固定摘要，不回显字段值或导入内容。
 fn print_status(status: &JdVopCredentialStatus, mode: &str) -> Result<()> {
-    let output = serde_json::to_string_pretty(status)
-        .map_err(|_| Error::Usage("凭据状态序列化失败；内容已隐藏".into()))?;
+    let output =
+        serde_json::to_string_pretty(status).map_err(|_| Error::credential_status_serialization_failed())?;
     println!("模式: {mode}");
     println!("{output}");
     Ok(())

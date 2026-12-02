@@ -155,8 +155,8 @@ fn specification_attribute_views(signature: &str) -> Vec<SellableSkuSpecificatio
 ///
 /// `sku_ids` 为已失效或修订已变化的稳定 SKU ID 集合。
 pub fn sellable_sku_invalid_error(sku_ids: &[String]) -> Error {
-    Error::BusinessLogicError(format!(
-        "所选商品规格已不可售或资料已更新，请刷新公司商品池后重新选择（涉及 {} 项）",
+    Error::BusinessLogicError(crate::error::formatting::catalog!(
+        product_specification_blocked,
         sku_ids.len()
     ))
 }
@@ -210,7 +210,10 @@ fn requested_sku_ids(raw: Option<&str>) -> Result<Option<Vec<String>>> {
         }
     }
     if ids.len() > MAX_REQUESTED_SKUS {
-        return Err(Error::ValidationError(format!("一次最多查询 {MAX_REQUESTED_SKUS} 个 SKU")));
+        return Err(Error::ValidationError(crate::error::formatting::catalog!(
+            sku_query_invalid,
+            MAX_REQUESTED_SKUS = MAX_REQUESTED_SKUS
+        )));
     }
     Ok((!ids.is_empty()).then_some(ids))
 }
@@ -222,7 +225,7 @@ fn sort_descending(raw: Option<&str>) -> Result<bool> {
     match raw.map(str::trim).filter(|value| !value.is_empty()) {
         None | Some("asc") => Ok(false),
         Some("desc") => Ok(true),
-        Some(_) => Err(Error::ValidationError("请选择升序或降序".into())),
+        Some(_) => Err(crate::error::messages::catalog::selection_invalid()),
     }
 }
 

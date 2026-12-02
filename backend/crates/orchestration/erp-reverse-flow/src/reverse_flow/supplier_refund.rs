@@ -2,6 +2,7 @@ use erp_identity::AccessTarget;
 use erp_permissions::returns;
 
 use crate::ReverseFlowPorts;
+use crate::errors::messages::reverse_flow::SUPPLIER_REFUND_REQUIRES_POSTED_PAYMENT;
 mod commit;
 
 use erp_audit::execution::persist_log;
@@ -417,7 +418,7 @@ async fn load_supplier_refund_org_id(
         .supplier_accounts()
         .find_by_id(supplier_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("供应商不存在".to_string()))?;
+        .ok_or_else(crate::errors::messages::reverse_flow::supplier_not_found)?;
     supplier_refund_responsible_org_id(supplier.party_id.as_ref())
 }
 
@@ -431,16 +432,14 @@ async fn validate_supplier_refund_source(
     expected_version: u64,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let payment = db
-        .supplier_payments()
-        .find_by_id(source_fact_id, executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("原供应商付款不存在".to_string()))?;
+    let payment = db.supplier_payments().find_by_id(source_fact_id, executor).await?.ok_or_else(
+        crate::errors::messages::reverse_flow::payment_reversal_commit_source_supplier_payment_not_found,
+    )?;
     Ok(ensure_posted_source(
         payment.base.version,
         expected_version,
         payment.status == SupplierPaymentStatus::Posted,
-        "只有已过账的供应商付款才能发起退款",
+        SUPPLIER_REFUND_REQUIRES_POSTED_PAYMENT,
     )?)
 }
 
@@ -458,7 +457,7 @@ async fn persist_bound_supplier_refund_document(
         &bind_command.context.creator_id,
     )?;
     let binding = rbac.runtime.bind_document(db, bind_command, actor, executor).await?;
-    let binding = binding.ok_or_else(|| Error::Internal("供应商退款单必须绑定已发布定义".to_string()))?;
+    let binding = binding.ok_or_else(crate::errors::messages::reverse_flow::supplier_refund_required)?;
     attach_published_binding(&mut document, binding.clone())?;
     db.business_documents().create(&document, executor).await?;
     Ok(binding)
@@ -483,7 +482,7 @@ pub(super) async fn authorized_supplier_refund(
         .supplier_accounts()
         .find_by_id(&refund.supplier_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("供应商不存在".to_string()))?;
+        .ok_or_else(crate::errors::messages::reverse_flow::supplier_not_found)?;
     supplier_refund_responsible_org_id(supplier.party_id.as_ref())?;
     Ok(refund)
 }

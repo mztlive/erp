@@ -3,11 +3,11 @@ use erp_core::common::time::Instant;
 use erp_core::ids::{SkuId, SkuRevisionId};
 
 use super::SalesOrderEditableDraftRequest;
+use crate::Result;
 use crate::entity::sales_inquiry::SalesInquiry;
 use crate::entity::sales_order::inquiry_source::{InquirySalesSourceRequest, copied_delivery};
 use crate::entity::sales_order::types::ensure_positive_sales_price;
 use crate::entity::sales_order::{LineType, SalesPricingMode};
-use crate::{Error, Result};
 
 impl SalesOrderEditableDraftRequest {
     /// 从已接受需求复制商品、数量和地址，保留销售明确填写的成交价与税率。
@@ -23,7 +23,7 @@ impl SalesOrderEditableDraftRequest {
     ) -> Result<Self> {
         source.validate()?;
         if self.lines.len() != source.selections.len() {
-            return Err(Error::ValidationError("销售商品行必须与询价来源选择逐一对应".into()));
+            return Err(crate::error::messages::sales_order::product_inquiry_required());
         }
 
         let mut result = self.clone();
@@ -32,14 +32,14 @@ impl SalesOrderEditableDraftRequest {
                 .selections
                 .iter()
                 .find(|selection| selection.line_no == line.line_no)
-                .ok_or_else(|| Error::ValidationError("销售商品行缺少明确询价来源".into()))?;
+                .ok_or_else(crate::error::messages::sales_order::product_inquiry_missing)?;
             let (demand, price) = selected.source_parts(inquiry, source.feedback_round, now)?;
             let goods = line
                 .goods
                 .as_mut()
-                .ok_or_else(|| Error::ValidationError("询价转销售必须明确填写商品成交价".into()))?;
+                .ok_or_else(crate::error::messages::sales_order::inquiry_product_required)?;
             if line.line_type != LineType::GoodsService || goods.pricing_mode == SalesPricingMode::Auto {
-                return Err(Error::ValidationError("询价转销售须明确确认含税成交价".into()));
+                return Err(crate::error::messages::sales_order::inquiry_invalid());
             }
             ensure_positive_sales_price(goods.unit_price_gross)?;
 
@@ -56,7 +56,7 @@ impl SalesOrderEditableDraftRequest {
             goods.procurement_supply_price_gross = Some(
                 price
                     .unit_price_gross
-                    .ok_or_else(|| Error::ValidationError("询价供给单价未填写，不能转单".into()))?,
+                    .ok_or_else(crate::error::messages::sales_order::inquiry_unit_price_disallowed)?,
             );
 
             goods.delivery_allocations = selected
@@ -67,7 +67,7 @@ impl SalesOrderEditableDraftRequest {
                         .allocations
                         .iter()
                         .find(|row| row.allocation_id == allocation.allocation_id)
-                        .ok_or_else(|| Error::ValidationError("询价需求地址不存在".into()))?;
+                        .ok_or_else(crate::error::messages::sales_order::inquiry_address_not_found)?;
                     Ok(copied_delivery(original, allocation.quantity))
                 })
                 .collect::<Result<Vec<_>>>()?;

@@ -5,11 +5,11 @@ use persistence_core::Executor;
 
 use super::SupplierSettlementService;
 use super::shared::*;
+use crate::Result;
 use crate::dto::supplier_settlement::*;
 use crate::entity::supplier_settlement::*;
 use crate::repository::SupplierSettlementExt;
 use crate::repository::prelude::*;
-use crate::{Error, Result};
 impl SupplierSettlementService {
     /// 在调用方执行器内核对结算单允许补证、差异版本仍匹配且所属明细归该结算单后，构造带提供人、请求号和
     /// 载荷指纹的不可变证据；这里不落库。缺对象返回 `NotFound`，版本过期冲突，状态或归属不符为业务错误。
@@ -28,7 +28,7 @@ impl SupplierSettlementService {
                 | SettlementStatus::PendingReconciliation
                 | SettlementStatus::HasDifference
         ) {
-            return Err(Error::BusinessLogicError("当前结算状态禁止追加差异补证".to_string()));
+            return Err(crate::error::messages::supplier_settlement::prepare_difference_evidence_settlement_status_blocked());
         }
 
         let difference = self
@@ -36,7 +36,7 @@ impl SupplierSettlementService {
             .supplier_settlement_differences()
             .find_by_id(difference_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("供应商结算差异不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::supplier_settlement::supplier_settlement_not_found)?;
         ensure_difference_version(difference.base.version, req.expected_difference_version)?;
 
         let item = self
@@ -44,9 +44,9 @@ impl SupplierSettlementService {
             .supplier_settlement_items()
             .find_by_id(difference.statement_item_id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::NotFound("结算差异所属明细不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::supplier_settlement::settlement_line_not_found)?;
         if item.statement_id.as_ref() != req.statement_id {
-            return Err(Error::BusinessLogicError("差异不属于命令指定的结算单".to_string()));
+            return Err(crate::error::messages::supplier_settlement::command_settlement_order_blocked());
         }
 
         let evidence = SupplierSettlementDifferenceEvidence::new(
@@ -111,7 +111,7 @@ impl SupplierSettlementService {
 // 版本不一致时返回冲突错误。
 pub(super) fn ensure_difference_version(actual: u64, expected: u64) -> Result<()> {
     if actual != expected {
-        return Err(Error::ConflictError("结算差异版本已变化，请刷新后重试".to_string()));
+        return Err(crate::error::messages::supplier_settlement::settlement_revision_changed());
     }
     Ok(())
 }
@@ -147,7 +147,7 @@ pub fn replay_evidence(
         || existing.statement_id.as_ref() != req.statement_id
         || existing.difference_id.as_ref() != req.difference_id
     {
-        return Err(Error::ConflictError("同一补证提交编号已用于其他操作，请刷新后重试".to_string()));
+        return Err(crate::error::messages::supplier_settlement::submission_number_conflict());
     }
     Ok(evidence_result(existing, "REPLAYED", "差异补证结果已恢复"))
 }

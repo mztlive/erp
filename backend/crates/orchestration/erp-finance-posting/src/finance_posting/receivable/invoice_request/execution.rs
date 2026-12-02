@@ -89,10 +89,12 @@ pub(crate) async fn consume_authorization(
 ) -> Result<String> {
     let mut request =
         db.sales_invoice_requests().find_for_task(task_id, executor).await?.ok_or_else(|| {
-            Error::ConflictError("此开票任务没有已批准的申请，请从销售单发起开票申请".into())
+            Error::ConflictError(crate::errors::messages::finance_posting::INVOICING_TASK_CONFLICT.into())
         })?;
     if request.receivable_account_id.as_ref() != account_id || &request.counterparty_party_id != party_id {
-        return Err(Error::ConflictError("开票申请与当前销售应收或客户不一致".into()));
+        return Err(Error::ConflictError(
+            crate::errors::messages::finance_posting::INVOICING_RECEIVABLE_MISMATCH.into(),
+        ));
     }
 
     lock_account(db, account_id, executor).await?;
@@ -153,10 +155,9 @@ async fn append_invoice_grant(
                 approval_instance_id: approval_instance_id.into(),
                 work_item_id: task.base.id.clone(),
             },
-            recipient: task
-                .owner_user_id
-                .clone()
-                .ok_or_else(|| Error::ConflictError("开票任务缺少实际分配人".into()))?,
+            recipient: task.owner_user_id.clone().ok_or_else(|| {
+                Error::ConflictError(crate::errors::messages::finance_posting::INVOICING_TASK_MISSING.into())
+            })?,
             fact_version: request.base.version,
             occurred_at: request.base.updated_at,
         },

@@ -8,7 +8,7 @@ use persistence_core::{Executor, Transactional};
 use super::SalesInquiryProcess;
 use super::dto::InquiryMutationView;
 use super::execution::ReplaySource;
-use crate::{Error, Result};
+use crate::Result;
 
 impl SalesInquiryProcess {
     /// 当询价办理响应丢失时，当前账号按原动作和幂等键查本人成功回执。只有创建命令恢复时可以不传询价 ID。
@@ -23,7 +23,7 @@ impl SalesInquiryProcess {
     ) -> Result<Option<InquiryMutationView>> {
         let key = command_key.trim();
         if key.is_empty() || key.chars().count() > 256 {
-            return Err(Error::ValidationError("操作号不能为空且不得超过 256 字符".into()));
+            return Err(crate::errors::messages::sales_inquiry::key_chars_count_invalid());
         }
         let identity = CommandIdentity::new(
             "sales-inquiry-command:",
@@ -77,7 +77,7 @@ fn recovery_result(
 ) -> Result<InquiryMutationView> {
     receipt.validate()?;
     if receipt.base.is_deleted() || receipt.actor_id != actor.id() || receipt.action != action {
-        return Err(Error::ConflictError("无法确认原办理记录与本次询价操作相符，请先核对询价进度".into()));
+        return Err(crate::errors::messages::sales_inquiry::record_inquiry_unavailable());
     }
 
     let InquiryCommandResult::Mutation {
@@ -89,10 +89,10 @@ fn recovery_result(
         task_ids,
     } = &receipt.result
     else {
-        return Err(Error::Internal("询价命令回执缺少冻结结果".into()));
+        return Err(crate::errors::messages::sales_inquiry::inquiry_command_receipt_missing());
     };
     if id != inquiry_id && !(action == "create" && id.is_empty()) {
-        return Err(Error::ConflictError("原办理记录不属于当前询价，请核对所选询价单".into()));
+        return Err(crate::errors::messages::sales_inquiry::record_inquiry_conflict());
     }
 
     Ok(InquiryMutationView {

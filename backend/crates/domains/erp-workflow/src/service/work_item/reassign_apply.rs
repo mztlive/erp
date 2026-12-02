@@ -97,7 +97,7 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
             .work_items()
             .find_work_item(&context.item_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("任务不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::work_item::task_not_found)?;
         if current.base.version != context.expected_task_version {
             return Err(Error::ConflictError(REASSIGN_VERSION_CONFLICT.to_string()));
         }
@@ -364,7 +364,7 @@ async fn reassign_purchase_order_fulfillment_responsibility<A: WorkflowAuthoriza
             selected_after = Some(task);
         }
     }
-    selected_after.ok_or_else(|| Error::ConflictError("采购单待办履约任务已变化，请刷新后重试".to_string()))
+    selected_after.ok_or_else(crate::error::messages::work_item::purchase_order_work_item_changed)
 }
 
 #[cfg(test)]

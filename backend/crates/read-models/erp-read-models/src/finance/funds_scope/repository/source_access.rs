@@ -141,7 +141,7 @@ impl SourceQuery {
         executor: &mut dyn Executor,
     ) -> Result<Option<SalesSourceFact>> {
         if self.model.resource != "sales_order" {
-            return Err(Error::ValidationError("资金销售来源模型错配".into()));
+            return Err(Error::funds_sales_source_model_mismatch());
         }
         self.validate(executor).await?;
 

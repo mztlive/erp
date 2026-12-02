@@ -12,8 +12,6 @@ use serde_json::to_string;
 use serde_json::value::RawValue;
 use url::form_urlencoded::Serializer;
 
-use super::mapping;
-
 const BUSINESS_PARAMETER: &str = "360buy_param_json";
 const REQUIRED_PARAMETERS: [&str; 6] = ["method", "access_token", "app_key", "timestamp", "format", "v"];
 
@@ -46,7 +44,8 @@ pub fn encode<B: Serialize + ?Sized>(
 ) -> ConnectorResult<SignedParameters> {
     parameters.remove("sign");
     validate(&parameters, app_secret)?;
-    let business = to_string(business).map_err(|_| mapping("京东业务参数无法编码，请核对请求资料"))?;
+    let business =
+        to_string(business).map_err(|_| crate::errors::protocol::parameter_encoding_unavailable())?;
     Ok(finish(parameters, business, app_secret))
 }
 
@@ -77,14 +76,14 @@ fn validate(parameters: &BTreeMap<String, String>, app_secret: &str) -> Connecto
             .any(|key| parameters.get(*key).is_none_or(|value| value.trim().is_empty()))
         || parameters.get("format").map(String::as_str) != Some("json")
     {
-        return Err(mapping("京东接入资料不完整，请联系管理员核对账号授权和连接配置"));
+        return Err(crate::errors::protocol::data_incomplete());
     }
     if parameters.keys().any(|key| {
         key.eq_ignore_ascii_case("app_secret")
             || key.eq_ignore_ascii_case("appSecret")
             || key == BUSINESS_PARAMETER
     }) {
-        return Err(mapping("京东连接配置不符合接入要求，请联系管理员核对账号授权"));
+        return Err(crate::errors::protocol::connection_configuration_invalid());
     }
     Ok(())
 }

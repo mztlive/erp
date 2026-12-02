@@ -161,11 +161,13 @@ pub(in crate::reverse_flow) async fn authorized_customer_refund(
     ensure_submit_permission(rbac, actor, DocumentType::CustomerRefund, refund_id, executor).await?;
     let refund = ReturnsService::new(db.clone()).load_customer_refund(refund_id, executor).await?;
     refund.ensure_separation()?;
-    let customer = db
-        .customer_accounts()
-        .find_by_id(&refund.customer_id, executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("客户不存在".to_string()))?;
+    let customer =
+        db.customer_accounts().find_by_id(&refund.customer_id, executor).await?.ok_or_else(|| {
+            Error::NotFound(
+                crate::errors::messages::reverse_flow::AUTHORIZED_CUSTOMER_REFUND_CUSTOMER_NOT_FOUND
+                    .to_string(),
+            )
+        })?;
     customer_refund_responsible_org_id(customer.party_id.as_ref())?;
     Ok(refund)
 }

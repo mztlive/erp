@@ -3,6 +3,8 @@
 use erp_catalog::{ProductImportItemView, ProductImportJobView};
 use erp_support::{BackgroundJob, BackgroundJobItemRow, FileAsset};
 
+use crate::errors::messages::product_import as feedback;
+
 /// 把后台任务投影为商品导入任务视图。
 ///
 /// `file_name`：源文件名。
@@ -55,9 +57,9 @@ pub fn item_view(row: BackgroundJobItemRow) -> ProductImportItemView {
 
 // 图片失败沿用带 Excel 行号的说明，兼容早期任务保存的摘要。
 pub(super) fn item_result_summary(row: &BackgroundJobItemRow) -> Option<String> {
-    if row.result_code.as_deref() == Some("media_unavailable") {
+    if row.result_code.as_deref() == Some(feedback::ROW_MEDIA_UNAVAILABLE_CODE) {
         let row_number = row.source_row_no.unwrap_or(row.item_no);
-        Some(super::row_manifest::media_failure_message(row_number))
+        Some(feedback::row_media_failure(row_number))
     } else {
         row.result_summary.clone()
     }

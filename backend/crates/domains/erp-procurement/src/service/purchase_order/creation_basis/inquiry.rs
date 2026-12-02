@@ -4,13 +4,13 @@ use erp_core::money::Quantity;
 use rust_decimal::Decimal;
 
 use super::mapping::settlement_terms_for;
+use crate::Result;
 use crate::entity::facts::{AvailabilityStatus, SalesOrderBasisFact};
 use crate::entity::purchase_order::{
     BasisGroup, BasisLine, BasisScope, CreationBasisFacts, LineSupply, PurchaseInquiryAddress,
     PurchaseInquiryQuoteSource, SalesProcurementCoverage, SalesProcurementCoverageLine, SupplyPriceBasis,
     business_date_of, maximum_create_quantity, purchase_options, purchase_type_from_product_kind,
 };
-use crate::{Error, Result};
 
 /// 由跨域读模型核验销售需求来源与接受记录后提供的专项候选。
 #[derive(Debug, Clone)]
@@ -159,17 +159,19 @@ fn address_maximum(
             })
             .try_fold(Decimal::ZERO, |sum, assigned| {
                 sum.checked_add(assigned.quantity.to_decimal())
-                    .ok_or_else(|| Error::ValidationError("已分配地址数量超出范围".into()))
+                    .ok_or_else(crate::error::messages::purchase_order::address_maximum_address_quantity_scope_out_of_range)
             })?;
         let remaining = row
             .quantity
             .to_decimal()
             .checked_sub(assigned)
-            .ok_or_else(|| Error::ValidationError("地址剩余数量超出范围".into()))?
+            .ok_or_else(
+                crate::error::messages::purchase_order::address_maximum_address_quantity_out_of_range,
+            )?
             .max(Decimal::ZERO);
         total = total
             .checked_add(remaining.min(limit.quantity.to_decimal()))
-            .ok_or_else(|| Error::ValidationError("专项地址剩余数量超出范围".into()))?;
+            .ok_or_else(crate::error::messages::purchase_order::address_quantity_out_of_range)?;
     }
     Ok(max.min(Quantity::try_from(total)?))
 }

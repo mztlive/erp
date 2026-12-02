@@ -21,6 +21,7 @@ use crate::entity::purchase_order::PaymentSubjectSnapshot;
 use crate::entity::purchase_order::line_amounts::ensure_header_triple;
 use crate::entity::purchase_order::snapshot::{PaymentTermSnapshot, SupplierSnapshot};
 use crate::entity::purchase_order::types::{FulfillmentResponsibility, PurchaseType, status_display};
+use crate::error::messages::purchase_order::submission_header_amount_unbalanced;
 
 /// 提交序号最大长度。
 const SUBMISSION_NO_MAX_LEN: usize = 64;
@@ -170,12 +171,12 @@ impl PurchaseOrderSubmission {
     pub fn new(id: PurchaseOrderSubmissionId, data: PurchaseOrderSubmissionData) -> Result<Self> {
         let submission_no = normalize_required_text(
             data.submission_no,
-            "提交序号不能为空",
+            crate::error::messages::purchase_order::NORMALIZE_SUBMISSION_NO_SUBMISSION_REQUIRED,
             SUBMISSION_NO_MAX_LEN,
-            "提交序号过长",
+            crate::error::messages::purchase_order::NORMALIZE_SUBMISSION_NO_SUBMISSION_TOO_LONG,
         )?;
         ensure_header_triple(data.gross_amount, data.net_amount, data.tax_amount, || {
-            format!("提交单表头含税金额、不含税金额与税额不平衡（{submission_no}）")
+            submission_header_amount_unbalanced(&submission_no)
         })?;
 
         Ok(Self {
@@ -211,7 +212,9 @@ impl PurchaseOrderSubmission {
     /// `existing` 为同一采购单的既有提交。
     pub fn next_submission_no(existing: &[Self]) -> Result<String> {
         let max_no = existing.iter().filter_map(Self::formal_sequence).max().unwrap_or(0);
-        let next = max_no.checked_add(1).ok_or_else(|| Error::from("采购提交序号溢出"))?;
+        let next = max_no.checked_add(1).ok_or_else(|| {
+            Error::from(crate::error::messages::purchase_order::PROCUREMENT_SUBMISSION_OVERFLOW)
+        })?;
         Ok(format!("SUB-{next:06}"))
     }
 
@@ -291,9 +294,9 @@ impl PurchaseOrderSubmission {
         self.submitted_at = Some(submitted_at);
         self.submitted_by = Some(normalize_required_text(
             submitted_by.into(),
-            "提交人不能为空",
+            crate::error::messages::purchase_order::SUBMISSION_REQUIRED,
             ACTOR_MAX_LEN,
-            "提交人标识过长",
+            crate::error::messages::purchase_order::SUBMISSION_TOO_LONG,
         )?);
         Ok(())
     }
@@ -310,11 +313,17 @@ impl PurchaseOrderSubmission {
         reviewed_by: impl Into<String>,
     ) -> Result<()> {
         if self.status != SubmissionStatus::Pending {
-            return Err(Error::from("只有待审核的提交才能记录审核结论"));
+            return Err(Error::from(
+                crate::error::messages::purchase_order::RECORD_REVIEW_REQUIRES_ELIGIBLE_STATE,
+            ));
         }
 
-        let reviewed_by =
-            normalize_required_text(reviewed_by.into(), "审核人不能为空", ACTOR_MAX_LEN, "审核人标识过长")?;
+        let reviewed_by = normalize_required_text(
+            reviewed_by.into(),
+            crate::error::messages::purchase_order::RECORD_REVIEW_NORMALIZE_REQUIRED_TEXT,
+            ACTOR_MAX_LEN,
+            crate::error::messages::purchase_order::PURCHASE_SUBMISSION_NORMALIZE_REQUIRED_TEXT,
+        )?;
         let (status, reason_code, comment) = match decision {
             PurchaseOrderReviewDecision::Approved { comment } => (
                 SubmissionStatus::Approved,
@@ -325,9 +334,9 @@ impl PurchaseOrderSubmission {
                 SubmissionStatus::Rejected,
                 Some(normalize_required_text(
                     reason_code,
-                    "驳回原因代码不能为空",
+                    crate::error::messages::purchase_order::REASON_REQUIRED,
                     REVIEW_REASON_CODE_MAX_LEN,
-                    "驳回原因代码过长",
+                    crate::error::messages::purchase_order::REASON_TOO_LONG,
                 )?),
                 normalize_optional_text(comment, "审核说明", REVIEW_COMMENT_MAX_LEN)?,
             ),
@@ -346,7 +355,7 @@ impl PurchaseOrderSubmission {
     /// 待审核状态返回 `Ok(())`。提交已处理、失效或仍是草稿时返回领域错误。
     pub fn ensure_pending(&self) -> Result<()> {
         if self.status != SubmissionStatus::Pending {
-            return Err(Error::from("提交已审核或已失效，请勿重复生效"));
+            return Err(Error::from(crate::error::messages::purchase_order::SUBMISSION_INVALID));
         }
         Ok(())
     }
@@ -378,7 +387,9 @@ impl PurchaseOrderSubmission {
         let mut tax = gross;
         for line in lines {
             if line.purchase_order_submission_id.as_ref() != self.base.id {
-                return Err(Error::from("采购提交明细不属于当前提交"));
+                return Err(Error::from(
+                    crate::error::messages::purchase_order::PROCUREMENT_SUBMISSION_INVALID,
+                ));
             }
             gross = gross.checked_add(line.gross_amount);
             net = net.checked_add(line.net_amount);
@@ -386,7 +397,7 @@ impl PurchaseOrderSubmission {
         }
 
         if gross != self.gross_amount || net != self.net_amount || tax != self.tax_amount {
-            return Err(Error::from("采购提交表头金额与冻结明细汇总不一致"));
+            return Err(Error::from(crate::error::messages::purchase_order::PROCUREMENT_SUBMISSION_MISMATCH));
         }
         Ok(())
     }
@@ -396,7 +407,7 @@ impl PurchaseOrderSubmission {
     /// 状态已是 `Approved` 时返回领域错误。本方法不检查是否已经形成下游正式事实。
     pub fn mark_superseded(&mut self) -> Result<()> {
         if self.status == SubmissionStatus::Approved {
-            return Err(Error::from("已通过的提交不得标记失效"));
+            return Err(Error::from(crate::error::messages::purchase_order::SUBMISSION_DISALLOWED));
         }
         self.status = SubmissionStatus::Superseded;
         Ok(())
@@ -407,7 +418,7 @@ impl PurchaseOrderSubmission {
     /// 草稿状态返回 `Ok(())`。非草稿状态时返回错误。
     pub fn ensure_draft(&self) -> Result<()> {
         if self.status != SubmissionStatus::Draft {
-            return Err(Error::from("只有草稿状态的提交可以编辑"));
+            return Err(Error::from(crate::error::messages::purchase_order::ENSURE_DRAFT_REQUIRES_DRAFT));
         }
         Ok(())
     }

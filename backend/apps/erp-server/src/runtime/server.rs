@@ -13,6 +13,7 @@ use tracing::{info, warn};
 use super::{ProcessRole, Result};
 use crate::http::routes;
 use crate::http::state::HttpState;
+use crate::runtime::errors as runtime_errors;
 use crate::wiring::Application;
 use crate::worker::Workers;
 
@@ -35,7 +36,7 @@ pub(crate) async fn serve(state: Application, role: ProcessRole, port: u16) -> R
     info!(?role, port, "进程已启动");
     let (result, http_finished) = tokio::select! {
         _ = shutdown_signal() => (Ok(()), false),
-        _ = worker_failure(workers.as_ref()) => (Err("常驻后台循环意外退出".into()), false),
+        _ = worker_failure(workers.as_ref()) => (Err(runtime_errors::BACKGROUND_LOOP_EXITED.into()), false),
         result = &mut http => (http_result(result), true),
     };
     readiness.store(false, Ordering::Release);
@@ -82,7 +83,7 @@ async fn drain(
         Ok(result) => result,
         Err(_) => {
             warn!("进程排空超过 60 秒，未完成任务保留原状态恢复或核实");
-            Err("进程排空超时".into())
+            Err(runtime_errors::SHUTDOWN_DRAIN_TIMED_OUT.into())
         },
     }
 }

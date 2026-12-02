@@ -139,7 +139,7 @@ impl ReturnsProcess {
             self.prepare_batch_drafts(req, actor, executor).await?;
         let mut sequences = 1..last_sequence;
         let first_id =
-            result.case_ids.first().ok_or_else(|| Error::Internal("批量建单缺少结果引用".into()))?;
+            result.case_ids.first().ok_or_else(crate::errors::messages::reverse_flow::result_missing)?;
         let audit = batch_audit(actor, command, ACTION, first_id.to_string(), last_sequence)?;
 
         self.persist_batch_drafts(
@@ -187,7 +187,8 @@ impl ReturnsProcess {
     )> {
         let mut drafts = build_batch_drafts(req, actor)?;
         let last_sequence = batch_audit_last_sequence(drafts.len(), req.submit_for_approval)?;
-        let first = drafts.first().ok_or_else(|| Error::ValidationError("至少提供一个售后拆单组".into()))?;
+        let first =
+            drafts.first().ok_or_else(crate::errors::messages::reverse_flow::prepare_batch_drafts_invalid)?;
         let validated = validate_sales_return_case_sources(
             &self.db,
             &first.case,
@@ -236,7 +237,7 @@ impl ReturnsProcess {
                 command,
                 "sales_return_case.create",
                 draft.case.base.id.clone(),
-                sequences.next().ok_or_else(|| Error::Internal("缺少拆单创建审计序号".into()))?,
+                sequences.next().ok_or_else(crate::errors::messages::reverse_flow::create_missing)?,
             )?;
             persist_creation(
                 &mut MongoCreation {
@@ -282,7 +283,9 @@ impl ReturnsProcess {
                 command,
                 "sales_return_case.submit",
                 case.base.id.clone(),
-                sequences.next().ok_or_else(|| Error::Internal("缺少拆单送审审计序号".into()))?,
+                sequences
+                    .next()
+                    .ok_or_else(crate::errors::messages::reverse_flow::submit_batch_drafts_failed)?,
             )?;
             dispatch_sales_return_case_start(
                 &self.db,
@@ -336,7 +339,7 @@ fn batch_audit_last_sequence(groups: usize, submit: bool) -> Result<u32> {
         .ok()
         .and_then(|groups| groups.checked_mul(if submit { 2 } else { 1 }))
         .and_then(|children| children.checked_add(1))
-        .ok_or_else(|| Error::ValidationError("拆单审计事件数量超出上限".into()))
+        .ok_or_else(crate::errors::messages::reverse_flow::quantity_limit_limit_exceeded)
 }
 
 fn batch_audit(
@@ -365,13 +368,13 @@ fn build_batch_drafts(
     actor: &AuditActor,
 ) -> Result<Vec<BatchDraft>> {
     if req.groups.len() > 1 && req.groups.iter().any(|group| group.return_no.is_some()) {
-        return Err(Error::ValidationError("多组拆单由系统生成售后单号，请清除自定义单号".into()));
+        return Err(crate::errors::messages::reverse_flow::system_generate_invalid());
     }
     let mut sources = HashSet::new();
     let mut drafts = Vec::with_capacity(req.groups.len());
     for group in &req.groups {
         if !sources.insert(group.source_purchase_order_id.as_ref()) {
-            return Err(Error::ValidationError("同一原采购单或自有库存只能包含在一个拆单组中".into()));
+            return Err(crate::errors::messages::reverse_flow::purchase_order_inventory_restricted());
         }
         let allocate_header_credit =
             group.credit_amount.is_some() && group.lines.iter().all(|line| line.line_credit_amount.is_none());
@@ -409,14 +412,12 @@ fn validate_group_sources(drafts: &[BatchDraft], sources: &[Option<PurchaseOrder
     for draft in drafts {
         for _ in &draft.lines {
             if remaining.next() != Some(&draft.declared_source) {
-                return Err(Error::ValidationError(
-                    "拆单组的原采购来源与所选履约明细不一致，请刷新后重新选择".into(),
-                ));
+                return Err(crate::errors::messages::reverse_flow::procurement_source_mismatch());
             }
         }
     }
     if remaining.next().is_some() {
-        return Err(Error::Internal("拆单组与履约明细数量不一致".into()));
+        return Err(crate::errors::messages::reverse_flow::fulfillment_line_quantity_mismatch());
     }
     Ok(())
 }
@@ -427,7 +428,7 @@ fn sort_drafts(drafts: &mut [BatchDraft], order_numbers: &HashMap<String, String
     for id in drafts.iter().filter_map(|draft| draft.declared_source.as_ref()) {
         let number = order_numbers
             .get(id.as_ref())
-            .ok_or_else(|| Error::Internal("已校验的拆单组缺少采购单".into()))?;
+            .ok_or_else(crate::errors::messages::reverse_flow::validation_purchase_order_missing)?;
         keys.insert(id.clone(), (number.as_str(), id.to_string()));
     }
     drafts.sort_by_key(|draft| {

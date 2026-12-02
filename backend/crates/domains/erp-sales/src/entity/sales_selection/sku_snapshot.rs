@@ -73,12 +73,28 @@ impl SkuSnapshot {
     /// 输入约定：
     /// - `self`：待规范化快照
     pub fn normalize(self) -> Result<Self> {
-        let name = normalize_required_text(self.name, "SKU 名称不能为空", 256, "SKU 名称过长")?;
-        let unit = normalize_required_text(self.unit, "SKU 单位不能为空", 64, "SKU 单位过长")?;
-        let product_kind =
-            normalize_required_text(self.product_kind, "商品类型不能为空", 32, "商品类型过长")?;
+        let name = normalize_required_text(
+            self.name,
+            crate::error::messages::sales_selection::SKU_NAME_REQUIRED,
+            256,
+            crate::error::messages::sales_selection::SKU_NAME_TOO_LONG,
+        )?;
+        let unit = normalize_required_text(
+            self.unit,
+            crate::error::messages::sales_selection::SKU_UNIT_REQUIRED,
+            64,
+            crate::error::messages::sales_selection::SKU_UNIT_TOO_LONG,
+        )?;
+        let product_kind = normalize_required_text(
+            self.product_kind,
+            crate::error::messages::sales_selection::NORMALIZE_PRODUCT_REQUIRED,
+            32,
+            crate::error::messages::sales_selection::PRODUCT_TOO_LONG,
+        )?;
         if self.sales_visible_price_gross <= Amount::zero() {
-            return Err(Error::from("销售可见含税价必须大于 0"));
+            return Err(Error::from(
+                crate::error::messages::sales_selection::SALES_VISIBLE_PRICE_GROSS_ZERO_INVALID,
+            ));
         }
         let category_id =
             self.category_id.map(|value| value.trim().to_string()).filter(|value| !value.is_empty());
@@ -128,7 +144,7 @@ pub fn sort_by_sku_id(items: &mut [SkuSnapshot]) {
 /// - `members`：有序成员
 pub fn package_price(members: &[SkuSnapshot]) -> Result<Amount> {
     if members.is_empty() {
-        return Err(Error::from("套餐必须包含成员 SKU"));
+        return Err(Error::from(crate::error::messages::sales_selection::SKU_REQUIRED));
     }
     super::pricing::try_sum(members.iter().map(|item| item.sales_visible_price_gross))
 }

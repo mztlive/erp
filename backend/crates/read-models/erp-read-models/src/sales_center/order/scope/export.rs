@@ -112,7 +112,7 @@ async fn export_page(
     executor: &mut dyn Executor,
 ) -> Result<Value> {
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::ValidationError("暂时无法导出销售单，请返回销售单列表重新查询后导出".into()));
+        return Err(Error::sales_export_unavailable());
     }
 
     let initial = reader.page(params, actor, executor).await?;
@@ -128,8 +128,7 @@ async fn export_page(
     let final_page = reader.page(params, actor, executor).await?;
     ensure_same_page(&initial, &final_page)?;
 
-    let mut output =
-        serde_json::to_value(final_page).map_err(|_| Error::Internal("销售导出列表无法编码".into()))?;
+    let mut output = serde_json::to_value(final_page).map_err(|_| Error::sales_export_encoding_failed())?;
     if let Some(rows) = output["items"].as_array_mut() {
         for row in rows {
             if let Some(id) = row["contract_id"].as_str().filter(|id| !id.is_empty()) {
@@ -153,7 +152,7 @@ fn ensure_same_page(initial: &SalesListView, final_page: &SalesListView) -> Resu
         || initial.data.page_size != final_page.data.page_size
         || !same_rows
     {
-        return Err(Error::ConflictError("销售导出根或合同引用已变化，请重新查询".into()));
+        return Err(Error::sales_export_source_changed());
     }
     Ok(())
 }

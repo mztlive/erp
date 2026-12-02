@@ -64,18 +64,16 @@ async fn apply_maintenance(
     actor: &AuditActor,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let mut update = find_open_for_purchase(db, &order.base.id, executor)
-        .await?
-        .ok_or_else(|| Error::ConflictError("采购依据已处理，请刷新后查看".to_string()))?;
+    let mut update = find_open_for_purchase(db, &order.base.id, executor).await?.ok_or_else(|| {
+        Error::ConflictError(crate::errors::messages::procure_to_pay::PROCUREMENT_HANDLE_CONFLICT.to_string())
+    })?;
     ensure_current(db, order, &update, req.expected_version, executor).await?;
     if confirmed_direct_returns(db, &order.base.id, executor)
         .await?
         .iter()
         .any(|r| r.stable.status == PurchaseReturnStatus::Returned && r.debit_posted_at.is_none())
     {
-        return Err(Error::ConflictError(
-            "已登记实际退货，请完成款票处理和采购改单，不能维持原采购金额".into(),
-        ));
+        return Err(Error::ConflictError(crate::errors::messages::procure_to_pay::RETURN_CONFLICT.into()));
     }
 
     // 与实际直退登记竞争同一采购版本，禁止并发维持越过刚写入的退货事实。
@@ -110,7 +108,9 @@ async fn ensure_current(
         .sales_orders()
         .find_by_id(&SalesOrderId::new(order.sales_order_id.as_ref()), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("来源销售单不存在".to_string()))?;
+        .ok_or_else(|| {
+            Error::NotFound(crate::errors::messages::procure_to_pay::SOURCE_SALES_ORDER_NOT_FOUND.to_string())
+        })?;
     ensure_record_current(update, expected_version, sales.current_revision_id())
 }
 
@@ -121,10 +121,14 @@ fn ensure_record_current(
     current_revision_id: Option<&str>,
 ) -> Result<()> {
     if update.base.version != expected_version {
-        return Err(Error::ConflictError("采购依据已更新，请刷新后重新登记".to_string()));
+        return Err(Error::ConflictError(
+            crate::errors::messages::procure_to_pay::PROCUREMENT_UPDATE_CONFLICT.to_string(),
+        ));
     }
     if current_revision_id != Some(update.sales_order_revision_id.as_str()) {
-        return Err(Error::ConflictError("销售单已再次变更，请刷新后重新登记".to_string()));
+        return Err(Error::ConflictError(
+            crate::errors::messages::procure_to_pay::SALES_ORDER_CHANGED.to_string(),
+        ));
     }
     Ok(())
 }

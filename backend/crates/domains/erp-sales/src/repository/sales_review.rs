@@ -223,7 +223,7 @@ impl SalesChangeOrderRepositoryExt for Repository<'_, SalesChangeOrder> {
 
         scope.ensure_current(executor)?;
         let total =
-            i64::try_from(total).map_err(|_| crate::Error::ValidationError("销售变更记录数超限".into()))?;
+            i64::try_from(total).map_err(|_| crate::error::messages::sales_review::record_changed())?;
         Ok(PageResult { items, total })
     }
 

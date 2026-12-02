@@ -4,9 +4,11 @@ use erp_core::money::Amount;
 use mongodb::Database;
 use persistence_core::Executor;
 
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 use crate::entity::cost::CostEntry;
 use crate::repository::CostExt;
-use crate::{Error, Result};
 /// 财务成本实际消费的差额三元组；不补建不存在的成本来源事实。
 #[derive(Debug, Clone, Copy)]
 pub struct SettlementCostDeltaFact {
@@ -24,9 +26,7 @@ pub fn build_settlement_cost_delta(delta: &SettlementCostDeltaFact) -> Result<Ve
     if delta.gross == Amount::zero() && delta.net == Amount::zero() && delta.tax == Amount::zero() {
         return Ok(Vec::new());
     }
-    Err(Error::BusinessLogicError(
-        "结算单上我方接受的差额暂不能计入成本，请先核对原成本、税率及该笔成本的分摊记录".to_string(),
-    ))
+    Err(crate::error::messages::cost::settlement_order_disallowed())
 }
 
 /// 逐条复用原成本仓储 entry→allocations 写序；不得另开事务。

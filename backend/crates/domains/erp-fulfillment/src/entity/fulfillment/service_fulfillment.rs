@@ -28,6 +28,9 @@ use serde::{Deserialize, Serialize};
 
 use super::electronic_delivery::{ElectronicDelivery, FulfillmentResult, normalize_recipient_snapshot};
 use super::fingerprint::{hmac_sha256_hex, normalize_precomputed_fingerprint};
+use crate::error::messages::service_fulfillment_confirm::{
+    SERVICE_LOCATION_FINGERPRINT_REQUIRED, SERVICE_LOCATION_FINGERPRINT_TOO_LONG,
+};
 
 /// 履约记录号最大长度。
 const FULFILLMENT_NO_MAX_LEN: usize = 64;
@@ -208,13 +211,13 @@ impl ServiceFulfillmentConfirmation {
     /// 结果为部分成功、说明/地点/指纹为空或超长、指纹格式非法、数量非正、结束早于开始或凭证主键为空时返回错误。
     pub fn new(params: ServiceFulfillmentConfirmationParams) -> Result<Self> {
         if params.result == FulfillmentResult::PartialSuccess {
-            return Err(Error::from("线下服务履约结果只能是成功或失败"));
+            return Err(Error::from(crate::error::messages::fulfillment::SERVICE_FULFILLMENT_RESTRICTED));
         }
         let completion_note = normalize_required_text(
             params.completion_note,
-            "完成说明不能为空",
+            crate::error::messages::fulfillment::NEW_NORMALIZE_REQUIRED_TEXT,
             COMPLETION_NOTE_MAX_LEN,
-            "完成说明过长",
+            crate::error::messages::fulfillment::SERVICE_FULFILLMENT_NORMALIZE_REQUIRED_TEXT,
         )?;
         let evidence_attachment_id = params.evidence_attachment_id;
         require_evidence_attachment_id(&evidence_attachment_id)?;
@@ -371,21 +374,25 @@ impl ServiceFulfillment {
     pub fn new(id: ServiceFulfillmentId, data: ServiceFulfillmentData) -> Result<Self> {
         let fulfillment_no = normalize_required_text(
             data.fulfillment_no,
-            "履约记录号不能为空",
+            crate::error::messages::fulfillment::FULFILLMENT_RECORD_REQUIRED,
             FULFILLMENT_NO_MAX_LEN,
-            "履约记录号过长",
+            crate::error::messages::fulfillment::FULFILLMENT_RECORD_TOO_LONG,
         )?;
         let (recipient_snapshot, recipient_snapshot_fingerprint) =
             normalize_recipient_snapshot(data.recipient_snapshot, data.recipient_snapshot_fingerprint)?;
         let (service_location_encrypted, service_location_fingerprint) =
             normalize_service_location(data.service_location_encrypted, data.service_location_fingerprint)?;
-        let recorded_by =
-            normalize_required_text(data.recorded_by, "记录人不能为空", ACTOR_MAX_LEN, "记录人过长")?;
+        let recorded_by = normalize_required_text(
+            data.recorded_by,
+            crate::error::messages::fulfillment::RECORD_REQUIRED,
+            ACTOR_MAX_LEN,
+            crate::error::messages::fulfillment::RECORD_TOO_LONG,
+        )?;
         let completion_note =
             normalize_optional_text(data.completion_note, "完成说明", COMPLETION_NOTE_MAX_LEN)?;
 
         if data.recorded_at < data.occurred_at {
-            return Err(Error::from("记录时间不得早于实际服务时间"));
+            return Err(Error::from(crate::error::messages::fulfillment::RECORD_TIME_SERVICE_DISALLOWED));
         }
         ensure_positive_quantity(&data.quantity)?;
         if let (Some(started_at), Some(ended_at)) = (data.service_started_at, data.service_ended_at) {
@@ -425,7 +432,7 @@ impl ServiceFulfillment {
     pub fn registration_context_id(&self) -> Result<&str> {
         let id = self.sales_order_line_id.as_ref();
         if id.trim().is_empty() {
-            return Err(Error::from("服务履约缺少销售明细，无法构造绑定上下文"));
+            return Err(Error::from(crate::error::messages::fulfillment::SERVICE_FULFILLMENT_MISSING));
         }
         Ok(id)
     }
@@ -435,7 +442,7 @@ impl ServiceFulfillment {
     /// 非草稿状态返回错误。
     pub fn ensure_confirmable(&self) -> Result<()> {
         if !self.status.is_confirmable() {
-            return Err(Error::from("只有草稿状态的服务履约记录可以确认"));
+            return Err(Error::from(crate::error::messages::fulfillment::ENSURE_CONFIRMABLE_REQUIRES_DRAFT));
         }
         Ok(())
     }
@@ -447,7 +454,7 @@ impl ServiceFulfillment {
     pub fn ensure_draft_version(&self, expected_version: u64) -> Result<()> {
         self.ensure_confirmable()?;
         if self.base.version != expected_version {
-            return Err(Error::from("服务履约记录版本已变化，请刷新后重试"));
+            return Err(Error::from(crate::error::messages::fulfillment::SERVICE_FULFILLMENT_CHANGED));
         }
         Ok(())
     }
@@ -457,7 +464,7 @@ impl ServiceFulfillment {
     /// 缺少图片凭证或凭证主键为空白时返回错误。
     pub fn ensure_evidence_present(&self) -> Result<()> {
         let Some(evidence_attachment_id) = self.evidence_attachment_id.as_ref() else {
-            return Err(Error::from("线下服务履约必须上传图片凭证"));
+            return Err(Error::from(crate::error::messages::fulfillment::SERVICE_FULFILLMENT_REQUIRED));
         };
         require_evidence_attachment_id(evidence_attachment_id)?;
         Ok(())
@@ -469,10 +476,12 @@ impl ServiceFulfillment {
     /// 未成功确认（状态不是已确认，或结果不是 `Success`，含部分成功与失败）或销售明细不一致时返回错误。
     pub fn acceptance_quantity(&self, sales_order_line_id: &SalesOrderLineId) -> Result<Quantity> {
         if !self.is_acceptance_eligible() {
-            return Err(Error::from("服务履约事实未成功确认"));
+            return Err(Error::from(
+                crate::error::messages::fulfillment::ACCEPTANCE_QUANTITY_SERVICE_FULFILLMENT_INVALID,
+            ));
         }
         if self.sales_order_line_id != *sales_order_line_id {
-            return Err(Error::from("履约事实不属于本验收明细"));
+            return Err(Error::from(crate::error::messages::fulfillment::FULFILLMENT_ACCEPTANCE_INVALID));
         }
         Ok(self.quantity)
     }
@@ -506,7 +515,7 @@ impl ServiceFulfillment {
     pub fn apply_confirmation(&mut self, confirmation: ServiceFulfillmentConfirmation) -> Result<()> {
         self.ensure_editable()?;
         if confirmation.quantity != self.quantity {
-            return Err(Error::from("服务完成数量必须与采购销售分配数量一致"));
+            return Err(Error::from(crate::error::messages::fulfillment::SERVICE_QUANTITY_REQUIRED));
         }
 
         self.result = confirmation.result;
@@ -552,7 +561,7 @@ impl ServiceFulfillment {
     // 已确认/已冲正的记录不可编辑时返回错误。
     fn ensure_editable(&self) -> Result<()> {
         if !self.is_editable() {
-            return Err(Error::from("已确认或已冲正的服务履约记录不可覆盖"));
+            return Err(Error::from(crate::error::messages::fulfillment::SERVICE_FULFILLMENT_INVALID));
         }
         Ok(())
     }
@@ -563,7 +572,7 @@ impl ServiceFulfillment {
 // 数量小于或等于零时返回错误。
 fn ensure_positive_quantity(quantity: &Quantity) -> Result<()> {
     if quantity.to_decimal() <= Decimal::ZERO {
-        return Err(Error::from("服务数量必须为正数"));
+        return Err(Error::from(crate::error::messages::fulfillment::SERVICE_QUANTITY_MUST_BE_POSITIVE));
     }
     Ok(())
 }
@@ -574,7 +583,7 @@ fn ensure_positive_quantity(quantity: &Quantity) -> Result<()> {
 // 结束早于开始时返回错误。
 fn ensure_service_window(started_at: Instant, ended_at: Instant) -> Result<()> {
     if ended_at < started_at {
-        return Err(Error::from("服务结束时间不得早于开始时间"));
+        return Err(Error::from(crate::error::messages::fulfillment::SERVICE_END_DISALLOWED));
     }
     Ok(())
 }
@@ -582,13 +591,13 @@ fn ensure_service_window(started_at: Instant, ended_at: Instant) -> Result<()> {
 fn normalize_service_location(location: String, fingerprint: String) -> Result<(String, String)> {
     let location = normalize_required_text(
         location,
-        "缺少服务地点信息，请稍后重试",
+        crate::error::messages::fulfillment::SERVICE_MISSING,
         SERVICE_LOCATION_ENCRYPTED_MAX_LEN,
-        "服务地点信息过长，请精简后重试",
+        crate::error::messages::fulfillment::SERVICE_TOO_LONG,
     )?;
     let fingerprint = normalize_precomputed_fingerprint(
-        "缺少服务地点校验信息，请刷新后重试",
-        "服务地点校验信息过长，请刷新后重试",
+        SERVICE_LOCATION_FINGERPRINT_REQUIRED,
+        SERVICE_LOCATION_FINGERPRINT_TOO_LONG,
         fingerprint,
     )?;
     Ok((location, fingerprint))
@@ -600,7 +609,7 @@ fn normalize_service_location(location: String, fingerprint: String) -> Result<(
 // 主键空白时返回错误。
 fn require_evidence_attachment_id(evidence_attachment_id: &FileAssetId) -> Result<()> {
     if evidence_attachment_id.as_ref().trim().is_empty() {
-        return Err(Error::from("线下服务履约必须上传图片凭证"));
+        return Err(Error::from(crate::error::messages::fulfillment::SERVICE_FULFILLMENT_REQUIRED));
     }
     Ok(())
 }

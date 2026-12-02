@@ -22,14 +22,18 @@ use crate::{Error, Result};
 // 附件超过 32 个、临时引用无法解析、附件重复或仍有未消费上传时返回错误。
 pub(crate) fn resolve(ids: &mut [FileAssetId], pending: &dyn PendingAttachmentBatch) -> Result<()> {
     if ids.len() > 32 {
-        return Err(Error::ValidationError("发票附件最多 32 个".into()));
+        return Err(Error::ValidationError(
+            crate::errors::messages::finance_posting::INVOICE_ATTACHMENT_INVALID.into(),
+        ));
     }
     let mut used = HashSet::new();
     let mut unique = HashSet::new();
     for id in ids {
         pending.resolve_id(id, &mut used)?;
         if !unique.insert(id.to_string()) {
-            return Err(Error::ValidationError("发票附件不能重复".into()));
+            return Err(Error::ValidationError(
+                crate::errors::messages::finance_posting::INVOICE_ATTACHMENT_DISALLOWED.into(),
+            ));
         }
     }
     pending.ensure_all_used(&used)?;
@@ -54,11 +58,9 @@ pub(crate) async fn persist(
     require_owned(authorization, actor, &file_ids, executor).await?;
 
     for id in ids {
-        let asset = db
-            .file_assets()
-            .find_by_id(id, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("发票附件不存在".into()))?;
+        let asset = db.file_assets().find_by_id(id, executor).await?.ok_or_else(|| {
+            Error::NotFound(crate::errors::messages::finance_posting::INVOICE_ATTACHMENT_NOT_FOUND.into())
+        })?;
         asset.ensure_invoice_evidence()?;
 
         let attachment = DocumentAttachment::new(
@@ -87,7 +89,9 @@ pub(super) fn receipt(
 ) -> Result<CommandReceipt> {
     let manifest = pending.content_manifest();
     if manifest.is_empty() && !pending.is_empty() {
-        return Err(Error::ValidationError("无法核对本次上传的发票文件，请重新上传".into()));
+        return Err(Error::ValidationError(
+            crate::errors::messages::finance_posting::INVOICE_FILE_UNAVAILABLE.into(),
+        ));
     }
     if manifest.is_empty() {
         Ok(CommandReceipt::from_payload(

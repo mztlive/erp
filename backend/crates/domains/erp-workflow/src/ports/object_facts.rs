@@ -370,7 +370,7 @@ impl ObjectFactPort for FailClosedObjectFactPort {
         _purchase_order_id: &str,
         _executor: &mut dyn Executor,
     ) -> Result<(String, Vec<WorkItem>)> {
-        Err(crate::error::Error::Internal("履约责任适配未接线".to_string()))
+        Err(crate::error::Error::Internal(crate::error::messages::ports::FULFILLMENT_FAILED.to_string()))
     }
 
     async fn reassign_purchase_order_owner(
@@ -380,7 +380,7 @@ impl ObjectFactPort for FailClosedObjectFactPort {
         _actor_id: &str,
         _executor: &mut dyn Executor,
     ) -> Result<()> {
-        Err(crate::error::Error::Internal("履约责任适配未接线".to_string()))
+        Err(crate::error::Error::Internal(crate::error::messages::ports::FULFILLMENT_FAILED.to_string()))
     }
 
     async fn reassign_integration_handler(
@@ -393,7 +393,9 @@ impl ObjectFactPort for FailClosedObjectFactPort {
             item.business_object_type.as_str(),
             "integration_error_task" | "reconciliation_difference"
         ) {
-            return Err(crate::error::Error::Internal("集成改派适配未接线".to_string()));
+            return Err(crate::error::Error::Internal(
+                crate::error::messages::ports::MATCHES_ITEM_BUSINESS_OBJECT_TYPE_FAILED.to_string(),
+            ));
         }
         Ok(())
     }
@@ -404,7 +406,9 @@ impl ObjectFactPort for FailClosedObjectFactPort {
         _comment: Option<&str>,
         _replacement_work_item_id: Option<&str>,
     ) -> Result<W29CloseFact> {
-        Err(crate::error::Error::ValidationError("异常任务关闭功能尚未接入，请联系管理员核对".to_string()))
+        Err(crate::error::Error::ValidationError(
+            crate::error::messages::ports::TASK_CLOSE_FAILED.to_string(),
+        ))
     }
 
     async fn persist_w29_close(
@@ -417,6 +421,6 @@ impl ObjectFactPort for FailClosedObjectFactPort {
         _closed_at: Instant,
         _executor: &mut dyn Executor,
     ) -> Result<()> {
-        Err(crate::error::Error::Internal("W29 关闭适配未接线".to_string()))
+        Err(crate::error::Error::Internal(crate::error::messages::ports::CLOSE_FAILED.to_string()))
     }
 }

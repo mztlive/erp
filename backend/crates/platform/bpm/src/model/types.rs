@@ -12,35 +12,8 @@ use entity_core::{BaseModel, NOT_DELETED_TIMESTAMP};
 use serde::{Deserialize, Serialize};
 
 use super::Timestamp;
-
-/// BPM 模型操作结果。
-pub type ModelResult<T> = std::result::Result<T, ModelError>;
-
-/// BPM 模型失败关闭错误。不含 HTTP、仓储或 ERP 业务语义。
-#[derive(Debug, thiserror::Error, Clone, PartialEq, Eq)]
-pub enum ModelError {
-    /// 名称、节点键、原因等字段为空、超长或形态非法。
-    #[error("字段无效: {0}")]
-    InvalidField(&'static str),
-    /// 定义、实例或执行处于不允许该动作的状态。
-    #[error("状态非法: {0}")]
-    InvalidStatus(&'static str),
-    /// 连线目标不满足「节点与终态恰有一个」或事件约束。
-    #[error("连线非法: {0}")]
-    InvalidTransition(&'static str),
-    /// 已结束的节点执行不得重开或覆盖决定。
-    #[error("节点执行已结束，不得重开或覆盖")]
-    ExecutionAlreadyEnded,
-    /// 轮次或版本 checked add 溢出。
-    #[error("计数溢出: {0}")]
-    Overflow(&'static str),
-    /// 相同幂等键但载荷摘要不同。
-    #[error("命令收据载荷冲突")]
-    CommandReceiptConflict,
-    /// 调用方时间不能表示为持久化秒。
-    #[error("时间戳无效")]
-    InvalidTimestamp,
-}
+use crate::error::RequiredText;
+pub use crate::error::model::{ModelError, ModelResult};
 
 /// 流程定义状态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -426,7 +399,7 @@ pub(crate) fn base_model_at(id: impl Into<String>, at: Timestamp) -> ModelResult
 // 实体变更时用调用方时间更新持久化元数据并推进 CAS 版本；负时间或版本溢出返回错误。
 pub(crate) fn touch_base(base: &mut BaseModel, at: Timestamp) -> ModelResult<()> {
     base.updated_at = persistence_stamp(at)?;
-    base.version = base.version.checked_add(1).ok_or(ModelError::Overflow("乐观锁版本"))?;
+    base.version = base.version.checked_add(1).ok_or(ModelError::LOCK_VERSION_OVERFLOW)?;
     Ok(())
 }
 
@@ -438,41 +411,35 @@ pub(crate) fn persistence_stamp(at: Timestamp) -> ModelResult<u64> {
 // 保存必填名称、节点键或事由时，获取裁剪且符合 UTF-8 字节上限的文本；无需裁剪时复用原字符串，空值或超长返回 `ModelError::InvalidField`。
 pub(crate) fn normalize_required(
     value: impl Into<String>,
-    empty: &'static str,
+    errors: RequiredText,
     max_len: usize,
-    too_long: &'static str,
 ) -> ModelResult<String> {
     let value = value.into();
-    let trimmed = trim_required(&value, empty, max_len, too_long)?;
+    let trimmed = trim_required(&value, errors, max_len)?;
     if trimmed.len() == value.len() { Ok(value) } else { Ok(trimmed.to_string()) }
 }
 
 // 在键校验或名称快照只需读取时借用裁剪后的文本；用调用方给定的字节上限与错误说明拒绝空值或超长。
-pub(crate) fn trim_required<'a>(
-    value: &'a str,
-    empty: &'static str,
-    max_len: usize,
-    too_long: &'static str,
-) -> ModelResult<&'a str> {
+pub(crate) fn trim_required(value: &str, errors: RequiredText, max_len: usize) -> ModelResult<&str> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
-        return Err(ModelError::InvalidField(empty));
+        return Err(errors.empty);
     }
     if trimmed.len() > max_len {
-        return Err(ModelError::InvalidField(too_long));
+        return Err(errors.too_long);
     }
     Ok(trimmed)
 }
 
 pub(crate) fn validate_skip_reason(reason: Option<&str>) -> ModelResult<&str> {
-    trim_required(reason.unwrap_or_default(), "跳过原因不能为空", REASON_MAX_LEN, "跳过原因过长")
+    trim_required(reason.unwrap_or_default(), RequiredText::SKIP_REASON, REASON_MAX_LEN)
 }
 
 // 写入可选用途或意见时将缺省、空串和纯空白统一作 `None`，裁剪后依 UTF-8 字节上限拦截超长输入；无需裁剪时复用原字符串。
 pub(crate) fn normalize_optional(
     value: Option<String>,
     max_len: usize,
-    too_long: &'static str,
+    too_long: ModelError,
 ) -> ModelResult<Option<String>> {
     let Some(value) = value else {
         return Ok(None);
@@ -482,7 +449,7 @@ pub(crate) fn normalize_optional(
         return Ok(None);
     }
     if trimmed.len() > max_len {
-        return Err(ModelError::InvalidField(too_long));
+        return Err(too_long);
     }
     if trimmed.len() == value.len() { Ok(Some(value)) } else { Ok(Some(trimmed.to_string())) }
 }

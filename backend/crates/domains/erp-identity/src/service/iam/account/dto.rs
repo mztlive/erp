@@ -42,13 +42,12 @@ impl InitializeSuperAdminParams {
     /// 账号非法、密码少于 6 或多于 32 个字符、名称为空时返回校验错误。
     pub(super) fn into_validated_parts(self) -> Result<(LoginAccount, String, String)> {
         let Self { account, password, name } = self;
-        let account =
-            LoginAccount::new(account).map_err(|_| Error::ValidationError("超级管理员账号不合法".into()))?;
+        let account = LoginAccount::new(account).map_err(|_| crate::error::messages::iam::dto_invalid())?;
         ensure_admin_password_length(&password, "超级管理员")?;
 
         let name = name.trim().to_string();
         if name.is_empty() {
-            return Err(Error::ValidationError("超级管理员名称不能为空".into()));
+            return Err(crate::error::messages::iam::name_required());
         }
 
         Ok((account, password, name))
@@ -73,8 +72,8 @@ impl ResetAdminPasswordParams {
     /// 重置密码查库前校验入参，返回去除首尾空白的登录账号与原始明文密码。
     /// 账号非法或密码长度超出 6–32 个字符时返回校验错误。
     pub(super) fn into_validated_parts(self) -> Result<(LoginAccount, String)> {
-        let account =
-            LoginAccount::new(self.account).map_err(|_| Error::ValidationError("管理员账号不合法".into()))?;
+        let account = LoginAccount::new(self.account)
+            .map_err(|_| crate::error::messages::iam::into_validated_parts_invalid())?;
         ensure_admin_password_length(&self.password, "管理员")?;
         Ok((account, self.password))
     }
@@ -82,8 +81,12 @@ impl ResetAdminPasswordParams {
 
 // 初始化与重置共用管理员密码规则：保留原值，按 6–32 个字符校验，失败时用 `label` 标明错误主体。
 fn ensure_admin_password_length(password: &str, label: &str) -> Result<()> {
-    validate_admin_password(password)
-        .map_err(|_| Error::ValidationError(format!("{label}密码长度必须在6-32个字符之间")))
+    validate_admin_password(password).map_err(|_| {
+        Error::ValidationError(crate::error::formatting::iam!(
+            ensure_admin_password_length_invalid,
+            label = label
+        ))
+    })
 }
 
 /// 管理端更新管理员的可选变更，缺省字段保留原值。

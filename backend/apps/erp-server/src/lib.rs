@@ -9,6 +9,9 @@ pub(crate) mod worker;
 #[path = "../build_catalog.rs"]
 mod build_catalog;
 #[cfg(test)]
+#[path = "../build_errors.rs"]
+mod build_errors;
+#[cfg(test)]
 #[path = "../build_permissions.rs"]
 mod build_permissions;
 

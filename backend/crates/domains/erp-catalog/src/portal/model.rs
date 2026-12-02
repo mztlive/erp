@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use super::CategoryHierarchyNode;
 use crate::entity::catalog::{ListingStatus, ProductKind};
-use crate::{Error, Result, SpecEntryInput};
+use crate::{Result, SpecEntryInput};
 
 #[path = "packaging.rs"]
 mod packaging;
@@ -293,7 +293,7 @@ impl NewProductDraft {
             .iter()
             .any(|submission| submission.id == submission_id || submission.task_id == task_id)
         {
-            return Err(Error::ConflictError("本次提交或确认任务已被处理，请刷新后查看最新状态".into()));
+            return Err(crate::error::messages::portal::submission_task_conflict());
         }
 
         self.submissions.push(DraftSubmission {
@@ -317,9 +317,12 @@ impl NewProductDraft {
     ///
     /// 返回本次冻结输入的借用，调用方不得原地修改。非待确认状态或提交关联损坏时返回错误。
     pub fn submitted(&self) -> Result<&NewProductInput> {
-        let id = self.current_submission_id.as_deref().ok_or_else(|| validation("新品尚未提交"))?;
+        let id = self
+            .current_submission_id
+            .as_deref()
+            .ok_or_else(|| validation(crate::error::messages::portal::SUBMISSION_NOT_SUBMITTED))?;
         self.pending_index(id)?;
-        self.frozen_input.as_ref().ok_or_else(|| Error::Internal("新品冻结输入缺失".into()))
+        self.frozen_input.as_ref().ok_or_else(crate::error::messages::portal::input_missing)
     }
 
     /// 保存当前待确认提交的独立内部映射，保留供应商冻结原稿。
@@ -388,7 +391,7 @@ impl NewProductDraft {
         at: Instant,
     ) -> Result<()> {
         if command.draft_id != self.base.id {
-            return Err(validation("建档决定与新品提报身份不一致"));
+            return Err(validation(crate::error::messages::portal::COMMAND_DRAFT_ID_BASE_VALIDATION));
         }
         self.ensure_version(command.expected_version)?;
         let reason = required(&command.reason, "匹配与建档核对说明", 500)?;
@@ -414,10 +417,10 @@ impl NewProductDraft {
     /// `expected` 为调用方读取提报单时的版本。
     pub fn ensure_version(&self, expected: u64) -> Result<()> {
         if self.base.is_deleted() {
-            return Err(Error::NotFound("找不到该新品提报单，请刷新列表后重试".into()));
+            return Err(crate::error::messages::portal::base_is_deleted_not_found());
         }
         if expected == 0 || self.base.version != expected {
-            return Err(Error::ConflictError("新品提报已变化，请刷新后重新核对".into()));
+            return Err(crate::error::messages::portal::expected_base_version_conflict());
         }
         Ok(())
     }
@@ -426,7 +429,7 @@ impl NewProductDraft {
     fn ensure_editable(&self, expected: u64) -> Result<()> {
         self.ensure_version(expected)?;
         if matches!(self.status, DraftStatus::Pending | DraftStatus::Effective) {
-            return Err(validation("待确认或已生效新品不能修改或重新提交"));
+            return Err(validation(crate::error::messages::portal::SUBMISSION_ALREADY_EFFECTIVE));
         }
         Ok(())
     }
@@ -434,22 +437,22 @@ impl NewProductDraft {
     // 同时核对主状态、当前提交指针和历史提交决定。
     fn pending_index(&self, submission_id: &str) -> Result<usize> {
         if self.base.is_deleted() {
-            return Err(Error::NotFound("找不到该新品提报单，请刷新列表后重试".into()));
+            return Err(crate::error::messages::portal::base_is_deleted_not_found());
         }
         if self.status != DraftStatus::Pending || self.current_submission_id.as_deref() != Some(submission_id)
         {
-            return Err(Error::ConflictError("该新品提报已处理，无需重复确认，请刷新查看最新状态".into()));
+            return Err(crate::error::messages::portal::handle_duplicate());
         }
 
         let index = self
             .submissions
             .iter()
             .position(|submission| submission.id == submission_id)
-            .ok_or_else(|| Error::Internal("新品当前提交关联缺失".into()))?;
+            .ok_or_else(crate::error::messages::portal::submission_missing)?;
         if self.submissions[index].decision.is_some()
             || self.task_id.as_deref() != Some(self.submissions[index].task_id.as_str())
         {
-            return Err(Error::Internal("新品当前提交决定或任务关联无效".into()));
+            return Err(crate::error::messages::portal::submission_task_invalid());
         }
         Ok(index)
     }

@@ -1,18 +1,20 @@
 //! 京东页面授权边界；敏感正文使用固定错误，不进入通用字段路径诊断。
+mod error;
 pub mod tokens;
 use std::time::Duration;
 
 use application_core::AuditActor;
 use axum::Extension;
 use axum::extract::{DefaultBodyLimit, FromRequest, Path, Request, State};
-use axum::http::StatusCode;
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::MethodRouter;
 use erp_supplier_orders::supplier_credentials::authorization::{
-    AuthorizationError, JdVopAuthorizationRequest, JdVopAuthorizationStatus, JdVopAuthorizationStatusQuery,
+    JdVopAuthorizationRequest, JdVopAuthorizationStatus, JdVopAuthorizationStatusQuery,
 };
 
+pub use self::error::AuthorizationHttpError;
+use self::error::invalid_body;
 use crate::http::errors::Error;
 use crate::http::extractor::Query;
 use crate::http::rate_limit::RateLimiter;
@@ -30,78 +32,6 @@ impl<S: Send + Sync> FromRequest<S> for AuthorizationJson {
             .map(|value| Self(value.0))
             .map_err(|error| invalid_body(error.status()))
     }
-}
-
-fn invalid_body(status: StatusCode) -> Response {
-    let (status, code, message) = match status {
-        StatusCode::PAYLOAD_TOO_LARGE => (
-            StatusCode::PAYLOAD_TOO_LARGE,
-            "REQUEST_BODY_TOO_LARGE",
-            "授权资料超过48 KiB，请核对私钥文件大小",
-        ),
-        StatusCode::UNSUPPORTED_MEDIA_TYPE => (
-            StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            "REQUEST_CONTENT_TYPE_INVALID",
-            "授权资料格式不正确，请重新提交",
-        ),
-        _ => (
-            StatusCode::BAD_REQUEST,
-            "INVALID_REQUEST",
-            "授权资料格式不正确，请核对账号、密码、回调地址和私钥文件",
-        ),
-    };
-    rejection(status, code, message)
-}
-
-/// 页面授权专用静态错误，不承载账号、密码、私钥或供应商正文。
-#[derive(Debug)]
-pub struct AuthorizationHttpError(AuthorizationError);
-
-impl From<AuthorizationError> for AuthorizationHttpError {
-    // 保留授权分类，不复制任何底层错误正文。
-    // `error` 为只有固定分类的授权用例错误。
-    // 可转换为固定HTTP状态及错误码的错误。
-    fn from(error: AuthorizationError) -> Self {
-        Self(error)
-    }
-}
-
-impl IntoResponse for AuthorizationHttpError {
-    // 将授权错误转换为脱敏业务信封。
-    // 固定HTTP状态、错误码及静态提示。
-    fn into_response(self) -> Response {
-        let (status, code) = match self.0 {
-            AuthorizationError::InvalidInput => (StatusCode::BAD_REQUEST, "JD_VOP_AUTH_INPUT_INVALID"),
-            AuthorizationError::InvalidTokens => (StatusCode::BAD_REQUEST, "JD_VOP_TOKEN_INPUT_INVALID"),
-            AuthorizationError::Forbidden => (StatusCode::FORBIDDEN, "JD_VOP_AUTH_FORBIDDEN"),
-            AuthorizationError::Conflict => (StatusCode::CONFLICT, "JD_VOP_AUTH_CONFLICT"),
-            AuthorizationError::Busy => (StatusCode::CONFLICT, "JD_VOP_AUTH_BUSY"),
-            AuthorizationError::IdentityMismatch => {
-                (StatusCode::UNPROCESSABLE_ENTITY, "JD_VOP_AUTH_IDENTITY_MISMATCH")
-            },
-            AuthorizationError::BindingMismatch => {
-                (StatusCode::UNPROCESSABLE_ENTITY, "JD_VOP_AUTH_BINDING_MISMATCH")
-            },
-            AuthorizationError::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, "JD_VOP_AUTH_UNAVAILABLE"),
-            AuthorizationError::Unknown => (StatusCode::UNPROCESSABLE_ENTITY, "JD_VOP_AUTH_RESULT_UNKNOWN"),
-            AuthorizationError::Rejected => (StatusCode::UNPROCESSABLE_ENTITY, "JD_VOP_AUTH_REJECTED"),
-        };
-        rejection(status, code, &self.0.to_string())
-    }
-}
-
-fn rejection(status: StatusCode, code: &str, message: &str) -> Response {
-    ApiResponse::<()> {
-        status: status.as_u16(),
-        message: message.into(),
-        code: Some(code.into()),
-        required_permission: None,
-        field_errors: None,
-        retryable: Some(false),
-        data: None,
-        success: false,
-    }
-    .into_response()
 }
 
 // 在读取敏感 JSON 前实施授权准入：每人 5 次/分钟、进程总 20 次/分钟、并发 4、累计正文最多 48 KiB。缺少认证、配额耗尽或正文超限时返回固定错误。
@@ -164,6 +94,7 @@ mod tests {
     use axum::response::IntoResponse;
     use axum::routing::{get, post};
     use erp_core::AccountKind;
+    use erp_supplier_orders::supplier_credentials::authorization::AuthorizationError;
     use serde_json::{Value, json};
     use tower::ServiceExt;
 

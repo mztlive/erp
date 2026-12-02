@@ -29,7 +29,7 @@ impl<'a> SourceLine<'a> {
         let id = line
             .source_fulfillment_line_id
             .as_deref()
-            .ok_or_else(|| Error::ValidationError("请选择实际发生拒收、短少或退货的原交付批次".into()))?;
+            .ok_or_else(crate::errors::messages::reverse_flow::selection_return_invalid)?;
         Ok(Self { line, kind, id })
     }
 }
@@ -110,42 +110,44 @@ impl SourceRecords {
         let source_delivery_id = source.line.source_delivery_id.as_deref();
         let (fact, sales_order_line_id) = match source.kind {
             FulfillmentFactType::Delivery => {
-                let line = self.delivery_lines.get(source.id).ok_or_else(|| {
-                    Error::ValidationError("所选来源发货记录不存在，请刷新后重新选择".into())
-                })?;
-                let delivery = self
-                    .deliveries
-                    .get(line.delivery_id.as_ref())
-                    .ok_or_else(|| Error::ValidationError("来源发货单不存在".into()))?;
+                let line = self
+                    .delivery_lines
+                    .get(source.id)
+                    .ok_or_else(crate::errors::messages::reverse_flow::source_shipment_not_found)?;
+                let delivery = self.deliveries.get(line.delivery_id.as_ref()).ok_or_else(
+                    crate::errors::messages::reverse_flow::match_source_source_shipment_not_found,
+                )?;
                 if source_delivery_id != Some(delivery.base.id.as_str()) {
-                    return Err(Error::ValidationError("来源发货单与发货批次不匹配".into()));
+                    return Err(crate::errors::messages::reverse_flow::source_shipment_mismatch());
                 }
                 if delivery.sales_order_id != *sales_order_id {
-                    return Err(Error::ValidationError("来源发货单不属于当前销售单".into()));
+                    return Err(crate::errors::messages::reverse_flow::source_shipment_invalid());
                 }
                 (MatchedReturnFact::Delivery(delivery, line), &line.sales_order_line_id)
             },
             FulfillmentFactType::ElectronicDelivery => {
                 if source_delivery_id.is_some() {
-                    return Err(Error::ValidationError("电子交付不能关联实物发货单".into()));
+                    return Err(crate::errors::messages::reverse_flow::shipment_disallowed());
                 }
-                let record = self.electronic.get(source.id).ok_or_else(|| {
-                    Error::ValidationError("所选来源电子交付记录不存在，请刷新后重新选择".into())
-                })?;
+                let record = self
+                    .electronic
+                    .get(source.id)
+                    .ok_or_else(crate::errors::messages::reverse_flow::source_record_not_found)?;
                 (MatchedReturnFact::Electronic(record), &record.sales_order_line_id)
             },
             FulfillmentFactType::ServiceFulfillment => {
                 if source_delivery_id.is_some() {
-                    return Err(Error::ValidationError("服务履约不能关联实物发货单".into()));
+                    return Err(crate::errors::messages::reverse_flow::service_fulfillment_disallowed());
                 }
-                let record = self.service.get(source.id).ok_or_else(|| {
-                    Error::ValidationError("所选来源服务履约记录不存在，请刷新后重新选择".into())
-                })?;
+                let record = self
+                    .service
+                    .get(source.id)
+                    .ok_or_else(crate::errors::messages::reverse_flow::source_service_not_found)?;
                 (MatchedReturnFact::Service(record), &record.sales_order_line_id)
             },
         };
         if sales_order_line_id != &source.line.sales_order_line_id {
-            return Err(Error::ValidationError("所选履约记录不属于当前验收明细，请核对后重新选择".into()));
+            return Err(crate::errors::messages::reverse_flow::fulfillment_record_invalid());
         }
         Ok(fact)
     }

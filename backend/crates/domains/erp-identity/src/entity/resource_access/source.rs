@@ -6,7 +6,9 @@ use erp_core::validation::normalize_required_text_ref;
 use erp_permissions::resources;
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, Permission, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::{Permission, Result};
 
 /// 首批允许指定记录读取的资源；不接受任意集合名。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -23,7 +25,7 @@ impl ResourceKind {
             return match entry_permission.action() {
                 "list" => Ok("list"),
                 "detail" => Ok("detail"),
-                _ => Err(Error::Forbidden("指定记录读取授权不能用于原单据写入".into())),
+                _ => Err(crate::error::messages::resource_access::record_read_disallowed()),
             };
         }
         Ok("detail")
@@ -59,9 +61,14 @@ impl SourceKey {
     /// 校验组成来源身份的字段，供按字段查询时复用。
     pub(crate) fn validate(&self) -> Result<()> {
         for value in [&self.rule, &self.business_type, &self.business_id, &self.recipient] {
-            if normalize_required_text_ref(value, "来源身份不能为空", 128, "来源身份过长")? != *value
+            if normalize_required_text_ref(
+                value,
+                crate::error::messages::resource_access::SOURCE_REQUIRED,
+                128,
+                crate::error::messages::resource_access::SOURCE_TOO_LONG,
+            )? != *value
             {
-                return Err(Error::ValidationError("来源身份不能带首尾空白".into()));
+                return Err(crate::error::messages::resource_access::source_disallowed());
             }
         }
         Ok(())
@@ -80,12 +87,17 @@ impl GrantTarget {
     // 单个 ID 为空、超过 128 字符或带首尾空白时拒绝。
     fn normalize(mut targets: Vec<Self>) -> Result<Vec<Self>> {
         if targets.len() > 1000 {
-            return Err(Error::ValidationError("单来源最多 1000 个目标".into()));
+            return Err(crate::error::messages::resource_access::source_invalid());
         }
         for target in &targets {
-            if normalize_required_text_ref(&target.id, "目标不能为空", 128, "目标过长")? != target.id
+            if normalize_required_text_ref(
+                &target.id,
+                crate::error::messages::shared::NORMALIZE_REQUIRED_TEXT_REF_ID_NORMALIZE_REQUIRED_TEXT_REF,
+                128,
+                crate::error::messages::shared::NEW_NORMALIZE_REQUIRED_TEXT_REF,
+            )? != target.id
             {
-                return Err(Error::ValidationError("目标身份不能带首尾空白".into()));
+                return Err(crate::error::messages::shared::normalize_required_text_ref_id_invalid());
             }
         }
 
@@ -145,25 +157,35 @@ impl GrantSource {
         reason: &str,
     ) -> Result<bool> {
         if self.terminated {
-            return Err(Error::ConflictError("授权来源已经终止".into()));
+            return Err(crate::error::messages::resource_access::source_conflict());
         }
 
         let targets = GrantTarget::normalize(targets)?;
-        let operator = normalize_required_text_ref(operator, "操作人不能为空", 128, "操作人过长")?;
-        let reason = normalize_required_text_ref(reason, "原因不能为空", 512, "原因过长")?;
+        let operator = normalize_required_text_ref(
+            operator,
+            crate::error::messages::resource_access::ACTOR_REQUIRED,
+            128,
+            crate::error::messages::resource_access::ACTOR_TOO_LONG,
+        )?;
+        let reason = normalize_required_text_ref(
+            reason,
+            crate::error::messages::resource_access::REASON_REQUIRED,
+            512,
+            crate::error::messages::resource_access::REASON_TOO_LONG,
+        )?;
 
         if rule_version == 0
             || fact_version == 0
             || rule_version < self.rule_version
             || fact_version < self.fact_version
         {
-            return Err(Error::ConflictError("授权事实或规则版本倒退".into()));
+            return Err(crate::error::messages::resource_access::revision_conflict());
         }
         if (rule_version, fact_version) == (self.rule_version, self.fact_version) {
             return if targets == self.targets {
                 Ok(false)
             } else {
-                Err(Error::ConflictError("同版本授权结果不一致".into()))
+                Err(crate::error::messages::resource_access::revision_result_mismatch())
             };
         }
 
@@ -177,8 +199,18 @@ impl GrantSource {
     /// 校验操作人和撤销原因后永久终止当前来源，并保存撤销审计信息；其他来源各自保留。
     /// 首次终止返回 `true`，已终止时返回 `false` 并保留原审计信息；非法审计输入返回错误。
     pub fn revoke(&mut self, operator: &str, reason: &str) -> Result<bool> {
-        let operator = normalize_required_text_ref(operator, "操作人不能为空", 128, "操作人过长")?;
-        let reason = normalize_required_text_ref(reason, "撤销原因不能为空", 512, "原因过长")?;
+        let operator = normalize_required_text_ref(
+            operator,
+            crate::error::messages::resource_access::ACTOR_REQUIRED,
+            128,
+            crate::error::messages::resource_access::ACTOR_TOO_LONG,
+        )?;
+        let reason = normalize_required_text_ref(
+            reason,
+            crate::error::messages::resource_access::REVOKE_REASON_REQUIRED,
+            512,
+            crate::error::messages::resource_access::REASON_TOO_LONG,
+        )?;
         if self.terminated {
             return Ok(false);
         }

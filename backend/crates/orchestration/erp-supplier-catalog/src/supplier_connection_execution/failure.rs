@@ -57,7 +57,7 @@ async fn handler_org(
         .own_org(user_id, Instant::now())?
         .filter(|org| !org.eq_ignore_ascii_case("company"))
         .map(str::to_string)
-        .ok_or_else(|| crate::Error::ValidationError("处理人缺少有效内部组织".into()))
+        .ok_or_else(crate::errors::messages::supplier_connection_execution::assignee_organization_missing)
 }
 
 // 在调用方结果事务中写入集成错误任务、工作项和对应审计。

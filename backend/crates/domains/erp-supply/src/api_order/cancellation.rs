@@ -7,12 +7,12 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::{ApiOrderExecution, ApiOrderStage, ConfirmationActionState};
+use crate::Result;
 use crate::dto::supplier_fulfillment::{AfterSalesActionLineRequest, SubmitAfterSalesActionRequest};
 use crate::entity::supplier_fulfillment::{CancelStatus, SupplierFulfillmentOrder};
 use crate::ports::connector::common::ActionKey;
 use crate::ports::connector::order::{ActionAccepted, CancelOrder, OrderLine, OrderReference};
 use crate::ports::connector::order_tree::OrderNodeLine;
-use crate::{Error, Result};
 
 /// 首次未发送、已发送未知、申请受理及查询证实终态分别保存。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,9 +73,7 @@ impl CancellationScope {
             || frozen.is_empty()
             || request.lines.len() != frozen.len()
         {
-            return Err(Error::ValidationError(
-                "请填写有效的取消原因，并选齐本次向供应商下单的原商品".into(),
-            ));
+            return Err(crate::error::messages::api_order::reason_supplier_invalid());
         }
 
         let mut seen = BTreeSet::new();
@@ -83,14 +81,12 @@ impl CancellationScope {
             let item = frozen
                 .iter()
                 .find(|item| item.line_id == line.supplier_fulfillment_item_id.as_ref())
-                .ok_or_else(|| Error::ValidationError("取消商品不属于本次原采购执行".into()))?;
+                .ok_or_else(crate::error::messages::api_order::product_procurement_invalid)?;
             if !seen.insert(item.line_id.as_str())
                 || line.quantity != item.quantity
                 || line.quantity.to_decimal() <= Amount::zero().to_decimal()
             {
-                return Err(Error::ValidationError(
-                    "取消数量必须完整对应原冻结采购组，部分数量须先明确子单范围".into(),
-                ));
+                return Err(crate::error::messages::api_order::quantity_procurement_required());
             }
         }
 
@@ -101,7 +97,7 @@ impl CancellationScope {
             .collect();
         lines.sort_by(|first, second| first.0.as_ref().cmp(second.0.as_ref()));
         let payload = serde_json::to_vec(&(lines, reason, request.comment.as_deref().map(str::trim)))
-            .map_err(|_| Error::ValidationError("取消请求无法生成稳定摘要".into()))?;
+            .map_err(|_| crate::error::messages::api_order::request_generate_unavailable())?;
         Ok(Self { payload_hash: hex::encode(Sha256::digest(payload)), reason_code: reason.into() })
     }
 
@@ -114,7 +110,7 @@ impl CancellationScope {
         frozen: &[OrderLine],
     ) -> Result<SubmitAfterSalesActionRequest> {
         if Self::new(request, frozen)?.payload_hash != self.payload_hash {
-            return Err(Error::ConflictError("取消范围与原请求不一致".into()));
+            return Err(crate::error::messages::api_order::scope_request_mismatch());
         }
 
         let lines = frozen
@@ -124,7 +120,7 @@ impl CancellationScope {
                     .quantity
                     .to_decimal()
                     .checked_mul(line.approved_unit_price.to_decimal())
-                    .ok_or_else(|| Error::ValidationError("原取消金额超出范围".into()))?;
+                    .ok_or_else(crate::error::messages::api_order::amount_scope_out_of_range)?;
                 Ok(AfterSalesActionLineRequest {
                     supplier_fulfillment_item_id: line.line_id.clone().into(),
                     quantity: line.quantity,
@@ -154,7 +150,7 @@ impl ApiOrderExecution {
             || order.external_order_no.as_deref()
                 != self.order_tree.as_ref().map(|tree| tree.root_order_no.as_str())
         {
-            return Err(Error::ConflictError("取消订单与原供应商连接或根单不一致".into()));
+            return Err(crate::error::messages::api_order::supplier_connection_mismatch());
         }
         Ok(())
     }
@@ -165,21 +161,21 @@ impl ApiOrderExecution {
     pub fn prepare_cancellations(&mut self, scope: &CancellationScope, root_action_id: &str) -> Result<bool> {
         if let Some(original) = &self.cancellation_payload_hash {
             if original != &scope.payload_hash {
-                return Err(Error::ConflictError("原取消请求内容不同，请先查询原取消结果".into()));
+                return Err(crate::error::messages::api_order::request_conflict());
             }
             return Ok(false);
         }
 
         if self.confirmations.values().any(|action| action.state == ConfirmationActionState::SentUnknown) {
-            return Err(Error::BusinessLogicError("原订单确认尚未查明，请先查询确认结果后取消".into()));
+            return Err(crate::error::messages::api_order::confirmations_values_any_blocked());
         }
         let tree = self
             .order_tree
             .as_ref()
-            .ok_or_else(|| Error::BusinessLogicError("当前有效子单尚未核实，请先查询原订单".into()))?;
+            .ok_or_else(crate::error::messages::api_order::prepare_cancellations_blocked)?;
         let leaves = tree.action_targets();
         if leaves.is_empty() || root_action_id.trim().is_empty() {
-            return Err(Error::ValidationError("取消范围或动作身份缺失".into()));
+            return Err(crate::error::messages::api_order::scope_missing());
         }
 
         let mut actions = self.cancellation_actions.clone();
@@ -189,7 +185,7 @@ impl ApiOrderExecution {
                 external_order_no: leaf.external_order_no.clone(),
             };
             let payload = serde_json::to_vec(&(&order, &leaf.lines, &scope.reason_code))
-                .map_err(|_| Error::ValidationError("子单取消内容无法保存".into()))?;
+                .map_err(|_| crate::error::messages::api_order::save_unavailable())?;
             let hash = hex::encode(Sha256::digest(payload));
             actions.insert(
                 leaf.external_order_no.clone(),
@@ -232,22 +228,20 @@ impl ApiOrderExecution {
         let action = self
             .cancellation_actions
             .get(target)
-            .ok_or_else(|| Error::NotFound("原子单取消动作不存在".into()))?;
+            .ok_or_else(crate::error::messages::api_order::cancellation_request_not_found)?;
         if action.state != CancellationActionState::Ready {
             return Ok(None);
         }
 
-        let tree = self
-            .order_tree
-            .as_ref()
-            .ok_or_else(|| Error::BusinessLogicError("当前子单关系尚未核实".into()))?;
+        let tree =
+            self.order_tree.as_ref().ok_or_else(crate::error::messages::api_order::cancellation_blocked)?;
         let node = tree
             .nodes
             .iter()
             .find(|node| node.external_order_no == target)
-            .ok_or_else(|| Error::BusinessLogicError("原取消子单当前暂不可见，继续调查".into()))?;
+            .ok_or_else(crate::error::messages::api_order::cancellation_request_blocked)?;
         if !node.is_action_target() || node.lines != action.lines {
-            return Err(Error::ConflictError("原取消子单已拆分或范围改变，请先核查当前全部子单".into()));
+            return Err(crate::error::messages::api_order::scope_conflict());
         }
         Ok(Some(action.request()))
     }
@@ -259,9 +253,9 @@ impl ApiOrderExecution {
         let action = self
             .cancellation_actions
             .get_mut(target)
-            .ok_or_else(|| Error::NotFound("原取消动作不存在".into()))?;
+            .ok_or_else(crate::error::messages::api_order::accept_cancellation_not_found)?;
         if action.action.id != accepted.action_id || action.state != CancellationActionState::SentUnknown {
-            return Err(Error::ConflictError("取消受理身份与原请求不一致，继续查询原结果".into()));
+            return Err(crate::error::messages::api_order::request_query_mismatch());
         }
 
         action.state = CancellationActionState::Accepted;
@@ -275,10 +269,7 @@ impl ApiOrderExecution {
     /// 已确认终态发生冲突时拒绝。
     /// 当前拓扑必须已按原根单完整核实。
     pub fn observe_cancellations(&mut self) -> Result<()> {
-        let tree = self
-            .order_tree
-            .as_ref()
-            .ok_or_else(|| Error::BusinessLogicError("取消结果缺少原订单关系".into()))?;
+        let tree = self.order_tree.as_ref().ok_or_else(crate::error::messages::api_order::result_missing)?;
         let mut actions = self.cancellation_actions.clone();
         for (target, action) in &mut actions {
             let Some(node) = tree.nodes.iter().find(|node| &node.external_order_no == target) else {
@@ -295,7 +286,7 @@ impl ApiOrderExecution {
             };
             if matches!(action.state, CancellationActionState::Canceled | CancellationActionState::Failed) {
                 if next != action.state && next != CancellationActionState::Accepted {
-                    return Err(Error::ConflictError("原子单取消终态发生冲突，请核实来源证据".into()));
+                    return Err(crate::error::messages::api_order::next_action_state_conflict());
                 }
             } else {
                 action.state = next;

@@ -72,7 +72,7 @@ pub fn normalized_user_ids(ids: Option<&QueryIds>) -> Result<Option<Vec<String>>
         return Ok(None);
     };
     if ids.as_slice().iter().any(|id| id.eq_ignore_ascii_case("me")) {
-        return Err(Error::ValidationError("人员筛选不得使用 me".to_string()));
+        return Err(crate::error::messages::scope::staff_disallowed());
     }
     Ok(Some(ids.as_slice().to_vec()))
 }
@@ -83,7 +83,7 @@ pub fn normalized_scope_version(value: Option<&str>) -> Result<Option<String>> {
         return Ok(None);
     };
     if value.len() > 256 {
-        return Err(Error::ValidationError("范围版本非法".to_string()));
+        return Err(crate::error::messages::scope::scope_revision_invalid());
     }
     Ok(Some(value.to_string()))
 }
@@ -92,10 +92,9 @@ pub fn normalized_scope_version(value: Option<&str>) -> Result<Option<String>> {
 /// 第二页起缺少该值，或任意页提交的值不同于当前指纹时，返回带 `DATA_SCOPE_CHANGED` 的 `ConflictError`。
 pub fn ensure_scope_version(page: u64, expected: Option<&str>, current: &str) -> Result<()> {
     let version = ScopeVersion::new(expected, EmptyScopeVersion::Provided);
-    version
-        .require_for_page(page)
-        .and_then(|()| version.verify(current))
-        .map_err(|error| Error::ConflictError(format!("DATA_SCOPE_CHANGED：{}", error.detail())))
+    version.require_for_page(page).and_then(|()| version.verify(current)).map_err(|error| {
+        Error::ConflictError(crate::error::formatting::scope!(data_scope_changed, error.detail()))
+    })
 }
 
 #[cfg(test)]

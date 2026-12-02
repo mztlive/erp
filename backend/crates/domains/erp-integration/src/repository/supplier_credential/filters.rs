@@ -2,11 +2,11 @@ use entity_core::NOT_DELETED_TIMESTAMP_BSON;
 use erp_core::common::time::Instant;
 use mongodb::bson::{Document, doc, serialize_to_document};
 
+use crate::Result;
 use crate::entity::supplier_credential::{
     SupplierCredential, SupplierCredentialAuthorizationRequest, SupplierCredentialBinding,
     SupplierCredentialRefreshClaim, SupplierCredentialRefreshState, identity,
 };
-use crate::{Error, Result};
 
 pub(super) fn id(value: &str) -> Document {
     doc! {"id":value,"deleted_at":NOT_DELETED_TIMESTAMP_BSON}
@@ -25,7 +25,7 @@ pub(super) fn version(current: &SupplierCredential, expected: u64) -> Result<Doc
     let version = i64::try_from(expected)
         .ok()
         .filter(|value| *value > 0)
-        .ok_or_else(|| Error::ValidationError("技术凭据版本超出存储边界".into()))?;
+        .ok_or_else(crate::error::messages::supplier_credential::revision_out_of_range)?;
     let mut filter = binding(&current.base.id, &current.binding())?;
     filter.insert("version", version);
     Ok(filter)
@@ -55,7 +55,7 @@ pub(super) fn claim(
 
 pub(super) fn claimed(current: &SupplierCredential, now: Instant) -> Result<Document> {
     let SupplierCredentialRefreshState::Claimed { owner_id, operation_id, .. } = &current.refresh else {
-        return Err(Error::ConflictError("技术凭据没有原领取身份".into()));
+        return Err(crate::error::messages::supplier_credential::claimed_conflict());
     };
     let mut filter = version(current, current.base.version)?;
     filter.extend(doc! {"refresh.state":"CLAIMED","refresh.owner_id":owner_id,
@@ -67,7 +67,7 @@ pub(super) fn sent(current: &SupplierCredential) -> Result<Document> {
     let SupplierCredentialRefreshState::SentUnknown { owner_id, operation_id, sent_at, .. } =
         &current.refresh
     else {
-        return Err(Error::ConflictError("技术凭据没有原发送身份".into()));
+        return Err(crate::error::messages::supplier_credential::sent_conflict());
     };
     let mut filter = version(current, current.base.version)?;
     filter.extend(doc! {"refresh.state":"SENT_UNKNOWN","refresh.owner_id":owner_id,
@@ -93,7 +93,7 @@ pub(super) fn authorization_claim(
     request: &SupplierCredentialAuthorizationRequest,
 ) -> Result<Document> {
     let expected =
-        request.expected_version.ok_or_else(|| Error::ConflictError("原授权缺少所见版本".into()))?;
+        request.expected_version.ok_or_else(crate::error::messages::supplier_credential::revision_missing)?;
     let mut filter = version(current, expected)?;
     filter.insert("authorization_history.operation_id", doc! {"$ne":&request.claim.operation_id});
     filter.insert("account_identity_fingerprint", current.account_identity_fingerprint.clone());
@@ -114,7 +114,7 @@ pub(super) fn authorization_claimed(current: &SupplierCredential, now: Instant) 
     let SupplierCredentialRefreshState::AuthorizationClaimed { owner_id, operation_id, .. } =
         &current.refresh
     else {
-        return Err(Error::ConflictError("原授权领取身份缺失".into()));
+        return Err(crate::error::messages::supplier_credential::authorization_claimed_conflict());
     };
     let mut filter = version(current, current.base.version)?;
     filter.extend(doc! {"refresh.state":"AUTHORIZATION_CLAIMED","refresh.owner_id":owner_id,
@@ -131,7 +131,7 @@ pub(super) fn authorization_sent(current: &SupplierCredential) -> Result<Documen
         ..
     } = &current.refresh
     else {
-        return Err(Error::ConflictError("原授权发送身份缺失".into()));
+        return Err(crate::error::messages::supplier_credential::authorization_sent_conflict());
     };
     let mut filter = version(current, current.base.version)?;
     filter.extend(doc! {"refresh.state":"AUTHORIZATION_SENT_UNKNOWN","refresh.owner_id":owner_id,
@@ -147,8 +147,8 @@ pub(super) fn authorization_exchange(current: &SupplierCredential, now: Instant)
 }
 
 pub(super) fn replacement(next: &SupplierCredential) -> Result<Vec<Document>> {
-    let record =
-        serialize_to_document(next).map_err(|_| Error::Internal("技术凭据无法编码为存储格式".into()))?;
+    let record = serialize_to_document(next)
+        .map_err(|_| crate::error::messages::supplier_credential::code_unavailable())?;
 
     let mut fields = Document::new();
     for (name, value) in record {

@@ -71,7 +71,9 @@ impl NormalizedImportRow {
         if let (Some(left), Some(right)) = (by_spec, by_barcode)
             && left.base.id != right.base.id
         {
-            return Err(Error::ValidationError("产品规格与条码对应不同 SKU，请核对后重新导入".into()));
+            return Err(Error::ValidationError(
+                crate::errors::messages::product_import::SKU_SPECIFICATION_INVALID.into(),
+            ));
         }
         Ok(by_spec.or(by_barcode))
     }
@@ -88,11 +90,13 @@ pub fn normalize_import_row(row_number: u32, cells: &[String]) -> Result<Normali
     let cell = |index: usize| cells.get(index).map(String::as_str).unwrap_or("");
     let name_raw = collapse_import_text(cell(PRODUCT_IMPORT_NAME_COLUMN - 1));
     if is_import_blank(&name_raw) {
-        return Err(Error::ValidationError("产品名称不能为空".into()));
+        return Err(Error::ValidationError(crate::errors::messages::product_import::NAME_REQUIRED.into()));
     }
     let category_name = collapse_import_text(cell(6));
     if is_import_blank(&category_name) {
-        return Err(Error::ValidationError("产品类别不能为空".into()));
+        return Err(Error::ValidationError(
+            crate::errors::messages::product_import::IS_IMPORT_BLANK_CATEGORY_NAME_INVALID.into(),
+        ));
     }
 
     let spec_raw = cell(8);
@@ -196,7 +200,12 @@ fn parse_optional_amount(value: &str, column: &str) -> Result<Option<Amount>> {
         return Ok(None);
     }
     let text = collapse_import_text(value);
-    text.parse::<Amount>().map(Some).map_err(|_| Error::ValidationError(format!("「{column}」不是有效金额")))
+    text.parse::<Amount>().map(Some).map_err(|_| {
+        Error::ValidationError(crate::errors::formatting::product_import!(
+            parse_optional_amount_amount_invalid,
+            column = column
+        ))
+    })
 }
 
 // 解析可空集采起订量；显式零值或负值必须拒绝，不能降级成未维护。
@@ -204,11 +213,17 @@ fn parse_optional_quantity(value: &str, column: &str) -> Result<Option<Quantity>
     if is_import_blank(value) {
         return Ok(None);
     }
-    let quantity = collapse_import_text(value)
-        .parse::<Quantity>()
-        .map_err(|_| Error::ValidationError(format!("「{column}」不是有效数量")))?;
+    let quantity = collapse_import_text(value).parse::<Quantity>().map_err(|_| {
+        Error::ValidationError(crate::errors::formatting::product_import!(
+            parse_optional_quantity_quantity_invalid,
+            column = column
+        ))
+    })?;
     if quantity.to_decimal() <= Decimal::ZERO {
-        return Err(Error::ValidationError(format!("「{column}」必须大于 0")));
+        return Err(Error::ValidationError(crate::errors::formatting::product_import!(
+            quantity_to_decimal_invalid,
+            column = column
+        )));
     }
     Ok(Some(quantity))
 }

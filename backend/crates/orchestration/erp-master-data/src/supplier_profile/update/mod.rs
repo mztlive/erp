@@ -235,7 +235,7 @@ impl SupplierProfileProcess {
             .supplier()
             .account(&SupplierAccountId::new(supplier_id), executor)
             .await?
-            .ok_or_else(|| Error::NotFound("供应商不存在".to_string()))?;
+            .ok_or_else(crate::errors::messages::shared::supplier_not_found)?;
         let expected =
             SaveSupplierProfileRequest::required_update_version(req.expected_supplier_version, "供应商")?;
         match supplier.profile_update_violation(expected) {
@@ -246,10 +246,10 @@ impl SupplierProfileProcess {
                 Ok(supplier)
             },
             Some(SupplierProfileUpdateViolation::VersionMismatch) => {
-                Err(Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()))
+                Err(crate::errors::messages::supplier_profile::update_revision_conflict())
             },
             Some(SupplierProfileUpdateViolation::SupplierDisabled) => {
-                Err(Error::BusinessLogicError("供应商已停用，不能修订资料".to_string()))
+                Err(crate::errors::messages::supplier_profile::supplier_disallowed())
             },
         }
     }
@@ -267,17 +267,14 @@ impl SupplierProfileProcess {
         req: &SaveSupplierProfileRequest,
         executor: &mut dyn Executor,
     ) -> Result<Party> {
-        let party = self
-            .db
-            .party()
-            .party(&supplier.party_id, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("供应商关联主体不存在".to_string()))?;
+        let party = self.db.party().party(&supplier.party_id, executor).await?.ok_or_else(
+            crate::errors::messages::supplier_profile::load_party_for_update_supplier_not_found,
+        )?;
         let expected =
             SaveSupplierProfileRequest::required_update_version(req.expected_party_version, "主体")?;
         SaveSupplierProfileRequest::ensure_version(party.base.version, expected)?;
         if !party.is_active() {
-            return Err(Error::BusinessLogicError("供应商关联主体已停用".to_string()));
+            return Err(crate::errors::messages::supplier_profile::supplier_blocked());
         }
         Ok(party)
     }

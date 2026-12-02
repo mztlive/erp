@@ -94,16 +94,16 @@ impl PurchaseExpenseDetail {
         Ok(Self {
             expense_line_id: normalize_required_text(
                 self.expense_line_id.clone(),
-                "费用行身份不能为空",
+                crate::error::messages::purchase_order::FEE_REQUIRED,
                 EXPENSE_LINE_ID_MAX_LEN,
-                "费用行身份过长",
+                crate::error::messages::purchase_order::FEE_TOO_LONG,
             )?,
             category: self.category,
             description: normalize_required_text(
                 self.description.clone(),
-                "费用说明不能为空",
+                crate::error::messages::purchase_order::NORMALIZED_FEE_REQUIRED,
                 EXPENSE_DESCRIPTION_MAX_LEN,
-                "费用说明不能超过 200 字",
+                crate::error::messages::purchase_order::FEE_DISALLOWED_EXCEEDED,
             )?,
             sales_order_line_id: self.sales_order_line_id.clone(),
             inquiry_source: self.inquiry_source.as_ref().map(InquiryExpenseSource::normalized).transpose()?,
@@ -179,17 +179,17 @@ impl PurchaseExpenseOccurrence {
     /// 返回确认发生事实。金额不为正、金额不守恒、发生日期晚于当日或费用内容非法时返回错误。
     pub fn new(id: String, data: PurchaseExpenseOccurrenceData, today: BusinessDate) -> Result<Self> {
         if data.gross_amount.to_decimal() <= rust_decimal::Decimal::ZERO {
-            return Err(Error::from("金额为 0 的费用行不能确认发生，请先移除"));
+            return Err(Error::from(crate::error::messages::purchase_order::AMOUNT_FEE_DISALLOWED));
         }
         if data.gross_amount != data.net_amount.checked_add(data.tax_amount) {
-            return Err(Error::from("含税金额必须等于不含税金额加税额"));
+            return Err(Error::from(crate::error::messages::purchase_order::AMOUNT_TAX_AMOUNT_REQUIRED));
         }
 
         if data.occurred_on > today {
-            return Err(Error::from("发生日期不能晚于今天"));
+            return Err(Error::from(crate::error::messages::purchase_order::DATE_DISALLOWED));
         }
         if data.confirmed_by.trim().is_empty() {
-            return Err(Error::from("确认人不能为空"));
+            return Err(Error::from(crate::error::messages::purchase_order::DATA_CONFIRMED_BY_TRIM_INVALID));
         }
 
         let expense = data.expense.normalized()?;
@@ -256,26 +256,29 @@ pub fn validate_change_expenses(
     for line in requested {
         let Some(expense) = line.expense else { continue };
         let id = expense.expense_line_id.as_str();
-        let original = by_id.get(id).ok_or("采购改单不能新增费用行；新的费用请另建费用采购单")?;
+        let original =
+            by_id.get(id).ok_or(crate::error::messages::purchase_order::PROCUREMENT_FEE_DISALLOWED)?;
         if !seen.insert(id) {
-            return Err(Error::from("同一费用行在改单中重复出现，请刷新后重试"));
+            return Err(Error::from(crate::error::messages::purchase_order::FEE_DUPLICATE));
         }
 
         if original.expense.map(|value| value.category) != Some(expense.category) {
-            return Err(Error::from("费用类别不能修改；需要其他类别请移除本行后另建费用采购单"));
+            return Err(Error::from(
+                crate::error::messages::purchase_order::VALIDATE_CHANGE_EXPENSES_FEE_DISALLOWED,
+            ));
         }
         let original_source = original.expense.and_then(|value| value.inquiry_source.as_ref());
         if !same_inquiry_source(original_source, expense.inquiry_source.as_ref()) {
-            return Err(Error::from("采购改单不能更换询价费用来源"));
+            return Err(Error::from(crate::error::messages::purchase_order::PROCUREMENT_INQUIRY_DISALLOWED));
         }
 
         if occurred.contains(id) && line.differs_from(original) {
-            return Err(Error::from("已确认发生的费用行不能修改"));
+            return Err(Error::from(crate::error::messages::purchase_order::FEE_DISALLOWED));
         }
     }
 
     if seen.len() != by_id.len() {
-        return Err(Error::from("原费用行须保留记录；不再需要的费用请把金额改为 0"));
+        return Err(Error::from(crate::error::messages::purchase_order::FEE_RECORD_INVALID));
     }
     Ok(())
 }

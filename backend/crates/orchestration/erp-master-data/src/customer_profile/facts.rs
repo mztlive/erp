@@ -515,7 +515,12 @@ fn by_id<T>(items: Vec<T>, id: impl Fn(&T) -> String) -> HashMap<String, T> {
 
 // 客户资料修订引用既有行时，从当前集合取出对应事实；缺失或重复引用则返回冲突。
 fn take_existing<T>(current: &mut HashMap<String, T>, id: &str, label: &str) -> Result<T> {
-    current.remove(id).ok_or_else(|| Error::ConflictError(format!("{label}已变化，请刷新后重试")))
+    current.remove(id).ok_or_else(|| {
+        Error::ConflictError(crate::errors::formatting::customer_profile!(
+            take_existing_conflict,
+            label = label
+        ))
+    })
 }
 
 // 处理完客户提交的目标集合后，结束仍留在当前集合中的事实，并交给上层事务写入。
@@ -533,9 +538,10 @@ fn close_remaining<T>(
 
 // 去掉首尾空白后仍为空则拒绝，避免把空白明文加密入库。
 fn required_text(value: Option<&str>, label: &str) -> Result<String> {
-    value
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_string)
-        .ok_or_else(|| Error::ValidationError(format!("{label}不能为空")))
+    value.map(str::trim).filter(|value| !value.is_empty()).map(str::to_string).ok_or_else(|| {
+        Error::ValidationError(crate::errors::formatting::customer_profile!(
+            required_text_invalid,
+            label = label
+        ))
+    })
 }

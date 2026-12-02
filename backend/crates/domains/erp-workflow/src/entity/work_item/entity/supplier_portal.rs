@@ -118,7 +118,7 @@ impl WorkItem {
             || self.business_object_type != "supplier_portal_request"
             || self.approval_node_execution_id.is_some()
         {
-            return Err(Error::from("任务不是供应商申请确认任务"));
+            return Err(Error::from(crate::error::messages::work_item::TASK_SUPPLIER_INVALID));
         }
         Ok(())
     }

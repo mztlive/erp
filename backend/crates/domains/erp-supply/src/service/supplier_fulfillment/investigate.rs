@@ -110,7 +110,7 @@ pub fn capability_for_action(action_type: SupplierOrderActionType) -> Result<Sup
         SupplierOrderActionType::Cancel => Ok(SupplierApiCapabilityCode::Cancel),
         SupplierOrderActionType::Refund => Ok(SupplierApiCapabilityCode::Refund),
         SupplierOrderActionType::Query => {
-            Err(Error::BusinessLogicError("查询记录不能作为再次提交的目标".to_string()))
+            Err(crate::error::messages::supplier_fulfillment::query_record_disallowed())
         },
     }
 }
@@ -125,9 +125,7 @@ pub async fn ensure_replay_safe(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     if !order.can_replay_place_action(target_action) {
-        return Err(Error::BusinessLogicError(
-            "仅结果未知的原下单请求可以在明确无结果后再次提交".to_string(),
-        ));
+        return Err(crate::error::messages::supplier_fulfillment::result_request_blocked());
     }
 
     let actions = db
@@ -145,7 +143,7 @@ pub async fn ensure_replay_safe(
     if latest.is_some_and(|record| record.outcome == SupplierOrderInvestigationOutcome::VerifiedNoResult) {
         return Ok(());
     }
-    Err(Error::BusinessLogicError("尚无最新的明确无结果证据，禁止再次提交供应商下单".to_string()))
+    Err(crate::error::messages::supplier_fulfillment::result_submission_missing())
 }
 
 fn investigation_intent_record(context: &InvestigationSubject) -> InvestigationIntentRecord {
@@ -204,15 +202,16 @@ pub fn validate_investigation_intent(
         || evidence.action_type != SupplierOrderActionType::Query
         || evidence.idempotency_key != expected_idempotency_key
     {
-        return Err(Error::ConflictError("调查意图身份与当前命令不一致".to_string()));
+        return Err(crate::error::messages::supplier_fulfillment::command_mismatch());
     }
 
-    let intent: InvestigationIntentRecord = serde_json::from_str(
-        evidence.request_summary.as_deref().ok_or_else(|| Error::Internal("调查意图摘要为空".to_string()))?,
-    )
-    .map_err(|_| Error::Internal("调查意图摘要格式无效".to_string()))?;
+    let intent: InvestigationIntentRecord =
+        serde_json::from_str(evidence.request_summary.as_deref().ok_or_else(
+            crate::error::messages::supplier_fulfillment::validate_investigation_intent_failed,
+        )?)
+        .map_err(|_| crate::error::messages::supplier_fulfillment::investigate_failed())?;
     if intent != investigation_intent_record(context) {
-        return Err(Error::ConflictError("本次调查内容与之前提交的不一致，请先查看原调查结果".to_string()));
+        return Err(crate::error::messages::supplier_fulfillment::submission_mismatch());
     }
     Ok(())
 }
@@ -228,15 +227,15 @@ pub fn parse_prepared_investigation(
         evidence
             .response_summary
             .as_deref()
-            .ok_or_else(|| Error::Internal("调查网关结果尚未持久化".to_string()))?,
+            .ok_or_else(crate::error::messages::supplier_fulfillment::result_failed)?,
     )
-    .map_err(|_| Error::ConflictError("调查结果已进入领域结算，禁止重复外调".to_string()))?;
+    .map_err(|_| crate::error::messages::supplier_fulfillment::result_settlement_duplicate())?;
     if durable.schema != INVESTIGATION_PREPARED_SCHEMA
         || durable.action != context.action
         || durable.target_supplier_action_id != context.target_action_id
         || durable.operation_id != context.operation_id
     {
-        return Err(Error::ConflictError("已持久化调查结果与当前命令不一致".to_string()));
+        return Err(crate::error::messages::supplier_fulfillment::result_command_mismatch());
     }
     Ok(durable.prepared)
 }
@@ -263,7 +262,7 @@ pub fn apply_prepared_investigation(
     match prepared {
         PreparedInvestigation::PersistedTerminal(resolution) => {
             if order.verified_resolution(target_action).map(Into::into) != Some(*resolution) {
-                return Err(Error::ConflictError("供应商业务结果已变化，请刷新后重试".to_string()));
+                return Err(crate::error::messages::supplier_fulfillment::supplier_result_changed());
             }
             Ok(InvestigationFinding {
                 outcome: SupplierOrderInvestigationOutcome::VerifiedTerminal,
@@ -319,13 +318,16 @@ pub fn apply_replay_outcome(
         DispatchOutcome::Succeeded { external_order_no: None, .. } => {
             target_action.update(SupplierOrderActionUpdate {
                 status: Some(SupplierOrderActionStatus::ResultUnknown),
-                response_summary: Some("再次提交的响应缺少供应商订单号，结果仍未知".to_string()),
+                response_summary: Some(
+                    crate::error::messages::supplier_fulfillment::REPLAY_RESULT_MISSING_ORDER_NUMBER
+                        .to_string(),
+                ),
                 ..Default::default()
             })?;
             Ok(InvestigationFinding {
                 outcome: SupplierOrderInvestigationOutcome::ResultUnknown,
                 resolution: None,
-                summary: "再次提交的响应不足以证明供应商业务结果".to_string(),
+                summary: crate::error::messages::supplier_fulfillment::REPLAY_RESULT_UNVERIFIED.to_string(),
             })
         },
         DispatchOutcome::Rejected { summary } => {
@@ -392,14 +394,14 @@ pub fn verified_terminal_evidence(
         || evidence.action_type != SupplierOrderActionType::Query
         || evidence.status != SupplierOrderActionStatus::Succeeded
     {
-        return Err(Error::BusinessLogicError("结果证据不属于当前供应商履约订单".to_string()));
+        return Err(crate::error::messages::supplier_fulfillment::result_supplier_blocked());
     }
 
     let record = parse_investigation_evidence(evidence)?;
     if record.outcome != SupplierOrderInvestigationOutcome::VerifiedTerminal
         || record.verified_resolution != Some(expected_resolution)
     {
-        return Err(Error::BusinessLogicError("供应商证据尚未证明所选业务结果".to_string()));
+        return Err(crate::error::messages::supplier_fulfillment::supplier_result_blocked());
     }
     Ok(record)
 }
@@ -411,11 +413,11 @@ pub fn parse_investigation_evidence(action: &SupplierOrderAction) -> Result<Inve
     let summary = action
         .response_summary
         .as_deref()
-        .ok_or_else(|| Error::BusinessLogicError("供应商调查证据缺少有效结果，请补充后重试".to_string()))?;
+        .ok_or_else(crate::error::messages::supplier_fulfillment::supplier_result_missing)?;
     let record: InvestigationEvidenceRecord = serde_json::from_str(summary)
-        .map_err(|_| Error::BusinessLogicError("供应商调查证据格式非法".to_string()))?;
+        .map_err(|_| crate::error::messages::supplier_fulfillment::supplier_invalid())?;
     if record.schema != INVESTIGATION_EVIDENCE_SCHEMA {
-        return Err(Error::BusinessLogicError("供应商调查证据版本未注册".to_string()));
+        return Err(crate::error::messages::supplier_fulfillment::supplier_revision_not_registered());
     }
     Ok(record)
 }
@@ -452,8 +454,9 @@ pub fn prepare_intent(
     idempotency_key: String,
     order_id: &str,
 ) -> Result<SupplierOrderAction> {
-    let intent_summary = serde_json::to_string(&investigation_intent_record(subject))
-        .map_err(|error| Error::Internal(format!("调查意图序列化失败: {error}")))?;
+    let intent_summary = serde_json::to_string(&investigation_intent_record(subject)).map_err(|error| {
+        Error::Internal(crate::error::formatting::supplier_fulfillment!(serialization_failed, error = error))
+    })?;
     Ok(SupplierOrderAction::new(
         SupplierOrderActionId::new(evidence_id),
         SupplierOrderActionData::query_intent(
@@ -478,8 +481,12 @@ pub fn prepare_durable_evidence(
         operation_id: subject.operation_id.clone(),
         prepared: prepared.clone(),
     };
-    let summary = serde_json::to_string(&durable)
-        .map_err(|error| Error::Internal(format!("调查结果序列化失败: {error}")))?;
+    let summary = serde_json::to_string(&durable).map_err(|error| {
+        Error::Internal(crate::error::formatting::supplier_fulfillment!(
+            result_serialization_failed,
+            error = error
+        ))
+    })?;
     evidence.update(SupplierOrderActionUpdate {
         status: Some(SupplierOrderActionStatus::Pending),
         response_summary: Some(summary),

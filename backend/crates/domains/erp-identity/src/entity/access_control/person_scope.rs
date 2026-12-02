@@ -7,9 +7,9 @@ use erp_core::common::time::Instant;
 use serde::{Deserialize, Serialize};
 
 use super::{DataScopeType, ResolvedScope, ScopeClause, ScopeDimension, ScopeTargetMode, scope_spec};
+use crate::Result;
 use crate::entity::organization::OrgTree;
 use crate::entity::organization_change::OrganizationState;
-use crate::{Error, Result};
 
 // 声明人员范围记录的专用主键类型，存储时仍使用字符串。
 id_type!(PersonDataScopeId);
@@ -88,7 +88,7 @@ impl PersonScopeExpression {
         if dimensions != [ScopeDimension::InternalOrg]
             || branches.iter().flatten().any(|term| term.target_dimension != ScopeDimension::InternalOrg)
         {
-            return Err(Error::ValidationError("历史读取消费者不支持跨维度附加授权".into()));
+            return Err(crate::error::messages::access_control::read_unsupported());
         }
         Ok(Some(branches.iter().flatten().cloned().collect()))
     }

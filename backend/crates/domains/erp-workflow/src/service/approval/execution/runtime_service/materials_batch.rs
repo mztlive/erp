@@ -22,7 +22,10 @@ impl ApprovalMaterialsBatchQuery {
     // 在批量加载冻结材料前限制引用数量；空引用批次有效，不强制查询对象。
     fn validate(&self) -> Result<()> {
         if self.references.len() > MAX_REFERENCES {
-            return Err(Error::ValidationError(format!("单次最多读取 {MAX_REFERENCES} 份审批资料")));
+            return Err(Error::ValidationError(crate::error::formatting::approval!(
+                read_approval_invalid,
+                MAX_REFERENCES = MAX_REFERENCES
+            )));
         }
         Ok(())
     }

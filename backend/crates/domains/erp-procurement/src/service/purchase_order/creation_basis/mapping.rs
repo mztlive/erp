@@ -213,7 +213,7 @@ fn qualified_supply(facts: &CreationBasisFacts, offering: &OfferingFact) -> Resu
         return Ok(None);
     }
     if availability.available_quantity.is_some_and(|quantity| quantity < zero_quantity()) {
-        return Err(Error::BusinessLogicError("供应商可供数量不能为负".to_string()));
+        return Err(crate::error::messages::purchase_order::supplier_quantity_disallowed());
     }
     if availability.available_quantity.is_some_and(|quantity| quantity == zero_quantity()) {
         return Ok(None);

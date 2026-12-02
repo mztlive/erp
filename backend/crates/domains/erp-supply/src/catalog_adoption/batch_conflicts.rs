@@ -3,7 +3,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::{BatchItemStatus, CatalogAdoptionBatchItem};
-use crate::{Error, Result};
+use crate::Result;
 
 /// 将同一来源商品的跨规格映射冲突标记到该商品全部待处理规格。
 /// 有冲突的商品全部取消提交资格；无冲突商品、排除项和已执行结果保持原值。
@@ -17,7 +17,7 @@ pub fn mark_product_mapping_conflicts(rows: &mut [CatalogAdoptionBatchItem]) -> 
             continue;
         }
         if !seen.insert(&row.source.base.id) {
-            return Err(Error::ValidationError("批次来源规格重复，请重新建立选择范围".into()));
+            return Err(crate::error::messages::catalog_adoption::batch_source_duplicate());
         }
         groups
             .entry((row.source.connection_id.clone(), row.source.product_id.clone()))

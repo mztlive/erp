@@ -11,8 +11,10 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use super::{InventoryWriteStore, MongoInventoryStore};
+#[cfg(test)]
+use crate::Error;
 use crate::{
-    Error, MovementDirection, MovementType, ReservationEntryType, Result, StockMovement, StockMovementData,
+    MovementDirection, MovementType, ReservationEntryType, Result, StockMovement, StockMovementData,
     StockReservationEntry, StockReservationEntryData,
 };
 
@@ -56,11 +58,11 @@ async fn post_with_store(
     let reservation_id = input
         .stock_reservation_id
         .as_ref()
-        .ok_or_else(|| Error::BusinessLogicError("仓发必须消耗有效预占".to_string()))?;
+        .ok_or_else(crate::error::messages::fulfillment::post_with_store_blocked)?;
     let reservation = store
         .find_reservation(reservation_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::BusinessLogicError("库存预占不存在".to_string()))?;
+        .ok_or_else(crate::error::messages::fulfillment::inventory_not_found)?;
     let warehouse_id = reservation.shipment_warehouse(
         &input.sales_order_line_id,
         input.quantity,
@@ -70,10 +72,10 @@ async fn post_with_store(
     let balance = store
         .balance(&warehouse_id, &reservation.sku_id, executor)
         .await?
-        .ok_or_else(|| Error::BusinessLogicError("库存余额不存在，无法发货".to_string()))?;
+        .ok_or_else(crate::error::messages::fulfillment::inventory_shipment_not_found)?;
 
     if !store.consume_reservation(&reservation.id, input.quantity, executor).await? {
-        return Err(Error::BusinessLogicError("预占数量不足或状态不符，无法消耗".to_string()));
+        return Err(crate::error::messages::fulfillment::quantity_status_unavailable());
     }
     let entry = StockReservationEntry::new(
         StockReservationEntryId::new(next_id()),
@@ -89,10 +91,10 @@ async fn post_with_store(
     // 先释放预占再扣可用：预占建立时已扣减 available（reserved += q / available -= q），
     // 消耗本单预占发货时 available 已不含这部分，必须先释放（available += q）才能扣减
     if !store.release_reserved(&balance, input.quantity, executor).await? {
-        return Err(Error::BusinessLogicError("预占余额不足，无法发货".to_string()));
+        return Err(crate::error::messages::fulfillment::shipment_unavailable());
     }
     if !store.deduct_available(&balance, input.quantity, executor).await? {
-        return Err(Error::BusinessLogicError("可用库存不足，无法发货".to_string()));
+        return Err(crate::error::messages::fulfillment::inventory_shipment_unavailable());
     }
 
     let movement = StockMovement::new(
@@ -120,7 +122,7 @@ async fn post_with_store(
 
     // 余额记录最后流水（台账「最后变动」列），与数量增减同事务
     if !store.last_movement(&balance, &movement.base.id, executor).await? {
-        return Err(Error::BusinessLogicError("库存余额行不存在".to_string()));
+        return Err(crate::error::messages::shared::inventory_not_found());
     }
     Ok(())
 }

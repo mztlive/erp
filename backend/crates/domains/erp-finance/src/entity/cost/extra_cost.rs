@@ -288,7 +288,10 @@ impl ExtraCostReduction {
         ensure_reducible(original)?;
         let remaining_gross = original.gross_amount.checked_sub(reduced.gross);
         if self.input.gross_amount > remaining_gross {
-            return Err(Error::from(format!("冲减金额不能超过原费用剩余金额 {remaining_gross}")));
+            return Err(Error::from(crate::error::formatting::cost!(
+                amount_fee_disallowed,
+                remaining_gross = remaining_gross
+            )));
         }
 
         let (gross, net, tax) = if self.input.gross_amount == remaining_gross {
@@ -321,7 +324,8 @@ impl ExtraCostReduction {
             },
         )?;
 
-        let sales_order_id = allocation.sales_order_id.clone().ok_or("附加费用缺少归属销售单")?;
+        let sales_order_id =
+            allocation.sales_order_id.clone().ok_or(crate::error::messages::cost::FEE_SALES_ORDER_MISSING)?;
         let allocation =
             allocation_for(&entry, sales_order_id, allocation.sales_order_line_id.clone(), gross, net)?;
         Ok((entry, allocation))
@@ -369,7 +373,7 @@ impl PurchaseExpenseCostFact {
     /// 返点类别（只允许财务登记）或成本、分配实体不变式失败时返回错误。
     pub fn into_facts(self) -> Result<(CostEntry, CostAllocation)> {
         if self.category == ExtraCostCategory::Rebate {
-            return Err(Error::from("返点只能由财务登记"));
+            return Err(Error::from(crate::error::messages::cost::CATEGORY_INVALID));
         }
         let entry = CostEntry::new(
             self.entry_id,
@@ -460,18 +464,23 @@ fn allocation_for(
 
 fn ensure_reducible(original: &CostEntry) -> Result<()> {
     if !is_registered_extra_cost(original) {
-        return Err(Error::from("只能冲减财务登记的附加费用"));
+        return Err(Error::from(crate::error::messages::cost::FEE_RESTRICTED));
     }
     Ok(())
 }
 
 fn normalize_description(value: String) -> Result<String> {
-    normalize_required_text(value, "费用说明不能为空", DESCRIPTION_MAX_LEN, "费用说明不能超过 200 字")
+    normalize_required_text(
+        value,
+        crate::error::messages::cost::FEE_REQUIRED,
+        DESCRIPTION_MAX_LEN,
+        crate::error::messages::cost::FEE_DISALLOWED,
+    )
 }
 
 fn ensure_positive(amount: Amount) -> Result<()> {
     if amount.to_decimal() <= rust_decimal::Decimal::ZERO {
-        return Err(Error::from("金额必须大于 0"));
+        return Err(Error::from(crate::error::messages::cost::AMOUNT_MUST_BE_POSITIVE));
     }
     Ok(())
 }
@@ -479,14 +488,14 @@ fn ensure_positive(amount: Amount) -> Result<()> {
 fn ensure_rate(rate: Rate) -> Result<()> {
     let value = rate.to_decimal();
     if value.is_sign_negative() || value >= rust_decimal::Decimal::ONE {
-        return Err(Error::from("税率必须在 0 到 1 之间"));
+        return Err(Error::from(crate::error::messages::cost::TAX_RATE_REQUIRED));
     }
     Ok(())
 }
 
 fn ensure_not_future(date: BusinessDate, today: BusinessDate) -> Result<()> {
     if date > today {
-        return Err(Error::from("发生日期不能晚于今天"));
+        return Err(Error::from(crate::error::messages::cost::DATE_DISALLOWED));
     }
     Ok(())
 }

@@ -26,7 +26,9 @@ use crate::entity::party::{
     EffectiveRecordStatus, PartyBankAccount, PartyBankAccountData, PartyBankAccountId,
     PartyBankAccountUpdate, PartyId,
 };
-use crate::error::{Error, Result};
+#[cfg(test)]
+use crate::error::Error;
+use crate::error::Result;
 use crate::ports::{PartyAuditPort, SupplierRolePort};
 use crate::repository::prelude::*;
 use crate::repository::{PartyBankAccountFilter, PartyExt};
@@ -288,7 +290,7 @@ impl PartyBankAccountService {
             .party_bank_accounts()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("银行账户不存在".into()))?;
+            .ok_or_else(crate::error::messages::party::account_not_found)?;
         super::ensure_outside_supplier_profile(self.supplier_roles.as_ref(), &account.party_id, executor)
             .await?;
         super::map_version_conflict(account.ensure_version(req.version))?;

@@ -15,7 +15,7 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use super::access::audit;
-use crate::{Error, Result};
+use crate::Result;
 
 /// 为原采购执行替代核实资金；调用方必须复用采购变更根事务。
 ///
@@ -36,14 +36,13 @@ pub async fn prepare_execution_funds_replacement(
     if reservation.basis.purchase_order_id != execution.purchase_order_id
         || reservation.basis.purchase_revision_id != execution.purchase_order_revision_id
     {
-        return Err(Error::ConflictError("原资金占用与采购执行版本不一致".into()));
+        return Err(crate::errors::messages::supplier_deposits::reservation_procurement_mismatch());
     }
 
-    let mut account = db
-        .supplier_deposit_accounts()
-        .find_by_id(&reservation.account_id, executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("原预存款账户不存在".into()))?;
+    let mut account =
+        db.supplier_deposit_accounts().find_by_id(&reservation.account_id, executor).await?.ok_or_else(
+            crate::errors::messages::supplier_deposits::sync_usage_payment_task_account_not_found,
+        )?;
     let usages = usages_for_reservation(db, &reservation.base.id, executor).await?;
 
     let order = db.supplier_fulfillment_orders().find_by_id(&execution.base.id, executor).await?;
@@ -71,7 +70,7 @@ pub async fn prepare_execution_funds_replacement(
             .purchase_payment_requests()
             .find_by_id(&reservation.basis.payment_request_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("原付款申请不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_deposits::prepare_execution_funds_replacement_payment_not_found)?;
         db.supplier_deposit_accounts().update(&mut account, executor).await?;
         db.supplier_deposit_reservations().update(&mut reservation, executor).await?;
         db.purchase_payment_requests().update(&mut request, executor).await?;
@@ -88,7 +87,7 @@ async fn ensure_evidence_clear(
     for order in orders {
         let evidence = funds_evidence_by_order(db, &reservation.account_id, order, executor).await?;
         if evidence.iter().any(|record| record.state != FundsEvidenceInboxState::Applied) {
-            return Err(Error::BusinessLogicError("原供应商订单仍有待核对资金证据，不能替代执行".into()));
+            return Err(crate::errors::messages::supplier_deposits::supplier_disallowed());
         }
     }
     Ok(())
@@ -104,7 +103,7 @@ fn order_ids(execution: &ApiOrderExecution, root: Option<&str>) -> Result<BTreeS
         orders.extend(tree.nodes.iter().map(|node| node.external_order_no.clone()));
     }
     if orders.len() > 1000 {
-        return Err(Error::BusinessLogicError("原供应商订单范围过大，需先完成人工资金核实".into()));
+        return Err(crate::errors::messages::supplier_deposits::supplier_scope_blocked());
     }
     Ok(orders)
 }

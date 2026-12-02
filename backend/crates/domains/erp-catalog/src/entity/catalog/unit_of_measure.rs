@@ -125,11 +125,24 @@ impl UnitOfMeasure {
     /// - `id`：实体主键（`erp_core::ids::UnitOfMeasureId`）。
     /// - `created_by`：创建人（账号或系统身份）。
     pub fn new(id: UnitOfMeasureId, data: UnitOfMeasureData, created_by: impl Into<String>) -> Result<Self> {
-        let unit_code =
-            normalize_required_text(data.unit_code, "单位代码不能为空", CODE_MAX_LEN, "单位代码过长")?;
-        let name = normalize_required_text(data.name, "单位名称不能为空", NAME_MAX_LEN, "单位名称过长")?;
-        let symbol =
-            normalize_required_text(data.symbol, "单位符号不能为空", SYMBOL_MAX_LEN, "单位符号过长")?;
+        let unit_code = normalize_required_text(
+            data.unit_code,
+            crate::error::messages::catalog::UNIT_REQUIRED,
+            CODE_MAX_LEN,
+            crate::error::messages::catalog::UNIT_TOO_LONG,
+        )?;
+        let name = normalize_required_text(
+            data.name,
+            crate::error::messages::catalog::UNIT_NAME_REQUIRED,
+            NAME_MAX_LEN,
+            crate::error::messages::catalog::UNIT_NAME_TOO_LONG,
+        )?;
+        let symbol = normalize_required_text(
+            data.symbol,
+            crate::error::messages::catalog::CATALOG_UNIT_REQUIRED,
+            SYMBOL_MAX_LEN,
+            crate::error::messages::catalog::CATALOG_UNIT_TOO_LONG,
+        )?;
         ensure_quantity_scale(data.quantity_scale)?;
 
         Ok(Self {
@@ -149,11 +162,20 @@ impl UnitOfMeasure {
     /// 当更新字段校验失败时返回错误。
     pub fn update(&mut self, update: UnitOfMeasureUpdate, updated_by: impl Into<String>) -> Result<()> {
         if let Some(name) = update.name {
-            self.name = normalize_required_text(name, "单位名称不能为空", NAME_MAX_LEN, "单位名称过长")?;
+            self.name = normalize_required_text(
+                name,
+                crate::error::messages::catalog::UNIT_NAME_REQUIRED,
+                NAME_MAX_LEN,
+                crate::error::messages::catalog::UNIT_NAME_TOO_LONG,
+            )?;
         }
         if let Some(symbol) = update.symbol {
-            self.symbol =
-                normalize_required_text(symbol, "单位符号不能为空", SYMBOL_MAX_LEN, "单位符号过长")?;
+            self.symbol = normalize_required_text(
+                symbol,
+                crate::error::messages::catalog::CATALOG_UNIT_REQUIRED,
+                SYMBOL_MAX_LEN,
+                crate::error::messages::catalog::CATALOG_UNIT_TOO_LONG,
+            )?;
         }
         if let Some(quantity_scale) = update.quantity_scale {
             ensure_quantity_scale(quantity_scale)?;
@@ -177,7 +199,7 @@ impl UnitOfMeasure {
 // `0..=6` 内返回 `Ok(())`。超过 6 位时返回错误。
 fn ensure_quantity_scale(scale: u8) -> Result<()> {
     if scale > MAX_QUANTITY_SCALE {
-        return Err(Error::from("数量小数位最多 6 位"));
+        return Err(Error::from(crate::error::messages::catalog::QUANTITY_INVALID));
     }
     Ok(())
 }

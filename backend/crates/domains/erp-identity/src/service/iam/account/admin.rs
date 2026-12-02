@@ -19,6 +19,7 @@ use crate::entity::account_core::{
 use crate::entity::auth::LoginAccount;
 use crate::entity::rbac::RoleIdSet;
 use crate::error::Result;
+use crate::error::messages::account_support::ADMIN_NOT_FOUND;
 use crate::ports::PreparedResourceAudit;
 use crate::repository::prelude::*;
 use crate::service::account_support::{account_of_kind, apply_account_update, ensure_account_available};
@@ -217,12 +218,14 @@ impl AdminService {
     ) -> Result<AdminUpdateContext> {
         let UpdateAdminParams { id, name, password, role_ids, status } = params;
         if status.as_ref().is_some_and(|status| !status.is_active()) && id == actor.id() {
-            return Err(crate::error::Error::Forbidden("不能停用当前登录账号".to_string()));
+            return Err(crate::error::Error::Forbidden(
+                crate::error::messages::iam::LOGIN_DISALLOWED.to_string(),
+            ));
         }
         let mut account = account_of_kind(
             self.db.accounts().find_by_id(&id, &mut NoTransaction).await?,
             AccountKind::Admin,
-            "管理员不存在",
+            ADMIN_NOT_FOUND,
         )?;
 
         let role_ids = role_ids.map(RoleIdSet::parse_non_empty).transpose()?;
@@ -250,7 +253,7 @@ impl AdminService {
         let account = account_of_kind(
             self.db.accounts().find_by_id(&params.id, &mut NoTransaction).await?,
             AccountKind::Admin,
-            "管理员不存在",
+            ADMIN_NOT_FOUND,
         )?;
 
         let role_ids = RoleIdSet::parse_non_empty(params.role_ids)?;
@@ -258,9 +261,9 @@ impl AdminService {
             .rbac
             .authorize_target_management(&actor, AccountKind::Admin, account.base.id.as_str(), Some(role_ids))
             .await?;
-        let grant = authorization
-            .into_role_grant()
-            .ok_or_else(|| crate::error::Error::Internal("管理员角色授权上下文缺少角色集合".to_string()))?;
+        let grant = authorization.into_role_grant().ok_or_else(|| {
+            crate::error::Error::Internal(crate::error::messages::iam::ROLE_CONTEXT_MISSING.to_string())
+        })?;
 
         let policy_revision = grant.policy_revision();
         let account_id = account.base.id;
@@ -290,7 +293,7 @@ impl AdminService {
         let account = account_of_kind(
             self.db.accounts().find_by_id(&id, &mut NoTransaction).await?,
             AccountKind::Admin,
-            "管理员不存在",
+            ADMIN_NOT_FOUND,
         )?;
 
         let authorization = self
@@ -447,7 +450,7 @@ impl AdminService {
     ) -> Result<SuperAdminInitialization> {
         if !current.is_kind(AccountKind::Admin) {
             return Err(crate::error::Error::BusinessLogicError(
-                "账号存在但不属于系统管理员，无法初始化为超级管理员".to_string(),
+                crate::error::messages::iam::SYSTEM_UNAVAILABLE.to_string(),
             ));
         }
 

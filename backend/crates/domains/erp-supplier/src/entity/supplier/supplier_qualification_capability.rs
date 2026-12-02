@@ -62,14 +62,16 @@ impl SupplierQualificationCapability {
         link_ids: Vec<SupplierQualificationCapabilityId>,
     ) -> erp_core::Result<Vec<Self>> {
         if capability_codes.len() != link_ids.len() {
-            return Err(erp_core::Error::from("资质适用能力与关联配置数量不一致，请核对后重试"));
+            return Err(erp_core::Error::from(
+                crate::error::messages::supplier::CONFIGURATION_QUANTITY_MISMATCH,
+            ));
         }
 
         let mut links = Vec::with_capacity(capability_codes.len());
         for (code, link_id) in capability_codes.iter().zip(link_ids) {
-            let capability_id = capability_ids
-                .get(code.as_str())
-                .ok_or_else(|| erp_core::Error::from("资质适用能力不存在"))?;
+            let capability_id = capability_ids.get(code.as_str()).ok_or_else(|| {
+                erp_core::Error::from(crate::error::messages::supplier::INPUT_REQUESTED_MAP_GET_INVALID)
+            })?;
             links.push(Self::new(
                 link_id,
                 SupplierQualificationCapabilityData {

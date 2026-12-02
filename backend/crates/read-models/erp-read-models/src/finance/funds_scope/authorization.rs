@@ -20,7 +20,7 @@ use serde::Serialize;
 use super::repository::source_access::SourceQuery;
 use super::rows::*;
 use crate::ports::invoice_grants::InvoiceGrantReadiness;
-use crate::support::{data_scope_changed, ensure_deep_page};
+use crate::support::ensure_deep_page;
 use crate::{Error, Result};
 
 /// 当前读取结果的展示元信息，权限凭证由源查询分别持有。
@@ -55,7 +55,7 @@ impl FundsAuthorization {
     //
     // 没有真实根凭证时拒绝。
     pub(crate) fn root_access(&self) -> Result<&CompiledAccess> {
-        self.access.as_deref().ok_or_else(|| Error::ValidationError("缺少资金根查询凭证".into()))
+        self.access.as_deref().ok_or_else(Error::funds_root_access_proof_missing)
     }
     // 处理财务来源范围时，读取本次已登记的销售来源固定投影计划。
     //
@@ -63,7 +63,7 @@ impl FundsAuthorization {
     //
     // 当前入口未登记销售来源时拒绝。
     pub(super) fn sales_scope(&self) -> Result<&SourceQuery> {
-        self.sales.as_ref().ok_or_else(|| Error::Forbidden("缺少销售来源计划".into()))
+        self.sales.as_ref().ok_or_else(Error::payment_source_sales_access_missing)
     }
 }
 
@@ -350,7 +350,7 @@ pub fn ensure_page(page: u64, version: Option<&str>) -> Result<()> {
 pub fn ensure_version(expected: Option<&str>, actual: &str) -> Result<()> {
     ScopeVersion::new(expected, EmptyScopeVersion::Provided)
         .verify(actual)
-        .map_err(|error| data_scope_changed(error.detail()))
+        .map_err(|error| Error::data_scope_changed(error.detail()))
 }
 
 /// 为资金列表计算跨页指纹，把本次授权版本和关联单据版本片段绑定，响应不包含授权对象集合。
@@ -405,16 +405,9 @@ where
     let first = snapshot().await?;
     ensure_version(expected, &first.scope_version)?;
     if revalidate().await? != first.scope_version {
-        return Err(changed());
+        return Err(Error::data_scope_requires_refresh());
     }
     Ok(first)
-}
-
-// 资金范围或匹配版本变化时，构造带统一分类和首页刷新提示的冲突错误。
-//
-// 返回说明为「数据范围已变化，请从第一页刷新」的范围变化冲突错误。
-pub(super) fn changed() -> Error {
-    data_scope_changed("数据范围已变化，请从第一页刷新")
 }
 
 #[cfg(test)]

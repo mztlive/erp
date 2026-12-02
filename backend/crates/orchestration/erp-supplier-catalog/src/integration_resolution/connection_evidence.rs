@@ -56,19 +56,24 @@ impl MongoIntegrationEvidenceAuthority {
             return kind_mismatch();
         }
 
-        let (task, connection) = self
-            .connection_failure_context(subject, executor)
-            .await?
-            .ok_or_else(|| Error::ConflictError("健康检查不能用于当前异常的处理完成依据".into()))?;
-        let run = self
-            .db
-            .supplier_api_health_check_runs()
-            .find_by_id(record_id, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("核验引用的健康检查不存在".into()))?;
+        let (task, connection) =
+            self.connection_failure_context(subject, executor).await?.ok_or_else(|| {
+                Error::ConflictError(
+                    crate::errors::messages::integration_resolution::HANDLE_DISALLOWED.into(),
+                )
+            })?;
+        let run =
+            self.db.supplier_api_health_check_runs().find_by_id(record_id, executor).await?.ok_or_else(
+                || {
+                    Error::NotFound(
+                        crate::errors::messages::integration_resolution::VERIFY_CONNECTION_RECOVERY_NOT_FOUND
+                            .into(),
+                    )
+                },
+            )?;
         if !run.verifies_authentication_after(&connection, task.base.created_at) {
             return Err(Error::ConflictError(
-                "请先完成失败后、当前配置下的鉴权检查；连接仍异常或配置已变更时不能完成处理".into(),
+                crate::errors::messages::integration_resolution::CONFIGURATION_FAILED.into(),
             ));
         }
 
@@ -78,7 +83,9 @@ impl MongoIntegrationEvidenceAuthority {
             .recent_health_runs(&SupplierApiConnectionId::new(&connection.base.id), 50, executor)
             .await?;
         if latest_authentication(&latest).is_none_or(|latest| latest.base.id != run.base.id) {
-            return Err(Error::ConflictError("鉴权检查已有更新记录，请刷新后按最新结果处理".into()));
+            return Err(Error::ConflictError(
+                crate::errors::messages::integration_resolution::UPDATE_RECORD_CONFLICT.into(),
+            ));
         }
         canonical_verified("supplier_api_health_check_run", &run.base.id, Some(run.base.version), "succeeded")
     }

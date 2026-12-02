@@ -128,7 +128,7 @@ impl PortalOfferingReadService {
             ..Default::default()
         };
         let page = page_view(repository_page(&self.db, &query, &mut NoTransaction).await?, &query);
-        let view = page.items.into_iter().next().ok_or_else(hidden_target)?;
+        let view = page.items.into_iter().next().ok_or_else(Error::offering_not_visible)?;
         self.external_view(view, &mut NoTransaction).await
     }
 
@@ -161,7 +161,7 @@ impl PortalOfferingReadService {
             .await?
             .is_some_and(|offering| offering.supplier_id.as_ref() == actor.supplier_id);
         if !owned {
-            return Err(hidden_target());
+            return Err(Error::offering_not_visible());
         }
         Ok(())
     }
@@ -189,13 +189,9 @@ impl PortalOfferingReadService {
     }
 }
 
-fn hidden_target() -> Error {
-    Error::NotFound("供给不存在或无权查看".into())
-}
-
 fn portal_query(supplier_id: &str, params: &PortalOfferingParams) -> Result<SupplierOfferingListQuery> {
     if params.page == Some(0) || params.page_size.is_some_and(|size| size == 0 || size > 100) {
-        return Err(Error::ValidationError("分页大小必须在1至100之间，页码从1开始".into()));
+        return Err(Error::supplier_portal_pagination_invalid());
     }
     Ok(SupplierOfferingListQuery {
         supplier_id: Some(SupplierAccountId::new(supplier_id)),

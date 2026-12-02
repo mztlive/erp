@@ -15,7 +15,7 @@ use persistence_core::{Executor, Transactional};
 use serde::{Deserialize, Serialize};
 
 use super::PurchaseOrderProcess;
-use crate::{Error, Result};
+use crate::Result;
 
 mod access;
 
@@ -73,9 +73,9 @@ async fn schedule(
         .work_items()
         .find_by_id(&req.task_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("付款安排任务不存在".into()))?;
+        .ok_or_else(crate::errors::messages::procure_to_pay::payment_task_not_found)?;
     if task.business_object_id != id {
-        return Err(Error::Forbidden("只能安排本人负责的采购付款跟进".into()));
+        return Err(crate::errors::messages::procure_to_pay::procurement_payment_restricted());
     }
     access::require_assigned(db, rbac, actor, &task, executor).await?;
 
@@ -88,10 +88,10 @@ async fn schedule(
     if !facts.state.needs_task()
         || facts.task.as_ref().map(|item| item.base.id.as_str()) != Some(req.task_id.as_str())
     {
-        return Err(Error::ConflictError("付款安排已变化，请刷新查看申请进度".into()));
+        return Err(crate::errors::messages::procure_to_pay::payment_changed());
     }
     if task.base.version != req.expected_version {
-        return Err(Error::ConflictError("付款安排已更新，请刷新后重新安排".into()));
+        return Err(crate::errors::messages::procure_to_pay::payment_update_conflict());
     }
 
     task.schedule_payment_follow_up(req.follow_up_date, BusinessDate::today(), Instant::now())?;

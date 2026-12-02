@@ -1,12 +1,12 @@
 //! 单个销售事实翻译；不组合权限规则。
 
 use async_trait::async_trait;
+use erp_identity::Result;
 use erp_identity::entity::authorization::{
     AccessContext, AccessFact, FactKind, FactValue, ObjectFacts, QueryModel, QueryModelKey, QueryOutput,
     RelationKey, ResourceTargets,
 };
 use erp_identity::ports::{AccessFactsPort, AccessMapping, QueryFragment, RelationMapping};
-use erp_identity::{Error, Result};
 use erp_sales::entity::sales_order::SalesOrder;
 use erp_sales::repository::SalesOrderExt;
 use erp_workflow::repository::DocumentRegistryExt;
@@ -80,11 +80,11 @@ impl AccessMapping for SalesMapping {
                     doc! {"$match":{"participant_user_id":context.actor.id(),"deleted_at":0,"$expr":{"$eq":["$document_id","$$document"]}}},
                 ],
             }),
-            _ => Err(Error::ValidationError("销售模型不支持该事实维度".into())),
+            _ => Err(crate::errors::sales::sales_authorization_fact_unsupported()),
         }
     }
     fn relation(&self, _: &RelationKey, _: &AccessContext) -> Result<RelationMapping> {
-        Err(Error::ValidationError("销售单没有来源关系".into()))
+        Err(crate::errors::sales::sales_order_source_relation_missing())
     }
 }
 pub struct SalesFacts(pub Database);

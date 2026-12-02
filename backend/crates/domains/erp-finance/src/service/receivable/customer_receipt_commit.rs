@@ -5,9 +5,11 @@
 //! 使非法字段组合在进入事务前即可拒绝；Service 仅负责存在性、
 //! 版本锁与事务编排，不再复制字段组合判断。
 
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 use crate::dto::receivable::{CommitCustomerReceiptRequest, CreateCustomerReceiptRequest};
 use crate::entity::receivable::PendingReceiptAllocation;
-use crate::{Error, Result};
 
 /// 已验证的客户回款提交命令。
 ///
@@ -77,7 +79,7 @@ impl CommitCustomerReceiptRequest {
     pub fn prepare(&self) -> Result<PreparedCustomerReceiptCommit> {
         let allocations = convert_allocations(&self.allocations)?;
         if allocations.is_empty() {
-            return Err(Error::ValidationError("至少提供一条核销分配".to_string()));
+            return Err(crate::error::messages::receivable::write_off_invalid());
         }
 
         match (&self.receipt_id, self.expected_version, &self.receipt) {
@@ -91,9 +93,7 @@ impl CommitCustomerReceiptRequest {
                     allocations,
                 })
             },
-            _ => Err(Error::ValidationError(
-                "登记新回款时请填写回款信息；登记已有草稿时，请打开该草稿并刷新后再提交".to_string(),
-            )),
+            _ => Err(crate::error::messages::receivable::prepare_invalid()),
         }
     }
 }

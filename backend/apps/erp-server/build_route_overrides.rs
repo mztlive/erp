@@ -3,6 +3,7 @@ use std::collections::HashSet;
 
 use erp_permissions::{self as permissions, Permission, PermissionGroupDef, groups};
 
+use crate::build_errors as errors;
 use crate::build_permissions::RouteHandler;
 use crate::route_descriptions::DESCRIPTIONS;
 
@@ -41,13 +42,13 @@ fn validate_keys<'a>(
     let mut seen = HashSet::new();
     for (method, path) in keys {
         if !seen.insert((method, path)) {
-            return Err(format!("接口展示字段重复登记：{method} {path}"));
+            return Err(errors::duplicate_route_presentation(method, path));
         }
         if !routes
             .iter()
             .any(|route| route.method == method && route.path == path && route.permission.is_some())
         {
-            return Err(format!("接口展示引用了不存在的受保护路由：{method} {path}"));
+            return Err(errors::presentation_route_missing(method, path));
         }
     }
     Ok(())

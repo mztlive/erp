@@ -171,8 +171,12 @@ impl Party {
     ///
     /// 当 party_no 为空/超长，或统一社会信用代码非空但不是 18 位字母数字时返回错误。
     pub fn new(id: PartyId, data: PartyData, created_by: impl Into<String>) -> Result<Self> {
-        let party_no =
-            normalize_required_text(data.party_no, "主体编号不能为空", PARTY_NO_MAX_LEN, "主体编号过长")?;
+        let party_no = normalize_required_text(
+            data.party_no,
+            crate::error::messages::party::NUMBER_REQUIRED,
+            PARTY_NO_MAX_LEN,
+            crate::error::messages::party::NUMBER_TOO_LONG,
+        )?;
         let unified_credit_code = normalize_credit_code(data.unified_credit_code)?;
 
         Ok(Self {
@@ -238,11 +242,11 @@ impl Party {
             .stable
             .current_revision_id
             .as_deref()
-            .ok_or_else(|| Error::from("该往来主体缺少当前名称资料，请联系管理员核对档案"))?;
+            .ok_or_else(|| Error::from(crate::error::messages::party::CURRENT_REVISION_NAME_MISSING))?;
         let revision = revisions
             .iter()
             .find(|revision| revision.base.id == revision_id)
-            .ok_or_else(|| Error::from("找不到该往来主体的当前名称资料，请联系管理员核对档案"))?;
+            .ok_or_else(|| Error::from(crate::error::messages::party::NAME_NOT_FOUND))?;
         revision.ensure_party(&PartyId::new(self.base.id.clone()))?;
         Ok(revision)
     }
@@ -297,7 +301,7 @@ fn normalize_credit_code(value: Option<String>) -> Result<Option<String>> {
         return Ok(None);
     }
     if value.len() != CREDIT_CODE_LEN || !value.chars().all(|ch| ch.is_ascii_alphanumeric()) {
-        return Err(Error::from("统一社会信用代码必须是 18 位字母数字"));
+        return Err(Error::from(crate::error::messages::party::VALUE_LEN_CHARS_INVALID));
     }
     Ok(Some(value))
 }

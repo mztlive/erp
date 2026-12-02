@@ -18,7 +18,7 @@ pub(super) fn frozen_previews(
         if preview.get("purchase_order_id").and_then(Value::as_str) != Some(line.purchase_order_id.as_str())
             || preview.get("revision_id").and_then(Value::as_str) != Some(line.purchase_revision_id.as_str())
         {
-            return Err(Error::ConflictError("付款申请冻结采购预览与精确来源不一致".into()));
+            return Err(Error::payment_frozen_purchase_preview_mismatch());
         }
         purchases.push(preview.clone());
 
@@ -29,13 +29,13 @@ pub(super) fn frozen_previews(
                 || source.preview.get("revision_id").and_then(Value::as_str)
                     != Some(source.sales_revision_id.as_str())
             {
-                return Err(Error::ConflictError("付款申请冻结销售预览与精确来源不一致".into()));
+                return Err(Error::payment_frozen_sales_preview_mismatch());
             }
             let key = (source.sales_order_id.clone(), source.sales_revision_id.clone());
             if let Some(previous) = sales.insert(key, source.preview.clone())
                 && previous != source.preview
             {
-                return Err(Error::ConflictError("付款申请同一销售版本冻结材料不一致".into()));
+                return Err(Error::payment_duplicate_sales_material_mismatch());
             }
         }
     }

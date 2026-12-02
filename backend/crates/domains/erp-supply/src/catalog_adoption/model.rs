@@ -7,10 +7,10 @@ use erp_core::money::{Amount, Quantity};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::Result;
 use crate::dto::supplier_catalog::CatalogFilter;
 use crate::dto::supplier_offering::SupplierOfferingTermsWrite;
 use crate::entity::supplier_catalog::SupplierCatalogItem;
-use crate::{Error, Result};
 
 /// 一次预览至多冻结的来源规格数量。
 pub const MAX_PREVIEW_ROWS: usize = 500;
@@ -38,12 +38,12 @@ impl PreviewAdoptionRequest {
                     || unique.len() != ids.len()
                     || ids.iter().any(|id| id.trim().is_empty())
                 {
-                    return Err(Error::ValidationError("请选择 1 至 500 个不重复的商品规格".into()));
+                    return Err(crate::error::messages::catalog_adoption::selection_product_duplicate());
                 }
                 Ok(())
             },
             (None, Some(filter)) => filter.validate(),
-            _ => Err(Error::ValidationError("勾选商品与当前筛选必须选择且只能选择一种".into())),
+            _ => Err(crate::error::messages::catalog_adoption::product_selection_required()),
         }
     }
 }
@@ -69,7 +69,7 @@ impl CatalogAdoptionPreview {
             .items
             .iter()
             .find(|item| item.base.id == current.base.id)
-            .ok_or_else(|| Error::ValidationError("来源规格不属于本次冻结范围".into()))?;
+            .ok_or_else(crate::error::messages::catalog_adoption::source_specification_invalid)?;
 
         let media_changed = frozen.images != current.images || frozen.detail_images != current.detail_images;
         let (mut original, mut latest) = (frozen.clone(), current.clone());
@@ -89,7 +89,7 @@ impl CatalogAdoptionPreview {
             || source_changed
             || frozen.offering_id != current.offering_id
         {
-            return Err(Error::ConflictError("供应商商品或选品状态已变化，请重新预览".into()));
+            return Err(crate::error::messages::catalog_adoption::supplier_product_changed());
         }
         Ok(())
     }
@@ -105,7 +105,7 @@ impl CatalogAdoptionPreview {
     ) -> Result<()> {
         self.ensure_request(connection, request)?;
         if self.expires_at <= now {
-            return Err(Error::ConflictError("选品预览已变化或过期，请重新预览".into()));
+            return Err(crate::error::messages::catalog_adoption::selection_changed());
         }
         Ok(())
     }
@@ -116,15 +116,15 @@ impl CatalogAdoptionPreview {
     /// 连接及原始确认请求；创建人资格由调用方通过 identity 核验。
     pub fn ensure_request(&self, connection: &str, request: &ConfirmAdoptionRequest) -> Result<()> {
         if self.connection_id != connection || self.base.is_deleted() {
-            return Err(Error::NotFound("选品预览不存在或无权使用".into()));
+            return Err(crate::error::messages::catalog_adoption::selection_not_found_or_inaccessible());
         }
         if self.base.version != request.expected_version {
-            return Err(Error::ConflictError("选品预览已变化或过期，请重新预览".into()));
+            return Err(crate::error::messages::catalog_adoption::selection_changed());
         }
 
         request.validate()?;
         if request.rows.iter().any(|row| !self.items.iter().any(|item| item.base.id == row.item_id)) {
-            return Err(Error::ValidationError("确认行不属于本次冻结的选品范围".into()));
+            return Err(crate::error::messages::catalog_adoption::selection_scope_invalid());
         }
         Ok(())
     }
@@ -232,7 +232,8 @@ impl AdoptionRow {
     /// 返回确定性 SHA256 指纹。
     /// 请求无法序列化时返回内部错误。
     pub fn fingerprint(&self) -> Result<String> {
-        let bytes = serde_json::to_vec(self).map_err(|_| Error::Internal("选品命令无法编码".into()))?;
+        let bytes = serde_json::to_vec(self)
+            .map_err(|_| crate::error::messages::catalog_adoption::selection_command_unavailable())?;
         Ok(hex::encode(Sha256::digest(bytes)))
     }
 }
@@ -268,9 +269,7 @@ impl ConfirmAdoptionRequest {
             || self.rows.len() > MAX_CONFIRM_ROWS
             || ids.len() != self.rows.len()
         {
-            return Err(Error::ValidationError(
-                "每次确认须为 1 至 50 个不重复规格，并提供有效版本和操作号".into(),
-            ));
+            return Err(crate::error::messages::catalog_adoption::specification_revision_duplicate());
         }
         Ok(())
     }
@@ -303,10 +302,10 @@ impl CatalogAdoptionReceipt {
     /// 回执损坏、已删除或异载荷重用来源时拒绝。
     pub fn replay(&self, fingerprint: &str) -> Result<AdoptionResult> {
         if self.base.is_deleted() || self.result.item_id != self.item_id {
-            return Err(Error::Internal("选品回执无效，禁止重复创建".into()));
+            return Err(crate::error::messages::catalog_adoption::selection_receipt_invalid());
         }
         if self.fingerprint != fingerprint {
-            return Err(Error::ConflictError("该来源规格已完成选品，不能通过重复选品更换关联或条款".into()));
+            return Err(crate::error::messages::catalog_adoption::source_specification_disallowed());
         }
         Ok(self.result.clone())
     }

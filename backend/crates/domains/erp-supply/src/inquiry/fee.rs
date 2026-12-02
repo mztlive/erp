@@ -5,7 +5,7 @@ use erp_core::ids::SupplierAccountId;
 use erp_core::validation::normalize_required_text;
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, Result};
+use crate::Result;
 
 /// 费用公开金额由销售结果持有，本结构仅保存采购内部依据。
 #[derive(Clone, Serialize, Deserialize)]
@@ -46,13 +46,13 @@ impl InquiryFeeBasis {
             || data.attachment_ids.len() > 20
             || data.attachment_ids.iter().any(|id| id.trim().is_empty() || id.len() > 128)
         {
-            return Err(Error::ValidationError("询价费用关联信息或内容无效，请核对后重试".into()));
+            return Err(crate::error::messages::inquiry::inquiry_fee_invalid());
         }
         data.payment_term_code = normalize_required_text(
             data.payment_term_code,
-            "询价费用付款条件不能为空",
+            crate::error::messages::inquiry::INQUIRY_FEE_REQUIRED,
             128,
-            "询价费用付款条件过长",
+            crate::error::messages::inquiry::INQUIRY_FEE_TOO_LONG,
         )?;
         Ok(Self { base: BaseModel::new(id), data })
     }

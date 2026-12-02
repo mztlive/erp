@@ -286,7 +286,9 @@ impl WarehouseService {
 // 让更新入口共用期望版本核对；不一致时返回保持 HTTP 约定文案的 `ConflictError`。
 fn ensure_expected_version(current: u64, expected: u64) -> Result<()> {
     if current != expected {
-        return Err(Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()));
+        return Err(Error::ConflictError(
+            crate::error::messages::warehouse::UPDATE_REVISION_CONFLICT.to_string(),
+        ));
     }
     Ok(())
 }
@@ -411,15 +413,24 @@ pub(crate) fn ensure_handler_fact_eligible(
 ) -> Result<()> {
     let label = duty.label();
     let Some(fact) = fact else {
-        return Err(Error::BusinessLogicError(format!("{label}经办人账号不存在或已停用，请重新选择")));
+        return Err(Error::BusinessLogicError(crate::error::formatting::warehouse!(
+            handler_not_found,
+            label = label
+        )));
     };
     if !fact.can_login {
-        return Err(Error::BusinessLogicError(format!("{label}经办人账号不可用，请重新选择")));
+        return Err(Error::BusinessLogicError(crate::error::formatting::warehouse!(
+            handler_unavailable,
+            label = label
+        )));
     }
     if duty.is_eligible(fact) {
         return Ok(());
     }
-    Err(Error::BusinessLogicError(format!("{label}经办人缺少对应操作权限，请先调整角色或重新选择")))
+    Err(Error::BusinessLogicError(crate::error::formatting::warehouse!(
+        handler_permission_missing,
+        label = label
+    )))
 }
 
 // 把公司经办候选转成界面选项，只保留可登录且具备至少一项履约资格的账号，再按显示名、账号 ID 稳定排序。

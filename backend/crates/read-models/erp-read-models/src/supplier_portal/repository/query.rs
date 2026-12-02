@@ -31,18 +31,18 @@ impl PortalQuery {
     /// 页大小越界、分页溢出、搜索超过 128 个字符或申请状态无效时返回 `ValidationError`。
     pub fn new(params: &PortalListParams) -> Result<Self> {
         if params.page_size.is_some_and(|size| size == 0 || size > 100) {
-            return Err(Error::ValidationError("每页条数须为 1 至 100".into()));
+            return Err(Error::portal_page_size_invalid());
         }
         let page = page_or_default(params.page);
         let page_size = page_size_or_default(params.page_size);
         let skip = (page - 1)
             .checked_mul(u64::from(page_size))
             .and_then(|skip| i64::try_from(skip).ok())
-            .ok_or_else(|| Error::ValidationError("分页范围过大".into()))?;
+            .ok_or_else(Error::pagination_range_too_wide)?;
 
         let q = params.q.as_deref().map(str::trim).filter(|value| !value.is_empty()).map(str::to_string);
         if q.as_ref().is_some_and(|value| value.chars().count() > 128) {
-            return Err(Error::ValidationError("搜索文本过长".into()));
+            return Err(Error::search_text_too_long());
         }
 
         let status = params
@@ -57,7 +57,7 @@ impl PortalQuery {
                 "DRAFT" | "PENDING" | "SUBMITTED" | "RETURNED" | "WITHDRAWN" | "EFFECTIVE"
             )
         }) {
-            return Err(Error::ValidationError("申请状态无效".into()));
+            return Err(Error::supplier_application_status_invalid());
         }
 
         Ok(Self {

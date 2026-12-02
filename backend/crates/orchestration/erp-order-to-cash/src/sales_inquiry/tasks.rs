@@ -13,7 +13,7 @@ use id_generator::next_id;
 use persistence_core::Executor;
 
 use super::SalesInquiryProcess;
-use crate::{Error, Result};
+use crate::Result;
 
 impl SalesInquiryProcess {
     pub(super) async fn active_tasks(&self, id: &str, executor: &mut dyn Executor) -> Result<Vec<WorkItem>> {
@@ -80,14 +80,12 @@ impl SalesInquiryProcess {
 
         for mut item in self.active_tasks(&inquiry.base.id, executor).await? {
             if !item.inquiry_task_current(&inquiry.base.id, inquiry.requirement_version, &lines) {
-                return Err(Error::ConflictError(
-                    "询价任务与当前询价需求或责任范围不一致，请刷新后重试".into(),
-                ));
+                return Err(crate::errors::messages::sales_inquiry::inquiry_task_mismatch());
             }
             let owner = item
                 .owner_user_id
                 .clone()
-                .ok_or_else(|| Error::ConflictError("询价任务缺少当前责任人".into()))?;
+                .ok_or_else(crate::errors::messages::sales_inquiry::inquiry_task_missing)?;
             item.complete_by_domain_command(owner, Instant::now())?;
             self.db.work_items().update(&mut item, executor).await?;
         }

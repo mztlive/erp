@@ -131,9 +131,7 @@ async fn delivery_snapshot(
     if req.lines.len() > MAX_LINES
         || req.lines.iter().any(|line| line.region_codes.len() > MAX_REGIONS_PER_LINE)
     {
-        return Err(Error::ValidationError(
-            "每次最多查询 100 个商品，每个商品最多核对 100 个配送地区，请减少后重试".into(),
-        ));
+        return Err(Error::delivery_coverage_query_limit());
     }
 
     let sku_ids = req.lines.iter().map(|line| SkuId::new(line.sku_id.trim())).collect::<Vec<_>>();
@@ -141,7 +139,7 @@ async fn delivery_snapshot(
     let view = delivery_view(&req, &facts)?;
 
     if !boundary.is_current(executor) {
-        return Err(Error::ValidationError("当前查询已失效，请刷新商品及配送地址后重新查询".into()));
+        return Err(Error::delivery_coverage_query_expired());
     }
     Ok(view)
 }
@@ -157,7 +155,7 @@ fn delivery_view(req: &DeliveryCoverageRequest, facts: &CreationBasisFacts) -> R
         for code in &line.region_codes {
             let region = RegionCode::parse(code).map_err(|error| {
                 tracing::debug!(%error, "配送地区校验失败");
-                Error::ValidationError("找不到所选配送地区，请重新选择省、市或区县".into())
+                Error::delivery_area_not_found()
             })?;
             if seen.contains(&region) {
                 continue;

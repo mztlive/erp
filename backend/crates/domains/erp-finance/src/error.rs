@@ -1,5 +1,9 @@
 //! 财务领域应用错误，并保留唯一索引冲突的既有映射。
 
+pub(crate) mod formatting;
+
+pub(crate) mod messages;
+
 use application_core::{ValidationIssues, impl_application_error_conversions, impl_domain_error_class};
 use erp_identity::Error as IdentityError;
 use persistence_core::impl_repository_error;

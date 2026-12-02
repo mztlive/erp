@@ -12,6 +12,7 @@ pub use result::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::error::messages::command_receipt::COMMAND_RECEIPT_MISMATCH;
 use crate::{Error, Result};
 
 /// 供应链成功命令的不可变身份、原请求指纹与强类型结果。
@@ -76,7 +77,7 @@ impl SupplyCommandReceipt {
             return Err(corrupted());
         }
 
-        self.verify(command.fingerprint().as_str(), None, "同一操作号已用于不同提交，请重新发起操作")?;
+        self.verify(command.fingerprint().as_str(), None, COMMAND_RECEIPT_MISMATCH)?;
         Ok(self.resource_id.clone())
     }
 
@@ -116,7 +117,7 @@ impl SupplyCommandReceipt {
     pub fn verify(&self, fingerprint: &str, resource_id: Option<&str>, conflict_message: &str) -> Result<()> {
         self.validate()?;
         if resource_id.is_some_and(|id| self.resource_id != id) {
-            return Err(Error::ConflictError("同一次提交已用于其他业务单据，请先查看原操作结果".to_string()));
+            return Err(crate::error::messages::command_receipt::submission_conflict());
         }
         if self.fingerprint != fingerprint {
             return Err(Error::ConflictError(conflict_message.to_string()));
@@ -171,7 +172,7 @@ pub(super) fn digest_is_valid(value: &str) -> bool {
 
 // 损坏回执禁止退回展示审计恢复。
 fn corrupted() -> Error {
-    Error::Internal("供应链命令收据格式无效".to_string())
+    crate::error::messages::command_receipt::command_invalid()
 }
 
 #[cfg(test)]

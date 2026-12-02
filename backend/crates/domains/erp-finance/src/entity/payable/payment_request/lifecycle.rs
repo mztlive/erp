@@ -90,8 +90,10 @@ impl PurchasePaymentRequest {
     pub fn submit(&mut self, submission: PaymentRequestSubmission) -> Result<()> {
         self.ensure_editable()?;
         validate_submission(self, &submission)?;
-        let version =
-            self.submission_version.checked_add(1).ok_or_else(|| Error::from("付款申请提交版本已达上限"))?;
+        let version = self
+            .submission_version
+            .checked_add(1)
+            .ok_or_else(|| Error::from(crate::error::messages::payable::PAYMENT_SUBMISSION_INVALID))?;
 
         self.assign_basis(submission);
         self.submission_version = version;
@@ -140,10 +142,10 @@ impl PurchasePaymentRequest {
     /// - `reason`：必填关闭理由。
     pub fn close(&mut self, reason: &str) -> Result<Vec<PaymentRequestAllocation>> {
         if !self.deposit_reservations.is_empty() {
-            return Err(Error::from("预存款仍有占用或扣款待核销，请先核实原执行结果"));
+            return Err(Error::from(crate::error::messages::payable::RESERVATION_WRITE_OFF_INVALID));
         }
         if !self.status.can_close() {
-            return Err(Error::from("只有已批准、部分付款或已付清申请可以关闭原付款授权"));
+            return Err(Error::from(crate::error::messages::payable::CLOSE_REQUIRES_ELIGIBLE_STATE));
         }
         let reason = required(reason.to_owned(), "关闭原因", 2000)?;
 
@@ -179,7 +181,7 @@ impl PurchasePaymentRequest {
                 .lines
                 .iter_mut()
                 .find(|line| line.payable_account_id == allocation.payable_account_id)
-                .ok_or_else(|| Error::from("付款采购应付不在申请范围内"))?;
+                .ok_or_else(|| Error::from(crate::error::messages::payable::PAYMENT_PROCUREMENT_INVALID))?;
             line.paid_amount = line.paid_amount.checked_add(allocation.amount);
         }
 
@@ -204,7 +206,7 @@ impl PurchasePaymentRequest {
                 | PurchasePaymentRequestStatus::PartiallyPaid
                 | PurchasePaymentRequestStatus::Closed
         ) {
-            return Err(Error::from("付款申请没有可冲正的付款"));
+            return Err(Error::from(crate::error::messages::payable::REVERSE_PAYMENT_PAYMENT_INVALID));
         }
         self.validate_allocations(allocations, true)?;
 
@@ -213,7 +215,7 @@ impl PurchasePaymentRequest {
                 .lines
                 .iter_mut()
                 .find(|line| line.payable_account_id == allocation.payable_account_id)
-                .ok_or_else(|| Error::from("冲正采购应付不在申请范围内"))?;
+                .ok_or_else(|| Error::from(crate::error::messages::payable::PROCUREMENT_PAYABLE_INVALID))?;
             line.paid_amount = line.paid_amount.checked_sub(allocation.amount);
             if self.status == PurchasePaymentRequestStatus::Closed {
                 line.closed_amount = line.closed_amount.checked_add(allocation.amount);
@@ -285,7 +287,7 @@ impl PurchasePaymentRequest {
                 | PurchasePaymentRequestStatus::Rejected
                 | PurchasePaymentRequestStatus::Withdrawn
         ) {
-            return Err(Error::from("只有草稿、驳回或撤回的付款申请可以修改或提交"));
+            return Err(Error::from(crate::error::messages::payable::ENSURE_EDITABLE_REQUIRES_DRAFT));
         }
         Ok(())
     }
@@ -302,7 +304,7 @@ impl PurchasePaymentRequest {
 
     fn ensure_in_approval(&self) -> Result<()> {
         if self.status != PurchasePaymentRequestStatus::InApproval {
-            return Err(Error::from("付款申请不在审批中"));
+            return Err(Error::from(crate::error::messages::payable::PAYMENT_APPROVAL_INVALID));
         }
         Ok(())
     }
@@ -312,7 +314,7 @@ impl PurchasePaymentRequest {
             self.status,
             PurchasePaymentRequestStatus::Approved | PurchasePaymentRequestStatus::PartiallyPaid
         ) {
-            return Err(Error::from("付款申请尚未批准、已付清或已关闭"));
+            return Err(Error::from(crate::error::messages::payable::PAYMENT_CLOSE_ALREADY_CLOSED));
         }
         Ok(())
     }
@@ -328,27 +330,31 @@ impl PurchasePaymentRequest {
 
     fn validate_allocations(&self, allocations: &[PaymentRequestAllocation], reversing: bool) -> Result<()> {
         if allocations.is_empty() {
-            return Err(Error::from("付款或冲正分配不能为空"));
+            return Err(Error::from(crate::error::messages::payable::PAYMENT_REQUIRED));
         }
         let mut seen = HashSet::new();
         for allocation in allocations {
             positive(allocation.amount)?;
             if !seen.insert(&allocation.payable_account_id) {
-                return Err(Error::from("同一采购应付不得重复分配"));
+                return Err(Error::from(
+                    crate::error::messages::payable::VALIDATE_ALLOCATIONS_PROCUREMENT_PAYABLE_DUPLICATE,
+                ));
             }
 
             let line = self
                 .lines
                 .iter()
                 .find(|line| line.payable_account_id == allocation.payable_account_id)
-                .ok_or_else(|| Error::from("采购应付不在付款申请范围内"))?;
+                .ok_or_else(|| {
+                    Error::from(crate::error::messages::payable::PROCUREMENT_PAYABLE_PAYMENT_INVALID)
+                })?;
             let limit = if reversing {
                 line.paid_amount
             } else {
                 self.available_to_execute(&line.payable_account_id)?
             };
             if allocation.amount > limit {
-                return Err(Error::from("金额超过该采购申请行的可执行额度"));
+                return Err(Error::from(crate::error::messages::payable::AMOUNT_PURCHASE_REQUEST_EXCEEDED));
             }
         }
         Ok(())
@@ -360,25 +366,25 @@ fn validate_submission(
     submission: &PaymentRequestSubmission,
 ) -> Result<()> {
     if submission.supplier_id != request.data.supplier_id {
-        return Err(Error::from("付款申请供应商或收款账户与表单不一致"));
+        return Err(Error::from(crate::error::messages::payable::PAYMENT_SUPPLIER_MISMATCH));
     }
     required(submission.payer_party_id.clone(), "我方付款主体", 128)?;
     required(submission.payer_party_name.clone(), "我方付款主体名称", 256)?;
     request.validate_funding_submission(submission)?;
 
     if submission.lines.len() != request.data.lines.len() {
-        return Err(Error::from("冻结采购范围与表单不一致"));
+        return Err(Error::from(crate::error::messages::payable::PROCUREMENT_SCOPE_MISMATCH));
     }
     let mut accounts = HashSet::new();
     for line in &submission.lines {
         validate_submission_line(request, submission, line)?;
         if !accounts.insert(&line.payable_account_id) {
-            return Err(Error::from("同一申请不得重复冻结采购应付"));
+            return Err(Error::from(crate::error::messages::payable::PROCUREMENT_PAYABLE_DUPLICATE));
         }
     }
 
     if sum(submission.lines.iter().map(|line| line.requested_amount))? != request.total_amount {
-        return Err(Error::from("冻结申请总额与逐采购表单不一致"));
+        return Err(Error::from(crate::error::messages::payable::PROCUREMENT_MISMATCH));
     }
     Ok(())
 }
@@ -393,12 +399,14 @@ fn validate_submission_line(
         .lines
         .iter()
         .find(|data| data.payable_account_id == line.payable_account_id)
-        .ok_or_else(|| Error::from("冻结采购应付不在申请表单内"))?;
+        .ok_or_else(|| {
+            Error::from(crate::error::messages::payable::VALIDATE_SUBMISSION_LINE_PROCUREMENT_PAYABLE_INVALID)
+        })?;
     if data.amount != line.requested_amount
         || line.paid_amount != Amount::zero()
         || line.closed_amount != Amount::zero()
     {
-        return Err(Error::from("冻结金额与采购填写的申请金额不一致"));
+        return Err(Error::from(crate::error::messages::payable::AMOUNT_PROCUREMENT_MISMATCH));
     }
 
     required(line.purchase_order_id.clone(), "采购来源", 128)?;
@@ -408,23 +416,23 @@ fn validate_submission_line(
         || line.settled_total > line.gross_total
         || line.gross_total.checked_sub(line.settled_total) != line.open_total
     {
-        return Err(Error::from("提交时采购应付总额、有效已付与剩余应付不一致"));
+        return Err(Error::from(crate::error::messages::payable::SUBMISSION_PROCUREMENT_MISMATCH));
     }
     if line.open_total < Amount::zero()
         || line.other_reserved_total < Amount::zero()
         || line.requested_amount > line.open_total.checked_sub(line.other_reserved_total)
     {
-        return Err(Error::from("可申请付款余额不足或应付余额异常"));
+        return Err(Error::from(crate::error::messages::payable::PAYMENT_PAYABLE_FAILED));
     }
 
     if line.source_snapshot.sales_sources.is_empty() {
-        return Err(Error::from("采购付款申请缺少正式销售来源"));
+        return Err(Error::from(crate::error::messages::payable::PROCUREMENT_PAYMENT_MISSING));
     }
     for source in &line.source_snapshot.sales_sources {
         required(source.sales_order_id.clone(), "销售来源", 128)?;
         required(source.sales_revision_id.clone(), "销售正式版本", 128)?;
         if source.payer_party_id != submission.payer_party_id {
-            return Err(Error::from("采购来源跨我方主体，请分组分别申请"));
+            return Err(Error::from(crate::error::messages::payable::PROCUREMENT_SOURCE_INVALID));
         }
     }
     Ok(())

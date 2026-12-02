@@ -1,5 +1,9 @@
 //! 应用边界拥有的错误类型；领域错误载荷与命令恢复分类保持冻结合同。
 
+pub(crate) mod adapters;
+pub(crate) mod authorization;
+pub(crate) mod workflow;
+
 use application_core::{ErrorClass, ValidationIssues};
 use erp_audit::AuditAttemptResult;
 use erp_audit::execution::AuditFailure;
@@ -301,6 +305,36 @@ from_domain!(erp_reverse_flow, Rbac, Coded);
 from_domain!(erp_supply_settlement, Rbac, Coded);
 
 from_domain!(erp_demo_data, Rbac, Coded);
+
+impl Error {
+    pub(crate) fn supplier_batch_scope_required() -> Self {
+        Self::Forbidden("门户仅支持本供应商批量任务".into())
+    }
+
+    pub(crate) fn supplier_order_execution_setup_missing() -> Self {
+        Self::NotFound("此订单尚未配置自动下单接入，请先完善供应商连接设置".into())
+    }
+
+    pub(crate) fn supplier_agreement_required() -> Self {
+        Self::BusinessLogicError("供应商协议尚未配置".into())
+    }
+
+    pub(crate) fn supplier_agreement_missing() -> Self {
+        Self::NotFound("供应商协议尚未配置".into())
+    }
+
+    pub(crate) fn authoritative_approval_order_missing() -> Self {
+        Self::Internal("审批订单缺少权威来源".into())
+    }
+
+    pub(crate) fn workflow_event_unregistered() -> Self {
+        Self::ValidationError("工作流业务事件未登记".into())
+    }
+
+    pub(crate) fn workflow_event_command_mismatch() -> Self {
+        Self::ValidationError("工作流业务事件与命令不一致".into())
+    }
+}
 
 #[cfg(test)]
 mod tests {

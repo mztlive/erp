@@ -134,7 +134,12 @@ fn required_link(records: &HashMap<String, DemoMasterRecord>, key: &str, kind: D
     let record = records
         .get(key)
         .filter(|record| !record.removed && record.kind() == Some(kind))
-        .ok_or_else(|| Error::ValidationError(format!("请先生成关联主数据：{key}")))?;
+        .ok_or_else(|| {
+            Error::ValidationError(crate::errors::formatting::demo_master_data!(
+                generate_data_invalid,
+                key = key
+            ))
+        })?;
     Ok(record.entity_id.clone())
 }
 

@@ -79,9 +79,10 @@ fn source_products(rows: &[Row]) -> Result<BTreeMap<String, SourceProduct>> {
             quantity: values[4].to_owned(),
         };
         if values[0].is_empty() || sources.insert(values[0].to_owned(), product).is_some() {
-            return Err(Error::ValidationError(format!(
-                "{POOL_SHEET}第 {} 行配送关联缺失或重复，请保留原导出的隐藏关联列",
-                row.number
+            return Err(Error::ValidationError(crate::errors::formatting::sales_inquiry_import!(
+                values_sources_insert_invalid,
+                row.number,
+                POOL_SHEET = POOL_SHEET
             )));
         }
     }
@@ -89,7 +90,7 @@ fn source_products(rows: &[Row]) -> Result<BTreeMap<String, SourceProduct>> {
 }
 
 fn missing_source() -> Error {
-    Error::ValidationError("请保留选品页的商品名称、SKU 编号、SPU 编号、需求数量及隐藏的配送关联列".into())
+    crate::errors::messages::sales_inquiry_import::spu_sku_invalid()
 }
 
 fn resolve_row(

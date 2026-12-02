@@ -21,11 +21,9 @@ fn default_renderer() -> PathBuf {
 }
 impl AliyunOcrConfig {
     pub(crate) fn validate(&self) -> Result<()> {
-        self.credentials.validate().map_err(|_| {
-            Error::Invalid("aliyun_ocr.credentials must contain valid AK/SK and optional STS token".into())
-        })?;
+        self.credentials.validate().map_err(|_| Error::invalid_ocr_credentials())?;
         if self.pdftoppm_path.as_os_str().is_empty() {
-            return Err(Error::Invalid("aliyun_ocr.pdftoppm_path must not be empty".into()));
+            return Err(Error::empty_pdftoppm_path());
         }
         Ok(())
     }

@@ -132,12 +132,12 @@ async fn expanded_orgs(
 ) -> Result<Option<Vec<String>>> {
     let Some(ids) = orgs else {
         if include == Some(true) {
-            return Err(Error::ValidationError("包含下级时必须提供组织筛选".into()));
+            return Err(Error::organization_required_for_descendants());
         }
         return Ok(None);
     };
     if include == Some(true) && ids.is_empty() {
-        return Err(Error::ValidationError("包含下级时必须提供组织筛选".into()));
+        return Err(Error::organization_required_for_descendants());
     }
     let expanded = access.expand_org_units(ids, include.unwrap_or(false), executor).await?;
     Ok(Some(expanded.into_iter().collect()))
@@ -187,7 +187,7 @@ async fn named_owner_page<T, R>(
 fn ensure_page(page: u64, version: Option<&str>) -> Result<()> {
     ScopeVersion::new(version, EmptyScopeVersion::Missing)
         .require_for_page(page)
-        .map_err(|error| crate::support::data_scope_changed(error.detail()))
+        .map_err(|error| Error::data_scope_changed(error.detail()))
 }
 
 // 核对销售选品册与方案边界时，回传版本必须与当前快照一致。
@@ -202,5 +202,5 @@ fn ensure_page(page: u64, version: Option<&str>) -> Result<()> {
 fn ensure_version(expected: Option<&str>, actual: &str) -> Result<()> {
     ScopeVersion::new(expected, EmptyScopeVersion::Provided)
         .verify(actual)
-        .map_err(|error| crate::support::data_scope_changed(error.detail()))
+        .map_err(|error| Error::data_scope_changed(error.detail()))
 }

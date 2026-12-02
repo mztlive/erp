@@ -3,7 +3,7 @@
 //! 各单据 `*_object_readable` 对组织与审批人做同一 trim 非空检查；本模块只收敛
 //! 这段机械判定。函数名仍留在各自 adapter。
 
-use crate::{Error, Result};
+use crate::Result;
 
 /// 判定单据组织与审批人均非空。
 /// 未提供组织或审批人时失败关闭，不得默认放行。
@@ -15,7 +15,7 @@ use crate::{Error, Result};
 /// `organization_id`：单据责任组织；`assignee_user_id`：指定审批人。
 pub fn document_object_readable(organization_id: &str, assignee_user_id: &str) -> Result<bool> {
     if organization_id.trim().is_empty() || assignee_user_id.trim().is_empty() {
-        return Err(Error::ValidationError("单据组织或审批人不能为空".to_string()));
+        return Err(crate::error::messages::approval_integration::organization_approver_required());
     }
     Ok(true)
 }

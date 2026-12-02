@@ -39,7 +39,7 @@ fn map_service(error: Error) -> WorkflowError {
         Error::OutcomeUnknown(error) => WorkflowError::OutcomeUnknown(error),
         // 此边界只接收授权、事实及调用方执行器内步骤；不调用开票提交后回读。
         Error::CommittedResultUnavailable(_) => {
-            WorkflowError::Internal("WORKFLOW_PORT_UNEXPECTED_COMMITTED_RESPONSE".into())
+            crate::wiring::errors::workflow::unexpected_workflow_port_response()
         },
         Error::RepositoryError(error) => WorkflowError::from(error),
         Error::Coded(code) => WorkflowError::Coded(code),

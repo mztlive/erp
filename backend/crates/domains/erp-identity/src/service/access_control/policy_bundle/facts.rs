@@ -7,7 +7,7 @@ use persistence_core::Executor;
 use super::PolicyBundleService;
 use crate::entity::authorization_bundle::plan::{PolicyFacts, PolicyRoleState, PolicyUserState};
 use crate::repository::access_control::person_scope::PersonDataScopeRepositoryExt;
-use crate::{AccessControlExt, Error, Permission, PolicyStore, Result, subject};
+use crate::{AccessControlExt, Permission, PolicyStore, Result, subject};
 
 impl PolicyBundleService {
     /// 预览、应用或导出时，沿原事务按规范化引用有界读取人员、直接角色绑定、角色和人员范围。
@@ -47,7 +47,7 @@ impl PolicyBundleService {
             .find_by_id(id, executor)
             .await?
             .filter(|account| account.is_active_backoffice())
-            .ok_or_else(|| Error::ValidationError("所选后台人员不存在或已停用，请刷新后重新选择".into()))?;
+            .ok_or_else(crate::error::messages::access_control::user_fact_staff_not_found)?;
 
         let keys = PolicyStore::new(self.access.db.clone())
             .subject_roles(&subject(AccountKind::Admin, id), executor)

@@ -218,10 +218,10 @@ impl ProposalSource {
 pub fn normalize_idempotency_key(key: &str) -> Result<String> {
     let trimmed = key.trim();
     if trimmed.is_empty() {
-        return Err(Error::from("本次操作缺少提交标识，请刷新页面后重新操作"));
+        return Err(Error::from(crate::error::messages::sales_selection::SUBMISSION_MISSING));
     }
     if trimmed.len() > super::limits::IDEMPOTENCY_KEY_MAX_LEN {
-        return Err(Error::from("本次操作提交标识过长，请刷新页面后重新操作"));
+        return Err(Error::from(crate::error::messages::sales_selection::SUBMISSION_TOO_LONG));
     }
     Ok(trimmed.to_string())
 }
@@ -234,7 +234,7 @@ pub fn normalize_idempotency_key(key: &str) -> Result<String> {
 /// - `password`：原始密码
 pub fn validate_access_password(password: &str) -> Result<()> {
     if !(8..=64).contains(&password.chars().count()) {
-        return Err(Error::from("访问密码必须是 8 到 64 个字符"));
+        return Err(Error::from(crate::error::messages::sales_selection::CONTAINS_PASSWORD_CHARS_INVALID));
     }
     Ok(())
 }

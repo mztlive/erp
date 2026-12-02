@@ -38,7 +38,7 @@ pub async fn pay(
     let (req, files) =
         extract_command_with_asset_files::<CommitSupplierPaymentRequest>(&mut multipart).await?;
     if req.payment_request_id != id {
-        return Err(Error::BadRequest("付款申请身份与付款命令不一致".into()));
+        return Err(Error::payment_request_command_mismatch());
     }
     // 已命中成功回执时可沿原完整载荷无文件恢复；未命中时新付款由 Process 拒绝空批次。
     // 空批次拒绝不证明先前未知命令未提交；正常未知恢复仍重送原命令和文件。

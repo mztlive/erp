@@ -48,13 +48,13 @@ impl BusinessTransfers {
         let task = detail["work_items"]
             .as_array()
             .and_then(|a| a.iter().find(|t| t["id"] == input["task_id"]))
-            .ok_or_else(|| Error::Forbidden("当前采购任务已失效".into()))?;
+            .ok_or_else(crate::errors::messages::data_transfer::procurement_task_forbidden)?;
         if detail["version"].as_u64() != Some(version(input)?)
             || task["version"] != input["task_version"]
             || !["awaiting_procurement", "procurement_processing"]
                 .contains(&detail["status"].as_str().unwrap_or_default())
         {
-            return Err(Error::ConflictError("询价或采购任务已变化，请刷新后重试".into()));
+            return Err(crate::errors::messages::data_transfer::inquiry_procurement_changed());
         }
         Ok(detail)
     }
@@ -63,16 +63,18 @@ impl BusinessTransfers {
         let task = detail["work_items"]
             .as_array()
             .and_then(|a| a.iter().find(|t| t["id"] == input["task_id"]))
-            .ok_or_else(|| Error::Forbidden("采购任务失效".into()))?;
-        let ids = task["line_ids"].as_array().ok_or_else(|| Error::Internal("任务商品缺失".into()))?;
+            .ok_or_else(crate::errors::messages::data_transfer::quote_source_procurement_task_forbidden)?;
+        let ids = task["line_ids"]
+            .as_array()
+            .ok_or_else(crate::errors::messages::data_transfer::task_product_missing)?;
         let lines: Vec<_> = detail["draft"]["lines"]
             .as_array()
-            .ok_or_else(|| Error::Internal("询价商品缺失".into()))?
+            .ok_or_else(crate::errors::messages::data_transfer::inquiry_product_missing)?
             .iter()
             .filter(|l| ids.contains(&l["line_id"]))
             .collect();
         if lines.is_empty() || lines.len() > 200 {
-            return Err(Error::ValidationError("每次生成 1 至 200 条商品".into()));
+            return Err(crate::errors::messages::data_transfer::generate_product_invalid());
         }
 
         let mut products = Vec::new();
@@ -99,24 +101,28 @@ impl BusinessTransfers {
     }
     pub(super) async fn quote_archive(&self, input: &Value, actor: &AuditActor) -> Result<TransferResult> {
         let source = self.quote_source(input, actor).await?;
-        let products = source["products"].as_array().ok_or_else(|| Error::Internal("商品资料缺失".into()))?;
+        let products = source["products"]
+            .as_array()
+            .ok_or_else(crate::errors::messages::data_transfer::product_missing)?;
         let images = self.images(products).await?;
         let authorization = self.workbook_evidence("source", &source, products).await?;
 
         let input = input.clone();
         let bytes = spawn_blocking(move || archive(&source, &input, &images))
             .await
-            .map_err(|_| Error::Internal("报价表生成中断".into()))??;
+            .map_err(|_| crate::errors::messages::data_transfer::quote_archive_generate_failed())??;
         TransferResult::file("供应商报价表.zip".into(), "application/zip", bytes, authorization)
     }
 }
 fn archive(source: &Value, input: &Value, images: &HashMap<String, Vec<u8>>) -> Result<Vec<u8>> {
-    let selected_lines =
-        input["line_ids"].as_array().ok_or_else(|| Error::ValidationError("请选择商品".into()))?;
-    let selected_suppliers =
-        input["supplier_ids"].as_array().ok_or_else(|| Error::ValidationError("请选择供应商".into()))?;
+    let selected_lines = input["line_ids"]
+        .as_array()
+        .ok_or_else(crate::errors::messages::data_transfer::archive_selection_product_invalid)?;
+    let selected_suppliers = input["supplier_ids"]
+        .as_array()
+        .ok_or_else(crate::errors::messages::data_transfer::archive_selection_supplier_invalid)?;
     if selected_suppliers.is_empty() || selected_suppliers.len() > 200 {
-        return Err(Error::ValidationError("每次选择 1 至 200 家供应商".into()));
+        return Err(crate::errors::messages::data_transfer::selection_supplier_invalid());
     }
 
     let groups = groups(source, selected_lines, selected_suppliers)?;
@@ -126,7 +132,7 @@ fn archive(source: &Value, input: &Value, images: &HashMap<String, Vec<u8>>) -> 
         let bytes = quote_book(&source["inquiry"], &supplier, &name, &rows, images)?;
         size += bytes.len();
         if size > 50 * 1024 * 1024 {
-            return Err(Error::ValidationError("报价表文件包超过 50 MiB，请缩小范围".into()));
+            return Err(crate::errors::messages::data_transfer::file_exceeded());
         }
 
         let name: String = name
@@ -135,10 +141,13 @@ fn archive(source: &Value, input: &Value, images: &HashMap<String, Vec<u8>>) -> 
             .take(60)
             .collect();
         zip.start_file(format!("{}-{}报价表.xlsx", index + 1, name), SimpleFileOptions::default())
-            .map_err(|_| Error::Internal("文件包生成失败".into()))?;
-        zip.write_all(&bytes).map_err(|_| Error::Internal("文件包写入失败".into()))?;
+            .map_err(|_| crate::errors::messages::data_transfer::archive_file_generate_failed())?;
+        zip.write_all(&bytes).map_err(|_| crate::errors::messages::data_transfer::file_write_failed())?;
     }
-    Ok(zip.finish().map_err(|_| Error::Internal("文件包生成失败".into()))?.into_inner())
+    Ok(zip
+        .finish()
+        .map_err(|_| crate::errors::messages::data_transfer::archive_file_generate_failed())?
+        .into_inner())
 }
 pub(super) fn date(value: &Value) -> String {
     value
@@ -265,7 +274,7 @@ fn delivery(book: &mut Workbook, rows: &[Value]) -> Result<()> {
 }
 
 fn json_error(_: serde_json::Error) -> Error {
-    Error::Internal("任务结果无法编码".into())
+    crate::errors::messages::data_transfer::task_result_unavailable()
 }
 
 fn quote_rows(sheet: &mut Worksheet, rows: &[Value], images: &HashMap<String, Vec<u8>>) -> Result<()> {
@@ -297,7 +306,8 @@ fn quote_rows(sheet: &mut Worksheet, rows: &[Value], images: &HashMap<String, Ve
         values.extend(std::iter::repeat_n(String::new(), HEADERS.len() - 10));
         values.push(json!({"lineId":l["line_id"],"skuId":l["sku_id"]}).to_string());
 
-        let n = u32::try_from(i + 4).map_err(|_| Error::ValidationError("商品数量超限".into()))?;
+        let n = u32::try_from(i + 4)
+            .map_err(|_| crate::errors::messages::data_transfer::product_quantity_invalid())?;
         sheet.set_row_height_pixels(n, PRODUCT_ROW_HEIGHT).map_err(xlsx)?;
         for (col, value) in (0u16..).zip(values) {
             let format = match col {
@@ -323,9 +333,11 @@ fn regions(l: &Value) -> Result<BTreeMap<String, (String, u32, Decimal)>> {
         group.1 += 1;
         let quantity: Decimal = required(allocation, "quantity")?
             .parse()
-            .map_err(|_| Error::ValidationError("配送数量无效".into()))?;
-        group.2 =
-            group.2.checked_add(quantity).ok_or_else(|| Error::ValidationError("配送数量溢出".into()))?;
+            .map_err(|_| crate::errors::messages::data_transfer::quantity_invalid())?;
+        group.2 = group
+            .2
+            .checked_add(quantity)
+            .ok_or_else(crate::errors::messages::data_transfer::quantity_overflow)?;
     }
     Ok(regions)
 }
@@ -344,7 +356,7 @@ fn groups(
             .into_iter()
             .flatten()
             .find(|p| p["sku_id"] == line["sku_id"])
-            .ok_or_else(|| Error::ConflictError("商品已不可售，请重新查询".into()))?;
+            .ok_or_else(crate::errors::messages::data_transfer::product_conflict)?;
 
         for offering in source["offerings"]
             .as_array()
@@ -370,7 +382,7 @@ fn groups(
                 .collect::<Vec<_>>()
                 .join("、");
             if product["base_unit_code"] != line["unit_code"] {
-                return Err(Error::ConflictError("商品单位已变化".into()));
+                return Err(crate::errors::messages::data_transfer::product_unit_changed());
             }
             group.1.push(json!({"line":line,"product":product,"codes":codes}));
         }
@@ -391,10 +403,10 @@ fn check_coverage(
         || covered.len() != selected_lines.len()
         || selected_lines.iter().any(|id| !covered.contains(&id.to_string()))
     {
-        return Err(Error::ConflictError("所选商品供给已变化，请重新选择".into()));
+        return Err(crate::errors::messages::data_transfer::product_changed());
     }
     if groups.len() != selected_suppliers.len() {
-        return Err(Error::ConflictError("所选供应商供给已变化，请重新选择".into()));
+        return Err(crate::errors::messages::data_transfer::supplier_changed());
     }
     Ok(())
 }

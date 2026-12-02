@@ -38,12 +38,13 @@ impl PurchaseReceiptLineBatch {
         specs: Vec<PurchaseReceiptLineSpec>,
     ) -> Result<Vec<PurchaseReceiptLine>> {
         if specs.is_empty() {
-            return Err(Error::from("采购入库单至少需要一行"));
+            return Err(Error::from(crate::error::messages::fulfillment::BUILD_PROCUREMENT_INVALID));
         }
 
         let mut lines = Vec::with_capacity(specs.len());
         for (index, spec) in specs.into_iter().enumerate() {
-            let line_no = u32::try_from(index + 1).map_err(|_| Error::from("入库行号溢出"))?;
+            let line_no = u32::try_from(index + 1)
+                .map_err(|_| Error::from(crate::error::messages::fulfillment::LINE_NO_OVERFLOW))?;
             let quality_result =
                 QualityResult::from_quantities(spec.qualified_quantity, spec.rejected_quantity);
             lines.push(PurchaseReceiptLine::new(

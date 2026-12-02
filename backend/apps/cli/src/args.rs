@@ -6,6 +6,8 @@ use clap::error::ErrorKind;
 use clap::{Args, Parser, Subcommand};
 use config::ConfigArgs;
 
+use crate::input_error::invalid_arguments;
+
 /// ERP 运维命令行。
 #[derive(Debug, Parser)]
 #[command(name = "cli", about = "ERP 管理与受控运维命令", disable_help_subcommand = true)]
@@ -45,10 +47,7 @@ impl Cli {
     {
         Self::try_parse_from(arguments).map_err(|error| match error.kind() {
             ErrorKind::DisplayHelp | ErrorKind::DisplayVersion => error,
-            kind => clap::Error::raw(
-                kind,
-                "命令参数无效；请使用 --help。京东凭据只允许通过 --file 读取，不接受令牌参数。",
-            ),
+            kind => invalid_arguments(kind),
         })
     }
 }

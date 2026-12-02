@@ -19,8 +19,8 @@ use mongodb::Database;
 use persistence_core::{Executor, Transactional};
 
 use super::FulfillmentProcess;
+use crate::Result;
 use crate::workflow::FulfillmentWorkflow;
-use crate::{Error, Result};
 impl FulfillmentProcess {
     /// 创建采购入库单（草稿，跨集合：表头 + 行 + 审计）。
     ///
@@ -118,13 +118,14 @@ fn purchase_receipt_create_binding_decision() -> Result<BindingDecision> {
     match &policy {
         DocumentApprovalPolicy::NoApproval(no_approval) => {
             if no_approval.document_type != DocumentType::PurchaseReceipt {
-                return Err(Error::Internal("采购收货政策类型不匹配".to_string()));
+                return Err(crate::errors::messages::fulfillment_execution::procurement_receiving_mismatch());
             }
             Ok(binding_decision(policy.requirement()))
         },
-        DocumentApprovalPolicy::ProcessRequired(_) => {
-            Err(Error::Internal("采购收货必须是 NO_APPROVAL，不得绑定流程".to_string()))
-        },
+        DocumentApprovalPolicy::ProcessRequired(_) => Err(
+            crate::errors::messages::fulfillment_execution::procurement_receiving_binding_required_disallowed(
+            ),
+        ),
     }
 }
 
@@ -132,7 +133,7 @@ fn purchase_receipt_create_binding_decision() -> Result<BindingDecision> {
 fn ensure_purchase_receipt_skips_approval_binding() -> Result<BindingDecision> {
     let decision = purchase_receipt_create_binding_decision()?;
     if decision != BindingDecision::SkipNoApproval {
-        return Err(Error::Internal("采购收货创建必须跳过审批绑定".to_string()));
+        return Err(crate::errors::messages::fulfillment_execution::procurement_receiving_required());
     }
     Ok(decision)
 }
@@ -140,7 +141,7 @@ fn ensure_purchase_receipt_skips_approval_binding() -> Result<BindingDecision> {
 // 采购收货不得注册空审批适配器。适配器登记存在时返回部署不变量错误。
 fn ensure_purchase_receipt_has_no_adapter() -> Result<()> {
     if adapter_spec_of(DocumentType::PurchaseReceipt).is_ok() {
-        return Err(Error::Internal("采购收货不得注册审批适配器".to_string()));
+        return Err(crate::errors::messages::fulfillment_execution::procurement_receiving_disallowed());
     }
     Ok(())
 }
@@ -151,7 +152,7 @@ fn ensure_purchase_receipt_has_no_adapter() -> Result<()> {
 fn purchase_receipt_binding_organization_id(receipt: &PurchaseReceipt) -> Result<String> {
     let org = receipt.warehouse_id.to_string();
     if org.trim().is_empty() {
-        return Err(Error::ValidationError("采购收货未填写入库仓库，请补全后再提交".to_string()));
+        return Err(crate::errors::messages::fulfillment_execution::procurement_receiving_invalid());
     }
     Ok(org)
 }
@@ -182,13 +183,15 @@ fn apply_purchase_receipt_create_binding(
     binding: Option<ApprovalDefinitionBinding>,
 ) -> Result<Option<ApprovalDefinitionBinding>> {
     if binding.is_some() {
-        return Err(Error::Internal("采购收货为 NO_APPROVAL，不得写入审批绑定".to_string()));
+        return Err(crate::errors::messages::fulfillment_execution::procurement_receiving_write_disallowed());
     }
     if document.approval_binding.is_some() {
-        return Err(Error::Internal("采购收货注册行不得预置审批绑定".to_string()));
+        return Err(
+            crate::errors::messages::fulfillment_execution::procurement_receiving_approval_disallowed(),
+        );
     }
     if document.document_type != DocumentType::PurchaseReceipt {
-        return Err(Error::Internal("采购收货创建只能注册 PurchaseReceipt 单据".to_string()));
+        return Err(crate::errors::messages::fulfillment_execution::procurement_receiving_restricted());
     }
     Ok(None)
 }

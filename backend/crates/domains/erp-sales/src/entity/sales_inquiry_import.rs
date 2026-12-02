@@ -14,7 +14,10 @@ use serde::{Deserialize, Serialize};
 use super::sales_inquiry::{
     InquiryDeliveryAllocation, InquiryFulfillmentKind, InquiryRequirementData, InquiryRequirementLine,
 };
-use crate::{Error, Result};
+use crate::Result;
+use crate::error::messages::sales_inquiry_import::{
+    PRODUCT_NOT_FOUND, PRODUCT_PUSH_ISSUE, SKU_CODE_REQUIRED, SKU_PRODUCT_PUSH_ISSUE, UNIT_PRODUCT_MISMATCH,
+};
 
 /// 首版客户工作簿版本。
 pub const INQUIRY_LEGACY_TEMPLATE_VERSION: &str = "sales-inquiry-v1";
@@ -167,19 +170,19 @@ fn validate_products<'a>(
     let mut valid = BTreeMap::new();
     for row in products {
         if !row.sku_is_text {
-            push_issue(errors, "商品清单", row.row_number, "SKU编码", "SKU 编码必须为文本，保留前导零");
+            push_issue(errors, "商品清单", row.row_number, "SKU编码", SKU_CODE_REQUIRED);
         }
         if valid.contains_key(&row.sku_code) {
-            push_issue(errors, "商品清单", row.row_number, "SKU编码", "商品清单同一 SKU 只允许一行");
+            push_issue(errors, "商品清单", row.row_number, "SKU编码", SKU_PRODUCT_PUSH_ISSUE);
             continue;
         }
         let Some(sku) = skus.iter().find(|sku| sku.sku_code == row.sku_code) else {
-            push_issue(errors, "商品清单", row.row_number, "SKU编码", "商品不存在或不可选用");
+            push_issue(errors, "商品清单", row.row_number, "SKU编码", PRODUCT_NOT_FOUND);
             continue;
         };
 
         if row.unit != sku.unit_code {
-            push_issue(errors, "商品清单", row.row_number, "单位", "单位与当前公司商品不一致");
+            push_issue(errors, "商品清单", row.row_number, "单位", UNIT_PRODUCT_MISMATCH);
         }
         let quantity = match positive_quantity(&row.quantity, sku.quantity_scale) {
             Ok(quantity) => quantity,
@@ -198,7 +201,7 @@ fn validate_products<'a>(
         valid.insert(row.sku_code.clone(), ValidatedProduct { raw: row, sku, quantity, price });
     }
     if products.is_empty() {
-        push_issue(errors, "商品清单", 2, "SKU编码", "至少填写一条商品需求");
+        push_issue(errors, "商品清单", 2, "SKU编码", PRODUCT_PUSH_ISSUE);
     }
     valid
 }
@@ -211,7 +214,13 @@ fn group_deliveries<'a>(
     let mut groups: BTreeMap<DeliveryGroup<'_>, Vec<&InquiryImportDelivery>> = BTreeMap::new();
     for row in rows {
         if !row.sku_is_text {
-            push_issue(errors, "配送需求", row.row_number, "SKU编码", "SKU 编码必须为文本，保留前导零");
+            push_issue(
+                errors,
+                "配送需求",
+                row.row_number,
+                "SKU编码",
+                crate::error::messages::sales_inquiry_import::SKU_CODE_REQUIRED,
+            );
         }
         let physical = products
             .get(&row.sku_code)
@@ -223,7 +232,7 @@ fn group_deliveries<'a>(
                 "配送需求",
                 row.row_number,
                 "SKU编码",
-                "商品不存在或不可选用，或未列入商品清单",
+                crate::error::messages::sales_inquiry_import::GROUP_DELIVERIES_PRODUCT_NOT_FOUND,
             );
             continue;
         }
@@ -235,9 +244,9 @@ fn group_deliveries<'a>(
                 row.row_number,
                 "要求交付日期",
                 if row.due_date.is_empty() {
-                    "请填写要求交付日期"
+                    crate::error::messages::sales_inquiry_import::DELIVERY_DATE_REQUIRED
                 } else {
-                    "交付日期无效，请填写 YYYY-MM-DD 文本或不含时间的 Excel 日期"
+                    crate::error::messages::sales_inquiry_import::DELIVERY_DATE_INVALID
                 },
             );
             continue;
@@ -250,9 +259,9 @@ fn group_deliveries<'a>(
 // 导入询价配送信息时分别报告电话缺失与数字格式不可还原；明确的数字手机号应已由上游解析为文本。
 fn check_phone(row: &InquiryImportDelivery, physical: bool, errors: &mut Vec<InquiryImportIssue>) {
     let message = if row.phone.is_empty() && physical {
-        "请填写联系电话"
+        crate::error::messages::sales_inquiry_import::DELIVERY_PHONE_REQUIRED
     } else if !row.phone.is_empty() && !row.phone_is_text {
-        "数字电话仅支持 11 位大陆手机号；座机、国际号码等请按文本填写并核对前导零"
+        crate::error::messages::sales_inquiry_import::DELIVERY_PHONE_INVALID
     } else {
         return;
     };
@@ -339,7 +348,7 @@ fn line_allocations(
             "配送需求",
             rows[0].row_number,
             "详细地址",
-            "同 SKU、交期及交付条件最多允许 100 个收货地址",
+            crate::error::messages::sales_inquiry_import::SKU_SHIPPING_ADDRESS_PUSH_ISSUE,
         );
     }
     allocations
@@ -379,7 +388,10 @@ fn delivery_allocation(
         [(&row.recipient, "收件人", 64), (&row.phone, "联系电话", 32), (&row.address, "详细地址", 512)]
     {
         if value.is_empty() || value.chars().count() > limit {
-            return Err((label, format!("{label}不能为空且不得超过 {limit} 字")));
+            return Err((
+                label,
+                crate::error::messages::sales_inquiry_import::delivery_field_invalid(label, limit),
+            ));
         }
     }
     let region_code =
@@ -433,7 +445,7 @@ fn check_product_totals(
                 "商品清单",
                 product.raw.row_number,
                 "需求数量",
-                "配送数量合计必须等于商品需求数量",
+                crate::error::messages::sales_inquiry_import::QUANTITY_PRODUCT_REQUIRED,
             ),
         }
     }
@@ -464,9 +476,11 @@ fn allocation_key(row: &InquiryDeliveryAllocation) -> String {
 }
 
 fn positive_quantity(value: &str, scale: u32) -> std::result::Result<Quantity, String> {
-    let quantity: Quantity = value.parse().map_err(|_| "数量格式无效，最多 6 位小数".to_string())?;
+    let quantity: Quantity = value
+        .parse()
+        .map_err(|_| crate::error::messages::sales_inquiry_import::QUANTITY_INVALID.to_string())?;
     if quantity.to_decimal() <= Decimal::ZERO || quantity.to_decimal().normalize().scale() > scale {
-        return Err(format!("数量须为正数且最多 {scale} 位小数"));
+        return Err(crate::error::formatting::sales_inquiry_import!(quantity_err, scale = scale));
     }
     Ok(quantity)
 }
@@ -475,18 +489,24 @@ fn reference_price(value: &str) -> std::result::Result<Option<UnitPrice>, String
     if value.is_empty() {
         return Ok(None);
     }
-    let price: UnitPrice = value.parse().map_err(|_| "销售价格式无效，最多 4 位小数".to_string())?;
+    let price: UnitPrice = value
+        .parse()
+        .map_err(|_| crate::error::messages::sales_inquiry_import::SALE_PRICE_INVALID.to_string())?;
     if price.to_decimal() < Decimal::ZERO {
-        return Err("销售价不得为负数".into());
+        return Err(crate::error::messages::sales_inquiry_import::SALE_PRICE_DISALLOWED.into());
     }
     Ok(Some(price))
 }
 
 fn sum_quantities(mut values: impl Iterator<Item = Quantity>) -> std::result::Result<Quantity, String> {
     let sum = values.try_fold(Decimal::ZERO, |sum, value| {
-        sum.checked_add(value.to_decimal()).ok_or_else(|| "数量合计超出允许范围".to_string())
+        sum.checked_add(value.to_decimal()).ok_or_else(|| {
+            crate::error::messages::sales_inquiry_import::SUM_QUANTITIES_QUANTITY_SCOPE_OUT_OF_RANGE
+                .to_string()
+        })
     })?;
-    Quantity::try_from(sum).map_err(|_| "数量合计超出允许范围".into())
+    Quantity::try_from(sum)
+        .map_err(|_| crate::error::messages::sales_inquiry_import::QUANTITY_SCOPE_OUT_OF_RANGE.into())
 }
 
 fn add_quantity(left: Quantity, right: Quantity) -> std::result::Result<Quantity, String> {
@@ -528,7 +548,7 @@ fn resolve_region(province: &str, city: &str, district: &str) -> std::result::Re
 
     match (candidates.next(), candidates.next()) {
         (Some(region), None) => Ok(region),
-        _ => Err("省、市、区县无法唯一匹配，请填写完整标准名称或地区代码".into()),
+        _ => Err(crate::error::messages::sales_inquiry_import::RESOLVE_REGION_ERR.into()),
     }
 }
 
@@ -611,7 +631,7 @@ impl InquiryImportReceipt {
             || self.payload_fingerprint.len() != 64
             || !self.payload_fingerprint.bytes().all(|byte| byte.is_ascii_hexdigit())
         {
-            return Err(Error::Internal("导入命令回执无效".into()));
+            return Err(crate::error::messages::sales_inquiry_import::import_command_invalid());
         }
 
         if self.actor_id != actor
@@ -619,7 +639,7 @@ impl InquiryImportReceipt {
             || self.result.preview_id != preview_id
             || self.payload_fingerprint != fingerprint
         {
-            return Err(Error::ConflictError("同一操作号已用于不同的导入确认".into()));
+            return Err(crate::error::messages::sales_inquiry_import::import_conflict());
         }
         Ok(self.result.clone())
     }
@@ -633,11 +653,13 @@ impl InquiryImportPreview {
     /// 输入约定：`customer`、`fingerprint` 为请求绑定，`merge` 为合并确认，`now` 为当前秒。
     pub fn ensure_creatable(&self, customer: &str, fingerprint: &str, merge: bool, now: i64) -> Result<()> {
         if self.creation_customer_id.as_deref() != Some(customer) || !self.inquiry_id.is_empty() {
-            return Err(Error::NotFound("客户导入预览不存在或不可用".into()));
+            return Err(
+                crate::error::messages::sales_inquiry_import::customer_import_not_found_or_unavailable(),
+            );
         }
         self.ensure_confirmable("", 0, fingerprint, merge, now)?;
         if self.result.is_some() {
-            return Err(Error::ConflictError("该文件预览已创建询价，请打开原询价".into()));
+            return Err(crate::error::messages::sales_inquiry_import::file_create_conflict());
         }
         Ok(())
     }
@@ -657,20 +679,20 @@ impl InquiryImportPreview {
         now: i64,
     ) -> Result<()> {
         if self.inquiry_id != inquiry_id || self.base.is_deleted() {
-            return Err(Error::NotFound("导入预览不存在或不可用".into()));
+            return Err(crate::error::messages::sales_inquiry_import::import_not_found_or_unavailable());
         }
         if self.expected_version != version || self.input_fingerprint != fingerprint {
-            return Err(Error::ConflictError("询价需求版本或导入文件已变化，请重新预览后再提交".into()));
+            return Err(crate::error::messages::sales_inquiry_import::inquiry_revision_changed());
         }
         if self.expires_at <= now {
-            return Err(Error::ConflictError("导入预览已过期，请重新预览".into()));
+            return Err(crate::error::messages::sales_inquiry_import::import_expired());
         }
 
         if !self.errors.is_empty() {
-            return Err(Error::ValidationError("预览存在错误，修正或移除错误行后重新预览".into()));
+            return Err(crate::error::messages::sales_inquiry_import::errors_invalid());
         }
         if !self.merges.is_empty() && !confirm_merge {
-            return Err(Error::ValidationError("请明确确认预览中的重复配送行合并结果".into()));
+            return Err(crate::error::messages::sales_inquiry_import::result_duplicate());
         }
         Ok(())
     }

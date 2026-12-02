@@ -122,9 +122,12 @@ impl JdVopAuthorizationProcess {
             .with_transaction(move |executor| {
                 Box::pin(async move {
                     let connection = access.require(&id, &actor, "authorize", executor).await?;
-                    access
-                        .binding(&connection)
-                        .map_err(|_| ProcessError::ConflictError("京东连接配置已变化".into()))?;
+                    access.binding(&connection).map_err(|_| {
+                        ProcessError::ConflictError(
+                            crate::errors::messages::supplier_credentials::CONNECTION_CONFIGURATION_CHANGED
+                                .into(),
+                        )
+                    })?;
 
                     let (record, changed) = access
                         .db

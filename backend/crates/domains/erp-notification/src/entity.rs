@@ -39,7 +39,7 @@ impl NotificationData {
                 || href.contains('\\')
                 || href.chars().any(char::is_control))
         {
-            return Err(Error::Invalid("跳转地址必须为站内路径"));
+            return Err(Error::Invalid(crate::error::messages::shared::ADDRESS_REQUIRED));
         }
         Ok(self)
     }
@@ -48,7 +48,7 @@ impl NotificationData {
 fn required(value: &str, max: usize) -> Result<String> {
     let value = value.trim();
     if value.is_empty() || value.chars().count() > max {
-        return Err(Error::Invalid("必填内容为空或超长"));
+        return Err(Error::Invalid(crate::error::messages::shared::VALUE_CHARS_COUNT_INVALID));
     }
     Ok(value.to_owned())
 }

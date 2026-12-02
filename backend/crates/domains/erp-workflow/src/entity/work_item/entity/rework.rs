@@ -48,7 +48,7 @@ impl WorkItem {
     pub fn complete_approval_rework(&mut self, actor: &str, now: Instant) -> Result<()> {
         self.ensure_approval_rework()?;
         if actor.trim().is_empty() {
-            return Err(Error::from("驳回处理完成人不能为空"));
+            return Err(Error::from(crate::error::messages::work_item::HANDLE_REQUIRED));
         }
         self.complete_open_by_system(now)?;
         self.completed_by = Some(actor.to_owned());
@@ -65,7 +65,7 @@ impl WorkItem {
             || self.owner_role != "approval_submitter"
             || self.work_item_type.brief_relation(&self.business_object_type).is_none()
         {
-            return Err(Error::from("任务不是有效的驳回待处理责任"));
+            return Err(Error::from(crate::error::messages::work_item::TASK_HANDLE_INVALID));
         }
         Ok(())
     }

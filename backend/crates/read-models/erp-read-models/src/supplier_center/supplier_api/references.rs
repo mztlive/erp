@@ -65,7 +65,7 @@ impl SupplierApiReadService {
             .supplier_api_connections()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("连接不存在".into()))?;
+            .ok_or_else(Error::supplier_connection_not_found)?;
 
         if let Some(registry) = self.reference_registry.as_ref() {
             registry
@@ -80,21 +80,20 @@ impl SupplierApiReadService {
 
 fn reference_options_error(kind: SupplierReferenceKind, failure: &ClassifiedError) -> Error {
     tracing::warn!(code = %failure.code, class = ?failure.class, "供应商连接配置选项不可读取");
-    let message = match kind {
-        SupplierReferenceKind::Endpoint => "暂时无法获取连接地址选项，请联系管理员核对供应商连接设置",
-        SupplierReferenceKind::Credential => "暂时无法获取授权凭据选项，请联系管理员核对供应商授权设置",
-        SupplierReferenceKind::BusinessProfile => "暂时无法获取商务配置选项，请联系管理员核对供应商设置",
-    };
-    Error::BusinessLogicError(message.into())
+    match kind {
+        SupplierReferenceKind::Endpoint => Error::supplier_endpoint_reference_options_unavailable(),
+        SupplierReferenceKind::Credential => Error::supplier_credential_reference_options_unavailable(),
+        SupplierReferenceKind::BusinessProfile => {
+            Error::supplier_business_profile_reference_options_unavailable()
+        },
+    }
 }
 
 fn reference_action(kind: SupplierReferenceKind) -> Result<SupplierConnectionAction> {
     match kind {
         SupplierReferenceKind::Endpoint => Ok(SupplierConnectionAction::BindEndpointReference),
         SupplierReferenceKind::Credential => Ok(SupplierConnectionAction::BindCredentialReference),
-        SupplierReferenceKind::BusinessProfile => Err(Error::ValidationError(
-            "此处只能选择连接地址或授权凭据，请返回供应商连接设置选择配置类型".into(),
-        )),
+        SupplierReferenceKind::BusinessProfile => Err(Error::supplier_connection_reference_action_invalid()),
     }
 }
 

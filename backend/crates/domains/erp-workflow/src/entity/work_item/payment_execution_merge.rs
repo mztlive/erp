@@ -39,10 +39,10 @@ impl PaymentExecutionMergeSet {
     /// `members`：当前打款要覆盖的付款执行任务；顺序由调用方冻结。
     pub fn try_new(members: Vec<PaymentExecutionMergeMember>) -> Result<Self> {
         if members.is_empty() {
-            return Err(Error::from("付款执行任务不能为空"));
+            return Err(Error::from(crate::error::messages::work_item::TRY_NEW_PAYMENT_TASK_REQUIRED));
         }
         if members.len() > MAX_PAYMENT_EXECUTION_MERGE {
-            return Err(Error::from("一次合并付款最多包含 50 条任务"));
+            return Err(Error::from(crate::error::messages::work_item::PAYMENT_TASK_INVALID));
         }
 
         let mut work_item_ids = HashSet::new();
@@ -50,20 +50,20 @@ impl PaymentExecutionMergeSet {
         let supplier_id = members[0].supplier_id.as_str();
         for member in &members {
             if member.payable_account_id.trim().is_empty() {
-                return Err(Error::from("合并付款任务缺少应付子账"));
+                return Err(Error::from(crate::error::messages::work_item::PAYMENT_TASK_PAYABLE_MISSING));
             }
             if member.supplier_id.trim().is_empty() {
-                return Err(Error::from("合并付款任务缺少供应商"));
+                return Err(Error::from(crate::error::messages::work_item::PAYMENT_TASK_MISSING));
             }
             if member.supplier_id != supplier_id {
-                return Err(Error::from("合并付款只能包含同一供应商的付款任务"));
+                return Err(Error::from(crate::error::messages::work_item::PAYMENT_SUPPLIER_RESTRICTED));
             }
 
             if !work_item_ids.insert(member.work_item_id.as_ref()) {
-                return Err(Error::from("合并付款不能重复同一付款任务"));
+                return Err(Error::from(crate::error::messages::work_item::PAYMENT_TASK_DISALLOWED));
             }
             if !payable_account_ids.insert(member.payable_account_id.as_str()) {
-                return Err(Error::from("同一应付不能重复进入合并付款"));
+                return Err(Error::from(crate::error::messages::work_item::PAYABLE_PAYMENT_DISALLOWED));
             }
         }
         Ok(Self { members })
@@ -106,7 +106,7 @@ impl PaymentExecutionMergeSet {
     /// `allocation_account_ids`：每条核销分录所属应付子账，顺序与提交行一致。
     pub fn ensure_allocations_in_scope(&self, allocation_account_ids: &[String]) -> Result<()> {
         if allocation_account_ids.is_empty() {
-            return Err(Error::from("至少提供一条核销分配"));
+            return Err(Error::from(crate::error::messages::work_item::WRITE_OFF_INVALID));
         }
 
         let mut covered: HashMap<&str, bool> =

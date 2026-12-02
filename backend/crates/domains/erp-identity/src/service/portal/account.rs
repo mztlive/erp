@@ -15,7 +15,7 @@ use crate::repository::portal::{PortalBindingRepositoryExt, PortalIdentityExt};
 use crate::repository::prelude::*;
 use crate::service::account_support::ensure_account_available;
 use crate::service::auth::password;
-use crate::{AccessControlExt, AccountCore, AccountCoreData, AccountStatus, Error, LoginAccount, Result};
+use crate::{AccessControlExt, AccountCore, AccountCoreData, AccountStatus, LoginAccount, Result};
 
 impl PortalIdentityService {
     /// 开通前在事务外校验账号开通字段，规范化登录名及内部选定的供应商 ID，并生成 Argon2 凭证。
@@ -26,8 +26,12 @@ impl PortalIdentityService {
         params: PortalAccountCreate,
     ) -> Result<PreparedPortalAccount> {
         params.validate()?;
-        let supplier_id =
-            normalize_required_text(supplier_id.into(), "供应商标识不能为空", 128, "供应商标识过长")?;
+        let supplier_id = normalize_required_text(
+            supplier_id.into(),
+            crate::error::messages::portal::SUPPLIER_REQUIRED,
+            128,
+            crate::error::messages::portal::SUPPLIER_TOO_LONG,
+        )?;
 
         let secret = password::hash_secret(LoginAccount::new(params.account)?, params.password).await?;
         let account =
@@ -112,7 +116,7 @@ impl PortalIdentityService {
         require_internal_actor(actor)?;
         let (mut account, mut binding) = self.management_facts(account_id, executor).await?;
         if account.base.version != update.expected_account_version {
-            return Err(Error::ConflictError("供应商账号已变化，请刷新后重试".into()));
+            return Err(crate::error::messages::portal::supplier_changed());
         }
 
         binding.update(update.expected_binding_version, update.role, update.active, actor.id().into())?;
@@ -129,7 +133,7 @@ impl PortalIdentityService {
         account_id: &str,
         executor: &mut dyn Executor,
     ) -> Result<(AccountCore, PortalBinding)> {
-        let missing = || Error::NotFound("供应商账号不存在".into());
+        let missing = || crate::error::messages::portal::supplier_not_found();
         let account = self
             .db
             .accounts()

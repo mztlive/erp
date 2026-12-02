@@ -60,11 +60,8 @@ pub async fn arrangement_facts(
     id: &str,
     executor: &mut dyn Executor,
 ) -> Result<PaymentArrangementFacts> {
-    let order = db
-        .purchase_orders()
-        .find_by_id(id, executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("采购单不存在".into()))?;
+    let order =
+        db.purchase_orders().find_by_id(id, executor).await?.ok_or_else(Error::purchase_order_not_found)?;
     let account = db.payable_accounts().find_by_purchase_order(&PurchaseOrderId::new(id), executor).await?;
 
     let tasks = db.work_items().list_active_by_object("purchase_order", id, executor).await?;
@@ -72,7 +69,7 @@ pub async fn arrangement_facts(
         tasks.into_iter().filter(|item| item.work_item_type == WorkItemType::PurchasePaymentArrangement);
     let task = tasks.next();
     if tasks.next().is_some() {
-        return Err(Error::ConflictError("采购付款安排责任重复，请联系管理员".into()));
+        return Err(Error::purchase_payment_arrangement_owners_ambiguous());
     }
 
     let blocked = find_open_for_purchase(db, id, executor).await?.is_some_and(|value| value.blocks_payment);
@@ -138,7 +135,7 @@ async fn arrangement_view(
 
     let requests = db.purchase_payment_requests().linked_for_account(&account.base.id, executor).await?;
     if requests.len() > 10_000 {
-        return Err(Error::ValidationError("本采购单付款申请过多，请联系管理员核对".into()));
+        return Err(Error::purchase_order_payment_request_limit());
     }
     view.requests = requests
         .iter()
@@ -184,7 +181,7 @@ async fn fill_terms(
             .purchase_order_revisions()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::ConflictError("采购生效版本不存在，请刷新后重试".into()))?;
+            .ok_or_else(Error::purchase_effective_revision_missing_refresh)?;
         let code = split_encoded_payment_term_snapshot(&revision.payment_term_snapshot.payment_term_code)
             .payment_term_code;
         view.payment_term_label = SupplierPaymentTerm::parse(&code)

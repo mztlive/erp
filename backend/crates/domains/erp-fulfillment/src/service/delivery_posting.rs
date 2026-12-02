@@ -23,12 +23,12 @@ impl FulfillmentService {
             .deliveries()
             .find_by_id(delivery_id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::NotFound("发货单不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::shared::shipment_not_found)?;
         if delivery.status != DeliveryState::Draft {
-            return Err(Error::ConflictError("只有草稿状态的发货单可以过账".to_string()));
+            return Err(crate::error::messages::delivery_posting::prepare_delivery_posting_requires_draft());
         }
         if delivery.base.version != expected_version {
-            return Err(Error::ConflictError("发货单版本已变化，请刷新后重试".to_string()));
+            return Err(crate::error::messages::delivery_posting::shipment_revision_changed());
         }
 
         delivery.update(update).map_err(|error| Error::ValidationError(error.to_string()))?;
@@ -39,7 +39,7 @@ impl FulfillmentService {
             .delivery_lines_by_delivery_ids(std::slice::from_ref(delivery_id), executor)
             .await?;
         if lines.is_empty() {
-            return Err(Error::ValidationError("发货单没有行，无法过账".to_string()));
+            return Err(crate::error::messages::delivery_posting::shipment_unavailable());
         }
         delivery.ensure_tracking_lines(&lines).map_err(|error| Error::ValidationError(error.to_string()))?;
         Ok((delivery, lines))

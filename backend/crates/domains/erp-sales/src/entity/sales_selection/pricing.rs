@@ -12,11 +12,11 @@ use rust_decimal::Decimal;
 /// - `left`：左操作数
 /// - `right`：右操作数
 pub fn try_add(left: Amount, right: Amount) -> Result<Amount> {
-    let sum = left
-        .to_decimal()
-        .checked_add(right.to_decimal())
-        .ok_or_else(|| Error::from("金额合计超出可表示范围"))?;
-    Amount::try_from(sum).map_err(|_| Error::from("金额合计超出可表示范围"))
+    let sum = left.to_decimal().checked_add(right.to_decimal()).ok_or_else(|| {
+        Error::from(crate::error::messages::sales_selection::TRY_ADD_AMOUNT_SCOPE_OUT_OF_RANGE)
+    })?;
+    Amount::try_from(sum)
+        .map_err(|_| Error::from(crate::error::messages::sales_selection::TRY_ADD_AMOUNT_SCOPE_OUT_OF_RANGE))
 }
 
 /// 金额乘以正整数量。
@@ -27,11 +27,12 @@ pub fn try_add(left: Amount, right: Amount) -> Result<Amount> {
 /// - `unit`：单价
 /// - `quantity`：份数或件数
 pub fn try_mul_u32(unit: Amount, quantity: u32) -> Result<Amount> {
-    let product = unit
-        .to_decimal()
-        .checked_mul(Decimal::from(quantity))
-        .ok_or_else(|| Error::from("行金额超出可表示范围"))?;
-    Amount::try_from(product).map_err(|_| Error::from("行金额超出可表示范围"))
+    let product = unit.to_decimal().checked_mul(Decimal::from(quantity)).ok_or_else(|| {
+        Error::from(crate::error::messages::sales_selection::TRY_MUL_U32_AMOUNT_SCOPE_OUT_OF_RANGE)
+    })?;
+    Amount::try_from(product).map_err(|_| {
+        Error::from(crate::error::messages::sales_selection::TRY_MUL_U32_AMOUNT_SCOPE_OUT_OF_RANGE)
+    })
 }
 
 /// 多个金额求和。

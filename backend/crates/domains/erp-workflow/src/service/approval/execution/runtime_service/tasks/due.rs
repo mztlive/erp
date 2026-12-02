@@ -7,7 +7,7 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use crate::entity::work_item::{WorkItem, WorkItemType};
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::repository::prelude::*;
 use crate::repository::{BpmExt, WorkItemExt};
 use crate::service::approval::execution::apply_plan::PlannedWrites;
@@ -36,7 +36,7 @@ pub(super) async fn inherited_due_at(
     from_executions(db, &writes.instance, &history, executor)
         .await?
         .map(Some)
-        .ok_or_else(|| Error::ConflictError("付款申请审批缺少可追溯的希望付款日".into()))
+        .ok_or_else(crate::error::messages::approval::payment_approval_missing)
 }
 
 async fn from_executions(
@@ -53,7 +53,7 @@ async fn from_executions(
         let due = task_due_at(instance, execution, task)?;
         for task in &tasks {
             if task_due_at(instance, execution, task)? != due {
-                return Err(Error::ConflictError("原审批任务的希望付款日不一致".into()));
+                return Err(crate::error::messages::approval::approval_task_payment_mismatch());
             }
         }
         return Ok(Some(due));
@@ -75,7 +75,7 @@ pub(in crate::service::approval::execution) fn task_due_at(
         || !task.matches_subject_version(&instance.subject_version.to_string())
         || !task.owner_user_id.as_deref().is_some_and(|id| execution.has_participant(id))
     {
-        return Err(Error::ConflictError("付款申请审批日期来源与冻结运行身份不一致".into()));
+        return Err(crate::error::messages::approval::payment_approval_mismatch());
     }
-    task.due_at.ok_or_else(|| Error::ConflictError("原付款申请审批任务缺少希望付款日".into()))
+    task.due_at.ok_or_else(crate::error::messages::approval::payment_approval_task_missing)
 }

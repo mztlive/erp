@@ -24,7 +24,7 @@ use erp_customer::CustomerAccess;
 use mongodb::Database;
 use persistence_core::Transactional;
 
-use crate::Result;
+use crate::{Error, Result};
 
 /// 客户经营质量只读用例；授权与业务事实在同一事务快照内读取。
 #[derive(Clone)]
@@ -180,7 +180,7 @@ impl CustomerQualityReadModel {
 fn ensure_version(expected: Option<&str>, current: &str) -> Result<()> {
     ScopeVersion::new(expected, EmptyScopeVersion::Provided)
         .verify(current)
-        .map_err(|error| crate::support::data_scope_changed(error.detail()))
+        .map_err(|error| Error::data_scope_changed(error.detail()))
 }
 
 mod repository;

@@ -62,7 +62,7 @@ impl SupplierFulfillmentListReadService {
         let snapshot = self.list_snapshot(&query, actor).await?;
         ScopeVersion::new(params.scope_version.as_deref(), EmptyScopeVersion::Provided)
             .verify(&snapshot.scope_version)
-            .map_err(|error| data_scope_changed(error.detail()))?;
+            .map_err(|error| Error::data_scope_changed(error.detail()))?;
         Ok(to_list_view(snapshot))
     }
 
@@ -136,12 +136,12 @@ async fn apply_org_filter(
 ) -> Result<()> {
     let Some(org_ids) = &query.org_unit_ids else {
         if query.include_descendants == Some(true) {
-            return Err(Error::ValidationError("包含下级时必须提供组织筛选".into()));
+            return Err(Error::organization_required_for_descendants());
         }
         return Ok(());
     };
     if query.include_descendants == Some(true) && org_ids.as_slice().is_empty() {
-        return Err(Error::ValidationError("包含下级时必须提供组织筛选".into()));
+        return Err(Error::organization_required_for_descendants());
     }
 
     let expanded = access
@@ -239,14 +239,10 @@ fn to_list_view(snapshot: ListSnapshot) -> SupplierFulfillmentOrderListView {
     }
 }
 
-fn data_scope_changed(detail: &str) -> Error {
-    Error::ConflictError(format!("DATA_SCOPE_CHANGED：{detail}"))
-}
-
 fn ensure_page(page: u64, version: Option<&str>) -> Result<()> {
     ScopeVersion::new(version, EmptyScopeVersion::Missing)
         .require_for_page(page)
-        .map_err(|error| data_scope_changed(error.detail()))
+        .map_err(|error| Error::data_scope_changed(error.detail()))
 }
 
 #[cfg(test)]

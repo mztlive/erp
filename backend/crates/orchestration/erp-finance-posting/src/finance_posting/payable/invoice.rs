@@ -129,7 +129,9 @@ fn purchase_invoice_receipt_with_assets(
     let manifest = pending.content_manifest();
     if manifest.is_empty() {
         if !pending.is_empty() {
-            return Err(Error::ValidationError("无法核对本次上传的发票文件，请重新上传".into()));
+            return Err(Error::ValidationError(
+                crate::errors::messages::finance_posting::INVOICE_FILE_UNAVAILABLE.into(),
+            ));
         }
         return purchase_invoice_receipt(req, actor);
     }
@@ -305,12 +307,10 @@ impl MongoPurchaseInvoiceCommand {
         }
 
         invoice_attachments::resolve(&mut req.attachment_asset_ids, pending.as_ref())?;
-        let supplier = self
-            .db
-            .supplier_accounts()
-            .find_by_id(&req.supplier_id, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("供应商不存在".into()))?;
+        let supplier =
+            self.db.supplier_accounts().find_by_id(&req.supplier_id, executor).await?.ok_or_else(|| {
+                Error::NotFound(crate::errors::messages::finance_posting::SUPPLIER_NOT_FOUND.into())
+            })?;
         let mut invoice = payable::prepare_purchase_invoice(&req, supplier.party_id, actor.id())?;
         invoice.base.id = fresh_id;
 
@@ -417,14 +417,18 @@ impl PurchaseInvoiceCommandPort for MongoPurchaseInvoiceCommand {
                         )
                         .await?;
 
-                    let boundary = executor
-                        .boundary()
-                        .ok_or_else(|| Error::Internal("进项发票回读缺少授权执行边界".into()))?;
+                    let boundary = executor.boundary().ok_or_else(|| {
+                        Error::Internal(
+                            crate::errors::messages::finance_posting::REGISTERED_VIEW_INVOICE_MISSING.into(),
+                        )
+                    })?;
                     let view = FinancePayableService::new(db)
                         .purchase_invoice_registered_view(invoice_id.as_ref(), executor)
                         .await?;
                     if !boundary.is_current(executor) {
-                        return Err(Error::Internal("进项发票回读越过授权读取阶段".into()));
+                        return Err(Error::Internal(
+                            crate::errors::messages::finance_posting::INVOICE_READ_FAILED.into(),
+                        ));
                     }
                     Ok::<_, Error>(view)
                 })
@@ -454,11 +458,14 @@ async fn validate_supplier_parties(
         suppliers.iter().map(|supplier| (supplier.base.id.as_str(), supplier)).collect();
 
     for account in ordered_accounts {
-        let supplier = suppliers_by_id
-            .get(account.supplier_id.as_ref())
-            .ok_or_else(|| Error::NotFound("应付子账供应商不存在".to_string()))?;
+        let supplier = suppliers_by_id.get(account.supplier_id.as_ref()).ok_or_else(|| {
+            Error::NotFound(crate::errors::messages::finance_posting::PAYABLE_SUPPLIER_NOT_FOUND.to_string())
+        })?;
         if &supplier.party_id != party_id {
-            return Err(Error::BusinessLogicError("禁止跨供应商收票".to_string()));
+            return Err(Error::BusinessLogicError(
+                crate::errors::messages::finance_posting::VALIDATE_SUPPLIER_PARTIES_SUPPLIER_BLOCKED
+                    .to_string(),
+            ));
         }
     }
     Ok(())
@@ -474,10 +481,12 @@ fn ordered_allocation_accounts<'a>(
     plan.account_invoicing_deltas()
         .iter()
         .map(|(id, _)| {
-            accounts_by_id
-                .get(id.as_ref())
-                .copied()
-                .ok_or_else(|| Error::NotFound("应付往来子账不存在".to_string()))
+            accounts_by_id.get(id.as_ref()).copied().ok_or_else(|| {
+                Error::NotFound(
+                    crate::errors::messages::finance_posting::ORDERED_ALLOCATION_ACCOUNTS_PAYABLE_NOT_FOUND
+                        .to_string(),
+                )
+            })
         })
         .collect()
 }

@@ -21,10 +21,8 @@ pub(crate) async fn upload_file(
     State(state): State<HttpState>,
     mut multipart: Multipart,
 ) -> Result<UploadResponse> {
-    let file = extract_file(&mut multipart)
-        .await?
-        .ok_or_else(|| Error::BadRequest("未上传文件".to_string()))?
-        .validate_image()?;
+    let file =
+        extract_file(&mut multipart).await?.ok_or_else(Error::uploaded_file_missing)?.validate_image()?;
     let unique_name = file.unique_name();
 
     state
@@ -34,11 +32,11 @@ pub(crate) async fn upload_file(
         .await
         .map_err(|storage_error| {
             error!(error = %storage_error, object_key = %unique_name, "Failed to save upload to S3");
-            Error::Internal("Object storage operation failed".to_string())
+            Error::object_storage_operation_failed()
         })?;
     let url = state.application().storage().public_url(&unique_name).map_err(|storage_error| {
         error!(error = %storage_error, object_key = %unique_name, "Failed to build S3 public URL");
-        Error::Internal("Object storage URL generation failed".to_string())
+        Error::object_storage_url_failed()
     })?;
 
     Ok(ApiResponse::ok_with_data(UploadResponse { url }))

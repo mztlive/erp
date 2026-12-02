@@ -67,7 +67,7 @@ impl SupplierPortalReadService {
             )
             .await?;
         if current.supplier_id != actor.supplier_id {
-            return Err(Error::Unauthenticated("认证已失效".into()));
+            return Err(Error::authentication_expired());
         }
         self.portal_supplier(&current, executor).await?;
         PortalOfferingService::new(self.db.clone())
@@ -97,7 +97,7 @@ impl SupplierPortalReadService {
         review_snapshot(executor)?;
         let authorization = self.internal_authorization()?;
         if !authorization.request_readable(actor, request_id, executor).await? {
-            return Err(hidden_target());
+            return Err(Error::supplier_application_not_accessible());
         }
 
         if let Some(app) = self.db.portal_applications().find_by_id(request_id, executor).await? {
@@ -107,7 +107,7 @@ impl SupplierPortalReadService {
                 return Ok(Value::Null);
             };
             if !authorization.offering_readable(actor, id, executor).await? {
-                return Err(hidden_target());
+                return Err(Error::supplier_application_not_accessible());
             }
 
             let mut facts = self.current_offering_facts(&app.supplier_id, id, executor).await?;
@@ -121,7 +121,7 @@ impl SupplierPortalReadService {
         if self.db.new_product_drafts().find_by_id(request_id, executor).await?.is_some() {
             return Ok(Value::Null);
         }
-        Err(hidden_target())
+        Err(Error::supplier_application_not_accessible())
     }
 
     /// 装配门户新品审核核对时，读取新品的公司重复候选和精确既有供给引用。
@@ -176,8 +176,12 @@ impl SupplierPortalReadService {
             None => Vec::new(),
         };
 
-        let draft =
-            self.db.new_product_drafts().find_by_id(request_id, executor).await?.ok_or_else(hidden_target)?;
+        let draft = self
+            .db
+            .new_product_drafts()
+            .find_by_id(request_id, executor)
+            .await?
+            .ok_or_else(Error::supplier_application_not_accessible)?;
         let input = draft.frozen_input.as_ref().unwrap_or(&draft.draft);
         let category_mapping_suggestion = if input.category.raw_name.trim().is_empty() {
             None
@@ -214,11 +218,15 @@ impl SupplierPortalReadService {
         review_snapshot(executor)?;
         let authorization = self.internal_authorization()?;
         if !authorization.request_readable(actor, request_id, executor).await? {
-            return Err(hidden_target());
+            return Err(Error::supplier_application_not_accessible());
         }
 
-        let draft =
-            self.db.new_product_drafts().find_by_id(request_id, executor).await?.ok_or_else(hidden_target)?;
+        let draft = self
+            .db
+            .new_product_drafts()
+            .find_by_id(request_id, executor)
+            .await?
+            .ok_or_else(Error::supplier_application_not_accessible)?;
         if draft.status != DraftStatus::Pending {
             return Ok(Vec::new());
         }
@@ -246,15 +254,15 @@ impl SupplierPortalReadService {
             .stable
             .current_revision_id
             .as_ref()
-            .ok_or_else(|| Error::ConflictError("既有供给当前版本缺失".into()))?;
+            .ok_or_else(Error::existing_offering_revision_missing)?;
         let revision = self
             .db
             .supplier_offering_revisions()
             .find_by_id(revision_id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::ConflictError("既有供给当前版本缺失".into()))?;
+            .ok_or_else(Error::existing_offering_revision_missing)?;
         if revision.supplier_offering_id.as_ref() != offering.base.id {
-            return Err(Error::ConflictError("既有供给当前版本归属异常".into()));
+            return Err(Error::existing_offering_revision_owner_mismatch());
         }
 
         let sku = self
@@ -262,13 +270,13 @@ impl SupplierPortalReadService {
             .skus()
             .find_by_id(offering.sku_id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::ConflictError("既有供给SKU不存在".into()))?;
+            .ok_or_else(Error::existing_offering_sku_missing)?;
         let sku_revision = self
             .db
             .catalog()
             .current_sku_revision(&sku, executor)
             .await?
-            .ok_or_else(|| Error::ConflictError("既有供给SKU资料缺失".into()))?;
+            .ok_or_else(Error::existing_offering_sku_facts_missing)?;
 
         Ok(ExistingOfferingReviewCandidate {
             row_id: row_id.into(),
@@ -293,20 +301,20 @@ impl SupplierPortalReadService {
             .find_by_id(id, executor)
             .await?
             .filter(|offering| offering.supplier_id.as_ref() == supplier_id)
-            .ok_or_else(hidden_target)?;
+            .ok_or_else(Error::supplier_application_not_accessible)?;
         let pointer = offering
             .stable
             .current_revision_id
             .as_ref()
-            .ok_or_else(|| Error::ConflictError("当前正式供给版本缺失".into()))?;
+            .ok_or_else(Error::current_offering_revision_missing)?;
         let revision = self
             .db
             .supplier_offering_revisions()
             .find_by_id(pointer.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::ConflictError("当前正式供给版本缺失".into()))?;
+            .ok_or_else(Error::current_offering_revision_missing)?;
         if revision.supplier_offering_id.as_ref() != offering.base.id {
-            return Err(Error::ConflictError("当前正式供给版本归属异常".into()));
+            return Err(Error::current_offering_revision_owner_mismatch());
         }
         Ok(json!({"offering_id":offering.base.id,"version":offering.base.version,
             "revision_id":revision.base.id,"revision_no":revision.revision.revision_no,
@@ -318,20 +326,24 @@ impl SupplierPortalReadService {
         supplier_id: &str,
         executor: &mut dyn Executor,
     ) -> Result<Value> {
-        let supplier =
-            self.db.supplier_accounts().find_by_id(supplier_id, executor).await?.ok_or_else(hidden_target)?;
+        let supplier = self
+            .db
+            .supplier_accounts()
+            .find_by_id(supplier_id, executor)
+            .await?
+            .ok_or_else(Error::supplier_application_not_accessible)?;
         let pointer = supplier
             .current_commercial_profile_revision_id
             .as_ref()
-            .ok_or_else(|| Error::ConflictError("当前正式商务版本缺失".into()))?;
+            .ok_or_else(Error::current_cooperation_revision_missing)?;
         let profile = self
             .db
             .supplier_commercial_profile_revisions()
             .find_by_id(pointer.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::ConflictError("当前正式商务版本缺失".into()))?;
+            .ok_or_else(Error::current_cooperation_revision_missing)?;
         if profile.supplier_id.as_ref() != supplier_id {
-            return Err(Error::ConflictError("当前正式商务版本归属异常".into()));
+            return Err(Error::current_cooperation_revision_owner_mismatch());
         }
         Ok(json!({"supplier_version":supplier.base.version,"current_profile_id":profile.base.id,
             "profile_revision_no":profile.revision.revision_no,"settlement_mode":profile.settlement_mode,
@@ -351,14 +363,10 @@ fn formal_terms(revision: &SupplierOfferingRevision) -> SupplierOfferingTermsWri
     }
 }
 
-fn hidden_target() -> Error {
-    Error::NotFound("申请不存在或无权访问".into())
-}
-
 // 处理门户新品审核核对时，原稿、当前事实与核对候选必须来自同一可核验快照。
 fn review_snapshot(executor: &mut dyn Executor) -> Result<()> {
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::ValidationError("暂时无法查看供应商门户管理资料，请刷新页面后重新打开".into()));
+        return Err(Error::supplier_portal_management_unavailable());
     }
     Ok(())
 }

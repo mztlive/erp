@@ -212,11 +212,14 @@ impl SalesSelectionService {
         catalog: &dyn SelectionCatalogPort,
         images: &dyn SelectionImagePort,
     ) -> Result<Prepared> {
-        let req: PrepareSalesSelectionRequest = serde_json::from_str(&task.request_json)
-            .map_err(|_| Error::selection_prepare_failed("准备任务缺少有效命令，请重新准备"))?;
+        let req: PrepareSalesSelectionRequest = serde_json::from_str(&task.request_json).map_err(|_| {
+            Error::selection_prepare_failed(crate::error::messages::sales_selection::TASK_COMMAND_MISSING)
+        })?;
         let mut book = self.load_booklet(task.booklet_id.as_ref(), &mut NoTransaction).await?;
         if !book.has_persisted_scope() {
-            return Err(Error::selection_prepare_failed("历史选品册缺少销售负责人，请重新准备"));
+            return Err(Error::selection_prepare_failed(
+                crate::error::messages::sales_selection::SELECTION_BOOKLET_OWNER_MISSING,
+            ));
         }
         ensure_task_book(task, &book)?;
         if matches!(req.kind, PrepareKind::FirstPrepare | PrepareKind::RePrepare) {
@@ -248,16 +251,17 @@ impl SalesSelectionService {
         stage: PrepareStage,
         completed: u32,
     ) -> Result<()> {
-        let id = book
-            .active_task_id
-            .as_deref()
-            .ok_or_else(|| Error::selection_prepare_failed("准备任务已结束"))?;
+        let id = book.active_task_id.as_deref().ok_or_else(|| {
+            Error::selection_prepare_failed(
+                crate::error::messages::sales_selection::PREPARE_PROGRESS_TASK_END_ALREADY_ENDED,
+            )
+        })?;
         let mut task = self
             .db
             .sales_selection_prepare_tasks()
             .find_by_id(id, &mut NoTransaction)
             .await?
-            .ok_or_else(|| Error::NotFound("准备任务不存在".into()))?;
+            .ok_or_else(crate::error::messages::sales_selection::task_not_found)?;
         task.ensure_writable_run(task.run_version, Instant::now())?;
         ensure_task_book(&task, book)?;
 
@@ -290,7 +294,7 @@ impl SalesSelectionService {
             .sales_selection_prepare_tasks()
             .find_by_id(&run.base.id, tx)
             .await?
-            .ok_or_else(|| Error::NotFound("准备任务不存在".into()))?;
+            .ok_or_else(crate::error::messages::sales_selection::task_not_found)?;
         task.ensure_writable_run(run.run_version, Instant::now())?;
         let current = self.load_booklet(run.booklet_id.as_ref(), tx).await?;
         ensure_task_book(&task, &current)?;
@@ -357,12 +361,12 @@ fn validate_prepare_request(book: &SalesSelectionBooklet, req: &PrepareSalesSele
         && (req.tier_ids.is_empty()
             || req.tier_ids.iter().any(|id| !book.tiers.iter().any(|tier| &tier.tier_id == id)))
     {
-        return Err(Error::ValidationError("请选择本册需要重生成的档位".into()));
+        return Err(crate::error::messages::sales_selection::selection_generate_invalid());
     }
     if req.kind.reuses_current_batch()
         && (req.pool_filter.is_some() || req.sku_ids.is_some() || !req.tiers.is_empty())
     {
-        return Err(Error::ValidationError("重生成不能修改商品池或档位规则，请整册重新准备".into()));
+        return Err(crate::error::messages::sales_selection::generate_product_disallowed());
     }
     if matches!(req.kind, PrepareKind::FirstPrepare | PrepareKind::RePrepare) {
         super::prepare::apply_reprepare_request(&mut book.clone(), req)?;
@@ -375,7 +379,9 @@ fn ensure_task_book(task: &SalesSelectionPrepareTask, book: &SalesSelectionBookl
     if book.active_task_id.as_deref() != Some(task.base.id.as_str())
         || book.base.version != task.booklet_version
     {
-        return Err(Error::selection_prepare_failed("准备任务已被其他操作替代"));
+        return Err(Error::selection_prepare_failed(
+            crate::error::messages::sales_selection::TASK_SELECTION_PREPARE_FAILED,
+        ));
     }
     Ok(())
 }

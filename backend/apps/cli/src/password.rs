@@ -52,7 +52,7 @@ fn prompt_confirmed_password() -> Result<String> {
     let first = prompt_once("请输入密码: ")?;
     let second = prompt_once("请再次输入密码: ")?;
     if first != second {
-        return Err(Error::Usage("两次输入的密码不一致".to_string()));
+        return Err(Error::password_confirmation_mismatch());
     }
 
     Ok(first)
@@ -60,7 +60,7 @@ fn prompt_confirmed_password() -> Result<String> {
 
 // 初次输入和确认共用同一个不回显的终端入口；终端读取失败时按命令用法错误处理。
 fn prompt_once(prompt: &str) -> Result<String> {
-    rpassword::prompt_password(prompt).map_err(|error| Error::Usage(format!("无法读取密码: {error}")))
+    rpassword::prompt_password(prompt).map_err(Error::password_read_failed)
 }
 
 #[cfg(test)]

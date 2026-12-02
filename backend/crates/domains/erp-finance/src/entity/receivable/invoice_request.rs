@@ -72,11 +72,10 @@ pub struct InvoiceRequestLine {
 impl InvoiceRequestLine {
     /// 返回本行含税金额；超出定点数值范围时拒绝。
     pub fn gross_amount(&self) -> Result<Amount> {
-        let amount = self
-            .quantity
-            .to_decimal()
-            .checked_mul(self.unit_price.to_decimal())
-            .ok_or_else(|| Error::from("开票明细金额超出可用范围"))?;
+        let amount =
+            self.quantity.to_decimal().checked_mul(self.unit_price.to_decimal()).ok_or_else(|| {
+                Error::from(crate::error::messages::receivable::INVOICING_LINE_AMOUNT_OUT_OF_RANGE)
+            })?;
         Amount::try_from(round_to_cent(amount))
     }
 }
@@ -89,7 +88,7 @@ impl InvoiceRequestData {
         if self.amount <= Amount::zero()
             || erp_core::money::round_to_cent(self.amount.to_decimal()) != self.amount.to_decimal()
         {
-            return Err(Error::from("申请金额必须大于零且最多两位小数"));
+            return Err(Error::from(crate::error::messages::receivable::NORMALIZE_AMOUNT_MUST_BE_POSITIVE));
         }
         self.invoice_title = required(self.invoice_title, "开票抬头", 256)?;
         self.tax_number = required(self.tax_number, "税号", 64)?;
@@ -108,7 +107,7 @@ impl InvoiceRequestData {
 
 fn validate_lines(lines: &mut [InvoiceRequestLine], amount: Amount) -> Result<()> {
     if lines.len() > 100 {
-        return Err(Error::from("一张申请最多填写 100 条开票明细"));
+        return Err(Error::from(crate::error::messages::receivable::INVOICING_LINE_INVALID));
     }
     let mut total = Amount::zero().to_decimal();
     for line in lines {
@@ -116,17 +115,20 @@ fn validate_lines(lines: &mut [InvoiceRequestLine], amount: Amount) -> Result<()
         if line.quantity.to_decimal() <= Amount::zero().to_decimal()
             || line.unit_price.to_decimal() <= Amount::zero().to_decimal()
         {
-            return Err(Error::from("开票明细的数量和含税单价必须大于零"));
+            return Err(Error::from(crate::error::messages::receivable::INVOICING_LINE_MUST_BE_POSITIVE));
         }
         let gross = line.gross_amount()?;
         if gross <= Amount::zero() {
-            return Err(Error::from("开票明细金额舍入到分后必须大于零"));
+            return Err(Error::from(
+                crate::error::messages::receivable::INVOICING_LINE_AMOUNT_MUST_BE_POSITIVE,
+            ));
         }
-        total =
-            total.checked_add(gross.to_decimal()).ok_or_else(|| Error::from("开票明细合计超出可用范围"))?;
+        total = total
+            .checked_add(gross.to_decimal())
+            .ok_or_else(|| Error::from(crate::error::messages::receivable::INVOICING_LINE_OUT_OF_RANGE))?;
     }
     if total != amount.to_decimal() {
-        return Err(Error::from("开票明细含税合计必须等于本次申请金额"));
+        return Err(Error::from(crate::error::messages::receivable::INVOICING_LINE_REQUIRED));
     }
     Ok(())
 }
@@ -194,7 +196,7 @@ impl SalesInvoiceRequest {
     /// - `data`：待规范化的完整开票资料。
     pub fn update(&mut self, data: InvoiceRequestData) -> Result<()> {
         if !matches!(self.status, InvoiceRequestStatus::Draft | InvoiceRequestStatus::Rejected) {
-            return Err(Error::from("只有草稿或已驳回的开票申请可以修改"));
+            return Err(Error::from(crate::error::messages::receivable::UPDATE_REQUIRES_DRAFT));
         }
         self.data = data.normalize()?;
         Ok(())
@@ -224,11 +226,11 @@ impl SalesInvoiceRequest {
     /// 失败条件：非 `Approved`、无剩余未开额度或关闭原因为空/超长时返回错误且不改变实体。
     pub fn close(&mut self, reason: &str) -> Result<Amount> {
         if self.status != InvoiceRequestStatus::Approved {
-            return Err(Error::from("只有待开票状态的开票申请可以关闭"));
+            return Err(Error::from(crate::error::messages::receivable::CLOSE_REQUIRES_ELIGIBLE_STATE));
         }
         let remaining = self.remaining();
         if remaining <= Amount::zero() {
-            return Err(Error::from("开票申请没有可关闭的剩余额度"));
+            return Err(Error::from(crate::error::messages::receivable::INVOICING_CLOSE_INVALID));
         }
         let reason = required(reason.to_owned(), "关闭原因", 512)?;
         self.closed_amount = self.closed_amount.checked_add(remaining);
@@ -244,14 +246,16 @@ impl SalesInvoiceRequest {
     /// - `available`：当前可申请开票金额
     pub fn submit(&mut self, available: Amount) -> Result<()> {
         if !matches!(self.status, InvoiceRequestStatus::Draft | InvoiceRequestStatus::Rejected) {
-            return Err(Error::from("只有草稿可以提交开票申请"));
+            return Err(Error::from(crate::error::messages::receivable::SUBMIT_REQUIRES_DRAFT));
         }
         if self.data.amount > available {
-            return Err(Error::from("可申请开票金额不足，请刷新后调整申请金额"));
+            return Err(Error::from(crate::error::messages::receivable::INVOICING_AMOUNT_INVALID));
         }
 
-        let version =
-            self.approval_subject_version.checked_add(1).ok_or_else(|| Error::from("审批版本已达上限"))?;
+        let version = self
+            .approval_subject_version
+            .checked_add(1)
+            .ok_or_else(|| Error::from(crate::error::messages::receivable::APPROVAL_REVISION_INVALID))?;
         self.approval_subject_version = version;
         self.status = InvoiceRequestStatus::InApproval;
         Ok(())
@@ -261,7 +265,7 @@ impl SalesInvoiceRequest {
     /// 状态不是 `InApproval` 时返回错误。
     pub fn approve(&mut self) -> Result<()> {
         if self.status != InvoiceRequestStatus::InApproval {
-            return Err(Error::from("开票申请不在审批中"));
+            return Err(Error::from(crate::error::messages::receivable::INVOICING_APPROVAL_INVALID));
         }
         self.status = InvoiceRequestStatus::Approved;
         Ok(())
@@ -271,7 +275,9 @@ impl SalesInvoiceRequest {
     /// 状态不是 `InApproval` 时返回错误。
     pub fn cancel_approval(&mut self) -> Result<()> {
         if self.status != InvoiceRequestStatus::InApproval {
-            return Err(Error::from("只有审批中的开票申请可以撤回"));
+            return Err(Error::from(
+                crate::error::messages::receivable::RECEIVABLE_CANCEL_APPROVAL_REQUIRES_PENDING_APPROVAL,
+            ));
         }
         self.status = InvoiceRequestStatus::Draft;
         Ok(())
@@ -281,7 +287,7 @@ impl SalesInvoiceRequest {
     /// 失败条件：非审批中状态拒绝，禁止重复释放及撤销已批准事实。
     pub fn reject(&mut self) -> Result<()> {
         if self.status != InvoiceRequestStatus::InApproval {
-            return Err(Error::from("只有审批中的开票申请可以驳回"));
+            return Err(Error::from(crate::error::messages::receivable::REJECT_REQUIRES_PENDING_APPROVAL));
         }
         self.status = InvoiceRequestStatus::Rejected;
         Ok(())
@@ -294,10 +300,10 @@ impl SalesInvoiceRequest {
     /// 输入约定：用户核对附件时的申请版本。
     pub fn completion_amount(&self, expected_version: u64) -> Result<Amount> {
         if self.base.version != expected_version {
-            return Err(Error::from("开票申请额度已变化，请刷新后重新核对"));
+            return Err(Error::from(crate::error::messages::receivable::INVOICING_CHANGED));
         }
         if self.status != InvoiceRequestStatus::Approved || self.remaining() <= Amount::zero() {
-            return Err(Error::from("开票申请尚未批准或已完成"));
+            return Err(Error::from(crate::error::messages::receivable::INVOICING_INVALID));
         }
         Ok(self.remaining())
     }
@@ -310,10 +316,10 @@ impl SalesInvoiceRequest {
     /// - `amount`：本次登记的开票金额
     pub fn record_invoice(&mut self, amount: Amount) -> Result<()> {
         if self.status != InvoiceRequestStatus::Approved {
-            return Err(Error::from("开票申请尚未批准或已完成"));
+            return Err(Error::from(crate::error::messages::receivable::INVOICING_INVALID));
         }
         if amount <= Amount::zero() || amount > self.remaining() {
-            return Err(Error::from("本次开票金额超过申请剩余批准金额"));
+            return Err(Error::from(crate::error::messages::receivable::INVOICING_AMOUNT_EXCEEDED));
         }
 
         self.invoiced_amount = self.invoiced_amount.checked_add(amount);
@@ -325,7 +331,12 @@ impl SalesInvoiceRequest {
 }
 // 冻结开票申请资料前裁剪必填文本边界，拒绝只含空白或超出长度限制的值。
 fn required(value: String, label: &str, max: usize) -> Result<String> {
-    normalize_required_text(value, &format!("{label}不能为空"), max, &format!("{label}过长"))
+    normalize_required_text(
+        value,
+        &crate::error::formatting::shared!(required_normalize_required_text, label = label),
+        max,
+        &crate::error::formatting::shared!(shared_normalize_required_text, label = label),
+    )
 }
 
 #[cfg(test)]

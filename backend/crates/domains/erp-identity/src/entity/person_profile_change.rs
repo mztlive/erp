@@ -3,7 +3,9 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, Permission, Result, RoleId, RoleIdSet};
+#[cfg(test)]
+use crate::Error;
+use crate::{Permission, Result, RoleId, RoleIdSet};
 
 /// 同角色维护组织关系与人员账号资料，沿组织管理范围检查。
 pub(crate) const ORGANIZATION_PERSON_PROFILE_CHANGE: Permission =
@@ -38,9 +40,9 @@ impl PersonProfileChange {
         let expected = self
             .expected_role_ids
             .as_ref()
-            .ok_or_else(|| Error::ValidationError("修改角色必须提供原角色集合".into()))?;
+            .ok_or_else(crate::error::messages::person_profile_change::role_required)?;
         if expected.iter().collect::<BTreeSet<_>>() != current.iter().collect::<BTreeSet<_>>() {
-            return Err(Error::ConflictError("人员角色已变化，请刷新后重新编辑".into()));
+            return Err(crate::error::messages::person_profile_change::staff_role_changed());
         }
         Ok(())
     }
@@ -48,10 +50,10 @@ impl PersonProfileChange {
     /// 校验单人资料请求：人员不能为空且至少有一项改动。
     pub(super) fn validate(&self) -> Result<()> {
         if self.user_id.trim().is_empty() {
-            return Err(Error::ValidationError("人员不能为空".into()));
+            return Err(crate::error::messages::person_profile_change::staff_required());
         }
         if self.org_unit_id.is_none() && self.name.is_none() && self.role_ids.is_none() {
-            return Err(Error::ValidationError("没有需要保存的修改".into()));
+            return Err(crate::error::messages::person_profile_change::save_invalid());
         }
         Ok(())
     }

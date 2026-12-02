@@ -79,14 +79,15 @@ pub(super) fn rejection(value: &Value) -> Result<Option<CommandRejection>> {
         return Ok(None);
     };
     if outcome != "rejected" {
-        return Err(Error::Internal("门户命令终态回执类型损坏".into()));
+        return Err(crate::errors::messages::supplier_portal::command_receipt_corrupt());
     }
 
-    let value = value.get("rejection").ok_or_else(|| Error::Internal("门户拒绝回执缺失".into()))?;
-    let rejection: CommandRejection =
-        serde_json::from_value(value.clone()).map_err(|_| Error::Internal("门户拒绝回执内容损坏".into()))?;
+    let value =
+        value.get("rejection").ok_or_else(crate::errors::messages::supplier_portal::receipt_missing)?;
+    let rejection: CommandRejection = serde_json::from_value(value.clone())
+        .map_err(|_| crate::errors::messages::supplier_portal::receipt_corrupt())?;
     if rejection.message.trim().is_empty() {
-        return Err(Error::Internal("门户拒绝回执原因缺失".into()));
+        return Err(crate::errors::messages::supplier_portal::receipt_reason_missing());
     }
     Ok(Some(rejection))
 }

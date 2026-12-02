@@ -47,8 +47,7 @@ async fn receive(
         received_at: Instant::now(),
     };
     let reply = state.application().receive_supplier_callback(protocol, &connection_id, &request).await?;
-    let status =
-        StatusCode::from_u16(reply.status).map_err(|_| Error::Internal("供应商应答状态无效".into()))?;
+    let status = StatusCode::from_u16(reply.status).map_err(|_| Error::invalid_supplier_response_status())?;
     Ok((status, [(header::CONTENT_TYPE, reply.content_type)], reply.body).into_response())
 }
 

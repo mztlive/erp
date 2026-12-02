@@ -34,7 +34,7 @@ pub async fn capture(
             continue;
         }
         if visited.len() > 1000 {
-            return Err(Error::ValidationError("任务关联对象最多1000个".into()));
+            return Err(Error::work_item_link_target_limit());
         }
         pending.extend(parents(db, current.object_type(), current.object_id(), executor).await?);
     }
@@ -79,5 +79,5 @@ fn link(kind: &str, id: impl ToString) -> Result<WorkItemLink> {
     Ok(WorkItemLink::new(kind, id.to_string())?)
 }
 fn required<T>(value: Option<T>) -> Result<T> {
-    value.ok_or_else(|| Error::ConflictError("任务链路引用的业务对象不存在或已删除".into()))
+    value.ok_or_else(Error::work_item_link_target_missing)
 }

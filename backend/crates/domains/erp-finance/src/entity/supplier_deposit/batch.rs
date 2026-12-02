@@ -90,7 +90,7 @@ impl SupplierDepositBatch {
             add(add(self.reserved_amount, self.consumed_amount)?, self.reversed_amount)?,
         )?;
         if result < Amount::zero() {
-            return Err(Error::from("充值批次余额异常"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::BATCH_FAILED));
         }
         Ok(result)
     }
@@ -104,7 +104,7 @@ impl SupplierDepositBatch {
     pub fn reserve(&mut self, amount: Amount) -> Result<()> {
         positive(amount)?;
         if amount > self.available()? {
-            return Err(Error::from("充值批次可用额度不足"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::BATCH_INVALID));
         }
         self.reserved_amount = add(self.reserved_amount, amount)?;
         Ok(())
@@ -130,7 +130,7 @@ impl SupplierDepositBatch {
     pub fn consume(&mut self, amount: Amount) -> Result<()> {
         positive(amount)?;
         if amount > self.reserved_amount {
-            return Err(Error::from("使用金额超过批次原占用"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::AMOUNT_BATCH_EXCEEDED));
         }
         let consumed = add(self.consumed_amount, amount)?;
         self.reserved_amount = subtract(self.reserved_amount, amount)?;
@@ -147,7 +147,9 @@ impl SupplierDepositBatch {
     pub fn release(&mut self, amount: Amount) -> Result<()> {
         positive(amount)?;
         if amount > self.reserved_amount {
-            return Err(Error::from("释放金额超过批次占用"));
+            return Err(Error::from(
+                crate::error::messages::supplier_deposit::AMOUNT_BATCH_RESERVATION_EXCEEDED,
+            ));
         }
         self.reserved_amount = subtract(self.reserved_amount, amount)?;
         Ok(())
@@ -163,7 +165,7 @@ impl SupplierDepositBatch {
         positive(amount)?;
         let returned = add(self.returned_amount, amount)?;
         if returned > self.consumed_amount {
-            return Err(Error::from("返款超过原批次使用"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::BATCH_EXCEEDED));
         }
         self.returned_amount = returned;
         Ok(())
@@ -197,7 +199,9 @@ impl DepositBatchAllocation {
         }
 
         if remaining > Amount::zero() {
-            return Err(FinanceError::BusinessLogicError("到账批次可分配额度不足".into()));
+            return Err(FinanceError::BusinessLogicError(
+                crate::error::messages::supplier_deposit::BATCH_BLOCKED.into(),
+            ));
         }
         Ok(allocations)
     }

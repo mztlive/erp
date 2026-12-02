@@ -6,7 +6,9 @@ use persistence_core::{Executor, mongo_ops};
 
 use super::PartyExt;
 use super::exact_identity::{ContractIdentityCandidate, contract_identity_candidates};
-use crate::{Error, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 
 /// 在读取企业名称候选前获取同事务的名称锁，避免并发建档或更名同时认领同一个名称。
 ///
@@ -38,10 +40,10 @@ pub async fn guarded_candidates(
 pub async fn lock_name(db: &Database, name: &str, executor: &mut dyn Executor) -> Result<()> {
     let name = name.trim();
     if name.is_empty() {
-        return Err(Error::ValidationError("法定名称不能为空".into()));
+        return Err(crate::error::messages::identity_guard::name_required());
     }
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::Internal("主体身份校验必须位于写事务".into()));
+        return Err(crate::error::messages::identity_guard::validation_transaction_required());
     }
 
     mongo_ops::update_one(

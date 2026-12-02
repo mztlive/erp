@@ -197,21 +197,19 @@ async fn load_confirmation_source(
     executor: &mut dyn Executor,
 ) -> Result<ConfirmationSource> {
     let db = command.db;
-    let work_item = db
-        .work_items()
-        .find_by_id(command.prepared.work_item_id.as_ref(), executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("导入确认任务不存在".into()))?;
+    let work_item =
+        db.work_items().find_by_id(command.prepared.work_item_id.as_ref(), executor).await?.ok_or_else(
+            || Error::NotFound(crate::errors::messages::import_apply::IMPORT_TASK_NOT_FOUND.into()),
+        )?;
     let confirmation = db
         .legacy_import_confirmations()
         .find_by_work_item(&command.prepared.work_item_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("导入确认事实不存在".into()))?;
-    let batch = db
-        .legacy_import_batches()
-        .find_by_id(confirmation.batch_id.as_ref(), executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("导入批次不存在".into()))?;
+        .ok_or_else(|| Error::NotFound(crate::errors::messages::import_apply::IMPORT_NOT_FOUND.into()))?;
+    let batch =
+        db.legacy_import_batches().find_by_id(confirmation.batch_id.as_ref(), executor).await?.ok_or_else(
+            || Error::NotFound(crate::errors::messages::import_apply::IMPORT_BATCH_NOT_FOUND.into()),
+        )?;
 
     validate_confirmation_completion(command.prepared, &work_item, &confirmation, &batch)?;
     command.work_items.require_assigned(command.actor, &work_item.base.id, executor).await?;
@@ -332,19 +330,24 @@ async fn replay_confirmation_step(
     };
     fact.ensure_identity(identity)?;
     let ImportCommandResult::Confirmation(outcome) = &fact.result else {
-        return Err(Error::ConflictError("导入确认记录与当前操作不匹配，请刷新批次详情后核对".into()));
+        return Err(Error::ConflictError(
+            crate::errors::messages::import_apply::REPLAY_CONFIRMATION_STEP_IMPORT_RECORD_MISMATCH.into(),
+        ));
     };
 
     let confirmation = db
         .legacy_import_confirmations()
         .find_by_work_item(&prepared.work_item_id, executor)
         .await?
-        .ok_or_else(|| Error::Internal("导入确认回执对应事实缺失".into()))?;
-    let work_item = db
-        .work_items()
-        .find_by_id(prepared.work_item_id.as_ref(), executor)
-        .await?
-        .ok_or_else(|| Error::Internal("导入确认回执对应任务缺失".into()))?;
+        .ok_or_else(|| {
+            Error::Internal(
+                crate::errors::messages::import_apply::REPLAY_CONFIRMATION_STEP_IMPORT_RECEIPT_MISSING.into(),
+            )
+        })?;
+    let work_item =
+        db.work_items().find_by_id(prepared.work_item_id.as_ref(), executor).await?.ok_or_else(|| {
+            Error::Internal(crate::errors::messages::import_apply::IMPORT_RECEIPT_TASK_MISSING.into())
+        })?;
 
     validate_confirmation_replay(outcome, &confirmation, &work_item, prepared, actor.id())?;
     work_items.ensure_domain_decision_access(actor, &work_item, executor).await?;
@@ -376,7 +379,9 @@ pub(super) fn validate_confirmation_replay(
     if !confirmation.matches_completed_decision(outcome, prepared, actor_id, scope)
         || !confirmation_replay_task_matches(outcome, task, prepared, actor_id, scope.owner_role())
     {
-        return Err(Error::ConflictError("导入确认记录与当前待办或批次状态不一致，请刷新后核对".into()));
+        return Err(Error::ConflictError(
+            crate::errors::messages::import_apply::IMPORT_RECORD_WORK_ITEM_MISMATCH.into(),
+        ));
     }
     Ok(())
 }
@@ -426,7 +431,9 @@ pub(super) fn validate_confirmation_completion(
     if work_item.base.version != command.expected_task_version
         || !batch.has_version(command.expected_batch_version)
     {
-        return Err(Error::ConflictError("导入确认任务或批次版本已变化，请刷新后重试".to_string()));
+        return Err(Error::ConflictError(
+            crate::errors::messages::import_apply::IMPORT_TASK_CHANGED.to_string(),
+        ));
     }
 
     let expected_subject = LegacyImportConfirmation::subject_version(
@@ -438,7 +445,9 @@ pub(super) fn validate_confirmation_completion(
         || work_item.subject_version != expected_subject
         || confirmation.trial_version != command.expected_trial_version
     {
-        return Err(Error::ConflictError("导入批次或试算结果已更新，请刷新后按最新结果确认".to_string()));
+        return Err(Error::ConflictError(
+            crate::errors::messages::import_apply::IMPORT_BATCH_CONFLICT.to_string(),
+        ));
     }
 
     let command_scope = ConfirmationScope::parse(&command.confirmation_scope)?;
@@ -454,16 +463,21 @@ pub(super) fn validate_confirmation_completion(
         && batch.accepts_confirmation_decision()
         && batch.import_rule_version == confirmation.import_rule_version;
     if !task_matches || !fact_matches {
-        return Err(Error::BusinessLogicError("导入确认任务、责任范围或批次不匹配".to_string()));
+        return Err(Error::BusinessLogicError(
+            crate::errors::messages::import_apply::IMPORT_TASK_MISMATCH.to_string(),
+        ));
     }
 
     if !batch.required_confirmation_scopes()?.contains(&command_scope) {
         return Err(Error::BusinessLogicError(
-            "本批次已不需要确认当前范围，请刷新查看仍需确认的事项".to_string(),
+            crate::errors::messages::import_apply::VALIDATE_CONFIRMATION_COMPLETION_BATCH_SCOPE_BLOCKED
+                .to_string(),
         ));
     }
     if work_item.status != WorkItemStatus::Open {
-        return Err(Error::ConflictError("该导入确认待办已结束或关闭，请刷新后查看最新状态".to_string()));
+        return Err(Error::ConflictError(
+            crate::errors::messages::import_apply::IMPORT_WORK_ITEM_ALREADY_ENDED.to_string(),
+        ));
     }
     Ok(())
 }

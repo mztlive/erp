@@ -79,7 +79,7 @@ impl CostAllocationSet {
         lines: Vec<CostAllocationLineInput>,
     ) -> Result<Self> {
         if lines.is_empty() {
-            return Err(Error::from("至少提供一条成本分配"));
+            return Err(Error::from(crate::error::messages::cost::LINES_INVALID));
         }
 
         let mut gross_sum = Decimal::ZERO;
@@ -88,14 +88,17 @@ impl CostAllocationSet {
             let line_gross = line.allocated_gross_amount.to_decimal();
             let line_net = line.allocated_net_amount.to_decimal();
             if line_gross <= Decimal::ZERO || line_net <= Decimal::ZERO {
-                return Err(Error::from("分配金额必须为正数"));
+                return Err(Error::from(crate::error::messages::shared::SHARED_AMOUNT_MUST_BE_POSITIVE));
             }
-            gross_sum =
-                gross_sum.checked_add(line_gross).ok_or_else(|| Error::from("成本分配金额合计溢出"))?;
-            net_sum = net_sum.checked_add(line_net).ok_or_else(|| Error::from("成本分配金额合计溢出"))?;
+            gross_sum = gross_sum
+                .checked_add(line_gross)
+                .ok_or_else(|| Error::from(crate::error::messages::cost::AMOUNT_OVERFLOW))?;
+            net_sum = net_sum
+                .checked_add(line_net)
+                .ok_or_else(|| Error::from(crate::error::messages::cost::AMOUNT_OVERFLOW))?;
         }
         if gross_sum != gross_amount.to_decimal() || net_sum != net_amount.to_decimal() {
-            return Err(Error::from("成本分配合计必须等于成本事实金额"));
+            return Err(Error::from(crate::error::messages::cost::AMOUNT_REQUIRED));
         }
 
         let planned = lines

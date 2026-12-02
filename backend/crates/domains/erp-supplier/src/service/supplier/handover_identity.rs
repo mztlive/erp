@@ -10,8 +10,13 @@ use crate::{Error, Result};
 // 返回载荷 SHA-256 hex 指纹。
 // 请求序列化失败时返回内部错误。
 fn handover_fingerprint(label: &str, payload: &impl Serialize) -> Result<String> {
-    let bytes = serde_json::to_vec(payload)
-        .map_err(|error| Error::Internal(format!("{label}序列化失败: {error}")))?;
+    let bytes = serde_json::to_vec(payload).map_err(|error| {
+        Error::Internal(crate::error::formatting::supplier!(
+            serialization_failed,
+            label = label,
+            error = error
+        ))
+    })?;
     Ok(hex::encode(Sha256::digest(bytes)))
 }
 

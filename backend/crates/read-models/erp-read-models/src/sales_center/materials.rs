@@ -72,21 +72,21 @@ pub async fn revision_materials(
             .iter()
             .any(|file| file.file_asset_id.as_ref() == id && file.content_type != "application/pdf")
         {
-            return Err(Error::ConflictError("来源销售锁定合同正文不是 PDF".into()));
+            return Err(Error::source_sales_contract_not_pdf());
         }
         if !files.iter().any(|file| file.file_asset_id.as_ref() == id) {
             let asset = db
                 .file_assets()
                 .find_by_id(id, executor)
                 .await?
-                .ok_or_else(|| Error::NotFound("来源销售合同 PDF 不存在".into()))?;
+                .ok_or_else(Error::source_sales_contract_pdf_not_found)?;
             require_contract_pdf(&asset)?;
             files.push(material_from_asset(&asset));
         }
     }
 
     if files.len() > 100 {
-        return Err(Error::ConflictError("销售合同与凭证超过100个文件".into()));
+        return Err(Error::sales_contract_and_evidence_limit());
     }
     validate_materials(db, &files, executor).await?;
     Ok(RevisionMaterials { files, contract })
@@ -111,14 +111,14 @@ pub async fn validate_materials(
     let ids = files.iter().map(|file| file.file_asset_id.clone()).collect::<Vec<_>>();
     let current = db.file_assets().find_by_ids(&ids, executor).await?;
     if current.len() != files.len() {
-        return Err(Error::ConflictError("来源销售材料不存在或已删除".into()));
+        return Err(Error::source_sales_material_missing());
     }
 
     for file in files {
         let asset = current
             .iter()
             .find(|asset| asset.base.id == file.file_asset_id.as_ref())
-            .ok_or_else(|| Error::ConflictError("来源销售材料关联已变化".into()))?;
+            .ok_or_else(Error::source_sales_material_link_changed)?;
         validate_asset(file, asset)?;
     }
     Ok(())
@@ -157,7 +157,7 @@ pub fn material_from_asset(asset: &FileAsset) -> ApprovalMaterialFile {
 /// 类型与合同正文约定不符时拒绝。
 pub fn require_contract_pdf(asset: &FileAsset) -> Result<()> {
     if asset.content_type != "application/pdf" {
-        return Err(Error::ConflictError("锁定合同正文不是 PDF，请核对归档文件".into()));
+        return Err(Error::locked_contract_not_pdf());
     }
     Ok(())
 }
@@ -174,12 +174,12 @@ async fn revision_contract(
         .contract_revisions()
         .find_by_id(id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("来源销售锁定的合同版本不存在".into()))?;
+        .ok_or_else(Error::source_sales_locked_contract_revision_missing)?;
     let identity = db
         .contracts()
         .find_by_id(contract.contract_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("来源销售锁定的合同不存在".into()))?;
+        .ok_or_else(Error::source_sales_locked_contract_missing)?;
     let customer_id = if let Some(source) = source {
         source.customer_id.clone()
     } else {
@@ -187,7 +187,7 @@ async fn revision_contract(
             .sales_orders()
             .find_by_id(revision.sales_order_id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::ConflictError("来源销售单不存在".into()))?;
+            .ok_or_else(Error::source_sales_order_missing_conflict)?;
         order.customer_id
     };
 
@@ -197,9 +197,9 @@ async fn revision_contract(
             &customer_id,
             revision.contract_snapshot.as_ref().map(|value| value.contract_no.as_str()),
         )
-        .map_err(|_| Error::ConflictError("来源销售与合同版本不匹配".into()))?;
+        .map_err(|_| Error::source_sales_contract_revision_mismatch())?;
     if revision.customer_snapshot.customer_name != contract.customer_snapshot.customer_name {
-        return Err(Error::ConflictError("来源销售与合同版本不匹配".into()));
+        return Err(Error::source_sales_contract_revision_mismatch());
     }
     Ok(Some(contract))
 }
@@ -286,7 +286,7 @@ pub async fn change_evidence(
         .find_by_id(submission.base_revision_id.as_ref(), executor)
         .await?
         .filter(|base| base.sales_order_id == submission.sales_order_id)
-        .ok_or_else(|| Error::ConflictError("销售变更基准版本与销售单不匹配".into()))?;
+        .ok_or_else(Error::sales_change_base_revision_mismatch)?;
 
     let source = revision_source(db, &base, executor).await?;
     let mut files = revision_frozen_materials(db, &base, source.as_ref(), executor).await?;
@@ -307,23 +307,23 @@ async fn locked_contract(
         .contract_revisions()
         .find_by_id(id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("销售提交锁定的合同版本不存在".into()))?;
+        .ok_or_else(Error::sales_submission_contract_revision_missing)?;
     let contract = db
         .contracts()
         .find_by_id(revision.contract_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("销售提交关联合同不存在".into()))?;
+        .ok_or_else(Error::sales_submission_contract_missing)?;
     let order = db
         .sales_orders()
         .find_by_id(source.sales_order_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("销售提交对应销售单不存在".into()))?;
+        .ok_or_else(Error::sales_submission_order_missing)?;
 
     revision
         .ensure_customer_reference(&contract, source.customer_id, source.contract_no)
-        .map_err(|_| Error::ConflictError("销售提交与锁定合同的客户或合同关系不匹配".into()))?;
+        .map_err(|_| Error::sales_submission_locked_contract_mismatch())?;
     if order.contract_id.as_ref() != Some(&revision.contract_id) {
-        return Err(Error::ConflictError("销售提交与锁定合同的客户或合同关系不匹配".into()));
+        return Err(Error::sales_submission_locked_contract_mismatch());
     }
     Ok(Some(revision))
 }
@@ -332,7 +332,7 @@ async fn locked_contract(
 fn validate_asset(file: &ApprovalMaterialFile, asset: &FileAsset) -> Result<()> {
     file.validate()?;
     if !file.matches_current(&material_from_asset(asset)) {
-        return Err(Error::ConflictError("来源销售材料已变化，请重新核对".into()));
+        return Err(Error::source_sales_material_changed());
     }
 
     if asset.destroyed_at.is_some()
@@ -341,7 +341,7 @@ fn validate_asset(file: &ApprovalMaterialFile, asset: &FileAsset) -> Result<()> 
             SecurityScanStatus::Rejected | SecurityScanStatus::Quarantined
         )
     {
-        return Err(Error::Forbidden("来源销售材料当前不可读取".into()));
+        return Err(Error::source_sales_material_unreadable());
     }
     Ok(())
 }
@@ -371,7 +371,7 @@ async fn revision_frozen_materials(
             .sales_order_revisions()
             .find_by_id(base_id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::ConflictError("销售变更原版本不存在".into()))?;
+            .ok_or_else(Error::sales_change_original_revision_missing)?;
         validate_inheritance(&child, &base, &mut visited)?;
         source = revision_source(db, &base, executor).await?;
         child = base;
@@ -381,7 +381,7 @@ async fn revision_frozen_materials(
     files.sort_by(|left, right| left.file_asset_id.as_ref().cmp(right.file_asset_id.as_ref()));
     files.dedup();
     if files.len() > 100 {
-        return Err(Error::ConflictError("销售继承材料超过100个文件".into()));
+        return Err(Error::sales_inherited_material_limit());
     }
     Ok(files)
 }
@@ -411,7 +411,7 @@ async fn remove_previous_contract(
         .contract_revisions()
         .find_by_id(id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("销售原版本锁定合同不存在".into()))?;
+        .ok_or_else(Error::previous_sales_locked_contract_missing)?;
     files.retain(|file| file.file_asset_id != contract.contract_pdf_file_id);
     Ok(())
 }
@@ -427,9 +427,7 @@ fn validate_inheritance(
         || visited.len() >= 100
         || !visited.insert(base.base.id.clone())
     {
-        return Err(Error::ConflictError(
-            "无法确定应沿用哪次销售单的凭证，请联系销售经办人核对历史凭证".into(),
-        ));
+        return Err(Error::sales_evidence_inheritance_ambiguous());
     }
     Ok(())
 }
@@ -446,7 +444,7 @@ async fn revision_source(
             || submission.contract_revision_id != revision.contract_revision_id
             || submission.gross_amount != revision.gross_amount
         {
-            return Err(Error::ConflictError("销售版本与原审批提交不一致".into()));
+            return Err(Error::sales_revision_approval_submission_mismatch());
         }
         let document_type = match submission.business_type {
             BusinessType::Voucher => DocumentType::VoucherSalesOrder,
@@ -465,12 +463,12 @@ async fn revision_source(
         .sales_change_submissions()
         .find_by_id(id, executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("销售版本原审批提交不存在".into()))?;
+        .ok_or_else(Error::sales_revision_approval_submission_missing)?;
     if submission.sales_order_id != revision.sales_order_id
         || submission.contract_revision_id != revision.contract_revision_id
         || submission.gross_amount != revision.gross_amount
     {
-        return Err(Error::ConflictError("销售版本与原变更审批提交不一致".into()));
+        return Err(Error::sales_revision_change_submission_mismatch());
     }
     Ok(Some(SalesApprovalSource {
         document_type: DocumentType::SalesChangeOrder,
@@ -493,7 +491,7 @@ fn selected_materials(
         .filter(|snapshot| snapshot.ensure_matches_runtime_subject(kind, id, version).is_ok());
     let Some(snapshot) = selected.next() else { return Ok(Vec::new()) };
     if selected.next().is_some() {
-        return Err(Error::ConflictError("本次销售提交关联了多份审批材料，请联系管理员核对后再处理".into()));
+        return Err(Error::sales_approval_material_ambiguous());
     }
     Ok(snapshot.material_files.clone())
 }

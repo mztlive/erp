@@ -5,7 +5,7 @@ use entity_macros::Entity;
 use serde::{Deserialize, Serialize};
 
 use super::{InquiryStatus, validate_text};
-use crate::{Error, Result};
+use crate::Result;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -54,7 +54,7 @@ impl InquiryCommandReceipt {
         validate_text(key, "提交标识", 256)?;
         validate_text(action, "命令动作", 128)?;
         if fingerprint.len() != 64 || !fingerprint.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-            return Err(Error::ValidationError("提交校验标识无效，请刷新页面后重试".into()));
+            return Err(crate::error::messages::sales_inquiry::submission_validation_invalid());
         }
 
         let receipt = Self {
@@ -101,7 +101,7 @@ impl InquiryCommandReceipt {
             || self.payload_fingerprint.len() != 64
             || !self.payload_fingerprint.bytes().all(|byte| byte.is_ascii_hexdigit())
         {
-            return Err(Error::Internal("询价命令回执格式无效，禁止重新执行".into()));
+            return Err(crate::error::messages::sales_inquiry::inquiry_command_invalid());
         }
         CommandFingerprint::parse(self.idempotency_key_hash.as_str())?;
         Ok(())
@@ -125,11 +125,11 @@ impl InquiryCommandReceipt {
             || self.action != action
             || self.idempotency_key_hash != CommandFingerprint::from_parts([key.trim().to_string()])
         {
-            return Err(Error::ConflictError("同一提交标识已用于其他询价操作，请刷新页面后重试".into()));
+            return Err(crate::error::messages::sales_inquiry::submission_inquiry_conflict());
         }
 
         if self.payload_fingerprint != fingerprint {
-            return Err(Error::ConflictError("同一操作号已用于不同询价内容".into()));
+            return Err(crate::error::messages::sales_inquiry::inquiry_conflict());
         }
         Ok(&self.result)
     }

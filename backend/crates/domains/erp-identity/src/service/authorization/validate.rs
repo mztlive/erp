@@ -14,7 +14,7 @@ impl AuthorizationService {
             let revalidation = access
                 .revalidation
                 .as_deref()
-                .ok_or_else(|| Error::ValidationError("缺少查询授权复验依据".into()))?;
+                .ok_or_else(crate::error::messages::authorization::query_missing)?;
             self.revalidate(&access.context, revalidation, executor).await?;
         }
 
@@ -76,7 +76,7 @@ impl AuthorizationService {
 
 // 构造统一的 `DATA_SCOPE_CHANGED`，通知读取用例丢弃结果并重新授权查询。
 fn changed() -> Error {
-    Error::ConflictError("DATA_SCOPE_CHANGED：授权范围已变化，请重新读取".into())
+    crate::error::messages::authorization::scope_changed()
 }
 
 /// 复验时将身份失效、撤权和版本冲突报告为范围变化，保留设施和接入错误的原始类别。

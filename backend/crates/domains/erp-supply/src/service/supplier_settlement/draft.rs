@@ -76,11 +76,7 @@ impl SupplierSettlementService {
             .supplier_settlement_source_evidence()
             .latest_for_scope(&req.supplier_id, inputs.period_start, inputs.period_end, executor)
             .await?
-            .ok_or_else(|| {
-                Error::BusinessLogicError(
-                    "当前供应商与期间缺少完整对账来源，请先补充对账数据后再试".to_string(),
-                )
-            })?;
+            .ok_or_else(crate::error::messages::supplier_settlement::supplier_source_missing)?;
         let prepared = assemble_statement(req, actor_id, business_org_unit_id, &source, inputs)?;
         Ok(StatementPreparation::Ready(prepared))
     }
@@ -119,11 +115,9 @@ impl SupplierSettlementService {
         let mut statement = self.load_statement(id, executor).await?;
         statement
             .ensure_version(req.expected_lock_version)
-            .map_err(|_| Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()))?;
+            .map_err(|_| crate::error::messages::shared::update_revision_conflict())?;
         if statement.source_snapshot_hash != req.expected_source_snapshot_hash {
-            return Err(Error::ConflictError(
-                "结算单来源数据已变化，请刷新详情并重新核对结算明细".to_string(),
-            ));
+            return Err(crate::error::messages::supplier_settlement::settlement_order_source_changed());
         }
 
         let source = self.refresh_source(&statement, executor).await?;
@@ -187,11 +181,7 @@ impl SupplierSettlementService {
                 executor,
             )
             .await?
-            .ok_or_else(|| {
-                Error::BusinessLogicError(
-                    "当前结算期间规则缺少完整对账来源，请先补充对账数据后再试".to_string(),
-                )
-            })
+            .ok_or_else(crate::error::messages::supplier_settlement::settlement_source_missing)
     }
 
     /// 按原结算单号查重并只核对供应商和期间，随后重读当前行数。
@@ -253,7 +243,7 @@ impl SupplierSettlementService {
         if current.base.version != req.expected_lock_version
             || current.source_snapshot_hash != req.expected_source_snapshot_hash
         {
-            return Err(Error::ConflictError("结算单或来源数据已更新，请刷新后重新核对结算明细".to_string()));
+            return Err(crate::error::messages::supplier_settlement::settlement_order_source_conflict());
         }
 
         self.db
@@ -285,12 +275,12 @@ struct CollectedDraftInputs {
 // 动作非创建、日期非法或期间倒置时返回错误。
 fn collect_draft_inputs(req: &CreateSettlementStatementRequest) -> Result<CollectedDraftInputs> {
     if req.action != SettlementDraftAction::Create {
-        return Err(Error::ValidationError("请通过新建供应商结算单办理草稿登记".to_string()));
+        return Err(crate::error::messages::supplier_settlement::supplier_settlement_order_invalid());
     }
     let period_start = parse_settlement_business_date(&req.period_start, "结算期间开始")?;
     let period_end = parse_settlement_business_date(&req.period_end, "结算期间结束")?;
     if period_end < period_start {
-        return Err(Error::ValidationError("结算期间结束不得早于开始".to_string()));
+        return Err(crate::error::messages::supplier_settlement::settlement_end_start_disallowed());
     }
     let statement_no = deterministic_statement_no(req);
     Ok(CollectedDraftInputs { period_start, period_end, statement_no })
@@ -397,9 +387,7 @@ fn validate_create_replay(
         || statement.period_start != period_start
         || statement.period_end != period_end
     {
-        return Err(Error::ConflictError(
-            "本次结算单创建内容与之前提交的不一致，请先查看原创建结果".to_string(),
-        ));
+        return Err(crate::error::messages::supplier_settlement::settlement_order_create_mismatch());
     }
     Ok(())
 }
@@ -408,6 +396,7 @@ fn validate_create_replay(
 // 返回强类型业务日期。
 // 日期格式非法时返回 `ValidationError`。
 pub(super) fn parse_settlement_business_date(value: &str, field: &str) -> Result<BusinessDate> {
-    BusinessDate::from_str(value.trim())
-        .map_err(|_| Error::ValidationError(format!("{field}不是合法业务日期")))
+    BusinessDate::from_str(value.trim()).map_err(|_| {
+        Error::ValidationError(crate::error::formatting::supplier_settlement!(date_invalid, field = field))
+    })
 }

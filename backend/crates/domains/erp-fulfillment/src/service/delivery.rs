@@ -13,6 +13,7 @@ use crate::dto::{
 use crate::entity::fulfillment::{
     Delivery, DeliveryData, DeliveryLine, DeliveryLineBatch, DeliveryLineSpec, DeliveryUpdate,
 };
+use crate::error::messages::shared::SHIPMENT_NOT_FOUND;
 use crate::repository::FulfillmentExt;
 use crate::repository::prelude::*;
 use crate::{Error, Result};
@@ -88,9 +89,11 @@ impl FulfillmentService {
         id: &str,
         executor: &mut dyn Executor,
     ) -> Result<DeliveryDetailView> {
-        let delivery =
-            super::find_header_or_not_found(self.db.deliveries().find_by_id(id, executor), "发货单不存在")
-                .await?;
+        let delivery = super::find_header_or_not_found(
+            self.db.deliveries().find_by_id(id, executor),
+            SHIPMENT_NOT_FOUND,
+        )
+        .await?;
         let lines = self
             .db
             .fulfillment()
@@ -153,12 +156,12 @@ impl FulfillmentService {
             .deliveries()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("发货单不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::shared::shipment_not_found)?;
         if delivery.base.version != req.version {
-            return Err(Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()));
+            return Err(crate::error::messages::shared::update_revision_conflict());
         }
         if !delivery.is_editable() {
-            return Err(Error::ConflictError("只有草稿状态的发货单可以修改包裹".into()));
+            return Err(crate::error::messages::delivery::prepare_delivery_update_requires_draft());
         }
 
         delivery

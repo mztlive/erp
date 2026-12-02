@@ -12,6 +12,7 @@ use crate::entity::authorization::{
     AccessContext, AccessRule, AccessTarget, ObjectFacts, RelationKey, RelationMatch, ResourceTargets,
 };
 use crate::entity::resource_access::ResourceKind;
+use crate::error::messages::authorization::{ASSIGNMENT_EXPIRED, CANDIDATE_ASSIGNMENT_EXPIRED};
 use crate::ports::AccessFactsPort;
 use crate::repository::authorization::AccessProof;
 use crate::{Error, Result};
@@ -60,10 +61,9 @@ impl TargetFacts {
         executor: &mut dyn Executor,
     ) -> Result<Self> {
         if context.resource != context.permission.resource() {
-            return Err(Error::ValidationError("目标资源与权限错配".into()));
+            return Err(crate::error::messages::authorization::resource_permission_invalid());
         }
-        let boundary =
-            executor.boundary().ok_or_else(|| Error::ValidationError("目标读取缺少执行边界".into()))?;
+        let boundary = executor.boundary().ok_or_else(crate::error::messages::authorization::read_missing)?;
 
         let (ids, version) = match &target {
             AccessTarget::Records(ids) => (Some(Cow::Borrowed(ids)), None),
@@ -73,24 +73,26 @@ impl TargetFacts {
             },
             AccessTarget::Task { id, version } => {
                 if version.is_empty() {
-                    return Err(Error::ValidationError("必须提供精确任务版本".into()));
+                    return Err(crate::error::messages::authorization::task_revision_required());
                 }
                 (Some(Cow::Owned(ResourceTargets::new(&[id])?)), Some(version))
             },
-            AccessTarget::Operation => return Err(Error::ValidationError("无对象目标不能读取事实".into())),
+            AccessTarget::Operation => {
+                return Err(crate::error::messages::authorization::object_read_disallowed());
+            },
         };
         rules::ensure_target(&context.permission, &target)?;
         if (version.is_some() || !rules::is_read(&context.permission)) && !boundary.is_snapshot() {
-            return Err(Error::ValidationError("对象写入授权必须使用快照事务".into()));
+            return Err(crate::error::messages::authorization::object_write_required());
         }
 
         let objects = if let Some(ids) = ids.as_deref() {
             if ids.ids().is_empty() {
-                return Err(Error::ValidationError("授权目标不能为空".into()));
+                return Err(crate::error::messages::authorization::ids_invalid());
             }
             let objects = load_records(bindings, context, ids, version.is_some(), executor).await?;
             if version.is_some_and(|version| objects[0].version != *version) {
-                return Err(Error::ConflictError("任务版本已改变".into()));
+                return Err(crate::error::messages::authorization::task_revision_conflict());
             }
             objects
         } else {
@@ -105,7 +107,7 @@ impl TargetFacts {
 
         let result = Self { objects, candidate, boundary };
         if !result.boundary.is_current(executor) {
-            return Err(Error::ValidationError("目标读取跨越执行阶段".into()));
+            return Err(crate::error::messages::authorization::read_invalid());
         }
         result.flattened()?;
         Ok(result)
@@ -124,7 +126,7 @@ impl TargetFacts {
         self.ensure_current()?;
         for object in self.roots() {
             if !rule.allows_object(context.actor.id(), object, grants)? {
-                return Err(Error::Forbidden("操作包含不可访问的对象或目标归属".into()));
+                return Err(crate::error::messages::authorization::object_owner_mismatch());
             }
         }
         self.ensure_current()
@@ -157,10 +159,10 @@ impl TargetFacts {
     /// 检查整批根、候选及嵌套来源均未到期，防止用已失效的责任事实授权。
     pub(super) fn ensure_current(&self) -> Result<()> {
         for object in &self.objects {
-            ensure_unexpired(object, "DATA_SCOPE_CHANGED：对象责任关系已到期")?;
+            ensure_unexpired(object, ASSIGNMENT_EXPIRED)?;
         }
         if let Some(candidate) = &self.candidate {
-            ensure_unexpired(candidate, "DATA_SCOPE_CHANGED：候选归属已到期")?;
+            ensure_unexpired(candidate, CANDIDATE_ASSIGNMENT_EXPIRED)?;
         }
         Ok(())
     }
@@ -176,7 +178,7 @@ impl TargetFacts {
         if self.boundary.is_current(executor) {
             Ok(())
         } else {
-            Err(Error::ValidationError("目标检查跨越执行阶段".into()))
+            Err(crate::error::messages::authorization::boundary_is_current_executor_invalid())
         }
     }
 
@@ -193,7 +195,7 @@ impl TargetFacts {
             let current =
                 load_records(bindings, context, &ResourceTargets::new(&ids)?, false, executor).await?;
             if current != self.objects {
-                return Err(Error::ConflictError("DATA_SCOPE_CHANGED：对象事实已改变".into()));
+                return Err(crate::error::messages::authorization::object_conflict());
             }
         }
 
@@ -207,7 +209,7 @@ fn ensure_unexpired(object: &ObjectFacts, root_message: &str) -> Result<()> {
         return Err(Error::ConflictError(root_message.into()));
     }
     for child in object.relations.values().flat_map(|relation| &relation.objects) {
-        ensure_unexpired(child, "DATA_SCOPE_CHANGED：对象责任关系已到期")?;
+        ensure_unexpired(child, ASSIGNMENT_EXPIRED)?;
     }
     Ok(())
 }
@@ -250,16 +252,18 @@ async fn load_candidate(
 
     for (key, related) in &mut candidate.relations {
         if !related.objects.is_empty() {
-            return Err(Error::ValidationError("候选不能提供现存来源的授权事实".into()));
+            return Err(crate::error::messages::authorization::source_disallowed());
         }
-        let resource =
-            resources.get(key).ok_or_else(|| Error::ValidationError("候选来源关系未登记".into()))?;
+        let resource = resources
+            .get(key)
+            .ok_or_else(crate::error::messages::authorization::load_candidate_source_invalid)?;
         if related.expected_ids.is_empty() {
             continue;
         }
 
-        let port =
-            bindings.get(resource).ok_or_else(|| Error::ValidationError("缺少来源 Facts 绑定".into()))?;
+        let port = bindings
+            .get(resource)
+            .ok_or_else(crate::error::messages::authorization::source_binding_missing)?;
         let ids = related.expected_ids.iter().map(String::as_str).collect::<Vec<_>>();
         let context = AccessContext {
             permission: if approvals::supports(&context.permission) {
@@ -274,7 +278,7 @@ async fn load_candidate(
         related.objects = port.load(&context, &ResourceTargets::new(&ids)?, executor).await?;
         related.validate()?;
         if related.objects.iter().any(|object| object.resource != *resource) {
-            return Err(Error::ValidationError("来源 Facts 与资源错配".into()));
+            return Err(crate::error::messages::authorization::source_resource_invalid());
         }
     }
     Ok(candidate)
@@ -285,7 +289,7 @@ fn source_resources(rule: &AccessRule, resources: &mut BTreeMap<RelationKey, Str
     match rule {
         AccessRule::Related { relation, resource, .. } => {
             if resources.insert(relation.clone(), resource.clone()).is_some_and(|old| old != *resource) {
-                return Err(Error::ValidationError("同一来源关系绑定多个资源".into()));
+                return Err(crate::error::messages::authorization::source_binding_invalid());
             }
         },
         AccessRule::All(rules) | AccessRule::Any(rules) => {
@@ -305,7 +309,7 @@ fn source_resources(rule: &AccessRule, resources: &mut BTreeMap<RelationKey, Str
 fn ensure_whole_object(rule: &AccessRule) -> Result<()> {
     match rule {
         AccessRule::Related { mode: RelationMatch::Any, .. } => {
-            return Err(Error::ValidationError("任一来源不能授权完整对象".into()));
+            return Err(crate::error::messages::authorization::source_object_disallowed());
         },
         AccessRule::All(rules) | AccessRule::Any(rules) => {
             for rule in rules {
@@ -324,13 +328,13 @@ impl ObjectFacts {
     // 确认候选资源、可选 ID 与有效期合法且没有持久化版本；已有记录的权限须用当前真实事实判断。
     fn ensure_candidate(&self, resource: &str) -> Result<()> {
         if self.resource != resource || !self.version.is_empty() {
-            return Err(Error::ValidationError("创建或变更候选不能替代已有记录事实".into()));
+            return Err(crate::error::messages::authorization::create_record_changed());
         }
         if !self.id.is_empty() {
             ResourceTargets::new(&[&self.id])?;
         }
         if self.valid_until.is_some_and(|until| Instant::now() >= until) {
-            return Err(Error::ConflictError("DATA_SCOPE_CHANGED：候选归属已到期".into()));
+            return Err(crate::error::messages::authorization::valid_until_is_some_and_until_conflict());
         }
         Ok(())
     }

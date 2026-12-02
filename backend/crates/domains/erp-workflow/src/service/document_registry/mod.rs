@@ -32,7 +32,7 @@ use crate::entity::document_registry::{
     BusinessDocument, BusinessDocumentData, BusinessDocumentId, DocumentParticipant, DocumentRelation,
     DocumentRelationId, DocumentType, WorkflowAction, WorkflowActionId,
 };
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::ports::{
     FailClosedAuditPort, FailClosedObjectFactPort, ObjectFactPort, PreparedWorkflowAudit, WorkflowAuditPort,
 };
@@ -99,7 +99,9 @@ pub async fn find_approval_binding(
     executor: &mut dyn Executor,
 ) -> Result<Option<ApprovalDefinitionBinding>> {
     match db.business_documents().approval_binding_lookup(document_id, executor).await? {
-        ApprovalBindingLookup::DocumentMissing => Err(Error::NotFound("业务单据未注册".to_string())),
+        ApprovalBindingLookup::DocumentMissing => {
+            Err(crate::error::messages::shared::load_registered_document_not_found())
+        },
         ApprovalBindingLookup::Unbound => Ok(None),
         ApprovalBindingLookup::Bound(binding) => Ok(Some(binding)),
     }
@@ -193,7 +195,7 @@ impl DocumentRegistryService {
                     if let Some(map_id) = external_identity_map_id
                         && !facts.external_identity_map_exists(&map_id, executor).await?
                     {
-                        return Err(Error::NotFound("外部身份映射不存在".to_string()));
+                        return Err(crate::error::messages::document_registry::mapping_not_found());
                     }
 
                     let existing = db.business_documents().register(&doc_for_tx, executor).await?;
@@ -322,12 +324,10 @@ impl DocumentRegistryService {
         executor: &mut dyn Executor,
     ) -> Result<BusinessDocumentView> {
         self.require_read_access(actor, &document_registry::BUSINESS_DOCUMENT_DETAIL, executor).await?;
-        let doc = self
-            .db
-            .business_documents()
-            .find_by_id(id, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("单据注册不存在".to_string()))?;
+        let doc =
+            self.db.business_documents().find_by_id(id, executor).await?.ok_or_else(
+                crate::error::messages::document_registry::business_document_detail_with_not_found,
+            )?;
         Ok(doc.into())
     }
 
@@ -364,7 +364,7 @@ impl DocumentRegistryService {
         self.write_with_audit(actor, &document_registry::WORKFLOW_ACTION_CREATE, move |tx_db, executor| {
             Box::pin(async move {
                 if !tx_db.business_documents().exists_by_id(&action_for_tx.document_id, executor).await? {
-                    return Err(Error::NotFound("业务单据未注册".to_string()));
+                    return Err(crate::error::messages::shared::load_registered_document_not_found());
                 }
 
                 tx_db.workflow_actions().create(&action_for_tx, executor).await?;
@@ -524,7 +524,7 @@ impl DocumentRegistryService {
                 let document_ids =
                     [relation_for_tx.from_document_id.clone(), relation_for_tx.to_document_id.clone()];
                 if tx_db.business_documents().existing_ids(&document_ids, executor).await?.len() != 2 {
-                    return Err(Error::NotFound("业务单据未注册".to_string()));
+                    return Err(crate::error::messages::shared::load_registered_document_not_found());
                 }
 
                 tx_db.document_relations().create(&relation_for_tx, executor).await?;
@@ -580,7 +580,7 @@ impl DocumentRegistryService {
     ) -> Result<Vec<DocumentParticipantView>> {
         self.require_read_access(actor, &document_registry::DOCUMENT_PARTICIPANT_LIST, executor).await?;
         if user_id.trim().is_empty() {
-            return Err(Error::ValidationError("人员不能为空，请重新选择".to_string()));
+            return Err(crate::error::messages::document_registry::staff_required());
         }
         let items = self.db.document_participants().list_by_user(user_id, executor).await?;
         Ok(items.into_iter().map(Into::into).collect())
@@ -597,7 +597,7 @@ impl DocumentRegistryService {
             .boundary()
             .is_some_and(|boundary| boundary.is_snapshot() && boundary.is_current(executor))
         {
-            return Err(Error::ValidationError("单据注册管理读取必须使用快照事务".into()));
+            return Err(crate::error::messages::document_registry::read_transaction_required());
         }
         self.authorization.require(actor, permission, AccessTarget::Operation, executor).await?;
         Ok(())
@@ -642,7 +642,7 @@ impl DocumentRegistryService {
                         .exists_by_id(&participant_for_tx.document_id, executor)
                         .await?
                     {
-                        return Err(Error::NotFound("业务单据未注册".to_string()));
+                        return Err(crate::error::messages::shared::load_registered_document_not_found());
                     }
 
                     participant_access::append(tx_db, &participant_for_tx, executor).await?;

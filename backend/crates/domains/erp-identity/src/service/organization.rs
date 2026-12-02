@@ -23,7 +23,7 @@ use crate::repository::OrganizationRepository;
 use crate::repository::prelude::*;
 use crate::service::access_control::resolve::AuthorizedDataScope;
 use crate::service::authorization::SnapshotScope;
-use crate::{AccessControlExt, AuthorizationService, Error, Result, SharedRbacService};
+use crate::{AccessControlExt, AuthorizationService, Result, SharedRbacService};
 
 /// 提供组织配置读取、影响预览和事务提交，并通过业务事实确认组织能否停用。
 #[derive(Clone)]
@@ -146,7 +146,7 @@ impl OrganizationService {
             self.ensure_change(&request.change, &access, executor).await?;
             self.update_profile_name(&request.change, false, executor).await?;
             if self.rbac.current_policy_revision().await? != access.policy_version {
-                return Err(Error::ConflictError("授权版本已变化，请刷新后重试".into()));
+                return Err(crate::error::messages::organization::revision_changed());
             }
         }
 
@@ -209,7 +209,7 @@ impl OrganizationService {
     // 向权威业务端口确认组织下没有待交接事项。有未结记录或查询失败时阻止停用。
     async fn ensure_no_unsettled(&self, org: &str, executor: &mut dyn Executor) -> Result<()> {
         if self.business.has_unsettled_business(org, executor).await? {
-            return Err(Error::ConflictError("组织仍有未结业务，请先完成交接".into()));
+            return Err(crate::error::messages::organization::organization_conflict());
         }
         Ok(())
     }
@@ -217,7 +217,7 @@ impl OrganizationService {
     // 变更成员或负责人前，确认目标账号是当前有效的后台人员。
     async fn ensure_account(&self, user: &str, executor: &mut dyn Executor) -> Result<()> {
         if self.db.accounts().find_by_id(user, executor).await?.is_none_or(|a| !a.is_active_backoffice()) {
-            return Err(Error::ValidationError("接收人不是有效后台账号".into()));
+            return Err(crate::error::messages::organization::db_accounts_find_by_id_invalid());
         }
         Ok(())
     }

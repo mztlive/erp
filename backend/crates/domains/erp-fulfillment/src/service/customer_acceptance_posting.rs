@@ -19,6 +19,8 @@ use crate::entity::fulfillment::{
     CustomerAcceptance, CustomerAcceptanceData, CustomerAcceptanceLine, CustomerAcceptanceLineBatch,
     CustomerAcceptanceLineData, CustomerAcceptanceLineSpec, CustomerAcceptanceUpdate, FulfillmentFactType,
 };
+use crate::error::messages::customer_acceptance_posting::ACCEPTANCE_REQUEST_LINE_MISSING;
+use crate::error::messages::fulfillment::ACCEPTANCE_MISSING;
 use crate::repository::{CustomerAcceptanceRepositoryExt, FulfillmentExt};
 use crate::{Error, Result};
 impl super::FulfillmentService {
@@ -31,7 +33,9 @@ impl super::FulfillmentService {
         if work_item_id.is_some() == expected_task_version.is_some() {
             return Ok(());
         }
-        Err(Error::ValidationError("请同时提供客户验收任务与当前版本，请刷新后重试".to_string()))
+        Err(Error::ValidationError(
+            crate::error::messages::customer_acceptance_posting::CUSTOMER_ACCEPTANCE_INVALID.to_string(),
+        ))
     }
 
     /// 正式登记和草稿共用同一验收行规则。在根事务前为输入逐行分配 ID 并保持原顺序；批量构造失败映射为 `Logic`。
@@ -61,11 +65,12 @@ impl super::FulfillmentService {
         let Some(id) = req.acceptance_id.as_deref() else {
             return Ok(None);
         };
-        let existing = db
-            .customer_acceptances()
-            .find_by_id(id, session)
-            .await?
-            .ok_or_else(|| Error::NotFound("客户验收草稿不存在".to_string()))?;
+        let existing = db.customer_acceptances().find_by_id(id, session).await?.ok_or_else(|| {
+            Error::NotFound(
+                crate::error::messages::customer_acceptance_posting::CUSTOMER_ACCEPTANCE_DRAFT_NOT_FOUND
+                    .to_string(),
+            )
+        })?;
         ensure_existing_acceptance_draft(&existing, &req.sales_order_id, req.expected_acceptance_version)?;
         Ok(Some(existing))
     }
@@ -87,8 +92,12 @@ impl super::FulfillmentService {
                 Ok((acceptance, false))
             },
             None => {
-                let acceptance_no = generated_acceptance_no
-                    .ok_or_else(|| Error::Internal("新建客户验收缺少服务端单号".to_string()))?;
+                let acceptance_no = generated_acceptance_no.ok_or_else(|| {
+                    Error::Internal(
+                        crate::error::messages::customer_acceptance_posting::CUSTOMER_ACCEPTANCE_MISSING
+                            .to_string(),
+                    )
+                })?;
                 let acceptance = CustomerAcceptance::new(
                     acceptance_id.clone(),
                     CustomerAcceptanceData {
@@ -130,7 +139,7 @@ impl super::FulfillmentService {
             session,
             final_lines,
             req.lines.iter().map(|input| (&input.sales_order_line_id, input.allocations.as_slice())),
-            "登记请求缺少验收行",
+            ACCEPTANCE_REQUEST_LINE_MISSING,
             &acceptance.sales_order_id,
             exception_released_by_fact,
         )
@@ -148,11 +157,15 @@ impl super::FulfillmentService {
         acceptance_id: &CustomerAcceptanceId,
         session: &mut dyn persistence_core::Executor,
     ) -> Result<CustomerAcceptance> {
-        let acceptance = db
-            .customer_acceptances()
-            .find_by_id(acceptance_id.as_ref(), session)
-            .await?
-            .ok_or_else(|| Error::NotFound("客户验收单不存在".to_string()))?;
+        let acceptance =
+            db.customer_acceptances().find_by_id(acceptance_id.as_ref(), session).await?.ok_or_else(
+                || {
+                    Error::NotFound(
+                        crate::error::messages::customer_acceptance_posting::CUSTOMER_ACCEPTANCE_NOT_FOUND
+                            .to_string(),
+                    )
+                },
+            )?;
         acceptance.ensure_draft().map_err(|error| Error::ConflictError(error.to_string()))?;
         Ok(acceptance)
     }
@@ -180,7 +193,7 @@ impl super::FulfillmentService {
             session,
             &lines,
             req.lines.iter().map(|input| (&input.sales_order_line_id, input.allocations.as_slice())),
-            "过账分配缺少验收行",
+            ACCEPTANCE_MISSING,
             &acceptance.sales_order_id,
             exception_released_by_fact,
         )
@@ -201,11 +214,13 @@ impl super::FulfillmentService {
         returned: &HashMap<String, Quantity>,
         session: &mut dyn persistence_core::Executor,
     ) -> Result<(CustomerAcceptance, CustomerAcceptance)> {
-        let original = db
-            .customer_acceptances()
-            .find_by_id(original_id.as_ref(), session)
-            .await?
-            .ok_or_else(|| Error::NotFound("客户验收单不存在".to_string()))?;
+        let original =
+            db.customer_acceptances().find_by_id(original_id.as_ref(), session).await?.ok_or_else(|| {
+                Error::NotFound(
+                    crate::error::messages::customer_acceptance_posting::CUSTOMER_ACCEPTANCE_NOT_FOUND
+                        .to_string(),
+                )
+            })?;
         original
             .ensure_reversible(req.expected_version)
             .map_err(|error| Error::ConflictError(error.to_string()))?;
@@ -216,7 +231,9 @@ impl super::FulfillmentService {
                 .await?
                 .is_some()
         {
-            return Err(Error::ConflictError("反向验收单不能再次冲正".to_string()));
+            return Err(Error::ConflictError(
+                crate::error::messages::customer_acceptance_posting::ACCEPTANCE_DISALLOWED.to_string(),
+            ));
         }
 
         let original_lines = db
@@ -245,7 +262,9 @@ impl super::FulfillmentService {
                 .await?;
             let net = AcceptanceFulfillmentAllocation::net_quantity_for_fact(&allocations, fact_id)?;
             if net.to_decimal() - reversing < returned[fact_id].to_decimal() {
-                return Err(Error::ConflictError("该批次的已验收数量仍关联退货，不能冲正本次验收".into()));
+                return Err(Error::ConflictError(
+                    crate::error::messages::customer_acceptance_posting::BATCH_ACCEPTANCE_DISALLOWED.into(),
+                ));
             }
         }
 
@@ -311,7 +330,11 @@ fn build_reverse_lines_and_allocations(
         let reverse_line_id = reverse_line_by_original
             .get(allocation.customer_acceptance_line_id.as_ref())
             .cloned()
-            .ok_or_else(|| Error::Internal("原验收分配没有对应验收行".to_string()))?;
+            .ok_or_else(|| {
+                Error::Internal(
+                    crate::error::messages::customer_acceptance_posting::ACCEPTANCE_FAILED.to_string(),
+                )
+            })?;
         reverse_allocations.push(
             AcceptanceFulfillmentAllocation::new(
                 AcceptanceFulfillmentAllocationId::new(next_id()),
@@ -391,7 +414,9 @@ fn ensure_reversible_lines_and_allocations(
     original_allocations: &[AcceptanceFulfillmentAllocation],
 ) -> Result<()> {
     if original_lines.is_empty() {
-        return Err(Error::ConflictError("原验收单没有可冲正的内容，无法冲正".to_string()));
+        return Err(Error::ConflictError(
+            crate::error::messages::customer_acceptance_posting::ACCEPTANCE_UNAVAILABLE.to_string(),
+        ));
     }
     AcceptanceFulfillmentAllocation::ensure_reversible_source(original_allocations)
         .map_err(|error| Error::ConflictError(error.to_string()))
@@ -407,7 +432,9 @@ async fn write_single_line_allocations(
     exception_released_by_fact: &HashMap<String, Quantity>,
 ) -> Result<()> {
     if allocations.is_empty() {
-        return Err(Error::ValidationError("验收行缺少履约分配".to_string()));
+        return Err(Error::ValidationError(
+            crate::error::messages::customer_acceptance_posting::ACCEPTANCE_FULFILLMENT_MISSING.to_string(),
+        ));
     }
     line.ensure_allocation_conserved(allocations.iter().map(|allocation| allocation.allocated_quantity))
         .map_err(|error| Error::ValidationError(error.to_string()))?;
@@ -437,10 +464,15 @@ fn ensure_existing_acceptance_draft(
     expected_version: Option<u64>,
 ) -> Result<()> {
     if &existing.sales_order_id != sales_order_id {
-        return Err(Error::ConflictError("客户验收草稿不属于当前销售单".to_string()));
+        return Err(Error::ConflictError(
+            crate::error::messages::customer_acceptance_posting::CUSTOMER_ACCEPTANCE_CONFLICT.to_string(),
+        ));
     }
-    let expected_version =
-        expected_version.ok_or_else(|| Error::ValidationError("请打开已有草稿并刷新后再提交".to_string()))?;
+    let expected_version = expected_version.ok_or_else(|| {
+        Error::ValidationError(
+            crate::error::messages::customer_acceptance_posting::DRAFT_SUBMISSION_INVALID.to_string(),
+        )
+    })?;
     existing
         .ensure_draft_version(expected_version)
         .map_err(|error| Error::ConflictError(error.to_string()))?;
@@ -538,36 +570,37 @@ async fn load_fulfillment_fact(
 ) -> Result<Quantity> {
     match fact_type {
         FulfillmentFactType::Delivery => {
-            let line = db
-                .delivery_lines()
-                .find_by_id(fact_id, session)
-                .await?
-                .ok_or_else(|| Error::ValidationError("发货事实不存在".to_string()))?;
-            let delivery = db
-                .deliveries()
-                .find_by_id(line.delivery_id.as_ref(), session)
-                .await?
-                .ok_or_else(|| Error::ValidationError("发货单不存在".to_string()))?;
+            let line = db.delivery_lines().find_by_id(fact_id, session).await?.ok_or_else(|| {
+                Error::ValidationError(
+                    crate::error::messages::customer_acceptance_posting::SHIPMENT_NOT_FOUND.to_string(),
+                )
+            })?;
+            let delivery =
+                db.deliveries().find_by_id(line.delivery_id.as_ref(), session).await?.ok_or_else(|| {
+                    Error::ValidationError(crate::error::messages::shared::SHIPMENT_NOT_FOUND.to_string())
+                })?;
             delivery
                 .acceptance_quantity(&line, sales_order_id, &acceptance_line.sales_order_line_id)
                 .map_err(|error| Error::ValidationError(error.to_string()))
         },
         FulfillmentFactType::ElectronicDelivery => {
-            let record = db
-                .electronic_deliveries()
-                .find_by_id(fact_id, session)
-                .await?
-                .ok_or_else(|| Error::ValidationError("电子交付事实不存在".to_string()))?;
+            let record = db.electronic_deliveries().find_by_id(fact_id, session).await?.ok_or_else(|| {
+                Error::ValidationError(
+                    crate::error::messages::customer_acceptance_posting::LOAD_FULFILLMENT_FACT_INVALID
+                        .to_string(),
+                )
+            })?;
             record
                 .acceptance_quantity(&acceptance_line.sales_order_line_id)
                 .map_err(|error| Error::ValidationError(error.to_string()))
         },
         FulfillmentFactType::ServiceFulfillment => {
-            let record = db
-                .service_fulfillments()
-                .find_by_id(fact_id, session)
-                .await?
-                .ok_or_else(|| Error::ValidationError("服务履约事实不存在".to_string()))?;
+            let record = db.service_fulfillments().find_by_id(fact_id, session).await?.ok_or_else(|| {
+                Error::ValidationError(
+                    crate::error::messages::customer_acceptance_posting::SERVICE_FULFILLMENT_NOT_FOUND
+                        .to_string(),
+                )
+            })?;
             record
                 .acceptance_quantity(&acceptance_line.sales_order_line_id)
                 .map_err(|error| Error::ValidationError(error.to_string()))

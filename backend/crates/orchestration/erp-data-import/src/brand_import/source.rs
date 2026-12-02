@@ -4,7 +4,7 @@ use erp_catalog::dto::BrandImportJobRequest;
 use erp_support::BackgroundJob;
 
 use super::BrandImportProcess;
-use crate::{Error, Result};
+use crate::Result;
 impl BrandImportProcess {
     // 读取并解密任务源内容，只供执行器和已校验归属的失败下载调用。解密失败不返回源字节。
     //
@@ -18,18 +18,19 @@ impl BrandImportProcess {
             .domain_job_id
             .as_deref()
             .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
-            .ok_or_else(|| Error::Internal("导入任务缺少源数据".into()))?;
+            .ok_or_else(crate::errors::messages::shared::import_task_missing)?;
 
         let bytes = self
             .storage
             .read(super::submit::source_key(source))
             .await
-            .map_err(|_| Error::Internal("读取品牌导入源文件失败".into()))?;
+            .map_err(|_| crate::errors::messages::brand_import::read_import_file_failed())?;
 
-        let encoded = std::str::from_utf8(&bytes).map_err(|_| Error::Internal("导入源数据损坏".into()))?;
+        let encoded = std::str::from_utf8(&bytes)
+            .map_err(|_| crate::errors::messages::shared::import_data_corrupt())?;
         let json = self.codec.decrypt(encoded)?;
-        let request: BrandImportJobRequest =
-            serde_json::from_str(&json).map_err(|_| Error::Internal("导入源数据损坏".into()))?;
+        let request: BrandImportJobRequest = serde_json::from_str(&json)
+            .map_err(|_| crate::errors::messages::shared::import_data_corrupt())?;
 
         request.key()?;
         let expected = CommandFingerprint::from_parts([
@@ -38,7 +39,7 @@ impl BrandImportProcess {
             json,
         ]);
         if expected.digest_hex() != source {
-            return Err(Error::Forbidden("导入源数据不属于该任务".into()));
+            return Err(crate::errors::messages::shared::import_data_forbidden());
         }
 
         let (proposed, _) = super::submit::build_job(&request, &job.requested_by, source)?;

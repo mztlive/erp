@@ -22,10 +22,10 @@ impl PendingFileReference {
     pub fn parse(value: impl AsRef<str>) -> Result<Self> {
         let value = value.as_ref().trim();
         let Some(token) = value.strip_prefix(PENDING_FILE_REFERENCE_PREFIX) else {
-            return Err(Error::from("所选附件的上传信息无效，请重新上传文件"));
+            return Err(Error::from(crate::error::messages::file_asset::PARSE_ATTACHMENT_INVALID));
         };
         if token.trim().is_empty() {
-            return Err(Error::from("缺少上传文件的信息，请重新选择并上传文件"));
+            return Err(Error::from(crate::error::messages::file_asset::FILE_MISSING));
         }
         Ok(Self(value.to_string()))
     }
@@ -65,10 +65,10 @@ impl PendingFileReferenceSet {
         let mut sensitivity_by_id = HashMap::with_capacity(entries.len());
         for (reference, id, sensitivity) in entries {
             if targets.contains_key(&reference) {
-                return Err(Error::from("临时文件引用不能重复"));
+                return Err(Error::from(crate::error::messages::file_asset::FILE_DISALLOWED));
             }
             if sensitivity_by_id.insert(id.to_string(), sensitivity).is_some() {
-                return Err(Error::from("附件中有重复文件，请删除重复项后提交"));
+                return Err(Error::from(crate::error::messages::file_asset::ATTACHMENT_FILE_DUPLICATE));
             }
             targets.insert(reference, id);
         }
@@ -84,10 +84,12 @@ impl PendingFileReferenceSet {
             return Ok(false);
         };
 
-        let target =
-            self.targets.get(&reference).ok_or_else(|| Error::from("所选附件尚未上传，请上传后再提交"))?;
+        let target = self
+            .targets
+            .get(&reference)
+            .ok_or_else(|| Error::from(crate::error::messages::file_asset::ATTACHMENT_INVALID))?;
         if !used.insert(reference.as_str().to_string()) {
-            return Err(Error::from("同一个已上传文件不能重复添加，请删除重复附件后提交"));
+            return Err(Error::from(crate::error::messages::file_asset::FILE_DISALLOWED_DUPLICATE));
         }
         *id = target.clone();
         Ok(true)
@@ -98,7 +100,7 @@ impl PendingFileReferenceSet {
         if used.len() != self.targets.len()
             || self.targets.keys().any(|reference| !used.contains(reference.as_str()))
         {
-            return Err(Error::from("有已上传文件未关联到本次操作，请核对附件后再提交"));
+            return Err(Error::from(crate::error::messages::file_asset::ENSURE_ALL_USED_FILE_INVALID));
         }
         Ok(())
     }

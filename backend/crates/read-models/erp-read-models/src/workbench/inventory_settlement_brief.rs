@@ -73,7 +73,7 @@ pub async fn capture_stock_adjustment_display(
         root_document_id: fact.display.root_document_id,
         counterparty_label: fact.display.counterparty_label,
         impact_summary: fact.display.impact_summary,
-        source: fact.display.brief_source.ok_or_else(|| Error::ValidationError("审批单据摘要缺失".into()))?,
+        source: fact.display.brief_source.ok_or_else(Error::approval_document_summary_missing)?,
     };
     snapshot.validate()?;
     Ok(snapshot)

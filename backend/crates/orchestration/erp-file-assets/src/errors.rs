@@ -1,5 +1,7 @@
 //! 应用边界拥有的错误类型；领域错误载荷与命令恢复分类保持冻结合同。
 
+pub(crate) mod messages;
+
 use application_core::ValidationIssues;
 
 /// 应用边界结果，不通过旧 services 或另一应用边界定义别名。

@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, HashMap};
 use async_trait::async_trait;
 use persistence_core::Executor;
 
-use crate::error::{Error, Result};
+use crate::error::Result;
 
 /// 调整单列表投影用的审批快照申请人与当前开放审批人。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -71,7 +71,7 @@ impl AdjustmentPeopleFactsPort for FailClosedAdjustmentPeopleFactsPort {
         _ids: &[String],
         _executor: &mut dyn Executor,
     ) -> Result<HashMap<String, String>> {
-        Err(Error::Internal("库存调整人员事实端口未接线".to_string()))
+        Err(crate::error::messages::ports::inventory_staff_failed())
     }
 
     async fn people_by_adjustment_ids(
@@ -79,7 +79,7 @@ impl AdjustmentPeopleFactsPort for FailClosedAdjustmentPeopleFactsPort {
         _ids: &[String],
         _executor: &mut dyn Executor,
     ) -> Result<HashMap<String, AdjustmentPeopleFact>> {
-        Err(Error::Internal("库存调整人员事实端口未接线".to_string()))
+        Err(crate::error::messages::ports::inventory_staff_failed())
     }
 
     async fn adjustment_ids_submitted_by(
@@ -87,7 +87,7 @@ impl AdjustmentPeopleFactsPort for FailClosedAdjustmentPeopleFactsPort {
         _applicant_ids: &[String],
         _executor: &mut dyn Executor,
     ) -> Result<Vec<String>> {
-        Err(Error::Internal("库存调整人员事实端口未接线".to_string()))
+        Err(crate::error::messages::ports::inventory_staff_failed())
     }
 
     async fn adjustment_ids_assigned_to(
@@ -95,7 +95,7 @@ impl AdjustmentPeopleFactsPort for FailClosedAdjustmentPeopleFactsPort {
         _handler_ids: &[String],
         _executor: &mut dyn Executor,
     ) -> Result<Vec<String>> {
-        Err(Error::Internal("库存调整人员事实端口未接线".to_string()))
+        Err(crate::error::messages::ports::inventory_staff_failed())
     }
 }
 

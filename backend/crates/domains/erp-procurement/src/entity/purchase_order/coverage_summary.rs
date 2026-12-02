@@ -88,7 +88,7 @@ impl ProcurementCoverageSummary {
 // - `covered_quantity`：当前采购覆盖数量。
 fn ensure_non_negative(total_quantity: Quantity, covered_quantity: Quantity) -> Result<()> {
     if total_quantity.to_decimal().is_sign_negative() || covered_quantity.to_decimal().is_sign_negative() {
-        return Err(Error::from("采购目标数量与覆盖数量不能为负"));
+        return Err(Error::from(crate::error::messages::purchase_order::PROCUREMENT_QUANTITY_DISALLOWED));
     }
     Ok(())
 }

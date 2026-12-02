@@ -6,8 +6,8 @@ use erp_supply::dto::supplier_offering::CreateSupplierOfferingRequest;
 use erp_supply::entity::supplier_catalog::{CatalogAvailability, SupplierCatalogItem};
 use erp_supply::entity::supplier_offering::{AvailabilityStatus, OfferingSourceType};
 
+use crate::Result;
 use crate::source_media::PreparedSourceMedia;
-use crate::{Error, Result};
 
 pub(super) fn product_request(
     item: &SupplierCatalogItem,
@@ -15,12 +15,14 @@ pub(super) fn product_request(
     media: &PreparedSourceMedia,
 ) -> Result<CreateProductRequest> {
     let AdoptionTarget::Create { category_id, brand_id, product_kind, .. } = &row.target else {
-        return Err(Error::ValidationError("请选择新建商品".into()));
+        return Err(
+            crate::errors::messages::supplier_catalog_adoption::product_request_selection_product_invalid(),
+        );
     };
     let kind: ProductKind = serde_json::from_value(serde_json::Value::String(product_kind.clone()))
-        .map_err(|_| Error::ValidationError("商品业务类型无效".into()))?;
+        .map_err(|_| crate::errors::messages::supplier_catalog_adoption::product_invalid())?;
     if kind == ProductKind::Voucher {
-        return Err(Error::ValidationError("API 商品选品不创建卡券类目".into()));
+        return Err(crate::errors::messages::supplier_catalog_adoption::api_product_invalid());
     }
 
     let (name, description) = company_display_texts(item, &row.target)?;
@@ -49,10 +51,10 @@ pub(super) fn sku_input(
     media: &PreparedSourceMedia,
 ) -> Result<ProductSkuInput> {
     let AdoptionTarget::Create { unit_id, spec_entries, .. } = &row.target else {
-        return Err(Error::ValidationError("请选择新建规格".into()));
+        return Err(crate::errors::messages::supplier_catalog_adoption::selection_specification_invalid());
     };
     if unit_id.trim().is_empty() || (!item.specification.trim().is_empty() && spec_entries.is_empty()) {
-        return Err(Error::ValidationError("请选择单位并填写来源规格映射".into()));
+        return Err(crate::errors::messages::supplier_catalog_adoption::selection_unit_invalid());
     }
 
     Ok(ProductSkuInput {
@@ -92,24 +94,20 @@ fn company_display_texts(
     target: &AdoptionTarget,
 ) -> Result<(String, Option<String>)> {
     let AdoptionTarget::Create { company_name, company_description, .. } = target else {
-        return Err(Error::ValidationError("请选择新建公司商品".into()));
+        return Err(crate::errors::messages::supplier_catalog_adoption::selection_product_invalid());
     };
     let name = normalize_required_text(
         company_name.clone().unwrap_or_else(|| item.name.clone()),
-        "公司商品名称不能为空",
+        crate::errors::messages::supplier_catalog_adoption::PRODUCT_NAME_REQUIRED,
         128,
-        "来源名称超过公司字段128字限制，请填写公司展示名称",
+        crate::errors::messages::supplier_catalog_adoption::SOURCE_NAME_EXCEEDED,
     )?;
     let description = normalize_optional_text(
         company_description.clone().or_else(|| item.description.clone()),
         "公司商品介绍",
         512,
     )
-    .map_err(|_| {
-        Error::ValidationError(
-            "来源介绍超过公司字段512字限制，请整理公司介绍或明确清空；完整来源资料保留".into(),
-        )
-    })?;
+    .map_err(|_| crate::errors::messages::supplier_catalog_adoption::source_field_exceeded())?;
     Ok((name, description))
 }
 
@@ -130,7 +128,9 @@ pub(super) fn offering_request(
         CatalogAvailability::Available => AvailabilityStatus::Stale,
         CatalogAvailability::Unavailable => AvailabilityStatus::Unavailable,
         CatalogAvailability::Withdrawn => {
-            return Err(Error::BusinessLogicError("供应商已撤回该规格，不能选品".into()));
+            return Err(
+                crate::errors::messages::supplier_catalog_adoption::supplier_withdraw_already_withdrawn(),
+            );
         },
         CatalogAvailability::Unknown => AvailabilityStatus::Stale,
     };

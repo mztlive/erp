@@ -11,6 +11,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::types::{ApprovalCommandKind, ModelError, ModelResult, SCOPE_MAX_LEN};
+use crate::error::NON_CANONICAL_IDEMPOTENCY_KEY;
 
 const V3_PREFIX: &str = "v3:";
 const COMMAND_SCOPE_NAMESPACE: &[u8] = b"erp.approval.command-scope.v3";
@@ -31,10 +32,10 @@ impl IdempotencyKey {
         let raw = raw.into();
         let canonical = raw.trim();
         if canonical.is_empty() {
-            return Err(ModelError::InvalidField("幂等键不能为空"));
+            return Err(ModelError::MISSING_IDEMPOTENCY_KEY);
         }
         if canonical.len() > SCOPE_MAX_LEN {
-            return Err(ModelError::InvalidField("幂等键过长"));
+            return Err(ModelError::IDEMPOTENCY_KEY_TOO_LONG);
         }
         if canonical.len() == raw.len() { Ok(Self(raw)) } else { Ok(Self(canonical.to_string())) }
     }
@@ -85,7 +86,7 @@ impl<'de> Deserialize<'de> for IdempotencyKey {
         let was_canonical = persisted.trim() == persisted;
         let parsed = Self::parse(persisted).map_err(D::Error::custom)?;
         if !was_canonical {
-            return Err(D::Error::custom("持久化幂等键不是规范形态"));
+            return Err(D::Error::custom(NON_CANONICAL_IDEMPOTENCY_KEY));
         }
         Ok(parsed)
     }
@@ -265,10 +266,10 @@ impl ApprovalCommandIdentity {
 // 作用域和摘要哈希前共用命令域校验：固定域名不可为空、带首尾空白或超过 `SCOPE_MAX_LEN` 字节，避免静默修正合同。
 fn validate_domain(domain: &str) -> ModelResult<()> {
     if domain.is_empty() || domain.trim() != domain {
-        return Err(ModelError::InvalidField("命令摘要域无效"));
+        return Err(ModelError::INVALID_DIGEST_DOMAIN);
     }
     if domain.len() > SCOPE_MAX_LEN {
-        return Err(ModelError::InvalidField("命令摘要域过长"));
+        return Err(ModelError::DIGEST_DOMAIN_TOO_LONG);
     }
     Ok(())
 }

@@ -37,7 +37,10 @@ pub fn build_stable_lines(
     let mut seen_line_nos = HashSet::with_capacity(lines.len());
     for line in lines {
         if !seen_line_nos.insert(line.line_no) {
-            return Err(Error::ValidationError(format!("行号 {} 重复", line.line_no)));
+            return Err(Error::ValidationError(crate::error::formatting::sales_order!(
+                duplicate_line_no,
+                line.line_no
+            )));
         }
         stable.push(SalesOrderLine::new(
             SalesOrderLineId::new(next_id()),
@@ -126,10 +129,13 @@ fn build_working_copy_line_datas(
 
     let mut datas = Vec::with_capacity(lines.len());
     for line in lines {
-        let stable_id = stable_by_no
-            .get(&line.line_no)
-            .map(|stable| stable.base.id.clone())
-            .ok_or_else(|| Error::ValidationError(format!("行号 {} 无对应稳定明细", line.line_no)))?;
+        let stable_id =
+            stable_by_no.get(&line.line_no).map(|stable| stable.base.id.clone()).ok_or_else(|| {
+                Error::ValidationError(crate::error::formatting::sales_order!(
+                    line_no_line_invalid,
+                    line.line_no
+                ))
+            })?;
         let mut goods = line.goods.clone();
         if let Some(goods) = &mut goods {
             crate::entity::sales_order::types::ensure_positive_sales_price(goods.unit_price_gross)?;

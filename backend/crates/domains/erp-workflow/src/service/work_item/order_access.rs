@@ -27,7 +27,7 @@ pub async fn require_supplier_portal_task_read(
     if auth.supplier_portal_request_readable(actor, object_id, executor).await? {
         return Ok(());
     }
-    Err(Error::Forbidden("当前账号不具备供应商申请读取范围".into()))
+    Err(crate::error::messages::work_item::supplier_read_forbidden())
 }
 
 // 隐藏不可见对象的存在性，保留配置、版本及基础设施错误供调用方处理。
@@ -37,7 +37,7 @@ pub async fn require_supplier_portal_task_read(
 pub(super) fn task_read_error(error: Error) -> Error {
     match error {
         Error::Forbidden(_) | Error::NotFound(_) => {
-            Error::Forbidden("当前账号不具备任务业务对象读取资格".into())
+            crate::error::messages::work_item::task_object_forbidden()
         },
         error => error,
     }
@@ -66,7 +66,7 @@ pub async fn require_order_task_read(
         .order_scope_source
         .as_ref()
         .filter(|source| source.matches_kind(kind))
-        .ok_or_else(|| Error::Internal("订单关联任务缺少权威范围来源".into()))?;
+        .ok_or_else(crate::error::messages::work_item::task_scope_missing)?;
 
     auth.require_order_task_read(actor, source, action, executor).await
 }

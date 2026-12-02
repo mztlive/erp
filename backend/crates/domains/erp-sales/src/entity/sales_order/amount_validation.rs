@@ -40,7 +40,7 @@ pub(crate) fn validate_amount_triple(
     tax_amount: Amount,
 ) -> Result<()> {
     if gross_amount.to_decimal() != net_amount.to_decimal() + tax_amount.to_decimal() {
-        return Err(Error::from("表头含税金额必须等于不含税金额与税额之和，请核对后重试"));
+        return Err(Error::from(crate::error::messages::sales_order::AMOUNT_TAX_AMOUNT_REQUIRED));
     }
     Ok(())
 }
@@ -59,7 +59,7 @@ pub(crate) fn validate_submission_amounts(
 ) -> Result<()> {
     validate_amount_triple(gross_amount, net_amount, tax_amount)?;
     if gross_amount.to_decimal() <= rust_decimal::Decimal::ZERO {
-        return Err(Error::from("销售单含税金额必须大于 0"));
+        return Err(Error::from(crate::error::messages::sales_order::SALES_ORDER_AMOUNT_MUST_BE_POSITIVE));
     }
     Ok(())
 }

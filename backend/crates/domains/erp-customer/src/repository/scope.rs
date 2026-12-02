@@ -9,8 +9,10 @@ use serde::Deserialize;
 
 use super::CustomerExt;
 use super::customer::{CustomerAccountFilter, CustomerAccountRow};
+#[cfg(test)]
+use crate::Error;
 use crate::entity::customer::CustomerAccount;
-use crate::{CustomerAccess, CustomerResolvedScope, Error, Result};
+use crate::{CustomerAccess, CustomerResolvedScope, Result};
 
 /// 在完整授权条件内读取指定客户，缺失与不可读使用相同错误。
 ///
@@ -36,7 +38,7 @@ pub async fn authorized_customer(
         aggregate::find(&collection, doc! {"id":id}, options, access.stages().to_vec(), executor).await?;
 
     access.ensure_current(executor)?;
-    rows.into_iter().next().ok_or_else(|| Error::NotFound("客户不存在".into()))
+    rows.into_iter().next().ok_or_else(crate::error::messages::shared::customer_not_found)
 }
 
 // 客户仓储只消费本集合、主键和完整对象粒度的固定查询模型。
@@ -46,7 +48,7 @@ fn ensure_model(model: &QueryModel, resource: &str, collection: &str) -> Result<
         || model.id_field != "id"
         || model.output != QueryOutput::Object
     {
-        return Err(Error::ValidationError("客户查询模型不匹配".into()));
+        return Err(crate::error::messages::scope::customer_query_mismatch());
     }
     Ok(())
 }
@@ -91,7 +93,7 @@ pub async fn authorized_page(
     let total = aggregate::count(&collection, filter.to_doc(), compiled.stages().to_vec(), executor).await?;
 
     compiled.ensure_current(executor)?;
-    let total = i64::try_from(total).map_err(|_| Error::ValidationError("客户总数超限".into()))?;
+    let total = i64::try_from(total).map_err(|_| crate::error::messages::scope::customer_invalid())?;
     Ok(PageResult { items, total })
 }
 

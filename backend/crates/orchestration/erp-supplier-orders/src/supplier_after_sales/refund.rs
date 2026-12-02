@@ -124,16 +124,16 @@ impl SupplierAfterSalesProcess {
             .api_refunds()
             .find_by_id(action_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("原 API 退款动作不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_after_sales::api_refund_not_found)?;
         let execution = self
             .db
             .supplier_api_order_executions()
             .find_by_id(&row.request.order.merchant_order_no, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("原 API 执行不存在".into()))?;
+            .ok_or_else(crate::errors::messages::shared::api_not_found)?;
         upsert_submit_linkage(&self.db, action_id, &execution, Some(&linkage), executor)
             .await?
-            .ok_or_else(|| Error::ValidationError("请至少提供一项退货或退款关联标识".into()))
+            .ok_or_else(crate::errors::messages::supplier_after_sales::return_refund_invalid)
     }
 
     /// 按 API 退款动作 ID 查询关联的退货/财务/成本冲减对账记录。
@@ -177,11 +177,11 @@ impl SupplierAfterSalesProcess {
             .supplier_api_order_executions()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("原 API 执行不存在".into()))?;
+            .ok_or_else(crate::errors::messages::shared::api_not_found)?;
         if order.connection_id.as_ref() != execution.connection_id
             || order.supplier_id.as_ref() != execution.supplier_id
         {
-            return Err(Error::ConflictError("退款原订单与执行身份不一致".into()));
+            return Err(crate::errors::messages::supplier_after_sales::refund_mismatch());
         }
 
         let items = self
@@ -194,7 +194,7 @@ impl SupplierAfterSalesProcess {
             external_order_no: order
                 .external_order_no
                 .clone()
-                .ok_or_else(|| Error::BusinessLogicError("原订单尚无已核实供应商订单号，不能退款".into()))?,
+                .ok_or_else(crate::errors::messages::supplier_after_sales::supplier_order_no_missing)?,
         };
         let mut row = RefundExecution::prepare(
             &execution.connection_id,
@@ -226,7 +226,7 @@ impl SupplierAfterSalesProcess {
         let connection =
             SupplierApiService::new(self.db.clone()).load_connection(&row.connection_id, executor).await?;
         if connection.supplier_id.as_ref() != row.supplier_id {
-            return Err(Error::Forbidden("退款连接归属不一致".into()));
+            return Err(crate::errors::messages::supplier_after_sales::refund_connection_owner_mismatch());
         }
         let connector = self
             .registry
@@ -245,7 +245,7 @@ impl SupplierAfterSalesProcess {
         if previous.len() > 1000
             || previous.len() == 1000 && !previous.iter().any(|old| old.base.id == row.base.id)
         {
-            return Err(Error::BusinessLogicError("原订单退款申请过多，请核对原动作".into()));
+            return Err(crate::errors::messages::supplier_after_sales::refund_blocked());
         }
         Ok(row.ensure_remaining(&previous, items)?)
     }

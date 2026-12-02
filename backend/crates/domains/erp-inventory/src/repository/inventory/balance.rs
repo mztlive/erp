@@ -441,7 +441,9 @@ impl<'a> InventoryRepository<'a> {
     ) -> InventoryResult<Option<StockBalance>> {
         let Some(access) = access else { return Ok(None) };
         if access.collection() != STOCK_BALANCES {
-            return Err(InventoryError::ValidationError("库存授权模型与查询集合不匹配".into()));
+            return Err(InventoryError::ValidationError(
+                crate::error::messages::inventory::INVENTORY_QUERY_MISMATCH.into(),
+            ));
         }
         access.ensure_current(executor)?;
 

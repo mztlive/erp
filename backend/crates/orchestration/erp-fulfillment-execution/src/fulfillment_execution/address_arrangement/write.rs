@@ -84,7 +84,7 @@ async fn save(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     if req.expected_version != context.version(target) {
-        return Err(Error::ConflictError("收货安排或发货进度已变化，请刷新后重试".into()));
+        return Err(crate::errors::messages::fulfillment_execution::receiving_shipment_changed());
     }
     let capacities =
         if let Some(id) = target { context.task_plan(id)?.0 } else { context.capacities.clone() };
@@ -92,9 +92,14 @@ async fn save(
 
     let previous = if let Some(id) = target { context.task_plan(id)?.1 } else { context.plan.clone() };
     if requires_change_reason(&previous, &req.lines)? {
-        req.reason = normalize_required_text(req.reason, "修改已有收货安排请填写原因", 500, "修改原因过长")?;
+        req.reason = normalize_required_text(
+            req.reason,
+            crate::errors::messages::fulfillment_execution::RECEIVING_REASON_NORMALIZE_REQUIRED_TEXT,
+            500,
+            crate::errors::messages::fulfillment_execution::SAVE_REASON_TOO_LONG,
+        )?;
     } else if req.reason.chars().count() > 500 {
-        return Err(Error::ValidationError("修改原因过长".into()));
+        return Err(crate::errors::messages::fulfillment_execution::reason_too_long());
     }
 
     let mut plan = merge_plan(context, target, &req.lines)?;
@@ -102,9 +107,12 @@ async fn save(
     let snapshots = assignments(process, context, target, &plan, &req.lines)?;
     persist_drafts(process, context, snapshots, req.reset_packages, executor).await?;
 
-    let content_encrypted = process
-        .sensitive_data
-        .encrypt(&serde_json::to_string(&plan).map_err(|_| Error::Internal("收货安排无法保存".into()))?)?;
+    let content_encrypted =
+        process
+            .sensitive_data
+            .encrypt(&serde_json::to_string(&plan).map_err(|_| {
+                crate::errors::messages::fulfillment_execution::receiving_save_unavailable()
+            })?)?;
     let record = AddressArrangement {
         base: context
             .stored
@@ -136,12 +144,12 @@ fn merge_plan(
             .lines
             .iter()
             .find(|line| line.base.id == row.line_id && line.delivery_id.as_ref() == id)
-            .ok_or_else(|| Error::ValidationError("商品不属于当前任务".into()))?;
+            .ok_or_else(crate::errors::messages::fulfillment_execution::product_task_invalid)?;
         let plan = pool
             .0
             .iter_mut()
             .find(|plan| plan.line_id == line.sales_order_line_id.as_ref())
-            .ok_or_else(|| Error::ConflictError("销售商品已变化".into()))?;
+            .ok_or_else(crate::errors::messages::fulfillment_execution::product_changed)?;
         plan.allocations.retain(|allocation| allocation.quantity.to_decimal() > Default::default());
         plan.allocations.extend(row.allocations.clone());
     }
@@ -155,18 +163,17 @@ fn assignments(
     input: &[ArrangementLine],
 ) -> Result<Vec<(String, DeliveryAddressSnapshot)>> {
     if context.sources.as_ref().is_some_and(|sources| !sources.external.is_empty()) {
-        return Err(Error::BusinessLogicError(
-            "该销售单已生成供应商直连订单，收货地址需按供应商订单变更流程核对".into(),
-        ));
+        return Err(crate::errors::messages::fulfillment_execution::sales_order_generate_changed());
     }
 
     let mut pool = AddressPool(plan.to_vec());
     for delivery in &context.deliveries {
         if !delivery.is_editable() || target.is_some_and(|id| id != delivery.base.id) {
-            let snapshot =
-                context.snapshots.iter().find(|(id, _)| *id == delivery.base.id).ok_or_else(|| {
-                    Error::ConflictError("历史发货缺少可核对的地址，请先核对原发货记录".into())
-                })?;
+            let snapshot = context
+                .snapshots
+                .iter()
+                .find(|(id, _)| *id == delivery.base.id)
+                .ok_or_else(crate::errors::messages::fulfillment_execution::shipment_address_missing)?;
             pool.consume(&snapshot.1, &context.task_lines(&delivery.base.id))?;
         }
     }
@@ -184,7 +191,7 @@ fn assignments(
                 .iter()
                 .find(|(id, _)| *id == delivery.base.id)
                 .map(|(_, value)| value.clone())
-                .ok_or_else(|| Error::ConflictError("其他任务地址无法核对".into()))?
+                .ok_or_else(crate::errors::messages::fulfillment_execution::task_address_unavailable)?
         } else if target.is_some() {
             let scoped = lines
                 .into_iter()
@@ -214,7 +221,7 @@ async fn persist_drafts(
             .deliveries
             .iter_mut()
             .find(|row| row.base.id == id)
-            .ok_or_else(|| Error::ConflictError("发货任务已变化".into()))?;
+            .ok_or_else(crate::errors::messages::fulfillment_execution::shipment_task_changed)?;
         let changed = old.is_none_or(|old| !old.same_arrangement(&snapshot));
         if !changed && delivery.packing_addresses_encrypted.is_some() {
             continue;
@@ -224,9 +231,10 @@ async fn persist_drafts(
             if let (Some(packing), Some(previous)) = (&delivery.packing, old) {
                 let (rebased, removed) = packing.rebase(previous, &snapshot);
                 if removed > 0 && !reset_packages {
-                    return Err(Error::ConflictError(format!(
-                        "本次调整影响 {} 的 {} 个包裹，请确认重新核对后保存",
-                        delivery.delivery_no, removed
+                    return Err(Error::ConflictError(crate::errors::formatting::fulfillment_execution!(
+                        removed_reset_packages_conflict,
+                        delivery.delivery_no,
+                        removed
                     )));
                 }
                 let lines = context
@@ -238,7 +246,7 @@ async fn persist_drafts(
                 rebased.validate(&snapshot, &lines, false)?;
                 delivery.packing = Some(rebased);
             } else if delivery.packing.is_some() {
-                return Err(Error::ConflictError("原包裹缺少可信地址，请先核对原发货记录".into()));
+                return Err(crate::errors::messages::fulfillment_execution::address_missing());
             }
         }
 

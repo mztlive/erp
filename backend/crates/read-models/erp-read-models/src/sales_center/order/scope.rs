@@ -155,12 +155,12 @@ async fn read_list(
     executor: &mut dyn Executor,
 ) -> Result<SalesListView> {
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::ValidationError("暂时无法查看销售单列表，请从第一页重新查询".into()));
+        return Err(Error::sales_order_list_unavailable());
     }
 
     let snapshot = reader.load(params, actor, executor).await?;
     if params.scope_version.as_deref().is_some_and(|expected| expected != snapshot.scope_version) {
-        return Err(crate::support::data_scope_changed("数据范围已变化，请从第一页刷新"));
+        return Err(Error::data_scope_requires_refresh());
     }
 
     let data = reader.present(snapshot.page, executor).await?;
@@ -201,12 +201,12 @@ async fn requested_business_org_units(
 ) -> Result<Option<Vec<String>>> {
     let Some(org_ids) = &params.org_unit_ids else {
         if params.include_descendants == Some(true) {
-            return Err(Error::ValidationError("包含下级时必须提供组织筛选".into()));
+            return Err(Error::organization_required_for_descendants());
         }
         return Ok(None);
     };
     if params.include_descendants == Some(true) && org_ids.as_slice().is_empty() {
-        return Err(Error::ValidationError("包含下级时必须提供组织筛选".into()));
+        return Err(Error::organization_required_for_descendants());
     }
     let expanded = access
         .expand_org_units(org_ids.as_slice(), params.include_descendants.unwrap_or(false), executor)

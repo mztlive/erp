@@ -98,10 +98,7 @@ impl<T> AccountListSnapshot<T> {
         authorization: &FundsAuthorization,
     ) -> Result<String> {
         if self.versions.len() >= 10_000 {
-            return Err(Error::ValidationError(format!(
-                "{}查询超过上限，请收窄组织或负责人条件",
-                if authorization.context.resource == "receivable_account" { "应收" } else { "应付" }
-            )));
+            return Err(Error::account_query_limit(authorization.context.resource == "receivable_account"));
         }
 
         let mut fingerprint = DefaultHasher::new();
@@ -280,7 +277,7 @@ impl FundsAccess {
             .await?
             .into_iter()
             .next()
-            .ok_or_else(|| Error::ValidationError("资金查询快照缺失".into()))
+            .ok_or_else(Error::funds_query_snapshot_missing)
     }
 }
 

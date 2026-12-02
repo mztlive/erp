@@ -7,17 +7,16 @@ use crate::{Error, Result};
 // 避免同一输入在不同平台生成不同对象键或越过配置前缀。
 pub(super) fn object_key_path(path: &Path) -> Result<String> {
     if path.as_os_str().is_empty() || path.is_absolute() {
-        return Err(Error::PathError("存储路径必须是非空相对路径".to_string()));
+        return Err(Error::invalid_relative_path());
     }
 
     let mut key = String::new();
     for component in path.components() {
         match component {
             Component::Normal(value) => {
-                let text =
-                    value.to_str().ok_or_else(|| Error::PathError("存储路径必须是 UTF-8".to_string()))?;
+                let text = value.to_str().ok_or_else(Error::non_utf8_path)?;
                 if text.contains('\\') {
-                    return Err(Error::PathError("存储路径不能包含反斜杠".to_string()));
+                    return Err(Error::backslash_in_path());
                 }
                 if !key.is_empty() {
                     key.push('/');
@@ -26,13 +25,13 @@ pub(super) fn object_key_path(path: &Path) -> Result<String> {
             },
             Component::CurDir => {},
             Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
-                return Err(Error::PathError("存储路径不能越过基础目录".to_string()));
+                return Err(Error::path_outside_base());
             },
         }
     }
 
     if key.is_empty() {
-        return Err(Error::PathError("存储路径不能为空".to_string()));
+        return Err(Error::empty_storage_path());
     }
     Ok(key)
 }
@@ -54,7 +53,7 @@ pub(super) fn normalize_prefix(prefix: Option<String>) -> Result<Option<String>>
         || prefix.contains('\\')
         || prefix.split('/').any(|segment| segment.is_empty() || segment == "." || segment == "..")
     {
-        return Err(Error::InvalidConfig("S3 key_prefix 必须是不带首尾分隔符的相对对象键前缀".to_string()));
+        return Err(Error::invalid_key_prefix());
     }
     Ok(Some(prefix))
 }

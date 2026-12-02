@@ -108,7 +108,9 @@ async fn replay<T: OfferingResult, P: CommandResultPort>(
 
     if let Some(id) = identity.target {
         if result.offering_id() != id {
-            return Err(Error::Internal("供给命令回执与目标不匹配".into()));
+            return Err(Error::Internal(
+                crate::error::messages::supplier_offering::COMMAND_RECEIPT_MISMATCH.into(),
+            ));
         }
     } else {
         port.authorize(actor, permission, result.offering_id(), executor).await?;

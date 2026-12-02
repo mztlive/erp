@@ -35,15 +35,15 @@ pub async fn sales_attribution(
         .find_by_id(&order.sales_owner_user_id, executor)
         .await?
         .filter(|a| a.is_active_backoffice())
-        .ok_or_else(|| Error::BusinessLogicError("首次生效的负责销售已失效".into()))?;
+        .ok_or_else(Error::original_sales_owner_inactive)?;
 
     let state = OrganizationRepository::new(db).state(executor).await?;
     let tree = OrgTree::new(&state.units)?;
     let path = tree.path(&order.business_org_unit_id)?;
     if path.iter().any(|node| !node.enabled) {
-        return Err(Error::BusinessLogicError("单据业务组织已停用，必须先完成交接".into()));
+        return Err(Error::document_business_org_disabled());
     }
-    let org = path.last().ok_or_else(|| Error::BusinessLogicError("单据业务组织缺失".into()))?;
+    let org = path.last().ok_or_else(Error::document_business_org_missing)?;
 
     let snapshot = SalesAttribution {
         attribution_user_id: account.base.id,
@@ -79,12 +79,10 @@ pub async fn ensure_attribution(
     order: &SalesOrder,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let frozen = order.attribution.as_ref().ok_or_else(|| {
-        Error::BusinessLogicError("这张销售单缺少生效时的归属记录，请联系销售经办人核对".into())
-    })?;
+    let frozen = order.attribution.as_ref().ok_or_else(Error::sales_effective_attribution_missing)?;
     let current = sales_attribution(db, order, frozen.attributed_at, executor).await?;
     if current != *frozen {
-        return Err(Error::ConflictError("销售归属事实已变化，请重新提交生效".into()));
+        return Err(Error::sales_attribution_changed());
     }
     Ok(())
 }

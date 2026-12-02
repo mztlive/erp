@@ -182,17 +182,19 @@ impl RequestFacts {
         target: RequestTarget,
         executor: &mut dyn Executor,
     ) -> IdentityResult<ObjectFacts> {
-        let supplier = self
-            .db
-            .supplier_accounts()
-            .find_by_id(&target.supplier, executor)
-            .await?
-            .ok_or_else(|| IdentityError::NotFound("申请供应商不存在".into()))?;
+        let supplier =
+            self.db.supplier_accounts().find_by_id(&target.supplier, executor).await?.ok_or_else(|| {
+                IdentityError::NotFound(
+                    crate::errors::messages::supplier_portal::OBJECT_SUPPLIER_NOT_FOUND.into(),
+                )
+            })?;
         if (context.permission.action().starts_with("review_")
             || context.permission == internal::WORK_ITEM_EXECUTE)
             && !supplier.is_active()
         {
-            return Err(IdentityError::Forbidden("供应商已停用".into()));
+            return Err(IdentityError::Forbidden(
+                crate::errors::messages::supplier_portal::OBJECT_SUPPLIER_FORBIDDEN.into(),
+            ));
         }
         let supplier_facts = source_facts(
             "supplier",
@@ -204,12 +206,12 @@ impl RequestFacts {
         let mut root = request_root(&target, supplier_facts)?;
 
         if let Some(id) = target.offering {
-            let offering = self
-                .db
-                .supplier_offerings()
-                .find_by_id(&id, executor)
-                .await?
-                .ok_or_else(|| IdentityError::NotFound("申请供给不存在".into()))?;
+            let offering =
+                self.db.supplier_offerings().find_by_id(&id, executor).await?.ok_or_else(|| {
+                    IdentityError::NotFound(
+                        crate::errors::messages::supplier_portal::ID_TARGET_OFFERING_NOT_FOUND.into(),
+                    )
+                })?;
             root.relations.insert(
                 RelationKey::parse("offering")?,
                 RelatedObjects {
@@ -267,7 +269,9 @@ fn check_kind(permission: &Permission, kind: RequestKind) -> IdentityResult<()> 
     let expected =
         if permission.action().starts_with("review_") { RequestAction::Review } else { RequestAction::Read };
     if permission != &expected.permission(kind) {
-        return Err(IdentityError::ValidationError("当前操作权限与申请类型不匹配，请刷新页面后重试".into()));
+        return Err(IdentityError::ValidationError(
+            crate::errors::messages::supplier_portal::PERMISSION_MISMATCH.into(),
+        ));
     }
     Ok(())
 }

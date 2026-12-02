@@ -4,7 +4,7 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use crate::repository::identity_guard::guarded_candidates;
-use crate::{Error, Party, PartyKind, PartyRevision, Result};
+use crate::{Party, PartyKind, PartyRevision, Result};
 
 /// 为新建或修订企业证明当前身份没有被其他主体占用。
 ///
@@ -27,7 +27,7 @@ pub async fn ensure_identity_available(
     let candidates =
         guarded_candidates(db, &revision.legal_name, party.unified_credit_code.as_deref(), executor).await?;
     if candidates.iter().any(|candidate| candidate.party.base.id != party.base.id) {
-        return Err(Error::ConflictError("该企业名称或信用代码已建档，请复用已有主体，不能重复创建".into()));
+        return Err(crate::error::messages::party::name_conflict());
     }
     Ok(())
 }

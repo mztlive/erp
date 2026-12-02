@@ -237,17 +237,21 @@ impl SalesOrderWorkingCopy {
         created_by: impl Into<String>,
     ) -> Result<Self> {
         if data.draft_version == 0 {
-            return Err(Error::from("草稿版本必须为正整数"));
+            return Err(Error::from(crate::error::messages::shared::DRAFT_REVISION_MUST_BE_POSITIVE));
         }
 
         let content_hash = normalize_required_text(
             data.content_hash,
-            "单据校验标识不能为空",
+            crate::error::messages::sales_order::VALIDATION_REQUIRED,
             CONTENT_HASH_MAX_LEN,
-            "单据校验标识过长",
+            crate::error::messages::sales_order::SALES_ORDER_VALIDATION_TOO_LONG,
         )?;
-        let editor_user_id =
-            normalize_required_text(data.editor_user_id, "编辑人不能为空", EDITOR_MAX_LEN, "编辑人过长")?;
+        let editor_user_id = normalize_required_text(
+            data.editor_user_id,
+            crate::error::messages::sales_order::WORKING_COPY_NORMALIZE_REQUIRED_TEXT,
+            EDITOR_MAX_LEN,
+            crate::error::messages::sales_order::SALES_ORDER_NORMALIZE_REQUIRED_TEXT,
+        )?;
         let snapshots = HeaderSnapshots::build(&data.snapshot)?;
         let project_name = normalize_optional_text(data.project_name, "项目名称", PROJECT_NAME_MAX_LEN)?;
         let business_remark =
@@ -262,7 +266,7 @@ impl SalesOrderWorkingCopy {
         )?;
         validate_amount_triple(data.gross_amount, data.net_amount, data.tax_amount)?;
         if data.contract_id.is_some() != data.contract_revision_id.is_some() {
-            return Err(Error::from("合同与合同版本必须同时提供或同时省略"));
+            return Err(Error::from(crate::error::messages::sales_order::CONTRACT_REVISION_REQUIRED));
         }
 
         let lines = data
@@ -325,9 +329,9 @@ impl SalesOrderWorkingCopy {
         if let Some(content_hash) = update.content_hash {
             self.content_hash = normalize_required_text(
                 content_hash,
-                "单据校验标识不能为空",
+                crate::error::messages::sales_order::VALIDATION_REQUIRED,
                 CONTENT_HASH_MAX_LEN,
-                "单据校验标识过长",
+                crate::error::messages::sales_order::SALES_ORDER_VALIDATION_TOO_LONG,
             )?;
         }
 
@@ -341,7 +345,7 @@ impl SalesOrderWorkingCopy {
             self.contract_revision_id = Some(contract_revision_id);
         }
         if self.contract_id.is_some() != self.contract_revision_id.is_some() {
-            return Err(Error::from("合同与合同版本必须同时提供或同时省略"));
+            return Err(Error::from(crate::error::messages::sales_order::CONTRACT_REVISION_REQUIRED));
         }
         if let Some(settlement_party_id) = update.settlement_party_id {
             self.settlement_party_id = settlement_party_id;
@@ -434,15 +438,16 @@ impl SalesOrderWorkingCopy {
         if !self.business_type.is_voucher() {
             return Ok(None);
         }
-        let receivable_due_date =
-            self.receivable_due_date.ok_or_else(|| Error::from("卡券销售提交前必须填写应收到期日"))?;
+        let receivable_due_date = self.receivable_due_date.ok_or_else(|| {
+            Error::from(crate::error::messages::sales_order::SUBMISSION_RECEIVABLE_REQUIRED)
+        })?;
         if receivable_due_date < today {
-            return Err(Error::from("应收到期日不得早于提交当天，请修改到期日"));
+            return Err(Error::from(crate::error::messages::sales_order::RECEIVABLE_SUBMISSION_DISALLOWED));
         }
         let voucher_category_id = self
             .voucher_category_sku_id
             .as_ref()
-            .ok_or_else(|| Error::from("卡券销售提交前必须选择卡券类目"))?;
+            .ok_or_else(|| Error::from(crate::error::messages::sales_order::SUBMISSION_SELECTION_REQUIRED))?;
         Ok(Some(voucher_category_id))
     }
 
@@ -478,13 +483,17 @@ impl SalesOrderWorkingCopy {
         ensure_transition(self.stable.status, WorkingCopyStatus::Editing)?;
         self.content_hash = normalize_required_text(
             content_hash.into(),
-            "单据校验标识不能为空",
+            crate::error::messages::sales_order::VALIDATION_REQUIRED,
             CONTENT_HASH_MAX_LEN,
-            "单据校验标识过长",
+            crate::error::messages::sales_order::SALES_ORDER_VALIDATION_TOO_LONG,
         )?;
         let editor_user_id: String = editor_user_id.into();
-        self.editor_user_id =
-            normalize_required_text(editor_user_id, "编辑人不能为空", EDITOR_MAX_LEN, "编辑人过长")?;
+        self.editor_user_id = normalize_required_text(
+            editor_user_id,
+            crate::error::messages::sales_order::WORKING_COPY_NORMALIZE_REQUIRED_TEXT,
+            EDITOR_MAX_LEN,
+            crate::error::messages::sales_order::SALES_ORDER_NORMALIZE_REQUIRED_TEXT,
+        )?;
 
         self.draft_version += 1;
         self.stable.touch(self.editor_user_id.clone());
@@ -543,10 +552,10 @@ impl SalesOrderWorkingCopy {
     ) -> Result<()> {
         let is_change = matches!(working_purpose, WorkingPurpose::SalesChange);
         if sales_change_order_id.is_some() != is_change {
-            return Err(Error::from("销售变更编辑目的必须关联销售变更单，首次提交不得关联"));
+            return Err(Error::from(crate::error::messages::sales_order::SALES_CHANGE_SUBMISSION_CHANGED));
         }
         if voucher_category_sku_id.is_some() != voucher_expiry_at.is_some() {
-            return Err(Error::from("卡券类目与卡券履约期限必须同时提供或同时省略"));
+            return Err(Error::from(crate::error::messages::shared::FULFILLMENT_REQUIRED));
         }
         Ok(())
     }

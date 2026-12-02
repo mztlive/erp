@@ -11,10 +11,10 @@ use erp_workflow::repository::WorkItemExt;
 use persistence_core::Executor;
 
 use super::InquiryCommand;
+use crate::Result;
 use crate::sales_inquiry::SalesInquiryProcess;
 use crate::sales_inquiry::dto::{ReassignInquiryCommand, SaveInquiryCommand};
 use crate::sales_inquiry::eligibility::normalize_requirement;
-use crate::{Error, Result};
 
 impl SalesInquiryProcess {
     pub(in crate::sales_inquiry) async fn apply_command(
@@ -95,7 +95,7 @@ impl SalesInquiryProcess {
                 self.close_tasks(actor, &inquiry.base.id, &req.reason, executor).await?;
             },
             InquiryCommand::AllocateFees(req) => self.apply_fee_allocations(inquiry, req, executor).await?,
-            _ => return Err(Error::Internal("询价销售命令分派错误".into())),
+            _ => return Err(crate::errors::messages::sales_inquiry::inquiry_command_failed()),
         }
         Ok(Vec::new())
     }
@@ -174,7 +174,7 @@ impl SalesInquiryProcess {
             InquiryCommand::Reassign(req) => {
                 return self.reassign_task(actor, inquiry, task, req, executor).await;
             },
-            _ => return Err(Error::Internal("询价采购命令分派错误".into())),
+            _ => return Err(crate::errors::messages::sales_inquiry::inquiry_procurement_failed()),
         }
 
         task.record_activity(now)?;
@@ -193,15 +193,13 @@ impl SalesInquiryProcess {
         if self.active_tasks(&inquiry.base.id, executor).await?.iter().any(|other| {
             other.base.id != task.base.id && other.owner_user_id.as_deref() == Some(&request.owner_user_id)
         }) {
-            return Err(Error::BusinessLogicError(
-                "目标采购已负责本询价其他任务，请保持一人一组责任行".into(),
-            ));
+            return Err(crate::errors::messages::sales_inquiry::procurement_inquiry_blocked());
         }
 
         let account = AccountDirectoryService::new(self.db.clone())
             .account(&request.owner_user_id, executor)
             .await?
-            .ok_or_else(|| Error::BusinessLogicError("询价责任采购账号已失效".into()))?;
+            .ok_or_else(crate::errors::messages::sales_inquiry::inquiry_procurement_blocked)?;
         let recipient = AuditActor::new(account.id, account.login_account, account.kind);
         self.authorization
             .require(

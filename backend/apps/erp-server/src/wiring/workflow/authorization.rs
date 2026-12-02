@@ -8,10 +8,10 @@ use erp_identity::{AccessTarget, AuthorizationService, SharedRbacService};
 use erp_permissions::contract;
 use erp_supplier_catalog::supplier_portal::authorization::request_readable as portal_request_readable;
 use erp_supplier_catalog::supplier_portal::request_reviewable as portal_request_reviewable;
+use erp_workflow::Result as WorkflowResult;
 use erp_workflow::entity::document_registry::DocumentType;
 use erp_workflow::ports::{ApprovalBindingFacts, OrderTaskSource, WorkflowAuthorizationPort};
 use erp_workflow::service::approval::execution::PlannedWrites;
-use erp_workflow::{Error as WorkflowError, Result as WorkflowResult};
 use mongodb::Database;
 use persistence_core::Executor;
 
@@ -131,7 +131,7 @@ impl WorkflowAuthorizationPort for WorkflowAuth {
         super::approval_objects::load(&self.db, document_type, document_id, executor)
             .await
             .map_err(map_service)?
-            .ok_or_else(|| WorkflowError::NotFound("审批当前业务对象不存在".into()))
+            .ok_or_else(crate::wiring::errors::workflow::approval_business_object_missing)
     }
 }
 
@@ -146,7 +146,7 @@ fn contract_readable_result(result: Result<()>) -> WorkflowResult<bool> {
 
 #[cfg(test)]
 mod tests {
-    use erp_workflow::ErrorCode;
+    use erp_workflow::{Error as WorkflowError, ErrorCode};
 
     use super::*;
 

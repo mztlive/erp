@@ -9,7 +9,7 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 use super::{InquiryQuote, InquiryQuoteUse, QuoteAddressLimit};
-use crate::{Error, Result};
+use crate::Result;
 
 /// 同一稳定报价跨修订共享余额，防止新修订重置供应数量。
 #[derive(Clone, Serialize, Deserialize, Entity)]
@@ -46,7 +46,7 @@ impl InquiryQuoteBalance {
     pub fn remaining_addresses(&self, quote: &InquiryQuote) -> Result<Vec<QuoteAddressLimit>> {
         validate_quantity_rows(self.reserved_quantity, &self.address_quantities, false)?;
         if self.base.id != quote.data.quote_id {
-            return Err(Error::ConflictError("专项报价余额归属不一致".into()));
+            return Err(crate::error::messages::inquiry::base_id_quote_conflict());
         }
         quote
             .data
@@ -92,7 +92,7 @@ impl InquiryQuoteBalance {
         validate_quantity_rows(self.reserved_quantity, &self.address_quantities, false)?;
         validate_quantity_rows(reservation.quantity, &reservation.addresses, true)?;
         if self.base.id != reservation.quote_id || reservation.released {
-            return Err(Error::ConflictError("专项报价释放凭证无效，请核对后重试".into()));
+            return Err(crate::error::messages::inquiry::base_id_reservation_conflict());
         }
 
         let remaining = self
@@ -100,7 +100,7 @@ impl InquiryQuoteBalance {
             .to_decimal()
             .checked_sub(reservation.quantity.to_decimal())
             .filter(|value| *value >= Decimal::ZERO)
-            .ok_or_else(|| Error::ConflictError("专项报价采用余额损坏".into()))?;
+            .ok_or_else(crate::error::messages::inquiry::release_conflict)?;
 
         let mut addresses = self.address_quantities.clone();
         for requested in &reservation.addresses {
@@ -110,13 +110,13 @@ impl InquiryQuoteBalance {
                     row.allocation_id == requested.allocation_id
                         && row.address_fingerprint == requested.address_fingerprint
                 })
-                .ok_or_else(|| Error::ConflictError("专项报价地址采用记录缺失".into()))?;
+                .ok_or_else(crate::error::messages::inquiry::address_record_missing)?;
             let value = row
                 .quantity
                 .to_decimal()
                 .checked_sub(requested.quantity.to_decimal())
                 .filter(|value| *value >= Decimal::ZERO)
-                .ok_or_else(|| Error::ConflictError("专项报价地址采用余额损坏".into()))?;
+                .ok_or_else(crate::error::messages::inquiry::address_corrupt)?;
             row.quantity = Quantity::try_from(value)?;
         }
         addresses.retain(|row| !row.quantity.to_decimal().is_zero());
@@ -142,7 +142,7 @@ impl InquiryQuoteBalance {
             || quantity > reservation.quantity
             || reservation.addresses.is_empty() != addresses.is_empty()
         {
-            return Err(Error::ConflictError("仅可恢复同一已保留专项采用，不得增加数量或新地址".into()));
+            return Err(crate::error::messages::inquiry::restore_quantity_disallowed());
         }
         if addresses.iter().any(|row| {
             !reservation.addresses.iter().any(|prior| {
@@ -151,7 +151,7 @@ impl InquiryQuoteBalance {
                     && prior.quantity >= row.quantity
             })
         }) {
-            return Err(Error::ConflictError("恢复专项采用的地址不属于原保留范围".into()));
+            return Err(crate::error::messages::inquiry::restore_address_conflict());
         }
 
         let mut result = reservation.clone();
@@ -163,7 +163,7 @@ impl InquiryQuoteBalance {
                 .quantity
                 .to_decimal()
                 .checked_sub(quantity.to_decimal())
-                .ok_or_else(|| Error::ConflictError("专项采用恢复数量损坏".into()))?,
+                .ok_or_else(crate::error::messages::inquiry::restore_quantity_corrupt)?,
         )?;
         if delta.to_decimal().is_zero() {
             return Ok(result);
@@ -225,7 +225,7 @@ impl InquiryQuoteBalance {
     pub fn reserve(&mut self, quote: &InquiryQuote, usage: &InquiryQuoteUse) -> Result<()> {
         validate_quantity_rows(self.reserved_quantity, &self.address_quantities, false)?;
         if self.base.id != quote.data.quote_id {
-            return Err(Error::ConflictError("专项报价余额归属不一致".into()));
+            return Err(crate::error::messages::inquiry::base_id_quote_conflict());
         }
 
         let mut usage = usage.clone();
@@ -250,7 +250,7 @@ impl InquiryQuoteBalance {
                     && limit.address_fingerprint == address.address_fingerprint
                     && limit.quantity >= address.quantity
             }) {
-                return Err(Error::BusinessLogicError("专项报价同一地址累计采用超量或地址已变化".into()));
+                return Err(crate::error::messages::inquiry::address_changed());
             }
         }
 
@@ -264,7 +264,7 @@ fn add(left: Quantity, right: Quantity) -> Result<Quantity> {
     Ok(Quantity::try_from(
         left.to_decimal()
             .checked_add(right.to_decimal())
-            .ok_or_else(|| Error::ValidationError("专项报价采用数量超出范围".into()))?,
+            .ok_or_else(crate::error::messages::inquiry::add_quantity_scope_out_of_range)?,
     )?)
 }
 
@@ -285,7 +285,7 @@ fn held_usage(mut usage: InquiryQuoteUse, reservation: &InquiryQuoteReservation)
         Quantity::try_from(usage.addresses.iter().try_fold(Decimal::ZERO, |total, row| {
             total
                 .checked_add(row.quantity.to_decimal())
-                .ok_or_else(|| Error::ValidationError("专项报价待生效范围超出限制".into()))
+                .ok_or_else(crate::error::messages::inquiry::scope_out_of_range)
         })?)?
     };
     Ok(usage)
@@ -295,19 +295,19 @@ fn validate_quantity_rows(quantity: Quantity, rows: &[QuoteAddressLimit], positi
     let mut seen = BTreeSet::new();
     let mut total = Decimal::ZERO;
     if quantity.to_decimal() < Decimal::ZERO || (positive && quantity.to_decimal().is_zero()) {
-        return Err(Error::ConflictError("专项报价采用数量损坏".into()));
+        return Err(crate::error::messages::inquiry::quantity_corrupt());
     }
     for row in rows {
         if row.quantity.to_decimal() <= Decimal::ZERO || !seen.insert(&row.allocation_id) {
-            return Err(Error::ConflictError("专项报价采用地址数量损坏".into()));
+            return Err(crate::error::messages::inquiry::address_quantity_corrupt());
         }
         total = total
             .checked_add(row.quantity.to_decimal())
-            .ok_or_else(|| Error::ConflictError("专项报价采用地址数量溢出".into()))?;
+            .ok_or_else(crate::error::messages::inquiry::address_quantity_overflow)?;
     }
 
     if !rows.is_empty() && total != quantity.to_decimal() {
-        return Err(Error::ConflictError("专项报价采用地址数量不守恒".into()));
+        return Err(crate::error::messages::inquiry::address_quantity_conflict());
     }
     Ok(())
 }

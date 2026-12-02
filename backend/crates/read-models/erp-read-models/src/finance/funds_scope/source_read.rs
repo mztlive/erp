@@ -47,7 +47,7 @@ impl FundsAccess {
             "invoice" => {
                 self.load_invoice_detail(id, actor, executor).await.map(|row| !row.data.permission_limited)
             },
-            _ => return Err(Error::ValidationError("不支持的财务来源类型".into())),
+            _ => return Err(Error::unsupported_financial_source_type()),
         };
 
         match result {

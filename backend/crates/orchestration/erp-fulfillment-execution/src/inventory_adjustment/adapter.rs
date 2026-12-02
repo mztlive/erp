@@ -83,7 +83,7 @@ fn adapter_from_spec(spec: ApprovalAdapterSpec) -> Result<StockAdjustmentAdapter
         || spec.read_scope != AdapterReadScope::DocumentOrganizationAndCreator
         || !spec.subject_snapshot_fields.contains(&ApprovalSubjectSnapshotField::TotalQuantity)
     {
-        return Err(Error::Internal("库存调整单审批适配器登记不完整".to_string()));
+        return Err(crate::errors::messages::inventory_adjustment::inventory_approval_failed());
     }
 
     Ok(StockAdjustmentAdapter {
@@ -118,7 +118,7 @@ pub fn stock_adjustment_subject_ref(business_object_id: &str) -> Result<SubjectR
 pub fn require_frozen_binding(
     binding: Option<&ApprovalDefinitionBinding>,
 ) -> Result<&ApprovalDefinitionBinding> {
-    binding.ok_or_else(|| Error::ConflictError("无有效审批绑定的库存调整单不得提交".to_string()))
+    binding.ok_or_else(crate::errors::messages::inventory_adjustment::approval_binding_disallowed)
 }
 
 /// 执行签署的库存调整领域动作。
@@ -140,7 +140,7 @@ pub fn execute_stock_adjustment_domain_action(
         ApprovalDomainAction::StockAdjustmentCancelApproval => {
             adjustment.cancel_approval().map_err(|error| Error::ConflictError(error.to_string()))
         },
-        _ => Err(Error::ValidationError("该库存调整单不支持此审批操作，请从对应审批待办办理".into())),
+        _ => Err(crate::errors::messages::inventory_adjustment::inventory_approval_unsupported()),
     }
 }
 

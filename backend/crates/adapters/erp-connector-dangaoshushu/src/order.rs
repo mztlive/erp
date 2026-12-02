@@ -1,10 +1,9 @@
 use async_trait::async_trait;
 use erp_core::common::time::Instant;
+#[cfg(test)]
 use erp_supply::entity::failure::SupplierFailureClass;
 use erp_supply::entity::supplier_fulfillment::{CancelStatus, FulfillmentStatus};
-use erp_supply::ports::connector::common::{
-    ConnectorError, ConnectorResult, Lookup, ReplayProtection, Snapshot,
-};
+use erp_supply::ports::connector::common::{ConnectorResult, Lookup, ReplayProtection, Snapshot};
 use erp_supply::ports::connector::offer::OfferSource;
 use erp_supply::ports::connector::order::{
     ConfirmPayment, CreateOrder, CreatedOrder, CreationNext, DeliveryMethod, OrderAmounts, OrderKey,
@@ -13,13 +12,15 @@ use erp_supply::ports::connector::order::{
 use rust_decimal::Decimal;
 use serde_json::{Map, Value, json, to_string};
 
+use super::DangaoshushuConnector;
+#[cfg(test)]
+use super::error;
 use super::parsing::{
     delivery_expired, field, flag, id, join_field, join_quantities, mapping, non_negative_amount, snapshot,
     source_time, valid_id,
 };
 use super::proof::{self, AddressProof, ChoiceProof};
 use super::transport::Request;
-use super::{DangaoshushuConnector, error};
 
 impl DangaoshushuConnector {
     fn order_payload_at(&self, request: &CreateOrder, now: Instant) -> ConnectorResult<(Value, i64)> {
@@ -116,13 +117,7 @@ fn check_choice_expiry(expires_at: i64, now: Instant) -> ConnectorResult<()> {
     Ok(())
 }
 
-fn price_rejected() -> ConnectorError {
-    error(
-        SupplierFailureClass::BusinessRejected,
-        "DGSS_APPROVED_PRICE_MISMATCH",
-        "供应商报价超出或不符合已批准成本",
-    )
-}
+use crate::errors::ordering::dgss_approved_price_mismatch as price_rejected;
 fn selected_group(method: &DeliveryMethod, choice: &ChoiceProof) -> ConnectorResult<Value> {
     match method {
         DeliveryMethod::Courier => {
@@ -167,13 +162,8 @@ impl Orders for DangaoshushuConnector {
             .await?;
 
         // 即使实际金额超批准，保留已创建外部订单；由 Process 阻断支付和登记异常。
-        created_order(&value, &request.merchant_order_no).map_err(|_| {
-            error(
-                SupplierFailureClass::ResultUnknown,
-                "DGSS_CREATE_RESULT_UNKNOWN",
-                "供应商可能已创建订单，须按原我方单号调查",
-            )
-        })
+        created_order(&value, &request.merchant_order_no)
+            .map_err(|_| crate::errors::ordering::dgss_create_result_unknown())
     }
 
     async fn order(&self, key: &OrderKey) -> ConnectorResult<Lookup<Snapshot<OrderSnapshot>>> {
@@ -323,11 +313,7 @@ impl PaymentConfirmation for DangaoshushuConnector {
         let value=self.transport.send(Request::Json {path:"/dsapi/order/order_pay_result",payload:json!({"result_status":"2","order_sn":request.order.external_order_no,"out_order_sn":request.order.merchant_order_no,"order_price":request.amount.to_string(),"transaction_sn":request.transaction_no})}).await?;
 
         if value.as_str() != Some("支付成功") {
-            return Err(error(
-                SupplierFailureClass::ResultUnknown,
-                "DGSS_PAYMENT_RESULT_UNKNOWN",
-                "供应商支付确认响应无法核实，须查询原订单",
-            ));
+            return Err(crate::errors::ordering::dgss_payment_result_unknown());
         }
         Ok(snapshot(PaymentState::Confirmed, None))
     }

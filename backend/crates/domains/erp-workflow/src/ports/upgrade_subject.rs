@@ -36,7 +36,9 @@ impl ApprovalUpgradeSubjectFacts {
     /// `expected`：客户端提交的期望版本。
     pub fn ensure_expected_business_object_version(&self, expected: u64) -> crate::error::Result<()> {
         if self.business_object_version != expected {
-            return Err(crate::error::Error::version_conflict("业务对象"));
+            return Err(crate::error::Error::version_conflict(
+                crate::error::messages::ports::OBJECT_VERSION_CONFLICT,
+            ));
         }
         Ok(())
     }
@@ -83,7 +85,9 @@ impl UpgradeSubjectPort for FailClosedUpgradeSubjectPort {
         _document_id: &str,
         _executor: &mut dyn Executor,
     ) -> Result<ApprovalUpgradeSubjectFacts> {
-        Err(crate::error::Error::ValidationError("审批升级对象读取未接线，已按安全策略拒绝".to_string()))
+        Err(crate::error::Error::ValidationError(
+            crate::error::messages::ports::APPROVAL_OBJECT_INVALID.to_string(),
+        ))
     }
 
     async fn ensure_initial_unsubmitted(
@@ -91,6 +95,8 @@ impl UpgradeSubjectPort for FailClosedUpgradeSubjectPort {
         _facts: &ApprovalUpgradeSubjectFacts,
         _executor: &mut dyn Executor,
     ) -> Result<()> {
-        Err(crate::error::Error::ValidationError("审批升级对象读取未接线，已按安全策略拒绝".to_string()))
+        Err(crate::error::Error::ValidationError(
+            crate::error::messages::ports::APPROVAL_OBJECT_INVALID.to_string(),
+        ))
     }
 }

@@ -49,7 +49,7 @@ impl SourcingEventSequencePlan {
     // `index` 为从0开始的采购计划索引。返回与原逐单写入顺序一致的序号对。索引超出已验证采购计划或序号无法表示时拒绝。
     pub(crate) fn order(self, index: usize) -> Result<PurchaseCreationEventSequence> {
         if index >= self.order_count {
-            return Err(Error::ValidationError("采购批次审计事件索引超出计划".into()));
+            return Err(crate::errors::messages::procure_to_pay::procurement_batch_index_out_of_range());
         }
         let index = u32::try_from(index).map_err(|_| sequence_overflow())?;
         let submitted =
@@ -70,7 +70,7 @@ impl SourcingEventSequencePlan {
 }
 
 fn sequence_overflow() -> Error {
-    Error::ValidationError("采购批次审计事件序号超出可用范围".into())
+    crate::errors::messages::procure_to_pay::procurement_batch_out_of_range()
 }
 
 #[cfg(test)]

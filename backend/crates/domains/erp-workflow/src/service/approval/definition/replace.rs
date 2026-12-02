@@ -217,11 +217,8 @@ fn preserve_copy_rules(
         let Some(order) = rule.node_order else { continue };
         let old_node = previous.iter().find(|node| node.display_order == order);
         let new_node = old_node.and_then(|old| next.iter().find(|node| node.base.id == old.base.id));
-        rule.node_order = Some(
-            new_node
-                .ok_or_else(|| Error::ValidationError("删除抄送关联节点时须同时更新抄送规则".into()))?
-                .display_order,
-        );
+        rule.node_order =
+            Some(new_node.ok_or_else(crate::error::messages::approval::delete_node_invalid)?.display_order);
     }
     ApprovalCopyRule::prepare(rules, next.len())
 }
@@ -360,7 +357,7 @@ pub(super) fn require_supported_assignee_source(
     source: AssigneeSource,
 ) -> Result<()> {
     if !source.is_supported_for(document_type) {
-        return Err(Error::ValidationError("单据原采购负责人仅适用于销售售后单的审批流程".into()));
+        return Err(crate::error::messages::approval::procurement_owner_invalid());
     }
     Ok(())
 }
@@ -388,10 +385,10 @@ pub(super) async fn validate_assignees(
         let actor = AuditActor::new(user_id.clone(), user_id.clone(), AccountKind::Admin);
         let account = match approver_qualification(authorization, &actor, executor).await? {
             ApprovalQualification::Inactive => {
-                return Err(Error::ValidationError("指定审批人账号不存在、已停用或任职失效".into()));
+                return Err(crate::error::messages::approval::revalidate_binding_graph_approver_not_found());
             },
             ApprovalQualification::MissingPermissions => {
-                return Err(Error::BusinessLogicError("指定审批人不具备静态审批权限".into()));
+                return Err(crate::error::messages::approval::approver_approval_blocked());
             },
             ApprovalQualification::Eligible(account) => account,
         };
@@ -422,7 +419,7 @@ pub(super) fn apply_snapshots(
             if let Some(id) = &node.fallback_assignee_participant_id {
                 let account = accounts
                     .get(id.as_str())
-                    .ok_or_else(|| Error::ValidationError("兜底审批人账号不存在、已停用或任职失效".into()))?;
+                    .ok_or_else(crate::error::messages::approval::approver_not_found)?;
                 let snapshot = ApprovalParticipant::new(id.clone(), account.display_name.clone())
                     .map_err(map_model_error)?;
                 node.fallback_assignee_label_snapshot = Some(snapshot.name);
@@ -433,14 +430,14 @@ pub(super) fn apply_snapshots(
 
         let account = accounts
             .get(node.assignee().map_err(map_model_error)?.as_str())
-            .ok_or_else(|| Error::ValidationError("指定审批人账号不存在、已停用或任职失效".to_string()))?;
+            .ok_or_else(crate::error::messages::approval::revalidate_binding_graph_approver_not_found)?;
         let additional = node
             .additional_assignees
             .iter()
             .map(|person| {
-                let account = accounts
-                    .get(person.participant_id.as_str())
-                    .ok_or_else(|| Error::ValidationError("指定审批人账号不存在、已停用或任职失效".into()))?;
+                let account = accounts.get(person.participant_id.as_str()).ok_or_else(
+                    crate::error::messages::approval::revalidate_binding_graph_approver_not_found,
+                )?;
                 ApprovalParticipant::new(person.participant_id.clone(), account.display_name.clone())
                     .map_err(map_model_error)
             })

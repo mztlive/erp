@@ -11,6 +11,7 @@ use crate::dto::{
 use crate::entity::fulfillment::{
     AcceptanceFulfillmentAllocation, CustomerAcceptance, CustomerAcceptanceLine,
 };
+use crate::error::messages::customer_acceptance_posting::CUSTOMER_ACCEPTANCE_NOT_FOUND;
 use crate::repository::FulfillmentExt;
 
 impl FulfillmentService {
@@ -25,7 +26,7 @@ impl FulfillmentService {
     ) -> Result<CustomerAcceptanceDetailView> {
         let acceptance = super::find_header_or_not_found(
             self.db.customer_acceptances().find_by_id(id, executor),
-            "客户验收单不存在",
+            CUSTOMER_ACCEPTANCE_NOT_FOUND,
         )
         .await?;
         let lines = self

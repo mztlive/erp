@@ -18,7 +18,9 @@ impl ReturnsProcess {
             .supplier_payments()
             .find_by_id(&req.source_fact_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("原供应商付款不存在".to_string()))?;
+            .ok_or_else(|| {
+                Error::NotFound(crate::errors::messages::reverse_flow::SUPPLIER_PAYMENT_NOT_FOUND.to_string())
+            })?;
         let source_fact_id = SupplierPaymentId::new(payment.base.id.clone());
         let source_version = payment.base.version;
         let refund = new_supplier_refund_commit(

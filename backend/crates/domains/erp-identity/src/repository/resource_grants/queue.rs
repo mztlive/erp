@@ -5,11 +5,11 @@ use mongodb::options::{FindOptions, ReturnDocument};
 use persistence_core::{Executor, mongo_ops};
 use serde::{Deserialize, Serialize};
 
+use crate::Result;
 pub use crate::entity::resource_access::GrantRule;
 use crate::entity::resource_access::event::{GrantEvent, GrantEventStatus};
 use crate::entity::resource_access::{GrantSource, ResourceKind, SourceKey};
 use crate::repository::resource_grants;
-use crate::{Error, Result};
 
 /// 授权事件消费者的 MongoDB 队列仓储，管理领取及发布回写，不判断记录读取资格。
 #[derive(Clone)]
@@ -27,10 +27,10 @@ impl GrantEventRepository {
     /// 按可领取时间及 ID 原子领取至多一个到期事件，或接手过期租约。每次领取使用唯一非空令牌，`now` 为 Unix 秒；时间溢出或数据库错误时拒绝。
     pub async fn claim_event(&self, owner: &str, now: u64) -> Result<Option<GrantEvent>> {
         if owner.is_empty() {
-            return Err(Error::ValidationError("领取令牌不能为空".into()));
+            return Err(crate::error::messages::resource_grants::token_required());
         }
 
-        let now = i64::try_from(now).map_err(|_| Error::ValidationError("时间溢出".into()))?;
+        let now = i64::try_from(now).map_err(|_| crate::error::messages::resource_grants::time_overflow())?;
         let filter = doc! { "deleted_at": 0, "$or": [
             { "status": { "$in": ["pending", "failed"] }, "available_at": { "$lte": now } },
             { "status": "processing", "lease_until": { "$lte": now } }
@@ -53,14 +53,14 @@ impl GrantEventRepository {
         let current = resource_grants::events(&self.db)
             .find_by_id(&claim.base.id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("授权事件不存在".into()))?;
+            .ok_or_else(crate::error::messages::resource_grants::claimed_event_not_found)?;
         current.ensure_claim(claim)?;
         Ok(current)
     }
     /// 在授权结果的同一快照事务内标记事件完成并清除租约和失败信息。已完成重放不写；无事务、版本冲突或写入失败时拒绝。
     pub async fn complete_event(&self, mut event: GrantEvent, executor: &mut dyn Executor) -> Result<()> {
         if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-            return Err(Error::Internal("事件完成必须使用事务".into()));
+            return Err(crate::error::messages::resource_grants::transaction_required());
         }
         if event.status == GrantEventStatus::Applied {
             return Ok(());
@@ -77,7 +77,7 @@ impl GrantEventRepository {
     pub async fn fail_event(&self, event: &GrantEvent, now: u64, reason: &str) -> Result<()> {
         let delay = event.retry_delay();
         let next = i64::try_from(now.saturating_add(delay))
-            .map_err(|_| Error::ValidationError("时间溢出".into()))?;
+            .map_err(|_| crate::error::messages::resource_grants::time_overflow())?;
 
         self.db
             .collection::<Document>("resource_grant_events")
@@ -152,9 +152,9 @@ impl GrantEventRepository {
         )
         .await?;
 
-        let now = i64::try_from(now).map_err(|_| Error::ValidationError("时间溢出".into()))?;
+        let now = i64::try_from(now).map_err(|_| crate::error::messages::resource_grants::time_overflow())?;
         for event in &events {
-            mongo_ops::update_one(&collection, doc! { "id": &event.base.id, "status": "applied", "version": i64::try_from(event.base.version).map_err(|_| Error::Internal("版本溢出".into()))? },
+            mongo_ops::update_one(&collection, doc! { "id": &event.base.id, "status": "applied", "version": i64::try_from(event.base.version).map_err(|_| crate::error::messages::resource_grants::revision_overflow())? },
                 doc! { "$set": { "status": "pending", "available_at": now }, "$inc": { "version": 1 } }, false, executor)
                 .await?;
         }
@@ -241,6 +241,7 @@ fn source_filter(source: &SourceKey) -> Result<Document> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Error;
 
     // 健康检查纳入全部自动来源，尤其是开票执行任务转派。
     #[test]

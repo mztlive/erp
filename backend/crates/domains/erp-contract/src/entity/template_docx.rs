@@ -19,7 +19,7 @@ pub const MAX_TEMPLATE_BYTES: usize = 20 * 1024 * 1024;
 type Package = BTreeMap<String, Vec<u8>>;
 
 fn invalid() -> Error {
-    Error::ValidationError("Word 模板无法处理，请重新另存为标准 DOCX 后上传".into())
+    crate::error::messages::template_docx::template_handle_unavailable()
 }
 
 /// 模板领号下载时，把领域生成的 ASCII 合同号写入 DOCX 第一页右上角的独立页眉，保留正文、图片和后续页页眉。

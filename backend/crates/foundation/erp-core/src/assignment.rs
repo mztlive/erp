@@ -21,7 +21,7 @@ impl AssignmentStrategy {
     /// 首次分派或上次人员已移除时从首位开始。空池返回错误。
     pub fn select<'a>(self, members: &'a [String], last_owner: Option<&str>) -> Result<&'a str> {
         if members.is_empty() {
-            return Err(Error::from("负责人池至少需要一名负责人"));
+            return Err(Error::assignees_required());
         }
         match self {
             Self::RoundRobin => {
@@ -38,15 +38,20 @@ impl AssignmentStrategy {
 /// 剪掉首尾空白后，拒绝空值、超过 128 字符的账号及重复账号。
 pub fn normalize_pool(members: Vec<String>) -> Result<Vec<String>> {
     if members.is_empty() || members.len() > 100 {
-        return Err(Error::from("负责人池人数必须在 1 至 100 之间"));
+        return Err(Error::assignee_count_out_of_range());
     }
 
     let mut seen = HashSet::new();
     let mut result = Vec::with_capacity(members.len());
     for member in members {
-        let owner = normalize_required_text(member, "负责人不能为空", 128, "负责人过长")?;
+        let owner = normalize_required_text(
+            member,
+            crate::errors::EMPTY_ASSIGNEE,
+            128,
+            crate::errors::ASSIGNEE_TOO_LONG,
+        )?;
         if !seen.insert(owner.clone()) {
-            return Err(Error::from("负责人池不能重复选择同一负责人"));
+            return Err(Error::duplicate_assignee());
         }
         result.push(owner);
     }

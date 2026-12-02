@@ -67,7 +67,7 @@ async fn customer_fact(
         .customer_accounts()
         .find_by_id(id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("客户不存在或无权查看".into()))?;
+        .ok_or_else(crate::errors::messages::shared::customer_not_found_or_inaccessible)?;
     let party = db.party().find_with_current_revision(&account.party_id, executor).await?;
     let name = party
         .and_then(|(_, revision)| revision)

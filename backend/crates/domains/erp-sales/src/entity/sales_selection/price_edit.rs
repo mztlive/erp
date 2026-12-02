@@ -34,7 +34,7 @@ impl SelectionPriceChange {
         items: &mut [SalesSelectionDisplayItem],
     ) -> Result<()> {
         if status != BookletStatus::PendingPublish {
-            return Err(Error::from("只有待发布的选品册可以改价"));
+            return Err(Error::from(crate::error::messages::sales_selection::APPLY_REQUIRES_ELIGIBLE_STATE));
         }
 
         let prices = self.prices(pool)?;
@@ -54,21 +54,23 @@ impl SelectionPriceChange {
 
     fn prices(&self, pool: &[SalesSelectionPoolMember]) -> Result<BTreeMap<String, Amount>> {
         if pool.is_empty() {
-            return Err(Error::from("当前准备批次没有商品，请重新准备"));
+            return Err(Error::from(crate::error::messages::sales_selection::BATCH_PRODUCT_INVALID));
         }
         match self {
             Self::Single { sku_id, price } => {
                 if *price <= Amount::zero() {
-                    return Err(Error::from("客户售价必须大于 0"));
+                    return Err(Error::from(
+                        crate::error::messages::sales_selection::CUSTOMER_MUST_BE_POSITIVE,
+                    ));
                 }
                 if !pool.iter().any(|member| member.sku.sku_id_str() == sku_id) {
-                    return Err(Error::from("商品不属于当前准备批次"));
+                    return Err(Error::from(crate::error::messages::sales_selection::PRODUCT_BATCH_INVALID));
                 }
                 Ok(BTreeMap::from([(sku_id.clone(), *price)]))
             },
             Self::Markup { percent } => {
                 if *percent <= Amount::zero() {
-                    return Err(Error::from("加价百分比必须大于 0"));
+                    return Err(Error::from(crate::error::messages::sales_selection::PERCENT_ZERO_INVALID));
                 }
                 pool.iter()
                     .map(|member| {
@@ -105,9 +107,11 @@ fn marked_up(price: Amount, percent: Amount) -> Result<Amount> {
         .to_decimal()
         .checked_div(Decimal::from(100))
         .and_then(|rate| Decimal::ONE.checked_add(rate))
-        .ok_or_else(|| Error::from("加价后金额超出可表示范围"))?;
-    let price =
-        price.to_decimal().checked_mul(factor).ok_or_else(|| Error::from("加价后金额超出可表示范围"))?;
+        .ok_or_else(|| Error::from(crate::error::messages::sales_selection::AMOUNT_SCOPE_OUT_OF_RANGE))?;
+    let price = price
+        .to_decimal()
+        .checked_mul(factor)
+        .ok_or_else(|| Error::from(crate::error::messages::sales_selection::AMOUNT_SCOPE_OUT_OF_RANGE))?;
     Amount::try_from(round_to_cent(price))
 }
 

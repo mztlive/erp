@@ -15,7 +15,11 @@ pub(super) fn validate(sku: &ProductSkuInput) -> Result<()> {
         ("集采起订量", sku.bulk_min_quantity.map(|value| value.to_decimal())),
     ] {
         if !value.is_some_and(|value| value > Decimal::ZERO) {
-            return Err(Error::ValidationError(format!("演示 SKU {} 的{label}必须为正数", sku.sku_no)));
+            return Err(Error::ValidationError(crate::errors::formatting::demo_master_data!(
+                sku_must_be_positive,
+                sku.sku_no,
+                label = label
+            )));
         }
     }
     Ok(())

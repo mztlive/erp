@@ -61,9 +61,9 @@ impl VoucherCategoryProfileRevision {
     ) -> Result<Self> {
         let description = normalize_required_text(
             data.description,
-            "卡券类目描述不能为空",
+            crate::error::messages::catalog::VOUCHER_CATEGORY_PROFILE_REVISION_NORMALIZE_REQUIRED_TEXT,
             DESCRIPTION_MAX_LEN,
-            "卡券类目描述过长",
+            crate::error::messages::catalog::VOUCHER_CATEGORY_DESCRIPTION_TOO_LONG,
         )?;
         ensure_revision_no(data.revision_no)?;
 

@@ -21,8 +21,8 @@ use erp_sales::repository::SalesOrderExt;
 use mongodb::Database;
 use persistence_core::Executor;
 
+use crate::Result;
 use crate::workflow::FulfillmentWorkflow;
-use crate::{Error, Result};
 
 /// 验收过账后，在原事务内按实收结果同步补发售后结案。
 #[async_trait]
@@ -71,9 +71,9 @@ async fn lock_sales_fulfillment(
         .sales_orders()
         .find_by_id(sales_order_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("销售单不存在".into()))?;
+        .ok_or_else(crate::errors::messages::fulfillment_execution::sales_order_not_found)?;
     if expected_version.is_some_and(|version| version != order.base.version) {
-        return Err(Error::ConflictError("销售单已变化，请刷新后重新核对履约记录".into()));
+        return Err(crate::errors::messages::fulfillment_execution::sales_order_changed());
     }
     order.advance_procurement_guard(actor)?;
     db.sales_orders().update(&mut order, executor).await?;

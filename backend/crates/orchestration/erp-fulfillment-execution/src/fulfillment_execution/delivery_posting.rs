@@ -53,9 +53,7 @@ impl FulfillmentProcess {
         req.validate()?;
         let delivery_id = DeliveryId::new(id.to_string());
         if req.packing.is_some() && req.tracking_entries.is_some() {
-            return Err(Error::ValidationError(
-                "请按地址和包裹填写发货信息，不要同时填写整单物流信息".into(),
-            ));
+            return Err(crate::errors::messages::fulfillment_execution::address_shipment_invalid());
         }
 
         let packing_context = PackingContext {
@@ -255,7 +253,7 @@ pub async fn post_observed_supplier_delivery(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     if delivery.delivery_type != DeliveryType::SupplierDirect {
-        return Err(Error::BusinessLogicError("供应商观察不能替代仓库出库".into()));
+        return Err(crate::errors::messages::fulfillment_execution::supplier_warehouse_disallowed());
     }
     guard_sources(db, &delivery, executor).await?;
     ensure_tracking_sources(db, &delivery, &lines, executor).await?;
@@ -315,12 +313,9 @@ impl DeliveryPosting<'_> {
 
     async fn ensure_supplier_gate(&self, executor: &mut dyn Executor) -> Result<()> {
         let po = supplier_purchase_source(&self.delivery)?;
-        let po = self
-            .db
-            .purchase_orders()
-            .find_by_id(po.as_ref(), executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("来源采购单不存在".to_string()))?;
+        let po = self.db.purchase_orders().find_by_id(po.as_ref(), executor).await?.ok_or_else(
+            crate::errors::messages::fulfillment_execution::source_context_source_purchase_order_not_found,
+        )?;
         ensure_po_fulfillable(&po)?;
         Ok(())
     }

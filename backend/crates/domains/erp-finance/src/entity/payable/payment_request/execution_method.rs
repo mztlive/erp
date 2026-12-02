@@ -36,7 +36,9 @@ impl PaymentRequestExecutionMethod {
             Self::SupplierDeposit { account_id } => {
                 *account_id = required(account_id.clone(), "预存款账户", 128)?;
                 if !bank_account_id.trim().is_empty() {
-                    return Err(Error::from("预存款方式不使用本次订单银行收款账户"));
+                    return Err(Error::from(
+                        crate::error::messages::payable::NORMALIZE_COLLECTION_ACCOUNT_INVALID,
+                    ));
                 }
                 bank_account_id.clear();
             },
@@ -64,12 +66,12 @@ impl PurchasePaymentRequest {
         let PaymentRequestExecutionMethod::SupplierDeposit { account_id: selected } =
             &self.data.execution_method
         else {
-            return Err(Error::from("原付款申请未批准预存款执行方式"));
+            return Err(Error::from(crate::error::messages::payable::RESERVE_DEPOSIT_PAYMENT_INVALID));
         };
         let snapshot = self
             .deposit_account
             .as_ref()
-            .ok_or_else(|| Error::from("原付款申请缺少已审核的预存款账户信息"))?;
+            .ok_or_else(|| Error::from(crate::error::messages::payable::PAYMENT_ACCOUNT_MISSING))?;
         if selected != account_id
             || snapshot.account_id != account_id
             || self.payee_account.is_some()
@@ -77,7 +79,7 @@ impl PurchasePaymentRequest {
             || snapshot.identity.supplier_id != self.supplier_id
             || snapshot.identity.currency != DepositCurrency::CNY
         {
-            return Err(Error::from("预存款执行账户与批准主体或供应商不一致"));
+            return Err(Error::from(crate::error::messages::payable::ACCOUNT_SUPPLIER_MISMATCH));
         }
         Ok(snapshot)
     }
@@ -89,7 +91,7 @@ impl PurchasePaymentRequest {
         if self.data.execution_method != PaymentRequestExecutionMethod::BankTransfer
             || self.deposit_account.is_some()
         {
-            return Err(Error::from("本付款申请使用供应商预存款，请按原余额方式执行"));
+            return Err(Error::from(crate::error::messages::payable::PAYMENT_SUPPLIER_INVALID));
         }
         Ok(())
     }
@@ -97,28 +99,30 @@ impl PurchasePaymentRequest {
     pub(super) fn validate_funding_submission(&self, submission: &PaymentRequestSubmission) -> Result<()> {
         match &self.data.execution_method {
             PaymentRequestExecutionMethod::BankTransfer => {
-                let bank = submission
-                    .payee_account
-                    .as_ref()
-                    .ok_or_else(|| Error::from("银行付款缺少已审核的收款账户信息"))?;
+                let bank = submission.payee_account.as_ref().ok_or_else(|| {
+                    Error::from(crate::error::messages::payable::PAYMENT_COLLECTION_MISSING)
+                })?;
                 if bank.account_id != self.data.payee_bank_account_id || submission.deposit_account.is_some()
                 {
-                    return Err(Error::from("付款账户或方式与表单不一致"));
+                    return Err(Error::from(crate::error::messages::payable::PAYMENT_ACCOUNT_MISMATCH));
                 }
                 validate_bank(bank)
             },
             PaymentRequestExecutionMethod::SupplierDeposit { account_id } => {
-                let deposit = submission
-                    .deposit_account
-                    .as_ref()
-                    .ok_or_else(|| Error::from("预存款付款缺少已审核的账户信息"))?;
+                let deposit = submission.deposit_account.as_ref().ok_or_else(|| {
+                    Error::from(
+                        crate::error::messages::payable::VALIDATE_FUNDING_SUBMISSION_PAYMENT_ACCOUNT_MISSING,
+                    )
+                })?;
                 if deposit.account_id != *account_id
                     || submission.payee_account.is_some()
                     || deposit.identity.payer_party_id != submission.payer_party_id
                     || deposit.identity.supplier_id != submission.supplier_id
                     || deposit.identity.currency != DepositCurrency::CNY
                 {
-                    return Err(Error::from("预存款账户与本次批准主体、供应商或币种不一致"));
+                    return Err(Error::from(
+                        crate::error::messages::payable::ACCOUNT_SUPPLIER_CURRENCY_MISMATCH,
+                    ));
                 }
                 deposit.identity.clone().normalize()?;
                 Ok(())
@@ -144,7 +148,7 @@ fn validate_bank(bank: &PaymentRequestAccountSnapshot) -> Result<()> {
     required(bank.bank_name.clone(), "开户行", 256)?;
     required(bank.masked_account_number.clone(), "脱敏收款账号", 128)?;
     if bank.version == 0 {
-        return Err(Error::from("收款账户审核版本无效"));
+        return Err(Error::from(crate::error::messages::payable::COLLECTION_ACCOUNT_INVALID));
     }
     Ok(())
 }

@@ -63,9 +63,11 @@ impl RecognitionProviders {
             progress.advance(stage).await.map_err(StageFailure::Progress)?;
             // 提取结果大小必须有界；不得保存任意供应商负载。
             if serde_json::to_vec(&extraction).map_or(true, |bytes| bytes.len() > 256_000) {
-                return Err(
-                    ImportFailure::new("EXTRACTION_TOO_LARGE", "字段提取结果异常，请联系管理员").into()
-                );
+                return Err(ImportFailure::new(
+                    crate::errors::messages::contract_import::EXTRACTION_TOO_LARGE,
+                    crate::errors::messages::contract_import::FIELD_RESULT_FAILED,
+                )
+                .into());
             }
             attempt.extraction = Some(extraction);
             // 识别只生成待确认草稿；缺失、冲突和未匹配字段不阻断任务。
@@ -77,7 +79,10 @@ impl RecognitionProviders {
             Ok(Ok(())) => None,
             Ok(Err(StageFailure::Recognition(failure))) => Some(failure),
             Ok(Err(StageFailure::Progress(error))) => return Err(error),
-            Err(_) => Some(ImportFailure::new("RECOGNITION_TIMEOUT", "合同识别超时，请稍后重试")),
+            Err(_) => Some(ImportFailure::new(
+                crate::errors::messages::contract_import::RECOGNITION_TIMEOUT,
+                crate::errors::messages::contract_import::CONTRACT_ERROR,
+            )),
         };
         if let Some(failure) = &attempt.failure {
             log_failure(failure, stage, start, stage_start);

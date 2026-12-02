@@ -40,7 +40,7 @@ impl InventoryService {
                         .authorize(&actor, InventoryAction::ReservationList, executor)
                         .await?;
                     if !authorization.actor_is_active() {
-                        return Err(Error::Forbidden("当前账号无库存预占读取权限".to_string()));
+                        return Err(crate::error::messages::inventory::stock_reservation_list_inventory_read_forbidden());
                     }
 
                     let search = super::search::sku_filter(

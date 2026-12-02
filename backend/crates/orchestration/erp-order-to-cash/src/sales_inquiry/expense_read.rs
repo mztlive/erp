@@ -113,17 +113,18 @@ impl InquiryExpenseReadService {
             || inquiry.customer_id != customer_id
             || source.customer_id.as_ref() != customer_id
         {
-            return Err(Error::NotFound("询价费用来源不存在或不适用".into()));
+            return Err(Error::NotFound(
+                crate::errors::messages::sales_inquiry::INQUIRY_FEE_SOURCE_NOT_FOUND.into(),
+            ));
         }
 
         let Some(round) = inquiry.acceptances.last().map(|acceptance| acceptance.feedback_round) else {
             return Ok(InquiryExpenseCandidates { items: vec![] });
         };
-        let feedback = inquiry
-            .feedbacks
-            .iter()
-            .find(|feedback| feedback.round == round)
-            .ok_or_else(|| Error::Internal("询价接受结果缺少费用快照".into()))?;
+        let feedback =
+            inquiry.feedbacks.iter().find(|feedback| feedback.round == round).ok_or_else(|| {
+                Error::Internal(crate::errors::messages::sales_inquiry::INQUIRY_RESULT_MISSING.into())
+            })?;
         let bases = InquirySupplyService::new(self.db.clone())
             .fee_bases(&inquiry.base.id, feedback.requirement_version, round, executor)
             .await?;
@@ -131,7 +132,9 @@ impl InquiryExpenseReadService {
 
         let latest = SalesInquiryService::new(self.db.clone()).require(&source.inquiry_id, executor).await?;
         if latest.base.version != inquiry.base.version {
-            return Err(Error::ConflictError("询价费用或可用余额已变化，请重新查询".into()));
+            return Err(Error::ConflictError(
+                crate::errors::messages::sales_inquiry::INQUIRY_FEE_CHANGED.into(),
+            ));
         }
         Ok(InquiryExpenseCandidates { items })
     }
@@ -192,7 +195,9 @@ impl InquiryExpenseReadService {
             || source.customer_id.as_ref() != customer_id
             || inquiry.customer_id != customer_id
         {
-            return Err(Error::NotFound("询价费用来源不存在或不适用".into()));
+            return Err(Error::NotFound(
+                crate::errors::messages::sales_inquiry::INQUIRY_FEE_SOURCE_NOT_FOUND.into(),
+            ));
         }
 
         let Some(round) = inquiry.acceptances.last().map(|acceptance| acceptance.feedback_round) else {
@@ -205,7 +210,9 @@ impl InquiryExpenseReadService {
 
         let latest = SalesInquiryService::new(self.db.clone()).require(&source.inquiry_id, executor).await?;
         if latest.base.version != inquiry.base.version {
-            return Err(Error::ConflictError("询价费用或可用余额已变化，请重新查询".into()));
+            return Err(Error::ConflictError(
+                crate::errors::messages::sales_inquiry::INQUIRY_FEE_CHANGED.into(),
+            ));
         }
         Ok(FinancialInquiryExpenseCandidates { items })
     }
@@ -218,11 +225,10 @@ fn build_candidates(
     bases: &[InquiryFeeBasis],
     now: Instant,
 ) -> Result<Vec<InquiryExpenseCandidate>> {
-    let feedback = inquiry
-        .feedbacks
-        .iter()
-        .find(|feedback| feedback.round == round)
-        .ok_or_else(|| Error::Internal("询价费用快照缺失".into()))?;
+    let feedback =
+        inquiry.feedbacks.iter().find(|feedback| feedback.round == round).ok_or_else(|| {
+            Error::Internal(crate::errors::messages::sales_inquiry::INQUIRY_FEE_MISSING.into())
+        })?;
 
     let mut items = Vec::new();
     for allocation in

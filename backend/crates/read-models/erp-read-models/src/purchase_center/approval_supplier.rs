@@ -27,7 +27,7 @@ impl ApprovalSupplierRating {
     // 生成采购审批供方资料视图时，仅从同一供应商历史中提取最新登记版本和首次合作评分。
     fn from_ratings(supplier_id: &SupplierAccountId, ratings: &[SupplierRatingRevision]) -> Result<Self> {
         if ratings.iter().any(|rating| &rating.supplier_id != supplier_id) {
-            return Err(Error::ConflictError("供应商评估与采购提交不一致".into()));
+            return Err(Error::rating_purchase_submission_mismatch());
         }
 
         let latest = ratings.iter().max_by_key(|rating| rating.revision.revision_no);
@@ -68,7 +68,7 @@ pub(crate) async fn supplier_rating(
             executor,
         )
         .await?
-        .ok_or_else(|| Error::ConflictError("本次审批对应的采购提交不存在，无法核对供应商评估".into()))?;
+        .ok_or_else(Error::rating_approval_purchase_submission_missing)?;
     validate_source(materials, submission.purchase_order_id.as_ref(), submission.formal_sequence())?;
 
     let ratings = db.supplier().list_ratings_latest_first(&submission.supplier_id, executor).await?;
@@ -82,7 +82,7 @@ fn validate_source(materials: &ApprovalMaterialsView, order_id: &str, version: O
         || materials.display.root_document_id != order_id
         || version != Some(materials.subject_version)
     {
-        return Err(Error::ConflictError("供应商评估来源与本次采购审批不一致".into()));
+        return Err(Error::rating_approval_source_mismatch());
     }
     Ok(())
 }

@@ -78,11 +78,8 @@ async fn receipt_file(
     executor: &mut dyn Executor,
 ) -> Result<Option<FinancialFileView>> {
     let Some(id) = &payment.bank_receipt_asset_id else { return Ok(None) };
-    let file = db
-        .file_assets()
-        .find_by_id(id, executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("付款回单不存在".into()))?;
+    let file =
+        db.file_assets().find_by_id(id, executor).await?.ok_or_else(Error::payment_receipt_file_not_found)?;
     Ok(readable_file(&file)
         .then(|| FinancialFileView::new(payment.base.id.clone(), payment.payment_no.clone(), file)))
 }

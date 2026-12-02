@@ -32,7 +32,11 @@ impl SelectionMapping {
         let collection = match resource {
             "sales_selection_booklet" => Database::SALES_SELECTION_BOOKLETS,
             "sales_selection_proposal" => Database::SALES_SELECTION_PROPOSALS,
-            _ => return Err(IdentityError::ValidationError("非选品资源".into())),
+            _ => {
+                return Err(IdentityError::ValidationError(
+                    crate::error::messages::sales_selection::SELECTION_RESOURCE_INVALID.into(),
+                ));
+            },
         };
         Ok(Self {
             customer: None,
@@ -59,7 +63,9 @@ impl SelectionMapping {
     /// 输入约定：resource 为固定选品资源，customer 为客户集合映射。
     pub fn with_customer(resource: &str, customer: Arc<dyn AccessMapping>) -> IdentityResult<Self> {
         if customer.model().resource != "customer" {
-            return Err(IdentityError::ValidationError("选品客户来源映射不匹配".into()));
+            return Err(IdentityError::ValidationError(
+                crate::error::messages::sales_selection::SELECTION_CUSTOMER_MISMATCH.into(),
+            ));
         }
         let mut mapping = Self::new(resource)?;
         mapping.customer = Some(customer);
@@ -111,18 +117,25 @@ impl AccessMapping for SelectionMapping {
                 doc! { "business_org_unit_id": { "$in": ids.iter().collect::<Vec<_>>() } }
             },
             AccessFact::Collaborating | AccessFact::HistoryParticipant => doc! { "$expr": false },
-            _ => return Err(IdentityError::ValidationError("选品未提供该事实维度".into())),
+            _ => {
+                return Err(IdentityError::ValidationError(
+                    crate::error::messages::sales_selection::PREDICATE_SELECTION_INVALID.into(),
+                ));
+            },
         };
         Ok(self.responsibility(condition))
     }
     fn relation(&self, relation: &RelationKey, _: &AccessContext) -> IdentityResult<RelationMapping> {
         if relation.as_str() != "customer" {
-            return Err(IdentityError::ValidationError("选品模型未登记该来源关系".into()));
+            return Err(IdentityError::ValidationError(
+                crate::error::messages::sales_selection::SELECTION_SOURCE_INVALID.into(),
+            ));
         }
-        let mapping = self
-            .customer
-            .clone()
-            .ok_or_else(|| IdentityError::ValidationError("选品客户来源映射未装配".into()))?;
+        let mapping = self.customer.clone().ok_or_else(|| {
+            IdentityError::ValidationError(
+                crate::error::messages::sales_selection::SELECTION_CUSTOMER_INVALID.into(),
+            )
+        })?;
         Ok(RelationMapping { expected_ids: Bson::Array(vec!["$customer_id".into()]), mapping })
     }
 }

@@ -68,27 +68,29 @@ async fn reveal(
     let RevealInput { id, req, task_version, actor, codec } = input;
     let authorization = &rbac.authorization;
     if !authorization.has_permission(actor, &payable::PAYMENT_RECIPIENT_REVEAL, executor).await? {
-        return Err(Error::Forbidden("当前账号无权查看完整收款账号，请联系有权限的同事".into()));
+        return Err(Error::Forbidden(crate::errors::messages::finance_posting::COLLECTION_FORBIDDEN.into()));
     }
     let request = load(db, id, executor).await?;
     authorize_reveal_task(db, rbac, &request, req, task_version, actor, executor).await?;
     source::revalidate(db, &request, executor).await?;
 
-    let frozen = request
-        .payee_account
-        .as_ref()
-        .ok_or_else(|| Error::ConflictError("该申请没有送审时的收款账户记录，请联系财务核对".into()))?;
+    let frozen = request.payee_account.as_ref().ok_or_else(|| {
+        Error::ConflictError(
+            crate::errors::messages::finance_posting::COLLECTION_ACCOUNT_RECORD_CONFLICT.into(),
+        )
+    })?;
     if frozen.account_id != req.expected_bank_account_id
         || frozen.version != req.expected_bank_account_version
     {
-        return Err(Error::ConflictError("所选账户与申请送审时的收款账户不符，请刷新后核对".into()));
+        return Err(Error::ConflictError(
+            crate::errors::messages::finance_posting::ACCOUNT_COLLECTION_CONFLICT.into(),
+        ));
     }
 
-    let account = db
-        .party_bank_accounts()
-        .find_by_id(&frozen.account_id, executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("收款账户不存在".into()))?;
+    let account =
+        db.party_bank_accounts().find_by_id(&frozen.account_id, executor).await?.ok_or_else(|| {
+            Error::NotFound(crate::errors::messages::finance_posting::COLLECTION_ACCOUNT_NOT_FOUND.into())
+        })?;
     let account_number = codec.decrypt(&account.account_number_ciphertext)?;
 
     let audit = actor.clone().resource_log(
@@ -116,18 +118,20 @@ async fn authorize_reveal_task(
     actor: &AuditActor,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let task = db
-        .work_items()
-        .find_by_id(&req.work_item_id, executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("付款申请任务不存在".into()))?;
+    let task = db.work_items().find_by_id(&req.work_item_id, executor).await?.ok_or_else(|| {
+        Error::NotFound(
+            crate::errors::messages::finance_posting::AUTHORIZE_REVEAL_TASK_PAYMENT_TASK_NOT_FOUND.into(),
+        )
+    })?;
     if task.base.version != task_version
         || task.business_object_type != "purchase_payment_request"
         || task.business_object_id != request.base.id
         || task.subject_version != request.submission_version.to_string()
         || task.status != WorkItemStatus::Open
     {
-        return Err(Error::Forbidden("只有当前付款申请任务责任人可以查看收款账号".into()));
+        return Err(Error::Forbidden(
+            crate::errors::messages::finance_posting::AUTHORIZE_REVEAL_TASK_REQUIRES_ELIGIBLE_STATE.into(),
+        ));
     }
 
     require_task(rbac, actor, &task, TaskPurpose::Reveal, executor).await?;
@@ -146,13 +150,17 @@ async fn authorize_reveal_task(
         WorkItemType::DocumentApproval => {
             if request.status != PurchasePaymentRequestStatus::InApproval {
                 return Err(Error::Forbidden(
-                    "该申请的财务审批已结束，不能再从原待办查看完整收款账号".into(),
+                    crate::errors::messages::finance_posting::APPROVAL_END_ALREADY_ENDED.into(),
                 ));
             }
             let service = rbac.tasks.as_ref();
             service.ensure_item_access(actor, &task, executor).await?;
         },
-        _ => return Err(Error::Forbidden("不能从当前待办查看此付款申请的完整收款账号".into())),
+        _ => {
+            return Err(Error::Forbidden(
+                crate::errors::messages::finance_posting::WORK_ITEM_PAYMENT_DISALLOWED.into(),
+            ));
+        },
     }
     Ok(())
 }

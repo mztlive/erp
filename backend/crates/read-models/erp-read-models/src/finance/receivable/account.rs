@@ -38,7 +38,7 @@ impl ReceivableReadService {
             .receivable_accounts()
             .find_by_id(&id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("应收往来子账不存在".to_string()))?;
+            .ok_or_else(Error::receivable_account_not_found)?;
 
         let snapshot = load_receivable_snapshot(&self.db, &account, executor).await?;
         let entry_views = self.account_entry_views(&snapshot.entries, executor).await?;

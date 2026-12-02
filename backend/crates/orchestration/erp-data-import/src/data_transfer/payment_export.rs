@@ -29,7 +29,7 @@ impl BusinessTransfers {
         let detail_row_count = source.detail_row_count()?;
         let bytes = spawn_blocking(move || source.render())
             .await
-            .map_err(|_| Error::Internal("Excel 生成中断".into()))??;
+            .map_err(|_| crate::errors::messages::data_transfer::generate_failed())??;
         let mut result = TransferResult::file("工作台付款任务.xlsx".into(), XLSX_MIME, bytes, authorization)?;
         result.metadata = json!({"row_count": row_count, "detail_row_count": detail_row_count});
         Ok(result)
@@ -50,7 +50,7 @@ impl BusinessTransfers {
             )
             .await?;
         if tasks.is_empty() {
-            return Err(Error::ValidationError("当前筛选没有可导出的待付款任务".into()));
+            return Err(crate::errors::messages::data_transfer::export_payment_invalid());
         }
 
         let mut details = Vec::with_capacity(tasks.len());
@@ -100,7 +100,7 @@ impl PaymentExportSource {
             let lines = payment_lines(detail);
             count += lines.len();
             if count > MAX_PAYMENT_LINES {
-                return Err(Error::ValidationError("付款申请明细超过五万行，请缩小导出范围".into()));
+                return Err(crate::errors::messages::data_transfer::payment_line_exceeded());
             }
         }
         Ok(count)
@@ -137,9 +137,12 @@ fn payment_task_id(task: &Value) -> Result<&str> {
     if task["work_item_type"] != "SUPPLIER_PAYMENT_EXECUTION"
         || task["business_object_type"] != "purchase_payment_request"
     {
-        return Err(Error::Internal("导出包含不支持的付款任务类型".into()));
+        return Err(crate::errors::messages::data_transfer::export_payment_unsupported());
     }
-    task["id"].as_str().filter(|id| !id.is_empty()).ok_or_else(|| Error::Internal("导出任务缺少编号".into()))
+    task["id"]
+        .as_str()
+        .filter(|id| !id.is_empty())
+        .ok_or_else(crate::errors::messages::data_transfer::export_task_missing)
 }
 
 fn ensure_payment_detail(task_id: &str, task: &Value, detail: &Value, reveal: bool) -> Result<()> {
@@ -148,7 +151,7 @@ fn ensure_payment_detail(task_id: &str, task: &Value, detail: &Value, reveal: bo
         || request["id"].as_str() != task["business_object_id"].as_str()
         || !detail["fingerprint"].is_object()
     {
-        return Err(Error::ConflictError("付款申请任务关联已变化，请重新导出".into()));
+        return Err(crate::errors::messages::data_transfer::payment_task_changed());
     }
     let is_bank = request["execution_method_type"].as_str() == Some("bank_transfer");
     if reveal && is_bank {
@@ -157,8 +160,8 @@ fn ensure_payment_detail(task_id: &str, task: &Value, detail: &Value, reveal: bo
             || string(&recipient["account_name"]).is_empty()
             || string(&recipient["bank_name"]).is_empty()
         {
-            return Err(Error::ConflictError(format!(
-                "{} 缺少完整收款资料，请刷新后重新导出",
+            return Err(Error::ConflictError(crate::errors::formatting::data_transfer!(
+                collection_missing,
                 string(&request["request_no"])
             )));
         }
@@ -167,7 +170,10 @@ fn ensure_payment_detail(task_id: &str, task: &Value, detail: &Value, reveal: bo
 }
 
 fn hash_json(hash: &mut Sha256, value: &impl serde::Serialize) -> Result<()> {
-    hash.update(serde_json::to_vec(value).map_err(|_| Error::Internal("导出摘要生成失败".into()))?);
+    hash.update(
+        serde_json::to_vec(value)
+            .map_err(|_| crate::errors::messages::data_transfer::export_generate_failed())?,
+    );
     hash.update(b"\n");
     Ok(())
 }

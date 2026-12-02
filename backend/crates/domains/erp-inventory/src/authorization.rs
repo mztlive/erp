@@ -55,7 +55,11 @@ impl InventoryFacts {
                     row.warehouse_id.to_string(),
                 )
             }),
-            _ => return Err(Error::ValidationError("未知库存事实资源".into())),
+            _ => {
+                return Err(Error::ValidationError(
+                    crate::error::messages::authorization::INVENTORY_RESOURCE_INVALID.into(),
+                ));
+            },
         };
         Ok(object)
     }

@@ -11,7 +11,7 @@ use crate::dto::contract::{ArchiveContractRevisionRequest, CreateContractRequest
 use crate::entity::contract::{
     ArchiveSource, Contract, ContractData, ContractRevision, ContractRevisionData,
 };
-use crate::error::{Error, Result};
+use crate::error::Result;
 
 /// 已规划、尚未持久化的合同身份与首个/下一个不可变修订。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -200,9 +200,9 @@ pub(crate) fn plan_next_revision(
 pub(crate) fn customer_eligibility(
     customer: Option<crate::ports::CustomerAccountFact>,
 ) -> Result<crate::ports::CustomerAccountFact> {
-    let customer = customer.ok_or_else(|| Error::NotFound("客户不存在".to_string()))?;
+    let customer = customer.ok_or_else(crate::error::messages::contract::customer_not_found)?;
     if !customer.is_active {
-        return Err(Error::BusinessLogicError("客户已停用，禁止归档新合同".to_string()));
+        return Err(crate::error::messages::contract::customer_contract_blocked());
     }
     Ok(customer)
 }
@@ -212,7 +212,7 @@ pub(crate) fn conflict_if_stale_version(matched: bool) -> Result<()> {
     if matched {
         return Ok(());
     }
-    Err(Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()))
+    Err(crate::error::messages::contract::update_revision_conflict())
 }
 
 #[cfg(test)]

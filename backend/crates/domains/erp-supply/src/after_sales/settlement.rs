@@ -7,9 +7,9 @@ use erp_core::money::Amount;
 use serde::{Deserialize, Serialize};
 
 use super::identity;
+use crate::Result;
 use crate::ports::connector::common::{Scan, ScanWindow, Snapshot};
 use crate::ports::connector::settlement::{SettlementEntry, SettlementMovement};
-use crate::{Error, Result};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -64,7 +64,7 @@ impl SettlementScan {
     pub fn resume(&mut self, now: Instant) -> Result<()> {
         if self.complete {
             let ScanWindow::Changes { through, .. } = self.query.window else {
-                return Err(Error::ConflictError("结算检查点窗口损坏".into()));
+                return Err(crate::error::messages::after_sales::settlement_corrupt());
             };
             let fresh = Self::new(
                 self.base.id.clone(),
@@ -93,7 +93,7 @@ impl SettlementScan {
                 || self.seen_cursors.contains(cursor)
                 || self.seen_cursors.len() >= 1000
             {
-                return Err(Error::ConflictError("结算分页没有可靠前进，请核对原窗口".into()));
+                return Err(crate::error::messages::after_sales::settlement_pagination_conflict());
             }
             self.seen_cursors.push(cursor.clone());
         }
@@ -129,7 +129,7 @@ impl SettlementEvidence {
             || self.connection_id != candidate.connection_id
             || self.payload_hash != candidate.payload_hash
         {
-            return Err(Error::ConflictError("同一结算流水出现不同内容，原检查点不得推进".into()));
+            return Err(crate::error::messages::after_sales::settlement_disallowed());
         }
         Ok(())
     }
@@ -141,7 +141,7 @@ impl SettlementEvidence {
     pub fn new(scan: &SettlementScan, evidence: Snapshot<SettlementEntry>) -> Result<Self> {
         let row = &evidence.value;
         let ScanWindow::Changes { since, through } = scan.query.window else {
-            return Err(Error::ValidationError("结算必须使用固定时间窗口".into()));
+            return Err(crate::error::messages::after_sales::settlement_time_required());
         };
         if row.external_entry_id.trim().is_empty()
             || row.external_entry_id != row.external_entry_id.trim()
@@ -153,7 +153,7 @@ impl SettlementEvidence {
             || row.occurred_at < since
             || row.occurred_at > through
         {
-            return Err(Error::ValidationError("结算流水身份或时间窗口不匹配".into()));
+            return Err(crate::error::messages::after_sales::settlement_time_mismatch());
         }
 
         match &row.movement {
@@ -165,11 +165,11 @@ impl SettlementEvidence {
                     && external_refund_no == external_refund_no.trim()
                     && external_refund_no.len() <= 128
                     && *amount > Amount::zero() => {},
-            _ => return Err(Error::ValidationError("结算流水费用或退款身份无效".into())),
+            _ => return Err(crate::error::messages::after_sales::settlement_fee_invalid()),
         }
 
-        let payload =
-            serde_json::to_string(row).map_err(|_| Error::ValidationError("结算来源无法冻结".into()))?;
+        let payload = serde_json::to_string(row)
+            .map_err(|_| crate::error::messages::after_sales::settlement_source_unavailable())?;
         let id = identity(&[&scan.base.id, &row.external_entry_id]);
         Ok(Self {
             base: BaseModel::new(id),

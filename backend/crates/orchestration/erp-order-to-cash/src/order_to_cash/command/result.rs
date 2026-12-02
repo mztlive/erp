@@ -9,7 +9,7 @@ use erp_sales::service::sales_order::SalesOrderService;
 use persistence_core::Transactional;
 
 use super::super::SalesOrderCommandProcess;
-use crate::{Error, Result};
+use crate::Result;
 
 impl SalesOrderCommandProcess {
     // 在新的快照内按原命令入口重新授权并读取完整结果。
@@ -56,9 +56,9 @@ impl SalesOrderCommandProcess {
                         .sales_order_working_copies()
                         .find_by_id(&copy_id, executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("工作副本不存在".into()))?;
+                        .ok_or_else(crate::errors::messages::order_to_cash::working_copy_not_found)?;
                     if copy.sales_order_id != order_id {
-                        return Err(Error::ConflictError("工作副本归属已变化".into()));
+                        return Err(crate::errors::messages::order_to_cash::working_copy_owner_mismatch());
                     }
 
                     let view = SalesOrderService::new(db).working_copy_view(&copy, executor).await?;

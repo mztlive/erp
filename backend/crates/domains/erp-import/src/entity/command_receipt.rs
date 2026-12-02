@@ -6,8 +6,9 @@ use entity_macros::Entity;
 use erp_core::common::time::Instant;
 use serde::{Deserialize, Serialize};
 
+use crate::error::legacy_import as import_errors;
 use crate::{
-    ConfirmationDecision, ConfirmationScope, Error, ImportBusinessConfirmationNextStep,
+    ConfirmationDecision, ConfirmationScope, ImportBusinessConfirmationNextStep,
     ImportBusinessConfirmationResultStatus, ImportExecutionAction, ImportExecutionNextStep,
     ImportExecutionResultStatus, ImportJobStatus, LegacyImportBatchStatus, Result,
 };
@@ -86,7 +87,7 @@ impl ImportCommandReceipt {
         Ok(fact)
     }
 
-    /// 恢复前校验独立回执，不允许损坏事实退回到展示审计。共享命令身份非法返回 [`Error::Logic`]；schema 非 `1`、已软删除、主键与命令 ID 不符、事件 ID 为空白或结果与动作不匹配时返回 [`Error::ConflictError`]。
+    /// 恢复前校验独立回执，不允许损坏事实退回到展示审计。共享命令身份非法返回 [`crate::Error::Logic`]；schema 非 `1`、已软删除、主键与命令 ID 不符、事件 ID 为空白或结果与动作不匹配时返回 [`crate::Error::ConflictError`]。
     pub fn validate(&self) -> Result<()> {
         self.identity.validate()?;
         if self.schema_version != 1
@@ -95,9 +96,7 @@ impl ImportCommandReceipt {
             || self.audit_event_id.trim().is_empty()
             || !self.valid_result()
         {
-            return Err(Error::ConflictError(
-                "无法读取这次导入操作的结果，请先核对批次状态，不要重复提交".into(),
-            ));
+            return Err(import_errors::command_receipt_unreadable());
         }
         Ok(())
     }
@@ -106,9 +105,7 @@ impl ImportCommandReceipt {
     pub fn ensure_identity(&self, expected: &StructuredCommandReceipt) -> Result<()> {
         self.validate()?;
         if &self.identity != expected {
-            return Err(Error::ConflictError(
-                "本次提交编号已用于另一项导入操作，请核对批次状态后重新发起操作".into(),
-            ));
+            return Err(import_errors::command_receipt_mismatch());
         }
         Ok(())
     }

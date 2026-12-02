@@ -168,11 +168,17 @@ impl PurchaseChangeSubmissionLineData {
         match self.line_type {
             PurchaseLineType::ItemService => {
                 if self.sales_order_line_id.is_none() || self.sales_order_revision_line_id.is_none() {
-                    return Err(Error::from("商品/服务行必须引用销售稳定行与当前版本行"));
+                    return Err(Error::from(
+                        crate::error::messages::purchase_order::PRODUCT_SERVICE_CURRENT_REVISION_REQUIRED,
+                    ));
                 }
-                let quantity = self.allocated_quantity.ok_or("商品/服务行必须填写分配数量")?;
+                let quantity = self
+                    .allocated_quantity
+                    .ok_or(crate::error::messages::purchase_order::PRODUCT_SERVICE_QUANTITY_REQUIRED)?;
                 if quantity.to_decimal() < rust_decimal::Decimal::ZERO {
-                    return Err(Error::from("商品/服务行分配数量不能为负"));
+                    return Err(Error::from(
+                        crate::error::messages::purchase_order::PRODUCT_SERVICE_QUANTITY_DISALLOWED,
+                    ));
                 }
             },
             PurchaseLineType::LogisticsFee => {
@@ -181,7 +187,9 @@ impl PurchaseChangeSubmissionLineData {
                     || self.sales_order_submission_line_id.is_some()
                     || self.allocated_quantity.is_some()
                 {
-                    return Err(Error::from("物流费用行不得携带销售分配"));
+                    return Err(Error::from(
+                        crate::error::messages::purchase_order::ENSURE_ALLOCATION_FEE_DISALLOWED,
+                    ));
                 }
             },
         }

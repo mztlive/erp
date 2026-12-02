@@ -109,7 +109,7 @@ impl SalesInquiryAccess {
         let item = self.authorized_task(actor, permission, task_id, executor).await?;
         let inquiry = self.current_task_inquiry(id, &item, executor).await?;
         if task_version.is_some_and(|version| version != item.base.version) {
-            return Err(Error::ConflictError("询价任务责任或版本已变化，请刷新".into()));
+            return Err(Error::inquiry_task_scope_or_version_changed());
         }
         Ok((inquiry, item))
     }
@@ -137,7 +137,7 @@ impl SalesInquiryAccess {
         ]
         .contains(permission)
         {
-            return Err(task_missing());
+            return Err(Error::inquiry_task_not_accessible());
         }
 
         let task = self.authorized_task(actor, permission, task_id, executor).await?;
@@ -151,10 +151,10 @@ impl SalesInquiryAccess {
             .requirements
             .iter()
             .find(|row| task.subject_version == inquiry_subject_version(row.version))
-            .ok_or_else(task_missing)?;
+            .ok_or_else(Error::inquiry_task_not_accessible)?;
         let lines = requirement.data.lines.iter().map(|line| line.line_id.clone()).collect::<Vec<_>>();
         if !task.completed_inquiry_current(id, requirement.version, &lines) {
-            return Err(task_missing());
+            return Err(Error::inquiry_task_not_accessible());
         }
         Ok((inquiry, task))
     }
@@ -167,7 +167,12 @@ impl SalesInquiryAccess {
         task_id: &str,
         executor: &mut dyn Executor,
     ) -> Result<WorkItem> {
-        let item = self.db.work_items().find_work_item(task_id, executor).await?.ok_or_else(task_missing)?;
+        let item = self
+            .db
+            .work_items()
+            .find_work_item(task_id, executor)
+            .await?
+            .ok_or_else(Error::inquiry_task_not_accessible)?;
         authorization::require_task_owner(&self.authorization, actor, permission, &item, executor).await?;
         Ok(item)
     }
@@ -188,12 +193,8 @@ impl SalesInquiryAccess {
             .map(|line| line.line_id.clone())
             .collect::<Vec<_>>();
         if !item.inquiry_task_current(id, inquiry.requirement_version, &ids) {
-            return Err(task_missing());
+            return Err(Error::inquiry_task_not_accessible());
         }
         Ok(inquiry)
     }
-}
-
-fn task_missing() -> Error {
-    Error::NotFound("当前询价任务不存在或无权操作".into())
 }

@@ -115,7 +115,7 @@ pub fn matching_request_invoice_file<'a>(
     let invoice = invoices
         .iter()
         .find(|row| row.invoice_id == invoice_id)
-        .ok_or_else(|| Error::NotFound("发票文件不存在或无权下载".into()))?;
+        .ok_or_else(Error::invoice_file_not_downloadable)?;
     matching_file(&invoice.files, invoice_id, Some(asset_id))
 }
 

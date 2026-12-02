@@ -5,9 +5,9 @@ use mongodb::bson::doc;
 use mongodb::options::FindOptions;
 use persistence_core::{Executor, mongo_ops};
 
+use crate::Result;
 use crate::entity::payable::{PayableEntry, PayableEntryOffset, PaymentAllocation};
 use crate::repository::PayableExt;
-use crate::{Error, Result};
 
 /// 读取原采购应付的完整增加分录，不截断后继续核销。
 /// 返回最多一千条稳定排序的增加分录。
@@ -28,7 +28,7 @@ pub async fn automatic_settlement_entries(
     )
     .await?;
     if entries.len() > 1000 {
-        return Err(Error::BusinessLogicError("自动核销增加分录超过上限，请核对原采购应付".into()));
+        return Err(crate::error::messages::supplier_deposit_settlement::automatic_settlement_entries_write_off_limit_limit_exceeded());
     }
     Ok(entries)
 }
@@ -56,7 +56,7 @@ pub async fn automatic_settlement_allocations(
     )
     .await?;
     if rows.len() > 10000 {
-        return Err(Error::BusinessLogicError("自动核销历史分配超过上限，请核对原采购应付".into()));
+        return Err(crate::error::messages::supplier_deposit_settlement::write_off_limit_limit_exceeded());
     }
     Ok(rows)
 }
@@ -84,7 +84,7 @@ pub async fn automatic_settlement_offsets(
     )
     .await?;
     if rows.len() > 10000 {
-        return Err(Error::BusinessLogicError("自动核销历史抵销超过上限，请核对原采购应付".into()));
+        return Err(crate::error::messages::supplier_deposit_settlement::automatic_settlement_offsets_write_off_limit_limit_exceeded());
     }
     Ok(rows)
 }

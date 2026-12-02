@@ -2,7 +2,7 @@
 use async_trait::async_trait;
 
 use super::*;
-use crate::{Error, Result};
+use crate::Result;
 
 pub(crate) struct ResolutionFacts {
     pub product_version: u64,
@@ -34,21 +34,21 @@ pub(crate) async fn resolve<S: ResolutionStore>(
 
     if let Some(receipt) = store.receipt(&req.idempotency_key).await? {
         if receipt.product_id != product_id || receipt.request != req || receipt.base.deleted_at != 0 {
-            return Err(Error::ConflictError("本次提交编号已用于其他差异确认操作，请刷新后重新提交".into()));
+            return Err(crate::error::messages::source_sync::submission_number_conflict());
         }
         return Ok(receipt.result);
     }
 
     let ResolutionFacts { product_version, mut source, current } = store.facts().await?;
     if product_version != req.expected_product_version || source.base.version != req.expected_source_version {
-        return Err(Error::ConflictError("商品或来源资料已变化，请重新比较".into()));
+        return Err(crate::error::messages::source_sync::product_source_changed());
     }
     for decision in &req.decisions {
         if let Some(sku) = &decision.sku_id
             && (current.sku_versions.get(sku) != req.expected_sku_versions.get(sku)
                 || !current.sku_versions.contains_key(sku))
         {
-            return Err(Error::ConflictError("商品规格已变化，请重新比较".into()));
+            return Err(crate::error::messages::source_sync::product_specification_changed());
         }
     }
 

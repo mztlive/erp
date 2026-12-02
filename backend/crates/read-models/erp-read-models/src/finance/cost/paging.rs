@@ -53,10 +53,8 @@ pub(super) fn allocations(
             query.sales_order_id.as_ref().is_none_or(|id| line.sales_order_id.as_deref() == Some(id.as_ref()))
         })
         .map(|line| {
-            let time = created
-                .get(&line.id)
-                .copied()
-                .ok_or_else(|| Error::Internal("成本分配缺少持久化创建时间".into()))?;
+            let time =
+                created.get(&line.id).copied().ok_or_else(Error::cost_allocation_created_at_missing)?;
             Ok((time, line))
         })
         .collect::<Result<Vec<_>>>()?;

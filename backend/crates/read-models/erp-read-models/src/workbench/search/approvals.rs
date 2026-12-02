@@ -37,15 +37,15 @@ impl WorkbenchReadService {
     ) -> BoxFuture<'_, Result<ApprovalListPage>> {
         Box::pin(async move {
             if page == 0 {
-                return Err(Error::ValidationError("页码必须大于0".into()));
+                return Err(Error::approval_list_page_number_invalid());
             }
             if filters.date_field.as_deref().is_some_and(|v| v != "created")
                 && (filters.date_from.is_some() || filters.date_to.is_some() || filters.undated)
             {
-                return Err(Error::ValidationError("审批列表只支持按提交时间筛选".into()));
+                return Err(Error::approval_list_requires_submission_time());
             }
             if filters.due.is_some() {
-                return Err(Error::ValidationError("审批列表不支持截止快捷条件".into()));
+                return Err(Error::approval_list_due_filter_unsupported());
             }
             if filters.date_field.is_none() {
                 filters.date_field = Some("created".into());

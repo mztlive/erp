@@ -77,11 +77,13 @@ impl AccessMapping for WorkItemMapping {
             AccessFact::OrganizationIn(ids) => {
                 Ok(primary_membership_query("$owner_user_id".into(), Some(ids), context.as_of))
             },
-            _ => Err(Error::ValidationError("任务查询不支持该事实维度".into())),
+            _ => {
+                Err(Error::ValidationError(crate::error::messages::work_item::TASK_QUERY_UNSUPPORTED.into()))
+            },
         }
     }
     fn relation(&self, _: &RelationKey, _: &AccessContext) -> Result<RelationMapping> {
-        Err(Error::ValidationError("任务列表不接入来源单据授权".into()))
+        Err(Error::ValidationError(crate::error::messages::work_item::TASK_SOURCE_INVALID.into()))
     }
 }
 
@@ -93,9 +95,11 @@ pub(super) fn prefix(
     match &filter.authorization {
         Some(access) => {
             check_model(access)?;
-            access
-                .ensure_current(executor)
-                .map_err(|_| RepositoryError::UnsupportedDeployment("工作项授权阶段已失效"))?;
+            access.ensure_current(executor).map_err(|_| {
+                RepositoryError::UnsupportedDeployment(
+                    crate::error::messages::work_item::WORK_ITEM_UNSUPPORTED_DEPLOYMENT,
+                )
+            })?;
             Ok(access.stages().to_vec())
         },
         None => Ok(vec![]),
@@ -110,7 +114,7 @@ fn check_model(access: &CompiledAccess) -> RepositoryResult<()> {
         || model.key.as_str() != "work_items"
         || model.output != QueryOutput::Object
     {
-        return Err(RepositoryError::UnsupportedDeployment("任务授权模型不匹配"));
+        return Err(RepositoryError::UnsupportedDeployment(crate::error::messages::work_item::TASK_MISMATCH));
     }
     Ok(())
 }
@@ -144,23 +148,25 @@ impl WorkItemAuthorizationExt for Repository<'_, WorkItem> {
         executor: &mut dyn Executor,
     ) -> RepositoryResult<Vec<String>> {
         check_model(access)?;
-        access
-            .ensure_current(executor)
-            .map_err(|_| RepositoryError::UnsupportedDeployment("工作项授权阶段已失效"))?;
+        access.ensure_current(executor).map_err(|_| {
+            RepositoryError::UnsupportedDeployment(
+                crate::error::messages::work_item::WORK_ITEM_UNSUPPORTED_DEPLOYMENT,
+            )
+        })?;
 
         if ids.is_empty() {
             return Ok(vec![]);
         }
         if ids.len() > 1000 {
-            return Err(RepositoryError::EntityMetadataOutOfRange("任务授权批次超过 1000 项"));
+            return Err(RepositoryError::EntityMetadataOutOfRange(
+                crate::error::messages::work_item::WORK_ITEM_AUTHORIZATION_BATCH_LIMIT,
+            ));
         }
 
         let mut pipeline = vec![doc! { "$match": { "id": { "$in": ids } } }];
-        pipeline.extend_from_slice(
-            access
-                .management_stages()
-                .map_err(|_| RepositoryError::UnsupportedDeployment("工作项读取缺少固定管理动作过滤"))?,
-        );
+        pipeline.extend_from_slice(access.management_stages().map_err(|_| {
+            RepositoryError::UnsupportedDeployment(crate::error::messages::work_item::WORK_ITEM_READ_MISSING)
+        })?);
         pipeline.push(doc! { "$project": { "id": 1, "_id": 0 } });
         Ok(aggregate::rows(&self.collection().clone_with_type::<TaskId>(), pipeline, executor)
             .await?

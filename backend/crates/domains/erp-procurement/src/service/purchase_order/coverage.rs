@@ -33,7 +33,7 @@ pub async fn load_sales_procurement_coverage(
     executor: &mut dyn Executor,
 ) -> Result<SalesProcurementCoverage> {
     let revision_id = current_revision_id
-        .ok_or_else(|| Error::BusinessLogicError("销售单缺少当前版本，无法计算采购剩余量".to_string()))?;
+        .ok_or_else(crate::error::messages::purchase_order::sales_order_current_revision_missing)?;
     let facts = port
         .load_procurement_coverage_facts(
             &SalesOrderRevisionId::new(revision_id.to_string()),

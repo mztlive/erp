@@ -1,5 +1,9 @@
 //! 采购领域错误及原唯一索引冲突映射。
 
+pub(crate) mod formatting;
+
+pub(crate) mod messages;
+
 use application_core::{ErrorClass, ValidationIssues, impl_application_error_conversions};
 use persistence_core::impl_repository_error;
 

@@ -37,6 +37,7 @@ use super::super::start_approval::{
     persist_receipt_reversal_runtime,
 };
 use super::context::{load_receipt_reversal_context, persist_bound_receipt_reversal_document};
+use crate::errors::messages::reverse_flow::RECEIPT_REVERSAL_REQUIRES_POSTED_RECEIPT;
 use crate::reverse_flow::command_recovery::{CommitApproval, commit_audits, save_commit};
 use crate::{Error, Result, ReverseFlowPorts};
 
@@ -189,7 +190,7 @@ impl ReturnsProcess {
             .customer_receipts()
             .find_by_id(&req.source_fact_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("原客户回款不存在".to_string()))?;
+            .ok_or_else(crate::errors::messages::reverse_flow::customer_not_found)?;
         let source_fact_id = CustomerReceiptId::new(receipt.base.id.clone());
         let source_version = receipt.base.version;
         let reversal = build_commit(req, source_fact_id.clone(), receipt.amount, actor.id())?;
@@ -313,12 +314,12 @@ async fn validate_receipt_reversal_source(
         .customer_receipts()
         .find_by_id(source_fact_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("原客户回款不存在".to_string()))?;
+        .ok_or_else(crate::errors::messages::reverse_flow::customer_not_found)?;
     Ok(ensure_posted_source(
         receipt.base.version,
         expected_version,
         receipt.status == CustomerReceiptStatus::Posted,
-        "只有已过账的客户回款才能发起冲正",
+        RECEIPT_REVERSAL_REQUIRES_POSTED_RECEIPT,
     )?)
 }
 

@@ -83,7 +83,9 @@ fn optional_allocation_tax(line: &SalesInvoiceAllocation) -> Result<(Option<Amou
     match (line.allocated_net_amount, line.allocated_tax_amount) {
         (Some(net), Some(tax)) => Ok((Some(net), Some(tax))),
         (None, None) => Ok((None, None)),
-        _ => Err(Error::BusinessLogicError("销项发票分配税额数据不完整".into())),
+        _ => Err(Error::BusinessLogicError(
+            crate::error::messages::receivable::INVOICE_TAX_AMOUNT_BLOCKED.into(),
+        )),
     }
 }
 
@@ -216,7 +218,7 @@ fn map_red_invoice_allocation_plan_error(error: RedInvoiceAllocationPlanError) -
             Error::BusinessLogicError(error.to_string())
         },
         RedInvoiceAllocationPlanError::UncoveredRequest => {
-            Error::Internal("红票反向分配计划未覆盖请求金额".to_string())
+            Error::Internal(crate::error::messages::receivable::REQUEST_AMOUNT_FAILED.to_string())
         },
         RedInvoiceAllocationPlanError::InvalidAmount(error) => Error::Logic(error),
     }

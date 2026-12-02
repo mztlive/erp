@@ -204,7 +204,9 @@ impl FundsEvidenceArchive {
         identity(&self.reference)?;
         identity(&self.content_fingerprint)?;
         if self.body_encrypted.trim().is_empty() || self.body_encrypted.len() > 1_048_576 {
-            return Err(Error::from("资金原始证据须有有界密文归档"));
+            return Err(Error::from(
+                crate::error::messages::supplier_deposit::BODY_ENCRYPTED_TRIM_LEN_INVALID,
+            ));
         }
         Ok(())
     }
@@ -272,7 +274,9 @@ impl FundsEvidenceInbox {
             || self.review_reason_code.as_deref() == Some("SOURCE_FACT_CONFLICT")
             || self.applied_resource.as_ref().is_some_and(|previous| previous != &resource)
         {
-            return Err(Error::from("原资金证据不是可重新匹配的待核验记录"));
+            return Err(Error::from(
+                crate::error::messages::supplier_deposit::RESOLVE_REVIEWED_RECORD_INVALID,
+            ));
         }
 
         let mut updated = self.clone();
@@ -305,7 +309,7 @@ impl FundsEvidenceInbox {
             || (self.review_reason_code.is_some() && self.review_resolution.is_none())
             || self.source_key != FundsEvidenceKey::Transaction(transaction.into())
         {
-            return Err(Error::from("本次消息资金交易尚未形成可追溯结论"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::ACCOUNT_BASE_ID_INVALID));
         }
 
         match &self.input.result {
@@ -317,7 +321,9 @@ impl FundsEvidenceInbox {
             {
                 Ok(())
             },
-            _ => Err(Error::from("本次消息与资金交易、方向或订单不一致")),
+            _ => {
+                Err(Error::from(crate::error::messages::supplier_deposit::ENSURE_MESSAGE_CONCLUSION_INVALID))
+            },
         }
     }
     pub(crate) fn ensure_ledger_match(
@@ -328,7 +334,7 @@ impl FundsEvidenceInbox {
         let FundsEvidenceResult::Transaction { stable_transaction_id, external_order_id, amount, .. } =
             &self.input.result
         else {
-            return Err(Error::from("未解释观察不能匹配正式资金流水"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::ENSURE_LEDGER_MATCH_INVALID));
         };
         if ledger.account_id != self.account_id
             || ledger.kind != kind
@@ -336,7 +342,7 @@ impl FundsEvidenceInbox {
             || ledger.evidence.external_transaction_id != *stable_transaction_id
             || external_order_id.as_ref().is_some_and(|order| order != &ledger.evidence.external_order_id)
         {
-            return Err(Error::from("正式资金流水与原来源交易不一致"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::SOURCE_MISMATCH));
         }
         Ok(())
     }
@@ -364,17 +370,17 @@ impl FundsEvidenceInbox {
             if self.applied_resource.as_ref() == Some(&resource) {
                 return Ok(());
             }
-            return Err(Error::from("原资金证据已应用到另一资源"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::RESOURCE_INVALID));
         }
         if self.state != FundsEvidenceInboxState::Received {
-            return Err(Error::from("待核对资金证据不能自动应用"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::STATE_INVALID));
         }
 
         let direction = match &self.input.result {
             FundsEvidenceResult::Transaction { direction, amount, .. } if *amount > Amount::zero() => {
                 *direction
             },
-            _ => return Err(Error::from("资金观察尚未解释为稳定交易")),
+            _ => return Err(Error::from(crate::error::messages::supplier_deposit::FUNDS_EVIDENCE_INVALID)),
         };
         let valid = match (&resource, direction) {
             (FundsAppliedResource::RechargeBatch { batch_id }, FundsTransactionDirection::Recharge) => {
@@ -384,7 +390,7 @@ impl FundsEvidenceInbox {
             | (FundsAppliedResource::ReturnUsage { usage_id }, FundsTransactionDirection::Return) => {
                 identity(usage_id)
             },
-            _ => Err(Error::from("财务应用类型与原资金交易方向不一致")),
+            _ => Err(Error::from(crate::error::messages::supplier_deposit::APPLY_INVALID)),
         };
         valid?;
 
@@ -404,7 +410,7 @@ impl FundsBalanceObservationData {
 
 pub(crate) fn identity(value: &str) -> Result<()> {
     if value.is_empty() || value != value.trim() || value.len() > 256 {
-        return Err(Error::from("资金证据稳定身份或引用无效"));
+        return Err(Error::from(crate::error::messages::supplier_deposit::IDENTITY_INVALID));
     }
     Ok(())
 }
@@ -416,7 +422,7 @@ pub(crate) fn code(value: &str) -> Result<()> {
         || value.len() > 64
         || !value.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"_-.:".contains(&byte))
     {
-        return Err(Error::from("资金业务代码须为有界脱敏代码"));
+        return Err(Error::from(crate::error::messages::supplier_deposit::VALUE_LEN_BYTES_INVALID));
     }
     Ok(())
 }

@@ -69,7 +69,7 @@ impl SupplierProfileProcess {
     ) -> Result<SupplierProfileWithAssetsResult> {
         req.validate_contract()?;
         if req.clear_contact || req.clear_address || req.clear_tax_profile || req.clear_bank_account {
-            return Err(Error::ValidationError("创建供应商时不能提交清空既有资料的意图".to_string()));
+            return Err(crate::errors::messages::supplier_profile::create_supplier_disallowed());
         }
 
         let request_fingerprint = req.fingerprint()?;
@@ -290,7 +290,7 @@ impl SupplierProfileProcess {
     ) -> Result<Option<PartyBankAccount>> {
         let Some(input) = &req.bank_account else {
             if req.bank_routing_number.as_deref().is_some_and(|value| !value.trim().is_empty()) {
-                return Err(Error::ValidationError("请先维护默认收款银行账户".into()));
+                return Err(crate::errors::messages::supplier_profile::maintenance_collection_invalid());
             }
             return Ok(None);
         };
@@ -508,7 +508,7 @@ pub(super) fn required_maintainer(req: &SaveSupplierProfileRequest) -> Result<St
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(ToString::to_string)
-        .ok_or_else(|| Error::ValidationError("请选择供应商维护人".into()))
+        .ok_or_else(crate::errors::messages::supplier_profile::selection_supplier_invalid)
 }
 
 // 读取新建能力的显式负责人。每个能力代码都必须有非空负责人。
@@ -525,7 +525,7 @@ pub(super) fn capability_owners_of(
             .capability_owners
             .iter()
             .find(|item| item.capability_code == *code && !item.owner_user_id.trim().is_empty())
-            .ok_or_else(|| Error::ValidationError("请选择供给能力负责人".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_profile::selection_owner_invalid)?;
         owners.push((*code, owner.owner_user_id.trim().to_string()));
     }
     Ok(owners)

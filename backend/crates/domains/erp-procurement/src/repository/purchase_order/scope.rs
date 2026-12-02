@@ -54,7 +54,7 @@ impl PurchaseReadScope {
         if self.access.model().collection != PURCHASE_ORDERS
             || self.access.model().output != QueryOutput::Object
         {
-            return Err(crate::Error::ValidationError("采购授权查询模型不匹配".into()));
+            return Err(crate::error::messages::purchase_order::procurement_query_mismatch());
         }
 
         self.access.ensure_current(executor)?;

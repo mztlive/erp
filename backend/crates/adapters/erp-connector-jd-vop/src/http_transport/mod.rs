@@ -11,11 +11,11 @@ use erp_supply::ports::connector::common::{ConnectorError, ConnectorResult};
 use sender::ReqwestSender;
 use serde_json::value::RawValue;
 
+use super::error;
 use super::request_encoding::{JdVopRequestContext, read_payload, write_payload};
 use super::signing::encode_raw;
 use super::token::{JdVopTokenProvider, token_error};
 use super::transport::{JdVopReadRequest, JdVopReadTransport, JdVopWriteRequest, JdVopWriteTransport};
-use super::{error, mapping};
 
 mod sender;
 #[cfg(test)]
@@ -57,13 +57,13 @@ impl JdVopHttpTransport {
     /// 应用可用受控配置和令牌提供者装配京东协议传输：业务渠道取自配置，签名时间固定按 UTC+8 编码，发送不跟随重定向、不重试。
     /// 构造时检查配置、渠道与 HTTP 客户端是否有效，不发请求，也不能代替真实账号验收。
     pub fn new(settings: JdVopConfig, tokens: Arc<dyn JdVopTokenProvider>) -> ConnectorResult<Self> {
-        settings.validate().map_err(|_| mapping("京东连接设置不完整，请联系管理员核对接入配置"))?;
+        settings.validate().map_err(|_| crate::errors::protocol::connection_incomplete())?;
         if !settings.enabled {
-            return Err(mapping("京东连接尚未启用，请联系管理员开通"));
+            return Err(crate::errors::protocol::connection_invalid());
         }
         let context = JdVopRequestContext::new(settings.source_type)?;
         let sender = ReqwestSender::new(settings.timeout_seconds)
-            .map_err(|_| mapping("京东连接无法建立，请联系管理员核对接入配置"))?;
+            .map_err(|_| crate::errors::protocol::connection_unavailable())?;
         Ok(Self { settings, context, tokens, sender: Arc::new(sender), clock: Arc::new(SystemClock) })
     }
 
@@ -74,7 +74,7 @@ impl JdVopHttpTransport {
         let access_token = token.value_for(&self.settings.account_scope, now)?;
 
         let timestamp = DateTime::<Utc>::from_timestamp(now.unix_secs(), 0)
-            .ok_or_else(|| mapping("京东请求时间无法编码"))?
+            .ok_or_else(crate::errors::protocol::request_time_unavailable)?
             // 本应用采用固定 UTC+8，不从宿主机时区或账号参数推导。
             .with_timezone(&FixedOffset::east_opt(8 * 3600).expect("固定UTC+8位于合法时区范围"))
             .format("%Y-%m-%d %H:%M:%S")
@@ -95,15 +95,11 @@ impl JdVopHttpTransport {
 
     fn response(reply: Result<HttpReply, HttpFailure>) -> ConnectorResult<Vec<u8>> {
         let reply = reply.map_err(|failure| match failure {
-            HttpFailure::Transport => error(
-                SupplierFailureClass::TransientFailure,
-                "JD_VOP_HTTP_TRANSPORT_FAILED",
-                "暂时无法连接京东，请稍后重新查询",
-            ),
-            HttpFailure::Oversized => mapping("京东返回的资料过多，无法读取，请缩小查询范围或联系管理员核对"),
+            HttpFailure::Transport => crate::errors::protocol::http_transport_failed(),
+            HttpFailure::Oversized => crate::errors::protocol::data_read_unreadable(),
         })?;
         if reply.body.len() > RESPONSE_LIMIT {
-            return Err(mapping("京东返回的资料过多，无法读取，请缩小查询范围或联系管理员核对"));
+            return Err(crate::errors::protocol::data_read_unreadable());
         }
 
         let status = reply.status;
@@ -111,24 +107,7 @@ impl JdVopHttpTransport {
             return Ok(reply.body);
         }
 
-        let class = match status {
-            401 | 403 => SupplierFailureClass::AuthSignature,
-            429 => SupplierFailureClass::RateLimited,
-            500..=599 => SupplierFailureClass::TransientFailure,
-            _ => SupplierFailureClass::MappingError,
-        };
-        let code = if (300..400).contains(&status) {
-            "JD_VOP_HTTP_REDIRECT_REJECTED".into()
-        } else {
-            format!("JD_VOP_HTTP_{status}")
-        };
-        let summary = match class {
-            SupplierFailureClass::AuthSignature => "京东未授权当前账号，请联系管理员核对连接授权",
-            SupplierFailureClass::RateLimited => "京东当前查询较多，请稍后重新查询",
-            SupplierFailureClass::TransientFailure => "暂时无法从京东读取资料，请稍后重新查询",
-            _ => "京东未返回可读取的资料，请联系管理员核对连接配置",
-        };
-        Err(error(class, &code, summary))
+        Err(crate::errors::protocol::read_http_failure(status))
     }
 }
 
@@ -136,7 +115,7 @@ fn unknown_write(failure: ConnectorError) -> ConnectorError {
     error(
         SupplierFailureClass::ResultUnknown,
         &failure.code,
-        "京东尚未确认原操作结果，请查询原订单或原操作，不要重复提交",
+        crate::errors::protocol::CONFIRMATION_RESULT_FAILED,
     )
 }
 

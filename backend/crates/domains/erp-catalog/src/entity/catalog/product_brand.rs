@@ -103,9 +103,18 @@ impl ProductBrand {
     /// - `id`：实体主键（`erp_core::ids::ProductBrandId`）。
     /// - `created_by`：创建人（账号或系统身份）。
     pub fn new(id: ProductBrandId, data: ProductBrandData, created_by: impl Into<String>) -> Result<Self> {
-        let brand_code =
-            normalize_required_text(data.brand_code, "品牌代码不能为空", CODE_MAX_LEN, "品牌代码过长")?;
-        let name = normalize_required_text(data.name, "品牌名称不能为空", NAME_MAX_LEN, "品牌名称过长")?;
+        let brand_code = normalize_required_text(
+            data.brand_code,
+            crate::error::messages::catalog::PRODUCT_BRAND_NORMALIZE_REQUIRED_TEXT,
+            CODE_MAX_LEN,
+            crate::error::messages::catalog::BRAND_CODE_TOO_LONG,
+        )?;
+        let name = normalize_required_text(
+            data.name,
+            crate::error::messages::catalog::BRAND_NAME_REQUIRED,
+            NAME_MAX_LEN,
+            crate::error::messages::catalog::BRAND_NAME_TOO_LONG,
+        )?;
 
         Ok(Self {
             base: BaseModel::new(id.to_string()),
@@ -123,7 +132,12 @@ impl ProductBrand {
     /// 当更新字段校验失败时返回错误。
     pub fn update(&mut self, update: ProductBrandUpdate, updated_by: impl Into<String>) -> Result<()> {
         if let Some(name) = update.name {
-            self.name = normalize_required_text(name, "品牌名称不能为空", NAME_MAX_LEN, "品牌名称过长")?;
+            self.name = normalize_required_text(
+                name,
+                crate::error::messages::catalog::BRAND_NAME_REQUIRED,
+                NAME_MAX_LEN,
+                crate::error::messages::catalog::BRAND_NAME_TOO_LONG,
+            )?;
         }
         if let Some(status) = update.status {
             self.stable.status = status;

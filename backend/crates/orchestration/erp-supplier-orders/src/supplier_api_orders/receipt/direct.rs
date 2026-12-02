@@ -10,7 +10,7 @@ use erp_supply::api_order::{ApiOrderExecution, ApiOrderSourceLine};
 use erp_supply::order_tracking::OrderTracking;
 
 use super::evidence::{DirectReceiptFacts, add, received_map, zero};
-use crate::{Error, Result};
+use crate::Result;
 
 impl DirectReceiptFacts {
     pub(super) fn quantities(
@@ -24,7 +24,7 @@ impl DirectReceiptFacts {
                 .deliveries
                 .iter()
                 .find(|row| row.base.id == line.delivery_id.as_ref())
-                .ok_or_else(|| Error::BusinessLogicError("实际验收缺少原发货单".into()))?;
+                .ok_or_else(crate::errors::messages::supplier_api_orders::acceptance_shipment_missing)?;
             if !matches!(delivery.status, DeliveryState::Shipped | DeliveryState::Signed) {
                 continue;
             }
@@ -33,7 +33,7 @@ impl DirectReceiptFacts {
                     != Some(execution.purchase_order_id.as_str())
                 || delivery.shipped_at.is_none_or(|at| at > Instant::now())
             {
-                return Err(Error::BusinessLogicError("实际验收的发货单不属于原采购直发执行".into()));
+                return Err(crate::errors::messages::supplier_api_orders::acceptance_shipment_blocked());
             }
 
             let source = self.source(execution, tracking, line)?;
@@ -42,7 +42,7 @@ impl DirectReceiptFacts {
             let net =
                 AcceptanceFulfillmentAllocation::net_quantity_for_fact(&self.allocations, &line.base.id)?;
             if net > line.quantity {
-                return Err(Error::BusinessLogicError("原发货行净验收超过实际交付数量".into()));
+                return Err(crate::errors::messages::supplier_api_orders::shipment_acceptance_exceeded());
             }
             add(quantities.entry(source.fulfillment_item_id.clone()).or_insert_with(zero), net)?;
         }
@@ -59,7 +59,7 @@ impl DirectReceiptFacts {
             .purchase_line_sales_allocation_id
             .as_ref()
             .and_then(|id| self.purchase_allocations.iter().find(|row| row.base.id == id.as_ref()))
-            .ok_or_else(|| Error::BusinessLogicError("原实际发货缺少可核实的采购销售分配".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_api_orders::shipment_procurement_missing)?;
 
         let candidates = execution
             .source_lines
@@ -84,9 +84,7 @@ impl DirectReceiptFacts {
             })
             .collect::<Vec<_>>();
         if candidates.len() != 1 {
-            return Err(Error::BusinessLogicError(
-                "实际发货与原执行行数量归属不唯一，请核对原交付分配；未按SKU分摊".into(),
-            ));
+            return Err(crate::errors::messages::supplier_api_orders::shipment_quantity_owner_mismatch());
         }
         Ok(candidates[0])
     }
@@ -94,18 +92,18 @@ impl DirectReceiptFacts {
     fn ensure_acceptance_lineage(&self, line: &DeliveryLine, sales_order: &str) -> Result<()> {
         for allocation in self.allocations.iter().filter(|row| row.fulfillment_line_id == line.base.id) {
             if allocation.fulfillment_fact_type != FulfillmentFactType::Delivery {
-                return Err(Error::BusinessLogicError("实际验收分配不是原发货事实，不能通知收到商品".into()));
+                return Err(crate::errors::messages::supplier_api_orders::acceptance_shipment_disallowed());
             }
             let acceptance_line = self
                 .acceptance_lines
                 .iter()
                 .find(|row| row.base.id == allocation.customer_acceptance_line_id.as_ref())
-                .ok_or_else(|| Error::BusinessLogicError("净验收分配缺少原验收行".into()))?;
+                .ok_or_else(crate::errors::messages::supplier_api_orders::ensure_acceptance_lineage_acceptance_missing)?;
             let acceptance = self
                 .acceptances
                 .iter()
                 .find(|row| row.base.id == acceptance_line.customer_acceptance_id.as_ref())
-                .ok_or_else(|| Error::BusinessLogicError("净验收分配缺少原验收单".into()))?;
+                .ok_or_else(crate::errors::messages::supplier_api_orders::acceptance_missing)?;
 
             if acceptance.status == CustomerAcceptanceState::Draft
                 || acceptance.sales_order_id.as_ref() != sales_order
@@ -113,7 +111,7 @@ impl DirectReceiptFacts {
                 || acceptance.evidence_attachment_id.is_none()
                 || acceptance.accepted_at > Instant::now()
             {
-                return Err(Error::BusinessLogicError("原验收状态、签收依据或销售行与实际交付不一致".into()));
+                return Err(crate::errors::messages::supplier_api_orders::acceptance_status_mismatch());
             }
 
             if acceptance.status == CustomerAcceptanceState::Reversed
@@ -124,9 +122,7 @@ impl DirectReceiptFacts {
                             == Some(allocation.base.id.as_str())
                 })
             {
-                return Err(Error::BusinessLogicError(
-                    "原验收已冲正但反向数量依据不完整，请核对原记录".into(),
-                ));
+                return Err(crate::errors::messages::supplier_api_orders::acceptance_quantity_blocked());
             }
             // 历史短少/拒收不等于当前仍缺货；后续正式验收可补齐，是否收全只看净通过数量。
         }

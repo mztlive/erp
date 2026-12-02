@@ -75,7 +75,9 @@ impl SupplierPortalProcess {
         executor: &mut dyn Executor,
     ) -> Result<CompiledScope> {
         if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-            return Err(Error::Internal("内部门户读取必须使用快照事务".into()));
+            return Err(Error::Internal(
+                crate::errors::messages::supplier_portal::READ_TRANSACTION_REQUIRED.into(),
+            ));
         }
 
         let access = suppliers.resolve(actor, &supplier::DETAIL, executor).await?;
@@ -94,16 +96,18 @@ impl SupplierPortalProcess {
             sort_ascending: false,
         };
         if db.supplier_accounts().query_versions(&filter, executor).await?.is_empty() {
-            return Err(Error::NotFound("供应商不存在或无权查看".into()));
+            return Err(Error::NotFound(
+                crate::errors::messages::supplier_portal::SUPPLIER_NOT_FOUND_OR_INACCESSIBLE.into(),
+            ));
         }
 
-        let supplier = db
-            .supplier_accounts()
-            .find_by_id(supplier_id, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("供应商不存在".into()))?;
+        let supplier = db.supplier_accounts().find_by_id(supplier_id, executor).await?.ok_or_else(|| {
+            Error::NotFound(crate::errors::messages::supplier_portal::SUPPLIER_NOT_FOUND.into())
+        })?;
         if !supplier.is_active() {
-            return Err(Error::Forbidden("供应商已停用".into()));
+            return Err(Error::Forbidden(
+                crate::errors::messages::supplier_portal::SUPPLIER_FORBIDDEN.into(),
+            ));
         }
         Ok(access)
     }

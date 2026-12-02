@@ -24,7 +24,7 @@ pub async fn normalize_requirement(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     if data.lines.len() > 200 {
-        return Err(Error::ValidationError("询价商品行不能超过 200 行".into()));
+        return Err(crate::errors::messages::sales_inquiry::inquiry_product_disallowed_exceeded());
     }
 
     let refs =
@@ -65,7 +65,7 @@ fn normalize_unit(line: &mut InquiryRequirementLine, unit: UnitOfMeasure) -> Res
 }
 
 fn unavailable() -> Error {
-    Error::ValidationError("商品不存在或当前不可选用，SKU 版本或单位已失效".into())
+    crate::errors::messages::sales_inquiry::sku_product_not_found()
 }
 
 #[cfg(test)]

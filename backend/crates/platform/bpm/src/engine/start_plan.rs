@@ -51,19 +51,19 @@ pub struct StartPlan {
 pub fn plan_start(input: StartPlanInput<'_>) -> EngineResult<StartPlan> {
     let StartPlanInput { graph, expected_definition_version, bindings } = input;
     if graph.definition.definition_version != expected_definition_version {
-        return Err(EngineError::InvalidCommand("定义版本与冻结绑定不一致"));
+        return Err(EngineError::FROZEN_BINDING_VERSION_MISMATCH);
     }
     if graph.nodes.is_empty() {
-        return Err(EngineError::InvalidCommand("审批定义没有节点，无法启动"));
+        return Err(EngineError::EMPTY_DEFINITION);
     }
     if bindings.len() != graph.nodes.len() {
-        return Err(EngineError::InvalidCommand("启动绑定必须与定义节点一一对应"));
+        return Err(EngineError::START_BINDING_COUNT_MISMATCH);
     }
 
     let mut by_node = HashMap::with_capacity(bindings.len());
     for binding in bindings {
         if by_node.insert(binding.node_key, (binding.assignee_id, binding.eligibility)).is_some() {
-            return Err(EngineError::InvalidCommand("节点审批人绑定缺失或重复"));
+            return Err(EngineError::INVALID_NODE_BINDING_COUNT);
         }
     }
 
@@ -72,11 +72,11 @@ pub fn plan_start(input: StartPlanInput<'_>) -> EngineResult<StartPlan> {
         frozen.push(freeze_binding(node, &mut by_node, &frozen)?);
     }
 
-    let entry = graph.entry_node().map_err(|_| EngineError::InvalidCommand("审批定义缺少入口节点"))?;
+    let entry = graph.entry_node().map_err(|_| EngineError::MISSING_ENTRY_NODE)?;
     let Some(StartBindingTarget::Assigned { eligibility, .. }) =
         frozen.iter().find(|item| item.node_key == entry.node_key).map(|item| &item.target)
     else {
-        return Err(EngineError::InvalidCommand("入口节点缺少审批人绑定"));
+        return Err(EngineError::MISSING_ENTRY_NODE_BINDING);
     };
     let entry_eligibility = eligibility.clone();
     Ok(StartPlan { bindings: frozen, entry_node_key: entry.node_key.clone(), entry_eligibility })
@@ -92,23 +92,23 @@ fn freeze_binding(
         let prior = frozen
             .iter()
             .find(|prior| prior.node_key == node.node_key)
-            .ok_or(EngineError::InvalidCommand("节点审批人绑定缺失或重复"))?;
+            .ok_or(EngineError::INVALID_NODE_BINDING_COUNT)?;
         let StartBindingTarget::Assigned { eligibility, .. } = &prior.target else {
-            return Err(EngineError::InvalidCommand("节点审批人绑定缺失或重复"));
+            return Err(EngineError::INVALID_NODE_BINDING_COUNT);
         };
         if eligibility.participant_ref() != node.assignee()? {
-            return Err(EngineError::InvalidCommand("资格结果必须属于定义审批人"));
+            return Err(EngineError::APPROVER_ELIGIBILITY_MISMATCH);
         }
-        return Err(EngineError::InvalidCommand("实例审批人绑定主键不得重复"));
+        return Err(EngineError::DUPLICATE_INSTANCE_BINDING_ID);
     };
 
     if eligibility.participant_ref() != node.assignee()? {
-        return Err(EngineError::InvalidCommand("资格结果必须属于定义审批人"));
+        return Err(EngineError::APPROVER_ELIGIBILITY_MISMATCH);
     }
     eligibility.validate_node(node)?;
 
     if frozen.iter().any(|prior| prior.id == assignee_id) {
-        return Err(EngineError::InvalidCommand("实例审批人绑定主键不得重复"));
+        return Err(EngineError::DUPLICATE_INSTANCE_BINDING_ID);
     }
     Ok(StartAssigneeBinding {
         id: assignee_id,

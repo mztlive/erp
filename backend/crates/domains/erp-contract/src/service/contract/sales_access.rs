@@ -56,9 +56,9 @@ impl ContractService {
             .contracts()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("合同不存在或无权修改".into()))?;
+            .ok_or_else(crate::error::messages::contract::contract_not_found_or_inaccessible)?;
         if !contract.matches_version(request.version) {
-            return Err(Error::ConflictError("合同已被修改，请刷新后重新核对共享人员".into()));
+            return Err(crate::error::messages::contract::contract_conflict());
         }
 
         contract.set_shared_sales(request.shared_sales_user_ids)?;
@@ -84,7 +84,7 @@ async fn require_active_sales(
         let account = accounts
             .account(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("共享销售账号不存在".into()))?;
+            .ok_or_else(crate::error::messages::contract::require_active_sales_not_found)?;
         account.ensure_can_login().map_err(|error| Error::ValidationError(error.to_string()))?;
     }
     Ok(())

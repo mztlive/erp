@@ -6,9 +6,9 @@ use erp_core::money::{Amount, Quantity, Rate, round_to_cent};
 use rust_decimal::Decimal;
 
 use super::{PreparedCostEntry, prepare_cost_entry};
+use crate::Result;
 use crate::dto::cost::{CostAllocationLineRequest, CreateCostEntryRequest};
 use crate::entity::cost::{CostScope, CostStage, CostType};
-use crate::{Error, Result};
 
 /// 组合层已校验采购资格和销售关联的整笔履约成本事实。
 pub struct FulfillmentCostFact {
@@ -55,7 +55,7 @@ pub fn prepare(fact: FulfillmentCostFact) -> Result<Option<PreparedCostEntry>> {
         fact.gross_amount
             .to_decimal()
             .checked_sub(fact.net_amount.to_decimal())
-            .ok_or_else(|| Error::BusinessLogicError("履约采购成本税额超出范围".into()))?,
+            .ok_or_else(crate::error::messages::cost::fulfillment_procurement_out_of_range)?,
     )?;
     let prepared = prepare_cost_entry(CreateCostEntryRequest {
         cost_type: CostType::Product,
@@ -89,10 +89,10 @@ pub fn prepare(fact: FulfillmentCostFact) -> Result<Option<PreparedCostEntry>> {
 // 覆盖实际供货成本未形成的两种情况：部分履约或不含税成本为零仍可保留履约事实，但不计整笔成本覆盖。
 fn incomplete_or_zero_cost(fact: &FulfillmentCostFact) -> Result<bool> {
     if fact.fulfilled_quantity > fact.allocated_quantity {
-        return Err(Error::BusinessLogicError("履约数量不得超出冻结采购销售分配数量".into()));
+        return Err(crate::error::messages::cost::fulfillment_quantity_disallowed());
     }
     if fact.gross_amount < fact.net_amount {
-        return Err(Error::BusinessLogicError("履约采购成本不含税金额不得超过含税金额".into()));
+        return Err(crate::error::messages::cost::fulfillment_procurement_disallowed());
     }
     Ok(fact.fulfilled_quantity < fact.allocated_quantity || fact.net_amount.to_decimal().is_zero())
 }
@@ -133,7 +133,7 @@ pub fn proportional_allocation_amounts(
     allocated_net: Amount,
 ) -> Result<(Amount, Amount)> {
     if allocated_gross < allocated_net {
-        return Err(Error::BusinessLogicError("履约采购成本不含税金额不得超过含税金额".into()));
+        return Err(crate::error::messages::cost::fulfillment_procurement_disallowed());
     }
     let alloc_qty = allocated_quantity.to_decimal();
     let deliv_qty = delivered_quantity.to_decimal();
@@ -148,14 +148,14 @@ pub fn proportional_allocation_amounts(
             .to_decimal()
             .checked_mul(deliv_qty)
             .and_then(|v| v.checked_div(alloc_qty))
-            .ok_or_else(|| Error::BusinessLogicError("发货实际含税成本计算溢出".into()))?,
+            .ok_or_else(crate::error::messages::cost::proportional_allocation_amounts_shipment_overflow)?,
     );
     let net = round_to_cent(
         allocated_net
             .to_decimal()
             .checked_mul(deliv_qty)
             .and_then(|v| v.checked_div(alloc_qty))
-            .ok_or_else(|| Error::BusinessLogicError("发货实际不含税成本计算溢出".into()))?,
+            .ok_or_else(crate::error::messages::cost::shipment_overflow)?,
     )
     .min(gross);
     Ok((Amount::try_from(gross)?, Amount::try_from(net)?))
@@ -164,7 +164,7 @@ pub fn proportional_allocation_amounts(
 /// 为实物发货单行准备 `CostStage::Actual` 实际供货成本及精确销售明细分配；零数量或零金额返回 `None`。
 pub fn prepare_delivery_line(fact: DeliveryActualCostFact) -> Result<Option<PreparedCostEntry>> {
     if fact.gross_amount < fact.net_amount {
-        return Err(Error::BusinessLogicError("履约采购成本不含税金额不得超过含税金额".into()));
+        return Err(crate::error::messages::cost::fulfillment_procurement_disallowed());
     }
     if fact.delivered_quantity.to_decimal() <= Decimal::ZERO
         || fact.gross_amount.to_decimal().is_zero()
@@ -177,7 +177,7 @@ pub fn prepare_delivery_line(fact: DeliveryActualCostFact) -> Result<Option<Prep
         fact.gross_amount
             .to_decimal()
             .checked_sub(fact.net_amount.to_decimal())
-            .ok_or_else(|| Error::BusinessLogicError("履约采购成本税额超出范围".into()))?,
+            .ok_or_else(crate::error::messages::cost::fulfillment_procurement_out_of_range)?,
     )?;
     let prepared = prepare_cost_entry(CreateCostEntryRequest {
         cost_type: CostType::Product,

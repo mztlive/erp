@@ -155,7 +155,7 @@ impl PurchaseInvoiceAllocationListParams {
         let (sort_by, sort_dir) =
             normalize_sort(&self.sort_by, &self.sort_dir, PURCHASE_INVOICE_ALLOCATION_SORT_FIELDS)?;
         if self.include_descendants == Some(true) && self.org_unit_ids.is_none() {
-            return Err(crate::Error::ValidationError("包含下级时必须提供组织筛选".into()));
+            return Err(crate::error::messages::shared::organization_required());
         }
 
         Ok(PurchaseInvoiceAllocationListQuery {

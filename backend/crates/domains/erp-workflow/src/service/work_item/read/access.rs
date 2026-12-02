@@ -9,7 +9,7 @@ use persistence_core::Executor;
 
 use super::{WorkItemFilter, WorkItemReadService, WorkItemScope, dto};
 use crate::entity::work_item::TaskAccess;
-use crate::error::{Error, Result};
+use crate::error::Result;
 
 /// 队列读取凭证与当前展示批次的动作事实；不能代替业务办理资格。
 #[derive(Clone)]
@@ -25,7 +25,7 @@ impl QueueAccess {
     // 缺少列表权限时返回 `Error::Forbidden`。
     pub(super) fn scope_filter(&self, query: &dto::WorkItemListQuery) -> Result<WorkItemFilter> {
         if self.read.permission() != &work_item::LIST.clone() {
-            return Err(Error::Forbidden("没有待办列表权限".into()));
+            return Err(crate::error::messages::work_item::work_item_permission_forbidden());
         }
         let mut filter = WorkItemFilter {
             sales_order_ids: query.sales_order_ids.clone(),

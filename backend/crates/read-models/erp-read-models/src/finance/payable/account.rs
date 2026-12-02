@@ -46,7 +46,7 @@ impl PayableReadService {
             .payable_accounts()
             .find_by_id(&id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("应付往来子账不存在".to_string()))?;
+            .ok_or_else(Error::payable_account_not_found)?;
 
         let source_document_no = resolve_source_document_no(&self.db, &account, executor).await?;
         let entries = self.detail_entries(&account, source_document_no.as_deref(), executor).await?;

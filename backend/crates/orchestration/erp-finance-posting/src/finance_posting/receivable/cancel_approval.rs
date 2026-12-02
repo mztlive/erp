@@ -20,6 +20,7 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use super::customer_receipt::receipt_command_result;
+use crate::errors::messages::finance_posting::RECEIPT_APPROVAL_DEFINITION_MISSING;
 use crate::{FinancePostingPorts, Result};
 
 // 按主体加载 RUNNING/BLOCKED 实例、当前执行与开放任务。
@@ -41,7 +42,7 @@ pub(crate) async fn load_cancel_runtime(
         binding,
         subject,
         subject_version,
-        "客户回款单绑定的审批定义不存在",
+        RECEIPT_APPROVAL_DEFINITION_MISSING,
         executor,
     )
     .await?)

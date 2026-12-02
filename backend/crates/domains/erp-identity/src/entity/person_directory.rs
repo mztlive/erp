@@ -7,8 +7,8 @@ use entity_macros::Entity;
 use erp_core::common::time::Instant;
 use serde::{Deserialize, Serialize};
 
+use crate::Result;
 use crate::entity::access_control::{ResolvedScope, ScopedObject};
-use crate::{Error, Result};
 
 const SEARCH_MAX_CHARS: usize = 200;
 const SCOPE_VERSION_MAX_CHARS: usize = 256;
@@ -114,12 +114,12 @@ impl PersonQueryQualification {
         category: PersonDirectoryCategory,
     ) -> Result<Self> {
         if category == PersonDirectoryCategory::Business {
-            return Err(Error::ValidationError("后台人员目录不使用岗位资格记录".into()));
+            return Err(crate::error::messages::person_directory::staff_catalog_invalid());
         }
         let id = id.into();
         let account_id = account_id.into();
         if account_id.trim().is_empty() {
-            return Err(Error::ValidationError("查询资格账号不能为空".into()));
+            return Err(crate::error::messages::person_directory::query_required());
         }
         Ok(Self {
             base: BaseModel::new(id),
@@ -137,7 +137,7 @@ impl PersonQueryQualification {
     /// 重复终止返回 `Error::ConflictError`。
     pub fn terminate(&mut self, at: Instant) -> Result<()> {
         if self.status == PersonQueryStatus::Terminated {
-            return Err(Error::ConflictError("查询资格已终止".into()));
+            return Err(crate::error::messages::person_directory::query_conflict());
         }
         self.status = PersonQueryStatus::Terminated;
         self.terminated_at = Some(at);
@@ -179,17 +179,17 @@ impl DirectoryListRequest {
         let page = page.unwrap_or(1);
         let page_size = page_size.unwrap_or(20);
         if page > 1 && scope_version.is_none() {
-            return Err(Error::ValidationError("后续页必须携带目录范围版本".into()));
+            return Err(crate::error::messages::person_directory::catalog_scope_required());
         }
         if page == 0 {
-            return Err(Error::ValidationError("页码必须从 1 开始".into()));
+            return Err(crate::error::messages::person_directory::start_required());
         }
         if page_size == 0 || page_size > 100 {
-            return Err(Error::ValidationError("页大小必须在 1 到 100 之间".into()));
+            return Err(crate::error::messages::person_directory::page_size_invalid());
         }
 
         if include_descendants && org_unit_ids.is_empty() {
-            return Err(Error::ValidationError("只有指定组织时才能包含下级".into()));
+            return Err(crate::error::messages::person_directory::parse_requires_eligible_state());
         }
 
         Ok(Self {
@@ -236,7 +236,7 @@ fn normalize_search(search: Option<&str>) -> Result<Option<String>> {
         return Ok(None);
     };
     if search.chars().count() > SEARCH_MAX_CHARS {
-        return Err(Error::ValidationError("搜索词最多 200 个字符".into()));
+        return Err(crate::error::messages::person_directory::search_chars_count_invalid());
     }
     Ok(Some(search.to_string()))
 }
@@ -247,7 +247,7 @@ fn normalize_scope_version(scope_version: Option<&str>) -> Result<Option<String>
         return Ok(None);
     };
     if version.chars().count() > SCOPE_VERSION_MAX_CHARS {
-        return Err(Error::ValidationError("目录授权版本过长".into()));
+        return Err(crate::error::messages::person_directory::catalog_revision_too_long());
     }
     Ok(Some(version.to_string()))
 }

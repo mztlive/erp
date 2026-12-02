@@ -35,7 +35,9 @@ pub fn bindings(
     history_collection: &str,
 ) -> IdentityResult<(Arc<dyn AccessFactsPort>, Arc<dyn AccessMapping>)> {
     if history_collection.trim().is_empty() || history_collection.contains('\0') {
-        return Err(IdentityError::ValidationError("合同历史参与来源集合无效".into()));
+        return Err(IdentityError::ValidationError(
+            crate::error::messages::authorization::CONTRACT_SOURCE_INVALID.into(),
+        ));
     }
 
     let facts = Arc::new(ContractFacts { db, participants });
@@ -129,12 +131,18 @@ impl AccessMapping for ContractMapping {
             AccessFact::HistoryParticipant => {
                 return Ok(history_predicate(&self.history_collection, context.actor.id()));
             },
-            _ => return Err(IdentityError::ValidationError("合同不支持该授权事实".into())),
+            _ => {
+                return Err(IdentityError::ValidationError(
+                    crate::error::messages::authorization::CONTRACT_UNSUPPORTED.into(),
+                ));
+            },
         };
         Ok(QueryFragment::Match(filter))
     }
     fn relation(&self, _: &RelationKey, _: &AccessContext) -> IdentityResult<RelationMapping> {
-        Err(IdentityError::ValidationError("合同本体没有来源授权关系".into()))
+        Err(IdentityError::ValidationError(
+            crate::error::messages::authorization::RELATION_CONTRACT_SOURCE_INVALID.into(),
+        ))
     }
 }
 struct ContractFacts {
@@ -187,7 +195,12 @@ fn contract_object(
     history: &[String],
     responsibility: ContractResponsibility,
 ) -> IdentityResult<ObjectFacts> {
-    let id = row.get_str("id").map_err(|_| IdentityError::ValidationError("合同主键缺失".into()))?.to_owned();
+    let id = row
+        .get_str("id")
+        .map_err(|_| {
+            IdentityError::ValidationError(crate::error::messages::authorization::CONTRACT_KEY_MISSING.into())
+        })?
+        .to_owned();
     let owner = row.get_str("sales_owner_user_id").ok().filter(|id| !id.is_empty()).map(str::to_owned);
     let shared: BTreeSet<String> = row
         .get_array("shared_sales_user_ids")
@@ -210,7 +223,11 @@ fn contract_object(
         id: id.clone(),
         version: row
             .get("version")
-            .ok_or_else(|| IdentityError::ValidationError("合同缺少业务版本".into()))?
+            .ok_or_else(|| {
+                IdentityError::ValidationError(
+                    crate::error::messages::authorization::CONTRACT_REVISION_MISSING.into(),
+                )
+            })?
             .to_string(),
         owner_id: FactValue::Known(owned),
         org_unit_id: FactValue::Known(org),

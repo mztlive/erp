@@ -248,7 +248,7 @@ impl StartPosting<'_> {
             )
             .await?;
         if !guarded {
-            return Err(Error::ConflictError("采购单的审批状态已变化，未能提交审批，请刷新后核对".into()));
+            return Err(crate::errors::messages::procure_to_pay::purchase_order_approval_changed());
         }
         Ok(())
     }

@@ -16,7 +16,7 @@ use super::super::tasks::rejected::close_rejected_tasks;
 use super::super::tasks::{
     CompleteOrCloseTasksInput, CreateOpenTasksInput, complete_or_close_tasks, create_open_tasks,
 };
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::ports::PreparedWorkflowAudit;
 use crate::repository::BpmExt;
 use crate::repository::bpm::ApprovalInstanceListProjection;
@@ -132,7 +132,7 @@ async fn persist_decision_runtime_facts(
                 .base
                 .version
                 .checked_sub(1)
-                .ok_or_else(|| Error::Internal("决定后执行版本非法".to_string()))?
+                .ok_or_else(crate::error::messages::approval::revision_invalid)?
         };
         require_cas_applied(
             db.bpm_workflow().end_active_execution(execution, expected, executor).await?,

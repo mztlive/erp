@@ -45,7 +45,7 @@ pub(super) async fn load_receipt_document_approval(
     if runtime.instance.subject_version.as_deref()
         != Some(receipt.approval_subject_version.to_string().as_str())
     {
-        return Err(Error::ConflictError("回款审批实例与原单提交版本不一致".into()));
+        return Err(Error::receipt_approval_submission_mismatch());
     }
     if !runtime.cancellable {
         view.allowed_actions.retain(|action| action != "CANCEL");

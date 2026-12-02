@@ -118,26 +118,8 @@ fn classify_upgrade_subject(document_type: DocumentType) -> Result<UpgradeSubjec
         | DocumentType::ElectronicDelivery
         | DocumentType::ServiceFulfillment
         | DocumentType::CustomerAcceptance
-        | DocumentType::Invoice => {
-            Err(Error::Internal("NO_APPROVAL 类型通过了审批绑定升级政策门禁".to_string()))
-        },
+        | DocumentType::Invoice => Err(Error::approval_upgrade_subject_type_invalid()),
     }
-}
-
-// 核对审批绑定升级边界时，开票申请升级绑定的统一拒绝。
-//
-// 调用参数：
-// * `document_type` - 仅用于错误文案的单据类型
-//
-// 恒返回冲突错误。
-//
-// 失败边界：
-// 恒返回冲突：开票申请创建即提交，不支持升级已提交申请的审批绑定。
-fn reject_invoice_request_upgrade(document_type: DocumentType) -> Error {
-    Error::ConflictError(format!(
-        "{}提交时已确定审批流程，提交后不能更换，请查看原审批记录",
-        document_type.label()
-    ))
 }
 
 impl ApprovalUpgradeSubjectFacts {
@@ -171,7 +153,9 @@ impl ApprovalUpgradeSubjectFacts {
             UpgradeSubjectKind::PurchaseOrder => load_purchase_order(db, document_id, executor).await,
             UpgradeSubjectKind::PurchaseChangeOrder => load_purchase_change(db, document_id, executor).await,
             UpgradeSubjectKind::StockAdjustment => load_stock_adjustment(db, document_id, executor).await,
-            UpgradeSubjectKind::InvoiceRequestRejected => Err(reject_invoice_request_upgrade(document_type)),
+            UpgradeSubjectKind::InvoiceRequestRejected => {
+                Err(Error::submitted_invoice_approval_upgrade_blocked(document_type))
+            },
             UpgradeSubjectKind::CustomerReceipt => load_customer_receipt(db, document_id, executor).await,
             UpgradeSubjectKind::CustomerRefund => load_customer_refund(db, document_id, executor).await,
             UpgradeSubjectKind::SupplierRefund => load_supplier_refund(db, document_id, executor).await,
@@ -204,7 +188,7 @@ impl ApprovalUpgradeSubjectFacts {
     /// 版本不一致时返回冲突，调用方不得继续升级注册投影。
     pub fn ensure_expected_business_object_version(&self, expected: u64) -> Result<()> {
         if self.business_object_version != expected {
-            return Err(Error::ConflictError("单据已发生变更，请刷新后核对再调整审批流程".to_string()));
+            return Err(Error::approval_upgrade_subject_changed());
         }
         Ok(())
     }
@@ -273,7 +257,7 @@ pub async fn ensure_initial_unsubmitted_approval_upgrade_subject(
         UpgradeSubjectKind::PurchaseChangeOrder => ensure_fresh_purchase_change(db, facts, executor).await,
         UpgradeSubjectKind::StockAdjustment => ensure_fresh_stock_adjustment(db, facts, executor).await,
         UpgradeSubjectKind::InvoiceRequestRejected => {
-            Err(reject_invoice_request_upgrade(facts.document_type))
+            Err(Error::submitted_invoice_approval_upgrade_blocked(facts.document_type))
         },
         UpgradeSubjectKind::CustomerReceipt => ensure_fresh_customer_receipt(db, facts, executor).await,
         UpgradeSubjectKind::CustomerRefund => ensure_fresh_customer_refund(db, facts, executor).await,

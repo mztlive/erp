@@ -21,7 +21,7 @@ pub async fn ensure_transaction_support(database: &Database) -> Result<()> {
     if topology_supports_transactions(&hello) {
         return Ok(());
     }
-    Err(Error::UnsupportedDeployment("a replica set or transaction-capable sharded cluster is required"))
+    Err(Error::transactions_unsupported())
 }
 
 // 事务部署检查以非负整数的 `logicalSessionTimeoutMinutes` 判断逻辑会话可用，缺少该字段或格式异常时不放行。

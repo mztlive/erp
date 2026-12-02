@@ -15,7 +15,7 @@ use persistence_core::Executor;
 
 use super::delivery_addresses::{address_source, external_delivery, freeze_addresses, guard_sources};
 use super::task::{FulfillmentTaskObject, ensure_fulfillment_task};
-use crate::{Error, Result};
+use crate::Result;
 
 pub(super) struct PackingContext {
     pub codec: std::sync::Arc<SensitiveDataCodec>,
@@ -37,12 +37,14 @@ impl PackingContext {
         executor: &mut dyn Executor,
     ) -> Result<Option<DeliveryAddressSnapshot>> {
         if (delivery.packing.is_some() || self.input.is_some()) && self.legacy_tracking {
-            return Err(Error::ConflictError("请刷新后使用地址包裹登记".into()));
+            return Err(crate::errors::messages::fulfillment_execution::address_conflict());
         }
         let packing = self.input.clone().or_else(|| delivery.packing.clone());
         let Some(packing) = packing else {
             if posting && !external_delivery(db, delivery, executor).await? {
-                return Err(Error::ValidationError("请按收货地址登记包裹和本次发货数量后再确认".into()));
+                return Err(
+                    crate::errors::messages::fulfillment_execution::shipping_address_shipment_invalid(),
+                );
             }
             return Ok(None);
         };
@@ -50,7 +52,7 @@ impl PackingContext {
         guard_sources(db, delivery, executor).await?;
         let source = address_source(db, &self.codec, &self.key, delivery, lines, executor)
             .await?
-            .ok_or_else(|| Error::ValidationError("缺少可核对的收货分配，请先补充来源交付安排".into()))?;
+            .ok_or_else(crate::errors::messages::fulfillment_execution::receiving_missing)?;
         packing.validate(&source, lines, posting)?;
 
         delivery.tracking_entries = packing.tracking(lines)?;
@@ -93,7 +95,10 @@ impl PackingContext {
         source: DeliveryAddressSnapshot,
         executor: &mut dyn Executor,
     ) -> Result<Vec<DeliveryLine>> {
-        let packing = delivery.packing.clone().ok_or_else(|| Error::Internal("发货包裹缺失".into()))?;
+        let packing = delivery
+            .packing
+            .clone()
+            .ok_or_else(crate::errors::messages::fulfillment_execution::shipment_missing)?;
         let mut rest = new_remainder(delivery, next_id(), next_delivery_no(db).await?)?;
         let (shipped, remaining, current_source, rest_source, current_packing) =
             packing.partition(delivery, &rest, original, &source, next_id)?;

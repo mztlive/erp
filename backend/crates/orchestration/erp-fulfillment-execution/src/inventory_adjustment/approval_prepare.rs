@@ -46,6 +46,7 @@ use super::mapping::{
     build_adjustment_line_updates, is_supported_start_receipt_identity, stock_adjustment_start_identity,
     stock_adjustment_start_scopes,
 };
+use crate::errors::messages::inventory_adjustment::APPROVAL_DEFINITION_MISSING;
 use crate::workflow::FulfillmentWorkflow;
 use crate::{Error, Result};
 
@@ -61,7 +62,7 @@ pub(super) async fn load_bound_definition_graph_with_executor(
     binding: &ApprovalDefinitionBinding,
     executor: &mut dyn Executor,
 ) -> Result<DefinitionGraph> {
-    read::exact_bound_definition_graph(db, binding, "库存调整单绑定的审批定义不存在", executor)
+    read::exact_bound_definition_graph(db, binding, APPROVAL_DEFINITION_MISSING, executor)
         .await
         .map_err(Error::from)
 }
@@ -79,9 +80,7 @@ pub fn prepare_stock_adjustment_start(
         || input.subject.subject_id().trim().is_empty()
         || input.subject_version != req.expected_subject_version
     {
-        return Err(Error::ValidationError(
-            "本次审批提交与当前库存调整单或其版本不符，请刷新后核对单据".to_string(),
-        ));
+        return Err(crate::errors::messages::inventory_adjustment::approval_submission_inventory_invalid());
     }
     let identity = stock_adjustment_start_identity(
         input.subject.subject_id(),
@@ -126,9 +125,7 @@ pub async fn reconcile_stock_adjustment_start_receipt(
     if receipt.command_kind != ApprovalCommandKind::StartApproval
         || !scopes.iter().any(|scope| scope == &receipt.scope_id)
     {
-        return Err(Error::ConflictError(
-            "当前提交操作与原库存调整单据不一致，请刷新页面后重新提交".to_string(),
-        ));
+        return Err(crate::errors::messages::inventory_adjustment::submission_inventory_mismatch());
     }
 
     let (instance, snapshot, binding) =
@@ -150,9 +147,9 @@ pub async fn reconcile_stock_adjustment_start_receipt(
         .inventory()
         .stock_adjustment(adjustment_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("库存调整单不存在".to_string()))?;
+        .ok_or_else(crate::errors::messages::inventory_adjustment::reconcile_stock_adjustment_start_receipt_inventory_not_found)?;
     if adjustment.approval_subject_version < req.expected_subject_version {
-        return Err(Error::ConflictError("库存调整单信息已更新，请刷新后核对再提交".to_string()));
+        return Err(crate::errors::messages::inventory_adjustment::inventory_update_conflict());
     }
     if weak_legacy_receipt
         && !legacy_start_payload_matches_result(db, &adjustment, &snapshot, req, actor, executor).await?
@@ -199,16 +196,14 @@ async fn load_start_receipt_facts(
         .bpm_workflow()
         .find_instance_by_id(&ApprovalProcessInstanceId::new(&receipt.result_ref), executor)
         .await?
-        .ok_or_else(|| {
-            Error::ConflictError("找不到原库存调整提交对应的审批记录，请联系管理员核对".to_string())
-        })?;
+        .ok_or_else(crate::errors::messages::inventory_adjustment::inventory_submission_approval_not_found)?;
     if instance.process_kind != process_kind_of(DocumentType::StockAdjustment)
         || instance.subject.subject_kind() != DocumentType::StockAdjustment.as_str()
         || instance.subject.subject_id() != adjustment_id
         || instance.subject_version != req.expected_subject_version
         || instance.base.id != receipt.result_ref
     {
-        return Err(Error::ConflictError("原库存调整提交与对应审批记录不符，请联系管理员核对".to_string()));
+        return Err(crate::errors::messages::inventory_adjustment::inventory_submission_conflict());
     }
     if instance.started_by.as_str() != actor.id() {
         return Err(Error::Forbidden(STOCK_ADJUSTMENT_SUBMIT_FORBIDDEN.to_string()));
@@ -218,22 +213,18 @@ async fn load_start_receipt_facts(
         .approval_subject_snapshots()
         .find_by_process_instance_id(&instance.base.id, executor)
         .await?
-        .ok_or_else(|| {
-            Error::ConflictError("找不到库存调整送审时的单据资料，请联系管理员核对".to_string())
-        })?;
+        .ok_or_else(
+            crate::errors::messages::inventory_adjustment::load_start_receipt_facts_inventory_not_found,
+        )?;
     snapshot
         .ensure_matches_runtime_subject(
             DocumentType::StockAdjustment,
             adjustment_id,
             req.expected_subject_version,
         )
-        .map_err(|_| {
-            Error::ConflictError("库存调整审批记录与送审时的单据资料不符，请联系管理员核对".to_string())
-        })?;
+        .map_err(|_| crate::errors::messages::inventory_adjustment::inventory_approval_record_conflict())?;
     if snapshot.payload.submitted_by != instance.started_by.as_str() {
-        return Err(Error::ConflictError(
-            "库存调整审批记录的提交人与发起人不一致，请联系管理员核对".to_string(),
-        ));
+        return Err(crate::errors::messages::inventory_adjustment::inventory_approval_mismatch());
     }
 
     let binding = load_approval_binding(db, adjustment_id, executor).await?;
@@ -241,9 +232,7 @@ async fn load_start_receipt_facts(
     if instance.process_definition_id != binding.approval_process_definition_id
         || instance.definition_version != binding.approval_definition_version
     {
-        return Err(Error::ConflictError(
-            "库存调整审批未使用提交时的审批流程版本，请联系管理员核对".to_string(),
-        ));
+        return Err(crate::errors::messages::inventory_adjustment::inventory_approval_submission_conflict());
     }
     Ok((instance, snapshot, binding.clone()))
 }
@@ -276,26 +265,24 @@ pub async fn find_stock_adjustment_start_result(
     if receipt.command_kind != ApprovalCommandKind::StartApproval
         || !is_supported_start_receipt_identity(&receipt.scope_id, &receipt.payload_digest, &scopes)
     {
-        return Err(Error::ConflictError("原库存调整提交记录与本次操作不符，请核对原提交记录".to_string()));
+        return Err(crate::errors::messages::inventory_adjustment::inventory_submission_record_conflict());
     }
 
     let instance = db
         .bpm_workflow()
         .find_instance_by_id(&ApprovalProcessInstanceId::new(&receipt.result_ref), executor)
         .await?
-        .ok_or_else(|| {
-            Error::ConflictError("找不到原库存调整提交对应的审批记录，请联系管理员核对".to_string())
-        })?;
+        .ok_or_else(crate::errors::messages::inventory_adjustment::inventory_submission_approval_not_found)?;
     if instance.base.id != receipt.result_ref
         || instance.process_kind != process_kind_of(DocumentType::StockAdjustment)
         || instance.subject.subject_kind() != DocumentType::StockAdjustment.as_str()
         || instance.subject.subject_id() != adjustment_id
         || instance.subject_version != expected_subject_version
     {
-        return Err(Error::ConflictError("库存调整的原提交结果与审批记录不符，请联系管理员核对".to_string()));
+        return Err(crate::errors::messages::inventory_adjustment::find_stock_adjustment_start_result_inventory_submission_conflict());
     }
     if instance.started_by.as_str() != actor.id() {
-        return Err(Error::NotFound("库存调整提交结果不存在".to_string()));
+        return Err(crate::errors::messages::inventory_adjustment::inventory_submission_not_found());
     }
     validate_start_result_snapshot(db, &instance, adjustment_id, expected_subject_version, executor).await?;
 
@@ -303,9 +290,9 @@ pub async fn find_stock_adjustment_start_result(
         .inventory()
         .stock_adjustment(adjustment_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("库存调整单不存在".to_string()))?;
+        .ok_or_else(crate::errors::messages::inventory_adjustment::reconcile_stock_adjustment_start_receipt_inventory_not_found)?;
     if adjustment.approval_subject_version < expected_subject_version {
-        return Err(Error::ConflictError("库存调整单已有后续变更，请查看最新单据详情".to_string()));
+        return Err(crate::errors::messages::inventory_adjustment::find_stock_adjustment_start_result_inventory_changed());
     }
     rbac.authorize_stock_adjustment_submit(&adjustment, actor, executor).await?;
     Ok(Some(instance.base.id))
@@ -323,22 +310,18 @@ async fn validate_start_result_snapshot(
         .approval_subject_snapshots()
         .find_by_process_instance_id(&instance.base.id, executor)
         .await?
-        .ok_or_else(|| {
-            Error::ConflictError("找不到库存调整送审时的单据资料，请联系管理员核对".to_string())
-        })?;
+        .ok_or_else(
+            crate::errors::messages::inventory_adjustment::load_start_receipt_facts_inventory_not_found,
+        )?;
     snapshot
         .ensure_matches_runtime_subject(
             DocumentType::StockAdjustment,
             adjustment_id,
             expected_subject_version,
         )
-        .map_err(|_| {
-            Error::ConflictError("库存调整提交结果与送审时的单据资料不符，请联系管理员核对".to_string())
-        })?;
+        .map_err(|_| crate::errors::messages::inventory_adjustment::inventory_submission_result_conflict())?;
     if snapshot.payload.submitted_by != instance.started_by.as_str() {
-        return Err(Error::ConflictError(
-            "库存调整提交记录中的提交人与送审资料不符，请联系管理员核对".to_string(),
-        ));
+        return Err(crate::errors::messages::inventory_adjustment::validate_start_result_snapshot_inventory_submission_record_conflict());
     }
 
     let binding = load_approval_binding(db, adjustment_id, executor).await?;
@@ -346,9 +329,7 @@ async fn validate_start_result_snapshot(
     if instance.process_definition_id != binding.approval_process_definition_id
         || instance.definition_version != binding.approval_definition_version
     {
-        return Err(Error::ConflictError(
-            "库存调整提交结果与送审时的审批流程版本不符，请联系管理员核对".to_string(),
-        ));
+        return Err(crate::errors::messages::inventory_adjustment::validate_start_result_snapshot_inventory_submission_conflict());
     }
     Ok(())
 }
@@ -512,12 +493,12 @@ pub async fn build_stock_adjustment_start_input(
         now,
     } = input;
     if graph.definition.definition_version != binding.approval_definition_version {
-        return Err(Error::ConflictError("库存调整单的审批流程版本不一致，请联系管理员核对".to_string()));
+        return Err(crate::errors::messages::inventory_adjustment::inventory_approval_workflow_mismatch());
     }
 
     let idempotency_key = normalize_idempotency_key(idempotency_key)?;
     let actor = ParticipantId::new(actor_id)
-        .map_err(|_| Error::ValidationError("无法确认提交人账号，请重新登录后再提交".to_string()))?;
+        .map_err(|_| crate::errors::messages::inventory_adjustment::submission_unavailable())?;
     let timestamp = Timestamp::from_utc(now.as_utc());
     let bindings = start_bindings_from_graph(db, rbac, &graph, actor_id, organization_id, executor).await?;
     Ok(assemble_start_input(
@@ -585,7 +566,7 @@ pub(crate) async fn revalidate_candidates_with(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     if organization_id.trim().is_empty() {
-        return Err(Error::ValidationError("库存调整责任组织不能为空".to_string()));
+        return Err(crate::errors::messages::inventory_adjustment::inventory_organization_required());
     }
     let assignee_ids = graph.assignee_ids();
     let policy = require_process_required(DocumentType::StockAdjustment)?;
@@ -603,7 +584,7 @@ pub(crate) async fn revalidate_candidates_with(
             None => db.accounts().find_approval_assignee_by_id(assignee, executor).await?,
         }
         .filter(|account| account.is_active_backoffice())
-        .ok_or_else(|| Error::ValidationError("指定审批人账号不存在、已停用或任职失效".to_string()))?;
+        .ok_or_else(crate::errors::messages::inventory_adjustment::approver_not_found)?;
 
         let assignee_actor = AuditActor::new(account.base.id.clone(), account.base.id.clone(), account.kind);
         let required = [approval_instance::INSTANCE_LIST, approval_instance::SUBMIT_DECISION];
@@ -612,14 +593,12 @@ pub(crate) async fn revalidate_candidates_with(
             .await?
             .is_some_and(|qualified| qualified.same_role(&required))
         {
-            return Err(Error::ValidationError(
-                "所选人员无权查看并办理该审批，请重新选择审批人或联系管理员".to_string(),
-            ));
+            return Err(crate::errors::messages::inventory_adjustment::staff_approval_forbidden());
         }
     }
 
     if graph.nodes.is_empty() {
-        return Err(Error::ConflictError("审批定义没有节点，无法启动库存调整审批".to_string()));
+        return Err(crate::errors::messages::inventory_adjustment::approval_definition_node_unavailable());
     }
     Ok(())
 }

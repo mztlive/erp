@@ -33,17 +33,18 @@ impl SupplierApiOrderProcess {
         executor: &mut dyn Executor,
     ) -> Result<(facts::LoadedReceiptFacts, ReceiptEvidence)> {
         if execution.pending_order_tree.is_some() {
-            return Err(Error::BusinessLogicError("原供应商子单关系仍待核实，不能通知全部收到".into()));
+            return Err(crate::errors::messages::supplier_api_orders::supplier_disallowed());
         }
-        let tracking =
-            self.db.supplier_order_tracking().find_by_id(&execution.base.id, executor).await?.ok_or_else(
-                || Error::BusinessLogicError("原执行缺少交付数量关联，请核对原履约记录".into()),
-            )?;
+        let tracking = self
+            .db
+            .supplier_order_tracking()
+            .find_by_id(&execution.base.id, executor)
+            .await?
+            .ok_or_else(crate::errors::messages::supplier_api_orders::quantity_missing)?;
         let snapshot = self.decode(execution)?;
-        let tree = execution
-            .order_tree
-            .as_ref()
-            .ok_or_else(|| Error::BusinessLogicError("原供应商真实物流子单尚未核实，不能通知收到".into()))?;
+        let tree = execution.order_tree.as_ref().ok_or_else(
+            crate::errors::messages::supplier_api_orders::load_receipt_evidence_supplier_disallowed,
+        )?;
         tree.validate(&snapshot.lines)?;
 
         let loaded = facts::load(&self.db, execution, &tracking, executor).await?;
@@ -67,17 +68,17 @@ impl SupplierApiOrderProcess {
                         .supplier_api_order_executions()
                         .find_by_id(&expected.base.id, executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("原收货通知执行不存在".into()))?;
+                        .ok_or_else(crate::errors::messages::supplier_api_orders::receiving_not_found)?;
                     if current.base.version != expected.base.version {
-                        return Err(Error::ConflictError(
-                            "原执行或实收依据已变化，请查询原结果后核验".into(),
-                        ));
+                        return Err(
+                            crate::errors::messages::supplier_api_orders::current_base_version_conflict(),
+                        );
                     }
 
                     let (mut loaded, evidence) = process.load_receipt_evidence(&current, executor).await?;
                     let request = current_receipt_request(&current, &target, &evidence)?;
                     if !current.begin_receipt_confirmation(&request)? {
-                        return Err(Error::ConflictError("原收货通知已登记，不能重复发送".into()));
+                        return Err(crate::errors::messages::supplier_api_orders::receiving_disallowed());
                     }
 
                     loaded.fence(&process.db, executor).await?;
@@ -110,7 +111,7 @@ impl SupplierApiOrderProcess {
                         .supplier_api_order_executions()
                         .find_by_id(&saved.base.id, executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("原收货通知执行不存在".into()))?;
+                        .ok_or_else(crate::errors::messages::supplier_api_orders::receiving_not_found)?;
                     let changed = previous.receipt_actions != saved.receipt_actions
                         || previous.receipt_blocker != saved.receipt_blocker;
                     db.supplier_api_order_executions().update(&mut saved, executor).await?;
@@ -134,11 +135,12 @@ fn current_receipt_request(
     let tree = execution
         .order_tree
         .as_ref()
-        .ok_or_else(|| Error::BusinessLogicError("原供应商物流子单尚未核实，请先查询原订单后再试".into()))?;
-    let leaf =
-        tree.leaves().into_iter().find(|node| node.external_order_no == order.external_order_no).ok_or_else(
-            || Error::BusinessLogicError("原目标已经拆分或不是当前物流子单，请先核实原关系".into()),
-        )?;
+        .ok_or_else(crate::errors::messages::supplier_api_orders::current_receipt_request_supplier_blocked)?;
+    let leaf = tree
+        .leaves()
+        .into_iter()
+        .find(|node| node.external_order_no == order.external_order_no)
+        .ok_or_else(crate::errors::messages::supplier_api_orders::current_receipt_request_blocked)?;
 
     let lines = leaf
         .lines

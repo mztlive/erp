@@ -119,7 +119,10 @@ async fn load_cancel_target_step(
     let adjustment = service.inventory().load_stock_adjustment(id, executor).await?;
     ensure_expected_version("库存调整单", req.expected_version, adjustment.base.version)?;
     if adjustment.approval_subject_version != req.expected_subject_version {
-        return Err(Error::ConflictError("库存调整审批主题版本已变化，请刷新后重试".to_string()));
+        return Err(Error::ConflictError(
+            crate::errors::messages::inventory_adjustment::LOAD_CANCEL_TARGET_STEP_INVENTORY_APPROVAL_CHANGED
+                .to_string(),
+        ));
     }
 
     let binding = load_approval_binding(&service.db, id, executor).await?;
@@ -144,7 +147,9 @@ fn build_cancel_persist_input(
     let input =
         build_stock_adjustment_cancel_input(&runtime, req, actor.id(), &reason, &idempotency_key, None, now)?;
     let PreparedExecution::Apply(mut writes) = prepare_document_cancel(input, req.expected_version)? else {
-        return Err(Error::Internal("新库存调整撤回不得进入回放分支".to_string()));
+        return Err(Error::Internal(
+            crate::errors::messages::inventory_adjustment::INVENTORY_WITHDRAW_DISALLOWED.to_string(),
+        ));
     };
     normalize_document_cancel_notification(&mut writes)?;
 

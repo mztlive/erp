@@ -8,6 +8,7 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use super::red_invoice_plan::aggregate_reversal_deltas;
+use crate::Result;
 use crate::entity::payable::{PurchaseInvoiceAllocation, PurchaseInvoiceAllocationData};
 use crate::entity::receivable::{
     AllocationAction, Invoice, InvoiceDirection, RedInvoiceAllocationPlan, SalesInvoiceAllocation,
@@ -15,7 +16,6 @@ use crate::entity::receivable::{
 };
 use crate::repository::prelude::*;
 use crate::repository::{PayableExt, ReceivableExt};
-use crate::{Error, Result};
 
 /// 写入已登记的红字发票，并按已校验的冲减计划更新进度与分配。
 ///
@@ -59,7 +59,7 @@ pub async fn persist_red_invoice(
             let reverted =
                 db.receivable_accounts().revert_invoicings_many(&deltas, actor_id, executor).await?;
             if !reverted.rejected.is_empty() {
-                return Err(Error::BusinessLogicError("红冲金额超过已开票进度".to_string()));
+                return Err(crate::error::messages::receivable::amount_invoicing_exceeded());
             }
 
             let mut new_allocations = Vec::with_capacity(allocation_plan.lines().len());
@@ -88,7 +88,7 @@ pub async fn persist_red_invoice(
                         line.gross,
                         SalesInvoiceAllocationId::new(line.original_allocation_id.clone()),
                     )?,
-                    _ => return Err(Error::Internal("销项红冲分配净税额状态不一致".into())),
+                    _ => return Err(crate::error::messages::receivable::tax_amount_status_mismatch()),
                 };
                 new_allocations.push(allocation);
             }
@@ -102,13 +102,13 @@ pub async fn persist_red_invoice(
                 .collect::<Vec<_>>();
             let reverted = db.payable_accounts().revert_invoicings_many(&deltas, actor_id, executor).await?;
             if !reverted.rejected.is_empty() {
-                return Err(Error::BusinessLogicError("红冲金额超过已收票进度".to_string()));
+                return Err(crate::error::messages::receivable::amount_exceeded());
             }
 
             let mut new_allocations = Vec::with_capacity(allocation_plan.lines().len());
             for (index, line) in allocation_plan.lines().iter().enumerate() {
                 let (Some(net), Some(tax)) = (line.net, line.tax) else {
-                    return Err(Error::Internal("进项红冲分配缺少净税额".into()));
+                    return Err(crate::error::messages::receivable::tax_amount_missing());
                 };
                 new_allocations.push(PurchaseInvoiceAllocation::new(
                     PurchaseInvoiceAllocationId::new(next_id()),

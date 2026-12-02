@@ -23,7 +23,7 @@ pub(super) async fn guard_legacy_direct_completion(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     if !order.matches_version(expected_version) {
-        return Err(Error::ConflictError("采购退货单版本已变化，请刷新后重试".into()));
+        return Err(crate::errors::messages::reverse_flow::purchase_return_revision_changed());
     }
     if order.stable.status() != PurchaseReturnStatus::Returned || order.direct_return.is_none() {
         return Err(unverified());
@@ -143,5 +143,5 @@ fn add_quantity(totals: &mut HashMap<String, Quantity>, id: &str, quantity: Quan
 }
 
 fn unverified() -> Error {
-    Error::BusinessLogicError("历史直退单的原采购减量或款票结清依据不足，请核对原采购版本及财务记录".into())
+    crate::errors::messages::reverse_flow::procurement_blocked()
 }

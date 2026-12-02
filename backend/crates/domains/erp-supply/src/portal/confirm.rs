@@ -164,7 +164,7 @@ impl PortalOfferingService {
             .await?
             .is_some()
         {
-            return Err(Error::ConflictError("供给已经存在，请重新核对条款修订".into()).into());
+            return Err(crate::error::messages::portal::ordering_identity_input_supplier_id_conflict().into());
         }
         qualification
             .ensure_qualified(
@@ -254,17 +254,17 @@ impl PortalOfferingService {
             .find_by_id(id, executor)
             .await?
             .filter(|o| o.supplier_id.as_ref() == input.application.supplier_id)
-            .ok_or_else(|| Error::NotFound("供给不存在或无权查看".into()))?;
+            .ok_or_else(crate::error::messages::portal::confirmation_target_not_found)?;
 
         Self::ensure_portal_writable(&offering)?;
         if offering.base.version != version {
-            return Err(Error::ConflictError("供给版本已经变化，请供应商重新核对并提交".into()));
+            return Err(crate::error::messages::portal::revision_conflict());
         }
         if self.current_revision(&offering, executor).await?.revision.revision_no != revision_no {
-            return Err(Error::ConflictError("供给条款版本已经变化".into()));
+            return Err(crate::error::messages::portal::terms_revision_conflict());
         }
         if offering.stable.status == OfferingStatus::Stopped {
-            return Err(Error::BusinessLogicError("已停止供给不得通过再次报价恢复".into()));
+            return Err(crate::error::messages::portal::restore_disallowed());
         }
         Ok(offering)
     }
@@ -281,15 +281,15 @@ impl PortalOfferingService {
             .stable
             .current_revision_id
             .as_deref()
-            .ok_or_else(|| Error::Internal("供给缺少当前条款".into()))?;
+            .ok_or_else(crate::error::messages::portal::terms_missing)?;
         let revision = self
             .db
             .supplier_offering_revisions()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::Internal("供给当前条款不存在".into()))?;
+            .ok_or_else(crate::error::messages::portal::terms_not_found)?;
         if revision.supplier_offering_id.as_ref() != offering.base.id {
-            return Err(Error::Internal("供给当前条款引用不属于该供给".into()));
+            return Err(crate::error::messages::portal::terms_failed());
         }
         Ok(revision)
     }
@@ -297,22 +297,23 @@ impl PortalOfferingService {
 // 核实人须为内部账号，申请仍为已提交，且当前快照等于最后一次冻结提交。
 fn ensure_confirmation(input: &ConfirmedOfferingInput<'_>) -> Result<()> {
     if input.actor.kind() != AccountKind::Admin {
-        return Err(Error::Forbidden("仅内部人员可确认供给".into()));
+        return Err(crate::error::messages::portal::ensure_confirmation_staff_forbidden());
     }
     if input.application.status != ApplicationStatus::Submitted {
-        return Err(Error::ConflictError("申请已不再等待确认".into()));
+        return Err(crate::error::messages::portal::input_application_status_conflict());
     }
 
-    let submitted =
-        input.application.submissions.last().ok_or_else(|| Error::Internal("申请缺少冻结快照".into()))?;
+    let submitted = input
+        .application
+        .submissions
+        .last()
+        .ok_or_else(crate::error::messages::portal::ensure_confirmation_failed)?;
     let current = serde_json::to_value(&input.application.snapshot)
         .map_err(|error| Error::Internal(error.to_string()))?;
     let frozen =
         serde_json::to_value(&submitted.snapshot).map_err(|error| Error::Internal(error.to_string()))?;
     if current != frozen {
-        return Err(Error::ConflictError(
-            "审核时不能修改供应商已提交的内容，请退回供应商修改后重新提交".into(),
-        ));
+        return Err(crate::error::messages::portal::supplier_submission_disallowed());
     }
 
     ensure_text(input.maintainer_user_id, "供给内部维护人")?;
@@ -321,7 +322,7 @@ fn ensure_confirmation(input: &ConfirmedOfferingInput<'_>) -> Result<()> {
 // 没有调用方事务会话时拒绝正式供给写入。
 fn ensure_transaction(executor: &mut dyn Executor) -> Result<()> {
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::Internal("门户正式供给写入必须使用调用方事务".into()));
+        return Err(crate::error::messages::portal::write_transaction_required());
     }
     Ok(())
 }
@@ -353,9 +354,7 @@ impl<'a> CreateInput<'a> {
             ..
         } = &context.application.snapshot
         else {
-            return Err(Error::ValidationError(
-                "新建供给缺少首次报价内容，请让供应商重新核对并提交报价".into(),
-            ));
+            return Err(crate::error::messages::portal::from_context_invalid());
         };
         Ok(Self {
             supplier_id: &context.application.supplier_id,
@@ -396,7 +395,7 @@ impl<'a> CreateInput<'a> {
             .submissions
             .last()
             .map(|s| s.submitted_by.clone())
-            .ok_or_else(|| Error::Internal("申请缺少提交人".into()))?;
+            .ok_or_else(crate::error::messages::portal::availability_submission_missing)?;
 
         Ok(SupplierOfferingAvailability::new(
             SupplierOfferingAvailabilityId::new(next_id()),

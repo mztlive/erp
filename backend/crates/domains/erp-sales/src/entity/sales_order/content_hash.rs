@@ -73,15 +73,17 @@ impl SalesContentHash {
     // - `version`：草稿版本；`None` 表示提交指纹不含版本段
     fn prefixed(prefix: &str, id: &str, version: Option<u32>) -> Result<Self> {
         if id.is_empty() {
-            return Err(Error::from("内容身份不能为空"));
+            return Err(Error::from(crate::error::messages::sales_order::ID_INVALID));
         }
         let wire = match version {
-            Some(0) => return Err(Error::from("内容版本必须为正整数")),
+            Some(0) => {
+                return Err(Error::from(crate::error::messages::sales_order::REVISION_MUST_BE_POSITIVE));
+            },
             Some(version) => format!("{prefix}:{id}:{version}"),
             None => format!("{prefix}:{id}"),
         };
         if wire.len() > CONTENT_HASH_MAX_LEN {
-            return Err(Error::from("单据校验标识过长"));
+            return Err(Error::from(crate::error::messages::sales_order::VALIDATION_TOO_LONG));
         }
         Ok(Self(wire))
     }

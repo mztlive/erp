@@ -51,7 +51,7 @@ impl<T: DeserializeOwned + Send + Sync> RowCursor<T> {
         executor: &mut dyn Executor,
     ) -> Result<Vec<T>> {
         if self.boundary.as_ref().is_some_and(|boundary| !boundary.is_current(executor)) {
-            return Err(Error::UnsupportedDeployment("聚合游标不能跨事务或读取阶段使用"));
+            return Err(Error::cursor_wrong_read_phase());
         }
 
         let mut rows = Vec::with_capacity(batch_size.get() as usize);
@@ -63,7 +63,7 @@ impl<T: DeserializeOwned + Send + Sync> RowCursor<T> {
                 }
             },
             CursorKind::Transactional(cursor) => {
-                let session = session(executor).ok_or(Error::UnsupportedDeployment("事务游标失去原会话"))?;
+                let session = session(executor).ok_or(Error::cursor_session_missing())?;
                 for _ in 0..batch_size.get() {
                     if !cursor.advance(session).await? {
                         break;

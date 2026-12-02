@@ -102,19 +102,19 @@ impl PurchasePaymentRequestData {
         self.reason = required(self.reason, "申请说明", 2000)?;
 
         if self.lines.is_empty() || self.lines.len() > 100 {
-            return Err(Error::from("付款申请须包含 1 至 100 张采购单"));
+            return Err(Error::from(crate::error::messages::payable::PAYMENT_PURCHASE_ORDER_INVALID));
         }
         let mut purchases = HashSet::new();
         for line in &mut self.lines {
             line.payable_account_id = required(line.payable_account_id.clone(), "采购应付", 128)?;
             positive(line.amount)?;
             if !purchases.insert(line.payable_account_id.clone()) {
-                return Err(Error::from("同一申请不得重复选择采购单"));
+                return Err(Error::from(crate::error::messages::payable::SELECTION_PURCHASE_ORDER_DUPLICATE));
             }
         }
 
         if self.attachment_ids.len() > 50 {
-            return Err(Error::from("付款申请附件不得超过 50 个"));
+            return Err(Error::from(crate::error::messages::payable::PAYMENT_ATTACHMENT_DISALLOWED));
         }
         for id in &mut self.attachment_ids {
             *id = required(id.clone(), "附件身份", 128)?;
@@ -237,12 +237,17 @@ pub struct PurchasePaymentRequest {
 }
 
 pub(super) fn required(value: String, label: &str, max: usize) -> Result<String> {
-    normalize_required_text(value, &format!("{label}不能为空"), max, &format!("{label}过长"))
+    normalize_required_text(
+        value,
+        &crate::error::formatting::shared!(required_normalize_required_text, label = label),
+        max,
+        &crate::error::formatting::shared!(shared_normalize_required_text, label = label),
+    )
 }
 
 pub(super) fn positive(amount: Amount) -> Result<()> {
     if amount <= Amount::zero() {
-        return Err(Error::from("逐采购申请或付款金额必须大于零"));
+        return Err(Error::from(crate::error::messages::payable::PURCHASE_REQUEST_PAYMENT_MUST_BE_POSITIVE));
     }
     Ok(())
 }
@@ -252,7 +257,7 @@ pub(super) fn sum(values: impl IntoIterator<Item = Amount>) -> Result<Amount> {
         let decimal = total
             .to_decimal()
             .checked_add(value.to_decimal())
-            .ok_or_else(|| Error::from("付款申请金额汇总溢出"))?;
+            .ok_or_else(|| Error::from(crate::error::messages::payable::PAYMENT_AMOUNT_OVERFLOW))?;
         Amount::try_from(decimal)
     })
 }

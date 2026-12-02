@@ -4,6 +4,7 @@ use entity_core::BaseModel;
 use entity_macros::Entity;
 use serde::{Deserialize, Serialize};
 
+use crate::error::RequiredText;
 use crate::ids::{ApprovalProcessDefinitionId, ApprovalTransitionDefinitionId};
 use crate::model::Timestamp;
 use crate::model::types::{
@@ -44,16 +45,14 @@ impl ApprovalTransitionDefinition {
             process_definition_id,
             from_node_key: normalize_required(
                 from_node_key,
-                "来源节点键不能为空",
+                RequiredText::SOURCE_NODE_KEY,
                 NODE_KEY_MAX_LEN,
-                "来源节点键过长",
             )?,
             event,
             to_node_key: Some(normalize_required(
                 to_node_key,
-                "目标节点键不能为空",
+                RequiredText::TARGET_NODE_KEY,
                 NODE_KEY_MAX_LEN,
-                "目标节点键过长",
             )?),
             terminal_result: None,
         })
@@ -69,16 +68,15 @@ impl ApprovalTransitionDefinition {
         at: Timestamp,
     ) -> ModelResult<Self> {
         if event != ApprovalTransitionEvent::Approve {
-            return Err(ModelError::InvalidTransition("驳回连线不得携带终态"));
+            return Err(ModelError::REJECTION_TRANSITION_HAS_TERMINAL_RESULT);
         }
         Ok(Self {
             base: base_model_at(id.to_string(), at)?,
             process_definition_id,
             from_node_key: normalize_required(
                 from_node_key,
-                "来源节点键不能为空",
+                RequiredText::SOURCE_NODE_KEY,
                 NODE_KEY_MAX_LEN,
-                "来源节点键过长",
             )?,
             event,
             to_node_key: None,
@@ -111,18 +109,16 @@ impl ApprovalTransitionDefinition {
         match (self.event, self.to_node_key.as_deref(), self.terminal_result) {
             (_, Some(to), None) => {
                 if to.is_empty() {
-                    return Err(ModelError::InvalidTransition("目标节点键不能为空"));
+                    return Err(ModelError::MISSING_TARGET_NODE_KEY);
                 }
                 Ok(())
             },
             (ApprovalTransitionEvent::Approve, None, Some(ApprovalTerminalResult::Approved)) => Ok(()),
             (ApprovalTransitionEvent::Reject, None, Some(ApprovalTerminalResult::Rejected)) => Ok(()),
-            (_, None, Some(_)) => Err(ModelError::InvalidTransition("连线事件与终态不一致")),
-            (ApprovalTransitionEvent::Approve, None, None) => {
-                Err(ModelError::InvalidTransition("通过连线必须指向节点或终态"))
-            },
-            (_, Some(_), Some(_)) => Err(ModelError::InvalidTransition("节点目标与终态不能同时存在")),
-            (_, None, None) => Err(ModelError::InvalidTransition("连线必须有且仅有一个目标")),
+            (_, None, Some(_)) => Err(ModelError::TRANSITION_EVENT_RESULT_MISMATCH),
+            (ApprovalTransitionEvent::Approve, None, None) => Err(ModelError::MISSING_APPROVAL_TARGET),
+            (_, Some(_), Some(_)) => Err(ModelError::CONFLICTING_TRANSITION_TARGETS),
+            (_, None, None) => Err(ModelError::MISSING_TRANSITION_TARGET),
         }
     }
 }

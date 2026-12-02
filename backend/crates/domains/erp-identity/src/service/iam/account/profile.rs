@@ -9,6 +9,7 @@ use crate::entity::account_core::AccountCore;
 use crate::entity::rbac::Permission;
 use crate::entity::role_workbench::RoleWorkbench;
 use crate::error::Result;
+use crate::error::messages::account_support::ADMIN_NOT_FOUND;
 use crate::service::account_support::account_of_kind;
 use crate::service::iam::SharedRbacService;
 use crate::{AccessControlExt, RoleRepositoryExt};
@@ -65,7 +66,7 @@ impl AccountProfileService {
         let account = account_of_kind(
             self.db.accounts().find_by_id(user_id, &mut NoTransaction).await?,
             account_kind,
-            "管理员不存在",
+            ADMIN_NOT_FOUND,
         )?;
 
         let role_ids = self.rbac.role_ids(account.kind, account.base.id.as_str()).await?;
@@ -74,7 +75,7 @@ impl AccountProfileService {
         let workbenches = RoleWorkbench::available(&roles, permissions.as_slice());
         let avatar = Self::normalized_avatar(account.avatar.as_deref());
         if !account.is_active_backoffice() {
-            return Err(crate::Error::Forbidden("账号已失效".into()));
+            return Err(crate::error::messages::iam::account_is_active_backoffice_forbidden());
         }
         let organization_version = crate::repository::OrganizationRepository::new(&self.db)
             .revision(&mut NoTransaction)
@@ -82,7 +83,7 @@ impl AccountProfileService {
             .map_or(0, |row| row.revision);
 
         if self.rbac.current_policy_revision().await? != policy_version {
-            return Err(crate::Error::ConflictError("DATA_SCOPE_CHANGED：权限已变化，请刷新".into()));
+            return Err(crate::error::messages::iam::permission_changed());
         }
 
         let mut profile = Self::build_profile(

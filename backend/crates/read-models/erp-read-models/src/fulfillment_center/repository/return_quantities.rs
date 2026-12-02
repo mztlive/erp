@@ -143,14 +143,12 @@ fn add_quantity<K: Eq + Hash>(totals: &mut HashMap<K, Quantity>, key: K, quantit
 }
 
 fn sum_quantities(current: Decimal, increment: Decimal) -> Result<Decimal> {
-    current.checked_add(increment).ok_or_else(|| Error::ValidationError("退货数量汇总溢出".into()))
+    current.checked_add(increment).ok_or_else(Error::return_quantity_overflow)
 }
 
 fn subtract_quantity(total: Quantity, returned: Decimal) -> Result<Quantity> {
-    let difference = total
-        .to_decimal()
-        .checked_sub(returned)
-        .ok_or_else(|| Error::ValidationError("净履约数量计算溢出".into()))?;
+    let difference =
+        total.to_decimal().checked_sub(returned).ok_or_else(Error::net_fulfillment_quantity_overflow)?;
     Ok(Quantity::try_from(difference.max(Decimal::ZERO))?)
 }
 

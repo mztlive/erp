@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use async_trait::async_trait;
+#[cfg(test)]
 use erp_supply::entity::failure::SupplierFailureClass;
 use erp_supply::ports::connector::common::{ConnectorResult, Lookup, Snapshot};
 use erp_supply::ports::connector::order::OrderReference;
@@ -12,11 +13,13 @@ use erp_supply::ports::connector::receipt::{
 use rust_decimal::Decimal;
 
 use super::delivery::observed;
+#[cfg(test)]
+use super::error;
 use super::order_payload::identifier;
 use super::transport::JdVopWriteRequest;
 use super::wire::WireText;
 use super::wire_order::JdOrder;
-use super::{JdVopConnector, error, mapping, protocol_required};
+use super::{JdVopConnector, protocol_required};
 
 #[async_trait]
 impl OrderReceiptConfirmation for JdVopConnector {
@@ -27,7 +30,7 @@ impl OrderReceiptConfirmation for JdVopConnector {
         validate_request(request)?;
 
         let Lookup::Found(order) = self.receipt_node(&request.order).await? else {
-            return Err(mapping("京东原收货确认子单暂不可见，请继续查询原结果"));
+            return Err(crate::errors::ordering::original_receipt_confirmation_not_visible());
         };
         let state = receipt_state(&order)?;
         if state == ReceiptConfirmationState::NotRequired {
@@ -48,11 +51,7 @@ impl OrderReceiptConfirmation for JdVopConnector {
             })
             .await?;
         if result.0 != "true" {
-            return Err(error(
-                SupplierFailureClass::ResultUnknown,
-                "JD_VOP_RECEIPT_RESULT_UNKNOWN",
-                "京东原收货确认结果待核实，请继续查询原结果",
-            ));
+            return Err(crate::errors::ordering::receipt_result_unknown());
         }
         Ok(observed(ReceiptConfirmationState::Confirmed))
     }
@@ -81,7 +80,7 @@ impl JdVopConnector {
             || order.parent_type.0 != "0"
             || !order.child_order_ids().is_empty()
         {
-            return Err(mapping("京东收货确认目标不是原订单当前有效子单，请核对拆单结果"));
+            return Err(crate::errors::ordering::receiving_confirmation_invalid());
         }
         Ok(Lookup::Found(order))
     }
@@ -94,25 +93,24 @@ fn receipt_state(order: &JdOrder) -> ConnectorResult<ReceiptConfirmationState> {
         Some("1") => return Ok(ReceiptConfirmationState::NotRequired),
         Some("5") => {},
         _ => {
-            return Err(error(
-                SupplierFailureClass::CapabilityGap,
-                "JD_VOP_RECEIPT_ORDER_TYPE_UNVERIFIED",
-                "当前京东订单类型的收货通知规则需人工核实，请先核对原单",
-            ));
+            return Err(crate::errors::ordering::receipt_order_type_unverified());
         },
     }
 
-    let state = order.order_state.as_ref().ok_or_else(|| mapping("京东原子单收货状态尚未取得"))?;
+    let state = order
+        .order_state
+        .as_ref()
+        .ok_or_else(crate::errors::ordering::original_child_order_receiving_missing)?;
     if state.cancel_order_state.as_ref().map(|value| value.0.as_str()) != Some("0") {
-        return Err(mapping("京东原子单取消状态未核实或已经取消，已阻断收货通知"));
+        return Err(crate::errors::ordering::original_child_order_cancellation_unverified());
     }
     if state.confirm_state.as_ref().map(|value| value.0.as_str()) != Some("1") {
-        return Err(mapping("京东原子单尚未核实预占确认，已阻断收货通知"));
+        return Err(crate::errors::ordering::original_child_order_verification_unverified());
     }
     match state.delivery_state.as_ref().map(|value| value.0.as_str()) {
         Some("1") => Ok(ReceiptConfirmationState::Confirmed),
         Some("0") => Ok(ReceiptConfirmationState::Unverified),
-        _ => Err(mapping("京东原子单收货状态缺失、拒收或未识别，请核对原结果")),
+        _ => Err(crate::errors::ordering::original_child_order_receiving_status_missing_unrecognized()),
     }
 }
 
@@ -125,7 +123,7 @@ fn validate_request(request: &ConfirmReceipt) -> ConnectorResult<()> {
         || request.lines.is_empty()
         || request.lines.len() > 100
     {
-        return Err(mapping("京东收货通知缺少原动作、当前子单或完整ERP收到证据"));
+        return Err(crate::errors::ordering::erp_receiving_missing());
     }
     Ok(())
 }
@@ -135,7 +133,7 @@ fn validate_received_lines(order: &JdOrder, lines: &[ReceiptLine]) -> ConnectorR
     let mut ids = BTreeSet::new();
     for line in lines {
         if line.line_id.trim().is_empty() || !ids.insert(&line.line_id) {
-            return Err(mapping("ERP收到证据的原冻结明细缺失或重复"));
+            return Err(crate::errors::ordering::erp_evidence_missing_or_duplicate());
         }
         identifier(&line.sku.spec_id)?;
         add_quantity(&mut received, &line.sku.spec_id, line.quantity.to_decimal())?;
@@ -145,27 +143,33 @@ fn validate_received_lines(order: &JdOrder, lines: &[ReceiptLine]) -> ConnectorR
     for line in &order.sku_info_list {
         match line.line_type.as_ref().map(|kind| kind.0.as_str()) {
             Some("1") => continue,
-            Some(kind) if kind != "0" => return Err(mapping("京东原子单含未支持的附加履约商品")),
+            Some(kind) if kind != "0" => {
+                return Err(crate::errors::ordering::original_child_order_additional_invalid());
+            },
             _ => {},
         }
-        let quantity = line.sku_num.0.parse().map_err(|_| mapping("京东原子单商品数量格式无效"))?;
+        let quantity = line
+            .sku_num
+            .0
+            .parse()
+            .map_err(|_| crate::errors::ordering::original_child_order_product_invalid())?;
         add_quantity(&mut original, &line.sku_id.0, quantity)?;
     }
 
     if received != original || original.is_empty() {
-        return Err(mapping("ERP实际收到范围与京东当前完整子单不一致，已阻断整单收货通知"));
+        return Err(crate::errors::ordering::erp_scope_mismatch());
     }
     Ok(())
 }
 
 fn add_quantity(totals: &mut BTreeMap<String, Decimal>, sku: &str, value: Decimal) -> ConnectorResult<()> {
     if value <= Decimal::ZERO || !value.fract().is_zero() || value > Decimal::from(i32::MAX) {
-        return Err(mapping("京东收货商品数量须为接口范围内的正整数"));
+        return Err(crate::errors::ordering::receiving_product_invalid());
     }
     let total = totals.entry(sku.into()).or_default();
-    *total = total.checked_add(value).ok_or_else(|| mapping("京东收货商品数量合计超限"))?;
+    *total = total.checked_add(value).ok_or_else(crate::errors::ordering::receiving_product_overflow)?;
     if *total > Decimal::from(i32::MAX) {
-        return Err(mapping("京东收货商品数量合计超出接口范围"));
+        return Err(crate::errors::ordering::receiving_product_out_of_range());
     }
     Ok(())
 }

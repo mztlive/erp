@@ -228,7 +228,7 @@ fn ensure_candidate_model(model: &QueryModel, collection: &str) -> crate::Result
         || !matches!(model.resource.as_str(), "cost_entry" | "cost_allocation")
         || model.id_field != "id"
     {
-        return Err(crate::Error::ValidationError("成本候选授权模型不匹配".into()));
+        return Err(crate::error::messages::cost::model_collection_matches_invalid());
     }
     Ok(())
 }

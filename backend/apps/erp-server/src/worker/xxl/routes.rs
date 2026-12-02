@@ -15,6 +15,7 @@ use subtle::ConstantTimeEq;
 
 use super::XxlExecutor;
 use super::protocol::{JobParam, LogParam, Reply, Trigger};
+use crate::runtime::errors as runtime_errors;
 
 // 只在 Worker 挂载 XXL 执行器接口，固定协议体上限为 16 KiB，且先验 token 再解析正文。
 pub(crate) fn router(executor: Arc<XxlExecutor>) -> Router {
@@ -33,10 +34,10 @@ pub(crate) fn router(executor: Arc<XxlExecutor>) -> Router {
 async fn authenticate(State(executor): State<Arc<XxlExecutor>>, request: Request, next: Next) -> Response {
     let token = request.headers().get("XXL-JOB-ACCESS-TOKEN").map(|v| v.as_bytes()).unwrap_or_default();
     if !bool::from(token.ct_eq(executor.config.access_token.as_bytes())) {
-        return Json(Reply::fail("执行器认证失败")).into_response();
+        return Json(Reply::fail(runtime_errors::SCHEDULER_AUTHENTICATION_FAILED)).into_response();
     }
     if executor.stopping.load(Ordering::Acquire) {
-        return Json(Reply::fail("执行器正在退出")).into_response();
+        return Json(Reply::fail(runtime_errors::SCHEDULER_STOPPING)).into_response();
     }
     next.run(request).await
 }
@@ -52,7 +53,7 @@ async fn run(
     body: Result<Json<Trigger>, JsonRejection>,
 ) -> Json<Reply> {
     let Ok(Json(trigger)) = body else {
-        return Json(Reply::fail("调度请求格式错误或超出大小限制"));
+        return Json(Reply::fail(runtime_errors::INVALID_SCHEDULER_REQUEST));
     };
     let request = match trigger.request(&executor.config.app_name) {
         Ok(request) => request,
@@ -69,20 +70,20 @@ async fn idle(
     State(executor): State<Arc<XxlExecutor>>,
     body: Result<Json<JobParam>, JsonRejection>,
 ) -> Json<Reply> {
-    let Ok(Json(job)) = body else { return Json(Reply::fail("任务参数错误")) };
+    let Ok(Json(job)) = body else { return Json(Reply::fail(runtime_errors::INVALID_SCHEDULER_JOB)) };
     if job.job_id <= 0 {
-        return Json(Reply::fail("jobId 必须为正整数"));
+        return Json(Reply::fail(runtime_errors::INVALID_SCHEDULER_JOB_ID));
     }
     match executor.process.busy(job.job_id).await {
         Ok(false) => Json(Reply::ok(None)),
-        Ok(true) => Json(Reply::fail("任务正在执行或等待执行")),
-        Err(_) => Json(Reply::fail("任务状态暂不可确认")),
+        Ok(true) => Json(Reply::fail(runtime_errors::SCHEDULER_JOB_BUSY)),
+        Err(_) => Json(Reply::fail(runtime_errors::SCHEDULER_JOB_STATUS_UNKNOWN)),
     }
 }
 
 // 执行器不支持远程强停业务写入；收到强停请求时返回失败并提示核对原业务记录。
 async fn kill() -> Json<Reply> {
-    Json(Reply::fail("不支持强制终止，请等待当前轮次完成并查询 ERP 原业务记录"))
+    Json(Reply::fail(runtime_errors::SCHEDULER_KILL_UNSUPPORTED))
 }
 
 // 根据原调度回执及日志时间提供最多两行脱敏摘要，支持按行增量查询；不是远端业务日志，也不代替核对 ERP 原记录。
@@ -90,13 +91,15 @@ async fn log(
     State(executor): State<Arc<XxlExecutor>>,
     body: Result<Json<LogParam>, JsonRejection>,
 ) -> Json<Reply> {
-    let Ok(Json(query)) = body else { return Json(Reply::fail("日志参数错误")) };
+    let Ok(Json(query)) = body else {
+        return Json(Reply::fail(runtime_errors::INVALID_SCHEDULER_LOG_QUERY));
+    };
     if query.from_line_num < 1 || query.log_id <= 0 {
-        return Json(Reply::fail("日志参数错误"));
+        return Json(Reply::fail(runtime_errors::INVALID_SCHEDULER_LOG_QUERY));
     }
     let run = match executor.process.receipt(query.log_id).await {
         Ok(Some(run)) if run.request.log_time == query.log_date_tim => run,
-        _ => return Json(Reply::fail("原调度回执不存在或暂不可查询")),
+        _ => return Json(Reply::fail(runtime_errors::SCHEDULER_RECEIPT_UNAVAILABLE)),
     };
     let done = run.state == ScheduledState::Completed;
     let to = if done { 2 } else { 1 };

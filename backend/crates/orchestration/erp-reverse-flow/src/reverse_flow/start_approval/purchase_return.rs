@@ -19,7 +19,7 @@ use super::super::adapter::purchase_return_object_readable;
 use super::common::{ReverseStartContracts, ReverseStartInput, build_reverse_start_input};
 use super::prepare::load_start_receipt_for_document_type;
 use super::reversal_submit::{committed_reversal_submit, persist_start_guard, persist_submit_receipt};
-use crate::{Error, Result, ReverseFlowPorts};
+use crate::{Result, ReverseFlowPorts};
 
 pub async fn load_purchase_return_start_receipt(
     db: &Database,
@@ -89,7 +89,7 @@ pub async fn persist_purchase_return_start(
         now,
     } = input;
     let PreparedExecution::Apply(writes) = prepared else {
-        return Err(Error::ConflictError("原提交记录缺少当时的单据版本，请刷新后先核对审批状态".into()));
+        return Err(crate::errors::messages::reverse_flow::submission_record_missing());
     };
 
     let audit = actor.resource_log("purchase_return_order.submit", "purchase_return_order", id.clone())?;

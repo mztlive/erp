@@ -57,7 +57,7 @@ async fn authorized_request(
         "submit" => purchase_payment_request::SUBMIT,
         "withdraw" => purchase_payment_request::WITHDRAW,
         "close" => purchase_payment_request::CLOSE,
-        _ => return Err(Error::ValidationError("付款申请不支持此操作，请从申请详情重新选择".into())),
+        _ => return Err(crate::errors::messages::finance_posting::payment_unsupported()),
     };
     authorization.require(actor, &permission, AccessTarget::record(id)?, executor).await?;
     load(db, id, executor).await
@@ -71,12 +71,12 @@ pub(super) async fn load(
     db.purchase_payment_requests()
         .find_by_id(id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("付款申请不存在".into()))
+        .ok_or_else(crate::errors::messages::finance_posting::payment_not_found)
 }
 
 fn ensure_version(request: &PurchasePaymentRequest, version: u64) -> Result<()> {
     if request.base.version != version {
-        return Err(Error::ConflictError("付款申请版本已变化，请刷新后重试".into()));
+        return Err(crate::errors::messages::finance_posting::payment_revision_changed());
     }
     Ok(())
 }
@@ -86,7 +86,7 @@ fn business_org(request: &PurchasePaymentRequest) -> Result<&str> {
         .org_unit_id
         .as_deref()
         .filter(|id| !id.trim().is_empty())
-        .ok_or_else(|| Error::ConflictError("该付款申请没有归属部门，请先补全申请资料".into()))
+        .ok_or_else(crate::errors::messages::finance_posting::payment_owner_mismatch)
 }
 
 async fn release_remaining(
@@ -103,7 +103,7 @@ async fn release_remaining(
                 .release_payment_request(&line.payable_account_id, &remaining, actor, executor)
                 .await?
         {
-            return Err(Error::ConflictError("付款申请占用金额已变化，请刷新后重试".into()));
+            return Err(crate::errors::messages::finance_posting::payment_reservation_changed());
         }
         sync_payment_arrangement(db, &line.purchase_order_id, true, executor).await?;
     }
@@ -124,7 +124,7 @@ async fn require_sources(
             .payable_accounts()
             .find_by_id(&line.payable_account_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("来源应付不存在".into()))?;
+            .ok_or_else(crate::errors::messages::finance_posting::source_payable_not_found)?;
         ids.push(account.source_document_id);
     }
 
@@ -137,7 +137,7 @@ async fn require_sources(
             db.purchase_orders()
                 .find_by_id(&id, executor)
                 .await?
-                .ok_or_else(|| Error::NotFound("付款申请采购来源不存在".into()))?,
+                .ok_or_else(crate::errors::messages::finance_posting::payment_procurement_not_found)?,
         );
     }
     Ok(orders)
@@ -156,7 +156,7 @@ fn request_target(
         "submit" => purchase_payment_request::SUBMIT,
         "withdraw" => purchase_payment_request::WITHDRAW,
         "close" => purchase_payment_request::CLOSE,
-        _ => return Err(Error::ValidationError("付款申请不支持此操作，请从申请详情重新选择".into())),
+        _ => return Err(crate::errors::messages::finance_posting::payment_unsupported()),
     };
     let candidate = ObjectFacts {
         resource: "purchase_payment_request".into(),
@@ -188,7 +188,7 @@ pub async fn validate_approval_context(
         || request.submission_version.to_string() != context.subject_version()
         || request.approval_instance_id.as_deref() != Some(context.approval_process_instance_id())
     {
-        return Err(Error::ConflictError("审批决定不属于当前付款申请提交版本".into()));
+        return Err(crate::errors::messages::finance_posting::approval_payment_conflict());
     }
     Ok(())
 }

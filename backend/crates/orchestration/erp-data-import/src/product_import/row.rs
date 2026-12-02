@@ -15,6 +15,7 @@ use super::identity::{NormalizedImportRow, normalize_import_row};
 use super::images::{RowMediaSource, resolve_row_media};
 use super::resolve::ImportDictionaryCache;
 use super::{ProductImportProcess, legacy};
+use crate::errors::messages::product_import as feedback;
 use crate::{Error, Result};
 
 /// 单行导入结果。
@@ -93,8 +94,9 @@ impl ProductImportProcess {
             let owners =
                 self.db.catalog().barcode_owner_sku_ids(barcode, &mut ReadExecutor::default()).await?;
             if !owners.is_empty() {
-                return Ok(RowImportOutcome::new(format!("条码 {barcode} 已被其他商品使用，本行未写入"))
-                    .with_skipped(true));
+                return Ok(
+                    RowImportOutcome::new(feedback::row_barcode_used_by_product(barcode)).with_skipped(true)
+                );
             }
         }
 
@@ -143,7 +145,7 @@ impl ProductImportProcess {
                         &mut ReadExecutor::default(),
                     )
                     .await?;
-                Ok(RowImportOutcome::new("商品已存在，本行未重复写入".into())
+                Ok(RowImportOutcome::new(feedback::ROW_PRODUCT_ALREADY_EXISTS.into())
                     .with_product_id(existing.map(|item| item.base.id))
                     .with_skipped(true))
             },

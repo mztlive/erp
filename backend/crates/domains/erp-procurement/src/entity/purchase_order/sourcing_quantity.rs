@@ -5,9 +5,12 @@ use erp_core::money::Quantity;
 ///
 /// 正数且小数位不超过配置时返回成功。单位精度缺失或非法、数量非正或粒度不符时返回业务校验错误。
 pub fn ensure_sourcing_quantity(quantity: Quantity, scale: Option<u8>, unit: &str) -> crate::Result<()> {
-    let scale = scale
-        .filter(|value| *value <= 6)
-        .ok_or_else(|| crate::Error::ValidationError(format!("{unit}的数量精度未配置，请检查计量单位")))?;
+    let scale = scale.filter(|value| *value <= 6).ok_or_else(|| {
+        crate::Error::ValidationError(crate::error::formatting::purchase_order!(
+            quantity_configuration_precision,
+            unit = unit
+        ))
+    })?;
 
     let decimal = quantity.to_decimal().normalize();
     if decimal <= rust_decimal::Decimal::ZERO || decimal.scale() > u32::from(scale) {
@@ -15,7 +18,11 @@ pub fn ensure_sourcing_quantity(quantity: Quantity, scale: Option<u8>, unit: &st
             0 => "必须为正整数".to_string(),
             _ => format!("必须大于 0，且最多 {scale} 位小数"),
         };
-        return Err(crate::Error::ValidationError(format!("{unit}的分配数量{rule}")));
+        return Err(crate::Error::ValidationError(crate::error::formatting::purchase_order!(
+            quantity_invalid,
+            unit = unit,
+            rule = rule
+        )));
     }
     Ok(())
 }

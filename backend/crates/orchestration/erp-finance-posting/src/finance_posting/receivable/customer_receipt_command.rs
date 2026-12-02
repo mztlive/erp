@@ -84,7 +84,9 @@ pub(super) fn recover_receipt_command<T>(probe: Result<Option<T>>, original_erro
 // `id` 为财务回执记录的结果资源；`expected_resource` 为原请求资源，可为空。资源一致或不限制资源时返回成功。关联其他原单时返回冲突。
 pub(super) fn ensure_committed_resource(id: &str, expected_resource: Option<&str>) -> Result<()> {
     if expected_resource.is_some_and(|expected| expected != id) {
-        return Err(Error::ConflictError("原回款提交记录与当前回款单不符，请核对办理记录".into()));
+        return Err(Error::ConflictError(
+            crate::errors::messages::finance_posting::SUBMISSION_RECORD_CONFLICT.into(),
+        ));
     }
     Ok(())
 }
@@ -211,7 +213,11 @@ fn receipt_action(command: &CommandReceipt) -> Result<AuditAction> {
     let (code, label) = match command.action() {
         "customer_receipt.commit" => ("customer_receipt.commit", "登记并提交客户回款"),
         "customer_receipt.submit" => ("customer_receipt.submit", "提交客户回款"),
-        _ => return Err(Error::Internal("客户回款命令动作无效".into())),
+        _ => {
+            return Err(Error::Internal(
+                crate::errors::messages::finance_posting::CUSTOMER_COMMAND_INVALID.into(),
+            ));
+        },
     };
     Ok(AuditAction {
         code,

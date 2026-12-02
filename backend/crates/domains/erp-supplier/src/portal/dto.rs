@@ -2,7 +2,7 @@ use erp_core::validation::normalize_required_text;
 use serde::{Deserialize, Serialize};
 
 use super::{CooperationApplication, CooperationDecision, CooperationStatus};
-use crate::{Error, ReconciliationCycle, Result, SettlementMode, SupplierPaymentTerm};
+use crate::{ReconciliationCycle, Result, SettlementMode, SupplierPaymentTerm};
 
 /// 门户合作条款允许列表；供应商身份由服务器会话绑定。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -22,19 +22,24 @@ impl CooperationRequest {
     /// 版本为零、目标为空、付款规则不一致或原因非法时拒绝。
     pub fn normalized(mut self) -> Result<Self> {
         if self.expected_supplier_version == 0 {
-            return Err(Error::ValidationError("供应商版本不能为空".into()));
+            return Err(crate::error::messages::portal::supplier_revision_required());
         }
         self.expected_profile_id = normalize_required_text(
             self.expected_profile_id,
-            "当前商务版本不能为空",
+            crate::error::messages::portal::REVISION_REQUIRED,
             128,
-            "当前商务版本过长",
+            crate::error::messages::portal::REVISION_TOO_LONG,
         )?;
-        self.reason = normalize_required_text(self.reason, "申请原因不能为空", 500, "申请原因过长")?;
+        self.reason = normalize_required_text(
+            self.reason,
+            crate::error::messages::portal::REASON_REQUIRED,
+            500,
+            crate::error::messages::portal::REASON_TOO_LONG,
+        )?;
 
         let term = SupplierPaymentTerm::parse(&self.payment_term)?;
         if term.settlement_mode() != self.settlement_mode {
-            return Err(Error::ValidationError("付款条件与结算方式不一致".into()));
+            return Err(crate::error::messages::portal::payment_settlement_mismatch());
         }
         self.payment_term = term.code();
         Ok(self)

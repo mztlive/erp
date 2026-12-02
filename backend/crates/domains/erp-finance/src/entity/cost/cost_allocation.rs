@@ -65,10 +65,10 @@ impl CostAllocation {
             || data.allocated_net_amount.to_decimal().is_sign_negative()
             || data.allocated_net_amount.to_decimal().is_zero()
         {
-            return Err(Error::from("分配金额必须为正数"));
+            return Err(Error::from(crate::error::messages::shared::SHARED_AMOUNT_MUST_BE_POSITIVE));
         }
         if data.allocated_gross_amount < data.allocated_net_amount {
-            return Err(Error::from("分配含税金额不得小于分配不含税金额"));
+            return Err(Error::from(crate::error::messages::cost::AMOUNT_DISALLOWED));
         }
 
         Ok(Self {
@@ -85,7 +85,7 @@ impl CostAllocation {
     /// 拒绝改写或删除已过账成本分配，防止历史成本归属被覆盖。
     pub fn update(&mut self, update: CostAllocationData, updated_by: impl Into<String>) -> Result<()> {
         let _ = (update, updated_by);
-        Err(Error::from("正式事实过账后不可更新或删除"))
+        Err(Error::from(crate::error::messages::shared::UPDATE_DELETE_INVALID))
     }
 }
 
@@ -104,7 +104,7 @@ fn validate_target(
 ) -> Result<()> {
     match (sales_order_id.is_some(), sales_order_line_id.is_some()) {
         (true, _) => Ok(()),
-        (false, _) => Err(Error::from("成本分配必须落到销售单")),
+        (false, _) => Err(Error::from(crate::error::messages::cost::SALES_ORDER_REQUIRED)),
     }
 }
 

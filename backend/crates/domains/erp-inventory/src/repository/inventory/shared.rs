@@ -8,8 +8,8 @@ use mongodb::options::FindOptions;
 use persistence_core::{Executor, PageResult, Result, aggregate, mongo_ops};
 use serde::{Deserialize, Serialize};
 
+use crate::Result as InventoryResult;
 use crate::ports::InventoryQuery;
-use crate::{Error, Result as InventoryResult};
 
 // 把已证明可读的仓库范围写入查询过滤（`None` 为公司级不限，空集合保持空 `$in`）。
 // 空集合必须解释为空结果，禁止退化为全量查询。
@@ -165,7 +165,9 @@ where
         return Ok(PageResult { items: Vec::new(), total: 0 });
     };
     if access.collection() != base.name() {
-        return Err(Error::ValidationError("库存授权模型与查询集合不匹配".into()));
+        return Err(
+            crate::error::messages::inventory::authorized_projection_search_inventory_query_mismatch(),
+        );
     }
     access.ensure_current(executor)?;
 
@@ -173,7 +175,8 @@ where
     let collection = base.clone_with_type::<Row>();
     let items = aggregate::find(&collection, filter.clone(), options, prefix.clone(), executor).await?;
     let total = aggregate::count(base, filter, prefix, executor).await?;
-    let total = i64::try_from(total).map_err(|_| Error::Internal("库存结果数量超限".into()))?;
+    let total =
+        i64::try_from(total).map_err(|_| crate::error::messages::inventory::inventory_result_failed())?;
 
     access.ensure_current(executor)?;
     Ok(PageResult { items, total })

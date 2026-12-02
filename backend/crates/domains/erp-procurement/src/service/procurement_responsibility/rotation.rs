@@ -28,7 +28,7 @@ impl ProcurementResponsibilityService {
                 .find_procurement_responsibility_rule(rule_id, executor)
                 .await?
                 .filter(|rule| rule.is_active())
-                .ok_or_else(|| Error::ConflictError("采购责任规则已变化，请重新提交".into()))?;
+                .ok_or_else(crate::error::messages::procurement_responsibility::procurement_changed)?;
 
             if rule
                 .strategy
@@ -36,7 +36,7 @@ impl ProcurementResponsibilityService {
                 .map_err(Error::Logic)?
                 != owner
             {
-                return Err(Error::ConflictError("负责人池分配顺序已变化，请重新提交".into()));
+                return Err(crate::error::messages::procurement_responsibility::owner_changed());
             }
 
             advance(&self.db, rule_id, &current, Some(owner), executor).await?;
@@ -60,7 +60,7 @@ fn pool_choices(candidates: &[CandidateResolution]) -> Result<BTreeMap<&str, &st
         if let Some(previous) = choices.insert(candidate.rule_id.as_str(), candidate.owner_user_id.as_str())
             && previous != candidate.owner_user_id
         {
-            return Err(Error::ValidationError("同一单命中同一负责人池的商品必须由同一采购负责".into()));
+            return Err(crate::error::messages::procurement_responsibility::owner_product_required());
         }
     }
     Ok(choices)

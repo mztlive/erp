@@ -29,7 +29,7 @@ use crate::entity::fingerprint::Fingerprint;
 use crate::entity::resource_access::ResourceKind;
 use crate::repository::fingerprint::BsonFingerprint;
 use crate::repository::resource_grants::grant_lookup;
-use crate::{Error, Permission, Result};
+use crate::{Permission, Result};
 
 // 汇总本次授权编译所遇到的最早有效期。
 struct Compiler {
@@ -52,7 +52,7 @@ pub(crate) fn compile(
     let (mut stages, _) = compiler.model(&resolved.rules.root, mapping, &context, 0)?;
     let whole = match &resolved.rules.whole {
         Some(WholeRule::Root) if model.output == QueryOutput::Object => Some(FilterPlan::Root),
-        Some(WholeRule::Root) => return Err(Error::ValidationError("受限查询需要独立整账过滤".into())),
+        Some(WholeRule::Root) => return Err(crate::error::messages::authorization::query_invalid()),
         Some(WholeRule::Separate(rule)) => {
             Some(FilterPlan::Separate(compiler.model(rule, mapping, &context, 0)?.0))
         },
@@ -147,8 +147,9 @@ impl Compiler {
         source_rules(rule, None, &mut rules);
         let mut sources = BTreeMap::new();
         for (key, rules) in rules {
-            let child =
-                mapping.child(key).ok_or_else(|| Error::ValidationError("缺少来源 Mapping".into()))?;
+            let child = mapping
+                .child(key)
+                .ok_or_else(crate::error::messages::authorization::source_plans_source_missing)?;
             let mut fragment = Fragment::with_stages(child.stages());
             let mut conditions = Vec::new();
             for (entry, rule) in rules {
@@ -203,14 +204,14 @@ impl Compiler {
     fn check_mapping(&mut self, mapping: &FrozenMapping, context: &AccessContext) -> Result<()> {
         if let Some(until) = mapping.valid_until(context) {
             if Instant::now() >= until {
-                return Err(Error::ConflictError("DATA_SCOPE_CHANGED：静态时间边界已到期".into()));
+                return Err(crate::error::messages::authorization::time_conflict());
             }
             self.valid_until = Some(self.valid_until.map_or(until, |old| old.min(until)));
         }
         if context.resource != mapping.model().resource
             || context.model.as_ref() != Some(&mapping.model().key)
         {
-            return Err(Error::ValidationError("业务事实映射与授权资源不匹配".into()));
+            return Err(crate::error::messages::authorization::mapping_resource_mismatch());
         }
 
         Ok(())
@@ -226,7 +227,7 @@ impl Compiler {
         depth: usize,
     ) -> Result<Document> {
         if depth > 16 {
-            return Err(Error::ValidationError("授权查询嵌套超限".into()));
+            return Err(crate::error::messages::authorization::node_query_invalid());
         }
         match rule {
             AccessRule::Allow => Ok(doc! { "$expr": true }),
@@ -241,7 +242,7 @@ impl Compiler {
             },
             AccessRule::Required { facts: required, rule } => {
                 if !required.is_subset(&mapping.model().facts) {
-                    return Err(Error::ValidationError("Mapping 缺少登记的必需事实".into()));
+                    return Err(crate::error::messages::authorization::required_is_subset_mapping_invalid());
                 }
                 self.node(rule, mapping, context, fragment, depth + 1)
             },
@@ -251,7 +252,7 @@ impl Compiler {
             },
             AccessRule::Fact(fact) => {
                 if !mapping.model().facts.contains(&fact.kind()) {
-                    return Err(Error::ValidationError("Mapping 未声明所需事实维度".into()));
+                    return Err(crate::error::messages::authorization::mapping_model_facts_invalid());
                 }
                 fragment.fact(mapping.predicate(fact, context)?)
             },
@@ -274,7 +275,7 @@ impl Compiler {
         fragment: &mut Fragment,
     ) -> Result<Document> {
         if mapping.model().resource != resource.code() {
-            return Err(Error::ValidationError("读取授权资源与查询记录不匹配".into()));
+            return Err(crate::error::messages::authorization::read_resource_mismatch());
         }
         let alias = fragment.lookup(grant_lookup(context.actor.id(), resource, mapping.key(context)?))?;
         Ok(exists(&alias))
@@ -292,10 +293,10 @@ impl Compiler {
         let (key, resource, mode, rule) = relation;
         let (expected_ids, child_mapping) = mapping.relation(key, context)?;
         if child_mapping.model().resource != resource || child_mapping.model().output != QueryOutput::Object {
-            return Err(Error::ValidationError("来源 Mapping 与登记资源不一致".into()));
+            return Err(crate::error::messages::authorization::source_resource_mismatch());
         }
         if mode == RelationMatch::Any && mapping.model().output == QueryOutput::Object {
-            return Err(Error::ValidationError("任一来源不能用于完整对象查询".into()));
+            return Err(crate::error::messages::authorization::source_object_query_disallowed());
         }
 
         let child_context = AccessContext {
@@ -369,7 +370,7 @@ mod tests {
     use crate::entity::resource_access::ResourceKind;
     use crate::ports::{AccessMapping, QueryFragment, RelationMapping};
     use crate::service::authorization::test_rules::{Output, data_condition, source_condition};
-    use crate::{Permission, QualifiedPermissions};
+    use crate::{Error, Permission, QualifiedPermissions};
 
     #[test]
     fn source_rules_deduplicate_by_entry_and_rule_in_first_seen_order() {

@@ -117,10 +117,10 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
         };
         let (resource_id, version) = committed.committed_task(receipt)?;
         if resource_id != item.base.id {
-            return Err(Error::Internal("幂等回执资源与命令不一致".to_string()));
+            return Err(crate::error::messages::work_item::receipt_resource_mismatch());
         }
         if item.base.version < version {
-            return Err(Error::Internal("幂等回执任务版本与事实不一致".to_string()));
+            return Err(crate::error::messages::work_item::receipt_task_mismatch());
         }
         ensure_generic_work_item_mutation(item)?;
         Ok(Some(item.clone()))
@@ -144,7 +144,7 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
             .work_items()
             .find_work_item(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("任务不存在".into()))?;
+            .ok_or_else(crate::error::messages::work_item::task_not_found)?;
         ensure_generic_work_item_mutation(&item)?;
         Ok(item)
     }
@@ -167,7 +167,7 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
                 record_command_attempt(
                     self.audit.as_ref(),
                     audit,
-                    &Error::ConflictError("任务版本已变化".into()),
+                    &crate::error::messages::work_item::task_revision_changed(),
                 )
                 .await;
                 WorkItemWriteOutcome::VersionConflict
@@ -224,7 +224,7 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
         actor: &AuditActor,
         executor: &mut dyn Executor,
     ) -> Result<Option<WorkItem>> {
-        let id = receipt.scope_id().ok_or_else(|| Error::Internal("任务命令缺少目标身份".into()))?;
+        let id = receipt.scope_id().ok_or_else(crate::error::messages::work_item::task_command_missing)?;
         let item = self.managed_item(id, actor, executor).await?;
         self.idempotent_replay(receipt, &item, executor).await
     }
@@ -313,7 +313,7 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
             .boundary()
             .is_some_and(|boundary| boundary.is_snapshot() && boundary.is_current(executor))
         {
-            return Err(Error::ValidationError("任务授权读取必须使用快照事务".into()));
+            return Err(crate::error::messages::work_item::task_read_required());
         }
 
         ResourceTargets::new(&[id])?;
@@ -321,7 +321,7 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
         let filter = WorkItemFilter { authorization: Some(Arc::new(read.clone())), ..Default::default() };
         let Some(item) = self.db.work_items().find_visible_by_id(id, &filter, executor).await? else {
             self.authorization.require(actor, &work_item::DETAIL, id, executor).await?;
-            return Err(Error::NotFound("任务不存在".into()));
+            return Err(crate::error::messages::work_item::task_not_found());
         };
 
         let access = self.task_actions(actor, &item, &read, executor).await?;
@@ -382,10 +382,11 @@ pub(super) fn required_text(value: &str, message: &str) -> Result<String> {
 /// `value`：HTTP 提交的任务版本。
 pub fn expected_task_version(value: &str) -> Result<u64> {
     let value = value.trim();
-    let version =
-        value.parse::<u64>().map_err(|_| Error::ValidationError("任务版本必须为正整数字符串".to_string()))?;
+    let version = value
+        .parse::<u64>()
+        .map_err(|_| crate::error::messages::work_item::task_revision_must_be_positive())?;
     if version == 0 {
-        return Err(Error::ValidationError("任务版本必须为正整数字符串".to_string()));
+        return Err(crate::error::messages::work_item::task_revision_must_be_positive());
     }
     Ok(version)
 }

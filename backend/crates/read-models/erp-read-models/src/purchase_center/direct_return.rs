@@ -235,8 +235,8 @@ fn option_for_line(
         bound.base_quantity.to_decimal()
     };
     let target = Quantity::try_from(target).map_err(Error::Logic)?;
-    let cost = line.unit_cost_gross.ok_or_else(|| Error::BusinessLogicError("采购商品缺少单价".into()))?;
-    let rate = line.input_tax_rate.ok_or_else(|| Error::BusinessLogicError("采购商品缺少税率".into()))?;
+    let cost = line.unit_cost_gross.ok_or_else(Error::purchase_item_price_missing)?;
+    let rate = line.input_tax_rate.ok_or_else(Error::purchase_item_tax_rate_missing)?;
     let gross = line_amounts(cost, target, rate).0;
 
     let actual_return = returned.get(&bound.sales_order_line_id).copied().unwrap_or_default();

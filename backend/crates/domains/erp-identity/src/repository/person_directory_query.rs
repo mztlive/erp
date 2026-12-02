@@ -15,7 +15,7 @@ use crate::entity::authorization::{QueryModel, QueryOutput};
 use crate::entity::person_directory::PersonDirectoryCategory;
 use crate::ports::QueryFragment;
 use crate::repository::organization::primary_membership_query;
-use crate::{AccessControlExt, CompiledAccess, Error, Result};
+use crate::{AccessControlExt, CompiledAccess, Result};
 
 /// 单次候选搜索的可验证版本索引上限；超出时整体拒绝，不返回截断目录。
 pub const DIRECTORY_LIMIT: usize = 10_000;
@@ -66,7 +66,7 @@ pub async fn directory_page(
 
 fn ensure_candidate_limit(count: usize) -> Result<()> {
     if count > DIRECTORY_LIMIT {
-        return Err(Error::ValidationError("人员目录超过查询上限，请收窄组织或搜索条件".into()));
+        return Err(crate::error::messages::person_directory_query::staff_catalog_exceeded());
     }
     Ok(())
 }
@@ -78,7 +78,7 @@ fn ensure_model(model: &QueryModel, category: PersonDirectoryCategory) -> Result
         || model.id_field != "id"
         || model.output != QueryOutput::Object
     {
-        return Err(Error::ValidationError("人员目录授权模型不匹配".into()));
+        return Err(crate::error::messages::person_directory_query::staff_catalog_mismatch());
     }
     Ok(())
 }
@@ -107,7 +107,7 @@ fn directory_pipeline(read: &DirectoryRead<'_>, as_of: Instant) -> Result<Vec<Do
         .saturating_sub(1)
         .checked_mul(u64::from(read.page_size))
         .and_then(|value| i64::try_from(value).ok())
-        .ok_or_else(|| Error::ValidationError("页码超过查询上限".into()))?;
+        .ok_or_else(crate::error::messages::person_directory_query::query_limit_exceeded)?;
     pipeline.push(doc! { "$facet": {
         "items": [{ "$sort": { "name": 1, "id": 1 } }, { "$skip": skip }, { "$limit": i64::from(read.page_size) },
             { "$project": { "_id": 0, "id": 1, "name": 1, "account": 1, "status": 1 } }],
@@ -122,7 +122,7 @@ fn organization_filter(ids: &BTreeSet<String>, as_of: Instant) -> Result<Vec<Doc
     let QueryFragment::Exists { collection, bindings, pipeline } =
         primary_membership_query("$id".into(), Some(ids), as_of)
     else {
-        return Err(Error::ValidationError("目录组织筛选缺少主属关系查询".into()));
+        return Err(crate::error::messages::person_directory_query::catalog_organization_missing());
     };
     Ok(vec![
         doc! { "$lookup": { "from": collection, "let": bindings, "pipeline": pipeline, "as": "__directory_filter" } },

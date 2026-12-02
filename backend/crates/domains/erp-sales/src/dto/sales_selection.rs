@@ -647,7 +647,10 @@ where
                         }
                     },
                     other => {
-                        return Err(serde::de::Error::custom(format!("人员或组织条件非法: {other}")));
+                        return Err(serde::de::Error::custom(crate::error::formatting::sales_selection!(
+                            staff_organization_invalid,
+                            other = other
+                        )));
                     },
                 }
             }
@@ -655,14 +658,19 @@ where
         },
         serde_json::Value::Null => return Ok(None),
         other => {
-            return Err(serde::de::Error::custom(format!("人员或组织条件非法: {other}")));
+            return Err(serde::de::Error::custom(crate::error::formatting::sales_selection!(
+                staff_organization_invalid,
+                other = other
+            )));
         },
     };
 
     ids.sort();
     ids.dedup();
     if ids.len() > 100 {
-        return Err(serde::de::Error::custom("人员或组织条件最多 100 个，请缩小条件"));
+        return Err(serde::de::Error::custom(
+            crate::error::messages::sales_selection::STAFF_ORGANIZATION_ERROR,
+        ));
     }
     Ok((!ids.is_empty()).then_some(ids))
 }

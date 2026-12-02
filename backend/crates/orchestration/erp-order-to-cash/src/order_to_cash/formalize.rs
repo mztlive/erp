@@ -83,7 +83,7 @@ impl SalesOrderCommandProcess {
             .sales_orders()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("销售单不存在".to_string()))?;
+            .ok_or_else(crate::errors::messages::shared::sales_order_not_found)?;
         if order.is_fully_formalized() {
             return Ok(None);
         }
@@ -142,9 +142,7 @@ fn prepare_formalized_submission_write(
     let now = order
         .attribution
         .as_ref()
-        .ok_or_else(|| {
-            Error::BusinessLogicError("找不到销售单提交时的归属信息，请联系销售经办人核对".into())
-        })?
+        .ok_or_else(crate::errors::messages::order_to_cash::sales_order_submission_not_found)?
         .attributed_at;
     let aggregate = build_revision_for_order(order, &submission, &lines, now)?;
 
@@ -234,7 +232,7 @@ pub(super) async fn persist_procurement_work_items(
 ) -> Result<()> {
     for item in items {
         let responsibility_key =
-            item.responsibility_key().ok_or_else(|| Error::Internal("供给分配任务缺少责任键".to_string()))?;
+            item.responsibility_key().ok_or_else(crate::errors::messages::order_to_cash::task_key_missing)?;
         let existing = db
             .work_items()
             .list_open_procurement_by_responsibility(
@@ -244,16 +242,12 @@ pub(super) async fn persist_procurement_work_items(
             )
             .await?;
         if existing.len() > 1 {
-            return Err(Error::ConflictError(
-                "同一销售明细组存在多条待处理的供给分配任务，请联系管理员核对".to_string(),
-            ));
+            return Err(crate::errors::messages::order_to_cash::line_handle_conflict());
         }
         if let Some(existing) = existing.first()
             && existing.responsibility_scope_ids() != item.responsibility_scope_ids()
         {
-            return Err(Error::ConflictError(
-                "待处理的供给分配任务与当前销售责任范围不一致，请刷新后核对".to_string(),
-            ));
+            return Err(crate::errors::messages::order_to_cash::handle_task_mismatch());
         }
 
         if existing.is_empty() {

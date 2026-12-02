@@ -12,9 +12,11 @@ use mongodb::Database;
 use mongodb::bson::Document;
 use persistence_core::Executor;
 
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 use crate::ports::ContractCreationPort;
 use crate::repository::ContractExt;
-use crate::{Error, Result};
 
 /// 合同授权设施；事实由组合根装配，范围规则由 identity 执行。
 #[derive(Clone)]
@@ -154,7 +156,9 @@ impl CompiledScope {
             || model.id_field != "id"
             || model.output != QueryOutput::Object
         {
-            return Err(IdentityError::ValidationError("合同查询凭证的资源、集合或输出不符".into()));
+            return Err(IdentityError::ValidationError(
+                crate::error::messages::authorization::CONTRACT_QUERY_INVALID.into(),
+            ));
         }
         Ok(())
     }
@@ -176,7 +180,7 @@ pub fn scope(compiled: CompiledAccess, service: Arc<AuthorizationService>) -> Co
 // 内置权限直接接入时仍校验拥有资源，禁止跨域凭证替换。
 fn ensure_permission(permission: &Permission) -> Result<()> {
     if permission.resource() != "contract" {
-        return Err(Error::ValidationError("权限资源与对象访问器不符".into()));
+        return Err(crate::error::messages::authorization::permission_resource_invalid());
     }
     Ok(())
 }

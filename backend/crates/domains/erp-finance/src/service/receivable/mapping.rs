@@ -148,7 +148,7 @@ pub fn ensure_expected_version(actual: u64, expected: u64) -> Result<()> {
     if actual == expected {
         return Ok(());
     }
-    Err(Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()))
+    Err(Error::ConflictError(crate::error::messages::receivable::UPDATE_REVISION_CONFLICT.to_string()))
 }
 
 #[cfg(test)]

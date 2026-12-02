@@ -4,7 +4,7 @@ use erp_party::{PartyExt, PartyKind};
 use persistence_core::Executor;
 
 use super::SalesCommandAccess;
-use crate::{Error, Result};
+use crate::Result;
 
 impl SalesCommandAccess {
     // 校验所选结算主体并读取当前法定名称。
@@ -22,7 +22,7 @@ impl SalesCommandAccess {
             .await?
             .filter(|party| party.is_active() && party.company_profile.is_some());
         if selected_company.is_none() {
-            return Err(Error::ValidationError("我方结算主体必须是启用的我方公司".into()));
+            return Err(crate::errors::messages::order_to_cash::settlement_required());
         }
         self.party_name(selected, executor).await
     }
@@ -41,20 +41,20 @@ impl SalesCommandAccess {
             .find_by_id(id.as_ref(), executor)
             .await?
             .filter(|party| party.is_active() && party.party_kind == PartyKind::Enterprise)
-            .ok_or_else(|| Error::ValidationError("主体不存在或已停用，请重新选择".into()))?;
+            .ok_or_else(crate::errors::messages::order_to_cash::party_name_invalid)?;
 
         let revision_id = party
             .stable
             .current_revision_id
             .as_deref()
-            .ok_or_else(|| Error::ConflictError("主体缺少有效资料版本".into()))?;
+            .ok_or_else(crate::errors::messages::order_to_cash::revision_missing)?;
         let revision = self
             .db
             .party_revisions()
             .find_by_id(revision_id, executor)
             .await?
             .filter(|revision| &revision.party_id == id)
-            .ok_or_else(|| Error::ConflictError("主体资料版本不存在或归属不一致".into()))?;
+            .ok_or_else(crate::errors::messages::order_to_cash::revision_not_found)?;
         Ok(revision.legal_name)
     }
 }

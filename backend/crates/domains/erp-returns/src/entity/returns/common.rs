@@ -7,6 +7,10 @@ use erp_core::money::Amount;
 use erp_core::validation::normalize_required_text;
 use erp_core::{Error, Result};
 
+use crate::error::messages::customer_refund::{
+    REFUND_RECEIVABLE_ALSO_SET, REFUND_RECEIVABLE_SOURCE_REQUIRED,
+};
+
 /// 经办人/复核人标识最大长度。
 pub(crate) const ACTOR_MAX_LEN: usize = 128;
 /// 纠错单据编号最大长度（退款单号/冲正单号共用）。
@@ -24,13 +28,21 @@ pub(crate) const CREATOR_ID_MAX_LEN: usize = 128;
 // `handled_by` 为经办人；`reviewed_by` 为复核人。
 // 任一方为空/超长或两者相同时返回错误。
 pub(crate) fn validate_actor_pair(handled_by: String, reviewed_by: String) -> Result<(String, String)> {
-    let handled_by =
-        normalize_required_text(handled_by, "财务经办人不能为空", ACTOR_MAX_LEN, "经办人标识过长")?;
-    let reviewed_by =
-        normalize_required_text(reviewed_by, "财务复核人不能为空", ACTOR_MAX_LEN, "复核人标识过长")?;
+    let handled_by = normalize_required_text(
+        handled_by,
+        crate::error::messages::returns::HANDLER_REQUIRED,
+        ACTOR_MAX_LEN,
+        crate::error::messages::returns::HANDLER_TOO_LONG,
+    )?;
+    let reviewed_by = normalize_required_text(
+        reviewed_by,
+        crate::error::messages::returns::RETURNS_NORMALIZE_REQUIRED_TEXT,
+        ACTOR_MAX_LEN,
+        crate::error::messages::returns::VALIDATE_ACTOR_PAIR_NORMALIZE_REQUIRED_TEXT,
+    )?;
 
     if handled_by == reviewed_by {
-        return Err(Error::from("财务经办人与复核人不得相同"));
+        return Err(Error::from(crate::error::messages::returns::VALIDATE_ACTOR_PAIR_HANDLER_DISALLOWED));
     }
     Ok((handled_by, reviewed_by))
 }
@@ -47,8 +59,8 @@ pub(crate) fn validate_original_target<T, U>(
     validate_exclusive_target(
         original_receipt_id,
         original_receivable_entry_id,
-        "原回款与原应收只能指向其一",
-        "退款必须指向原回款或原应收",
+        REFUND_RECEIVABLE_ALSO_SET,
+        REFUND_RECEIVABLE_SOURCE_REQUIRED,
     )
 }
 
@@ -86,7 +98,12 @@ pub(crate) fn ensure_positive_amount(amount: Amount, message: &str) -> Result<()
 // `created_by` 为创建人标识。
 // 空白或超过 `CREATOR_ID_MAX_LEN` 时返回 `LogicError`。
 pub(crate) fn normalize_created_by(created_by: impl Into<String>) -> Result<String> {
-    normalize_required_text(created_by.into(), "创建人不能为空", CREATOR_ID_MAX_LEN, "创建人标识过长")
+    normalize_required_text(
+        created_by.into(),
+        crate::error::messages::returns::CREATE_REQUIRED,
+        CREATOR_ID_MAX_LEN,
+        crate::error::messages::returns::CREATE_TOO_LONG,
+    )
 }
 
 // 递增审批提交版本（checked add，溢出文案四单据一致）。
@@ -94,7 +111,9 @@ pub(crate) fn normalize_created_by(created_by: impl Into<String>) -> Result<Stri
 // `current` 为当前审批提交版本。
 // `current` 为 `u32::MAX` 时返回 `LogicError`。
 pub(crate) fn next_approval_version(current: u32) -> Result<u32> {
-    current.checked_add(1).ok_or_else(|| Error::from("审批提交版本溢出"))
+    current
+        .checked_add(1)
+        .ok_or_else(|| Error::from(crate::error::messages::returns::APPROVAL_SUBMISSION_REVISION_OVERFLOW))
 }
 
 // 校验单据仍是从未提交审批的初始草稿（文案由调用方保持原语义）。

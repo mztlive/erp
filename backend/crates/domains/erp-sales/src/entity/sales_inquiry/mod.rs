@@ -101,7 +101,7 @@ impl SalesInquiry {
     /// 输入约定：`expected_version` 为读取或编辑时的版本。
     pub fn ensure_version(&self, expected_version: u64) -> Result<()> {
         if self.base.is_deleted() || self.base.version != expected_version {
-            return Err(Error::ConflictError("询价已发生变化，请刷新后重试".into()));
+            return Err(crate::error::messages::sales_inquiry::ensure_version_inquiry_conflict());
         }
         Ok(())
     }
@@ -110,7 +110,9 @@ impl SalesInquiry {
     /// 返回当前需求快照。
     /// 尚未提交时拒绝。
     pub fn current_requirement(&self) -> Result<&InquiryRequirementSnapshot> {
-        self.requirements.last().ok_or_else(|| Error::BusinessLogicError("询价需求尚未提交".into()))
+        self.requirements
+            .last()
+            .ok_or_else(crate::error::messages::sales_inquiry::inquiry_submission_not_submitted)
     }
 
     /// 核对内部报价维护要求的当前版本和处理状态。
@@ -139,14 +141,14 @@ impl SalesInquiry {
     /// 输入约定：`scope` 为已重验任务责任行；`line_id` 为请求行。
     pub fn responsibility_line(&self, scope: &[String], line_id: &str) -> Result<&InquiryRequirementLine> {
         if !scope.iter().any(|id| id == line_id) {
-            return Err(Error::Forbidden("内部报价超出当前责任行".into()));
+            return Err(crate::error::messages::sales_inquiry::scope_iter_any_forbidden());
         }
         self.current_procurement_requirement()?
             .data
             .lines
             .iter()
             .find(|line| line.line_id == line_id)
-            .ok_or_else(|| Error::ConflictError("询价需求行已变化".into()))
+            .ok_or_else(crate::error::messages::sales_inquiry::inquiry_changed)
     }
 
     /// 读取当前责任采购自己保存的未发布费用。
@@ -166,17 +168,17 @@ impl SalesInquiry {
                     && work.actor_id == actor
                     && work.line_ids == scope
             })
-            .ok_or_else(|| Error::BusinessLogicError("请先保存当前责任反馈及费用".into()))?;
+            .ok_or_else(crate::error::messages::sales_inquiry::save_fee_blocked)?;
         work.data
             .fees
             .iter()
             .find(|fee| fee.fee_id == fee_id)
-            .ok_or_else(|| Error::Forbidden("费用不属于当前责任采购工作".into()))
+            .ok_or_else(crate::error::messages::sales_inquiry::fee_procurement_forbidden)
     }
 
     fn ensure_state(&self, states: &[InquiryStatus]) -> Result<()> {
         if !states.contains(&self.status) {
-            return Err(Error::BusinessLogicError("当前询价状态不允许此操作".into()));
+            return Err(crate::error::messages::sales_inquiry::inquiry_status_disallowed());
         }
         Ok(())
     }
@@ -188,14 +190,18 @@ impl SalesInquiry {
 
 pub(super) fn validate_text(value: &str, label: &str, max: usize) -> Result<()> {
     if value.trim().is_empty() || value.chars().count() > max {
-        return Err(Error::ValidationError(format!("{label}不能为空且不得超过 {max} 字符")));
+        return Err(Error::ValidationError(crate::error::formatting::sales_inquiry!(
+            value_trim_chars_invalid,
+            label = label,
+            max = max
+        )));
     }
     Ok(())
 }
 
 pub(super) fn sum_decimal(mut values: impl Iterator<Item = Decimal>) -> Result<Decimal> {
     values.try_fold(Decimal::ZERO, |sum, value| {
-        sum.checked_add(value).ok_or_else(|| Error::ValidationError("数量或金额超出范围".into()))
+        sum.checked_add(value).ok_or_else(crate::error::messages::sales_inquiry::quantity_amount_out_of_range)
     })
 }
 

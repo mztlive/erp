@@ -16,7 +16,7 @@ use crate::entity::organization_change::OrganizationState;
 use crate::entity::role::Role;
 use crate::repository::OrganizationRepository;
 use crate::repository::access_control::person_scope::PersonDataScopeRepositoryExt;
-use crate::{AccessControlExt, Error, Permission, QualifiedPermissions, Result};
+use crate::{AccessControlExt, Permission, QualifiedPermissions, Result};
 
 /// 服务端判定数据访问或生成检查报告时使用的一次范围解析结果。
 pub(crate) struct AuthorizedDataScope {
@@ -54,7 +54,7 @@ impl DataScopeService {
         let spec = scope_spec::require_runtime(source)?;
         let roles = qualified.roles_for_all(required);
         if roles.clone().next().is_none() {
-            return Err(Error::Forbidden("没有启用角色提供本操作的完整权限".into()));
+            return Err(crate::error::messages::access_control::role_permission_forbidden());
         }
 
         let load = scope_spec::organization_load(spec);
@@ -152,7 +152,7 @@ async fn resolve_configured_scope<'a>(
     person_scope: impl Future<Output = Result<ResolvedScope>>,
 ) -> Result<ResolvedScope> {
     if !qualified_roles.clone().any(|role| !role.disabled && !role.base.is_deleted()) {
-        return Err(Error::Forbidden("没有启用角色提供本操作的完整权限".into()));
+        return Err(crate::error::messages::access_control::role_permission_forbidden());
     }
     if matches!(spec.source(), ScopeSource::Company) {
         return Ok(ResolvedScope {
@@ -184,9 +184,9 @@ mod tests {
     };
 
     use super::*;
-    use crate::RoleId;
     use crate::access_control::ScopedObject;
     use crate::entity::role::{ROOT_ROLE_ID, RoleData};
+    use crate::{Error, RoleId};
 
     // 验证岗位共享列表跳过旧人员限制，也无需主属部门；销售单列表仍保留人员范围的拒绝和读取错误。
     #[tokio::test]

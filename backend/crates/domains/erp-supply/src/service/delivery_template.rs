@@ -9,13 +9,13 @@ use erp_core::ids::{SupplierAccountId, SupplierDeliveryTemplateId};
 use mongodb::Database;
 use persistence_core::Executor;
 
+use crate::Result;
 use crate::entity::supplier_offering::{
     ResolvedDelivery, SupplierDeliveryTemplate, SupplierDeliveryTemplateContent, SupplierOffering,
     resolve_offering_delivery,
 };
 use crate::repository::SupplierOfferingExt;
 use crate::repository::prelude::*;
-use crate::{Error, Result};
 
 /// 配送模板服务。
 pub struct DeliveryTemplateService {
@@ -103,7 +103,7 @@ impl DeliveryTemplateService {
         let mut template = self.require(id, expected_version, executor).await?;
         let template_id = SupplierDeliveryTemplateId::new(template.base.id.clone());
         if self.db.supplier_offerings().references_delivery_template(&template_id, executor).await? {
-            return Err(Error::BusinessLogicError("该模板仍被供给使用，请先为这些供给更换模板".into()));
+            return Err(crate::error::messages::delivery_template::template_blocked());
         }
 
         let snapshot = template.clone();
@@ -130,7 +130,7 @@ impl DeliveryTemplateService {
         let mut updated = 0;
         for mut offering in offerings {
             if template.as_ref().is_some_and(|template| !template.belongs_to(&offering.supplier_id)) {
-                return Err(Error::ValidationError("配送模板不属于所选供给的供应商".into()));
+                return Err(crate::error::messages::delivery_template::template_supplier_invalid());
             }
             let target =
                 template.as_ref().map(|template| SupplierDeliveryTemplateId::new(template.base.id.clone()));
@@ -171,7 +171,7 @@ impl DeliveryTemplateService {
             .supplier_delivery_templates()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("配送模板不存在".into()))
+            .ok_or_else(crate::error::messages::shared::template_not_found)
     }
 
     async fn require(
@@ -182,7 +182,7 @@ impl DeliveryTemplateService {
     ) -> Result<SupplierDeliveryTemplate> {
         let template = self.find(id, executor).await?;
         if template.base.version != expected_version {
-            return Err(Error::ConflictError("配送模板已被修改，请刷新后重试".into()));
+            return Err(crate::error::messages::delivery_template::template_conflict());
         }
         Ok(template)
     }
@@ -198,7 +198,7 @@ impl DeliveryTemplateService {
             .find_by_name(&template.supplier_id, &template.name, executor)
             .await?;
         if existing.is_some_and(|existing| existing.base.id != template.base.id) {
-            return Err(Error::ConflictError("该供应商已有同名配送模板".into()));
+            return Err(crate::error::messages::delivery_template::supplier_template_conflict());
         }
         Ok(())
     }

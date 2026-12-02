@@ -18,14 +18,14 @@ pub async fn persist_cancelled_order(
     let previous = super::shared::load_order_by_id(db, &order.base.id, executor).await?;
     previous
         .ensure_expected_version(order.base.version)
-        .map_err(|_| Error::ConflictError("采购单取消版本已变化".to_string()))?;
+        .map_err(|_| crate::error::messages::purchase_order::purchase_order_revision_changed())?;
 
     let source_id = order.draft_submission_id()?;
     let source = db
         .purchase_order_submissions()
         .find_by_id(source_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("采购单取消来源提交不存在".to_string()))?;
+        .ok_or_else(crate::error::messages::purchase_order::purchase_order_source_not_found)?;
     let source_lines = db.purchase_order().list_submission_lines(&source_id, executor).await?;
 
     let line_ids =

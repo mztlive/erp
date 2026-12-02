@@ -276,9 +276,9 @@ impl SupplierOrderAction {
     pub fn new(id: SupplierOrderActionId, data: SupplierOrderActionData) -> Result<Self> {
         let idempotency_key = normalize_required_text(
             data.idempotency_key,
-            "本次操作缺少提交标识，请刷新页面后重新操作",
+            crate::error::messages::shared::SUBMISSION_MISSING,
             IDEMPOTENCY_KEY_MAX_LEN,
-            "本次操作标识无效，请刷新页面后重新操作",
+            crate::error::messages::shared::NEW_NORMALIZE_REQUIRED_TEXT,
         )?;
         let external_request_id =
             normalize_optional_text(data.external_request_id, "供应商请求号", EXTERNAL_REQUEST_ID_MAX_LEN)?;
@@ -337,10 +337,14 @@ impl SupplierOrderAction {
     /// 动作属于其他订单或动作类型为查询时返回领域错误。
     pub fn ensure_original_for_order(&self, order_id: &str) -> Result<()> {
         if self.supplier_fulfillment_order_id.as_ref() != order_id {
-            return Err(Error::from("供应商原动作不属于当前履约订单"));
+            return Err(Error::from(
+                crate::error::messages::supplier_fulfillment::SUPPLIER_FULFILLMENT_INVALID,
+            ));
         }
         if self.action_type == SupplierOrderActionType::Query {
-            return Err(Error::from("调查目标必须是原下单、取消或退款动作"));
+            return Err(Error::from(
+                crate::error::messages::supplier_fulfillment::ENSURE_ORIGINAL_FOR_ORDER_REFUND_REQUIRED,
+            ));
         }
         Ok(())
     }
@@ -350,9 +354,9 @@ impl SupplierOrderAction {
     fn apply_external_request_id(&mut self, value: String) -> Result<()> {
         self.external_request_id = Some(normalize_required_text(
             value,
-            "供应商请求号不能为空",
+            crate::error::messages::supplier_fulfillment::SUPPLIER_REQUEST_REQUIRED,
             EXTERNAL_REQUEST_ID_MAX_LEN,
-            "供应商请求号过长",
+            crate::error::messages::supplier_fulfillment::SUPPLIER_REQUEST_TOO_LONG,
         )?);
         Ok(())
     }
@@ -366,9 +370,9 @@ fn apply_summary(target: &mut Option<String>, value: Option<String>, label: &str
     };
     *target = Some(normalize_required_text(
         value,
-        &format!("{label}不能为空"),
+        &crate::error::formatting::shared!(required_normalize_required_text, label = label),
         SUMMARY_MAX_LEN,
-        &format!("{label}过长"),
+        &crate::error::formatting::shared!(shared_normalize_required_text, label = label),
     )?);
     Ok(())
 }
@@ -435,10 +439,10 @@ impl SupplierOrderActionLine {
     /// 数量或金额小于等于零时返回错误。
     pub fn new(id: SupplierOrderActionLineId, data: SupplierOrderActionLineData) -> Result<Self> {
         if data.quantity.to_decimal() <= Decimal::ZERO {
-            return Err(Error::from("动作行数量必须大于零"));
+            return Err(Error::from(crate::error::messages::supplier_fulfillment::QUANTITY_MUST_BE_POSITIVE));
         }
         if data.amount.to_decimal() <= Decimal::ZERO {
-            return Err(Error::from("动作行金额必须大于零"));
+            return Err(Error::from(crate::error::messages::supplier_fulfillment::AMOUNT_MUST_BE_POSITIVE));
         }
         Ok(Self {
             base: BaseModel::new(id.to_string()),

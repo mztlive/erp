@@ -96,7 +96,7 @@ impl AccountReviewStatus {
     pub fn resolve_initial(requested: Option<Self>, _business_type: BusinessType) -> Result<Self> {
         match requested {
             None | Some(Self::NotApplicable) => Ok(Self::NotApplicable),
-            Some(_) => Err(Error::from("新建应收账户不再支持票款复核状态")),
+            Some(_) => Err(Error::from(crate::error::messages::receivable::RECEIVABLE_ACCOUNT_INVALID)),
         }
     }
 
@@ -272,7 +272,7 @@ impl ReceivableAccount {
             data.review_evidence_reference,
         )?;
         if data.account_seq == 0 {
-            return Err(Error::from("往来子账序号必须从 1 开始"));
+            return Err(Error::from(crate::error::messages::receivable::START_REQUIRED));
         }
 
         validate_non_negative_totals(
@@ -358,26 +358,23 @@ impl ReceivableAccount {
             self.invoiced_total,
         )?;
         if gross_total < self.gross_total && self.settled_total > gross_total {
-            let message = if self.settled_total > self.gross_total {
-                "应收子账超收待退，请先完成退款再调减应收金额".to_string()
+            let error = if self.settled_total > self.gross_total {
+                crate::error::messages::receivable::refund_excess_receipt_required()
             } else {
-                format!(
-                    "变更后应收净额（¥{gross_total}）低于已收款核销总额（¥{}），请先完成客户退款或回款冲正",
-                    self.settled_total
-                )
+                crate::error::messages::receivable::gross_below_settled(gross_total, self.settled_total)
             };
-            return Err(Error::from(message));
+            return Err(error);
         }
         if invoiceable_total < self.invoiceable_total && self.invoiced_total > invoiceable_total {
-            let message = if self.invoiced_total > self.invoiceable_total {
-                "应收子账超开待红冲，请先完成红票再调减可开票金额".to_string()
+            let error = if self.invoiced_total > self.invoiceable_total {
+                crate::error::messages::receivable::reverse_excess_invoice_required()
             } else {
-                format!(
-                    "变更后可开票净额（¥{invoiceable_total}）低于已开票总额（¥{}），请先开具销项红字发票",
-                    self.invoiced_total
+                crate::error::messages::receivable::invoiceable_below_invoiced(
+                    invoiceable_total,
+                    self.invoiced_total,
                 )
             };
-            return Err(Error::from(message));
+            return Err(error);
         }
         Ok(())
     }
@@ -425,10 +422,10 @@ impl ReceivableAccount {
         updated_by: impl Into<String>,
     ) -> Result<()> {
         if reduction_amount <= Amount::zero() {
-            return Err(Error::from("销售退货红字冲减金额必须大于零"));
+            return Err(Error::from(crate::error::messages::receivable::APPLY_SALES_RETURN_REDUCTION_SALES_RETURN_AMOUNT_MUST_BE_POSITIVE));
         }
         if reduction_amount > self.gross_total || reduction_amount > self.invoiceable_total {
-            return Err(Error::from("销售退货红字冲减金额超过当前应收或可开票总额"));
+            return Err(Error::from(crate::error::messages::receivable::SALES_RETURN_AMOUNT_EXCEEDED));
         }
 
         let gross_total = self.gross_total.checked_sub(reduction_amount);
@@ -478,18 +475,18 @@ impl ReceivableAccount {
         let trio_complete =
             reviewed_by.is_some() == reviewed_at.is_some() && reviewed_at.is_some() == evidence.is_some();
         if !trio_complete {
-            return Err(Error::from("复核人、复核时间与复核证据必须同时提供或同时省略"));
+            return Err(Error::from(crate::error::messages::receivable::TIME_REQUIRED));
         }
         match review_status {
             AccountReviewStatus::Reviewed if reviewed_at.is_none() => {
-                Err(Error::from("已复核状态必须携带复核人、复核时间与复核证据"))
+                Err(Error::from(crate::error::messages::receivable::STATUS_TIME_REQUIRED))
             },
             AccountReviewStatus::NotApplicable
             | AccountReviewStatus::OpeningPending
             | AccountReviewStatus::SyncDeltaPending
                 if reviewed_at.is_some() =>
             {
-                Err(Error::from("未复核状态不得携带复核人、复核时间与复核证据"))
+                Err(Error::from(crate::error::messages::receivable::STATUS_TIME_DISALLOWED))
             },
             _ => Ok((reviewed_by, reviewed_at, evidence)),
         }
@@ -507,7 +504,7 @@ fn validate_non_negative_totals(
         || invoiceable_total.to_decimal().is_sign_negative()
         || invoiced_total.to_decimal().is_sign_negative()
     {
-        return Err(Error::from("子账汇总金额不得为负"));
+        return Err(Error::from(crate::error::messages::shared::TOTAL_AMOUNT_DISALLOWED));
     }
     Ok(())
 }
@@ -519,10 +516,10 @@ fn validate_progress_limits(
     invoiced_total: Amount,
 ) -> Result<()> {
     if settled_total > settlement_limit {
-        return Err(Error::from("已核销总额不得超过含税应收总额"));
+        return Err(Error::from(crate::error::messages::receivable::WRITE_OFF_RECEIVABLE_DISALLOWED));
     }
     if invoiced_total > invoicing_limit {
-        return Err(Error::from("净已开金额不得超过可开票总额"));
+        return Err(Error::from(crate::error::messages::receivable::AMOUNT_INVOICING_DISALLOWED));
     }
     Ok(())
 }

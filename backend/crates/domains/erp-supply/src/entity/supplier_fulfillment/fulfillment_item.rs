@@ -13,6 +13,8 @@ use erp_core::{Error, Result};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
+use crate::error::messages::supplier_fulfillment::FULFILLMENT_ITEM_QUANTITY_POSITIVE;
+
 /// 供应商侧商品与 SKU 编码快照最大长度。
 const SUPPLIER_ITEM_CODE_MAX_LEN: usize = 128;
 
@@ -55,7 +57,11 @@ impl SupplierFulfillmentItemData {
     ) -> Result<Self> {
         let cost_snapshot_total_gross =
             Amount::try_from(round_to_cent(unit_cost_snapshot_gross.to_decimal() * quantity.to_decimal()))
-                .map_err(|_| Error::from("供应商履约明细的成本金额无效，请核对下单单价和数量"))?;
+                .map_err(|_| {
+                    Error::from(
+                        crate::error::messages::supplier_fulfillment::SUPPLIER_FULFILLMENT_LINE_INVALID,
+                    )
+                })?;
         Ok(Self {
             supplier_fulfillment_order_id,
             supplier_offering_revision_id,
@@ -100,7 +106,7 @@ impl SupplierFulfillmentItem {
     /// 返回新建的明细实体。
     /// 数量非正、成本快照与单价数量不一致或金额精度非法时返回错误。
     pub fn new(id: SupplierFulfillmentItemId, data: SupplierFulfillmentItemData) -> Result<Self> {
-        ensure_positive_quantity(data.quantity, "明细数量必须大于零")?;
+        ensure_positive_quantity(data.quantity, FULFILLMENT_ITEM_QUANTITY_POSITIVE)?;
         ensure_snapshot_consistent(
             data.quantity,
             data.unit_cost_snapshot_gross,
@@ -109,9 +115,9 @@ impl SupplierFulfillmentItem {
 
         let supplier_sku_code_snapshot = normalize_required_text(
             data.supplier_sku_code_snapshot,
-            "缺少供应商商品规格编码，请核对供给资料",
+            crate::error::messages::supplier_fulfillment::SUPPLIER_PRODUCT_MISSING,
             SUPPLIER_ITEM_CODE_MAX_LEN,
-            "供应商商品规格编码过长，请核对供给资料",
+            crate::error::messages::supplier_fulfillment::SUPPLIER_PRODUCT_TOO_LONG,
         )?;
         let supplier_product_code_snapshot = normalize_optional_text(
             data.supplier_product_code_snapshot,
@@ -151,10 +157,14 @@ fn ensure_positive_quantity(value: Quantity, message: &str) -> Result<()> {
 // 校验明细成本快照恒等：`round_to_cent(单位成本 × 数量) == 明细成本`（§4.2 铁律 1）。
 // 恒等式不成立或舍入结果无法表示为 `Amount` 时返回错误。
 fn ensure_snapshot_consistent(quantity: Quantity, unit_cost: UnitPrice, total_gross: Amount) -> Result<()> {
-    let expected = Amount::try_from(round_to_cent(unit_cost.to_decimal() * quantity.to_decimal()))
-        .map_err(|_| Error::from("供应商履约明细的成本金额无效，请核对下单单价和数量"))?;
+    let expected =
+        Amount::try_from(round_to_cent(unit_cost.to_decimal() * quantity.to_decimal())).map_err(|_| {
+            Error::from(crate::error::messages::supplier_fulfillment::SUPPLIER_FULFILLMENT_LINE_INVALID)
+        })?;
     if expected != total_gross {
-        return Err(Error::from("履约明细成本须等于下单单位成本乘以数量，并四舍五入到分，请核对后重试"));
+        return Err(Error::from(
+            crate::error::messages::supplier_fulfillment::FULFILLMENT_LINE_UNIT_MUST_EQUAL,
+        ));
     }
     Ok(())
 }

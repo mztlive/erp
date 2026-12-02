@@ -1,7 +1,7 @@
 //! 权限目录和审计列表共用的已验证分页与排序。
 use application_core::{SortDir, normalize_sort};
 
-use crate::{Error, Result};
+use crate::Result;
 
 /// 列表查询允许使用的时间排序字段。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -44,7 +44,7 @@ impl PageParams {
         let page = page.unwrap_or(1);
         let page_size = page_size.unwrap_or(20);
         if page == 0 || !(1..=100).contains(&page_size) {
-            return Err(Error::ValidationError("页码必须大于0，分页大小必须在1-100之间".into()));
+            return Err(crate::error::messages::access_control::pagination_required());
         }
 
         let (field, sort_dir) = normalize_sort(sort_by, sort_dir, &["created_at", "updated_at"])?;

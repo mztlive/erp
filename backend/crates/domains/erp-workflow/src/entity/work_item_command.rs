@@ -139,7 +139,7 @@ impl WorkItemCommandReceipt {
         self.validate()?;
         match command.match_structured(&self.command) {
             StructuredReceiptMatch::DifferentPayload => {
-                return Err(Error::ConflictError("同一操作号已用于不同提交，请重新发起操作".to_string()));
+                return Err(crate::error::messages::work_item_command::submission_conflict());
             },
             StructuredReceiptMatch::Corrupted => return Err(corrupted()),
             StructuredReceiptMatch::SamePayload => {},
@@ -156,7 +156,7 @@ impl WorkItemCommandReceipt {
     }
 }
 fn corrupted() -> Error {
-    Error::Internal("业务命令收据格式无效".to_string())
+    crate::error::messages::work_item_command::command_invalid()
 }
 
 #[cfg(test)]

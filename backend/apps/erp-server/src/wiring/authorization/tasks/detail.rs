@@ -6,7 +6,7 @@ use erp_catalog::portal::CatalogPortalExt;
 use erp_fulfillment::repository::FulfillmentExt;
 use erp_identity::entity::authorization::{AccessContext, AccessFact, QueryModel, RelationKey};
 use erp_identity::ports::{QueryFragment, RelationMapping};
-use erp_identity::{AccessMapping, Error, Result};
+use erp_identity::{AccessMapping, Result};
 use erp_permissions::{internal, purchase_order, sales_order, supplier, supplier_offering};
 use erp_procurement::repository::PurchaseOrderExt;
 use erp_returns::repository::ReturnsExt;
@@ -19,6 +19,7 @@ use mongodb::Database;
 use mongodb::bson::{Bson, Document, doc};
 
 use super::super::{MappingBindings, mapping};
+use crate::wiring::errors::authorization as authorization_errors;
 
 pub(in super::super) struct TaskDetailMapping {
     base: Arc<dyn AccessMapping>,
@@ -74,7 +75,7 @@ impl AccessMapping for TaskDetailMapping {
     }
     fn relation(&self, key: &RelationKey, _: &AccessContext) -> Result<RelationMapping> {
         let mapping =
-            self.sources.get(key).ok_or_else(|| Error::ValidationError("任务详情来源关系未登记".into()))?;
+            self.sources.get(key).ok_or_else(authorization_errors::task_detail_relation_unregistered)?;
         Ok(RelationMapping { mapping: mapping.clone(), expected_ids: reference(key.as_str())? })
     }
 }
@@ -197,7 +198,7 @@ fn reference(key: &str) -> Result<Bson> {
         | "detail_portal_offering"
         | "detail_portal_new_product"
         | "detail_portal_cooperation" => gated(not_approval, portal_reference(key)),
-        _ => return Err(Error::ValidationError("任务详情来源引用未登记".into())),
+        _ => return Err(authorization_errors::task_detail_reference_unregistered()),
     };
     Ok(value)
 }

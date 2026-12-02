@@ -71,7 +71,7 @@ impl WorkbenchReadService {
             for source in &display.source_sales {
                 let revision = revisions
                     .get(source.revision_id.as_str())
-                    .ok_or_else(|| Error::ConflictError("审批来源销售版本缺失，请核对资料".into()))?;
+                    .ok_or_else(Error::approval_source_sales_revision_missing)?;
                 append_source(doc, source, revision, &lines)?;
             }
         }
@@ -88,7 +88,7 @@ fn append_source(
     if revision.sales_order_id.as_ref() != source.document_id
         || revision.revision.revision_no != source.revision_no
     {
-        return Err(Error::ConflictError("审批来源销售版本不匹配，请核对资料".into()));
+        return Err(Error::approval_source_sales_revision_mismatch());
     }
     doc.text("来源销售单", &source.document_no);
     doc.facet("sales_orders", &source.document_id, &source.document_no);

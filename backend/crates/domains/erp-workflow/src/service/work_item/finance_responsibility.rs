@@ -364,9 +364,9 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
             .finance_responsibility_rules()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("财务责任规则不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::work_item::update_finance_rule_not_found)?;
         if rule.base.version != version {
-            return Err(Error::ConflictError("财务责任规则版本已变化".to_string()));
+            return Err(crate::error::messages::work_item::revision_changed());
         }
 
         let probe = self.validate_finance_rule_data(&data, false, false, executor).await?;
@@ -476,9 +476,14 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
             .finance_responsibility_rules()
             .list_active_finance_responsibility_rules(operation, executor)
             .await?;
-        let rule = FinanceResponsibilityRuleSet::new(&rules)
-            .resolve(operation, counterparty_id)
-            .map_err(|error| Error::BusinessLogicError(format!("{}，请先维护财务责任配置", error)))?;
+        let rule = FinanceResponsibilityRuleSet::new(&rules).resolve(operation, counterparty_id).map_err(
+            |error| {
+                Error::BusinessLogicError(crate::error::formatting::work_item!(
+                    resolve_finance_responsibility_blocked,
+                    error
+                ))
+            },
+        )?;
 
         let current = finance_rotation::rotation(&self.db, &rule.base.id, executor).await?;
         let owner = rule
@@ -520,7 +525,7 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
             WorkItemType::SalesReturnRedInvoice => {
                 (FinanceResponsibilityOperation::SalesInvoice, "sales_order")
             },
-            _ => return Err(Error::ValidationError("不是退货财务任务".into())),
+            _ => return Err(crate::error::messages::work_item::return_task_invalid()),
         };
         let resolved = self.resolve_finance_responsibility(operation, counterparty_id, executor).await?;
         let actor = AuditActor::new(
@@ -529,8 +534,8 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
             AccountKind::Admin,
         );
         if !self.execution_qualified(&actor, task_type, business_object_type, executor).await? {
-            return Err(Error::BusinessLogicError(format!(
-                "{}负责人缺少退货处理权限，请调整财务责任配置",
+            return Err(Error::BusinessLogicError(crate::error::formatting::work_item!(
+                owner_return_missing,
                 operation.label()
             )));
         }
@@ -566,18 +571,14 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
         match operation {
             FinanceResponsibilityOperation::SupplierPayment => {
                 if !self.facts.counterparty_is_active("supplier", counterparty_id, executor).await? {
-                    return Err(Error::ValidationError(
-                        "付款责任规则引用的供应商不存在或已停用，请重新选择".to_string(),
-                    ));
+                    return Err(crate::error::messages::work_item::payment_supplier_not_found());
                 }
                 Ok(counterparty_id.to_string())
             },
             FinanceResponsibilityOperation::SalesInvoice
             | FinanceResponsibilityOperation::CardFundsReview => {
                 if !self.facts.counterparty_is_active("customer", counterparty_id, executor).await? {
-                    return Err(Error::ValidationError(
-                        "开票责任规则引用的客户不存在或已停用，请重新选择".to_string(),
-                    ));
+                    return Err(crate::error::messages::work_item::invoicing_customer_not_found());
                 }
                 Ok(counterparty_id.to_string())
             },
@@ -592,18 +593,21 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
         executor: &mut dyn Executor,
     ) -> Result<()> {
         let account = self.identity.directory().account(owner_user_id, executor).await?.ok_or_else(|| {
-            Error::BusinessLogicError(format!("{}负责人账号不存在，请重新选择", operation.label()))
+            Error::BusinessLogicError(crate::error::formatting::work_item!(
+                owner_not_found,
+                operation.label()
+            ))
         })?;
         if !account.is_active_backoffice() {
-            return Err(Error::BusinessLogicError(format!(
-                "{}负责人账号不可用，请重新选择",
+            return Err(Error::BusinessLogicError(crate::error::formatting::work_item!(
+                owner_unavailable,
                 operation.label()
             )));
         }
         let actor = AuditActor::new(account.id, account.login_account, account.kind);
         if !self.finance_owner_qualified(operation, &actor, executor).await? {
-            return Err(Error::BusinessLogicError(format!(
-                "{}负责人缺少完整执行权限，请先调整财务角色或重新选择",
+            return Err(Error::BusinessLogicError(crate::error::formatting::work_item!(
+                owner_permission_missing,
                 operation.label()
             )));
         }
@@ -617,8 +621,9 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
         actor: &AuditActor,
         executor: &mut dyn Executor,
     ) -> Result<bool> {
-        let (kind, source) =
-            operation.task_identity().ok_or_else(|| Error::Internal("财务任务业务身份未注册".into()))?;
+        let (kind, source) = operation
+            .task_identity()
+            .ok_or_else(crate::error::messages::work_item::finance_owner_qualified_task_not_registered)?;
         self.execution_qualified(actor, kind, source, executor).await
     }
 
@@ -653,7 +658,7 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
         executor: &mut dyn Executor,
     ) -> Result<FinanceResponsibilityRuleView> {
         let mut views = self.finance_responsibility_views(vec![rule], executor).await?;
-        views.pop().ok_or_else(|| Error::Internal("财务责任规则视图未形成".to_string()))
+        views.pop().ok_or_else(crate::error::messages::work_item::single_finance_responsibility_view_failed)
     }
 
     async fn finance_responsibility_views(

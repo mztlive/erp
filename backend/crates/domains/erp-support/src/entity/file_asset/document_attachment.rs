@@ -66,8 +66,12 @@ impl DocumentAttachment {
     /// `id` 为实体主键（`erp_core::ids::DocumentAttachmentId`）。
     /// 当记录人为空或超长时返回错误。
     pub fn new(id: DocumentAttachmentId, data: DocumentAttachmentData) -> Result<Self> {
-        let created_by =
-            normalize_required_text(data.created_by, "记录人不能为空", CREATED_BY_MAX_LEN, "记录人过长")?;
+        let created_by = normalize_required_text(
+            data.created_by,
+            crate::error::messages::file_asset::RECORD_REQUIRED,
+            CREATED_BY_MAX_LEN,
+            crate::error::messages::file_asset::RECORD_TOO_LONG,
+        )?;
         Ok(Self {
             base: BaseModel::new(id.to_string()),
             document_id: data.document_id,

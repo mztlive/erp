@@ -9,7 +9,7 @@ use persistence_core::Executor;
 
 use self::repository::PortalQuoteGrantRepository;
 use super::{PortalOfferingService, PortalSupplyExt, QuoteAccessGrant};
-use crate::{Error, Result};
+use crate::Result;
 
 impl PortalOfferingService {
     /// 读取精确供应商与SKU的报价开放事实。
@@ -52,7 +52,7 @@ impl PortalOfferingService {
         let mut grant = match self.quote_access(supplier_id, sku_id, executor).await? {
             Some(mut grant) => {
                 if expected_version != Some(grant.base.version) {
-                    return Err(Error::ConflictError("报价开放版本已变化".into()));
+                    return Err(crate::error::messages::portal::revision_changed());
                 }
                 grant.set_active(active, actor, Instant::now())?;
                 repo.update(&mut grant, executor).await?;
@@ -60,7 +60,7 @@ impl PortalOfferingService {
             },
             None => {
                 if expected_version.is_some() {
-                    return Err(Error::ConflictError("报价开放记录已变化".into()));
+                    return Err(crate::error::messages::portal::record_changed());
                 }
                 let mut grant = QuoteAccessGrant::new(next_id(), supplier_id, sku_id, actor)?;
                 grant.set_active(active, actor, Instant::now())?;

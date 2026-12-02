@@ -50,8 +50,8 @@ impl ApprovalCancellationTaskPolicy {
     pub fn ensure_open_task_count(self, open_task_count: usize) -> ModelResult<()> {
         match (self, open_task_count) {
             (Self::CloseOpenTask, 1) | (Self::NoOpenTask, 0) => Ok(()),
-            (Self::CloseOpenTask, _) => Err(ModelError::InvalidStatus("运行中审批实例必须恰有一个开放任务")),
-            (Self::NoOpenTask, _) => Err(ModelError::InvalidStatus("受阻审批实例不得存在开放任务")),
+            (Self::CloseOpenTask, _) => Err(ModelError::RUNNING_INSTANCE_OPEN_TASK_COUNT),
+            (Self::NoOpenTask, _) => Err(ModelError::BLOCKED_INSTANCE_OPEN_TASK_COUNT),
         }
     }
 }
@@ -94,7 +94,7 @@ impl ApprovalProcessInstance {
     /// 后续状态推进不得改写业务对象引用及提交版本。定义版本为零或启动时间不可持久化时返回错误。
     pub fn start_running(input: NewProcessInstance) -> ModelResult<Self> {
         if input.definition_version == 0 {
-            return Err(ModelError::InvalidField("定义版本必须从 1 开始"));
+            return Err(ModelError::INVALID_DEFINITION_VERSION);
         }
 
         Ok(Self {
@@ -129,17 +129,11 @@ impl ApprovalProcessInstance {
     /// 终态或缺当前执行引用时拒绝；实际任务数量由执行与任务事实校验。
     pub fn cancellation_task_policy(&self) -> ModelResult<ApprovalCancellationTaskPolicy> {
         match (self.status, self.current_node_execution_id.is_some()) {
-            (ApprovalProcessInstanceStatus::Approved, _) => {
-                Err(ModelError::InvalidStatus("已最终通过的审批实例不得撤回"))
-            },
-            (ApprovalProcessInstanceStatus::Rejected, _) => {
-                Err(ModelError::InvalidStatus("已最终驳回的审批实例不得撤回"))
-            },
-            (ApprovalProcessInstanceStatus::Cancelled, _) => {
-                Err(ModelError::InvalidStatus("已取消的审批实例不得重复撤回"))
-            },
+            (ApprovalProcessInstanceStatus::Approved, _) => Err(ModelError::APPROVED_INSTANCE_WITHDRAWAL),
+            (ApprovalProcessInstanceStatus::Rejected, _) => Err(ModelError::REJECTED_INSTANCE_WITHDRAWAL),
+            (ApprovalProcessInstanceStatus::Cancelled, _) => Err(ModelError::REPEATED_INSTANCE_CANCELLATION),
             (ApprovalProcessInstanceStatus::Running | ApprovalProcessInstanceStatus::Blocked, false) => {
-                Err(ModelError::InvalidStatus("可撤回审批实例必须存在当前执行"))
+                Err(ModelError::MISSING_WITHDRAWAL_EXECUTION)
             },
             (ApprovalProcessInstanceStatus::Running, true) => {
                 Ok(ApprovalCancellationTaskPolicy::CloseOpenTask)
@@ -163,10 +157,10 @@ impl ApprovalProcessInstance {
     /// 轮次或版本溢出、时间不可持久化时返回错误。
     pub fn next_round(&mut self, at: Timestamp) -> ModelResult<u32> {
         if self.status != ApprovalProcessInstanceStatus::Running {
-            return Err(ModelError::InvalidStatus("只有运行中的实例可以进入下一轮"));
+            return Err(ModelError::INACTIVE_INSTANCE_ROUND_ADVANCE);
         }
 
-        self.current_round_no = self.current_round_no.checked_add(1).ok_or(ModelError::Overflow("轮次"))?;
+        self.current_round_no = self.current_round_no.checked_add(1).ok_or(ModelError::ROUND_OVERFLOW)?;
         self.current_node_execution_id = None;
         touch_base(&mut self.base, at)?;
         Ok(self.current_round_no)
@@ -186,7 +180,7 @@ impl ApprovalProcessInstance {
     /// 非受阻、时间非法或版本溢出时返回错误。
     pub fn exit_blocked(&mut self, at: Timestamp) -> ModelResult<()> {
         if self.status != ApprovalProcessInstanceStatus::Blocked {
-            return Err(ModelError::InvalidStatus("只有受阻实例可以恢复运行"));
+            return Err(ModelError::UNBLOCKED_INSTANCE_RESTART);
         }
 
         self.status = ApprovalProcessInstanceStatus::Running;
@@ -209,7 +203,7 @@ impl ApprovalProcessInstance {
     /// 非运行中、时间非法或版本溢出时返回错误。
     pub fn complete_rejected(&mut self, at: Timestamp) -> ModelResult<()> {
         if self.status != ApprovalProcessInstanceStatus::Running {
-            return Err(ModelError::InvalidStatus("只有运行中的实例可以最终驳回"));
+            return Err(ModelError::INACTIVE_INSTANCE_REJECTION);
         }
 
         self.status = ApprovalProcessInstanceStatus::Rejected;
@@ -233,23 +227,23 @@ impl ApprovalProcessInstance {
     /// 原人恢复前要求实例确实因人员失效受阻；不把图损坏或一致性异常当成可重派任务。
     /// 终态、非受阻、缺阻塞码或不支持恢复时返回 [`ModelError::InvalidStatus`]。
     pub fn ensure_assignee_recovery_allowed(&self) -> ModelResult<()> {
-        self.ensure_not_terminal().map_err(|_| ModelError::InvalidStatus("终态实例不得恢复原审批人"))?;
+        self.ensure_not_terminal().map_err(|_| ModelError::TERMINAL_INSTANCE_RESUME)?;
         if self.status != ApprovalProcessInstanceStatus::Blocked {
-            return Err(ModelError::InvalidStatus("只有受阻实例可以恢复原审批人"));
+            return Err(ModelError::UNBLOCKED_INSTANCE_ASSIGNEE_RESUME);
         }
         let Some(code) = self.blocker_code else {
-            return Err(ModelError::InvalidStatus("受阻实例缺少 blocker"));
+            return Err(ModelError::MISSING_INSTANCE_BLOCKER);
         };
         if code.allows_assignee_recovery() {
             return Ok(());
         }
-        Err(ModelError::InvalidStatus("结构性或一致性阻塞不得恢复原审批人"))
+        Err(ModelError::NON_PERSONNEL_BLOCKER_PREVENTS_RESUME)
     }
 
     // 写实例运行字段前拦截已批准、已驳回和已取消状态，防止终态重新获得令牌或阻塞信息。
     fn ensure_not_terminal(&self) -> ModelResult<()> {
         if self.status.is_terminal() {
-            return Err(ModelError::InvalidStatus("终态实例不得再变更运行字段"));
+            return Err(ModelError::TERMINAL_INSTANCE_EDIT);
         }
         Ok(())
     }

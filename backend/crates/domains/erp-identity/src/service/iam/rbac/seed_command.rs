@@ -9,7 +9,7 @@ use persistence_core::NoTransaction;
 use super::{ROOT_ROLE_ID, RbacService};
 use crate::entity::role::{Role, RoleData};
 use crate::service::iam::management::ManagementAccess;
-use crate::{AccessControlExt, AuthorizationService, CreateRoleParams, Error, Result, UpdateRoleParams};
+use crate::{AccessControlExt, AuthorizationService, CreateRoleParams, Result, UpdateRoleParams};
 
 impl RbacService {
     /// 显式初始化时按固定 ID 创建种子角色，或为同名同 ID 的现有角色追加缺失权限，保留原授予。
@@ -25,7 +25,7 @@ impl RbacService {
         let access = ManagementAccess::new(authorization.clone(), actor.clone(), &admin::ROLE_CREATE_ROLE);
         access.preflight(&self.db).await?;
         if id == ROOT_ROLE_ID {
-            return Err(Error::Forbidden("超级管理员角色不能通过种子命令配置".into()));
+            return Err(crate::error::messages::iam::role_command_disallowed());
         }
         let authorized = self.authorize_permissions(&actor, params.permissions).await?;
 

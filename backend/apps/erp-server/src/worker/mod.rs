@@ -45,7 +45,8 @@ impl Workers {
     // 进程唯一的常驻执行器集合。
     // 依赖装配或旧调度回执恢复失败时拒绝启动。
     pub(crate) async fn start(state: Application) -> Result<Self> {
-        let config = state.config_snapshot().xxl_job.ok_or("Worker 必须配置 [xxl_job]")?;
+        let config =
+            state.config_snapshot().xxl_job.ok_or(crate::runtime::errors::SCHEDULER_CONFIGURATION_MISSING)?;
         let catalog = CatalogTaskControl::default();
         let source_media = state.supplier_source_media_preparer()?;
         let runner = build_runner(&state)?;

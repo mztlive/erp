@@ -6,7 +6,6 @@
 //! 保证并发环境下取号唯一、序号连续递增，且序号一经消费永不回收。
 
 use std::fmt::{Display, Formatter, Result as FmtResult};
-use std::result::Result as StdResult;
 
 use chrono::NaiveDate;
 use mongodb::Database;
@@ -21,20 +20,7 @@ pub const COUNTER_COLLECTION: &str = "document_number_counters";
 /// 序号段补零位数。
 pub const SEQ_WIDTH: usize = 6;
 
-/// 编号生成错误。
-#[derive(Debug, thiserror::Error)]
-pub enum Error {
-    /// 计数器 upsert 后仍未返回文档，理论上不可达。
-    #[error("document number counter missing after upsert for kind '{kind}'")]
-    CounterMissing { kind: DocumentNumberKind },
-
-    /// 底层 MongoDB 错误。
-    #[error("database error: {0}")]
-    Database(#[from] DatabaseError),
-}
-
-/// 编号生成结果类型.
-pub type Result<T> = StdResult<T, Error>;
+pub use crate::error::{Error, Result};
 
 macro_rules! document_number_kinds {
     ($($(#[$doc:meta])* $variant:ident => ($prefix:literal, $counter:literal)),+ $(,)?) => {

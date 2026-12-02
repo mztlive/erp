@@ -107,7 +107,11 @@ impl AccessMapping for CustomerMapping {
                 pipeline.push(doc! {"$lookup": {"from": collection, "let": bindings, "pipeline": membership, "as": "__customer_org"}});
                 pipeline.push(doc! {"$match": {"__customer_org.0": {"$exists": true}}});
             },
-            _ => return Err(IdentityError::ValidationError("客户不支持该授权事实".into())),
+            _ => {
+                return Err(IdentityError::ValidationError(
+                    crate::error::messages::authorization::CUSTOMER_UNSUPPORTED.into(),
+                ));
+            },
         }
         pipeline.insert(0, doc! {"$match": filter});
         Ok(QueryFragment::Exists {
@@ -118,7 +122,9 @@ impl AccessMapping for CustomerMapping {
     }
 
     fn relation(&self, _: &RelationKey, _: &AccessContext) -> IdentityResult<RelationMapping> {
-        Err(IdentityError::ValidationError("客户没有来源关系".into()))
+        Err(IdentityError::ValidationError(
+            crate::error::messages::authorization::CUSTOMER_SOURCE_INVALID.into(),
+        ))
     }
 }
 

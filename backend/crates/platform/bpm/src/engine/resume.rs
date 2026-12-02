@@ -37,13 +37,13 @@ pub fn resume(
 ) -> EngineResult<TransitionPlan> {
     ensure_assignee_recovery_state(&instance, &current, assignee, graph, &command.eligibility)?;
     if command.next_execution_no <= current.execution_no {
-        return Err(EngineError::InvalidCommand("恢复执行序号必须递增"));
+        return Err(EngineError::INVALID_RESUMED_EXECUTION_SEQUENCE);
     }
     if command.next_execution_id.as_ref() == current.base.id.as_str() {
-        return Err(EngineError::InvalidCommand("恢复执行必须使用新主键"));
+        return Err(EngineError::REUSED_RESUMED_EXECUTION_ID);
     }
     if command.eligibility.blocked_code().is_some() {
-        return Err(EngineError::InvalidCommand("原审批人资格尚未恢复"));
+        return Err(EngineError::ORIGINAL_ASSIGNEE_INELIGIBLE);
     }
 
     let recovered_execution_id = command.next_execution_id.clone();
@@ -104,17 +104,17 @@ fn ensure_blocker_allows_recovery(
     if instance.status != ApprovalProcessInstanceStatus::Blocked
         || current.status != ApprovalNodeExecutionStatus::Blocked
     {
-        return Err(EngineError::InvalidCommand("只有受阻实例和受阻执行可以恢复"));
+        return Err(EngineError::RESUME_REQUIRES_BLOCKED_INSTANCE_AND_EXECUTION);
     }
     instance.ensure_assignee_recovery_allowed()?;
     let Some(code) = current.blocker_code else {
-        return Err(EngineError::InvalidCommand("受阻执行缺少 blocker"));
+        return Err(EngineError::MISSING_EXECUTION_BLOCKER);
     };
     if !code.allows_assignee_recovery() {
-        return Err(EngineError::InvalidCommand("结构性阻塞不得恢复原审批人"));
+        return Err(EngineError::STRUCTURAL_BLOCKER_PREVENTS_RESUME);
     }
     if instance.blocker_code != current.blocker_code {
-        return Err(EngineError::InvalidCommand("实例与执行 blocker 不一致"));
+        return Err(EngineError::EXECUTION_BLOCKER_MISMATCH);
     }
     Ok(())
 }
@@ -128,21 +128,21 @@ fn ensure_instance_execution_affinity(
 ) -> EngineResult<()> {
     let instance_id = instance.typed_id();
     if current.process_instance_id != instance_id || assignee.process_instance_id != instance_id {
-        return Err(EngineError::InvalidCommand("恢复事实不属于同一审批实例"));
+        return Err(EngineError::RESUME_INSTANCE_MISMATCH);
     }
 
     let current_execution_id = current.typed_id();
     if instance.current_node_execution_id.as_ref() != Some(&current_execution_id) {
-        return Err(EngineError::InvalidCommand("执行不是实例当前令牌"));
+        return Err(EngineError::EXECUTION_NOT_CURRENT_TOKEN);
     }
     if current.round_no != instance.current_round_no {
-        return Err(EngineError::InvalidCommand("受阻执行不属于实例当前轮次"));
+        return Err(EngineError::BLOCKED_EXECUTION_ROUND_MISMATCH);
     }
 
     if graph.definition.base.id != instance.process_definition_id.as_ref()
         || graph.definition.definition_version != instance.definition_version
     {
-        return Err(EngineError::InvalidCommand("恢复图与实例冻结定义不一致"));
+        return Err(EngineError::RESUME_GRAPH_MISMATCH);
     }
     Ok(())
 }
@@ -156,13 +156,13 @@ fn ensure_binding_eligibility_affinity(
 ) -> EngineResult<()> {
     assignee.ensure_unchanged_from_definition()?;
     if assignee.node_key != current.node_key {
-        return Err(EngineError::InvalidCommand("实例审批人绑定与受阻节点不一致"));
+        return Err(EngineError::BLOCKED_ASSIGNEE_BINDING_MISMATCH);
     }
     if assignee.definition_assignee_participant_id.as_ref() != Some(&current.assignee_participant_id) {
-        return Err(EngineError::InvalidCommand("原审批人与旧受阻执行不一致"));
+        return Err(EngineError::ORIGINAL_ASSIGNEE_MISMATCH);
     }
     if eligibility.participant_ref() != &current.assignee_participant_id {
-        return Err(EngineError::InvalidCommand("资格结果必须属于原审批人"));
+        return Err(EngineError::ORIGINAL_ASSIGNEE_ELIGIBILITY_MISMATCH);
     }
 
     let node = graph.node(&assignee.node_key).ok_or(EngineError::GraphCorrupted)?;

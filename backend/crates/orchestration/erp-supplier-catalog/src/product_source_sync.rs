@@ -13,7 +13,7 @@ use erp_supply::entity::supplier_catalog::SupplierCatalogItem;
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::{Error, Result};
+use crate::Result;
 
 /// 在采购明确选品事务中建立唯一资料来源及当前规格绑定。
 ///
@@ -108,11 +108,13 @@ pub async fn apply_source_observation(
 }
 
 fn bind_sku(source: &mut ProductSource, item: &SupplierCatalogItem) -> Result<()> {
-    let sku =
-        item.sku_id.as_ref().ok_or_else(|| Error::ValidationError("资料来源必须绑定公司规格".into()))?;
+    let sku = item
+        .sku_id
+        .as_ref()
+        .ok_or_else(crate::errors::messages::product_source_sync::source_binding_required)?;
     if let Some(binding) = source.sku_sources.iter().find(|s| s.catalog_item_id == item.base.id) {
         if binding.sku_id != *sku {
-            return Err(Error::ConflictError("资料来源规格已关联其他公司SKU".into()));
+            return Err(crate::errors::messages::product_source_sync::sku_source_conflict());
         }
     } else {
         source
@@ -170,7 +172,7 @@ fn observation(item: &SupplierCatalogItem) -> Result<SourceObservation> {
     Ok(SourceObservation {
         values,
         observed_at: u64::try_from(item.observed_at.unix_secs())
-            .map_err(|_| Error::ValidationError("商品来源观察时间无效".into()))?,
+            .map_err(|_| crate::errors::messages::product_source_sync::product_source_invalid())?,
     })
 }
 

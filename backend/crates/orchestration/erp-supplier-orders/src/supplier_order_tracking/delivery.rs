@@ -26,7 +26,7 @@ use persistence_core::{Executor, Transactional};
 use super::SupplierOrderTrackingProcess;
 use super::application::{ObservationApplication, apply_current_observation};
 use super::persistence::load_claimed;
-use crate::{Error, Result};
+use crate::Result;
 
 impl SupplierOrderTrackingProcess {
     // 在单个事务中将当前来源观察应用到真实 ERP 直发及检查点。
@@ -49,7 +49,7 @@ impl SupplierOrderTrackingProcess {
                         .supplier_order_observations()
                         .find_by_id(&observation_id, executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("供应商订单观察不存在".into()))?;
+                        .ok_or_else(crate::errors::messages::supplier_order_tracking::supplier_not_found)?;
 
                     apply_current_observation(
                         &MongoObservationApplication { db: &db, task_identity: &task_identity },
@@ -82,7 +82,7 @@ impl ObservationApplication for MongoObservationApplication<'_> {
             .supplier_fulfillment_orders()
             .find_by_id(order_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("供应商订单不存在".into()))
+            .ok_or_else(crate::errors::messages::shared::supplier_not_found)
     }
     async fn deliveries(
         &self,
@@ -109,7 +109,7 @@ async fn apply_erp_deliveries(
         .purchase_orders()
         .find_by_id(&tracking.purchase_order_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("来源采购单不存在".into()))?;
+        .ok_or_else(crate::errors::messages::shared::source_purchase_order_not_found)?;
     ensure_purchase_revision(db, tracking, &purchase, executor).await?;
     let complete = observation.fulfillment == Some(FulfillmentStatus::Completed);
     if purchase.fulfillment_responsibility != FulfillmentResponsibility::SupplierDirect {
@@ -167,14 +167,14 @@ async fn apply_complete_deliveries(
             continue;
         }
         if ids.iter().any(|id| !covered.insert(id.clone())) {
-            return Err(Error::BusinessLogicError("同一供应商订货行关联多张完整发货单，请核对数量".into()));
+            return Err(crate::errors::messages::supplier_order_tracking::supplier_shipment_blocked());
         }
 
         apply_one_delivery(db, task_identity, tracking, observation, &mut delivery, lines, executor).await?;
     }
 
     if observation.proves_dispatch() && covered.len() != tracking.source_lines.len() {
-        return Err(Error::BusinessLogicError("来源发货结果尚未匹配全部 ERP 发货行，请核对采购分配".into()));
+        return Err(crate::errors::messages::supplier_order_tracking::erp_source_blocked());
     }
     Ok(observation.fulfillment == Some(FulfillmentStatus::Completed)
         && observation.proves_complete_coverage())
@@ -190,11 +190,11 @@ async fn ensure_purchase_revision(
         .supplier_api_order_executions()
         .find_by_id(&tracking.base.id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("原 API 发单执行依据不存在".into()))?;
+        .ok_or_else(crate::errors::messages::supplier_order_tracking::api_not_found)?;
     if purchase.stable.current_revision_id.as_ref().map(ToString::to_string)
         != Some(execution.purchase_order_revision_id)
     {
-        return Err(Error::BusinessLogicError("来源采购版本已变化，请核对已发供应商订单后处理履约".into()));
+        return Err(crate::errors::messages::supplier_order_tracking::source_procurement_changed());
     }
     Ok(())
 }
@@ -214,7 +214,7 @@ async fn coverage(
             .purchase_line_sales_allocations()
             .find_by_id(id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::NotFound("直发采购分配不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_order_tracking::procurement_not_found)?;
         facts.push(DeliveryCoverageLine {
             purchase_order_revision_line_id: allocation.purchase_order_revision_line_id.to_string(),
             sales_order_line_id: line.sales_order_line_id.to_string(),
@@ -234,7 +234,7 @@ async fn apply_one_delivery(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     if delivery.delivery_type != DeliveryType::SupplierDirect || delivery.status == DeliveryState::Reversed {
-        return Err(Error::BusinessLogicError("供应商结果不能改写仓发或已冲正发货单".into()));
+        return Err(crate::errors::messages::supplier_order_tracking::supplier_result_disallowed());
     }
 
     let before = delivery.tracking_entries.clone();
@@ -285,17 +285,17 @@ pub(super) async fn delegated_actor(
         .purchase_orders()
         .find_by_id(purchase_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("来源采购单不存在".into()))?;
+        .ok_or_else(crate::errors::messages::shared::source_purchase_order_not_found)?;
     let owner = purchase
         .owner_user_id
         .as_deref()
-        .ok_or_else(|| Error::BusinessLogicError("自动履约缺少采购责任人".into()))?;
+        .ok_or_else(crate::errors::messages::supplier_order_tracking::fulfillment_procurement_missing)?;
     let account = db
         .accounts()
         .find_by_id(owner, executor)
         .await?
         .filter(|account| account.is_active_backoffice())
-        .ok_or_else(|| Error::BusinessLogicError("自动履约责任人已失效，请重新交接".into()))?;
+        .ok_or_else(crate::errors::messages::supplier_order_tracking::fulfillment_blocked)?;
     Ok(AuditActor::new(account.base.id.clone(), account.secret.account().into(), account.kind)
         .with_actor_name_snapshot(Some(account.name))?)
 }
@@ -308,7 +308,7 @@ fn tracking_entries(
         return Ok(Vec::new());
     };
     if shipments.len() > 1 && shipments.iter().any(|shipment| shipment.line_ids.is_empty()) {
-        return Err(Error::BusinessLogicError("多个包裹未提供明细关联，请核对后登记物流".into()));
+        return Err(crate::errors::messages::supplier_order_tracking::line_blocked());
     }
 
     let mut entries = Vec::new();

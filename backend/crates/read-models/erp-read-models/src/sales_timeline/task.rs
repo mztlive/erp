@@ -37,10 +37,9 @@ impl SalesTimelineReadService {
 
         let before = runtime.instance_detail(actor, id).await?.instance;
         let kind = DocumentType::try_from_code(
-            before.document_type.as_deref().ok_or_else(|| Error::NotFound("审批来源不可用".into()))?,
+            before.document_type.as_deref().ok_or_else(Error::approval_source_unavailable)?,
         )?;
-        let document_id =
-            before.document_id.clone().ok_or_else(|| Error::NotFound("审批来源不可用".into()))?;
+        let document_id = before.document_id.clone().ok_or_else(Error::approval_source_unavailable)?;
         let submitted_at = before.started_at.and_then(|at| u64::try_from(at).ok());
 
         let this = self.clone();
@@ -58,7 +57,7 @@ impl SalesTimelineReadService {
 
         let after = runtime.instance_detail(actor, id).await?.instance;
         if before.document_id != after.document_id || before.subject_version != after.subject_version {
-            return Err(Error::ConflictError("审批资料已变化，请刷新".into()));
+            return Err(Error::approval_material_changed());
         }
         Ok(result)
     }

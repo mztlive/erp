@@ -47,7 +47,7 @@ pub(super) async fn create_electronic_drafts(
 
         let allocation_id = allocations
             .get(line.base.id.as_str())
-            .ok_or_else(|| Error::BusinessLogicError("电子交付明细缺少销售分配，无法生成交付草稿".into()))?;
+            .ok_or_else(crate::errors::messages::procure_to_pay::line_generate_missing)?;
         let record = draft(
             order,
             line,

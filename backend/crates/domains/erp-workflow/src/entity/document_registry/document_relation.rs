@@ -91,7 +91,9 @@ impl DocumentRelation {
     /// `id`：实体主键（`erp_core::ids::DocumentRelationId`）。
     pub fn new(id: DocumentRelationId, data: DocumentRelationData) -> Result<Self> {
         if data.from_document_id == data.to_document_id {
-            return Err(Error::from("单据不能与自己建立关系"));
+            return Err(Error::from(
+                crate::error::messages::document_registry::DATA_FROM_DOCUMENT_ID_TO_DOCUMENT_ID_INVALID,
+            ));
         }
         Ok(Self {
             base: BaseModel::new(id.to_string()),

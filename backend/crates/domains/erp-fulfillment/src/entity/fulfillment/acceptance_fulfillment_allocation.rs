@@ -126,18 +126,22 @@ impl AcceptanceFulfillmentAllocation {
         data: AcceptanceFulfillmentAllocationData,
     ) -> Result<Self> {
         if data.allocated_quantity.to_decimal() <= rust_decimal::Decimal::ZERO {
-            return Err(Error::from("分配数量必须为正数"));
+            return Err(Error::from(
+                crate::error::messages::fulfillment::FULFILLMENT_QUANTITY_MUST_BE_POSITIVE,
+            ));
         }
         let fulfillment_line_id = data.fulfillment_line_id.trim().to_string();
         if fulfillment_line_id.is_empty() {
-            return Err(Error::from("履约事实引用不能为空"));
+            return Err(Error::from(crate::error::messages::fulfillment::FULFILLMENT_REQUIRED));
         }
 
         if data.allocation_action == AllocationAction::Reverse && data.reverses_allocation_id.is_none() {
-            return Err(Error::from("反向分配必须引用原分配"));
+            return Err(Error::from(
+                crate::error::messages::fulfillment::DATA_ALLOCATION_ACTION_REVERSES_ALLOCATION_ID_INVALID,
+            ));
         }
         if data.allocation_action == AllocationAction::Apply && data.reverses_allocation_id.is_some() {
-            return Err(Error::from("应用分配不得携带反向引用"));
+            return Err(Error::from(crate::error::messages::fulfillment::NEW_INVALID));
         }
 
         Ok(Self {
@@ -174,7 +178,7 @@ impl AcceptanceFulfillmentAllocation {
             AllocationAction::Reverse => net - allocation.allocated_quantity.to_decimal(),
         });
         if net < Decimal::ZERO {
-            return Err(Error::from("履约事实的净验收数量不得为负"));
+            return Err(Error::from(crate::error::messages::fulfillment::FULFILLMENT_ACCEPTANCE_DISALLOWED));
         }
         Quantity::try_from(net).map_err(|error| Error::from(error.to_string()))
     }
@@ -199,7 +203,7 @@ impl AcceptanceFulfillmentAllocation {
     // 净验收超额或结果超出数量精度时返回错误。
     pub(crate) fn eligible_quantity(successful_quantity: Quantity, net: Quantity) -> Result<Quantity> {
         if net.to_decimal() > successful_quantity.to_decimal() {
-            return Err(Error::from("履约事实的净验收数量超过其净成功履约数量"));
+            return Err(Error::from(crate::error::messages::fulfillment::FULFILLMENT_ACCEPTANCE_EXCEEDED));
         }
         Quantity::try_from(successful_quantity.to_decimal() - net.to_decimal())
             .map_err(|error| Error::from(error.to_string()))
@@ -240,9 +244,9 @@ impl AcceptanceFulfillmentAllocation {
             (successful_quantity.to_decimal() - exception_released_quantity.to_decimal()).max(Decimal::ZERO);
         if net.to_decimal() + applying_quantity.to_decimal() > available {
             if exception_released_quantity.to_decimal() > Decimal::ZERO {
-                return Err(Error::from("履约事实的可验收数量不足（部分数量已登记异常/退货或已验收）"));
+                return Err(Error::from(crate::error::messages::fulfillment::FULFILLMENT_ACCEPTANCE_FAILED));
             }
-            return Err(Error::from("履约事实的净验收数量超过其净成功履约数量"));
+            return Err(Error::from(crate::error::messages::fulfillment::FULFILLMENT_ACCEPTANCE_EXCEEDED));
         }
         Ok(())
     }
@@ -254,13 +258,13 @@ impl AcceptanceFulfillmentAllocation {
     /// 分配为空、包含反向动作或带有反向引用时返回错误。
     pub fn ensure_reversible_source(allocations: &[AcceptanceFulfillmentAllocation]) -> Result<()> {
         if allocations.is_empty() {
-            return Err(Error::from("原验收单没有可冲正的分配，无法冲正"));
+            return Err(Error::from(crate::error::messages::fulfillment::ACCEPTANCE_UNAVAILABLE));
         }
         if allocations.iter().any(|allocation| {
             allocation.allocation_action != AllocationAction::Apply
                 || allocation.reverses_allocation_id.is_some()
         }) {
-            return Err(Error::from("冲正记录不能再次冲正"));
+            return Err(Error::from(crate::error::messages::fulfillment::RECORD_DISALLOWED));
         }
         Ok(())
     }

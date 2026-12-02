@@ -233,7 +233,9 @@ impl<'a> TryFrom<&'a ProcurementResponsibilityRuleData> for RuleSelector<'a> {
                 Ok(Self::DefaultDispatcher)
             },
             (ProcurementResponsibilityRuleType::Inquiry, None, None, None) => Ok(Self::Inquiry),
-            _ => Err(Error::from("采购责任规则类型与选择器字段不一致")),
+            _ => Err(Error::from(
+                crate::error::messages::procurement_responsibility::PROCUREMENT_SELECTION_MISMATCH,
+            )),
         }
     }
 }
@@ -266,7 +268,12 @@ impl<'a> RuleSelector<'a> {
 //
 // `value` 为已认证操作人账号 ID。
 fn normalize_actor(value: String) -> Result<String> {
-    normalize_required_text(value, "操作人不能为空", ACTOR_MAX_LEN, "操作人过长")
+    normalize_required_text(
+        value,
+        crate::error::messages::procurement_responsibility::ACTOR_REQUIRED,
+        ACTOR_MAX_LEN,
+        crate::error::messages::procurement_responsibility::ACTOR_TOO_LONG,
+    )
 }
 
 #[cfg(test)]

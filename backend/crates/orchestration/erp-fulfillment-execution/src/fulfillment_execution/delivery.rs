@@ -76,9 +76,7 @@ impl FulfillmentProcess {
         actor: &AuditActor,
     ) -> Result<DeliveryView> {
         if req.packing.is_some() && req.tracking_entries.is_some() {
-            return Err(Error::ValidationError(
-                "请按地址和包裹填写发货信息，不要同时填写整单物流信息".into(),
-            ));
+            return Err(crate::errors::messages::fulfillment_execution::address_shipment_invalid());
         }
 
         let packing_context = PackingContext {
@@ -142,12 +140,12 @@ fn delivery_create_binding_decision() -> Result<BindingDecision> {
     match &policy {
         DocumentApprovalPolicy::NoApproval(no_approval) => {
             if no_approval.document_type != DocumentType::Delivery {
-                return Err(Error::Internal("发货政策类型不匹配".to_string()));
+                return Err(crate::errors::messages::fulfillment_execution::shipment_mismatch());
             }
             Ok(binding_decision(policy.requirement()))
         },
         DocumentApprovalPolicy::ProcessRequired(_) => {
-            Err(Error::Internal("发货必须是 NO_APPROVAL，不得绑定流程".to_string()))
+            Err(crate::errors::messages::fulfillment_execution::shipment_binding_required())
         },
     }
 }
@@ -156,7 +154,7 @@ fn delivery_create_binding_decision() -> Result<BindingDecision> {
 fn ensure_delivery_skips_approval_binding() -> Result<BindingDecision> {
     let decision = delivery_create_binding_decision()?;
     if decision != BindingDecision::SkipNoApproval {
-        return Err(Error::Internal("发货创建必须跳过审批绑定".to_string()));
+        return Err(crate::errors::messages::fulfillment_execution::shipment_create_required());
     }
     Ok(decision)
 }
@@ -164,7 +162,7 @@ fn ensure_delivery_skips_approval_binding() -> Result<BindingDecision> {
 // 发货不得注册空审批适配器。适配器登记存在时返回部署不变量错误。
 fn ensure_delivery_has_no_adapter() -> Result<()> {
     if adapter_spec_of(DocumentType::Delivery).is_ok() {
-        return Err(Error::Internal("发货不得注册审批适配器".to_string()));
+        return Err(crate::errors::messages::fulfillment_execution::shipment_approval_disallowed());
     }
     Ok(())
 }

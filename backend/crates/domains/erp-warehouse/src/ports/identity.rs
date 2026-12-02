@@ -3,7 +3,7 @@
 use async_trait::async_trait;
 use persistence_core::Executor;
 
-use crate::error::{Error, Result};
+use crate::error::Result;
 
 /// Warehouse inbound or outbound handler duty used to select eligibility facts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,13 +80,13 @@ impl IdentityFactPort for FailClosedIdentityFactPort {
         _account_id: &str,
         _executor: &mut dyn Executor,
     ) -> Result<Option<HandlerIdentityFact>> {
-        Err(Error::Internal("身份端口未接线".to_string()))
+        Err(crate::error::messages::ports::handler_identity_failed())
     }
 
     async fn admin_handler_identities(
         &self,
         _executor: &mut dyn Executor,
     ) -> Result<Vec<HandlerIdentityFact>> {
-        Err(Error::Internal("身份端口未接线".to_string()))
+        Err(crate::error::messages::ports::handler_identity_failed())
     }
 }

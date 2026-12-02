@@ -3,7 +3,9 @@ use std::collections::BTreeSet;
 use erp_core::validation::normalize_required_text_ref;
 
 use super::ObjectFacts;
-use crate::{Error, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 
 /// 当前操作待核验的记录身份；账号的记录授权范围须另行取证。
 #[derive(Debug, Clone)]
@@ -23,7 +25,7 @@ impl ResourceTargets {
                     || !seen.insert(object.id.as_str())
             })
         {
-            return Err(Error::NotFound("对象不存在或必要目标不完整".into()));
+            return Err(crate::error::messages::authorization::object_not_found());
         }
         Ok(())
     }
@@ -31,12 +33,18 @@ impl ResourceTargets {
     /// 每个 ID 必须非空、最多 128 个字符且无首尾空白；空集可构造，记录授权查询会跳过空集。
     pub fn new(ids: &[&str]) -> Result<Self> {
         if ids.len() > 1000 {
-            return Err(Error::ValidationError("单次最多检查 1000 个目标".into()));
+            return Err(crate::error::messages::authorization::ids_len_invalid());
         }
         let mut targets = BTreeSet::new();
         for id in ids {
-            if normalize_required_text_ref(id, "目标不能为空", 128, "目标过长")? != *id {
-                return Err(Error::ValidationError("目标身份不能带首尾空白".into()));
+            if normalize_required_text_ref(
+                id,
+                crate::error::messages::shared::NORMALIZE_REQUIRED_TEXT_REF_ID_NORMALIZE_REQUIRED_TEXT_REF,
+                128,
+                crate::error::messages::shared::NEW_NORMALIZE_REQUIRED_TEXT_REF,
+            )? != *id
+            {
+                return Err(crate::error::messages::shared::normalize_required_text_ref_id_invalid());
             }
             targets.insert((*id).to_owned());
         }

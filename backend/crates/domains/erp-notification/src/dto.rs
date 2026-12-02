@@ -26,7 +26,7 @@ impl InboxQuery {
                     ],
                 );
             },
-            _ => return Err(Error::Invalid("分页条件无效，请重新打开收件箱")),
+            _ => return Err(Error::Invalid(crate::error::messages::shared::PAGINATION_INVALID)),
         }
         Ok(filter)
     }

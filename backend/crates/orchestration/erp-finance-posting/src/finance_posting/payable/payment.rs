@@ -49,7 +49,10 @@ const PAYMENT_COMMIT: AuditAction = AuditAction {
 impl PayableProcess {
     /// 旧应付直付入口应在上传回单前调用并返回冲突，不受理付款。实际付款只能从已批准的采购付款申请办理。
     pub fn reject_client_payment() -> Result<SupplierPaymentView> {
-        Err(Error::ConflictError("旧采购应付直付入口已停止，请从已批准付款申请登记付款".into()))
+        Err(Error::ConflictError(
+            crate::errors::messages::finance_posting::REJECT_CLIENT_PAYMENT_PROCUREMENT_PAYABLE_CONFLICT
+                .into(),
+        ))
     }
 
     /// 旧应付合并直付查询固定返回冲突，不读取筛选条件或候选任务；请从已批准的采购付款申请办理。
@@ -58,7 +61,9 @@ impl PayableProcess {
         _params: PaymentMergeCandidatesParams,
         _actor: &AuditActor,
     ) -> Result<PaymentMergeCandidatesView> {
-        Err(Error::ConflictError("旧采购应付合并直付入口已停止，请从已批准付款申请登记付款".into()))
+        Err(Error::ConflictError(
+            crate::errors::messages::finance_posting::PROCUREMENT_PAYABLE_CONFLICT.into(),
+        ))
     }
 
     /// 读取付款单归属的银行回单元数据，并记录受控预览审计。
@@ -97,10 +102,14 @@ impl PayableProcess {
     ) -> Result<()> {
         let current = self.bank_receipt_snapshot(id, actor).await?;
         if current.qualification != expected.qualification {
-            return Err(Error::ConflictError("银行回单读取资格已变化，请刷新后重试".to_string()));
+            return Err(Error::ConflictError(
+                crate::errors::messages::finance_posting::READ_CHANGED.to_string(),
+            ));
         }
         if current.asset != expected.asset {
-            return Err(Error::ConflictError("银行回单已变化，请刷新后重试".to_string()));
+            return Err(Error::ConflictError(
+                crate::errors::messages::finance_posting::CURRENT_ASSET_EXPECTED_CONFLICT.to_string(),
+            ));
         }
         Ok(())
     }
@@ -123,18 +132,22 @@ impl PayableProcess {
                     let qualification =
                         funds.supplier_payment_full_read_qualification(&id, &actor, executor).await?;
 
-                    let payment = db
-                        .supplier_payments()
-                        .find_by_id(&id, executor)
-                        .await?
-                        .ok_or_else(|| Error::NotFound("供应商付款单不存在".to_string()))?;
+                    let payment =
+                        db.supplier_payments().find_by_id(&id, executor).await?.ok_or_else(|| {
+                            Error::NotFound(
+                                crate::errors::messages::finance_posting::SUPPLIER_PAYMENT_ORDER_NOT_FOUND
+                                    .to_string(),
+                            )
+                        })?;
                     let asset_id = payment.require_bank_receipt()?;
 
-                    let asset = db
-                        .file_assets()
-                        .find_by_id(asset_id.as_ref(), executor)
-                        .await?
-                        .ok_or_else(|| Error::NotFound("银行回单不存在".to_string()))?;
+                    let asset =
+                        db.file_assets().find_by_id(asset_id.as_ref(), executor).await?.ok_or_else(|| {
+                            Error::NotFound(
+                                crate::errors::messages::finance_posting::BANK_RECEIPT_SNAPSHOT_NOT_FOUND
+                                    .to_string(),
+                            )
+                        })?;
                     Ok(SupplierPaymentBankReceiptSnapshot {
                         asset: FileAssetView::from(asset),
                         qualification,
@@ -157,10 +170,14 @@ impl PayableProcess {
         actor: &AuditActor,
     ) -> Result<SupplierPaymentWithAssetsResult> {
         if req.payment_request_id != id {
-            return Err(Error::ValidationError("本次提交与当前打开的付款申请不符，请重新选择申请".into()));
+            return Err(Error::ValidationError(
+                crate::errors::messages::finance_posting::SUBMISSION_PAYMENT_INVALID.into(),
+            ));
         }
         if !req.additional_work_items.is_empty() {
-            return Err(Error::ValidationError("本次付款只允许一份已批准申请".into()));
+            return Err(Error::ValidationError(
+                crate::errors::messages::finance_posting::PAYMENT_INVALID.into(),
+            ));
         }
         req.validate()?;
 
@@ -247,11 +264,12 @@ impl PayableProcess {
             .clone()
             .with_transaction(move |executor| {
                 Box::pin(async move {
-                    let payment = db
-                        .supplier_payments()
-                        .find_by_id(&id, executor)
-                        .await?
-                        .ok_or_else(|| Error::NotFound("原付款结果不存在".into()))?;
+                    let payment =
+                        db.supplier_payments().find_by_id(&id, executor).await?.ok_or_else(|| {
+                            Error::NotFound(
+                                crate::errors::messages::finance_posting::PAYMENT_RESULT_NOT_FOUND.into(),
+                            )
+                        })?;
                     payment_request::execution::authorize_payment_result(
                         &db,
                         &rbac,
@@ -369,12 +387,9 @@ impl SupplierPaymentCommand {
 
         let receipts = FinanceCommandReceiptService::new(self.db.clone());
         if let Some(id) = receipts.committed_resource_id(&self.command_receipt, executor).await? {
-            let payment = self
-                .db
-                .supplier_payments()
-                .find_by_id(&id, executor)
-                .await?
-                .ok_or_else(|| Error::Internal("付款命令回执引用不存在".into()))?;
+            let payment = self.db.supplier_payments().find_by_id(&id, executor).await?.ok_or_else(|| {
+                Error::Internal(crate::errors::messages::finance_posting::PAYMENT_COMMAND_NOT_FOUND.into())
+            })?;
             return Ok((payment, false));
         }
 
@@ -413,14 +428,15 @@ impl SupplierPaymentTransaction {
             .with_command_id(Some(self.command_receipt.id().to_string()))?;
 
         let request = payment_request::load(&self.db, &self.prepared.payment_request_id, executor).await?;
-        let recipient = request
-            .payee_account
-            .as_ref()
-            .ok_or_else(|| Error::ConflictError("申请缺少批准收款账户".into()))?;
+        let recipient = request.payee_account.as_ref().ok_or_else(|| {
+            Error::ConflictError(crate::errors::messages::finance_posting::COLLECTION_ACCOUNT_MISSING.into())
+        })?;
         if recipient.account_id != self.prepared.expected_payee_bank_account_id.as_ref()
             || recipient.version != self.prepared.expected_payee_bank_account_version
         {
-            return Err(Error::ConflictError("实际收款账户与申请获批时的账户不符，请核对后再登记".into()));
+            return Err(Error::ConflictError(
+                crate::errors::messages::finance_posting::COLLECTION_ACCOUNT_CONFLICT.into(),
+            ));
         }
 
         let supplier = self.load_supplier(executor).await?;
@@ -485,14 +501,18 @@ impl SupplierPaymentTransaction {
             .await?
             .is_some()
         {
-            return Err(Error::ConflictError("付款单号已存在，请刷新后重试".to_string()));
+            return Err(Error::ConflictError(
+                crate::errors::messages::finance_posting::PAYMENT_ORDER_DUPLICATE.to_string(),
+            ));
         }
 
         self.db
             .supplier_accounts()
             .find_by_id(self.prepared.payment.supplier_id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::NotFound("供应商不存在".to_string()))
+            .ok_or_else(|| {
+                Error::NotFound(crate::errors::messages::finance_posting::SUPPLIER_NOT_FOUND.to_string())
+            })
     }
 
     // 在同一阶段已读取的供应商主体上校验 NO_APPROVAL 并登记付款单据。
@@ -547,7 +567,9 @@ async fn persist_unbound_supplier_payment_document(
 ) -> Result<()> {
     let binding = rbac.runtime.bind_document(db, bind_command, actor, executor).await?;
     if binding.is_some() || document.approval_binding.is_some() {
-        return Err(Error::Internal("供应商付款为 NO_APPROVAL，不得写入审批绑定".to_string()));
+        return Err(Error::Internal(
+            crate::errors::messages::finance_posting::SUPPLIER_PAYMENT_DISALLOWED.to_string(),
+        ));
     }
     persist_registered_document(db, &document, executor).await.map_err(crate::Error::from)
 }

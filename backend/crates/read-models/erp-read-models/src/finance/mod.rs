@@ -26,9 +26,7 @@ fn command_snapshot(executor: &mut dyn Executor) -> Result<()> {
     if executor.boundary().is_some_and(|boundary| boundary.is_snapshot() && boundary.is_current(executor)) {
         Ok(())
     } else {
-        Err(Error::ValidationError(
-            "暂时无法查看本次财务处理结果，请打开原单据核对当前状态，勿重复操作".into(),
-        ))
+        Err(Error::finance_command_result_unavailable())
     }
 }
 

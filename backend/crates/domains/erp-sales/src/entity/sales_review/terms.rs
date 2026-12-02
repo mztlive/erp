@@ -4,8 +4,8 @@ use erp_core::money::Rate;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
+use crate::Result;
 use crate::entity::sales_order::{HeaderSnapshotData, SalesOrderWorkingCopy, SalesOrderWorkingCopyUpdate};
-use crate::{Error, Result};
 
 /// 随销售变更冻结并生效的商业条款。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -49,7 +49,7 @@ impl SalesChangeTerms {
     pub fn apply(self, copy: &mut SalesOrderWorkingCopy, actor_id: &str) -> Result<()> {
         let tax: Rate = self.tax_point.parse()?;
         if !(Decimal::ZERO..=Decimal::from(100)).contains(&tax.to_decimal()) {
-            return Err(Error::ValidationError("税点须在0至100之间".into()));
+            return Err(crate::error::messages::sales_review::from_contains_tax_invalid());
         }
 
         let snapshot = HeaderSnapshotData {

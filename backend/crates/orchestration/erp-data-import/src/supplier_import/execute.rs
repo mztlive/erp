@@ -16,6 +16,7 @@ use persistence_core::{ReadExecutor, Transactional};
 
 use super::{SUPPLIER_IMPORT_DOMAIN, SupplierImportProcess};
 use crate::background::import_budget::import_budget;
+use crate::errors::messages::shared::IMPORT_FILE_UNREADABLE;
 use crate::{Error, Result};
 
 mod rows;
@@ -58,7 +59,7 @@ impl SupplierImportProcess {
         let request = match self.execution_source(job).await {
             Ok(request) => request,
             _ => {
-                job.mark_failed(Some("导入源文件读取失败，请使用原文件重新提交核对".into()), Instant::now())?;
+                job.mark_failed(Some(IMPORT_FILE_UNREADABLE.into()), Instant::now())?;
                 self.db.background_jobs().update(job, &mut ReadExecutor::default()).await?;
                 return Ok(());
             },
@@ -77,9 +78,9 @@ impl SupplierImportProcess {
             .get_or_load(job, || async {
                 let request = tokio::time::timeout(Duration::from_secs(60), self.source(job))
                     .await
-                    .map_err(|_| Error::Internal("读取供应商导入源文件超时".into()))??;
+                    .map_err(|_| crate::errors::messages::supplier_import::read_supplier_import_failed())??;
                 let bytes = serde_json::to_vec(&request)
-                    .map_err(|_| Error::Internal("导入内容编码失败".into()))?
+                    .map_err(|_| crate::errors::messages::shared::import_code_failed())?
                     .len();
                 Ok((request, bytes))
             })
@@ -106,7 +107,7 @@ impl SupplierImportProcess {
             .background_jobs()
             .find_by_id(&job.base.id, &mut ReadExecutor::default())
             .await?
-            .ok_or_else(|| Error::NotFound("导入任务不存在".into()))?;
+            .ok_or_else(crate::errors::messages::shared::import_task_not_found)?;
         if current.base.version != job.base.version || current.finished_at.is_some() {
             return Ok(false);
         }
@@ -166,17 +167,18 @@ impl SupplierImportProcess {
             .domain_job_id
             .as_deref()
             .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
-            .ok_or_else(|| Error::Internal("导入任务缺少源数据".into()))?;
+            .ok_or_else(crate::errors::messages::shared::import_task_missing)?;
         let bytes = self
             .storage
             .read(super::submit::source_key(source))
             .await
-            .map_err(|_| Error::Internal("读取供应商导入源文件失败".into()))?;
+            .map_err(|_| crate::errors::messages::supplier_import::read_supplier_failed())?;
 
-        let encoded = std::str::from_utf8(&bytes).map_err(|_| Error::Internal("导入源数据损坏".into()))?;
+        let encoded = std::str::from_utf8(&bytes)
+            .map_err(|_| crate::errors::messages::shared::import_data_corrupt())?;
         let json = self.codec.decrypt(encoded)?;
-        let request: SupplierImportJobRequest =
-            serde_json::from_str(&json).map_err(|_| Error::Internal("导入源数据损坏".into()))?;
+        let request: SupplierImportJobRequest = serde_json::from_str(&json)
+            .map_err(|_| crate::errors::messages::shared::import_data_corrupt())?;
         request.validate()?;
 
         let expected = application_core::command::CommandFingerprint::from_parts([
@@ -185,7 +187,7 @@ impl SupplierImportProcess {
             json,
         ]);
         if expected.digest_hex() != source {
-            return Err(Error::Forbidden("导入源数据不属于该任务".into()));
+            return Err(crate::errors::messages::shared::import_data_forbidden());
         }
         let (proposed, _) = super::submit::build_job(&request, &job.requested_by, source)?;
         super::submit::ensure_replay(job, &proposed)?;

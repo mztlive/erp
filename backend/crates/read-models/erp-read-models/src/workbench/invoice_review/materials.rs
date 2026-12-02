@@ -38,13 +38,13 @@ fn reference(
     file_id: &str,
 ) -> Result<ApprovalMaterialFile> {
     if source_revision != revision_id {
-        return Err(Error::ConflictError("销售版本已变更，请刷新后重新打开资料".into()));
+        return Err(Error::sales_revision_changed());
     }
     files
         .iter()
         .find(|file| file.file_asset_id.as_ref() == file_id)
         .cloned()
-        .ok_or_else(|| Error::NotFound("当前销售版本未关联此附件".into()))
+        .ok_or_else(Error::sales_revision_attachment_not_found)
 }
 
 // 读取开票核对时，在冻结提交资料之外补充当前销售依据，业务不可用不影响原资料。
@@ -87,24 +87,24 @@ pub(crate) async fn sales_basis(
     executor: &mut dyn Executor,
 ) -> Result<InvoiceSalesBasis> {
     if materials.document_type != "sales_invoice_request" {
-        return Err(Error::ValidationError("当前审批不是开票申请".into()));
+        return Err(Error::approval_subject_not_invoice_request());
     }
     let request = request(db, &materials.document_id, materials.subject_version, executor).await?;
     if materials.display.root_document_id != request.sales_order_id.as_ref() {
-        return Err(Error::ConflictError("本次审批与销售来源不一致".into()));
+        return Err(Error::approval_sales_source_mismatch());
     }
     let account = db
         .receivable_accounts()
         .find_by_id(request.receivable_account_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("申请绑定的应收不存在".into()))?;
+        .ok_or_else(Error::bound_receivable_missing)?;
     source::validate_binding(&request, &account)?;
 
     let (_, revision, source) = source::load(db, &request, executor).await?;
     let sales_order = sources(db, std::slice::from_ref(&source), executor)
         .await?
         .pop()
-        .ok_or_else(|| Error::ConflictError("来源销售版本不存在".into()))?;
+        .ok_or_else(Error::source_sales_revision_missing)?;
 
     let (files, unavailable_reason) = match revision_materials(db, &revision, executor).await {
         Ok(materials) => (materials.files, None),

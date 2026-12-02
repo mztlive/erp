@@ -183,7 +183,7 @@ fn authorized_pipeline(
         || model.id_field != "id"
         || model.output != QueryOutput::Object
     {
-        return Err(crate::Error::ValidationError("审批实例授权模型不匹配".into()));
+        return Err(crate::error::messages::approval_integration::approval_instance_mismatch());
     }
     access.ensure_current(executor)?;
     Ok(access.stages().iter().cloned().chain(business).collect())

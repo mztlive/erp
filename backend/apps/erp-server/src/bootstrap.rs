@@ -99,7 +99,7 @@ async fn start(cfg: SafeConfig, role: ProcessRole) -> Result<()> {
 // 在连接外部资源前拒绝未配置 `[xxl_job]` 的 Worker；Web API 不依赖调度节即可启动。
 fn require_scheduler(role: ProcessRole, scheduler: Option<&XxlJobConfig>) -> Result<()> {
     if role.runs_workers() && scheduler.is_none() {
-        return Err("Worker 必须配置 [xxl_job]".into());
+        return Err(crate::runtime::errors::SCHEDULER_CONFIGURATION_MISSING.into());
     }
     Ok(())
 }

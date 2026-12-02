@@ -54,7 +54,9 @@ impl InventoryService {
         let authorization =
             self.authorization.authorize(actor, InventoryAction::AdjustmentList, executor).await?;
         if !authorization.actor_is_active() {
-            return Err(Error::Forbidden("当前账号无库存调整读取权限".to_string()));
+            return Err(
+                crate::error::messages::inventory::search_stock_adjustments_inventory_read_forbidden(),
+            );
         }
 
         let id_in = people_object_ids(self.people_facts.as_ref(), &query, executor).await?;
@@ -122,10 +124,12 @@ impl InventoryService {
         executor: &mut dyn Executor,
     ) -> Result<StockAdjustment> {
         if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-            return Err(Error::ValidationError("当前无法读取一致的库存调整详情，请刷新后重试".into()));
+            return Err(crate::error::messages::inventory::read_inventory_unreadable());
         }
         self.authorization.require_adjustment(actor, id, executor).await.map_err(|error| match error {
-            Error::Forbidden(_) | Error::NotFound(_) => Error::NotFound("库存调整单不存在".into()),
+            Error::Forbidden(_) | Error::NotFound(_) => {
+                crate::error::messages::inventory::readable_stock_adjustment_inventory_not_found()
+            },
             other => other,
         })?;
 
@@ -145,7 +149,7 @@ impl InventoryService {
             .stock_adjustments()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("库存调整单不存在".to_string()))
+            .ok_or_else(crate::error::messages::inventory::readable_stock_adjustment_inventory_not_found)
     }
 
     /// 按调整单主键读取全部明细。

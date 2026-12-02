@@ -175,17 +175,19 @@ impl SalesOrderRevision {
     /// - `id`：实体主键（`erp_core::ids::SalesOrderRevisionId`）
     pub fn new(id: SalesOrderRevisionId, data: SalesOrderRevisionData) -> Result<Self> {
         if data.revision_no == 0 {
-            return Err(Error::from("版本号必须为正整数"));
+            return Err(Error::from(
+                crate::error::messages::sales_order::SALES_ORDER_REVISION_MUST_BE_POSITIVE,
+            ));
         }
         if data.settlement_party_id.as_ref().trim().is_empty() {
-            return Err(Error::from("正式销售版本必须冻结我方结算主体身份"));
+            return Err(Error::from(crate::error::messages::sales_order::REVISION_SETTLEMENT_REQUIRED));
         }
 
         let content_hash = normalize_required_text(
             data.content_hash,
-            "单据校验标识不能为空",
+            crate::error::messages::sales_order::VALIDATION_REQUIRED,
             CONTENT_HASH_MAX_LEN,
-            "单据校验标识过长",
+            crate::error::messages::sales_order::SALES_ORDER_VALIDATION_TOO_LONG,
         )?;
         let snapshots = HeaderSnapshots::build(&data.snapshot)?;
         let project_name = normalize_optional_text(data.project_name, "项目名称", PROJECT_NAME_MAX_LEN)?;
@@ -193,7 +195,7 @@ impl SalesOrderRevision {
             normalize_optional_text(data.business_remark, "业务备注", BUSINESS_REMARK_MAX_LEN)?;
 
         if data.voucher_category_sku_id.is_some() != data.voucher_expiry_at.is_some() {
-            return Err(Error::from("卡券类目与卡券履约期限必须同时提供或同时省略"));
+            return Err(Error::from(crate::error::messages::shared::FULFILLMENT_REQUIRED));
         }
         validate_amount_triple(data.gross_amount, data.net_amount, data.tax_amount)?;
 
@@ -226,7 +228,7 @@ impl SalesOrderRevision {
 
     /// 拒绝改写正式销售版本的业务字段；非业务元数据修复须由对应服务处理并留审计。
     pub fn update(&mut self, _data: SalesOrderRevisionData) -> Result<()> {
-        Err(Error::from("正式销售版本业务字段不可更新"))
+        Err(Error::from(crate::error::messages::sales_order::REVISION_FIELD_INVALID))
     }
 
     /// 判断聚合内版本号是否与调用方期望一致。
@@ -245,7 +247,9 @@ impl SalesOrderRevision {
     /// 输入约定：
     /// - `current_max`：当前销售单全部正式版本中的最大版本号；尚无版本时为 `0`
     pub fn next_revision_no(current_max: u32) -> Result<u32> {
-        current_max.checked_add(1).ok_or_else(|| Error::from("销售版本号溢出"))
+        current_max
+            .checked_add(1)
+            .ok_or_else(|| Error::from(crate::error::messages::sales_order::REVISION_OVERFLOW))
     }
 
     /// 返回卡券执行投影所需的表头履约期限。
@@ -257,7 +261,9 @@ impl SalesOrderRevision {
     pub fn required_voucher_expiry(&self) -> Result<Instant> {
         match (&self.voucher_category_sku_id, self.voucher_expiry_at) {
             (Some(_), Some(expiry)) => Ok(expiry),
-            _ => Err(Error::from("只有卡券销售单可以办理卡券交付，请核对订单类型")),
+            _ => Err(Error::from(
+                crate::error::messages::sales_order::REQUIRED_VOUCHER_EXPIRY_REQUIRES_ELIGIBLE_STATE,
+            )),
         }
     }
 }
@@ -333,13 +339,13 @@ impl SalesOrderRevisionLine {
     /// - `id`：实体主键（`erp_core::ids::SalesOrderRevisionLineId`）
     pub fn new(id: SalesOrderRevisionLineId, data: SalesOrderRevisionLineData) -> Result<Self> {
         if data.line_no == 0 {
-            return Err(Error::from("行号必须为正整数"));
+            return Err(Error::from(crate::error::messages::shared::LINE_NO_MUST_BE_POSITIVE));
         }
         let item_name_snapshot = normalize_required_text(
             data.item_name_snapshot,
-            "销售项名称不能为空",
+            crate::error::messages::shared::NAME_REQUIRED,
             ITEM_NAME_MAX_LEN,
-            "销售项名称过长",
+            crate::error::messages::shared::NAME_TOO_LONG,
         )?;
         let spec_snapshot = normalize_optional_text(data.spec_snapshot, "规格", SPEC_MAX_LEN)?;
         let unit_snapshot = normalize_optional_text(data.unit_snapshot, "单位", UNIT_MAX_LEN)?;
@@ -373,11 +379,14 @@ impl SalesOrderRevisionLine {
         goods: &SalesOrderGoodsServiceLineRevision,
     ) -> Result<SalesOrderWorkingCopyLineData> {
         if self.line_type != LineType::GoodsService {
-            return Err(Error::from(format!("销售单当前版本第 {} 行不是实物服务行", self.line_no)));
+            return Err(Error::from(crate::error::formatting::sales_order!(
+                sales_order_current_revision_invalid,
+                self.line_no
+            )));
         }
         if goods.revision_line_id.as_ref() != self.base.id {
-            return Err(Error::from(format!(
-                "销售单当前版本第 {} 行与已确认的实物或服务资料不一致，请刷新后核对",
+            return Err(Error::from(crate::error::formatting::sales_order!(
+                sales_order_current_revision_mismatch,
                 self.line_no
             )));
         }
@@ -495,9 +504,9 @@ impl SalesOrderGoodsServiceLineRevision {
     ) -> Result<Self> {
         let base_unit_code = normalize_required_text(
             data.base_unit_code,
-            "基础单位不能为空",
+            crate::error::messages::sales_order::UNIT_REQUIRED,
             BASE_UNIT_CODE_MAX_LEN,
-            "基础单位过长",
+            crate::error::messages::sales_order::UNIT_TOO_LONG,
         )?;
         Ok(Self {
             base: BaseModel::new(id.to_string()),
@@ -571,7 +580,7 @@ impl SalesOrderVoucherLineRevision {
     /// - `id`：实体主键（`erp_core::ids::SalesOrderVoucherLineRevisionId`）
     pub fn new(id: SalesOrderVoucherLineRevisionId, data: SalesOrderVoucherLineRevisionData) -> Result<Self> {
         if data.card_count == 0 {
-            return Err(Error::from("卡券行卡张数必须为正整数"));
+            return Err(Error::from(crate::error::messages::sales_order::DATA_CARD_COUNT_INVALID));
         }
         let amounts =
             super::types::derive_voucher_amounts(data.face_value, data.card_count, data.unit_price_gross)?;

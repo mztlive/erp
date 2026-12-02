@@ -75,9 +75,9 @@ impl ReceivableProcess {
     ) -> Result<Option<PreparedInvoiceRequestCancel>> {
         let id = request.base.id.as_str();
         ensure_expected_version(request.base.version, req.expected_version)?;
-        let binding = find_approval_binding(&self.db, id, executor)
-            .await?
-            .ok_or_else(|| Error::ConflictError("申请缺少审批流程".into()))?;
+        let binding = find_approval_binding(&self.db, id, executor).await?.ok_or_else(|| {
+            Error::ConflictError(crate::errors::messages::finance_posting::APPROVAL_WORKFLOW_MISSING.into())
+        })?;
         let subject = subject_ref_for(DocumentType::SalesInvoiceRequest, id)?;
         let runtime = cancel_approval::load_cancel_runtime(
             &self.db,
@@ -236,7 +236,9 @@ pub async fn reject(
 ) -> Result<()> {
     let mut request = load(db, id, executor).await?;
     if request.approval_subject_version != expected_subject_version {
-        return Err(Error::ConflictError("审批主题版本已变化，请刷新后重试".into()));
+        return Err(Error::ConflictError(
+            crate::errors::messages::finance_posting::REJECT_APPROVAL_REVISION_CHANGED.into(),
+        ));
     }
 
     lock_account(db, request.receivable_account_id.as_ref(), executor).await?;

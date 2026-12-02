@@ -175,7 +175,7 @@ async fn current_lines(
             | PurchaseOrderStatus::PartiallyExecuted
             | PurchaseOrderStatus::Completed
     ) {
-        return Err(Error::BusinessLogicError("采购单生效后才能确认费用发生".into()));
+        return Err(crate::errors::messages::procure_to_pay::purchase_order_fee_blocked());
     }
 
     let revision_id = order
@@ -183,7 +183,7 @@ async fn current_lines(
         .current_revision_id
         .clone()
         .map(PurchaseOrderRevisionId::new)
-        .ok_or_else(|| Error::BusinessLogicError("采购单缺少当前生效版本".into()))?;
+        .ok_or_else(crate::errors::messages::procure_to_pay::purchase_order_effective_revision_missing)?;
     let lines = db.purchase_order().list_revision_lines(&revision_id, executor).await?;
     Ok((revision_id, lines))
 }
@@ -197,7 +197,7 @@ async fn ensure_not_confirmed(
     let existing =
         find_occurrence(db, &command.purchase_order_id, &command.expense_line_id, executor).await?;
     if existing.is_some() {
-        return Err(Error::ConflictError("该费用行已确认发生，请刷新后查看".into()));
+        return Err(crate::errors::messages::procure_to_pay::fee_conflict());
     }
     Ok(())
 }
@@ -208,8 +208,9 @@ fn build_occurrence(
     line: &PurchaseOrderRevisionLine,
     command: &ConfirmCommand,
 ) -> Result<PurchaseExpenseOccurrence> {
-    let expense = line.expense.clone().ok_or_else(|| Error::NotFound("费用行不存在".into()))?;
-    let rate = line.input_tax_rate.ok_or_else(|| Error::BusinessLogicError("费用行缺少进项税率".into()))?;
+    let expense = line.expense.clone().ok_or_else(crate::errors::messages::procure_to_pay::fee_not_found)?;
+    let rate =
+        line.input_tax_rate.ok_or_else(crate::errors::messages::procure_to_pay::fee_tax_rate_missing)?;
     Ok(PurchaseExpenseOccurrence::new(
         next_id(),
         PurchaseExpenseOccurrenceData {
@@ -295,7 +296,7 @@ pub(crate) fn expense_progress(
 fn resolve_evidence(id: &mut FileAssetId, pending: &dyn PendingAttachmentBatch) -> Result<()> {
     let mut used = HashSet::new();
     if !pending.resolve_id(id, &mut used)? {
-        return Err(Error::ValidationError("请上传费用发生凭证".into()));
+        return Err(crate::errors::messages::procure_to_pay::fee_invalid());
     }
     pending.ensure_all_used(&used)?;
     Ok(())

@@ -3,8 +3,9 @@ use std::time::{Duration, Instant as Clock};
 use async_trait::async_trait;
 use config::DangaoshushuConfig;
 use erp_core::common::time::Instant;
+#[cfg(test)]
 use erp_supply::entity::failure::SupplierFailureClass;
-use erp_supply::ports::connector::common::{ConnectorError, ConnectorResult};
+use erp_supply::ports::connector::common::ConnectorResult;
 use reqwest::multipart::Form;
 use reqwest::redirect::Policy;
 use reqwest::{Client, RequestBuilder, retry};
@@ -13,7 +14,8 @@ use tokio::sync::Mutex;
 use tokio::time::{sleep, timeout};
 
 use super::parsing::delivery_expired;
-use super::{error, signing, wire};
+use super::{signing, wire};
+use crate::errors::protocol::{http_failure, invalid_response, transport_failure};
 
 const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 
@@ -77,24 +79,14 @@ impl HttpTransport {
             .redirect(Policy::none())
             .retry(retry::never())
             .build()
-            .map_err(|_| {
-                error(
-                    SupplierFailureClass::MappingError,
-                    "DGSS_HTTP_CONFIG",
-                    "蛋糕叔叔连接设置不完整，请联系管理员核对接入配置",
-                )
-            })?;
+            .map_err(|_| crate::errors::protocol::dgss_http_config())?;
         Ok(Self { settings: settings.clone(), client, quota: Mutex::new((Clock::now(), 0)) })
     }
 
     async fn admission(&self) -> ConnectorResult<()> {
         timeout(Duration::from_secs(self.settings.timeout_seconds), self.await_admission()).await.map_err(
             |_| {
-                let mut failure = error(
-                    SupplierFailureClass::RateLimited,
-                    "DGSS_LOCAL_RATE_LIMIT",
-                    "蛋糕叔叔连接当前处理量已满，请稍后再试",
-                );
+                let mut failure = crate::errors::protocol::dgss_local_rate_limit();
                 failure.retry_after = Some(Duration::from_secs(1));
                 failure
             },
@@ -186,44 +178,6 @@ fn sending_window(deadline: Option<Instant>, now: Instant) -> ConnectorResult<Op
     Ok(Some(Duration::from_secs(seconds)))
 }
 
-fn transport_failure(write: bool) -> ConnectorError {
-    error(
-        if write { SupplierFailureClass::ResultUnknown } else { SupplierFailureClass::TransientFailure },
-        "DGSS_TRANSPORT",
-        if write {
-            "蛋糕叔叔未返回操作结果，请先查询原订单或原操作，不要重复提交"
-        } else {
-            "暂时无法连接蛋糕叔叔，请稍后重新查询"
-        },
-    )
-}
-fn invalid_response(write: bool) -> ConnectorError {
-    error(
-        if write { SupplierFailureClass::ResultUnknown } else { SupplierFailureClass::MappingError },
-        "DGSS_RESPONSE_INVALID",
-        if write {
-            "蛋糕叔叔返回的信息无法确认操作结果，请查询原操作，不要重复提交"
-        } else {
-            "蛋糕叔叔返回的资料不完整或无法读取，请联系管理员核对供应商资料"
-        },
-    )
-}
-fn http_failure(status: u16, write: bool) -> ConnectorError {
-    let class = match status {
-        401 | 403 => SupplierFailureClass::AuthSignature,
-        _ if write => SupplierFailureClass::ResultUnknown,
-        429 => SupplierFailureClass::RateLimited,
-        _ => SupplierFailureClass::TransientFailure,
-    };
-    let summary = match class {
-        SupplierFailureClass::AuthSignature => "蛋糕叔叔未授权当前账号，请联系管理员核对连接授权",
-        SupplierFailureClass::ResultUnknown => "蛋糕叔叔未确认操作结果，请查询原操作，不要重复提交",
-        SupplierFailureClass::RateLimited => "蛋糕叔叔当前查询较多，请稍后重新查询",
-        _ => "暂时无法从蛋糕叔叔读取资料，请稍后重新查询",
-    };
-    error(class, &format!("DGSS_HTTP_{status}"), summary)
-}
-
 pub(super) fn decode(body: &[u8], write: bool) -> ConnectorResult<Value> {
     let mut envelope = wire::parse(body).map_err(|_| invalid_response(write))?;
     let code = envelope
@@ -231,17 +185,7 @@ pub(super) fn decode(body: &[u8], write: bool) -> ConnectorResult<Value> {
         .and_then(|value| value.as_i64().or_else(|| value.as_str()?.parse().ok()))
         .ok_or_else(|| invalid_response(write))?;
     if code != 200 {
-        let class = match code {
-            201 | 90000 | 90001 | 90002 => SupplierFailureClass::AuthSignature,
-            _ => SupplierFailureClass::BusinessRejected,
-        };
-        // msg 可能含地址、手机号或供应商回显的请求，不向日志/错误转发。
-        let summary = if class == SupplierFailureClass::AuthSignature {
-            "蛋糕叔叔拒绝当前账号访问，请联系管理员核对授权"
-        } else {
-            "蛋糕叔叔未接受本次业务操作，请核对商品、订单或配送资料后再处理"
-        };
-        return Err(error(class, &format!("DGSS_{code}"), summary));
+        return Err(crate::errors::protocol::business_rejection(code));
     }
     envelope.get_mut("data").map(Value::take).ok_or_else(|| invalid_response(write))
 }

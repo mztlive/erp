@@ -20,7 +20,7 @@ use persistence_core::{Executor, Transactional};
 use super::SupplierConnectionExecutionProcess;
 use super::execution::{ConnectionJobExecutionPort, execute};
 use super::failure::{persist_health_failure_task, settle_health_failure};
-use crate::{Error, Result};
+use crate::Result;
 
 impl SupplierConnectionExecutionProcess {
     // 按启动事务、事务外健康检查、结果事务的顺序执行健康检查任务。
@@ -54,24 +54,24 @@ impl SupplierConnectionExecutionProcess {
                         )
                         .await?;
 
-                    let mut job = db
-                        .background_jobs()
-                        .find_by_id(&job.base.id, executor)
-                        .await?
-                        .ok_or_else(|| Error::NotFound("健康检查任务不存在".to_string()))?;
+                    let mut job =
+                        db.background_jobs().find_by_id(&job.base.id, executor).await?.ok_or_else(
+                            crate::errors::messages::supplier_connection_execution::task_not_found,
+                        )?;
                     if job.status != JobStatus::Pending {
-                        return Err(Error::ConflictError("健康检查任务已开始或已结束".to_string()));
+                        return Err(
+                            crate::errors::messages::supplier_connection_execution::task_start_already_ended(
+                            ),
+                        );
                     }
-                    let mut run = db
-                        .supplier_api()
-                        .health_run_for_job(&job.base.id, executor)
-                        .await?
-                        .ok_or_else(|| Error::NotFound("健康检查运行记录不存在".to_string()))?;
-                    let connection = db
-                        .supplier_api()
-                        .connection(&run.connection_id, executor)
-                        .await?
-                        .ok_or_else(|| Error::NotFound("连接不存在".to_string()))?;
+                    let mut run =
+                        db.supplier_api().health_run_for_job(&job.base.id, executor).await?.ok_or_else(
+                            crate::errors::messages::supplier_connection_execution::record_not_found,
+                        )?;
+                    let connection =
+                        db.supplier_api().connection(&run.connection_id, executor).await?.ok_or_else(
+                            crate::errors::messages::supplier_connection_execution::connection_not_found,
+                        )?;
 
                     let at = Instant::now();
                     job.start(at)?;
@@ -98,21 +98,16 @@ impl SupplierConnectionExecutionProcess {
         client
             .with_transaction(move |executor| {
                 Box::pin(async move {
-                    let mut job = db
-                        .background_jobs()
-                        .find_by_id(&job.base.id, executor)
-                        .await?
-                        .ok_or_else(|| Error::NotFound("健康检查任务不存在".to_string()))?;
-                    let mut run = db
-                        .supplier_api()
-                        .health_run_for_job(&job.base.id, executor)
-                        .await?
-                        .ok_or_else(|| Error::NotFound("健康检查运行记录不存在".to_string()))?;
-                    let mut connection = db
-                        .supplier_api()
-                        .connection(&run.connection_id, executor)
-                        .await?
-                        .ok_or_else(|| Error::NotFound("连接不存在".to_string()))?;
+                    let mut job =
+                        db.background_jobs().find_by_id(&job.base.id, executor).await?.ok_or_else(crate::errors::messages::supplier_connection_execution::task_not_found)?;
+                    let mut run =
+                        db.supplier_api().health_run_for_job(&job.base.id, executor).await?.ok_or_else(
+                            crate::errors::messages::supplier_connection_execution::record_not_found,
+                        )?;
+                    let mut connection =
+                        db.supplier_api().connection(&run.connection_id, executor).await?.ok_or_else(
+                            crate::errors::messages::supplier_connection_execution::connection_not_found,
+                        )?;
 
                     let at = Instant::now();
                     let config_changed = connection.technical_config_version != run.technical_config_version;
@@ -121,7 +116,7 @@ impl SupplierConnectionExecutionProcess {
                         let error = ClassifiedError {
                             class: SupplierFailureClass::ResultUnknown,
                             code: "TECHNICAL_CONFIG_CHANGED".to_string(),
-                            summary: "检查期间连接设置已变化，请按当前设置重新检查后再启用连接".to_string(),
+                            summary: crate::errors::messages::supplier_connection_execution::CONNECTION_CHANGED_DURING_HEALTH_CHECK.to_string(),
                         };
                         settle_health_failure(&mut job, &mut run, at, latency_ms, &error)?;
                         persist_health_failure_task(&db, &connection, &job, &error, &actor, executor).await?;

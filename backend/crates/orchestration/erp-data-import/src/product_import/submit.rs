@@ -41,9 +41,10 @@ impl ProductImportProcess {
 
         let shared_bytes = Arc::new(bytes);
         let for_parse = shared_bytes.clone();
-        let parsed = tokio::task::spawn_blocking(move || parse_product_quote_xlsx(&for_parse))
-            .await
-            .map_err(|_| Error::Internal("解析导入文件失败".into()))??;
+        let parsed =
+            tokio::task::spawn_blocking(move || parse_product_quote_xlsx(&for_parse)).await.map_err(
+                |_| Error::Internal(crate::errors::messages::product_import::PARSE_IMPORT_FAILED.into()),
+            )??;
         parsed.ensure_supply_template()?;
 
         let file_asset = FileAsset::new(FileAssetId::new(next_id()), registration.into_data(actor.id())?)?;
@@ -140,9 +141,9 @@ impl ProductImportProcess {
         match registration {
             Ok(BackgroundJobRegistration::Created) => Ok(job_view(&job, Some(file_name))),
             Ok(BackgroundJobRegistration::ReplaySame(existing)) => Ok(job_view(&existing, Some(file_name))),
-            Ok(BackgroundJobRegistration::ConflictDifferentPayload(_)) => {
-                Err(Error::ConflictError("本次提交已用于另一份导入，请刷新任务列表并核对原任务".into()))
-            },
+            Ok(BackgroundJobRegistration::ConflictDifferentPayload(_)) => Err(Error::ConflictError(
+                crate::errors::messages::product_import::SUBMISSION_IMPORT_CONFLICT.into(),
+            )),
             Err(Error::RepositoryError(PersistenceError::DuplicateKey(_))) => {
                 self.replay_existing_job(&job.request_id, actor).await
             },
@@ -173,7 +174,9 @@ impl ProductImportProcess {
                 Box::pin(async move {
                     authorize(&authorization, &operator, executor).await?;
                     db.background_jobs().find_by_request_id(&request_id, executor).await?.ok_or_else(|| {
-                        Error::ConflictError("导入任务正在登记中，请刷新任务列表并核对是否已提交".into())
+                        Error::ConflictError(
+                            crate::errors::messages::product_import::IMPORT_TASK_CONFLICT.into(),
+                        )
                     })
                 })
             })

@@ -29,7 +29,7 @@ impl PurchaseOrderService {
         revision_no: u32,
     ) -> Result<(PurchaseOrderRevision, Vec<PurchaseOrderRevisionLine>)> {
         if submission.purchase_order_id.as_ref() != order.base.id {
-            return Err(crate::Error::BusinessLogicError("采购提交不属于当前采购单".to_string()));
+            return Err(crate::error::messages::purchase_order::procurement_submission_blocked());
         }
 
         let revision = PurchaseOrderRevision::from_submission(

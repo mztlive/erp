@@ -16,7 +16,7 @@ use persistence_core::Executor;
 use super::super::PurchaseOrderProcess;
 use super::super::adapters::current_revision_lines;
 use super::super::payment_subject::load_payment_subject;
-use crate::{Error, Result};
+use crate::Result;
 impl PurchaseOrderProcess {
     // 将采购变更目标行绑定到来源销售单当前版本行。
     //
@@ -36,12 +36,10 @@ impl PurchaseOrderProcess {
             .sales_orders()
             .find_by_id(&order.sales_order_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("来源销售单不存在".to_string()))?;
-        let revision_id = sales_order
-            .stable
-            .current_revision_id
-            .as_ref()
-            .ok_or_else(|| Error::BusinessLogicError("来源销售单缺少当前版本".to_string()))?;
+            .ok_or_else(crate::errors::messages::procure_to_pay::enrich_change_lines_with_current_sales_revision_source_sales_order_not_found)?;
+        let revision_id = sales_order.stable.current_revision_id.as_ref().ok_or_else(
+            crate::errors::messages::procure_to_pay::source_sales_order_current_revision_missing,
+        )?;
         let revision_lines =
             current_revision_lines(&self.db, &SalesOrderRevisionId::new(revision_id), executor).await?;
 
@@ -84,12 +82,12 @@ impl PurchaseOrderProcess {
             .sales_orders()
             .find_by_id(&order.sales_order_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("来源销售单不存在".into()))?;
+            .ok_or_else(crate::errors::messages::procure_to_pay::enrich_change_lines_with_current_sales_revision_source_sales_order_not_found)?;
         let current = sales
             .stable
             .current_revision_id
             .as_ref()
-            .ok_or_else(|| Error::ConflictError("关联的销售单尚未生效，请确认销售单生效后再试".into()))?;
+            .ok_or_else(crate::errors::messages::procure_to_pay::sales_order_not_effective)?;
         submission.payment_subject = load_payment_subject(
             &self.db,
             &order.sales_order_id,

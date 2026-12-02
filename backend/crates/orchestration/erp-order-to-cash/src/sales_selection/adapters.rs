@@ -35,7 +35,9 @@ impl SelectionCustomerPort for CustomerAdapter {
             self.service.load_customer_detail(customer_id, &mut ReadExecutor::default()).await.map_err(
                 |error| {
                     tracing::debug!(error_kind = ?std::mem::discriminant(&error), "选品客户资料读取失败");
-                    erp_sales::Error::NotFound("未能读取所选客户资料，请刷新后重新选择客户".into())
+                    erp_sales::Error::NotFound(
+                        crate::errors::messages::sales_selection::READ_CUSTOMER_NOT_FOUND.into(),
+                    )
                 },
             )?;
         Ok(SelectionCustomerFact {
@@ -157,7 +159,9 @@ impl SelectionImagePort for ImageAdapter {
 
         let new_key = format!("sales-selection/{booklet_id}/{batch_id}/{source_asset_id}");
         if self.storage.save_with_content_type(&new_key, &bytes, Some(&view.content_type)).await.is_err() {
-            return Err(erp_sales::Error::selection_prepare_failed("未能保存选品图片，请重新准备选品资料"));
+            return Err(erp_sales::Error::selection_prepare_failed(
+                crate::errors::messages::sales_selection::SAVE_SELECTION_SELECTION_PREPARE_FAILED,
+            ));
         }
 
         Ok(Some(ImageAssetSnapshot {
@@ -173,7 +177,9 @@ impl SelectionImagePort for ImageAdapter {
     async fn load_bytes(&self, storage_object_key: &str) -> SalesResult<(Vec<u8>, String)> {
         let bytes = self.storage.read(storage_object_key).await.map_err(|error| {
             tracing::debug!(error_kind = ?std::mem::discriminant(&error), "选品图片读取失败");
-            erp_sales::Error::NotFound("选品图片暂无法打开，请刷新后重新查看".into())
+            erp_sales::Error::NotFound(
+                crate::errors::messages::sales_selection::SELECTION_IMAGE_UNAVAILABLE.into(),
+            )
         })?;
         Ok((bytes, "image/jpeg".into()))
     }

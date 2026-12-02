@@ -108,7 +108,7 @@ impl InvoiceSnapshot {
     /// `versions` 达到 10000 条时返回校验错误，文案为发票查询超过上限。
     pub fn ensure_bounded(&self) -> Result<()> {
         if self.versions.len() >= 10_000 {
-            return Err(Error::ValidationError("发票查询超过上限，请收窄组织或负责人条件".into()));
+            return Err(Error::invoice_query_limit());
         }
         Ok(())
     }
@@ -264,7 +264,7 @@ async fn invoice_page(
     let mut result =
         aggregate(db.collection::<Document>(<Database as ReceivableExt>::INVOICES), pipeline, executor)
             .await?;
-    result.pop().ok_or_else(|| Error::Internal("发票分页投影缺失".into()))
+    result.pop().ok_or_else(Error::invoice_page_projection_missing)
 }
 
 // 组装发票授权分页的聚合管道时，所有来源存在性、授权和用户条件均先于页、计数和汇总。

@@ -262,12 +262,10 @@ impl SalesChangeProcess {
             )
             .await?;
 
-        let preview = self
-            .db
-            .sales_change_orders()
-            .find_by_id(id, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("销售变更单不存在或无权操作".to_string()))?;
+        let preview =
+            self.db.sales_change_orders().find_by_id(id, executor).await?.ok_or_else(
+                crate::errors::messages::sales_change::cancel_change_stage_sales_change_changed,
+            )?;
         self.command_access(actor, &sales_order::CANCEL_APPROVAL)
             .current(preview.sales_order_id.as_ref(), executor)
             .await?;
@@ -354,7 +352,7 @@ impl SalesChangeProcess {
             .sales_orders()
             .find_by_id(&change_order.sales_order_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("销售单不存在".to_string()))?;
+            .ok_or_else(crate::errors::messages::shared::sales_order_not_found)?;
         let subject = sales_change_order_subject_ref(id)?;
         let binding = find_approval_binding(&self.db, id, executor).await.map_err(crate::Error::from)?;
         let binding = require_frozen_binding(binding.as_ref())?.clone();
@@ -388,7 +386,7 @@ impl SalesChangeProcess {
                 .sales_order_revisions()
                 .find_by_id(submission.base_revision_id.as_ref(), executor)
                 .await?
-                .ok_or_else(|| Error::NotFound("销售单基准版本不存在".into()))?;
+                .ok_or_else(crate::errors::messages::sales_change::sales_order_base_revision_not_found)?;
             ensure_sales_change_receivable(&account, base_revision.gross_amount, submission.gross_amount)?;
             if submission.gross_amount < base_revision.gross_amount {
                 let reserved = self
@@ -606,7 +604,7 @@ async fn void_change(
         .sales_change_orders()
         .find_by_id(id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("销售变更单不存在或无权操作".into()))?;
+        .ok_or_else(crate::errors::messages::sales_change::cancel_change_stage_sales_change_changed)?;
     erp_read_models::sales_center::access::SalesAccess::new(db.clone(), authorization.clone())
         .require_object(actor, &sales_order::HANDOVER, change.sales_order_id.as_ref(), executor)
         .await?;
@@ -658,7 +656,7 @@ async fn persist_bound_change_document(
         &bind_command.context.creator_id,
     )?;
     let binding = approvals.bind_document(db, bind_command, actor, executor).await?;
-    let binding = binding.ok_or_else(|| Error::Internal("销售变更单必须绑定已发布定义".to_string()))?;
+    let binding = binding.ok_or_else(crate::errors::messages::sales_change::sales_change_binding_changed)?;
     attach_published_binding(document, binding)?;
     db.business_documents().create(document, executor).await?;
     Ok(())
@@ -690,9 +688,7 @@ fn ensure_sales_change_invoice_request_capacity(
     let new_open_invoiceable =
         new_invoiceable.checked_sub(account.invoiced_total).max(erp_core::money::Amount::zero());
     if reserved > new_open_invoiceable {
-        return Err(Error::ConflictError(
-            "销售变更后的可开票金额不足以覆盖已有申请，请先处理占用额度的开票申请".into(),
-        ));
+        return Err(crate::errors::messages::sales_change::invoicing_amount_changed());
     }
     Ok(())
 }

@@ -11,7 +11,7 @@ use persistence_core::{Executor, Transactional};
 
 use super::ReceivableProcess;
 use super::receipt_access::ensure_receipt_edit_authorized;
-use crate::{Error, FinancePostingPorts, Result};
+use crate::{FinancePostingPorts, Result};
 
 impl ReceivableProcess {
     /// 原登记人按草稿编辑资格读取回款凭证。
@@ -31,11 +31,9 @@ impl ReceivableProcess {
             .with_transaction(move |executor| {
                 Box::pin(async move {
                     ensure_receipt_edit_authorized(&rbac, &actor, &id, executor).await?;
-                    let receipt = db
-                        .customer_receipts()
-                        .find_by_id(&id, executor)
-                        .await?
-                        .ok_or_else(|| Error::NotFound("客户回款单不存在".into()))?;
+                    let receipt = db.customer_receipts().find_by_id(&id, executor).await?.ok_or_else(
+                        crate::errors::messages::finance_posting::load_customer_receipt_customer_not_found,
+                    )?;
                     Ok(financial_document_files(&db, &id, &receipt.receipt_no, executor).await?)
                 })
             })

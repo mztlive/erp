@@ -66,7 +66,7 @@ impl<A: crate::ports::WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
         ensure_command_actor(actor, &command.actor_id)?;
         command.reason = command.reason.trim().to_string();
         if command.reason.is_empty() {
-            return Err(Error::ValidationError("受阻取消原因不能为空".to_string()));
+            return Err(crate::error::messages::approval::cancel_blocked_reason_required());
         }
         let idempotency_key = normalize_idempotency_key(&command.idempotency_key)?;
         command.idempotency_key = idempotency_key.as_str().to_string();
@@ -249,11 +249,10 @@ async fn load_cancel_blocked_terminal_facts(
         return Ok(None);
     }
 
-    let fact = db
-        .approval_cancellation_facts()
-        .find_by_id(&instance.base.id, executor)
-        .await?
-        .ok_or_else(|| Error::ConflictError("审批取消缺少结构化操作事实".into()))?;
+    let fact =
+        db.approval_cancellation_facts().find_by_id(&instance.base.id, executor).await?.ok_or_else(
+            crate::error::messages::approval::load_cancel_blocked_terminal_facts_approval_missing,
+        )?;
     let execution = db
         .bpm_workflow()
         .find_execution_by_id(&ApprovalNodeExecutionId::new(&fact.execution_id), executor)
@@ -276,7 +275,7 @@ async fn load_cancel_blocked_terminal_facts(
         )
         .await?;
     if receipt.as_ref() != Some(&fact.receipt) {
-        return Err(Error::ConflictError("本次取消操作与原提交记录不一致，请刷新审批状态后重试".into()));
+        return Err(crate::error::messages::approval::submission_record_mismatch());
     }
     Ok(Some(CancelBlockedTerminalFacts {
         receipt_id: fact.receipt.base.id,
@@ -328,7 +327,7 @@ pub(super) fn ensure_cancel_blocked_instance_preconditions(
     ensure_expected_version("审批实例", command.expected_instance_version, instance.base.version)?;
     let blocked = instance.status == ApprovalProcessInstanceStatus::Blocked;
     if !recovery_options_for(blocked, instance.blocker_code).contains(&RuntimeRecoveryAction::CancelBlocked) {
-        return Err(Error::ConflictError("当前受阻原因不支持此恢复操作，请查看可选处理办法".to_string()));
+        return Err(crate::error::messages::approval::reason_restore_unsupported());
     }
     Ok(())
 }
@@ -418,7 +417,7 @@ async fn load_cancel_execution(
         Error::ConflictError(crate::service::approval::execution::bpm_model_message(&error).into())
     })?;
     if policy.closes_open_task() {
-        return Err(Error::ConflictError("受阻取消不得处理运行中审批实例".into()));
+        return Err(crate::error::messages::approval::handle_approval_instance_disallowed());
     }
 
     let instance_id = ApprovalProcessInstanceId::new(&instance.base.id);
@@ -426,13 +425,13 @@ async fn load_cancel_execution(
         .bpm_workflow()
         .find_current_execution(&instance_id, executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("审批实例缺少当前受阻执行".into()))?;
+        .ok_or_else(crate::error::messages::approval::approval_instance_missing)?;
     if current.process_instance_id != instance_id
         || instance.current_node_execution_id.as_ref()
             != Some(&ApprovalNodeExecutionId::new(&current.base.id))
         || current.status != ApprovalNodeExecutionStatus::Blocked
     {
-        return Err(Error::ConflictError("受阻审批当前执行引用不一致".into()));
+        return Err(crate::error::messages::approval::approval_mismatch());
     }
     ensure_expected_version("审批执行", command.expected_execution_version, current.base.version)?;
 
@@ -461,24 +460,22 @@ async fn prepare_blocked_cancel(
         .bpm_workflow()
         .load_instance_graph(&source.instance, executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("找不到该审批使用的流程，请联系审批管理员核对".into()))?;
+        .ok_or_else(crate::error::messages::approval::prepare_blocked_cancel_approval_not_found)?;
     match (source.instance.blocker_code, source.current.blocker_code) {
         (Some(instance), Some(execution)) if instance == execution => {},
         _ => {
             tracing::debug!(instance_reason = ?source.instance.blocker_code, node_reason = ?source.current.blocker_code, "受阻原因不一致");
-            return Err(Error::ConflictError(
-                "审批记录与当前环节的受阻原因不一致，请联系审批管理员核对".into(),
-            ));
+            return Err(crate::error::messages::approval::approval_record_mismatch());
         },
     }
 
     let now = Instant::now();
     let prepared = prepare_cancel(cancel_input(graph, &source, command, key, actor, now)?)?;
     let PreparedExecution::Apply(writes) = prepared else {
-        return Err(Error::Internal("新受阻取消命令不得进入幂等回放分支".into()));
+        return Err(crate::error::messages::approval::prepare_blocked_cancel_command_disallowed());
     };
     let [execution] = writes.updated_executions.as_slice() else {
-        return Err(Error::Internal("受阻取消必须产生唯一执行终态".into()));
+        return Err(crate::error::messages::approval::prepare_blocked_cancel_failed());
     };
 
     let audit = PreparedWorkflowAudit::resource_with_message(
@@ -531,7 +528,7 @@ fn cancel_input(
         expected_task_version: command.expected_task_version,
         reason: command.reason.clone(),
         actor: ParticipantId::new(actor.id())
-            .map_err(|_| Error::ValidationError("无法确认取消账号，请重新登录后再操作".into()))?,
+            .map_err(|_| crate::error::messages::approval::cancel_input_invalid())?,
         close_open_task: false,
         blocked_port: true,
         receipt_id: ApprovalCommandReceiptId::new(next_id()),
@@ -649,9 +646,7 @@ async fn validate_cancel_task_version_with_executor(
     };
     let tasks = db.work_items().approval_tasks_for_execution(execution_id, executor).await?;
     if tasks.len() != 1 {
-        return Err(Error::ConflictError(
-            "调用方声明了审批任务版本，但受阻执行未关联唯一历史任务".to_string(),
-        ));
+        return Err(crate::error::messages::approval::approval_task_revision_conflict());
     }
     ensure_expected_version("审批任务", expected, tasks[0].base.version)
 }

@@ -6,7 +6,7 @@ use erp_procurement::repository::{PurchaseCommandExt, PurchaseOrderExt};
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::{Error, Result};
+use crate::Result;
 
 // 已授权后按完整原请求回读不可变回执，拒绝同键不同版本或目标内容。
 pub(in crate::procure_to_pay) async fn replay_change_command(
@@ -23,17 +23,18 @@ pub(in crate::procure_to_pay) async fn replay_change_command(
         return Ok(None);
     };
     let receipt = PurchaseCommandReceipt::decode(record, identity, fingerprint)
-        .map_err(|_| Error::ConflictError("无法将本次提交与原采购变更记录对应，请先核对审批状态".into()))?
+        .map_err(|_| crate::errors::messages::procure_to_pay::submission_procurement_unavailable())?
         .into_payload();
 
-    let submission =
-        db.purchase_change_submissions().find_by_id(&receipt.submission_id, executor).await?.ok_or_else(
-            || Error::ConflictError("找不到采购变更原先提交审批的单据内容，请联系管理员核对".into()),
-        )?;
+    let submission = db
+        .purchase_change_submissions()
+        .find_by_id(&receipt.submission_id, executor)
+        .await?
+        .ok_or_else(crate::errors::messages::procure_to_pay::procurement_submission_not_found)?;
     if submission.purchase_change_order_id.as_ref() != receipt.change_id
         || submission.submission_no != receipt.submission_no
     {
-        return Err(Error::ConflictError("采购变更的原提交记录与送审单据内容不符，请联系管理员核对".into()));
+        return Err(crate::errors::messages::procure_to_pay::procurement_submission_changed());
     }
     Ok(Some(receipt))
 }

@@ -7,6 +7,7 @@ use erp_supply::entity::supplier_offering::{AvailabilityStatus, OfferingSourceTy
 use rust_decimal::Decimal;
 
 use super::identity::stable_code;
+use crate::errors::formatting::product_import as error_message;
 use crate::{Error, Result};
 
 const DROPSHIP_COST: &str = "J 列「供应商代发成本价（含税，元）」";
@@ -43,20 +44,23 @@ impl SupplyImportInput {
         let dropship = parse_cost(cell(9), DROPSHIP_COST)?;
         let bulk = parse_cost(cell(10), BULK_COST)?;
         let minimum = if cell(11).is_empty() { "1" } else { cell(11) }.parse::<Quantity>().map_err(|_| {
-            Error::ValidationError(format!("{BULK_MINIMUM}须填写有效数量，最多保留 6 位小数"))
+            Error::ValidationError(error_message!(quantity_invalid, BULK_MINIMUM = BULK_MINIMUM))
         })?;
         if minimum.to_decimal() <= Decimal::ZERO {
-            return Err(Error::ValidationError(format!("{BULK_MINIMUM}必须大于 0")));
+            return Err(Error::ValidationError(error_message!(
+                minimum_to_decimal_invalid,
+                BULK_MINIMUM = BULK_MINIMUM
+            )));
         }
 
         let percent = cell(15).trim_end_matches('%').trim().parse::<Decimal>().map_err(|_| {
-            Error::ValidationError(format!("{INPUT_TAX}须填写 0 到 100 之间的数字，如 13 表示 13%"))
+            Error::ValidationError(error_message!(supply_input_invalid, INPUT_TAX = INPUT_TAX))
         })?;
         if percent < Decimal::ZERO || percent > Decimal::from(100) {
-            return Err(Error::ValidationError(format!("{INPUT_TAX}须在 0 到 100 之间")));
+            return Err(Error::ValidationError(error_message!(percent_from_invalid, INPUT_TAX = INPUT_TAX)));
         }
         let rate = Rate::try_from(percent / Decimal::from(100))
-            .map_err(|_| Error::ValidationError(format!("{INPUT_TAX}最多保留 4 位小数")))?;
+            .map_err(|_| Error::ValidationError(error_message!(from_cells_invalid, INPUT_TAX = INPUT_TAX)))?;
 
         Ok(Self {
             supplier_no: cell(13).to_string(),
@@ -95,9 +99,9 @@ impl SupplyImportInput {
 fn parse_cost(value: &str, label: &str) -> Result<UnitPrice> {
     let price = value
         .parse::<UnitPrice>()
-        .map_err(|_| Error::ValidationError(format!("{label}须填写有效金额，最多保留 4 位小数")))?;
+        .map_err(|_| Error::ValidationError(error_message!(amount_invalid, label = label)))?;
     if price.to_decimal() < Decimal::ZERO {
-        return Err(Error::ValidationError(format!("{label}不能为负数")));
+        return Err(Error::ValidationError(error_message!(price_to_decimal_invalid, label = label)));
     }
     Ok(price)
 }

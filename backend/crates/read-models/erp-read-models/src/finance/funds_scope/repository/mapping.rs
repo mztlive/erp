@@ -6,7 +6,7 @@ use erp_identity::entity::authorization::{
     AccessContext, AccessFact, FactKind, QueryModel, QueryModelKey, QueryOutput, RelationKey,
 };
 use erp_identity::ports::{QueryFragment, RelationMapping};
-use erp_identity::{AccessMapping, Error, Result};
+use erp_identity::{AccessMapping, Result};
 use erp_procurement::authorization::PurchaseMapping;
 use erp_workflow::WorkItemType;
 use mongodb::Database;
@@ -78,7 +78,7 @@ impl FundsMapping {
             ("settlement_source", "supplier_settlement_statement", settlement),
         ] {
             if mapping.model().resource != resource {
-                return Err(Error::ValidationError("资金来源资源不匹配".into()));
+                return Err(crate::errors::finance::funds_source_resource_mismatch());
             }
             self.sources.insert(RelationKey::parse(key)?, mapping);
         }
@@ -113,16 +113,16 @@ impl AccessMapping for FundsMapping {
                 ],
             });
         }
-        Err(Error::ValidationError("资金根不提供该授权事实".into()))
+        Err(crate::errors::finance::funds_root_fact_unsupported())
     }
     fn relation(&self, key: &RelationKey, _: &AccessContext) -> Result<RelationMapping> {
         let mapping =
-            self.sources.get(key).ok_or_else(|| Error::ValidationError("未知资金来源关系".into()))?;
+            self.sources.get(key).ok_or_else(crate::errors::finance::funds_source_relation_unknown)?;
         let field = match key.as_str() {
             "sales_source" => "__funds_sales_ids",
             "purchase_source" => "__funds_purchase_ids",
             "settlement_source" => "__funds_settlement_ids",
-            _ => return Err(Error::ValidationError("未知资金来源".into())),
+            _ => return Err(crate::errors::finance::funds_source_unknown()),
         };
         Ok(RelationMapping { expected_ids: format!("${field}").into(), mapping: mapping.clone() })
     }
@@ -170,7 +170,7 @@ pub(super) fn collection(resource: &str) -> Result<&'static str> {
         "cost_entry" => Ok("cost_entries"),
         "cost_allocation" => Ok("cost_allocations"),
         "purchase_invoice_allocation" => Ok("purchase_invoice_allocations"),
-        _ => Err(Error::ValidationError("未支持的资金查询资源".into())),
+        _ => Err(crate::errors::finance::funds_query_resource_unsupported()),
     }
 }
 
@@ -198,7 +198,7 @@ pub(super) fn source_projection(resource: &str) -> Result<Vec<Document>> {
             stages.push(lookup("cost_allocations", "$id".into(), "cost_entry_id", "__funds_allocations"));
             stages.push(doc! { "$set": { "__funds_sales_ids": "$__funds_allocations.sales_order_id" } });
         },
-        _ => return Err(Error::ValidationError("未知资金关联投影".into())),
+        _ => return Err(crate::errors::finance::funds_source_projection_unknown()),
     }
     Ok(stages)
 }

@@ -5,6 +5,7 @@ use persistence_core::Executor;
 use super::shared::{load_statement_differences, load_statement_items};
 use crate::dto::supplier_settlement::{self as dto, *};
 use crate::entity::supplier_settlement::{SupplierSettlementDifference, SupplierSettlementStatement};
+use crate::error::messages::supplier_settlement as messages;
 use crate::{Error, Result};
 /// 结算复核的固定财务责任角色。
 pub const SETTLEMENT_REVIEW_OWNER_ROLE: &str = "role-finance";
@@ -13,7 +14,7 @@ pub const SETTLEMENT_REVIEW_OWNER_ROLE: &str = "role-finance";
 pub fn review_owner_organization_id(statement: &SupplierSettlementStatement) -> Result<&str> {
     let org = statement.business_org_unit_id.as_str();
     if org.trim().is_empty() || org.eq_ignore_ascii_case("company") {
-        return Err(Error::ValidationError("结算单缺少有效内部组织，禁止写入公司根".to_string()));
+        return Err(messages::settlement_order_organization_missing());
     }
     Ok(org)
 }
@@ -36,12 +37,12 @@ pub async fn ensure_review_submission_ready(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     if !statement.is_editable() {
-        return Err(Error::ConflictError("结算单责任或状态已变化，请刷新后重试".to_string()));
+        return Err(messages::settlement_order_status_changed());
     }
 
     let items = load_statement_items(db, &statement.base.id, executor).await?;
     if items.is_empty() {
-        return Err(Error::BusinessLogicError("结算单没有冻结明细".to_string()));
+        return Err(messages::settlement_order_line_blocked());
     }
 
     let differences = load_statement_differences(db, &items, executor).await?;
@@ -55,7 +56,7 @@ pub fn validate_review_submission_snapshot(
     req: &SubmitSettlementReviewRequest,
 ) -> Result<()> {
     if !matches!(req.action, dto::SettlementObjectAction::SubmitReview) {
-        return Err(Error::ValidationError("结算对象动作不受支持".to_string()));
+        return Err(messages::settlement_object_invalid());
     }
     statement
         .ensure_review_snapshot(
@@ -63,7 +64,7 @@ pub fn validate_review_submission_snapshot(
             &req.refresh_cutoff_policy_id,
             &req.expected_refresh_cutoff_policy_version,
         )
-        .map_err(|_| Error::ConflictError("结算主题或刷新截止策略已变化，请刷新后重试".to_string()))
+        .map_err(|_| messages::settlement_changed())
 }
 
 /// 以正式差异结论重新核对当前复核主题，防止复核忽略新差异。核验失败且仍有待处理差异时报业务错误，否则作
@@ -76,7 +77,7 @@ pub fn ensure_current_subject_and_resolved_differences(
         if differences.iter().any(SupplierSettlementDifference::is_pending) {
             Error::BusinessLogicError(error.to_string())
         } else {
-            Error::ConflictError("结算主题摘要与当前差异结论不一致，请刷新后重试".to_string())
+            messages::ensure_current_subject_and_resolved_differences_settlement_mismatch()
         }
     })
 }
@@ -103,7 +104,7 @@ pub fn settlement_review_access(
             vec![review_blocker(
                 "REVIEW_DECISION",
                 "ASSIGNMENT_NOT_ELIGIBLE",
-                "当前账号不具备该任务的财务角色或组织数据范围",
+                messages::REVIEWER_NOT_ELIGIBLE,
             )],
         );
     }
@@ -114,7 +115,7 @@ pub fn settlement_review_access(
             vec![review_blocker(
                 "REVIEW_DECISION",
                 "SEGREGATION_OF_DUTIES",
-                "结算经办人不得复核自己的结算单",
+                messages::REVIEWER_MUST_DIFFER_FROM_PREPARER,
             )],
         );
     }
@@ -124,13 +125,17 @@ pub fn settlement_review_access(
     }
     (
         Vec::new(),
-        vec![review_blocker("REVIEW_DECISION", "CURRENT_OWNER_MISMATCH", "该复核任务当前由其他账号负责")],
+        vec![review_blocker(
+            "REVIEW_DECISION",
+            "CURRENT_OWNER_MISMATCH",
+            messages::REVIEW_TASK_ASSIGNED_ELSEWHERE,
+        )],
     )
 }
 /// 执行复核决定前拒绝结算经办人复核自己的结算单；违反岗位分离时返回 `Forbidden`。
 pub fn ensure_reviewer_separation(statement: &SupplierSettlementStatement, actor_id: &str) -> Result<()> {
     if statement.is_prepared_by(actor_id) {
-        return Err(Error::Forbidden("结算经办人不得复核自己的结算单".to_string()));
+        return Err(messages::settlement_handler_disallowed());
     }
     Ok(())
 }

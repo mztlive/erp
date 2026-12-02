@@ -10,7 +10,7 @@ use erp_supply::entity::execution_budget::{
 use persistence_core::NoTransaction;
 
 use super::SupplierApiOrderProcess;
-use crate::{Error, Result};
+use crate::Result;
 
 impl SupplierApiOrderProcess {
     pub(super) async fn approved_budget(
@@ -65,14 +65,18 @@ fn approved_goods(line: &PurchaseOrderRevisionLine) -> Result<ApprovedGoods> {
     Ok(ApprovedGoods {
         purchase_line_id: line.base.id.clone(),
         sales_line_id: line.sales_order_line_id.as_ref().map(ToString::to_string),
-        quantity: line.quantity.ok_or_else(|| Error::BusinessLogicError("采购批准数量缺失".into()))?,
+        quantity: line.quantity.ok_or_else(
+            crate::errors::messages::supplier_api_orders::approved_goods_procurement_quantity_missing,
+        )?,
         amount: line.gross_amount,
     })
 }
 
 fn approved_expense(line: &PurchaseOrderRevisionLine) -> Result<ApprovedExpense> {
-    let expense =
-        line.expense.as_ref().ok_or_else(|| Error::BusinessLogicError("采购批准费用缺少来源明细".into()))?;
+    let expense = line
+        .expense
+        .as_ref()
+        .ok_or_else(crate::errors::messages::supplier_api_orders::procurement_fee_missing)?;
     Ok(ApprovedExpense {
         purchase_line_id: line.base.id.clone(),
         expense_line_id: expense.expense_line_id.clone(),

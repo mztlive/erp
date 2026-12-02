@@ -144,8 +144,12 @@ impl PurchaseChangeOrder {
         data: PurchaseChangeOrderData,
         created_by: impl Into<String>,
     ) -> Result<Self> {
-        let reason =
-            normalize_required_text(data.reason, "采购变化原因不能为空", REASON_MAX_LEN, "采购变化原因过长")?;
+        let reason = normalize_required_text(
+            data.reason,
+            crate::error::messages::purchase_order::PROCUREMENT_REASON_REQUIRED,
+            REASON_MAX_LEN,
+            crate::error::messages::purchase_order::PROCUREMENT_REASON_TOO_LONG,
+        )?;
         Ok(Self {
             base: BaseModel::new(id.to_string()),
             stable: StableBase::new(PurchaseChangeOrderStatus::Draft, created_by),
@@ -166,7 +170,9 @@ impl PurchaseChangeOrder {
     /// `expected` 为调用方读取到的期望版本。
     pub fn ensure_expected_version(&self, expected: u64) -> Result<()> {
         if self.base.version != expected {
-            return Err(Error::from("采购变更单版本已变化"));
+            return Err(Error::from(
+                crate::error::messages::purchase_order::PROCUREMENT_CHANGE_ORDER_REVISION_CHANGED,
+            ));
         }
         Ok(())
     }
@@ -177,7 +183,7 @@ impl PurchaseChangeOrder {
             self.stable.status,
             PurchaseChangeOrderStatus::Draft | PurchaseChangeOrderStatus::Rejected
         ) {
-            return Err(Error::from("变更单已提交，请勿重复提交"));
+            return Err(Error::from(crate::error::messages::purchase_order::ENSURE_DRAFT_FOR_SUBMISSION_CHANGE_ORDER_SUBMISSION_CHANGED));
         }
         Ok(())
     }
@@ -188,11 +194,13 @@ impl PurchaseChangeOrder {
     ///
     /// `requested` 为可选的调用方提交 ID；空值表示直接采用当前冻结提交。
     pub fn submission_id_for_effect(&self, requested: Option<&str>) -> Result<PurchaseChangeSubmissionId> {
-        let current = self.current_submission_id.clone().ok_or_else(|| Error::from("变更单尚未提交审批"))?;
+        let current = self.current_submission_id.clone().ok_or_else(|| {
+            Error::from(crate::error::messages::purchase_order::CHANGE_ORDER_SUBMISSION_CHANGED)
+        })?;
         if let Some(requested) = requested.map(str::trim).filter(|value| !value.is_empty())
             && requested != current.as_ref()
         {
-            return Err(Error::from("生效提交必须是当前冻结提交，不得使用历史提交"));
+            return Err(Error::from(crate::error::messages::purchase_order::SUBMISSION_REQUIRED_DISALLOWED));
         }
         Ok(current)
     }
@@ -210,7 +218,9 @@ impl PurchaseChangeOrder {
             || submission.submitted_at.is_none()
             || submission.submitted_by.is_none()
         {
-            return Err(Error::from("采购变更审批提交身份不匹配"));
+            return Err(Error::from(
+                crate::error::messages::purchase_order::PROCUREMENT_APPROVAL_SUBMISSION_CHANGED,
+            ));
         }
         submission.ensure_pending()
     }
@@ -220,7 +230,9 @@ impl PurchaseChangeOrder {
     /// 基准版本一致时返回 `Ok(())`。原采购单缺少当前版本，或当前版本已偏离变更基准时返回领域错误。
     pub fn ensure_base_revision_current(&self, current_revision_id: Option<&str>) -> Result<()> {
         if current_revision_id != Some(self.base_revision_id.as_ref()) {
-            return Err(Error::from("基准版本已不是当前版本，变更不能生效"));
+            return Err(Error::from(
+                crate::error::messages::purchase_order::BASE_REVISION_CURRENT_REVISION_CHANGED,
+            ));
         }
         Ok(())
     }
@@ -265,12 +277,16 @@ impl PurchaseChangeOrder {
                 PurchaseChangeOrderStatus::Draft | PurchaseChangeOrderStatus::Rejected
             )
         {
-            return Err(Error::from("只有草稿状态的采购变更单可以编辑内容"));
+            return Err(Error::from(crate::error::messages::purchase_order::APPLY_CONTENT_REQUIRES_DRAFT));
         }
 
         if let Some(reason) = update.reason {
-            self.reason =
-                normalize_required_text(reason, "采购变化原因不能为空", REASON_MAX_LEN, "采购变化原因过长")?;
+            self.reason = normalize_required_text(
+                reason,
+                crate::error::messages::purchase_order::PROCUREMENT_REASON_REQUIRED,
+                REASON_MAX_LEN,
+                crate::error::messages::purchase_order::PROCUREMENT_REASON_TOO_LONG,
+            )?;
         }
         if let Some(submission_id) = update.current_submission_id {
             self.current_submission_id = Some(submission_id);
@@ -278,9 +294,9 @@ impl PurchaseChangeOrder {
         if let Some(hash) = update.target_content_hash {
             self.target_content_hash = Some(normalize_required_text(
                 hash,
-                "变更目标校验信息不能为空",
+                crate::error::messages::purchase_order::VALIDATION_CHANGED,
                 CONTENT_HASH_MAX_LEN,
-                "变更目标校验信息过长",
+                crate::error::messages::purchase_order::VALIDATION_CHANGED_TOO_LONG,
             )?);
         }
         if let Some(revision_id) = update.effective_revision_id {
@@ -307,15 +323,16 @@ impl PurchaseChangeOrder {
             self.stable.status,
             PurchaseChangeOrderStatus::Draft | PurchaseChangeOrderStatus::Rejected
         ) {
-            return Err(Error::from("只有草稿状态的采购变更单可以提交审批"));
+            return Err(Error::from(crate::error::messages::purchase_order::START_APPROVAL_REQUIRES_DRAFT));
         }
-        let next =
-            self.approval_subject_version.checked_add(1).ok_or_else(|| Error::from("审批提交版本溢出"))?;
+        let next = self.approval_subject_version.checked_add(1).ok_or_else(|| {
+            Error::from(crate::error::messages::purchase_order::APPROVAL_SUBMISSION_REVISION_OVERFLOW)
+        })?;
         let target_content_hash = normalize_required_text(
             target_content_hash.into(),
-            "变更目标校验信息不能为空",
+            crate::error::messages::purchase_order::VALIDATION_CHANGED,
             CONTENT_HASH_MAX_LEN,
-            "变更目标校验信息过长",
+            crate::error::messages::purchase_order::VALIDATION_CHANGED_TOO_LONG,
         )?;
 
         self.approval_subject_version = next;
@@ -331,7 +348,7 @@ impl PurchaseChangeOrder {
     /// 审批中变更单回到草稿时返回 `Ok(())`。非审批中时返回冲突。
     pub fn cancel_approval(&mut self, updated_by: impl Into<String>) -> Result<()> {
         if self.stable.status != PurchaseChangeOrderStatus::InApproval {
-            return Err(Error::from("只有审批中的采购变更单可以撤回审批"));
+            return Err(Error::from(crate::error::messages::purchase_order::PURCHASE_ORDER_CANCEL_APPROVAL_REQUIRES_PENDING_APPROVAL));
         }
         self.stable.status = PurchaseChangeOrderStatus::Draft;
         self.stable.touch(updated_by);
@@ -350,10 +367,12 @@ impl PurchaseChangeOrder {
         updated_by: impl Into<String>,
     ) -> Result<()> {
         if self.approval_subject_version != expected_subject_version {
-            return Err(Error::from("审批提交版本已变化，不得驳回历史提交"));
+            return Err(Error::from(
+                crate::error::messages::purchase_order::APPROVAL_SUBMISSION_REVISION_CHANGED,
+            ));
         }
         if self.stable.status != PurchaseChangeOrderStatus::InApproval {
-            return Err(Error::from("只有审批中的采购变更单可以驳回"));
+            return Err(Error::from(crate::error::messages::purchase_order::PURCHASE_ORDER_REJECT_APPROVAL_REQUIRES_PENDING_APPROVAL));
         }
         self.stable.status = PurchaseChangeOrderStatus::Rejected;
         self.stable.touch(updated_by);
@@ -368,7 +387,7 @@ impl PurchaseChangeOrder {
             self.stable.status,
             PurchaseChangeOrderStatus::Draft | PurchaseChangeOrderStatus::Rejected
         ) {
-            return Err(Error::from("只有草稿状态的采购变更单可以作废，审批中请先撤回"));
+            return Err(Error::from(crate::error::messages::purchase_order::VOID_REQUIRES_PENDING_APPROVAL));
         }
         self.stable.status = PurchaseChangeOrderStatus::Voided;
         self.stable.touch(updated_by);
@@ -395,7 +414,9 @@ impl PurchaseChangeOrder {
     /// 审批中返回 `Ok(())`；只检查主状态，不附加冻结提交或版本条件。非审批中状态返回最终生效的领域错误。
     pub fn ensure_can_take_effect(&self) -> Result<()> {
         if self.stable.status != PurchaseChangeOrderStatus::InApproval {
-            return Err(Error::from("只有审批中的采购变更单可以在审批通过后生效，请核对变更单状态"));
+            return Err(Error::from(
+                crate::error::messages::purchase_order::ENSURE_CAN_TAKE_EFFECT_REQUIRES_PENDING_APPROVAL,
+            ));
         }
         Ok(())
     }

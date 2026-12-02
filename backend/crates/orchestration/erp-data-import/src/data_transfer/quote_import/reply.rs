@@ -71,7 +71,7 @@ pub(super) fn parse_row(
 
     let terms = terms(row, matched.parsed.line, layout)?;
     if matched.parsed.note.chars().count() > 4000 || (terms.unavailable && matched.parsed.note.is_empty()) {
-        return Err(invalid("报价备注最多 4000 字；无法供货须填写原因"));
+        return Err(invalid(crate::errors::messages::data_transfer::NOTE_INVALID));
     }
     Ok(Some(matched.preview(supplier, terms, source, prior)))
 }
@@ -101,7 +101,7 @@ impl<'a> ParsedReply<'a> {
                 candidates.iter().copied().find(|offering| offering["id"] == quote["supplier_offering_id"])
             })
             .or_else(|| if candidates.len() == 1 { candidates.first().copied() } else { None })
-            .ok_or_else(|| invalid("可用供给缺失或存在多个供给，请先手工登记以确定供给关系"))?;
+            .ok_or_else(|| invalid(crate::errors::messages::data_transfer::MATCH_SUPPLIER_INVALID))?;
         Ok(MatchedReply { parsed: self, offering, previous })
     }
 }
@@ -147,20 +147,20 @@ impl MatchedReply<'_> {
 }
 
 fn original_line<'a>(row: &Row, layout: Layout, source: &'a Value) -> Result<&'a Value> {
-    let identity: Value =
-        serde_json::from_str(cell(row, layout.identity)).map_err(|_| invalid("商品行标识无效"))?;
+    let identity: Value = serde_json::from_str(cell(row, layout.identity))
+        .map_err(|_| invalid(crate::errors::messages::data_transfer::PRODUCT_INVALID))?;
     let line = source["lines"]
         .as_array()
         .into_iter()
         .flatten()
         .find(|line| line["line_id"] == identity["lineId"] && line["sku_id"] == identity["skuId"])
-        .ok_or_else(|| invalid("商品行与当前责任需求不匹配"))?;
+        .ok_or_else(|| invalid(crate::errors::messages::data_transfer::PRODUCT_MISMATCH))?;
     let product = source["products"]
         .as_array()
         .into_iter()
         .flatten()
         .find(|product| product["sku_id"] == line["sku_id"])
-        .ok_or_else(|| invalid("商品单位资料不可用"))?;
+        .ok_or_else(|| invalid(crate::errors::messages::data_transfer::PRODUCT_UNIT_UNAVAILABLE))?;
 
     if cell(row, 3) != text(line, "sku_code")
         || cell(row, 5) != text(product, "base_unit_name")
@@ -168,17 +168,17 @@ fn original_line<'a>(row: &Row, layout: Layout, source: &'a Value) -> Result<&'a
         || parse_date(cell(row, 7))? != date(&line["delivery_due_at"])
         || cell(row, 8) != text(line, "delivery_terms").trim()
     {
-        return Err(invalid("原商品、单位、需求数量或交付要求已被修改，请保留原需求列"));
+        return Err(invalid(crate::errors::messages::data_transfer::PRODUCT_UNIT_INVALID));
     }
     Ok(line)
 }
 
 pub(super) fn terms(row: &Row, line: &Value, layout: Layout) -> Result<ReplyTerms> {
-    let scale =
-        u32::try_from(line["quantity_scale"].as_u64().unwrap_or(6)).map_err(|_| invalid("数量精度无效"))?;
+    let scale = u32::try_from(line["quantity_scale"].as_u64().unwrap_or(6))
+        .map_err(|_| invalid(crate::errors::messages::data_transfer::QUANTITY_PRECISION))?;
     let quantity = decimal(cell(row, 12), scale, "可供数量")?;
     if quantity > decimal(required(line, "quantity")?, 6, "需求数量")? {
-        return Err(invalid("可供数量不得超过本行需求数量"));
+        return Err(invalid(crate::errors::messages::data_transfer::QUANTITY_DISALLOWED));
     }
     let due = date(&line["delivery_due_at"]);
     if quantity.is_zero() {
@@ -194,11 +194,11 @@ pub(super) fn terms(row: &Row, line: &Value, layout: Layout) -> Result<ReplyTerm
 
     let price = decimal(cell(row, 10), 4, "含税单价")?;
     if !QuoteTerms::unit_cost_is_valid(price, false) {
-        return Err(invalid("含税单价须为正数"));
+        return Err(invalid(crate::errors::messages::data_transfer::UNIT_PRICE_INVALID));
     }
     let tax = decimal(cell(row, 11), 4, "税率")? / Decimal::from(100);
     if !QuoteTerms::tax_rate_is_valid(tax) {
-        return Err(invalid("税率不得超过 100%"));
+        return Err(invalid(crate::errors::messages::data_transfer::TAX_RATE_DISALLOWED));
     }
 
     let expected_delivery_date = match layout.delivery {
@@ -238,10 +238,15 @@ impl ReplyTerms {
 }
 
 pub(super) fn decimal(value: &str, scale: u32, label: &str) -> Result<Decimal> {
-    let amount =
-        value.parse::<Decimal>().map_err(|_| invalid(&format!("{label}须为非负数，最多 {scale} 位小数")))?;
+    let amount = value.parse::<Decimal>().map_err(|_| {
+        invalid(&crate::errors::formatting::data_transfer!(decimal_invalid, label = label, scale = scale))
+    })?;
     if amount.is_sign_negative() || amount.scale() > scale {
-        return Err(invalid(&format!("{label}须为非负数，最多 {scale} 位小数")));
+        return Err(invalid(&crate::errors::formatting::data_transfer!(
+            decimal_invalid,
+            label = label,
+            scale = scale
+        )));
     }
     Ok(amount)
 }
@@ -259,5 +264,5 @@ pub(super) fn parse_date(value: &str) -> Result<String> {
     {
         return Ok(date.format("%Y-%m-%d").to_string());
     }
-    Err(invalid("日期须为有效的 YYYY-MM-DD"))
+    Err(invalid(crate::errors::messages::data_transfer::DATE_INVALID))
 }

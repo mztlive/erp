@@ -1,4 +1,5 @@
 //! 京东 VOP 供应商适配；未核实认证协议时不声明远端能力。
+mod errors;
 use std::sync::Arc;
 
 use erp_core::ids::SupplierApiConnectionId;
@@ -121,13 +122,7 @@ fn mapping(summary: &str) -> ConnectorError {
     error(SupplierFailureClass::MappingError, "JD_VOP_MAPPING_INVALID", summary)
 }
 
-fn protocol_required() -> ConnectorError {
-    error(
-        SupplierFailureClass::CapabilityGap,
-        "JD_VOP_PROTOCOL_REQUIRED",
-        "京东认证协议及账号授权尚未核验，请联系管理员补齐接入资料",
-    )
-}
+use crate::errors::shared::protocol_required;
 
 fn classified(error: ConnectorError) -> ClassifiedError {
     ClassifiedError { class: error.class, code: error.code, summary: error.summary }

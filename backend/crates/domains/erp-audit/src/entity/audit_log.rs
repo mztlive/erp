@@ -59,8 +59,9 @@ pub struct AuditLog {
 impl AuditLog {
     /// 给同一命令的结构化日志补上从 `1` 开始的写入序号，供还原批次顺序；不改变事件身份、时间或摘要。序号为零或日志没有结构化事件时返回 `Error::ValidationError`。
     pub fn with_event_sequence(mut self, sequence: u32) -> AuditResult<Self> {
-        let sequence = NonZeroU32::new(sequence)
-            .ok_or_else(|| AuditError::ValidationError("审计事件序号必须为正整数".into()))?;
+        let sequence = NonZeroU32::new(sequence).ok_or_else(|| {
+            AuditError::ValidationError(crate::error::messages::audit_log::WITH_EVENT_SEQUENCE_INVALID.into())
+        })?;
         structured_event_mut(&mut self)?.event_sequence = sequence;
         Ok(self)
     }
@@ -118,7 +119,9 @@ impl AuditLog {
         message: Option<String>,
     ) -> AuditResult<AuditLogData> {
         if resource_id.trim().is_empty() {
-            return Err(AuditError::ValidationError("业务对象编号不能为空，请检查后重试".to_string()));
+            return Err(AuditError::ValidationError(
+                crate::error::messages::audit_log::OBJECT_NUMBER_REQUIRED.to_string(),
+            ));
         }
         let (actor_id, actor_account, actor_type) = actor.into_parts();
         Ok(AuditLogData {
@@ -137,13 +140,17 @@ impl AuditLog {
     /// 必填项为空或任一受限字段超长时返回 `erp_core::Error::LogicError`。操作人 ID、账号、动作、资源类型、资源 ID 和消息的字符上限依次为 128、64、128、64、64、8192。
     pub fn new(id: String, data: AuditLogData) -> Result<Self> {
         let (actor_id, actor_account) = normalized_actor_identity(data.actor_id, data.actor_account)?;
-        let action =
-            normalize_required_text(data.action, "动作不能为空", ACTION_MAX_LEN, "动作长度不符合要求")?;
+        let action = normalize_required_text(
+            data.action,
+            crate::error::messages::audit_log::NEW_NORMALIZE_REQUIRED_TEXT,
+            ACTION_MAX_LEN,
+            crate::error::messages::audit_log::AUDIT_LOG_NORMALIZE_REQUIRED_TEXT,
+        )?;
         let resource_type = normalize_required_text(
             data.resource_type,
-            "资源类型不能为空",
+            crate::error::messages::audit_log::RESOURCE_REQUIRED,
             RESOURCE_TYPE_MAX_LEN,
-            "资源类型长度不符合要求",
+            crate::error::messages::audit_log::RESOURCE_INVALID,
         )?;
         let resource_id = normalize_optional_text(data.resource_id, "业务对象编号", RESOURCE_ID_MAX_LEN)?;
         let message = normalize_optional_text(data.message, "消息", MESSAGE_MAX_LEN)?;
@@ -164,12 +171,17 @@ impl AuditLog {
 }
 
 pub(super) fn normalized_actor_identity(id: String, account: String) -> Result<(String, String)> {
-    let id = normalize_required_text(id, "操作人ID不能为空", ACTOR_ID_MAX_LEN, "操作人ID长度不符合要求")?;
+    let id = normalize_required_text(
+        id,
+        crate::error::messages::audit_log::ACTOR_REQUIRED,
+        ACTOR_ID_MAX_LEN,
+        crate::error::messages::audit_log::ACTOR_INVALID,
+    )?;
     let account = normalize_required_text(
         account,
-        "操作人账号不能为空",
+        crate::error::messages::audit_log::NORMALIZED_ACTOR_IDENTITY_ACTOR_REQUIRED,
         ACTOR_ACCOUNT_MAX_LEN,
-        "操作人账号长度不符合要求",
+        crate::error::messages::audit_log::NORMALIZED_ACTOR_IDENTITY_ACTOR_INVALID,
     )?;
     Ok((id, account))
 }
@@ -187,13 +199,20 @@ pub(crate) fn normalized_snapshot_with_message(
 }
 
 fn normalized_snapshot(value: Option<String>, field: &str) -> AuditResult<Option<String>> {
-    normalized_snapshot_with_message(value, field, &format!("{field}包含非法字符"))
+    normalized_snapshot_with_message(
+        value,
+        field,
+        &crate::error::formatting::audit_log!(
+            normalized_snapshot_normalized_snapshot_with_message,
+            field = field
+        ),
+    )
 }
 
 fn structured_event_mut(log: &mut AuditLog) -> AuditResult<&mut BusinessAuditEvent> {
     log.structured_event
         .as_mut()
-        .ok_or_else(|| AuditError::ValidationError("缺少本次操作的审计记录，请联系管理员".into()))
+        .ok_or_else(|| AuditError::ValidationError(crate::error::messages::audit_log::RECORD_MISSING.into()))
 }
 
 #[cfg(test)]

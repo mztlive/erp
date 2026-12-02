@@ -12,21 +12,21 @@ use erp_workflow::service::document_registry::{new_registered_document, persist_
 use mongodb::Database;
 use persistence_core::Executor;
 
+use crate::Result;
 use crate::workflow::FulfillmentWorkflow;
-use crate::{Error, Result};
 // 客户验收创建必须跳过绑定：政策只能是 `NO_APPROVAL`。返回 `SkipNoApproval`。政策缺失或误登记为必须审批时返回部署不变量错误。
 fn customer_acceptance_create_binding_decision() -> Result<BindingDecision> {
     let policy = policy_of(DocumentType::CustomerAcceptance)?;
     match &policy {
         DocumentApprovalPolicy::NoApproval(no_approval) => {
             if no_approval.document_type != DocumentType::CustomerAcceptance {
-                return Err(Error::Internal("客户验收政策类型不匹配".to_string()));
+                return Err(crate::errors::messages::fulfillment_execution::customer_acceptance_create_binding_decision_customer_acceptance_mismatch());
             }
             Ok(binding_decision(policy.requirement()))
         },
-        DocumentApprovalPolicy::ProcessRequired(_) => {
-            Err(Error::Internal("客户验收必须是 NO_APPROVAL，不得绑定流程".to_string()))
-        },
+        DocumentApprovalPolicy::ProcessRequired(_) => Err(
+            crate::errors::messages::fulfillment_execution::customer_acceptance_binding_required_disallowed(),
+        ),
     }
 }
 
@@ -34,7 +34,7 @@ fn customer_acceptance_create_binding_decision() -> Result<BindingDecision> {
 fn ensure_customer_acceptance_skips_approval_binding() -> Result<BindingDecision> {
     let decision = customer_acceptance_create_binding_decision()?;
     if decision != BindingDecision::SkipNoApproval {
-        return Err(Error::Internal("客户验收创建必须跳过审批绑定".to_string()));
+        return Err(crate::errors::messages::fulfillment_execution::customer_acceptance_required());
     }
     Ok(decision)
 }
@@ -42,7 +42,7 @@ fn ensure_customer_acceptance_skips_approval_binding() -> Result<BindingDecision
 // 客户验收不得注册空审批适配器。适配器登记存在时返回部署不变量错误。
 fn ensure_customer_acceptance_has_no_adapter() -> Result<()> {
     if adapter_spec_of(DocumentType::CustomerAcceptance).is_ok() {
-        return Err(Error::Internal("客户验收不得注册审批适配器".to_string()));
+        return Err(crate::errors::messages::fulfillment_execution::customer_acceptance_disallowed());
     }
     Ok(())
 }
@@ -53,7 +53,7 @@ fn ensure_customer_acceptance_has_no_adapter() -> Result<()> {
 fn customer_acceptance_binding_organization_id(acceptance: &CustomerAcceptance) -> Result<String> {
     let org = acceptance.sales_order_id.to_string();
     if org.trim().is_empty() {
-        return Err(Error::ValidationError("验收单未关联销售单，请先核对所验收的订单".to_string()));
+        return Err(crate::errors::messages::fulfillment_execution::acceptance_sales_order_invalid());
     }
     Ok(org)
 }
@@ -84,13 +84,13 @@ fn apply_customer_acceptance_create_binding(
     binding: Option<ApprovalDefinitionBinding>,
 ) -> Result<Option<ApprovalDefinitionBinding>> {
     if binding.is_some() {
-        return Err(Error::Internal("客户验收为 NO_APPROVAL，不得写入审批绑定".to_string()));
+        return Err(crate::errors::messages::fulfillment_execution::customer_acceptance_write_disallowed());
     }
     if document.approval_binding.is_some() {
-        return Err(Error::Internal("客户验收注册行不得预置审批绑定".to_string()));
+        return Err(crate::errors::messages::fulfillment_execution::customer_acceptance_approval_disallowed());
     }
     if document.document_type != DocumentType::CustomerAcceptance {
-        return Err(Error::Internal("客户验收创建只能注册 CustomerAcceptance 单据".to_string()));
+        return Err(crate::errors::messages::fulfillment_execution::customer_acceptance_restricted());
     }
     Ok(None)
 }

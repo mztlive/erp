@@ -23,7 +23,7 @@ use progress::TaskProgress;
 use sha2::{Digest, Sha256};
 pub use source::inspect_pdf;
 
-use crate::{Error, Result};
+use crate::Result;
 
 /// 合同导入实际消费的客户与合同范围能力，由应用装配。
 #[derive(Clone)]
@@ -108,11 +108,18 @@ impl ContractImportProcess {
         let mut task = attempt.task;
         self.detail(&task.base.id, actor).await?;
         if task.owner_id != actor.id() {
-            return Err(Error::Forbidden("合同识别任务不属于当前账号".into()));
+            return Err(crate::errors::messages::contract_import::contract_task_forbidden());
         }
         if task.source.sha256 != hex::encode(Sha256::digest(pdf)) {
             return self
-                .fail(task, actor, ImportFailure::new("SOURCE_CHANGED", "原文件内容已变化，请重新上传"))
+                .fail(
+                    task,
+                    actor,
+                    ImportFailure::new(
+                        crate::errors::messages::contract_import::SOURCE_CHANGED,
+                        crate::errors::messages::contract_import::FILE_CHANGED,
+                    ),
+                )
                 .await;
         }
 
@@ -135,9 +142,11 @@ impl ContractImportProcess {
         if let Some(failure) = attempt.failure {
             return self.fail(task, actor, failure).await;
         }
-        let ocr = task.ocr.take().ok_or_else(|| Error::Internal("识别结果缺少 OCR".into()))?;
-        let extraction =
-            task.extraction.take().ok_or_else(|| Error::Internal("识别结果缺少提取信息".into()))?;
+        let ocr = task.ocr.take().ok_or_else(crate::errors::messages::contract_import::ocr_result_missing)?;
+        let extraction = task
+            .extraction
+            .take()
+            .ok_or_else(crate::errors::messages::contract_import::execute_result_missing)?;
         task.finish_recognition(ocr, extraction)?;
         Ok(save_task(&self.db, &self.services.contract_access, actor, task).await?.into())
     }
@@ -153,7 +162,10 @@ impl ContractImportProcess {
         self.fail(
             attempt.task,
             &attempt.actor,
-            ImportFailure::new("SOURCE_UNAVAILABLE", "合同文件读取失败，请稍后重试"),
+            ImportFailure::new(
+                crate::errors::messages::contract_import::SOURCE_UNAVAILABLE,
+                crate::errors::messages::contract_import::CONTRACT_FILE_FAILED,
+            ),
         )
         .await
     }
@@ -186,7 +198,7 @@ async fn save_task(
             Box::pin(async move {
                 access.require_import(&actor, executor).await?;
                 if task.owner_id != actor.id() {
-                    return Err(Error::Forbidden("合同识别任务不属于当前账号".into()));
+                    return Err(crate::errors::messages::contract_import::contract_task_forbidden());
                 }
                 db.contract_imports().update(&mut task, executor).await?;
                 Ok(task)

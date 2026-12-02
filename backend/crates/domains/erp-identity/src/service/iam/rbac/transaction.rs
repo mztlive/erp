@@ -186,7 +186,7 @@ impl RbacService {
     /// 授权读取及策略写入前检查提交状态；当前实例曾遇到未知提交结果时返回 `Rbac`，避免使用可能过期的快照。
     pub(super) fn ensure_policy_consistency_known(&self) -> Result<()> {
         if self.policy_consistency_unknown.load(Ordering::Acquire) {
-            return Err(Error::Rbac("授权策略提交结果未知，当前进程已停止授权，请重启服务".to_string()));
+            return Err(crate::error::messages::iam::submission_result_rbac());
         }
         Ok(())
     }

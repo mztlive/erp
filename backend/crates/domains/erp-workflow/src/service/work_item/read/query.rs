@@ -247,7 +247,7 @@ impl WorkItemReadService {
             .work_items()
             .find_visible_by_id(current_id, &candidates, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("当前焦点任务不在授权队列中".to_string()))?;
+            .ok_or_else(crate::error::messages::work_item::focused_fields_task_not_found)?;
 
         let mut current = vec![dto::WorkItemFields::from(current)];
         self.prepare_search_fields(&mut current, query, context.access, executor).await?;
@@ -257,7 +257,7 @@ impl WorkItemReadService {
                 && matches_handler(fields, &query.handler_user_ids)
                 && matches_counterparty(fields, &query.counterparty_ids)
         }) else {
-            return Err(Error::NotFound("当前焦点任务不在授权队列中".to_string()));
+            return Err(crate::error::messages::work_item::focused_fields_task_not_found());
         };
 
         fields.insert(0, current);
@@ -478,7 +478,7 @@ impl WorkItemReadService {
             let Some(item) = self.db.work_items().find_visible_by_id(id, &filter, executor).await? else {
                 // 仅拒绝分支复用点查错误分类；成功读取只执行一次授权查询。
                 self.authorization.require(actor, &permission, id, executor).await?;
-                return Err(Error::NotFound("任务不存在".into()));
+                return Err(crate::error::messages::work_item::task_not_found());
             };
 
             let item_id = item.base.id.clone();

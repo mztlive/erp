@@ -76,9 +76,9 @@ impl SupplierQualificationRevision {
     pub fn new(id: SupplierQualificationRevisionId, data: SupplierQualificationRevisionData) -> Result<Self> {
         let certificate_no = normalize_required_text(
             data.certificate_no,
-            "证书编号不能为空",
+            crate::error::messages::supplier::CERTIFICATE_NUMBER_REQUIRED,
             CERTIFICATE_NO_MAX_LEN,
-            "证书编号过长",
+            crate::error::messages::supplier::CERTIFICATE_NUMBER_TOO_LONG,
         )?;
         let issuer = normalize_optional_text(data.issuer, "发证机构", ISSUER_MAX_LEN)?;
         data.qualification_type.ensure_validity_window(data.valid_from, data.valid_to)?;

@@ -92,13 +92,13 @@ impl PurchasePaymentRequestReadService {
         let scope = self.source_scope(actor, &payment_permissions::DETAIL, executor).await?;
         let request = self.load(id, executor).await?;
         if !self.readable(&request, &scope, executor).await? {
-            return Err(unavailable());
+            return Err(Error::payment_request_not_visible());
         }
 
         let allowed_actions = self.allowed_actions(actor, &request, executor).await?;
         let scope = self.source_scope(actor, &payment_permissions::DETAIL, executor).await?;
         if !self.readable(&request, &scope, executor).await? {
-            return Err(unavailable());
+            return Err(Error::payment_request_not_visible());
         }
 
         let mut view = self.view(request, allowed_actions, executor).await?;
@@ -172,7 +172,7 @@ impl PurchasePaymentRequestReadService {
             .scope_candidates(query, scope.root_access()?, executor)
             .await?;
         if candidates.len() > 10_000 {
-            return Err(Error::ValidationError("付款申请查询超过上限，请收窄筛选".into()));
+            return Err(Error::payment_request_query_limit());
         }
 
         let mut rows = Vec::new();
@@ -198,7 +198,11 @@ impl PurchasePaymentRequestReadService {
     }
 
     pub(super) async fn load(&self, id: &str, executor: &mut dyn Executor) -> Result<PurchasePaymentRequest> {
-        self.db.purchase_payment_requests().find_by_id(id, executor).await?.ok_or_else(unavailable)
+        self.db
+            .purchase_payment_requests()
+            .find_by_id(id, executor)
+            .await?
+            .ok_or_else(Error::payment_request_not_visible)
     }
 
     pub(super) async fn task_request(
@@ -214,13 +218,18 @@ impl PurchasePaymentRequestReadService {
                 WorkItemType::DocumentApproval | WorkItemType::SupplierPaymentExecution
             )
         {
-            return Err(unavailable());
+            return Err(Error::payment_request_not_visible());
         }
         if !task_material_actionable(fact) {
-            return Err(Error::Forbidden("仅当前审批人或付款任务责任人可读取任务材料".into()));
+            return Err(Error::payment_task_reader_not_responsible());
         }
 
-        let task = self.db.work_items().find_by_id(task_id, executor).await?.ok_or_else(unavailable)?;
+        let task = self
+            .db
+            .work_items()
+            .find_by_id(task_id, executor)
+            .await?
+            .ok_or_else(Error::payment_request_not_visible)?;
         let request = self.load(&fact.business_object_id, executor).await?;
         if task.status != WorkItemStatus::Open
             || task.work_item_type != fact.work_item_type
@@ -238,7 +247,7 @@ impl PurchasePaymentRequestReadService {
                         PurchasePaymentRequestStatus::Approved | PurchasePaymentRequestStatus::PartiallyPaid
                     )))
         {
-            return Err(Error::ConflictError("付款申请任务不属于当前提交版本".into()));
+            return Err(Error::payment_request_task_submission_mismatch());
         }
         Ok(request)
     }
@@ -333,13 +342,13 @@ impl PurchasePaymentRequestReadService {
                 .payable_accounts()
                 .find_by_id(&line.payable_account_id, executor)
                 .await?
-                .ok_or_else(|| Error::ConflictError("付款申请来源应付不存在".into()))?;
+                .ok_or_else(Error::payment_source_payable_missing)?;
             let order = self
                 .db
                 .purchase_orders()
                 .find_by_id(&line.purchase_order_id, executor)
                 .await?
-                .ok_or_else(|| Error::ConflictError("付款申请来源采购不存在".into()))?;
+                .ok_or_else(Error::payment_source_purchase_missing)?;
 
             lines.push(PaymentRequestCurrentLine {
                 payable_entries: self.payable_entries(&line.payable_account_id, executor).await?,
@@ -403,7 +412,7 @@ impl PurchasePaymentRequestReadService {
                 has_more: runtime.history.has_more,
             };
         } else if request.submission_version != 0 {
-            return Err(Error::ConflictError("付款申请缺少本次提交的审批实例".into()));
+            return Err(Error::payment_submission_approval_missing());
         }
         Ok(view)
     }
@@ -425,10 +434,6 @@ fn approval_actions(status: PurchasePaymentRequestStatus, authorized: &[String])
         _ => None,
     };
     action.into_iter().map(str::to_owned).collect()
-}
-
-fn unavailable() -> Error {
-    Error::NotFound("付款申请不存在或无权查看".into())
 }
 
 fn task_material_actionable(fact: &AuthorizedTaskFact) -> bool {

@@ -74,14 +74,14 @@ pub(crate) fn data_condition(permission: &Permission, scope: Option<&ResolvedSco
         return Ok(AccessRule::Allow);
     }
     match scope_spec::kind(permission)? {
-        ActionKind::Function => Err(Error::ValidationError("仅功能资格的操作没有数据条件".into())),
+        ActionKind::Function => Err(crate::error::messages::authorization::data_invalid()),
         ActionKind::Task => {
             Ok(records::condition(permission).unwrap_or_else(|| task_data_condition(permission)))
         },
-        ActionKind::Source => Err(Error::ValidationError("来源入口须使用固定来源分区条件".into())),
+        ActionKind::Source => Err(crate::error::messages::authorization::condition_source_invalid()),
         ActionKind::Scope => {
             let spec = scope_spec::require_scope(permission)?;
-            let resolved = scope.ok_or_else(|| Error::ValidationError("缺少范围解析".into()))?;
+            let resolved = scope.ok_or_else(crate::error::messages::authorization::scope_parse_missing)?;
             let mut rule = AccessRule::scope(resolved, spec.allows_history());
             if let Some(resource) = record_grant(permission) {
                 rule = AccessRule::any(vec![rule, AccessRule::RecordReadGrant(resource)]);
@@ -170,7 +170,7 @@ pub(super) fn ensure_target(permission: &Permission, target: &AccessTarget) -> R
         return if allowed {
             Ok(())
         } else {
-            Err(Error::ValidationError("此权限不支持该授权目标".into()))
+            Err(crate::error::messages::authorization::permission_unsupported())
         };
     }
 
@@ -202,7 +202,7 @@ pub(super) fn ensure_target(permission: &Permission, target: &AccessTarget) -> R
             _ => matches!(target, AccessTarget::Records(_)),
         },
     };
-    if allowed { Ok(()) } else { Err(Error::ValidationError("此权限不支持该授权目标".into())) }
+    if allowed { Ok(()) } else { Err(crate::error::messages::authorization::permission_unsupported()) }
 }
 
 /// 识别可走读取路径的固定动作；非读取对象操作必须先进入快照，精确任务仍另受快照限制。
@@ -421,7 +421,9 @@ pub(crate) fn binding_condition(permission: &Permission, output: &QueryOutput) -
             let rule = sources::binding_condition(permission, output)?;
             if task_query(permission) { task_condition(permission, Some(rule)) } else { Ok(rule) }
         },
-        _ if *output != QueryOutput::Object => Err(Error::ValidationError("此权限不支持受限输出".into())),
+        _ if *output != QueryOutput::Object => {
+            Err(crate::error::messages::authorization::permission_output_unsupported())
+        },
         ActionKind::Scope => {
             let base = data_condition(permission, Some(&capability_scope(permission)?))?;
             let rule = scoped_extensions(permission, None, &ScopeLookup::Capability, base)?;
@@ -435,7 +437,7 @@ pub(crate) fn binding_condition(permission: &Permission, output: &QueryOutput) -
             Ok(rule)
         },
         ActionKind::Task => data_condition(permission, None),
-        ActionKind::Function => Err(Error::ValidationError("仅功能操作不绑定查询".into())),
+        ActionKind::Function => Err(crate::error::messages::authorization::binding_query_invalid()),
     }
 }
 
@@ -573,7 +575,7 @@ pub(super) fn task_facts_resource(permission: &Permission) -> &str {
 /// 构造精确任务责任条件：采购创建只查任务指派，普通任务叠加指派和原规则；工作项执行及接收者沿专用规则判断。
 pub(super) fn task_condition(permission: &Permission, base: Option<AccessRule>) -> Result<AccessRule> {
     if !task_supported(permission) {
-        return Err(Error::ValidationError("此权限不支持精确任务".into()));
+        return Err(crate::error::messages::authorization::permission_task_unsupported());
     }
     if [internal::WORK_ITEM_EXECUTE, internal::WORK_ITEM_RECIPIENT].contains(permission) {
         return Ok(base.unwrap_or(AccessRule::Allow));

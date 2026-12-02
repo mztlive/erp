@@ -98,7 +98,7 @@ pub fn ensure_linked_contracts_qualified(
     if contracts.is_empty() || contracts.iter().any(|contract| contract.is_valid_on(on_date)) {
         return Ok(());
     }
-    Err(erp_core::Error::from("供应商该项能力的合同有效期未核实、未生效或已到期，请先维护有效合同"))
+    Err(erp_core::Error::from(crate::error::messages::supplier::SUPPLIER_CONTRACT_NOT_EFFECTIVE))
 }
 
 /// 供应商供给消费的公司商品类型事实；不依赖catalog实体。

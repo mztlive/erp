@@ -54,7 +54,7 @@ fn task_params(query: &Value) -> Result<WorkItemSearchParams> {
         Value::Null => None,
         Value::String(value) => Some(value.clone()),
         Value::Object(_) => Some(query["filters"].to_string()),
-        _ => return Err(Error::ValidationError("工作台筛选条件格式不正确".into())),
+        _ => return Err(Error::invalid_workbench_filters()),
     };
     Ok(WorkItemSearchParams { base, filters })
 }
@@ -82,7 +82,7 @@ pub(super) async fn linked_request(
         return Ok(None);
     };
     if request.data.work_item_id.as_deref() != Some(work_item_id) {
-        return Err(Error::ConflictError("开票申请关联已变化，请重新导出".into()));
+        return Err(Error::linked_invoice_request_changed());
     }
     let (profile, profile_fingerprint) = enrich_request(state, &request.data, reveal, actor).await?;
     Ok(Some(json!({

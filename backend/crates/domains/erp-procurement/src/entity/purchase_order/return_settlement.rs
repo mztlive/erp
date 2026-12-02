@@ -49,7 +49,7 @@ impl ReturnSettlementDecision {
     /// `excess` 为当前需退款或转留抵的金额。
     pub fn validate(&self, revision: &str, target: Amount, excess: Amount) -> Result<()> {
         if self.sales_revision_id != revision || self.target_gross != target {
-            return Err(Error::from("关联销售单或调整金额已变化，请重新核对处置方案"));
+            return Err(Error::from(crate::error::messages::purchase_order::SALES_ORDER_AMOUNT_CHANGED));
         }
 
         if self.idempotency_key.trim().is_empty()
@@ -57,7 +57,7 @@ impl ReturnSettlementDecision {
             || self.supplier_confirmation.trim().is_empty()
             || self.supplier_confirmation.len() > 1500
         {
-            return Err(Error::from("请填写供应商确认凭证后提交"));
+            return Err(Error::from(crate::error::messages::purchase_order::SUPPLIER_SUBMISSION_INVALID));
         }
 
         if self.refund_amount < Amount::zero()
@@ -65,7 +65,7 @@ impl ReturnSettlementDecision {
             || self.refund_amount.to_decimal().checked_add(self.credit_amount.to_decimal())
                 != Some(excess.to_decimal())
         {
-            return Err(Error::from("退款与留抵金额合计必须等于本次待处理金额"));
+            return Err(Error::from(crate::error::messages::purchase_order::REFUND_AMOUNT_REQUIRED));
         }
         Ok(())
     }

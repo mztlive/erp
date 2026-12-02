@@ -387,17 +387,21 @@ pub(super) fn group_definition_catalog_rows(
             ApprovalDefinitionStatus::Published => {
                 if slot.0.replace(row.definition_version).is_some() {
                     return Err(Error::EntityMetadataOutOfRange(
-                        "duplicate published definition catalog status",
+                        crate::error::messages::bpm::DUPLICATE_PUBLISHED_DEFINITION_STATUS,
                     ));
                 }
             },
             ApprovalDefinitionStatus::Draft => {
                 if slot.1.replace(row.definition_version).is_some() {
-                    return Err(Error::EntityMetadataOutOfRange("duplicate draft definition catalog status"));
+                    return Err(Error::EntityMetadataOutOfRange(
+                        crate::error::messages::bpm::DUPLICATE_DRAFT_DEFINITION_STATUS,
+                    ));
                 }
             },
             ApprovalDefinitionStatus::Retired => {
-                return Err(Error::EntityMetadataOutOfRange("retired definition in catalog projection"));
+                return Err(Error::EntityMetadataOutOfRange(
+                    crate::error::messages::bpm::RETIRED_DEFINITION_IN_CATALOG,
+                ));
             },
         }
     }
@@ -425,7 +429,9 @@ pub(super) fn unique_published_definition(
     match rows.len() {
         0 => Ok(None),
         1 => Ok(rows.into_iter().next()),
-        _ => Err(Error::EntityMetadataOutOfRange("duplicate published definition")),
+        _ => {
+            Err(Error::EntityMetadataOutOfRange(crate::error::messages::bpm::DUPLICATE_PUBLISHED_DEFINITION))
+        },
     }
 }
 

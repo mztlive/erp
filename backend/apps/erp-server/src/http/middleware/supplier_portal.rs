@@ -24,7 +24,7 @@ pub async fn authenticate_portal(
     let token = bearer_token(request.headers()).map(str::to_owned);
     let result = match token {
         Some(token) => verified_actor(&state, &token).await,
-        None => Err(invalid_session()),
+        None => Err(Error::expired_portal_session()),
     };
     match result {
         Ok(actor) => {
@@ -37,14 +37,14 @@ pub async fn authenticate_portal(
 
 async fn verified_actor(state: &HttpState, token: &str) -> StdResult<PortalActor, Error> {
     let engine = state.jwt_engine().await.map_err(|error| Error::Internal(error.to_string()))?;
-    let payload = engine.verify_token(token).map_err(|_| invalid_session())?;
+    let payload = engine.verify_token(token).map_err(|_| Error::expired_portal_session())?;
     ensure_portal_payload(&payload)?;
     let actor = PortalIdentityService::new(state.application().db())
         .validate_session(
             &payload.id,
             &payload.account,
-            payload.account_version.ok_or_else(invalid_session)?,
-            payload.binding_version.ok_or_else(invalid_session)?,
+            payload.account_version.ok_or_else(Error::expired_portal_session)?,
+            payload.binding_version.ok_or_else(Error::expired_portal_session)?,
             &mut NoTransaction,
         )
         .await?;
@@ -61,13 +61,9 @@ async fn verified_actor(state: &HttpState, token: &str) -> StdResult<PortalActor
     .await
     {
         Ok(actor) => Ok(actor),
-        Err(ProcessError::Forbidden(_) | ProcessError::NotFound(_)) => Err(invalid_session()),
+        Err(ProcessError::Forbidden(_) | ProcessError::NotFound(_)) => Err(Error::expired_portal_session()),
         Err(error) => Err(error.into()),
     }
-}
-
-fn invalid_session() -> Error {
-    Error::Unauthorized("登录已失效，请重新登录".into())
 }
 
 fn ensure_portal_payload(payload: &TokenPayload) -> StdResult<(), Error> {
@@ -76,7 +72,7 @@ fn ensure_portal_payload(payload: &TokenPayload) -> StdResult<(), Error> {
         || payload.account_version.is_none()
         || payload.binding_version.is_none()
     {
-        return Err(invalid_session());
+        return Err(Error::expired_portal_session());
     }
     Ok(())
 }

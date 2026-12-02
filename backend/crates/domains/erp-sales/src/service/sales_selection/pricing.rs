@@ -40,7 +40,7 @@ impl SalesSelectionService {
         book.ensure_version(req.expected_version)
             .map_err(|error| Error::selection_conflict(error.to_string()))?;
         if book.current_batch_id.as_deref() != Some(req.batch_id.as_str()) {
-            return Err(Error::selection_conflict("准备批次已变化，请刷新后改价"));
+            return Err(Error::selection_conflict(crate::error::messages::sales_selection::BATCH_CHANGED));
         }
 
         let domain = SalesSelectionDomainRepository::new(&self.db);

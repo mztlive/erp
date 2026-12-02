@@ -10,7 +10,6 @@ mod catalog;
 mod connector_types;
 mod context;
 pub use catalog::{CatalogQuery, CatalogView};
-pub(crate) use jobs::connection_failure_note;
 pub mod dto;
 mod jobs;
 mod protocol;

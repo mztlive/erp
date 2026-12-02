@@ -160,7 +160,8 @@ impl FundsAccess {
     ) -> Result<FundsScopedPage<ScopedInvoiceRow>> {
         let (authorization, snapshot) = self.invoice_projection(query, actor, true, executor).await?;
         let version = invoice_scope_version(&authorization, &snapshot.versions);
-        ensure_version(params.scope_version.as_deref(), &version).map_err(|_| changed())?;
+        ensure_version(params.scope_version.as_deref(), &version)
+            .map_err(|_| Error::data_scope_requires_refresh())?;
 
         let summary = snapshot.summary(&version)?.with_balance_access(authorization.ledger_read);
         let mut items: Vec<ScopedInvoiceRow> = snapshot
@@ -415,7 +416,7 @@ impl FundsAccess {
         let filter =
             InvoiceFilter { invoice_ids: Some(vec![id.to_string()]), page_size: 1, ..Default::default() };
         let page = self.db.invoices().search_invoices(&filter, executor).await?;
-        let row = page.items.into_iter().next().ok_or_else(|| Error::NotFound("发票不存在".into()))?;
+        let row = page.items.into_iter().next().ok_or_else(Error::invoice_not_found)?;
 
         let sales_links = self.sales_invoice_matched_links(std::slice::from_ref(&row.id), executor).await?;
         let purchase_links =
@@ -427,7 +428,7 @@ impl FundsAccess {
         if !linked_sources_exist(sales.iter().map(|link| link.order.as_deref()), &sales_facts)
             || !linked_sources_exist(purchase.iter().map(|link| link.order.as_deref()), &purchase_facts)
         {
-            return Err(Error::NotFound("发票不存在".into()));
+            return Err(Error::invoice_not_found());
         }
 
         let sales_tuples = invoice_sales_tuples(&row, sales, &sales_facts);
@@ -455,7 +456,7 @@ impl FundsAccess {
             )
             .await?;
         if !whole && sales_matched.is_empty() && purchase_matched.is_empty() {
-            return Err(Error::NotFound("发票不存在".into()));
+            return Err(Error::invoice_not_found());
         }
 
         let mut data = Self::cut_invoice_row(&row, sales, purchase, &sales_matched, &purchase_matched, whole);

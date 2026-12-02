@@ -49,7 +49,7 @@ impl CustomerProfileProcess {
             return Ok(CreationIdentity { party, revision, reused: false });
         }
         let [candidate] = <[ContractIdentityCandidate; 1]>::try_from(candidates)
-            .map_err(|_| Error::ConflictError("名称或信用代码对应多个主体，请先核对并处理重复主体".into()))?;
+            .map_err(|_| crate::errors::messages::customer_profile::name_conflict())?;
         self.reuse_identity(
             candidate.party,
             &revision.legal_name,
@@ -75,28 +75,26 @@ impl CustomerProfileProcess {
             .find_by_party_including_deleted(&PartyId::new(&party.base.id), executor)
             .await?;
         if existing.is_some() {
-            return Err(Error::ConflictError(
-                "该企业已建立客户档案，请联系有权限的人员添加负责销售；停用或删除的客户须先恢复".into(),
-            ));
+            return Err(crate::errors::messages::customer_profile::customer_conflict());
         }
 
         let revision_id = party
             .stable
             .current_revision_id
             .as_deref()
-            .ok_or_else(|| Error::ConflictError("已有主体的当前资料不完整，请先修复主体资料".into()))?;
+            .ok_or_else(crate::errors::messages::customer_profile::reuse_identity_conflict)?;
         let revision = self
             .db
             .party_revisions()
             .find_by_id(revision_id, executor)
             .await?
-            .ok_or_else(|| Error::ConflictError("已有主体的当前资料不完整，请先修复主体资料".into()))?;
+            .ok_or_else(crate::errors::messages::customer_profile::reuse_identity_conflict)?;
         party
             .ensure_reusable_identity(&revision, name, credit)
             .map_err(|error| Error::ConflictError(error.to_string()))?;
 
         if !confirmed {
-            return Err(Error::ConflictError("该企业已有主体资料但尚未建立客户档案。请勾选“复用已有企业资料”后提交，原有名称、信用代码和联系方式等资料将予以保留".into()));
+            return Err(crate::errors::messages::customer_profile::reuse_identity_customer_conflict());
         }
         Ok(CreationIdentity { party, revision, reused: true })
     }

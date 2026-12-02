@@ -16,7 +16,9 @@ use erp_workflow::{WorkItem, WorkItemExt, WorkItemType};
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::{Error, FinancePostingPorts, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::{FinancePostingPorts, Result};
 
 /// 固定动作不接受客户端提供的权限或政策。
 pub(crate) enum TaskPurpose {
@@ -38,7 +40,7 @@ impl TaskPurpose {
         Ok(match self {
             Self::Reveal => {
                 if task.owner_user_id.as_deref() != Some(actor.id()) {
-                    return Err(Error::Forbidden("只有当前任务责任人可以揭示收款账号".into()));
+                    return Err(crate::errors::messages::finance_posting::target_requires_eligible_state());
                 }
                 AccessTarget::Operation
             },
@@ -66,7 +68,7 @@ pub(crate) async fn require_entry(
         .work_items()
         .find_by_id(task_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("财务办理任务不存在".into()))?;
+        .ok_or_else(crate::errors::messages::finance_posting::require_entry_task_not_found)?;
     require_task(ports, actor, &task, purpose, executor).await
 }
 
@@ -100,7 +102,7 @@ pub fn authorization_task_facts(
     for resource in ["receivable_account", "purchase_payment_request", "purchase_order"] {
         if !financial_facts.contains_key(resource) {
             return Err(IdentityError::ValidationError(
-                "无法核对财务待办关联的业务来源，请联系管理员检查待办设置".into(),
+                crate::errors::messages::finance_posting::WORK_ITEM_SOURCE_UNAVAILABLE.into(),
             ));
         }
     }
@@ -133,21 +135,25 @@ impl AccessFactsPort for FinancialTaskFacts {
             || context.resource != context.permission.resource()
         {
             return Err(IdentityError::ValidationError(
-                "当前待办不支持此项财务操作，请从对应待办办理".into(),
+                crate::errors::messages::finance_posting::WORK_ITEM_UNSUPPORTED.into(),
             ));
         }
 
         let task_context = AccessContext { resource: "work_item".into(), ..context.clone() };
         let mut facts = self.tasks.load(&task_context, targets, executor).await?;
         if facts.iter().any(|fact| fact.resource != "work_item") {
-            return Err(IdentityError::ValidationError("当前待办与所办财务事项不符，请重新选择待办".into()));
+            return Err(IdentityError::ValidationError(
+                crate::errors::messages::finance_posting::WORK_ITEM_INVALID.into(),
+            ));
         }
 
         let mut sources = self.sources.load(context, targets, executor).await?;
         for object in &mut facts {
             object.resource = context.resource.clone();
             object.relations = sources.remove(&object.id).ok_or_else(|| {
-                IdentityError::ValidationError("找不到财务待办关联的业务单据，请联系管理员核对".into())
+                IdentityError::ValidationError(
+                    crate::errors::messages::finance_posting::LOAD_WORK_ITEM_NOT_FOUND.into(),
+                )
             })?;
         }
         Ok(facts)
@@ -178,12 +184,9 @@ impl TaskSources for MongoTaskSources {
     ) -> IdentityResult<BTreeMap<String, BTreeMap<RelationKey, RelatedObjects>>> {
         let mut sources = BTreeMap::new();
         for id in targets.ids() {
-            let task = self
-                .db
-                .work_items()
-                .find_by_id(id, executor)
-                .await?
-                .ok_or_else(|| IdentityError::NotFound("财务办理任务不存在".into()))?;
+            let task = self.db.work_items().find_by_id(id, executor).await?.ok_or_else(|| {
+                IdentityError::NotFound(crate::errors::messages::finance_posting::LOAD_TASK_NOT_FOUND.into())
+            })?;
 
             let (resource, permission) = task_subject(&task, &context.permission)?;
             let source_context = AccessContext {
@@ -206,7 +209,7 @@ async fn source_relations(
     executor: &mut dyn Executor,
 ) -> IdentityResult<BTreeMap<RelationKey, RelatedObjects>> {
     let port = financial_facts.get(&context.resource).ok_or_else(|| {
-        IdentityError::ValidationError("无法核对财务待办关联的单据，请联系管理员检查待办设置".into())
+        IdentityError::ValidationError(crate::errors::messages::finance_posting::WORK_ITEM_UNAVAILABLE.into())
     })?;
     let ids = ResourceTargets::new(&[&task.business_object_id])?;
     let mut objects = port.load(context, &ids, executor).await?;
@@ -215,7 +218,7 @@ async fn source_relations(
         || objects[0].id != task.business_object_id
     {
         return Err(IdentityError::ValidationError(
-            "当前财务待办关联的业务单据不存在或信息不匹配，请刷新后核对".into(),
+            crate::errors::messages::finance_posting::WORK_ITEM_NOT_FOUND.into(),
         ));
     }
 
@@ -226,7 +229,9 @@ async fn source_relations(
         )]
         .into());
     }
-    let source = objects.pop().ok_or_else(|| IdentityError::NotFound("财务任务来源不存在".into()))?;
+    let source = objects.pop().ok_or_else(|| {
+        IdentityError::NotFound(crate::errors::messages::finance_posting::TASK_SOURCE_NOT_FOUND.into())
+    })?;
     Ok(source.relations)
 }
 
@@ -245,7 +250,7 @@ fn task_subject(task: &WorkItem, permission: &Permission) -> IdentityResult<(&'s
     };
     if task.work_item_type != kind || task.business_object_type != resource {
         return Err(IdentityError::ValidationError(
-            "当前待办类型与所办财务事项不匹配，请从对应待办发起操作".into(),
+            crate::errors::messages::finance_posting::WORK_ITEM_MISMATCH.into(),
         ));
     }
     Ok((resource, source_permission))

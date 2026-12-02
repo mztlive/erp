@@ -83,7 +83,7 @@ impl SupplierService {
         executor: &mut dyn Executor,
     ) -> Result<SupplierListView> {
         if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-            return Err(Error::ValidationError("当前无法读取一致的供应商列表，请刷新后重试".into()));
+            return Err(crate::error::messages::supplier::read_supplier_unreadable());
         }
 
         let snapshot = self.run_list_snapshot(query, actor, true, executor).await?;
@@ -136,7 +136,7 @@ impl SupplierService {
 // 构造可被 HTTP 边界识别的范围变化冲突。
 // 返回 `ConflictError`。
 pub(super) fn data_scope_changed(detail: &str) -> Error {
-    Error::ConflictError(format!("DATA_SCOPE_CHANGED：{detail}"))
+    Error::ConflictError(crate::error::formatting::supplier!(data_scope_changed_detail, detail = detail))
 }
 
 // 后续页必须携带当前范围版本。
@@ -217,7 +217,7 @@ async fn fingerprint_scope(
 ) -> Result<()> {
     let versions = db.supplier_accounts().query_versions(&account_filter(input), executor).await?;
     if versions.len() > 10_000 {
-        return Err(Error::ValidationError("供应商查询超过上限，请收窄搜索或负责人条件".into()));
+        return Err(crate::error::messages::supplier::supplier_query_limit_exceeded());
     }
     context.scope_version = fingerprint_versions(&context.scope_version, &versions);
     Ok(())

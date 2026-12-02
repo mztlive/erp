@@ -28,9 +28,7 @@ impl ReturnsProcess {
             DocumentType::CustomerRefund | DocumentType::ReceiptReversal => "receipt_source",
             DocumentType::SupplierRefund | DocumentType::PaymentReversal => "payment_source",
             _ => {
-                return Err(Error::ValidationError(
-                    "当前单据不支持此项退款或冲正操作，请核对单据类型".into(),
-                ));
+                return Err(crate::errors::messages::reverse_flow::require_commit_source_refund_unsupported());
             },
         };
         let permission = submit_permission(kind)?;

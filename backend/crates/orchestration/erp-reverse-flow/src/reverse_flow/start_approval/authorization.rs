@@ -8,7 +8,9 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use super::financial_access::require_submission;
-use crate::{Error, Result, ReverseFlowPorts};
+#[cfg(test)]
+use crate::Error;
+use crate::{Result, ReverseFlowPorts};
 
 // 在读取退款数据前使用真实单据身份执行固定完整提交规则。
 //
@@ -44,13 +46,13 @@ async fn ensure_financial_separation(
             db.receipt_reversals()
                 .find_by_id(&ReceiptReversalId::new(id), executor)
                 .await?
-                .ok_or_else(|| Error::NotFound("回款冲正单不存在".into()))?
+                .ok_or_else(crate::errors::messages::reverse_flow::persist_receipt_reversal_not_found)?
                 .ensure_separation()?;
         },
         DocumentType::PaymentReversal => {
             service.load_payment_reversal(id, executor).await?.ensure_separation()?;
         },
-        _ => return Err(Error::ValidationError("当前单据不支持此项退款或冲正操作，请核对单据类型".into())),
+        _ => return Err(crate::errors::messages::reverse_flow::require_commit_source_refund_unsupported()),
     }
     Ok(())
 }

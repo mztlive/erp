@@ -21,20 +21,20 @@ impl Party {
         credit: Option<&str>,
     ) -> Result<()> {
         if self.base.is_deleted() || !self.is_active() || self.company_profile.is_some() {
-            return Err(Error::from("已有主体不可复用，请先核对其启停状态和主体类型"));
+            return Err(Error::from(crate::error::messages::party::BASE_IS_DELETED_IS_ACTIVE_INVALID));
         }
 
         if revision.base.is_deleted()
             || revision.party_id != PartyId::new(&self.base.id)
             || self.stable.current_revision_id.as_deref() != Some(revision.base.id.as_str())
         {
-            return Err(Error::from("已有主体的当前资料不完整，请先修复主体资料"));
+            return Err(Error::from(crate::error::messages::party::REVISION_BASE_IS_DELETED_INVALID));
         }
 
         if revision.legal_name != name
             || credit.is_some_and(|value| self.unified_credit_code.as_deref() != Some(value))
         {
-            return Err(Error::from("名称或信用代码与已有主体不一致，请核对后再复用"));
+            return Err(Error::from(crate::error::messages::party::NAME_MISMATCH));
         }
         Ok(())
     }

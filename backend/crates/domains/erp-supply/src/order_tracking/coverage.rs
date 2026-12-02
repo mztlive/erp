@@ -2,7 +2,7 @@ use erp_core::money::Quantity;
 use rust_decimal::Decimal;
 
 use super::TrackingSourceLine;
-use crate::{Error, Result};
+use crate::Result;
 
 /// 消费方已经按真实采购分配解析的发货行事实。
 pub struct DeliveryCoverageLine {
@@ -36,18 +36,18 @@ pub fn complete_delivery_coverage(
         let quantity = matching.iter().try_fold(Decimal::ZERO, |total, source| {
             total
                 .checked_add(source.quantity.to_decimal())
-                .ok_or_else(|| Error::ValidationError("来源发货数量超限".into()))
+                .ok_or_else(crate::error::messages::order_tracking::source_shipment_invalid)
         })?;
         if quantity != line.quantity.to_decimal() {
-            return Err(Error::BusinessLogicError(
-                "供应商子单数量不能证明整张发货单已发货，请核对分包裹数量".into(),
-            ));
+            return Err(crate::error::messages::order_tracking::supplier_quantity_disallowed());
         }
         covered.extend(matching.into_iter().map(|source| source.fulfillment_item_id.clone()));
     }
 
     if !covered.is_empty() && unmatched {
-        return Err(Error::BusinessLogicError("供应商子单只覆盖部分发货行，请拆分核对后处理".into()));
+        return Err(
+            crate::error::messages::order_tracking::complete_delivery_coverage_supplier_shipment_blocked(),
+        );
     }
     Ok(covered)
 }

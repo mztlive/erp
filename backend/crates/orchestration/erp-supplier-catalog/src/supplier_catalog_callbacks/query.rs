@@ -10,6 +10,7 @@ use erp_supply::repository::supplier_catalog::{self, CatalogMessageTarget};
 use persistence_core::NoTransaction;
 
 use super::{Context, SupplierCatalogCallbackProcess};
+use crate::errors::messages::supplier_catalog_callbacks as messages;
 use crate::{Error, Result};
 
 /// 已经补查的来源观察；仍须在原事务中重验授权、租约和版本后才能应用。
@@ -48,9 +49,7 @@ impl SupplierCatalogCallbackProcess {
             "product" => CatalogMessageTarget::Product(&hint.object_id),
             "brand" => CatalogMessageTarget::Brand(&hint.object_id),
             _ => {
-                return Err(Error::ValidationError(
-                    "不支持当前商品同步通知的目标类型，请核对通知内容".into(),
-                ));
+                return Err(messages::product_unsupported());
             },
         };
 
@@ -97,32 +96,26 @@ pub async fn query_current(
     sku: SupplierSku,
     registry: &SupplierConnectorRegistry,
 ) -> Result<CatalogUpdate> {
-    let hint = receipt
-        .catalog_hint()?
-        .ok_or_else(|| Error::ConflictError("该商品同步通知已处理完成，无需重复处理".into()))?;
+    let hint = receipt.catalog_hint()?.ok_or_else(messages::product_handle_duplicate)?;
     if hint.topic == "region" {
-        let areas = connector
-            .service_areas()
-            .ok_or_else(|| Error::BusinessLogicError("来源尚不支持可售地区补查".into()))?;
+        let areas = connector.service_areas().ok_or_else(messages::source_unsupported)?;
         let snapshot = areas.regions(&sku).await.map_err(|error| Error::BusinessLogicError(error.summary))?;
         let regions = SourceServiceRegions::queried(snapshot, receipt.received_at)?;
-        let product =
-            sku.product_id.as_deref().ok_or_else(|| Error::ValidationError("商品身份缺失".into()))?;
+        let product = sku.product_id.as_deref().ok_or_else(messages::product_missing)?;
         return Ok(CatalogUpdate::Regions {
             id: SupplierCatalogItem::source_id(receipt.connection_id.as_ref(), product, &sku.spec_id),
             regions,
         });
     }
 
-    let source =
-        connector.offers().ok_or_else(|| Error::BusinessLogicError("来源尚不支持商品补查".into()))?;
+    let source = connector.offers().ok_or_else(messages::source_product_unsupported)?;
     let Lookup::Found(snapshot) =
         source.offer(&sku).await.map_err(|error| Error::BusinessLogicError(error.summary))?
     else {
-        return Err(Error::BusinessLogicError("商品或规格暂不可见，请核实原来源；不按缺项下架".into()));
+        return Err(messages::product_specification_blocked());
     };
     if snapshot.value.sku != sku || snapshot.stamp.observed_at < receipt.received_at {
-        return Err(Error::ConflictError("商品补查身份或观察时间不一致".into()));
+        return Err(messages::product_time_mismatch());
     }
 
     let mut item = SupplierCatalogItem::observed(
@@ -134,7 +127,7 @@ pub async fn query_current(
     if (hint.topic == "availability" && item.availability == CatalogAvailability::Unknown)
         || (hint.topic == "price" && item.purchase_price.is_none())
     {
-        return Err(Error::BusinessLogicError("商品补查未取得明确可售状态或采购报价".into()));
+        return Err(messages::product_status_blocked());
     }
 
     item.availability_valid_until = registry

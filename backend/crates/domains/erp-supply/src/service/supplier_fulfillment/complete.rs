@@ -32,18 +32,18 @@ pub fn parse_completion_evidence(action: &SupplierOrderAction) -> Result<Complet
     if action.action_type != SupplierOrderActionType::Query
         || action.status != SupplierOrderActionStatus::Succeeded
     {
-        return Err(Error::Internal("W26 任务完成证据身份非法".to_string()));
+        return Err(crate::error::messages::supplier_fulfillment::parse_completion_evidence_task_invalid());
     }
 
     let record: CompletionEvidenceRecord = serde_json::from_str(
         action
             .response_summary
             .as_deref()
-            .ok_or_else(|| Error::Internal("W26 任务完成证据为空".to_string()))?,
+            .ok_or_else(crate::error::messages::supplier_fulfillment::task_empty)?,
     )
-    .map_err(|_| Error::Internal("W26 任务完成证据格式非法".to_string()))?;
+    .map_err(|_| crate::error::messages::supplier_fulfillment::task_invalid())?;
     if record.schema != COMPLETION_EVIDENCE_SCHEMA {
-        return Err(Error::Internal("W26 任务完成证据版本非法".to_string()));
+        return Err(crate::error::messages::supplier_fulfillment::task_revision_invalid());
     }
     Ok(record)
 }
@@ -59,7 +59,9 @@ pub fn ensure_current_resolution(
         .ensure_original_for_order(&order.base.id)
         .map_err(|error| Error::BusinessLogicError(error.to_string()))?;
     if order.verified_resolution(target_action).map(Into::into) != Some(resolution) {
-        return Err(Error::ConflictError("供应商结果已变化，请刷新证据后重试".to_string()));
+        return Err(
+            crate::error::messages::supplier_fulfillment::ensure_current_resolution_supplier_result_changed(),
+        );
     }
     Ok(())
 }
@@ -81,8 +83,12 @@ pub fn prepare_terminal_action(
         verified_evidence_id: evidence.base.id.clone(),
         resolution,
     };
-    let response_summary = serde_json::to_string(&completion_record)
-        .map_err(|error| Error::Internal(format!("任务完成证据序列化失败: {error}")))?;
+    let response_summary = serde_json::to_string(&completion_record).map_err(|error| {
+        Error::Internal(crate::error::formatting::supplier_fulfillment!(
+            task_serialization_failed,
+            error = error
+        ))
+    })?;
     Ok(SupplierOrderAction::new(
         SupplierOrderActionId::new(terminal_action_id),
         SupplierOrderActionData::query_result(

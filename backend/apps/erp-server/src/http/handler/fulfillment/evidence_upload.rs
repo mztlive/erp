@@ -14,13 +14,13 @@ pub(super) fn validate_evidence_upload(
     let file = match (reference.starts_with("pending-file:"), files) {
         (false, []) => return Ok(()),
         (true, [file]) => file,
-        _ => return Err(Error::BadRequest("现场图片凭证与确认命令不匹配".to_string())),
+        _ => return Err(Error::evidence_command_mismatch()),
     };
     if file.reference != reference {
-        return Err(Error::BadRequest("现场图片凭证临时引用无效".to_string()));
+        return Err(Error::invalid_evidence_reference());
     }
     if !matches!(file.file.content_type.as_str(), "image/jpeg" | "image/png" | "image/webp") {
-        return Err(Error::BadRequest("现场凭证仅支持 JPG、PNG 或 WebP 图片".to_string()));
+        return Err(Error::unsupported_onsite_evidence_type());
     }
     Ok(())
 }

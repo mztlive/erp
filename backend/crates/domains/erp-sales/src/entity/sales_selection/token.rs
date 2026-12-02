@@ -56,10 +56,10 @@ impl LinkTokenCrypto {
         operation: IdempotencyOperation,
         payload: &T,
     ) -> Result<SelectionRequestFingerprint> {
-        let encoded =
-            serde_json::to_vec(payload).map_err(|_| Error::from("选品校验信息生成失败，请刷新后重试"))?;
+        let encoded = serde_json::to_vec(payload)
+            .map_err(|_| Error::from(crate::error::messages::sales_selection::SELECTION_VALIDATION_FAILED))?;
         let mut mac = <Hmac<Sha256> as hmac::KeyInit>::new_from_slice(&self.fingerprint_key)
-            .map_err(|_| Error::from("选品校验信息生成失败，请刷新后重试"))?;
+            .map_err(|_| Error::from(crate::error::messages::sales_selection::SELECTION_VALIDATION_FAILED))?;
         mac.update(operation.as_str().as_bytes());
         mac.update(&[0]);
         mac.update(&encoded);
@@ -87,20 +87,29 @@ impl LinkTokenCrypto {
     /// 输入约定：
     /// - `ciphertext`：本编解码器产出的密文
     pub fn decrypt(&self, ciphertext: &str) -> Result<String> {
-        let rest = ciphertext
-            .strip_prefix(&format!("{CIPHERTEXT_VERSION}."))
-            .ok_or_else(|| Error::from("选品链接密文无效"))?;
-        let (nonce_part, body) = rest.split_once('.').ok_or_else(|| Error::from("选品链接密文无效"))?;
-        let nonce_bytes = URL_SAFE_NO_PAD.decode(nonce_part).map_err(|_| Error::from("选品链接密文无效"))?;
-        let body_bytes = URL_SAFE_NO_PAD.decode(body).map_err(|_| Error::from("选品链接密文无效"))?;
+        let rest = ciphertext.strip_prefix(&format!("{CIPHERTEXT_VERSION}.")).ok_or_else(|| {
+            Error::from(crate::error::messages::sales_selection::DECRYPT_SELECTION_LINK_INVALID)
+        })?;
+        let (nonce_part, body) = rest.split_once('.').ok_or_else(|| {
+            Error::from(crate::error::messages::sales_selection::DECRYPT_SELECTION_LINK_INVALID)
+        })?;
+        let nonce_bytes = URL_SAFE_NO_PAD.decode(nonce_part).map_err(|_| {
+            Error::from(crate::error::messages::sales_selection::DECRYPT_SELECTION_LINK_INVALID)
+        })?;
+        let body_bytes = URL_SAFE_NO_PAD.decode(body).map_err(|_| {
+            Error::from(crate::error::messages::sales_selection::DECRYPT_SELECTION_LINK_INVALID)
+        })?;
 
-        let cipher =
-            Aes256Gcm::new_from_slice(&self.key).map_err(|_| Error::from("选品链接加密初始化失败"))?;
-        let nonce = Nonce::<Aes256Gcm>::try_from(nonce_bytes.as_slice())
-            .map_err(|_| Error::from("选品链接密文无效"))?;
-        let plain =
-            cipher.decrypt(&nonce, body_bytes.as_ref()).map_err(|_| Error::from("选品链接密文无效"))?;
-        String::from_utf8(plain).map_err(|_| Error::from("选品链接密文无效"))
+        let cipher = Aes256Gcm::new_from_slice(&self.key)
+            .map_err(|_| Error::from(crate::error::messages::sales_selection::SELECTION_LINK_FAILED))?;
+        let nonce = Nonce::<Aes256Gcm>::try_from(nonce_bytes.as_slice()).map_err(|_| {
+            Error::from(crate::error::messages::sales_selection::DECRYPT_SELECTION_LINK_INVALID)
+        })?;
+        let plain = cipher.decrypt(&nonce, body_bytes.as_ref()).map_err(|_| {
+            Error::from(crate::error::messages::sales_selection::DECRYPT_SELECTION_LINK_INVALID)
+        })?;
+        String::from_utf8(plain)
+            .map_err(|_| Error::from(crate::error::messages::sales_selection::DECRYPT_SELECTION_LINK_INVALID))
     }
 
     // 加密明文令牌。
@@ -110,11 +119,14 @@ impl LinkTokenCrypto {
     // 输入约定：
     // - `token`：明文令牌
     pub(super) fn encrypt(&self, token: &str) -> Result<String> {
-        let cipher =
-            Aes256Gcm::new_from_slice(&self.key).map_err(|_| Error::from("选品链接加密初始化失败"))?;
-        let nonce = Nonce::<Aes256Gcm>::try_generate().map_err(|_| Error::from("选品链接随机数生成失败"))?;
-        let ciphertext =
-            cipher.encrypt(&nonce, token.as_bytes()).map_err(|_| Error::from("选品链接加密失败"))?;
+        let cipher = Aes256Gcm::new_from_slice(&self.key)
+            .map_err(|_| Error::from(crate::error::messages::sales_selection::SELECTION_LINK_FAILED))?;
+        let nonce = Nonce::<Aes256Gcm>::try_generate().map_err(|_| {
+            Error::from(crate::error::messages::sales_selection::SELECTION_LINK_GENERATE_FAILED)
+        })?;
+        let ciphertext = cipher.encrypt(&nonce, token.as_bytes()).map_err(|_| {
+            Error::from(crate::error::messages::sales_selection::ENCRYPT_SELECTION_LINK_FAILED)
+        })?;
         Ok(format!(
             "{CIPHERTEXT_VERSION}.{}.{}",
             URL_SAFE_NO_PAD.encode(nonce.as_slice()),

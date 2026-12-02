@@ -30,7 +30,7 @@ impl CatalogAdoptionPreview {
             .items
             .iter()
             .find(|item| item.base.id == item_id)
-            .ok_or_else(|| Error::ValidationError("来源规格不属于本次冻结范围".into()))?;
+            .ok_or_else(crate::error::messages::catalog_adoption::source_specification_invalid)?;
         let blockers = Self::media_blockers(item);
         if !blockers.is_empty() {
             return Err(Error::ConflictError(blockers.join("；")));
@@ -47,13 +47,11 @@ impl CatalogAdoptionPreview {
             .items
             .iter()
             .find(|item| item.base.id == prepared.base.id)
-            .ok_or_else(|| Error::ValidationError("来源规格不属于本次冻结范围".into()))?;
+            .ok_or_else(crate::error::messages::catalog_adoption::source_specification_invalid)?;
         if !same_group(&frozen.images, &prepared.images)
             || !same_group(&frozen.detail_images, &prepared.detail_images)
         {
-            return Err(Error::ConflictError(
-                "供应商图片内容在预览后发生变化，请重新同步并预览后确认".into(),
-            ));
+            return Err(crate::error::messages::catalog_adoption::supplier_image_conflict());
         }
         Ok(())
     }

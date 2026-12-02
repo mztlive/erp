@@ -10,7 +10,7 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use super::selected_account;
-use crate::{Error, Result};
+use crate::Result;
 
 pub(super) async fn selected_accounts(
     db: &Database,
@@ -28,13 +28,13 @@ pub(super) async fn selected_accounts(
                 .supplier_deposit_accounts()
                 .find_by_id(account_id, executor)
                 .await?
-                .ok_or_else(|| Error::NotFound("预存款账户不存在".into()))?;
+                .ok_or_else(crate::errors::messages::finance_posting::account_not_found)?;
             if !account.enabled
                 || account.identity.supplier_id != request.data.supplier_id
                 || account.identity.payer_party_id != payer_party_id
                 || account.identity.currency != DepositCurrency::CNY
             {
-                return Err(Error::ConflictError("预存款账户停用、主体、供应商或币种不符合本次申请".into()));
+                return Err(crate::errors::messages::finance_posting::account_supplier_invalid());
             }
             // 余额及资金对账限制在执行占用时重验，审批本身不登记资金使用。
             Ok((
@@ -55,7 +55,7 @@ pub(super) async fn revalidate(
 ) -> Result<()> {
     let (bank, deposit) = selected_accounts(db, request, &request.payer_party_id, true, executor).await?;
     if bank != request.payee_account || deposit != request.deposit_account {
-        return Err(Error::ConflictError("批准付款账户或归属已变化，请处理原未付部分并重新申请".into()));
+        return Err(crate::errors::messages::finance_posting::payment_account_owner_mismatch());
     }
     Ok(())
 }

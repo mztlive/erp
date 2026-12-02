@@ -24,9 +24,10 @@ impl CustomerImportProcess {
         actor: &AuditActor,
     ) -> Result<BackgroundJobView> {
         request.validate()?;
-        let json = serde_json::to_string(&request).map_err(|_| Error::Internal("导入内容编码失败".into()))?;
+        let json = serde_json::to_string(&request)
+            .map_err(|_| crate::errors::messages::shared::import_code_failed())?;
         if json.len() > MAX_SOURCE_BYTES {
-            return Err(Error::ValidationError("导入内容超过 5 MiB，请拆分文件后重试".into()));
+            return Err(crate::errors::messages::customer_import::import_exceeded());
         }
 
         let digest = self.source_digest(actor.id(), &json);
@@ -43,7 +44,7 @@ impl CustomerImportProcess {
                 Some("application/octet-stream"),
             )
             .await
-            .map_err(|_| Error::Internal("保存客户导入文件失败，请重试".into()))?;
+            .map_err(|_| crate::errors::messages::customer_import::save_customer_failed())?;
 
         let db = self.db.clone();
         let operator = actor.clone();
@@ -128,24 +129,25 @@ impl CustomerImportProcess {
             .domain_job_id
             .as_deref()
             .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
-            .ok_or_else(|| Error::Internal("导入任务缺少源数据".into()))?;
+            .ok_or_else(crate::errors::messages::shared::import_task_missing)?;
         let bytes = self
             .storage
             .read(source_key(digest))
             .await
-            .map_err(|_| Error::Internal("读取客户导入源文件失败".into()))?;
-        let encrypted = std::str::from_utf8(&bytes).map_err(|_| Error::Internal("导入源数据损坏".into()))?;
+            .map_err(|_| crate::errors::messages::customer_import::read_customer_import_failed())?;
+        let encrypted = std::str::from_utf8(&bytes)
+            .map_err(|_| crate::errors::messages::shared::import_data_corrupt())?;
         let json = self.codec.decrypt(encrypted)?;
         if json.len() > MAX_SOURCE_BYTES || self.source_digest(&job.requested_by, &json) != digest {
-            return Err(Error::Internal("导入源数据与任务不一致".into()));
+            return Err(crate::errors::messages::customer_import::import_data_mismatch());
         }
-        let request: CustomerImportRequest =
-            serde_json::from_str(&json).map_err(|_| Error::Internal("导入源数据损坏".into()))?;
+        let request: CustomerImportRequest = serde_json::from_str(&json)
+            .map_err(|_| crate::errors::messages::shared::import_data_corrupt())?;
         request.validate()?;
         if job.request_id != request_key(&request, &job.requested_by)
             || u64::try_from(request.rows.len()).ok() != Some(job.total_count)
         {
-            return Err(Error::Internal("导入源数据与任务不一致".into()));
+            return Err(crate::errors::messages::customer_import::import_data_mismatch());
         }
         Ok((request, json.len()))
     }
@@ -170,7 +172,7 @@ pub(super) fn source_row<'a>(
     index
         .and_then(|index| source.rows.get(index))
         .filter(|row| Some(row.row_number) == item.source_row_no)
-        .ok_or_else(|| Error::Internal("导入源数据行号与任务不一致".into()))
+        .ok_or_else(crate::errors::messages::customer_import::import_data_line_no_mismatch)
 }
 
 fn result_rows(
@@ -192,7 +194,7 @@ fn result_rows(
 
 fn ensure_finished(job: &BackgroundJob) -> Result<()> {
     if job.finished_at.is_none() {
-        return Err(Error::ConflictError("请等待任务结束后下载结果".into()));
+        return Err(crate::errors::messages::customer_import::task_end_conflict());
     }
     Ok(())
 }
@@ -243,7 +245,7 @@ fn build_job(
             input_file_asset_id: None,
             result_file_asset_id: None,
             declared_total_count: u64::try_from(source.rows.len())
-                .map_err(|_| Error::ValidationError("导入行数超限".into()))?,
+                .map_err(|_| crate::errors::messages::shared::import_invalid())?,
         },
         items,
     )?
@@ -262,7 +264,7 @@ fn check_replay(existing: BackgroundJob, proposed: &BackgroundJob) -> Result<Bac
 }
 
 fn conflict() -> Error {
-    Error::ConflictError("该提交已用于其他导入内容，请重新选择文件".into())
+    crate::errors::messages::shared::submission_import_conflict()
 }
 
 #[cfg(test)]

@@ -35,7 +35,7 @@ impl SalesInquiryImportProcess {
     ) -> Result<InquiryImportResult> {
         command.command_key = command.command_key.trim().to_string();
         if command.command_key.is_empty() || command.command_key.len() > 128 {
-            return Err(Error::ValidationError("操作号须为 1 至 128 字符".into()));
+            return Err(crate::errors::messages::sales_inquiry_import::command_command_key_len_invalid());
         }
 
         let result = self.confirm_transaction(actor, id, &command).await;
@@ -106,7 +106,7 @@ impl SalesInquiryImportProcess {
             .inquiry_import_previews()
             .find_by_id(&command.preview_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("导入预览不存在或不可用".into()))?;
+            .ok_or_else(crate::errors::messages::sales_inquiry_import::import_not_found_or_unavailable)?;
         preview.ensure_confirmable(
             id,
             command.expected_version,
@@ -115,7 +115,7 @@ impl SalesInquiryImportProcess {
             Instant::now().unix_secs(),
         )?;
         if preview.result.is_some() {
-            return Err(Error::ConflictError("该导入预览已被处理，请刷新列表后查看结果".into()));
+            return Err(crate::errors::messages::sales_inquiry_import::import_handle_conflict());
         }
 
         inquiry.ensure_version(command.expected_version)?;
@@ -140,9 +140,7 @@ impl SalesInquiryImportProcess {
                     && fact.fulfillment_kind == line.fulfillment_kind
             });
             if !matches {
-                return Err(Error::ConflictError(
-                    "商品不存在或不可选用，或当前修订及单位已变化，请重新预览".into(),
-                ));
+                return Err(crate::errors::messages::sales_inquiry_import::product_unit_not_found());
             }
         }
         Ok(())
@@ -211,9 +209,9 @@ fn command_identity(
     command: &ConfirmInquiryImportCommand,
 ) -> Result<(String, String)> {
     let key = serde_json::to_vec(&("sales_inquiry.import", actor, &command.command_key))
-        .map_err(|_| Error::Internal("命令身份无法编码".into()))?;
-    let payload =
-        serde_json::to_vec(&(inquiry, command)).map_err(|_| Error::Internal("导入命令无法编码".into()))?;
+        .map_err(|_| crate::errors::messages::sales_inquiry_import::command_code_unavailable())?;
+    let payload = serde_json::to_vec(&(inquiry, command))
+        .map_err(|_| crate::errors::messages::sales_inquiry_import::import_command_unavailable())?;
     Ok((hex::encode(Sha256::digest(key)), hex::encode(Sha256::digest(payload))))
 }
 

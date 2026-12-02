@@ -29,8 +29,9 @@ pub fn sales_submission_fingerprint(
     sales_order_id: &str,
     request: &SubmitSalesOrderRequest,
 ) -> Result<String> {
-    let payload = serde_json::to_vec(&(actor_id, sales_order_id, request))
-        .map_err(|error| Error::Internal(format!("销售提交命令序列化失败: {error}")))?;
+    let payload = serde_json::to_vec(&(actor_id, sales_order_id, request)).map_err(|error| {
+        Error::Internal(crate::error::formatting::sales_order!(submission_command_failed, error = error))
+    })?;
     Ok(hex::encode(Sha256::digest(payload)))
 }
 
@@ -57,8 +58,12 @@ pub fn sales_order_create_audit_id(actor_id: &str, idempotency_key: &str) -> Str
 /// 输入约定：
 /// - `request`：完整建单请求。
 pub fn sales_order_create_fingerprint<T: serde::Serialize>(actor_id: &str, request: &T) -> Result<String> {
-    let payload = serde_json::to_vec(&(actor_id, request))
-        .map_err(|error| Error::Internal(format!("销售建单命令序列化失败: {error}")))?;
+    let payload = serde_json::to_vec(&(actor_id, request)).map_err(|error| {
+        Error::Internal(crate::error::formatting::sales_order!(
+            sales_order_create_fingerprint_command_serialization_failed,
+            error = error
+        ))
+    })?;
     Ok(hex::encode(Sha256::digest(payload)))
 }
 
@@ -87,8 +92,9 @@ pub fn sales_handover_fingerprint(
     sales_order_id: &str,
     request: &HandoverSalesOrderRequest,
 ) -> Result<String> {
-    let payload = serde_json::to_vec(&(actor_id, sales_order_id, request))
-        .map_err(|error| Error::Internal(format!("销售交接命令序列化失败: {error}")))?;
+    let payload = serde_json::to_vec(&(actor_id, sales_order_id, request)).map_err(|error| {
+        Error::Internal(crate::error::formatting::sales_order!(command_serialization_failed, error = error))
+    })?;
     Ok(hex::encode(Sha256::digest(payload)))
 }
 

@@ -272,14 +272,14 @@ fn normalize_work_item_types(
     work_item_type: Option<WorkItemType>,
 ) -> Result<Vec<WorkItemType>> {
     if work_item_type.is_some_and(|value| !WORK_ITEM_TYPES.contains(&value)) {
-        return Err(Error::ValidationError("该任务类型已停用，请刷新页面后重试".to_string()));
+        return Err(crate::error::messages::work_item::normalize_work_item_types_task_invalid());
     }
     let Some(family) = family else {
         return Ok(work_item_type.map_or_else(|| WORK_ITEM_TYPES.to_vec(), |value| vec![value]));
     };
     if let Some(work_item_type) = work_item_type {
         if family_of(work_item_type) != family {
-            return Err(Error::ValidationError("任务类型不属于所选任务族".to_string()));
+            return Err(crate::error::messages::work_item::task_invalid());
         }
         return Ok(vec![work_item_type]);
     }
@@ -291,15 +291,11 @@ fn normalize_statuses(scope: WorkItemScope, status: Option<WorkItemStatus>) -> R
         WorkItemScope::History => match status {
             None => Ok(vec![WorkItemStatus::Completed, WorkItemStatus::Closed]),
             Some(WorkItemStatus::Completed | WorkItemStatus::Closed) => Ok(vec![status.unwrap()]),
-            Some(WorkItemStatus::Open) => {
-                Err(Error::ValidationError("处理历史只能查询已完成或已关闭任务".to_string()))
-            },
+            Some(WorkItemStatus::Open) => Err(crate::error::messages::work_item::handle_query_restricted()),
         },
         _ => match status {
             None | Some(WorkItemStatus::Open) => Ok(vec![WorkItemStatus::Open]),
-            Some(_) => {
-                Err(Error::ValidationError("待办任务列表只能查询处理中的任务，请调整筛选条件".to_string()))
-            },
+            Some(_) => Err(crate::error::messages::work_item::work_item_task_restricted()),
         },
     }
 }
@@ -321,7 +317,7 @@ pub(super) fn parse_priorities(value: Option<&str>) -> Result<Vec<WorkItemPriori
             "2" => Ok(WorkItemPriority::High),
             "3" => Ok(WorkItemPriority::Normal),
             "4" => Ok(WorkItemPriority::Low),
-            _ => Err(Error::ValidationError("优先级必须是1至4".to_string())),
+            _ => Err(crate::error::messages::work_item::parse_priorities_invalid()),
         })
         .collect()
 }
@@ -341,10 +337,16 @@ fn parse_id_list(value: Option<&str>, label: &str) -> Result<Vec<String>> {
     for part in value.split(',') {
         let id = part.trim();
         if id.is_empty() {
-            return Err(Error::ValidationError(format!("{label}筛选项不能为空，请重新选择")));
+            return Err(Error::ValidationError(crate::error::formatting::work_item!(
+                id_invalid,
+                label = label
+            )));
         }
         if id.len() > 128 {
-            return Err(Error::ValidationError(format!("{label}筛选项长度超限，请重新选择")));
+            return Err(Error::ValidationError(crate::error::formatting::work_item!(
+                id_len_invalid,
+                label = label
+            )));
         }
         if !ids.contains(&id.to_string()) {
             ids.push(id.to_string());
@@ -352,7 +354,10 @@ fn parse_id_list(value: Option<&str>, label: &str) -> Result<Vec<String>> {
     }
 
     if ids.len() > 100 {
-        return Err(Error::ValidationError(format!("{label}筛选最多 100 项")));
+        return Err(Error::ValidationError(crate::error::formatting::work_item!(
+            ids_len_invalid,
+            label = label
+        )));
     }
     ids.sort();
     Ok(ids)
@@ -361,7 +366,7 @@ fn parse_id_list(value: Option<&str>, label: &str) -> Result<Vec<String>> {
 fn ensure_supported_query(params: &WorkItemListParams) -> Result<()> {
     let timezone = params.timezone.as_deref().unwrap_or(DEFAULT_TIMEZONE).trim();
     if timezone != DEFAULT_TIMEZONE {
-        return Err(Error::ValidationError("当前任务队列仅支持北京时间，请调整时区后重新查询".to_string()));
+        return Err(crate::error::messages::work_item::task_time_unsupported());
     }
     Ok(())
 }
@@ -383,7 +388,7 @@ impl WorkItemListQuery {
     pub(crate) fn merge_filters(&mut self) -> Result<()> {
         for ids in [&self.filters.handlers, &self.filters.sales_orders, &self.filters.purchase_orders] {
             if ids.iter().any(|id| id.len() > 128) {
-                return Err(Error::ValidationError("筛选项长度不能超过128个字符，请重新选择".into()));
+                return Err(crate::error::messages::work_item::ids_iter_any_invalid());
             }
         }
 
@@ -397,7 +402,7 @@ impl WorkItemListQuery {
             } else if !selected.is_empty() {
                 ids.retain(|id| selected.contains(id));
                 if ids.is_empty() {
-                    return Err(Error::ValidationError("同一字段的筛选条件没有交集".into()));
+                    return Err(crate::error::messages::work_item::field_invalid());
                 }
             }
             *selected = ids.clone();

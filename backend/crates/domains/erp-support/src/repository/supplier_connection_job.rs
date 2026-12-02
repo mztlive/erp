@@ -73,8 +73,11 @@ impl BackgroundJobRepositorySupplierConnectionExt for persistence_core::Reposito
         at: u64,
         executor: &mut dyn Executor,
     ) -> Result<Vec<BackgroundJob>> {
-        let at =
-            i64::try_from(at).map_err(|_| persistence_core::Error::EntityMetadataOutOfRange("异常时间"))?;
+        let at = i64::try_from(at).map_err(|_| {
+            persistence_core::Error::EntityMetadataOutOfRange(
+                crate::error::messages::shared::SUPPLIER_CONNECTION_ERROR_TIME,
+            )
+        })?;
         mongo_ops::find_many(
             &self.collection(),
             failure_candidates_filter(connection_id, job_type, at),

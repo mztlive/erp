@@ -58,11 +58,12 @@ impl SalesInquiryProcess {
             .resolve_inquiry_candidates(&inputs, executor)
             .await
             .map_err(|error| match Error::from(error) {
-                Error::Logic(reason) => {
-                    Error::BusinessLogicError(format!("无法自动分派采购，请检查采购责任配置：{reason}"))
-                },
+                Error::Logic(reason) => Error::BusinessLogicError(crate::errors::formatting::sales_inquiry!(
+                    procurement_unavailable,
+                    reason = reason
+                )),
                 Error::ValidationError(_) => {
-                    Error::ValidationError("采购责任配置中的人员不存在或已停用，请维护配置后重新提交".into())
+                    crate::errors::messages::sales_inquiry::procurement_configuration_not_found()
                 },
                 other => other,
             })

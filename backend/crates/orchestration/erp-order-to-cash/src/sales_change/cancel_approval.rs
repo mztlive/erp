@@ -18,6 +18,7 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use crate::Result;
+use crate::errors::messages::sales_change::CHANGE_APPROVAL_DEFINITION_MISSING;
 
 // 按主体加载 RUNNING/BLOCKED 实例、当前执行与开放任务。
 //
@@ -38,7 +39,7 @@ pub(super) async fn load_cancel_runtime(
         binding,
         subject,
         subject_version,
-        "销售变更单绑定的审批定义不存在",
+        CHANGE_APPROVAL_DEFINITION_MISSING,
         executor,
     )
     .await?)

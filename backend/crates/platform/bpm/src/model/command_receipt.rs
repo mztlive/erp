@@ -7,6 +7,9 @@ use entity_macros::Entity;
 use serde::de::{Error as DeserializeError, IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::error::{
+    RECEIPT_CREATION_TIME_MISMATCH, RECEIPT_EXPECTATION, RequiredText, TOO_MANY_RECEIPT_CREATION_TIMES,
+};
 use crate::ids::ApprovalCommandReceiptId;
 use crate::model::types::{
     ApprovalCommandKind, ModelError, ModelResult, SCOPE_MAX_LEN, base_model_at, normalize_required,
@@ -43,7 +46,7 @@ impl<'de> Deserialize<'de> for ApprovalCommandReceipt {
             type Value = ApprovalCommandReceipt;
 
             fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-                formatter.write_str("an approval command receipt")
+                formatter.write_str(RECEIPT_EXPECTATION)
             }
 
             fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
@@ -79,14 +82,12 @@ impl<'de> Deserialize<'de> for ApprovalCommandReceipt {
                         "created_at" => {
                             created_at_count = created_at_count.saturating_add(1);
                             if created_at_count > 2 {
-                                return Err(A::Error::custom(
-                                    "created_at may appear at most twice for legacy receipts",
-                                ));
+                                return Err(A::Error::custom(TOO_MANY_RECEIPT_CREATION_TIMES));
                             }
                             let value = map.next_value()?;
                             match created_at {
                                 Some(existing) if existing != value => {
-                                    return Err(A::Error::custom("duplicate created_at values do not match"));
+                                    return Err(A::Error::custom(RECEIPT_CREATION_TIME_MISMATCH));
                                 },
                                 Some(_) => {},
                                 None => created_at = Some(value),
@@ -178,7 +179,7 @@ impl ApprovalCommandReceipt {
             scope_id: identity.scope().as_str().to_string(),
             idempotency_key: identity.idempotency_key().clone(),
             payload_digest: identity.digest().as_str().to_string(),
-            result_ref: normalize_required(result_ref, "结果引用不能为空", SCOPE_MAX_LEN, "结果引用过长")?,
+            result_ref: normalize_required(result_ref, RequiredText::RESULT_REFERENCE, SCOPE_MAX_LEN)?,
         })
     }
 

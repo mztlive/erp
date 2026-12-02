@@ -6,7 +6,7 @@ use super::super::runtime_route::RuntimeApprovalRoute;
 use super::ApprovalRuntimeService;
 use super::read_auth::RuntimeReadSubject;
 use crate::entity::document_registry::DocumentType;
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::repository::BpmExt;
 
 impl<A: crate::ports::WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
@@ -34,7 +34,7 @@ impl<A: crate::ports::WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
         let graph = repository
             .load_instance_graph(&subject.instance, executor)
             .await?
-            .ok_or_else(|| Error::ConflictError("本次审批路线不存在，请刷新后重试".into()))?;
+            .ok_or_else(crate::error::messages::approval::sales_approval_route_approval_not_found)?;
         let executions = repository
             .latest_node_executions(&subject.instance.typed_id(), subject.instance.current_round_no, executor)
             .await?;

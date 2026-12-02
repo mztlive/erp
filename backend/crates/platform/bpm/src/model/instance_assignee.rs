@@ -5,6 +5,7 @@ use entity_macros::Entity;
 use serde::{Deserialize, Serialize};
 
 use super::AssigneeResolution;
+use crate::error::RequiredText;
 use crate::ids::{ApprovalInstanceAssigneeId, ApprovalProcessInstanceId};
 use crate::model::types::{
     ApprovalAssigneeBindingSource, ModelError, ModelResult, NODE_KEY_MAX_LEN, base_model_at,
@@ -67,7 +68,7 @@ impl ApprovalInstanceAssignee {
         Ok(Self {
             base: base_model_at(id.to_string(), at)?,
             process_instance_id,
-            node_key: normalize_required(node_key, "节点键不能为空", NODE_KEY_MAX_LEN, "节点键过长")?,
+            node_key: normalize_required(node_key, RequiredText::NODE_KEY, NODE_KEY_MAX_LEN)?,
             definition_assignee_participant_id: Some(definition_assignee.clone()),
             current_assignee_participant_id: Some(definition_assignee),
             additional_assignees: Vec::new(),
@@ -93,7 +94,7 @@ impl ApprovalInstanceAssignee {
         Ok(Self {
             base: base_model_at(id.to_string(), at)?,
             process_instance_id,
-            node_key: normalize_required(node_key, "节点键不能为空", NODE_KEY_MAX_LEN, "节点键过长")?,
+            node_key: normalize_required(node_key, RequiredText::NODE_KEY, NODE_KEY_MAX_LEN)?,
             definition_assignee_participant_id: None,
             current_assignee_participant_id: None,
             additional_assignees: Vec::new(),
@@ -127,7 +128,7 @@ impl ApprovalInstanceAssignee {
             || self.changed_at.is_some()
             || self.change_reason.is_some()
         {
-            return Err(ModelError::InvalidStatus("实例审批人绑定必须保持定义快照不变"));
+            return Err(ModelError::INSTANCE_BINDING_SNAPSHOT_CHANGED);
         }
         Ok(())
     }

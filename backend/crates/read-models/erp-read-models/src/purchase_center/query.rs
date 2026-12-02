@@ -57,14 +57,14 @@ impl PurchaseOrderReadService {
 
         let snapshot = self.list_snapshot(params, actor).await?;
         if expected.is_some_and(|value| value != snapshot.context.scope_version) {
-            return Err(crate::support::data_scope_changed("数据范围已变化，请从第一页刷新"));
+            return Err(Error::data_scope_requires_refresh());
         }
 
         let items = map_list_items(snapshot.page.items, &snapshot.facts)?;
 
         let current = self.scope_fingerprint(params, actor).await?;
         if current != snapshot.context.scope_version {
-            return Err(crate::support::data_scope_changed("数据范围或业务单据已变化，请刷新"));
+            return Err(Error::data_scope_or_document_changed());
         }
 
         Ok(PurchaseListView {
@@ -105,7 +105,7 @@ impl PurchaseOrderReadService {
         id: &str,
         actor: Option<&AuditActor>,
     ) -> Result<PurchaseOrderCenterView> {
-        let actor = actor.ok_or_else(|| Error::Unauthenticated("采购详情必须提供当前身份".into()))?.clone();
+        let actor = actor.ok_or_else(Error::purchase_detail_actor_required)?.clone();
         let service = self.clone();
         let id = id.to_owned();
         self.db
@@ -337,7 +337,7 @@ pub(super) fn supplier_display(supplier_id: &str, name: Option<&str>) -> String 
 // 调用约束：
 // 缺失不得回退为 ID，必须失败关闭.
 fn sales_no_for(no: Option<&str>) -> Result<String> {
-    no.map(str::to_owned).ok_or_else(|| Error::Internal("采购单关联的销售单不存在".to_string()))
+    no.map(str::to_owned).ok_or_else(Error::purchase_related_sales_order_missing)
 }
 
 // 生成采购单查询视图时，解析负责人展示名。

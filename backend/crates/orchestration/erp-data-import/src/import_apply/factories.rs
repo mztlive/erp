@@ -91,7 +91,7 @@ pub fn confirmation_workflow_action(
             (WorkflowActionType::Reject, "REJECTED", confirmation.reason_code.clone())
         },
         None => {
-            return Err(erp_core::Error::from("导入确认动作缺少领域决策"));
+            return Err(erp_core::Error::from(crate::errors::messages::import_apply::IMPORT_MISSING));
         },
     };
 

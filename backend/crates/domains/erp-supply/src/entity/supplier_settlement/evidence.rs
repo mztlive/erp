@@ -53,21 +53,23 @@ impl SupplierSettlementDifferenceEvidence {
     pub fn new(id: impl Into<String>, data: SupplierSettlementDifferenceEvidenceData) -> Result<Self> {
         let request_id = normalize_required_text(
             data.request_id,
-            "补证提交编号不能为空",
+            crate::error::messages::supplier_settlement::SUBMISSION_NUMBER_REQUIRED,
             REQUEST_ID_MAX_LEN,
-            "补证提交编号过长",
+            crate::error::messages::supplier_settlement::SUBMISSION_NUMBER_TOO_LONG,
         )?;
 
         if data.evidence_reference_ids.is_empty() || data.evidence_reference_ids.len() > MAX_REFERENCES {
-            return Err(Error::from("补证必须包含 1-20 个证据引用"));
+            return Err(Error::from(
+                crate::error::messages::supplier_settlement::DATA_EVIDENCE_REFERENCE_IDS_LEN_INVALID,
+            ));
         }
         let mut evidence_reference_ids = data.evidence_reference_ids;
         for reference in &mut evidence_reference_ids {
             *reference = normalize_required_text(
                 std::mem::take(reference),
-                "证据引用不能为空",
+                crate::error::messages::shared::CONFIRMATION_NORMALIZE_REQUIRED_TEXT,
                 REFERENCE_MAX_LEN,
-                "证据引用过长",
+                crate::error::messages::shared::SHARED_NORMALIZE_REQUIRED_TEXT,
             )?;
         }
         evidence_reference_ids.sort();
@@ -75,12 +77,16 @@ impl SupplierSettlementDifferenceEvidence {
 
         let opinion_code = normalize_optional_text(data.opinion_code, "意见代码", OPINION_MAX_LEN)?;
         let comment = normalize_optional_text(data.comment, "补证说明", COMMENT_MAX_LEN)?;
-        let provided_by =
-            normalize_required_text(data.provided_by, "补证人不能为空", ACTOR_MAX_LEN, "补证人过长")?;
+        let provided_by = normalize_required_text(
+            data.provided_by,
+            crate::error::messages::supplier_settlement::EVIDENCE_NORMALIZE_REQUIRED_TEXT,
+            ACTOR_MAX_LEN,
+            crate::error::messages::supplier_settlement::EVIDENCE_SUBMITTER_TOO_LONG,
+        )?;
 
         let command_hash = data.command_hash.trim().to_ascii_lowercase();
         if command_hash.len() != HASH_LEN || !command_hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-            return Err(Error::from("补证校验摘要必须是64位十六进制值"));
+            return Err(Error::from(crate::error::messages::supplier_settlement::VALIDATION_REQUIRED));
         }
 
         Ok(Self {

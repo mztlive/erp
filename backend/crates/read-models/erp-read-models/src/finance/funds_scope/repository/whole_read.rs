@@ -28,7 +28,7 @@ impl FundsAccess {
             "customer_receipt" => "customer_receipts",
             "supplier_payment" => "supplier_payments",
             "invoice" => "invoices",
-            _ => return Err(Error::ValidationError("未知完整资金模型".into())),
+            _ => return Err(Error::whole_funds_model_unknown()),
         };
         authorization.validate(executor).await?;
 

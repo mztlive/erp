@@ -3,6 +3,7 @@ use erp_core::ids::PurchaseChangeSubmissionId;
 use id_generator::next_id;
 use persistence_core::NoTransaction;
 
+use crate::Result;
 use crate::dto::purchase_order::{SavePurchaseOrderLine, SubmitPurchaseChangeRequest};
 use crate::entity::purchase_order::{
     PurchaseChangeOrder, PurchaseChangeSubmission, PurchaseChangeSubmissionData, PurchaseOrder,
@@ -11,7 +12,6 @@ use crate::entity::purchase_order::{
 use crate::repository::PurchaseOrderExt;
 use crate::service::purchase_order::PurchaseOrderService;
 use crate::service::purchase_order::line_input::compute_request_totals;
-use crate::{Error, Result};
 
 /// 已校验的采购提交金额和待解析付款代码；在外域付款解析前计算。
 pub struct ChangeSubmissionHeader {
@@ -56,7 +56,9 @@ impl PurchaseOrderService {
     ) -> Result<Vec<SavePurchaseOrderLine>> {
         let lines = self.db.purchase_order().list_revision_lines(revision_id, &mut NoTransaction).await?;
         if lines.is_empty() {
-            return Err(Error::BusinessLogicError("采购变更基准版本缺少明细".to_string()));
+            return Err(
+                crate::error::messages::purchase_order::procurement_base_revision_line_changed_missing(),
+            );
         }
         Ok(lines.iter().map(SavePurchaseOrderLine::from).collect())
     }
@@ -136,19 +138,16 @@ pub fn enrich_change_lines(
             .sales_order_line_id
             .clone()
             .or_else(|| line.procurement_confirmation_line_id.clone())
-            .ok_or_else(|| Error::BusinessLogicError("采购变更商品行缺少销售稳定行".to_string()))?;
-        let sales_line = sales_lines.get(&stable_id).ok_or_else(|| {
-            Error::BusinessLogicError("采购变更商品行在销售当前版本中没有对应稳定行".to_string())
-        })?;
+            .ok_or_else(crate::error::messages::purchase_order::procurement_product_changed_missing)?;
+        let sales_line = sales_lines
+            .get(&stable_id)
+            .ok_or_else(crate::error::messages::purchase_order::procurement_product_changed)?;
         if line.sku_id.as_deref() != Some(sales_line.sku_id.as_ref()) {
-            return Err(Error::BusinessLogicError(
-                "采购变更商品行SKU与销售当前版本不一致，不能刷新采购来源".into(),
-            ));
+            return Err(crate::error::messages::purchase_order::sku_procurement_changed());
         }
-        let quantity = line
-            .quantity
-            .clone()
-            .ok_or_else(|| Error::BusinessLogicError("采购变更商品行缺少数量".to_string()))?;
+        let quantity = line.quantity.clone().ok_or_else(
+            crate::error::messages::purchase_order::procurement_product_quantity_changed_missing,
+        )?;
 
         line.procurement_confirmation_line_id = Some(stable_id.clone());
         line.sales_order_line_id = Some(stable_id);
@@ -172,6 +171,7 @@ mod tests {
     use std::collections::HashMap;
 
     use super::*;
+    use crate::Error;
     use crate::entity::purchase_order::PurchaseLineType;
     use crate::ports::change::CurrentSalesRevisionLineFact;
 

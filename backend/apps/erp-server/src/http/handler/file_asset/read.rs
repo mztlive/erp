@@ -27,7 +27,7 @@ pub(crate) async fn read_asset(
         .storage()
         .read(&view.storage_object_key)
         .await
-        .map_err(|_| Error::Internal("文件读取失败，请重试".into()))?;
+        .map_err(|_| Error::asset_read_failed())?;
     verify_content(&view, &bytes, state.application().config_snapshot().app.secret.as_bytes())?;
     Ok((view, bytes))
 }
@@ -46,10 +46,10 @@ pub(crate) fn verify_content(
         // 其他类型只在审批下载入口传输；不取消内容指纹校验，也不授予在线预览。
         _ => true,
     };
-    let expected_size = u64::try_from(bytes.len()).map_err(|_| Error::Conflict("文件内容大小异常".into()))?;
+    let expected_size = u64::try_from(bytes.len()).map_err(|_| Error::invalid_asset_content_size())?;
     let actual_hmac = content_fingerprint(&super::sha256_hex(bytes), key);
     if !mime_matches || expected_size != view.byte_size || actual_hmac != view.content_hmac {
-        return Err(Error::Conflict("文件内容已变化，请联系经办人核对".into()));
+        return Err(Error::asset_content_changed());
     }
     Ok(())
 }
@@ -66,7 +66,7 @@ pub(crate) async fn revalidate_asset(
         .await?;
     ensure_readable(&latest)?;
     if latest.version != original.version || latest.content_hmac != original.content_hmac {
-        return Err(Error::Conflict("文件已变化，请刷新后重新下载".into()));
+        return Err(Error::downloadable_asset_changed());
     }
     Ok(())
 }
@@ -80,7 +80,7 @@ fn ensure_readable(view: &FileAssetView) -> std::result::Result<(), Error> {
             "application/pdf" | "image/jpeg" | "image/png" | "image/webp"
         )
     {
-        return Err(Error::Unprocessable("当前文件不可下载，请联系经办人核对".into()));
+        return Err(Error::asset_not_downloadable());
     }
     Ok(())
 }
@@ -93,7 +93,7 @@ pub(crate) fn asset_download_response(
     let mut response = Response::new(Body::from(bytes));
     response.headers_mut().insert(
         CONTENT_TYPE,
-        HeaderValue::from_str(&view.content_type).map_err(|_| Error::Internal("文件类型无效".into()))?,
+        HeaderValue::from_str(&view.content_type).map_err(|_| Error::invalid_asset_content_type())?,
     );
     response.headers_mut().insert(CONTENT_DISPOSITION, HeaderValue::from_static("attachment"));
     response.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static("private, no-store"));

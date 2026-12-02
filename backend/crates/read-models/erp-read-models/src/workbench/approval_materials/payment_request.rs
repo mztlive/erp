@@ -56,14 +56,14 @@ pub(super) async fn capture(
                 revision.sales_order_id.as_ref() == source.sales_order_id
                     && revision.settlement_party_id.as_ref() == request.payer_party_id
             })
-            .ok_or_else(|| Error::ConflictError("付款申请冻结销售来源或付款主体不一致".into()))?;
+            .ok_or_else(Error::payment_frozen_source_owner_mismatch)?;
         let permitted = revision_materials(db, &revision, executor).await?.files;
         materials.extend(permitted.into_iter().filter(|file| files.contains(file.file_asset_id.as_ref())));
         displays.push(sales_display(source)?);
     }
 
     if materials.iter().map(|file| file.file_asset_id.to_string()).collect::<BTreeSet<_>>() != files {
-        return Err(Error::ConflictError("付款申请来源允许文件与正式销售材料不一致".into()));
+        return Err(Error::payment_source_allowed_files_mismatch());
     }
     Ok((displays, materials))
 }
@@ -85,7 +85,7 @@ async fn frozen_request(
                     == Some(snapshot.approval_process_instance_id.as_ref())
         })
         .map(|frozen| frozen.request)
-        .ok_or_else(|| Error::ConflictError("付款申请提交资料与本次审批记录不一致，请联系经办人核对".into()))
+        .ok_or_else(Error::payment_approval_submission_mismatch)
 }
 
 fn sales_display(source: &PaymentRequestSalesSource) -> Result<ApprovalRelatedSalesSnapshot> {
@@ -93,16 +93,16 @@ fn sales_display(source: &PaymentRequestSalesSource) -> Result<ApprovalRelatedSa
     let document_no = preview
         .get("sales_order_no")
         .and_then(|value| value.as_str())
-        .ok_or_else(|| Error::ConflictError("付款申请销售预览缺少单号".into()))?;
+        .ok_or_else(Error::payment_sales_preview_number_missing)?;
     let revision_no = preview
         .get("revision_no")
         .and_then(|value| value.as_u64())
         .and_then(|value| u32::try_from(value).ok())
-        .ok_or_else(|| Error::ConflictError("付款申请销售预览缺少正式版本".into()))?;
+        .ok_or_else(Error::payment_sales_preview_revision_missing)?;
     let all_lines = preview
         .get("lines")
         .and_then(|value| value.as_array())
-        .ok_or_else(|| Error::ConflictError("付款申请销售预览缺少完整明细".into()))?;
+        .ok_or_else(Error::payment_sales_preview_lines_missing)?;
 
     let mut sections = Vec::new();
     push_section(&mut sections, "我方结算主体", Some(&source.payer_party_name), false);

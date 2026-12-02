@@ -38,22 +38,25 @@ pub struct ImportInquiryQuotesCommand {
 impl ImportInquiryQuotesCommand {
     fn validate(&self) -> Result<()> {
         if self.rows.is_empty() || self.rows.len() > 1000 {
-            return Err(Error::ValidationError("每次须导入 1 至 1000 条供应商回复".into()));
+            return Err(crate::errors::messages::sales_inquiry::import_supplier_invalid());
         }
 
         let mut seen = BTreeSet::new();
         for row in &self.rows {
             if row.source.trim().is_empty() || row.source.chars().count() > 256 {
-                return Err(Error::ValidationError("导入来源文件及行号缺失或过长".into()));
+                return Err(crate::errors::messages::sales_inquiry::import_source_missing());
             }
             if !seen.insert((row.quote.line_id.as_str(), row.quote.supplier_id.as_ref())) {
-                return Err(Error::ValidationError(format!(
-                    "{}：同一供应商的商品回复重复，请只保留一份",
+                return Err(Error::ValidationError(crate::errors::formatting::sales_inquiry!(
+                    supplier_product_duplicate,
                     row.source
                 )));
             }
             if !row.quote.terms.unavailable && row.quote.terms.freight_gross.is_none() {
-                return Err(Error::ValidationError(format!("{}：请填写运费，已含运费填写 0", row.source)));
+                return Err(Error::ValidationError(crate::errors::formatting::sales_inquiry!(
+                    freight_invalid,
+                    row.source
+                )));
             }
         }
         Ok(())
@@ -88,7 +91,9 @@ impl SalesInquiryProcess {
         if request.requirement_version != inquiry.requirement_version
             || inquiry.feedback_round.checked_add(1) != Some(request.feedback_round)
         {
-            return Err(Error::ConflictError("报价表对应的需求或反馈轮次已变化，请重新生成报价表".into()));
+            return Err(
+                crate::errors::messages::sales_inquiry::request_requirement_version_inquiry_conflict(),
+            );
         }
 
         let prior = InquirySupplyService::new(self.db.clone())
@@ -98,7 +103,10 @@ impl SalesInquiryProcess {
         for row in &request.rows {
             let line = inquiry.responsibility_line(task.responsibility_scope_ids(), &row.quote.line_id)?;
             if line.sku_id != row.sku_id {
-                return Err(Error::ValidationError(format!("{}：商品与原询价行不一致", row.source)));
+                return Err(Error::ValidationError(crate::errors::formatting::sales_inquiry!(
+                    product_inquiry_mismatch,
+                    row.source
+                )));
             }
             let quote =
                 ResolvedInquiryQuote::new(&row.quote, line).map_err(|error| row_error(&row.source, error))?;
@@ -121,9 +129,19 @@ impl SalesInquiryProcess {
 
 fn row_error(source: &str, error: Error) -> Error {
     match error {
-        Error::ValidationError(message) => Error::ValidationError(format!("{source}：{message}")),
-        Error::BusinessLogicError(message) => Error::BusinessLogicError(format!("{source}：{message}")),
-        Error::ConflictError(message) => Error::ConflictError(format!("{source}：{message}")),
+        Error::ValidationError(message) => Error::ValidationError(crate::errors::formatting::sales_inquiry!(
+            source_message_invalid,
+            source = source,
+            message = message
+        )),
+        Error::BusinessLogicError(message) => Error::BusinessLogicError(
+            crate::errors::formatting::sales_inquiry!(source_message, source = source, message = message),
+        ),
+        Error::ConflictError(message) => Error::ConflictError(crate::errors::formatting::sales_inquiry!(
+            row_error_source_message,
+            source = source,
+            message = message
+        )),
         other => other,
     }
 }

@@ -12,7 +12,7 @@ use persistence_core::{Executor, Transactional};
 use validator::Validate;
 
 use super::SupplierFulfillmentProcess;
-use crate::{Error, Result};
+use crate::Result;
 
 impl SupplierFulfillmentProcess {
     /// 登记供应商拒单结果（回调幂等键 `(connection_id, external_event_id)`，§6.19）。
@@ -60,9 +60,7 @@ impl SupplierFulfillmentProcess {
                 &req.supplier_status_version,
                 Instant::from_unix_secs(req.occurred_at),
             ) {
-                return Err(Error::ConflictError(
-                    "该供应商拒单通知已用于其他订单或结果，请核对供应商的原通知".into(),
-                ));
+                return Err(crate::errors::messages::supply_execution::supplier_result_conflict());
             }
             return Ok(existing.into());
         }

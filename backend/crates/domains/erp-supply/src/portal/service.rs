@@ -14,6 +14,7 @@ use super::{
     OfferingApplication, OfferingApplicationSnapshot, PortalAvailabilityFact, PortalAvailabilityInput,
     PortalAvailabilityUpdateResult, PortalCommandReceipt, PortalSupplyExt, validate_portal_reported_at,
 };
+use crate::Result;
 use crate::dto::supplier_offering::{
     SupplierOfferingTermsWrite, UpdateSupplierOfferingAvailabilityRequest,
     UpdateSupplierOfferingAvailabilityResult,
@@ -24,7 +25,6 @@ use crate::entity::supplier_offering::{
 };
 use crate::repository::SupplierOfferingExt;
 use crate::repository::prelude::*;
-use crate::{Error, Result};
 
 /// 新品领域消费的窄条款校验合同；禁止复制金额税率规则。
 #[async_trait]
@@ -44,7 +44,7 @@ pub fn validate_portal_terms(terms: &SupplierOfferingTermsWrite, on_date: Busine
     let revision = SupplierOfferingRevision::new(SupplierOfferingRevisionId::new("validation-only"), data)?;
 
     if !on_date.is_within(revision.valid_from, revision.valid_to) {
-        return Err(Error::BusinessLogicError("申请条款尚未生效或已经过期".into()));
+        return Err(crate::error::messages::portal::terms_not_effective());
     }
     Ok(())
 }
@@ -70,7 +70,7 @@ impl PortalOfferingService {
             .portal_applications()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("申请不存在或无权查看".into()))
+            .ok_or_else(crate::error::messages::portal::supplier_id_base_is_deleted_not_found)
     }
     /// 在调用方事务保存申请状态；更新采用CAS。
     /// 写入成功并推进持久化版本。
@@ -107,7 +107,7 @@ impl PortalOfferingService {
             .find_by_id(id, executor)
             .await?
             .filter(|offering| offering.supplier_id.as_ref() == supplier_id)
-            .ok_or_else(|| Error::NotFound("供给不存在或无权查看".into()))
+            .ok_or_else(crate::error::messages::portal::confirmation_target_not_found)
     }
     /// 拒绝门户覆盖API管理事实。
     /// 手工或Excel来源成功。
@@ -115,7 +115,7 @@ impl PortalOfferingService {
     /// 当前已授权供给。
     pub fn ensure_portal_writable(offering: &SupplierOffering) -> Result<()> {
         if offering.source_type == OfferingSourceType::Api {
-            return Err(Error::Forbidden("自动同步的供给不能在门户修改，请在来源系统更新后重新同步".into()));
+            return Err(crate::error::messages::portal::offering_source_type_forbidden());
         }
         Ok(())
     }
@@ -134,7 +134,7 @@ impl PortalOfferingService {
             .find_one(doc! {"supplier_id": supplier_id, "sku_id": sku_id, "active": true}, executor)
             .await?;
         if grant.is_none() {
-            return Err(Error::NotFound("SKU不存在或无报价资格".into()));
+            return Err(crate::error::messages::portal::sku_not_found());
         }
         Ok(())
     }
@@ -163,7 +163,7 @@ impl PortalOfferingService {
         executor: &mut dyn Executor,
     ) -> Result<PortalAvailabilityUpdateResult> {
         if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-            return Err(Error::Internal("门户可供命令必须使用调用方事务".into()));
+            return Err(crate::error::messages::portal::command_transaction_required());
         }
 
         let (before, mut availability) =
@@ -218,10 +218,10 @@ impl PortalOfferingService {
             .supplier_offering_availabilities()
             .find_by_offering_id(&offering_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("可供状态不存在".into()))?;
+            .ok_or_else(crate::error::messages::portal::status_not_found)?;
         availability
             .ensure_version(req.expected_version)
-            .map_err(|_| Error::ConflictError("可供状态已变化，请保留输入并重新核对".into()))?;
+            .map_err(|_| crate::error::messages::portal::status_changed())?;
 
         let before = PortalAvailabilityFact::from_availability(&availability);
         let now = Instant::now();
@@ -265,7 +265,7 @@ impl PortalOfferingService {
     ) -> Result<()> {
         let receipt = PortalCommandReceipt::new(command, supplier_id, result)?;
         if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-            return Err(Error::Internal("门户命令回执必须与业务事实共用事务".into()));
+            return Err(crate::error::messages::portal::command_receipt_required());
         }
         self.db.portal_command_receipts().create(&receipt, executor).await?;
         Ok(())
@@ -286,7 +286,7 @@ impl PortalOfferingService {
             .find_by_supplier_identity(&SupplierAccountId::new(supplier_id), code.trim(), executor)
             .await?;
         if offering.as_ref().is_some_and(|item| item.sku_id.as_ref() != sku_id) {
-            return Err(Error::ConflictError("供应商订货编码已关联其他SKU".into()));
+            return Err(crate::error::messages::portal::sku_supplier_conflict());
         }
         Ok(offering)
     }
@@ -308,13 +308,13 @@ impl PortalOfferingService {
             },
             target => {
                 let (id, version, revision_no) =
-                    target.target().ok_or_else(|| Error::ValidationError("申请目标无效".into()))?;
+                    target.target().ok_or_else(crate::error::messages::portal::prepare_snapshot_invalid)?;
                 let offering = self.require_owned_offering(supplier_id, actor, id, executor).await?;
                 Self::ensure_portal_writable(&offering)?;
                 if offering.base.version != version
                     || self.current_revision(&offering, executor).await?.revision.revision_no != revision_no
                 {
-                    return Err(Error::ConflictError("供给版本已经变化，请重新核对".into()));
+                    return Err(crate::error::messages::portal::prepare_snapshot_revision_conflict());
                 }
 
                 if let OfferingApplicationSnapshot::TermsChange { terms, .. } = &target {
@@ -343,9 +343,7 @@ impl PortalOfferingService {
             availability_reported_at,
         } = quote
         else {
-            return Err(Error::ValidationError(
-                "首次报价内容不完整或已失效，请重新核对商品和供货条款后提交".into(),
-            ));
+            return Err(crate::error::messages::portal::prepare_quote_snapshot_invalid());
         };
 
         ensure_text(&sku_id, "公司SKU")?;

@@ -107,12 +107,13 @@ impl SupplierApiOrderProcess {
             .supplier_api_order_executions()
             .find_by_id(id, &mut NoTransaction)
             .await?
-            .ok_or_else(|| Error::NotFound("此订单未登记供应商自动处理记录，请从采购单核对下单方式".into()))
+            .ok_or_else(crate::errors::messages::supplier_api_orders::supplier_handle_record_not_found)
     }
 }
 
 fn missing_capability(label: &str) -> Error {
-    Error::BusinessLogicError(format!(
-        "当前供应商尚不支持自动{label}，请联系管理员核实处理方式；系统未发送请求"
+    Error::BusinessLogicError(crate::errors::formatting::supplier_api_orders!(
+        supplier_unsupported,
+        label = label
     ))
 }

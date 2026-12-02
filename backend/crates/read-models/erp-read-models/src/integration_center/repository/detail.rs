@@ -68,7 +68,7 @@ async fn authorized<T: DeserializeOwned + Send + Sync>(
         || model.id_field != "id"
         || model.output != QueryOutput::Object
     {
-        return Err(Error::ValidationError("集成详情授权模型与仓储不匹配".into()));
+        return Err(Error::integration_detail_authorization_model_mismatch());
     }
 
     let mut stages = vec![doc! {"$match": {"id": id}}];
@@ -77,5 +77,5 @@ async fn authorized<T: DeserializeOwned + Send + Sync>(
     let mut rows = aggregate::rows(&collection, stages, executor).await?;
 
     access.ensure_current(executor)?;
-    rows.pop().ok_or_else(|| Error::NotFound("集成对象不存在或无权查看".into()))
+    rows.pop().ok_or_else(Error::integration_object_not_visible)
 }

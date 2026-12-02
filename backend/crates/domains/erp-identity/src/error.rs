@@ -1,5 +1,9 @@
 //! 身份领域应用错误，保留原来的 IAM、认证与访问控制映射。
 
+pub(crate) mod formatting;
+
+pub(crate) mod messages;
+
 use application_core::{ErrorClass, ValidationIssues, impl_application_error_conversions};
 use erp_permissions::ParsePermissionError;
 use mongodb::error::Error as MongoError;

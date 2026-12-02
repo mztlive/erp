@@ -58,7 +58,9 @@ impl DepositReservationBasis {
     /// 非正总额、负运费/商品或溢出时拒绝。
     pub fn total(&self) -> Result<Amount> {
         if self.approved_goods_amount < Amount::zero() || self.approved_freight < Amount::zero() {
-            return Err(Error::from("批准商品和运费金额不得为负数"));
+            return Err(Error::from(
+                crate::error::messages::supplier_deposit::PRODUCT_FREIGHT_AMOUNT_DISALLOWED,
+            ));
         }
         let total = add(self.approved_goods_amount, self.approved_freight)?;
         positive(total)?;
@@ -92,7 +94,7 @@ impl SupplierDepositReservation {
     pub fn remaining(&self) -> Result<Amount> {
         let value = subtract(subtract(self.amount, self.consumed_amount)?, self.released_amount)?;
         if value < Amount::zero() {
-            return Err(Error::from("预存款占用金额不守恒"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::RESERVATION_AMOUNT_INVALID));
         }
         Ok(value)
     }
@@ -102,7 +104,9 @@ impl SupplierDepositReservation {
     /// 失败条件：已释放或已消解执行不得重新发送。
     pub fn mark_sent(&mut self) -> Result<()> {
         if self.exposure != DepositExposure::NotSent || self.released_amount > Amount::zero() {
-            return Err(Error::from("预存款执行已有发送或释放事实，请查询原结果"));
+            return Err(Error::from(
+                crate::error::messages::supplier_deposit::EXPOSURE_RELEASED_AMOUNT_ZERO_INVALID,
+            ));
         }
         self.exposure = DepositExposure::PossiblySent;
         Ok(())
@@ -117,7 +121,7 @@ impl SupplierDepositReservation {
     pub fn clear_exposure(&mut self, evidence: String) -> Result<()> {
         let evidence = super::required(evidence, "无扣款及冻结风险核验记录")?;
         if self.clearance_evidence_reference.as_ref().is_some_and(|previous| previous != &evidence) {
-            return Err(Error::from("已确认的风险解除记录不可覆盖"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::CLEAR_EXPOSURE_RECORD_INVALID));
         }
         self.clearance_evidence_reference = Some(evidence);
         self.exposure = DepositExposure::Cleared;
@@ -133,7 +137,7 @@ impl SupplierDepositReservation {
     pub fn consume(&mut self, amount: Amount) -> Result<()> {
         positive(amount)?;
         if amount > self.remaining()? {
-            return Err(Error::from("扣款超过执行组剩余占用"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::RESERVATION_EXCEEDED));
         }
         self.consumed_amount = add(self.consumed_amount, amount)?;
         Ok(())
@@ -148,7 +152,7 @@ impl SupplierDepositReservation {
     pub fn release(&mut self, amount: Amount) -> Result<()> {
         positive(amount)?;
         if self.exposure == DepositExposure::PossiblySent || amount > self.remaining()? {
-            return Err(Error::from("外部结果待核实或释放金额超过原占用"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::RESULT_AMOUNT_EXCEEDED));
         }
         self.released_amount = add(self.released_amount, amount)?;
         Ok(())

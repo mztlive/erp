@@ -123,11 +123,13 @@ impl AccessMapping for JobMapping {
     fn predicate(&self, fact: &AccessFact, context: &AccessContext) -> IdentityResult<QueryFragment> {
         match fact {
             AccessFact::Owned => Ok(QueryFragment::Match(doc! {"requested_by": context.actor.id()})),
-            _ => Err(IdentityError::ValidationError("后台任务仅提供发起人事实".into())),
+            _ => Err(IdentityError::ValidationError(
+                crate::error::messages::authorization::TASK_INVALID.into(),
+            )),
         }
     }
     fn relation(&self, _: &RelationKey, _: &AccessContext) -> IdentityResult<RelationMapping> {
-        Err(IdentityError::ValidationError("后台任务没有授权来源关系".into()))
+        Err(IdentityError::ValidationError(crate::error::messages::authorization::TASK_SOURCE_INVALID.into()))
     }
 }
 
@@ -188,7 +190,7 @@ fn job_domain(permission: &Permission) -> IdentityResult<Option<&'static str>> {
     {
         return Ok(None);
     }
-    Err(IdentityError::ValidationError("后台任务事实未接入该权限".into()))
+    Err(IdentityError::ValidationError(crate::error::messages::authorization::TASK_PERMISSION_INVALID.into()))
 }
 
 #[cfg(test)]

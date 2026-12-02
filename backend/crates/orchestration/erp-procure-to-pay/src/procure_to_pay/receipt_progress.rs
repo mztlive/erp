@@ -7,7 +7,7 @@ use erp_read_models::purchase_center::receipt_progress::load_receipt_progress;
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::{Error, Result};
+use crate::Result;
 
 /// 退货过账后沿原事务重算仓库采购的净入库进度；其他履约方式无需入库。
 pub async fn refresh_warehouse_receipt_progress(
@@ -20,7 +20,7 @@ pub async fn refresh_warehouse_receipt_progress(
         .purchase_orders()
         .find_by_id(purchase_order_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("来源采购单不存在".into()))?;
+        .ok_or_else(crate::errors::messages::procure_to_pay::source_purchase_order_not_found)?;
     if order.fulfillment_responsibility != FulfillmentResponsibility::Warehouse {
         return Ok(());
     }
@@ -28,7 +28,7 @@ pub async fn refresh_warehouse_receipt_progress(
         .stable
         .current_revision_id
         .as_deref()
-        .ok_or_else(|| Error::BusinessLogicError("采购单尚未生效，无法刷新入库进度".into()))?;
+        .ok_or_else(crate::errors::messages::procure_to_pay::purchase_order_not_effective)?;
     let lines =
         db.purchase_order().list_revision_lines(&PurchaseOrderRevisionId::new(revision_id), executor).await?;
     let progress = load_receipt_progress(db, &order, &lines, executor).await?;

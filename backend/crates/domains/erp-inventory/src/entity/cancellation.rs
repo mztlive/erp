@@ -5,7 +5,7 @@ use entity_macros::Entity;
 use erp_core::common::time::Instant;
 use serde::{Deserialize, Serialize};
 
-use crate::{CancelStockAdjustmentApprovalRequest, Error, Result};
+use crate::{CancelStockAdjustmentApprovalRequest, Result};
 
 /// 原审批回执的精确结构化身份。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -95,7 +95,7 @@ impl StockAdjustmentCancellation {
             || data.historical_tasks.iter().any(|task| task.task_id.trim().is_empty() || task.version == 0)
             || data.historical_tasks.windows(2).any(|pair| pair[0].task_id >= pair[1].task_id)
         {
-            return Err(Error::ConflictError("库存调整撤回记录异常，请刷新后重试".into()));
+            return Err(crate::error::messages::cancellation::inventory_withdraw_failed());
         }
         Ok(())
     }

@@ -129,12 +129,16 @@ where
     F: for<'a> FnOnce(&'a mut dyn Executor) -> BoxFuture<'a, Result<Option<PurchaseOrder>>>,
 {
     match scope.require_record_entry(actor, entry, id, executor).await {
-        Err(Error::Forbidden(_)) => return Err(Error::NotFound("采购单不存在或无权操作".into())),
+        Err(Error::Forbidden(_)) => {
+            return Err(crate::error::messages::purchase_order::purchase_order_not_found_or_inaccessible());
+        },
         Err(error) => return Err(error),
         Ok(()) => {},
     }
 
-    load(executor).await?.ok_or_else(|| Error::NotFound("采购单不存在或无权操作".into()))
+    load(executor)
+        .await?
+        .ok_or_else(crate::error::messages::purchase_order::purchase_order_not_found_or_inaccessible)
 }
 
 #[cfg(test)]

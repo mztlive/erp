@@ -105,10 +105,10 @@ impl PurchaseOrderProcess {
             .await?;
         order
             .ensure_expected_version(command.request.expected_lock_version)
-            .map_err(|_| Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()))?;
-        order
-            .ensure_draft_for_submission()
-            .map_err(|_| Error::ConflictError("采购单已提交或已生效，请勿重复提交".to_string()))?;
+            .map_err(|_| crate::errors::messages::procure_to_pay::update_revision_conflict())?;
+        order.ensure_draft_for_submission().map_err(|_| {
+            crate::errors::messages::procure_to_pay::purchase_order_submission_already_submitted()
+        })?;
 
         let binding = find_approval_binding(&self.db, command.purchase_order_id, executor)
             .await
@@ -122,10 +122,10 @@ impl PurchaseOrderProcess {
             .purchase_order_submissions()
             .find_by_id(&draft_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("草稿提交不存在".to_string()))?;
+            .ok_or_else(crate::errors::messages::procure_to_pay::draft_submission_not_found)?;
         submission
             .ensure_draft()
-            .map_err(|_| Error::ConflictError("当前采购草稿已提交并锁定，请刷新查看最新状态".to_string()))?;
+            .map_err(|_| crate::errors::messages::procure_to_pay::procurement_draft_already_submitted())?;
         let lines = self.db.purchase_order().list_submission_lines(&draft_id, executor).await?;
         Ok(PurchaseSubmitDraft { order, binding, submission, lines })
     }
@@ -142,14 +142,14 @@ impl PurchaseOrderProcess {
             .sales_orders()
             .find_by_id(&draft.order.sales_order_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("来源销售单不存在".to_string()))?;
+            .ok_or_else(crate::errors::messages::procure_to_pay::enrich_change_lines_with_current_sales_revision_source_sales_order_not_found)?;
         let organization_id = purchase_order_responsible_org_id(&draft.order)?;
         let _ = purchase_order_object_readable(&organization_id, command.actor.id())?;
 
         assign_formal_purchase_no(&mut draft.order)?;
         let mut document = find_registered_document(&self.db, command.purchase_order_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("业务单据未注册".to_string()))?;
+            .ok_or_else(crate::errors::messages::procure_to_pay::prepare_submit_source_not_found)?;
         let now = Instant::now();
         if document.document_no.is_empty() {
             document.assign_document_no(draft.order.purchase_no.clone(), now)?;

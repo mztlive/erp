@@ -15,9 +15,8 @@ use crate::sales_inquiry_import::SalesInquiryImportProcess;
 use crate::{Error, Result};
 
 pub(super) fn decode<T: DeserializeOwned>(input: &Value) -> Result<T> {
-    serde_json::from_value(input.clone()).map_err(|_| {
-        Error::ValidationError("文件处理任务缺少必要资料或填写有误，请返回原业务页面检查后重新提交".into())
-    })
+    serde_json::from_value(input.clone())
+        .map_err(|_| crate::errors::messages::data_transfer::file_handle_missing())
 }
 pub(super) fn required<'a>(input: &'a Value, key: &str) -> Result<&'a str> {
     input[key].as_str().filter(|s| !s.trim().is_empty()).ok_or_else(|| {
@@ -30,13 +29,11 @@ pub(super) fn required<'a>(input: &'a Value, key: &str) -> Result<&'a str> {
             "preview_id" => "导入预览",
             _ => "必要资料",
         };
-        Error::ValidationError(format!("缺少{field}，请返回原业务页面补齐后重新提交"))
+        Error::ValidationError(crate::errors::formatting::data_transfer!(required_invalid, field = field))
     })
 }
 pub(super) fn version(input: &Value) -> Result<u64> {
-    input["expected_version"]
-        .as_u64()
-        .ok_or_else(|| Error::ValidationError("缺少当前业务版本，请刷新后提交".into()))
+    input["expected_version"].as_u64().ok_or_else(crate::errors::messages::data_transfer::revision_missing)
 }
 impl BusinessTransfers {
     pub(super) async fn prepare_import(
@@ -50,12 +47,12 @@ impl BusinessTransfers {
             let file = required(&input, "file_name")?;
             let bytes = STANDARD
                 .decode(required(&input, "content_base64")?)
-                .map_err(|_| Error::ValidationError("无法读取上传文件，请重新选择导入文件".into()))?;
+                .map_err(|_| crate::errors::messages::data_transfer::read_file_unreadable())?;
             if bytes.is_empty()
                 || bytes.len() > 5 * 1024 * 1024
                 || !file.to_ascii_lowercase().ends_with(".xlsx")
             {
-                return Err(Error::ValidationError("请选择不超过 5 MiB 的 XLSX 文件".into()));
+                return Err(crate::errors::messages::data_transfer::xlsx_selection_exceeded());
             }
         }
         Ok(input)
@@ -68,7 +65,7 @@ impl BusinessTransfers {
         actor: &AuditActor,
     ) -> Result<()> {
         if authorization["expires_at"].as_i64().is_some_and(|at| at <= Instant::now().unix_secs()) {
-            return Err(Error::ConflictError("导入预览已过期，请重新上传".into()));
+            return Err(crate::errors::messages::data_transfer::import_expired());
         }
         match kind {
             TransferKind::InquiryPreview | TransferKind::InquiryCreationPreview => {
@@ -91,7 +88,7 @@ impl BusinessTransfers {
             TransferKind::SupplierQuotePreview => {
                 self.quote_context(input, actor).await?;
             },
-            _ => return Err(Error::ValidationError("不支持的导入任务".into())),
+            _ => return Err(crate::errors::messages::data_transfer::import_task_unsupported()),
         }
         Ok(())
     }
@@ -106,7 +103,7 @@ impl BusinessTransfers {
             TransferKind::InquiryPreview | TransferKind::InquiryCreationPreview => {
                 let bytes = STANDARD
                     .decode(required(input, "content_base64")?)
-                    .map_err(|_| Error::ValidationError("无法读取上传文件，请重新选择导入文件".into()))?;
+                    .map_err(|_| crate::errors::messages::data_transfer::read_file_unreadable())?;
                 let file = required(input, "file_name")?;
                 let preview = if kind == TransferKind::InquiryPreview {
                     service
@@ -120,7 +117,7 @@ impl BusinessTransfers {
             TransferKind::SupplyBatch => self.supply_batch(input, actor, false).await?,
             TransferKind::PortalBatch => self.portal_batch(input, actor).await?,
             TransferKind::SupplierQuotePreview => self.quote_preview(input, actor).await?,
-            _ => return Err(Error::ValidationError("不支持的导入任务".into())),
+            _ => return Err(crate::errors::messages::data_transfer::import_task_unsupported()),
         };
 
         let authorization = json!({"expires_at":result.get("expires_at")});
@@ -157,9 +154,7 @@ impl BusinessTransfers {
                     .await?
             },
             _ => {
-                return Err(Error::ValidationError(
-                    "仅支持批量调价或更新可供情况，批量建档请使用商品导入".into(),
-                ));
+                return Err(crate::errors::messages::data_transfer::update_product_unsupported());
             },
         };
         serde_json::to_value(result).map_err(json_error)
@@ -188,11 +183,11 @@ pub(super) async fn authorize_inquiry(
         TransferKind::InquiryCreationPreview => {
             service.creation_header(actor, required(input, "customer_id")?, executor).await?;
         },
-        _ => return Err(Error::ValidationError("该任务不是询价导入预览".into())),
+        _ => return Err(crate::errors::messages::data_transfer::task_inquiry_invalid()),
     }
     Ok(())
 }
 
 fn json_error(_: serde_json::Error) -> Error {
-    Error::Internal("任务结果无法编码".into())
+    crate::errors::messages::data_transfer::task_result_unavailable()
 }

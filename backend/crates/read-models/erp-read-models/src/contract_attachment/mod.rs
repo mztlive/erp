@@ -178,12 +178,12 @@ async fn read<P: AttachmentRead>(
     executor: &mut dyn Executor,
 ) -> Result<P::Asset> {
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::ValidationError("暂时无法查看合同附件，请从合同详情重新打开附件".into()));
+        return Err(Error::contract_attachment_unavailable());
     }
 
     let proof = port.query(actor, executor).await?;
     if !port.bound(&proof, contract_id, file_id, executor).await? {
-        return Err(Error::NotFound("合同附件不存在或无权查看".into()));
+        return Err(Error::contract_attachment_not_visible());
     }
 
     let asset = port.asset(file_id, actor, preview, executor).await?;

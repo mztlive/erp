@@ -12,7 +12,12 @@ pub fn pdf_page_count(pdf: &[u8]) -> Result<u32, ImportFailure> {
         pdf,
         LoadOptions { strict: true, max_decompressed_size: Some(8 * 1024 * 1024), ..LoadOptions::default() },
     )
-    .map_err(|_| ImportFailure::new("INVALID_PDF", "PDF 无法解析，请上传完整文件"))?;
+    .map_err(|_| {
+        ImportFailure::new(
+            crate::error::messages::recognition::INVALID_PDF,
+            crate::error::messages::recognition::PDF_PARSE_UNAVAILABLE,
+        )
+    })?;
 
     let pages = u32::try_from(document.get_pages().len()).unwrap_or(u32::MAX);
     if document.is_encrypted()
@@ -20,7 +25,10 @@ pub fn pdf_page_count(pdf: &[u8]) -> Result<u32, ImportFailure> {
         || document.objects.len() > 10_000
         || !(1..=200).contains(&pages)
     {
-        return Err(ImportFailure::new("INVALID_PDF", "请上传未加密且不超过 200 页的合同 PDF"));
+        return Err(ImportFailure::new(
+            crate::error::messages::recognition::INVALID_PDF,
+            crate::error::messages::recognition::PDF_CONTRACT_EXCEEDED,
+        ));
     }
     Ok(pages)
 }

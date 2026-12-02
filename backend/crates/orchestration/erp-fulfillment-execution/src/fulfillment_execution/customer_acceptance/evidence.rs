@@ -26,7 +26,7 @@ pub(super) async fn ensure_evidence(
         .file_assets()
         .find_by_id(asset_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("签收单凭证不存在，请重新上传".into()))?;
+        .ok_or_else(crate::errors::messages::fulfillment_execution::receipt_not_found)?;
     let (sensitivity, retention) = evidence_metadata(asset.sensitivity_class, asset.retention_class);
     AcceptanceEvidencePolicy::validate(&AcceptanceEvidenceMetadata {
         file_name: &asset.file_name,

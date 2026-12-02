@@ -88,7 +88,7 @@ impl DeliveryRuleSet {
 
     fn normalized(mut self, mode: DeliveryMode) -> Result<Self> {
         if self.rules.len() > MAX_DELIVERY_RULES {
-            return Err(Error::from(format!("{}规则最多 {MAX_DELIVERY_RULES} 个地区", mode.label())));
+            return Err(Error::delivery_region_limit(mode.label(), MAX_DELIVERY_RULES));
         }
         ensure_term_allowed(mode, self.default_term)?;
 
@@ -97,11 +97,7 @@ impl DeliveryRuleSet {
             RegionCode::parse(rule.region_code.as_str())?;
             ensure_term_allowed(mode, rule.term)?;
             if !seen.insert(&rule.region_code) {
-                return Err(Error::from(format!(
-                    "{}规则中地区 {} 重复",
-                    mode.label(),
-                    rule.region_code.full_name()
-                )));
+                return Err(Error::duplicate_delivery_region(mode.label(), rule.region_code.full_name()));
             }
         }
 
@@ -112,7 +108,7 @@ impl DeliveryRuleSet {
 
 fn ensure_term_allowed(mode: DeliveryMode, term: DeliveryTerm) -> Result<()> {
     if mode == DeliveryMode::Dropship && term == DeliveryTerm::FreightExtra {
-        return Err(Error::from("代发价已含运费，代发规则只能选择配送或不配送"));
+        return Err(Error::invalid_dropship_region_rule());
     }
     Ok(())
 }

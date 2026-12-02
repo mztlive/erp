@@ -210,7 +210,7 @@ impl PurchaseSourceUpdate {
     ) -> Result<()> {
         self.ensure_open()?;
         if resolution == PurchaseSourceResolution::Maintained {
-            return Err(Error::from("维持原采购须由采购负责人登记原因"));
+            return Err(Error::from(crate::error::messages::purchase_order::PROCUREMENT_OWNER_INVALID));
         }
         self.finish(resolution, "__system__", at);
         self.resolution_document_id = document_id;
@@ -221,13 +221,13 @@ impl PurchaseSourceUpdate {
     pub fn maintain(&mut self, note: &str, actor_id: &str, at: Instant) -> Result<()> {
         self.ensure_open()?;
         if self.awaiting_submission {
-            return Err(Error::from("采购已按新销售版本修改，请提交审批"));
+            return Err(Error::from(crate::error::messages::purchase_order::PROCUREMENT_REVISION_INVALID));
         }
         let note = normalize_required_text_ref(
             note,
-            "请填写维持原采购的原因",
+            crate::error::messages::purchase_order::PROCUREMENT_REASON_NORMALIZE_REQUIRED_TEXT_REF,
             MAINTAIN_NOTE_MAX_LEN,
-            "维持原采购的原因不能超过 500 字",
+            crate::error::messages::purchase_order::PROCUREMENT_REASON_DISALLOWED,
         )?;
 
         self.finish(PurchaseSourceResolution::Maintained, actor_id, at);
@@ -256,7 +256,9 @@ impl PurchaseSourceUpdate {
     // 确认记录仍为开放状态。
     fn ensure_open(&self) -> Result<()> {
         if self.status != PurchaseSourceUpdateStatus::Open {
-            return Err(Error::from("采购来源变更已处理，请刷新后查看"));
+            return Err(Error::from(
+                crate::error::messages::purchase_order::PROCUREMENT_SOURCE_HANDLE_CHANGED,
+            ));
         }
         Ok(())
     }

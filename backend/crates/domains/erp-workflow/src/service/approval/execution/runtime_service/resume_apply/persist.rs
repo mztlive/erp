@@ -33,7 +33,7 @@ pub(super) async fn persist_resume_writes(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     let [new_execution] = prepared.writes.created_executions.as_slice() else {
-        return Err(Error::Internal("原审批人恢复必须且只能创建一个新执行".to_string()));
+        return Err(crate::error::messages::approval::approver_restore_required());
     };
     verify_closed_resume_task(db, prepared.closed_task_guard.as_ref(), executor).await?;
 
@@ -45,7 +45,7 @@ pub(super) async fn persist_resume_writes(
     advance_resume_instance(db, prepared, executor).await?;
     end_replaced_execution(db, prepared, executor).await?;
     if !prepared.writes.created_assignees.is_empty() {
-        return Err(Error::Internal("原审批人恢复不得修改实例审批人绑定".to_string()));
+        return Err(crate::error::messages::approval::approver_restore_binding_disallowed());
     }
     db.bpm_workflow().insert_execution(new_execution, executor).await?;
 
@@ -81,12 +81,14 @@ async fn verify_closed_resume_task(
         .work_items()
         .find_document_approval_by_id(&guard.task_id, executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("原关闭审批任务不存在".to_string()))?;
+        .ok_or_else(crate::error::messages::approval::close_approval_task_not_found)?;
     if task.status != WorkItemStatus::Closed
         || task.base.version != guard.version
         || task.approval_node_execution_id.as_ref() != Some(&guard.execution_id)
     {
-        return Err(Error::version_conflict("原关闭审批任务"));
+        return Err(Error::version_conflict(
+            crate::error::messages::approval::CLOSE_APPROVAL_TASK_VERSION_CONFLICT,
+        ));
     }
     Ok(())
 }
@@ -121,7 +123,7 @@ async fn end_replaced_execution(
 ) -> Result<()> {
     for execution in &prepared.writes.updated_executions {
         if execution.base.id != prepared.ended_execution_id {
-            return Err(Error::Internal("恢复计划包含非当前旧执行更新".to_string()));
+            return Err(crate::error::messages::approval::restore_update_failed());
         }
         require_cas_applied(
             db.bpm_workflow()

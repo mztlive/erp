@@ -3,7 +3,7 @@ use application_core::directory::{DirectoryItem, DirectoryPage, DirectoryQuery, 
 use erp_core::common::time::Instant;
 use serde::Serialize;
 
-use crate::{Error, Result};
+use crate::Result;
 
 /// 后台公共候选目录，不携带数据范围拒绝或权限版本。
 #[derive(Serialize)]
@@ -40,9 +40,7 @@ impl SettlementPartyDirectoryPage {
         )?;
 
         if query.scope_version.as_ref().is_some_and(|version| version != &page.scope_version) {
-            return Err(Error::ConflictError(
-                "DATA_SCOPE_CHANGED：数据范围已变化，请从第一页重新查询".into(),
-            ));
+            return Err(crate::error::messages::directory::data_scope_changed());
         }
 
         Ok(Self {

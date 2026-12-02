@@ -7,7 +7,7 @@ use validator::Validate;
 
 use crate::authorization::{WarehouseAuthorization, WarehouseQuery};
 use crate::repository::directory::{snapshot, warehouses};
-use crate::{Error, Result, WarehouseListParams, WarehouseView};
+use crate::{Result, WarehouseListParams, WarehouseView};
 
 /// 本域对象目录用例。
 pub struct WarehouseDirectoryService {
@@ -36,9 +36,7 @@ impl WarehouseDirectoryService {
                     let page = DirectoryPage::from_snapshot(rows, &query, scope)?;
 
                     if query.scope_version.as_ref().is_some_and(|v| v != &page.scope_version) {
-                        return Err(Error::ConflictError(
-                            "DATA_SCOPE_CHANGED：目录已变化，请重新查询".into(),
-                        ));
+                        return Err(crate::error::messages::directory::catalog_changed());
                     }
                     read.validate(executor).await?;
                     Ok(page)
@@ -58,7 +56,7 @@ impl WarehouseDirectoryService {
         params.validate()?;
         if params.page.unwrap_or(1) > 1 && params.scope_version.as_deref().is_none_or(|v| v.trim().is_empty())
         {
-            return Err(Error::ConflictError("DATA_SCOPE_CHANGED：后续页必须提供范围版本".into()));
+            return Err(crate::error::messages::directory::scope_revision_required());
         }
 
         let db = self.db.clone();
@@ -69,7 +67,7 @@ impl WarehouseDirectoryService {
                 Box::pin(async move {
                     let read = access.query(&actor, executor).await?;
                     if params.scope_version.as_ref().is_some_and(|v| v != &read.version()) {
-                        return Err(Error::ConflictError("DATA_SCOPE_CHANGED：仓库范围已变化".into()));
+                        return Err(crate::error::messages::directory::warehouse_scope_changed());
                     }
 
                     let filter = params.normalized()?.into_filter();

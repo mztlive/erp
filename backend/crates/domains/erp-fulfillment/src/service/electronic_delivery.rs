@@ -6,6 +6,7 @@ use validator::Validate;
 use super::FulfillmentService;
 use crate::dto::{ElectronicDeliveryListParams, ElectronicDeliveryView};
 use crate::entity::fulfillment::ElectronicDelivery;
+use crate::error::messages::electronic_delivery::ELECTRONIC_DELIVERY_NOT_FOUND;
 use crate::repository::FulfillmentExt;
 use crate::repository::prelude::*;
 use crate::{Error, Result};
@@ -85,7 +86,7 @@ impl FulfillmentService {
     ) -> Result<ElectronicDeliveryView> {
         let record = super::find_header_or_not_found(
             self.db.electronic_deliveries().find_by_id(id, executor),
-            "电子交付记录不存在",
+            ELECTRONIC_DELIVERY_NOT_FOUND,
         )
         .await?;
         Ok(record.into())
@@ -140,7 +141,7 @@ impl FulfillmentService {
             .electronic_deliveries()
             .find_by_id(record_id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::NotFound("电子交付记录不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::electronic_delivery::record_not_found)?;
         record.ensure_confirmable().map_err(|error| Error::ConflictError(error.to_string()))?;
         Ok(record)
     }

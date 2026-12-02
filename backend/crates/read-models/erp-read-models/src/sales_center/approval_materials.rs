@@ -203,7 +203,7 @@ async fn sales_submission(
         .sales_order_submissions()
         .find_by_order_and_no(&SalesOrderId::new(&materials.document_id), materials.subject_version, executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("本次审批对应的销售提交不存在，请联系管理员核对".into()))?;
+        .ok_or_else(Error::approval_sales_submission_missing)?;
     let mut lines = db
         .sales_order_submission_lines()
         .list_lines_by_submissions(&[SalesOrderSubmissionId::new(&submission.base.id)], executor)
@@ -270,17 +270,17 @@ fn validate_submission(
         BusinessType::Voucher => "voucher_sales_order",
     };
     let source = &materials.display.source;
-    let expected_count = source.lines.len().checked_add(
-        usize::try_from(source.more_count)
-            .map_err(|_| Error::ConflictError("销售提交行数超出范围".into()))?,
-    );
+    let expected_count = source
+        .lines
+        .len()
+        .checked_add(usize::try_from(source.more_count).map_err(|_| Error::sales_submission_line_limit())?);
     if materials.document_id != order_id
         || materials.display.root_document_id != order_id
         || materials.subject_version != version
         || materials.document_type != document_type
         || expected_count != Some(line_count)
     {
-        return Err(Error::ConflictError("销售提交与本次审批资料不一致，请联系管理员核对".into()));
+        return Err(Error::sales_submission_approval_mismatch());
     }
     Ok(())
 }

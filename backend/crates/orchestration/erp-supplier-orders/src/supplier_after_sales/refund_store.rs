@@ -29,16 +29,16 @@ impl RefundStore for MongoRefundStore<'_> {
                         .supplier_order_actions()
                         .find_by_id(&saved.base.id, executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("退款动作不存在".into()))?;
+                        .ok_or_else(crate::errors::messages::supplier_after_sales::supplier_after_sales_refund_not_found)?;
                     if action.supplier_fulfillment_order_id.as_ref() != saved.request.order.merchant_order_no
                     {
-                        return Err(Error::ConflictError("退款动作不属于原订单".into()));
+                        return Err(crate::errors::messages::supplier_after_sales::refund_conflict());
                     }
                     let order = db
                         .supplier_fulfillment_orders()
                         .find_by_id(&saved.request.order.merchant_order_no, executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("原退款订单不存在".into()))?;
+                        .ok_or_else(crate::errors::messages::supplier_after_sales::save_refund_not_found)?;
                     saved.ensure_order(&order)?;
 
                     project(&saved, &mut action)?;

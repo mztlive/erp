@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use super::TransferResult;
 use super::submit::row_identity;
-use crate::{Error, Result};
+use crate::Result;
 pub(super) fn apply(
     job: &mut BackgroundJob,
     items: &mut [BackgroundJobItem],
@@ -14,7 +14,7 @@ pub(super) fn apply(
     let decoded = if result.content_type == "application/json" {
         Some(
             serde_json::from_slice::<Value>(&result.bytes()?)
-                .map_err(|_| Error::Internal("处理结果格式无效".into()))?,
+                .map_err(|_| crate::errors::messages::data_transfer::handle_result_invalid())?,
         )
     } else {
         None
@@ -32,7 +32,7 @@ pub(super) fn apply(
             })
         });
         if item.object_type.as_deref() == Some("data_transfer_row") && row.is_none() {
-            return Err(Error::Internal("逐行回执缺失，须按原命令恢复".into()));
+            return Err(crate::errors::messages::data_transfer::receipt_command_missing());
         }
 
         let status = row.and_then(|r| r["status"].as_str()).unwrap_or("SUCCEEDED");
@@ -60,7 +60,7 @@ pub(super) fn apply(
     }
 
     if success + failed != job.total_count {
-        return Err(Error::Internal("任务结果行数不一致".into()));
+        return Err(crate::errors::messages::data_transfer::task_result_mismatch());
     }
     job.record_import_result_batch(success, 0, failed, true, Instant::now())?;
     Ok(())

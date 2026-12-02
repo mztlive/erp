@@ -74,7 +74,7 @@ impl PurchasePaymentRequestReadService {
         };
         let versions = self.db.purchase_orders().query_versions(&filter, &scope, executor).await?;
         if versions.len() > 10_000 {
-            return Err(Error::ValidationError("付款申请候选超过上限，请选择供应商".into()));
+            return Err(Error::payment_request_candidate_limit());
         }
 
         let ids = versions.into_iter().map(|row| row.id).collect::<Vec<_>>();
@@ -109,7 +109,7 @@ impl PurchasePaymentRequestReadService {
                 .purchase_order_revisions()
                 .find_by_id(revision_id, executor)
                 .await?
-                .ok_or_else(|| Error::ConflictError("付款申请候选采购版本不存在".into()))?;
+                .ok_or_else(Error::payment_candidate_purchase_revision_missing)?;
             if !self.candidate_subject_valid(&order, &revision, account, executor).await? {
                 continue;
             }
@@ -225,7 +225,7 @@ impl PurchasePaymentRequestReadService {
             .supplier_accounts()
             .find_by_id(order.supplier_id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::ConflictError("付款申请供应商不存在".into()))?;
+            .ok_or_else(Error::payment_request_supplier_missing)?;
         Ok(self
             .db
             .party_bank_accounts()

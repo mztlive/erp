@@ -19,6 +19,7 @@ use erp_support::FileAssetExt;
 use erp_support::authorization::files::require_owned;
 
 use super::*;
+use crate::errors::messages::finance_posting as messages;
 
 // 按付款申请动作已授权的采购来源冻结申请依据，不再要求采购提交权限。
 //
@@ -41,14 +42,14 @@ pub(super) async fn prepare_submission(
             .payable_accounts()
             .find_by_id(&data.payable_account_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("采购应付不存在".into()))?;
+            .ok_or_else(|| Error::NotFound(messages::PROCUREMENT_PAYABLE_NOT_FOUND.into()))?;
         let order = authorized_source(sources, &account.source_document_id)?;
         let revision = current_revision(db, order, executor).await?;
         validate_account(&account, order, &revision, request)?;
 
         let payer = &revision.payment_subject;
         if subject.as_ref().is_some_and(|(id, _, _)| id != payer.settlement_party_id.as_ref()) {
-            return Err(Error::ValidationError("所选采购跨我方付款主体，请按主体分组分别申请".into()));
+            return Err(Error::ValidationError(messages::PROCUREMENT_PAYMENT_INVALID.into()));
         }
         // 表头保留首笔所选采购的冻结名称；主体归组按身份，不统一改写各来源的历史名称。
         subject.get_or_insert((
@@ -64,7 +65,7 @@ pub(super) async fn prepare_submission(
                 .reserve_payment_request(&account.base.id, &data.amount, actor.id(), executor)
                 .await?
         {
-            return Err(Error::ConflictError("采购可申请余额已变化，请刷新后重新核对".into()));
+            return Err(Error::ConflictError(messages::PROCUREMENT_CHANGED.into()));
         }
     }
 
@@ -74,7 +75,7 @@ pub(super) async fn prepare_submission(
 
     validate_attachments(db, authorization, request, actor, executor).await?;
     let (payer_party_id, payer_party_name, org_unit_id) =
-        subject.ok_or_else(|| Error::ValidationError("付款申请缺少采购来源".into()))?;
+        subject.ok_or_else(|| Error::ValidationError(messages::PAYMENT_PROCUREMENT_MISSING.into()))?;
     let (payee_account, deposit_account) =
         funding::selected_accounts(db, request, &payer_party_id, reserve, executor).await?;
     ensure_company(db, &payer_party_id, executor).await?;
@@ -95,7 +96,7 @@ fn authorized_source<'a>(sources: &'a [PurchaseOrder], id: &str) -> Result<&'a P
     sources
         .iter()
         .find(|order| order.base.id == id)
-        .ok_or_else(|| Error::Forbidden("当前账号无权为该采购应付款发起申请，请联系有权限的同事".into()))
+        .ok_or_else(|| Error::Forbidden(messages::PROCUREMENT_PAYABLE_FORBIDDEN.into()))
 }
 
 async fn sync_reserved_arrangements(
@@ -152,12 +153,10 @@ fn validate_account(
         || account.settlement_party_name.as_deref()
             != Some(revision.payment_subject.settlement_party_name.as_str())
     {
-        return Err(Error::ConflictError("采购供应商、生效金额与应付账款不一致，请核对后重试".into()));
+        return Err(Error::ConflictError(messages::PROCUREMENT_SUPPLIER_MISMATCH.into()));
     }
     if account.open_total < Amount::zero() || account.payment_request_reserved_total > account.open_total {
-        return Err(Error::ConflictError(
-            "采购应付余额异常，请先处理已生效的金额调整和未付占用后再试".into(),
-        ));
+        return Err(Error::ConflictError(messages::PROCUREMENT_PAYABLE_FAILED.into()));
     }
     Ok(())
 }
@@ -173,19 +172,19 @@ async fn current_revision(
             | PurchaseOrderStatus::PartiallyExecuted
             | PurchaseOrderStatus::Completed
     ) {
-        return Err(Error::ConflictError("只能对已生效采购发起付款申请".into()));
+        return Err(Error::ConflictError(messages::PROCUREMENT_PAYMENT_RESTRICTED.into()));
     }
     let revision_id = order
         .stable
         .current_revision_id
         .as_ref()
-        .ok_or_else(|| Error::ConflictError("找不到该采购单生效时的记录，请联系采购经办人核对".into()))?;
+        .ok_or_else(|| Error::ConflictError(messages::PURCHASE_ORDER_RECORD_NOT_FOUND.into()))?;
     db.purchase_order()
         .find_revisions_by_ids(&[PurchaseOrderRevisionId::new(revision_id)], executor)
         .await?
         .into_iter()
         .next()
-        .ok_or_else(|| Error::NotFound("采购生效版本不存在".into()))
+        .ok_or_else(|| Error::NotFound(messages::PROCUREMENT_EFFECTIVE_REVISION_NOT_FOUND.into()))
 }
 
 async fn selected_account(
@@ -198,13 +197,13 @@ async fn selected_account(
         .supplier_accounts()
         .find_by_id(&request.data.supplier_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("供应商不存在".into()))?;
+        .ok_or_else(|| Error::NotFound(messages::SUPPLIER_NOT_FOUND.into()))?;
     let accounts =
         db.party_bank_accounts().list_active_on(&supplier.party_id, BusinessDate::today(), executor).await?;
     let account = accounts
         .into_iter()
         .find(|a| a.base.id == request.data.payee_bank_account_id)
-        .ok_or_else(|| Error::ConflictError("指定收款账户不属于供应商或已失效".into()))?;
+        .ok_or_else(|| Error::ConflictError(messages::COLLECTION_ACCOUNT_SUPPLIER_CONFLICT.into()))?;
 
     if lock
         && !db
@@ -212,7 +211,7 @@ async fn selected_account(
             .lock_for_payment_request(&account.base.id, account.base.version, executor)
             .await?
     {
-        return Err(Error::ConflictError("收款账户已变化，请重新核对并提交".into()));
+        return Err(Error::ConflictError(messages::COLLECTION_ACCOUNT_CHANGED.into()));
     }
     Ok(PaymentRequestAccountSnapshot {
         account_id: account.base.id,
@@ -239,9 +238,9 @@ async fn validate_attachments(
             .file_assets()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("申请附件不存在".into()))?;
+            .ok_or_else(|| Error::NotFound(messages::ATTACHMENT_NOT_FOUND.into()))?;
         if !asset.is_usable_at(Instant::now()) {
-            return Err(Error::Forbidden("申请附件已不可用".into()));
+            return Err(Error::Forbidden(messages::ATTACHMENT_UNAVAILABLE.into()));
         }
     }
     Ok(())
@@ -261,15 +260,13 @@ pub(super) async fn revalidate(
             .purchase_orders()
             .find_by_id(&line.purchase_order_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("来源采购不存在".into()))?;
+            .ok_or_else(|| Error::NotFound(messages::SOURCE_PROCUREMENT_NOT_FOUND.into()))?;
         let revision = current_revision(db, &order, executor).await?;
         if order.supplier_id.as_ref() != request.supplier_id
             || revision.base.id != line.purchase_revision_id
             || revision.payment_subject.settlement_party_id.as_ref() != request.payer_party_id
         {
-            return Err(Error::ConflictError(
-                "采购正式版本或付款主体已变化，请处理未付部分并重新申请".into(),
-            ));
+            return Err(Error::ConflictError(messages::PROCUREMENT_REVISION_CHANGED.into()));
         }
         current_sales::revalidate(db, &order.base.id, &revision.payment_subject, request, executor).await?;
 
@@ -277,7 +274,7 @@ pub(super) async fn revalidate(
             .payable_accounts()
             .find_by_id(&line.payable_account_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("采购应付不存在".into()))?;
+            .ok_or_else(|| Error::NotFound(messages::PROCUREMENT_PAYABLE_NOT_FOUND.into()))?;
         validate_revalidated_account(&account, &revision, line, request)?;
     }
     Ok(())
@@ -302,7 +299,7 @@ fn validate_revalidated_account(
         || account.open_total < line.remaining()
         || account.payment_request_reserved_total > account.open_total
     {
-        return Err(Error::ConflictError("批准采购来源或可付余额已变化，请处理未付部分并重新申请".into()));
+        return Err(Error::ConflictError(messages::PROCUREMENT_SOURCE_CHANGED.into()));
     }
     Ok(())
 }
@@ -312,9 +309,9 @@ async fn ensure_company(db: &Database, id: &str, executor: &mut dyn Executor) ->
         .parties()
         .find_by_id(id, executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("我方付款主体不存在或已失效".into()))?;
+        .ok_or_else(|| Error::ConflictError(messages::ENSURE_COMPANY_PAYMENT_NOT_FOUND.into()))?;
     if !party.is_active() || party.company_profile.is_none() {
-        return Err(Error::ConflictError("采购付款主体必须为有效的我方公司".into()));
+        return Err(Error::ConflictError(messages::PROCUREMENT_PAYMENT_REQUIRED.into()));
     }
     Ok(())
 }

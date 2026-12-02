@@ -2,13 +2,13 @@
 use mongodb::Database;
 use persistence_core::Executor;
 
+use crate::Result;
 use crate::entity::integration_ops::{
     IntegrationErrorTask, ReconciliationDifference, ReconciliationDifferenceId,
     ReconciliationDifferenceResolution, ResolutionVersionCheck,
 };
 use crate::repository::IntegrationOpsExt;
 use crate::repository::prelude::*;
-use crate::{Error, Result};
 
 /// 为正式关联查询原始错误任务；此时不校验终态，保持原首错顺序。
 ///
@@ -23,7 +23,7 @@ pub async fn load_error_task_for_association(
     db.integration_error_tasks()
         .find_by_id(id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("集成错误任务不存在".to_string()))
+        .ok_or_else(crate::error::messages::task_decision::task_not_found)
 }
 
 // 加载错误任务并校验未终结（本域动作入口共用；终态与版本校验收敛于此）。
@@ -38,7 +38,7 @@ pub(super) async fn load_error_task(
 ) -> Result<IntegrationErrorTask> {
     let task = load_error_task_for_association(db, id, executor).await?;
     if task.is_terminal() {
-        return Err(Error::ConflictError("集成错误任务已终结".to_string()));
+        return Err(crate::error::messages::task_decision::task_conflict());
     }
     Ok(task)
 }
@@ -48,7 +48,7 @@ pub(super) async fn load_error_task(
 // 去除首尾空白后与当前乐观锁版本一致时成功。不一致时返回 `ConflictError`。
 pub(super) fn ensure_error_task_subject(task: &IntegrationErrorTask, expected: &str) -> Result<()> {
     if !task.has_subject_version(expected) {
-        return Err(Error::ConflictError("错误任务业务版本已变化".to_string()));
+        return Err(crate::error::messages::task_decision::task_revision_changed());
     }
     Ok(())
 }
@@ -64,7 +64,7 @@ pub(super) async fn load_difference(
     db.reconciliation_differences()
         .find_by_id(id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("对账差异不存在".to_string()))
+        .ok_or_else(crate::error::messages::task_decision::load_difference_not_found)
 }
 
 // 校验差异业务主题版本与最新决定序号一致。
@@ -79,7 +79,7 @@ pub(super) fn ensure_difference_subject(
     match ReconciliationDifferenceResolution::check_version(expected, latest) {
         ResolutionVersionCheck::Current => Ok(()),
         ResolutionVersionCheck::Invalid | ResolutionVersionCheck::Stale => {
-            Err(Error::ConflictError("对账差异业务版本已变化".to_string()))
+            Err(crate::error::messages::task_decision::revision_changed())
         },
     }
 }
@@ -105,7 +105,7 @@ pub(super) async fn latest_resolution(
 // `latest` 为最新决定；`None` 视为仍开放。
 pub(super) fn ensure_difference_open(latest: Option<&ReconciliationDifferenceResolution>) -> Result<()> {
     if !ReconciliationDifferenceResolution::is_open(latest) {
-        return Err(Error::ConflictError("对账差异已形成正式结论".to_string()));
+        return Err(crate::error::messages::task_decision::is_open_latest_conflict());
     }
     Ok(())
 }

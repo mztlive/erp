@@ -18,7 +18,7 @@ pub fn ensure_contract_customer(
     selected: Option<&CustomerAccountId>,
 ) -> Result<()> {
     if selected.is_some_and(|id| id != expected) {
-        return Err(Error::from("销售单客户必须与合同对方主体对应的客户一致"));
+        return Err(Error::from(crate::error::messages::sales_order::SALES_ORDER_CUSTOMER_REQUIRED));
     }
     Ok(())
 }
@@ -104,8 +104,9 @@ impl ContractBindingCheck {
             })
             .collect::<Vec<_>>()
             .join("；");
-        Err(Error::from(format!(
-            "合同条款不一致，不能补录。{differences}。请先修正销售草稿或完成销售变更，再重新核对"
+        Err(Error::from(crate::error::formatting::sales_order!(
+            contract_terms_mismatch,
+            differences = differences
         )))
     }
 }

@@ -3,6 +3,7 @@
 use persistence_core::Executor;
 
 use super::{SupplierDepositService, fingerprint};
+use crate::Result;
 use crate::entity::supplier_deposit::{
     DepositLedgerKind, DepositReconciliationResolution, FundsAppliedResource, FundsEvidenceInbox,
     FundsEvidenceResult, FundsEvidenceReviewResolution, SupplierDepositReconciliation,
@@ -12,7 +13,6 @@ use crate::repository::funds_matching::ledger_by_external_transaction;
 use crate::repository::supplier_deposit_resolution::{
     recharge_batch_for_transaction, reviewed_funds_evidence, usage_for_ledger,
 };
-use crate::{Error, Result};
 
 impl SupplierDepositService {
     pub(super) async fn recover_reviewed_funds(
@@ -51,16 +51,12 @@ impl SupplierDepositService {
         executor: &mut dyn Executor,
     ) -> Result<FundsAppliedResource> {
         let FundsEvidenceResult::Transaction { stable_transaction_id, .. } = &inbox.input.result else {
-            return Err(Error::BusinessLogicError(
-                "未明资金仍需补充有效交易流水与记账凭证，请核对后重试".into(),
-            ));
+            return Err(crate::error::messages::supplier_deposit::supplier_deposit_blocked());
         };
         let ledger =
             ledger_by_external_transaction(&self.db, &inbox.account_id, stable_transaction_id, executor)
                 .await?
-                .ok_or_else(|| {
-                    Error::BusinessLogicError("原待核验资金尚未匹配真实到账、扣款或返款流水".into())
-                })?;
+                .ok_or_else(crate::error::messages::supplier_deposit::review_recovery_blocked)?;
         let reservation = match ledger.reservation_id.as_deref() {
             Some(id) => Some(self.reservation(id, executor).await?),
             None => None,
@@ -76,22 +72,22 @@ impl SupplierDepositService {
                     executor,
                 )
                 .await?
-                .ok_or_else(|| Error::NotFound("原到账交易缺少同账户真实充值批次".into()))?;
+                .ok_or_else(crate::error::messages::supplier_deposit::account_batch_missing)?;
                 Ok(FundsAppliedResource::RechargeBatch { batch_id: batch.base.id })
             },
             DepositLedgerKind::Debit => {
                 let usage = usage_for_ledger(&self.db, &inbox.account_id, &ledger.base.id, executor)
                     .await?
-                    .ok_or_else(|| Error::NotFound("原扣款缺少同账户真实使用记录".into()))?;
+                    .ok_or_else(crate::error::messages::supplier_deposit::account_record_missing)?;
                 Ok(FundsAppliedResource::DebitUsage { usage_id: usage.base.id })
             },
             DepositLedgerKind::Return => Ok(FundsAppliedResource::ReturnUsage {
                 usage_id: ledger
                     .original_usage_id
-                    .ok_or_else(|| Error::NotFound("原返款缺少真实使用关联".into()))?,
+                    .ok_or_else(crate::error::messages::supplier_deposit::reviewed_resource_not_found)?,
             }),
             DepositLedgerKind::RechargeReversal => {
-                Err(Error::BusinessLogicError("充值冲正不能替代原到账交易结案".into()))
+                Err(crate::error::messages::supplier_deposit::reviewed_resource_blocked())
             },
         }
     }

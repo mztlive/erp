@@ -13,8 +13,9 @@ impl SupplierDepositAccount {
     /// 输入约定：无；仅消费当前账户原有持久化状态。
     pub fn retain_legacy_reconciliation_risk(&mut self) -> Result<()> {
         if self.reconciliation_required && self.last_reconciliation_risk_at.is_none() {
-            let seconds =
-                i64::try_from(self.base.updated_at).map_err(|_| Error::from("历史账户资金风险时间越界"))?;
+            let seconds = i64::try_from(self.base.updated_at).map_err(|_| {
+                Error::from(crate::error::messages::supplier_deposit::ACCOUNT_TIME_OUT_OF_RANGE)
+            })?;
             self.last_reconciliation_risk_at = Some(Instant::try_from_unix_secs(seconds)?);
         }
         Ok(())
@@ -42,7 +43,7 @@ impl SupplierDepositAccount {
         let mut original = self.clone();
         original.retain_legacy_reconciliation_risk()?;
         if original.last_reconciliation_risk_at.is_some_and(|risk| observed_at < risk) {
-            return Err(Error::from("平衡核对早于账户最后资金风险，请重新核实后办理结案"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::ACCOUNT_INVALID));
         }
         Ok(())
     }

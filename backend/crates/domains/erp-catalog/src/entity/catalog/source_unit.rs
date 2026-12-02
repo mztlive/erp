@@ -2,7 +2,7 @@
 use erp_core::ids::UnitOfMeasureId;
 
 use super::unit_of_measure::{UnitOfMeasure, UnitOfMeasureData};
-use crate::{Error, Result};
+use crate::Result;
 
 impl UnitOfMeasure {
     /// 从精确匹配候选中选择单位，缺项时构造稳定身份的待创建单位。
@@ -19,11 +19,11 @@ impl UnitOfMeasure {
             1 => {
                 let unit = candidates.remove(0);
                 if !unit.is_active() || unit.base.is_deleted() {
-                    return Err(Error::ValidationError("对应计量单位已停用或删除，请先维护单位字典".into()));
+                    return Err(crate::error::messages::catalog::unit_delete_invalid());
                 }
                 Ok(unit)
             },
-            _ => Err(Error::ConflictError("来源单位对应多个公司单位，请明确选择公司计量单位".into())),
+            _ => Err(crate::error::messages::catalog::source_unit_conflict()),
         }
     }
 }

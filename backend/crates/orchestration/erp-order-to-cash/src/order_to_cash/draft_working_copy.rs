@@ -59,7 +59,7 @@ impl SalesOrderCommandProcess {
             .await?
         {
             if !working_copy.matches_version(req_version) {
-                return Err(Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()));
+                return Err(crate::errors::messages::order_to_cash::update_revision_conflict());
             }
             return Ok((working_copy, stable, false));
         }

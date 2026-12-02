@@ -1,3 +1,9 @@
+mod attachments;
+pub(crate) use attachments::UploadError;
+mod imports;
+pub(in crate::http) mod request_rejection;
+pub(crate) mod requests;
+
 use std::collections::BTreeMap;
 
 use application_core::ValidationIssues;
@@ -62,6 +68,16 @@ const TECHNICAL_MESSAGE_TERMS: &[&str] = &[
     "enum",
     "rbac",
 ];
+
+pub(in crate::http) const INTERNAL_FAILURE_MESSAGE: &str =
+    "系统暂时无法完成操作，请稍后重试；如仍失败，请联系支持人员";
+pub(in crate::http) const AUTHENTICATION_EXPIRED_MESSAGE: &str = "登录状态已失效，请重新登录";
+pub(in crate::http) const PERMISSION_DENIED_MESSAGE: &str =
+    "当前账号没有执行此操作的权限，请联系管理员或有权限的同事";
+
+pub(in crate::http) fn missing_permission_message(permission: &Permission) -> String {
+    format!("缺少功能权限：{permission}，请联系管理员授权后重试")
+}
 
 const CONCURRENT_OPERATION_MESSAGE: &str = "相关资料正在被其他操作更新，请刷新并核对后再试";
 
@@ -493,7 +509,7 @@ impl Error {
     // 返回不包含底层实现细节的中文错误说明。
     pub(crate) fn user_message(&self) -> String {
         match self {
-            Error::Internal(_) => "系统暂时无法完成操作，请稍后重试；如仍失败，请联系支持人员".to_string(),
+            Error::Internal(_) => INTERNAL_FAILURE_MESSAGE.to_string(),
             Error::OutcomeUnknown(_) => {
                 "操作结果暂无法确认，请先查询当前状态，确认未处理后再决定是否重试".to_string()
             },
@@ -531,16 +547,14 @@ impl Error {
             Error::Forbidden(_) if self.required_permission().is_some() => {
                 "当前账号没有这项操作权限，请联系管理员开通".to_string()
             },
-            Error::Forbidden(message) => user_message_or(
-                message,
-                "当前账号没有执行此操作的权限，请联系管理员或有权限的同事",
-                "请联系管理员或有权限的同事",
-            ),
-            Error::Unauthorized(_) => "登录状态已失效，请重新登录".to_string(),
+            Error::Forbidden(message) => {
+                user_message_or(message, PERMISSION_DENIED_MESSAGE, "请联系管理员或有权限的同事")
+            },
+            Error::Unauthorized(_) => AUTHENTICATION_EXPIRED_MESSAGE.to_string(),
             Error::RateLimited(error) if error.retry_after_secs().is_some() => {
                 "操作过于频繁，请稍等片刻再试".to_string()
             },
-            Error::RateLimited(_) => "系统暂时无法完成操作，请稍后重试；如仍失败，请联系支持人员".to_string(),
+            Error::RateLimited(_) => INTERNAL_FAILURE_MESSAGE.to_string(),
             Error::Coded(code) => approval_message(*code).to_string(),
         }
     }

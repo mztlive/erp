@@ -34,13 +34,13 @@ impl PaymentSubjectSnapshot {
             .iter()
             .any(|id| id.trim().is_empty())
         {
-            return Err(Error::from("采购付款主体及正式销售来源身份不能为空"));
+            return Err(Error::from(crate::error::messages::purchase_order::PROCUREMENT_PAYMENT_REQUIRED));
         }
         let settlement_party_name = normalize_required_text(
             settlement_party_name,
-            "来源正式销售版本缺少我方结算主体名称",
+            crate::error::messages::purchase_order::SOURCE_REVISION_MISSING,
             256,
-            "我方结算主体名称过长",
+            crate::error::messages::purchase_order::SETTLEMENT_NAME_TOO_LONG,
         )?;
         Ok(Self { settlement_party_id, settlement_party_name, sales_order_id, sales_order_revision_id })
     }

@@ -55,14 +55,14 @@ impl DocumentCancelCommand {
         idempotency_key: &str,
     ) -> Result<Self> {
         if subject_version == 0 {
-            return Err(Error::ValidationError("审批主题版本必须从 1 开始".to_string()));
+            return Err(crate::error::messages::approval::approval_revision_required());
         }
         if expected_document_version == 0 {
-            return Err(Error::ValidationError("业务单据版本必须从 1 开始".to_string()));
+            return Err(crate::error::messages::approval::revision_start_required());
         }
         let reason = normalize_document_cancel_reason(reason)?;
         let actor = ParticipantId::new(actor_id)
-            .map_err(|_| Error::ValidationError("无法确认撤回账号，请重新登录后再操作".to_string()))?;
+            .map_err(|_| crate::error::messages::approval::withdraw_unavailable())?;
         let idempotency_key = normalize_idempotency_key(idempotency_key)?;
         Ok(Self { subject, subject_version, expected_document_version, reason, actor, idempotency_key })
     }
@@ -140,7 +140,7 @@ impl DocumentCancelReplayProof {
 pub fn normalize_document_cancel_reason(reason: &str) -> Result<String> {
     let reason = reason.trim();
     if reason.is_empty() {
-        return Err(Error::ValidationError("撤回原因不能为空".to_string()));
+        return Err(crate::error::messages::approval::withdraw_reason_required());
     }
     Ok(reason.to_string())
 }
@@ -265,7 +265,7 @@ pub async fn claim_and_persist_document_cancel_runtime(
         || writes.receipt.result_ref != writes.instance.base.id
         || writes.instance.status != ApprovalProcessInstanceStatus::Cancelled
     {
-        return Err(Error::Internal("业务单据撤回计划身份非法".to_string()));
+        return Err(crate::error::messages::approval::withdraw_invalid());
     }
 
     db.bpm_workflow()
@@ -367,7 +367,7 @@ fn terminal_task_version(
 
 // 同一撤回收据未被持久化终态事实证实时返回稳定冲突，不按尚未执行继续写入。
 fn document_cancel_terminal_conflict() -> Error {
-    Error::ConflictError("业务单据撤回收据与终态事实不一致".to_string())
+    crate::error::messages::approval::withdraw_mismatch()
 }
 
 /// 取消编排输入。
@@ -419,7 +419,7 @@ pub fn prepare_document_cancel(
     expected_document_version: u64,
 ) -> Result<PreparedExecution> {
     if input.blocked_port {
-        return Err(Error::ValidationError("业务单据普通撤回不得使用受阻取消端口".to_string()));
+        return Err(crate::error::messages::approval::withdraw_disallowed());
     }
     prepare_cancel_with_document_version(input, Some(expected_document_version))
 }
@@ -430,11 +430,13 @@ fn prepare_cancel_with_document_version(
     expected_document_version: Option<u64>,
 ) -> Result<PreparedExecution> {
     let identity = if input.blocked_port {
-        let blocker = input.instance.blocker_code.or(input.current.blocker_code).ok_or_else(|| {
-            Error::ValidationError("缺少审批受阻原因，无法执行中止操作，请刷新后重试".to_string())
-        })?;
+        let blocker = input
+            .instance
+            .blocker_code
+            .or(input.current.blocker_code)
+            .ok_or_else(crate::error::messages::approval::approval_reason_missing)?;
         if !requires_blocked_cancel(blocker) {
-            return Err(Error::ValidationError("原审批人可恢复时不得走受阻取消".to_string()));
+            return Err(crate::error::messages::approval::approver_restore_disallowed());
         }
         cancel_blocked_identity(CancelBlockedIdentityParams {
             idempotency_key: input.command.idempotency_key,
@@ -448,7 +450,7 @@ fn prepare_cancel_with_document_version(
         })
     } else {
         if input.instance.blocker_code.is_some_and(requires_blocked_cancel) {
-            return Err(Error::ValidationError("不可恢复原审批人的阻塞只能走受阻取消".to_string()));
+            return Err(crate::error::messages::approval::restore_approver_restricted());
         }
         match expected_document_version {
             Some(version) => document_cancel_identity(DocumentCancelIdentityParams {

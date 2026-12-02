@@ -18,7 +18,7 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use super::upgrade_shared::{
-    already_submitted, build_facts, ensure_fresh_subject_identity, ensure_goods_service_source,
+    build_facts, ensure_fresh_subject_identity, ensure_goods_service_source,
     ensure_initial_purchase_change_state, ensure_initial_purchase_state, ensure_initial_sales_change_state,
     ensure_initial_sales_order_state, ensure_known_sales_business_type, ensure_sales_document_type,
 };
@@ -45,7 +45,7 @@ pub(crate) async fn load_sales_order(
         .sales_orders()
         .find_by_id(document_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound(format!("{}不存在", requested_type.label())))?;
+        .ok_or_else(|| Error::document_not_found(requested_type.label()))?;
     ensure_sales_document_type(requested_type, order.business_type)?;
 
     build_facts(
@@ -78,12 +78,12 @@ pub(crate) async fn load_sales_change(
         .sales_change_orders()
         .find_by_id(document_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("销售变更单不存在".to_string()))?;
+        .ok_or_else(Error::sales_change_not_found)?;
     let order = db
         .sales_orders()
         .find_by_id(change.sales_order_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("销售变更单来源销售单不存在".to_string()))?;
+        .ok_or_else(Error::sales_change_source_order_not_found)?;
     ensure_known_sales_business_type(order.business_type)?;
 
     build_facts(
@@ -116,12 +116,12 @@ pub(crate) async fn load_purchase_order(
         .purchase_orders()
         .find_by_id(document_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("采购单不存在".to_string()))?;
+        .ok_or_else(Error::purchase_order_not_found)?;
     let sales = db
         .sales_orders()
         .find_by_id(purchase.sales_order_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("采购单来源销售单不存在".to_string()))?;
+        .ok_or_else(Error::purchase_order_source_sales_missing)?;
     ensure_goods_service_source(sales.business_type, DocumentType::PurchaseOrder)?;
 
     build_facts(
@@ -154,17 +154,17 @@ pub(crate) async fn load_purchase_change(
         .purchase_change_orders()
         .find_by_id(document_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("采购变更单不存在".to_string()))?;
+        .ok_or_else(Error::purchase_change_not_found)?;
     let purchase = db
         .purchase_orders()
         .find_by_id(change.purchase_order_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("采购变更单来源采购单不存在".to_string()))?;
+        .ok_or_else(Error::purchase_change_source_purchase_missing)?;
     let sales = db
         .sales_orders()
         .find_by_id(purchase.sales_order_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("采购变更单来源销售单不存在".to_string()))?;
+        .ok_or_else(Error::purchase_change_source_sales_missing)?;
     ensure_goods_service_source(sales.business_type, DocumentType::PurchaseChangeOrder)?;
 
     build_facts(
@@ -189,12 +189,12 @@ pub(crate) async fn load_sales_return_case(
         .sales_return_cases()
         .find_by_id(document_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("销售退货处理单不存在".to_string()))?;
+        .ok_or_else(Error::sales_return_not_found)?;
     let order = db
         .sales_orders()
         .find_by_id(case.sales_order_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("销售退货处理单来源销售单不存在".to_string()))?;
+        .ok_or_else(Error::sales_return_source_order_not_found)?;
     ensure_known_sales_business_type(order.business_type)?;
 
     build_facts(
@@ -219,17 +219,17 @@ pub(crate) async fn load_purchase_return_order(
         .purchase_return_orders()
         .find_by_id(document_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("采购退货单不存在".to_string()))?;
+        .ok_or_else(Error::purchase_return_not_found)?;
     let purchase = db
         .purchase_orders()
         .find_by_id(order.purchase_order_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("采购退货单来源采购单不存在".to_string()))?;
+        .ok_or_else(Error::purchase_return_source_purchase_missing)?;
     let sales = db
         .sales_orders()
         .find_by_id(purchase.sales_order_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("采购退货单来源销售单不存在".to_string()))?;
+        .ok_or_else(Error::purchase_return_source_sales_missing)?;
     ensure_goods_service_source(sales.business_type, DocumentType::PurchaseReturnOrder)?;
 
     build_facts(
@@ -262,7 +262,7 @@ pub(crate) async fn load_stock_adjustment(
         .stock_adjustments()
         .find_by_id(document_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("库存调整单不存在".to_string()))?;
+        .ok_or_else(Error::stock_adjustment_not_found)?;
 
     build_facts(
         DocumentType::StockAdjustment,
@@ -294,7 +294,7 @@ pub(crate) async fn load_customer_receipt(
         .customer_receipts()
         .find_by_id(document_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("客户回款单不存在".to_string()))?;
+        .ok_or_else(Error::customer_receipt_not_found)?;
 
     build_facts(
         DocumentType::CustomerReceipt,
@@ -326,12 +326,12 @@ pub(crate) async fn load_customer_refund(
         .customer_refunds()
         .find_by_id(document_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("客户退款单不存在".to_string()))?;
+        .ok_or_else(Error::customer_refund_not_found)?;
     let customer = db
         .customer_accounts()
         .find_by_id(refund.customer_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("客户退款单所属客户不存在".to_string()))?;
+        .ok_or_else(Error::customer_refund_customer_missing)?;
     let source = customer_refund_source(db, &refund, executor).await?;
 
     build_facts(
@@ -364,12 +364,12 @@ pub(crate) async fn load_supplier_refund(
         .supplier_refunds()
         .find_by_id(document_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("供应商退款单不存在".to_string()))?;
+        .ok_or_else(Error::supplier_refund_not_found)?;
     let supplier = db
         .supplier_accounts()
         .find_by_id(refund.supplier_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("供应商退款单所属供应商不存在".to_string()))?;
+        .ok_or_else(Error::supplier_refund_supplier_missing)?;
     let source = supplier_refund_source(db, &refund, executor).await?;
 
     build_facts(
@@ -402,12 +402,12 @@ pub(crate) async fn load_receipt_reversal(
         .receipt_reversals()
         .find_by_id(document_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("回款冲正单不存在".to_string()))?;
+        .ok_or_else(Error::receipt_reversal_not_found)?;
     let receipt = db
         .customer_receipts()
         .find_by_id(reversal.original_customer_receipt_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("回款冲正单原回款不存在".to_string()))?;
+        .ok_or_else(Error::receipt_reversal_original_receipt_missing)?;
 
     build_facts(
         DocumentType::ReceiptReversal,
@@ -439,17 +439,17 @@ pub(crate) async fn load_payment_reversal(
         .payment_reversals()
         .find_by_id(document_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("付款冲正单不存在".to_string()))?;
+        .ok_or_else(Error::payment_reversal_not_found)?;
     let payment = db
         .supplier_payments()
         .find_by_id(reversal.original_supplier_payment_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("付款冲正单原付款不存在".to_string()))?;
+        .ok_or_else(Error::payment_reversal_original_payment_missing)?;
     let supplier = db
         .supplier_accounts()
         .find_by_id(payment.supplier_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("付款冲正单原付款供应商不存在".to_string()))?;
+        .ok_or_else(Error::payment_reversal_supplier_missing)?;
 
     build_facts(
         DocumentType::PaymentReversal,
@@ -482,7 +482,7 @@ pub(crate) async fn ensure_fresh_sales_order(
         .sales_orders()
         .find_by_id(&facts.document_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound(format!("{}不存在", facts.document_type.label())))?;
+        .ok_or_else(|| Error::document_not_found(facts.document_type.label()))?;
     ensure_sales_document_type(facts.document_type, order.business_type)?;
     ensure_fresh_subject_identity(facts, &order.base.id, order.base.version)?;
     ensure_initial_sales_order_state(&order)?;
@@ -492,7 +492,7 @@ pub(crate) async fn ensure_fresh_sales_order(
         .find_latest_by_order(&SalesOrderId::new(order.base.id.clone()), executor)
         .await?;
     if latest_submission.is_some() {
-        return Err(already_submitted(facts.document_type));
+        return Err(Error::draft_approval_upgrade_blocked(facts.document_type));
     }
     Ok(())
 }
@@ -516,7 +516,7 @@ pub(crate) async fn ensure_fresh_sales_change(
         .sales_change_orders()
         .find_by_id(&facts.document_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("销售变更单不存在".to_string()))?;
+        .ok_or_else(Error::sales_change_not_found)?;
     ensure_fresh_subject_identity(facts, &change.base.id, change.base.version)?;
     ensure_initial_sales_change_state(&change)?;
 
@@ -525,7 +525,7 @@ pub(crate) async fn ensure_fresh_sales_change(
         .latest_submission_no_by_change_order(&SalesChangeOrderId::new(change.base.id.clone()), executor)
         .await?;
     if latest_submission_no != 0 {
-        return Err(already_submitted(DocumentType::SalesChangeOrder));
+        return Err(Error::draft_approval_upgrade_blocked(DocumentType::SalesChangeOrder));
     }
     Ok(())
 }
@@ -549,7 +549,7 @@ pub(crate) async fn ensure_fresh_purchase_order(
         .purchase_orders()
         .find_by_id(&facts.document_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("采购单不存在".to_string()))?;
+        .ok_or_else(Error::purchase_order_not_found)?;
     ensure_fresh_subject_identity(facts, &order.base.id, order.base.version)?;
     ensure_initial_purchase_state(&order)
 }
@@ -573,7 +573,7 @@ pub(crate) async fn ensure_fresh_purchase_change(
         .purchase_change_orders()
         .find_by_id(&facts.document_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("采购变更单不存在".to_string()))?;
+        .ok_or_else(Error::purchase_change_not_found)?;
     ensure_fresh_subject_identity(facts, &change.base.id, change.base.version)?;
     ensure_initial_purchase_change_state(&change)
 }
@@ -587,9 +587,10 @@ pub(crate) async fn ensure_fresh_sales_return_case(
         .sales_return_cases()
         .find_by_id(&facts.document_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("销售退货处理单不存在".to_string()))?;
+        .ok_or_else(Error::sales_return_not_found)?;
     ensure_fresh_subject_identity(facts, &case.base.id, case.base.version)?;
-    case.ensure_initial_approval_state().map_err(|_| already_submitted(DocumentType::SalesReturnCase))
+    case.ensure_initial_approval_state()
+        .map_err(|_| Error::draft_approval_upgrade_blocked(DocumentType::SalesReturnCase))
 }
 
 pub(crate) async fn ensure_fresh_purchase_return_order(
@@ -601,9 +602,11 @@ pub(crate) async fn ensure_fresh_purchase_return_order(
         .purchase_return_orders()
         .find_by_id(&facts.document_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("采购退货单不存在".to_string()))?;
+        .ok_or_else(Error::purchase_return_not_found)?;
     ensure_fresh_subject_identity(facts, &order.base.id, order.base.version)?;
-    order.ensure_initial_approval_state().map_err(|_| already_submitted(DocumentType::PurchaseReturnOrder))
+    order
+        .ensure_initial_approval_state()
+        .map_err(|_| Error::draft_approval_upgrade_blocked(DocumentType::PurchaseReturnOrder))
 }
 
 // 核对审批升级主体事实边界时，证明库存调整单仍是初始未提交状态，且身份与已加载事实一致。
@@ -625,9 +628,11 @@ pub(crate) async fn ensure_fresh_stock_adjustment(
         .stock_adjustments()
         .find_by_id(&facts.document_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("库存调整单不存在".to_string()))?;
+        .ok_or_else(Error::stock_adjustment_not_found)?;
     ensure_fresh_subject_identity(facts, &adjustment.base.id, adjustment.base.version)?;
-    adjustment.ensure_initial_approval_state().map_err(|_| already_submitted(DocumentType::StockAdjustment))
+    adjustment
+        .ensure_initial_approval_state()
+        .map_err(|_| Error::draft_approval_upgrade_blocked(DocumentType::StockAdjustment))
 }
 
 // 核对审批升级主体事实边界时，证明客户回款单仍是初始未提交状态，且身份与已加载事实一致。
@@ -649,9 +654,11 @@ pub(crate) async fn ensure_fresh_customer_receipt(
         .customer_receipts()
         .find_by_id(&facts.document_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("客户回款单不存在".to_string()))?;
+        .ok_or_else(Error::customer_receipt_not_found)?;
     ensure_fresh_subject_identity(facts, &receipt.base.id, receipt.base.version)?;
-    receipt.ensure_initial_approval_state().map_err(|_| already_submitted(DocumentType::CustomerReceipt))
+    receipt
+        .ensure_initial_approval_state()
+        .map_err(|_| Error::draft_approval_upgrade_blocked(DocumentType::CustomerReceipt))
 }
 
 // 核对审批升级主体事实边界时，证明客户退款单仍是初始未提交状态，且身份与已加载事实一致。
@@ -673,9 +680,11 @@ pub(crate) async fn ensure_fresh_customer_refund(
         .customer_refunds()
         .find_by_id(&facts.document_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("客户退款单不存在".to_string()))?;
+        .ok_or_else(Error::customer_refund_not_found)?;
     ensure_fresh_subject_identity(facts, &refund.base.id, refund.base.version)?;
-    refund.ensure_initial_approval_state().map_err(|_| already_submitted(DocumentType::CustomerRefund))
+    refund
+        .ensure_initial_approval_state()
+        .map_err(|_| Error::draft_approval_upgrade_blocked(DocumentType::CustomerRefund))
 }
 
 // 核对审批升级主体事实边界时，证明供应商退款单仍是初始未提交状态，且身份与已加载事实一致。
@@ -697,9 +706,11 @@ pub(crate) async fn ensure_fresh_supplier_refund(
         .supplier_refunds()
         .find_by_id(&facts.document_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("供应商退款单不存在".to_string()))?;
+        .ok_or_else(Error::supplier_refund_not_found)?;
     ensure_fresh_subject_identity(facts, &refund.base.id, refund.base.version)?;
-    refund.ensure_initial_approval_state().map_err(|_| already_submitted(DocumentType::SupplierRefund))
+    refund
+        .ensure_initial_approval_state()
+        .map_err(|_| Error::draft_approval_upgrade_blocked(DocumentType::SupplierRefund))
 }
 
 // 核对审批升级主体事实边界时，证明回款冲正单仍是初始未提交状态，且身份与已加载事实一致。
@@ -721,9 +732,11 @@ pub(crate) async fn ensure_fresh_receipt_reversal(
         .receipt_reversals()
         .find_by_id(&facts.document_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("回款冲正单不存在".to_string()))?;
+        .ok_or_else(Error::receipt_reversal_not_found)?;
     ensure_fresh_subject_identity(facts, &reversal.base.id, reversal.base.version)?;
-    reversal.ensure_initial_approval_state().map_err(|_| already_submitted(DocumentType::ReceiptReversal))
+    reversal
+        .ensure_initial_approval_state()
+        .map_err(|_| Error::draft_approval_upgrade_blocked(DocumentType::ReceiptReversal))
 }
 
 // 核对审批升级主体事实边界时，证明付款冲正单仍是初始未提交状态，且身份与已加载事实一致。
@@ -745,9 +758,11 @@ pub(crate) async fn ensure_fresh_payment_reversal(
         .payment_reversals()
         .find_by_id(&facts.document_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("付款冲正单不存在".to_string()))?;
+        .ok_or_else(Error::payment_reversal_not_found)?;
     ensure_fresh_subject_identity(facts, &reversal.base.id, reversal.base.version)?;
-    reversal.ensure_initial_approval_state().map_err(|_| already_submitted(DocumentType::PaymentReversal))
+    reversal
+        .ensure_initial_approval_state()
+        .map_err(|_| Error::draft_approval_upgrade_blocked(DocumentType::PaymentReversal))
 }
 
 // 从退款的真实二选一来源取得授权根；分录来源必须先取出归属子账。
@@ -763,10 +778,10 @@ async fn customer_refund_source(
                 .receivable_entries()
                 .find_by_id(entry.as_ref(), executor)
                 .await?
-                .ok_or_else(|| Error::NotFound("客户退款来源应收分录不存在".into()))?;
+                .ok_or_else(Error::customer_refund_receivable_entry_missing)?;
             Ok(("receivable_account".into(), entry.receivable_account_id.to_string()))
         },
-        _ => Err(Error::ValidationError("客户退款必须具有唯一真实授权来源".into())),
+        _ => Err(Error::customer_refund_authorization_source_ambiguous()),
     }
 }
 
@@ -783,9 +798,9 @@ async fn supplier_refund_source(
                 .payable_entries()
                 .find_by_id(entry.as_ref(), executor)
                 .await?
-                .ok_or_else(|| Error::NotFound("供应商退款来源应付分录不存在".into()))?;
+                .ok_or_else(Error::supplier_refund_payable_entry_missing)?;
             Ok(("payable_account".into(), entry.payable_account_id.to_string()))
         },
-        _ => Err(Error::ValidationError("供应商退款必须具有唯一真实授权来源".into())),
+        _ => Err(Error::supplier_refund_authorization_source_ambiguous()),
     }
 }

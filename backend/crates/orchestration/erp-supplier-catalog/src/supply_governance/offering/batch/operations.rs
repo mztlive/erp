@@ -15,7 +15,8 @@ use crate::{Error, Result};
 
 // 序列化已完成命令，不携带数据库错误细节。
 fn result_value<T: Serialize>(value: T) -> Result<Value> {
-    serde_json::to_value(value).map_err(|_| Error::Internal("序列化供给结果失败".into()))
+    serde_json::to_value(value)
+        .map_err(|_| crate::errors::messages::supply_governance::serialization_result_failed())
 }
 
 // 预检只回放已完成命令，待写入准备不跨请求缓存。
@@ -94,7 +95,7 @@ impl BatchOperation for Targeted<UpdateSupplierOfferingAvailabilityRequest> {
     // `command.expected_version` 缺失时返回 `ValidationError`；预检失败时返回对应错误；结果无法序列化时返回 `Internal`。
     async fn prepare(&self, process: &SupplierOfferingProcess, actor: &AuditActor) -> Result<Option<Value>> {
         if self.command.expected_version.is_none() {
-            return Err(Error::ValidationError("缺少可供状态版本，请刷新供给列表".into()));
+            return Err(crate::errors::messages::supply_governance::status_revision_missing());
         }
 
         let domain = process.domain();

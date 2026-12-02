@@ -12,11 +12,13 @@ use super::shared::{
     DEFAULT_FINANCE_REVIEWER, PAYMENT_REVERSAL_COMMAND_PREFIX, ensure_cumulative_within, or_not_found,
     reject_if_reversed, return_command_no,
 };
+use crate::Result;
 use crate::dto::{CommitPaymentReversalRequest, CreatePaymentReversalRequest};
 use crate::entity::returns::{PaymentReversal, PaymentReversalData, PaymentReversalStatus};
+use crate::error::messages::payment_reversal::{PAYMENT_REVERSAL_NOT_FOUND, TOTAL_REVERSAL_EXCEEDS_PAYMENT};
+use crate::error::messages::shared::DOCUMENT_ALREADY_REVERSED;
 use crate::repository::ReturnsExt;
 use crate::repository::prelude::*;
-use crate::{Error, Result};
 
 /// 退款/冲正消费的最小原付款事实，不携带完整财务聚合。
 pub struct PaymentReversalSourceFact {
@@ -86,7 +88,7 @@ impl ReturnsService {
         id: &str,
         executor: &mut dyn Executor,
     ) -> Result<PaymentReversal> {
-        or_not_found(self.db.payment_reversals().find_by_id(id, executor).await?, "付款冲正单不存在")
+        or_not_found(self.db.payment_reversals().find_by_id(id, executor).await?, PAYMENT_REVERSAL_NOT_FOUND)
     }
 
     /// 在调用方创建根内插入本域单据。
@@ -121,7 +123,7 @@ impl ReturnsService {
         executor: &mut dyn Executor,
     ) -> Result<PaymentReversal> {
         let record = self.load_payment_reversal(id, executor).await?;
-        reject_if_reversed(record.status == PaymentReversalStatus::Reversed, "已冲正单据不能再过账")?;
+        reject_if_reversed(record.status == PaymentReversalStatus::Reversed, DOCUMENT_ALREADY_REVERSED)?;
         ensure_payment_reversal_final_approve_posting(&record)?;
         Ok(record)
     }
@@ -139,7 +141,7 @@ impl ReturnsService {
             .payment_reversals()
             .posted_reversal_total_by_payment(&record.original_supplier_payment_id, &record.base.id, executor)
             .await?;
-        ensure_cumulative_within(original_amount, before, record.amount, "累计冲正金额不得超过原付款金额")
+        ensure_cumulative_within(original_amount, before, record.amount, TOTAL_REVERSAL_EXCEEDS_PAYMENT)
     }
 
     /// 正式财务写入成功后，在原事务把审批中的付款冲正单标记过账并以原版本 CAS 写回。
@@ -156,6 +158,6 @@ impl ReturnsService {
 
     /// 客户端请求直接过账付款冲正时恒返回 `ConflictError`；最终过账由审批运行时触发。
     pub fn reject_payment_reversal_client_post() -> Result<std::convert::Infallible> {
-        Err(Error::ConflictError("付款冲正过账须在审批最终通过后自动执行，不可直接操作".to_string()))
+        Err(crate::error::messages::payment_reversal::payment_approval_conflict())
     }
 }

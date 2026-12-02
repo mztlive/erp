@@ -51,7 +51,10 @@ pub fn cancel_sales_order_to_draft(order: &mut SalesOrder, updated_by: &str) -> 
 /// - `order`：待执行最终审批动作的销售单
 pub fn ensure_final_approve_formalize(order: &SalesOrder) -> Result<()> {
     order.ensure_can_formalize().map_err(|_| {
-        Error::ConflictError("只有审批中的销售单可以在审批通过后生效，请核对销售单状态".to_string())
+        Error::ConflictError(
+            crate::error::messages::sales_order::ENSURE_FINAL_APPROVE_FORMALIZE_REQUIRES_PENDING_APPROVAL
+                .to_string(),
+        )
     })
 }
 
@@ -418,7 +421,9 @@ impl SalesOrderService {
     {
         let (mut working_copy, version) = working_copy;
         if !working_copy.matches_version(version) {
-            return Err(Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()));
+            return Err(Error::ConflictError(
+                crate::error::messages::sales_order::UPDATE_REVISION_CONFLICT.to_string(),
+            ));
         }
 
         let order_id = SalesOrderId::new(order.base.id.clone());

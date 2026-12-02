@@ -34,7 +34,7 @@ impl PurchaseCommandFingerprint {
         let value =
             Self { schema_version: 1, algorithm: "sha256-length-prefixed-v1".into(), digest: digest.into() };
         if !value.valid() {
-            return Err(Error::from("提交校验标识格式无效，请刷新页面后重试"));
+            return Err(Error::from(crate::error::messages::purchase_order::SUBMISSION_VALIDATION_INVALID));
         }
         Ok(value)
     }
@@ -151,7 +151,7 @@ impl<T> PurchaseCommandReceipt<T> {
         if [prefix, actor_id, action, idempotency_key].into_iter().any(|v| v.trim().is_empty())
             || target_id.is_some_and(|v| v.trim().is_empty())
         {
-            return Err(Error::from("采购命令身份不能为空"));
+            return Err(Error::from(crate::error::messages::purchase_order::PROCUREMENT_COMMAND_REQUIRED));
         }
 
         let mut parts = vec![actor_id, action];
@@ -205,7 +205,7 @@ impl<T: PurchaseReceiptResult> PurchaseCommandReceipt<T> {
         };
 
         if !value.valid() {
-            return Err(Error::from("原操作记录异常，请刷新后核对当前单据状态"));
+            return Err(Error::from(crate::error::messages::purchase_order::RECORD_FAILED));
         }
         Ok(value)
     }
@@ -220,7 +220,9 @@ impl<T: PurchaseReceiptResult> PurchaseCommandReceipt<T> {
         fingerprint: &str,
     ) -> std::result::Result<Self, PurchaseCommandReceiptError> {
         if !record.valid() {
-            return Err(PurchaseCommandReceiptError::Corrupted("采购命令回执损坏".into()));
+            return Err(PurchaseCommandReceiptError::Corrupted(
+                crate::error::messages::purchase_order::PROCUREMENT_COMMAND_CORRUPT.into(),
+            ));
         }
         if &record.command != identity {
             return Err(PurchaseCommandReceiptError::IdentityMismatch);
@@ -388,7 +390,7 @@ where
 pub fn payload_fingerprint<T: Serialize>(action: &str, target_id: &str, payload: &T) -> Result<String> {
     let payload = serde_json::to_string(payload).map_err(|error| {
         tracing::warn!(%action, %target_id, %error, "采购命令请求指纹序列化失败");
-        Error::from("暂时无法核对本次采购操作，请重新提交；如仍失败，请联系支持人员")
+        Error::from(crate::error::messages::purchase_order::PROCUREMENT_UNAVAILABLE)
     })?;
     Ok(digest_parts([action, target_id, payload.as_str()]))
 }

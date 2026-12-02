@@ -94,7 +94,7 @@ impl<'a> CooperationRepository<'a> {
         executor: &mut dyn Executor,
     ) -> Result<Vec<CooperationApplication>> {
         if limit == 0 || limit > 100 || supplier_id.trim().is_empty() {
-            return Err(Error::ValidationError("申请分页或供应商范围无效".into()));
+            return Err(crate::error::messages::portal::pagination_supplier_invalid());
         }
 
         let filter = list_filter(supplier_id, status)?;
@@ -120,7 +120,7 @@ impl<'a> CooperationRepository<'a> {
             || !application.decisions.is_empty()
             || application.result.is_some()
         {
-            return Err(Error::ValidationError("新申请必须从草稿开始".into()));
+            return Err(crate::error::messages::portal::draft_start_required());
         }
         Ok(Repository::new(self.db, COOPERATION_APPLICATIONS).create(application, executor).await?)
     }
@@ -136,7 +136,7 @@ impl<'a> CooperationRepository<'a> {
         let before = self
             .get(&application.base.id, &application.supplier_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("合作条款申请不可见".into()))?;
+            .ok_or_else(crate::error::messages::portal::terms_not_found)?;
         application.ensure_history_preserved(&before)?;
 
         Ok(Repository::new(self.db, COOPERATION_APPLICATIONS).update(application, executor).await?)
@@ -188,14 +188,14 @@ impl<'a> CooperationRepository<'a> {
         executor: &mut dyn Executor,
     ) -> Result<()> {
         if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-            return Err(Error::Internal("合作条款确认必须使用调用方事务执行器".into()));
+            return Err(crate::error::messages::portal::terms_transaction_required());
         }
         ensure_confirmed_plan(before, plan)?;
 
-        let version =
-            i64::try_from(before.base.version).map_err(|_| Error::ConflictError("供应商版本超限".into()))?;
+        let version = i64::try_from(before.base.version)
+            .map_err(|_| crate::error::messages::portal::supplier_revision_conflict())?;
         let next = i64::try_from(plan.result.supplier_version)
-            .map_err(|_| Error::ConflictError("供应商版本超限".into()))?;
+            .map_err(|_| crate::error::messages::portal::supplier_revision_conflict())?;
         let pointer = before.current_commercial_profile_revision_id.as_ref().map(ToString::to_string);
         let filter = doc! { "id": &before.base.id, "version": version, "status": "active",
         "current_commercial_profile_revision_id": pointer, "deleted_at": NOT_DELETED_TIMESTAMP_BSON };
@@ -205,13 +205,13 @@ impl<'a> CooperationRepository<'a> {
             doc! { "$set": { "current_commercial_profile_revision_id": &plan.profile.base.id,
             "updated_by": &plan.result.confirmed_by,
             "version": next, "updated_at": i64::try_from(plan.result.confirmed_at)
-                .map_err(|_| Error::ValidationError("确认时间超限".into()))? } },
+                .map_err(|_| crate::error::messages::portal::time_invalid())? } },
             false,
             executor,
         )
         .await?;
         if written.matched_count != 1 {
-            return Err(Error::ConflictError("供应商商务档案已改变，请重新提交".into()));
+            return Err(crate::error::messages::portal::apply_confirmed_supplier_conflict());
         }
 
         self.db.supplier_commercial_profile_revisions().create(&plan.profile, executor).await?;
@@ -232,7 +232,7 @@ fn ensure_confirmed_plan(before: &SupplierAccount, plan: &ConfirmedCooperation) 
         || plan.supplier.current_commercial_profile_revision_id.as_ref().map(ToString::to_string).as_deref()
             != Some(plan.profile.base.id.as_str())
     {
-        return Err(Error::ValidationError("待确认条款与本次申请内容不一致，请返回核对申请后再确认".into()));
+        return Err(crate::error::messages::portal::terms_mismatch());
     }
     Ok(())
 }
@@ -244,7 +244,7 @@ fn scoped_filter(supplier_id: &str) -> Document {
 // 空供应商绑定拒绝；有状态时写入序列化后的状态条件。
 fn list_filter(supplier_id: &str, status: Option<CooperationStatus>) -> Result<Document> {
     if supplier_id.trim().is_empty() {
-        return Err(Error::Forbidden("所选供应商与当前登录账号的合作关系不符，请重新选择".into()));
+        return Err(crate::error::messages::portal::supplier_login_forbidden());
     }
     let mut filter = scoped_filter(supplier_id);
     if let Some(status) = status {

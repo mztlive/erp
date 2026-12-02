@@ -5,7 +5,7 @@ use bpm::model::{CanonicalCommandPayload, CommandPayloadField, CommandScope, Ide
 
 use super::identity::{LegacyReceiptIdentity, PreparedCommandIdentity, current_identity};
 use super::legacy::{legacy_start_digest, legacy_start_scope};
-use crate::error::{Error, Result};
+use crate::error::Result;
 
 const START_DOMAIN: &str = "APPROVAL_EXECUTION_START";
 
@@ -150,7 +150,7 @@ pub fn specialized_start_identity<'a>(
     digest_fields: Vec<CommandPayloadField<'a>>,
 ) -> Result<PreparedCommandIdentity> {
     if variant.is_empty() || variant.trim() != variant {
-        return Err(Error::ValidationError("启动命令摘要变体无效".to_string()));
+        return Err(crate::error::messages::approval::command_invalid());
     }
     let digest_payload = CanonicalCommandPayload::new()
         .field(CommandPayloadField::Text(variant))

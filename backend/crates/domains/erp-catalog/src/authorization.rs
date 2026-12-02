@@ -67,7 +67,9 @@ impl CompiledScope {
             || model.id_field != "id"
             || model.output != QueryOutput::Object
         {
-            return Err(IdentityError::ValidationError("商品查询凭证的资源、集合或输出不符".into()));
+            return Err(IdentityError::ValidationError(
+                crate::error::messages::authorization::PRODUCT_QUERY_INVALID.into(),
+            ));
         }
         Ok(())
     }
@@ -102,11 +104,13 @@ impl AccessMapping for Mapping {
             AccessFact::OrganizationIn(orgs) => Ok(QueryFragment::Match(
                 doc! {"business_org_unit_id":{"$in":orgs.iter().collect::<Vec<_>>()}},
             )),
-            _ => Err(IdentityError::ValidationError("共享资料未登记该授权事实".into())),
+            _ => Err(IdentityError::ValidationError(
+                crate::error::messages::authorization::PREDICATE_INVALID.into(),
+            )),
         }
     }
     fn relation(&self, _: &RelationKey, _: &AccessContext) -> erp_identity::Result<RelationMapping> {
-        Err(IdentityError::ValidationError("共享资料未登记来源关系".into()))
+        Err(IdentityError::ValidationError(crate::error::messages::authorization::SOURCE_INVALID.into()))
     }
 }
 struct Facts {
@@ -138,10 +142,21 @@ impl AccessFactsPort for Facts {
 fn object(resource: &str, row: Document) -> erp_identity::Result<ObjectFacts> {
     Ok(ObjectFacts {
         resource: resource.into(),
-        id: row.get_str("id").map_err(|_| IdentityError::ValidationError("授权对象缺少主键".into()))?.into(),
+        id: row
+            .get_str("id")
+            .map_err(|_| {
+                IdentityError::ValidationError(
+                    crate::error::messages::authorization::OBJECT_KEY_MISSING.into(),
+                )
+            })?
+            .into(),
         version: row
             .get("version")
-            .ok_or_else(|| IdentityError::ValidationError("授权对象缺少业务版本".into()))?
+            .ok_or_else(|| {
+                IdentityError::ValidationError(
+                    crate::error::messages::authorization::OBJECT_REVISION_MISSING.into(),
+                )
+            })?
             .to_string(),
         owner_id: FactValue::Known(responsibility_text(&row, "maintainer_user_id")?),
         org_unit_id: FactValue::Known(responsibility_text(&row, "business_org_unit_id")?),
@@ -153,7 +168,10 @@ fn responsibility_text(row: &Document, field: &str) -> erp_identity::Result<Opti
     match row.get(field) {
         None | Some(Bson::Null) => Ok(None),
         Some(Bson::String(value)) => Ok((!value.trim().is_empty()).then(|| value.clone())),
-        _ => Err(IdentityError::ValidationError(format!("授权责任字段{field}类型无效"))),
+        _ => Err(IdentityError::ValidationError(crate::error::formatting::authorization!(
+            field_invalid,
+            field = field
+        ))),
     }
 }
 

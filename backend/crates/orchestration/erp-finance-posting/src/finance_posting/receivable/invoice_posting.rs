@@ -254,10 +254,9 @@ impl InvoicePostingSteps for MongoInvoicePosting<'_> {
     // 有回执但 `audit_event_id` 尚未生成时返回 `Internal`，且不写回执。回执保存失败时返回对应错误。
     async fn write_command_receipt(&mut self, executor: &mut dyn Executor) -> Result<()> {
         if let Some(receipt) = self.input.command_receipt {
-            let event_id = self
-                .audit_event_id
-                .clone()
-                .ok_or_else(|| Error::Internal("发票过账缺少业务事件引用".to_string()))?;
+            let event_id = self.audit_event_id.clone().ok_or_else(|| {
+                Error::Internal(crate::errors::messages::finance_posting::INVOICE_MISSING.to_string())
+            })?;
             FinanceCommandReceiptService::new(self.db.clone())
                 .save_resource(receipt, self.invoice.base.id.clone(), event_id, executor)
                 .await?;

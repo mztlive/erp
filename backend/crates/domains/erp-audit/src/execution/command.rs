@@ -81,7 +81,9 @@ where
 {
     let prepared = prepare_business_log(audit)?;
     if !prepared.success {
-        return Err(Error::ValidationError("操作结果与审计记录不一致，请联系管理员".into()).into());
+        return Err(
+            Error::ValidationError(crate::error::messages::execution::RESULT_RECORD_MISMATCH.into()).into()
+        );
     }
 
     let result = write(executor).await?;
@@ -118,9 +120,10 @@ where
         AuditedWrite::Replayed(result) => Ok(result),
         AuditedWrite::Fresh { result, content } => {
             if content.result != BusinessEventResult::Succeeded {
-                return Err(
-                    Error::ValidationError("操作结果与审计记录不一致，请联系管理员".to_string()).into()
-                );
+                return Err(Error::ValidationError(
+                    crate::error::messages::execution::RESULT_RECORD_MISMATCH.to_string(),
+                )
+                .into());
             }
 
             let log = context.log(content)?;

@@ -139,10 +139,10 @@ pub async fn replay_unsubmitted_document_definition_upgrade(
 fn normalized_upgrade_reason(command: &UpgradeUnsubmittedDefinitionCommand) -> Result<&str> {
     let reason = command.reason.trim();
     if reason.is_empty() {
-        return Err(Error::ValidationError("升级原因不能为空".to_string()));
+        return Err(crate::error::messages::approval::normalized_upgrade_reason_reason_required());
     }
     if command.action_id.as_ref().trim().is_empty() || command.receipt_id.as_ref().trim().is_empty() {
-        return Err(Error::Internal("绑定升级预生成 ID 不完整".to_string()));
+        return Err(crate::error::messages::approval::binding_generate_failed());
     }
     Ok(reason)
 }
@@ -283,7 +283,7 @@ async fn apply_fresh_upgrade(
     let previous = document
         .approval_binding
         .clone()
-        .ok_or_else(|| Error::ValidationError("尚未绑定审批定义".to_string()))?;
+        .ok_or_else(crate::error::messages::approval::binding_approval_definition_not_bound)?;
 
     let published = load_published_graph(db, facts.document_type, executor).await?;
     let object = rbac.approval_binding_facts(facts.document_type, &facts.document_id, executor).await?;
@@ -353,7 +353,7 @@ fn upgrade_binding_action(
     let current_binding_version = previous
         .approval_binding_version
         .checked_add(1)
-        .ok_or_else(|| Error::Internal("审批绑定版本溢出".to_string()))?;
+        .ok_or_else(crate::error::messages::approval::approval_binding_overflow)?;
     Ok(WorkflowAction::new_with_approval_binding_context(
         command.action_id.clone(),
         WorkflowActionData {
@@ -394,7 +394,7 @@ pub(super) fn ensure_registered_upgrade_subject(
         || document.document_type != facts.document_type
         || conflicting_document_no
     {
-        return Err(Error::ConflictError("单据信息与当前业务记录不一致，请刷新后重试".to_string()));
+        return Err(crate::error::messages::approval::record_mismatch());
     }
     Ok(())
 }
@@ -407,7 +407,7 @@ fn ensure_upgrade_changes_definition(
     if previous.approval_process_definition_id.as_ref() == published.definition.base.id
         || published.definition.definition_version <= previous.approval_definition_version
     {
-        return Err(Error::ConflictError("该单据已使用最新发布的审批流程，无需升级".to_string()));
+        return Err(crate::error::messages::approval::publish_approval_workflow_conflict());
     }
     Ok(())
 }
@@ -415,7 +415,7 @@ fn ensure_upgrade_changes_definition(
 // 将不可变动作创建时间解释为绑定与收据使用的同一时点，避免重放重新取当前时间。
 fn action_timestamp(action: &WorkflowAction) -> Result<Instant> {
     let secs = i64::try_from(action.base.created_at)
-        .map_err(|_| Error::Internal("工作流动作时间无法转换为绑定时间".to_string()))?;
+        .map_err(|_| crate::error::messages::approval::time_conversion_unavailable())?;
     Ok(Instant::from_unix_secs(secs))
 }
 
@@ -427,15 +427,15 @@ fn ensure_action_matches_upgraded_document(
     let context = action
         .approval_binding_context
         .as_ref()
-        .ok_or_else(|| Error::Internal("绑定升级动作缺少结构化上下文".to_string()))?;
+        .ok_or_else(crate::error::messages::approval::binding_context_missing)?;
     let binding =
-        document.approval_binding.as_ref().ok_or_else(|| Error::Internal("升级后绑定丢失".to_string()))?;
+        document.approval_binding.as_ref().ok_or_else(crate::error::messages::approval::binding_failed)?;
     if binding.approval_process_definition_id != context.current_definition_id
         || binding.approval_definition_version != context.current_definition_version
         || binding.approval_binding_version != context.current_binding_version
         || binding.approval_definition_bound_at != action_timestamp(action)?
     {
-        return Err(Error::Internal("绑定升级动作与注册绑定不一致".to_string()));
+        return Err(crate::error::messages::approval::binding_mismatch());
     }
     Ok(())
 }
@@ -450,7 +450,7 @@ fn upgraded_binding_audit(
     let context = action
         .approval_binding_context
         .as_ref()
-        .ok_or_else(|| Error::Internal("绑定升级动作缺少结构化上下文".to_string()))?;
+        .ok_or_else(crate::error::messages::approval::binding_context_missing)?;
     let message = format!(
         "document_type={} business_object_version={} from_definition={} from_version={} to_definition={} to_version={} action_id={}",
         facts.document_type.as_str(),
@@ -556,16 +556,16 @@ fn immutable_upgrade_metadata(receipt: &ApprovalCommandReceipt, action: &Workflo
 fn map_binding_upgrade_error(error: ApprovalBindingUpgradeError) -> Error {
     match error {
         ApprovalBindingUpgradeError::MissingBinding => {
-            Error::ValidationError("该单据尚未关联审批流程，请刷新后重试".to_string())
+            crate::error::messages::approval::approval_workflow_invalid()
         },
         ApprovalBindingUpgradeError::Formalized => {
-            Error::ConflictError("已提交的单据不能更新审批流程".to_string())
+            crate::error::messages::approval::submission_update_already_submitted()
         },
         ApprovalBindingUpgradeError::ApprovalStarted => {
-            Error::ConflictError("审批中的单据不能更新审批流程".to_string())
+            crate::error::messages::approval::approval_update_disallowed()
         },
         ApprovalBindingUpgradeError::VersionConflict => Error::concurrent_modification(),
-        ApprovalBindingUpgradeError::EmptyReason => Error::ValidationError("请填写更新原因".to_string()),
+        ApprovalBindingUpgradeError::EmptyReason => crate::error::messages::approval::update_reason_invalid(),
         ApprovalBindingUpgradeError::BindingInvariant(error) => Error::Logic(error),
     }
 }

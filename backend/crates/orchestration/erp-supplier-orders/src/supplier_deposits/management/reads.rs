@@ -15,7 +15,7 @@ use persistence_core::{Executor, Transactional};
 
 use super::super::access::{account_access, audit, identity_access};
 use super::{DepositAccountList, DepositAccountQuery, OpenDepositAccount, SupplierDepositManagementProcess};
-use crate::{Error, Result};
+use crate::Result;
 
 impl SupplierDepositManagementProcess {
     /// 有界读取逐账户获得主体及组织许可的列表。
@@ -40,7 +40,7 @@ impl SupplierDepositManagementProcess {
             .max(1)
             .checked_sub(1)
             .and_then(|page| page.checked_mul(size))
-            .ok_or_else(|| Error::ValidationError("分页范围过大".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_deposits::list_pagination_scope_invalid)?;
         db.client()
             .clone()
             .with_transaction(move |executor| {
@@ -124,13 +124,15 @@ async fn list_accounts(
         query.payer_party_id.as_deref(),
         query.status,
         skip,
-        u32::try_from(size).map_err(|_| Error::ValidationError("分页范围无效".into()))?,
+        u32::try_from(size)
+            .map_err(|_| crate::errors::messages::supplier_deposits::pagination_scope_invalid())?,
         &compiled,
         executor,
     )
     .await?;
     let has_more = candidates.len()
-        > usize::try_from(size).map_err(|_| Error::ValidationError("分页范围无效".into()))?;
+        > usize::try_from(size)
+            .map_err(|_| crate::errors::messages::supplier_deposits::pagination_scope_invalid())?;
     if has_more {
         candidates.pop();
     }

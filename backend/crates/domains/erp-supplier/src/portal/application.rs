@@ -6,7 +6,7 @@ use erp_core::validation::normalize_required_text;
 use serde::{Deserialize, Serialize};
 
 use super::{CooperationRequest, CooperationResult};
-use crate::{Error, Result};
+use crate::Result;
 
 /// 合作条款申请的独立状态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,9 +66,18 @@ impl CooperationApplication {
         actor: &AuditActor,
     ) -> Result<Self> {
         ensure_actor(actor, AccountKind::Supplier)?;
-        let id = normalize_required_text(id, "申请编号不能为空", 128, "申请编号过长")?;
-        let supplier_id =
-            normalize_required_text(supplier_id.to_string(), "供应商绑定不能为空", 128, "供应商绑定过长")?;
+        let id = normalize_required_text(
+            id,
+            crate::error::messages::portal::NUMBER_REQUIRED,
+            128,
+            crate::error::messages::portal::NUMBER_TOO_LONG,
+        )?;
+        let supplier_id = normalize_required_text(
+            supplier_id.to_string(),
+            crate::error::messages::portal::SUPPLIER_BINDING_REQUIRED,
+            128,
+            crate::error::messages::portal::SUPPLIER_BINDING_TOO_LONG,
+        )?;
 
         Ok(Self {
             base: BaseModel::new(id),
@@ -114,12 +123,22 @@ impl CooperationApplication {
         self.ensure_supplier(supplier_id, version, actor)?;
         self.ensure_editable()?;
 
-        let owner = normalize_required_text(owner_id.into(), "采购处理人不能为空", 128, "处理人过长")?;
-        let task = normalize_required_text(task_id.into(), "采购任务不能为空", 128, "采购任务过长")?;
+        let owner = normalize_required_text(
+            owner_id.into(),
+            crate::error::messages::portal::PROCUREMENT_ASSIGNEE_REQUIRED,
+            128,
+            crate::error::messages::portal::ASSIGNEE_TOO_LONG,
+        )?;
+        let task = normalize_required_text(
+            task_id.into(),
+            crate::error::messages::portal::PROCUREMENT_TASK_REQUIRED,
+            128,
+            crate::error::messages::portal::PROCUREMENT_TASK_TOO_LONG,
+        )?;
         let submission_no = u32::try_from(self.submissions.len())
             .ok()
             .and_then(|n| n.checked_add(1))
-            .ok_or_else(|| Error::ConflictError("提交次数超限".into()))?;
+            .ok_or_else(crate::error::messages::portal::submit_submission_conflict)?;
 
         let proposal = self.proposal.clone().normalized()?;
         self.submissions.push(FrozenSubmission {
@@ -154,7 +173,12 @@ impl CooperationApplication {
     ) -> Result<()> {
         self.ensure_version(version)?;
         self.ensure_confirmer(actor)?;
-        let reason = normalize_required_text(reason, "退回原因不能为空", 500, "退回原因过长")?;
+        let reason = normalize_required_text(
+            reason,
+            crate::error::messages::portal::RETURN_TO_SUPPLIER_REASON_REQUIRED,
+            500,
+            crate::error::messages::portal::RETURN_TO_SUPPLIER_REASON_TOO_LONG,
+        )?;
         self.finish(CooperationStatus::Returned, actor, Some(reason), now)
     }
 
@@ -172,7 +196,7 @@ impl CooperationApplication {
             || self.proposal.expected_supplier_version.checked_add(1) != Some(result.supplier_version)
             || result.profile_id == self.proposal.expected_profile_id
         {
-            return Err(Error::ValidationError("合作条款确认结果无效".into()));
+            return Err(crate::error::messages::portal::terms_result_invalid());
         }
 
         self.finish(CooperationStatus::Effective, actor, None, result.confirmed_at)?;
@@ -185,11 +209,12 @@ impl CooperationApplication {
     /// 非待确认、无提交或提交内容被改写时拒绝。
     pub fn pending_submission(&self) -> Result<&FrozenSubmission> {
         if self.status != CooperationStatus::Submitted || self.base.is_deleted() {
-            return Err(Error::ConflictError("申请已不处于待确认状态".into()));
+            return Err(crate::error::messages::portal::status_conflict());
         }
-        let submission = self.submissions.last().ok_or_else(|| Error::Internal("申请缺少冻结提交".into()))?;
+        let submission =
+            self.submissions.last().ok_or_else(crate::error::messages::portal::submission_missing)?;
         if submission.proposal != self.proposal {
-            return Err(Error::ConflictError("待确认提交内容不得修改".into()));
+            return Err(crate::error::messages::portal::submission_disallowed());
         }
         Ok(submission)
     }
@@ -208,7 +233,7 @@ impl CooperationApplication {
             || !self.decisions.starts_with(&before.decisions)
             || (before.status == CooperationStatus::Effective && self != before)
         {
-            return Err(Error::ConflictError("供应商归属及已提交历史不可修改".into()));
+            return Err(crate::error::messages::portal::supplier_submission_owner_mismatch());
         }
 
         self.ensure_history_transition(before)
@@ -227,7 +252,7 @@ impl CooperationApplication {
     fn ensure_supplier(&self, supplier_id: &str, version: u64, actor: &AuditActor) -> Result<()> {
         ensure_actor(actor, AccountKind::Supplier)?;
         if self.supplier_id != supplier_id {
-            return Err(Error::NotFound("合作条款申请不可见".into()));
+            return Err(crate::error::messages::portal::terms_not_found());
         }
         self.ensure_version(version)
     }
@@ -235,7 +260,7 @@ impl CooperationApplication {
     // 已删除或版本不一致时拒绝，避免覆盖并发修改。
     fn ensure_version(&self, version: u64) -> Result<()> {
         if self.base.is_deleted() || self.base.version != version {
-            return Err(Error::ConflictError("申请已改变，请重新核对后提交".into()));
+            return Err(crate::error::messages::portal::base_is_deleted_version_conflict());
         }
         Ok(())
     }
@@ -246,7 +271,7 @@ impl CooperationApplication {
             self.status,
             CooperationStatus::Draft | CooperationStatus::Returned | CooperationStatus::Withdrawn
         ) {
-            return Err(Error::ConflictError("当前申请不可编辑或再次提交".into()));
+            return Err(crate::error::messages::portal::submission_conflict());
         }
         Ok(())
     }
@@ -273,7 +298,7 @@ impl CooperationApplication {
             CooperationStatus::Effective => self == before,
         };
         if !allowed || (self.result.is_some() != (self.status == CooperationStatus::Effective)) {
-            return Err(Error::ConflictError("当前申请状态与处理记录不一致，请联系管理员核对".into()));
+            return Err(crate::error::messages::portal::status_handle_mismatch());
         }
 
         if self.status == CooperationStatus::Submitted {
@@ -288,8 +313,7 @@ impl CooperationApplication {
     // 最后一条决定必须对应当前冻结提交，且操作人种类与状态一致。
     fn ensure_last_decision(&self, before: &Self) -> Result<()> {
         let submission = before.pending_submission()?;
-        let decision =
-            self.decisions.last().ok_or_else(|| Error::ConflictError("申请缺少处理决定".into()))?;
+        let decision = self.decisions.last().ok_or_else(crate::error::messages::portal::handle_missing)?;
         let internal = matches!(self.status, CooperationStatus::Returned | CooperationStatus::Effective);
         if decision.submission_no != submission.submission_no
             || decision.status != self.status
@@ -300,7 +324,7 @@ impl CooperationApplication {
             || (self.status == CooperationStatus::Effective
                 && self.result.as_ref().is_none_or(|r| r.confirmed_by != decision.actor_id))
         {
-            return Err(Error::ConflictError("合作条款申请处理事实无效".into()));
+            return Err(crate::error::messages::portal::terms_handle_invalid());
         }
         Ok(())
     }
@@ -332,7 +356,7 @@ impl CooperationApplication {
 // 种类不符或账号标识为空时返回 `Forbidden`。
 pub(super) fn ensure_actor(actor: &AuditActor, expected: AccountKind) -> Result<()> {
     if actor.kind() != expected || actor.id().trim().is_empty() {
-        return Err(Error::Forbidden("操作人身份不允许执行合作条款动作".into()));
+        return Err(crate::error::messages::portal::actor_terms_disallowed());
     }
     Ok(())
 }

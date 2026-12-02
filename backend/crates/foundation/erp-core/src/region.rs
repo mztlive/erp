@@ -84,7 +84,7 @@ impl RegionCode {
     pub fn parse(value: &str) -> Result<Self> {
         let code = Self::try_from(value.trim().to_string())?;
         if !REGIONS.by_code.contains_key(code.as_str()) {
-            return Err(Error::from("找不到该地区，请重新选择"));
+            return Err(Error::region_not_found());
         }
         Ok(code)
     }
@@ -93,7 +93,7 @@ impl RegionCode {
     pub fn parse_leaf(value: &str) -> Result<Self> {
         let code = Self::parse(value)?;
         if REGIONS.parents.contains(code.as_str()) {
-            return Err(Error::from("收货地区须选择到区县"));
+            return Err(Error::recipient_district_required());
         }
         Ok(code)
     }
@@ -160,7 +160,7 @@ impl TryFrom<String> for RegionCode {
 
     fn try_from(value: String) -> Result<Self> {
         if value.len() != 6 || !value.bytes().all(|byte| byte.is_ascii_digit()) || value.starts_with("00") {
-            return Err(Error::from("所选地区无效，请重新选择"));
+            return Err(Error::invalid_region());
         }
         Ok(Self(value))
     }

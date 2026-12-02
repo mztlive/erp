@@ -5,13 +5,13 @@ use erp_core::money::Amount;
 use persistence_core::Executor;
 
 use super::{SupplierDepositService, fingerprint, identity, replay, require_transaction};
+use crate::Result;
 use crate::entity::payable::{SupplierPaymentPurpose, SupplierPaymentStatus};
 use crate::entity::supplier_deposit::{
     DepositBatchAllocation, DepositLedgerKind, DepositRechargeEvidence, DepositRechargeStatus,
     DepositTransactionEvidence, SupplierDepositAccount, SupplierDepositBatch, SupplierDepositLedgerEntry,
 };
 use crate::repository::{PayableExt, SupplierDepositExt};
-use crate::{Error, Result};
 
 impl SupplierDepositService {
     /// 在实际银行付款与供应商到账均已核实后登记可用充值一次。
@@ -42,7 +42,7 @@ impl SupplierDepositService {
                 .supplier_deposit_batches()
                 .find_by_id(&id, executor)
                 .await?
-                .ok_or_else(|| Error::Internal("原充值回执缺少到账批次".into()));
+                .ok_or_else(crate::error::messages::supplier_deposit::receipt_batch_missing);
         }
 
         let mut account = self.account(account_id, executor).await?;
@@ -52,9 +52,7 @@ impl SupplierDepositService {
             || request.approval_reference.as_ref() != Some(&evidence.approval_reference)
             || request.amount != amount
         {
-            return Err(Error::BusinessLogicError(
-                "充值申请尚未完成银行付款或到账凭证不符，请核对后重试".into(),
-            ));
+            return Err(crate::error::messages::supplier_deposit::payment_incomplete());
         }
         self.verify_recharge_payment(&account, amount, &evidence, executor).await?;
 
@@ -83,7 +81,7 @@ impl SupplierDepositService {
             .supplier_payments()
             .find_by_id(&evidence.supplier_payment_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("充值银行付款不存在".into()))?;
+            .ok_or_else(crate::error::messages::supplier_deposit::payment_not_found)?;
         let expected = SupplierPaymentPurpose::SupplierDepositRecharge {
             recharge_request_id: evidence.approved_request_id.clone(),
             deposit_account_id: account.base.id.clone(),
@@ -98,9 +96,7 @@ impl SupplierDepositService {
             || payment.bank_receipt_asset_id.as_ref().map(AsRef::<str>::as_ref)
                 != Some(&evidence.bank_receipt_asset_id)
         {
-            return Err(Error::BusinessLogicError(
-                "充值用途、审批记录、银行付款、主体或到账金额不一致，请核对后重试".into(),
-            ));
+            return Err(crate::error::messages::supplier_deposit::approval_record_mismatch());
         }
         Ok(())
     }
@@ -116,7 +112,7 @@ fn recharge_ledger(
     actor: &str,
 ) -> Result<SupplierDepositLedgerEntry> {
     if actor.trim().is_empty() {
-        return Err(Error::ValidationError("到账核验人不能为空".into()));
+        return Err(crate::error::messages::supplier_deposit::actor_trim_invalid());
     }
     Ok(SupplierDepositLedgerEntry {
         base: BaseModel::new(id.into()),

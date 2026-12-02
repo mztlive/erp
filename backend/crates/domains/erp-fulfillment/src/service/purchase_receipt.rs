@@ -13,6 +13,7 @@ use crate::entity::fulfillment::{
     PurchaseReceipt, PurchaseReceiptData, PurchaseReceiptLine, PurchaseReceiptLineBatch,
     PurchaseReceiptLineSpec,
 };
+use crate::error::messages::shared::PURCHASE_RECEIPT_NOT_FOUND;
 use crate::repository::FulfillmentExt;
 use crate::repository::prelude::*;
 use crate::{Error, Result};
@@ -84,7 +85,7 @@ impl FulfillmentService {
     ) -> Result<PurchaseReceiptDetailView> {
         let receipt = super::find_header_or_not_found(
             self.db.purchase_receipts().find_by_id(id, executor),
-            "采购入库单不存在",
+            PURCHASE_RECEIPT_NOT_FOUND,
         )
         .await?;
         let lines = self
@@ -140,14 +141,12 @@ impl FulfillmentService {
             .purchase_receipts()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("采购入库单不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::shared::procurement_not_found)?;
         if receipt.base.version != req.version {
-            return Err(Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()));
+            return Err(crate::error::messages::shared::update_revision_conflict());
         }
         if req.warehouse_id.as_ref().is_some_and(|warehouse_id| warehouse_id != &receipt.warehouse_id) {
-            return Err(Error::ValidationError(
-                "采购入库单的目标仓库已冻结，不能在任务生成后变更".to_string(),
-            ));
+            return Err(crate::error::messages::purchase_receipt::procurement_warehouse_disallowed());
         }
 
         receipt.update(crate::entity::fulfillment::PurchaseReceiptUpdate {

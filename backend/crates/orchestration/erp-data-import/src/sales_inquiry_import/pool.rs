@@ -15,11 +15,11 @@ use crate::{Error, Result};
 // 表头非法或商品数量超限时拒绝。
 pub(super) fn pool_rows(rows: &[Row], errors: &mut Vec<InquiryImportIssue>) -> Result<Vec<Row>> {
     if rows.iter().filter(|row| row.number > 2).count() > INQUIRY_IMPORT_MAX_ROWS {
-        return Err(Error::ValidationError("选品页每次不得超过 2000 个商品，请减少后重新导入".into()));
+        return Err(crate::errors::messages::sales_inquiry_import::selection_product_disallowed());
     }
 
     let Some(header) = rows.iter().find(|row| row.number == 2) else {
-        return Err(Error::ValidationError("选品页第 2 行表头缺失，请使用公司商品池导出文件".into()));
+        return Err(crate::errors::messages::sales_inquiry_import::selection_missing());
     };
     if header.cells.iter().any(|cell| cell.formula) {
         return Err(Error::ValidationError(INVALID_POOL_HEADERS.into()));

@@ -63,7 +63,7 @@ impl CostEntryView {
 fn sum(mut values: impl Iterator<Item = Amount>) -> crate::Result<Amount> {
     let total = values.try_fold(rust_decimal::Decimal::ZERO, |sum, value| {
         sum.checked_add(value.to_decimal())
-            .ok_or_else(|| crate::Error::ValidationError("成本份额合计超出金额上限".into()))
+            .ok_or_else(crate::error::messages::cost_scope::amount_limit_out_of_range)
     })?;
     Ok(Amount::try_from(total)?)
 }

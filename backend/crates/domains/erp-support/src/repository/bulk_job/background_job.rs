@@ -136,7 +136,7 @@ pub async fn authorized_background_page(
         || model.id_field != "id"
         || model.output != QueryOutput::Object
     {
-        return Err(crate::Error::ValidationError("后台任务分页要求完整后台任务模型".into()));
+        return Err(crate::error::messages::bulk_job::task_pagination_invalid());
     }
     access.ensure_current(executor)?;
 
@@ -159,7 +159,8 @@ pub async fn authorized_background_page(
     let total =
         persistence_core::aggregate::count(&collection, filter.to_doc(), access.stages().to_vec(), executor)
             .await?;
-    let total = i64::try_from(total).map_err(|_| crate::Error::ValidationError("后台任务总数超限".into()))?;
+    let total = i64::try_from(total)
+        .map_err(|_| crate::error::messages::bulk_job::authorized_background_page_task_invalid())?;
     Ok(PageResult { items, total })
 }
 

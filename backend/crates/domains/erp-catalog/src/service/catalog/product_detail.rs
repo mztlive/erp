@@ -15,7 +15,9 @@ use crate::dto::{
     PageView, ProductRevisionListParams, ProductRevisionView, SkuListParams, SkuRevisionListParams,
     SkuRevisionView, SkuView,
 };
-use crate::error::{Error, Result};
+#[cfg(test)]
+use crate::error::Error;
+use crate::error::Result;
 use crate::repository::CatalogExt;
 use crate::repository::prelude::*;
 
@@ -144,7 +146,7 @@ impl CatalogService {
             .catalog()
             .authorized_product(product_id, &scope, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("商品不存在或无权查看".into()))?;
+            .ok_or_else(crate::error::messages::catalog::product_not_found_or_inaccessible)?;
         Ok(scope)
     }
 
@@ -161,7 +163,7 @@ impl CatalogService {
             .find_by_id(sku_id, executor)
             .await?
             .filter(|sku| sku.product_id.as_ref() == product_id)
-            .ok_or_else(|| Error::NotFound("商品不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::catalog::product_sku_revisions_product_not_found)?;
         self.sku_revision_rows(&sku_revision_params(sku.base.id), executor).await
     }
 

@@ -2,6 +2,7 @@
 use erp_core::ids::SkuId;
 
 use crate::entity::sales_order::{LineType, SalesOrderSubmissionLine, SalesOrderWorkingCopyLine};
+use crate::error::messages::sales_order::{SALES_ORDER_NON_GOODS_LINE, SALES_SUBMISSION_NON_GOODS_LINE};
 use crate::{Error, Result};
 /// Minimal sales-owned line input; provider rule and authorization types stay outside sales.
 pub struct SalesProcurementLineFact {
@@ -24,7 +25,7 @@ pub fn working_copy_inputs(lines: &[SalesOrderWorkingCopyLine]) -> Result<Vec<Sa
             sku_id: line.sku_id.clone(),
             line_no: line.line_no,
         }),
-        "实物及服务销售单包含非实物服务行",
+        SALES_ORDER_NON_GOODS_LINE,
     )
 }
 
@@ -44,7 +45,7 @@ pub fn submission_procurement_inputs(
             sku_id: line.sku_id.clone(),
             line_no: line.line_no,
         }),
-        "实物及服务销售提交包含非实物服务行",
+        SALES_SUBMISSION_NON_GOODS_LINE,
     )
 }
 
@@ -80,9 +81,9 @@ fn collect_procurement_facts(
             if line.line_type != LineType::GoodsService {
                 return Err(Error::ConflictError(non_goods_message.to_string()));
             }
-            let sku_id = line
-                .sku_id
-                .ok_or_else(|| Error::ValidationError(format!("第 {} 行缺少 SKU", line.line_no)))?;
+            let sku_id = line.sku_id.ok_or_else(|| {
+                Error::ValidationError(crate::error::formatting::sales_order!(sku_missing, line.line_no))
+            })?;
             Ok(SalesProcurementLineFact { line_key: line.line_key, sku_id })
         })
         .collect()

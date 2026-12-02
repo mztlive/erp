@@ -12,7 +12,7 @@ use super::CatalogService;
 use super::sku_edit::{sku_revision_for_input, specification_signature_for};
 use crate::entity::catalog::sku::SkuData;
 use crate::repository::CatalogExt;
-use crate::{EnableStatus, Error, ListingStatus, ProductSkuInput, Result, Sku};
+use crate::{EnableStatus, ListingStatus, ProductSkuInput, Result, Sku};
 
 impl CatalogService {
     /// 将经内部确认的新规格加入已有商品，保持未上架并保存采购确认的销售参考价。
@@ -37,7 +37,7 @@ impl CatalogService {
             .require_product(actor, &catalog_permissions::PRODUCT_PRODUCT_UPDATE, product_id, executor)
             .await?;
         if !product.is_active() {
-            return Err(Error::BusinessLogicError("来源对应公司商品已停用".into()));
+            return Err(crate::error::messages::catalog::source_product_blocked());
         }
 
         let unit = self
@@ -46,10 +46,10 @@ impl CatalogService {
             .find_by_id(input.base_unit_id.as_ref(), executor)
             .await?
             .filter(|unit| unit.is_active())
-            .ok_or_else(|| Error::ValidationError("请选择启用的基础单位".into()))?;
+            .ok_or_else(crate::error::messages::catalog::selection_unit_invalid)?;
         let signature = specification_signature_for(&input.spec_entries)?;
         if self.db.catalog().sku_signature_exists(&ProductId::new(product_id), &signature, executor).await? {
-            return Err(Error::ConflictError("该公司商品已存在相同规格，请明确匹配已有 SKU".into()));
+            return Err(crate::error::messages::catalog::product_specification_duplicate());
         }
 
         let sku_id = SkuId::new(next_id());
@@ -89,9 +89,7 @@ fn ensure_source_input(input: &ProductSkuInput) -> Result<()> {
         || input.reenable
         || !input.sku_no.trim().is_empty()
     {
-        return Err(Error::ValidationError(
-            "从供应商商品库选品时，只能新增未上架的规格，规格编号由系统分配".into(),
-        ));
+        return Err(crate::error::messages::catalog::supplier_product_restricted());
     }
     Ok(())
 }

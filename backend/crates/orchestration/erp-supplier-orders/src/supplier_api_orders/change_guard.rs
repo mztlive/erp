@@ -81,19 +81,18 @@ async fn confirm_cancelled_replacement(
     order: &SupplierFulfillmentOrder,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let tracking =
-        db.supplier_order_tracking().find_by_id(&execution.base.id, executor).await?.ok_or_else(|| {
-            Error::BusinessLogicError("原供应商订单缺少已核实的取消证据，请先处理原单".into())
-        })?;
+    let tracking = db
+        .supplier_order_tracking()
+        .find_by_id(&execution.base.id, executor)
+        .await?
+        .ok_or_else(crate::errors::messages::supplier_api_orders::supplier_missing)?;
     let id = tracking
         .applied_observation_id
         .as_ref()
-        .ok_or_else(|| Error::BusinessLogicError("原供应商订单取消尚未查询并应用，请稍后核对".into()))?;
-    let observation = db
-        .supplier_order_observations()
-        .find_by_id(id, executor)
-        .await?
-        .ok_or_else(|| Error::ConflictError("原供应商订单取消观察不存在，请核对".into()))?;
+        .ok_or_else(crate::errors::messages::supplier_api_orders::supplier_query_blocked)?;
+    let observation = db.supplier_order_observations().find_by_id(id, executor).await?.ok_or_else(
+        crate::errors::messages::supplier_api_orders::confirm_cancelled_replacement_supplier_not_found,
+    )?;
     execution.stop_cancelled_for_purchase_change(replacement_revision, order, &tracking, &observation)?;
     Ok(())
 }
@@ -111,15 +110,15 @@ async fn retire_api_delivery_draft(
         .deliveries()
         .find_by_id_including_deleted(&id, executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("原 API 执行缺少自动直发草稿，请核对原执行".into()))?;
+        .ok_or_else(crate::errors::messages::supplier_api_orders::api_draft_missing)?;
     if delivery.delivery_type != DeliveryType::SupplierDirect
         || delivery.purchase_order_id.as_ref().map(|id| id.as_ref()) != Some(purchase.base.id.as_str())
         || delivery.status != DeliveryState::Draft
     {
-        return Err(Error::ConflictError("原 API 直发草稿已有履约或来源不符，不能随采购变更退役".into()));
+        return Err(crate::errors::messages::supplier_api_orders::api_draft_disallowed());
     }
     if delivery.base.deleted_at != 0 {
-        return Err(Error::ConflictError("原 API 草稿已被其他操作退役，请核对执行关系后重试".into()));
+        return Err(crate::errors::messages::supplier_api_orders::api_draft_conflict());
     }
 
     close_api_delivery_task(db, &delivery, actor_id, executor).await?;

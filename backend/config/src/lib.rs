@@ -297,9 +297,7 @@ impl Config {
         let secret = self.app.secret.as_bytes();
         if secret.len() < MIN_JWT_SECRET_BYTES || JWT_SECRET_PLACEHOLDERS.contains(&self.app.secret.as_str())
         {
-            return Err(Error::Invalid(
-                "app.secret must be at least 32 bytes and must not use the example placeholder".to_string(),
-            ));
+            return Err(Error::invalid_app_secret());
         }
         if let Some(ocr) = &self.aliyun_ocr {
             ocr.validate()?;
@@ -336,10 +334,7 @@ fn validate_bootstrap_password(password: Option<&str>) -> Result<()> {
     if !(BOOTSTRAP_PASSWORD_MIN_CHARS..=BOOTSTRAP_PASSWORD_MAX_CHARS).contains(&length)
         || password == BOOTSTRAP_PASSWORD_PLACEHOLDER
     {
-        return Err(Error::Invalid(
-            "bootstrap.initial_admin_password must be 6 to 32 characters and must not use the example placeholder"
-                .to_string(),
-        ));
+        return Err(Error::invalid_initial_admin_password());
     }
     Ok(())
 }
@@ -354,9 +349,7 @@ fn validate_s3_config(config: &S3Config) -> Result<()> {
         ("secret_access_key", config.secret_access_key.as_str()),
     ] {
         if value.trim().is_empty() || value.trim() != value {
-            return Err(Error::Invalid(format!(
-                "s3.{name} must not be empty or contain surrounding whitespace"
-            )));
+            return Err(Error::blank_s3_field(name));
         }
     }
 
@@ -365,15 +358,10 @@ fn validate_s3_config(config: &S3Config) -> Result<()> {
     }
     validate_s3_url("public_base_url", &config.public_base_url)?;
     if config.session_token.as_ref().is_some_and(|token| token.trim().is_empty() || token.trim() != token) {
-        return Err(Error::Invalid(
-            "s3.session_token must not be empty or contain surrounding whitespace".to_string(),
-        ));
+        return Err(Error::invalid_s3_session_token());
     }
     if config.key_prefix.as_deref().is_some_and(|prefix| !is_safe_s3_prefix(prefix)) {
-        return Err(Error::Invalid(
-            "s3.key_prefix must be a relative object-key prefix without empty, '.' or '..' segments"
-                .to_string(),
-        ));
+        return Err(Error::invalid_s3_key_prefix());
     }
     Ok(())
 }
@@ -381,13 +369,13 @@ fn validate_s3_config(config: &S3Config) -> Result<()> {
 // 读取存储端点或公开根地址时只接受有主机的 HTTP(S) 绝对地址，拒绝查询参数和片段，
 // 确保它们能用作请求或拼接对象路径的基址。
 fn validate_s3_url(name: &str, value: &str) -> Result<()> {
-    let url = Url::parse(value).map_err(|_| Error::Invalid(format!("s3.{name} must be a valid URL")))?;
+    let url = Url::parse(value).map_err(|_| Error::malformed_s3_url(name))?;
     if !matches!(url.scheme(), "http" | "https")
         || url.host_str().is_none()
         || url.query().is_some()
         || url.fragment().is_some()
     {
-        return Err(Error::Invalid(format!("s3.{name} must be an HTTP(S) URL without query or fragment")));
+        return Err(Error::invalid_s3_url(name));
     }
     Ok(())
 }

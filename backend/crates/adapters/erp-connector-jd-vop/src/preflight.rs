@@ -16,7 +16,7 @@ use super::transform::{percentage, purchase_limits};
 use super::transport::{JdVopReadRequest, ReadClient};
 use super::wire::{SellPrice, SkuDetail};
 use super::wire_order::{Balance, SaleEligibility, Stock};
-use super::{JdVopConnector, mapping, protocol_required};
+use super::{JdVopConnector, protocol_required};
 
 #[async_trait]
 impl OrderPreflight for JdVopConnector {
@@ -29,9 +29,9 @@ impl OrderPreflight for JdVopConnector {
             .delivery_context
             .supplier_address
             .as_ref()
-            .ok_or_else(|| mapping("京东四级收货地址未确认"))?;
+            .ok_or_else(crate::errors::ordering::shipping_address_confirmation_invalid)?;
         if !SupplierAddressSource::validate(self, address).await?.value {
-            return Err(mapping("京东收货地址已失效，请重新确认"));
+            return Err(crate::errors::ordering::shipping_address_invalid());
         }
 
         let reader = self.reader.as_ref().ok_or_else(protocol_required)?;
@@ -49,17 +49,18 @@ impl OrderPreflight for JdVopConnector {
         let payable = goods
             .to_decimal()
             .checked_add(shipping.to_decimal())
-            .ok_or_else(|| mapping("京东预检总额溢出"))?;
-        let payable: Amount = payable.to_string().parse().map_err(|_| mapping("京东预检总额精度无效"))?;
+            .ok_or_else(crate::errors::ordering::inspect_invalid)?;
+        let payable: Amount =
+            payable.to_string().parse().map_err(|_| crate::errors::ordering::preflight_invalid())?;
 
         let balance: Balance = reader.read(JdVopReadRequest::Balance).await?;
         let available: Decimal = balance
             .balance_info
-            .ok_or_else(|| mapping("京东未返回预存款余额"))?
+            .ok_or_else(crate::errors::ordering::deposit_balance_missing)?
             .remain_limit
             .0
             .parse()
-            .map_err(|_| mapping("京东预存款余额格式无效"))?;
+            .map_err(|_| crate::errors::ordering::deposit_balance_invalid())?;
 
         let proof = PreflightProof {
             delivery_context: request.delivery_context.clone(),
@@ -72,7 +73,7 @@ impl OrderPreflight for JdVopConnector {
         };
         proof
             .validate(request, Instant::now())
-            .map_err(|_| mapping("京东价格、运费、数量或可执行余额不符合批准范围"))?;
+            .map_err(|_| crate::errors::ordering::freight_quantity_invalid())?;
         Ok(observed(proof))
     }
 }
@@ -89,25 +90,29 @@ impl JdVopConnector {
 
     async fn verify_line_price(reader: &ReadClient, line: &OrderLine) -> ConnectorResult<PreflightLine> {
         if let Some(terms) = &line.source_purchase_terms {
-            terms.ensure_quantity(line.quantity).map_err(|_| mapping("京东数量不符合原冻结采购限制"))?;
-            terms.ensure_automatic_order().map_err(|_| mapping("京东商品包含尚未支持的附加履约流程"))?;
+            terms
+                .ensure_quantity(line.quantity)
+                .map_err(|_| crate::errors::ordering::quantity_frozen_invalid())?;
+            terms
+                .ensure_automatic_order()
+                .map_err(|_| crate::errors::ordering::product_additional_unsupported())?;
         }
 
         let detail: SkuDetail = reader
             .read(JdVopReadRequest::Detail { sku_id: line.sku.spec_id.clone(), query_ext_set: vec![13] })
             .await?;
         if detail.sku_id.0 != line.sku.spec_id {
-            return Err(mapping("京东预检商品资料与冻结编号不一致"));
+            return Err(crate::errors::ordering::product_data_mismatch());
         }
         purchase_limits(&detail)?
             .ensure_quantity(line.quantity)
-            .map_err(|_| mapping("京东采购数量不满足当前起购或整倍数要求"))?;
+            .map_err(|_| crate::errors::ordering::procurement_quantity_invalid())?;
         let source_unit = detail
             .sale_unit
             .as_deref()
             .map(str::trim)
             .filter(|unit| !unit.is_empty())
-            .ok_or_else(|| mapping("京东订购单位未取得，请先核实来源资料"))?;
+            .ok_or_else(crate::errors::ordering::unit_invalid)?;
 
         let unit_price = Self::current_price(reader, line).await?;
         Ok(PreflightLine {
@@ -131,20 +136,20 @@ impl JdVopConnector {
         let price = price
             .first()
             .filter(|_| price.len() == 1)
-            .ok_or_else(|| mapping("京东未返回本次数量的唯一采购报价"))?;
+            .ok_or_else(crate::errors::ordering::quantity_procurement_missing)?;
         if !price.purchase_restrictions()?.is_empty() {
-            return Err(mapping("京东当前报价需要用户资格或促销限购核验，暂不支持自动采购"));
+            return Err(crate::errors::ordering::quote_user_unsupported());
         }
 
         let unit_price: UnitPrice = price
             .sale_price
             .as_ref()
-            .ok_or_else(|| mapping("京东本次数量暂无采购报价"))?
+            .ok_or_else(crate::errors::ordering::quantity_procurement_invalid)?
             .0
             .parse()
-            .map_err(|_| mapping("京东预检单价格式无效"))?;
+            .map_err(|_| crate::errors::ordering::unit_price_format_invalid())?;
         if price.sku_id.0 != line.sku.spec_id || unit_price != line.approved_unit_price {
-            return Err(mapping("京东采购报价与已批准单价不一致"));
+            return Err(crate::errors::ordering::procurement_quote_mismatch());
         }
         verify_tax(line, price)?;
         Ok(unit_price)
@@ -165,25 +170,28 @@ fn verify_eligibility(
         || inventory.len() != request.lines.len()
         || stock.len() != inventory.len()
     {
-        return Err(mapping("京东可采或库存核验未完整覆盖采购行"));
+        return Err(crate::errors::ordering::inventory_verification_invalid());
     }
 
     for line in &request.lines {
-        let eligibility =
-            eligibility.get(line.sku.spec_id.as_str()).ok_or_else(|| mapping("京东可采核验缺少商品"))?;
-        let stock =
-            inventory.get(line.sku.spec_id.as_str()).ok_or_else(|| mapping("京东库存核验缺少商品"))?;
+        let eligibility = eligibility
+            .get(line.sku.spec_id.as_str())
+            .ok_or_else(crate::errors::ordering::verification_product_missing)?;
+        let stock = inventory
+            .get(line.sku.spec_id.as_str())
+            .ok_or_else(crate::errors::ordering::inventory_verification_missing)?;
         if eligibility.can_purchase.0 != "true" {
-            return Err(mapping("京东商品不可采、库存不足或要求预订流程"));
+            return Err(crate::errors::ordering::product_inventory_invalid());
         }
         match stock.stock_state_type.0.as_str() {
             "33" => {},
-            "39" | "40" => return Err(mapping("京东商品为在途或需调拨，尚未取得批准交付条件")),
-            _ => return Err(mapping("京东商品无现货或库存状态未核实，暂不能自动采购")),
+            "39" | "40" => return Err(crate::errors::ordering::product_missing()),
+            _ => return Err(crate::errors::ordering::product_inventory_unverified()),
         }
-        let remain: i32 = stock.remain_num.0.parse().map_err(|_| mapping("京东库存数量格式无效"))?;
+        let remain: i32 =
+            stock.remain_num.0.parse().map_err(|_| crate::errors::ordering::inventory_quantity_invalid())?;
         if remain < -1 || (remain >= 0 && Decimal::from(remain) < line.quantity.to_decimal()) {
-            return Err(mapping("京东本次采购数量无法满足"));
+            return Err(crate::errors::ordering::procurement_quantity_unavailable());
         }
     }
     Ok(())
@@ -199,8 +207,8 @@ fn goods_amount(lines: &[PreflightLine]) -> ConnectorResult<Amount> {
                 .map(round_to_cent)
                 .and_then(|value| total.checked_add(value))
         })
-        .ok_or_else(|| mapping("京东预检商品金额溢出"))?;
-    sum.to_string().parse().map_err(|_| mapping("京东预检商品金额精度无效"))
+        .ok_or_else(crate::errors::ordering::product_amount_overflow)?;
+    sum.to_string().parse().map_err(|_| crate::errors::ordering::product_amount_precision())
 }
 
 fn verify_tax(line: &OrderLine, price: &SellPrice) -> ConnectorResult<()> {
@@ -210,7 +218,7 @@ fn verify_tax(line: &OrderLine, price: &SellPrice) -> ConnectorResult<()> {
         .and_then(|terms| terms.quote_context.as_ref())
         .and_then(|context| context.tax_rate);
     if original.is_some() && percentage(price.tax_rate_percentage.as_ref())? != original {
-        return Err(mapping("京东来源税率已变化，请重新核实供给和采购批准范围"));
+        return Err(crate::errors::ordering::source_tax_rate_changed());
     }
     Ok(())
 }

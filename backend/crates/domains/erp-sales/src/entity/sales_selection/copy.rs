@@ -26,10 +26,12 @@ impl SalesSelectionBooklet {
         actor_id: &str,
     ) -> Result<Self> {
         if self.status == BookletStatus::Preparing || self.active_task_id.is_some() {
-            return Err(Error::from("选品册正在准备，请准备完成后再复制"));
+            return Err(Error::from(
+                crate::error::messages::sales_selection::COPIED_SELECTION_BOOKLET_INVALID,
+            ));
         }
         if id.as_ref() == self.base.id {
-            return Err(Error::from("复制选品册必须使用新的身份"));
+            return Err(Error::from(crate::error::messages::sales_selection::SELECTION_BOOKLET_REQUIRED));
         }
 
         let mut copied = Self::new(

@@ -15,9 +15,9 @@ use erp_fulfillment_execution::inventory_adjustment::InventoryAdjustmentProcess;
 use erp_fulfillment_execution::workflow::FulfillmentWorkflowServices;
 use erp_identity::{AccessTarget, AuthorizationService, Error as IdentityError, SharedRbacService};
 use erp_inventory::{
-    AuthorizationPort, CatalogFactsPort, Error as InventoryError, FulfillmentFactsPort, InventoryAction,
-    InventoryAuditPort, InventoryAuthorization, InventoryQuery, InventoryService, PreparedInventoryAudit,
-    ReceiptNoFact, Result as InventoryResult, SkuFact, SkuRevisionFact, WarehouseFact, WarehouseFactsPort,
+    AuthorizationPort, CatalogFactsPort, FulfillmentFactsPort, InventoryAction, InventoryAuditPort,
+    InventoryAuthorization, InventoryQuery, InventoryService, PreparedInventoryAudit, ReceiptNoFact,
+    Result as InventoryResult, SkuFact, SkuRevisionFact, WarehouseFact, WarehouseFactsPort,
     WarehouseRevisionFact,
 };
 use erp_permissions::{internal, inventory};
@@ -134,7 +134,7 @@ pub async fn authorize_inventory(
     executor: &mut dyn Executor,
 ) -> InventoryResult<InventoryAuthorization> {
     if matches!(action, InventoryAction::Create | InventoryAction::Update) {
-        return Err(InventoryError::ValidationError("库存授权查询只接受读取动作".into()));
+        return Err(crate::wiring::errors::adapters::inventory_read_action_required());
     }
     if authorization.permissions(actor, &[action.permission()], executor).await?.is_none() {
         return Ok(InventoryAuthorization::inactive());

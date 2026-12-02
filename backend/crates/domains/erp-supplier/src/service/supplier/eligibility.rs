@@ -82,7 +82,7 @@ impl QualificationFactsPort for Database {
         self.supplier_capability_revisions()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::BusinessLogicError("找不到该供给能力的版本，请核对供应商档案".to_string()))
+            .ok_or_else(crate::error::messages::supplier::revision_not_found)
     }
     async fn capability(
         &self,
@@ -105,15 +105,13 @@ async fn ensure_offering_with_port<P: QualificationFactsPort>(
     let capability = port
         .capability(supplier_id, required_offering_capability(kind), executor)
         .await?
-        .ok_or_else(|| {
-            Error::BusinessLogicError(
-                "该供应商未启用此类商品所需的供给能力，请调整供应商能力或另选供应商".to_string(),
-            )
-        })?;
-    let revision_id =
-        capability.stable.current_revision_id.as_deref().map(SupplierCapabilityRevisionId::new).ok_or_else(
-            || Error::BusinessLogicError("该供给能力缺少当前资料，请先维护供应商档案".to_string()),
-        )?;
+        .ok_or_else(crate::error::messages::supplier::supplier_product_blocked)?;
+    let revision_id = capability
+        .stable
+        .current_revision_id
+        .as_deref()
+        .map(SupplierCapabilityRevisionId::new)
+        .ok_or_else(crate::error::messages::supplier::ensure_offering_with_port_blocked)?;
     ensure_qualified_with_port(port, supplier_id, &revision_id, on_date, executor).await
 }
 // 复用同一执行器依次读取供应商、指定修订及对应能力，交给领域规则判定是否仍合格；通过后才加载其关联的合同
@@ -128,12 +126,12 @@ async fn ensure_qualified_with_port<P: QualificationFactsPort>(
     let supplier = port
         .supplier(supplier_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("供应商不存在".to_string()))?;
+        .ok_or_else(crate::error::messages::supplier::supplier_not_found)?;
     let revision = port.revision(capability_revision_id, executor).await?;
     let capability = port
         .capability(supplier_id, revision.capability_code, executor)
         .await?
-        .ok_or_else(|| Error::BusinessLogicError("供应商能力不存在".to_string()))?;
+        .ok_or_else(crate::error::messages::supplier::ensure_qualified_with_port_supplier_not_found)?;
 
     ensure_qualified_domain(&supplier, &capability, &revision, on_date)
         .map_err(|violation| Error::BusinessLogicError(violation.to_string()))?;

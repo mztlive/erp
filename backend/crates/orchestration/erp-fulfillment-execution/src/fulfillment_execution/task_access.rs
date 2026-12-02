@@ -41,7 +41,7 @@ pub(super) async fn require_assignee(
         (TaskPurpose::Fulfillment, WorkItemType::FulfillmentOperation, "service_fulfillment") => {
             fulfillment::SERVICE_FULFILLMENT_SERVICE_FULFILLMENT_LIST
         },
-        _ => return Err(crate::Error::Internal("履约任务缺少固定办理入口".into())),
+        _ => return Err(crate::errors::messages::fulfillment_execution::fulfillment_task_missing()),
     };
 
     Ok(identity

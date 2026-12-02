@@ -34,7 +34,7 @@ impl BuiltinCompany {
     // 读取编译时嵌入的权威清单。
     pub(crate) fn all() -> Result<Vec<Self>> {
         serde_json::from_str(include_str!("builtin_companies.json"))
-            .map_err(|_| Error::ValidationError("内建公司清单格式错误".into()))
+            .map_err(|_| crate::error::messages::party::all_invalid())
     }
 
     // 保留简称和别名，将明确提供的名称与开户行合并到公司角色。
@@ -80,13 +80,16 @@ impl BuiltinCompany {
         };
 
         if candidates.any(|party| party.base.id != candidate.base.id) {
-            return Err(Error::ConflictError(format!(
-                "内建公司 {} 的税号与名称指向不同主体",
+            return Err(Error::ConflictError(crate::error::formatting::party!(
+                name_conflict,
                 self.legal_name
             )));
         }
         if candidate.base.deleted_at != 0 {
-            return Err(Error::ConflictError(format!("内建公司 {} 命中已删除或非企业主体", self.legal_name)));
+            return Err(Error::ConflictError(crate::error::formatting::party!(
+                delete_conflict,
+                self.legal_name
+            )));
         }
         Ok(Some(candidate))
     }

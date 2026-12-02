@@ -12,7 +12,7 @@ use crate::entity::catalog::{
     ProductBrandId, ProductCategoryId, ProductKind, ProductRevisionId, ProductRevisionMediaId, UnitOfMeasure,
     UnitOfMeasureId,
 };
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::ports::PendingAttachmentBatch;
 use crate::repository::CatalogExt;
 
@@ -40,12 +40,14 @@ impl CatalogService {
             .catalog_reference_data(Some(category_id), brand_id, &unit_ids, executor)
             .await?;
 
-        let category = references.category.ok_or_else(|| Error::NotFound("商品分类不存在".to_string()))?;
+        let category = references
+            .category
+            .ok_or_else(crate::error::messages::catalog::ensure_product_dictionaries_product_not_found)?;
         if category.product_kind != product_kind {
-            return Err(Error::BusinessLogicError("所选分类不允许该商品类型".to_string()));
+            return Err(crate::error::messages::catalog::ensure_product_dictionaries_product_disallowed());
         }
         if references.brand.is_none() {
-            return Err(Error::NotFound("商品品牌不存在".to_string()));
+            return Err(crate::error::messages::catalog::catalog_product_not_found());
         }
         ensure_units_available(&unit_ids, &references.units)?;
 
@@ -56,7 +58,10 @@ impl CatalogService {
             .cloned()
             .collect::<Vec<_>>();
         if !self.file_assets.missing_ids(&asset_ids, executor).await?.is_empty() {
-            return Err(Error::NotFound("未找到该商品规格的主图，请重新上传或选择文件".to_string()));
+            return Err(
+                crate::error::messages::catalog::ensure_product_dictionaries_product_specification_not_found(
+                ),
+            );
         }
         Ok(())
     }
@@ -101,7 +106,7 @@ impl CatalogService {
             .cloned()
             .collect::<Vec<_>>();
         if !self.file_assets.missing_ids(&asset_ids, executor).await?.is_empty() {
-            return Err(Error::NotFound("媒体文件不存在".to_string()));
+            return Err(crate::error::messages::catalog::file_not_found());
         }
 
         let rows = inputs
@@ -161,9 +166,9 @@ pub(super) fn ensure_units_available(
         let unit = units
             .iter()
             .find(|unit| unit.base.id == unit_id.as_ref())
-            .ok_or_else(|| Error::NotFound("计量单位不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::catalog::unit_not_found)?;
         if !unit.is_active() {
-            return Err(Error::BusinessLogicError("基础单位已停用".to_string()));
+            return Err(crate::error::messages::catalog::unit_blocked());
         }
     }
     Ok(())

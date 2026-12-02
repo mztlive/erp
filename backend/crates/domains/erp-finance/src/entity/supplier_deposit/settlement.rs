@@ -66,7 +66,7 @@ impl DepositSettlementScope<'_> {
             || self.payable.source_document_id != basis.purchase_order_id
             || self.payable.purchase_revision_id.as_deref() != Some(basis.purchase_revision_id.as_str())
         {
-            return Err(Error::from("预存款核销与原付款主体、供应商、采购或修订不一致"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::WRITE_OFF_PAYMENT_MISMATCH));
         }
 
         let line = self
@@ -74,11 +74,13 @@ impl DepositSettlementScope<'_> {
             .lines
             .iter()
             .find(|line| line.payable_account_id == basis.payable_account_id)
-            .ok_or_else(|| Error::from("原付款申请缺少执行采购"))?;
+            .ok_or_else(|| {
+                Error::from(crate::error::messages::supplier_deposit::PAYMENT_PROCUREMENT_MISSING)
+            })?;
         if line.purchase_order_id != basis.purchase_order_id
             || line.purchase_revision_id != basis.purchase_revision_id
         {
-            return Err(Error::from("原付款批准采购版本与资金占用不一致"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::PAYMENT_PROCUREMENT_MISMATCH));
         }
 
         for entry in self.entries {
@@ -87,7 +89,9 @@ impl DepositSettlementScope<'_> {
                 || entry.source_revision_id.trim().is_empty()
                 || entry.direction != EntryDirection::Increase
             {
-                return Err(Error::from("核销分录不属于原采购账户或缺少增加应付来源修订"));
+                return Err(Error::from(
+                    crate::error::messages::supplier_deposit::WRITE_OFF_PROCUREMENT_MISSING,
+                ));
             }
         }
         Ok(())
@@ -101,7 +105,7 @@ impl DepositSettlementScope<'_> {
     ) -> Result<PaymentAllocationLedger> {
         self.validate()?;
         if pending.is_empty() || pending.len() > 100 {
-            return Err(Error::from("一次预存款核销须包含1至100条应付分配"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::WRITE_OFF_PAYABLE_INVALID));
         }
         for line in pending {
             positive(line.allocated_amount)?;
@@ -124,7 +128,9 @@ impl SupplierDepositUsage {
         positive(amount)?;
         let net_settled = subtract(self.settled_amount, self.reversed_settlement_amount)?;
         if net_settled < Amount::zero() {
-            return Err(Error::from("原预存款核销冲回不守恒"));
+            return Err(Error::from(
+                crate::error::messages::supplier_deposit::RETURN_SETTLEMENT_AMOUNT_WRITE_OFF_INVALID,
+            ));
         }
         let reversed = amount.min(net_settled);
         let mut candidate = self.clone();
@@ -171,7 +177,7 @@ impl SupplierDepositUsage {
         let mut total = Amount::zero();
         for allocation in allocations {
             if allocation.source != source {
-                return Err(Error::from("核销资金使用来源不一致"));
+                return Err(Error::from(crate::error::messages::supplier_deposit::WRITE_OFF_SOURCE_MISMATCH));
             }
             total = match allocation.allocation_action {
                 AllocationAction::Apply => add(total, allocation.allocated_amount)?,
@@ -180,7 +186,7 @@ impl SupplierDepositUsage {
         }
 
         if total != subtract(self.settled_amount, self.reversed_settlement_amount)? {
-            return Err(Error::from("预存款使用净核销与正式分配不一致"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::WRITE_OFF_MISMATCH));
         }
         Ok(total)
     }
@@ -203,7 +209,7 @@ impl DepositTransactionEvidence {
     pub fn validate(&self) -> Result<()> {
         for value in [&self.external_transaction_id, &self.external_order_id, &self.evidence_reference] {
             if value.trim().is_empty() || value.trim() != value || value.len() > 256 {
-                return Err(Error::from("资金交易必须关联有效的交易流水、原单据及到账核验凭证"));
+                return Err(Error::from(crate::error::messages::supplier_deposit::VALUE_TRIM_LEN_INVALID));
             }
         }
         Ok(())
@@ -212,7 +218,7 @@ impl DepositTransactionEvidence {
 
 pub(crate) fn validate_deposit_actor(actor: &str) -> Result<()> {
     if actor.trim().is_empty() || actor.trim() != actor || actor.len() > 128 {
-        return Err(Error::from("资金核验人身份无效"));
+        return Err(Error::from(crate::error::messages::supplier_deposit::VALIDATE_DEPOSIT_ACTOR_INVALID));
     }
     Ok(())
 }
@@ -224,10 +230,9 @@ pub(crate) fn ensure_deposit_entry_balances(
     offsets: &[PayableEntryOffset],
 ) -> Result<()> {
     for line in pending {
-        let entry = entries
-            .iter()
-            .find(|entry| entry.base.id == line.payable_entry_id.as_ref())
-            .ok_or_else(|| Error::from("原核销应付分录不存在"))?;
+        let entry = entries.iter().find(|entry| entry.base.id == line.payable_entry_id.as_ref()).ok_or_else(
+            || Error::from(crate::error::messages::supplier_deposit::WRITE_OFF_PAYABLE_NOT_FOUND),
+        )?;
 
         let mut settled = Amount::zero();
         for allocation in existing.iter().filter(|row| row.payable_entry_id == line.payable_entry_id) {
@@ -250,7 +255,7 @@ pub(crate) fn ensure_deposit_entry_balances(
         )?;
 
         if settled < Amount::zero() || add(add(settled, decreased)?, requested)? > entry.amount {
-            return Err(Error::from("预存款核销超过原应付分录的正式开放余额"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::WRITE_OFF_PAYABLE_EXCEEDED));
         }
     }
     Ok(())

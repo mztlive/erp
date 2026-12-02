@@ -5,6 +5,7 @@ use async_trait::async_trait;
 use chrono::DateTime;
 use erp_core::common::time::Instant;
 use erp_core::money::Quantity;
+#[cfg(test)]
 use erp_supply::entity::failure::SupplierFailureClass;
 use erp_supply::ports::connector::common::{
     ConnectorResult, Lookup, Page, Scan, ScanWindow, Snapshot, SupplierSku,
@@ -20,7 +21,7 @@ use serde_json::Value;
 
 use super::parsing::{business_tz, context, fixed, flag, id, mapping, snapshot, source_time, valid_id};
 use super::transport::Request;
-use super::{DangaoshushuConnector, DangaoshushuOffer, error};
+use super::{DangaoshushuConnector, DangaoshushuOffer};
 
 type Parameters = Vec<(String, String)>;
 
@@ -63,10 +64,11 @@ impl DangaoshushuConnector {
             .send(Request::Read { path: "/dsapi/product/get_product_details", parameters })
             .await?;
 
-        if id(&product["product"]["id"]).map_err(|e| context(e, "供应商商品详情缺少有效的商品编号"))?
+        if id(&product["product"]["id"])
+            .map_err(|e| context(e, crate::errors::catalog::MISSING_DETAIL_PRODUCT_ID))?
             != product_id
         {
-            return Err(context(mapping(), "供应商返回了不同商品的详情"));
+            return Err(context(mapping(), crate::errors::catalog::DETAIL_PRODUCT_MISMATCH));
         }
         Ok(product)
     }
@@ -134,19 +136,23 @@ pub(super) fn next_page(page: u32, products: usize, limit: NonZeroU32) -> Connec
 // 只有确实未出现才返回缺项；规格列表、编号或归属异常按映射错误处理。
 pub(super) fn spec_value<'a>(product: &'a Value, sku: &SupplierSku) -> ConnectorResult<Option<&'a Value>> {
     let mut found = None;
-    for spec in
-        product["specs"].as_array().ok_or_else(|| context(mapping(), "供应商商品详情缺少可读取的规格清单"))?
+    for spec in product["specs"]
+        .as_array()
+        .ok_or_else(|| context(mapping(), crate::errors::catalog::MISSING_SPEC_LIST))?
     {
-        if id(&spec["id"]).map_err(|e| context(e, "供应商商品详情缺少有效的规格编号"))? == sku.spec_id
+        if id(&spec["id"]).map_err(|e| context(e, crate::errors::catalog::MISSING_DETAIL_SPEC_ID))?
+            == sku.spec_id
         {
             if found.is_some() {
-                return Err(context(mapping(), "供应商商品详情有重复的规格编号"));
+                return Err(context(mapping(), crate::errors::catalog::DUPLICATE_SPEC_ID));
             }
             if !spec["product_id"].is_null()
-                && Some(id(&spec["product_id"]).map_err(|e| context(e, "供应商规格关联的商品编号无效"))?)
-                    != sku.product_id
+                && Some(
+                    id(&spec["product_id"])
+                        .map_err(|e| context(e, crate::errors::catalog::INVALID_SPEC_PRODUCT_ID))?,
+                ) != sku.product_id
             {
-                return Err(context(mapping(), "供应商规格不属于当前商品"));
+                return Err(context(mapping(), crate::errors::catalog::SPEC_PRODUCT_MISMATCH));
             }
             found = Some(spec);
         }
@@ -190,7 +196,7 @@ pub(super) fn availability_state(
 }
 
 fn status_flag(value: &Value, field: &str) -> ConnectorResult<bool> {
-    flag(value).map_err(|e| context(e, &format!("供应商{field}无法识别")))
+    flag(value).map_err(|e| crate::errors::catalog::unrecognized_flag(e, field))
 }
 
 #[async_trait]
@@ -214,16 +220,9 @@ impl OfferSource for DangaoshushuConnector {
         let mut items = Vec::new();
         for (product_index, product) in products.iter().enumerate() {
             for (spec_index, spec) in product["specs"].as_array().ok_or_else(mapping)?.iter().enumerate() {
-                let offer =
-                    self.transform(DangaoshushuOffer::List { product, spec }).map_err(|mut failure| {
-                        failure.summary = format!(
-                            "第 {page} 页第 {} 个商品第 {} 个规格：{}",
-                            product_index + 1,
-                            spec_index + 1,
-                            failure.summary
-                        );
-                        failure
-                    })?;
+                let offer = self.transform(DangaoshushuOffer::List { product, spec }).map_err(|failure| {
+                    crate::errors::catalog::at_catalog_spec(failure, page, product_index + 1, spec_index + 1)
+                })?;
                 items.push(snapshot(OfferChange::Upsert(Box::new(offer)), None));
             }
         }
@@ -309,13 +308,11 @@ impl ServiceAreas for DangaoshushuConnector {
         let mut regions = BTreeSet::new();
         for city in value.as_array().ok_or_else(mapping)? {
             let id = id(&city["city_id"])?;
-            let region = self.settings.city_regions.get(&id).ok_or_else(|| {
-                error(
-                    SupplierFailureClass::MappingError,
-                    "DGSS_REGION_UNMAPPED",
-                    "供应商城市尚未绑定公司标准地区",
-                )
-            })?;
+            let region = self
+                .settings
+                .city_regions
+                .get(&id)
+                .ok_or_else(crate::errors::catalog::dgss_region_unmapped)?;
             regions.insert(region.clone());
         }
         Ok(snapshot(RegionCoverage::Included(regions.into_iter().collect()), None))

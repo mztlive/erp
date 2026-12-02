@@ -30,7 +30,7 @@ impl PolicyFacts {
 
         for (id, user) in &self.users {
             if user.role_ids.iter().any(|role| !self.roles.contains_key(role.as_str())) {
-                return Err(Error::ValidationError("人员绑定含失效角色，不能生成完整导出".into()));
+                return Err(crate::error::messages::authorization_bundle::staff_binding_disallowed());
             }
             document.bindings.push(PolicyBinding {
                 user_id: id.clone(),
@@ -121,7 +121,10 @@ impl PolicyFacts {
 
     // 导出已有范围前检查绑定角色能否覆盖对应动作，拒绝生成含休眠配置的文件。
     fn ensure_scope_qualification(&self, scope: &PersonDataScope) -> Result<()> {
-        let user = self.users.get(&scope.user_id).ok_or_else(|| Error::NotFound("范围人员不存在".into()))?;
+        let user = self
+            .users
+            .get(&scope.user_id)
+            .ok_or_else(crate::error::messages::authorization_bundle::scope_staff_not_found)?;
         let required = Permission::parse(format!("{}:{}", scope.resource, scope.action))?;
         let permitted = user
             .role_ids
@@ -130,9 +133,10 @@ impl PolicyFacts {
             .flat_map(|role| &role.permissions)
             .any(|permission| permission.covers(&required));
         if !permitted {
-            return Err(Error::ValidationError(format!(
-                "人员 {} 已保存的 {required} 范围缺少当前动作资格，请先治理后导出",
-                scope.user_id
+            return Err(Error::ValidationError(crate::error::formatting::authorization_bundle!(
+                staff_save_missing,
+                scope.user_id,
+                required = required
             )));
         }
         Ok(())

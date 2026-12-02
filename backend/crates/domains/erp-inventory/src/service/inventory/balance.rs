@@ -14,7 +14,7 @@ use crate::dto::{
     StockBalanceView, StockMovementView, StockReservationView, ensure_scope_version,
 };
 use crate::entity::inventory::{StockBalance, StockMovement};
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::ports::{
     AuthorizationPort, CatalogFactsPort, FulfillmentFactsPort, InventoryAction, InventoryAuthorization,
     InventoryScopeMeta, SkuFact, SkuRevisionFact, WarehouseFact, WarehouseFactsPort, WarehouseRevisionFact,
@@ -95,7 +95,7 @@ impl InventoryService {
         let authorization =
             self.authorization.authorize(actor, InventoryAction::BalanceList, executor).await?;
         if !authorization.actor_is_active() {
-            return Err(Error::Forbidden("当前账号无库存读取权限".into()));
+            return Err(crate::error::messages::inventory::inventory_read_permission_forbidden());
         }
 
         let page =
@@ -196,7 +196,7 @@ impl InventoryService {
         let authorization =
             self.authorization.authorize(actor, InventoryAction::BalanceDetail, executor).await?;
         if !authorization.actor_is_active() {
-            return Err(Error::NotFound("库存余额不存在".into()));
+            return Err(crate::error::messages::inventory::inventory_not_found());
         }
 
         let balance = self
@@ -204,7 +204,7 @@ impl InventoryService {
             .inventory()
             .authorized_stock_balance(id, authorization.query(InventoryAction::BalanceDetail), executor)
             .await?
-            .ok_or_else(|| Error::NotFound("库存余额不存在".into()))?;
+            .ok_or_else(crate::error::messages::inventory::inventory_not_found)?;
 
         let details = balance_details(&self.db, self.fulfillment_facts.as_ref(), &balance, executor).await?;
         let (view, has_warehouse) = self.enriched_balance_detail(&balance, details, executor).await?;

@@ -21,6 +21,7 @@ use erp_workflow::service::approval::execution::{
 use mongodb::Database;
 use persistence_core::Executor;
 
+use crate::errors::messages::reverse_flow::approval_definition_missing;
 use crate::{Result, ReverseFlowPorts};
 
 // 按主体加载 RUNNING/BLOCKED 实例、当前执行与开放任务。
@@ -38,7 +39,7 @@ pub(super) async fn load_cancel_runtime(
     subject_version: u32,
     executor: &mut dyn Executor,
 ) -> Result<LoadedCancelRuntime> {
-    let missing_message = format!("{}绑定的审批定义不存在", document_type.label());
+    let missing_message = approval_definition_missing(document_type.label());
     Ok(document_cancel_runtime(db, binding, subject, subject_version, &missing_message, executor).await?)
 }
 

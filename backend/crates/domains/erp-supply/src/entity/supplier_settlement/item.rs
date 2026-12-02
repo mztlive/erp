@@ -16,6 +16,8 @@ use erp_core::{Error, Result};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
+use crate::error::messages::supplier_settlement as errors;
+
 /// 已冻结双方金额派生的成本差额三元组。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SettlementCostDelta {
@@ -57,7 +59,7 @@ impl SettlementCostDelta {
     /// 恒等不成立时返回领域错误。
     pub fn validate(self) -> Result<()> {
         if self.net.checked_add(self.tax) != self.gross {
-            return Err(Error::from("结算成本差额不满足含税等于不含税加税额"));
+            return Err(Error::from(errors::SETTLEMENT_TAX_AMOUNT_MUST_EQUAL));
         }
         Ok(())
     }
@@ -140,19 +142,19 @@ impl SupplierSettlementItem {
     /// 数量不大于零、任一金额为负或构成恒等不成立时返回错误。
     pub fn new(id: SupplierSettlementItemId, data: SupplierSettlementItemData) -> Result<Self> {
         if data.quantity.to_decimal() <= Decimal::ZERO {
-            return Err(Error::from("结算明细数量必须大于零"));
+            return Err(Error::from(errors::SETTLEMENT_LINE_MUST_BE_POSITIVE));
         }
 
-        ensure_non_negative(data.order_amount, "订单金额不得为负")?;
-        ensure_non_negative(data.freight_amount, "运费金额不得为负")?;
-        ensure_non_negative(data.service_fee_amount, "服务费金额不得为负")?;
-        ensure_non_negative(data.refund_amount, "退款金额不得为负")?;
-        ensure_non_negative(data.erp_calculated_amount, "ERP 计算金额不得为负")?;
-        ensure_non_negative(data.erp_calculated_net_amount, "ERP 计算不含税金额不得为负")?;
-        ensure_non_negative(data.erp_calculated_tax_amount, "ERP 计算税额不得为负")?;
-        ensure_non_negative(data.supplier_billed_amount, "供应商账单金额不得为负")?;
-        ensure_non_negative(data.supplier_billed_net_amount, "供应商账单不含税金额不得为负")?;
-        ensure_non_negative(data.supplier_billed_tax_amount, "供应商账单税额不得为负")?;
+        ensure_non_negative(data.order_amount, errors::ORDER_AMOUNT_NEGATIVE)?;
+        ensure_non_negative(data.freight_amount, errors::FREIGHT_AMOUNT_NEGATIVE)?;
+        ensure_non_negative(data.service_fee_amount, errors::SERVICE_FEE_NEGATIVE)?;
+        ensure_non_negative(data.refund_amount, errors::REFUND_AMOUNT_NEGATIVE)?;
+        ensure_non_negative(data.erp_calculated_amount, errors::ERP_GROSS_NEGATIVE)?;
+        ensure_non_negative(data.erp_calculated_net_amount, errors::ERP_NET_NEGATIVE)?;
+        ensure_non_negative(data.erp_calculated_tax_amount, errors::ERP_TAX_NEGATIVE)?;
+        ensure_non_negative(data.supplier_billed_amount, errors::SUPPLIER_GROSS_NEGATIVE)?;
+        ensure_non_negative(data.supplier_billed_net_amount, errors::SUPPLIER_NET_NEGATIVE)?;
+        ensure_non_negative(data.supplier_billed_tax_amount, errors::SUPPLIER_TAX_NEGATIVE)?;
 
         let expected = data
             .order_amount
@@ -160,20 +162,20 @@ impl SupplierSettlementItem {
             .checked_add(data.service_fee_amount)
             .checked_sub(data.refund_amount);
         if expected != data.erp_calculated_amount {
-            return Err(Error::from("ERP 计算金额必须等于订单金额加运费加服务费减退款金额"));
+            return Err(Error::from(errors::ERP_AMOUNT_REQUIRED));
         }
 
         ensure_amount_components(
             data.erp_calculated_amount,
             data.erp_calculated_net_amount,
             data.erp_calculated_tax_amount,
-            "ERP 计算金额必须等于不含税金额加税额",
+            errors::ERP_AMOUNT_COMPONENTS_INVALID,
         )?;
         ensure_amount_components(
             data.supplier_billed_amount,
             data.supplier_billed_net_amount,
             data.supplier_billed_tax_amount,
-            "供应商账单金额必须等于不含税金额加税额",
+            errors::SUPPLIER_AMOUNT_COMPONENTS_INVALID,
         )?;
 
         Ok(Self {

@@ -40,42 +40,44 @@ impl SalesDeliveryAllocation {
             return Ok(allocations);
         }
         if allocations.len() > 100 {
-            return Err(Error::from("每条商品最多分配 100 个收货地址"));
+            return Err(Error::from(crate::error::messages::sales_order::PRODUCT_SHIPPING_ADDRESS_INVALID));
         }
 
         let mut total = Decimal::ZERO;
         for allocation in &mut allocations {
             allocation.recipient = normalize_required_text(
                 std::mem::take(&mut allocation.recipient),
-                "请填写收货人",
+                crate::error::messages::sales_order::RECEIVING_NORMALIZE_REQUIRED_TEXT,
                 64,
-                "收货人过长",
+                crate::error::messages::sales_order::RECEIVING_TOO_LONG,
             )?;
             allocation.phone = normalize_required_text(
                 std::mem::take(&mut allocation.phone),
-                "请填写联系电话",
+                crate::error::messages::sales_order::DELIVERY_ALLOCATION_NORMALIZE_REQUIRED_TEXT,
                 32,
-                "联系电话过长",
+                crate::error::messages::sales_order::VALIDATE_ALL_NORMALIZE_REQUIRED_TEXT,
             )?;
             allocation.region_code = RegionCode::parse_leaf(allocation.region_code.as_str())?;
             allocation.region_name = allocation.region_code.full_name();
             allocation.address = normalize_required_text(
                 std::mem::take(&mut allocation.address),
-                "请填写详细收货地址",
+                crate::error::messages::sales_order::SHIPPING_ADDRESS_NORMALIZE_REQUIRED_TEXT,
                 512,
-                "收货地址过长",
+                crate::error::messages::sales_order::SHIPPING_ADDRESS_TOO_LONG,
             )?;
 
             if allocation.quantity.to_decimal() <= Decimal::ZERO {
-                return Err(Error::from("每个地址的分配数量必须大于 0"));
+                return Err(Error::from(
+                    crate::error::messages::sales_order::ADDRESS_QUANTITY_MUST_BE_POSITIVE,
+                ));
             }
-            total = total
-                .checked_add(allocation.quantity.to_decimal())
-                .ok_or_else(|| Error::from("分配数量超出范围"))?;
+            total = total.checked_add(allocation.quantity.to_decimal()).ok_or_else(|| {
+                Error::from(crate::error::messages::sales_order::QUANTITY_SCOPE_OUT_OF_RANGE)
+            })?;
         }
 
         if total != quantity.to_decimal() {
-            return Err(Error::from("各地址分配数量合计必须等于商品数量"));
+            return Err(Error::from(crate::error::messages::sales_order::ADDRESS_QUANTITY_REQUIRED));
         }
         Ok(allocations)
     }

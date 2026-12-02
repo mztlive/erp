@@ -46,7 +46,7 @@ impl IntegrationReceiptPayload for ActionReceiptResult {
     fn from_result(result: IntegrationCommandResult) -> Result<Self> {
         match result {
             IntegrationCommandResult::TaskAction(value) => Ok(value),
-            _ => Err(Error::Internal("W29 回执结果类型不一致".to_string())),
+            _ => Err(crate::error::messages::integration_ops::receipt_result_mismatch()),
         }
     }
 }
@@ -57,7 +57,7 @@ impl IntegrationReceiptPayload for CompletionReceiptResult {
     fn from_result(result: IntegrationCommandResult) -> Result<Self> {
         match result {
             IntegrationCommandResult::TaskCompletion(value) => Ok(value),
-            _ => Err(Error::Internal("W29 回执结果类型不一致".to_string())),
+            _ => Err(crate::error::messages::integration_ops::receipt_result_mismatch()),
         }
     }
 }
@@ -68,7 +68,7 @@ impl IntegrationReceiptPayload for DirectReceiptResult {
     fn from_result(result: IntegrationCommandResult) -> Result<Self> {
         match result {
             IntegrationCommandResult::DirectDecision(value) => Ok(value),
-            _ => Err(Error::Internal("W29 回执结果类型不一致".to_string())),
+            _ => Err(crate::error::messages::integration_ops::receipt_result_mismatch()),
         }
     }
 }
@@ -120,9 +120,7 @@ impl IntegrationCommandReceipt {
             &value.resource_type,
             Some(&value.resource_id),
         ) {
-            return Err(Error::ConflictError(
-                "本次处理内容与之前提交的不一致，请先查询原处理结果".to_string(),
-            ));
+            return Err(crate::error::messages::integration_ops::handle_submission_mismatch());
         }
         Ok(value)
     }
@@ -184,25 +182,21 @@ impl IntegrationCommandReceipt {
                 Some(&self.resource_id),
             )
         {
-            return Err(Error::ConflictError(
-                "本次处理内容与之前提交的不一致，请先查询原处理结果".to_string(),
-            ));
+            return Err(crate::error::messages::integration_ops::handle_submission_mismatch());
         }
 
         self.validate()?;
         if self.fingerprint != identity.fingerprint()
             || self.idempotency_key_hash != identity.idempotency_key_hash()
         {
-            return Err(Error::ConflictError(
-                "本次处理内容与之前提交的不一致，请先查询原处理结果".to_string(),
-            ));
+            return Err(crate::error::messages::integration_ops::handle_submission_mismatch());
         }
 
         T::from_result(self.result.clone())
     }
 }
 fn corrupted() -> Error {
-    Error::Internal("W29 幂等收据结果无效".to_string())
+    crate::error::messages::integration_ops::result_invalid()
 }
 
 #[cfg(test)]

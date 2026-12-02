@@ -2,12 +2,12 @@
 use erp_core::money::Amount;
 use serde::Serialize;
 
+use crate::Result;
 use crate::entity::sales_order::BusinessType;
 use crate::entity::sales_order::selection_source::SalesSelectionSource;
 use crate::entity::sales_selection::{
     SalesSelectionProposal, SalesSelectionProposalSkuLine, SpecificationAttributeSnapshot,
 };
-use crate::{Error, Result};
 
 /// 方案带入的开单内容；商业条款与交付信息由销售补齐。
 #[derive(Debug, Serialize)]
@@ -44,7 +44,7 @@ impl SelectionOrderBasis {
         let source =
             SalesSelectionSource::from_proposal(proposal, &proposal.customer_id, BusinessType::GoodsService)?;
         if lines.is_empty() {
-            return Err(Error::ValidationError("销售方案没有可开单的商品明细".into()));
+            return Err(crate::error::messages::sales_order::sales_proposal_product_line_invalid());
         }
 
         let lines = lines
@@ -65,12 +65,12 @@ impl SelectionOrderLine {
         let quantity = line
             .quantity
             .filter(|value| *value > 0)
-            .ok_or_else(|| Error::ValidationError("销售方案商品数量无效".into()))?;
+            .ok_or_else(crate::error::messages::sales_order::sales_proposal_product_invalid)?;
         if line.proposal_id.as_ref() != proposal.base.id
             || line.sku_id.is_empty()
             || line.sku_revision_id.is_empty()
         {
-            return Err(Error::ValidationError("销售方案商品来源不完整".into()));
+            return Err(crate::error::messages::sales_order::sales_proposal_product_source_invalid());
         }
         Ok(Self {
             id: line.base.id,

@@ -29,7 +29,7 @@ impl UseSupplierCreditRequest {
             || self.task_version.parse::<u64>().ok().is_none_or(|v| v == 0)
             || self.amount <= Amount::zero()
         {
-            return Err(Error::from("请核对抵扣来源、金额及当前任务版本后提交"));
+            return Err(Error::from(crate::error::messages::payable::SOURCE_AMOUNT_INVALID));
         }
         Ok(())
     }

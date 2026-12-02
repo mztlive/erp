@@ -148,10 +148,12 @@ impl DemoPersonScope {
         dimensions: &[ScopeDimension],
     ) -> Result<PersonScopeTerm> {
         let defaults = &foundation_spec().person_scope_defaults;
-        let dimension = dimensions
-            .first()
-            .copied()
-            .ok_or_else(|| Error::ValidationError(format!("演示范围 {resource} 缺少维度")))?;
+        let dimension = dimensions.first().copied().ok_or_else(|| {
+            Error::ValidationError(crate::errors::formatting::demo_master_data!(
+                scope_missing,
+                resource = resource
+            ))
+        })?;
         let internal = dimensions == [ScopeDimension::InternalOrg];
         let company = defaults
             .company_resources

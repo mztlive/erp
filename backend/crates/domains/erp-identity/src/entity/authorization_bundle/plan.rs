@@ -171,7 +171,7 @@ impl PolicyPlan {
             ensure_role(&current.role)?;
             ensure_subset(actor, &current.permissions)?;
         } else if !requested.id.as_str().starts_with("policy-") {
-            return Err(Error::ValidationError("新建角色的编号必须以 policy- 开头，请修改后重试".into()));
+            return Err(crate::error::messages::authorization_bundle::role_number_required());
         }
 
         let before_permissions =
@@ -199,13 +199,15 @@ impl PolicyPlan {
         actor: &PermissionSet,
     ) -> Result<()> {
         for binding in &document.bindings {
-            let user =
-                facts.users.get(&binding.user_id).ok_or_else(|| Error::NotFound("人员不存在".into()))?;
+            let user = facts
+                .users
+                .get(&binding.user_id)
+                .ok_or_else(crate::error::messages::shared::staff_not_found)?;
             for id in &user.role_ids {
                 let role = facts
                     .roles
                     .get(id.as_str())
-                    .ok_or_else(|| Error::ValidationError("人员绑定角色缺失".into()))?;
+                    .ok_or_else(crate::error::messages::authorization_bundle::staff_binding_missing)?;
                 ensure_role(&role.role)?;
                 ensure_subset(actor, &role.permissions)?;
             }
@@ -224,7 +226,8 @@ impl PolicyPlan {
 
     // 按本批最终绑定及权限检查动作资格，核对旧范围转换许可，仅为有差异的动作安排写入。
     fn scope(&mut self, scope: &PolicyScope, facts: &PolicyFacts) -> Result<()> {
-        let user = facts.users.get(&scope.user_id).ok_or_else(|| Error::NotFound("人员不存在".into()))?;
+        let user =
+            facts.users.get(&scope.user_id).ok_or_else(crate::error::messages::shared::staff_not_found)?;
         let role_ids = self
             .bindings
             .iter()
@@ -242,9 +245,10 @@ impl PolicyPlan {
         for action in &scope.actions {
             let required = Permission::parse(format!("{}:{action}", scope.resource))?;
             if !permissions.covers_one(&required) {
-                return Err(Error::ValidationError(format!(
-                    "人员 {} 在批次完成后缺少 {required}",
-                    scope.user_id
+                return Err(Error::ValidationError(crate::error::formatting::authorization_bundle!(
+                    staff_batch_missing,
+                    scope.user_id,
+                    required = required
                 )));
             }
 
@@ -274,10 +278,8 @@ impl PolicyPlan {
         if let Some(role) = self.roles.iter().find(|r| r.id.as_str() == id) {
             return Ok(&role.permissions);
         }
-        let role = facts
-            .roles
-            .get(id)
-            .ok_or_else(|| Error::ValidationError("所选角色不存在，请核对后重试".into()))?;
+        let role =
+            facts.roles.get(id).ok_or_else(crate::error::messages::authorization_bundle::role_not_found)?;
         ensure_role(&role.role)?;
         Ok(&role.permissions)
     }
@@ -314,7 +316,7 @@ fn merge<T: Clone + Ord>(mode: PolicyMode, current: &[T], requested: &[T]) -> Ve
 /// 文件规划和导出只接受有效普通角色；持久化角色为系统、停用或已删除状态时返回禁止访问。
 pub(crate) fn ensure_role(role: &Role) -> Result<()> {
     if role.base.id == ROOT_ROLE_ID || role.system || role.disabled || role.base.is_deleted() {
-        return Err(Error::Forbidden("策略文件不能管理系统、停用或已删除角色".into()));
+        return Err(crate::error::messages::authorization_bundle::file_system_disallowed());
     }
     Ok(())
 }
@@ -322,7 +324,7 @@ pub(crate) fn ensure_role(role: &Role) -> Result<()> {
 // 逐项用操作人的权限集合校验管理上限，沿用 `PermissionSet` 的精确及通配覆盖规则。
 fn ensure_subset(actor: &PermissionSet, required: &[Permission]) -> Result<()> {
     if !required.iter().all(|permission| actor.covers_one(permission)) {
-        return Err(Error::Forbidden("不能管理或授予超出自身权限的角色".into()));
+        return Err(crate::error::messages::authorization_bundle::permission_role_disallowed());
     }
     Ok(())
 }

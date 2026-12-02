@@ -6,7 +6,9 @@ use entity_macros::Entity;
 use erp_core::ids::{SalesOrderId, SalesOrderSubmissionId};
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 
 /// 销售命令已经提交的结果引用，恢复时仍验证领域事实和当前访问资格。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -95,7 +97,7 @@ impl SalesCommandReceipt {
         audit_event_id: String,
     ) -> Result<Self> {
         if key.trim().is_empty() {
-            return Err(Error::ValidationError("操作号不能为空".to_string()));
+            return Err(crate::error::messages::command_receipt::key_trim_invalid());
         }
 
         let receipt = Self {
@@ -135,7 +137,7 @@ impl SalesCommandReceipt {
             || self.fingerprint.len() != 64
             || !self.fingerprint.bytes().all(|byte| byte.is_ascii_hexdigit())
         {
-            return Err(Error::Internal("销售命令回执格式无效".to_string()));
+            return Err(crate::error::messages::command_receipt::command_receipt_invalid());
         }
         CommandFingerprint::parse(self.idempotency_key_hash.as_str())?;
         Ok(())
@@ -174,11 +176,11 @@ impl SalesCommandReceipt {
             || scope_id.is_some_and(|scope_id| scope_id != self.result.scope_id())
             || &self.idempotency_key_hash != expected_key_hash
         {
-            return Err(Error::Internal("销售命令回执与业务对象不一致".to_string()));
+            return Err(crate::error::messages::command_receipt::command_receipt_mismatch());
         }
 
         if self.fingerprint != fingerprint {
-            return Err(Error::ConflictError("同一操作号已用于不同的销售命令".to_string()));
+            return Err(crate::error::messages::command_receipt::command_conflict());
         }
         Ok(())
     }

@@ -184,7 +184,7 @@ impl RedInvoiceCommand {
     ) -> Result<Self> {
         let manifest = pending.content_manifest();
         if manifest.is_empty() && !pending.is_empty() {
-            return Err(Error::ValidationError("无法核对本次上传的发票文件，请重新上传".into()));
+            return Err(crate::errors::messages::finance_posting::evidence_receipt_invoice_file_unavailable());
         }
         let receipt = if manifest.is_empty() {
             CommandReceipt::from_payload(
@@ -264,9 +264,9 @@ async fn apply_red_invoice(
         .invoices()
         .find_by_id(&command.original_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("原蓝票不存在".to_string()))?;
+        .ok_or_else(crate::errors::messages::finance_posting::apply_red_invoice_not_found)?;
     if !original.is_registered() || original.invoice_kind != InvoiceKind::Blue {
-        return Err(Error::BusinessLogicError("只有已登记的蓝票可以被红冲".to_string()));
+        return Err(crate::errors::messages::finance_posting::apply_red_invoice_requires_eligible_state());
     }
 
     let allocation_plan = load_red_invoice_plan(
@@ -289,7 +289,7 @@ async fn apply_red_invoice(
                     || command.requested_receivable_account.is_some()
                     || !command.attachment_asset_ids.is_empty()
                 {
-                    return Err(Error::ConflictError("红票号码已登记，请核对原登记记录".into()));
+                    return Err(crate::errors::messages::finance_posting::command_requested_payable_account_requested_receivable_account_conflict());
                 }
                 return Ok((existing, false));
             }
@@ -307,7 +307,7 @@ async fn apply_red_invoice(
                     .await?
                     .is_some()
             {
-                return Err(Error::ConflictError("红票号码已登记，请核对原登记记录".into()));
+                return Err(crate::errors::messages::finance_posting::command_requested_payable_account_requested_receivable_account_conflict());
             }
             let mut red = Invoice::red_from_evidence(
                 InvoiceId::new(next_id()),
@@ -319,7 +319,7 @@ async fn apply_red_invoice(
             red.mark_registered(&command.actor_id)?;
             red
         },
-        _ => return Err(Error::Internal("红票净税额状态不一致".into())),
+        _ => return Err(crate::errors::messages::finance_posting::tax_amount_status_mismatch()),
     };
 
     let mut original_mut = original;
@@ -358,7 +358,7 @@ async fn load_red_invoice_plan(
     match original.invoice_direction {
         InvoiceDirection::Sales => {
             if requested_payable_account.is_some() {
-                return Err(Error::ValidationError("销项红票不能指定采购应付".into()));
+                return Err(crate::errors::messages::finance_posting::procurement_payable_disallowed());
             }
             let blue = db
                 .sales_invoice_allocations()
@@ -375,7 +375,7 @@ async fn load_red_invoice_plan(
         },
         InvoiceDirection::Purchase => {
             if requested_receivable_account.is_some() {
-                return Err(Error::ValidationError("进项红票不能指定销售应收".into()));
+                return Err(crate::errors::messages::finance_posting::receivable_disallowed());
             }
             let blue = db
                 .purchase_invoice_allocations()
@@ -444,7 +444,7 @@ async fn find_red_idempotent(
     {
         return Ok(Some(existing.base.id));
     }
-    Err(Error::ConflictError("红票号码已登记，请勿重复提交".to_string()))
+    Err(crate::errors::messages::finance_posting::find_red_idempotent_conflict())
 }
 
 // 构造已登记的红票实体（纯内存）。

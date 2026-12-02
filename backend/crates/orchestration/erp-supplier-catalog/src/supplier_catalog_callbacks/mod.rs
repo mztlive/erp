@@ -91,9 +91,7 @@ impl SupplierCatalogCallbackProcess {
             .notification_connector(&connection)
             .map_err(|error| Error::BusinessLogicError(error.summary))?;
         if connector.callbacks().is_none() || connector.connection_id().as_ref() != connection.base.id {
-            return Err(Error::Forbidden(
-                "商品同步通知与当前供应商连接不匹配，请联系管理员核对连接配置".into(),
-            ));
+            return Err(crate::errors::messages::supplier_catalog_callbacks::product_supplier_mismatch());
         }
 
         let actor = catalog_refresh_actor(&self.db, &connection.base.id).await?;
@@ -104,7 +102,7 @@ impl SupplierCatalogCallbackProcess {
     async fn authorize(&self, actor: &AuditActor) -> Result<()> {
         let permission = supplier_api::ADOPTIONS_PREVIEW;
         if !self.authorization.has_permission(actor, &permission, &mut ReadExecutor::default()).await? {
-            return Err(Error::Forbidden("商品采集授权人已无同步权限，请重新授权同步".into()));
+            return Err(crate::errors::messages::supplier_catalog_callbacks::product_permission_forbidden());
         }
         Ok(())
     }

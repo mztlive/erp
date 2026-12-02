@@ -81,7 +81,7 @@ impl AllocationSnapshot {
     /// `versions` 达到 10000 条时返回校验错误，文案为收票查询超过上限。
     pub fn ensure_bounded(&self) -> Result<()> {
         if self.versions.len() >= 10_000 {
-            return Err(Error::ValidationError("收票查询超过上限，请收窄组织或负责人条件".into()));
+            return Err(Error::input_invoice_query_limit());
         }
         Ok(())
     }
@@ -193,7 +193,7 @@ async fn allocation_page(
         executor,
     )
     .await?;
-    result.pop().ok_or_else(|| Error::Internal("进项分配分页投影缺失".into()))
+    result.pop().ok_or_else(Error::allocation_page_projection_missing)
 }
 
 // 组装进项发票分配的聚合管道时，先定位子账再核对来源存在与实际范围，登记人仅是额外业务筛选。

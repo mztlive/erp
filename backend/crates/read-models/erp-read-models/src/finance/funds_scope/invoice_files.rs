@@ -64,7 +64,7 @@ impl FundsAccess {
 // 核对销项发票附件边界时，整票文件不能按份额裁剪，部分授权必须拒绝。
 fn ensure_whole_invoice(permission_limited: bool) -> Result<()> {
     if permission_limited {
-        return Err(Error::Forbidden("当前仅可查看部分核销份额，不能下载整张发票文件".into()));
+        return Err(Error::whole_invoice_download_forbidden());
     }
     Ok(())
 }

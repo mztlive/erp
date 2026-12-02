@@ -25,8 +25,10 @@ use super::{
     InvestigationCommandContext, InvestigationCommitResult, InvestigationIdentity, InvestigationWrite,
     ensure_no_active_w26_task, persist_investigation_result, serialize_investigation_record,
 };
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 use crate::workflow::FulfillmentWorkflow;
-use crate::{Error, Result};
 
 pub(super) struct InvestigationCommit {
     context: InvestigationCommandContext,
@@ -149,7 +151,7 @@ impl InvestigationCommit {
             .supplier_order_actions()
             .find_by_id(&self.identity.evidence_id, executor)
             .await?
-            .ok_or_else(|| Error::Internal("供应商调查意图记录不存在".to_string()))?;
+            .ok_or_else(crate::errors::messages::supply_execution::supplier_record_not_found)?;
         validate_investigation_intent(
             &evidence,
             &self.context.subject(),
@@ -157,7 +159,7 @@ impl InvestigationCommit {
         )?;
         let durable = parse_prepared_investigation(&evidence, &self.context.subject())?;
         if durable != self.prepared {
-            return Err(Error::ConflictError("本次供应商调查已有处理结果，请刷新查看".to_string()));
+            return Err(crate::errors::messages::supply_execution::supplier_handle_conflict());
         }
 
         finish_evidence(&mut evidence, record.outcome(), response_summary)?;

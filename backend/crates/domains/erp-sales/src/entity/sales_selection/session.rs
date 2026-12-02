@@ -92,7 +92,7 @@ impl SalesSelectionSession {
     pub fn freeze_for_submit(&mut self, expected_version: u64) -> Result<()> {
         self.ensure_writable(expected_version)?;
         if self.choices.is_empty() {
-            return Err(Error::from("未选任何陈列项，不能提交"));
+            return Err(Error::from(crate::error::messages::sales_selection::SUBMISSION_DISALLOWED));
         }
         self.frozen = true;
         Ok(())
@@ -110,8 +110,12 @@ impl SalesSelectionSession {
     {
         let mut total = Amount::zero();
         for choice in &self.choices {
-            let quantity = choice.quantity.ok_or_else(|| Error::from("按份采购必须填写份数"))?;
-            let price = price_of(&choice.display_item_id).ok_or_else(|| Error::from("选择了无效陈列项"))?;
+            let quantity = choice
+                .quantity
+                .ok_or_else(|| Error::from(crate::error::messages::sales_selection::PROCUREMENT_REQUIRED))?;
+            let price = price_of(&choice.display_item_id).ok_or_else(|| {
+                Error::from(crate::error::messages::sales_selection::BUILD_PROPOSAL_LINES_SELECTION_INVALID)
+            })?;
             total = super::pricing::try_add(total, super::pricing::try_mul_u32(price, quantity)?)?;
         }
         Ok(total)
@@ -125,10 +129,12 @@ impl SalesSelectionSession {
     // - `expected_version`：预期版本
     fn ensure_writable(&self, expected_version: u64) -> Result<()> {
         if self.frozen {
-            return Err(Error::from("选品已提交，不能再修改"));
+            return Err(Error::from(
+                crate::error::messages::sales_selection::SELECTION_SUBMISSION_ALREADY_SUBMITTED,
+            ));
         }
         if self.session_version != expected_version {
-            return Err(Error::from("选品内容已被其他人更新，请核对后再提交"));
+            return Err(Error::from(crate::error::messages::sales_selection::SELECTION_UPDATE_INVALID));
         }
         Ok(())
     }
@@ -151,10 +157,12 @@ pub fn normalize_choices(
     for choice in choices {
         let id = choice.display_item_id.as_ref();
         if !allowed.contains(id) {
-            return Err(Error::from("只能选择本选品册中的商品"));
+            return Err(Error::from(
+                crate::error::messages::sales_selection::SELECTION_SELECTION_BOOKLET_RESTRICTED,
+            ));
         }
         if !seen.insert(id.to_string()) {
-            return Err(Error::from("同一陈列项不能重复选择"));
+            return Err(Error::from(crate::error::messages::sales_selection::SELECTION_DISALLOWED));
         }
         normalized.push(SessionChoice {
             display_item_id: choice.display_item_id,
@@ -171,9 +179,10 @@ pub fn normalize_choices(
 // 输入约定：
 // - `quantity`：请求份数
 fn normalize_quantity(quantity: Option<u32>) -> Result<u32> {
-    let quantity = quantity.ok_or_else(|| Error::from("按份采购必须填写份数"))?;
+    let quantity =
+        quantity.ok_or_else(|| Error::from(crate::error::messages::sales_selection::PROCUREMENT_REQUIRED))?;
     if !(QUANTITY_MIN..=QUANTITY_MAX).contains(&quantity) {
-        return Err(Error::from("份数必须是 1 到 100000 的整数"));
+        return Err(Error::from(crate::error::messages::sales_selection::CONTAINS_QUANTITY_INVALID));
     }
     Ok(quantity)
 }

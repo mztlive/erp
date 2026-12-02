@@ -64,14 +64,16 @@ impl DepositExecutionFundsSummary {
 
         let Some(reservation) = reservation else {
             if !usages.is_empty() || account.is_some() {
-                return Err(Error::from("资金摘要缺少原执行组占用"));
+                return Err(Error::from(
+                    crate::error::messages::supplier_deposit::FROM_RECORDS_RESERVATION_MISSING,
+                ));
             }
             return Ok(summary);
         };
         if reservation.basis.execution_group_id != execution_group_id
             || account.is_none_or(|account| account.base.id != reservation.account_id)
         {
-            return Err(Error::from("资金摘要账户或执行组归属不一致"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::ACCOUNT_OWNER_MISMATCH));
         }
 
         summary.approved_amount = reservation.amount;
@@ -80,7 +82,9 @@ impl DepositExecutionFundsSummary {
 
         for usage in usages {
             if usage.reservation_id != reservation.base.id || usage.account_id != reservation.account_id {
-                return Err(Error::from("资金使用不属于当前执行组"));
+                return Err(Error::from(
+                    crate::error::messages::supplier_deposit::USAGE_RESERVATION_ID_RESERVATION_INVALID,
+                ));
             }
             summary.verified_debit_amount = add(summary.verified_debit_amount, usage.amount)?;
             summary.settled_amount = add(

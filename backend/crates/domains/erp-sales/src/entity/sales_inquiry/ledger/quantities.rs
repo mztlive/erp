@@ -6,7 +6,7 @@ use super::super::{
     InquiryFeedbackSnapshot, InquiryQuantityReservation, InquiryQuantitySelection, InquiryReservationState,
     InquiryStatus, SalesInquiry, sum_decimal, validate_text,
 };
-use crate::{Error, Result};
+use crate::Result;
 
 impl SalesInquiry {
     /// 办理询价来源时取当前已接受的反馈，而不是刚发布但未接受的轮次；逐行数量和重询限制仍由选行步骤校验。
@@ -20,14 +20,14 @@ impl SalesInquiry {
                 entry.feedback_round != round || entry.requirement_version != self.requirement_version
             })
         {
-            return Err(Error::BusinessLogicError("只能引用当前已接受且未关闭的询价结果".into()));
+            return Err(crate::error::messages::sales_inquiry::close_inquiry_restricted());
         }
         self.feedbacks
             .iter()
             .find(|feedback| {
                 feedback.round == round && feedback.requirement_version == self.requirement_version
             })
-            .ok_or_else(|| Error::BusinessLogicError("需求已变更，必须接受新反馈".into()))
+            .ok_or_else(crate::error::messages::sales_inquiry::accepted_feedback_blocked)
     }
 
     /// 从已接受反馈转销售草稿时，同时校验并占用需求商品和对应地址的配送数量，避免两种余额脱节。
@@ -56,7 +56,7 @@ impl SalesInquiry {
             {
                 return Ok(());
             }
-            return Err(Error::ConflictError("来源占用身份已用于其他内容".into()));
+            return Err(crate::error::messages::sales_inquiry::source_reservation_conflict());
         }
 
         self.validate_quantity_selection(round, &selections, None, now)?;
@@ -86,10 +86,10 @@ impl SalesInquiry {
             .quantity_ledger
             .iter()
             .position(|entry| entry.reservation_id == reservation_id)
-            .ok_or_else(|| Error::NotFound("询价来源占用".into()))?;
+            .ok_or_else(crate::error::messages::sales_inquiry::inquiry_source_not_found)?;
         let old = &self.quantity_ledger[index];
         if old.state != InquiryReservationState::Reserved {
-            return Err(Error::BusinessLogicError("只有销售草稿来源占用允许调整".into()));
+            return Err(crate::error::messages::sales_inquiry::draft_source_blocked());
         }
 
         self.validate_reserved_precision(old.requirement_version, &selections)?;
@@ -114,9 +114,9 @@ impl SalesInquiry {
             .quantity_ledger
             .iter_mut()
             .find(|entry| entry.reservation_id == reservation_id)
-            .ok_or_else(|| Error::NotFound("询价来源占用".into()))?;
+            .ok_or_else(crate::error::messages::sales_inquiry::inquiry_source_not_found)?;
         if entry.state == InquiryReservationState::Released {
-            return Err(Error::BusinessLogicError("已释放来源不能消耗".into()));
+            return Err(crate::error::messages::sales_inquiry::source_disallowed());
         }
         entry.state = InquiryReservationState::Handled;
         Ok(())
@@ -132,11 +132,9 @@ impl SalesInquiry {
             .quantity_ledger
             .iter_mut()
             .find(|entry| entry.reservation_id == reservation_id)
-            .ok_or_else(|| Error::NotFound("询价来源占用".into()))?;
+            .ok_or_else(crate::error::messages::sales_inquiry::inquiry_source_not_found)?;
         if entry.state == InquiryReservationState::Handled {
-            return Err(Error::BusinessLogicError(
-                "核销专项报价额度必须关联有效的销售变更，请核对后重试".into(),
-            ));
+            return Err(crate::error::messages::sales_inquiry::write_off_required());
         }
         entry.state = InquiryReservationState::Released;
         Ok(())
@@ -172,12 +170,12 @@ impl SalesInquiry {
         now: Instant,
     ) -> Result<()> {
         if selections.is_empty() || selections.len() > 20_000 {
-            return Err(Error::ValidationError("转单来源数量不能为空或超过限制".into()));
+            return Err(crate::error::messages::sales_inquiry::source_quantity_required());
         }
         let feedback = self.accepted_feedback(round, now)?;
         for selection in selections {
             if selection.quantity.to_decimal() <= Decimal::ZERO {
-                return Err(Error::ValidationError("转单数量必须大于零".into()));
+                return Err(crate::error::messages::sales_inquiry::quantity_must_be_positive());
             }
             self.ensure_line_not_reinquiring(&selection.line_id)?;
             let line = feedback
@@ -185,24 +183,24 @@ impl SalesInquiry {
                 .lines
                 .iter()
                 .find(|row| row.line_id == selection.line_id)
-                .ok_or_else(|| Error::ValidationError("转单行不属于已接受反馈".into()))?;
+                .ok_or_else(crate::error::messages::sales_inquiry::validate_quantity_selection_invalid)?;
 
             let total = selected_quantity(selections, &selection.line_id, None)?;
             if total
                 .checked_add(self.used_quantity(&selection.line_id, None, exclude)?)
                 .is_none_or(|sum| sum > line.available_quantity.to_decimal())
             {
-                return Err(Error::BusinessLogicError("商品可转数量不足".into()));
+                return Err(crate::error::messages::sales_inquiry::product_quantity_blocked());
             }
 
             if selection.price_id.is_none() && line.prices.len() != 1 {
-                return Err(Error::ValidationError("转单必须明确有效的供给报价".into()));
+                return Err(crate::error::messages::sales_inquiry::selection_price_id_line_invalid());
             }
             self.validate_selection_precision(selection)?;
             line.prices
                 .iter()
                 .find(|price| selection.price_id.as_ref().is_none_or(|id| &price.price_id == id))
-                .ok_or_else(|| Error::BusinessLogicError("转单数量没有适用价格或配送范围".into()))?;
+                .ok_or_else(crate::error::messages::sales_inquiry::quantity_scope_blocked)?;
             self.validate_allocation_selection(selections, selection, exclude)?;
         }
         Ok(())
@@ -217,14 +215,14 @@ impl SalesInquiry {
             .requirements
             .iter()
             .find(|snapshot| snapshot.version == requirement_version)
-            .ok_or_else(|| Error::Internal("来源原需求快照缺失".into()))?;
+            .ok_or_else(crate::error::messages::sales_inquiry::source_missing)?;
         for selection in selections {
             let line = requirement
                 .data
                 .lines
                 .iter()
                 .find(|line| line.line_id == selection.line_id)
-                .ok_or_else(|| Error::ValidationError("来源行不属于原需求版本".into()))?;
+                .ok_or_else(crate::error::messages::sales_inquiry::source_revision_invalid)?;
             line.validate_supply_quantity(selection.quantity)?;
         }
         Ok(())
@@ -237,9 +235,9 @@ impl SalesInquiry {
             .lines
             .iter()
             .find(|row| row.line_id == selection.line_id)
-            .ok_or_else(|| Error::ValidationError("需求行不存在".into()))?;
+            .ok_or_else(crate::error::messages::sales_inquiry::validate_selection_precision_invalid)?;
         if selection.quantity.to_decimal().normalize().scale() > demand.quantity_scale {
-            return Err(Error::ValidationError("转单数量不符合商品单位精度".into()));
+            return Err(crate::error::messages::sales_inquiry::quantity_product_invalid());
         }
         Ok(())
     }
@@ -256,19 +254,19 @@ impl SalesInquiry {
             .lines
             .iter()
             .find(|row| row.line_id == selection.line_id)
-            .ok_or_else(|| Error::ValidationError("需求行不存在".into()))?;
+            .ok_or_else(crate::error::messages::sales_inquiry::validate_selection_precision_invalid)?;
         let Some(id) = &selection.allocation_id else {
             return if demand.allocations.is_empty() {
                 Ok(())
             } else {
-                Err(Error::ValidationError("实物转单必须明确配送分配身份".into()))
+                Err(crate::error::messages::sales_inquiry::demand_allocations_invalid())
             };
         };
         let offered = demand
             .allocations
             .iter()
             .find(|row| &row.allocation_id == id)
-            .ok_or_else(|| Error::ValidationError("配送地址不属于询价需求".into()))?
+            .ok_or_else(crate::error::messages::sales_inquiry::validate_allocation_selection_delivery_address_inquiry_invalid)?
             .quantity
             .to_decimal();
 
@@ -277,7 +275,7 @@ impl SalesInquiry {
             .checked_add(self.used_quantity(&selection.line_id, Some(id), exclude)?)
             .is_none_or(|sum| sum > offered)
         {
-            return Err(Error::BusinessLogicError("配送地址可转数量不足".into()));
+            return Err(crate::error::messages::sales_inquiry::delivery_address_quantity_blocked());
         }
         Ok(())
     }
@@ -306,7 +304,7 @@ impl SalesInquiry {
                 )
             });
         if !has_active || affected {
-            return Err(Error::BusinessLogicError("本范围正在重新询价，暂停新增转单".into()));
+            return Err(crate::error::messages::sales_inquiry::scope_inquiry_blocked());
         }
         Ok(())
     }
@@ -331,7 +329,7 @@ fn selected_quantity(
 fn is_reduction(old: &[InquiryQuantitySelection], new: &[InquiryQuantitySelection]) -> Result<bool> {
     for row in new {
         if row.quantity.to_decimal() <= Decimal::ZERO {
-            return Err(Error::ValidationError("来源数量必须为正".into()));
+            return Err(crate::error::messages::sales_inquiry::source_quantity_must_be_positive());
         }
         let matches = |candidate: &&InquiryQuantitySelection| {
             candidate.line_id == row.line_id

@@ -234,5 +234,5 @@ impl PurchaseDataScopePort for FailClosedPurchaseDataScopePort {
 //
 // 返回内部错误，不退化为公司范围。
 fn unwired() -> Error {
-    Error::Internal("采购范围端口未接线".into())
+    crate::error::messages::ports::procurement_scope_failed()
 }

@@ -88,7 +88,7 @@ pub fn build_reverse_start_input(
 
     let idempotency_key = normalize_idempotency_key(idempotency_key)?;
     let actor = ParticipantId::new(actor_id)
-        .map_err(|_| Error::ValidationError("无法确认提交人账号，请重新登录后再提交".into()))?;
+        .map_err(|_| crate::errors::messages::reverse_flow::submission_unavailable())?;
     let timestamp = Timestamp::from_utc(now.as_utc());
     let bindings =
         reverse_start_bindings(&graph, organization_id, contracts.readable, contracts.empty_definition)?;

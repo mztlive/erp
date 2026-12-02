@@ -274,7 +274,9 @@ impl CatalogService {
             return Ok(());
         }
         self.file_assets.find_by_id(asset_id, executor).await?.ok_or_else(|| {
-            crate::error::Error::NotFound("未找到品牌标志文件，请重新上传或选择文件".to_string())
+            crate::error::Error::NotFound(
+                crate::error::messages::catalog::ENSURE_BRAND_LOGO_EXISTS_FILE_NOT_FOUND.to_string(),
+            )
         })?;
         Ok(())
     }

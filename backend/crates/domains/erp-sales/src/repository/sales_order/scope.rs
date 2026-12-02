@@ -63,7 +63,7 @@ impl SalesReadScope {
         if self.access.model().collection != Database::SALES_ORDERS
             || self.access.model().output != QueryOutput::Object
         {
-            return Err(crate::Error::ValidationError("销售授权查询模型不匹配".into()));
+            return Err(crate::error::messages::sales_order::query_mismatch());
         }
 
         self.access.ensure_current(executor)?;

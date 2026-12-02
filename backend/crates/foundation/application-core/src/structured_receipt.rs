@@ -1,6 +1,6 @@
 //! 独立领域命令回执共享的结构化身份与载荷合同，不拥有集合或业务结果。
 
-use erp_core::{Error, Result};
+use erp_core::Result;
 use serde::{Deserialize, Serialize};
 
 use crate::{CommandFingerprint, CommandReceipt};
@@ -64,7 +64,7 @@ impl StructuredCommandReceipt {
                 .any(|value| value.trim().is_empty())
             || self.scope_id.as_ref().is_some_and(|value| value.trim().is_empty())
         {
-            return Err(Error::from("结构化命令回执身份无效"));
+            return Err(crate::error::invalid_receipt_identity());
         }
         Ok(())
     }

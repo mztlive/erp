@@ -63,12 +63,12 @@ impl PurchasePaymentRequestReadService {
     ) -> Result<Vec<SupplierPayment>> {
         let rows = self.db.supplier_payments().list_for_payment_request(&request.base.id, executor).await?;
         if rows.len() > 10_000 {
-            return Err(Error::ValidationError("付款申请实际付款记录超过读取上限".into()));
+            return Err(Error::payment_request_payment_record_limit());
         }
 
         let accounts = request.lines.iter().map(|line| line.payable_account_id.as_str()).collect();
         if rows.iter().any(|payment| !payment_matches(payment, request, &accounts)) {
-            return Err(Error::ConflictError("实际付款记录与付款申请批准来源不一致".into()));
+            return Err(Error::actual_payment_source_mismatch());
         }
         Ok(rows)
     }
@@ -84,7 +84,7 @@ impl PurchasePaymentRequestReadService {
             .file_assets()
             .find_by_id(id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::ConflictError("付款申请实际付款回单不存在".into()))?;
+            .ok_or_else(Error::payment_actual_receipt_file_missing)?;
         Ok(Some(material_from_asset(&asset)))
     }
 }

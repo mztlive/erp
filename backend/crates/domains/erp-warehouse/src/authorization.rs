@@ -90,11 +90,17 @@ impl AccessMapping for WarehouseMapping {
         Ok(QueryFragment::Match(match fact {
             AccessFact::WarehouseIn(ids) => doc! {"id":{"$in":ids.iter().cloned().collect::<Vec<_>>() }},
             AccessFact::Collaborating => doc! {"$expr": false},
-            _ => return Err(erp_identity::Error::ValidationError("仓库身份仅支持仓库事实".into())),
+            _ => {
+                return Err(erp_identity::Error::ValidationError(
+                    crate::error::messages::authorization::WAREHOUSE_UNSUPPORTED.into(),
+                ));
+            },
         }))
     }
     fn relation(&self, _: &RelationKey, _: &AccessContext) -> erp_identity::Result<RelationMapping> {
-        Err(erp_identity::Error::ValidationError("仓库身份没有来源关系".into()))
+        Err(erp_identity::Error::ValidationError(
+            crate::error::messages::authorization::WAREHOUSE_SOURCE_INVALID.into(),
+        ))
     }
 }
 
@@ -214,7 +220,9 @@ fn warehouse_model(model: &QueryModel) -> IdentityResult<()> {
         || model.id_field != "id"
         || model.output != QueryOutput::Object
     {
-        return Err(IdentityError::ValidationError("仓库查询授权模型不匹配".into()));
+        return Err(IdentityError::ValidationError(
+            crate::error::messages::authorization::WAREHOUSE_QUERY_MISMATCH.into(),
+        ));
     }
     Ok(())
 }

@@ -12,6 +12,7 @@ use crate::dto::party_snapshot::{
     PartyTaxProfileView, SensitiveFieldKind,
 };
 use crate::entity::customer::CustomerAccountStatus;
+use crate::error::messages::customer as messages;
 
 /// 客户资料根命令中的联系人输入。
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
@@ -228,7 +229,7 @@ pub fn customer_status_blockers(status: CustomerAccountStatus) -> Vec<CustomerAc
         .map(|action| CustomerActionBlockerView {
             action: (*action).to_string(),
             code: "CUSTOMER_DISABLED".to_string(),
-            message: "客户已停用，请先恢复客户后再发起新业务".to_string(),
+            message: messages::CUSTOMER_DISABLED_BLOCKS_NEW_BUSINESS.to_string(),
         })
         .collect()
 }

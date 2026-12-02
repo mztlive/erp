@@ -4,6 +4,7 @@ use entity_core::BaseModel;
 use entity_macros::Entity;
 use serde::{Deserialize, Serialize};
 
+use crate::error::RequiredText;
 use crate::ids::ApprovalProcessDefinitionId;
 use crate::model::types::{
     ApprovalDefinitionStatus, ModelError, ModelResult, NAME_MAX_LEN, NODE_KEY_MAX_LEN, base_model_at,
@@ -41,7 +42,7 @@ pub struct ApprovalProcessDefinition {
 impl ApprovalProcessDefinition {
     /// 新建或重命名草稿前裁剪定义名，使命令摘要和实体存储使用相同名称；空白或超过 UTF-8 字节上限时返回错误。
     pub fn normalize_name(name: impl Into<String>) -> ModelResult<String> {
-        normalize_required(name, "定义名称不能为空", NAME_MAX_LEN, "定义名称过长")
+        normalize_required(name, RequiredText::DEFINITION_NAME, NAME_MAX_LEN)
     }
 
     /// 新建流程版本时生成可编辑的定义实体，保存调用方指定的种类、业务版本、入口键、创建人和时间。
@@ -57,7 +58,7 @@ impl ApprovalProcessDefinition {
         at: Timestamp,
     ) -> ModelResult<Self> {
         if definition_version == 0 {
-            return Err(ModelError::InvalidField("定义版本必须从 1 开始"));
+            return Err(ModelError::INVALID_DEFINITION_VERSION);
         }
 
         Ok(Self {
@@ -68,9 +69,8 @@ impl ApprovalProcessDefinition {
             status: ApprovalDefinitionStatus::Draft,
             entry_node_key: normalize_required(
                 entry_node_key,
-                "入口节点键不能为空",
+                RequiredText::ENTRY_NODE_KEY,
                 NODE_KEY_MAX_LEN,
-                "入口节点键过长",
             )?,
             created_by,
             published_by: None,
@@ -90,12 +90,12 @@ impl ApprovalProcessDefinition {
         if self.definition_lock_version() == expected {
             return Ok(());
         }
-        Err(ModelError::InvalidStatus("定义锁版本已过期"))
+        Err(ModelError::STALE_DEFINITION_VERSION)
     }
 
     /// 保存新草稿前，从同流程种类的历史最大业务版本递增（无历史传 `0`），不复用旧版本或溢出回绕。
     pub fn next_version_after(current_max: u32) -> ModelResult<u32> {
-        current_max.checked_add(1).ok_or(ModelError::Overflow("定义版本"))
+        current_max.checked_add(1).ok_or(ModelError::DEFINITION_VERSION_OVERFLOW)
     }
 
     /// 改名、替换节点或重设入口之前确认仍是草稿，避免改写已冻结定义。
@@ -104,7 +104,7 @@ impl ApprovalProcessDefinition {
         if self.status.is_draft() {
             return Ok(());
         }
-        Err(ModelError::InvalidStatus("只有草稿定义可以修改"))
+        Err(ModelError::NON_DRAFT_DEFINITION_EDIT)
     }
 
     /// 绑定流程定义前复核它是否仍已发布；这里只查生命周期状态，绑定入口还须校验完整图。
@@ -127,7 +127,7 @@ impl ApprovalProcessDefinition {
     ) -> ModelResult<()> {
         self.ensure_mutable()?;
         self.entry_node_key =
-            normalize_required(entry_node_key, "入口节点键不能为空", NODE_KEY_MAX_LEN, "入口节点键过长")?;
+            normalize_required(entry_node_key, RequiredText::ENTRY_NODE_KEY, NODE_KEY_MAX_LEN)?;
         touch_base(&mut self.base, at)
     }
 
@@ -165,7 +165,7 @@ impl ApprovalProcessDefinition {
     /// 只有已发布版本可退役；时间不可持久化或版本溢出时返回错误。
     pub fn retire(&mut self, actor: ParticipantId, at: Timestamp) -> ModelResult<()> {
         if self.status != ApprovalDefinitionStatus::Published {
-            return Err(ModelError::InvalidStatus("只有已发布定义可以退役"));
+            return Err(ModelError::UNPUBLISHED_DEFINITION_RETIREMENT);
         }
 
         self.status = ApprovalDefinitionStatus::Retired;

@@ -41,20 +41,18 @@ impl DirectoryQuery {
 
         let page = self.page.unwrap_or(1);
         if self.q.as_ref().is_some_and(|q| q.chars().count() > 200) {
-            return Err(Error::ValidationError("搜索关键词最多 200 个字符，请缩短后再查".into()));
+            return Err(Error::directory_keyword_too_long());
         }
         if page == 0 || !(1..=100).contains(&self.page_size.unwrap_or(20)) {
-            return Err(Error::ValidationError(
-                "页码须从 1 开始，每页可显示 1 至 100 条，请调整后再查".into(),
-            ));
+            return Err(Error::invalid_directory_pagination());
         }
         if self.scope_version.as_ref().is_some_and(|v| v.len() > 256)
             || (page > 1 && self.scope_version.is_none())
         {
-            return Err(Error::ValidationError("请返回第一页刷新列表后继续查询".into()));
+            return Err(Error::directory_restart_required());
         }
         if self.ids.is_some() && (self.q.is_some() || page != 1) {
-            return Err(Error::ValidationError("请清除搜索条件并返回第一页，再查看已选项目".into()));
+            return Err(Error::selected_directory_requires_first_page());
         }
         Ok(self)
     }
@@ -106,7 +104,7 @@ impl DirectoryPage {
         scope: DirectoryScope,
     ) -> Result<Self> {
         if items.len() > DIRECTORY_LIMIT {
-            return Err(Error::ValidationError("目录超过查询上限，请收窄搜索条件".into()));
+            return Err(Error::directory_query_limit());
         }
 
         items.sort_by(|a, b| (&a.name, &a.id).cmp(&(&b.name, &b.id)));
@@ -144,7 +142,7 @@ fn snapshot_scope_version(scope_version: &str, q: Option<&str>, items: &[Directo
         search.as_bytes(),
         encoded_items.as_slice(),
     ] {
-        let len = u64::try_from(field.len()).map_err(|_| Error::Internal("目录版本字段过长".into()))?;
+        let len = u64::try_from(field.len()).map_err(|_| Error::directory_version_field_too_long())?;
         hash.update(len.to_be_bytes());
         hash.update(field);
     }

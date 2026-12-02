@@ -119,11 +119,11 @@ impl SupplierCategoryMapping {
         confirmation: CategoryMappingConfirmation,
     ) -> Result<()> {
         if self.base.is_deleted() || expected_version == 0 || self.base.version != expected_version {
-            return Err(Error::ConflictError("供应商分类映射已变化，请重新核对".into()));
+            return Err(crate::error::messages::portal::supplier_mapping_changed());
         }
         validate_confirmation(&confirmation, &self.original_category_path, self.product_kind)?;
         if self.confirmations.iter().any(|row| row.submission_id == confirmation.submission_id) {
-            return Err(Error::ConflictError("本次提交已保存分类核对决定".into()));
+            return Err(crate::error::messages::portal::submission_save_conflict());
         }
 
         self.confirmations.push(confirmation);
@@ -139,10 +139,8 @@ impl SupplierCategoryMapping {
         &self,
         current: Option<(DictionaryCandidate, Vec<CategoryHierarchyNode>)>,
     ) -> Result<CategoryMappingSuggestion> {
-        let confirmed = self
-            .confirmations
-            .last()
-            .ok_or_else(|| Error::Internal("供应商分类映射缺少内部核对事实".into()))?;
+        let confirmed =
+            self.confirmations.last().ok_or_else(crate::error::messages::portal::supplier_mapping_missing)?;
         let status = if current
             .as_ref()
             .is_some_and(|(_, nodes)| nodes.as_slice() == confirmed.hierarchy.as_slice())
@@ -195,20 +193,25 @@ fn validate_confirmation(
     require_text(&confirmation.confirmed_by, "内部核对人", 128)?;
     require_text(&confirmation.reason, "匹配与建档核对说明", 500)?;
     if source_path(&confirmation.source_original_category_path)? != original_category_path {
-        return Err(Error::ValidationError("分类核对不得改写原始完整路径".into()));
+        return Err(
+            crate::error::messages::portal::source_path_confirmation_source_original_category_path_invalid(),
+        );
     }
 
     validate_hierarchy(&confirmation.hierarchy, kind)?;
-    let leaf = confirmation.hierarchy.last().ok_or_else(|| Error::ValidationError("分类层级缺失".into()))?;
+    let leaf = confirmation
+        .hierarchy
+        .last()
+        .ok_or_else(crate::error::messages::portal::validate_confirmation_invalid)?;
     if leaf.id != confirmation.category_id
         || leaf.version != confirmation.category_version
         || hierarchy_path(&confirmation.hierarchy) != confirmation.category_path
     {
-        return Err(Error::ValidationError("分类核对目标与完整路径版本不一致".into()));
+        return Err(crate::error::messages::portal::revision_mismatch());
     }
 
     if confirmation.confirmed_at.unix_secs() < 0 {
-        return Err(Error::ValidationError("分类核对时间非法".into()));
+        return Err(crate::error::messages::portal::time_invalid());
     }
     Ok(())
 }
@@ -216,7 +219,7 @@ fn validate_confirmation(
 // 分类链须从根开始，类型一致，身份无环且每一级版本明确。
 fn validate_hierarchy(hierarchy: &[CategoryHierarchyNode], kind: ProductKind) -> Result<()> {
     if hierarchy.is_empty() || hierarchy.len() > 32 {
-        return Err(Error::ValidationError("分类完整层级非法".into()));
+        return Err(crate::error::messages::portal::hierarchy_len_invalid());
     }
     let mut seen = HashSet::new();
     for (index, node) in hierarchy.iter().enumerate() {
@@ -228,7 +231,7 @@ fn validate_hierarchy(hierarchy: &[CategoryHierarchyNode], kind: ProductKind) ->
             || node.parent_id.as_deref() != expected_parent
             || !seen.insert(node.id.as_str())
         {
-            return Err(Error::ValidationError("分类完整层级身份或版本非法".into()));
+            return Err(crate::error::messages::portal::revision_invalid());
         }
     }
     Ok(())
@@ -237,7 +240,10 @@ fn validate_hierarchy(hierarchy: &[CategoryHierarchyNode], kind: ProductKind) ->
 // 校验需要人工确认的必要文本，不修改原始资料。
 fn require_text(value: &str, label: &str, limit: usize) -> Result<()> {
     if value.trim().is_empty() || value.trim().chars().count() > limit {
-        return Err(Error::ValidationError(format!("{label}为空或过长")));
+        return Err(Error::ValidationError(crate::error::formatting::portal!(
+            value_trim_chars_invalid,
+            label = label
+        )));
     }
     Ok(())
 }

@@ -1,4 +1,6 @@
 /// 通知入口及收件箱错误。
+pub(crate) mod messages;
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("通知内容无效: {0}")]

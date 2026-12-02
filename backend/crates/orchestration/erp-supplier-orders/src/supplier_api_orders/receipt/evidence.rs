@@ -16,7 +16,7 @@ use rust_decimal::Decimal;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use crate::{Error, Result};
+use crate::Result;
 
 #[derive(Default)]
 pub(super) struct DirectReceiptFacts {
@@ -91,13 +91,14 @@ pub(super) fn add(total: &mut Quantity, quantity: Quantity) -> Result<()> {
         total
             .to_decimal()
             .checked_add(quantity.to_decimal())
-            .ok_or_else(|| Error::BusinessLogicError("实际收到数量汇总超限".into()))?,
+            .ok_or_else(crate::errors::messages::supplier_api_orders::quantity_blocked)?,
     )?;
     Ok(())
 }
 
 pub(super) fn fingerprint(value: &impl Serialize) -> Result<String> {
-    let bytes = serde_json::to_vec(value).map_err(|_| Error::Internal("实际收到依据无法保存摘要".into()))?;
+    let bytes = serde_json::to_vec(value)
+        .map_err(|_| crate::errors::messages::supplier_api_orders::save_unavailable())?;
     Ok(hex::encode(Sha256::digest(bytes)))
 }
 

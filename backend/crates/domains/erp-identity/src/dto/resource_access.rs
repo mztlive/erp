@@ -2,9 +2,11 @@
 use erp_core::validation::normalize_required_text_ref;
 use serde::Deserialize;
 
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 use crate::entity::resource_access::{GrantSource, GrantTarget, SourceKey, SourceUpdate};
 use crate::service::resource_access::GrantRecompute;
-use crate::{Error, Result};
 
 /// 管理员按接收账号查看记录读取授权来源时返回的分页视图。
 #[derive(Debug, Clone, serde::Serialize)]
@@ -71,10 +73,10 @@ pub struct SourcesQuery {
 impl SourcesQuery {
     /// 校验来源列表查询的接收账号和分页游标，拒绝空白、超长或带首尾空白的账号，以及非法游标。
     pub fn validate(&self) -> Result<()> {
-        if normalize_required_text_ref(&self.recipient, "接收账号不能为空", 128, "接收账号过长")?
+        if normalize_required_text_ref(&self.recipient, crate::error::messages::resource_access::NORMALIZE_REQUIRED_TEXT_REF_RECIPIENT_NORMALIZE_REQUIRED_TEXT_REF, 128, crate::error::messages::resource_access::VALIDATE_NORMALIZE_REQUIRED_TEXT_REF)?
             != self.recipient
         {
-            return Err(Error::ValidationError("请去掉账号开头和结尾的空格".into()));
+            return Err(crate::error::messages::resource_access::normalize_required_text_ref_recipient_invalid());
         }
         validate_grant_cursor(self.after.as_deref())
     }
@@ -102,12 +104,12 @@ pub fn validate_grant_cursor(after: Option<&str>) -> Result<()> {
     if let Some(value) = after
         && normalize_required_text_ref(
             value,
-            "缺少分页位置，请回到第一页重新查询",
+            crate::error::messages::resource_access::PAGINATION_MISSING,
             4096,
-            "分页位置无效，请回到第一页重新查询",
+            crate::error::messages::resource_access::VALIDATE_GRANT_CURSOR_PAGINATION_INVALID,
         )? != value
     {
-        return Err(Error::ValidationError("分页位置无效，请回到第一页重新查询".into()));
+        return Err(crate::error::messages::resource_access::pagination_invalid());
     }
     Ok(())
 }

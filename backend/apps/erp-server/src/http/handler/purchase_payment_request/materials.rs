@@ -89,7 +89,7 @@ async fn content(
 ) -> std::result::Result<Response, Error> {
     let reference = material_reference(state, actor, id, asset_id, query).await?;
     if reference.request_id != id {
-        return Err(Error::BadRequest("付款申请与当前材料任务不一致".into()));
+        return Err(Error::payment_request_material_task_mismatch());
     }
     let (view, bytes) = read_asset(state, actor, asset_id).await?;
     let actual = ApprovalMaterialFile {
@@ -101,11 +101,11 @@ async fn content(
         content_hmac: view.content_hmac.clone(),
     };
     if !reference.file.matches_current(&actual) {
-        return Err(Error::Conflict("付款申请附件版本已变化，请联系经办人".into()));
+        return Err(Error::payment_attachment_version_changed());
     }
     let current = material_reference(state, actor, id, asset_id, query).await?;
     if reference != current {
-        return Err(Error::Conflict("付款申请材料资格已变化，请刷新".into()));
+        return Err(Error::payment_material_eligibility_changed());
     }
     revalidate_asset(state, &view).await?;
     material_response(&view, bytes, download)
@@ -120,7 +120,7 @@ async fn material_reference(
 ) -> std::result::Result<erp_read_models::finance::payment_request::PaymentRequestMaterialReference, Error> {
     let service = reads(state);
     if query.work_item_id.is_some() && query.submission_version.is_some() {
-        return Err(Error::BadRequest("任务材料与历史提交材料须分别读取".into()));
+        return Err(Error::historical_material_requires_separate_read());
     }
     Ok(if let Some(task_id) = query.work_item_id.as_deref() {
         service
@@ -148,7 +148,7 @@ fn material_response(
     headers.insert(
         CONTENT_TYPE,
         HeaderValue::from_str(if download { "application/octet-stream" } else { &view.content_type })
-            .map_err(|_| Error::Unprocessable("附件类型无效".into()))?,
+            .map_err(|_| Error::invalid_attachment_type())?,
     );
     headers.insert(
         CONTENT_DISPOSITION,

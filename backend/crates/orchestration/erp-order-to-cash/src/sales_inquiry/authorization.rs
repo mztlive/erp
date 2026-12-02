@@ -8,8 +8,10 @@ use erp_sales::entity::sales_inquiry::SalesInquiry;
 use erp_workflow::entity::work_item::WorkItem;
 use persistence_core::Executor;
 
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 use crate::repository::sales_inquiry_access::inquiry_candidate;
-use crate::{Error, Result};
 
 // 检查询价的当前对象或创建候选。
 //
@@ -64,7 +66,7 @@ pub(super) async fn require_task_owner(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     if permission.resource() != sales_inquiry::QUERY_PROCUREMENT_LIST.resource() {
-        return Err(Error::ValidationError("采购询价任务不能使用其他资源权限".into()));
+        return Err(crate::errors::messages::sales_inquiry::procurement_inquiry_disallowed());
     }
     authorization
         .require(
@@ -80,7 +82,7 @@ pub(super) async fn require_task_owner(
 // 销售读取器只接受销售询价根，禁止用其他资源的同名记录放行。
 fn ensure_sales_permission(permission: &Permission) -> Result<()> {
     if permission.resource() != sales_inquiry::QUERY_SALES_LIST.resource() {
-        return Err(Error::ValidationError("销售询价访问器收到其他资源权限".into()));
+        return Err(crate::errors::messages::sales_inquiry::sales_inquiry_resource_invalid());
     }
     Ok(())
 }

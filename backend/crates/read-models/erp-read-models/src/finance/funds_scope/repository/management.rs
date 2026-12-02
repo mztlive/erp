@@ -7,10 +7,7 @@ use erp_finance::entity::receivable::{Invoice, InvoiceStatus};
 use erp_identity::entity::authorization::{
     AccessContext, FactValue, ObjectFacts, RelatedObjects, RelationKey,
 };
-use erp_identity::{
-    AccessFactsPort, AccessTarget, Error as IdentityError, Permission, ResourceTargets,
-    Result as IdentityResult,
-};
+use erp_identity::{AccessFactsPort, AccessTarget, Permission, ResourceTargets, Result as IdentityResult};
 use erp_permissions::internal;
 use erp_procurement::authorization::PurchaseFacts;
 use erp_supply::repository::SupplierSettlementExt;
@@ -94,7 +91,7 @@ impl AccessFactsPort for FinancialFacts {
         for row in rows {
             invoice_result_state(&context.permission, &row)?;
             if !matches!(row.get_bool("__funds_sources_valid"), Ok(true)) {
-                return Err(IdentityError::ValidationError("财务实际来源引用不完整".into()));
+                return Err(crate::errors::finance::actual_finance_source_refs_incomplete());
             }
 
             let mut root = root_facts(&self.resource, &row)?;
@@ -120,9 +117,9 @@ fn invoice_result_state(permission: &Permission, row: &Document) -> IdentityResu
         return Ok(());
     }
     let invoice: Invoice = deserialize_from_document(row.clone())
-        .map_err(|_| IdentityError::ValidationError("发票真实登记状态无效".into()))?;
+        .map_err(|_| crate::errors::finance::invoice_registration_state_invalid())?;
     if !invoice.is_registered() && invoice.stable.status() != InvoiceStatus::RedInvoiced {
-        return Err(IdentityError::Forbidden("只有已登记或已红冲发票可读取登记结果".into()));
+        return Err(crate::errors::finance::invoice_result_state_forbidden());
     }
     Ok(())
 }
@@ -206,7 +203,7 @@ impl FinancialFacts {
                 ("original_receivable_entry_id", "receivable_entries", "receivable_account_id")
             },
             "payable_account" => ("original_payable_entry_id", "payable_entries", "payable_account_id"),
-            _ => return Err(IdentityError::ValidationError("未知退款来源".into())),
+            _ => return Err(crate::errors::finance::refund_source_unknown()),
         };
         let Some(id) = row.get_str(field).ok() else {
             return Ok(None);
@@ -217,7 +214,7 @@ impl FinancialFacts {
         rows.first()
             .and_then(|entry| entry.get_str(account_field).ok())
             .map(|id| Some(id.to_owned()))
-            .ok_or_else(|| IdentityError::ValidationError("退款原资金分录不存在".into()))
+            .ok_or_else(crate::errors::finance::refund_original_entry_not_found)
     }
 }
 
@@ -233,13 +230,13 @@ fn reversal_facts(resource: &str, row: &Document) -> IdentityResult<ReversalSour
     let (source_resource, relation, field) = match resource {
         "receipt_reversal" => ("customer_receipt", "receipt_source", "original_customer_receipt_id"),
         "payment_reversal" => ("supplier_payment", "payment_source", "original_supplier_payment_id"),
-        _ => return Err(IdentityError::ValidationError("未知资金冲正资源".into())),
+        _ => return Err(crate::errors::finance::funds_reversal_resource_unknown()),
     };
     let id = row
         .get_str(field)
         .ok()
         .filter(|id| !id.trim().is_empty())
-        .ok_or_else(|| IdentityError::ValidationError("冲正原款单身份缺失或无效".into()))?;
+        .ok_or_else(crate::errors::finance::reversal_original_funds_identity_invalid)?;
     let mut root = root_facts(resource, row)?;
     root.owner_id = FactValue::Known(row.get_str("handled_by").ok().map(str::to_owned));
     Ok(ReversalSourceFacts {
@@ -251,11 +248,11 @@ fn reversal_facts(resource: &str, row: &Document) -> IdentityResult<ReversalSour
 }
 
 fn root_facts(resource: &str, row: &Document) -> IdentityResult<ObjectFacts> {
-    let id = row.get_str("id").map_err(|_| IdentityError::ValidationError("财务对象缺少身份".into()))?;
+    let id = row.get_str("id").map_err(|_| crate::errors::finance::finance_root_identity_missing())?;
     let version = match row.get("version") {
         Some(Bson::Int64(v)) => v.to_string(),
         Some(Bson::Int32(v)) => v.to_string(),
-        _ => return Err(IdentityError::ValidationError("财务对象缺少有效版本".into())),
+        _ => return Err(crate::errors::finance::finance_root_version_invalid()),
     };
     Ok(ObjectFacts {
         resource: resource.into(),
@@ -267,14 +264,14 @@ fn root_facts(resource: &str, row: &Document) -> IdentityResult<ObjectFacts> {
 }
 fn source_ids(row: &Document, field: &str) -> IdentityResult<BTreeSet<String>> {
     row.get_array(field)
-        .map_err(|_| IdentityError::ValidationError("财务来源集合未读取".into()))?
+        .map_err(|_| crate::errors::finance::finance_sources_not_loaded())?
         .iter()
         .map(|value| {
             value
                 .as_str()
                 .filter(|id| !id.is_empty())
                 .map(str::to_owned)
-                .ok_or_else(|| IdentityError::ValidationError("财务来源身份非法".into()))
+                .ok_or_else(crate::errors::finance::finance_source_identity_invalid)
         })
         .collect()
 }
@@ -292,7 +289,7 @@ async fn source_objects(
         "sales_order" => SalesFacts(db.clone()).load(&context, &targets, executor).await,
         "purchase_order" => PurchaseFacts::new(db.clone()).load(&context, &targets, executor).await,
         "supplier_settlement_statement" => settlement_objects(db, &targets, executor).await,
-        _ => Err(IdentityError::ValidationError("未知财务实际来源".into())),
+        _ => Err(crate::errors::finance::actual_finance_source_unknown()),
     }
 }
 
@@ -323,6 +320,7 @@ mod tests {
     use erp_core::common::time::BusinessDate;
     use erp_core::ids::{InvoiceId, PartyId};
     use erp_finance::entity::receivable::{InvoiceData, InvoiceDirection, InvoiceKind};
+    use erp_identity::Error as IdentityError;
     use erp_permissions::receivable;
     use mongodb::bson::serialize_to_document;
 

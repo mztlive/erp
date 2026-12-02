@@ -125,9 +125,9 @@ impl Warehouse {
     pub fn new(id: WarehouseId, data: WarehouseData, created_by: impl Into<String>) -> Result<Self> {
         let warehouse_code = normalize_required_text(
             data.warehouse_code,
-            "仓库代码不能为空",
+            crate::error::messages::warehouse::WAREHOUSE_REQUIRED,
             WAREHOUSE_CODE_MAX_LEN,
-            "仓库代码过长",
+            crate::error::messages::warehouse::WAREHOUSE_TOO_LONG,
         )?;
         let inbound_handler_user_id = normalize_handler_user_id(data.inbound_handler_user_id)?;
         let outbound_handler_user_id = normalize_handler_user_id(data.outbound_handler_user_id)?;
@@ -162,7 +162,7 @@ impl Warehouse {
     /// 只将属于当前仓库的修订 ID 设为当前指针；其它仓库的修订返回错误，不改指针。
     pub fn apply_revision(&mut self, revision: &WarehouseRevision) -> Result<()> {
         if revision.warehouse_id.as_ref() != self.base.id.as_str() {
-            return Err(Error::from("仓库修订不属于当前仓库"));
+            return Err(Error::from(crate::error::messages::warehouse::WAREHOUSE_INVALID));
         }
         self.stable.current_revision_id = Some(revision.base.id.clone());
         Ok(())
@@ -181,7 +181,9 @@ impl Warehouse {
     /// 按入库或仓发职责解析启用仓库上配置的唯一经办人。仓库停用或对应人员缺失时拒绝，调用方不得回退给创建人或责任池。
     pub fn fulfillment_handler(&self, operation: WarehouseFulfillmentOperation) -> Result<&str> {
         if !self.is_active() {
-            return Err(Error::from("目标仓库已停用，请先更换仓库"));
+            return Err(Error::from(
+                crate::error::messages::warehouse::FULFILLMENT_HANDLER_WAREHOUSE_INVALID,
+            ));
         }
 
         let handler = match operation {
@@ -190,9 +192,11 @@ impl Warehouse {
         };
         handler.ok_or_else(|| {
             Error::from(match operation {
-                WarehouseFulfillmentOperation::Receipt => "目标仓库未配置入库经办人，请先完成仓库责任配置",
+                WarehouseFulfillmentOperation::Receipt => {
+                    crate::error::messages::warehouse::INBOUND_HANDLER_UNCONFIGURED
+                },
                 WarehouseFulfillmentOperation::WarehouseShip => {
-                    "目标仓库未配置仓发经办人，请先完成仓库责任配置"
+                    crate::error::messages::warehouse::OUTBOUND_HANDLER_UNCONFIGURED
                 },
             })
         })

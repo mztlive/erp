@@ -124,7 +124,11 @@ impl<'a> CopyRepository<'a> {
         ex: &mut dyn Executor,
     ) -> Result<Option<ApprovalCopyReceipt>> {
         ensure_copy_model(access.model())?;
-        access.ensure_current(ex).map_err(|_| Error::UnsupportedDeployment("抄送授权阶段已失效"))?;
+        access.ensure_current(ex).map_err(|_| {
+            Error::UnsupportedDeployment(
+                crate::error::messages::approval_copy::AUTHORIZED_RECEIPT_UNSUPPORTED_DEPLOYMENT,
+            )
+        })?;
 
         let mut pipeline = access.stages().to_vec();
         pipeline.extend([doc! { "$match": { "id": id } }, doc! { "$limit": 1 }]);
@@ -193,7 +197,11 @@ impl<'a> CopyRepository<'a> {
         let collection = self.db.collection::<Document>(RECEIPTS);
         let mut pipeline = access.stages().to_vec();
         pipeline.extend(list_pipeline(query));
-        access.ensure_current(ex).map_err(|_| Error::UnsupportedDeployment("抄送授权阶段已失效"))?;
+        access.ensure_current(ex).map_err(|_| {
+            Error::UnsupportedDeployment(
+                crate::error::messages::approval_copy::AUTHORIZED_RECEIPT_UNSUPPORTED_DEPLOYMENT,
+            )
+        })?;
         let mut rows = aggregate::rows(&collection.clone_with_type::<Facet>(), pipeline, ex).await?;
 
         let facet =
@@ -214,7 +222,9 @@ fn ensure_copy_model(model: &QueryModel) -> Result<()> {
         || model.output != QueryOutput::Object
         || model.id_field != "id"
     {
-        return Err(Error::UnsupportedDeployment("抄送授权模型不匹配"));
+        return Err(Error::UnsupportedDeployment(
+            crate::error::messages::approval_copy::MODEL_RESOURCE_APPROVAL_COPY_UNSUPPORTED_DEPLOYMENT,
+        ));
     }
     Ok(())
 }

@@ -24,7 +24,7 @@ impl CatalogPortalService {
         executor: &mut dyn Executor,
     ) -> Result<Option<CategoryMappingSuggestion>> {
         if supplier_id.trim().is_empty() {
-            return Err(Error::ValidationError("供应商归属缺失".into()));
+            return Err(crate::error::messages::portal::supplier_owner_mismatch());
         }
         let path = source_path(original_category_path)?;
 
@@ -38,7 +38,7 @@ impl CatalogPortalService {
         let confirmed = mapping
             .confirmations
             .last()
-            .ok_or_else(|| Error::Internal("供应商分类映射缺少内部核对事实".into()))?;
+            .ok_or_else(crate::error::messages::portal::supplier_mapping_missing)?;
         let current = self.current_mapping_category(&confirmed.category_id, product_kind, executor).await?;
         Ok(Some(mapping.suggestion(current)?))
     }
@@ -58,7 +58,7 @@ impl CatalogPortalService {
         let kind = draft
             .frozen_input
             .as_ref()
-            .ok_or_else(|| Error::Internal("新品冻结输入缺失".into()))?
+            .ok_or_else(crate::error::messages::portal::input_missing)?
             .product_kind;
 
         let repository = self.db.supplier_category_mappings();
@@ -88,21 +88,23 @@ impl CatalogPortalService {
         draft: &NewProductDraft,
         executor: &mut dyn Executor,
     ) -> Result<CategoryMappingConfirmation> {
-        let input = draft.frozen_input.as_ref().ok_or_else(|| Error::Internal("新品冻结输入缺失".into()))?;
+        let input = draft.frozen_input.as_ref().ok_or_else(crate::error::messages::portal::input_missing)?;
         let submission = draft
             .submissions
             .iter()
             .find(|submission| Some(submission.id.as_str()) == draft.current_submission_id.as_deref())
-            .ok_or_else(|| Error::Internal("新品当前提交关联缺失".into()))?;
+            .ok_or_else(crate::error::messages::portal::submission_missing)?;
         let decision = submission
             .decision
             .as_ref()
             .filter(|decision| {
                 decision.status == DraftStatus::Effective && draft.status == DraftStatus::Effective
             })
-            .ok_or_else(|| Error::Internal("分类映射必须来自真实新品生效决定".into()))?;
-        let normalized =
-            decision.normalized_product.as_ref().ok_or_else(|| Error::Internal("新品生效映射缺失".into()))?;
+            .ok_or_else(crate::error::messages::portal::mapping_required)?;
+        let normalized = decision
+            .normalized_product
+            .as_ref()
+            .ok_or_else(crate::error::messages::portal::category_confirmation_mapping_missing)?;
 
         self.ensure_dictionaries(input, normalized, executor).await?;
         let category = self
@@ -110,7 +112,7 @@ impl CatalogPortalService {
             .product_categories()
             .find_by_id(&normalized.category_id, executor)
             .await?
-            .ok_or_else(|| Error::BusinessLogicError("分类尚未完成有效匹配".into()))?;
+            .ok_or_else(crate::error::messages::portal::category_confirmation_blocked)?;
         let hierarchy = self.category_hierarchy(&category, executor).await?;
 
         Ok(CategoryMappingConfirmation {
@@ -123,7 +125,10 @@ impl CatalogPortalService {
             hierarchy,
             confirmed_by: decision.decided_by.clone(),
             confirmed_at: decision.decided_at,
-            reason: decision.reason.clone().ok_or_else(|| Error::Internal("分类核对理由缺失".into()))?,
+            reason: decision
+                .reason
+                .clone()
+                .ok_or_else(crate::error::messages::portal::category_confirmation_failed)?,
         })
     }
 

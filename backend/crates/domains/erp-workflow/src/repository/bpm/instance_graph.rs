@@ -27,9 +27,8 @@ impl BpmWorkflowRepository<'_> {
         let assignments = Repository::<ApprovalInstanceAssignee>::new(self.db, ASSIGNEES)
             .find_many(doc! { "process_instance_id": instance.base.id.clone() }, ex)
             .await?;
-        graph
-            .with_frozen_assignees(instance, &assignments)
-            .map(Some)
-            .map_err(|_| Error::EntityMetadataOutOfRange("dynamic approval assignment"))
+        graph.with_frozen_assignees(instance, &assignments).map(Some).map_err(|_| {
+            Error::EntityMetadataOutOfRange(crate::error::messages::bpm::DYNAMIC_APPROVAL_ASSIGNMENT)
+        })
     }
 }

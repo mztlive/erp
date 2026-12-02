@@ -49,7 +49,7 @@ impl PurchaseFulfillmentEligibility {
         if matches!(status, PurchaseOrderStatus::Effective | PurchaseOrderStatus::PartiallyExecuted) {
             return Ok(());
         }
-        Err(Error::from("采购单不在可履约状态，无法过账"))
+        Err(Error::from(crate::error::messages::fulfillment::PURCHASE_ORDER_FULFILLMENT_UNAVAILABLE))
     }
 
     /// 校验冻结的先款后货门槛。
@@ -66,19 +66,21 @@ impl PurchaseFulfillmentEligibility {
             return Ok(());
         }
         if snapshot.prepay_minimum_amount.is_none() && snapshot.prepay_minimum_ratio.is_none() {
-            return Err(Error::from("该采购单的先款条件缺少冻结门槛，请先通过采购变更补齐"));
+            return Err(Error::from(crate::error::messages::fulfillment::PURCHASE_ORDER_MISSING));
         }
 
         if snapshot
             .prepay_minimum_amount
             .is_some_and(|minimum| effective_paid.to_decimal() < minimum.to_decimal())
         {
-            return Err(Error::from("该采购单为先款后货，有效付款未达金额门槛，请先完成付款"));
+            return Err(Error::from(
+                crate::error::messages::fulfillment::PURCHASE_ORDER_PAYMENT_AMOUNT_INVALID,
+            ));
         }
         if let Some(minimum_ratio) = snapshot.prepay_minimum_ratio {
             let required = round_to_cent(gross_amount.to_decimal() * minimum_ratio.to_decimal());
             if effective_paid.to_decimal() < required {
-                return Err(Error::from("该采购单为先款后货，有效付款未达比例门槛，请先完成付款"));
+                return Err(Error::from(crate::error::messages::fulfillment::PURCHASE_ORDER_PAYMENT_INVALID));
             }
         }
         Ok(())
@@ -96,16 +98,18 @@ impl PurchaseFulfillmentEligibility {
         expected_sales_order_line_id: &SalesOrderLineId,
     ) -> Result<()> {
         if !current_purchase_line_ids.contains(&allocation.purchase_order_revision_line_id) {
-            return Err(Error::from("采购销售分配不属于当前生效版本"));
+            return Err(Error::from(
+                crate::error::messages::fulfillment::PROCUREMENT_EFFECTIVE_REVISION_INVALID,
+            ));
         }
 
         let Some((revision_line_id, sales_order_line_id)) = sales_revision_line else {
-            return Err(Error::from("采购销售分配与销售明细不一致"));
+            return Err(Error::from(crate::error::messages::fulfillment::PROCUREMENT_LINE_MISMATCH));
         };
         if revision_line_id != &allocation.sales_order_revision_line_id
             || sales_order_line_id != expected_sales_order_line_id
         {
-            return Err(Error::from("采购销售分配与销售明细不一致"));
+            return Err(Error::from(crate::error::messages::fulfillment::PROCUREMENT_LINE_MISMATCH));
         }
         Ok(())
     }
@@ -255,9 +259,9 @@ impl PurchaseReceipt {
     pub fn new(id: PurchaseReceiptId, data: PurchaseReceiptData) -> Result<Self> {
         let receipt_no = normalize_required_text(
             data.receipt_no,
-            "采购入库单号不能为空",
+            crate::error::messages::fulfillment::PROCUREMENT_ORDER_NO_REQUIRED,
             RECEIPT_NO_MAX_LEN,
-            "采购入库单号过长",
+            crate::error::messages::fulfillment::PROCUREMENT_ORDER_NO_TOO_LONG,
         )?;
         Ok(Self {
             base: BaseModel::new(id.to_string()),
@@ -287,10 +291,12 @@ impl PurchaseReceipt {
     /// 状态或版本不满足时返回错误。
     pub fn ensure_draft_version(&self, expected_version: u64) -> Result<()> {
         if self.status != PurchaseReceiptState::Draft {
-            return Err(Error::from("只有草稿状态的采购入库单可以过账"));
+            return Err(Error::from(
+                crate::error::messages::fulfillment::FULFILLMENT_ENSURE_DRAFT_VERSION_REQUIRES_DRAFT,
+            ));
         }
         if self.base.version != expected_version {
-            return Err(Error::from("采购入库单版本已变化，请刷新后重试"));
+            return Err(Error::from(crate::error::messages::fulfillment::PROCUREMENT_REVISION_CHANGED));
         }
         Ok(())
     }
@@ -301,10 +307,10 @@ impl PurchaseReceipt {
     /// 空行或行表头关联不一致时返回错误。
     pub fn ensure_posting_lines(&self, lines: &[PurchaseReceiptLine]) -> Result<()> {
         if lines.is_empty() {
-            return Err(Error::from("采购入库单没有行，无法过账"));
+            return Err(Error::from(crate::error::messages::fulfillment::PROCUREMENT_UNAVAILABLE));
         }
         if lines.iter().any(|line| line.purchase_receipt_id.as_ref() != self.base.id) {
-            return Err(Error::from("采购入库行与入库单关联不一致"));
+            return Err(Error::from(crate::error::messages::fulfillment::PROCUREMENT_MISMATCH));
         }
         Ok(())
     }
@@ -340,8 +346,12 @@ impl PurchaseReceipt {
     /// 已冲正不能过账，或经办人为空或超长时返回错误。
     pub fn mark_posted(&mut self, posted_at: Instant, posted_by: impl Into<String>) -> Result<()> {
         ensure_transition(self.status, PurchaseReceiptState::Posted)?;
-        let posted_by =
-            normalize_required_text(posted_by.into(), "仓储经办人不能为空", ACTOR_MAX_LEN, "仓储经办人过长")?;
+        let posted_by = normalize_required_text(
+            posted_by.into(),
+            crate::error::messages::fulfillment::HANDLER_REQUIRED,
+            ACTOR_MAX_LEN,
+            crate::error::messages::fulfillment::HANDLER_TOO_LONG,
+        )?;
 
         self.posted_at = Some(posted_at);
         self.posted_by = Some(posted_by);
@@ -368,7 +378,7 @@ impl PurchaseReceipt {
     // 已过账或已冲正的入库单不可编辑时返回错误。
     fn ensure_editable(&self) -> Result<()> {
         if !self.is_editable() {
-            return Err(Error::from("已过账或已冲正的采购入库单不可编辑"));
+            return Err(Error::from(crate::error::messages::fulfillment::PROCUREMENT_INVALID));
         }
         Ok(())
     }
@@ -457,11 +467,13 @@ impl PurchaseReceiptLine {
         already_received: Quantity,
     ) -> Result<()> {
         if revision_line.id != self.purchase_order_revision_line_id {
-            return Err(Error::from("采购入库行与采购版本明细关联不一致"));
+            return Err(Error::from(crate::error::messages::fulfillment::PROCUREMENT_REVISION_MISMATCH));
         }
-        let available = revision_line.quantity.ok_or_else(|| Error::from("物流费用行不能入库"))?;
+        let available = revision_line
+            .quantity
+            .ok_or_else(|| Error::from(crate::error::messages::fulfillment::FEE_DISALLOWED))?;
         if already_received.to_decimal() + self.posting_quantity()?.to_decimal() > available.to_decimal() {
-            return Err(Error::from("累计有效收货超过当前有效采购数量，超收必须走明确审批和采购变更"));
+            return Err(Error::from(crate::error::messages::fulfillment::RECEIVING_PROCUREMENT_EXCEEDED));
         }
         Ok(())
     }
@@ -478,7 +490,9 @@ impl PurchaseReceiptLine {
     ) -> Result<Vec<Quantity>> {
         let total = purchase_line_total.to_decimal();
         if total <= rust_decimal::Decimal::ZERO {
-            return Err(Error::from("采购明细数量必须为正数"));
+            return Err(Error::from(
+                crate::error::messages::fulfillment::PURCHASE_LINE_QUANTITY_MUST_BE_POSITIVE,
+            ));
         }
 
         let qualified = self.qualified_quantity.to_decimal();
@@ -502,23 +516,23 @@ impl PurchaseReceiptLine {
 // 行号小于 1、数量为负、合格/不合格合计超过到货数量，或质量结果与合格/不合格数量不一致时返回错误。
 fn ensure_line_valid(data: &PurchaseReceiptLineData) -> Result<()> {
     if data.line_no < 1 {
-        return Err(Error::from("行号必须从 1 开始"));
+        return Err(Error::from(crate::error::messages::fulfillment::LINE_NO_START_REQUIRED));
     }
     if data.received_quantity.to_decimal() < rust_decimal::Decimal::ZERO
         || data.qualified_quantity.to_decimal() < rust_decimal::Decimal::ZERO
         || data.rejected_quantity.to_decimal() < rust_decimal::Decimal::ZERO
     {
-        return Err(Error::from("入库行数量不得为负"));
+        return Err(Error::from(crate::error::messages::fulfillment::QUANTITY_DISALLOWED));
     }
     if data.qualified_quantity.to_decimal() + data.rejected_quantity.to_decimal()
         > data.received_quantity.to_decimal()
     {
-        return Err(Error::from("合格与不合格数量合计不得超过到货数量"));
+        return Err(Error::from(crate::error::messages::fulfillment::QUANTITY_DISALLOWED_EXCEEDED));
     }
 
     let expected = QualityResult::from_quantities(data.qualified_quantity, data.rejected_quantity);
     if data.quality_result != expected {
-        return Err(Error::from("质量结果与合格、不合格数量不一致"));
+        return Err(Error::from(crate::error::messages::fulfillment::RESULT_QUANTITY_MISMATCH));
     }
     Ok(())
 }

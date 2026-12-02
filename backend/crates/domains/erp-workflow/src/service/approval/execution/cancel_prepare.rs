@@ -54,7 +54,7 @@ impl DocumentCancelRuntime {
     ) -> Result<CancelExecutionInput> {
         let reason = normalize_document_cancel_reason(reason)?;
         let actor = ParticipantId::new(actor_id)
-            .map_err(|_| Error::ValidationError("无法确认撤回账号，请重新登录后再操作".to_string()))?;
+            .map_err(|_| crate::error::messages::approval::withdraw_unavailable())?;
         let eligibility = converge_eligibility(
             self.current.assignee_participant_id.as_str(),
             &self.current.assignee_name_snapshot,
@@ -177,15 +177,16 @@ async fn runtime_from_store(
     let instance = store
         .instance(subject, subject_version, executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("没有可撤回的审批实例".to_string()))?;
+        .ok_or_else(crate::error::messages::approval::withdraw_approval_instance_conflict)?;
     let task_policy = instance.cancellation_task_policy().map_err(|error| {
         Error::ConflictError(crate::service::approval::execution::bpm_model_message(&error).into())
     })?;
 
-    let current = store
-        .current(&ApprovalProcessInstanceId::new(instance.base.id.clone()), executor)
-        .await?
-        .ok_or_else(|| Error::ConflictError("审批实例缺少当前执行".to_string()))?;
+    let current =
+        store
+            .current(&ApprovalProcessInstanceId::new(instance.base.id.clone()), executor)
+            .await?
+            .ok_or_else(crate::error::messages::approval::runtime_from_store_approval_instance_missing)?;
     let open_tasks =
         store.open_tasks(&ApprovalNodeExecutionId::new(current.base.id.clone()), executor).await?;
     current.ensure_cancellation_tasks(task_policy, open_tasks.len()).map_err(|error| {

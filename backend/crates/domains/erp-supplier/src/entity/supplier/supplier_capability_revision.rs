@@ -76,9 +76,9 @@ impl SupplierCapabilityRevision {
             normalize_optional_text(data.service_region, "服务区域", SERVICE_REGION_MAX_LEN)?;
         let owner_user_id = normalize_required_text(
             data.owner_user_id,
-            "负责人不能为空",
+            crate::error::messages::supplier::SUPPLIER_OWNER_REQUIRED,
             OWNER_USER_ID_MAX_LEN,
-            "负责人标识过长",
+            crate::error::messages::supplier::SUPPLIER_OWNER_TOO_LONG,
         )?;
         let fulfillment_note =
             normalize_optional_text(data.fulfillment_note, "履约说明", FULFILLMENT_NOTE_MAX_LEN)?;

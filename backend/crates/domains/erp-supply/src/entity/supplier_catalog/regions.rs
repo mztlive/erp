@@ -4,9 +4,9 @@ use erp_core::region::RegionCode;
 use serde::{Deserialize, Serialize};
 
 use super::SupplierCatalogItem;
+use crate::Result;
 use crate::ports::connector::common::Snapshot;
 use crate::ports::connector::offer::RegionCoverage;
-use crate::{Error, Result};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SourceServiceRegions {
@@ -20,10 +20,10 @@ impl SourceServiceRegions {
     /// 未报告、非允许集合、过旧观察或地区无法识别时拒绝。
     pub fn queried(snapshot: Snapshot<RegionCoverage>, received_at: Instant) -> Result<Self> {
         let RegionCoverage::Included(mut included) = snapshot.value else {
-            return Err(Error::ValidationError("商品城市补查未返回完整允许地区集合".into()));
+            return Err(crate::error::messages::supplier_catalog::product_invalid());
         };
         if snapshot.stamp.observed_at < received_at {
-            return Err(Error::ConflictError("商品区域状态已有更新，请刷新后再试".into()));
+            return Err(crate::error::messages::supplier_catalog::product_region_conflict());
         }
 
         for code in &included {
@@ -41,7 +41,7 @@ impl SupplierCatalogItem {
     /// 观察时间倒退时拒绝。
     pub fn apply_service_regions(&mut self, regions: SourceServiceRegions) -> Result<()> {
         if self.source_service_regions.as_ref().is_some_and(|old| old.observed_at > regions.observed_at) {
-            return Err(Error::ConflictError("已有更新的可售地区观察，请重新查询".into()));
+            return Err(crate::error::messages::supplier_catalog::update_conflict());
         }
         self.source_service_regions = Some(regions);
         Ok(())

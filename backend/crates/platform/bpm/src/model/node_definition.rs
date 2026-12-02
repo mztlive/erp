@@ -5,6 +5,7 @@ use entity_macros::Entity;
 use serde::{Deserialize, Serialize};
 
 use super::approval_participant::validate_additional;
+use crate::error::RequiredText;
 use crate::ids::{ApprovalNodeDefinitionId, ApprovalProcessDefinitionId};
 use crate::model::types::{
     ApprovalNodeType, LABEL_MAX_LEN, ModelError, ModelResult, NAME_MAX_LEN, NODE_KEY_MAX_LEN,
@@ -95,16 +96,11 @@ impl ApprovalNodeDefinition {
 
     /// 校验指定人员、未解析动态规则及已解析动态规则（指派或跳过）的互斥形态。
     pub fn validate_assignment(&self) -> ModelResult<()> {
-        trim_required(
-            &self.assignee_label_snapshot,
-            "审批人显示名不能为空",
-            LABEL_MAX_LEN,
-            "审批人显示名过长",
-        )?;
+        trim_required(&self.assignee_label_snapshot, RequiredText::APPROVER_NAME, LABEL_MAX_LEN)?;
 
         let Some(rule) = &self.assignee_rule else {
             if self.assignee_participant_id.is_none() || self.resolution.is_some() {
-                return Err(ModelError::InvalidField("指定审批人不能为空"));
+                return Err(ModelError::MISSING_SPECIFIC_ASSIGNEE);
             }
             if self.missing_assignee_policy.is_some()
                 || self.fallback_assignee_participant_id.is_some()
@@ -112,21 +108,21 @@ impl ApprovalNodeDefinition {
                 || self.resolved_skipped
                 || self.skip_reason.is_some()
             {
-                return Err(ModelError::InvalidField("指定审批人节点不能设置兜底或跳过"));
+                return Err(ModelError::INVALID_SPECIFIC_ASSIGNEE_FALLBACK);
             }
             return Ok(());
         };
 
         self.validate_fallback()?;
         if rule.trim().is_empty() || rule.len() > 64 || !self.additional_assignees.is_empty() {
-            return Err(ModelError::InvalidField("动态指派规则与解析结果不匹配"));
+            return Err(ModelError::DYNAMIC_ASSIGNMENT_RESOLUTION_MISMATCH);
         }
         if self.resolved_skipped {
             if self.missing_assignee_policy.as_deref() != Some(AUTO_SKIP)
                 || self.assignee_participant_id.is_some()
                 || self.resolution.is_some()
             {
-                return Err(ModelError::InvalidField("跳过节点必须配置自动跳过且不能指派人员"));
+                return Err(ModelError::INVALID_SKIPPED_NODE_ASSIGNMENT);
             }
             validate_skip_reason(self.skip_reason.as_deref())?;
         } else if self.skip_reason.is_some()
@@ -139,7 +135,7 @@ impl ApprovalNodeDefinition {
                     || r.participant_name != self.assignee_label_snapshot
             })
         {
-            return Err(ModelError::InvalidField("动态指派规则与解析结果不匹配"));
+            return Err(ModelError::DYNAMIC_ASSIGNMENT_RESOLUTION_MISMATCH);
         }
         Ok(())
     }
@@ -147,23 +143,23 @@ impl ApprovalNodeDefinition {
     fn validate_fallback(&self) -> ModelResult<()> {
         if self.missing_assignee_policy.as_deref() == Some(FALLBACK_USER) {
             let Some(label) = &self.fallback_assignee_label_snapshot else {
-                return Err(ModelError::InvalidField("兜底审批人显示名不能为空"));
+                return Err(RequiredText::FALLBACK_APPROVER_NAME.empty);
             };
             if self.fallback_assignee_participant_id.is_none() {
-                return Err(ModelError::InvalidField("兜底审批人不能为空"));
+                return Err(ModelError::MISSING_FALLBACK_APPROVER);
             }
-            trim_required(label, "兜底审批人显示名不能为空", LABEL_MAX_LEN, "兜底审批人显示名过长")?;
+            trim_required(label, RequiredText::FALLBACK_APPROVER_NAME, LABEL_MAX_LEN)?;
         } else if self.fallback_assignee_participant_id.is_some()
             || self.fallback_assignee_label_snapshot.is_some()
         {
-            return Err(ModelError::InvalidField("非指定兜底策略不能设置兜底审批人"));
+            return Err(ModelError::UNEXPECTED_FALLBACK_APPROVER);
         }
         Ok(())
     }
 
     /// 引擎准备冻结绑定或创建执行时取已确定的首位审批人；未解析的动态节点无身份，不能进入运行路径。
     pub fn assignee(&self) -> ModelResult<&ParticipantId> {
-        self.assignee_participant_id.as_ref().ok_or(ModelError::InvalidField("审批人来源尚未解析"))
+        self.assignee_participant_id.as_ref().ok_or(ModelError::UNRESOLVED_ASSIGNEE)
     }
 
     /// 为指定人员节点附上其他或签人，供运行时按成员派任务；人数、身份重复或显示名不合法时返回错误。
@@ -178,7 +174,7 @@ impl ApprovalNodeDefinition {
         if let Some(id) = &self.assignee_participant_id {
             validate_additional(id, &self.additional_assignees)?;
         } else if !self.additional_assignees.is_empty() {
-            return Err(ModelError::InvalidField("动态节点不得混合指定人员"));
+            return Err(ModelError::MIXED_DYNAMIC_AND_SPECIFIC_ASSIGNEES);
         }
         Ok(())
     }
@@ -206,22 +202,26 @@ impl ApprovalNodeDefinition {
     /// 规范化节点显示名，供构造节点和计算命令摘要使用同一值。
     /// 裁剪后为空或超过 [`NAME_MAX_LEN`] 个 UTF-8 字节时返回 [`ModelError::InvalidField`]。
     pub fn normalize_name(name: impl Into<String>) -> ModelResult<String> {
-        normalize_required(name, "节点名称不能为空", NAME_MAX_LEN, "节点名称过长")
+        normalize_required(name, RequiredText::NODE_NAME, NAME_MAX_LEN)
     }
 
     /// 组装草稿时用调用方提供的人员快照创建人工审批节点，规范化节点键、名称和可选用途，不查询账号或解释用途。
     /// 初始不含规则、解析依据和其他或签人；组装后再校验完整指派。顺序为零、文本非法或时间不可持久化时返回错误。
     pub fn new(input: NewNodeDefinition) -> ModelResult<Self> {
         if input.display_order == 0 {
-            return Err(ModelError::InvalidField("节点顺序必须从 1 开始"));
+            return Err(ModelError::NODE_ORDER_MUST_START_AT_ONE);
         }
         Ok(Self {
             base: base_model_at(input.id.to_string(), input.at)?,
             process_definition_id: input.process_definition_id,
-            node_key: normalize_required(input.node_key, "节点键不能为空", NODE_KEY_MAX_LEN, "节点键过长")?,
+            node_key: normalize_required(input.node_key, RequiredText::NODE_KEY, NODE_KEY_MAX_LEN)?,
             node_name: Self::normalize_name(input.node_name)?,
             node_type: ApprovalNodeType::UserApproval,
-            node_purpose: normalize_optional(input.node_purpose, PURPOSE_MAX_LEN, "用途键过长")?,
+            node_purpose: normalize_optional(
+                input.node_purpose,
+                PURPOSE_MAX_LEN,
+                ModelError::PURPOSE_KEY_TOO_LONG,
+            )?,
             display_order: input.display_order,
             additional_assignees: Vec::new(),
             assignee_rule: None,
@@ -234,9 +234,8 @@ impl ApprovalNodeDefinition {
             assignee_participant_id: input.assignee_participant_id,
             assignee_label_snapshot: normalize_required(
                 input.assignee_label_snapshot,
-                "审批人显示名不能为空",
+                RequiredText::APPROVER_NAME,
                 LABEL_MAX_LEN,
-                "审批人显示名过长",
             )?,
         })
     }

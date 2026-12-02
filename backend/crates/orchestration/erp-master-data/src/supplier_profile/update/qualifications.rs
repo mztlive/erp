@@ -49,11 +49,11 @@ impl SupplierProfileProcess {
             let qualification = plan
                 .existing
                 .remove(&key)
-                .ok_or_else(|| Error::Internal("资质计划与已加载事实不一致".to_string()))?;
+                .ok_or_else(crate::errors::messages::supplier_profile::qualifications_failed)?;
             let input = plan
                 .requested
                 .get(&key)
-                .ok_or_else(|| Error::Internal("资质请求与计划不一致".to_string()))?;
+                .ok_or_else(crate::errors::messages::supplier_profile::request_mismatch)?;
             self.prepare_qualification_update(
                 qualification,
                 input,
@@ -66,10 +66,9 @@ impl SupplierProfileProcess {
         }
 
         for key in plan.changes.qualification_disables {
-            let qualification = plan
-                .existing
-                .remove(&key)
-                .ok_or_else(|| Error::Internal("资质停用计划与已加载事实不一致".to_string()))?;
+            let qualification = plan.existing.remove(&key).ok_or_else(
+                crate::errors::messages::supplier_profile::prepare_qualification_changes_failed,
+            )?;
             self.prepare_qualification_disable(qualification, actor_id, &mut changes, executor).await?;
         }
 

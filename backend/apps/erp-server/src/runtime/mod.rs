@@ -1,4 +1,6 @@
 //! 进程信号、服务监督、停止排空与日志初始化。
+pub(crate) mod errors;
+
 mod role;
 pub(crate) mod server;
 pub(crate) mod telemetry;

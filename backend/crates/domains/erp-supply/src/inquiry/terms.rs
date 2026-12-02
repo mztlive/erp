@@ -7,7 +7,7 @@ use erp_core::money::{Amount, Quantity, Rate, UnitPrice};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, Result};
+use crate::Result;
 
 /// 报价精确适用的稳定配送分配及收件资料指纹；不保存可公开的供应商信息。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -70,7 +70,7 @@ impl QuoteTerms {
             || self.freight_gross.is_some_and(|value| value.to_decimal() < Decimal::ZERO)
             || !Self::tax_rate_is_valid(self.input_tax_rate.to_decimal())
         {
-            return Err(Error::ValidationError("专项报价价格、税率或数量非法".into()));
+            return Err(crate::error::messages::inquiry::tax_rate_quantity_invalid());
         }
         validate_addresses(&self.address_limits, self.available_quantity, false)
     }
@@ -94,13 +94,13 @@ impl QuoteTerms {
     pub fn ensure_applicable(&self, usage: &InquiryQuoteUse) -> Result<()> {
         self.validate()?;
         if self.unavailable {
-            return Err(Error::BusinessLogicError("供应商已回复无法供货，请重新确认".into()));
+            return Err(crate::error::messages::inquiry::supplier_unavailable());
         }
         if usage.quantity.to_decimal() <= Decimal::ZERO
             || usage.consumed_quantity.to_decimal() < Decimal::ZERO
             || usage.expected_delivery_date < self.expected_delivery_date
         {
-            return Err(Error::BusinessLogicError("专项报价采购数量或交期不满足，请重新确认".into()));
+            return Err(crate::error::messages::inquiry::procurement_quantity_blocked());
         }
 
         self.ensure_quantity(usage)?;
@@ -112,9 +112,9 @@ impl QuoteTerms {
             .quantity
             .to_decimal()
             .checked_add(usage.consumed_quantity.to_decimal())
-            .ok_or_else(|| Error::ValidationError("专项报价累计采用数量超出范围".into()))?;
+            .ok_or_else(crate::error::messages::inquiry::quantity_scope_out_of_range)?;
         if total > self.available_quantity.to_decimal() {
-            return Err(Error::BusinessLogicError("专项报价累计采购超出可供量，请重新确认".into()));
+            return Err(crate::error::messages::inquiry::procurement_out_of_range());
         }
         Ok(())
     }
@@ -125,7 +125,7 @@ impl QuoteTerms {
             return Ok(());
         }
         if self.address_limits.is_empty() || usage.addresses.is_empty() {
-            return Err(Error::BusinessLogicError("专项报价适用地址缺失或变化，请重新确认".into()));
+            return Err(crate::error::messages::inquiry::address_missing());
         }
 
         for address in &usage.addresses {
@@ -134,7 +134,7 @@ impl QuoteTerms {
                     && limit.address_fingerprint == address.address_fingerprint
                     && limit.quantity >= address.quantity
             }) {
-                return Err(Error::BusinessLogicError("专项报价地址或分配数量不适用，请重新确认".into()));
+                return Err(crate::error::messages::inquiry::address_quantity_blocked());
             }
         }
         Ok(())
@@ -143,7 +143,7 @@ impl QuoteTerms {
 
 fn validate_addresses(rows: &[QuoteAddressLimit], quantity: Quantity, exact: bool) -> Result<()> {
     if rows.len() > 100 {
-        return Err(Error::ValidationError("专项报价每行最多100个地址".into()));
+        return Err(crate::error::messages::inquiry::address_invalid());
     }
 
     let mut total = Decimal::ZERO;
@@ -156,17 +156,15 @@ fn validate_addresses(rows: &[QuoteAddressLimit], quantity: Quantity, exact: boo
             || row.quantity.to_decimal() <= Decimal::ZERO
             || !seen.insert(&row.allocation_id)
         {
-            return Err(Error::ValidationError(
-                "专项报价的适用地址或数量无法核对，请重新选择收货地址并检查数量".into(),
-            ));
+            return Err(crate::error::messages::inquiry::address_quantity_unavailable());
         }
         total = total
             .checked_add(row.quantity.to_decimal())
-            .ok_or_else(|| Error::ValidationError("专项报价地址数量超出范围".into()))?;
+            .ok_or_else(crate::error::messages::inquiry::address_quantity_out_of_range)?;
     }
 
     if !rows.is_empty() && (total < quantity.to_decimal() || (exact && total != quantity.to_decimal())) {
-        return Err(Error::ValidationError("专项报价配送数量不足或与本次采用数量不匹配".into()));
+        return Err(crate::error::messages::inquiry::quantity_mismatch());
     }
     Ok(())
 }

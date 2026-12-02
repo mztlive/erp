@@ -18,7 +18,9 @@ use super::{
     FulfillmentTaskObject, FulfillmentTaskOwner, ensure_fulfillment_owner_eligible,
     ensure_task_matches_frozen_identity, open_fulfillment_tasks, resolve_task_owner,
 };
-use crate::{Error, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 
 #[async_trait]
 trait TaskCreationPort: Send + Sync {
@@ -112,9 +114,7 @@ async fn execute<P: TaskCreationPort>(
         [] => {},
         [task] => return ensure_task_matches_frozen_identity(task, &object),
         _ => {
-            return Err(Error::BusinessLogicError(
-                "当前履约单据存在多个待处理的执行任务，请联系管理员处理后重试".to_string(),
-            ));
+            return Err(crate::errors::messages::fulfillment_execution::fulfillment_handle_task_blocked());
         },
     }
 

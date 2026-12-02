@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 /// - `line_ids`：已按稳定身份排序去重的销售行 ID
 pub fn procurement_responsibility_key(line_ids: &[String]) -> Result<String> {
     if line_ids.is_empty() {
-        return Err(Error::from("供给分配任务责任行不能为空"));
+        return Err(Error::from(crate::error::messages::sales_order::TASK_REQUIRED));
     }
 
     let mut digest = Sha256::new();

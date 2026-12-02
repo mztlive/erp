@@ -71,8 +71,7 @@ impl FromStr for BusinessDate {
 
     // 解析表单或外部文本中的业务日期；展示使用 `YYYY-MM-DD`，非法格式及不存在的日期归为业务值错误。
     fn from_str(value: &str) -> Result<Self> {
-        let date = NaiveDate::parse_from_str(value, "%Y-%m-%d")
-            .map_err(|_| Error::from("请填写有效日期，例如 2026-08-05"))?;
+        let date = NaiveDate::parse_from_str(value, "%Y-%m-%d").map_err(|_| Error::invalid_date())?;
         Ok(Self(date))
     }
 }
@@ -116,7 +115,7 @@ impl Instant {
 
     /// 转换外部或回读的 Unix 秒为 UTC 时刻，支持负值；超出 `DateTime<Utc>` 范围时返回业务值错误而非 panic。
     pub fn try_from_unix_secs(secs: i64) -> Result<Self> {
-        DateTime::from_timestamp(secs, 0).map(Self).ok_or_else(|| Error::from("Unix 时间戳超出可表示范围"))
+        DateTime::from_timestamp(secs, 0).map(Self).ok_or_else(Error::timestamp_out_of_range)
     }
 
     /// 取与持久化合同一致的有符号 Unix 整秒，用于存储或跨层传输。
@@ -156,8 +155,7 @@ impl<'de> Deserialize<'de> for Instant {
 
             // 解码无符号 Unix 秒时先检查能否转入 `i64`，再校验时刻范围，避免溢出后变成负数。
             fn visit_u64<E: de::Error>(self, value: u64) -> std::result::Result<Self::Value, E> {
-                let secs =
-                    i64::try_from(value).map_err(|_| de::Error::custom("时间戳超出 i64 可表示范围"))?;
+                let secs = i64::try_from(value).map_err(|_| crate::errors::timestamp_out_of_i64_range())?;
                 self.visit_i64(secs)
             }
 

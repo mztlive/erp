@@ -73,7 +73,7 @@ fn validate_procurement_task_access(item: &WorkItem, sales_order_id: &SalesOrder
     }
     if !item.is_open_procurement_task() {
         return Err(Error::ConflictError(
-            "找不到该供给分配待办原先负责的采购范围，请联系管理员核对".to_string(),
+            crate::errors::messages::procure_to_pay::WORK_ITEM_PROCUREMENT_NOT_FOUND.to_string(),
         ));
     }
     Ok(())
@@ -104,9 +104,11 @@ pub async fn sync_procurement_coverage_after_return(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     let order = load_sales_order(db, sales_order_id, executor).await?;
-    let revision_id = order
-        .current_revision_id()
-        .ok_or_else(|| Error::BusinessLogicError("销售单缺少当前版本，无法计算采购剩余量".into()))?;
+    let revision_id = order.current_revision_id().ok_or_else(|| {
+        Error::BusinessLogicError(
+            crate::errors::messages::procure_to_pay::SALES_ORDER_CURRENT_REVISION_MISSING.into(),
+        )
+    })?;
     let remaining = if order.close_status == CloseStatus::Closed {
         HashMap::new()
     } else {
@@ -156,10 +158,9 @@ async fn load_sales_order(
     sales_order_id: &SalesOrderId,
     executor: &mut dyn Executor,
 ) -> Result<SalesOrder> {
-    db.sales_orders()
-        .find_by_id(sales_order_id, executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("来源销售单不存在".to_string()))
+    db.sales_orders().find_by_id(sales_order_id, executor).await?.ok_or_else(|| {
+        Error::NotFound(crate::errors::messages::procure_to_pay::SOURCE_SALES_ORDER_NOT_FOUND.to_string())
+    })
 }
 
 // 以同一批事实同步供给分配任务和采购依据更新记录。
@@ -225,14 +226,16 @@ async fn synchronize_tasks(
         let key = task
             .responsibility_key()
             .ok_or_else(|| {
-                Error::ConflictError("该供给分配待办没有对应的责任范围，请联系管理员核对".to_string())
+                Error::ConflictError(
+                    crate::errors::messages::procure_to_pay::WORK_ITEM_SCOPE_CONFLICT.to_string(),
+                )
             })?
             .to_string();
         let remaining = remaining_for_scope(task.responsibility_scope_ids(), remaining_by_line)?;
         if task.status == WorkItemStatus::Open {
             if !open_keys.insert(key) {
                 return Err(Error::ConflictError(
-                    "同一责任范围存在多条待办的供给分配任务，请联系管理员核对".to_string(),
+                    crate::errors::messages::procure_to_pay::SCOPE_WORK_ITEM_CONFLICT.to_string(),
                 ));
             }
             if remaining.to_decimal().is_zero() {
@@ -279,7 +282,9 @@ fn remaining_for_scope(
     remaining_by_line: &HashMap<String, Quantity>,
 ) -> Result<Quantity> {
     if scope_ids.is_empty() {
-        return Err(Error::ConflictError("供给分配任务责任范围为空".to_string()));
+        return Err(Error::ConflictError(
+            crate::errors::messages::procure_to_pay::TASK_SCOPE_EMPTY.to_string(),
+        ));
     }
     let total = scope_ids.iter().fold(Decimal::ZERO, |sum, line_id| {
         sum + remaining_by_line.get(line_id).copied().map(Quantity::to_decimal).unwrap_or(Decimal::ZERO)
@@ -298,12 +303,12 @@ fn procurement_impact_summary(order: &SalesOrder, line_count: usize, remaining: 
 
 // 将并发采购消耗剩余量表达为 HTTP 409 对应的冲突，提示调用方刷新后重试。
 fn procurement_quantity_changed() -> Error {
-    Error::ConflictError("可分配供给数量已更新，请刷新后重试".to_string())
+    Error::ConflictError(crate::errors::messages::procure_to_pay::QUANTITY_UPDATE_CONFLICT.to_string())
 }
 
 // 对不存在和无权访问的采购任务统一使用 `NotFound`，保护他人任务的存在性。
 fn procurement_task_not_found() -> Error {
-    Error::NotFound("供给分配任务不存在或不可处理".to_string())
+    Error::NotFound(crate::errors::messages::procure_to_pay::TASK_HANDLE_NOT_FOUND.to_string())
 }
 
 #[cfg(test)]

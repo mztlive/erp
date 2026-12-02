@@ -117,8 +117,12 @@ impl CreateSupplierOfferingRequest {
     /// JSON 序列化失败时返回 `Internal` 错误。
     /// 输入为 `&self`，不触及外部 I/O；序列化形态与历史实现字节一致，存量幂等键可继续重放。
     pub fn command_fingerprint(&self) -> Result<String> {
-        let payload = serde_json::to_vec(&(CREATE_OFFERING_COMMAND, self))
-            .map_err(|error| Error::Internal(format!("序列化供给命令指纹失败: {error}")))?;
+        let payload = serde_json::to_vec(&(CREATE_OFFERING_COMMAND, self)).map_err(|error| {
+            Error::Internal(crate::error::formatting::supplier_offering!(
+                serialization_command_failed,
+                error = error
+            ))
+        })?;
         Ok(hex::encode(Sha256::digest(payload)))
     }
 }
@@ -164,8 +168,13 @@ impl ReviseSupplierOfferingRequest {
     /// JSON 序列化失败时返回 `Internal` 错误。
     /// 输入为 `&self` 与目标供给 ID，不触及外部 I/O；序列化形态与历史实现字节一致，存量幂等键可继续重放。
     pub fn command_fingerprint(&self, offering_id: &str) -> Result<String> {
-        let payload = serde_json::to_vec(&(REVISE_OFFERING_COMMAND, (offering_id, self)))
-            .map_err(|error| Error::Internal(format!("序列化供给命令指纹失败: {error}")))?;
+        let payload =
+            serde_json::to_vec(&(REVISE_OFFERING_COMMAND, (offering_id, self))).map_err(|error| {
+                Error::Internal(crate::error::formatting::supplier_offering!(
+                    serialization_command_failed,
+                    error = error
+                ))
+            })?;
         Ok(hex::encode(Sha256::digest(payload)))
     }
 }
@@ -216,7 +225,12 @@ impl UpdateSupplierOfferingAvailabilityRequest {
     /// 输入为 `&self` 与目标供给 ID，不触及外部 I/O；序列化形态与历史实现字节一致，存量幂等键可继续重放。
     pub fn command_fingerprint(&self, offering_id: &str) -> Result<String> {
         let payload = serde_json::to_vec(&(UPDATE_OFFERING_AVAILABILITY_COMMAND, (offering_id, self)))
-            .map_err(|error| Error::Internal(format!("序列化供给命令指纹失败: {error}")))?;
+            .map_err(|error| {
+                Error::Internal(crate::error::formatting::supplier_offering!(
+                    serialization_command_failed,
+                    error = error
+                ))
+            })?;
         Ok(hex::encode(Sha256::digest(payload)))
     }
 }
@@ -399,8 +413,8 @@ impl SupplierOfferingTermsWrite {
                 ),
             )),
             (None, None) if allow_missing => Ok((None, None)),
-            (None, None) => Err(Error::ValidationError("集采供给价和起订量不能为空".into())),
-            _ => Err(Error::ValidationError("集采供给价和起订量必须同时提供或同时缺失".into())),
+            (None, None) => Err(crate::error::messages::supplier_offering::parse_bulk_terms_invalid()),
+            _ => Err(crate::error::messages::supplier_offering::supplier_offering_invalid()),
         }
     }
 }

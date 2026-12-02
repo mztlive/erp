@@ -18,7 +18,7 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use super::map_service;
-use crate::wiring::errors::Error;
+use crate::wiring::errors::{Error, workflow as workflow_errors};
 
 // 把关闭原因整理成工作流可携带的 W29 关闭事实，不写库。
 // `reason_code` 为关闭原因码，`comment` 为可选说明。
@@ -153,17 +153,15 @@ async fn persist(
         let replacement = port
             .replacement(replacement_work_item_id, executor)
             .await?
-            .ok_or_else(|| WorkflowError::NotFound("替代任务不存在".to_string()))?;
+            .ok_or_else(workflow_errors::replacement_task_missing)?;
         if !replacement.is_w29_replacement_for(item) {
-            return Err(WorkflowError::ConflictError(
-                "替代任务必须在关闭事务中仍是同一 W29 对象类别的开放正式任务".to_string(),
-            ));
+            return Err(workflow_errors::replacement_task_ineligible());
         }
     }
     match item.business_object_type.as_str() {
         "integration_error_task" => close_error_task(port, &input, executor).await,
         "reconciliation_difference" => close_difference(port, &input, executor).await,
-        _ => Err(WorkflowError::BusinessLogicError("只有 W29 登记的异常对象允许受控关闭".to_string())),
+        _ => Err(workflow_errors::unsupported_controlled_close()),
     }
 }
 
@@ -176,14 +174,14 @@ async fn close_error_task(
     let mut task = port
         .error_task(&item.business_object_id, executor)
         .await?
-        .ok_or_else(|| WorkflowError::NotFound("集成异常任务不存在".to_string()))?;
+        .ok_or_else(workflow_errors::integration_error_task_missing)?;
     let registered_type = if task.error_class == ErrorClass::ResultUnknown {
         WorkItemType::IntegrationResultUnknown
     } else {
         WorkItemType::BusinessException
     };
     if item.work_item_type != registered_type {
-        return Err(WorkflowError::ConflictError("任务类型与集成异常分类不一致，请刷新".to_string()));
+        return Err(workflow_errors::integration_error_task_category_changed());
     }
     task.transition(
         ErrorTaskStatus::Closed,
@@ -206,10 +204,10 @@ async fn close_difference(
     let difference_id = ReconciliationDifferenceId::new(item.business_object_id.clone());
     port.difference(&item.business_object_id, executor)
         .await?
-        .ok_or_else(|| WorkflowError::NotFound("对账差异不存在".to_string()))?;
+        .ok_or_else(workflow_errors::reconciliation_difference_missing)?;
     let latest = port.latest(&difference_id, executor).await?;
     if latest.as_ref().is_some_and(|resolution| resolution.resulting_status.is_terminal()) {
-        return Err(WorkflowError::ConflictError("对账差异已经关闭或形成正式结论".to_string()));
+        return Err(workflow_errors::reconciliation_difference_closed());
     }
     let resolution_no =
         W29CloseDecision::next_resolution_no(latest.as_ref().map(|resolution| resolution.resolution_no))

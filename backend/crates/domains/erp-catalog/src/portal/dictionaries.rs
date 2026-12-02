@@ -53,7 +53,7 @@ impl CatalogPortalService {
                 .product_brands()
                 .find_by_id(id, executor)
                 .await?
-                .ok_or_else(|| Error::BusinessLogicError("所选品牌不存在".into()))?;
+                .ok_or_else(crate::error::messages::portal::selection_not_found)?;
             ensure_dictionary(&input.brand, id, version, brand.base.version, brand.is_active())?;
         }
 
@@ -65,10 +65,10 @@ impl CatalogPortalService {
                 .product_categories()
                 .find_by_id(id, executor)
                 .await?
-                .ok_or_else(|| Error::BusinessLogicError("所选分类不存在".into()))?;
+                .ok_or_else(crate::error::messages::portal::id_version_input_blocked)?;
             ensure_dictionary(&input.category, id, version, category.base.version, category.is_active())?;
             if category.product_kind != input.product_kind {
-                return Err(Error::BusinessLogicError("分类与商品类型不兼容".into()));
+                return Err(crate::error::messages::portal::product_blocked());
             }
             self.category_path(&category, executor).await?;
         }
@@ -94,13 +94,13 @@ impl CatalogPortalService {
             .product_categories()
             .find_by_id(&mapped.category_id, executor)
             .await?
-            .ok_or_else(|| Error::BusinessLogicError("分类尚未完成有效匹配".into()))?;
+            .ok_or_else(crate::error::messages::portal::category_confirmation_blocked)?;
         let brand = self
             .db
             .product_brands()
             .find_by_id(&mapped.brand_id, executor)
             .await?
-            .ok_or_else(|| Error::BusinessLogicError("品牌尚未完成有效匹配".into()))?;
+            .ok_or_else(crate::error::messages::portal::ensure_dictionaries_blocked)?;
 
         ensure_dictionary(
             &input.category,
@@ -120,22 +120,21 @@ impl CatalogPortalService {
         if input.brand.raw_name.trim() == "未知"
             || (input.brand.raw_name.trim() == "无品牌") != (brand.name.trim() == "无品牌")
         {
-            return Err(Error::BusinessLogicError(
-                "未知品牌尚未完成匹配；如确认为无品牌商品，请明确选择“无品牌”，不要与已有品牌混用".into(),
-            ));
+            return Err(crate::error::messages::portal::input_brand_raw_name_blocked());
         }
 
         if category.product_kind != input.product_kind {
-            return Err(Error::BusinessLogicError("分类与商品类型不兼容".into()));
+            return Err(crate::error::messages::portal::product_blocked());
         }
         let actual_hierarchy = self.category_hierarchy(&category, executor).await?;
         ensure_frozen_hierarchy(&mapped.category_hierarchy, &actual_hierarchy)?;
 
         for sku in &input.skus {
-            let mapped_sku =
-                mapped.sku_mappings.iter().find(|mapping| mapping.row_id == sku.row_id).ok_or_else(|| {
-                    Error::ValidationError("供应商规格尚未匹配公司商品规格，请先完成匹配".into())
-                })?;
+            let mapped_sku = mapped
+                .sku_mappings
+                .iter()
+                .find(|mapping| mapping.row_id == sku.row_id)
+                .ok_or_else(crate::error::messages::portal::supplier_specification_invalid)?;
             self.ensure_unit(sku, mapped_sku, executor).await?;
         }
         Ok(())
@@ -158,12 +157,10 @@ impl CatalogPortalService {
         mapped: &NormalizedSku,
         executor: &mut dyn Executor,
     ) -> Result<UnitOfMeasure> {
-        let unit = self
-            .db
-            .unit_of_measures()
-            .find_by_id(&mapped.unit_id, executor)
-            .await?
-            .ok_or_else(|| Error::BusinessLogicError(format!("SKU {} 单位尚未匹配", sku.row_id)))?;
+        let unit =
+            self.db.unit_of_measures().find_by_id(&mapped.unit_id, executor).await?.ok_or_else(|| {
+                Error::BusinessLogicError(crate::error::formatting::portal!(sku_unit_blocked, sku.row_id))
+            })?;
         ensure_dictionary(
             &sku.unit,
             &mapped.unit_id,
@@ -183,17 +180,15 @@ fn ensure_dictionary(
     active: bool,
 ) -> Result<()> {
     if !active {
-        return Err(Error::BusinessLogicError("映射字典已停用".into()));
+        return Err(crate::error::messages::portal::mapping_blocked());
     }
     if mapped_version != actual_version
         || input.expected_version.is_some_and(|version| version != actual_version)
     {
-        return Err(Error::ConflictError("映射字典已变化，请重新核对".into()));
+        return Err(crate::error::messages::portal::mapping_changed());
     }
     if input.selected_id.as_deref().is_some_and(|id| id != mapped_id) {
-        return Err(Error::BusinessLogicError(
-            "不能直接替换供应商已选择的属性字典，请退回供应商确认或核对同义关系".into(),
-        ));
+        return Err(crate::error::messages::portal::supplier_selection_disallowed());
     }
     Ok(())
 }
@@ -205,10 +200,7 @@ fn ensure_unit_meaning(sku: &DraftSku, mapped: &NormalizedSku, unit: &UnitOfMeas
             .unit_synonym_confirmation
             .as_ref()
             .ok_or_else(|| {
-                Error::BusinessLogicError(format!(
-                    "SKU {} 计量单位与公司档案不一致，请先确认单位换算关系或退回供应商修改",
-                    sku.row_id
-                ))
+                Error::BusinessLogicError(crate::error::formatting::portal!(sku_unit_mismatch, sku.row_id))
             })?
             .ensure_for(&sku.unit.raw_name)?;
     }
@@ -221,12 +213,18 @@ fn ensure_unit_precision(sku: &DraftSku, unit: &UnitOfMeasure) -> Result<()> {
     if let Some(quantity) = sku.available_quantity
         && quantity.to_decimal().normalize().scale() > u32::from(unit.quantity_scale)
     {
-        return Err(Error::ValidationError(format!("SKU {} 可供数量超出单位精度", sku.row_id)));
+        return Err(Error::ValidationError(crate::error::formatting::portal!(
+            sku_quantity_unit_out_of_range_precision,
+            sku.row_id
+        )));
     }
     if let Some(packaging) = &sku.packaging
         && packaging.units_per_package.to_decimal().normalize().scale() > u32::from(unit.quantity_scale)
     {
-        return Err(Error::ValidationError(format!("SKU {} 包装数量超出基础单位精度", sku.row_id)));
+        return Err(Error::ValidationError(crate::error::formatting::portal!(
+            sku_quantity_out_of_range,
+            sku.row_id
+        )));
     }
     Ok(())
 }
@@ -237,7 +235,7 @@ fn ensure_frozen_hierarchy(
     actual: &[CategoryHierarchyNode],
 ) -> Result<()> {
     if expected != actual {
-        return Err(Error::ConflictError("分类完整路径已变化，请重新核对每级分类".into()));
+        return Err(crate::error::messages::portal::expected_actual_conflict());
     }
     Ok(())
 }

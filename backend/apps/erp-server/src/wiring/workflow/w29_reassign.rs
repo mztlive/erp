@@ -10,7 +10,7 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use super::map_service;
-use crate::wiring::errors::Error;
+use crate::wiring::errors::{Error, workflow as workflow_errors};
 
 // 同步 W29 对象当前处理人及其有效内部组织。
 // `executor` 为与任务写入相同的执行器。
@@ -33,7 +33,7 @@ pub(super) async fn reassign_handler(
         .own_org(target_user_id, Instant::now())
         .map_err(|error| map_service(Error::from(error)))?
         .filter(|org| !org.eq_ignore_ascii_case("company"))
-        .ok_or_else(|| WorkflowError::ValidationError("处理人缺少有效内部组织".into()))?
+        .ok_or_else(workflow_errors::handler_organization_missing)?
         .to_string();
     item.owner_organization_id = org.clone();
     match item.business_object_type.as_str() {
@@ -43,7 +43,7 @@ pub(super) async fn reassign_handler(
                 .find_work_item_integration_error_task(&item.business_object_id, executor)
                 .await
                 .map_err(WorkflowError::from)?
-                .ok_or_else(|| WorkflowError::NotFound("集成异常任务不存在".into()))?;
+                .ok_or_else(workflow_errors::integration_error_task_missing)?;
             task.reassign_handler(target_user_id.to_string(), org)
                 .map_err(|error| map_service(Error::from(error)))?;
             db.integration_error_tasks().update(&mut task, executor).await.map_err(WorkflowError::from)?;
@@ -54,7 +54,7 @@ pub(super) async fn reassign_handler(
                 .find_work_item_reconciliation_difference(&item.business_object_id, executor)
                 .await
                 .map_err(WorkflowError::from)?
-                .ok_or_else(|| WorkflowError::NotFound("对账差异不存在".into()))?;
+                .ok_or_else(workflow_errors::reconciliation_difference_missing)?;
             difference
                 .reassign_handler(target_user_id.to_string(), org)
                 .map_err(|error| map_service(Error::from(error)))?;

@@ -1,5 +1,7 @@
 //! 审批动作分派的本地错误；保留各业务库的原结构直到工作流边界。
 use erp_workflow::Error as WorkflowError;
+use erp_workflow::service::approval::policy::ApprovalDomainAction;
+
 #[derive(Debug, thiserror::Error)]
 pub enum DispatchError {
     #[error("系统内部错误: {0}")]
@@ -55,6 +57,35 @@ pub(super) fn map_service_error(error: DispatchError) -> WorkflowError {
         DispatchError::Fulfillment(error) => workflow_error!(error, erp_fulfillment_execution),
         DispatchError::Finance(error) => workflow_error!(error, erp_finance_posting),
         DispatchError::Reverse(error) => workflow_error!(error, erp_reverse_flow),
+    }
+}
+
+impl DispatchError {
+    pub(super) fn invalid_approval_submission_version() -> Self {
+        Self::ConflictError("审批提交版本无效".into())
+    }
+
+    pub(super) fn invalid_sales_approval_submission_version() -> Self {
+        Self::ConflictError("销售审批提交版本无效".into())
+    }
+
+    pub(super) fn action_requires_business_submission(action: ApprovalDomainAction) -> Self {
+        Self::BusinessLogicError(format!(
+            "动作 {} 必须由业务域提交入口执行，审批运行时不得反向调用",
+            action.as_str()
+        ))
+    }
+
+    pub(super) fn dispatch_transaction_missing() -> Self {
+        Self::Internal("审批领域动作缺少事务执行器".into())
+    }
+
+    pub(super) fn dispatch_document_type_mismatch() -> Self {
+        Self::ConflictError("审批领域动作与冻结单据类型不一致".into())
+    }
+
+    pub(super) fn dispatch_actor_mismatch() -> Self {
+        Self::Forbidden("审批领域动作操作人与认证身份不一致".into())
     }
 }
 

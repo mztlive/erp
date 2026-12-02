@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::entity::supplier_api::{
     SupplierApiCapability, SupplierApiCapabilityCode, SupplierApiConnection, SupplierApiConnectionStatus,
 };
+use crate::error::messages::supplier_api as messages;
 
 mod confirmation;
 mod health;
@@ -135,7 +136,7 @@ impl SupplierConnectionGovernance<'_> {
             return vec![governance_blocker(
                 action,
                 "CONNECTOR_TYPE_REQUIRED",
-                "请联系管理员补充供应商平台类型",
+                messages::CONNECTOR_TYPE_REQUIRED,
                 None,
             )];
         }
@@ -178,13 +179,18 @@ impl SupplierConnectionGovernance<'_> {
     ) -> Vec<SupplierGovernanceBlocker> {
         let mut blockers = Vec::new();
         if self.connection.is_active() {
-            blockers.push(governance_blocker(action, "CONNECTION_ENABLED", "请先停用连接，再变更配置", None));
+            blockers.push(governance_blocker(
+                action,
+                "CONNECTION_ENABLED",
+                messages::DISABLE_BEFORE_CONFIGURATION_CHANGE,
+                None,
+            ));
         }
         if !reference_registry_available {
             blockers.push(governance_blocker(
                 action,
                 "REFERENCE_REGISTRY_UNAVAILABLE",
-                "平台配置服务尚未接入，暂不能绑定或更换配置",
+                messages::REFERENCE_REGISTRY_UNAVAILABLE,
                 Some("W19"),
             ));
         }
@@ -203,7 +209,7 @@ impl SupplierConnectionGovernance<'_> {
         vec![governance_blocker(
             action,
             "SUPPLIER_CONNECTOR_UNAVAILABLE",
-            "供应商平台配置尚未就绪，请联系管理员",
+            messages::CONNECTOR_DEPLOYMENT_NOT_READY,
             None,
         )]
     }
@@ -216,7 +222,12 @@ impl SupplierConnectionGovernance<'_> {
         _impact: SupplierConnectionBusinessImpact,
     ) -> Vec<SupplierGovernanceBlocker> {
         if self.connection.stable.status == SupplierApiConnectionStatus::Disabled {
-            return vec![governance_blocker(action, "ALREADY_DISABLED", "连接已经停用", None)];
+            return vec![governance_blocker(
+                action,
+                "ALREADY_DISABLED",
+                messages::CONNECTION_ALREADY_DISABLED,
+                None,
+            )];
         }
         Vec::new()
     }
@@ -225,14 +236,19 @@ impl SupplierConnectionGovernance<'_> {
     // 返回首个稳定阻塞原因；连接、能力、采购确认和技术证据均满足时返回空集合。
     fn enable_blockers(&self, action: SupplierConnectionAction) -> Vec<SupplierGovernanceBlocker> {
         if self.connection.is_active() {
-            return vec![governance_blocker(action, "ALREADY_ENABLED", "连接已经启用", None)];
+            return vec![governance_blocker(
+                action,
+                "ALREADY_ENABLED",
+                messages::CONNECTION_ALREADY_ENABLED,
+                None,
+            )];
         }
 
         if !self.connection.technical_references_ready() {
             return vec![governance_blocker(
                 action,
                 "TECHNICAL_REFERENCES_MISSING",
-                "地址与密钥引用尚未全部绑定",
+                messages::TECHNICAL_REFERENCES_MISSING,
                 None,
             )];
         }
@@ -240,7 +256,7 @@ impl SupplierConnectionGovernance<'_> {
             return vec![governance_blocker(
                 action,
                 "TECHNICAL_HEALTH_MISSING",
-                "当前连接配置尚未通过测试，请先测试连接",
+                messages::TECHNICAL_HEALTH_CHECK_REQUIRED,
                 None,
             )];
         }
@@ -256,7 +272,7 @@ pub fn ensure_unique_capability_codes(
 ) -> Result<()> {
     let mut seen = std::collections::HashSet::new();
     if codes.into_iter().any(|code| !seen.insert(code)) {
-        return Err(Error::from("能力变更代码不能重复"));
+        return Err(Error::from(messages::CODES_INTO_ITER_ANY_INVALID));
     }
     Ok(())
 }
@@ -274,7 +290,12 @@ fn governance_blocker(
 }
 
 fn required(value: String, label: &str, max_len: usize) -> Result<String> {
-    normalize_required_text(value, &format!("{label}不能为空"), max_len, &format!("{label}过长"))
+    normalize_required_text(
+        value,
+        &crate::error::formatting::shared!(required_normalize_required_text, label = label),
+        max_len,
+        &crate::error::formatting::shared!(shared_normalize_required_text, label = label),
+    )
 }
 
 #[cfg(test)]

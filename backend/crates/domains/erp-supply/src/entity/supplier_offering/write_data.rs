@@ -14,7 +14,8 @@ use erp_core::{Error, Result};
 /// 空白或非法数值时返回领域错误，文案为 `非法进项税率: {raw}`。
 /// 纯内存转换，不触碰 I/O、时钟、ID 生成器或密钥。
 pub fn parse_input_tax_rate(raw: &str) -> Result<Rate> {
-    Rate::from_str(raw.trim()).map_err(|_| Error::from(format!("非法进项税率: {raw}")))
+    Rate::from_str(raw.trim())
+        .map_err(|_| Error::from(crate::error::formatting::supplier_offering!(tax_rate_invalid, raw = raw)))
 }
 
 /// 按标签解析单价字符串。
@@ -22,7 +23,13 @@ pub fn parse_input_tax_rate(raw: &str) -> Result<Rate> {
 /// 空白或非法数值时返回领域错误，文案为 `非法{label}: {value}`。
 /// 纯内存转换，不触碰 I/O、时钟、ID 生成器或密钥。
 pub fn parse_unit_price(value: &str, label: &str) -> Result<UnitPrice> {
-    UnitPrice::from_str(value.trim()).map_err(|_| Error::from(format!("非法{label}: {value}")))
+    UnitPrice::from_str(value.trim()).map_err(|_| {
+        Error::from(crate::error::formatting::supplier_offering!(
+            parse_unit_price_invalid,
+            label = label,
+            value = value
+        ))
+    })
 }
 
 /// 解析可空数量字符串。
@@ -34,7 +41,11 @@ pub fn parse_optional_quantity(value: Option<&str>) -> Result<Option<Quantity>> 
     value
         .map(str::trim)
         .filter(|value| !value.is_empty())
-        .map(|value| Quantity::from_str(value).map_err(|_| Error::from(format!("非法数量: {value}"))))
+        .map(|value| {
+            Quantity::from_str(value).map_err(|_| {
+                Error::from(crate::error::formatting::supplier_offering!(quantity_invalid, value = value))
+            })
+        })
         .transpose()
 }
 
@@ -43,7 +54,12 @@ pub fn parse_optional_quantity(value: Option<&str>) -> Result<Option<Quantity>> 
 /// 空白或非法数值时返回领域错误，文案为 `非法集采起订量: {value}`。
 /// 纯内存转换，不触碰 I/O、时钟、ID 生成器或密钥。
 pub fn parse_minimum_order_quantity(value: &str) -> Result<Quantity> {
-    Quantity::from_str(value.trim()).map_err(|_| Error::from(format!("非法集采起订量: {value}")))
+    Quantity::from_str(value.trim()).map_err(|_| {
+        Error::from(crate::error::formatting::supplier_offering!(
+            parse_minimum_order_quantity_invalid,
+            value = value
+        ))
+    })
 }
 
 /// 解析业务日期字符串。
@@ -51,7 +67,8 @@ pub fn parse_minimum_order_quantity(value: &str) -> Result<Quantity> {
 /// 空白或非法形态时返回领域错误，文案为 `非法业务日期: {value}`。
 /// 纯内存转换，不触碰 I/O、时钟、ID 生成器或密钥。
 pub fn parse_business_date(value: &str) -> Result<BusinessDate> {
-    BusinessDate::from_str(value.trim()).map_err(|_| Error::from(format!("非法业务日期: {value}")))
+    BusinessDate::from_str(value.trim())
+        .map_err(|_| Error::from(crate::error::formatting::supplier_offering!(date_invalid, value = value)))
 }
 
 #[cfg(test)]

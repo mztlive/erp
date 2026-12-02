@@ -287,17 +287,21 @@ impl Invoice {
         validate_amounts(data.gross_amount, data.net_amount, data.tax_amount)?;
         match data.invoice_kind {
             InvoiceKind::Red if data.original_invoice_id.is_none() => {
-                return Err(Error::from("红票必须引用原蓝票"));
+                return Err(Error::from(crate::error::messages::receivable::NEW_INVALID));
             },
             InvoiceKind::Blue if data.original_invoice_id.is_some() => {
-                return Err(Error::from("蓝票不得引用原发票"));
+                return Err(Error::from(crate::error::messages::receivable::INVOICE_DISALLOWED));
             },
             _ => {},
         }
 
         let invoice_code = normalize_optional_text(data.invoice_code, "发票代码", INVOICE_CODE_MAX_LEN)?;
-        let invoice_no =
-            normalize_required_text(data.invoice_no, "发票号码不能为空", INVOICE_NO_MAX_LEN, "发票号码过长")?;
+        let invoice_no = normalize_required_text(
+            data.invoice_no,
+            crate::error::messages::receivable::INVOICE_REQUIRED,
+            INVOICE_NO_MAX_LEN,
+            crate::error::messages::receivable::INVOICE_TOO_LONG,
+        )?;
         let normalized_code = invoice_code.as_ref().map(|code| code.to_uppercase());
         let normalized_no = invoice_no.to_uppercase();
         let rounding_reason =
@@ -332,7 +336,7 @@ impl Invoice {
     /// 当状态非草稿或金额三元组不一致/字段超长时返回错误。
     pub fn update(&mut self, update: InvoiceUpdate, updated_by: impl Into<String>) -> Result<()> {
         if self.stable.status() != InvoiceStatus::Draft {
-            return Err(Error::from("已登记或已红冲的发票不可编辑"));
+            return Err(Error::from(crate::error::messages::receivable::INVOICE_INVALID));
         }
 
         let gross = update.gross_amount.unwrap_or(self.gross_amount);
@@ -367,7 +371,12 @@ impl Invoice {
             self.normalized_code = self.invoice_code.as_ref().map(|code| code.to_uppercase());
         }
         if let Some(no) = update.invoice_no {
-            let no = normalize_required_text(no, "发票号码不能为空", INVOICE_NO_MAX_LEN, "发票号码过长")?;
+            let no = normalize_required_text(
+                no,
+                crate::error::messages::receivable::INVOICE_REQUIRED,
+                INVOICE_NO_MAX_LEN,
+                crate::error::messages::receivable::INVOICE_TOO_LONG,
+            )?;
             self.normalized_no = no.to_uppercase();
             self.invoice_no = Some(no);
         }
@@ -381,7 +390,7 @@ impl Invoice {
     /// 状态非草稿时返回错误。
     pub fn mark_registered(&mut self, updated_by: impl Into<String>) -> Result<()> {
         if self.stable.status() != InvoiceStatus::Draft {
-            return Err(Error::from("只有草稿发票可以登记"));
+            return Err(Error::from(crate::error::messages::receivable::MARK_REGISTERED_REQUIRES_DRAFT));
         }
         self.stable.status = InvoiceStatus::Registered;
         self.stable.touch(updated_by);
@@ -393,10 +402,12 @@ impl Invoice {
     /// 状态非已登记或发票不是蓝票时返回错误。
     pub fn mark_red_invoiced(&mut self, updated_by: impl Into<String>) -> Result<()> {
         if self.stable.status() != InvoiceStatus::Registered {
-            return Err(Error::from("只有已登记的发票可以被红冲"));
+            return Err(Error::from(
+                crate::error::messages::receivable::MARK_RED_INVOICED_REQUIRES_ELIGIBLE_STATE,
+            ));
         }
         if self.invoice_kind != InvoiceKind::Blue {
-            return Err(Error::from("红票本身不被再次红冲"));
+            return Err(Error::from(crate::error::messages::receivable::INVOICE_KIND_INVALID));
         }
         self.stable.status = InvoiceStatus::RedInvoiced;
         self.stable.touch(updated_by);
@@ -425,10 +436,10 @@ fn validate_amounts(gross: Amount, net: Amount, tax: Amount) -> Result<()> {
         || net.to_decimal().is_sign_negative()
         || tax.to_decimal().is_sign_negative()
     {
-        return Err(Error::from("发票金额不得为负"));
+        return Err(Error::from(crate::error::messages::receivable::INVOICE_AMOUNT_DISALLOWED));
     }
     if gross != net.checked_add(tax) {
-        return Err(Error::from("含税金额必须等于不含税金额加税额"));
+        return Err(Error::from(crate::error::messages::shared::AMOUNT_TAX_AMOUNT_REQUIRED));
     }
     Ok(())
 }

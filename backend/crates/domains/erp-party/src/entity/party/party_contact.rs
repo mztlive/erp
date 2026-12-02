@@ -193,13 +193,13 @@ impl PartyContact {
     ) -> Result<Self> {
         let contact_name = normalize_required_text(
             data.contact_name,
-            "联系人姓名不能为空",
+            crate::error::messages::party::CONTACT_REQUIRED,
             CONTACT_NAME_MAX_LEN,
-            "联系人姓名过长",
+            crate::error::messages::party::CONTACT_TOO_LONG,
         )?;
         let title = normalize_optional_text(data.title, "职务/用途", TITLE_MAX_LEN)?;
         let mobile = normalize_optional_phone(Some(data.mobile), MOBILE_MAX_LEN)?
-            .ok_or_else(|| Error::from("手机号不能为空"))?;
+            .ok_or_else(|| Error::from(crate::error::messages::party::NEW_INVALID))?;
         let mobile_last4 = mobile.chars().rev().take(4).collect::<String>().chars().rev().collect();
         let telephone = normalize_optional_text(data.telephone, "电话", TELEPHONE_MAX_LEN)?;
         let email = normalize_optional_email(data.email, EMAIL_MAX_LEN)?;

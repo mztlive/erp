@@ -75,7 +75,7 @@ impl CostAuthorization {
     // 确定成本列表的适用条件时，部分来源范围禁止探测整笔来源引用，初读与返回前重验使用相同规则。
     fn require_filter(&self, filter: &CostEntryFilter) -> Result<()> {
         if self.whole.is_empty() && filter.source_document_id.is_some() {
-            return Err(Error::ValidationError("当前只能读取成本分配，不能按整笔来源单据筛选".into()));
+            return Err(Error::cost_source_document_filter_unsupported());
         }
         Ok(())
     }
@@ -187,8 +187,8 @@ impl CostReadModel {
         executor: &mut dyn Executor,
     ) -> Result<CostAuthorization> {
         let access = Arc::new(self.rbac.query(actor, permission, executor).await?);
-        let sales = SourceQuery::new(access.clone(), "sales_source")?
-            .ok_or_else(|| Error::ValidationError("成本入口没有销售来源".into()))?;
+        let sales =
+            SourceQuery::new(access.clone(), "sales_source")?.ok_or_else(Error::cost_sales_source_missing)?;
         let context = SalesReadContext::from_access(access.clone(), self.rbac.clone());
         let whole = WholeAccess::new(access.clone());
 
@@ -234,7 +234,7 @@ impl CostReadModel {
         let candidates =
             self.db.cost_entries().scope_candidates(filter, id, &access.access, executor).await?;
         if candidates.len() > ENTRY_LIMIT {
-            return Err(Error::ValidationError("成本查询超过上限，请指定供应商或成本类型".into()));
+            return Err(Error::cost_query_limit());
         }
         Ok(candidates)
     }
@@ -291,7 +291,7 @@ impl CostReadModel {
         for chunk in ids.chunks(500) {
             allocations.extend(self.db.cost_allocations().scope_allocations(chunk, executor).await?);
             if allocations.len() > ALLOCATION_LIMIT {
-                return Err(Error::ValidationError("成本分配超过查询上限，请收窄业务条件".into()));
+                return Err(Error::cost_allocation_query_limit());
             }
         }
         Ok(allocations)
@@ -304,17 +304,12 @@ where
     Fut: Future<Output = Result<String>>,
 {
     if expected.is_some_and(|value| value != snapshot.version) {
-        return Err(changed());
+        return Err(Error::data_scope_requires_refresh());
     }
     if current().await? != snapshot.version {
-        return Err(changed());
+        return Err(Error::data_scope_requires_refresh());
     }
     Ok(snapshot)
-}
-
-// 处理成本列表时，保持成本范围变化的既有冲突分类及提示。
-fn changed() -> Error {
-    crate::support::data_scope_changed("数据范围已变化，请从第一页刷新")
 }
 
 #[cfg(test)]

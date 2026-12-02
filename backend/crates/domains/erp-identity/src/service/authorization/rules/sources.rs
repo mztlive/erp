@@ -118,7 +118,7 @@ fn sources(permission: &Permission) -> Result<Vec<Source>> {
         "supplier_refund" => vec![Source::Payment, Source::Payable],
         "receipt_reversal" => vec![Source::Receipt],
         "payment_reversal" => vec![Source::Payment],
-        _ => return Err(Error::ValidationError("此权限没有固定来源规则".into())),
+        _ => return Err(crate::error::messages::authorization::permission_source_invalid()),
     };
     Ok(sources)
 }
@@ -183,13 +183,13 @@ fn source_condition(
     output: Output,
 ) -> Result<AccessRule> {
     if scope_spec::kind(permission)? != ActionKind::Source {
-        return Err(Error::ValidationError("此入口不使用来源分区规则".into()));
+        return Err(crate::error::messages::authorization::source_condition_source_invalid());
     }
     if !qualifies(&same_role_permissions(permission)) {
-        return Err(Error::Forbidden("没有启用角色提供来源入口的完整权限".into()));
+        return Err(crate::error::messages::authorization::role_source_forbidden());
     }
     if output == Output::Share && !allows_shares(permission) {
-        return Err(Error::ValidationError("此权限不允许份额输出".into()));
+        return Err(crate::error::messages::authorization::permission_output_disallowed());
     }
 
     let sources = sources(permission)?;
@@ -277,7 +277,7 @@ fn source_rule(
     }
     if matches!(source, Source::Receipt | Source::Receivable | Source::Payment | Source::Payable) {
         // 财务来源必须由自己的固定完整对象规则取证，不能把根的归属范围当成资金授权。
-        return Err(Error::ValidationError("财务根不能作为订单范围解析".into()));
+        return Err(crate::error::messages::authorization::scope_parse_disallowed());
     }
     rule = rule.requiring(&BTreeSet::from([FactKind::Owner, FactKind::Organization]));
     Ok(AccessRule::Related {
@@ -310,7 +310,13 @@ fn required_scope<'a>(
     entry: &Permission,
     source: &Permission,
 ) -> Result<Cow<'a, ResolvedScope>> {
-    scopes.get(entry, source, || Error::ValidationError(format!("缺少来源范围：{entry} -> {source}")))
+    scopes.get(entry, source, || {
+        Error::ValidationError(crate::error::formatting::authorization!(
+            source_scope_missing,
+            entry = entry,
+            source = source
+        ))
+    })
 }
 
 /// 已证明完整同角色审批管理资格后，按这组合格角色解析出的来源范围生成完整对象条件，不再要求来源菜单。
@@ -323,7 +329,7 @@ pub(crate) fn management_condition(
             .iter()
             .find(|(key, _)| key == source)
             .map(|(_, scope)| Cow::Borrowed(scope))
-            .ok_or_else(|| Error::ValidationError("缺少审批管理来源范围".into()))
+            .ok_or_else(crate::error::messages::authorization::approval_source_scope_missing)
     };
     source_condition(permission, &|_| true, &lookup, Output::Object)
 }

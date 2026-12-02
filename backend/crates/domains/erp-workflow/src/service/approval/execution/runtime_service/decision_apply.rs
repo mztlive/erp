@@ -98,7 +98,7 @@ impl<A: WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
         let decision = match decision {
             "APPROVE" => ApprovalDecision::Approve,
             "REJECT" => ApprovalDecision::Reject,
-            _ => return Err(Error::ValidationError("请选择通过或驳回".into())),
+            _ => return Err(crate::error::messages::approval::selection_invalid()),
         };
         let reason = reason.map(str::trim).filter(|value| !value.is_empty()).map(ToOwned::to_owned);
         let key = normalize_idempotency_key(idempotency_key)?;
@@ -705,8 +705,10 @@ async fn load_decision_terminal_replay_facts(
 // `error`：WorkItem 返回的决定前置失败原因。
 pub(super) fn map_approval_task_error(error: ApprovalDecisionTaskError) -> Error {
     match error {
-        ApprovalDecisionTaskError::NotCurrentOwner => Error::Forbidden("无权执行该审批动作".to_string()),
-        ApprovalDecisionTaskError::VersionConflict => Error::version_conflict("任务"),
+        ApprovalDecisionTaskError::NotCurrentOwner => crate::error::messages::approval::approval_forbidden(),
+        ApprovalDecisionTaskError::VersionConflict => {
+            Error::version_conflict(crate::error::messages::approval::TASK_VERSION_CONFLICT)
+        },
         ApprovalDecisionTaskError::NotDocumentApproval
         | ApprovalDecisionTaskError::NotOpen
         | ApprovalDecisionTaskError::MissingExecution => {
@@ -725,7 +727,7 @@ pub(super) fn map_approval_task_error(error: ApprovalDecisionTaskError) -> Error
 // `error`：BPM 图模型返回的决定连线错误。
 pub(super) fn map_runtime_graph_error(error: bpm::engine::EngineError) -> Error {
     tracing::debug!(%error, "无法读取后续审批节点");
-    Error::ConflictError("审批流程设置不完整，无法确定下一环节，请联系审批管理员".into())
+    crate::error::messages::approval::approval_workflow_unavailable()
 }
 
 #[cfg(test)]

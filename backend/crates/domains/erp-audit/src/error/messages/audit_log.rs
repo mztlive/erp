@@ -1,0 +1,11 @@
+pub(crate) const ACTOR_INVALID: &str = "操作人ID长度不符合要求";
+pub(crate) const ACTOR_REQUIRED: &str = "操作人ID不能为空";
+pub(crate) const AUDIT_LOG_NORMALIZE_REQUIRED_TEXT: &str = "动作长度不符合要求";
+pub(crate) const NEW_NORMALIZE_REQUIRED_TEXT: &str = "动作不能为空";
+pub(crate) const NORMALIZED_ACTOR_IDENTITY_ACTOR_INVALID: &str = "操作人账号长度不符合要求";
+pub(crate) const NORMALIZED_ACTOR_IDENTITY_ACTOR_REQUIRED: &str = "操作人账号不能为空";
+pub(crate) const OBJECT_NUMBER_REQUIRED: &str = "业务对象编号不能为空，请检查后重试";
+pub(crate) const RECORD_MISSING: &str = "缺少本次操作的审计记录，请联系管理员";
+pub(crate) const RESOURCE_INVALID: &str = "资源类型长度不符合要求";
+pub(crate) const RESOURCE_REQUIRED: &str = "资源类型不能为空";
+pub(crate) const WITH_EVENT_SEQUENCE_INVALID: &str = "审计事件序号必须为正整数";

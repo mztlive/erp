@@ -15,7 +15,7 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use super::evidence::{ActualReceiptFacts, DirectReceiptFacts, WarehouseReceiptFacts};
-use crate::{Error, Result};
+use crate::Result;
 
 pub(super) struct LoadedReceiptFacts {
     pub purchase: PurchaseOrder,
@@ -33,19 +33,17 @@ pub(super) async fn load(
         .find_by_id(&execution.purchase_order_id, executor)
         .await?
         .filter(|purchase| purchase.supplier_id.as_ref() == execution.supplier_id)
-        .ok_or_else(|| Error::BusinessLogicError("实际收货缺少原采购或供应商归属不一致".into()))?;
+        .ok_or_else(crate::errors::messages::supplier_api_orders::receiving_procurement_missing)?;
     if purchase.stable.current_revision_id.as_deref() != Some(execution.purchase_order_revision_id.as_str())
         || execution.superseded_by_purchase_revision_id.is_some()
         || tracking.base.id != execution.base.id
         || tracking.connection_id != execution.connection_id
         || tracking.purchase_order_id != execution.purchase_order_id
     {
-        return Err(Error::BusinessLogicError("实际收货的采购修订或原执行关联已经变化，请核对原单".into()));
+        return Err(crate::errors::messages::supplier_api_orders::receiving_procurement_blocked());
     }
     if has_actual_return(db, &execution.purchase_order_id, executor).await? {
-        return Err(Error::BusinessLogicError(
-            "原采购已有实际退货，请先核对原退货与供应商子单，未用原入库或验收量推定全部收到".into(),
-        ));
+        return Err(crate::errors::messages::supplier_api_orders::procurement_return_blocked());
     }
 
     let actual = match purchase.fulfillment_responsibility {
@@ -56,9 +54,7 @@ pub(super) async fn load(
             ActualReceiptFacts::Warehouse(warehouse(db, execution, &purchase, executor).await?)
         },
         _ => {
-            return Err(Error::BusinessLogicError(
-                "当前采购不属于实物直发或实际入仓，不能通知供应商收货".into(),
-            ));
+            return Err(crate::errors::messages::supplier_api_orders::procurement_supplier_disallowed());
         },
     };
     Ok(LoadedReceiptFacts { purchase, actual })
@@ -129,7 +125,7 @@ async fn warehouse(
         .target_warehouse_id
         .as_ref()
         .map(ToString::to_string)
-        .ok_or_else(|| Error::BusinessLogicError("原采购缺少明确收货仓库".into()))?;
+        .ok_or_else(crate::errors::messages::supplier_api_orders::procurement_receiving_missing)?;
     let receipts = receipt_confirmation::purchase_receipts(
         db,
         &PurchaseOrderId::new(&execution.purchase_order_id),
@@ -148,7 +144,7 @@ async fn warehouse(
         for_purchase(db, &execution.purchase_order_id, Some(&execution.purchase_order_revision_id), executor)
             .await?;
     if executions.len() > 1000 {
-        return Err(Error::BusinessLogicError("原采购的执行数量超过本次核验范围，请分批核对".into()));
+        return Err(crate::errors::messages::supplier_api_orders::procurement_quantity_exceeded());
     }
     Ok(WarehouseReceiptFacts { receipts, lines, purchase_lines, executions, warehouse_id })
 }

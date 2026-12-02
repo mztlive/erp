@@ -5,7 +5,7 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 use super::batch_pricing;
-use crate::{Error, Result};
+use crate::Result;
 
 /// 公司售价的计算方法；比例按百分数输入，不能当作毛利率。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,7 +29,7 @@ impl PriceRule {
             Self::Add(value) | Self::Fixed(value) => value.to_decimal(),
         };
         if value.is_sign_negative() {
-            return Err(Error::ValidationError("加价比例和售价金额不能为负数".into()));
+            return Err(crate::error::messages::catalog_adoption::ratio_amount_disallowed());
         }
         Ok(())
     }
@@ -58,11 +58,10 @@ impl PriceRule {
 }
 
 fn quote(source: Option<UnitPrice>) -> Result<Decimal> {
-    let value = source.ok_or_else(|| {
-        Error::ValidationError("供应商尚未提供采购报价，暂不能计算售价，请补齐报价后再试".into())
-    })?;
+    let value =
+        source.ok_or_else(crate::error::messages::catalog_adoption::supplier_procurement_disallowed)?;
     if value.to_decimal().is_sign_negative() {
-        return Err(Error::ValidationError("供应商采购报价不能为负数，请核实报价".into()));
+        return Err(crate::error::messages::catalog_adoption::quote_supplier_procurement_disallowed());
     }
     Ok(value.to_decimal())
 }

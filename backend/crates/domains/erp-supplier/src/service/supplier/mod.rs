@@ -20,7 +20,7 @@ use crate::dto::supplier::{
     SupplierSensitiveFieldView, SupplierView,
 };
 use crate::entity::supplier::{SupplierAccountId, SupplierQualification, SupplierQualificationCapability};
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::ports::{
     PartyAddressFact, PartyBankAccountFact, PartyContactFact, PartyFactsPort, PartyListFact,
     PartyRevisionFact, PartyTaxProfileFact, SensitiveFieldKindFact, SensitiveTokenPort,
@@ -129,13 +129,13 @@ impl SupplierService {
             .supplier()
             .load_supplier_detail_bundle(&supplier_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("供应商不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::supplier::supplier_not_found)?;
 
         let (party, party_revision) = self
             .party
             .find_with_current_revision(&bundle.party_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("供应商关联的企业主体不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::supplier::load_detail_facts_supplier_not_found)?;
 
         let contacts = self.party.list_contacts(&bundle.party_id, executor).await?;
         let addresses = self.party.list_addresses(&bundle.party_id, executor).await?;
@@ -184,7 +184,7 @@ impl SupplierService {
         })
         .into_iter()
         .next()
-        .ok_or_else(|| Error::NotFound("供应商不存在".to_string()))
+        .ok_or_else(crate::error::messages::supplier::supplier_not_found)
     }
 
     // 完成资质/评级/商务与敏感字段装配（erp-supplier-003）。
@@ -281,7 +281,7 @@ impl SupplierService {
             return Ok(Vec::new());
         };
         let expires_at = u64::try_from(Instant::now().unix_secs())
-            .map_err(|_| Error::Internal("系统时间非法".to_string()))?
+            .map_err(|_| crate::error::messages::supplier::system_time_invalid())?
             + 60;
         let mut fields = Vec::new();
 

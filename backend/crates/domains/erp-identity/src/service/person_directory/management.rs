@@ -11,7 +11,7 @@ use serde::Deserialize;
 use super::PersonDirectoryService;
 use crate::entity::person_directory::{PersonDirectoryCategory, PersonQueryQualification, PersonQueryStatus};
 use crate::repository::prelude::*;
-use crate::{AccessControlExt, AccessTarget, AuthorizationService, Error, Result};
+use crate::{AccessControlExt, AccessTarget, AuthorizationService, Result};
 
 /// 显式授予、终止或恢复账号的目录查询资格所需信息。
 #[derive(Clone, Deserialize)]
@@ -35,7 +35,7 @@ impl PersonDirectoryService {
         change: Option<QualificationChange>,
     ) -> Result<Option<PersonQueryQualification>> {
         if category == PersonDirectoryCategory::Business {
-            return Err(Error::ValidationError("后台人员目录无需查询资格".into()));
+            return Err(crate::error::messages::person_directory::staff_catalog_query_invalid());
         }
         let db = self.db.clone();
         let authorization = self.authorization.clone();
@@ -73,9 +73,9 @@ async fn manage_target(
         .accounts()
         .find_by_id(account_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("后台账号不存在".into()))?;
+        .ok_or_else(crate::error::messages::person_directory::manage_target_not_found)?;
     if account.kind != AccountKind::Admin {
-        return Err(Error::ValidationError("只允许维护后台账号查询资格".into()));
+        return Err(crate::error::messages::person_directory::maintenance_query_invalid());
     }
 
     let current = db.person_query_qualifications().find_for_account(account_id, category, executor).await?;
@@ -104,18 +104,18 @@ fn apply_change(
 ) -> Result<PersonQueryQualification> {
     let reason = change.reason.trim();
     if reason.is_empty() || reason.chars().count() > 500 {
-        return Err(Error::ValidationError("维护原因须为 1 到 500 字".into()));
+        return Err(crate::error::messages::person_directory::maintenance_reason_invalid());
     }
 
     let mut row = match current {
         Some(row) if Some(row.base.version) == change.version => row,
-        Some(_) => return Err(Error::ConflictError("查询资格版本已变化".into())),
+        Some(_) => return Err(crate::error::messages::person_directory::query_revision_changed()),
         None if change.version.is_none() && change.status == PersonQueryStatus::Active => {
             let mut row = PersonQueryQualification::grant(next_id(), account_id, category)?;
             row.grant_role_id = None;
             row
         },
-        None => return Err(Error::ConflictError("查询资格不存在，须先显式授予".into())),
+        None => return Err(crate::error::messages::person_directory::query_not_found()),
     };
 
     row.status = change.status;

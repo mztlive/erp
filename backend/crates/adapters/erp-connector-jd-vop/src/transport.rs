@@ -5,13 +5,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+#[cfg(test)]
 use erp_supply::entity::failure::SupplierFailureClass;
 use erp_supply::ports::connector::common::{ConnectorError, ConnectorResult};
 use serde::de::DeserializeOwned;
 use tokio::sync::{Mutex, Semaphore};
 use tokio::time::{Instant, sleep_until, timeout};
 
-use super::error;
 use super::order_payload::SubmitOrder;
 use super::wire::{WireText, decode};
 
@@ -197,13 +197,7 @@ impl WriteClient {
     }
 }
 
-pub(super) fn write_unknown() -> ConnectorError {
-    error(
-        SupplierFailureClass::ResultUnknown,
-        "JD_VOP_WRITE_RESULT_UNKNOWN",
-        "京东原请求结果待核实，请查询原结果",
-    )
-}
+pub(super) use crate::errors::protocol::write_result_unknown as write_unknown;
 
 fn unknown_after_write(failure: ConnectorError) -> ConnectorError {
     let mut unknown = write_unknown();
@@ -252,20 +246,8 @@ impl ReadClient {
         let body = self
             .with_slot(
                 self.transport.read(&request),
-                || {
-                    error(
-                        SupplierFailureClass::TransientFailure,
-                        "JD_VOP_READ_CLOSED",
-                        "京东读取服务暂不可用",
-                    )
-                },
-                || {
-                    error(
-                        SupplierFailureClass::TransientFailure,
-                        "JD_VOP_READ_TIMEOUT",
-                        "京东读取超时，请稍后重试",
-                    )
-                },
+                crate::errors::protocol::read_closed,
+                crate::errors::protocol::read_timeout,
             )
             .await?;
         decode(&body, request.method(), "openRpcResult")

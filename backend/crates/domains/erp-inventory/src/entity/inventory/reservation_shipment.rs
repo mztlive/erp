@@ -3,7 +3,9 @@
 use erp_core::ids::{SalesOrderLineId, SkuId, WarehouseId};
 use erp_core::money::Quantity;
 
-use crate::{Error, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 
 /// 从当前预占记录取得的仓发消费事实；状态和数量写入仍由仓储原子守卫校验。
 #[derive(Clone)]
@@ -33,14 +35,14 @@ impl ReservationFact {
         warehouse_id: Option<&WarehouseId>,
     ) -> Result<WarehouseId> {
         if self.sales_order_line_id != *sales_order_line_id {
-            return Err(Error::BusinessLogicError("库存预占不属于本销售明细，不能消耗".into()));
+            return Err(crate::error::messages::inventory::inventory_line_disallowed());
         }
         if self.reserved_quantity.to_decimal() < quantity.to_decimal() {
-            return Err(Error::BusinessLogicError("为这单留的货不足，无法发货".into()));
+            return Err(crate::error::messages::inventory::shipment_unavailable());
         }
-        let warehouse_id = warehouse_id.ok_or_else(|| Error::BusinessLogicError("仓发缺少发货仓".into()))?;
+        let warehouse_id = warehouse_id.ok_or_else(crate::error::messages::inventory::shipment_missing)?;
         if self.warehouse_id != *warehouse_id {
-            return Err(Error::BusinessLogicError("库存预占不属于本发货仓，无法发货".into()));
+            return Err(crate::error::messages::inventory::inventory_shipment_unavailable());
         }
         Ok(warehouse_id.clone())
     }

@@ -95,13 +95,17 @@ impl SkuAttributeValue {
         data: SkuAttributeValueData,
         created_by: impl Into<String>,
     ) -> Result<Self> {
-        let value_code =
-            normalize_required_text(data.value_code, "属性值代码不能为空", CODE_MAX_LEN, "属性值代码过长")?;
+        let value_code = normalize_required_text(
+            data.value_code,
+            crate::error::messages::catalog::ATTRIBUTE_VALUE_CODE_REQUIRED,
+            CODE_MAX_LEN,
+            crate::error::messages::catalog::ATTRIBUTE_VALUE_CODE_TOO_LONG,
+        )?;
         let display_value = normalize_required_text(
             data.display_value,
-            "展示值不能为空",
+            crate::error::messages::catalog::SKU_ATTRIBUTE_VALUE_NORMALIZE_REQUIRED_TEXT,
             DISPLAY_VALUE_MAX_LEN,
-            "展示值过长",
+            crate::error::messages::catalog::ATTRIBUTE_DISPLAY_VALUE_TOO_LONG,
         )?;
         ensure_non_negative_sort_order(data.sort_order)?;
 
@@ -124,9 +128,9 @@ impl SkuAttributeValue {
         if let Some(display_value) = update.display_value {
             self.display_value = normalize_required_text(
                 display_value,
-                "展示值不能为空",
+                crate::error::messages::catalog::SKU_ATTRIBUTE_VALUE_NORMALIZE_REQUIRED_TEXT,
                 DISPLAY_VALUE_MAX_LEN,
-                "展示值过长",
+                crate::error::messages::catalog::ATTRIBUTE_DISPLAY_VALUE_TOO_LONG,
             )?;
         }
         if let Some(sort_order) = update.sort_order {
@@ -151,7 +155,7 @@ impl SkuAttributeValue {
 // 非负时返回 `Ok(())`。为负数时返回错误。
 fn ensure_non_negative_sort_order(sort_order: i32) -> Result<()> {
     if sort_order < 0 {
-        return Err(Error::from("展示排序不能为负数"));
+        return Err(Error::from(crate::error::messages::catalog::SORT_ORDER_INVALID));
     }
     Ok(())
 }

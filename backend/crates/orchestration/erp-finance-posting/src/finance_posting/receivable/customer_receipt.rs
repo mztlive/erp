@@ -264,7 +264,7 @@ impl ReceivableProcess {
 
     /// 旧客户端回款直过账入口固定返回 `ConflictError`。只有审批运行时可触发最终通过过账动作。
     pub fn reject_client_post() -> Result<CustomerReceiptView> {
-        Err(Error::ConflictError("客户回款须在审批最终通过后自动过账，请先完成审批".to_string()))
+        Err(crate::errors::messages::finance_posting::customer_approval_conflict())
     }
 
     // 加载撤回运行事实并写回草稿。无绑定、实例终态或写入失败时返回错误。
@@ -326,7 +326,7 @@ impl ReceivableProcess {
             .customer_receipts()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("客户回款单不存在".to_string()))
+            .ok_or_else(crate::errors::messages::finance_posting::load_customer_receipt_customer_not_found)
     }
 
     /// 最终通过过账并核销（§8.3-1 事务不变量）。
@@ -424,7 +424,7 @@ pub(super) async fn receipt_command_result(
     executor: &mut dyn Executor,
 ) -> Result<CustomerReceiptView> {
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::ValidationError("回款结果核验状态异常，请刷新页面后重试".into()));
+        return Err(crate::errors::messages::finance_posting::result_status_failed());
     }
     authorization.require(actor, permission, target, executor).await?;
     Ok(ReceivableReadService::new(db.clone()).customer_receipt_view_with_executor(id, executor).await?)

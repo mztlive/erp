@@ -26,6 +26,10 @@ use super::types::{
     build_line_groups, validate_line_list,
 };
 use crate::entity::sales_order::{SalesDeliveryAllocation, SalesPricingMode, SalesProcurementPriceBasis};
+use crate::error::messages::shared::{
+    DRAFT_REVISION_MUST_BE_POSITIVE, SUBMISSION_MUST_BE_POSITIVE, SUBMISSION_REQUIRED as ACTOR_REQUIRED,
+    SUBMISSION_TOO_LONG as ACTOR_TOO_LONG,
+};
 
 /// 提交人标识最大长度。
 const SUBMITTER_MAX_LEN: usize = 128;
@@ -254,14 +258,14 @@ impl SalesOrderSubmission {
     /// - `id`：实体主键（`erp_core::ids::SalesOrderSubmissionId`）
     pub fn new(id: SalesOrderSubmissionId, data: SalesOrderSubmissionData) -> Result<Self> {
         if data.submission_no == 0 {
-            return Err(Error::from("提交序号必须为正整数"));
+            return Err(Error::from(SUBMISSION_MUST_BE_POSITIVE));
         }
         if data.working_copy_version == 0 {
-            return Err(Error::from("草稿版本必须为正整数"));
+            return Err(Error::from(DRAFT_REVISION_MUST_BE_POSITIVE));
         }
 
         let submitted_by =
-            normalize_required_text(data.submitted_by, "提交人不能为空", SUBMITTER_MAX_LEN, "提交人过长")?;
+            normalize_required_text(data.submitted_by, ACTOR_REQUIRED, SUBMITTER_MAX_LEN, ACTOR_TOO_LONG)?;
         let snapshots = HeaderSnapshots::build(&data.snapshot)?;
         let project_name = normalize_optional_text(data.project_name, "项目名称", PROJECT_NAME_MAX_LEN)?;
         let business_remark =
@@ -308,7 +312,7 @@ impl SalesOrderSubmission {
 
     /// 拒绝改写已冻结提交的表头或明细；后续编辑不能覆盖本轮审批依据。
     pub fn update(&mut self, _data: SalesOrderSubmissionData) -> Result<()> {
-        Err(Error::from("已提交的销售内容不能直接修改，请返回销售单查看可用操作"))
+        Err(Error::from(crate::error::messages::sales_order::SUBMISSION_ALREADY_SUBMITTED))
     }
 
     /// 由当前最大提交序号计算下一次提交序号。
@@ -318,7 +322,9 @@ impl SalesOrderSubmission {
     /// 输入约定：
     /// - `current_max`：当前已冻结提交中的最大序号；尚无提交时为 `0`
     pub fn next_submission_no(current_max: u32) -> Result<u32> {
-        current_max.checked_add(1).ok_or_else(|| Error::from("销售提交序号溢出"))
+        current_max
+            .checked_add(1)
+            .ok_or_else(|| Error::from(crate::error::messages::sales_order::SUBMISSION_OVERFLOW))
     }
 
     /// 判断提交是否匹配幂等收据冻结的业务身份。
@@ -360,17 +366,21 @@ impl SalesOrderSubmission {
             match (business_type, voucher_category_sku_id, voucher_expiry_at, receivable_due_date) {
                 (BusinessType::Voucher, Some(_), Some(_), Some(due_date)) => due_date,
                 (BusinessType::Voucher, _, _, _) => {
-                    return Err(Error::from("卡券提交必须冻结卡券类目、履约期限和应收到期日"));
+                    return Err(Error::from(
+                        crate::error::messages::sales_order::SUBMISSION_FULFILLMENT_REQUIRED,
+                    ));
                 },
                 (BusinessType::GoodsService, None, None, None) => return Ok(()),
                 (BusinessType::GoodsService, _, _, _) => {
-                    return Err(Error::from("非卡券提交不得携带卡券字段"));
+                    return Err(Error::from(
+                        crate::error::messages::sales_order::SUBMISSION_FIELD_DISALLOWED,
+                    ));
                 },
             };
 
         let submitted_date: BusinessDate = submitted_at.as_utc().date_naive().to_string().parse()?;
         if receivable_due_date < submitted_date {
-            return Err(Error::from("应收到期日不得早于销售单提交日"));
+            return Err(Error::from(crate::error::messages::sales_order::RECEIVABLE_SALES_ORDER_DISALLOWED));
         }
         Ok(())
     }
@@ -516,13 +526,13 @@ impl SalesOrderSubmissionLine {
         data: SalesOrderSubmissionLineData,
     ) -> Result<Self> {
         if data.line_no == 0 {
-            return Err(Error::from("行号必须为正整数"));
+            return Err(Error::from(crate::error::messages::shared::LINE_NO_MUST_BE_POSITIVE));
         }
         let item_name_snapshot = normalize_required_text(
             data.item_name_snapshot,
-            "销售项名称不能为空",
+            crate::error::messages::shared::NAME_REQUIRED,
             ITEM_NAME_MAX_LEN,
-            "销售项名称过长",
+            crate::error::messages::shared::NAME_TOO_LONG,
         )?;
         let spec_snapshot = normalize_optional_text(data.spec_snapshot, "规格", SPEC_MAX_LEN)?;
         let unit_snapshot = normalize_optional_text(data.unit_snapshot, "单位", UNIT_MAX_LEN)?;

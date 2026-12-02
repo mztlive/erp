@@ -5,7 +5,7 @@ use erp_workflow::ports::WorkflowAuthorizationPort;
 use validator::Validate;
 
 use super::{DemoMasterDataProcess, spec};
-use crate::{Error, Result};
+use crate::Result;
 
 impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
     // 按普通商品或卡券类型选择正式创建入口，读取实际商品 ID 供演示清单登记，保留对应领域的校验与岗位限制。
@@ -20,19 +20,19 @@ impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
         let owner = self
             .role_actor(&spec::foundation_spec().product_maintainer_account)
             .await?
-            .ok_or_else(|| Error::NotFound("卡券维护账号不可用".into()))?;
+            .ok_or_else(crate::errors::messages::demo_master_data::maintenance_unavailable)?;
         let view = self.ports.catalog.voucher_category_create(voucher_request(&request)?, &owner).await?;
-        view.product_id.ok_or_else(|| Error::Internal("卡券创建后未返回商品 ID".into()))
+        view.product_id.ok_or_else(crate::errors::messages::demo_master_data::create_product_failed)
     }
 }
 
 // 把卡券种子转换为正式原子创建请求；编号、描述或多 SKU 输入不能按正式合同保留时拒绝，不静默丢弃模板字段。
 pub(super) fn voucher_request(request: &CreateProductRequest) -> Result<CreateVoucherCategoryRequest> {
     let [sku] = request.skus.as_slice() else {
-        return Err(Error::ValidationError("演示卡券必须只有一个 SKU".into()));
+        return Err(crate::errors::messages::demo_master_data::sku_required());
     };
     if request.product_no.as_deref() != Some(sku.sku_no.as_str()) || !sku.spec_entries.is_empty() {
-        return Err(Error::ValidationError("演示卡券的商品与 SKU 编号必须相同且无规格组合".into()));
+        return Err(crate::errors::messages::demo_master_data::sku_product_required());
     }
 
     let result = CreateVoucherCategoryRequest {
@@ -57,9 +57,9 @@ pub(super) fn voucher_request(request: &CreateProductRequest) -> Result<CreateVo
         effective_from: Some(request.effective_from),
         effective_to: request.effective_to,
     };
-    result
-        .validate()
-        .map_err(|_| Error::ValidationError("演示卡券配置校验未通过，请联系支持人员核对".into()))?;
+    result.validate().map_err(|_| {
+        crate::errors::messages::demo_master_data::voucher_request_configuration_validation_invalid()
+    })?;
     Ok(result)
 }
 

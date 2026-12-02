@@ -68,21 +68,18 @@ pub async fn load_customer_acceptance_progress(
         .sales_orders()
         .find_by_id(sales_order_id.as_ref(), session)
         .await?
-        .ok_or_else(|| Error::NotFound("销售单不存在".to_string()))?;
+        .ok_or_else(Error::sales_order_not_found)?;
     if order.business_type != BusinessType::GoodsService {
         return Ok(None);
     }
 
-    let revision_id = order
-        .stable
-        .current_revision_id
-        .clone()
-        .ok_or_else(|| Error::NotFound("销售单没有生效版本".to_string()))?;
+    let revision_id =
+        order.stable.current_revision_id.clone().ok_or_else(Error::sales_order_has_no_effective_revision)?;
     let revision = db
         .sales_order_revisions()
         .find_by_id(&revision_id, session)
         .await?
-        .ok_or_else(|| Error::NotFound("销售生效版本不存在".to_string()))?;
+        .ok_or_else(Error::sales_effective_revision_not_found)?;
     let revision_lines = db
         .sales_order_revision_lines()
         .list_lines_by_revision(&revision.base.id.clone().into(), session)

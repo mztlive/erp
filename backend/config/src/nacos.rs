@@ -27,11 +27,11 @@ impl NacosConfig {
                 if [8, 13, 18, 23].contains(&i) { byte == b'-' } else { byte.is_ascii_hexdigit() }
             });
         if !is_uuid {
-            return Err(Error::Invalid("nacos_namespace 必须是 Namespace UUID".into()));
+            return Err(Error::invalid_nacos_namespace());
         }
         for (name, value) in [("nacos_group", group), ("nacos_data_id", data_id)] {
             if value.is_empty() || value.trim() != value || value.chars().any(char::is_control) {
-                return Err(Error::Invalid(format!("{name} 必须非空且不含首尾空白或控制字符")));
+                return Err(Error::invalid_nacos_setting(name));
             }
         }
         Ok(Self {
@@ -44,8 +44,7 @@ impl NacosConfig {
 }
 
 fn validate_address(addr: &str) -> Result<()> {
-    let invalid =
-        || Error::Invalid("nacos_addr 必须是 host:port 客户端地址（通常为 8848），不能使用 URL".into());
+    let invalid = Error::invalid_nacos_address;
     if addr.is_empty() || addr.contains("://") || addr.chars().any(char::is_whitespace) {
         return Err(invalid());
     }
@@ -79,7 +78,7 @@ impl Credentials {
         let mut required = |name| {
             value(name)
                 .filter(|v| !v.trim().is_empty())
-                .ok_or_else(|| Error::Invalid(format!("必须设置非空环境变量 {name}")))
+                .ok_or_else(|| Error::missing_environment_variable(name))
         };
         Ok(Self {
             username: required("NACOS_CLIENT_USERNAME")?,
@@ -124,7 +123,7 @@ impl NacosConfigClient {
         .await
         .map_err(|_| Error::NacosTimeout)??;
         if response.content().trim().is_empty() {
-            return Err(Error::Invalid("Nacos 配置内容不能为空".into()));
+            return Err(Error::empty_nacos_config());
         }
         Ok(response.content().clone())
     }

@@ -8,7 +8,7 @@ use validator::Validate;
 use super::super::receipt::{optional_text, parse_command_version, required_text};
 use super::ImportJobStatus;
 use crate::entity::legacy_import::LegacyImportBatchStatus;
-use crate::error::{Error, Result};
+use crate::error::{Error, Result, legacy_import as import_errors};
 
 /// 导入应用阶段强命令动作。
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
@@ -153,17 +153,15 @@ impl TryFrom<ImportExecutionCommand> for PreparedImportExecution {
         if matches!(command.action, ImportExecutionAction::StartApply | ImportExecutionAction::RetryFailed)
             && expected_trial_version.is_none()
         {
-            return Err(Error::ValidationError(
-                "请先打开本批次的试算结果，再提交导入或重试失败行".to_string(),
-            ));
+            return Err(import_errors::trial_result_required());
         }
 
         let reason_code = optional_text(command.reason_code);
         if command.action == ImportExecutionAction::CancelPending && reason_code.is_none() {
-            return Err(Error::ValidationError("请选择取消未导入行的原因".to_string()));
+            return Err(import_errors::cancel_reason_required());
         }
         if command.action == ImportExecutionAction::StartApply && reason_code.is_some() {
-            return Err(Error::ValidationError("提交导入时无需填写取消或重试原因，请清空后提交".to_string()));
+            return Err(import_errors::execute_reason_not_allowed());
         }
 
         Ok(Self {
@@ -173,7 +171,7 @@ impl TryFrom<ImportExecutionCommand> for PreparedImportExecution {
             action: command.action,
             reason_code,
             comment: optional_text(command.comment),
-            request_id: required_text(&command.request_id, "缺少本次操作的提交编号，请重新发起操作")?,
+            request_id: required_text(&command.request_id, import_errors::COMMAND_ID_REQUIRED)?,
         })
     }
 }

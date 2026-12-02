@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use erp_core::common::time::Instant;
 
 use super::{InquiryFeedbackData, InquiryReassignmentData, InquiryStatus, SalesInquiry, validate_text};
-use crate::{Error, Result};
+use crate::Result;
 
 impl SalesInquiry {
     // 费用范围由当前责任归属确定。
@@ -20,12 +20,12 @@ impl SalesInquiry {
     ) -> Result<()> {
         let mut ids = HashSet::new();
         if data.fees.len() > 100 {
-            return Err(Error::ValidationError("费用不得超过 100 项".into()));
+            return Err(crate::error::messages::sales_inquiry::fee_disallowed_exceeded());
         }
         for fee in &mut data.fees {
             validate_text(&fee.fee_id, "费用身份", 128)?;
             if !ids.insert(&fee.fee_id) {
-                return Err(Error::ValidationError("费用来源身份重复".into()));
+                return Err(crate::error::messages::sales_inquiry::fee_source_duplicate());
             }
 
             let previous = self
@@ -44,7 +44,7 @@ impl SalesInquiry {
             if fee.line_ids.iter().any(|id| !scope.contains(id))
                 || (fee.line_ids.is_empty() && self.shared_fee_owner_user_id.as_deref() != Some(actor))
             {
-                return Err(Error::Forbidden("费用超出当前采购责任范围".into()));
+                return Err(crate::error::messages::sales_inquiry::fee_procurement_out_of_range());
             }
         }
         Ok(())
@@ -65,7 +65,7 @@ impl SalesInquiry {
         for (actor, lines) in responsibilities {
             let expected: HashSet<_> = lines.iter().collect();
             if expected.len() != lines.len() || lines.iter().any(|id| !covered.insert(id.as_str())) {
-                return Err(Error::BusinessLogicError("当前采购责任行重复".into()));
+                return Err(crate::error::messages::sales_inquiry::procurement_duplicate());
             }
 
             let work = self
@@ -78,20 +78,20 @@ impl SalesInquiry {
                         && &work.actor_id == actor
                         && work.line_ids.iter().collect::<HashSet<_>>() == expected
                 })
-                .ok_or_else(|| Error::BusinessLogicError("全部责任采购必须完成当前版本工作后发布".into()))?;
+                .ok_or_else(crate::error::messages::sales_inquiry::procurement_current_revision_required)?;
             if work.data.lines.iter().map(|line| &line.line_id).collect::<HashSet<_>>() != expected
                 || work.data.lines.len() != lines.len()
             {
-                return Err(Error::BusinessLogicError("采购工作尚未覆盖全部责任需求".into()));
+                return Err(crate::error::messages::sales_inquiry::merge_feedback_work_procurement_blocked());
             }
 
             for fee in &work.data.fees {
                 if !fee_ids.insert(fee.fee_id.as_str()) || fee.line_ids.iter().any(|id| !lines.contains(id)) {
-                    return Err(Error::BusinessLogicError("费用重复或超出当前采购责任".into()));
+                    return Err(crate::error::messages::sales_inquiry::fee_procurement_duplicate());
                 }
                 if fee.line_ids.is_empty() && self.shared_fee_owner_user_id.as_deref() != Some(actor.as_str())
                 {
-                    return Err(Error::BusinessLogicError("整单费用必须由明确指定的费用责任采购维护".into()));
+                    return Err(crate::error::messages::sales_inquiry::fee_procurement_required());
                 }
             }
 
@@ -108,7 +108,7 @@ impl SalesInquiry {
                 .map(|line| line.line_id.as_str())
                 .collect::<HashSet<_>>()
         {
-            return Err(Error::BusinessLogicError("尚有需求未分派当前责任采购".into()));
+            return Err(crate::error::messages::sales_inquiry::procurement_blocked());
         }
         Ok(result)
     }
@@ -129,10 +129,10 @@ impl SalesInquiry {
                 .filter(|owner| unique.contains(owner.as_str()))
                 .or_else(|| owners.iter().find(|owner| unique.contains(owner.as_str())))
                 .cloned()
-                .ok_or_else(|| {
-                    Error::ValidationError("未能确定整单费用责任采购，请检查采购责任配置".into())
-                })?,
-            _ => return Err(Error::ValidationError("整单费用责任人须属于本轮责任采购".into())),
+                .ok_or_else(
+                    crate::error::messages::sales_inquiry::assign_shared_fee_owner_fee_procurement_invalid,
+                )?,
+            _ => return Err(crate::error::messages::sales_inquiry::fee_procurement_invalid()),
         };
         self.shared_fee_owner_user_id = Some(owner);
         Ok(())
@@ -157,7 +157,7 @@ impl SalesInquiry {
         validate_text(&target_owner, "新责任采购", 128)?;
         validate_text(&reason, "改派原因", 2000)?;
         if previous_owner == target_owner || line_ids.is_empty() {
-            return Err(Error::ValidationError("改派责任未发生变化".into()));
+            return Err(crate::error::messages::sales_inquiry::previous_owner_target_owner_line_ids_invalid());
         }
 
         for work in &mut self.feedback_work {

@@ -36,7 +36,9 @@ async fn authorize_replay_with_source(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::Internal("任务回放授权必须使用快照事务".into()));
+        return Err(Error::Internal(
+            crate::errors::messages::integration_resolution::TASK_TRANSACTION_REQUIRED.into(),
+        ));
     }
     work_items.require_result_access(actor, &item.base.id, executor).await?;
     ensure_association(source, item, action, executor).await?;
@@ -63,8 +65,9 @@ pub(super) fn command_identity<T: Serialize>(
     idempotency_key: &str,
     command: &T,
 ) -> Result<IntegrationCommandIdentity> {
-    let payload =
-        serde_json::to_vec(command).map_err(|_| Error::Internal("W29 命令无法形成幂等指纹".to_string()))?;
+    let payload = serde_json::to_vec(command).map_err(|_| {
+        Error::Internal(crate::errors::messages::integration_resolution::COMMAND_UNAVAILABLE.to_string())
+    })?;
     Ok(IntegrationCommandIdentity::new(
         actor_id,
         action,
@@ -97,11 +100,11 @@ pub(super) async fn load_bound_work_item(
     actor: &AuditActor,
     executor: &mut dyn Executor,
 ) -> Result<WorkItem> {
-    let item = db
-        .work_items()
-        .find_by_id(&target.work_item_id, executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("正式任务不存在".to_string()))?;
+    let item = db.work_items().find_by_id(&target.work_item_id, executor).await?.ok_or_else(|| {
+        Error::NotFound(
+            crate::errors::messages::integration_resolution::LOAD_BOUND_WORK_ITEM_TASK_NOT_FOUND.to_string(),
+        )
+    })?;
     authorize_bound_work_item(work_items, &item, target, actor, executor).await?;
     ensure_work_item_association(db, &item, action, executor).await?;
     Ok(item)
@@ -123,14 +126,18 @@ async fn authorize_bound_work_item(
 // 校验任务与业务主题版本与调用方冻结的 typed 版本一致（无二次解析）。
 fn ensure_work_item_version(item: &WorkItem, task_version: u64, subject_version: &str) -> Result<()> {
     if item.base.version != task_version || item.subject_version != subject_version {
-        return Err(Error::ConflictError("任务或业务主题版本已变化，请刷新后重试".to_string()));
+        return Err(Error::ConflictError(
+            crate::errors::messages::integration_resolution::TASK_REVISION_CHANGED.to_string(),
+        ));
     }
     Ok(())
 }
 
 fn ensure_work_item_open(item: &WorkItem) -> Result<()> {
     if item.status != WorkItemStatus::Open {
-        return Err(Error::ConflictError("任务已不再开放".to_string()));
+        return Err(Error::ConflictError(
+            crate::errors::messages::integration_resolution::TASK_CONFLICT.to_string(),
+        ));
     }
     Ok(())
 }
@@ -181,7 +188,11 @@ impl AssociationSource for MongoAssociation<'_> {
                     .reconciliation_differences()
                     .find_by_id(&action.item_id, executor)
                     .await?
-                    .ok_or_else(|| Error::NotFound("对账差异不存在".into()))?;
+                    .ok_or_else(|| {
+                        Error::NotFound(
+                            crate::errors::messages::integration_resolution::LOAD_NOT_FOUND.into(),
+                        )
+                    })?;
                 Ok(AssociationFact {
                     deleted: difference.base.is_deleted(),
                     id: difference.base.id,
@@ -210,14 +221,16 @@ async fn ensure_association(
 ) -> Result<()> {
     let fact = source.load(action, executor).await?;
     if fact.deleted {
-        return Err(Error::NotFound("任务业务项不存在".into()));
+        return Err(Error::NotFound(crate::errors::messages::integration_resolution::TASK_NOT_FOUND.into()));
     }
     if item.work_item_type != fact.task_type
         || item.business_object_type != fact.object_type
         || item.business_object_id != action.item_id
         || fact.id != action.item_id
     {
-        return Err(Error::ConflictError("任务与业务项的正式关联不一致".to_string()));
+        return Err(Error::ConflictError(
+            crate::errors::messages::integration_resolution::TASK_MISMATCH.to_string(),
+        ));
     }
     Ok(())
 }

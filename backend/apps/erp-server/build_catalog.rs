@@ -9,7 +9,7 @@ use crate::build_permissions::{
     DOMAIN_MODULES, PermissionGroup, PermissionItem, RouteHandler, append_policy_permissions,
     management_routes,
 };
-use crate::build_route_overrides;
+use crate::{build_errors as errors, build_route_overrides};
 
 #[path = "build_routes.rs"]
 mod route_parser;
@@ -27,7 +27,7 @@ pub(crate) fn collect_routes(manifest: &Path) -> Result<Vec<RouteHandler>, Strin
         println!("cargo:rerun-if-changed={}", path.display());
         let source = fs::read_to_string(&path).map_err(|error| error.to_string())?;
         let parsed =
-            route_parser::parse_routes(&source).map_err(|error| format!("{}: {error}", path.display()))?;
+            route_parser::parse_routes(&source).map_err(|error| errors::route_source_error(&path, &error))?;
         routes.extend(management_routes(module, parsed));
     }
     reject_unscanned_modules(&root)?;
@@ -42,14 +42,15 @@ fn reject_unscanned_modules(root: &Path) -> Result<(), String> {
         if path.extension().and_then(|extension| extension.to_str()) != Some("rs") {
             continue;
         }
-        let module = path.file_stem().and_then(|name| name.to_str()).ok_or("路由文件名必须为 UTF-8")?;
+        let module =
+            path.file_stem().and_then(|name| name.to_str()).ok_or(errors::ROUTE_FILE_NAME_NOT_UTF8)?;
         if module == "admin" || DOMAIN_MODULES.contains(&module) {
             continue;
         }
         let source = fs::read_to_string(&path).map_err(|error| error.to_string())?;
         let routes = route_parser::parse_routes(&source)?;
         if routes.iter().any(|route| route.permission.is_some()) {
-            return Err(format!("受保护路由模块 {module} 未登记到权限生成清单"));
+            return Err(errors::unregistered_protected_route_module(module));
         }
     }
     Ok(())
@@ -62,23 +63,23 @@ pub(crate) fn registry(modules: &[PermissionModule]) -> Result<HashMap<String, P
     let mut groups = HashMap::new();
     for module in modules {
         if !module_names.insert(module.name) {
-            return Err(format!("重复的权限模块 {}", module.name));
+            return Err(errors::duplicate_permission_module(module.name));
         }
         for (name, definition) in module.entries {
             if definition.description.is_empty()
                 || definition.group.name.is_empty()
                 || definition.group.description.is_empty()
             {
-                return Err(format!("权限 {name} 缺少展示信息"));
+                return Err(errors::permission_presentation_missing(name));
             }
             if let Some(previous) = groups.insert(definition.group.name, definition.group.description)
                 && previous != definition.group.description
             {
-                return Err(format!("权限分组 {} 的说明不一致", definition.group.name));
+                return Err(errors::inconsistent_permission_group(definition.group.name));
             }
             let symbol = format!("{}::{name}", module.name);
             if definitions.insert(symbol.clone(), *definition).is_some() {
-                return Err(format!("重复的权限定义 {symbol}"));
+                return Err(errors::duplicate_permission_definition(&symbol));
             }
         }
     }
@@ -143,22 +144,22 @@ fn resolve(
 ) -> Result<PermissionDef, String> {
     for symbol in &route.guards {
         if !definitions.contains_key(symbol) {
-            return Err(format!("{} {} 引用了未登记的权限 {symbol}", route.method, route.path));
+            return Err(errors::route_permission_unregistered(&route.method, &route.path, symbol));
         }
     }
     let symbol = route
         .permission
         .as_ref()
-        .ok_or_else(|| format!("{} {} 缺少显式权限绑定", route.method, route.path))?;
+        .ok_or_else(|| errors::route_permission_binding_missing(&route.method, &route.path))?;
     let required = definitions
         .get(symbol)
-        .ok_or_else(|| format!("{} {} 引用了未登记的权限 {symbol}", route.method, route.path))?;
+        .ok_or_else(|| errors::route_permission_unregistered(&route.method, &route.path, symbol))?;
     let presentation = build_route_overrides::presentation(&route.method, &route.path);
     let mut catalog = if let Some(permission) = presentation.catalog_permission {
         *definitions
             .values()
             .find(|definition| definition.permission == permission)
-            .ok_or_else(|| format!("接口展示引用了未登记权限 {permission}"))?
+            .ok_or_else(|| errors::presentation_permission_unregistered(permission))?
     } else {
         *required
     };

@@ -5,9 +5,9 @@ use erp_core::money::Amount;
 use persistence_core::Executor;
 
 use super::{SupplierDepositService, fingerprint, identity, replay, require_transaction};
+use crate::Result;
 use crate::entity::supplier_deposit::{DepositExposure, DepositReleaseReceipt, SupplierDepositReservation};
 use crate::repository::{PurchasePaymentRequestExt, SupplierDepositExt};
-use crate::{Error, Result};
 
 impl SupplierDepositService {
     /// 登记首次外部写入意图时在同一事务把占用标为可能已发送，后续不能当未发送资金直接释放。
@@ -38,7 +38,7 @@ impl SupplierDepositService {
             || account.reconciliation_required
             || account.reserved_amount < reservation.remaining()?
         {
-            return Err(Error::BusinessLogicError("预存款账户资格变化或原占用不足".into()));
+            return Err(crate::error::messages::supplier_deposit::account_reservation_blocked());
         }
         let mut request = self
             .request_for_reservation(&account.base.id, &account.identity, &reservation.basis, executor)
@@ -48,7 +48,7 @@ impl SupplierDepositService {
             .supplier_deposit_authorizations()
             .find_by_id(&reservation.basis.authorization_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("原资金授权不存在".into()))?;
+            .ok_or_else(crate::error::messages::supplier_deposit::fence_execution_qualification_not_found)?;
         authorization.ensure_active(
             &account.base.id,
             &reservation.basis.purchase_order_id,
@@ -89,7 +89,7 @@ impl SupplierDepositService {
         }
 
         if actor.trim().is_empty() || reservation.release_receipts.len() >= 1000 {
-            return Err(Error::ValidationError("释放操作人缺失或历史释放次数超限".into()));
+            return Err(crate::error::messages::supplier_deposit::actor_missing());
         }
         let receipt = DepositReleaseReceipt {
             amount,
@@ -111,7 +111,7 @@ impl SupplierDepositService {
             .purchase_payment_requests()
             .find_by_id(&reservation.basis.payment_request_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("原付款申请不存在".into()))?;
+            .ok_or_else(crate::error::messages::supplier_deposit::release_reservation_payment_not_found)?;
         request.release_deposit(id, amount)?;
         account.release(amount)?;
         self.release_batches(&reservation, previous_offset, amount, executor).await?;
@@ -146,14 +146,14 @@ impl SupplierDepositService {
                 .find_by_id(&allocation.batch_id, executor)
                 .await?
                 .filter(|batch| batch.account_id == reservation.account_id)
-                .ok_or_else(|| Error::Internal("原占用批次缺失或跨账户".into()))?;
+                .ok_or_else(crate::error::messages::supplier_deposit::reservation_batch_account_missing)?;
             batch.release(released)?;
             self.db.supplier_deposit_batches().update(&mut batch, executor).await?;
             remaining = remaining.checked_sub(released);
         }
 
         if remaining != Amount::zero() {
-            return Err(Error::Internal("原占用批次金额不守恒".into()));
+            return Err(crate::error::messages::supplier_deposit::reservation_batch_amount_failed());
         }
         Ok(())
     }

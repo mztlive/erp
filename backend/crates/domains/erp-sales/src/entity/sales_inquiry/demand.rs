@@ -8,7 +8,7 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 use super::{sum_decimal, validate_text};
-use crate::{Error, Result};
+use crate::Result;
 
 pub const MAX_INQUIRY_LINES: usize = 200;
 pub const MAX_INQUIRY_ALLOCATIONS: usize = 100;
@@ -73,10 +73,10 @@ impl InquiryRequirementData {
     /// 草稿允许分配不足或超量，保留销售填写的原数量。
     pub fn normalize(&mut self, submitted: bool) -> Result<()> {
         if self.lines.len() > MAX_INQUIRY_LINES || (submitted && self.lines.is_empty()) {
-            return Err(Error::ValidationError("询价须包含 1 至 200 条商品行".into()));
+            return Err(crate::error::messages::sales_inquiry::inquiry_product_invalid());
         }
         if self.note.chars().count() > 4000 {
-            return Err(Error::ValidationError("需求说明过长".into()));
+            return Err(crate::error::messages::sales_inquiry::note_chars_count_invalid());
         }
 
         let mut line_ids = HashSet::new();
@@ -84,11 +84,13 @@ impl InquiryRequirementData {
         for line in &mut self.lines {
             line.normalize(submitted)?;
             if !line_ids.insert(line.line_id.clone()) {
-                return Err(Error::ValidationError("需求行身份重复".into()));
+                return Err(crate::error::messages::sales_inquiry::line_ids_insert_line_invalid());
             }
             for allocation in &line.allocations {
                 if !allocation_ids.insert(allocation.allocation_id.clone()) {
-                    return Err(Error::ValidationError("配送分配身份重复".into()));
+                    return Err(
+                        crate::error::messages::sales_inquiry::allocation_ids_insert_allocation_invalid(),
+                    );
                 }
             }
         }
@@ -106,7 +108,7 @@ impl InquiryRequirementLine {
         if quantity.to_decimal() <= Decimal::ZERO
             || quantity.to_decimal().normalize().scale() > self.quantity_scale
         {
-            return Err(Error::ValidationError("供给数量必须为正且符合商品单位精度".into()));
+            return Err(crate::error::messages::sales_inquiry::quantity_product_must_be_positive());
         }
         Ok(())
     }
@@ -123,17 +125,17 @@ impl InquiryRequirementLine {
     ) -> Result<()> {
         self.validate_supply_quantity(available_quantity)?;
         if available_quantity > self.quantity {
-            return Err(Error::ValidationError("专项报价可供量不得超过本行询价需求".into()));
+            return Err(crate::error::messages::sales_inquiry::inquiry_disallowed());
         }
 
         if self.fulfillment_kind == InquiryFulfillmentKind::Physical && allocation_ids.is_empty() {
-            return Err(Error::ValidationError("实物专项报价必须明确配送地址范围".into()));
+            return Err(crate::error::messages::sales_inquiry::delivery_address_scope_required());
         }
         if allocation_ids
             .iter()
             .any(|id| !self.allocations.iter().any(|allocation| &allocation.allocation_id == id))
         {
-            return Err(Error::ValidationError("专项报价配送地址不属于本行询价需求".into()));
+            return Err(crate::error::messages::sales_inquiry::delivery_address_inquiry_invalid());
         }
         Ok(())
     }
@@ -150,30 +152,33 @@ impl InquiryRequirementLine {
             validate_text(value, label, 256)?;
         }
         if self.unit_code.chars().count() > 32 {
-            return Err(Error::ValidationError("单位编码过长".into()));
+            return Err(crate::error::messages::sales_inquiry::unit_code_too_long());
         }
         if self.specification.chars().count() > 256 || self.delivery_terms.chars().count() > 2000 {
-            return Err(Error::ValidationError("商品规格或交付条件过长".into()));
+            return Err(crate::error::messages::sales_inquiry::product_specification_too_long());
         }
 
         if self.quantity_scale > 6
             || self.quantity.to_decimal() <= Decimal::ZERO
             || self.quantity.to_decimal().normalize().scale() > self.quantity_scale
         {
-            return Err(Error::ValidationError("商品数量必须为正且符合单位精度".into()));
+            return Err(crate::error::messages::sales_inquiry::product_quantity_must_be_positive());
         }
         if self.sales_reference_price_gross.is_some_and(|price| price.to_decimal() < Decimal::ZERO) {
-            return Err(Error::ValidationError("销售参考价不得为负数".into()));
+            return Err(
+                crate::error::messages::sales_inquiry::sales_reference_price_gross_is_some_and_price_invalid(
+                ),
+            );
         }
 
         if self.allocations.len() > MAX_INQUIRY_ALLOCATIONS {
-            return Err(Error::ValidationError("每条商品最多分配 100 个收货地址".into()));
+            return Err(crate::error::messages::sales_inquiry::product_shipping_address_invalid());
         }
         if submitted
             && self.fulfillment_kind == InquiryFulfillmentKind::Physical
             && self.allocations.is_empty()
         {
-            return Err(Error::ValidationError("实物商品提交前必须补齐配送地址".into()));
+            return Err(crate::error::messages::sales_inquiry::product_submission_required());
         }
         for allocation in &mut self.allocations {
             allocation.normalize(self.quantity_scale)?;
@@ -183,7 +188,7 @@ impl InquiryRequirementLine {
             && sum_decimal(self.allocations.iter().map(|row| row.quantity.to_decimal()))?
                 < self.quantity.to_decimal()
         {
-            return Err(Error::ValidationError("地址数量合计不得少于需求数量".into()));
+            return Err(crate::error::messages::sales_inquiry::address_quantity_disallowed());
         }
 
         self.unit_code = self.unit_code.trim().to_string();
@@ -208,7 +213,7 @@ impl InquiryDeliveryAllocation {
         if self.quantity.to_decimal() <= Decimal::ZERO
             || self.quantity.to_decimal().normalize().scale() > quantity_scale
         {
-            return Err(Error::ValidationError("地址数量必须为正且符合单位精度".into()));
+            return Err(crate::error::messages::sales_inquiry::address_quantity_must_be_positive());
         }
         Ok(())
     }

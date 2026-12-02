@@ -16,6 +16,7 @@ use super::backfill::{existing_sku_inputs, media_inputs};
 use super::identity::NormalizedImportRow;
 use super::images::{RowMedia, RowMediaSource, resolve_row_media};
 use super::row::RowImportOutcome;
+use crate::errors::messages::product_import as feedback;
 use crate::{Error, Result};
 
 impl ProductImportProcess {
@@ -52,7 +53,7 @@ impl ProductImportProcess {
             let owners =
                 self.db.catalog().barcode_owner_sku_ids(barcode, &mut ReadExecutor::default()).await?;
             if !owners.is_empty() {
-                return Ok(RowImportOutcome::new(format!("条码 {barcode} 已被其他 SKU 使用，本行未写入"))
+                return Ok(RowImportOutcome::new(feedback::row_barcode_used_by_sku(barcode))
                     .with_product_id(Some(product.base.id))
                     .with_skipped(true));
             }
@@ -74,7 +75,7 @@ impl ProductImportProcess {
             Ok(_) => Ok(RowImportOutcome::new("已并入同一商品编码并新增 SKU".into())
                 .with_product_id(Some(product.base.id))),
             Err(Error::ConflictError(_)) => {
-                Ok(RowImportOutcome::new("商品正在被他人修改，本行未写入".into())
+                Ok(RowImportOutcome::new(feedback::ROW_PRODUCT_EDIT_IN_PROGRESS.into())
                     .with_product_id(Some(product.base.id))
                     .with_skipped(true))
             },
@@ -95,10 +96,10 @@ impl ProductImportProcess {
             .catalog()
             .product_disable_snapshot(&product.base.id, &mut ReadExecutor::default())
             .await?
-            .ok_or_else(|| Error::NotFound("商品不存在".into()))?;
+            .ok_or_else(crate::errors::messages::product_import::product_not_found)?;
         let revision = snapshot
             .current_revision
-            .ok_or_else(|| Error::BusinessLogicError("商品缺少当前资料，无法新增 SKU".into()))?;
+            .ok_or_else(crate::errors::messages::product_import::sku_product_missing)?;
         let revisions = self.db.catalog().current_sku_revisions(skus, &mut ReadExecutor::default()).await?;
         let sku_inputs = existing_sku_inputs(skus, &revisions)?;
         append_request(product, row, revision, &snapshot.media, sku_inputs, media)
@@ -163,7 +164,7 @@ pub(super) fn sku_signature(row: &NormalizedImportRow) -> Result<String> {
         })
         .collect::<Vec<_>>();
     compute_specification_signature(&entries)
-        .map_err(|_| Error::BusinessLogicError("无法识别这行商品规格，请核对报价表中的规格名称和选项".into()))
+        .map_err(|_| crate::errors::messages::product_import::product_specification_unavailable())
 }
 
 // 继承公司计量单位并维护独立三价；新编号留空，由商品服务按全部历史 SKU 统一取号。
@@ -181,7 +182,7 @@ fn appended_sku_input(
         base_unit_id: sku_inputs
             .first()
             .map(|sku| sku.base_unit_id.clone())
-            .ok_or_else(|| Error::BusinessLogicError("商品没有可继承的计量单位".into()))?,
+            .ok_or_else(crate::errors::messages::product_import::product_unit_blocked)?,
         barcode: row.barcode.clone(),
         main_image_asset_id,
         weight_kg: None,

@@ -8,7 +8,9 @@ use serde_json::Value;
 
 use super::imports::{authorize_inquiry, required, version};
 use super::{BusinessTransfers, TransferHandler, TransferKind};
-use crate::{Error, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 
 impl BusinessTransfers {
     // 私有读取先检查当前功能和真实业务目标，不把历史版本当作当前任务事实。
@@ -91,12 +93,12 @@ impl BusinessTransfers {
         let permission = match required(input, "mode")? {
             "revise" => supplier_offering::REVISE,
             "availability" => internal::SUPPLIER_OFFERING_AVAILABILITY_UPDATE,
-            _ => return Err(Error::ValidationError("不支持的批量供给操作".into())),
+            _ => return Err(crate::errors::messages::data_transfer::supply_submission_invalid()),
         };
         let rows = input["rows"]
             .as_array()
             .filter(|rows| !rows.is_empty())
-            .ok_or_else(|| Error::ValidationError("请选择供给处理行".into()))?;
+            .ok_or_else(crate::errors::messages::data_transfer::selection_handle_invalid)?;
 
         for row in rows {
             self.authorization
@@ -120,7 +122,7 @@ impl BusinessTransfers {
     ) -> Result<()> {
         let task_version = input["task_version"]
             .as_u64()
-            .ok_or_else(|| Error::ValidationError("缺少当前采购任务版本".into()))?;
+            .ok_or_else(crate::errors::messages::data_transfer::procurement_task_missing)?;
         let (inquiry, _) = SalesInquiryAccess::new(self.db.clone(), self.authorization.clone())
             .require_task(
                 actor,
@@ -151,7 +153,7 @@ pub(super) async fn authorize_registration(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::Internal("任务登记授权边界错误".into()));
+        return Err(crate::errors::messages::data_transfer::task_failed());
     }
     handler.authorize_submission(kind, input, actor, executor).await
 }

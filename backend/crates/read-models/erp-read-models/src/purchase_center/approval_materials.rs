@@ -179,7 +179,7 @@ pub(crate) async fn purchase_lines(
             executor,
         )
         .await?
-        .ok_or_else(|| Error::ConflictError("本次审批对应的采购提交不存在".into()))?;
+        .ok_or_else(Error::approval_purchase_submission_missing)?;
     let lines = db
         .purchase_order()
         .list_submission_lines(&PurchaseOrderSubmissionId::new(&submission.base.id), executor)
@@ -234,7 +234,7 @@ fn validate_submission(
         || version != Some(materials.subject_version)
         || expected != u32::try_from(count).ok()
     {
-        return Err(Error::ConflictError("采购提交与本次审批资料不一致".into()));
+        return Err(Error::purchase_submission_approval_mismatch());
     }
     Ok(())
 }
@@ -255,9 +255,7 @@ async fn validate_revisions(
             })
         })
     {
-        return Err(Error::ConflictError(
-            "采购关联的销售资料与审批提交时不一致，请核对原销售单和提交资料".into(),
-        ));
+        return Err(Error::purchase_sales_revision_snapshot_mismatch());
     }
     Ok(())
 }
@@ -312,11 +310,11 @@ fn source_line(
                     .iter()
                     .any(|allowed| allowed.revision_id == source.sales_order_revision_id.as_ref())
         })
-        .ok_or_else(|| Error::ConflictError("采购提交与冻结销售来源行不匹配".into()))?;
+        .ok_or_else(Error::purchase_submission_frozen_source_line_mismatch)?;
     let goods = goods
         .iter()
         .find(|goods| goods.revision_line_id.as_ref() == source.base.id)
-        .ok_or_else(|| Error::ConflictError("来源销售版本明细缺少成交价".into()))?;
+        .ok_or_else(Error::source_sales_line_price_missing)?;
 
     Ok(Some(ApprovalPurchaseSourceLine {
         sales_prices: None,

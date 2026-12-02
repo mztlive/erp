@@ -16,13 +16,13 @@ use mongodb::Database;
 use persistence_core::Executor;
 use shared::*;
 
+use crate::Result;
 use crate::dto::supplier_settlement as dto;
 use crate::dto::supplier_settlement::*;
 use crate::entity::supplier_settlement::{
     SupplierSettlementDifference, SupplierSettlementItem, SupplierSettlementStatement,
 };
 use crate::repository::SupplierSettlementExt;
-use crate::{Error, Result};
 
 /// 供应商结算本域服务，调用者提供原事务执行器。
 pub struct SupplierSettlementService {
@@ -62,7 +62,7 @@ impl SupplierSettlementService {
             .supplier_settlement_statements()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("供应商结算单不存在".to_string()))
+            .ok_or_else(crate::error::messages::supplier_settlement::supplier_settlement_order_not_found)
     }
     /// 加载结算单全部冻结明细。
     /// 返回该结算单的明细；没有明细时为空向量。

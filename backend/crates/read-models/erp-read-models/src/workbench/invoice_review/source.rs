@@ -29,7 +29,7 @@ pub(super) fn validate_binding(request: &SalesInvoiceRequest, account: &Receivab
         || request.customer_id != account.customer_id
         || request.counterparty_party_id != account.counterparty_party_id
     {
-        return Err(Error::ConflictError("开票申请与应收来源不一致，请联系管理员核对".into()));
+        return Err(Error::invoice_request_receivable_mismatch());
     }
     Ok(())
 }
@@ -52,15 +52,14 @@ pub(super) async fn load(
         .find_by_id(request.sales_order_id.as_ref(), executor)
         .await?
         .filter(|row| row.customer_id == request.customer_id)
-        .ok_or_else(|| Error::ConflictError("开票申请来源销售单不存在或客户不一致".into()))?;
-    let id =
-        order.current_revision_id().ok_or_else(|| Error::ConflictError("来源销售单没有生效版本".into()))?;
+        .ok_or_else(Error::invoice_request_sales_order_mismatch)?;
+    let id = order.current_revision_id().ok_or_else(Error::source_sales_effective_revision_missing)?;
     let revision = db
         .sales_order_revisions()
         .find_by_id(id.as_ref(), executor)
         .await?
         .filter(|row| row.sales_order_id == request.sales_order_id)
-        .ok_or_else(|| Error::ConflictError("来源销售版本不匹配".into()))?;
+        .ok_or_else(Error::source_sales_revision_mismatch)?;
 
     let display = display(db, &order, &revision, executor).await?;
     Ok((order, revision, display))
@@ -102,7 +101,7 @@ async fn display(
             amount_label: Some(format_yuan(&revision.gross_amount)),
             lines: brief,
             more_count: u32::try_from(lines.len().saturating_sub(BRIEF_LINE_LIMIT))
-                .map_err(|_| Error::ConflictError("销售明细数量超限".into()))?,
+                .map_err(|_| Error::sales_line_quantity_limit())?,
             extra_sections: sections(revision),
             ..Default::default()
         },
@@ -125,7 +124,7 @@ fn line_brief(
             .find(|row| row.revision_line_id.as_ref() == line.base.id)
             .map(|row| format!("{} 张 · 面值 {}", row.card_count, format_yuan(&row.face_value))),
     }
-    .ok_or_else(|| Error::ConflictError("销售版本明细不完整，请核对来源资料".into()))?;
+    .ok_or_else(Error::sales_revision_lines_incomplete)?;
     Ok(BriefLine {
         title: line.item_name_snapshot.clone(),
         quantity: Some(quantity),

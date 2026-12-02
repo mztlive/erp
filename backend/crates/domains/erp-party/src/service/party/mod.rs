@@ -286,12 +286,10 @@ impl PartyService {
         executor: &mut dyn Executor,
     ) -> Result<PartyDetailView> {
         let id = self.detail_id(actor, id, executor).await?;
-        let (party, revision) = self
-            .db
-            .party()
-            .find_with_current_revision(&id, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("主体不存在".to_string()))?;
+        let (party, revision) =
+            self.db.party().find_with_current_revision(&id, executor).await?.ok_or_else(|| {
+                Error::NotFound(crate::error::messages::party::COMPANY_DETAIL_SNAPSHOT_NOT_FOUND.to_string())
+            })?;
 
         let current_revision = revision.and_then(|revision| {
             party.current_revision(slice::from_ref(&revision)).ok()?;
@@ -351,12 +349,10 @@ impl PartyService {
         executor: &mut dyn Executor,
     ) -> Result<()> {
         self.authorization.require(actor, &party::DELETE, AccessTarget::Operation, executor).await?;
-        let mut party = self
-            .db
-            .parties()
-            .find_party(&PartyId::new(id), executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("主体不存在".into()))?;
+        let mut party =
+            self.db.parties().find_party(&PartyId::new(id), executor).await?.ok_or_else(|| {
+                Error::NotFound(crate::error::messages::party::COMPANY_DETAIL_SNAPSHOT_NOT_FOUND.into())
+            })?;
         ensure_outside_supplier_profile(self.supplier_roles.as_ref(), &PartyId::new(id), executor).await?;
         self.db.parties().soft_delete(&mut party, executor).await?;
         Ok(())
@@ -410,14 +406,12 @@ impl PartyService {
         actor: &AuditActor,
         executor: &mut dyn Executor,
     ) -> Result<PendingPartyUpdate> {
-        let mut party = self
-            .db
-            .parties()
-            .find_party(&PartyId::new(id), executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("主体不存在".into()))?;
+        let mut party =
+            self.db.parties().find_party(&PartyId::new(id), executor).await?.ok_or_else(|| {
+                Error::NotFound(crate::error::messages::party::COMPANY_DETAIL_SNAPSHOT_NOT_FOUND.into())
+            })?;
         if party.company_profile.is_some() && company.is_none() {
-            return Err(Error::BusinessLogicError("请在公司主体维护中修改公司资料".into()));
+            return Err(Error::BusinessLogicError(crate::error::messages::party::MAINTENANCE_BLOCKED.into()));
         }
         if let Some(company) = company {
             party.company_profile = Some(company.clone());
@@ -550,7 +544,10 @@ impl PartyService {
             self.db.parties().find_by_party_no_including_deleted(party_no, executor).await?
             && !exclude_party_id.is_some_and(|id| existing.base.id == id)
         {
-            return Err(Error::ConflictError(format!("主体编号「{party_no}」已存在")));
+            return Err(Error::ConflictError(crate::error::formatting::party!(
+                number_duplicate,
+                party_no = party_no
+            )));
         }
 
         let Some(credit_code) = unified_credit_code else {
@@ -560,7 +557,10 @@ impl PartyService {
             self.db.parties().find_by_unified_credit_code_including_deleted(credit_code, executor).await?
             && !exclude_party_id.is_some_and(|id| existing.base.id == id)
         {
-            return Err(Error::ConflictError(format!("统一社会信用代码「{credit_code}」已存在")));
+            return Err(Error::ConflictError(crate::error::formatting::party!(
+                existing_db_parties_conflict,
+                credit_code = credit_code
+            )));
         }
 
         Ok(())
@@ -615,10 +615,9 @@ pub(crate) async fn ensure_new_fact_guards(
     party_id: &str,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    db.parties()
-        .find_by_id(party_id, executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("主体不存在".to_string()))?;
+    db.parties().find_by_id(party_id, executor).await?.ok_or_else(|| {
+        Error::NotFound(crate::error::messages::party::COMPANY_DETAIL_SNAPSHOT_NOT_FOUND.to_string())
+    })?;
     ensure_outside_supplier_profile(supplier_roles, &PartyId::new(party_id), executor).await
 }
 
@@ -640,7 +639,7 @@ pub(crate) fn map_version_conflict(version_check: CoreResult<()>) -> Result<()> 
 // 将仓储查询结果转换为稳定的供应商资料边界错误。
 fn ensure_supplier_profile_boundary(has_supplier_role: bool) -> Result<()> {
     if has_supplier_role {
-        return Err(Error::BusinessLogicError("请在供应商资料页面修改该供应商的主体资料".to_string()));
+        return Err(Error::BusinessLogicError(crate::error::messages::party::SUPPLIER_BLOCKED.to_string()));
     }
     Ok(())
 }

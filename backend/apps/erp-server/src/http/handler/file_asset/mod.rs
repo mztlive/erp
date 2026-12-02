@@ -76,18 +76,18 @@ pub async fn file_asset_preview(
 ) -> std::result::Result<Response, Error> {
     let view = state.application().file_asset_service().file_asset_preview(&id, &actor).await?;
     if !matches!(view.content_type.as_str(), "image/jpeg" | "image/png" | "image/webp" | "application/pdf") {
-        return Err(Error::Unprocessable("当前文件类型不支持在线预览".to_string()));
+        return Err(Error::unsupported_preview_type());
     }
     if matches!(
         view.security_scan_status,
         erp_support::SecurityScanStatus::Rejected | erp_support::SecurityScanStatus::Quarantined
     ) {
-        return Err(Error::Unprocessable("文件未通过安全检查，不能预览".to_string()));
+        return Err(Error::unsafe_file_preview());
     }
     let content =
         state.application().storage().read(&view.storage_object_key).await.map_err(|storage_error| {
             error!(error = %storage_error, file_asset_id = %id, "Failed to read file asset preview");
-            Error::Internal("Object storage operation failed".to_string())
+            Error::object_storage_operation_failed()
         })?;
     let content_type = HeaderValue::from_str(&view.content_type)
         .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream"));
@@ -293,29 +293,21 @@ pub(crate) async fn extract_command_with_asset_files<T: DeserializeOwned>(
 
     let mut command = None;
     let mut files = Vec::new();
-    while let Some(mut field) = multipart
-        .next_field()
-        .await
-        .map_err(|_| Error::BadRequest("上传内容格式无效，请重新选择文件上传".to_string()))?
-    {
+    while let Some(mut field) = multipart.next_field().await.map_err(|_| Error::invalid_multipart())? {
         let name = field.name().unwrap_or_default().trim().to_string();
         if let Some(file_name) = field.file_name().map(ToString::to_string) {
             if name.is_empty() {
-                return Err(Error::BadRequest("上传文件缺少标识，请重新上传后再提交".to_string()));
+                return Err(Error::attachment_identifier_missing());
             }
             if files.len() >= MAX_FILE_COUNT {
-                return Err(Error::BadRequest("单次业务提交最多上传 32 个文件".to_string()));
+                return Err(Error::too_many_attachments());
             }
-            let content_type = field
-                .content_type()
-                .map(ToString::to_string)
-                .ok_or_else(|| Error::BadRequest("无法识别文件类型，请重新选择文件后上传".to_string()))?;
+            let content_type =
+                field.content_type().map(ToString::to_string).ok_or_else(Error::unrecognized_upload_type)?;
             let mut content = Vec::new();
-            while let Some(chunk) =
-                field.chunk().await.map_err(|_| Error::BadRequest("上传文件读取失败".to_string()))?
-            {
+            while let Some(chunk) = field.chunk().await.map_err(|_| Error::uploaded_file_read_failed())? {
                 if content.len().saturating_add(chunk.len()) > upload::MAX_UPLOAD_FILE_BYTES {
-                    return Err(Error::BadRequest("上传文件大小不能超过 5 MiB".to_string()));
+                    return Err(Error::attachment_exceeds_five_mib());
                 }
                 content.extend_from_slice(&chunk);
             }
@@ -329,16 +321,12 @@ pub(crate) async fn extract_command_with_asset_files<T: DeserializeOwned>(
             continue;
         }
         if command.is_some() {
-            return Err(Error::BadRequest("提交的操作指令重复，请刷新后重试".to_string()));
+            return Err(Error::duplicate_upload_command());
         }
-        let text =
-            field.text().await.map_err(|_| Error::BadRequest("操作信息读取失败，请重试".to_string()))?;
-        command = Some(
-            serde_json::from_str::<T>(&text)
-                .map_err(|_| Error::BadRequest("操作信息格式无效，请刷新页面后重试".to_string()))?,
-        );
+        let text = field.text().await.map_err(|_| Error::upload_command_read_failed())?;
+        command = Some(serde_json::from_str::<T>(&text).map_err(|_| Error::invalid_upload_command())?);
     }
-    let command = command.ok_or_else(|| Error::BadRequest("缺少操作信息，请刷新页面后重试".to_string()))?;
+    let command = command.ok_or_else(Error::upload_command_missing)?;
     Ok((command, files))
 }
 
@@ -384,34 +372,23 @@ pub(crate) async fn extract_asset_file_with_limit(
     multipart: &mut Multipart,
     max_file_bytes: usize,
 ) -> std::result::Result<AssetFile, Error> {
-    while let Some(mut field) = multipart
-        .next_field()
-        .await
-        .map_err(|_| Error::BadRequest("上传内容格式无效，请重新选择文件上传".to_string()))?
-    {
+    while let Some(mut field) = multipart.next_field().await.map_err(|_| Error::invalid_multipart())? {
         let Some(file_name) = field.file_name().map(str::trim).filter(|name| !name.is_empty()) else {
             continue;
         };
         let file_name = file_name.to_string();
-        let content_type = field
-            .content_type()
-            .map(ToString::to_string)
-            .ok_or_else(|| Error::BadRequest("无法识别文件类型，请重新选择文件后上传".to_string()))?;
+        let content_type =
+            field.content_type().map(ToString::to_string).ok_or_else(Error::unrecognized_upload_type)?;
         let mut content = Vec::new();
-        while let Some(chunk) =
-            field.chunk().await.map_err(|_| Error::BadRequest("上传文件读取失败".to_string()))?
-        {
+        while let Some(chunk) = field.chunk().await.map_err(|_| Error::uploaded_file_read_failed())? {
             if content.len().saturating_add(chunk.len()) > max_file_bytes {
-                return Err(Error::BadRequest(format!(
-                    "上传文件大小不能超过 {} MiB",
-                    max_file_bytes / (1024 * 1024)
-                )));
+                return Err(Error::upload_size_limit(max_file_bytes / (1024 * 1024)));
             }
             content.extend_from_slice(&chunk);
         }
         return validate_asset_file(AssetFile { file_name, content_type, content });
     }
-    Err(Error::BadRequest("未上传文件".to_string()))
+    Err(Error::uploaded_file_missing())
 }
 
 // 在业务登记事务前将已校验字节及内容类型写入 S3，生成携带真实大小及带密钥指纹的待登记命令。
@@ -427,8 +404,7 @@ pub(crate) async fn store_asset_file(
     let unique_name = storage_key_with_extension(id_generator::next_id(), &file.file_name);
     let content_hmac =
         erp_support::content_fingerprint(&sha256_hex(&file.content), config.app.secret.as_bytes());
-    let byte_size = u64::try_from(file.content.len())
-        .map_err(|_| Error::BadRequest("上传文件大小超出支持范围".to_string()))?;
+    let byte_size = u64::try_from(file.content.len()).map_err(|_| Error::upload_size_out_of_range())?;
     state
         .application()
         .storage()
@@ -436,7 +412,7 @@ pub(crate) async fn store_asset_file(
         .await
         .map_err(|storage_error| {
             error!(error = %storage_error, object_key = %unique_name, "Failed to save file asset to S3");
-            Error::Internal("Object storage operation failed".to_string())
+            Error::object_storage_operation_failed()
         })?;
     Ok(RegisterFileAssetRequest {
         storage_object_key: unique_name,
@@ -453,18 +429,17 @@ pub(crate) async fn store_asset_file(
 // 登记附件前验证支持的图片或 PDF；只接受扩展名、声明 MIME 和实际文件头一致的非空内容。
 pub(crate) fn validate_asset_file(file: AssetFile) -> std::result::Result<AssetFile, Error> {
     if file.content.is_empty() {
-        return Err(Error::BadRequest("上传文件不能为空".to_string()));
+        return Err(Error::empty_upload());
     }
-    let extension = upload::normalized_extension(&file.file_name)
-        .ok_or_else(|| Error::BadRequest("附件缺少文件后缀，请重新选择支持的文件".to_string()))?;
+    let extension =
+        upload::normalized_extension(&file.file_name).ok_or_else(Error::attachment_extension_missing)?;
     let expected_mime = if extension == "pdf" {
         "application/pdf"
     } else {
-        upload::expected_mime(&extension)
-            .ok_or_else(|| Error::BadRequest("附件格式不受支持，请上传允许的图片或 PDF 文件".to_string()))?
+        upload::expected_mime(&extension).ok_or_else(Error::unsupported_attachment_type)?
     };
     if !file.content_type.eq_ignore_ascii_case(expected_mime) {
-        return Err(Error::BadRequest("附件后缀与文件类型不一致，请确认文件正确后重新上传".to_string()));
+        return Err(Error::attachment_extension_type_mismatch());
     }
     let content_matches = if extension == "pdf" {
         file.content.starts_with(b"%PDF-")
@@ -472,9 +447,7 @@ pub(crate) fn validate_asset_file(file: AssetFile) -> std::result::Result<AssetF
         upload::detect_image_mime(&file.content) == Some(expected_mime)
     };
     if !content_matches {
-        return Err(Error::BadRequest(
-            "附件实际内容与文件格式不一致，请确认文件未损坏后重新上传".to_string(),
-        ));
+        return Err(Error::attachment_content_type_mismatch());
     }
     Ok(file)
 }
@@ -513,40 +486,31 @@ impl FileAssetFormFields {
     // 表单字段解析失败或枚举值非法时返回错误。
     pub(crate) async fn from_multipart(multipart: &mut Multipart) -> std::result::Result<Self, Error> {
         let mut fields = Self::default();
-        while let Some(field) = multipart
-            .next_field()
-            .await
-            .map_err(|_| Error::BadRequest("上传内容格式无效，请重新选择文件上传".to_string()))?
-        {
+        while let Some(field) = multipart.next_field().await.map_err(|_| Error::invalid_multipart())? {
             let name = field.name().unwrap_or_default().to_string();
             if field.file_name().is_some() || name.is_empty() {
                 continue;
             }
-            let text = field
-                .text()
-                .await
-                .map_err(|_| Error::BadRequest("上传内容格式无效，请重新选择文件上传".to_string()))?;
+            let text = field.text().await.map_err(|_| Error::invalid_multipart())?;
             match name.as_str() {
                 "sensitivity_class" => {
                     fields.sensitivity_class = serde_json::from_value(serde_json::Value::String(text))
-                        .map_err(|_| Error::BadRequest("附件保密级别设置无效，请重新选择".to_string()))?;
+                        .map_err(|_| Error::invalid_attachment_confidentiality())?;
                 },
                 "retention_class" => {
                     fields.retention_class = serde_json::from_value(serde_json::Value::String(text))
-                        .map_err(|_| Error::BadRequest("附件保存期限设置无效，请重新选择".to_string()))?;
+                        .map_err(|_| Error::invalid_attachment_retention())?;
                 },
                 "expires_at" => {
                     fields.expires_at =
-                        Some(text.parse::<u64>().map_err(|_| {
-                            Error::BadRequest("附件到期时间格式无效，请重新设置".to_string())
-                        })?);
+                        Some(text.parse::<u64>().map_err(|_| Error::invalid_attachment_expiration())?);
                 },
                 "document_id" => {
                     fields.document_id = Some(erp_core::ids::BusinessDocumentId::new(text));
                 },
                 "usage" => {
                     fields.usage = serde_json::from_value(serde_json::Value::String(text))
-                        .map_err(|_| Error::BadRequest("附件用途设置无效，请重新选择".to_string()))?;
+                        .map_err(|_| Error::invalid_attachment_purpose())?;
                 },
                 _ => {},
             }

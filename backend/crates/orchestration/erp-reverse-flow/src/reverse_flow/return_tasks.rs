@@ -33,7 +33,7 @@ use persistence_core::Executor;
 
 use super::return_closure::sales_finance_summary;
 use super::sales_return::parse_fact_type;
-use crate::{Error, Result, ReverseFlowPorts};
+use crate::{Result, ReverseFlowPorts};
 
 /// 销售退货/异常处理单创建后，按退回路线与处置方式扇出仓储退货验收与补发/重做待办（覆盖多仓库、多采购责任人）。
 pub(super) async fn assign_sales_return_tasks(
@@ -213,14 +213,14 @@ pub(super) async fn assign_no_physical_purchase_return_arrange_task(
         .purchase_orders()
         .find_by_id(po_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("原采购单不存在".into()))?;
+        .ok_or_else(crate::errors::messages::reverse_flow::assign_no_physical_purchase_return_arrange_task_purchase_order_not_found)?;
     let owner_user_id = po
         .owner_user_id
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(ToOwned::to_owned)
-        .ok_or_else(|| Error::BusinessLogicError("原采购单缺少负责人，请先分配采购负责人".into()))?;
+        .ok_or_else(crate::errors::messages::reverse_flow::purchase_order_owner_missing)?;
 
     let task = build_purchase_return_arrange_task(
         case,
@@ -248,12 +248,8 @@ async fn has_existing_arrange_or_purchase_return(
         return Ok(true);
     }
     let case_id = SalesReturnCaseId::new(case_id);
-    Ok(db
-        .purchase_return_orders()
-        .find_by_sales_return_case(&case_id, executor)
-        .await?
-        .into_iter()
-        .any(|order| {
+    Ok(db.purchase_return_orders().find_by_sales_return_case(&case_id, executor).await?.into_iter().any(
+        |order| {
             order.purchase_order_id.as_ref() == po_id
                 && matches!(
                     order.stable.status(),
@@ -261,7 +257,8 @@ async fn has_existing_arrange_or_purchase_return(
                         | PurchaseReturnStatus::Returned
                         | PurchaseReturnStatus::Completed
                 )
-        }))
+        },
+    ))
 }
 
 fn build_purchase_return_arrange_task(
@@ -511,7 +508,12 @@ pub(super) async fn close_procurement_returned_tasks(
     reason: &str,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let close_reason = normalize_required_text(reason.to_owned(), "关闭原因不能为空", 512, "关闭原因过长")?;
+    let close_reason = normalize_required_text(
+        reason.to_owned(),
+        crate::errors::messages::reverse_flow::CLOSE_REASON_REQUIRED,
+        512,
+        crate::errors::messages::reverse_flow::CLOSE_REASON_TOO_LONG,
+    )?;
     let now = Instant::now();
     for kind in [WorkItemType::PurchaseDirectReturn, WorkItemType::SalesReturnReshipExecution] {
         let tasks = db.work_items().list_open_by_link(kind, "sales_return_case", case_id, executor).await?;

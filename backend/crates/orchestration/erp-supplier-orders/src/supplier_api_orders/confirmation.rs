@@ -63,32 +63,35 @@ impl SupplierApiOrderProcess {
             .await
             .map_err(|error| Error::BusinessLogicError(error.summary))?;
         let Lookup::Found(observed) = result else {
-            return Err(Error::BusinessLogicError("原订单当前暂不可见，继续查询原结果".into()));
+            return Err(
+                crate::errors::messages::supplier_api_orders::refresh_order_tree_query_result_blocked(),
+            );
         };
         if observed.value.reference.merchant_order_no != execution.base.id {
-            return Err(Error::ConflictError("供应商订单与原采购执行身份不一致".into()));
+            return Err(crate::errors::messages::supplier_api_orders::supplier_procurement_mismatch());
         }
 
         let tree = observed
             .value
             .topology
-            .ok_or_else(|| Error::BusinessLogicError("供应商当前有效子单尚未全部核实".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_api_orders::refresh_order_tree_supplier_blocked)?;
         execution.pending_order_tree = Some(tree.clone());
         let original = self
             .db
             .supplier_fulfillment_orders()
             .find_by_id(&execution.base.id, &mut NoTransaction)
             .await?
-            .ok_or_else(|| Error::NotFound("原供应商履约订单不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_api_orders::supplier_fulfillment_not_found)?;
         if original.external_order_no.as_deref() != Some(tree.root_order_no.as_str())
             || observed.value.reference.external_order_no != tree.root_order_no
         {
-            return Err(Error::ConflictError("供应商当前根单与原创建单号不一致，已阻断确认".into()));
+            return Err(crate::errors::messages::supplier_api_orders::supplier_create_mismatch());
         }
 
-        let budget = frozen.approved_budget.as_ref().ok_or_else(|| {
-            Error::BusinessLogicError("原执行组缺少可核实的批准运费和商品预算，已阻断确认".into())
-        })?;
+        let budget = frozen
+            .approved_budget
+            .as_ref()
+            .ok_or_else(crate::errors::messages::supplier_api_orders::freight_product_missing)?;
         validate_leaf_budget(&tree, budget)?;
 
         let mut updated = execution.clone();
@@ -104,7 +107,7 @@ fn next_confirmation(execution: &mut ApiOrderExecution) -> Result<ConfirmOrder> 
     let tree = execution
         .order_tree
         .as_ref()
-        .ok_or_else(|| Error::BusinessLogicError("当前供应商订单关系尚未核实".into()))?;
+        .ok_or_else(crate::errors::messages::supplier_api_orders::next_confirmation_supplier_blocked)?;
     let target = tree
         .action_targets()
         .into_iter()
@@ -112,9 +115,7 @@ fn next_confirmation(execution: &mut ApiOrderExecution) -> Result<ConfirmOrder> 
             node.confirmation == Some(ConfirmationState::Pending)
                 && !execution.confirmations.contains_key(&node.external_order_no)
         })
-        .ok_or_else(|| {
-            Error::BusinessLogicError("当前没有已经核实且可首次确认的子单，请查询原结果".into())
-        })?;
+        .ok_or_else(crate::errors::messages::supplier_api_orders::next_confirmation_blocked)?;
 
     let order = OrderReference {
         merchant_order_no: execution.base.id.clone(),
@@ -163,28 +164,26 @@ fn validate_leaf_budget(tree: &OrderTree, budget: &ApprovedExecutionBudget) -> R
     let mut total = [Amount::zero().to_decimal(); 4];
     let leaves = tree.action_targets();
     if leaves.is_empty() {
-        return Err(Error::BusinessLogicError("供应商当前有效子单尚未核实".into()));
+        return Err(crate::errors::messages::supplier_api_orders::validate_leaf_budget_supplier_blocked());
     }
     for leaf in leaves {
         let amounts = leaf
             .amounts
             .as_ref()
-            .ok_or_else(|| Error::BusinessLogicError("当前子单缺少可核实的应付金额，已阻断确认".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_api_orders::payable_amount_missing)?;
         let (Some(goods), Some(shipping), Some(service)) =
             (amounts.goods_cost, amounts.shipping_cost, amounts.service_cost)
         else {
-            return Err(Error::BusinessLogicError(
-                "当前子单商品、运费或附加费用尚未分别核实，已阻断确认".into(),
-            ));
+            return Err(crate::errors::messages::supplier_api_orders::product_freight_blocked());
         };
         let parts = [goods, shipping, service, amounts.payable];
         for (index, amount) in parts.into_iter().enumerate() {
             if amount < Amount::zero() {
-                return Err(Error::BusinessLogicError("供应商子单金额无效".into()));
+                return Err(crate::errors::messages::supplier_api_orders::supplier_amount_invalid());
             }
             total[index] = total[index]
                 .checked_add(amount.to_decimal())
-                .ok_or_else(|| Error::ValidationError("子单金额汇总超限".into()))?;
+                .ok_or_else(crate::errors::messages::supplier_api_orders::amount_invalid)?;
         }
         if goods
             .to_decimal()
@@ -192,14 +191,14 @@ fn validate_leaf_budget(tree: &OrderTree, budget: &ApprovedExecutionBudget) -> R
             .and_then(|value| value.checked_add(service.to_decimal()))
             != Some(amounts.payable.to_decimal())
         {
-            return Err(Error::BusinessLogicError("供应商子单费用不守恒，已阻断确认".into()));
+            return Err(crate::errors::messages::supplier_api_orders::supplier_fee_blocked());
         }
     }
 
     let approved =
         [budget.approved_goods, budget.approved_freight, budget.approved_other, budget.approved_total];
     if total.iter().zip(approved).any(|(actual, allowed)| *actual > allowed.to_decimal()) {
-        return Err(Error::BusinessLogicError("供应商子单商品金额或运费超出对应批准范围，已阻断确认".into()));
+        return Err(crate::errors::messages::supplier_api_orders::supplier_product_out_of_range());
     }
     Ok(())
 }

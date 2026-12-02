@@ -43,7 +43,7 @@ pub async fn revision(db: &Database, user: &str, executor: &mut dyn Executor) ->
         .transpose()?
         .unwrap_or(0);
     if value < 0 {
-        return Err(Error::Internal("历史参与修订号损坏".into()));
+        return Err(crate::error::messages::document_registry::value_failed());
     }
     Ok(value)
 }
@@ -60,7 +60,7 @@ pub async fn append(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::Internal("参与记录必须使用活动事务".into()));
+        return Err(crate::error::messages::document_registry::record_transaction_required());
     }
 
     mongo_ops::update_one(

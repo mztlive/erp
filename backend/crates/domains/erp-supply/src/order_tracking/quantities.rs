@@ -6,9 +6,11 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 use super::{OrderObservation, OrderShipment, OrderTracking};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 use crate::entity::supplier_fulfillment::FulfillmentStatus;
 use crate::ports::connector::order::ShipmentLine;
-use crate::{Error, Result};
 
 /// 已在同一事务中形成 ERP 发货的稳定来源事实及数量。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -52,7 +54,7 @@ impl OrderTracking {
                 continue;
             };
             if !seen.insert((value.source_order_no.clone(), value.shipment_id.clone())) {
-                return Err(Error::ConflictError("来源包裹身份重复，请核对物流资料".into()));
+                return Err(crate::error::messages::order_tracking::source_duplicate());
             }
             if self.applied_shipment(&value)?.is_some() {
                 continue;
@@ -74,11 +76,11 @@ impl OrderTracking {
     /// `shipment` 为此前校验的待应用包裹；`delivery_ids` 为同事务生成的发货身份。
     pub fn record_shipment(&mut self, shipment: &PendingShipment, delivery_ids: Vec<String>) -> Result<()> {
         if delivery_ids.is_empty() || delivery_ids.iter().any(|id| id.trim().is_empty()) {
-            return Err(Error::ValidationError("包裹缺少真实发货记录".into()));
+            return Err(crate::error::messages::order_tracking::shipment_record_missing());
         }
         if let Some(original) = self.applied_shipment(shipment)? {
             if original.delivery_ids != delivery_ids {
-                return Err(Error::ConflictError("包裹对应的原发货记录不一致".into()));
+                return Err(crate::error::messages::order_tracking::shipment_record_mismatch());
             }
             return Ok(());
         }
@@ -132,9 +134,7 @@ impl OrderTracking {
             observation.proves_dispatch() && !self.quantities_fully_applied()?
         };
         if missing {
-            return Err(Error::BusinessLogicError(
-                "供应商已报告发货进度，但商品发货数量待核实；请核对子单和发货凭证，通过原发货入口办理".into(),
-            ));
+            return Err(crate::error::messages::order_tracking::supplier_shipment_product_blocked());
         }
         Ok(())
     }
@@ -146,7 +146,7 @@ impl OrderTracking {
             return Ok(None);
         };
         if previous.lines != pending.lines {
-            return Err(Error::ConflictError("同一来源包裹数量发生变化，请核对原发货记录".into()));
+            return Err(crate::error::messages::order_tracking::source_quantity_conflict());
         }
         Ok(Some(previous))
     }
@@ -165,9 +165,9 @@ impl OrderTracking {
                 .source_lines
                 .iter()
                 .find(|line| &line.fulfillment_item_id == id)
-                .ok_or_else(|| Error::ValidationError("来源包裹包含非原订单明细".into()))?;
+                .ok_or_else(crate::error::messages::order_tracking::source_line_invalid)?;
             if *quantity > source.quantity.to_decimal() {
-                return Err(Error::BusinessLogicError("来源包裹累计数量超过批准数量，请核对分批发货".into()));
+                return Err(crate::error::messages::order_tracking::source_quantity_exceeded());
             }
         }
         Ok(())
@@ -188,9 +188,9 @@ impl OrderShipment {
             .as_ref()
             .or(self.tracking_no.as_ref())
             .filter(|id| !id.trim().is_empty())
-            .ok_or_else(|| Error::ValidationError("按量发货缺少稳定包裹身份".into()))?;
+            .ok_or_else(crate::error::messages::order_tracking::shipment_missing)?;
         if source.trim().is_empty() || lines.is_empty() {
-            return Err(Error::ValidationError("按量发货缺少来源订单或数量明细".into()));
+            return Err(crate::error::messages::order_tracking::shipment_source_missing());
         }
 
         let mut checked = BTreeMap::new();
@@ -214,12 +214,12 @@ fn add_lines(quantities: &mut BTreeMap<String, Decimal>, lines: &[ShipmentLine])
             || line.quantity.to_decimal() <= Decimal::ZERO
             || !seen.insert(&line.line_id)
         {
-            return Err(Error::ValidationError("包裹明细重复或数量无效".into()));
+            return Err(crate::error::messages::order_tracking::line_quantity_duplicate());
         }
         let total = quantities.entry(line.line_id.clone()).or_insert(Decimal::ZERO);
         *total = total
             .checked_add(line.quantity.to_decimal())
-            .ok_or_else(|| Error::ValidationError("来源发货累计数量超限".into()))?;
+            .ok_or_else(crate::error::messages::order_tracking::source_shipment_quantity_invalid)?;
     }
     Ok(())
 }
@@ -233,7 +233,7 @@ fn add_order_lines(
         let current = totals.entry((order.into(), line.line_id.clone())).or_insert(Decimal::ZERO);
         *current = current
             .checked_add(line.quantity.to_decimal())
-            .ok_or_else(|| Error::ValidationError("子单发货数量超限".into()))?;
+            .ok_or_else(crate::error::messages::order_tracking::shipment_quantity_invalid)?;
     }
     Ok(())
 }
@@ -247,27 +247,27 @@ fn ensure_leaf_quantities(
         return if shipment.source_order_no == observation.external_order_no {
             Ok(())
         } else {
-            Err(Error::BusinessLogicError("包裹所属子单尚未完整核实，请继续查询原订单".into()))
+            Err(crate::error::messages::order_tracking::shipment_source_order_no_observation_blocked())
         };
     };
     let node = tree
         .leaves()
         .into_iter()
         .find(|node| node.external_order_no == shipment.source_order_no)
-        .ok_or_else(|| Error::BusinessLogicError("包裹不属于当前已核实子单，请核对再次拆单".into()))?;
+        .ok_or_else(crate::error::messages::order_tracking::ensure_leaf_quantities_blocked)?;
 
     for line in &shipment.lines {
         let allocation = node
             .lines
             .iter()
             .find(|value| value.line_id == line.line_id)
-            .ok_or_else(|| Error::ValidationError("包裹明细不属于该来源子单".into()))?;
+            .ok_or_else(crate::error::messages::order_tracking::line_source_invalid)?;
         let total = totals
             .get(&(shipment.source_order_no.clone(), line.line_id.clone()))
             .copied()
             .unwrap_or(Decimal::ZERO);
         if total > allocation.quantity.to_decimal() {
-            return Err(Error::BusinessLogicError("包裹累计数量超过所属子单的核实数量".into()));
+            return Err(crate::error::messages::order_tracking::quantity_exceeded());
         }
     }
     Ok(())

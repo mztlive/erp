@@ -100,7 +100,11 @@ impl SupplierApiGovernanceProcess {
     }
 }
 fn reference_error(error: ClassifiedError) -> Error {
-    Error::BusinessLogicError(format!("{}: {}", error.code, error.summary))
+    Error::BusinessLogicError(crate::errors::formatting::supply_governance!(
+        deployment_blocked,
+        error.code,
+        error.summary
+    ))
 }
 /// 生产与替身共用的预检、外部解析、重新校验提交三段顺序。
 trait ReferenceCommandPort: Sync + Send {
@@ -162,7 +166,7 @@ impl ReferenceCommandPort for ReferenceCommand<'_> {
             SupplierConnectionAction::UpdateBusinessProfile => SupplierReferenceKind::BusinessProfile,
             SupplierConnectionAction::BindEndpointReference => SupplierReferenceKind::Endpoint,
             SupplierConnectionAction::BindCredentialReference => SupplierReferenceKind::Credential,
-            _ => return Err(Error::Internal("引用命令分派错误".to_string())),
+            _ => return Err(crate::errors::messages::supply_governance::command_failed()),
         };
         self.process
             .reference_registry

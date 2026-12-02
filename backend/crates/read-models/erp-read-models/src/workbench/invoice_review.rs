@@ -97,7 +97,7 @@ async fn review_read<A: WorkflowAuthorizationPort>(
 ) -> Result<InvoiceApprovalReview> {
     let materials = runtime.materials_with(actor, instance_id, executor).await?;
     if materials.document_type != "sales_invoice_request" {
-        return Err(Error::ValidationError("当前审批不是开票申请".into()));
+        return Err(Error::approval_subject_not_invoice_request());
     }
     current(db, &materials, executor).await
 }
@@ -109,13 +109,13 @@ async fn current(
 ) -> Result<InvoiceApprovalReview> {
     let request = request(db, &materials.document_id, materials.subject_version, executor).await?;
     if materials.display.root_document_id != request.sales_order_id.as_ref() {
-        return Err(Error::ConflictError("本次审批与销售来源不一致".into()));
+        return Err(Error::approval_sales_source_mismatch());
     }
     let account = db
         .receivable_accounts()
         .find_by_id(request.receivable_account_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("申请绑定的应收不存在".into()))?;
+        .ok_or_else(Error::bound_receivable_missing)?;
     source::validate_binding(&request, &account)?;
 
     let reserved = db.sales_invoice_requests().reserved_for_account(&account.base.id, executor).await?;
@@ -195,7 +195,7 @@ async fn request(
         .find_by_id(id, executor)
         .await?
         .filter(|row| row.approval_subject_version == version)
-        .ok_or_else(|| Error::ConflictError("申请不存在或已重新提交，请刷新工作台".into()))
+        .ok_or_else(Error::workbench_request_missing_or_resubmitted)
 }
 
 fn warnings(
@@ -246,7 +246,7 @@ pub(super) async fn capture(
         .receivable_accounts()
         .find_by_id(request.receivable_account_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("开票申请应收不存在".into()))?;
+        .ok_or_else(Error::invoice_request_receivable_missing)?;
     source::validate_binding(&request, &account)?;
 
     let (_, revision, mut source) = source::load(db, &request, executor).await?;

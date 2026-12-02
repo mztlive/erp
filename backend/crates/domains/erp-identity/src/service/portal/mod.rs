@@ -48,12 +48,12 @@ fn require_internal_actor(actor: &AuditActor) -> Result<()> {
     if actor.kind() == AccountKind::Admin {
         return Ok(());
     }
-    Err(Error::Forbidden("供应商账号管理仅允许内部人员执行".into()))
+    Err(crate::error::messages::portal::supplier_staff_restricted())
 }
 
 // 门户会话重验失败时统一报告身份失效，不区分账号与绑定的变化。
 fn invalid_session() -> Error {
-    Error::Unauthenticated("认证已失效".into())
+    crate::error::messages::portal::active_base_is_deleted_unauthenticated()
 }
 
 #[cfg(test)]

@@ -3,7 +3,7 @@
 use async_trait::async_trait;
 use persistence_core::Executor;
 
-use crate::error::{Error, Result};
+use crate::error::{Result, legacy_import as import_errors};
 
 /// 导入批次视图使用的最小后台任务身份事实。
 #[async_trait]
@@ -22,13 +22,13 @@ pub struct FailClosedBulkJobFacts;
 
 #[async_trait]
 impl BulkJobFactsPort for FailClosedBulkJobFacts {
-    // 未接线时不为任何批次编造任务身份，统一返回 [`Error::Internal`] 并指出导入后台任务端口不可用。
+    // 未接线时不为任何批次编造任务身份，统一返回 [`crate::Error::Internal`] 并指出导入后台任务端口不可用。
     async fn background_job_id_by_request_id(
         &self,
         _request_id: &str,
         _executor: &mut dyn Executor,
     ) -> Result<Option<String>> {
-        Err(Error::Internal("导入后台任务端口未接线".to_string()))
+        Err(import_errors::bulk_job_port_unwired())
     }
 }
 

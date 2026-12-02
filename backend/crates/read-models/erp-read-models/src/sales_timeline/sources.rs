@@ -41,7 +41,7 @@ impl Sources {
 
     pub(super) fn check_size(&self) -> Result<()> {
         if self.documents.len() > 2000 || self.facts.len() > 10000 {
-            return Err(Error::ValidationError("关联记录过多，请按单据查看办理动态".into()));
+            return Err(Error::timeline_related_record_limit());
         }
         Ok(())
     }

@@ -8,7 +8,7 @@ use erp_supply::ports::connector::address::{
     AddressCandidateQuery, SupplierAddressDepth, SupplierAddressSource,
 };
 
-use crate::{Error, Result};
+use crate::Result;
 
 // 接收连接级地址更新提示后，核实实时地址查询可用才允许完成消息处理。
 //
@@ -28,13 +28,13 @@ pub(super) async fn refresh_address_notice(
         || hint.product_id.is_some()
         || hint.funds_transaction_id.is_some()
     {
-        return Err(Error::ValidationError("供应商地址变更提示身份无效".into()));
+        return Err(crate::errors::messages::supplier_messages::supplier_address_changed());
     }
 
     let observed = source
         .candidates(&AddressCandidateQuery { depth: SupplierAddressDepth::Province, parent_code: None })
         .await
-        .map_err(|_| Error::BusinessLogicError("供应商地址已更新，请稍后重试读取最新地址".into()))?;
+        .map_err(|_| crate::errors::messages::supplier_messages::supplier_address_blocked())?;
 
     let mut seen = BTreeSet::new();
     if observed.stamp.observed_at < received_at
@@ -47,7 +47,7 @@ pub(super) async fn refresh_address_notice(
                 || !seen.insert(candidate.code.as_str())
         })
     {
-        return Err(Error::BusinessLogicError("供应商最新地址尚未完整核实，保留原更新提示".into()));
+        return Err(crate::errors::messages::supplier_messages::supplier_address_update_blocked());
     }
 
     // 无本地地址库或跨请求候选缓存。设置地址和新创建步骤仍逐级重读5680并调用5710；

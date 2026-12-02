@@ -7,13 +7,13 @@ use persistence_core::{Executor, Transactional};
 use validator::Validate;
 
 use super::{AssetRegistrationOrigin, FileAssetService};
+use crate::Result;
 use crate::dto::file_asset::{
     AttachToDocumentRequest, DocumentAttachmentView, FileAssetView, RegisterFileAssetRequest,
 };
 use crate::entity::file_asset::{AttachmentUsage, DocumentAttachment, FileAsset};
 use crate::ports::PreparedSupportAudit;
 use crate::repository::FileAssetExt;
-use crate::{Error, Result};
 
 impl FileAssetService {
     /// 登记已保存对象的文件管理元数据；在写事务检查当前账号上传权限并将资产与登记审计一同写入。
@@ -171,6 +171,6 @@ impl FileAssetService {
             .file_assets()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("文件资产不存在".into()))
+            .ok_or_else(crate::error::messages::file_asset::file_not_found)
     }
 }

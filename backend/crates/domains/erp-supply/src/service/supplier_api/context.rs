@@ -24,7 +24,7 @@ impl SupplierApiService {
             .supplier_api()
             .connection(&SupplierApiConnectionId::new(id), executor)
             .await?
-            .ok_or_else(|| Error::NotFound("连接不存在".to_string()))
+            .ok_or_else(crate::error::messages::supplier_api::connection_not_found)
     }
 }
 /// 将命令形态拒绝映射为参数校验错误（保持历史必填校验语义）。
@@ -93,7 +93,7 @@ pub(super) fn ensure_version(actual: u64, expected: u64) -> Result<()> {
     if actual == expected {
         return Ok(());
     }
-    Err(Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()))
+    Err(crate::error::messages::shared::update_revision_conflict())
 }
 
 /// 对每段字节使用 u64 大端长度前缀后计算 SHA-256，供命令与任务共用身份。

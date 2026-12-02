@@ -34,9 +34,9 @@ impl SupplierSnapshot {
     pub fn new(supplier_name: String) -> Result<Self> {
         let supplier_name = normalize_required_text(
             supplier_name,
-            "供应商名称不能为空",
+            crate::error::messages::purchase_order::SUPPLIER_NAME_REQUIRED,
             SUPPLIER_NAME_MAX_LEN,
-            "供应商名称过长",
+            crate::error::messages::purchase_order::SUPPLIER_NAME_TOO_LONG,
         )?;
         Ok(Self { supplier_name })
     }
@@ -77,26 +77,26 @@ impl PaymentTermSnapshot {
     ) -> Result<Self> {
         let payment_term_code = normalize_required_text(
             payment_term_code,
-            "付款条件不能为空",
+            crate::error::messages::purchase_order::PAYMENT_REQUIRED,
             PAYMENT_TERM_MAX_LEN,
-            "付款条件过长",
+            crate::error::messages::purchase_order::PAYMENT_TOO_LONG,
         )?;
         let payment_term = resolve_term(&payment_term_code)?;
         if payment_term.prepay_gate != prepay_gate {
-            return Err(Error::from("付款条件与先款门禁不一致，请重新选择"));
+            return Err(Error::from(crate::error::messages::purchase_order::PAYMENT_MISMATCH));
         }
 
         if let Some(amount) = prepay_minimum_amount
             && amount.to_decimal() < rust_decimal::Decimal::ZERO
         {
-            return Err(Error::from("先款门槛金额不能为负"));
+            return Err(Error::from(crate::error::messages::purchase_order::AMOUNT_DISALLOWED));
         }
         // 新版本始终冻结提供方比例；显式门槛仍保留调用方约定。
         let prepay_minimum_ratio = prepay_minimum_ratio.or(payment_term.prepay_minimum_ratio);
         if let Some(ratio) = prepay_minimum_ratio
             && ratio.to_decimal() < rust_decimal::Decimal::ZERO
         {
-            return Err(Error::from("先款门槛比例不能为负"));
+            return Err(Error::from(crate::error::messages::purchase_order::RATIO_DISALLOWED));
         }
 
         Ok(Self {
@@ -117,23 +117,24 @@ impl PaymentTermSnapshot {
             return Ok(None);
         }
         if self.prepay_minimum_amount.is_none() && self.prepay_minimum_ratio.is_none() {
-            return Err(Error::from("先款条件缺少冻结门槛"));
+            return Err(Error::from(
+                crate::error::messages::purchase_order::PREPAY_MINIMUM_AMOUNT_PREPAY_MINIMUM_RATIO_INVALID,
+            ));
         }
 
         let fixed = self.prepay_minimum_amount.unwrap_or(Amount::zero());
         if gross_amount < Amount::zero() || fixed < Amount::zero() {
-            return Err(Error::from("先款门槛金额不能为负"));
+            return Err(Error::from(crate::error::messages::purchase_order::AMOUNT_DISALLOWED));
         }
 
         let proportional = match self.prepay_minimum_ratio {
             Some(ratio) if ratio.to_decimal().is_sign_negative() => {
-                return Err(Error::from("先款门槛比例不能为负"));
+                return Err(Error::from(crate::error::messages::purchase_order::RATIO_DISALLOWED));
             },
             Some(ratio) => {
-                let value = gross_amount
-                    .to_decimal()
-                    .checked_mul(ratio.to_decimal())
-                    .ok_or_else(|| Error::from("先款门槛金额超出支持范围"))?;
+                let value = gross_amount.to_decimal().checked_mul(ratio.to_decimal()).ok_or_else(|| {
+                    Error::from(crate::error::messages::purchase_order::AMOUNT_SCOPE_OUT_OF_RANGE)
+                })?;
                 Amount::try_from(round_to_cent(value))?
             },
             None => Amount::zero(),
@@ -158,23 +159,28 @@ impl PaymentTermSnapshot {
         let payment_term = resolve_term(&self.payment_term_code)?;
 
         if let Some((period, days)) = payment_term.calendar_due {
-            let base = period.end(expected_delivery_on.ok_or("周期结算缺少预计交付日")?)?;
+            let base = period.end(
+                expected_delivery_on.ok_or(crate::error::messages::purchase_order::SETTLEMENT_MISSING)?,
+            )?;
             let due = base
                 .as_naive_date()
                 .checked_add_days(Days::new(u64::from(days)))
-                .ok_or("计划付款日超出支持范围")?;
+                .ok_or(crate::error::messages::purchase_order::PAYMENT_SCOPE_OUT_OF_RANGE)?;
             return BusinessDate::from_ymd(due.year(), due.month(), due.day())
-                .ok_or_else(|| Error::from("计划付款日无效"));
+                .ok_or_else(|| Error::from(crate::error::messages::purchase_order::PAYMENT_INVALID));
         }
 
         let Some(days) = payment_term.days_after_delivery else {
             return Ok(approved_on);
         };
-        let delivery_on = expected_delivery_on.ok_or("后付条件缺少预计交付日")?;
-        let due =
-            delivery_on.as_naive_date().checked_add_days(Days::new(days)).ok_or("计划付款日超出支持范围")?;
+        let delivery_on =
+            expected_delivery_on.ok_or(crate::error::messages::purchase_order::PAYABLE_DUE_DATE_OK_OR)?;
+        let due = delivery_on
+            .as_naive_date()
+            .checked_add_days(Days::new(days))
+            .ok_or(crate::error::messages::purchase_order::PAYMENT_SCOPE_OUT_OF_RANGE)?;
         BusinessDate::from_ymd(due.year(), due.month(), due.day())
-            .ok_or_else(|| Error::from("计划付款日无效"))
+            .ok_or_else(|| Error::from(crate::error::messages::purchase_order::PAYMENT_INVALID))
     }
 }
 

@@ -15,7 +15,7 @@ use serde_json::json;
 use super::command::scoped_command;
 use super::offerings::review_comment;
 use super::{CooperationSave, PortalDecision, PortalReview, PortalTransition, SupplierPortalProcess};
-use crate::{Error, Result};
+use crate::Result;
 
 impl SupplierPortalProcess {
     /// 保存当前供应商付款条件及合作条款草稿。
@@ -46,12 +46,12 @@ impl SupplierPortalProcess {
                         let mut app = repo
                             .get(&id, &actor.supplier_id, executor)
                             .await?
-                            .ok_or_else(|| Error::NotFound("合作申请不存在".into()))?;
+                            .ok_or_else(crate::errors::messages::supplier_portal::id_not_found)?;
                         app.edit(
                             &actor.supplier_id,
                             input
                                 .expected_version
-                                .ok_or_else(|| Error::ValidationError("修改申请必须提供版本".into()))?,
+                                .ok_or_else(crate::errors::messages::supplier_portal::revision_required)?,
                             input.input,
                             &actor.audit_actor(),
                         )?;
@@ -101,7 +101,7 @@ impl SupplierPortalProcess {
                     let mut app = repo
                         .get(&id, &actor.supplier_id, executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("合作申请不存在".into()))?;
+                        .ok_or_else(crate::errors::messages::supplier_portal::id_not_found)?;
 
                     let supplier = this.active_supplier(&actor.supplier_id, executor).await?;
                     let task_id = next_id();
@@ -164,7 +164,7 @@ impl SupplierPortalProcess {
                     let mut app = repo
                         .get(&id, &actor.supplier_id, executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("合作申请不存在".into()))?;
+                        .ok_or_else(crate::errors::messages::supplier_portal::id_not_found)?;
                     let frozen = app.pending_submission()?;
                     this.withdraw_task(
                         &id,
@@ -227,7 +227,7 @@ impl SupplierPortalProcess {
                     let current = CooperationRepository::new(&this.db)
                         .find_any(&target_id, executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("合作申请不存在".into()))?;
+                        .ok_or_else(crate::errors::messages::supplier_portal::id_not_found)?;
                     let command = scoped_command(actor.id(), &current.supplier_id, action, &key, &payload)?;
                     Ok((current.supplier_id, command))
                 })
@@ -247,8 +247,10 @@ impl SupplierPortalProcess {
         executor: &mut dyn Executor,
     ) -> Result<CooperationApplication> {
         let repo = CooperationRepository::new(&self.db);
-        let mut app =
-            repo.find_any(id, executor).await?.ok_or_else(|| Error::NotFound("合作申请不存在".into()))?;
+        let mut app = repo
+            .find_any(id, executor)
+            .await?
+            .ok_or_else(crate::errors::messages::supplier_portal::id_not_found)?;
         let subject = cooperation_subject(&app)?;
         self.validate_task(id, &subject, input, actor, executor).await?;
 
@@ -270,13 +272,15 @@ impl SupplierPortalProcess {
                 let profile_id = supplier
                     .current_commercial_profile_revision_id
                     .as_ref()
-                    .ok_or_else(|| Error::ConflictError("供应商缺少当前商务档案".into()))?;
+                    .ok_or_else(crate::errors::messages::supplier_portal::supplier_missing)?;
                 let current = self
                     .db
                     .supplier_commercial_profile_revisions()
                     .find_by_id(profile_id.as_ref(), executor)
                     .await?
-                    .ok_or_else(|| Error::ConflictError("供应商商务档案不存在".into()))?;
+                    .ok_or_else(
+                        crate::errors::messages::supplier_portal::review_cooperation_supplier_not_found,
+                    )?;
 
                 let mut plan = plan_confirmed_cooperation(
                     &app,
@@ -309,8 +313,9 @@ pub(super) fn cooperation_subject(app: &CooperationApplication) -> Result<String
     app.submissions
         .last()
         .map(|s| format!("cooperation:{}", s.submission_no))
-        .ok_or_else(|| Error::ConflictError("合作申请尚未提交".into()))
+        .ok_or_else(crate::errors::messages::supplier_portal::submission_not_submitted)
 }
 fn now_u64() -> Result<u64> {
-    u64::try_from(Instant::now().unix_secs()).map_err(|_| Error::Internal("当前时钟无效".into()))
+    u64::try_from(Instant::now().unix_secs())
+        .map_err(|_| crate::errors::messages::supplier_portal::now_u64_failed())
 }

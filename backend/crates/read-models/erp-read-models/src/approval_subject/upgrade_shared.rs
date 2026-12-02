@@ -28,10 +28,10 @@ pub(crate) fn ensure_fresh_subject_identity(
     actual_version: u64,
 ) -> Result<()> {
     if facts.document_id != actual_id {
-        return Err(Error::Internal("Fresh 强业务对象主键不一致".to_string()));
+        return Err(Error::fresh_subject_id_mismatch());
     }
     if facts.business_object_version != actual_version {
-        return Err(Error::ConflictError("单据已发生变更，请刷新后核对再调整审批流程".to_string()));
+        return Err(Error::approval_upgrade_subject_changed());
     }
     Ok(())
 }
@@ -47,7 +47,7 @@ pub(crate) fn ensure_fresh_subject_identity(
 // 主键为空、含首尾空白，或主体引用构造失败时返回校验错误。
 pub(crate) fn ensure_exact_document_id(document_type: DocumentType, document_id: &str) -> Result<()> {
     if document_id.is_empty() || document_id.trim() != document_id {
-        return Err(Error::ValidationError("未选中有效单据，请从单据列表重新打开".to_string()));
+        return Err(Error::approval_document_id_invalid());
     }
     crate::approval_runtime::read_subject_ref(document_type, document_id)?;
     Ok(())
@@ -65,11 +65,7 @@ pub(crate) fn ensure_exact_document_id(document_type: DocumentType, document_id:
 pub(crate) fn ensure_sales_document_type(requested: DocumentType, actual: BusinessType) -> Result<()> {
     let actual = document_type_of_sales_business(actual);
     if actual != requested {
-        return Err(Error::ValidationError(format!(
-            "当前打开的是{}入口，这张单据属于{}，请从对应的销售单列表重新打开",
-            requested.label(),
-            actual.label()
-        )));
+        return Err(Error::sales_document_type_mismatch(requested.label(), actual.label()));
     }
     Ok(())
 }
@@ -85,7 +81,7 @@ pub(crate) fn ensure_sales_document_type(requested: DocumentType, actual: Busine
 pub(crate) fn ensure_known_sales_business_type(actual: BusinessType) -> Result<()> {
     match document_type_of_sales_business(actual) {
         DocumentType::SalesOrder | DocumentType::VoucherSalesOrder => Ok(()),
-        _ => Err(Error::Internal("销售单业务性质映射不完整".to_string())),
+        _ => Err(Error::sales_business_type_unmapped()),
     }
 }
 
@@ -100,7 +96,7 @@ pub(crate) fn ensure_known_sales_business_type(actual: BusinessType) -> Result<(
 // 来源不是实物及服务时返回校验错误。
 pub(crate) fn ensure_goods_service_source(actual: BusinessType, target: DocumentType) -> Result<()> {
     if actual != BusinessType::GoodsService {
-        return Err(Error::ValidationError(format!("{} 的来源销售单必须是实物及服务销售单", target.label())));
+        return Err(Error::purchase_source_requires_goods_or_service_sale(target.label()));
     }
     Ok(())
 }
@@ -121,9 +117,9 @@ pub(crate) fn ensure_initial_sales_order_state(
         || order.stable.status != CommercialStatus::Draft
         || order.stable.current_revision_id.is_some()
     {
-        return Err(already_submitted(super::sales_subject::document_type_of_sales_business(
-            order.business_type,
-        )));
+        return Err(Error::draft_approval_upgrade_blocked(
+            super::sales_subject::document_type_of_sales_business(order.business_type),
+        ));
     }
     Ok(())
 }
@@ -144,7 +140,7 @@ pub(crate) fn ensure_initial_sales_change_state(
         || change.target_content_hash.is_some()
         || change.effective_revision_id.is_some()
     {
-        return Err(already_submitted(DocumentType::SalesChangeOrder));
+        return Err(Error::draft_approval_upgrade_blocked(DocumentType::SalesChangeOrder));
     }
     Ok(())
 }
@@ -165,7 +161,7 @@ pub(crate) fn ensure_initial_purchase_state(
         || order.current_submission_id.is_some()
         || order.stable.current_revision_id.is_some()
     {
-        return Err(already_submitted(DocumentType::PurchaseOrder));
+        return Err(Error::draft_approval_upgrade_blocked(DocumentType::PurchaseOrder));
     }
     Ok(())
 }
@@ -187,7 +183,7 @@ pub(crate) fn ensure_initial_purchase_change_state(
         || change.target_content_hash.is_some()
         || change.effective_revision_id.is_some()
     {
-        return Err(already_submitted(DocumentType::PurchaseChangeOrder));
+        return Err(Error::draft_approval_upgrade_blocked(DocumentType::PurchaseChangeOrder));
     }
     Ok(())
 }
@@ -218,15 +214,15 @@ pub(crate) fn build_facts(
     source: (&str, &str),
 ) -> Result<ApprovalUpgradeSubjectFacts> {
     if requested_id != actual_id {
-        return Err(Error::Internal("强业务对象主键与查询主键不一致".to_string()));
+        return Err(Error::business_facts_query_id_mismatch());
     }
     if business_object_version == 0 {
-        return Err(Error::Internal("强业务对象版本非法".to_string()));
+        return Err(Error::business_facts_version_invalid());
     }
-    ensure_exact_nonempty_fact(responsible_org_id, "强业务对象责任组织缺失或非法")?;
-    ensure_exact_nonempty_fact(creator_id, "强业务对象不可变创建人缺失或非法")?;
-    ensure_exact_nonempty_fact(source.0, "强业务授权来源资源缺失或非法")?;
-    ensure_exact_nonempty_fact(source.1, "强业务授权来源主键缺失或非法")?;
+    ensure_exact_nonempty_fact(responsible_org_id, Error::approval_responsible_org_invalid)?;
+    ensure_exact_nonempty_fact(creator_id, Error::approval_creator_invalid)?;
+    ensure_exact_nonempty_fact(source.0, Error::approval_source_resource_invalid)?;
+    ensure_exact_nonempty_fact(source.1, Error::approval_source_identity_invalid)?;
 
     Ok(ApprovalUpgradeSubjectFacts {
         document_type,
@@ -244,25 +240,14 @@ pub(crate) fn build_facts(
 //
 // 调用参数：
 // * `value` - 待校验字段。
-// * `message` - 失败时使用的内部错误文案。
+// * `error` - 失败时构造对应的内部错误。
 //
 // 字段可用时返回。
 //
 // 字段为空或含首尾空白时返回内部错误。
-pub(crate) fn ensure_exact_nonempty_fact(value: &str, message: &str) -> Result<()> {
+fn ensure_exact_nonempty_fact(value: &str, error: impl FnOnce() -> Error) -> Result<()> {
     if value.is_empty() || value.trim() != value {
-        return Err(Error::Internal(message.to_string()));
+        return Err(error());
     }
     Ok(())
-}
-
-// 处理审批升级主体校验时，生成“不是从未提交的初始草稿”冲突错误。
-//
-// 调用参数：
-// * `document_type` - 用于文案的单据类型。
-pub(crate) fn already_submitted(document_type: DocumentType) -> Error {
-    Error::ConflictError(format!(
-        "{}不是尚未提交过的草稿，不能更换审批流程，请查看原审批记录",
-        document_type.label()
-    ))
 }

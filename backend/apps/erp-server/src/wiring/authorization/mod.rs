@@ -13,7 +13,7 @@ mod tasks;
 use std::sync::Arc;
 
 use erp_finance_posting::finance_posting::task_access::authorization_task_facts;
-use erp_identity::{AccessFactsPort, AccessMapping, AuthorizationService, Error, Result, SharedRbacService};
+use erp_identity::{AccessFactsPort, AccessMapping, AuthorizationService, Result, SharedRbacService};
 use erp_integration::repository::authorization as integration;
 use erp_permissions::{
     Permission, bulk_job, integration_ops, internal, purchase_order, supplier_settlement, work_item,
@@ -24,6 +24,8 @@ use erp_workflow::service::approval::copies;
 use erp_workflow::service::work_item as work_items;
 pub(crate) use master::contract_access_with_db;
 use mongodb::Database;
+
+use crate::wiring::errors::authorization as authorization_errors;
 
 pub(super) type FactsBindings = Vec<(String, Arc<dyn AccessFactsPort>)>;
 pub(super) type MappingBindings = Vec<(Permission, Arc<dyn AccessMapping>)>;
@@ -67,7 +69,7 @@ fn bindings(db: Database) -> Result<(FactsBindings, MappingBindings)> {
         facts
             .iter()
             .find(|(resource, _)| resource == "purchase_order")
-            .ok_or_else(|| Error::ValidationError("缺少采购事实实现".into()))?
+            .ok_or_else(authorization_errors::procurement_facts_missing)?
             .1
             .clone(),
     );
@@ -135,7 +137,7 @@ fn mapping(mappings: &MappingBindings, permission: &Permission) -> Result<Arc<dy
         .iter()
         .find(|(key, _)| key == permission)
         .map(|(_, mapping)| mapping.clone())
-        .ok_or_else(|| Error::ValidationError(format!("缺少共享来源实现：{permission}")))
+        .ok_or_else(|| authorization_errors::shared_mapping_missing(permission))
 }
 
 fn extend(facts: &mut FactsBindings, mappings: &mut MappingBindings, pair: (FactsBindings, MappingBindings)) {
@@ -149,9 +151,9 @@ mod tests {
     use async_trait::async_trait;
     use erp_core::AccountKind;
     use erp_core::common::time::Instant;
-    use erp_identity::RbacService;
     use erp_identity::entity::authorization::{AccessContext, QueryOutput, RelationKey};
     use erp_identity::ports::{IdentityAuditPort, PreparedResourceAudit};
+    use erp_identity::{Error, RbacService};
     use erp_procurement::repository::PurchaseOrderExt;
     use erp_workflow::WorkItemExt;
     use mongodb::Client;

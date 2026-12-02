@@ -8,7 +8,7 @@ use erp_permissions::{customer, sales_selection as selection};
 use super::ScopeLookup;
 use crate::entity::access_control::ResolvedScope;
 use crate::entity::authorization::{AccessFact, AccessRule, FactKind, RelationKey, RelationMatch};
-use crate::{Error, Permission, QualifiedPermissions, Result};
+use crate::{Permission, QualifiedPermissions, Result};
 
 /// 为选品预取客户或选型册的附加读取资格，各独立入口可由不同启用角色授予。
 pub(crate) fn qualifications(permission: &Permission) -> Vec<Permission> {
@@ -93,7 +93,7 @@ fn require_qualification(qualified: Option<&QualifiedPermissions>, permission: &
         Ok(())
     } else {
         tracing::debug!(%permission, "缺少选品入口所需的独立读取资格");
-        Err(Error::Forbidden("当前账号没有查看选品所需资料的权限，请联系权限管理员".into()))
+        Err(crate::error::messages::authorization::selection_permission_forbidden())
     }
 }
 
@@ -101,7 +101,7 @@ fn require_qualification(qualified: Option<&QualifiedPermissions>, permission: &
 fn find_scope<'a>(scopes: &ScopeLookup<'a>, permission: &Permission) -> Result<Cow<'a, ResolvedScope>> {
     scopes.get(permission, permission, || {
         tracing::debug!(%permission, "选品缺少独立范围");
-        Error::ValidationError("当前账号尚未配置选品所需的数据范围，请联系权限管理员".into())
+        crate::error::messages::authorization::configuration_selection_not_configured()
     })
 }
 
@@ -149,6 +149,7 @@ mod tests {
     use std::slice;
 
     use super::*;
+    use crate::Error;
     use crate::entity::access_control::ScopeClause;
     use crate::entity::authorization::{FactValue, ObjectFacts, RelatedObjects};
 

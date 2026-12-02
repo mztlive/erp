@@ -34,7 +34,7 @@ impl ScopedIntegrationList {
 
 /// 构造可被 HTTP 边界识别的范围变化冲突。返回带 `DATA_SCOPE_CHANGED` 前缀的冲突错误。
 pub fn data_scope_changed(detail: &str) -> Error {
-    Error::ConflictError(format!("DATA_SCOPE_CHANGED：{detail}"))
+    Error::ConflictError(crate::error::formatting::scope!(data_scope_changed_detail, detail = detail))
 }
 
 /// 后续页必须携带当前范围版本，禁止拼接不同授权快照。

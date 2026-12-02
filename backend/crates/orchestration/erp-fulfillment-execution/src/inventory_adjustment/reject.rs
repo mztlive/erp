@@ -6,7 +6,7 @@ use erp_inventory::InventoryExt;
 use persistence_core::Executor;
 
 use super::InventoryAdjustmentProcess;
-use crate::{Error, Result};
+use crate::Result;
 
 impl InventoryAdjustmentProcess {
     /// 在统一审批事务内把库存调整单标记为已驳回。
@@ -22,7 +22,7 @@ impl InventoryAdjustmentProcess {
         executor: &mut dyn Executor,
     ) -> Result<()> {
         if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-            return Err(Error::Internal("库存调整驳回缺少运行时事务".into()));
+            return Err(crate::errors::messages::inventory_adjustment::reject_inventory_transaction_missing());
         }
 
         let mut adjustment = self
@@ -30,7 +30,7 @@ impl InventoryAdjustmentProcess {
             .inventory()
             .stock_adjustment(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("库存调整单不存在".into()))?;
+            .ok_or_else(crate::errors::messages::inventory_adjustment::reconcile_stock_adjustment_start_receipt_inventory_not_found)?;
         adjustment.reject_approval(expected_subject_version)?;
         self.db.stock_adjustments().update(&mut adjustment, executor).await?;
 

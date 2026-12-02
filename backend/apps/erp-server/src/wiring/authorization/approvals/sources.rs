@@ -16,6 +16,7 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use super::super::FactsBindings;
+use crate::wiring::errors::authorization as authorization_errors;
 
 pub(super) struct SubjectFacts {
     db: Database,
@@ -58,9 +59,9 @@ impl SubjectFacts {
                 .find_by_id(&PaymentReversalId::new(id), executor)
                 .await?
                 .map(|row| ("supplier_payment", row.original_supplier_payment_id.to_string())),
-            _ => return Err(Error::ValidationError("审批类型未接入真实来源".into())),
+            _ => return Err(authorization_errors::approval_source_unregistered()),
         };
-        source.ok_or_else(|| Error::NotFound("审批真实业务来源不存在或不完整".into()))
+        source.ok_or_else(authorization_errors::approval_source_incomplete)
     }
 
     async fn order_source(
@@ -70,7 +71,7 @@ impl SubjectFacts {
         executor: &mut dyn Executor,
     ) -> Result<(&'static str, String)> {
         let kind = OrderTaskSource::approval_kind(kind)
-            .ok_or_else(|| Error::ValidationError("此审批不是订单来源类型".into()))?;
+            .ok_or_else(authorization_errors::approval_not_order_source)?;
         let key = (kind, id.to_string());
         let facts = WorkItemFactsReader::new(self.db.clone())
             .load(&HashSet::from([key.clone()]), executor)
@@ -83,7 +84,7 @@ impl SubjectFacts {
         {
             Some(OrderTaskSource::Sales(id)) => Ok(("sales_order", id.clone())),
             Some(OrderTaskSource::Purchase(id)) => Ok(("purchase_order", id.clone())),
-            None => Err(Error::NotFound("审批订单缺少权威业务来源".into())),
+            None => Err(authorization_errors::approval_order_source_missing()),
         }
     }
 
@@ -145,7 +146,7 @@ impl ApprovalSubjectFactsPort for SubjectFacts {
         let reader = self
             .roots
             .get(resource)
-            .ok_or_else(|| Error::ValidationError(format!("审批来源缺少事实绑定：{resource}")))?;
+            .ok_or_else(|| authorization_errors::approval_source_facts_missing(resource))?;
         let mut source_context = context.clone();
         source_context.resource = resource.into();
         let ids = ResourceTargets::new(&[id.as_str()])?;

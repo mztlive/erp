@@ -107,16 +107,16 @@ async fn finish(
 // 文件数量、临时引用或类型不符时返回 400。
 fn validate_cost_evidence(reference: &str, files: &[PendingAssetFile]) -> std::result::Result<(), Error> {
     let [file] = files else {
-        return Err(Error::BadRequest("请上传一个费用凭证文件".to_string()));
+        return Err(Error::extra_cost_evidence_missing());
     };
     if !reference.starts_with("pending-file:") || file.reference != reference {
-        return Err(Error::BadRequest("费用凭证临时引用无效".to_string()));
+        return Err(Error::invalid_expense_evidence_reference());
     }
     if !matches!(
         file.file.content_type.as_str(),
         "image/jpeg" | "image/png" | "image/webp" | "application/pdf"
     ) {
-        return Err(Error::BadRequest("费用凭证仅支持 JPG、PNG、WebP 图片或 PDF".to_string()));
+        return Err(Error::unsupported_expense_evidence_type());
     }
     Ok(())
 }

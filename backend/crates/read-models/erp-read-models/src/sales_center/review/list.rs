@@ -133,7 +133,7 @@ fn change_list_filter(params: &SalesChangeOrderListParams) -> Result<SalesChange
 // 沿用对完整有序版本集合的哈希，超过上限整体不接受。
 fn change_scope_version(base: &str, versions: &[SalesChangeVersion]) -> Result<String> {
     if versions.len() > 10_000 {
-        return Err(Error::ValidationError("销售变更查询超过上限，请收窄原销售单条件".into()));
+        return Err(Error::sales_change_query_limit());
     }
     let mut fingerprint = DefaultHasher::new();
     versions.hash(&mut fingerprint);

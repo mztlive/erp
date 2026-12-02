@@ -27,7 +27,7 @@ impl PurchaseOrderService {
             .purchase_order_revisions()
             .find_by_id(change.base_revision_id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::ConflictError("采购变更基准版本不存在".into()))?;
+            .ok_or_else(crate::error::messages::purchase_order::procurement_base_revision_changed)?;
         let base_lines =
             self.db.purchase_order().list_revision_lines(&change.base_revision_id, executor).await?;
 
@@ -50,7 +50,7 @@ impl PurchaseOrderService {
                 .purchase_change_submissions()
                 .find_by_id(submission_id.as_ref(), executor)
                 .await?
-                .ok_or_else(|| Error::ConflictError("采购变更当前冻结提交不存在".into()))?;
+                .ok_or_else(crate::error::messages::purchase_order::procurement_submission_changed)?;
             let lines =
                 self.db.purchase_order().list_change_submission_lines(submission_id, executor).await?;
             return PurchaseChangeDraftView::from_submission(change, &submission, &lines)

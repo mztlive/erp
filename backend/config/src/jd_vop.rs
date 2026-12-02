@@ -114,9 +114,7 @@ impl JdVopConfig {
             || self.credential_encryption_key == self.app_secret
             || !(1..=30).contains(&self.timeout_seconds)
         {
-            return Err(Error::Invalid(
-                "jd_vop requires app credentials, account_scope, Mongo credential_id and an independent credential_encryption_key of at least 32 bytes".into(),
-            ));
+            return Err(Error::invalid_jd_vop_credentials());
         }
         Ok(())
     }
@@ -126,9 +124,7 @@ impl JdVopConfig {
     pub(crate) fn ensure_independent_key(&self, application_secret: &str) -> Result<()> {
         if !self.credential_encryption_key.is_empty() && self.credential_encryption_key == application_secret
         {
-            return Err(Error::Invalid(
-                "jd_vop credential_encryption_key must be independent from app.secret".into(),
-            ));
+            return Err(Error::invalid_jd_vop_encryption_key());
         }
         Ok(())
     }
@@ -156,16 +152,13 @@ impl JdVopConfig {
                 })
                 || !(1..=300).contains(&e.preflight_validity_seconds)
         }) {
-            return Err(Error::Invalid(
-                "jd_vop execution or messages require verified evidence and matching account/app identity"
-                    .into(),
-            ));
+            return Err(Error::unverified_jd_vop_protocol());
         }
         Ok(())
     }
 
     fn validate_runtime(&self) -> Result<()> {
-        let invalid = || Error::Invalid("jd_vop requires HTTPS gateway and valid runtime limits".into());
+        let invalid = Error::invalid_jd_vop_gateway_or_limits;
         let url = Url::parse(&self.gateway_url).map_err(|_| invalid())?;
         if url.scheme() != "https"
             || url.host_str().is_none()

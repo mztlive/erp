@@ -1,8 +1,8 @@
 //! 订单树取消必须逐个叶子核实，根单状态不代替子单与资金进度。
 
 use super::OrderObservation;
+use crate::Result;
 use crate::entity::supplier_fulfillment::{CancelStatus, FulfillmentStatus, RefundStatus};
-use crate::{Error, Result};
 
 impl OrderObservation {
     /// 核对完整当前子单均已取消且没有发货及未决返款。
@@ -29,9 +29,7 @@ impl OrderObservation {
                     || !matches!(node.refund, Some(RefundStatus::None | RefundStatus::Refunded))
             })
         {
-            return Err(Error::BusinessLogicError(
-                "相关子单尚未全部核实取消，或存在发货、返款待核实，请先处理原单".into(),
-            ));
+            return Err(crate::error::messages::order_tracking::shipment_blocked());
         }
         Ok(())
     }

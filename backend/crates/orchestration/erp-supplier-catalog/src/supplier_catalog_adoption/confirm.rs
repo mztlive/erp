@@ -89,7 +89,7 @@ impl SupplierCatalogAdoptionProcess {
                 .items
                 .iter()
                 .find(|item| item.base.id == row.item_id)
-                .ok_or_else(|| Error::ValidationError("选品冻结行不存在".into()))?;
+                .ok_or_else(crate::errors::messages::supplier_catalog_adoption::selection_not_found)?;
             let outcome = self.confirm_row(&preview, item, &row, &command_id, actor).await;
             rows.push(match outcome {
                 Ok(result) => result.into(),
@@ -181,12 +181,10 @@ impl SupplierCatalogAdoptionProcess {
         executor: &mut dyn Executor,
     ) -> Result<CatalogAdoptionPreview> {
         self.require_preview_owner(actor, preview_id, executor).await?;
-        let preview = self
-            .db
-            .catalog_adoption_previews()
-            .find_by_id(preview_id, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("选品预览不存在".into()))?;
+        let preview =
+            self.db.catalog_adoption_previews().find_by_id(preview_id, executor).await?.ok_or_else(
+                crate::errors::messages::supplier_catalog_adoption::confirmation_preview_selection_not_found,
+            )?;
         preview.ensure_request(connection, request)?;
         self.batch_access(connection, actor, executor).await?;
         Ok(preview)
@@ -205,7 +203,7 @@ impl SupplierCatalogAdoptionProcess {
                     let result = process
                         .replay(&row.item_id, row, &actor, executor)
                         .await?
-                        .ok_or_else(|| Error::ConflictError("选品预览已过期，未完成行须重新预览".into()))?;
+                        .ok_or_else(crate::errors::messages::supplier_catalog_adoption::selection_expired)?;
                     rows.push(result.into());
                 }
                 Ok(AdoptionBatchResult { rows })
@@ -476,8 +474,8 @@ fn confirmation_command(
     request: &ConfirmAdoptionRequest,
     actor: &AuditActor,
 ) -> Result<CatalogAdoptionCommand> {
-    let payload =
-        serde_json::to_vec(&(preview_id, request)).map_err(|_| Error::Internal("选品批次无法编码".into()))?;
+    let payload = serde_json::to_vec(&(preview_id, request))
+        .map_err(|_| crate::errors::messages::supplier_catalog_adoption::selection_batch_unavailable())?;
     Ok(CatalogAdoptionCommand {
         base: BaseModel::new(adoption_identity(&[connection, actor.id(), &request.idempotency_key])),
         connection_id: connection.into(),
@@ -494,7 +492,7 @@ fn command_identity(stored: &CatalogAdoptionCommand, expected: &CatalogAdoptionC
         || stored.actor_id != expected.actor_id
         || stored.fingerprint != expected.fingerprint
     {
-        return Err(Error::ConflictError("同一操作号已用于不同选品提交".into()));
+        return Err(crate::errors::messages::supplier_catalog_adoption::selection_submission_conflict());
     }
     Ok(stored.base.id.clone())
 }

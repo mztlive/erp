@@ -7,7 +7,7 @@ use erp_sales::repository::SalesOrderExt;
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::{Error, Result};
+use crate::Result;
 
 // 读取采购引用的正式销售版本并保留其主体身份和名称。
 //
@@ -24,7 +24,7 @@ pub(super) async fn load_payment_subject(
         .sales_order_revisions()
         .find_by_id(revision_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("关联的已生效销售单版本不存在，请刷新后核对".into()))?;
+        .ok_or_else(crate::errors::messages::procure_to_pay::sales_order_revision_already_effective)?;
     subject_from_revision(sales_order_id, &revision)
 }
 
@@ -33,12 +33,13 @@ fn subject_from_revision(
     revision: &SalesOrderRevision,
 ) -> Result<PaymentSubjectSnapshot> {
     if revision.sales_order_id != *sales_order_id || revision.base.is_deleted() {
-        return Err(Error::ConflictError("采购依据中的生效版本不属于所选销售单，请核对来源销售单".into()));
+        return Err(crate::errors::messages::procure_to_pay::procurement_effective_revision_conflict());
     }
 
-    let name = revision.settlement_party_snapshot.as_ref().ok_or_else(|| {
-        Error::ConflictError("关联的已生效销售单缺少我方结算主体名称，请先补充后再试".into())
-    })?;
+    let name = revision
+        .settlement_party_snapshot
+        .as_ref()
+        .ok_or_else(crate::errors::messages::procure_to_pay::sales_order_settlement_already_effective)?;
     Ok(PaymentSubjectSnapshot::new(
         revision.settlement_party_id.clone(),
         name.settlement_party_name.clone(),
@@ -58,9 +59,7 @@ pub(super) async fn revalidate_payment_subject(
     let proven =
         load_payment_subject(db, &frozen.sales_order_id, &frozen.sales_order_revision_id, executor).await?;
     if proven != *frozen {
-        return Err(Error::ConflictError(
-            "采购付款主体与采购依据中的销售结算主体不符，请核对来源销售单".into(),
-        ));
+        return Err(crate::errors::messages::procure_to_pay::procurement_payment_conflict());
     }
     Ok(())
 }

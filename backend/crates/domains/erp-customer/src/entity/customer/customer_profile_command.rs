@@ -50,11 +50,11 @@ impl CustomerProfileRequestFingerprint {
     pub fn parse_compatible(value: impl AsRef<str>) -> Result<Self> {
         let value = value.as_ref();
         if value.is_empty() || value != value.trim() {
-            return Err(Error::from("本次客户资料提交校验信息无效，请刷新页面后重试"));
+            return Err(Error::from(crate::error::messages::customer::CUSTOMER_SUBMISSION_INVALID));
         }
         let digest = value.strip_prefix(REQUEST_FINGERPRINT_V1_PREFIX).unwrap_or(value);
         if digest.len() != SHA256_HEX_LEN || !digest.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-            return Err(Error::from("本次客户资料提交校验信息无效，请刷新页面后重试"));
+            return Err(Error::from(crate::error::messages::customer::CUSTOMER_SUBMISSION_INVALID));
         }
         Ok(Self(format!("{REQUEST_FINGERPRINT_V1_PREFIX}{}", digest.to_ascii_lowercase())))
     }
@@ -117,13 +117,13 @@ impl CustomerProfileReplayContext {
     ) -> Result<Self> {
         let idempotency_key = normalize_required_text(
             idempotency_key.into(),
-            "缺少本次操作的提交编号，请重新发起操作",
+            crate::error::messages::customer::SUBMISSION_NUMBER_MISSING,
             IDEMPOTENCY_KEY_MAX_LEN,
-            "幂等键过长",
+            crate::error::messages::customer::KEY_TOO_LONG,
         )?;
         let initiated_by = initiated_by.into();
         if initiated_by.is_empty() || initiated_by != initiated_by.trim() {
-            return Err(Error::from("客户资料命令发起人不能为空"));
+            return Err(Error::from(crate::error::messages::customer::CUSTOMER_COMMAND_REQUIRED));
         }
         let customer_id = replay_customer_id(operation, customer_id)?;
         Ok(Self { idempotency_key, operation, customer_id, initiated_by, request_fingerprint })
@@ -267,13 +267,13 @@ impl CustomerProfileCommand {
     pub fn new(id: impl Into<String>, data: CustomerProfileCommandData) -> Result<Self> {
         let idempotency_key = normalize_required_text(
             data.idempotency_key,
-            "缺少本次操作的提交编号，请重新发起操作",
+            crate::error::messages::customer::SUBMISSION_NUMBER_MISSING,
             IDEMPOTENCY_KEY_MAX_LEN,
-            "幂等键过长",
+            crate::error::messages::customer::KEY_TOO_LONG,
         )?;
         let operation = data.operation.as_str();
         if !matches!(operation, "create" | "update") {
-            return Err(Error::from("客户资料命令操作无效"));
+            return Err(Error::from(crate::error::messages::customer::CUSTOMER_COMMAND_INVALID));
         }
 
         let fingerprint = CustomerProfileRequestFingerprint::parse_compatible(&data.request_fingerprint)?;
@@ -288,7 +288,7 @@ impl CustomerProfileCommand {
             data.change_reason.as_str(),
         ];
         if required.iter().any(|value| value.trim().is_empty()) {
-            return Err(Error::from("客户资料保存信息不完整，请核对后重试"));
+            return Err(Error::from(crate::error::messages::customer::CUSTOMER_SAVE_INVALID));
         }
 
         Ok(Self {
@@ -329,7 +329,7 @@ impl CustomerProfileCommand {
         result: CustomerProfileCommandResultData,
     ) -> Result<Self> {
         if context.customer_id().is_some_and(|customer_id| customer_id != result.customer_id.as_str()) {
-            return Err(Error::from("客户资料命令结果不属于修订目标客户"));
+            return Err(Error::from(crate::error::messages::customer::CUSTOMER_COMMAND_RESULT_INVALID));
         }
         Self::new(
             id,
@@ -371,7 +371,7 @@ impl CustomerProfileCommand {
             || self.initiated_by != context.initiated_by()
             || !same_fingerprint
         {
-            return Err(Error::from("本次提交编号已用于其他客户资料操作，请核对客户信息后重新提交"));
+            return Err(Error::from(crate::error::messages::customer::SUBMISSION_NUMBER_INVALID));
         }
         Ok(())
     }
@@ -384,14 +384,14 @@ fn replay_customer_id(
 ) -> Result<Option<String>> {
     match operation {
         CustomerProfileOperation::Create if customer_id.is_some() => {
-            Err(Error::from("新增客户时不能指定已有客户编号，请刷新后重试"))
+            Err(Error::from(crate::error::messages::customer::CUSTOMER_NUMBER_DISALLOWED))
         },
         CustomerProfileOperation::Create => Ok(None),
         CustomerProfileOperation::Update => {
-            let customer_id =
-                customer_id.ok_or_else(|| Error::from("修改客户资料时缺少客户编号，请刷新页面后重试"))?;
+            let customer_id = customer_id
+                .ok_or_else(|| Error::from(crate::error::messages::customer::CUSTOMER_NUMBER_MISSING))?;
             if customer_id.is_empty() || customer_id != customer_id.trim() {
-                return Err(Error::from("修改客户资料时缺少客户编号，请刷新页面后重试"));
+                return Err(Error::from(crate::error::messages::customer::CUSTOMER_NUMBER_MISSING));
             }
             Ok(Some(customer_id))
         },

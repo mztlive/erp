@@ -76,7 +76,7 @@ impl StoredLineFields<'_> {
     // 失败条件：行类型不符或 SKU、修订、履约期限、数量、单位、成交价缺失时返回原有错误。
     pub(crate) fn goods(&self) -> Result<GoodsLineFields> {
         if self.line_type != LineType::GoodsService {
-            return Err(Error::from(format!("第 {} 行不是实物及服务行", self.line_no)));
+            return Err(Error::from(crate::error::formatting::sales_order!(service_invalid, self.line_no)));
         }
         Ok(GoodsLineFields {
             pricing_mode: self.pricing_mode,
@@ -98,7 +98,7 @@ impl StoredLineFields<'_> {
     // 失败条件：行类型不符或卡券任一必填字段缺失时返回原有错误。
     pub(crate) fn voucher(&self) -> Result<VoucherLineDraft> {
         if self.line_type != LineType::Voucher {
-            return Err(Error::from(format!("第 {} 行不是卡券行", self.line_no)));
+            return Err(Error::from(crate::error::formatting::sales_order!(line_type_invalid, self.line_no)));
         }
         Ok(VoucherLineDraft {
             face_value: self.required(self.face_value, "卡券字段组")?,
@@ -113,7 +113,9 @@ impl StoredLineFields<'_> {
     }
 
     fn required<T>(&self, value: Option<T>, field: &str) -> Result<T> {
-        value.ok_or_else(|| Error::from(format!("第 {} 行缺少{field}", self.line_no)))
+        value.ok_or_else(|| {
+            Error::from(crate::error::formatting::sales_order!(required_invalid, self.line_no, field = field))
+        })
     }
 }
 

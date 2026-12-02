@@ -50,9 +50,9 @@ impl ProcurementResponsibilityService {
             .procurement_responsibility_rules()
             .find_procurement_responsibility_rule(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("采购责任规则不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::procurement_responsibility::procurement_not_found)?;
         if rule.base.version != version {
-            return Err(Error::ConflictError("采购责任规则版本已变化".to_string()));
+            return Err(crate::error::messages::procurement_responsibility::procurement_revision_changed());
         }
 
         rule.update(data, updated_by).map_err(Error::Logic)?;
@@ -82,8 +82,6 @@ impl ProcurementResponsibilityService {
         if exists {
             return Ok(());
         }
-        Err(Error::ValidationError(
-            "采购责任规则关联的商品、分类或品牌不存在或已删除，请重新选择".to_string(),
-        ))
+        Err(crate::error::messages::procurement_responsibility::procurement_product_not_found())
     }
 }

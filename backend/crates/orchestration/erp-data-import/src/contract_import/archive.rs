@@ -148,27 +148,27 @@ impl ContractImportProcess {
             .command
             .revision_target
             .as_ref()
-            .ok_or_else(|| Error::ValidationError("缺少合同目标".into()))?;
+            .ok_or_else(crate::errors::messages::contract_import::contract_missing)?;
         let original = self
             .db
             .contracts()
             .find_by_id(&target.contract_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("合同不存在".into()))?;
+            .ok_or_else(crate::errors::messages::contract_import::revision_parent_contract_not_found)?;
         if !original.matches_version(target.version)
             || original.stable.status != ContractStatus::Effective
             || original.contract_no != recognized.contract.contract_no
             || original.customer_id != recognized.contract.customer_id
             || original.settlement_party_id != recognized.contract.settlement_party_id
         {
-            return Err(Error::ConflictError("合同版本、编号、客户或结算主体不一致，请核对原合同".into()));
+            return Err(crate::errors::messages::contract_import::contract_revision_mismatch());
         }
         if let Some(revision_id) = &original.stable.current_revision_id
             && let Some(revision) = self.db.contract_revisions().find_by_id(revision_id, executor).await?
             && let Some(proof) = revision.recognition
             && recognized.revision.recognition.as_ref().is_none_or(|new| new.company.id != proof.company.id)
         {
-            return Err(Error::ConflictError("合同新版本不得更换我方签约主体".into()));
+            return Err(crate::errors::messages::contract_import::contract_revision_disallowed());
         }
         Ok(original)
     }

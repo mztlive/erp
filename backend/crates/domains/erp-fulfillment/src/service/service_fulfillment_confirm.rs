@@ -58,12 +58,15 @@ impl FulfillmentService {
         expected_version: u64,
         executor: &mut dyn Executor,
     ) -> Result<ServiceFulfillment> {
-        let record = self
-            .db
-            .service_fulfillments()
-            .find_by_id(record_id.as_ref(), executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("服务履约记录不存在".to_string()))?;
+        let record =
+            self.db.service_fulfillments().find_by_id(record_id.as_ref(), executor).await?.ok_or_else(
+                || {
+                    Error::NotFound(
+                        crate::error::messages::service_fulfillment_confirm::SERVICE_FULFILLMENT_NOT_FOUND
+                            .to_string(),
+                    )
+                },
+            )?;
         record
             .ensure_draft_version(expected_version)
             .map_err(|error| Error::ConflictError(error.to_string()))?;

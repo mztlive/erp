@@ -133,17 +133,21 @@ impl SupplierSettlementSourceEvidenceLine {
     /// 恒等不成立时返回错误。
     pub fn validate(&mut self) -> Result<()> {
         if self.quantity.to_decimal() <= Decimal::ZERO {
-            return Err(Error::from("来源证据行数量必须大于零"));
+            return Err(Error::from(
+                crate::error::messages::supplier_settlement::SOURCE_QUANTITY_MUST_BE_POSITIVE,
+            ));
         }
 
         self.source_fact_types.sort_by_key(|value| value.as_str());
         self.source_fact_types.dedup();
         if self.source_fact_types.is_empty() {
-            return Err(Error::from("来源证据行至少包含一种正式事实"));
+            return Err(Error::from(
+                crate::error::messages::supplier_settlement::SUPPLIER_SETTLEMENT_SOURCE_INVALID,
+            ));
         }
         normalize_references(&mut self.evidence_reference_ids, MAX_REFERENCES_PER_LINE)?;
         if self.evidence_reference_ids.is_empty() {
-            return Err(Error::from("来源证据行至少包含一个正式证据引用"));
+            return Err(Error::from(crate::error::messages::supplier_settlement::SOURCE_INVALID));
         }
 
         for (value, field) in [
@@ -197,7 +201,9 @@ impl SupplierSettlementSourceEvidenceLine {
             .checked_add(self.service_fee_tax)
             .checked_sub(self.refund_tax);
         if (expected_gross, expected_net, expected_tax) != (self.erp_gross, self.erp_net, self.erp_tax) {
-            return Err(Error::from("ERP 金额必须逐项等于订单加费用减退款"));
+            return Err(Error::from(
+                crate::error::messages::supplier_settlement::ERP_AMOUNT_FEE_REQUIRED_MUST_EQUAL,
+            ));
         }
         Ok(())
     }

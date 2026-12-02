@@ -1,5 +1,9 @@
 //! 工作流域应用错误与冻结的审批 `ErrorCode`。
 
+pub(crate) mod formatting;
+
+pub(crate) mod messages;
+
 use application_core::{ErrorClass, ValidationIssues, impl_application_error_conversions};
 use erp_identity::Error as IdentityError;
 use persistence_core::impl_repository_error;

@@ -1,5 +1,9 @@
 //! 销售领域应用错误，保留原有唯一索引冲突映射。
 
+pub(crate) mod formatting;
+
+pub(crate) mod messages;
+
 use application_core::{ErrorClass, ValidationIssues, impl_application_error_conversions};
 use persistence_core::impl_repository_error;
 
@@ -89,6 +93,10 @@ impl From<erp_identity::Error> for Error {
 }
 
 impl Error {
+    pub(crate) fn order_not_found() -> Self {
+        Self::NotFound("销售单不存在".into())
+    }
+
     /// 返回 HTTP 映射使用的稳定错误分类；不得解析 Display 文本。
     /// 结果：`ConflictError` 与 `SelectionConflict` 为 `Conflict`。
     /// `BusinessLogicError`、`ValidationError`、`NotFound`、`SelectionEnded`、

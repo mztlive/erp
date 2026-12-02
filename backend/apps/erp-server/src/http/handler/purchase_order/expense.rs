@@ -120,16 +120,16 @@ pub async fn expense_occurrence_confirm(
 // 采购费用附件入库前，只接受一个与命令临时引用精确匹配的受控图片或 PDF。
 fn validate_expense_evidence(reference: &str, files: &[PendingAssetFile]) -> std::result::Result<(), Error> {
     let [file] = files else {
-        return Err(Error::BadRequest("请上传一个费用发生凭证文件".to_string()));
+        return Err(Error::expense_evidence_missing());
     };
     if !reference.starts_with("pending-file:") || file.reference != reference {
-        return Err(Error::BadRequest("费用凭证临时引用无效".to_string()));
+        return Err(Error::invalid_expense_evidence_reference());
     }
     if !matches!(
         file.file.content_type.as_str(),
         "image/jpeg" | "image/png" | "image/webp" | "application/pdf"
     ) {
-        return Err(Error::BadRequest("费用凭证仅支持 JPG、PNG、WebP 图片或 PDF".to_string()));
+        return Err(Error::unsupported_expense_evidence_type());
     }
     Ok(())
 }

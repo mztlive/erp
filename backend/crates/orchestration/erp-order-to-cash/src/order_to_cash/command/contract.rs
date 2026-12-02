@@ -43,7 +43,7 @@ impl SalesOrderCommandProcess {
             return Ok(());
         }
         if !current.matches_version(order.base.version) {
-            return Err(Error::ConflictError("销售单合同或版本已变化，请刷新后重试".into()));
+            return Err(crate::errors::messages::order_to_cash::sales_order_contract_changed());
         }
         current.ensure_first_submission_working_copy_editable()?;
         Self::check_first_contract_binding(db, access, &current, order, revision_id, executor).await?;
@@ -75,7 +75,7 @@ impl SalesOrderCommandProcess {
                 Box::pin(async move {
                     let mut order = access.current(&id_owned, executor).await?;
                     if !order.matches_version(req.version) {
-                        return Err(Error::ConflictError("销售单版本已变化，请刷新后重试".into()));
+                        return Err(crate::errors::messages::order_to_cash::sales_order_revision_changed());
                     }
 
                     verify_and_bind_contract(&db, &access, &mut order, &req, &command_actor, executor)
@@ -156,10 +156,10 @@ impl SalesOrderCommandProcess {
             contract_id: prepared
                 .contract_id
                 .clone()
-                .ok_or_else(|| Error::ConflictError("不能移除销售单合同".into()))?,
+                .ok_or_else(crate::errors::messages::order_to_cash::sales_order_contract_disallowed)?,
             requested_contract_revision_id: revision_id
                 .cloned()
-                .ok_or_else(|| Error::ConflictError("缺少所选合同版本，请刷新后重试".into()))?,
+                .ok_or_else(crate::errors::messages::order_to_cash::contract_revision_missing)?,
         };
         let (check, _) = contract_binding_check(db, access, current, &req, executor).await?;
         check.ensure_matches()?;
@@ -195,27 +195,27 @@ async fn contract_binding_check(
     executor: &mut dyn Executor,
 ) -> Result<(ContractBindingCheck, ContractBindingBasis)> {
     if !order.matches_version(req.version) {
-        return Err(Error::ConflictError("销售单版本已变化，请刷新后重试".into()));
+        return Err(crate::errors::messages::order_to_cash::sales_order_revision_changed());
     }
 
     let contract = access.load_contract(req.contract_id.as_ref(), executor).await?;
     access.related(req.contract_id.as_ref(), contract.customer_id.as_ref(), executor).await?;
     if contract.stable.status != ContractStatus::Effective {
-        return Err(Error::BusinessLogicError("只能补录当前已生效合同".into()));
+        return Err(crate::errors::messages::order_to_cash::contract_restricted());
     }
     if contract.stable.current_revision_id.as_deref() != Some(req.requested_contract_revision_id.as_ref()) {
-        return Err(Error::ConflictError("所选合同版本已变化，请刷新后重试".into()));
+        return Err(crate::errors::messages::order_to_cash::contract_revision_changed());
     }
 
     let revision = db
         .contract_revisions()
         .find_by_id(req.requested_contract_revision_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("合同版本不存在".into()))?;
+        .ok_or_else(crate::errors::messages::order_to_cash::contract_revision_not_found)?;
     if !revision.belongs_to_contract(&req.contract_id)
         || !revision.matches_settlement_party(&contract.settlement_party_id)
     {
-        return Err(Error::ConflictError("合同版本归属或结算主体已变化，请刷新后重试".into()));
+        return Err(crate::errors::messages::order_to_cash::contract_revision_owner_mismatch());
     }
 
     // 在副本上执行领域关系守卫；预检不修改原对象。

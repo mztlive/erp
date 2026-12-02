@@ -6,6 +6,11 @@ use axum::response::{IntoResponse, Response};
 use erp_identity::Permission;
 use serde::Serialize;
 
+use super::errors::{
+    AUTHENTICATION_EXPIRED_MESSAGE, INTERNAL_FAILURE_MESSAGE, PERMISSION_DENIED_MESSAGE,
+    missing_permission_message,
+};
+
 #[derive(Debug, Serialize)]
 pub struct ApiResponse<T> {
     pub status: u16,
@@ -53,7 +58,7 @@ impl ApiResponse<()> {
     pub fn unauthorized() -> Self {
         Self {
             status: 401,
-            message: "登录状态已失效，请重新登录".to_string(),
+            message: AUTHENTICATION_EXPIRED_MESSAGE.to_string(),
             code: Some("UNAUTHENTICATED".to_string()),
             required_permission: None,
             field_errors: None,
@@ -67,7 +72,7 @@ impl ApiResponse<()> {
     pub fn system_error() -> Self {
         Self {
             status: 500,
-            message: "系统暂时无法完成操作，请稍后重试；如仍失败，请联系支持人员".to_string(),
+            message: INTERNAL_FAILURE_MESSAGE.to_string(),
             code: Some("INTERNAL_ERROR".to_string()),
             required_permission: None,
             field_errors: None,
@@ -81,7 +86,7 @@ impl ApiResponse<()> {
     pub fn permission_denied() -> Self {
         Self {
             status: 403,
-            message: "当前账号没有执行此操作的权限，请联系管理员或有权限的同事".to_string(),
+            message: PERMISSION_DENIED_MESSAGE.to_string(),
             code: Some("PERMISSION_DENIED".to_string()),
             required_permission: None,
             field_errors: None,
@@ -93,7 +98,7 @@ impl ApiResponse<()> {
     /// 缺少可明确标识的功能权限时，在 403 `PERMISSION_DENIED` 上追加 `requiredPermission`，便于管理员定位所需权限。
     pub fn missing_permission(permission: &Permission) -> Self {
         Self {
-            message: format!("缺少功能权限：{permission}，请联系管理员授权后重试"),
+            message: missing_permission_message(permission),
             required_permission: Some(permission.to_string()),
             ..Self::permission_denied()
         }

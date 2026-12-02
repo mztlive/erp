@@ -235,7 +235,7 @@ async fn load_postable_invoice(db: &Database, id: &str, executor: &mut dyn Execu
         .invoices()
         .find_by_id(id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("发票不存在".to_string()))?;
+        .ok_or_else(crate::errors::messages::finance_posting::invoice_not_found)?;
     ensure_sales_invoice(&invoice)?;
     ensure_postable_draft(db, &invoice, executor).await?;
     Ok(invoice)
@@ -247,7 +247,7 @@ pub(super) async fn ensure_postable_draft(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     if invoice.stable.status() != InvoiceStatus::Draft {
-        return Err(Error::ConflictError("发票已登记，请勿重复提交".to_string()));
+        return Err(crate::errors::messages::finance_posting::ensure_postable_draft_invoice_conflict());
     }
 
     let duplicate = db
@@ -255,7 +255,7 @@ pub(super) async fn ensure_postable_draft(
         .find_by_direction_and_normalized_no(invoice.invoice_direction, &invoice.normalized_no, executor)
         .await?;
     if duplicate.as_ref().is_some_and(|other| other.base.id != invoice.base.id) {
-        return Err(Error::ConflictError("发票号码已登记，请勿重复提交".to_string()));
+        return Err(crate::errors::messages::finance_posting::invoice_conflict());
     }
     Ok(())
 }
@@ -265,7 +265,7 @@ pub(super) fn committed_read_error(error: impl Into<Error>, assets_committed: bo
     let error = error.into();
     if assets_committed {
         Error::OutcomeUnknown(persistence_core::Error::CommitOutcomeUnknown(mongodb::error::Error::custom(
-            format!("发票已提交但结果读取失败: {error}"),
+            crate::errors::formatting::finance_posting!(invoice_submission_already_submitted, error = error),
         )))
     } else {
         error
@@ -278,12 +278,12 @@ fn invoice_create_binding_decision() -> Result<BindingDecision> {
     match &policy {
         DocumentApprovalPolicy::NoApproval(no_approval) => {
             if no_approval.document_type != DocumentType::Invoice {
-                return Err(Error::Internal("发票政策类型不匹配".to_string()));
+                return Err(crate::errors::messages::finance_posting::invoice_mismatch());
             }
             Ok(binding_decision(policy.requirement()))
         },
         DocumentApprovalPolicy::ProcessRequired(_) => {
-            Err(Error::Internal("发票必须是 NO_APPROVAL，不得绑定流程".to_string()))
+            Err(crate::errors::messages::finance_posting::invoice_binding_required())
         },
     }
 }
@@ -292,7 +292,7 @@ fn invoice_create_binding_decision() -> Result<BindingDecision> {
 fn ensure_invoice_skips_approval_binding() -> Result<BindingDecision> {
     let decision = invoice_create_binding_decision()?;
     if decision != BindingDecision::SkipNoApproval {
-        return Err(Error::Internal("发票创建必须跳过审批绑定".to_string()));
+        return Err(crate::errors::messages::finance_posting::invoice_create_required());
     }
     Ok(decision)
 }
@@ -300,7 +300,7 @@ fn ensure_invoice_skips_approval_binding() -> Result<BindingDecision> {
 // 发票不得注册空审批适配器。适配器登记存在时返回部署不变量错误。
 fn ensure_invoice_has_no_adapter() -> Result<()> {
     if adapter_spec_of(DocumentType::Invoice).is_ok() {
-        return Err(Error::Internal("发票不得注册审批适配器".to_string()));
+        return Err(crate::errors::messages::finance_posting::invoice_approval_disallowed());
     }
     Ok(())
 }
@@ -311,7 +311,7 @@ fn ensure_invoice_has_no_adapter() -> Result<()> {
 fn invoice_binding_organization_id(invoice: &Invoice) -> Result<String> {
     let org = invoice.party_id.to_string();
     if org.trim().is_empty() {
-        return Err(Error::ValidationError("发票缺少往来单位，请先补全发票资料".to_string()));
+        return Err(crate::errors::messages::finance_posting::invoice_unit_missing());
     }
     Ok(org)
 }
@@ -339,13 +339,13 @@ fn apply_invoice_create_binding(
     binding: Option<ApprovalDefinitionBinding>,
 ) -> Result<Option<ApprovalDefinitionBinding>> {
     if binding.is_some() {
-        return Err(Error::Internal("发票为 NO_APPROVAL，不得写入审批绑定".to_string()));
+        return Err(crate::errors::messages::finance_posting::invoice_write_disallowed());
     }
     if document.approval_binding.is_some() {
-        return Err(Error::Internal("发票注册行不得预置审批绑定".to_string()));
+        return Err(crate::errors::messages::finance_posting::invoice_approval_binding_disallowed());
     }
     if document.document_type != DocumentType::Invoice {
-        return Err(Error::Internal("发票创建只能注册 Invoice 单据".to_string()));
+        return Err(crate::errors::messages::finance_posting::invoice_create_restricted());
     }
     Ok(None)
 }

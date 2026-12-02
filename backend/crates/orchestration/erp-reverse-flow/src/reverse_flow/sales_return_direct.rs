@@ -45,7 +45,7 @@ use super::purchase_return::{
     register_created_purchase_return_document,
 };
 use super::sales_return::parse_fact_type;
-use crate::{Error, Result, ReverseFlowPorts};
+use crate::{Result, ReverseFlowPorts};
 
 pub(super) async fn assign(
     db: &Database,
@@ -66,14 +66,14 @@ pub(super) async fn assign(
         .find_by_id(&purchase_id, executor)
         .await?
         .filter(|order| order.sales_order_id == case.sales_order_id)
-        .ok_or_else(|| Error::NotFound("找不到原采购单".into()))?;
+        .ok_or_else(crate::errors::messages::reverse_flow::assign_purchase_order_not_found)?;
     let (_, purchase_lines) = receipt_lines(db, &purchase, lines, executor).await?;
     if purchase_lines.len() > 100 {
-        return Err(Error::ValidationError("一张直退售后单最多关联 100 条采购明细，请分单登记".into()));
+        return Err(crate::errors::messages::reverse_flow::purchase_line_invalid());
     }
     let owner = purchase
         .owner_user_id
-        .ok_or_else(|| Error::BusinessLogicError("原采购单缺少负责人，请先分配采购负责人".into()))?;
+        .ok_or_else(crate::errors::messages::reverse_flow::purchase_order_owner_missing)?;
     let task = WorkItem::new_with_responsibility_key(
         WorkItemId::new(next_id()),
         WorkItemData {
@@ -157,7 +157,7 @@ async fn confirm(
         .find_by_id(task_id, executor)
         .await?
         .filter(|task| task.work_item_type == WorkItemType::PurchaseDirectReturn)
-        .ok_or_else(|| Error::NotFound("客户直退任务不存在".into()))?;
+        .ok_or_else(crate::errors::messages::reverse_flow::customer_task_not_found)?;
     let purchase_id = task.business_object_id.clone();
     rbac.identity
         .require(actor, &internal::PURCHASE_RETURN_SOURCE, AccessTarget::record(&purchase_id)?, executor)
@@ -167,7 +167,7 @@ async fn confirm(
         .iter()
         .find(|link| link.object_type() == "sales_return_case")
         .map(|link| SalesReturnCaseId::new(link.object_id()))
-        .ok_or_else(|| Error::Internal("直退任务缺少来源售后单".into()))?;
+        .ok_or_else(crate::errors::messages::reverse_flow::task_source_missing)?;
     rbac.identity
         .require(
             actor,
@@ -206,7 +206,7 @@ async fn confirm(
         return if same {
             Ok(existing.base.id)
         } else {
-            Err(Error::ConflictError("退货登记提交标识已使用，请刷新后核对结果".into()))
+            Err(crate::errors::messages::reverse_flow::return_submission_conflict())
         };
     }
     rbac.identity
@@ -218,16 +218,14 @@ async fn confirm(
         )
         .await?;
     if task.status != WorkItemStatus::Open || task.base.version.to_string() != input.expected_task_version {
-        return Err(Error::ConflictError("直退任务已变更，请刷新后重试".into()));
+        return Err(crate::errors::messages::reverse_flow::task_changed());
     }
     let existing_orders = db.purchase_return_orders().find_by_sales_return_case(&case_id, executor).await?;
     if existing_orders.iter().any(|order| {
         order.purchase_order_id.as_ref() == purchase_id
             && !matches!(order.stable.status(), PurchaseReturnStatus::Voided | PurchaseReturnStatus::Rejected)
     }) {
-        return Err(Error::ConflictError(
-            "本采购已存在关联此售后处理单的退货单或审批流程，请从退货单继续办理".into(),
-        ));
+        return Err(crate::errors::messages::reverse_flow::procurement_handle_duplicate());
     }
     let case = db
         .sales_return_cases()
@@ -239,10 +237,10 @@ async fn confirm(
                 && case.resolution_mode == ResolutionMode::ReturnRefund
                 && case.base.version.to_string() == task.subject_version
         })
-        .ok_or_else(|| Error::ConflictError("原售后处理单已变更，请刷新后核对".into()))?;
+        .ok_or_else(crate::errors::messages::reverse_flow::handle_changed)?;
     let lines = db.sales_return_lines().find_lines_by_cases(std::slice::from_ref(&case_id), executor).await?;
     if source_purchase_id(db, &case, &lines, executor).await? != purchase_id {
-        return Err(Error::ConflictError("售后处理单与原采购单不匹配".into()));
+        return Err(crate::errors::messages::reverse_flow::handle_purchase_order_mismatch());
     }
 
     let mut purchase = db
@@ -250,17 +248,17 @@ async fn confirm(
         .find_by_id(&purchase_id, executor)
         .await?
         .filter(|purchase| purchase.sales_order_id == case.sales_order_id)
-        .ok_or_else(|| Error::NotFound("原采购单不存在".into()))?;
+        .ok_or_else(crate::errors::messages::reverse_flow::assign_no_physical_purchase_return_arrange_task_purchase_order_not_found)?;
     let mut sales = db
         .sales_orders()
         .find_by_id(case.sales_order_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("原销售单不存在".into()))?;
+        .ok_or_else(crate::errors::messages::reverse_flow::confirm_sales_order_not_found)?;
     let sales_revision_id = sales
         .stable
         .current_revision_id
         .clone()
-        .ok_or_else(|| Error::ConflictError("原销售单没有生效版本".into()))?;
+        .ok_or_else(crate::errors::messages::reverse_flow::sales_order_effective_revision_conflict)?;
     let (returned_lines, return_items) = receipt_lines(db, &purchase, &lines, executor).await?;
     let request = DirectReturnRequest {
         expected_version: purchase.base.version,
@@ -373,12 +371,12 @@ async fn source_purchase_id(
     let mut purchase = None;
     for line in lines {
         if parse_fact_type(line.source_fulfillment_fact_type.as_deref())? != FulfillmentFactType::Delivery {
-            return Err(Error::ValidationError("客户直退须关联供应商直发批次".into()));
+            return Err(crate::errors::messages::reverse_flow::customer_supplier_invalid());
         }
         let source = line
             .source_delivery_id
             .as_deref()
-            .ok_or_else(|| Error::ValidationError("客户直退须选择原发货批次".into()))?;
+            .ok_or_else(crate::errors::messages::reverse_flow::customer_selection_invalid)?;
         let delivery = db
             .deliveries()
             .find_by_id(source, executor)
@@ -387,29 +385,29 @@ async fn source_purchase_id(
                 delivery.delivery_type == DeliveryType::SupplierDirect
                     && delivery.sales_order_id == case.sales_order_id
             })
-            .ok_or_else(|| Error::ValidationError("客户直退须关联本单的供应商直发批次".into()))?;
+            .ok_or_else(crate::errors::messages::reverse_flow::customer_supplier_batch_invalid)?;
         let fact_id = line
             .source_fulfillment_line_id
             .as_deref()
-            .ok_or_else(|| Error::ValidationError("客户直退须选择原发货明细".into()))?;
+            .ok_or_else(crate::errors::messages::reverse_flow::customer_selection_shipment_invalid)?;
         let fact = db
             .delivery_lines()
             .find_by_id(fact_id, executor)
             .await?
-            .ok_or_else(|| Error::ValidationError("原发货明细不存在".into()))?;
+            .ok_or_else(crate::errors::messages::reverse_flow::shipment_line_not_found)?;
         let shipped = delivery.acceptance_quantity(&fact, &case.sales_order_id, &line.sales_order_line_id)?;
         if line.requested_quantity > shipped {
-            return Err(Error::ValidationError("申请退回量超过原发货批次的有效发货量".into()));
+            return Err(crate::errors::messages::reverse_flow::shipment_batch_exceeded());
         }
         let current = delivery
             .purchase_order_id
-            .ok_or_else(|| Error::ValidationError("原发货批次缺少采购来源".into()))?;
+            .ok_or_else(crate::errors::messages::reverse_flow::shipment_batch_missing)?;
         if purchase.as_ref().is_some_and(|previous| previous != &current) {
-            return Err(Error::ValidationError("请按原采购单分别登记客户直退".into()));
+            return Err(crate::errors::messages::reverse_flow::purchase_order_customer_invalid());
         }
         purchase = Some(current);
     }
-    purchase.map(|id| id.to_string()).ok_or_else(|| Error::ValidationError("客户直退缺少明细".into()))
+    purchase.map(|id| id.to_string()).ok_or_else(crate::errors::messages::reverse_flow::customer_line_missing)
 }
 
 type ReceiptLines = (Vec<(String, Quantity)>, Vec<DirectReturnLine>);
@@ -473,7 +471,7 @@ async fn receipt_lines(
     let mut returned = Vec::with_capacity(total_by_sales_line.len());
     for (sales_line, total) in &total_by_sales_line {
         if *total > available.get(sales_line).copied().unwrap_or_default() {
-            return Err(Error::ConflictError("申请退回量超过原采购已发货且尚未退回的数量".into()));
+            return Err(crate::errors::messages::reverse_flow::procurement_shipment_exceeded());
         }
         returned.push((sales_line.clone(), Quantity::try_from(*total)?));
     }
@@ -484,7 +482,7 @@ async fn receipt_lines(
             .filter(|line| line.sales_order_line_id.as_ref().is_some_and(|id| id.as_ref() == sales_line))
             .collect();
         if candidates.is_empty() {
-            return Err(Error::ConflictError("无法定位对应的当前采购明细，请核对原采购单".into()));
+            return Err(crate::errors::messages::reverse_flow::purchase_line_unavailable());
         }
         for candidate in &candidates {
             if remaining <= zero {

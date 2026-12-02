@@ -44,7 +44,7 @@ impl SupplierCommandTarget {
                     resource: "supplier".into(),
                     owner_id: FactValue::Known(Some(maintainer.clone())),
                     org_unit_id: FactValue::Known(Some(
-                        org.ok_or_else(|| Error::ValidationError("请先维护负责人的有效主属组织".into()))?,
+                        org.ok_or_else(crate::errors::messages::supplier_profile::maintenance_owner_invalid)?,
                     )),
                     ..Default::default()
                 }),
@@ -135,9 +135,7 @@ impl SupplierProfileProcess {
                         return Ok(None);
                     };
                     if command.operation != "create" {
-                        return Err(Error::ConflictError(
-                            "该导入编号已用于其他供应商资料操作，请核对后重新提交".into(),
-                        ));
+                        return Err(crate::errors::messages::supplier_profile::import_number_conflict());
                     }
 
                     this.authorize_imported_supplier(&command.supplier_id, &actor, executor).await?;
@@ -159,7 +157,7 @@ impl SupplierProfileProcess {
             .supplier()
             .account(&SupplierAccountId::new(supplier_id), executor)
             .await?
-            .ok_or_else(|| Error::NotFound("供应商不存在".into()))?;
+            .ok_or_else(crate::errors::messages::shared::supplier_not_found)?;
         let target = SupplierCommandTarget::Create(account.maintainer_user_id);
         self.authorize_command(&target, actor, executor).await
     }

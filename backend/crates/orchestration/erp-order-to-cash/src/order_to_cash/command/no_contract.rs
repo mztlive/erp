@@ -76,17 +76,18 @@ impl SalesOrderCommandProcess {
 
         editable.validate()?;
         if editable.settlement_party_id.is_some() {
-            return Err(Error::ValidationError("无合同销售单的结算主体必须填写在约定条款中".into()));
+            return Err(crate::errors::messages::order_to_cash::contract_sales_order_settlement_required());
         }
         if editable.requested_contract_revision_id.is_some() {
-            return Err(Error::ValidationError("无合同销售单不得指定合同版本".into()));
+            return Err(crate::errors::messages::order_to_cash::contract_sales_order_disallowed());
         }
 
-        let id =
-            customer_id.as_ref().ok_or_else(|| Error::ValidationError("无合同销售单必须选择客户".into()))?;
+        let id = customer_id
+            .as_ref()
+            .ok_or_else(crate::errors::messages::order_to_cash::contract_sales_order_required)?;
         let customer = access.load_customer(id.as_ref(), executor).await?;
         if !customer.is_active() {
-            return Err(Error::BusinessLogicError("客户已停用，禁止创建新销售单".into()));
+            return Err(crate::errors::messages::order_to_cash::customer_create_blocked());
         }
         let customer_name = access.party_name(&customer.party_id, executor).await?;
 
@@ -94,7 +95,7 @@ impl SalesOrderCommandProcess {
             .no_contract_terms
             .as_ref()
             .and_then(|terms| terms.settlement_party_id.clone())
-            .ok_or_else(|| Error::ValidationError("无合同销售单必须选择我方结算主体".into()))?;
+            .ok_or_else(crate::errors::messages::order_to_cash::contract_sales_order_selection_required)?;
         let settlement_name = access.settlement_name(&settlement_id, executor).await?;
 
         let draft = editable.into_no_contract_draft(customer_name, settlement_name)?;
@@ -115,7 +116,7 @@ impl SalesOrderCommandProcess {
     ) -> Result<()> {
         let files = db.file_assets().find_by_ids(&order.evidence_file_asset_ids, executor).await?;
         if files.len() != order.evidence_file_asset_ids.len() {
-            return Err(Error::ValidationError("销售建单凭证不存在或已删除".into()));
+            return Err(crate::errors::messages::order_to_cash::delete_not_found());
         }
         approvals.authorize_material_transfer(actor, &files, executor).await?;
 

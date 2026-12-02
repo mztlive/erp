@@ -31,8 +31,8 @@ impl SalesOrderWorkingCopyLineView {
                 view.apply_voucher_snapshot(voucher);
             },
             _ => {
-                return Err(Error::ValidationError(format!(
-                    "销售单第 {} 行的成交资料缺失或与该版本不一致，请核对销售单",
+                return Err(Error::ValidationError(crate::error::formatting::sales_order!(
+                    sales_order_revision_missing,
                     line.line_no
                 )));
             },

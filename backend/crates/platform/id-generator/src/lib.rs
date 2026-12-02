@@ -6,6 +6,7 @@
 //!   编号一经形成正式事实不得复用（数据模型 4.1）。
 
 mod document_number;
+mod error;
 
 pub use document_number::{DocumentNumberGenerator, DocumentNumberKind, Error, Result, format_number};
 pub use persistence_core::{Executor, NoTransaction};

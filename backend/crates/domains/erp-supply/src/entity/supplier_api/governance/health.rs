@@ -112,10 +112,12 @@ impl SupplierHealthCheckRun {
     /// 后台任务、发起人、幂等摘要或请求摘要为空或超长，或技术配置版本、能力版本为零时返回错误。
     pub fn new(id: impl Into<String>, data: SupplierHealthCheckRunData) -> Result<Self> {
         if data.technical_config_version == 0 {
-            return Err(Error::from("技术配置版本必须大于零"));
+            return Err(Error::from(
+                crate::error::messages::supplier_api::CONFIGURATION_REVISION_MUST_BE_POSITIVE,
+            ));
         }
         if data.capability_versions.iter().any(|item| item.version == 0) {
-            return Err(Error::from("能力版本必须大于零"));
+            return Err(Error::from(crate::error::messages::supplier_api::REVISION_MUST_BE_POSITIVE));
         }
 
         Ok(Self {
@@ -142,7 +144,7 @@ impl SupplierHealthCheckRun {
     /// 非等待状态不允许重复开始。
     pub fn start(&mut self, at: Instant) -> Result<()> {
         if self.status != SupplierHealthCheckStatus::Pending {
-            return Err(Error::from("只有等待执行的健康检查可以开始"));
+            return Err(Error::from(crate::error::messages::supplier_api::START_REQUIRES_ELIGIBLE_STATE));
         }
         self.status = SupplierHealthCheckStatus::Running;
         self.started_at = Some(at);
@@ -206,7 +208,7 @@ impl SupplierHealthCheckRun {
         error_summary: Option<String>,
     ) -> Result<()> {
         if self.status != SupplierHealthCheckStatus::Running || !status.is_terminal() {
-            return Err(Error::from("只有执行中的健康检查可以写入终态"));
+            return Err(Error::from(crate::error::messages::supplier_api::FINISH_REQUIRES_ELIGIBLE_STATE));
         }
 
         self.error_code =

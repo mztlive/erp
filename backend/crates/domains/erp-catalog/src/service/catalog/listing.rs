@@ -17,7 +17,7 @@ use crate::dto::{
     ProductListingView, ProductView, SkuView, UpdateProductListingRequest, UpdateSkuListingRequest,
 };
 use crate::entity::catalog::{ListingStatus, Product, ProductListingStatus, Sku};
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::repository::prelude::*;
 use crate::repository::{CatalogExt, ProductListingSummary};
 use crate::source_sync::repository::ProductSourceExt;
@@ -123,14 +123,14 @@ impl CatalogService {
             .await?;
         product.ensure_has_responsibility()?;
         if target.is_listed() && !product.is_active() {
-            return Err(Error::BusinessLogicError("停用的商品不能上架".to_string()));
+            return Err(crate::error::messages::catalog::product_disallowed());
         }
 
         let product_id = ProductId::new(product.base.id);
         let skus = self.db.skus().find_by_product_ids(std::slice::from_ref(&product_id), executor).await?;
         let active_count = skus.iter().filter(|sku| sku.is_active()).count();
         if target.is_listed() && active_count == 0 {
-            return Err(Error::BusinessLogicError("商品下没有可上架的 SKU".to_string()));
+            return Err(crate::error::messages::catalog::sku_product_blocked());
         }
 
         let changed = changed_skus(skus, target, actor.id())?;
@@ -174,13 +174,13 @@ impl CatalogService {
     ) -> Result<(Sku, bool)> {
         self.access().ensure_writable(actor, &catalog_permissions::PRODUCT_PRODUCT_UPDATE, executor).await?;
         let Some(mut sku) = self.db.skus().find_by_id(sku_id, executor).await? else {
-            return Err(Error::NotFound("SKU 不存在".to_string()));
+            return Err(crate::error::messages::catalog::sku_not_found());
         };
 
         let product = self.authorize_sku_listing_change(&sku, version, actor, executor).await?;
         product.ensure_has_responsibility()?;
         if target.is_listed() && !product.is_active() {
-            return Err(Error::BusinessLogicError("停用商品下的 SKU 不能上架".to_string()));
+            return Err(crate::error::messages::catalog::sku_product_disallowed());
         }
 
         let changed = sku.set_listing_status(target, actor.id())?;

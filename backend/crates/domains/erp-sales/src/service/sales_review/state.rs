@@ -1,7 +1,7 @@
 //! 销售变更提交、撤回和生效的状态规则，不接收审批运行时类型。
 
+use crate::Result;
 use crate::entity::sales_review::{SalesChangeOrder, SalesChangeOrderStatus};
-use crate::{Error, Result};
 
 /// 提交并启动：进入 `IN_APPROVAL`。
 ///
@@ -41,9 +41,9 @@ pub fn cancel_sales_change_to_draft(order: &mut SalesChangeOrder, updated_by: &s
 /// - `order`：待执行最终通过动作的销售变更单。
 pub fn ensure_final_approve_effective(order: &SalesChangeOrder) -> Result<()> {
     if order.stable.status != SalesChangeOrderStatus::InApproval {
-        return Err(Error::ConflictError(
-            "只有审批中的销售变更单可以在审批通过后生效，请核对变更单状态".to_string(),
-        ));
+        return Err(
+            crate::error::messages::sales_review::ensure_final_approve_effective_requires_pending_approval(),
+        );
     }
     Ok(())
 }

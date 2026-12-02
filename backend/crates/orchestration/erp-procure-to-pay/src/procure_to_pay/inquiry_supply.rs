@@ -96,9 +96,11 @@ pub(super) async fn revalidate_quote(
 ) -> Result<()> {
     ensure_line_terms(line, source)?;
     let id = reservation_id(order_id, line)?;
-    let reservation = db.inquiry_quote_reservations().find_by_id(&id, executor).await?.ok_or_else(|| {
-        Error::ConflictError("找不到该采购采用专项报价的记录，请先核对原采购单再提交".into())
-    })?;
+    let reservation = db
+        .inquiry_quote_reservations()
+        .find_by_id(&id, executor)
+        .await?
+        .ok_or_else(crate::errors::messages::procure_to_pay::procurement_record_not_found)?;
     if reservation.released
         || reservation.quote_revision_id != source.quote_revision_id
         || reservation.quantity != line.quantity.ok_or_else(changed)?
@@ -141,7 +143,7 @@ fn ensure_exact_quote(source: &PurchaseInquiryQuoteSource, quote: &InquiryQuote)
 }
 fn ensure_line_terms<L: InquiryPurchaseLine>(line: &L, source: &PurchaseInquiryQuoteSource) -> Result<()> {
     if line.cost() != Some(source.unit_cost_gross) || line.tax() != Some(source.input_tax_rate) {
-        return Err(Error::ConflictError("专项采购的单价或税率与原报价不符，请按已采用的报价填写".into()));
+        return Err(crate::errors::messages::procure_to_pay::procurement_unit_price_conflict());
     }
     Ok(())
 }
@@ -293,7 +295,7 @@ async fn ensure_source_binding<L: InquiryPurchaseLine>(
     Ok(())
 }
 fn changed() -> Error {
-    Error::ConflictError("专项报价采用范围、原价或数量已变化，请重新确认选源".into())
+    crate::errors::messages::procure_to_pay::scope_quantity_changed()
 }
 
 #[cfg(test)]

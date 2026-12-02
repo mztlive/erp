@@ -39,17 +39,17 @@ impl SupplierCredentialAuthorizationRequest {
         identity(&self.evidence_reference, 1024)?;
         fingerprint(&self.account_identity_fingerprint)?;
         if !(1..=300).contains(&self.claim.lease_seconds) || self.expected_version == Some(0) {
-            return Err(Error::ValidationError("授权租期或所见版本无效".into()));
+            return Err(Error::ValidationError(
+                crate::error::messages::supplier_credential::REVISION_INVALID.into(),
+            ));
         }
 
-        let seconds = i64::try_from(self.claim.lease_seconds)
-            .map_err(|_| Error::ValidationError("授权租期超限".into()))?;
-        self.claim
-            .now
-            .unix_secs()
-            .checked_add(seconds)
-            .map(Instant::from_unix_secs)
-            .ok_or_else(|| Error::ValidationError("授权租期超限".into()))
+        let seconds = i64::try_from(self.claim.lease_seconds).map_err(|_| {
+            Error::ValidationError(crate::error::messages::supplier_credential::DEADLINE_INVALID.into())
+        })?;
+        self.claim.now.unix_secs().checked_add(seconds).map(Instant::from_unix_secs).ok_or_else(|| {
+            Error::ValidationError(crate::error::messages::supplier_credential::DEADLINE_INVALID.into())
+        })
     }
 }
 
@@ -85,7 +85,7 @@ impl SupplierCredentialAuthorizationEvent {
             || self.account_identity_fingerprint != request.account_identity_fingerprint
         {
             return Err(Error::ConflictError(
-                "本次授权操作不可更换账号、原版本或核验凭证，请刷新后重试".into(),
+                crate::error::messages::supplier_credential::REQUIRE_REPLAY_REVISION_CONFLICT.into(),
             ));
         }
         Ok(())
@@ -94,7 +94,9 @@ impl SupplierCredentialAuthorizationEvent {
 
 pub(super) fn fingerprint(value: &str) -> Result<()> {
     if value.len() != 64 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return Err(Error::ValidationError("授权账号核验信息无效，请重新核对".into()));
+        return Err(Error::ValidationError(
+            crate::error::messages::supplier_credential::VALUE_LEN_BYTES_INVALID.into(),
+        ));
     }
     Ok(())
 }

@@ -111,9 +111,18 @@ impl SkuAttribute {
     /// - `id`：实体主键（`erp_core::ids::SkuAttributeId`）。
     /// - `created_by`：创建人（账号或系统身份）。
     pub fn new(id: SkuAttributeId, data: SkuAttributeData, created_by: impl Into<String>) -> Result<Self> {
-        let attribute_code =
-            normalize_required_text(data.attribute_code, "属性代码不能为空", CODE_MAX_LEN, "属性代码过长")?;
-        let name = normalize_required_text(data.name, "属性名称不能为空", NAME_MAX_LEN, "属性名称过长")?;
+        let attribute_code = normalize_required_text(
+            data.attribute_code,
+            crate::error::messages::catalog::SKU_ATTRIBUTE_NORMALIZE_REQUIRED_TEXT,
+            CODE_MAX_LEN,
+            crate::error::messages::catalog::ATTRIBUTE_CODE_TOO_LONG,
+        )?;
+        let name = normalize_required_text(
+            data.name,
+            crate::error::messages::catalog::ATTRIBUTE_NAME_REQUIRED,
+            NAME_MAX_LEN,
+            crate::error::messages::catalog::ATTRIBUTE_NAME_TOO_LONG,
+        )?;
 
         Ok(Self {
             base: BaseModel::new(id.to_string()),
@@ -131,7 +140,12 @@ impl SkuAttribute {
     /// 当更新字段校验失败时返回错误。
     pub fn update(&mut self, update: SkuAttributeUpdate, updated_by: impl Into<String>) -> Result<()> {
         if let Some(name) = update.name {
-            self.name = normalize_required_text(name, "属性名称不能为空", NAME_MAX_LEN, "属性名称过长")?;
+            self.name = normalize_required_text(
+                name,
+                crate::error::messages::catalog::ATTRIBUTE_NAME_REQUIRED,
+                NAME_MAX_LEN,
+                crate::error::messages::catalog::ATTRIBUTE_NAME_TOO_LONG,
+            )?;
         }
         if let Some(value_type) = update.value_type {
             self.value_type = value_type;

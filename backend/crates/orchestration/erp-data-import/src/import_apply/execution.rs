@@ -30,7 +30,7 @@ use crate::{Error, Result};
 fn ensure_executor_available(action: ImportExecutionAction) -> Result<()> {
     if matches!(action, ImportExecutionAction::StartApply | ImportExecutionAction::RetryFailed) {
         return Err(Error::BusinessLogicError(
-            "历史期初数据暂不支持直接应用入账，当前仅可保留试算及责任确认结果，待后续开放后再处理".into(),
+            crate::errors::messages::import_apply::DATA_RESULT_UNSUPPORTED.into(),
         ));
     }
     Ok(())
@@ -54,7 +54,9 @@ impl ImportApplyProcess {
         ensure_executor_available(command.action)?;
         let prepared = PreparedImportExecution::try_from(command)?;
         if prepared.batch_id.as_ref() != batch_id {
-            return Err(Error::ValidationError("路径批次与执行命令批次不一致".into()));
+            return Err(Error::ValidationError(
+                crate::errors::messages::import_apply::BATCH_COMMAND_MISMATCH.into(),
+            ));
         }
 
         let identity =
@@ -187,19 +189,18 @@ async fn replay_execution_step(
     };
     fact.ensure_identity(identity)?;
     let ImportCommandResult::Execution { receipt, .. } = &fact.result else {
-        return Err(Error::ConflictError("导入执行记录与当前操作不匹配，请刷新批次详情后核对".into()));
+        return Err(Error::ConflictError(
+            crate::errors::messages::import_apply::REPLAY_EXECUTION_STEP_IMPORT_RECORD_MISMATCH.into(),
+        ));
     };
 
-    let batch = db
-        .legacy_import_batches()
-        .find_by_id(prepared.batch_id.as_ref(), executor)
-        .await?
-        .ok_or_else(|| Error::Internal("导入执行回执对应批次缺失".into()))?;
-    let job = db
-        .background_jobs()
-        .find_by_request_id(&batch.batch_no, executor)
-        .await?
-        .ok_or_else(|| Error::Internal("导入执行回执对应后台任务缺失".into()))?;
+    let batch =
+        db.legacy_import_batches().find_by_id(prepared.batch_id.as_ref(), executor).await?.ok_or_else(
+            || Error::Internal(crate::errors::messages::import_apply::IMPORT_RECEIPT_BATCH_MISSING.into()),
+        )?;
+    let job = db.background_jobs().find_by_request_id(&batch.batch_no, executor).await?.ok_or_else(|| {
+        Error::Internal(crate::errors::messages::import_apply::IMPORT_RECEIPT_MISSING.into())
+    })?;
     validate_import_execution_replay(&fact, &batch, &job, receipt, prepared)?;
     Ok(Some(import_execution_result(
         ImportExecutionTransactionResult { batch, job, receipt: *receipt },
@@ -225,20 +226,20 @@ async fn execute_import_command_transaction(
     prepared: &PreparedImportExecution,
     executor: &mut dyn Executor,
 ) -> Result<ImportExecutionTransactionResult> {
-    let mut batch = db
-        .legacy_import_batches()
-        .find_by_id(prepared.batch_id.as_ref(), executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("导入批次不存在".to_string()))?;
+    let mut batch =
+        db.legacy_import_batches().find_by_id(prepared.batch_id.as_ref(), executor).await?.ok_or_else(
+            || Error::NotFound(crate::errors::messages::import_apply::IMPORT_BATCH_NOT_FOUND.to_string()),
+        )?;
     if !batch.has_version(prepared.expected_batch_version) {
-        return Err(Error::ConflictError("导入批次版本已变化，请刷新后重试".to_string()));
+        return Err(Error::ConflictError(
+            crate::errors::messages::import_apply::IMPORT_BATCH_CHANGED.to_string(),
+        ));
     }
 
-    let mut job = db
-        .background_jobs()
-        .find_by_request_id(&batch.batch_no, executor)
-        .await?
-        .ok_or_else(|| Error::Internal("导入批次后台任务缺失".to_string()))?;
+    let mut job =
+        db.background_jobs().find_by_request_id(&batch.batch_no, executor).await?.ok_or_else(|| {
+            Error::Internal(crate::errors::messages::import_apply::IMPORT_BATCH_MISSING.to_string())
+        })?;
     validate_import_background_job(&batch, &job)?;
 
     let confirmations = db.legacy_import_confirmations().list_by_batch(&prepared.batch_id, executor).await?;
@@ -281,7 +282,7 @@ fn validate_import_background_job(batch: &LegacyImportBatch, job: &BackgroundJob
     if matches {
         return Ok(());
     }
-    Err(Error::BusinessLogicError("导入批次与后台任务关联不一致".to_string()))
+    Err(Error::BusinessLogicError(crate::errors::messages::import_apply::IMPORT_BATCH_MISMATCH.to_string()))
 }
 
 // 核对执行命令锁定的当前试算和全部必要确认。
@@ -294,10 +295,14 @@ fn validate_import_execution_trial(
         return Ok(None);
     };
     let current_trial =
-        LegacyImportConfirmation::latest_active_trial(confirmations, &batch.import_rule_version)
-            .ok_or_else(|| Error::BusinessLogicError("当前批次缺少有效试算确认".to_string()))?;
+        LegacyImportConfirmation::latest_active_trial(confirmations, &batch.import_rule_version).ok_or_else(
+            || Error::BusinessLogicError(crate::errors::messages::import_apply::BATCH_MISSING.to_string()),
+        )?;
     if current_trial != expected_trial {
-        return Err(Error::ConflictError("导入试算版本已变化，请刷新后重试".to_string()));
+        return Err(Error::ConflictError(
+            crate::errors::messages::import_apply::VALIDATE_IMPORT_EXECUTION_TRIAL_IMPORT_REVISION_CHANGED
+                .to_string(),
+        ));
     }
     if matches!(prepared.action, ImportExecutionAction::StartApply | ImportExecutionAction::RetryFailed) {
         ensure_import_trial_confirmed(batch, confirmations, current_trial)?;
@@ -318,7 +323,10 @@ fn ensure_import_trial_confirmed(
         &batch.import_rule_version,
         &required,
     ) {
-        return Err(Error::BusinessLogicError("当前试算尚未完成全部必要责任确认".to_string()));
+        return Err(Error::BusinessLogicError(
+            crate::errors::messages::import_apply::IS_TRIAL_CONFIRMED_CONFIRMATIONS_TRIAL_VERSION_BLOCKED
+                .to_string(),
+        ));
     }
     Ok(())
 }
@@ -343,14 +351,19 @@ fn start_import_application(
     job: &mut BackgroundJob,
 ) -> Result<ImportExecutionActionOutcome> {
     if !batch.is_ready_to_apply() || job.status != JobStatus::Pending {
-        return Err(Error::BusinessLogicError("只有待应用批次与等待执行任务可以提交应用".to_string()));
+        return Err(Error::BusinessLogicError(
+            crate::errors::messages::import_apply::START_IMPORT_APPLICATION_REQUIRES_ELIGIBLE_STATE
+                .to_string(),
+        ));
     }
     let affected_items = job
         .total_count
         .checked_sub(job.processed_count)
-        .ok_or_else(|| Error::Internal("后台任务进度计数异常".to_string()))?;
+        .ok_or_else(|| Error::Internal(crate::errors::messages::import_apply::TASK_FAILED.to_string()))?;
     if affected_items == 0 {
-        return Err(Error::BusinessLogicError("当前批次没有待应用项".to_string()));
+        return Err(Error::BusinessLogicError(
+            crate::errors::messages::import_apply::BATCH_BLOCKED.to_string(),
+        ));
     }
 
     batch.advance(LegacyImportBatchStatus::Importing)?;
@@ -370,14 +383,18 @@ fn cancel_pending_import(
     if !batch.accepts_pending_cancellation()
         || !matches!(job.status, JobStatus::Pending | JobStatus::Running | JobStatus::PartiallySucceeded)
     {
-        return Err(Error::BusinessLogicError("当前批次或后台任务状态不允许取消未应用项".to_string()));
+        return Err(Error::BusinessLogicError(
+            crate::errors::messages::import_apply::BATCH_TASK_DISALLOWED.to_string(),
+        ));
     }
     let affected_items = job
         .total_count
         .checked_sub(job.processed_count)
-        .ok_or_else(|| Error::Internal("后台任务进度计数异常".to_string()))?;
+        .ok_or_else(|| Error::Internal(crate::errors::messages::import_apply::TASK_FAILED.to_string()))?;
     if affected_items == 0 {
-        return Err(Error::BusinessLogicError("没有可取消的未应用项".to_string()));
+        return Err(Error::BusinessLogicError(
+            crate::errors::messages::import_apply::AFFECTED_ITEMS_BLOCKED.to_string(),
+        ));
     }
 
     job.cancel(Instant::now())?;
@@ -411,7 +428,10 @@ fn prepare_failed_import_retry(
     rows: &mut [LegacyImportRow],
 ) -> Result<ImportExecutionActionOutcome> {
     if !batch.accepts_failed_retry() {
-        return Err(Error::BusinessLogicError("只有失败或部分失败批次可重新准备失败项".to_string()));
+        return Err(Error::BusinessLogicError(
+            crate::errors::messages::import_apply::PREPARE_FAILED_IMPORT_RETRY_REQUIRES_ELIGIBLE_STATE
+                .to_string(),
+        ));
     }
     let retry_row_ids = rows
         .iter()
@@ -419,10 +439,12 @@ fn prepare_failed_import_retry(
         .map(|row| row.base.id.clone())
         .collect::<BTreeSet<_>>();
     if retry_row_ids.is_empty() {
-        return Err(Error::BusinessLogicError("当前批次没有可重试的失败项".to_string()));
+        return Err(Error::BusinessLogicError(
+            crate::errors::messages::import_apply::BATCH_RETRY_FAILED.to_string(),
+        ));
     }
     if retry_row_ids.len() as u64 != batch.failed_rows {
-        return Err(Error::Internal("批次失败计数与失败行快照不一致".to_string()));
+        return Err(Error::Internal(crate::errors::messages::import_apply::BATCH_FAILED.to_string()));
     }
 
     for row in rows.iter_mut().filter(|row| retry_row_ids.contains(&row.base.id)) {
@@ -501,7 +523,9 @@ fn validate_import_execution_replay(
     prepared: &PreparedImportExecution,
 ) -> Result<()> {
     let ImportCommandResult::Execution { batch_id, background_job_id, .. } = &fact.result else {
-        return Err(Error::ConflictError("导入执行记录与当前操作不匹配，请刷新批次详情后核对".into()));
+        return Err(Error::ConflictError(
+            crate::errors::messages::import_apply::REPLAY_EXECUTION_STEP_IMPORT_RECORD_MISMATCH.into(),
+        ));
     };
     validate_import_background_job(batch, job)?;
     if batch_id != &batch.base.id
@@ -512,7 +536,9 @@ fn validate_import_execution_replay(
         || batch.base.version < receipt.batch_version
         || job.base.version < receipt.job_version
     {
-        return Err(Error::ConflictError("导入执行记录与当前批次或导入任务不匹配，请刷新后核对".into()));
+        return Err(Error::ConflictError(
+            crate::errors::messages::import_apply::IMPORT_RECORD_MISMATCH.into(),
+        ));
     }
     Ok(())
 }

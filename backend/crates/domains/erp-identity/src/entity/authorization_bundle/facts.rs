@@ -1,6 +1,8 @@
 //! 文件模型只接受可以完整表达的直接角色授权事实。
 use super::plan::{PolicyRoleState, PolicyUserState};
-use crate::{Error, Permission, Result, Role, RoleIdSet};
+#[cfg(test)]
+use crate::Error;
+use crate::{Permission, Result, Role, RoleIdSet};
 
 impl PolicyRoleState {
     /// 用同一事务中的角色实体和 Casbin 直接授权、父角色、绑定主体构造角色事实。
@@ -12,31 +14,29 @@ impl PolicyRoleState {
         subjects: Vec<String>,
     ) -> Result<Option<Self>> {
         if !parents.is_empty() {
-            return Err(Error::ValidationError(
-                "当前导入文件格式不支持角色继承，请在原角色管理页面操作".into(),
-            ));
+            return Err(crate::error::messages::authorization_bundle::import_file_unsupported());
         }
         let Some(role) = role else {
             if !subjects.is_empty() || !permissions.is_empty() {
-                return Err(Error::ValidationError(
-                    "部分角色信息缺失但仍存在授权记录，请先清理异常角色后再导入".into(),
-                ));
+                return Err(crate::error::messages::authorization_bundle::role_record_missing());
             }
             return Ok(None);
         };
 
         if subjects.len() > 1000 {
-            return Err(Error::ValidationError("角色影响人员超过1000人，请分批调整后再使用文件导入".into()));
+            return Err(crate::error::messages::authorization_bundle::role_staff_exceeded());
         }
         if subjects.iter().any(|subject| subject.starts_with("role:")) {
-            return Err(Error::ValidationError("存在角色继承关系，暂不支持通过当前格式文件管理".into()));
+            return Err(crate::error::messages::authorization_bundle::role_file_unsupported());
         }
         let affected_user_ids = subjects
             .into_iter()
             .map(|subject| {
-                subject.strip_prefix("user:admin:").filter(|id| !id.is_empty()).map(str::to_owned).ok_or_else(
-                    || Error::ValidationError("角色绑定中包含非后台账号，暂不支持通过文件导入".into()),
-                )
+                subject
+                    .strip_prefix("user:admin:")
+                    .filter(|id| !id.is_empty())
+                    .map(str::to_owned)
+                    .ok_or_else(crate::error::messages::authorization_bundle::role_binding_unsupported)
             })
             .collect::<Result<Vec<_>>>()?;
         Ok(Some(Self { role, permissions, affected_user_ids }))
@@ -48,7 +48,7 @@ impl PolicyUserState {
     /// 遇到非角色分组或非法角色标识时拒绝，避免丢失文件无法表达的主体关系。
     pub(crate) fn from_role_keys(version: u64, keys: Vec<String>) -> Result<Self> {
         if keys.iter().any(|key| !key.starts_with("role:")) {
-            return Err(Error::ValidationError("人员绑定中包含非角色权限项，暂不支持通过文件导入".into()));
+            return Err(crate::error::messages::authorization_bundle::staff_binding_unsupported());
         }
         Ok(Self { version, role_ids: RoleIdSet::from_casbin_role_keys(keys)?.into() })
     }

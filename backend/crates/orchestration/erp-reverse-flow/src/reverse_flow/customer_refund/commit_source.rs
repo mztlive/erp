@@ -21,7 +21,7 @@ impl ReturnsProcess {
             let customer_id = receipt
                 .customer_id
                 .as_ref()
-                .ok_or_else(|| Error::BusinessLogicError("原回款未关联经营客户，不能退款".into()))?;
+                .ok_or_else(|| Error::BusinessLogicError(crate::errors::messages::reverse_flow::CUSTOMER_REFUND_COMMIT_SOURCE_CUSTOMER_REFUND_DISALLOWED.into()))?;
             let target = credit::load_return_refund_target(&self.db, case_id, customer_id, executor).await?;
             req.amount = target.submitted_amount(&self.db, &receipt, req.amount, None, executor).await?;
         }

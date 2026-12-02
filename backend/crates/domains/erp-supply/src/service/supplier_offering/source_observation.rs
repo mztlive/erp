@@ -3,8 +3,8 @@
 use erp_core::common::time::Instant;
 
 use super::PreparedCreate;
+use crate::Result;
 use crate::entity::supplier_offering::OfferingSourceType;
-use crate::{Error, Result};
 
 impl PreparedCreate {
     /// 为 API 新供给沿用真实来源观察与已配置的有效期。
@@ -16,7 +16,9 @@ impl PreparedCreate {
         valid_until: Option<Instant>,
     ) -> Result<()> {
         if self.offering.source_type != OfferingSourceType::Api {
-            return Err(Error::ValidationError("只有供应商平台同步的供给可以沿用来源核验时间".into()));
+            return Err(
+                crate::error::messages::supplier_offering::retain_api_observation_requires_eligible_state(),
+            );
         }
         self.availability.received_at = observed_at;
         self.availability.verified_at = Some(observed_at);

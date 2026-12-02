@@ -160,15 +160,21 @@ impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
         for spec in &spec::foundation_spec().approvals {
             approval_nodes(spec, accounts)?;
             for node in &spec.nodes {
-                let account = spec::foundation_spec()
-                    .accounts
-                    .iter()
-                    .find(|row| row.key == node.assignee)
-                    .ok_or_else(|| Error::ValidationError(format!("未定义审批岗位 {}", node.assignee)))?;
-                let actor = self
-                    .role_actor(&account.account)
-                    .await?
-                    .ok_or_else(|| Error::Forbidden(format!("审批账号 {} 不可用", account.account)))?;
+                let account =
+                    spec::foundation_spec().accounts.iter().find(|row| row.key == node.assignee).ok_or_else(
+                        || {
+                            Error::ValidationError(crate::errors::formatting::demo_master_data!(
+                                approval_position_invalid,
+                                node.assignee
+                            ))
+                        },
+                    )?;
+                let actor = self.role_actor(&account.account).await?.ok_or_else(|| {
+                    Error::Forbidden(crate::errors::formatting::demo_master_data!(
+                        approval_unavailable,
+                        account.account
+                    ))
+                })?;
 
                 if !approval_participant_permissions_with_executor(
                     &self.authorization,
@@ -179,8 +185,8 @@ impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
                 )
                 .await?
                 {
-                    return Err(Error::Forbidden(format!(
-                        "审批账号 {} 缺少同一启用角色的审批读取与决定权限",
+                    return Err(Error::Forbidden(crate::errors::formatting::demo_master_data!(
+                        approval_role_missing,
                         account.account
                     )));
                 }
@@ -192,21 +198,21 @@ impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
 
 // 用真实账号 ID 验证该单据的岗位分离规则，再按演示顺序构造节点请求，防止不同岗位别名指向同一人时漏验。
 fn approval_nodes(spec: &ApprovalSpec, accounts: &PreparedAccounts) -> Result<Vec<DefinitionNodeRequest>> {
-    let submitter = accounts
-        .by_key
-        .get(&spec.submitter)
-        .ok_or_else(|| Error::NotFound(format!("提交人 {} 尚未建号", spec.submitter)))?;
+    let submitter = accounts.by_key.get(&spec.submitter).ok_or_else(|| {
+        Error::NotFound(crate::errors::formatting::demo_master_data!(submission_not_found, spec.submitter))
+    })?;
     let policy = require_process_required(spec::document_type(&spec.document_type)?)?;
 
     spec.nodes
         .iter()
         .enumerate()
         .map(|(index, node)| {
-            let assignee = accounts
-                .by_key
-                .get(&node.assignee)
-                .cloned()
-                .ok_or_else(|| Error::NotFound(format!("审批人 {} 尚未建号", node.assignee)))?;
+            let assignee = accounts.by_key.get(&node.assignee).cloned().ok_or_else(|| {
+                Error::NotFound(crate::errors::formatting::demo_master_data!(
+                    approver_not_found,
+                    node.assignee
+                ))
+            })?;
             ensure_separation_of_duties(
                 policy.separation_of_duties_policy,
                 submitter,
@@ -221,7 +227,7 @@ fn approval_nodes(spec: &ApprovalSpec, accounts: &PreparedAccounts) -> Result<Ve
                 node_id: None,
                 node_name: node.name.clone(),
                 display_order: u32::try_from(index)
-                    .map_err(|_| Error::Internal("审批节点过多".to_string()))?
+                    .map_err(|_| crate::errors::messages::demo_master_data::approval_node_failed())?
                     + 1,
                 assignee_user_id: assignee,
             })

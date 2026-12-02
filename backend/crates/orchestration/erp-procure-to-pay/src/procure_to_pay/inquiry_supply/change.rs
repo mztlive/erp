@@ -14,7 +14,7 @@ use super::{
     InquiryPurchaseLine, adoption_addresses, changed, ensure_exact_quote, ensure_line_terms, quote_usage,
     reservation_id,
 };
-use crate::{Error, Result};
+use crate::Result;
 
 pub(in crate::procure_to_pay) enum QuoteResize {
     /// 草稿或生效版本使用新的完整数量和地址，释放不再引用的采用。
@@ -58,16 +58,14 @@ pub(in crate::procure_to_pay) async fn restore_current_quotes(
     order_id: &str,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let order = db
-        .purchase_orders()
-        .find_by_id(order_id, executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("原采购单不存在".into()))?;
+    let order = db.purchase_orders().find_by_id(order_id, executor).await?.ok_or_else(
+        crate::errors::messages::procure_to_pay::start_change_approval_purchase_order_not_found,
+    )?;
     let revision = order
         .stable
         .current_revision_id
         .as_deref()
-        .ok_or_else(|| Error::ConflictError("原采购生效版本缺失".into()))?;
+        .ok_or_else(crate::errors::messages::procure_to_pay::procurement_effective_revision_missing)?;
     let lines = db.purchase_order().list_revision_lines(&revision.to_string().into(), executor).await?;
 
     let service = InquirySupplyService::new(db.clone());
@@ -153,7 +151,5 @@ fn original_formal_addresses(
         .rev()
         .find(|history| history.quantity == quantity)
         .map(|history| history.addresses.clone())
-        .ok_or_else(|| {
-            Error::ConflictError("找不到原采购采用专项报价时的有效范围，请联系采购经办人核对".into())
-        })
+        .ok_or_else(crate::errors::messages::procure_to_pay::procurement_scope_not_found)
 }

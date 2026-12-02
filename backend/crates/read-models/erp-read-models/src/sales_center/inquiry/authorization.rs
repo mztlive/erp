@@ -83,7 +83,7 @@ pub(super) async fn require_task_owner(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     if permission.resource() != sales_inquiry::QUERY_PROCUREMENT_LIST.resource() {
-        return Err(Error::ValidationError("采购询价任务不能使用其他资源权限".into()));
+        return Err(Error::purchase_inquiry_task_permission_mismatch());
     }
     authorization
         .require(
@@ -99,7 +99,7 @@ pub(super) async fn require_task_owner(
 // 核对销售与采购询价边界时，销售读取器只接受销售询价根，禁止用其他资源的同名记录放行。
 fn ensure_sales_permission(permission: &Permission) -> Result<()> {
     if permission.resource() != sales_inquiry::QUERY_SALES_LIST.resource() {
-        return Err(Error::ValidationError("销售询价访问器收到其他资源权限".into()));
+        return Err(Error::sales_inquiry_access_permission_mismatch());
     }
     Ok(())
 }

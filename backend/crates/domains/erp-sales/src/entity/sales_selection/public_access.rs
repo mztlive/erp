@@ -39,13 +39,16 @@ impl SelectionGrant {
         crypto: &LinkTokenCrypto,
     ) -> Result<String> {
         if session.booklet_id.as_ref() != book.base.id {
-            return Err(Error::from("选品授权无效"));
+            return Err(Error::from(crate::error::messages::sales_selection::ISSUE_SELECTION_INVALID));
         }
 
-        let hash =
-            book.access_password_hash.as_deref().ok_or_else(|| Error::from("选品册尚未设置访问密码"))?;
-        let expires_at =
-            now.unix_secs().checked_add(ACCESS_SECONDS).ok_or_else(|| Error::from("授权时间无效"))?;
+        let hash = book.access_password_hash.as_deref().ok_or_else(|| {
+            Error::from(crate::error::messages::sales_selection::ISSUE_SELECTION_BOOKLET_INVALID)
+        })?;
+        let expires_at = now
+            .unix_secs()
+            .checked_add(ACCESS_SECONDS)
+            .ok_or_else(|| Error::from(crate::error::messages::sales_selection::TIME_INVALID))?;
         let grant = Self {
             booklet_id: book.base.id.clone(),
             token_version: book.link_token_version,
@@ -54,7 +57,8 @@ impl SelectionGrant {
             expires_at: book.link_expires_at.map_or(expires_at, |at| at.unix_secs().min(expires_at)),
         };
 
-        let encoded = serde_json::to_string(&grant).map_err(|_| Error::from("选品授权签发失败"))?;
+        let encoded = serde_json::to_string(&grant)
+            .map_err(|_| Error::from(crate::error::messages::sales_selection::SELECTION_FAILED))?;
         crypto.encrypt(&encoded)
     }
 
@@ -67,10 +71,13 @@ impl SelectionGrant {
     /// - `crypto`：应用编解码器
     pub fn decode(encoded: &str, crypto: &LinkTokenCrypto) -> Result<Self> {
         if encoded.len() > 4096 {
-            return Err(Error::from("选品授权无效"));
+            return Err(Error::from(crate::error::messages::sales_selection::ISSUE_SELECTION_INVALID));
         }
-        let json = crypto.decrypt(encoded).map_err(|_| Error::from("选品授权无效"))?;
-        serde_json::from_str(&json).map_err(|_| Error::from("选品授权无效"))
+        let json = crypto
+            .decrypt(encoded)
+            .map_err(|_| Error::from(crate::error::messages::sales_selection::ISSUE_SELECTION_INVALID))?;
+        serde_json::from_str(&json)
+            .map_err(|_| Error::from(crate::error::messages::sales_selection::ISSUE_SELECTION_INVALID))
     }
 
     /// 以数据库当前事实重验凭证。
@@ -87,7 +94,10 @@ impl SelectionGrant {
         session: &SalesSelectionSession,
         now: Instant,
     ) -> Result<()> {
-        let hash = book.access_password_hash.as_deref().ok_or_else(|| Error::from("请先输入选品密码"))?;
+        let hash = book
+            .access_password_hash
+            .as_deref()
+            .ok_or_else(|| Error::from(crate::error::messages::sales_selection::INPUT_SELECTION_INVALID))?;
         if self.booklet_id != book.base.id
             || self.token_version != book.link_token_version
             || self.password_fingerprint != token_hash(hash)
@@ -95,7 +105,9 @@ impl SelectionGrant {
             || session.booklet_id.as_ref() != book.base.id
             || now.unix_secs() >= self.expires_at
         {
-            return Err(Error::from("选品授权已失效，请重新输入密码"));
+            return Err(Error::from(
+                crate::error::messages::sales_selection::ENSURE_CURRENT_SELECTION_INVALID,
+            ));
         }
         Ok(())
     }
@@ -109,12 +121,12 @@ impl SelectionGrant {
 /// - `password`：8 至 64 字符的原始密码
 pub fn hash_selection_password(password: &str) -> Result<String> {
     if !(8..=64).contains(&password.chars().count()) {
-        return Err(Error::from("访问密码须为8至64个字符"));
+        return Err(Error::from(crate::error::messages::sales_selection::PUBLIC_ACCESS_INVALID));
     }
     Argon2::default()
         .hash_password(password.as_bytes(), &SaltString::generate(&mut OsRng))
         .map(|value| value.to_string())
-        .map_err(|_| Error::from("访问密码设置失败"))
+        .map_err(|_| Error::from(crate::error::messages::sales_selection::HASH_SELECTION_PASSWORD_INVALID))
 }
 
 /// 验证访问密码，损坏哈希失败关闭。

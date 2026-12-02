@@ -1,5 +1,9 @@
 //! 审计领域应用错误，保留原有的审计错误映射。
 
+pub(crate) mod formatting;
+
+pub(crate) mod messages;
+
 use application_core::{ValidationIssues, impl_application_error_conversions, impl_domain_error_class};
 use erp_identity::Error as IdentityError;
 use persistence_core::impl_repository_error;

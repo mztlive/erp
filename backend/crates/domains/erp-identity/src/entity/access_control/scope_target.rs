@@ -49,7 +49,10 @@ impl ScopeTarget {
     pub(crate) fn parse_with_ids(term: &PersonScopeTerm, ids: Vec<String>) -> Result<Self> {
         if !term.scope_type.requires_targets() {
             if term.target_mode.is_some() || term.include_descendants.is_some() || !ids.is_empty() {
-                return Err(CoreError::from("公司、本人及协作范围不得携带组织目标设置").into());
+                return Err(CoreError::from(
+                    crate::error::messages::access_control::SCOPE_ORGANIZATION_DISALLOWED,
+                )
+                .into());
             }
             return Ok(match term.scope_type {
                 DataScopeType::Company => Self::Company,
@@ -59,18 +62,21 @@ impl ScopeTarget {
             });
         }
 
-        let mode = term.target_mode.ok_or_else(|| CoreError::from("组织范围必须指定目标模式"))?;
+        let mode = term.target_mode.ok_or_else(|| {
+            CoreError::from(crate::error::messages::access_control::ORGANIZATION_SCOPE_REQUIRED)
+        })?;
         if mode != ScopeTargetMode::Explicit && term.target_dimension != ScopeDimension::InternalOrg {
-            return Err(CoreError::from("动态范围仅支持内部组织").into());
+            return Err(CoreError::from(
+                crate::error::messages::access_control::SCOPE_ORGANIZATION_UNSUPPORTED,
+            )
+            .into());
         }
         if (mode == ScopeTargetMode::Explicit) == ids.is_empty() {
-            return Err(CoreError::from("显式模式必须指定目标，动态模式不得混入静态目标").into());
+            return Err(CoreError::from(crate::error::messages::access_control::MODE_IDS_INVALID).into());
         }
         let needs_descendants = term.target_dimension == ScopeDimension::InternalOrg;
         if needs_descendants != term.include_descendants.is_some() {
-            return Err(
-                CoreError::from("内部组织显式或本人组织模式必须明确是否包含下级，其他模式不得设置").into()
-            );
+            return Err(CoreError::from(crate::error::messages::access_control::ORGANIZATION_REQUIRED).into());
         }
 
         match mode {

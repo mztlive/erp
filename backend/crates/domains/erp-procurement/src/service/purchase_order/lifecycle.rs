@@ -1,6 +1,6 @@
 //! 采购审批生命周期的单域状态转换与原错误分类。
+use crate::Result;
 use crate::entity::purchase_order::PurchaseOrder;
-use crate::{Error, Result};
 /// 提交并启动：进入 `IN_APPROVAL`，递增 `approval_subject_version`。
 ///
 /// 返回冻结后的提交版本。非草稿或版本溢出时，实体错误经 `?` 变为 `Logic`。
@@ -26,6 +26,6 @@ pub fn cancel_purchase_order_to_draft(order: &mut PurchaseOrder, updated_by: &st
 /// 聚合主状态允许最终生效时返回 `Ok(())`。聚合不允许最终生效时返回文本不变的 `ConflictError`。
 pub fn ensure_final_approve_formalize(order: &PurchaseOrder) -> Result<()> {
     order.ensure_can_formalize().map_err(|_| {
-        Error::ConflictError("只有审批中的采购单可以在审批通过后生效，请核对采购单状态".to_string())
+        crate::error::messages::purchase_order::ensure_final_approve_formalize_requires_pending_approval()
     })
 }

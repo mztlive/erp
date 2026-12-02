@@ -86,7 +86,9 @@ impl PartyService {
             .parties()
             .find_party(&PartyId::new(id), executor)
             .await?
-            .ok_or_else(|| Error::NotFound("主体不存在".to_string()))?
+            .ok_or_else(|| {
+                Error::NotFound(crate::error::messages::party::COMPANY_DETAIL_SNAPSHOT_NOT_FOUND.to_string())
+            })?
             .try_into()
     }
 
@@ -139,7 +141,7 @@ impl PartyService {
             {
                 return existing.try_into();
             }
-            return Err(Error::ConflictError("公司编号已被使用，请刷新后重试".into()));
+            return Err(Error::ConflictError(crate::error::messages::party::NUMBER_CONFLICT.into()));
         }
 
         let command = CreatePartyRequest {
@@ -199,7 +201,7 @@ impl PartyService {
     ) -> Result<CompanyView> {
         let existing = self.company_result(actor, &party::COMPANY_COMPANY_UPDATE, id, executor).await?;
         if req.party_no != existing.party_no {
-            return Err(Error::ValidationError("公司编号不可修改".into()));
+            return Err(Error::ValidationError(crate::error::messages::party::NUMBER_INVALID.into()));
         }
 
         let mut profile = req.profile()?;
@@ -215,9 +217,9 @@ impl PartyService {
         }
 
         let command = UpdatePartyRequest {
-            version: req
-                .version
-                .ok_or_else(|| Error::ValidationError("缺少公司版本，请刷新后重试".into()))?,
+            version: req.version.ok_or_else(|| {
+                Error::ValidationError(crate::error::messages::party::REVISION_MISSING.into())
+            })?,
             status: Some(req.status),
             unified_credit_code: Some(req.unified_credit_code.unwrap_or_default()),
             legal_name: profile.legal_name.clone(),
@@ -242,7 +244,9 @@ impl PartyService {
     ) -> Result<CompanyView> {
         self.company_lookup(actor, permission, &CompanyLookup::Id(id.into()), executor)
             .await?
-            .ok_or_else(|| Error::NotFound("主体不存在".into()))?
+            .ok_or_else(|| {
+                Error::NotFound(crate::error::messages::party::COMPANY_DETAIL_SNAPSHOT_NOT_FOUND.into())
+            })?
             .try_into()
     }
 
@@ -255,7 +259,7 @@ impl PartyService {
         executor: &mut dyn Executor,
     ) -> Result<Option<Party>> {
         if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-            return Err(Error::ValidationError("公司回读必须使用快照事务".into()));
+            return Err(Error::ValidationError(crate::error::messages::party::TRANSACTION_REQUIRED.into()));
         }
         self.authorization.require(actor, permission, AccessTarget::Operation, executor).await?;
 

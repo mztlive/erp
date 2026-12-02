@@ -332,7 +332,7 @@ impl SalesInquiryProcess {
                 .filter(|asset| {
                     asset.destroyed_at.is_none() && asset.expires_at.is_none_or(|at| at > Instant::now())
                 })
-                .ok_or_else(|| Error::Forbidden("内部附件不存在或不可使用".into()))?;
+                .ok_or_else(crate::errors::messages::sales_inquiry::attachment_not_found)?;
             if linked {
                 continue;
             }
@@ -353,7 +353,10 @@ impl SalesInquiryProcess {
 }
 
 fn next_round(inquiry: &SalesInquiry) -> Result<u32> {
-    inquiry.feedback_round.checked_add(1).ok_or_else(|| Error::Internal("询价反馈轮次超出范围".into()))
+    inquiry
+        .feedback_round
+        .checked_add(1)
+        .ok_or_else(crate::errors::messages::sales_inquiry::inquiry_scope_out_of_range)
 }
 
 #[cfg(test)]

@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use super::super::stock_movement::MovementDirection;
 use super::AdjustmentReasonType;
 use crate::entity::inventory::ensure_positive_quantity;
+use crate::error::messages::inventory::ADJUSTMENT_QUANTITY_NOT_POSITIVE;
 
 /// 调整明细行主键最大长度。
 const LINE_ID_MAX_LEN: usize = 128;
@@ -57,12 +58,12 @@ impl StockAdjustmentLineUpdate {
     ) -> Result<Self> {
         let line_id = normalize_required_text(
             line_id.into(),
-            "请选择调整明细行",
+            crate::error::messages::inventory::SELECTION_LINE_NORMALIZE_REQUIRED_TEXT,
             LINE_ID_MAX_LEN,
-            "调整明细行标识过长",
+            crate::error::messages::inventory::LINE_TOO_LONG,
         )?;
         let quantity = Quantity::from_str(quantity)?;
-        ensure_positive_quantity(quantity, "调整数量必须为正数")?;
+        ensure_positive_quantity(quantity, ADJUSTMENT_QUANTITY_NOT_POSITIVE)?;
         Ok(Self { line_id, quantity, direction })
     }
 }
@@ -93,7 +94,7 @@ impl StockAdjustmentLine {
     /// `id` 为实体主键（`erp_core::ids::StockAdjustmentLineId`）。
     /// 调整数量非正时返回错误。
     pub fn new(id: StockAdjustmentLineId, data: StockAdjustmentLineData) -> Result<Self> {
-        ensure_positive_quantity(data.quantity, "调整数量必须为正数")?;
+        ensure_positive_quantity(data.quantity, ADJUSTMENT_QUANTITY_NOT_POSITIVE)?;
         Ok(Self {
             base: BaseModel::new(id.to_string()),
             stock_adjustment_id: data.stock_adjustment_id,
@@ -127,7 +128,7 @@ impl StockAdjustmentLine {
         quantity: Quantity,
         direction: Option<MovementDirection>,
     ) -> Result<()> {
-        ensure_positive_quantity(quantity, "调整数量必须为正数")?;
+        ensure_positive_quantity(quantity, ADJUSTMENT_QUANTITY_NOT_POSITIVE)?;
         let direction = direction.unwrap_or(self.direction);
         reason_type.ensure_direction(direction)?;
         self.quantity = quantity;

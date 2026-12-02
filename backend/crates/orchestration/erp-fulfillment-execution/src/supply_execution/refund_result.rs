@@ -18,7 +18,7 @@ use persistence_core::{Executor, Transactional};
 use validator::Validate;
 
 use super::SupplierFulfillmentProcess;
-use crate::{Error, Result};
+use crate::Result;
 
 impl SupplierFulfillmentProcess {
     /// 登记供应商退款成功结果（幂等键 `(connection_id, external_refund_no, external_refund_version)`，§6.19）。
@@ -105,9 +105,7 @@ impl SupplierFulfillmentProcess {
                 Instant::from_unix_secs(req.refunded_at),
                 &req.source_event_id,
             ) {
-                return Err(Error::ConflictError(
-                    "该供应商退款编号已用于其他订单或退款结果，请核对原退款记录".into(),
-                ));
+                return Err(crate::errors::messages::supply_execution::supplier_refund_conflict());
             }
 
             tracing::info!(account = %actor.id(), order_id = %id, "退款结果幂等命中");

@@ -136,13 +136,13 @@ impl SalesOrderWorkingCopyLine {
         data: SalesOrderWorkingCopyLineData,
     ) -> Result<Self> {
         if data.line_no == 0 {
-            return Err(Error::from("行号必须为正整数"));
+            return Err(Error::from(crate::error::messages::shared::LINE_NO_MUST_BE_POSITIVE));
         }
         let item_name_snapshot = normalize_required_text(
             data.item_name_snapshot,
-            "销售项名称不能为空",
+            crate::error::messages::shared::NAME_REQUIRED,
             ITEM_NAME_MAX_LEN,
-            "销售项名称过长",
+            crate::error::messages::shared::NAME_TOO_LONG,
         )?;
         let spec_snapshot = normalize_optional_text(data.spec_snapshot, "规格", SPEC_MAX_LEN)?;
         let unit_snapshot = normalize_optional_text(data.unit_snapshot, "单位", UNIT_MAX_LEN)?;
@@ -199,12 +199,12 @@ impl SalesOrderWorkingCopyLine {
         if self.line_type != LineType::GoodsService {
             return Ok(None);
         }
-        let sku_id =
-            self.sku_id.as_ref().ok_or_else(|| Error::from(format!("第 {} 行缺少 SKU", self.line_no)))?;
-        let revision_id = self
-            .sku_revision_id
-            .as_ref()
-            .ok_or_else(|| Error::from(format!("第 {} 行缺少 SKU 修订", self.line_no)))?;
+        let sku_id = self.sku_id.as_ref().ok_or_else(|| {
+            Error::from(crate::error::formatting::sales_order!(sales_order_sku_missing, self.line_no))
+        })?;
+        let revision_id = self.sku_revision_id.as_ref().ok_or_else(|| {
+            Error::from(crate::error::formatting::sales_order!(sellable_sku_ref_sku_missing, self.line_no))
+        })?;
         if self.quantity.is_some_and(|quantity| quantity.to_decimal().is_zero()) {
             return Ok(None);
         }

@@ -1,8 +1,8 @@
 //! 审批人来源与缺失时的处理策略。
 use serde::{Deserialize, Serialize};
 
+use crate::Result;
 use crate::entity::document_registry::DocumentType;
-use crate::{Error, Result};
 
 /// 定义阶段的审批人来源，人员列表仅用于指定人员。
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,7 +37,7 @@ impl AssigneeSource {
             Some("APPLICANT_TEAM_LEADER") => Ok(Self::ApplicantTeamLeader),
             Some("APPLICANT_DEPARTMENT_LEADER") => Ok(Self::ApplicantDepartmentLeader),
             Some("DOCUMENT_PROCUREMENT_OWNER") => Ok(Self::DocumentProcurementOwner),
-            _ => Err(Error::ValidationError("审批人来源不受支持，请检查流程配置".into())),
+            _ => Err(crate::error::messages::approval::approver_source_invalid()),
         }
     }
     /// 返回配置阶段可读标签。
@@ -81,7 +81,7 @@ impl MissingAssigneePolicy {
             None => Ok(None),
             Some("AUTO_SKIP") => Ok(Some(Self::AutoSkip)),
             Some("FALLBACK_USER") => Ok(Some(Self::FallbackUser)),
-            _ => Err(Error::ValidationError("审批人缺失策略不受支持，请检查流程配置".into())),
+            _ => Err(crate::error::messages::approval::approver_missing()),
         }
     }
 }

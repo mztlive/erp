@@ -176,7 +176,7 @@ impl<A: WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
         if recovery_options_for(blocked, instance.blocker_code).contains(&wanted) {
             return Ok(());
         }
-        Err(Error::ConflictError("当前受阻原因不支持此恢复操作，请查看可选处理办法".to_string()))
+        Err(crate::error::messages::approval::reason_restore_unsupported())
     }
 }
 
@@ -266,7 +266,7 @@ async fn replay_resume_apply(
         return Ok(None);
     };
     if receipt.result_ref != instance_id {
-        return Err(Error::ConflictError("恢复收据结果引用与实例不一致".to_string()));
+        return Err(crate::error::messages::approval::restore_result_mismatch());
     }
     match identity.classify(Some(&receipt)) {
         ReceiptBranch::SamePayload(_) => {},

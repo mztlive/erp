@@ -172,12 +172,12 @@ impl ContractService {
         scope: &CompiledScope,
         executor: &mut dyn Executor,
     ) -> Result<ContractDetailView> {
-        let contract = self
-            .db
-            .contracts()
-            .find_authorized(id, scope, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("合同不存在或无权查看".to_string()))?;
+        let contract = self.db.contracts().find_authorized(id, scope, executor).await?.ok_or_else(|| {
+            Error::NotFound(
+                crate::error::messages::contract::LOAD_CONTRACT_DETAIL_CONTRACT_NOT_FOUND_OR_INACCESSIBLE
+                    .to_string(),
+            )
+        })?;
         self.detail_view(contract, executor).await
     }
 

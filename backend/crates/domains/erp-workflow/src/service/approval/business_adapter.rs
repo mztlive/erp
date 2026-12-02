@@ -114,7 +114,7 @@ impl BindingRevalidationContext {
                 || self.order_source.is_none()
                 || self.scope_owner_user_id.as_deref().unwrap_or(&self.creator_id).is_empty())
         {
-            return Err(Error::ValidationError("订单审批绑定缺少内部业务部门".into()));
+            return Err(crate::error::messages::approval::approval_binding_missing());
         }
         Ok(())
     }
@@ -138,7 +138,7 @@ pub fn adapter_spec_of(document_type: DocumentType) -> Result<ApprovalAdapterSpe
 pub fn spec_from_policy(policy: &ProcessRequiredApprovalPolicy) -> Result<ApprovalAdapterSpec> {
     super::policy::ensure_actions_registered(policy)?;
     if policy.subject_snapshot_fields.is_empty() || policy.work_item_owner_role.as_str().is_empty() {
-        return Err(Error::Internal("审批适配器规格不完整".to_string()));
+        return Err(crate::error::messages::approval::approval_specification_failed());
     }
     Ok(ApprovalAdapterSpec {
         document_type: policy.document_type,
@@ -171,7 +171,7 @@ pub fn ensure_adapter_spec_complete(spec: &ApprovalAdapterSpec) -> Result<()> {
         || spec.on_reject.document_type() != spec.document_type
         || spec.process_kind != process_kind_of(spec.document_type)
     {
-        return Err(Error::Internal("审批适配器规格不完整".to_string()));
+        return Err(crate::error::messages::approval::approval_specification_failed());
     }
     match spec.read_scope {
         AdapterReadScope::DocumentOrganizationAndCreator => {},
@@ -202,13 +202,16 @@ pub fn execute_policy_domain_action(document_type: DocumentType, action: Approva
     ensure_runtime_cut_over(document_type)?;
     let spec = adapter_spec_of(document_type)?;
     if spec.on_approval_start != action && spec.on_final_approve != action && spec.cancel_action != action {
-        return Err(Error::ValidationError(format!(
-            "动作 {} 不属于 {}",
+        return Err(Error::ValidationError(crate::error::formatting::approval!(
+            spec_on_approval_start_action_invalid,
             action.as_str(),
             document_type.label()
         )));
     }
-    Err(Error::BusinessLogicError(format!("审批领域动作 {} 尚未绑定，已按安全策略拒绝推进", action.as_str())))
+    Err(Error::BusinessLogicError(crate::error::formatting::approval!(
+        approval_binding_not_bound,
+        action.as_str()
+    )))
 }
 
 /// 按单据政策校验创建人/提交人与指定审批人的岗位分离。
@@ -227,7 +230,7 @@ pub fn ensure_separation_of_duties(
         SeparationOfDutiesPolicy::ForbidSubmitterAsApprover => {},
     }
     if assignee_ids.iter().any(|assignee| assignee == creator_id) {
-        return Err(Error::ValidationError("提交人不得审批自己的单据".to_string()));
+        return Err(crate::error::messages::approval::submission_approval_disallowed());
     }
     Ok(())
 }

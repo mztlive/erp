@@ -4,13 +4,13 @@ use erp_core::money::Amount;
 use persistence_core::Executor;
 
 use super::ReceivableService;
+use crate::Result;
 use crate::dto::receivable::InvoiceView;
 use crate::entity::payable::PurchaseInvoiceAllocation;
 use crate::entity::receivable::{AllocationAction, InvoiceDirection, InvoiceKind, SalesInvoiceAllocation};
 use crate::repository::prelude::*;
 use crate::repository::{PayableExt, ReceivableExt};
 use crate::service::receivable::mapping::zero_amount;
-use crate::{Error, Result};
 
 impl ReceivableService {
     /// 调用方完成统一授权后，用原执行器读取发票及其实际分配，不在此重新判断访问范围。
@@ -31,7 +31,7 @@ impl ReceivableService {
             .invoices()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("发票不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::receivable::invoice_not_found)?;
 
         let (allocated_total, views) = match invoice.invoice_direction {
             InvoiceDirection::Purchase => {

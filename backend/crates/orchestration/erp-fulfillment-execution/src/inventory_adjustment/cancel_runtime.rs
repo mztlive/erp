@@ -74,7 +74,7 @@ pub(crate) async fn load_cancel_instance(
     db.bpm_workflow()
         .find_instance_by_id(&ApprovalProcessInstanceId::new(instance_id), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("审批实例不存在".to_string()))
+        .ok_or_else(crate::errors::messages::inventory_adjustment::approval_instance_not_found)
 }
 
 // 从候选实例加载 RUNNING/BLOCKED 当前执行与全部开放任务。
@@ -98,7 +98,7 @@ pub(crate) async fn load_cancel_runtime(
         .bpm_workflow()
         .find_current_execution(&ApprovalProcessInstanceId::new(instance.base.id.clone()), executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("审批实例缺少当前执行".to_string()))?;
+        .ok_or_else(crate::errors::messages::inventory_adjustment::approval_instance_missing)?;
 
     let open_tasks = db
         .work_items()
@@ -192,7 +192,7 @@ async fn replay_cancel_step(
             executor,
         )
         .await?
-        .ok_or_else(|| Error::NotFound("审批实例不存在".into()))?;
+        .ok_or_else(crate::errors::messages::inventory_adjustment::approval_instance_not_found)?;
     ensure_cancel_instance_subject(&instance, &input.id, input.request.expected_subject_version)?;
     ensure_replay_terminal(db, &instance, receipt.as_ref(), &input, executor).await?;
     let Some(receipt) = receipt else {
@@ -202,7 +202,7 @@ async fn replay_cancel_step(
         || receipt.command_kind != ApprovalCommandKind::CancelApproval
         || receipt.result_ref != instance.base.id
     {
-        return Err(Error::ConflictError("原撤回记录与库存调整单当前的审批状态不符，请核对撤回结果".into()));
+        return Err(crate::errors::messages::inventory_adjustment::withdraw_record_conflict());
     }
     if !matches!(input.identity.classify(Some(&receipt)), ReceiptBranch::SamePayload(_)) {
         return Err(payload_conflict_error().into());
@@ -212,7 +212,7 @@ async fn replay_cancel_step(
         .inventory()
         .stock_adjustment(&input.id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("库存调整单不存在".into()))?;
+        .ok_or_else(crate::errors::messages::inventory_adjustment::reconcile_stock_adjustment_start_receipt_inventory_not_found)?;
     Ok(Some(adjustment.into()))
 }
 
@@ -272,7 +272,7 @@ pub(crate) async fn find_cancel_receipt(
 pub(crate) fn cancel_replay_actor_mismatch(instance: &ApprovalProcessInstance) -> Error {
     match instance.cancellation_task_policy() {
         Err(error) => Error::ConflictError(error.to_string()),
-        Ok(_) => Error::ConflictError("原撤回记录与库存调整单当前的审批状态不符，请核对撤回结果".to_string()),
+        Ok(_) => crate::errors::messages::inventory_adjustment::withdraw_record_conflict(),
     }
 }
 
@@ -315,7 +315,7 @@ pub(crate) fn ensure_cancel_instance_subject(
         || instance.subject.subject_id() != adjustment_id
         || instance.subject_version != expected_subject_version
     {
-        return Err(Error::ConflictError("当前审批记录与要撤回的库存调整单不符，请重新核对单据".to_string()));
+        return Err(crate::errors::messages::inventory_adjustment::approval_record_withdraw_conflict());
     }
     Ok(())
 }
@@ -333,9 +333,7 @@ pub(crate) fn ensure_cancel_instance_binding(
         || instance.process_definition_id != binding.approval_process_definition_id
         || instance.definition_version != binding.approval_definition_version
     {
-        return Err(Error::ConflictError(
-            "库存调整审批记录与送审时的审批流程版本不符，请联系管理员核对".to_string(),
-        ));
+        return Err(crate::errors::messages::inventory_adjustment::ensure_cancel_instance_binding_inventory_approval_conflict());
     }
     Ok(())
 }
@@ -347,7 +345,7 @@ pub(crate) fn ensure_cancel_instance_binding(
 // `writes` 为取消编排写出的计划；成功时改写其中唯一通知意图。唯一通知已改为普通取消事件时无返回值。通知意图不是恰好一条时返回 `Internal`。
 pub(crate) fn normalize_document_cancel_notification(writes: &mut PlannedWrites) -> Result<()> {
     let [intent] = writes.notifications.as_mut_slice() else {
-        return Err(Error::Internal("库存调整普通撤回必须产生唯一取消通知意图".to_string()));
+        return Err(crate::errors::messages::inventory_adjustment::inventory_withdraw_required());
     };
     intent.event_kind = ApprovalNotificationEventKind::Cancelled;
     intent.dedup_key = format!("cancelled:{}:{}", writes.instance.base.id, writes.instance.current_round_no);
@@ -368,16 +366,16 @@ pub(crate) fn ensure_cancel_runtime_versions(
 
     match runtime.task_policy {
         ApprovalCancellationTaskPolicy::CloseOpenTask => {
-            let expected = req.expected_task_version.ok_or_else(|| {
-                Error::ConflictError("撤回审批中单据时缺少当前审批任务版本，请刷新页面后重试".to_string())
-            })?;
+            let expected = req
+                .expected_task_version
+                .ok_or_else(crate::errors::messages::inventory_adjustment::withdraw_approval_missing)?;
             let task = &runtime.open_tasks[0];
             ensure_open_task_matches_runtime(task, runtime, authorization)?;
             ensure_expected_version("审批任务", expected, task.base.version)
         },
         ApprovalCancellationTaskPolicy::NoOpenTask => {
             if req.expected_task_version.is_some() {
-                return Err(Error::ConflictError("人员失效阻塞审批撤回的任务版本必须为空".to_string()));
+                return Err(crate::errors::messages::inventory_adjustment::staff_approval_required());
             }
             Ok(())
         },
@@ -418,7 +416,7 @@ pub(crate) fn ensure_cancel_execution_identity(
     if identity_matches && state_matches {
         return Ok(());
     }
-    Err(Error::ConflictError("库存调整审批实例与当前执行不一致".to_string()))
+    Err(crate::errors::messages::inventory_adjustment::inventory_approval_instance_mismatch())
 }
 
 // 校验开放任务与当前实例、执行、对象和责任人完全一致。
@@ -467,7 +465,7 @@ pub(crate) fn ensure_stock_adjustment_open_task_identity(
         || task.owner_role != adapter.owner_role
         || task.owner_organization_id != responsible_org_id
     {
-        return Err(Error::ConflictError("库存调整待办与当前审批进度不符，请刷新后核对待办".to_string()));
+        return Err(crate::errors::messages::inventory_adjustment::inventory_work_item_conflict());
     }
     Ok(())
 }
@@ -481,7 +479,10 @@ pub(crate) fn ensure_expected_version(label: &str, expected: u64, actual: u64) -
     if expected == actual {
         return Ok(());
     }
-    Err(Error::ConflictError(format!("{label}版本已变化，请刷新后重试")))
+    Err(Error::ConflictError(crate::errors::formatting::inventory_adjustment!(
+        revision_changed,
+        label = label
+    )))
 }
 
 // 去掉撤回原因首尾空白，并拒绝空原因。
@@ -490,7 +491,7 @@ pub(crate) fn ensure_expected_version(label: &str, expected: u64, actual: u64) -
 pub(crate) fn normalize_cancel_reason(reason: &str) -> Result<String> {
     let reason = reason.trim();
     if reason.is_empty() {
-        return Err(Error::ValidationError("撤回原因不能为空".to_string()));
+        return Err(crate::errors::messages::inventory_adjustment::withdraw_reason_required());
     }
     Ok(reason.to_string())
 }
@@ -513,7 +514,7 @@ pub(crate) fn build_stock_adjustment_cancel_input(
     now: Instant,
 ) -> Result<CancelExecutionInput> {
     let actor = ParticipantId::new(actor_id)
-        .map_err(|_| Error::ValidationError("无法确认撤回人账号，请重新登录后再办理".to_string()))?;
+        .map_err(|_| crate::errors::messages::inventory_adjustment::withdraw_unavailable())?;
     let eligibility = converge_eligibility(
         runtime.current.assignee_participant_id.as_str(),
         &runtime.current.assignee_name_snapshot,

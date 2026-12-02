@@ -18,9 +18,11 @@ use serde_json::value::RawValue;
 use sha2::Sha256;
 
 use super::delivery::observed;
+#[cfg(test)]
+use super::mapping;
 use super::transport::JdVopReadRequest;
 use super::wire_funds::{BalanceChanges, balance_amount, observation};
-use super::{JdVopConnector, mapping, protocol_required};
+use super::{JdVopConnector, protocol_required};
 
 /// 每个业务码的真实收支含义及金额符号均须有本账号证据，不能按文档样例自行启用。
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -77,7 +79,7 @@ impl JdVopFundsProfile {
             || self.timezone_offset_seconds % 60 != 0
             || FixedOffset::east_opt(self.timezone_offset_seconds).is_none()
         {
-            return Err(mapping("京东资金账号、业务码、币种或时间口径尚未核实"));
+            return Err(crate::errors::funds::funds_account_unverified());
         }
         Ok(())
     }
@@ -101,14 +103,14 @@ impl JdVopConnector {
             || self.evidence_codec.is_none()
             || self.reader.is_none()
         {
-            return Err(mapping("京东资金读取账号或加密证据配置不一致"));
+            return Err(crate::errors::funds::funds_read_mismatch());
         }
         Ok(funds)
     }
 
     fn funds_evidence(&self, raw: &RawValue) -> ConnectorResult<SupplierFundsEvidence> {
         let mut mac = Hmac::<Sha256>::new_from_slice(self.cursor_secret.as_bytes())
-            .map_err(|_| mapping("资金证据指纹初始化失败"))?;
+            .map_err(|_| crate::errors::funds::funds_evidence_failed())?;
         mac.update(self.binding.as_bytes());
         mac.update(raw.get().as_bytes());
         let fingerprint = hex::encode(mac.finalize().into_bytes());
@@ -118,7 +120,7 @@ impl JdVopConnector {
             .as_ref()
             .ok_or_else(protocol_required)?
             .encrypt(raw.get())
-            .map_err(|_| mapping("京东资金来源证据加密失败"))?;
+            .map_err(|_| crate::errors::funds::funds_source_failed())?;
         Ok(SupplierFundsEvidence {
             reference: format!("jd-funds-{fingerprint}"),
             body_encrypted: encrypted,
@@ -129,31 +131,37 @@ impl JdVopConnector {
     fn funds_page(&self, query: &SupplierFundsQuery) -> ConnectorResult<u32> {
         let profile = self.funds_profile()?;
         if query.since > query.through || query.limit > profile.maximum_page_size {
-            return Err(mapping("京东资金查询窗口或分页上限无效"));
+            return Err(crate::errors::funds::funds_query_invalid());
         }
 
         let Some(cursor) = &query.cursor else {
             return Ok(1);
         };
         if cursor.len() > 4096 {
-            return Err(mapping("资金查询游标超过允许大小"));
+            return Err(crate::errors::funds::funds_query_exceeded());
         }
-        let (encoded, signature) = cursor.split_once('.').ok_or_else(|| mapping("资金查询游标无效"))?;
-        let bytes = URL_SAFE_NO_PAD.decode(encoded).map_err(|_| mapping("资金查询游标无效"))?;
+        let (encoded, signature) =
+            cursor.split_once('.').ok_or_else(crate::errors::funds::funds_query_cursor_invalid)?;
+        let bytes = URL_SAFE_NO_PAD
+            .decode(encoded)
+            .map_err(|_| crate::errors::funds::funds_query_cursor_invalid())?;
         let mut mac = Hmac::<Sha256>::new_from_slice(self.cursor_secret.as_bytes())
-            .map_err(|_| mapping("资金查询游标无效"))?;
+            .map_err(|_| crate::errors::funds::funds_query_cursor_invalid())?;
         mac.update(&bytes);
-        mac.verify_slice(&hex::decode(signature).map_err(|_| mapping("资金查询游标无效"))?)
-            .map_err(|_| mapping("资金查询游标无效"))?;
+        mac.verify_slice(
+            &hex::decode(signature).map_err(|_| crate::errors::funds::funds_query_cursor_invalid())?,
+        )
+        .map_err(|_| crate::errors::funds::funds_query_cursor_invalid())?;
 
-        let cursor: FundsCursor = serde_json::from_slice(&bytes).map_err(|_| mapping("资金查询游标无效"))?;
+        let cursor: FundsCursor =
+            serde_json::from_slice(&bytes).map_err(|_| crate::errors::funds::funds_query_cursor_invalid())?;
         if cursor.binding != self.binding
             || cursor.since != query.since.unix_secs()
             || cursor.through != query.through.unix_secs()
             || cursor.limit != query.limit.get()
             || cursor.page < 1
         {
-            return Err(mapping("资金查询游标与账号、窗口或页大小不一致"));
+            return Err(crate::errors::funds::funds_query_mismatch());
         }
         Ok(cursor.page)
     }
@@ -166,9 +174,9 @@ impl JdVopConnector {
             limit: query.limit.get(),
             page,
         };
-        let bytes = serde_json::to_vec(&cursor).map_err(|_| mapping("资金查询检查点编码失败"))?;
+        let bytes = serde_json::to_vec(&cursor).map_err(|_| crate::errors::funds::funds_query_failed())?;
         let mut mac = Hmac::<Sha256>::new_from_slice(self.cursor_secret.as_bytes())
-            .map_err(|_| mapping("资金查询检查点编码失败"))?;
+            .map_err(|_| crate::errors::funds::funds_query_failed())?;
         mac.update(&bytes);
         Ok(format!("{}.{}", URL_SAFE_NO_PAD.encode(&bytes), hex::encode(mac.finalize().into_bytes())))
     }
@@ -216,7 +224,7 @@ impl SupplierFundsSource for JdVopConnector {
         let profile = self.funds_profile()?;
         let page = self.funds_page(query)?;
         let zone = FixedOffset::east_opt(profile.timezone_offset_seconds)
-            .ok_or_else(|| mapping("资金账户时间口径无效"))?;
+            .ok_or_else(crate::errors::funds::funds_account_invalid)?;
         let response: BalanceChanges = self
             .reader
             .as_ref()
@@ -238,9 +246,10 @@ impl SupplierFundsSource for JdVopConnector {
         }
 
         let next = if more {
-            Some(
-                self.next_funds_page(query, page.checked_add(1).ok_or_else(|| mapping("资金页码超出范围"))?)?,
-            )
+            Some(self.next_funds_page(
+                query,
+                page.checked_add(1).ok_or_else(crate::errors::funds::funds_scope_out_of_range)?,
+            )?)
         } else {
             None
         };

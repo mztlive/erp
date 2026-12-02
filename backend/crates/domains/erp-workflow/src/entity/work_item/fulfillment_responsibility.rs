@@ -30,7 +30,7 @@ impl FulfillmentResponsibilityKey {
         if let Some(id) = exact_segment(value, "warehouse:", ":warehouse_ship") {
             return Ok(Self::WarehouseShip(id.to_string()));
         }
-        Err(Error::from("履约责任键无效"))
+        Err(Error::from(crate::error::messages::work_item::FULFILLMENT_KEY_INVALID))
     }
 
     /// 构造采购单责任键。

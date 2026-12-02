@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use erp_core::ids::PartyId;
 use persistence_core::Executor;
 
-use crate::error::{Error, Result};
+use crate::error::Result;
 
 /// Minimal Party identity snapshot used to hydrate customer views.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,7 +62,7 @@ impl PartyFactPort for FailClosedPartyFactPort {
         _party_ids: &[PartyId],
         _executor: &mut dyn Executor,
     ) -> Result<Vec<PartyIdentityFact>> {
-        Err(Error::Internal("主体端口未接线".to_string()))
+        Err(crate::error::messages::ports::identities_by_ids_failed())
     }
 
     async fn matching_ids_by_name(
@@ -70,6 +70,6 @@ impl PartyFactPort for FailClosedPartyFactPort {
         _keyword: &str,
         _executor: &mut dyn Executor,
     ) -> Result<Vec<String>> {
-        Err(Error::Internal("主体端口未接线".to_string()))
+        Err(crate::error::messages::ports::identities_by_ids_failed())
     }
 }

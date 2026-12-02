@@ -144,7 +144,7 @@ async fn persist_financial_draft(
         DocumentType::SupplierRefund => persist_supplier_refund_draft(db, id, req, executor).await,
         DocumentType::ReceiptReversal => persist_receipt_reversal_draft(db, id, req, executor).await,
         DocumentType::PaymentReversal => persist_payment_reversal_draft(db, id, req, executor).await,
-        _ => Err(Error::ValidationError("该单据不支持财务草稿编辑".into())),
+        _ => Err(crate::errors::messages::reverse_flow::draft_unsupported()),
     }
 }
 
@@ -159,7 +159,7 @@ async fn persist_customer_refund_draft(
         .customer_refunds()
         .find_by_id(id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("原财务单据不存在".into()))?;
+        .ok_or_else(crate::errors::messages::reverse_flow::persist_customer_refund_draft_not_found)?;
     record.ensure_draft_editable()?;
     conflict_if_stale_version(record.matches_version(req.version))?;
     record.update(req.into()).map_err(|error| Error::ValidationError(error.to_string()))?;
@@ -178,7 +178,7 @@ async fn persist_supplier_refund_draft(
         .supplier_refunds()
         .find_by_id(id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("原财务单据不存在".into()))?;
+        .ok_or_else(crate::errors::messages::reverse_flow::persist_customer_refund_draft_not_found)?;
     record.ensure_draft_editable()?;
     conflict_if_stale_version(record.matches_version(req.version))?;
     record.update(req.into()).map_err(|error| Error::ValidationError(error.to_string()))?;
@@ -197,7 +197,7 @@ async fn persist_receipt_reversal_draft(
         .receipt_reversals()
         .find_by_id(id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("原财务单据不存在".into()))?;
+        .ok_or_else(crate::errors::messages::reverse_flow::persist_customer_refund_draft_not_found)?;
     record.ensure_draft_editable()?;
     conflict_if_stale_version(record.matches_version(req.version))?;
     record.update(req.into()).map_err(|error| Error::ValidationError(error.to_string()))?;
@@ -216,7 +216,7 @@ async fn persist_payment_reversal_draft(
         .payment_reversals()
         .find_by_id(id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("原财务单据不存在".into()))?;
+        .ok_or_else(crate::errors::messages::reverse_flow::persist_customer_refund_draft_not_found)?;
     record.ensure_draft_editable()?;
     conflict_if_stale_version(record.matches_version(req.version))?;
     record.update(req.into()).map_err(|error| Error::ValidationError(error.to_string()))?;

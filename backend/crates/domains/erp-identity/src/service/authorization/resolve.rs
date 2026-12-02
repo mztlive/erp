@@ -77,7 +77,7 @@ impl AuthorizationService {
         requested.extend(required.iter().cloned());
         requested.sort();
         requested.dedup();
-        let generic_denial = || Error::Forbidden("账号或启用角色不具备本操作的完整权限".into());
+        let generic_denial = || crate::error::messages::authorization::role_permission_forbidden();
         let qualified = self.permissions(actor, &requested, executor).await?.ok_or_else(generic_denial)?;
         let requires_task_role = task && permission != &internal::WORK_ITEM_RECIPIENT;
         if rules::qualified(permission, &qualified) && (!requires_task_role || qualified.same_role(&required))
@@ -88,7 +88,10 @@ impl AuthorizationService {
         let task_required = if requires_task_role { required.as_slice() } else { &[] };
         let missing = rules::missing_public_permission(permission, task_required, &qualified);
         Err(missing.map_or_else(generic_denial, |permission| {
-            Error::Forbidden(format!("当前账号缺少 {permission} 权限"))
+            Error::Forbidden(crate::error::formatting::authorization!(
+                permission_missing,
+                permission = permission
+            ))
         }))
     }
 
@@ -125,7 +128,7 @@ impl AuthorizationService {
     ) -> Result<AccessProof> {
         let boundary = executor
             .boundary()
-            .ok_or_else(|| Error::ValidationError("授权要求可核验的事务或读取阶段".into()))?;
+            .ok_or_else(crate::error::messages::authorization::transaction_read_invalid)?;
 
         let mut resolution = Resolution { versions: vec![qualified.version().into()], ..Default::default() };
         let mut rules = self
@@ -302,8 +305,8 @@ impl AuthorizationService {
                 qualified,
                 rules::data_condition(&context.permission, None)?,
             )),
-            ActionKind::Source => Err(Error::ValidationError("来源入口须使用固定来源分区条件".into())),
-            ActionKind::Function => Err(Error::ValidationError("无对象操作不解析数据条件".into())),
+            ActionKind::Source => Err(crate::error::messages::authorization::condition_source_invalid()),
+            ActionKind::Function => Err(crate::error::messages::authorization::object_parse_invalid()),
         }
     }
 

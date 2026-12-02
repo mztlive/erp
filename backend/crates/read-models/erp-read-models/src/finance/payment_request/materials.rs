@@ -73,7 +73,7 @@ impl PurchasePaymentRequestReadService {
         let scope = self.source_scope(actor, &payment_permissions::DETAIL, executor).await?;
         let request = self.load(id, executor).await?;
         if !self.readable(&request, &scope, executor).await? {
-            return Err(Error::NotFound("付款申请材料不存在或无权下载".into()));
+            return Err(Error::payment_material_not_downloadable());
         }
 
         let material = self.material(&request, asset_id, executor).await?;
@@ -174,13 +174,12 @@ impl PurchasePaymentRequestReadService {
             .work_items()
             .find_by_id(input.work_item_id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::NotFound("付款申请任务不存在".into()))?;
+            .ok_or_else(Error::payment_request_task_not_found)?;
         if request.base.id != id || task.base.version.to_string() != input.expected_task_version {
-            return Err(Error::ConflictError("付款申请任务版本已变化".into()));
+            return Err(Error::payment_request_task_version_changed());
         }
 
-        let snapshot =
-            request.payee_account.ok_or_else(|| Error::ConflictError("付款申请未冻结收款账户".into()))?;
+        let snapshot = request.payee_account.ok_or_else(Error::payment_request_payee_account_not_frozen)?;
         self.validate_reveal_account(&snapshot, input, executor).await?;
         Ok(snapshot)
     }
@@ -196,7 +195,7 @@ impl PurchasePaymentRequestReadService {
             .party_bank_accounts()
             .find_by_id(&snapshot.account_id, executor)
             .await?
-            .ok_or_else(|| Error::ConflictError("付款申请收款账户不存在".into()))?;
+            .ok_or_else(Error::payment_request_payee_account_missing)?;
         let current = self
             .db
             .party_bank_accounts()
@@ -209,7 +208,7 @@ impl PurchasePaymentRequestReadService {
             || account.party_id.as_ref() != snapshot.supplier_party_id
             || !current.iter().any(|candidate| candidate.base.id == account.base.id)
         {
-            return Err(Error::ConflictError("付款申请收款账户已变化，请关闭余款后重新申请".into()));
+            return Err(Error::payment_request_payee_account_changed());
         }
         Ok(())
     }
@@ -234,7 +233,7 @@ impl PurchasePaymentRequestReadService {
         let file = files
             .into_iter()
             .find(|file| file.file_asset_id.as_ref() == asset_id)
-            .ok_or_else(|| Error::NotFound("付款申请材料不存在或无权下载".into()))?;
+            .ok_or_else(Error::payment_material_not_downloadable)?;
         validate_materials(&self.db, std::slice::from_ref(&file), executor).await?;
         Ok(PaymentRequestMaterialReference {
             file,
@@ -293,9 +292,7 @@ impl PurchasePaymentRequestReadService {
                         && snapshot.business_object_id == request.base.id
                         && snapshot.subject_version == request.submission_version
                 })
-                .ok_or_else(|| {
-                    Error::ConflictError("付款申请的审批资料与本次提交内容不一致，请核对提交资料".into())
-                })?;
+                .ok_or_else(Error::payment_approval_materials_mismatch)?;
             return Ok(snapshot
                 .material_files
                 .into_iter()
@@ -310,7 +307,7 @@ impl PurchasePaymentRequestReadService {
                 .file_assets()
                 .find_by_id(id, executor)
                 .await?
-                .ok_or_else(|| Error::ConflictError("付款申请附件不存在".into()))?;
+                .ok_or_else(Error::payment_request_attachment_missing)?;
             files.push(material_from_asset(&file));
         }
         Ok(files)

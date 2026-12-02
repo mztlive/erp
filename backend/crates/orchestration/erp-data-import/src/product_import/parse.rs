@@ -26,9 +26,7 @@ impl ParsedProductSheet {
     // 新提交必须携带供给列；历史任务仍由解析器按旧布局恢复。
     pub(super) fn ensure_supply_template(&self) -> Result<()> {
         if self.rows.iter().any(|row| row.cells.len() != PRODUCT_IMPORT_HEADERS.len()) {
-            return Err(invalid(
-                "请使用包含代发价（含税）、集采价（含税）和集采起订量的 19 列商品与供给导入模板",
-            ));
+            return Err(invalid(crate::errors::messages::product_import::PRODUCT_IMPORT_INVALID));
         }
         Ok(())
     }
@@ -56,7 +54,7 @@ pub fn parse_product_quote_xlsx(bytes: &[u8]) -> Result<ParsedProductSheet> {
     if bytes.is_empty()
         || u64::try_from(bytes.len()).map_or(true, |size| size > MAX_PRODUCT_IMPORT_FILE_BYTES)
     {
-        return Err(invalid("请上传大小不超过 700 MiB 的产品报价表 .xlsx 文件"));
+        return Err(invalid(crate::errors::messages::product_import::XLSX_FILE_EXCEEDED));
     }
 
     let mut archive = Archive::open(bytes, ArchiveLimits::PRODUCT)?;
@@ -65,11 +63,12 @@ pub fn parse_product_quote_xlsx(bytes: &[u8]) -> Result<ParsedProductSheet> {
         .into_iter()
         .find(|(name, _)| name == PRODUCT_IMPORT_SHEET_NAME)
         .map(|(_, path)| path)
-        .ok_or_else(|| invalid("未找到「对内」工作表，请使用原产品报价表模板"))?;
+        .ok_or_else(|| invalid(crate::errors::messages::product_import::PARSE_PRODUCT_QUOTE_XLSX_INVALID))?;
     let rows = parse_sheet_rows(&archive.xml(&sheet_path)?, &shared)?;
 
-    let headers =
-        rows.first().ok_or_else(|| invalid("模板没有可导入的数据行，请按列填写商品资料后重新上传"))?;
+    let headers = rows
+        .first()
+        .ok_or_else(|| invalid(crate::errors::messages::product_import::TEMPLATE_IMPORT_INVALID))?;
     let width = template_width(&headers.cells)?;
     let legacy_layout = width == legacy::HEADERS.len();
 
@@ -87,10 +86,10 @@ pub fn parse_product_quote_xlsx(bytes: &[u8]) -> Result<ParsedProductSheet> {
         })
         .collect::<Vec<_>>();
     if data_rows.is_empty() {
-        return Err(invalid("模板没有可导入的数据行，请按列填写商品资料后重新上传"));
+        return Err(invalid(crate::errors::messages::product_import::TEMPLATE_IMPORT_INVALID));
     }
     if data_rows.len() > 1000 {
-        return Err(invalid("每次导入最多 1000 行，请将商品分成多个文件后上传"));
+        return Err(invalid(crate::errors::messages::product_import::IMPORT_INVALID));
     }
 
     let image_targets = parse_image_targets(&mut archive)?;

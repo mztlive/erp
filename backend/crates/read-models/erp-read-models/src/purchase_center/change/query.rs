@@ -66,7 +66,7 @@ impl PurchaseOrderReadService {
 
         let snapshot = self.change_list_snapshot(params, actor).await?;
         if expected.is_some_and(|value| value != snapshot.scope_version) {
-            return Err(crate::support::data_scope_changed("数据范围已变化，请从第一页刷新"));
+            return Err(Error::data_scope_requires_refresh());
         }
         Ok(snapshot)
     }
@@ -111,9 +111,7 @@ impl PurchaseOrderReadService {
             .contains(permission)
             || !executor.boundary().is_some_and(|boundary| boundary.is_snapshot())
         {
-            return Err(Error::ValidationError(
-                "暂时无法从此处查看采购变更结果，请打开采购变更单核对当前状态，勿重复操作".into(),
-            ));
+            return Err(Error::purchase_change_command_result_unavailable());
         }
 
         let entry = if *permission == internal::PURCHASE_CHANGE_SUBMITTED_RESULT_READ {
@@ -128,7 +126,7 @@ impl PurchaseOrderReadService {
             .purchase_change_orders()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("采购变更单不存在".into()))?;
+            .ok_or_else(Error::purchase_change_not_found)?;
         let target = change.purchase_order_id.clone();
         self.rbac.require(actor, permission, AccessTarget::record(target.as_ref())?, executor).await?;
 
@@ -137,7 +135,7 @@ impl PurchaseOrderReadService {
             .purchase_orders()
             .find_by_id(&target, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("来源采购单不存在".into()))?;
+            .ok_or_else(Error::source_purchase_order_not_found)?;
         let view = render_change(&self.db, change, order, executor).await?;
 
         self.rbac.require(actor, permission, AccessTarget::record(target.as_ref())?, executor).await?;
@@ -229,7 +227,7 @@ async fn read_change_list(
 // 为采购变更绑定范围版本时，只对完整业务授权交集的变更版本执行上限和指纹绑定。
 fn change_scope_version(scope_version: &str, versions: &[PurchaseVersion]) -> Result<String> {
     if versions.len() > 10_000 {
-        return Err(Error::ValidationError("采购变更查询超过上限，请收窄原采购单条件".into()));
+        return Err(Error::purchase_change_query_limit());
     }
     let mut fingerprint = DefaultHasher::new();
     versions.hash(&mut fingerprint);
@@ -286,14 +284,14 @@ async fn load_change_snapshot(
         .purchase_change_orders()
         .find_by_id(id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("采购变更单不存在或无权查看".to_string()))?;
+        .ok_or_else(Error::purchase_change_not_visible)?;
 
     let (_, scope) = access.resolve(actor, &purchase_order::DETAIL, executor).await?;
     let order = db
         .purchase_orders()
         .find_authorized(change.purchase_order_id.as_ref(), &scope, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("采购变更单不存在或无权查看".to_string()))?;
+        .ok_or_else(Error::purchase_change_not_visible)?;
 
     let view = render_change(db, change, order, executor).await?;
     scope.validate(executor).await?;

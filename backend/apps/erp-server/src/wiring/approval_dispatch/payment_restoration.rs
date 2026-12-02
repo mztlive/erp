@@ -63,7 +63,7 @@ fn map_error(error: PostingError) -> ReverseError {
         PostingError::OutcomeUnknown(value) => ReverseError::OutcomeUnknown(value),
         // 恢复步骤仅在调用方执行器内更新申请与占用，不调用提交后开票回读。
         PostingError::CommittedResultUnavailable(_) => {
-            ReverseError::Internal("PAYMENT_RESTORATION_PORT_UNEXPECTED_COMMITTED_RESPONSE".into())
+            crate::wiring::errors::adapters::unexpected_payment_restoration_response()
         },
         PostingError::RepositoryError(value) => ReverseError::RepositoryError(value),
         PostingError::Coded(value) => ReverseError::Coded(value),

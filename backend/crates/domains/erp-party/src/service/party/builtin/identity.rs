@@ -3,12 +3,12 @@ use id_generator::next_id;
 use persistence_core::Executor;
 
 use super::{ACTOR, BuiltinCompany, PartyService};
+use crate::Result;
 use crate::entity::party::company::CompanyProfile;
 use crate::entity::party::{Party, PartyId, PartyRevision, PartyRevisionData, PartyRevisionId, PartyUpdate};
 use crate::repository::PartyExt;
 use crate::repository::identity_guard::lock_name;
 use crate::repository::prelude::*;
-use crate::{Error, Result};
 
 impl PartyService {
     async fn builtin_candidate(
@@ -55,7 +55,7 @@ impl PartyService {
                     .party_revisions()
                     .find_by_id(id, executor)
                     .await?
-                    .ok_or_else(|| Error::ConflictError("内建公司当前名称修订缺失".into()))?,
+                    .ok_or_else(crate::error::messages::party::name_missing)?,
             ),
             None => None,
         };

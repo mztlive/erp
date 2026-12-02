@@ -24,7 +24,9 @@ use crate::dto::party::{
 use crate::entity::party::{
     EffectiveRecordStatus, PartyContact, PartyContactData, PartyContactId, PartyContactUpdate, PartyId,
 };
-use crate::error::{Error, Result};
+#[cfg(test)]
+use crate::error::Error;
+use crate::error::Result;
 use crate::ports::{PartyAuditPort, SupplierRolePort};
 use crate::repository::prelude::*;
 use crate::repository::{PartyContactFilter, PartyExt};
@@ -276,7 +278,7 @@ impl PartyContactService {
             .party_contacts()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("联系人不存在".into()))?;
+            .ok_or_else(crate::error::messages::party::contact_not_found)?;
         super::ensure_outside_supplier_profile(self.supplier_roles.as_ref(), &contact.party_id, executor)
             .await?;
         super::map_version_conflict(contact.ensure_version(req.version))?;

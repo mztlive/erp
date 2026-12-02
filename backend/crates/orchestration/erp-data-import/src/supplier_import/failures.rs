@@ -7,7 +7,7 @@ use erp_support::{BackgroundJob, BackgroundJobId, BackgroundJobItem, BulkJobExt,
 use persistence_core::Transactional;
 
 use super::SupplierImportProcess;
-use crate::{Error, Result};
+use crate::Result;
 
 impl SupplierImportProcess {
     /// 返回任务中失败、待确认或停止后尚未执行的行，供修正重导。
@@ -46,7 +46,7 @@ impl SupplierImportProcess {
 // 已授权任务仅在终态允许下载。
 fn ensure_download(job: &BackgroundJob) -> Result<()> {
     if job.finished_at.is_none() {
-        return Err(Error::ConflictError("请等待任务结束后下载待处理行".into()));
+        return Err(crate::errors::messages::shared::task_end_conflict());
     }
     Ok(())
 }
@@ -64,7 +64,7 @@ fn failure_rows(
         let row = source
             .rows
             .get((item.item_no - 1) as usize)
-            .ok_or_else(|| Error::Internal("导入源数据不完整".into()))?;
+            .ok_or_else(crate::errors::messages::shared::import_data_failed)?;
         results.push(SupplierImportResult {
             row_number: row.row_number,
             name: row.cell(1).into(),

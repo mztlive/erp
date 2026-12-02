@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::entity::catalog::ProductBrand;
 use crate::entity::catalog::brand_import::BrandImportKey;
-use crate::error::{Error, Result};
+use crate::error::Result;
 
 /// 后台任务至多 1000 行，整份输入一次提交。
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -22,17 +22,17 @@ impl BrandImportJobRequest {
     pub fn key(&self) -> Result<BrandImportKey> {
         let key = BrandImportKey::new(&self.request_id)?;
         if self.file_name.len() > 255 || !self.file_name.to_ascii_lowercase().ends_with(".xlsx") {
-            return Err(Error::ValidationError("请选择品牌 Excel 文件（.xlsx）".into()));
+            return Err(crate::error::messages::catalog::xlsx_selection_invalid());
         }
 
         let mut numbers = HashSet::new();
         if self.rows.is_empty() || self.rows.len() > 1000 {
-            return Err(Error::ValidationError("每次应包含 1–1000 行品牌".into()));
+            return Err(crate::error::messages::catalog::rows_len_invalid());
         }
 
         for row in &self.rows {
             if !(2..=10001).contains(&row.row_number) || !numbers.insert(row.row_number) {
-                return Err(Error::ValidationError("Excel 行号无效或重复".into()));
+                return Err(crate::error::messages::catalog::line_no_invalid());
             }
         }
         Ok(key)

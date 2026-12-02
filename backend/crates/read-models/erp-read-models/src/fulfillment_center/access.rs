@@ -105,7 +105,7 @@ impl AcceptanceReadService {
 
         let identity = super::repository::acceptance_identity(&self.db, id, &scope, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("客户验收单不存在或无权查看".into()))?;
+            .ok_or_else(Error::customer_acceptance_not_visible)?;
 
         let detail =
             FulfillmentService::new(self.db.clone()).load_customer_acceptance(&identity, executor).await?;

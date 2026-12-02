@@ -61,12 +61,20 @@ pub(super) async fn load_cancel_runtime(
         .bpm_workflow()
         .find_non_terminal_by_subject(subject, subject_version, executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("没有可撤回的审批实例".to_string()))?;
+        .ok_or_else(|| {
+            Error::ConflictError(
+                crate::errors::messages::procure_to_pay::WITHDRAW_APPROVAL_INSTANCE_CONFLICT.to_string(),
+            )
+        })?;
     let current = db
         .bpm_workflow()
         .find_current_execution(&ApprovalProcessInstanceId::new(instance.base.id.clone()), executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("审批实例缺少当前执行".to_string()))?;
+        .ok_or_else(|| {
+            Error::ConflictError(
+                crate::errors::messages::procure_to_pay::APPROVAL_INSTANCE_MISSING.to_string(),
+            )
+        })?;
     let open_tasks = db
         .work_items()
         .open_approval_tasks_for_execution(&ApprovalNodeExecutionId::new(current.base.id.clone()), executor)
@@ -106,8 +114,9 @@ pub fn build_purchase_change_cancel_input(
 ) -> Result<CancelExecutionInput> {
     let reason = normalize_document_cancel_reason(reason)?;
     let idempotency_key = normalize_idempotency_key(idempotency_key)?;
-    let actor = ParticipantId::new(actor_id)
-        .map_err(|_| Error::ValidationError("无法确认撤回人账号，请重新登录后再办理".to_string()))?;
+    let actor = ParticipantId::new(actor_id).map_err(|_| {
+        Error::ValidationError(crate::errors::messages::procure_to_pay::WITHDRAW_UNAVAILABLE.to_string())
+    })?;
     let eligibility = converge_eligibility(
         runtime.current.assignee_participant_id.as_str(),
         &runtime.current.assignee_name_snapshot,
@@ -235,17 +244,14 @@ async fn persist_cancel_runtime(
     now: Instant,
     executor: &mut dyn Executor,
 ) -> Result<()> {
-    let expected_instance_version = writes
-        .instance
-        .base
-        .version
-        .checked_sub(1)
-        .ok_or_else(|| Error::Internal("取消后实例版本非法".to_string()))?;
+    let expected_instance_version = writes.instance.base.version.checked_sub(1).ok_or_else(|| {
+        Error::Internal(crate::errors::messages::procure_to_pay::REVISION_INVALID.to_string())
+    })?;
     let expected_execution_id = writes
         .updated_executions
         .first()
         .map(|item| bpm::ids::ApprovalNodeExecutionId::new(item.base.id.clone()))
-        .ok_or_else(|| Error::Internal("取消计划缺少结束执行".to_string()))?;
+        .ok_or_else(|| Error::Internal(crate::errors::messages::procure_to_pay::END_MISSING.to_string()))?;
     require_cas_applied(
         db.bpm_workflow()
             .advance_instance(
@@ -261,11 +267,11 @@ async fn persist_cancel_runtime(
     )?;
 
     for execution in &writes.updated_executions {
-        let expected = execution
-            .base
-            .version
-            .checked_sub(1)
-            .ok_or_else(|| Error::Internal("取消后执行版本非法".to_string()))?;
+        let expected = execution.base.version.checked_sub(1).ok_or_else(|| {
+            Error::Internal(
+                crate::errors::messages::procure_to_pay::PERSIST_CANCEL_RUNTIME_REVISION_INVALID.to_string(),
+            )
+        })?;
         require_cas_applied(
             db.bpm_workflow().end_active_execution(execution, expected, executor).await?,
             "审批执行",
@@ -289,7 +295,9 @@ async fn close_open_tasks(
         let mut item = item.clone();
         let expected = item.base.version;
         let execution_id = item.approval_node_execution_id.clone().ok_or_else(|| {
-            Error::ConflictError("当前审批任务状态不完整，请刷新后核对或联系管理员".to_string())
+            Error::ConflictError(
+                crate::errors::messages::procure_to_pay::APPROVAL_TASK_STATUS_CONFLICT.to_string(),
+            )
         })?;
         item.close_by_approval_runtime(
             actor_id,
@@ -326,7 +334,10 @@ fn require_cas_applied<T>(
 ) -> Result<()> {
     match outcome {
         erp_workflow::repository::bpm::CasWriteOutcome::Applied(_) => Ok(()),
-        _ => Err(Error::ConflictError(format!("{label}已有更新版本，请刷新核对后再试"))),
+        _ => Err(Error::ConflictError(crate::errors::formatting::procure_to_pay!(
+            update_revision_conflict,
+            label = label
+        ))),
     }
 }
 

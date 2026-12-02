@@ -7,7 +7,7 @@ use erp_party::{PartyBankAccount, PartyExt};
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::{Error, Result};
+use crate::Result;
 
 pub(super) struct BankRoutingChange {
     pub(super) party_id: PartyId,
@@ -30,7 +30,7 @@ impl BankRoutingChange {
             if self.value.trim().is_empty() {
                 return Ok(());
             }
-            return Err(Error::ValidationError("请先维护默认收款银行账户".into()));
+            return Err(crate::errors::messages::supplier_profile::maintenance_collection_invalid());
         };
         if account.bank_routing_number.as_deref().unwrap_or("") == self.value.trim() {
             return Ok(());

@@ -66,15 +66,12 @@ impl SeedRequest {
             Self::Supplier(row) => row.validate(),
             Self::Product(row) => row.validate(),
         };
-        validation
-            .map_err(|_| Error::ValidationError("演示初始化数据校验未通过，请联系支持人员核对".into()))?;
+        validation.map_err(|_| crate::errors::messages::demo_master_data::data_validation_invalid())?;
 
         match self {
             Self::Product(row) => validate_product(row, previous)?,
             Self::Category(row) if row.parent_category_id.is_some() => {
-                return Err(Error::ValidationError(
-                    "演示分类须建在最上一级，请联系支持人员核对分类设置".into(),
-                ));
+                return Err(crate::errors::messages::demo_master_data::validate_invalid());
             },
             Self::Supplier(row) => validate_supplier(row)?,
             Self::Warehouse(row) => {
@@ -89,8 +86,8 @@ impl SeedRequest {
 
 // 解析并校验整份主数据 JSON 后才返回执行步骤；身份重复、领域字段无效或前置引用缺失时阻断，不生成部分清单。
 pub(super) fn load(json: &str) -> Result<Vec<DemoStep>> {
-    let requests: Vec<SeedRequest> = serde_json::from_str(json)
-        .map_err(|_| Error::ValidationError("演示初始化数据格式有误，请联系支持人员核对".into()))?;
+    let requests: Vec<SeedRequest> =
+        serde_json::from_str(json).map_err(|_| crate::errors::messages::demo_master_data::data_invalid())?;
 
     let mut known = HashMap::new();
     let mut sku_numbers = HashSet::new();
@@ -100,15 +97,16 @@ pub(super) fn load(json: &str) -> Result<Vec<DemoStep>> {
         let (kind, key) = request.identity();
         let key = key.to_string();
         if key.trim().is_empty() || known.insert(key.clone(), kind).is_some() {
-            return Err(Error::ValidationError(
-                "演示资料清单有缺少编号或编号重复的项目，请联系支持人员核对".into(),
-            ));
+            return Err(crate::errors::messages::demo_master_data::number_missing());
         }
 
         if let SeedRequest::Product(product) = &request {
             for sku in &product.skus {
                 if !sku_numbers.insert(sku.sku_no.trim().to_string()) {
-                    return Err(Error::ValidationError(format!("演示 SKU 编号重复：{}", sku.sku_no)));
+                    return Err(Error::ValidationError(crate::errors::formatting::demo_master_data!(
+                        sku_number_duplicate,
+                        sku.sku_no
+                    )));
                 }
             }
         }
@@ -128,9 +126,7 @@ fn validate_product(row: &CreateProductRequest, previous: &HashMap<String, DemoK
         super::prices::validate(sku)?;
         reference(previous, sku.base_unit_id.as_ref(), DemoKind::Unit)?;
         if sku.sku_id.is_some() || sku.expected_sku_revision_id.is_some() || sku.reenable {
-            return Err(Error::ValidationError(
-                "演示商品需使用清单中为它准备的规格，请联系支持人员核对商品设置".into(),
-            ));
+            return Err(crate::errors::messages::demo_master_data::product_specification_invalid());
         }
     }
     Ok(())
@@ -151,7 +147,10 @@ fn validate_supplier(row: &SaveSupplierProfileRequest) -> Result<()> {
 // 限定环境相关主键必须使用声明的占位值，避免种子把某个环境的真实账号或公司 ID 带到其他环境。
 fn placeholder(value: &str, expected: &str) -> Result<()> {
     if value != expected {
-        return Err(Error::ValidationError(format!("演示种子运行时引用必须为 {expected}")));
+        return Err(Error::ValidationError(crate::errors::formatting::demo_master_data!(
+            value_expected_invalid,
+            expected = expected
+        )));
     }
     Ok(())
 }
@@ -159,7 +158,10 @@ fn placeholder(value: &str, expected: &str) -> Result<()> {
 // 确认引用已声明、种类匹配且先于使用方出现，让生成按清单顺序处理时依赖已准备。
 fn reference(previous: &HashMap<String, DemoKind>, key: &str, kind: DemoKind) -> Result<()> {
     if previous.get(key) != Some(&kind) {
-        return Err(Error::ValidationError(format!("演示种子引用未定义或种类不匹配：{key}")));
+        return Err(Error::ValidationError(crate::errors::formatting::demo_master_data!(
+            previous_get_key_invalid,
+            key = key
+        )));
     }
     Ok(())
 }

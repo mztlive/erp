@@ -43,7 +43,9 @@ impl PurchaseOfferingSource {
             || supply.availability.supplier_offering_id.as_ref() != supply.offering.base.id.as_str()
             || supply.offering.stable.current_revision_id.as_deref() != Some(supply.revision.base.id.as_str())
         {
-            return Err(Error::from("采购供给选源与当前条款或可供归属不一致"));
+            return Err(Error::from(
+                crate::error::messages::purchase_order::PROCUREMENT_TERMS_OWNER_MISMATCH,
+            ));
         }
 
         let source = Self {
@@ -70,13 +72,13 @@ impl PurchaseOfferingSource {
     ) -> Result<()> {
         self.ensure_valid()?;
         if self.inquiry_quote.is_some() {
-            return Err(Error::from("专项报价必须按冻结专项条款重验，不得采用通用供给价格"));
+            return Err(Error::from(crate::error::messages::purchase_order::TERMS_REQUIRED));
         }
         if Self::from_supply(supply)? != *self
             || supply.offering.supplier_id != *supplier_id
             || supply.offering.sku_id != *sku_id
         {
-            return Err(Error::from("采购供给选源或版本已变化，请重新核对"));
+            return Err(Error::from(crate::error::messages::purchase_order::PROCUREMENT_REVISION_CHANGED));
         }
 
         if !on_date.is_within(supply.revision.valid_from, supply.revision.valid_to)
@@ -84,7 +86,7 @@ impl PurchaseOfferingSource {
             || quantity.to_decimal() <= Decimal::ZERO
             || supply.availability.available_quantity.is_some_and(|available| available < quantity)
         {
-            return Err(Error::from("采购供给条款已失效或当前数量不可供，请重新核对"));
+            return Err(Error::from(crate::error::messages::purchase_order::PROCUREMENT_TERMS_INVALID));
         }
         Ok(())
     }
@@ -100,7 +102,9 @@ impl PurchaseOfferingSource {
             || self.revision_version == 0
             || self.availability_version == 0
         {
-            return Err(Error::from("采购正式选源身份或版本缺失"));
+            return Err(Error::from(
+                crate::error::messages::purchase_order::ENSURE_VALID_PROCUREMENT_REVISION_MISSING,
+            ));
         }
         Ok(())
     }
@@ -116,7 +120,9 @@ pub(super) fn ensure_offering_source(
 ) -> Result<()> {
     if let Some(source) = source {
         if kind != PurchaseLineType::ItemService {
-            return Err(Error::from("物流费用行不得携带供给选源事实"));
+            return Err(Error::from(
+                crate::error::messages::purchase_order::ENSURE_OFFERING_SOURCE_FEE_DISALLOWED,
+            ));
         }
         source.ensure_valid()?;
         if source
@@ -124,7 +130,9 @@ pub(super) fn ensure_offering_source(
             .as_ref()
             .is_some_and(|quote| price != Some(quote.unit_cost_gross) || tax != Some(quote.input_tax_rate))
         {
-            return Err(Error::from("专项采购单价及税率必须等于原始报价，禁止任意覆盖"));
+            return Err(Error::from(
+                crate::error::messages::purchase_order::PURCHASE_ORDER_TAX_RATE_REQUIRED,
+            ));
         }
     }
     Ok(())
@@ -194,25 +202,28 @@ fn inherit_sources<'a>(
     for line in existing.filter(|line| line.kind == PurchaseLineType::ItemService) {
         let key = source_key(line.stable_line, line.sku, line.revision)?;
         if sources.insert(key, line).is_some() {
-            return Err(Error::from("采购原行身份歧义，不能继承正式选源"));
+            return Err(Error::from(
+                crate::error::messages::purchase_order::INHERIT_SOURCES_PROCUREMENT_DISALLOWED,
+            ));
         }
     }
 
     for input in &mut *inputs {
-        (input.supplier_offering_source, input.delivery_allocations) =
-            if input.line_type == PurchaseLineType::LogisticsFee {
-                (None, Vec::new())
-            } else {
-                let key = source_key(
-                    input.sales_order_line_id.as_ref().map(|id| id.as_ref()),
-                    input.sku_id.as_ref(),
-                    input.sku_revision_id.as_ref(),
-                )?;
-                let source = sources
-                    .get(&key)
-                    .ok_or_else(|| Error::from("采购来源行或SKU版本已变化，不能继承正式选源"))?;
-                (source.source.cloned(), source.delivery.to_vec())
-            };
+        (input.supplier_offering_source, input.delivery_allocations) = if input.line_type
+            == PurchaseLineType::LogisticsFee
+        {
+            (None, Vec::new())
+        } else {
+            let key = source_key(
+                input.sales_order_line_id.as_ref().map(|id| id.as_ref()),
+                input.sku_id.as_ref(),
+                input.sku_revision_id.as_ref(),
+            )?;
+            let source = sources.get(&key).ok_or_else(|| {
+                Error::from(crate::error::messages::purchase_order::SKU_PROCUREMENT_SOURCE_CHANGED_DISALLOWED)
+            })?;
+            (source.source.cloned(), source.delivery.to_vec())
+        };
     }
 
     // 请求交付安排仅在所有行继承成功后恢复。
@@ -231,9 +242,9 @@ fn source_key<'a>(
     revision: Option<&'a SkuRevisionId>,
 ) -> Result<(&'a str, &'a str, &'a str)> {
     Ok((
-        stable.ok_or("采购来源缺少销售稳定行")?,
-        sku.ok_or("采购来源缺少SKU")?.as_ref(),
-        revision.ok_or("采购来源缺少SKU版本")?.as_ref(),
+        stable.ok_or(crate::error::messages::purchase_order::PROCUREMENT_SOURCE_MISSING)?,
+        sku.ok_or(crate::error::messages::purchase_order::SKU_PROCUREMENT_MISSING)?.as_ref(),
+        revision.ok_or(crate::error::messages::purchase_order::SKU_PROCUREMENT_SOURCE_MISSING)?.as_ref(),
     ))
 }
 

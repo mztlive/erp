@@ -3,10 +3,10 @@ use persistence_core::Executor;
 
 use super::SupplierApiService;
 use super::context::ensure_version;
+use crate::Result;
 use crate::entity::supplier_api::*;
 use crate::ports::supplier_reference_registry::ResolvedSupplierReference;
 use crate::repository::SupplierApiExt;
-use crate::{Error, Result};
 impl SupplierApiService {
     /// 事务外引用解析之前执行原版本与启用保护。
     /// 返回通过版本与停用保护的连接。
@@ -20,7 +20,7 @@ impl SupplierApiService {
         let connection = self.load_connection(id, executor).await?;
         ensure_version(connection.base.version, expected_version)?;
         if connection.stable.status == SupplierApiConnectionStatus::Active {
-            return Err(Error::BusinessLogicError("连接启用期间不能变更配置，请先停用连接".to_string()));
+            return Err(crate::error::messages::supplier_api::connection_configuration_disallowed());
         }
         Ok(connection)
     }
@@ -42,10 +42,10 @@ impl SupplierApiService {
             .supplier_api()
             .connection(&SupplierApiConnectionId::new(id), executor)
             .await?
-            .ok_or_else(|| Error::NotFound("连接不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::supplier_api::connection_not_found)?;
         ensure_version(connection.base.version, expected_version)?;
         if connection.stable.status == SupplierApiConnectionStatus::Active {
-            return Err(Error::BusinessLogicError("连接启用期间不能变更配置，请先停用连接".to_string()));
+            return Err(crate::error::messages::supplier_api::connection_configuration_disallowed());
         }
 
         match action {
@@ -58,7 +58,7 @@ impl SupplierApiService {
             SupplierConnectionAction::BindCredentialReference => {
                 connection.bind_credential_reference(resolved.internal_reference, actor_id)?
             },
-            _ => return Err(Error::Internal("引用命令分派错误".to_string())),
+            _ => return Err(crate::error::messages::supplier_api::command_failed()),
         }
 
         self.db.supplier_api_connections().update(&mut connection, executor).await?;

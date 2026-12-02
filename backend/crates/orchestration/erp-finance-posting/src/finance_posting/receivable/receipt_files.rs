@@ -11,7 +11,7 @@ use erp_support::{
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::{Error, Result};
+use crate::Result;
 
 // 保留无附件旧命令指纹，上传内容摘要参与带附件命令身份。
 pub(super) fn receipt(
@@ -21,7 +21,7 @@ pub(super) fn receipt(
 ) -> Result<CommandReceipt> {
     let manifest = pending.content_manifest();
     if manifest.is_empty() && !pending.is_empty() {
-        return Err(Error::ValidationError("回款凭证缺少文件内容清单".into()));
+        return Err(crate::errors::messages::finance_posting::file_missing());
     }
     if manifest.is_empty() {
         return Ok(CommandReceipt::from_payload(
@@ -49,11 +49,11 @@ pub(super) fn resolve(ids: &mut [FileAssetId], pending: &dyn PendingAttachmentBa
     let mut unique = HashSet::new();
     for id in ids {
         if !id.as_ref().starts_with("pending-file:") {
-            return Err(Error::ValidationError("回款凭证必须使用本次上传的文件".into()));
+            return Err(crate::errors::messages::finance_posting::file_required());
         }
         pending.resolve_id(id, &mut used)?;
         if !unique.insert(id.clone()) {
-            return Err(Error::ValidationError("回款凭证不能重复".into()));
+            return Err(crate::errors::messages::finance_posting::unique_insert_id_invalid());
         }
     }
     pending.ensure_all_used(&used)?;
@@ -63,7 +63,7 @@ pub(super) fn resolve(ids: &mut [FileAssetId], pending: &dyn PendingAttachmentBa
 // 追加回款凭证前合计已有与新增文件；总数超过 32 个返回 `ValidationError`。
 fn check_count(existing: usize, added: usize) -> Result<()> {
     if existing + added > 32 {
-        return Err(Error::ValidationError("每笔回款最多保存 32 个凭证文件".into()));
+        return Err(crate::errors::messages::finance_posting::save_file_invalid());
     }
     Ok(())
 }

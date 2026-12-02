@@ -39,7 +39,7 @@ async fn persist_handover(
 ) -> Result<(SupplierOffering, HandoverSupplierOfferingView)> {
     let mut offering = access.require_offering(actor, &supplier_offering::REVISE, id, executor).await?;
     if offering.base.version != req.expected_version {
-        return Err(Error::ConflictError("供给责任或版本已变化，请刷新后重试".into()));
+        return Err(crate::error::messages::supplier_offering::revision_changed());
     }
 
     let before = offering.clone();

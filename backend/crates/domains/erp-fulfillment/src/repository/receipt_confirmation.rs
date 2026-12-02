@@ -6,9 +6,9 @@ use mongodb::bson::doc;
 use mongodb::options::FindOptions;
 use persistence_core::{Executor, mongo_ops};
 
+use crate::Result;
 use crate::entity::fulfillment::{CustomerAcceptance, CustomerAcceptanceLine, Delivery, PurchaseReceipt};
 use crate::repository::FulfillmentExt;
-use crate::{Error, Result};
 
 /// 读取指定原发货单，不放宽为同销售商品的其他交付。
 /// 对应未删除发货记录；缺失由证据规则阻断。
@@ -76,7 +76,7 @@ pub async fn purchase_receipts(
 
 fn bounded(count: usize) -> Result<()> {
     if count > 1000 {
-        return Err(Error::BusinessLogicError("原实际收货证据超过本次核验范围，请分批核对原单".into()));
+        return Err(crate::error::messages::receipt_confirmation::receiving_scope_exceeded());
     }
     Ok(())
 }

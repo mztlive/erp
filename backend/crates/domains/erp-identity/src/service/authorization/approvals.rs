@@ -20,7 +20,7 @@ use crate::entity::resource_access::ResourceKind;
 use crate::repository::authorization::{
     AccessProof, AccessValidity, Replay, ResolvedAccess, ResolvedRules, ScopeMetadata,
 };
-use crate::{Error, Permission, QualifiedPermissions, Result};
+use crate::{Permission, QualifiedPermissions, Result};
 
 /// 判断固定入口是否须执行审批类型及来源检查，含库存调整撤回的专用分支。
 pub(super) fn supports(permission: &Permission) -> bool {
@@ -145,22 +145,22 @@ fn requirement<'a>(
     let (_, definition, runtime) = approval_admin::TYPES
         .iter()
         .find(|(kind, _, _)| *kind == subject_type)
-        .ok_or_else(|| Error::ValidationError("审批管理的冻结主体类型未登记".into()))?;
+        .ok_or_else(crate::error::messages::authorization::requirement_approval_invalid)?;
     let admin = if entry == &approval_instance::UPGRADE_BINDING { definition } else { runtime };
 
     let related = object
         .relations
         .get(&RelationKey::parse("subject_source")?)
-        .ok_or_else(|| Error::ValidationError("审批管理缺少真实业务来源".into()))?;
+        .ok_or_else(crate::error::messages::authorization::requirement_approval_source_missing)?;
     related.validate()?;
     let [source] = related.objects.as_slice() else {
-        return Err(Error::ValidationError("审批管理必须加载唯一完整来源".into()));
+        return Err(crate::error::messages::authorization::approval_source_required());
     };
     if related.expected_ids.len() != 1 {
-        return Err(Error::ValidationError("审批管理的完整来源集合不符".into()));
+        return Err(crate::error::messages::authorization::requirement_approval_source_invalid());
     }
     let policy = subject_source(subject_type, &source.resource)
-        .ok_or_else(|| Error::ValidationError("审批冻结类型与真实授权来源不匹配".into()))?;
+        .ok_or_else(crate::error::messages::authorization::approval_source_mismatch)?;
     Ok((admin, policy, source))
 }
 
@@ -170,7 +170,7 @@ pub(super) fn source_permission(resource: &str) -> Result<Permission> {
         .iter()
         .find(|source| source.permission.resource() == resource)
         .map(|source| source.permission.clone())
-        .ok_or_else(|| Error::ValidationError("审批管理的真实来源未接入授权".into()))
+        .ok_or_else(crate::error::messages::authorization::source_permission_approval_source_invalid)
 }
 
 /// 升级绑定前确认候选只带一个真实来源引用；未给资源时仅允许从该类型的唯一合法来源推断。
@@ -178,11 +178,11 @@ pub(super) fn candidate_source(candidate: &ObjectFacts) -> Result<(RelationKey, 
     let kind = candidate.subject_type.get()?;
     let source = match &candidate.subject_source_resource {
         FactValue::Known(resource) => subject_source(kind, resource)
-            .ok_or_else(|| Error::ValidationError("审批升级的真实来源与主体类型错配".into()))?,
+            .ok_or_else(crate::error::messages::authorization::approval_source_invalid)?,
         FactValue::Missing => {
             let mut sources = subject_sources(kind);
             let (Some(source), None) = (sources.next(), sources.next()) else {
-                return Err(Error::ValidationError("审批升级候选缺少真实来源资源身份".into()));
+                return Err(crate::error::messages::authorization::approval_source_missing());
             };
             source
         },
@@ -192,9 +192,9 @@ pub(super) fn candidate_source(candidate: &ObjectFacts) -> Result<(RelationKey, 
     let related = candidate
         .relations
         .get(&key)
-        .ok_or_else(|| Error::ValidationError("审批升级缺少完整真实来源引用".into()))?;
+        .ok_or_else(crate::error::messages::authorization::candidate_source_approval_source_missing)?;
     if related.expected_ids.len() != 1 || !related.objects.is_empty() {
-        return Err(Error::ValidationError("审批升级候选只能提供唯一真实来源引用".into()));
+        return Err(crate::error::messages::authorization::approval_source_restricted());
     }
     Ok((key, source.permission.resource().into()))
 }
@@ -216,7 +216,7 @@ fn ensure_admin(required: &[Permission], qualified: &QualifiedPermissions) -> Re
     if qualified.same_role(required) {
         Ok(())
     } else {
-        Err(Error::Forbidden("当前账号不具备该主体类型的同角色完整审批管理资格".into()))
+        Err(crate::error::messages::authorization::role_approval_forbidden())
     }
 }
 
@@ -279,7 +279,7 @@ impl AuthorizationService {
         source_proof.validity.valid_until =
             source_proof.validity.valid_until.into_iter().chain(earliest).min();
         if !source_proof.resolved.rules.root.allows_object(proof.context.actor.id(), source, &grants)? {
-            return Err(Error::Forbidden("审批真实来源不在当前可读取范围内".into()));
+            return Err(crate::error::messages::authorization::approval_source_forbidden());
         }
         source_proof.validity.ensure_current(executor)?;
         Ok(source_proof)
@@ -293,7 +293,7 @@ impl AuthorizationService {
         executor: &mut dyn Executor,
     ) -> Result<TargetFacts> {
         if !proof.validity.boundary.is_snapshot() {
-            return Err(Error::ValidationError("审批管理读取必须使用快照事务".into()));
+            return Err(crate::error::messages::authorization::approval_read_required());
         }
 
         let context =
@@ -305,9 +305,9 @@ impl AuthorizationService {
         let expanded = expanded_facts
             .roots()
             .next()
-            .ok_or_else(|| Error::ValidationError("审批管理实例事实缺失".into()))?;
+            .ok_or_else(crate::error::messages::authorization::approval_missing)?;
         if expanded.version != object.version || expanded.subject_type != object.subject_type {
-            return Err(Error::ConflictError("审批实例管理取证期间发生变化".into()));
+            return Err(crate::error::messages::authorization::approval_instance_conflict());
         }
         Ok(expanded_facts)
     }
@@ -335,7 +335,7 @@ impl AuthorizationService {
         executor: &mut dyn Executor,
     ) -> Result<AccessProof> {
         if !qualified.same_role(required) {
-            return Err(Error::Forbidden("审批管理的真实来源缺少完整同角色资格".into()));
+            return Err(crate::error::messages::authorization::approval_source_role_missing());
         }
 
         let context = AccessContext { resource: source.resource().into(), model: None, ..entry.clone() };
@@ -361,7 +361,7 @@ impl AuthorizationService {
                 valid_until: resolution.valid_until,
                 boundary: executor
                     .boundary()
-                    .ok_or_else(|| Error::ValidationError("审批来源缺少活动读取边界".into()))?,
+                    .ok_or_else(crate::error::messages::authorization::approval_source_read_missing)?,
                 service: self.token.clone(),
             },
             scope: ScopeMetadata {
@@ -391,8 +391,10 @@ impl AuthorizationService {
         }
 
         if context.permission == work_item::DETAIL && source == &purchase_order::DETAIL {
-            let scope =
-                &scopes.first().ok_or_else(|| Error::ValidationError("任务采购来源范围未加载".into()))?.1;
+            let scope = &scopes
+                .first()
+                .ok_or_else(crate::error::messages::authorization::task_procurement_invalid)?
+                .1;
             return rules::data_condition(source, Some(scope));
         }
         scoped_source_condition(source, &scopes)
@@ -421,7 +423,8 @@ pub(super) fn scoped_source_condition(
     if scope_spec::kind(source)? == ActionKind::Source {
         return rules::sources::management_condition(source, scopes);
     }
-    let scope = &scopes.first().ok_or_else(|| Error::ValidationError("审批来源范围未加载".into()))?.1;
+    let scope =
+        &scopes.first().ok_or_else(crate::error::messages::authorization::approval_source_scope_invalid)?.1;
     if let Some(resource) = match source.resource() {
         "sales_order" => Some(ResourceKind::SalesOrder),
         "purchase_order" => Some(ResourceKind::PurchaseOrder),
@@ -439,6 +442,7 @@ pub(super) fn scoped_source_condition(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Error;
     use crate::entity::authorization::{FactValue, RelatedObjects};
 
     // 构造带冻结类型及唯一业务来源的审批实例样本，供管理资格测试。

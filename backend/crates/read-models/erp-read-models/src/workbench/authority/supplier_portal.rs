@@ -54,7 +54,7 @@ fn insert_request(facts: &mut ObjectFactMap, id: &str, fact: Option<ObjectFact>)
     if let Some(fact) = fact
         && facts.insert((ObjectKind::SupplierPortalRequest, id.into()), fact).is_some()
     {
-        return Err(Error::Internal("供应商申请身份重复，无法证明任务来源".into()));
+        return Err(Error::supplier_request_identity_ambiguous());
     }
     Ok(())
 }

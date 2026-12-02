@@ -35,7 +35,7 @@ pub(crate) async fn acceptance_list(
     let total = aggregate::count(&collection, doc! {}, prefix, executor).await?;
 
     scope.ensure_current(executor)?;
-    let total = i64::try_from(total).map_err(|_| Error::ValidationError("验收总数超过上限".into()))?;
+    let total = i64::try_from(total).map_err(|_| Error::acceptance_total_limit())?;
     Ok(PageView {
         items: rows.into_iter().map(acceptance_view).collect(),
         total,
@@ -109,8 +109,7 @@ fn acceptance_prefix(filter: &CustomerAcceptanceFilter, authorization: Vec<Docum
 }
 
 fn page_pipeline(mut prefix: Vec<Document>, filter: &CustomerAcceptanceFilter) -> Result<Vec<Document>> {
-    let skip =
-        i64::try_from(filter.skip()).map_err(|_| Error::ValidationError("验收分页偏移超过上限".into()))?;
+    let skip = i64::try_from(filter.skip()).map_err(|_| Error::acceptance_page_offset_limit())?;
     prefix.extend([
         doc! { "$sort": { filter.sort_by.as_deref().unwrap_or("created_at"): if filter.sort_ascending {1} else {-1} } },
         doc! { "$skip": skip },

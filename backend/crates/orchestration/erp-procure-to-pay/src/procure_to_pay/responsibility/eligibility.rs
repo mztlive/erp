@@ -33,7 +33,7 @@ impl ProcurementInquiryEligibility {
         let account = AccountDirectoryService::new(self.db.clone())
             .account(owner, executor)
             .await?
-            .ok_or_else(|| Error::BusinessLogicError("询价责任采购账号已失效".into()))?;
+            .ok_or_else(crate::errors::messages::procure_to_pay::inquiry_procurement_blocked)?;
 
         let actor = AuditActor::new(account.id.clone(), account.login_account.clone(), account.kind);
         let candidate = ObjectFacts {
@@ -51,10 +51,13 @@ impl ProcurementInquiryEligibility {
             )
             .await
             .map_err(|error| match error {
-                IdentityError::Forbidden(_) => Error::BusinessLogicError(format!(
-                    "责任采购「{}（{}）」缺少有效的询价处理权限，请管理员检查其采购角色的查看、保存反馈和发布权限后重试",
-                    account.display_name, account.login_account
-                )),
+                IdentityError::Forbidden(_) => {
+                    Error::BusinessLogicError(crate::errors::formatting::procure_to_pay!(
+                        procurement_inquiry_missing,
+                        account.display_name,
+                        account.login_account
+                    ))
+                },
                 other => other.into(),
             })?;
 
@@ -71,7 +74,7 @@ impl ProcurementInquiryEligibility {
         executor: &mut dyn Executor,
     ) -> Result<u64> {
         if permission.resource() != sales_inquiry::QUERY_PROCUREMENT_LIST.resource() {
-            return Err(Error::ValidationError("询价采购资格不能使用其他资源权限".into()));
+            return Err(crate::errors::messages::procure_to_pay::inquiry_procurement_disallowed());
         }
 
         let permissions = [permission.clone()];
@@ -80,7 +83,7 @@ impl ProcurementInquiryEligibility {
             .permissions(actor, &permissions, executor)
             .await?
             .filter(|value| value.same_role(&permissions))
-            .ok_or_else(|| Error::Forbidden("当前账号缺少完整询价操作资格".into()))?;
+            .ok_or_else(crate::errors::messages::procure_to_pay::inquiry_missing)?;
         Ok(qualified.policy_revision())
     }
 }

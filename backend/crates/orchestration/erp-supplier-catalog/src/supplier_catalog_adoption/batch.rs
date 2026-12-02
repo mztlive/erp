@@ -16,7 +16,7 @@ use id_generator::next_id;
 use persistence_core::Executor;
 
 use super::{BatchView, SupplierCatalogAdoptionProcess};
-use crate::{Error, Result};
+use crate::Result;
 
 impl SupplierCatalogAdoptionProcess {
     /// 读取完整批次；每次重验当前权限及供应商数据范围。
@@ -77,7 +77,7 @@ impl SupplierCatalogAdoptionProcess {
                     && batch.connection_id == connection
                     && batch.supplier_id == source.supplier_id.as_ref()
             })
-            .ok_or_else(|| Error::NotFound("入库批次不存在或不在当前数据范围".into()))
+            .ok_or_else(crate::errors::messages::supplier_catalog_adoption::batch_data_scope_not_found)
     }
 
     pub(super) async fn batch_access(

@@ -145,7 +145,7 @@ async fn validate_stock_adjustment_start(
         .inventory()
         .stock_adjustment(&input.id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("库存调整单不存在".to_string()))?;
+        .ok_or_else(crate::errors::messages::inventory_adjustment::reconcile_stock_adjustment_start_receipt_inventory_not_found)?;
     ensure_fresh_start_document(
         &current,
         &input.adjustment,
@@ -157,7 +157,7 @@ async fn validate_stock_adjustment_start(
     let persisted_binding = load_approval_binding(db, &input.id, executor).await?;
     let persisted_binding = require_frozen_binding(persisted_binding.as_ref())?;
     if persisted_binding != &input.binding {
-        return Err(Error::ConflictError("库存调整适用的审批流程已变化，请刷新后重试".to_string()));
+        return Err(crate::errors::messages::inventory_adjustment::inventory_approval_workflow_changed());
     }
     let graph = load_bound_definition_graph_with_executor(db, persisted_binding, executor)
         .await?
@@ -210,9 +210,7 @@ async fn persist_start_document(
         )
         .await?;
     if guarded.is_none() {
-        return Err(Error::ConflictError(
-            "库存调整单的审批状态已变化，未能提交审批，请刷新后核对".to_string(),
-        ));
+        return Err(crate::errors::messages::inventory_adjustment::inventory_approval_status_changed());
     }
 
     for line in &input.lines {
@@ -221,7 +219,7 @@ async fn persist_start_document(
             .update_adjustment_line(&line.base.id, line.quantity, Some(line.direction), executor)
             .await?
         {
-            return Err(Error::NotFound("调整明细不存在".to_string()));
+            return Err(crate::errors::messages::inventory_adjustment::line_not_found());
         }
     }
     db.stock_adjustments().update(&mut input.adjustment, executor).await?;
@@ -238,7 +236,7 @@ fn ensure_fresh_start_document(
     let expected_next_subject = current
         .approval_subject_version
         .checked_add(1)
-        .ok_or_else(|| Error::ConflictError("库存调整审批主题版本已达上限".to_string()))?;
+        .ok_or_else(crate::errors::messages::inventory_adjustment::inventory_approval_conflict)?;
     if current.base.id != target.base.id
         || current.base.version != expected_document_version
         || target.base.version != expected_document_version
@@ -249,7 +247,7 @@ fn ensure_fresh_start_document(
         || current.warehouse_id != target.warehouse_id
         || current.prepared_by != target.prepared_by
     {
-        return Err(Error::ConflictError("库存调整单内容或审批状态已变化，请刷新后核对".to_string()));
+        return Err(crate::errors::messages::inventory_adjustment::inventory_approval_changed());
     }
     Ok(())
 }
@@ -278,7 +276,7 @@ async fn revalidate_start_lines(
             })
         })
     {
-        return Err(Error::ConflictError("库存调整明细身份或版本已变化，请刷新后重试".to_string()));
+        return Err(crate::errors::messages::inventory_adjustment::inventory_line_changed());
     }
     Ok(())
 }
@@ -295,7 +293,7 @@ fn validate_start_writes(
     let expected_scope = stock_adjustment_start_scopes(adjustment_id, expected_subject_version)?
         .into_iter()
         .next()
-        .ok_or_else(|| Error::Internal("库存调整启动命令缺少 V3 scope".to_string()))?;
+        .ok_or_else(crate::errors::messages::inventory_adjustment::inventory_command_missing)?;
     if writes.receipt.command_kind != ApprovalCommandKind::StartApproval
         || writes.receipt.scope_id != expected_scope
         || writes.receipt.result_ref != writes.instance.base.id
@@ -311,11 +309,11 @@ fn validate_start_writes(
         || writes.instance.blocker_code.is_some()
         || writes.instance.ended_at.is_some()
     {
-        return Err(Error::Internal("库存调整启动计划与签署命令身份不一致".to_string()));
+        return Err(crate::errors::messages::inventory_adjustment::inventory_command_mismatch());
     }
 
     let [first] = writes.created_executions.as_slice() else {
-        return Err(Error::Internal("库存调整启动计划必须且只能创建一个入口执行".to_string()));
+        return Err(crate::errors::messages::inventory_adjustment::inventory_create_required());
     };
     validate_start_execution(writes, graph, first)
 }
@@ -333,20 +331,21 @@ fn validate_start_execution(
         || writes.instance.current_node_execution_id.as_ref().map(|id| id.as_ref())
             != Some(first.base.id.as_str())
     {
-        return Err(Error::Internal("库存调整启动计划的入口执行身份不一致".to_string()));
+        return Err(
+            crate::errors::messages::inventory_adjustment::validate_start_execution_inventory_mismatch(),
+        );
     }
 
-    let entry =
-        graph.entry_node().map_err(|_| Error::Internal("库存调整事务内定义缺少入口节点".to_string()))?;
+    let entry = graph
+        .entry_node()
+        .map_err(|_| crate::errors::messages::inventory_adjustment::inventory_transaction_missing())?;
     if first.node_key != entry.node_key
         || first.node_name != entry.node_name
         || first.additional_assignees != entry.additional_assignees
         || Some(&first.assignee_participant_id) != entry.assignee_participant_id.as_ref()
         || first.assignee_name_snapshot != entry.assignee_label_snapshot
     {
-        return Err(Error::ConflictError(
-            "库存调整审批的首个步骤与当前流程设置不符，请联系管理员核对".to_string(),
-        ));
+        return Err(crate::errors::messages::inventory_adjustment::inventory_approval_step_conflict());
     }
 
     ensure_start_tasks(writes, first)?;
@@ -368,20 +367,20 @@ fn validate_start_execution(
         || !writes.complete_tasks.is_empty()
         || !writes.close_tasks.is_empty()
     {
-        return Err(Error::Internal("库存调整启动计划的审批人绑定或写入集合不一致".to_string()));
+        return Err(crate::errors::messages::inventory_adjustment::inventory_approver_mismatch());
     }
     Ok(())
 }
 
 fn ensure_start_tasks(writes: &PlannedWrites, first: &ApprovalNodeExecution) -> Result<()> {
     if writes.create_tasks.len() != first.participants().len() {
-        return Err(Error::Internal("库存调整启动任务必须覆盖全部审批人".into()));
+        return Err(crate::errors::messages::inventory_adjustment::inventory_task_required());
     }
     let mut seen = HashSet::new();
     for task in &writes.create_tasks {
         let TaskIntent::HumanTaskRequested { execution_id, assignee, node_key, node_name, round_no } = task
         else {
-            return Err(Error::Internal("库存调整启动任务类型非法".into()));
+            return Err(crate::errors::messages::inventory_adjustment::inventory_task_invalid());
         };
         if execution_id.as_ref() != first.base.id
             || !first.has_participant(assignee.as_str())
@@ -390,7 +389,7 @@ fn ensure_start_tasks(writes: &PlannedWrites, first: &ApprovalNodeExecution) -> 
             || node_name != &first.node_name
             || *round_no != first.round_no
         {
-            return Err(Error::Internal("库存调整启动计划的入口任务身份不一致".into()));
+            return Err(crate::errors::messages::inventory_adjustment::inventory_task_mismatch());
         }
     }
     Ok(())
@@ -439,7 +438,7 @@ async fn persist_runtime_writes(
     let first = writes
         .created_executions
         .first()
-        .ok_or_else(|| Error::Internal("启动计划缺少入口执行，不得提交库存调整".to_string()))?;
+        .ok_or_else(crate::errors::messages::inventory_adjustment::submission_inventory_missing)?;
     let mut snapshot = persist_start_runtime(
         db,
         identity,
@@ -566,9 +565,7 @@ pub(super) fn validate_start_notification_identities(
             .count()
             != 1
     {
-        return Err(Error::Internal(
-            "库存调整启动计划必须包含唯一且身份一致的 Started/Entered 通知意图".to_string(),
-        ));
+        return Err(crate::errors::messages::inventory_adjustment::inventory_required());
     }
     Ok(())
 }

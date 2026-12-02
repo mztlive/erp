@@ -81,7 +81,7 @@ pub trait SupplierReferenceRegistry: Send + Sync {
         Err(ClassifiedError {
             class: SupplierFailureClass::CapabilityGap,
             code: "SUPPLIER_CONNECTOR_DESCRIPTION_UNAVAILABLE".into(),
-            summary: "供应商平台能力资料尚未就绪".into(),
+            summary: crate::error::messages::supplier_api::CAPABILITY_DATA_NOT_READY.into(),
         })
     }
     /// 读取适配器实际提供的操作，不以历史数据库能力记录为依据。
@@ -104,7 +104,7 @@ pub trait SupplierReferenceRegistry: Send + Sync {
         Err(ClassifiedError {
             class: SupplierFailureClass::CapabilityGap,
             code: "SUPPLIER_CONNECTOR_UNAVAILABLE".into(),
-            summary: "系统尚未配置该供应商平台连接，请联系管理员".into(),
+            summary: crate::error::messages::supplier_api::CONNECTOR_CONNECTION_NOT_CONFIGURED.into(),
         })
     }
 
@@ -157,7 +157,8 @@ impl SupplierReferenceRegistry for UnavailableSupplierReferenceRegistry {
             Err(ClassifiedError {
                 class: SupplierFailureClass::AuthSignature,
                 code: "REFERENCE_REGISTRY_UNAVAILABLE".to_string(),
-                summary: "未注入权威引用注册表，引用绑定已失败关闭".to_string(),
+                summary: crate::error::messages::supplier_api::AUTHORITATIVE_REFERENCE_REGISTRY_MISSING
+                    .to_string(),
             })
         })
     }

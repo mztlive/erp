@@ -75,9 +75,7 @@ impl PurchaseApiExecutionView {
                     || root.supplier_id != purchase.supplier_id
             })
         {
-            return Err(Error::Forbidden(
-                "自动下单记录不属于这张采购单的当前版本或供应商，请从采购单详情重新打开".into(),
-            ));
+            return Err(Error::automatic_purchase_execution_not_visible());
         }
         match root {
             Some(root) => Ok(Self::from_execution(execution, &root.fulfillment_order_no)),
@@ -138,9 +136,7 @@ impl PurchaseApiExecutionView {
             || execution.cancellation_payload_hash.is_some()
             || execution.superseded_by_purchase_revision_id.is_some()
         {
-            return Err(Error::NotFound(
-                "找不到本次自动下单生成的履约单，请联系采购经办人核对原下单结果，勿重复下单".into(),
-            ));
+            return Err(Error::automatic_purchase_fulfillment_not_found());
         }
         let mut view = Self::from_execution(execution, "");
         view.detail_available = false;
@@ -174,9 +170,7 @@ impl PurchaseFulfillmentQuantityView {
             || (inbound.is_some() && responsibility != FulfillmentResponsibility::Warehouse)
             || (shipped.is_some() && responsibility != FulfillmentResponsibility::SupplierDirect)
         {
-            return Err(Error::BusinessLogicError(
-                "履约数量或交付方式与采购单不一致，请核对收货和发货记录".into(),
-            ));
+            return Err(Error::fulfillment_purchase_facts_mismatch());
         }
 
         let completed = match responsibility {
@@ -197,7 +191,7 @@ impl PurchaseFulfillmentQuantityView {
                 let remaining = ordered
                     .to_decimal()
                     .checked_sub(completed.to_decimal())
-                    .ok_or_else(|| Error::BusinessLogicError("采购剩余数量超出范围".into()))?;
+                    .ok_or_else(Error::purchase_remaining_quantity_overflow)?;
                 Some(Quantity::try_from(remaining).map_err(Error::Logic)?)
             },
             (Some(ordered), Some(completed)) if completed > ordered => {

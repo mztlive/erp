@@ -273,7 +273,9 @@ impl CatalogPortalService {
         executor: &mut dyn Executor,
     ) -> Result<Vec<CategoryHierarchyNode>> {
         if !category.is_active() {
-            return Err(Error::BusinessLogicError("商品分类已停用".into()));
+            return Err(Error::BusinessLogicError(
+                crate::error::messages::portal::PORTAL_PRODUCT_BLOCKED.into(),
+            ));
         }
 
         let mut nodes = vec![CategoryHierarchyNode::from(category)];
@@ -281,19 +283,23 @@ impl CatalogPortalService {
         let mut seen = HashSet::from([category.base.id.clone()]);
         while let Some(id) = parent_id {
             if nodes.len() >= 32 || !seen.insert(id.to_string()) {
-                return Err(Error::BusinessLogicError("商品分类路径非法".into()));
+                return Err(Error::BusinessLogicError(
+                    crate::error::messages::portal::PRODUCT_INVALID.into(),
+                ));
             }
-            let parent = self
-                .db
-                .product_categories()
-                .find_by_id(id.as_ref(), executor)
-                .await?
-                .ok_or_else(|| Error::BusinessLogicError("商品分类上级不存在".into()))?;
+            let parent =
+                self.db.product_categories().find_by_id(id.as_ref(), executor).await?.ok_or_else(|| {
+                    Error::BusinessLogicError(crate::error::messages::portal::PRODUCT_NOT_FOUND.into())
+                })?;
             if !parent.is_active() {
-                return Err(Error::BusinessLogicError("商品分类上级已停用".into()));
+                return Err(Error::BusinessLogicError(
+                    crate::error::messages::portal::CATEGORY_HIERARCHY_PRODUCT_BLOCKED.into(),
+                ));
             }
             if parent.product_kind != category.product_kind {
-                return Err(Error::BusinessLogicError("商品分类路径与商品类型不兼容".into()));
+                return Err(Error::BusinessLogicError(
+                    crate::error::messages::portal::PRODUCT_CATEGORY_PATH_INCOMPATIBLE.into(),
+                ));
             }
             nodes.push(CategoryHierarchyNode::from(&parent));
             parent_id = parent.parent_category_id;
@@ -401,20 +407,22 @@ impl CatalogPortalService {
         sku: Sku,
         executor: &mut dyn Executor,
     ) -> Result<DuplicateSkuCandidate> {
-        let revision_id =
-            sku.stable.current_revision_id.as_ref().ok_or_else(|| {
-                Error::ConflictError("所选商品规格资料不完整，请核对商品档案后再匹配".into())
-            })?;
+        let revision_id = sku.stable.current_revision_id.as_ref().ok_or_else(|| {
+            Error::ConflictError(
+                crate::error::messages::portal::DUPLICATE_SKU_CANDIDATE_PRODUCT_SPECIFICATION_CONFLICT.into(),
+            )
+        })?;
         let revision =
             self.db.sku_revisions().find_by_id(revision_id.as_ref(), executor).await?.ok_or_else(|| {
-                Error::ConflictError("所选商品规格资料不完整，请核对商品档案后再匹配".into())
+                Error::ConflictError(
+                    crate::error::messages::portal::DUPLICATE_SKU_CANDIDATE_PRODUCT_SPECIFICATION_CONFLICT
+                        .into(),
+                )
             })?;
-        let unit = self
-            .db
-            .unit_of_measures()
-            .find_by_id(sku.base_unit_id.as_ref(), executor)
-            .await?
-            .ok_or_else(|| Error::ConflictError("所选商品规格缺少基础计量单位，请补充后再匹配".into()))?;
+        let unit =
+            self.db.unit_of_measures().find_by_id(sku.base_unit_id.as_ref(), executor).await?.ok_or_else(
+                || Error::ConflictError(crate::error::messages::portal::PRODUCT_SPECIFICATION_MISSING.into()),
+            )?;
 
         let specification = revision.specification.or_else(|| {
             (!sku.specification_signature.is_empty()).then(|| sku.specification_signature.clone())
@@ -464,12 +472,10 @@ impl DuplicateReader for CatalogPortalService {
             return Ok(None);
         }
 
-        let revision = self
-            .db
-            .catalog()
-            .current_product_revision(&product, executor)
-            .await?
-            .ok_or_else(|| Error::ConflictError("候选商品当前资料缺失".into()))?;
+        let revision =
+            self.db.catalog().current_product_revision(&product, executor).await?.ok_or_else(|| {
+                Error::ConflictError(crate::error::messages::portal::PRODUCT_MISSING.into())
+            })?;
         Ok(Some(self.duplicate_candidate(product, revision.base.id, revision.name, executor).await?))
     }
 }
@@ -483,11 +489,11 @@ async fn read_duplicates(
     executor: &mut dyn Executor,
 ) -> Result<Vec<DuplicateCandidate>> {
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::Internal("商品查重读取必须使用快照事务".into()));
+        return Err(Error::Internal(crate::error::messages::portal::PRODUCT_READ_REQUIRED.into()));
     }
     ensure_query(Some(q))?;
     if q.trim().is_empty() {
-        return Err(Error::ValidationError("重复匹配搜索不能为空".into()));
+        return Err(Error::ValidationError(crate::error::messages::portal::TRIM_INVALID.into()));
     }
 
     let scope = access.resolve(actor, &catalog_permissions::PRODUCT_PRODUCT_DETAIL, executor).await?;
@@ -505,7 +511,9 @@ async fn read_duplicates(
 
 fn ensure_query(q: Option<&str>) -> Result<()> {
     if q.is_some_and(|text| text.chars().count() > 128) {
-        return Err(Error::ValidationError("搜索文本过长".into()));
+        return Err(Error::ValidationError(
+            crate::error::messages::portal::IS_SOME_AND_TEXT_CHARS_INVALID.into(),
+        ));
     }
     Ok(())
 }

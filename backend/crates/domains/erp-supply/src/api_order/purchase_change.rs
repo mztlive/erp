@@ -1,11 +1,11 @@
 //! 采购变更只采用已正式应用的供应商取消证据，不接受人工取消声明。
 
 use super::{ApiOrderExecution, ApiOrderStage, CancellationActionState, ConfirmationActionState};
+use crate::Result;
 use crate::entity::supplier_fulfillment::{
     CancelStatus, FulfillmentStatus, RefundStatus, SupplierFulfillmentOrder,
 };
 use crate::order_tracking::{OrderObservation, OrderTracking};
-use crate::{Error, Result};
 
 impl ApiOrderExecution {
     /// 以真实查询且已应用的取消结果停止原执行，保留外部身份和动作历史。
@@ -22,7 +22,7 @@ impl ApiOrderExecution {
         if self.order_tree.as_ref().is_some_and(|current| {
             observation.topology.as_ref().is_none_or(|observed| !current.same_topology(observed))
         }) {
-            return Err(Error::ConflictError("当前子单关系与已应用取消证据不一致，请重新查询".into()));
+            return Err(crate::error::messages::api_order::order_tree_as_ref_is_some_and_conflict());
         }
 
         if !tracking.applied_shipments.is_empty()
@@ -31,7 +31,7 @@ impl ApiOrderExecution {
                 !matches!(action.state, CancellationActionState::Canceled | CancellationActionState::Failed)
             })
         {
-            return Err(Error::BusinessLogicError("原子单已有发货或确认结果待核实，请先处理原单".into()));
+            return Err(crate::error::messages::api_order::shipment_result_blocked());
         }
 
         let known = matches!(
@@ -50,9 +50,7 @@ impl ApiOrderExecution {
             || observation.shipments.as_ref().is_some_and(|shipments| !shipments.is_empty())
             || !refund_resolved(order.refund_status, observation.refund)
         {
-            return Err(Error::BusinessLogicError(
-                "请先在供应商侧处理原单并等待系统核实取消；已发货、结果未知或退款未决时不能重新发单".into(),
-            ));
+            return Err(crate::error::messages::api_order::supplier_handle_blocked());
         }
 
         self.mark_superseded(replacement_revision)

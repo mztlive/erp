@@ -164,15 +164,15 @@ impl RequestedLine {
         let sales_order_line_id = sales_order_line_id.trim().to_string();
         let quantity = Quantity::from_str(quantity.trim()).map_err(|error| {
             tracing::warn!(%error, "本次数量非法");
-            Error::from("本次采购数量格式无效或超出允许范围，请检查数量")
+            Error::from(crate::error::messages::purchase_order::PROCUREMENT_QUANTITY_INVALID)
         })?;
         let expected_delivery_date =
             BusinessDate::from_str(expected_delivery_date.trim()).map_err(|error| {
                 tracing::warn!(%error, "预计交付日非法");
-                Error::from("预计交付日期无效，请选择有效日期")
+                Error::from(crate::error::messages::purchase_order::DATE_INVALID)
             })?;
         if quantity <= zero_quantity() {
-            return Err(Error::from("本次数量必须大于 0"));
+            return Err(Error::from(crate::error::messages::purchase_order::PARSE_QUANTITY_MUST_BE_POSITIVE));
         }
         Ok(Self { sales_order_line_id, quantity, expected_delivery_date, delivery_allocations: Vec::new() })
     }
@@ -188,7 +188,7 @@ pub fn normalize_requested_lines(lines: &[RequestedLine]) -> Result<Vec<Requeste
     let mut normalized = Vec::with_capacity(lines.len());
     for line in lines {
         if !seen.insert(line.sales_order_line_id.as_str()) {
-            return Err(Error::from("本次采购明细包含重复销售行"));
+            return Err(Error::from(crate::error::messages::purchase_order::PURCHASE_LINE_DUPLICATE));
         }
         normalized.push(line.clone());
     }
@@ -308,7 +308,9 @@ pub fn maximum_create_quantity(remaining: Quantity, available: Option<Quantity>)
         return Ok(remaining);
     };
     if available < zero_quantity() {
-        return Err(Error::from("供应商可供数量不能为负"));
+        return Err(Error::from(
+            crate::error::messages::purchase_order::MAXIMUM_CREATE_QUANTITY_SUPPLIER_QUANTITY_DISALLOWED,
+        ));
     }
     Ok(remaining.min(available))
 }
@@ -324,7 +326,7 @@ pub fn supply_cost(revision: &SupplierOfferingRevision, price_basis: SupplyPrice
     match price_basis {
         SupplyPriceBasis::Bulk => revision
             .bulk_supply_price_gross
-            .ok_or_else(|| Error::from("该供给未提供集采条款，不能按集采采购")),
+            .ok_or_else(|| Error::from(crate::error::messages::purchase_order::TERMS_PROCUREMENT_DISALLOWED)),
         SupplyPriceBasis::Dropship => Ok(revision.dropship_supply_price_gross),
     }
 }
@@ -339,7 +341,9 @@ pub fn purchase_type_from_product_kind(kind: ProductKind) -> Result<PurchaseType
         ProductKind::Physical => Ok(PurchaseType::Physical),
         ProductKind::Virtual => Ok(PurchaseType::Virtual),
         ProductKind::OfflineService => Ok(PurchaseType::Service),
-        ProductKind::Voucher => Err(Error::from("卡券商品不能进入商品/服务采购建单路径")),
+        ProductKind::Voucher => {
+            Err(Error::from(crate::error::messages::purchase_order::PRODUCT_SERVICE_DISALLOWED))
+        },
     }
 }
 
@@ -363,7 +367,9 @@ pub fn purchase_options(
         ProductKind::OfflineService => {
             Ok(&[(FulfillmentResponsibility::Service, SupplyPriceBasis::Dropship)])
         },
-        ProductKind::Voucher => Err(Error::from("卡券商品不能进入商品/服务采购建单路径")),
+        ProductKind::Voucher => {
+            Err(Error::from(crate::error::messages::purchase_order::PRODUCT_SERVICE_DISALLOWED))
+        },
     }
 }
 

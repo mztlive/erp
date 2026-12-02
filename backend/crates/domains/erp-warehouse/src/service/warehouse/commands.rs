@@ -188,7 +188,7 @@ impl WarehouseService {
             .warehouse_sku_policies()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("预警策略不存在".into()))?;
+            .ok_or_else(crate::error::messages::warehouse::update_policy_not_found)?;
         ensure_expected_version(policy.base.version, req.version)?;
         policy.update(WarehouseSkuPolicyUpdate {
             minimum_available_quantity: req.minimum_available_quantity,
@@ -229,7 +229,7 @@ impl WarehouseService {
             .warehouse_sku_policies()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("预警策略不存在".into()))?;
+            .ok_or_else(crate::error::messages::warehouse::update_policy_not_found)?;
 
         let audit = self.audit.resource_log(
             actor.clone(),
@@ -260,7 +260,7 @@ impl WarehouseService {
             .warehouses()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("仓库不存在".into()))?;
+            .ok_or_else(crate::error::messages::warehouse::warehouse_not_found)?;
         ensure_expected_version(warehouse.base.version, expected_version)?;
         Ok(warehouse)
     }

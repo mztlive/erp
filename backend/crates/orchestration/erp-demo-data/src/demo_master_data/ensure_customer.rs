@@ -46,7 +46,7 @@ impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
             .customer_accounts()
             .find_by_id_including_deleted(&view.customer_id, &mut ReadExecutor::default())
             .await?
-            .ok_or_else(|| Error::NotFound("演示客户创建后未能读回".to_string()))?;
+            .ok_or_else(crate::errors::messages::demo_master_data::customer_create_not_found)?;
         let created = account.base.deleted_at == entity_core::NOT_DELETED_TIMESTAMP;
         lifecycle::restore_party(&self.db, self.authorization.clone(), actor, account.party_id.as_ref())
             .await?;
@@ -72,7 +72,7 @@ impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
             .customer_accounts()
             .find_by_id_including_deleted(customer_id, &mut ReadExecutor::default())
             .await?
-            .ok_or_else(|| Error::NotFound("演示客户命令缺少客户".to_string()))?;
+            .ok_or_else(crate::errors::messages::demo_master_data::customer_command_missing)?;
         let party_id = account.party_id.to_string();
         let live = account.base.deleted_at == entity_core::NOT_DELETED_TIMESTAMP;
 

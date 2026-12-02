@@ -41,7 +41,9 @@ impl ConnectionAccess {
             .map_err(ProcessError::from)
             .map_err(conceal_missing)?;
         if connection.connector_type != Some(SupplierConnectorType::JdVop) {
-            return Err(ProcessError::Forbidden("当前账号不能操作此供应商连接".into()));
+            return Err(ProcessError::Forbidden(
+                crate::errors::messages::supplier_credentials::SUPPLIER_CONNECTION_DISALLOWED.into(),
+            ));
         }
         Ok(connection)
     }
@@ -54,7 +56,9 @@ impl ConnectionAccess {
 // 隐藏对象存在性，设施失败和授权漂移仍保留原分类。
 pub(super) fn conceal_missing(error: ProcessError) -> ProcessError {
     match error {
-        ProcessError::NotFound(_) => ProcessError::Forbidden("当前账号不能操作此供应商连接".into()),
+        ProcessError::NotFound(_) => ProcessError::Forbidden(
+            crate::errors::messages::supplier_credentials::SUPPLIER_CONNECTION_DISALLOWED.into(),
+        ),
         other => other,
     }
 }
@@ -79,7 +83,9 @@ fn connection_permission(action: &str) -> ProcessResult<Permission> {
     match action {
         "detail" => Ok(supplier_api::CONNECTION_DETAIL),
         "authorize" => Ok(supplier_api::JD_VOP_AUTHORIZE),
-        _ => Err(ProcessError::ValidationError("未知供应商连接动作".into())),
+        _ => Err(ProcessError::ValidationError(
+            crate::errors::messages::supplier_credentials::SUPPLIER_CONNECTION_INVALID.into(),
+        )),
     }
 }
 

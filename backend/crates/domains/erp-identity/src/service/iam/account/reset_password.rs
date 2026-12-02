@@ -5,7 +5,8 @@ use super::AdminService;
 use super::dto::ResetAdminPasswordParams;
 use crate::AccessControlExt;
 use crate::entity::{AccountCore, AccountCoreUpdate};
-use crate::error::{Error, Result};
+use crate::error::Result;
+use crate::error::messages::account_support::ADMIN_NOT_FOUND;
 use crate::repository::prelude::*;
 use crate::service::account_support::{account_of_kind, apply_account_update};
 
@@ -54,9 +55,9 @@ impl AdminService {
 
 // 重置前检查按登录名查到的记录（含软删除）；缺失或类型不符返回 `NotFound`，软删除返回业务错误，其余管理员可重置。
 fn existing_admin_for_password_reset(account: Option<AccountCore>) -> Result<AccountCore> {
-    let account = account_of_kind(account, AccountKind::Admin, "管理员不存在")?;
+    let account = account_of_kind(account, AccountKind::Admin, ADMIN_NOT_FOUND)?;
     if account.base.is_deleted() {
-        return Err(Error::BusinessLogicError("账号已删除，请使用 init-admin 修复超级管理员".to_string()));
+        return Err(crate::error::messages::iam::delete_blocked());
     }
     Ok(account)
 }

@@ -114,7 +114,7 @@ impl WorkItem {
         }
         let key = self
             .responsibility_key()
-            .ok_or_else(|| Error::from("履约任务缺少责任键"))
+            .ok_or_else(|| Error::from(crate::error::messages::work_item::FULFILLMENT_TASK_KEY_MISSING))
             .and_then(FulfillmentResponsibilityKey::parse)?;
 
         let matches = matches!(
@@ -147,7 +147,7 @@ impl WorkItem {
             )
         );
         if !matches {
-            return Err(Error::from("履约任务对象、责任角色、原因或责任键不一致"));
+            return Err(Error::from(crate::error::messages::work_item::FULFILLMENT_TASK_OBJECT_MISMATCH));
         }
         Ok(Some(key))
     }

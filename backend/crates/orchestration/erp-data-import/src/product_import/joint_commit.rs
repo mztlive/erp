@@ -19,7 +19,10 @@ use super::identity::NormalizedImportRow;
 use super::joint::{PreparedProduct, ProductWrite};
 use super::row::RowImportOutcome;
 use super::supply_input::SupplyImportInput;
-use crate::{Error, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
+use crate::errors::messages::product_import as feedback;
 
 pub(super) struct StoredProduct {
     id: String,
@@ -52,7 +55,7 @@ pub(super) async fn commit_row<P: RowCommitPort>(
     let message = if created {
         "商品及供应商供给已导入，可供数量初始为 999"
     } else {
-        "供应商供给已存在，原成本价及可供数量保持不变"
+        feedback::ROW_SUPPLY_ALREADY_EXISTS
     };
     Ok(RowImportOutcome::new(message.into())
         .with_product_id(Some(product.id))
@@ -104,7 +107,7 @@ impl RowCommitPort for ImportCommit<'_> {
         let sku = self
             .row
             .matching_sku(&skus, &revisions)?
-            .ok_or_else(|| Error::ConflictError("商品规格已变化，无法建立供给，请重新导入".into()))?;
+            .ok_or_else(crate::errors::messages::product_import::product_specification_changed)?;
         Ok(StoredProduct { id: product.base.id, sku_id: sku.base.id.clone(), changed })
     }
 
@@ -141,7 +144,7 @@ impl ProductImportProcess {
         {
             self.services.offering_access.clone().require_create(actor, &existing, executor).await?;
             if existing.sku_id.as_ref() != sku_id {
-                return Err(Error::ConflictError("供应商订货编码已关联其他 SKU，请核对后重新导入".into()));
+                return Err(crate::errors::messages::product_import::sku_supplier_conflict());
             }
             return Ok(false);
         }
@@ -150,9 +153,7 @@ impl ProductImportProcess {
         let service = self.services.offerings.clone();
         let prepared = service.prepare_create(&request, actor, &qualification, executor).await?;
         let CommandPreparation::Apply(prepared) = prepared else {
-            return Err(Error::ConflictError(
-                "该导入已有供给登记记录，但原供给已不可用，请核对后重试".into(),
-            ));
+            return Err(crate::errors::messages::product_import::import_record_unavailable());
         };
 
         let audit = actor.clone().resource_log_with_message(

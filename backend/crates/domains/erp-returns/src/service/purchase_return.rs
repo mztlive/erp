@@ -6,12 +6,12 @@ use id_generator::next_id;
 use mongodb::Database;
 use persistence_core::Executor;
 
+use crate::Result;
 use crate::dto::CreatePurchaseReturnOrderRequest;
 use crate::entity::returns::{
     PurchaseReturnLine, PurchaseReturnLineData, PurchaseReturnOrder, PurchaseReturnOrderData, ReturnMode,
 };
 use crate::repository::ReturnsExt;
-use crate::{Error, Result};
 
 /// 由已校验请求构造采购退货单及全部明细；初始状态固定为 `Draft`（须经 BPM 审批通过后才进入执行态），公司仓退供应商要求每行指定仓库。
 pub fn build_purchase_return_order_and_lines(
@@ -19,7 +19,7 @@ pub fn build_purchase_return_order_and_lines(
     created_by: &str,
 ) -> Result<(PurchaseReturnOrderId, PurchaseReturnOrder, Vec<PurchaseReturnLine>)> {
     if req.lines.is_empty() {
-        return Err(Error::ValidationError("至少提供一条退货明细".to_string()));
+        return Err(crate::error::messages::purchase_return::return_line_invalid());
     }
     let order_id = PurchaseReturnOrderId::new(next_id());
     let purchase_return_no = req
@@ -50,15 +50,15 @@ pub fn build_purchase_return_order_and_lines(
     let mut lines = Vec::with_capacity(req.lines.len());
     for line_req in req.lines {
         if !seen_po_lines.insert(line_req.purchase_order_revision_line_id.to_string()) {
-            return Err(Error::ValidationError("同一采购明细不能在单张采购退货单中重复出现".to_string()));
+            return Err(crate::error::messages::purchase_return::purchase_line_purchase_return_disallowed());
         }
         if req.return_mode == ReturnMode::CompanyWarehouseToSupplier && line_req.warehouse_id.is_none() {
-            return Err(Error::ValidationError("公司仓退供应商时每条明细必须指定出库仓库".to_string()));
+            return Err(crate::error::messages::purchase_return::supplier_line_required());
         }
         if let Some(amount) = line_req.line_debit_amount
             && amount.to_decimal().is_sign_negative()
         {
-            return Err(Error::ValidationError("明细拟红字应付冲减金额不能为负数".to_string()));
+            return Err(crate::error::messages::purchase_return::line_payable_disallowed());
         }
         let mut line = PurchaseReturnLine::new(
             PurchaseReturnLineId::new(next_id()),

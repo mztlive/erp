@@ -52,7 +52,7 @@ impl SalesAttribution {
             || self.attribution_version != 1
             || self.organization_version == 0
         {
-            return Err(Error::from("销售单首次生效前，请核对人员和业务组织归属是否完整且与销售单一致"));
+            return Err(Error::from(crate::error::messages::sales_order::SALES_ORDER_INVALID));
         }
         Ok(())
     }

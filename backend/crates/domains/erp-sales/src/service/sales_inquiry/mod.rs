@@ -30,7 +30,7 @@ impl SalesInquiryService {
             .sales_inquiries()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("询价".into()))
+            .ok_or_else(crate::error::messages::sales_inquiry::inquiry_not_found)
     }
 
     /// 销售新建询价草稿时将已构造聚合插入调用方事务；不在此自行开事务。

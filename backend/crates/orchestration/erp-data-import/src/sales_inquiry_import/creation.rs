@@ -9,7 +9,7 @@ use erp_sales::repository::extensions::SalesInquiryImportExt;
 use persistence_core::{Executor, Transactional};
 
 use super::{CreateInquiryImportCommand, SalesInquiryImportProcess};
-use crate::{Error, Result};
+use crate::Result;
 
 impl SalesInquiryImportProcess {
     /// 将客户专用预览一次性创建为草稿；相同命令重试返回原结果。
@@ -74,7 +74,7 @@ impl SalesInquiryImportProcess {
         self.creation_header(actor, &command.customer_id, executor).await?;
         let inquiry = self.require_import(actor, &receipt.inquiry_id, executor).await?;
         if inquiry.customer_id != command.customer_id {
-            return Err(Error::ConflictError("同一操作号已用于其他客户的导入".into()));
+            return Err(crate::errors::messages::sales_inquiry_import::customer_import_conflict());
         }
         Ok(Some(receipt.recover(
             identity.id(),
@@ -103,7 +103,7 @@ impl SalesInquiryImportProcess {
             .inquiry_import_previews()
             .find_by_id(&command.preview_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("导入预览不存在或不可用".into()))?;
+            .ok_or_else(crate::errors::messages::sales_inquiry_import::import_not_found_or_unavailable)?;
         preview.ensure_creatable(
             &command.customer_id,
             &command.input_fingerprint,
@@ -136,7 +136,7 @@ impl SalesInquiryImportProcess {
 
 fn creation_identity(actor: &str, command: &CreateInquiryImportCommand) -> Result<CommandReceipt> {
     if command.command_key.is_empty() || command.command_key.len() > 128 {
-        return Err(Error::ValidationError("操作号须为 1 至 128 字符".into()));
+        return Err(crate::errors::messages::sales_inquiry_import::command_command_key_len_invalid());
     }
     Ok(CommandReceipt::from_payload(
         "sales-inquiry-import-create:",

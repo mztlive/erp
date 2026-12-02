@@ -1,6 +1,6 @@
 //! 主体持有的敏感字段揭示令牌消费方端口。
 
-use crate::error::{Error, Result};
+use crate::error::Result;
 
 /// 敏感字段种类快照；与主体 `SensitiveFieldKind` 稳定代码对齐。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,6 +41,6 @@ impl SensitiveTokenPort for EmptySensitiveTokens {
         _supplier_id: &str,
         _expires_at: u64,
     ) -> Result<String> {
-        Err(Error::Internal("未配置敏感字段令牌能力".to_string()))
+        Err(crate::error::messages::ports::configuration_field_not_configured())
     }
 }

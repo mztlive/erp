@@ -163,8 +163,8 @@ impl AdjustmentReasonType {
     pub fn ensure_direction(self, direction: MovementDirection) -> Result<()> {
         let expected = self.movement_direction();
         if direction != expected {
-            return Err(Error::from(format!(
-                "调整原因 {} 的明细方向必须为 {}",
+            return Err(Error::from(crate::error::formatting::inventory!(
+                reason_line_required,
                 self.label(),
                 expected.label()
             )));
@@ -253,14 +253,22 @@ impl StockAdjustment {
     ) -> Result<Self> {
         let adjustment_no = normalize_required_text(
             data.adjustment_no,
-            "调整单号不能为空",
+            crate::error::messages::inventory::ORDER_NO_REQUIRED,
             ADJUSTMENT_NO_MAX_LEN,
-            "调整单号过长",
+            crate::error::messages::inventory::ORDER_NO_TOO_LONG,
         )?;
-        let prepared_by =
-            normalize_required_text(data.prepared_by, "仓储经办人不能为空", ACTOR_MAX_LEN, "仓储经办人过长")?;
-        let created_by =
-            normalize_required_text(created_by.into(), "创建人不能为空", ACTOR_MAX_LEN, "创建人标识过长")?;
+        let prepared_by = normalize_required_text(
+            data.prepared_by,
+            crate::error::messages::inventory::HANDLER_REQUIRED,
+            ACTOR_MAX_LEN,
+            crate::error::messages::inventory::HANDLER_TOO_LONG,
+        )?;
+        let created_by = normalize_required_text(
+            created_by.into(),
+            crate::error::messages::inventory::CREATE_REQUIRED,
+            ACTOR_MAX_LEN,
+            crate::error::messages::inventory::CREATE_TOO_LONG,
+        )?;
         let note = normalize_note(data.note.as_deref().unwrap_or_default())?;
 
         Ok(Self {
@@ -284,7 +292,7 @@ impl StockAdjustment {
     /// 非草稿或审批主题版本已经递增时返回错误。
     pub fn ensure_initial_approval_state(&self) -> Result<()> {
         if self.status != StockAdjustmentState::Draft || self.approval_subject_version != 0 {
-            return Err(Error::from("库存调整单已经提交或启动过审批"));
+            return Err(Error::from(crate::error::messages::inventory::INVENTORY_SUBMISSION_INVALID));
         }
         Ok(())
     }
@@ -300,17 +308,21 @@ impl StockAdjustment {
         }
 
         if let Some(reviewed_by) = update.reviewed_by {
-            let reviewed_by =
-                normalize_required_text(reviewed_by, "仓储复核人不能为空", ACTOR_MAX_LEN, "仓储复核人过长")?;
+            let reviewed_by = normalize_required_text(
+                reviewed_by,
+                crate::error::messages::inventory::REVIEWED_BY_UPDATE_NORMALIZE_REQUIRED_TEXT,
+                ACTOR_MAX_LEN,
+                crate::error::messages::inventory::UPDATE_NORMALIZE_REQUIRED_TEXT,
+            )?;
             ensure_reviewer_separation(&self.prepared_by, &reviewed_by)?;
             self.reviewed_by = Some(reviewed_by);
         }
         if let Some(finance_reviewed_by) = update.finance_reviewed_by {
             self.finance_reviewed_by = Some(normalize_required_text(
                 finance_reviewed_by,
-                "成本影响确认人不能为空",
+                crate::error::messages::inventory::FINANCE_REVIEWED_BY_UPDATE_NORMALIZE_REQUIRED_TEXT,
                 ACTOR_MAX_LEN,
-                "成本影响确认人过长",
+                crate::error::messages::inventory::INVENTORY_NORMALIZE_REQUIRED_TEXT,
             )?);
         }
 
@@ -329,10 +341,11 @@ impl StockAdjustment {
     /// 非草稿或审批主题版本溢出时返回错误。
     pub fn start_approval(&mut self) -> Result<u32> {
         if !matches!(self.status, StockAdjustmentState::Draft | StockAdjustmentState::Rejected) {
-            return Err(Error::from("只有草稿状态的库存调整单可以提交审批"));
+            return Err(Error::from(crate::error::messages::inventory::START_APPROVAL_REQUIRES_DRAFT));
         }
-        let next =
-            self.approval_subject_version.checked_add(1).ok_or_else(|| Error::from("审批提交版本溢出"))?;
+        let next = self.approval_subject_version.checked_add(1).ok_or_else(|| {
+            Error::from(crate::error::messages::inventory::APPROVAL_SUBMISSION_REVISION_OVERFLOW)
+        })?;
 
         self.approval_subject_version = next;
         self.status = StockAdjustmentState::InApproval;
@@ -345,10 +358,12 @@ impl StockAdjustment {
     /// 非审批中时拒绝；不会生成库存流水。
     pub fn reject_approval(&mut self, expected_subject_version: u32) -> Result<()> {
         if self.approval_subject_version != expected_subject_version {
-            return Err(Error::from("审批提交版本已变化，请刷新后重试"));
+            return Err(Error::from(crate::error::messages::inventory::APPROVAL_SUBMISSION_REVISION_CHANGED));
         }
         if self.status != StockAdjustmentState::InApproval {
-            return Err(Error::from("只有审批中的库存调整单可以驳回"));
+            return Err(Error::from(
+                crate::error::messages::inventory::REJECT_APPROVAL_REQUIRES_PENDING_APPROVAL,
+            ));
         }
         self.status = StockAdjustmentState::Rejected;
         Ok(())
@@ -359,7 +374,9 @@ impl StockAdjustment {
     /// 当前状态不是审批中时返回错误。
     pub fn cancel_approval(&mut self) -> Result<()> {
         if self.status != StockAdjustmentState::InApproval {
-            return Err(Error::from("只有审批中的库存调整单可以撤回审批"));
+            return Err(Error::from(
+                crate::error::messages::inventory::CANCEL_APPROVAL_REQUIRES_PENDING_APPROVAL,
+            ));
         }
         self.status = StockAdjustmentState::Draft;
         Ok(())
@@ -371,7 +388,9 @@ impl StockAdjustment {
     /// 当前状态不是审批中时返回错误；旧人工财务复核状态不得通过该守卫。
     pub fn ensure_approval_postable(&self) -> Result<()> {
         if self.status != StockAdjustmentState::InApproval {
-            return Err(Error::from("只有审批中的库存调整单可以由最终通过动作过账"));
+            return Err(Error::from(
+                crate::error::messages::inventory::ENSURE_APPROVAL_POSTABLE_REQUIRES_PENDING_APPROVAL,
+            ));
         }
         Ok(())
     }
@@ -384,9 +403,9 @@ impl StockAdjustment {
         ensure_transition(self.status, StockAdjustmentState::PendingWarehouseReview)?;
         let reviewed_by = normalize_required_text(
             reviewed_by.into(),
-            "仓储复核人不能为空",
+            crate::error::messages::inventory::REVIEWED_BY_UPDATE_NORMALIZE_REQUIRED_TEXT,
             ACTOR_MAX_LEN,
-            "仓储复核人过长",
+            crate::error::messages::inventory::UPDATE_NORMALIZE_REQUIRED_TEXT,
         )?;
         ensure_reviewer_separation(&self.prepared_by, &reviewed_by)?;
 
@@ -402,9 +421,9 @@ impl StockAdjustment {
         ensure_transition(self.status, StockAdjustmentState::PendingFinanceReview)?;
         let finance_reviewed_by = normalize_required_text(
             finance_reviewed_by.into(),
-            "成本影响确认人不能为空",
+            crate::error::messages::inventory::FINANCE_REVIEWED_BY_UPDATE_NORMALIZE_REQUIRED_TEXT,
             ACTOR_MAX_LEN,
-            "成本影响确认人过长",
+            crate::error::messages::inventory::INVENTORY_NORMALIZE_REQUIRED_TEXT,
         )?;
 
         self.finance_reviewed_by = Some(finance_reviewed_by);
@@ -426,7 +445,7 @@ impl StockAdjustment {
     /// 当前状态不允许驳回时返回错误。
     pub fn reject(&mut self) -> Result<()> {
         if self.status == StockAdjustmentState::InApproval {
-            return Err(Error::from("审批中的库存调整单必须按提交版本驳回"));
+            return Err(Error::from(crate::error::messages::inventory::APPROVAL_INVENTORY_REQUIRED));
         }
         ensure_transition(self.status, StockAdjustmentState::Rejected)?;
         self.status = StockAdjustmentState::Rejected;
@@ -469,7 +488,7 @@ impl StockAdjustment {
         let changed = self.apply_updates_to_staged(&mut staged, updates)?;
 
         if require_all && updates.len() != staged.len() {
-            return Err(Error::from("提交必须包含全部调整明细"));
+            return Err(Error::from(crate::error::messages::inventory::SUBMISSION_LINE_REQUIRED));
         }
         self.ensure_group_directions(&staged)?;
 
@@ -484,7 +503,7 @@ impl StockAdjustment {
     fn ensure_lines_belong(&self, staged: &[StockAdjustmentLine]) -> Result<()> {
         for line in staged {
             if line.stock_adjustment_id.as_ref() != self.base.id.as_str() {
-                return Err(Error::from("明细行不属于该调整单"));
+                return Err(Error::from(crate::error::messages::inventory::LINE_INVALID));
             }
         }
         Ok(())
@@ -509,12 +528,12 @@ impl StockAdjustment {
         let mut changed = Vec::with_capacity(updates.len());
         for update in updates {
             if !seen.insert(update.line_id.as_str()) {
-                return Err(Error::from("调整明细行不得重复"));
+                return Err(Error::from(crate::error::messages::inventory::LINE_DUPLICATE));
             }
             let index = indexes
                 .get(update.line_id.as_str())
                 .copied()
-                .ok_or_else(|| Error::from("明细行不属于该调整单"))?;
+                .ok_or_else(|| Error::from(crate::error::messages::inventory::LINE_INVALID))?;
             let line = &mut staged[index];
             line.apply_update(self.reason_type, update.quantity, update.direction)?;
             changed.push(line.clone());
@@ -537,7 +556,7 @@ impl StockAdjustment {
     // 非草稿且非驳回时返回错误，包括审批中、待复核、待财务确认、已过账和已冲正。
     fn ensure_editable(&self) -> Result<()> {
         if !self.is_editable() {
-            return Err(Error::from("待复核、待财务确认、已过账或已冲正的库存调整单不可编辑"));
+            return Err(Error::from(crate::error::messages::inventory::ENSURE_EDITABLE_INVENTORY_INVALID));
         }
         Ok(())
     }
@@ -546,7 +565,7 @@ impl StockAdjustment {
 fn normalize_note(note: &str) -> Result<Option<String>> {
     let note = note.trim();
     if note.len() > NOTE_MAX_LEN {
-        return Err(Error::from("原因说明过长"));
+        return Err(Error::from(crate::error::messages::inventory::REASON_TOO_LONG));
     }
     Ok((!note.is_empty()).then(|| note.to_owned()))
 }
@@ -556,7 +575,7 @@ fn normalize_note(note: &str) -> Result<Option<String>> {
 // 两者相同时返回错误。
 fn ensure_reviewer_separation(prepared_by: &str, reviewed_by: &str) -> Result<()> {
     if prepared_by == reviewed_by {
-        return Err(Error::from("仓储经办人与仓储复核人不得相同"));
+        return Err(Error::from(crate::error::messages::inventory::HANDLER_DISALLOWED));
     }
     Ok(())
 }

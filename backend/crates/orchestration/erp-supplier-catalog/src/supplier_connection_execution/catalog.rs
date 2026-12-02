@@ -17,7 +17,7 @@ use persistence_core::Transactional;
 use super::SupplierConnectionExecutionProcess;
 use super::execution::{ConnectionJobExecutionPort, execute};
 use super::failure::persist_health_failure_task;
-use crate::{Error, Result};
+use crate::Result;
 
 impl SupplierConnectionExecutionProcess {
     // 连接目录任务在启动事务重验采集权限、加载连接并标记开始；提交后才访问网关，再用独立事务记录结果。
@@ -45,13 +45,11 @@ impl SupplierConnectionExecutionProcess {
                         .background_jobs()
                         .find_by_id(&job.base.id, executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("后台任务不存在".to_string()))?;
+                        .ok_or_else(crate::errors::messages::supplier_connection_execution::start_background_job_task_not_found)?;
                     if job.status != JobStatus::Pending {
-                        return Err(Error::ConflictError("后台任务已开始或已结束".to_string()));
+                        return Err(crate::errors::messages::supplier_connection_execution::task_start_end_already_ended());
                     }
-                    let connection_id = job.domain_job_id.as_deref().ok_or_else(|| {
-                        Error::BusinessLogicError("目录同步任务缺少关联的供应商连接，请重新发起同步".into())
-                    })?;
+                    let connection_id = job.domain_job_id.as_deref().ok_or_else(crate::errors::messages::supplier_connection_execution::catalog_task_missing)?;
                     let connection =
                         SupplierApiService::new(db.clone()).load_connection(connection_id, executor).await?;
 
@@ -80,7 +78,7 @@ impl SupplierConnectionExecutionProcess {
                         .background_jobs()
                         .find_by_id(&job.base.id, executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("目录同步任务不存在".to_string()))?;
+                        .ok_or_else(crate::errors::messages::supplier_connection_execution::catalog_task_not_found)?;
                     if job.is_terminal() {
                         memberships::abort_scan(&db, &job.base.id, executor).await?;
                         return Ok(());
@@ -90,7 +88,7 @@ impl SupplierConnectionExecutionProcess {
                         .supplier_catalog_runs()
                         .find_by_id(&job.base.id, executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("同步记录不存在".into()))?;
+                        .ok_or_else(crate::errors::messages::supplier_connection_execution::finish_catalog_job_record_not_found)?;
 
                     let at = Instant::now();
                     run.resume_requested =

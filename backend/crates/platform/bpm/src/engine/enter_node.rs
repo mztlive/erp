@@ -42,19 +42,19 @@ pub(crate) struct EnterNodeInput<'a> {
 // 仍有合格参与人时按人生成任务意图；无人可办则记录受阻而不派任务。缺失目标节点时无法形成合法快照，必须返回不可提交错误。
 pub(crate) fn plan_enter_node(mut input: EnterNodeInput<'_>) -> EngineResult<TransitionPlan> {
     let Some(node) = input.graph.node(input.node_key) else {
-        return Err(EngineError::Uncommittable(if input.node_key.trim().is_empty() {
-            "缺失节点键，无法形成合法阻塞快照"
+        return Err(if input.node_key.trim().is_empty() {
+            EngineError::MISSING_BLOCKED_NODE_KEY
         } else {
-            "定义图缺少目标节点，无法形成合法阻塞快照"
-        }));
+            EngineError::MISSING_TARGET_NODE
+        });
     };
 
     if node.resolved_skipped {
-        return Err(EngineError::InvalidCommand("跳过节点不能创建执行"));
+        return Err(EngineError::SKIPPED_NODE_EXECUTION);
     }
     let assignee = node.assignee()?;
     if input.participant != *assignee || input.eligibility.participant_ref() != assignee {
-        return Err(EngineError::InvalidCommand("节点责任人必须匹配定义审批人"));
+        return Err(EngineError::NODE_ASSIGNEE_MISMATCH);
     }
     input.eligibility.validate_node(node)?;
 

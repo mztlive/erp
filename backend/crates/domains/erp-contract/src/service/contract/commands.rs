@@ -5,11 +5,11 @@ use persistence_core::{Executor, Transactional};
 use validator::Validate;
 
 use super::{ContractService, conflict_if_stale_version, plan_next_revision};
+use crate::Result;
 use crate::dto::contract::{ArchiveContractRevisionRequest, ContractDetailView, TerminateContractRequest};
 use crate::entity::contract::Contract;
 use crate::repository::ContractExt;
 use crate::repository::prelude::*;
-use crate::{Error, Result};
 
 impl ContractService {
     /// 签约 PDF 或归档资料更新时，以请求的期望版本为并发边界追加不可变修订，并切换稳定合同的当前版本指针。
@@ -111,7 +111,7 @@ impl ContractService {
             .contracts()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("合同不存在".into()))
+            .ok_or_else(crate::error::messages::contract::contract_not_found)
     }
 }
 

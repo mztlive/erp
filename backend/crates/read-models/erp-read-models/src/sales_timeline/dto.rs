@@ -99,7 +99,7 @@ impl TimelineQuery {
     pub(super) fn limit(&self) -> Result<u32> {
         let limit = self.page_size.unwrap_or(30);
         if !(1..=100).contains(&limit) {
-            return Err(Error::ValidationError("每次读取条数须为 1 至 100".into()));
+            return Err(Error::timeline_page_size_invalid());
         }
         Ok(limit)
     }
@@ -111,7 +111,7 @@ impl TimelineQuery {
 
 impl Cursor {
     fn parse(raw: &str) -> Result<Self> {
-        let error = || Error::ValidationError("时间线位置无效，请刷新后重试".into());
+        let error = || Error::timeline_position_invalid();
         let (time, id) = raw.split_once(':').ok_or_else(error)?;
         let time = time.parse::<u64>().map_err(|_| error())?;
         if time > i64::MAX.unsigned_abs() || id.is_empty() || id.len() > 256 {

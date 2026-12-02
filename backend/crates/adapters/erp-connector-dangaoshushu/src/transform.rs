@@ -23,14 +23,15 @@ impl OfferTransform<DangaoshushuOffer<'_>> for DangaoshushuConnector {
             DangaoshushuOffer::List { product, spec } => (product, spec, "spec_id", None),
             DangaoshushuOffer::Detail { root, spec } => (&root["product"], spec, "id", Some(root)),
         };
-        let spec_id = id(&spec[spec_id_field]).map_err(|e| context(e, "供应商提供的规格编号缺失或无效"))?;
+        let spec_id =
+            id(&spec[spec_id_field]).map_err(|e| context(e, crate::errors::catalog::INVALID_SPEC_ID))?;
         let unit = self.settings.spec_units.get(&spec_id).cloned();
 
         let quote = if !spec["clearing_price"].is_null() {
             let unit_price: UnitPrice = fixed(&spec["clearing_price"])
-                .map_err(|e| context(e, "供应商提供的规格结算价不是有效金额"))?;
+                .map_err(|e| context(e, crate::errors::catalog::INVALID_SETTLEMENT_PRICE))?;
             if unit_price.to_decimal() < Decimal::ZERO {
-                return Err(context(mapping(), "供应商提供的规格结算价不能为负数"));
+                return Err(context(mapping(), crate::errors::catalog::NEGATIVE_SETTLEMENT_PRICE));
             }
             Some(SupplyQuote {
                 dropship: Some(PriceTier {
@@ -47,7 +48,9 @@ impl OfferTransform<DangaoshushuOffer<'_>> for DangaoshushuConnector {
 
         Ok(Offer {
             sku: SupplierSku {
-                product_id: Some(id(&product["id"]).map_err(|e| context(e, "供应商商品编号缺失或无效"))?),
+                product_id: Some(
+                    id(&product["id"]).map_err(|e| context(e, crate::errors::catalog::INVALID_PRODUCT_ID))?,
+                ),
                 spec_id,
             },
             name: display_field(product, "title")?,
@@ -66,7 +69,7 @@ fn display_field(value: &Value, key: &str) -> ConnectorResult<String> {
         _ => field(value, key),
     };
     result.map_err(|mut failure| {
-        failure.summary = "供应商未提供可读取的商品或规格名称，请核对蛋糕叔叔的商品资料".into();
+        failure.summary = crate::errors::catalog::INVALID_PRODUCT_OR_SPEC_NAME.into();
         failure
     })
 }

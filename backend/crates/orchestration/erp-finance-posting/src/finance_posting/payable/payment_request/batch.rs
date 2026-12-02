@@ -93,7 +93,9 @@ async fn recover(
             if rows.is_empty() {
                 return Ok(None);
             }
-            return Err(Error::Internal("批量申请提交结果不完整".into()));
+            return Err(Error::Internal(
+                crate::errors::messages::finance_posting::SUBMISSION_RESULT_FAILED.into(),
+            ));
         };
         let row = load(db, &id, executor).await?;
         require_sources(db, rbac, &row, actor, "create", executor).await?;

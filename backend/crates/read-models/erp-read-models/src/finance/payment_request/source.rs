@@ -15,10 +15,6 @@ use crate::purchase_center::source_impact::payment_paused_by_source_update;
 use crate::purchase_center::source_sales::source_sales;
 use crate::{Error, Result};
 
-/// 销售减量或移除商品导致采购暂停付款时的提示。
-const SOURCE_PAUSED: &str =
-    "来源销售已减少本采购的商品数量或移除商品，请先让采购经办人处理采购变更，再提交付款申请";
-
 /// 处理采购付款申请时，冻结已证明的采购生效版本；后续草稿和当前合同不会覆盖审批材料。
 ///
 /// # 参数
@@ -40,7 +36,7 @@ pub async fn freeze_payment_request_source(
         || order.stable.current_revision_id.as_deref() != Some(revision.base.id.as_str())
         || revision.payment_subject.sales_order_id != order.sales_order_id
     {
-        return Err(Error::ConflictError("付款申请采购版本与来源单不匹配".into()));
+        return Err(Error::payment_purchase_revision_mismatch());
     }
 
     let lines = db
@@ -54,17 +50,17 @@ pub async fn freeze_payment_request_source(
         .sales_order_revisions()
         .find_by_id(&sales_preview.revision_id, executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("付款申请来源销售版本不存在".into()))?;
+        .ok_or_else(Error::payment_source_sales_revision_missing)?;
     ensure_sales_subject(&sales, order, revision)?;
     let sales_order = db
         .sales_orders()
         .find_by_id(order.sales_order_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("付款申请来源销售单不存在".into()))?;
+        .ok_or_else(Error::payment_source_sales_order_missing)?;
     if sales_order.stable.current_revision_id.as_deref() != Some(sales.base.id.as_str())
         && payment_paused_by_source_update(db, &order.base.id, executor).await?
     {
-        return Err(Error::ConflictError(SOURCE_PAUSED.into()));
+        return Err(Error::payment_request_source_paused());
     }
 
     let allowed_attachment_ids =
@@ -107,7 +103,7 @@ fn ensure_sales_subject(
             .as_ref()
             .is_none_or(|snapshot| snapshot.settlement_party_name != subject.settlement_party_name)
     {
-        return Err(Error::ConflictError("付款申请采购主体与精确销售来源不一致".into()));
+        return Err(Error::payment_purchase_subject_mismatch());
     }
     Ok(())
 }

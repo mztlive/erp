@@ -82,7 +82,7 @@ impl RbacService {
         access.preflight(&self.db).await?;
 
         let mut role = role_or_not_found(self.db.roles().find_by_id(id, &mut NoTransaction).await?)?;
-        role.ensure_mutable().map_err(|_| Error::Forbidden("系统角色不能修改".into()))?;
+        role.ensure_mutable().map_err(|_| crate::error::messages::iam::system_role_disallowed())?;
         let AuthorizedRoleUpdate { permissions, policy_revision } =
             self.authorize_role_update(&actor, role.base.id.as_str(), params.permissions).await?;
         let audit = self.audit.resource_log(actor, "role.update", "role", role.base.id.clone())?;
@@ -111,7 +111,7 @@ impl RbacService {
         let access = ManagementAccess::new(authorization, actor.clone(), &admin::ROLE_DELETE_ROLE);
         access.preflight(&self.db).await?;
         let role = role_or_not_found(self.db.roles().find_by_id(id, &mut NoTransaction).await?)?;
-        role.ensure_deletable().map_err(|_| Error::Forbidden("系统角色不能删除".into()))?;
+        role.ensure_deletable().map_err(|_| crate::error::messages::iam::system_role_delete_disallowed())?;
         let authorized = self.authorize_role_update(&actor, role.base.id.as_str(), None).await?;
         let audit = self.audit.resource_log(actor, "role.delete", "role", role.base.id.clone())?;
 
@@ -226,14 +226,14 @@ impl RbacService {
     /// 通过时返回策略快照版本供重置事务比对，账号与角色的有效状态由事务内复核。
     pub async fn authorize_database_reset(&self, actor: &AuditActor) -> Result<u64> {
         if actor.account() != "admin" {
-            return Err(Error::Forbidden("仅 admin 超级管理员可以清空演示数据库".into()));
+            return Err(crate::error::messages::iam::data_forbidden());
         }
         let permission = Permission::parse("*:*")?;
         let snapshot = self
             .role_permission_snapshot(actor.kind(), actor.id(), std::slice::from_ref(&permission))
             .await?;
         if !snapshot.granting_role_ids(&permission).iter().any(|role| role.as_str() == ROOT_ROLE_ID) {
-            return Err(Error::Forbidden("清空数据库需要内建超级管理员权限".into()));
+            return Err(crate::error::messages::iam::data_permission_forbidden());
         }
         Ok(snapshot.policy_revision())
     }

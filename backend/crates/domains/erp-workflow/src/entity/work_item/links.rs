@@ -40,15 +40,15 @@ impl WorkItemLink {
         Ok(Self {
             object_type: normalize_required_text(
                 object_type.into(),
-                "关联对象类型不能为空",
+                crate::error::messages::work_item::RELATED_OBJECT_TYPE_REQUIRED,
                 128,
-                "关联对象类型过长",
+                crate::error::messages::work_item::RELATED_OBJECT_TYPE_TOO_LONG,
             )?,
             object_id: normalize_required_text(
                 object_id.into(),
-                "关联对象ID不能为空",
+                crate::error::messages::work_item::WORK_ITEM_OBJECT_REQUIRED,
                 128,
-                "关联对象ID过长",
+                crate::error::messages::work_item::WORK_ITEM_OBJECT_TOO_LONG,
             )?,
         })
     }
@@ -81,14 +81,14 @@ impl WorkItem {
     /// `links` 为同一业务版本已确认的上级引用；直接对象由实体补齐。
     pub fn set_links(&mut self, mut links: Vec<WorkItemLink>) -> Result<()> {
         if self.status != super::WorkItemStatus::Open {
-            return Err(Error::from("终态任务不能修改关联链路"));
+            return Err(Error::from(crate::error::messages::work_item::SET_LINKS_TASK_DISALLOWED));
         }
 
         links.push(WorkItemLink::new(&self.business_object_type, &self.business_object_id)?);
         links.sort();
         links.dedup();
         if links.len() > 1000 {
-            return Err(Error::from("任务关联对象最多1000个"));
+            return Err(Error::from(crate::error::messages::work_item::TASK_OBJECT_INVALID));
         }
 
         self.links = links;
@@ -105,7 +105,7 @@ impl WorkItem {
         if !self.matches_business_object(snapshot.document_type.as_str(), &snapshot.business_object_id)
             || self.subject_version != snapshot.subject_version.to_string()
         {
-            return Err(Error::from("任务关联链路与审批冻结对象或版本不一致"));
+            return Err(Error::from(crate::error::messages::work_item::TASK_APPROVAL_MISMATCH));
         }
         self.set_links(snapshot.links.clone())
     }

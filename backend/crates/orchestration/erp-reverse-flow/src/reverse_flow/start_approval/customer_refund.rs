@@ -17,7 +17,7 @@ use super::super::adapter::customer_refund_object_readable;
 use super::common::{ReverseStartContracts, ReverseStartInput, build_reverse_start_input};
 use super::prepare::load_start_receipt_for_document_type;
 use super::reversal_submit::{committed_reversal_submit, persist_start_guard, persist_submit_receipt};
-use crate::{Error, Result, ReverseFlowPorts};
+use crate::{Result, ReverseFlowPorts};
 
 /// 客户退款提交时，在原事务按审批主体、冻结提交版本和原幂等键查已提交启动回执。
 /// 没有回执返回 `None`；幂等键非法或仓储查询失败时返回原错误。
@@ -131,7 +131,7 @@ pub async fn persist_customer_refund_start(
         now,
     } = input;
     let PreparedExecution::Apply(writes) = prepared else {
-        return Err(Error::ConflictError("原提交记录缺少当时的单据版本，请刷新后先核对审批状态".into()));
+        return Err(crate::errors::messages::reverse_flow::submission_record_missing());
     };
 
     let audit = actor.resource_log("customer_refund.submit", "customer_refund", id.clone())?;

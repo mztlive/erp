@@ -8,7 +8,7 @@ use super::targets::{SourceEvidence, TargetFacts};
 use super::{AuthorizationService, approvals, definitions, operations, rules};
 use crate::entity::authorization::{AccessContext, AccessRule, AccessTarget, ResourceTargets};
 use crate::entity::resource_access::ResourceKind;
-use crate::{Error, Permission, Result};
+use crate::{Permission, Result};
 
 impl AuthorizationService {
     /// 业务读写前，按固定权限检查真实记录、候选归属、精确任务或无对象操作。写入、精确任务、复用组织范围的授权管理入口及无对象操作须使用业务用例的快照事务。
@@ -30,12 +30,11 @@ impl AuthorizationService {
             || operations::source(permission).is_some())
             && !executor.boundary().is_some_and(|boundary| boundary.is_snapshot())
         {
-            let message = if operation && rules::is_read(permission) {
-                "无对象操作及其业务读取必须使用快照事务"
+            return Err(if operation && rules::is_read(permission) {
+                crate::error::messages::authorization::operation_read_requires_snapshot()
             } else {
-                "写入授权必须使用快照事务"
-            };
-            return Err(Error::ValidationError(message.into()));
+                crate::error::messages::authorization::write_requires_snapshot()
+            });
         }
 
         if permission == &internal::WORK_ITEM_EXECUTION_QUALIFICATION {
@@ -51,7 +50,7 @@ impl AuthorizationService {
             let qualified = self.qualify(actor, permission, executor).await?;
             self.require_operation_scope(actor, permission, &qualified, executor).await?;
             if boundary.is_some_and(|boundary| !boundary.is_current(executor)) {
-                return Err(Error::ValidationError("操作检查跨越执行阶段".into()));
+                return Err(crate::error::messages::authorization::boundary_is_some_and_is_current_invalid());
             }
             return Ok(());
         }

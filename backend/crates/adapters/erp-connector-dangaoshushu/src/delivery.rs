@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use async_trait::async_trait;
 use erp_core::common::time::Instant;
+#[cfg(test)]
 use erp_supply::entity::failure::SupplierFailureClass;
 use erp_supply::ports::connector::common::{ActionKey, ConnectorResult, Lookup, Snapshot};
 use erp_supply::ports::connector::offer::{
@@ -13,13 +14,13 @@ use erp_supply::ports::connector::order::{
 use rust_decimal::Decimal;
 use serde_json::{Value, from_str, to_string};
 
+use super::DangaoshushuConnector;
 use super::catalog::spec_value;
 use super::parsing::{
     field, flag, id, join_field, join_quantities, mapping, non_negative_amount, snapshot, text, valid_id,
 };
 use super::proof::{self, AddressProof, ChoiceProof};
 use super::transport::Request;
-use super::{DangaoshushuConnector, error};
 
 type DistributionGroups = BTreeMap<String, (String, Vec<OrderLine>)>;
 const MAX_DELIVERY_CHOICES: usize = 5000;
@@ -66,13 +67,8 @@ impl DangaoshushuConnector {
     }
 
     fn recipient_geocode<'a>(&self, recipient: &'a Recipient) -> ConnectorResult<&'a GeocodedAddress> {
-        let address = recipient.geocoded_address.as_ref().ok_or_else(|| {
-            error(
-                SupplierFailureClass::CapabilityGap,
-                "DGSS_GEOCODE_REQUIRED",
-                "蛋糕叔叔下单需要明确的城市、区县与百度坐标",
-            )
-        })?;
+        let address =
+            recipient.geocoded_address.as_ref().ok_or_else(crate::errors::delivery::dgss_geocode_required)?;
         if address.coordinate_system != CoordinateSystem::Bd09 {
             return Err(mapping());
         }
@@ -127,11 +123,7 @@ impl DangaoshushuConnector {
         for line in lines {
             let product = self.product(&line.sku, Some(city_id)).await?;
             if spec_value(&product, &line.sku)?.is_none() {
-                return Err(error(
-                    SupplierFailureClass::BusinessRejected,
-                    "DGSS_SPEC_NOT_VISIBLE",
-                    "供应商当前商品未包含所选规格",
-                ));
+                return Err(crate::errors::delivery::dgss_spec_not_visible());
             }
 
             let rule = distribution_rule(&product)?;
@@ -165,11 +157,7 @@ impl DangaoshushuConnector {
             })
             .await?;
         if !flag(&value["is_distribution"])? {
-            return Err(error(
-                SupplierFailureClass::BusinessRejected,
-                "DGSS_DELIVERY_REJECTED",
-                "供应商不配送此地址或商品",
-            ));
+            return Err(crate::errors::delivery::dgss_delivery_rejected());
         }
 
         let mut choices = self.delivery_choices(&value)?;
@@ -177,11 +165,7 @@ impl DangaoshushuConnector {
             append_choices(&mut choices, self.pickup_choices(&value, rule, brand, &address.city_id).await?)?;
         }
         if choices.is_empty() {
-            return Err(error(
-                SupplierFailureClass::BusinessRejected,
-                "DGSS_NO_DELIVERY_SLOT",
-                "供应商没有合法配送选项",
-            ));
+            return Err(crate::errors::delivery::dgss_no_delivery_slot());
         }
 
         for choice in &mut choices {
@@ -361,22 +345,12 @@ impl DeliverySource for DangaoshushuConnector {
                 },
             )
         };
-        let reference = build().map_err(|_| {
-            error(
-                SupplierFailureClass::ResultUnknown,
-                "DGSS_ADDRESS_RESULT_UNKNOWN",
-                "供应商可能已创建地址，须调查原地址准备动作",
-            )
-        })?;
+        let reference = build().map_err(|_| crate::errors::delivery::dgss_address_result_unknown())?;
         Ok(DeliveryContext { reference, supplier_address: None })
     }
 
     async fn context(&self, _key: &ActionKey) -> ConnectorResult<Lookup<DeliveryContext>> {
-        Err(error(
-            SupplierFailureClass::CapabilityGap,
-            "DGSS_ADDRESS_RECOVERY_UNSUPPORTED",
-            "供应商未提供按原动作恢复地址的能力，须人工核验",
-        ))
+        Err(crate::errors::delivery::dgss_address_recovery_unsupported())
     }
 
     async fn options(&self, query: &DeliveryQuery) -> ConnectorResult<Snapshot<DeliveryPlan>> {

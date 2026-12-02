@@ -50,7 +50,7 @@ impl SalesOrderSubmission {
 fn required_single_line(lines: &[SalesOrderSubmissionLine]) -> Result<&SalesOrderSubmissionLine> {
     match lines {
         [line] => Ok(line),
-        _ => Err(Error::from("卡券销售单每个版本必须恰好包含一条卡券明细")),
+        _ => Err(Error::from(crate::error::messages::sales_order::SALES_ORDER_REVISION_REQUIRED)),
     }
 }
 
@@ -65,7 +65,9 @@ fn sum_goods_quantities(lines: &[SalesOrderSubmissionLine]) -> Result<Quantity> 
     let mut total = Decimal::ZERO;
     for line in lines {
         let quantity = goods_line_quantity(line)?;
-        total = total.checked_add(quantity.to_decimal()).ok_or_else(|| Error::from("审批总数量溢出"))?;
+        total = total.checked_add(quantity.to_decimal()).ok_or_else(|| {
+            Error::from(crate::error::messages::sales_order::APPROVAL_TOTAL_QUANTITY_OVERFLOW)
+        })?;
     }
     quantity_from_total(total)
 }
@@ -78,7 +80,9 @@ fn sum_goods_quantities(lines: &[SalesOrderSubmissionLine]) -> Result<Quantity> 
 // 输入约定：
 // - `line`：实物及服务提交行
 fn goods_line_quantity(line: &SalesOrderSubmissionLine) -> Result<Quantity> {
-    line.quantity.ok_or_else(|| Error::from(format!("请填写第 {} 行的数量后再提交审批", line.line_no)))
+    line.quantity.ok_or_else(|| {
+        Error::from(crate::error::formatting::sales_order!(quantity_submission_invalid, line.line_no))
+    })
 }
 
 // 将唯一卡券行的卡张数换算为审批数量。
@@ -89,11 +93,11 @@ fn goods_line_quantity(line: &SalesOrderSubmissionLine) -> Result<Quantity> {
 // 输入约定：
 // - `line`：卡券提交行
 fn voucher_line_quantity(line: &SalesOrderSubmissionLine) -> Result<Quantity> {
-    let card_count = line
-        .card_count
-        .ok_or_else(|| Error::from(format!("请填写第 {} 行的卡张数后再提交审批", line.line_no)))?;
+    let card_count = line.card_count.ok_or_else(|| {
+        Error::from(crate::error::formatting::sales_order!(submission_approval_invalid, line.line_no))
+    })?;
     if card_count == 0 {
-        return Err(Error::from(format!("第 {} 行卡张数必须为正整数", line.line_no)));
+        return Err(Error::from(crate::error::formatting::sales_order!(card_count_invalid, line.line_no)));
     }
     integer_quantity(card_count)
 }
@@ -108,7 +112,7 @@ fn voucher_line_quantity(line: &SalesOrderSubmissionLine) -> Result<Quantity> {
 fn quantity_from_total(total: Decimal) -> Result<Quantity> {
     Quantity::try_from(total).map_err(|error| {
         tracing::warn!(%error, "审批总数量超出精度");
-        Error::from("审批总数量超出允许范围或精度，请核对各行数量")
+        Error::from(crate::error::messages::sales_order::APPROVAL_TOTAL_QUANTITY_OUT_OF_RANGE)
     })
 }
 

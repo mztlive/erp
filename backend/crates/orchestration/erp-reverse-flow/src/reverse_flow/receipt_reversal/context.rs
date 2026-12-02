@@ -10,7 +10,7 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use super::super::adapter::{receipt_reversal_object_readable, receipt_reversal_responsible_org_id};
-use crate::{Error, Result, ReverseFlowPorts};
+use crate::{Result, ReverseFlowPorts};
 
 // 查询原回款往来主体作为责任组织，并带回可选客户。
 //
@@ -24,7 +24,7 @@ pub(super) async fn load_receipt_reversal_context(
         .customer_receipts()
         .find_by_id(original_receipt_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("原回款不存在".to_string()))?;
+        .ok_or_else(crate::errors::messages::reverse_flow::load_receipt_reversal_context_not_found)?;
     let organization_id = receipt_reversal_responsible_org_id(receipt.counterparty_party_id.as_ref())?;
     Ok((organization_id, receipt.customer_id))
 }
@@ -47,7 +47,7 @@ pub(super) async fn persist_bound_receipt_reversal_document(
         &bind_command.context.creator_id,
     )?;
     let binding = rbac.runtime.bind_document(db, bind_command, actor, executor).await?;
-    let binding = binding.ok_or_else(|| Error::Internal("回款冲正单必须绑定已发布定义".to_string()))?;
+    let binding = binding.ok_or_else(crate::errors::messages::reverse_flow::binding_publish_required)?;
     attach_published_binding(&mut document, binding.clone())?;
     db.business_documents().create(&document, executor).await?;
     Ok(binding)

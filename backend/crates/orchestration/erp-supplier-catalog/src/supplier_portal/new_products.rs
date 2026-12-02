@@ -28,15 +28,15 @@ use serde_json::{Value, json};
 use super::command::scoped_command;
 use super::offerings::review_comment;
 use super::{NewProductSave, PortalDecision, PortalReview, PortalTransition, SupplierPortalProcess};
+use crate::Result;
 use crate::supply_governance::offering::MongoOfferingQualification;
-use crate::{Error, Result};
 
 pub(super) struct SupplyTerms;
 #[async_trait]
 impl PortalSupplyTermsPort for SupplyTerms {
     async fn validate(&self, value: &Value, _: &mut dyn Executor) -> CatalogResult<()> {
         let terms: SupplierOfferingTermsWrite = serde_json::from_value(value.clone()).map_err(|_| {
-            CatalogError::ValidationError("供货条款填写不完整或格式有误，请核对价格、税率和起订量".into())
+            CatalogError::ValidationError(crate::errors::messages::supplier_portal::TERMS_INVALID.into())
         })?;
         validate_portal_terms(&terms, BusinessDate::today())
             .map_err(|error| CatalogError::ValidationError(error.to_string()))
@@ -103,9 +103,9 @@ impl SupplierPortalProcess {
                                 .update(
                                     &id,
                                     &actor.supplier_id,
-                                    input.expected_version.ok_or_else(|| {
-                                        Error::ValidationError("修改草稿必须提供版本".into())
-                                    })?,
+                                    input.expected_version.ok_or_else(
+                                        crate::errors::messages::supplier_portal::draft_revision_required,
+                                    )?,
                                     input.input,
                                     executor,
                                 )
@@ -231,7 +231,7 @@ impl SupplierPortalProcess {
                     let task_id = draft
                         .task_id
                         .as_deref()
-                        .ok_or_else(|| Error::ConflictError("申请尚未提交".into()))?;
+                        .ok_or_else(crate::errors::messages::supplier_portal::new_product_withdraw_submission_not_submitted)?;
                     this.withdraw_task(
                         &id,
                         &new_product_subject(&draft)?,
@@ -321,7 +321,7 @@ impl SupplierPortalProcess {
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .ok_or_else(|| Error::ValidationError("新品审核必须填写真实核对或匹配理由".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_portal::review_new_product_invalid)?;
         let (normalized, owner, org) =
             self.prepare_new_product_review(&draft, input, actor, executor).await?;
         self.validate_assets(&draft.supplier_id, Some(id), draft.submitted()?, true, executor).await?;
@@ -371,7 +371,7 @@ impl SupplierPortalProcess {
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .ok_or_else(|| Error::ValidationError("新品审核必须填写真实核对或匹配理由".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_portal::review_new_product_invalid)?;
         self.complete_task(id, &new_product_subject(context.draft)?, context.review, context.actor, executor)
             .await?;
 
@@ -402,11 +402,17 @@ impl SupplierPortalProcess {
             .normalized_product
             .clone()
             .or(draft.normalized_product.clone())
-            .ok_or_else(|| Error::ValidationError("请完成品牌分类单位及SKU映射".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_portal::sku_unit_invalid)?;
 
         self.submission_actor(
             &draft.supplier_id,
-            &draft.submissions.last().ok_or_else(|| Error::Internal("缺少冻结提交".into()))?.submitted_by,
+            &draft
+                .submissions
+                .last()
+                .ok_or_else(
+                    crate::errors::messages::supplier_portal::prepare_new_product_review_submission_missing,
+                )?
+                .submitted_by,
             executor,
         )
         .await?;
@@ -415,7 +421,7 @@ impl SupplierPortalProcess {
             .maintainer_user_id
             .as_deref()
             .filter(|s| !s.trim().is_empty())
-            .ok_or_else(|| Error::ValidationError("必须明确商品及供给内部维护人".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_portal::product_maintenance_required)?;
         let (owner, org) = self.new_product_maintainer(owner, actor, executor).await?;
         Ok((normalized, owner, org))
     }
@@ -434,7 +440,7 @@ impl SupplierPortalProcess {
                 .skus
                 .iter()
                 .find(|r| r.row_id == resolved.row_id)
-                .ok_or_else(|| Error::Internal("正式SKU缺少原始提报行".into()))?;
+                .ok_or_else(crate::errors::messages::supplier_portal::sku_missing)?;
 
             let (snapshot, target_owner, target_org) =
                 self.new_product_supply_snapshot(&context, row, &resolved.sku_id, executor).await?;
@@ -467,7 +473,7 @@ impl SupplierPortalProcess {
     ) -> Result<(OfferingApplicationSnapshot, String, String)> {
         let terms: SupplierOfferingTermsWrite =
             serde_json::from_value(row.supply_terms.clone()).map_err(|_| {
-                Error::ValidationError("供货条款填写不完整或格式有误，请核对价格、税率和起订量".into())
+                crate::errors::messages::supplier_portal::new_product_supply_snapshot_terms_invalid()
             })?;
         let quantity = row.available_quantity.map(|q| q.to_string());
         self.validate_supply_quantity(sku_id, &terms, quantity.as_deref(), executor).await?;
@@ -483,7 +489,9 @@ impl SupplierPortalProcess {
                 .existing_offerings
                 .iter()
                 .find(|r| r.row_id == row.row_id && r.offering_id == existing.base.id)
-                .ok_or_else(|| Error::ConflictError("已存在供给，请明确核对其版本并转条款修订".into()))?;
+                .ok_or_else(
+                    crate::errors::messages::supplier_portal::existing_service_ordering_identity_conflict,
+                )?;
             let existing = access
                 .require_offering(context.actor, &supplier_offering::REVISE, &existing.base.id, executor)
                 .await?;
@@ -523,7 +531,7 @@ impl SupplierPortalProcess {
 
 fn validate_reported_times(input: &NewProductInput, confirmed: bool) -> Result<()> {
     if !confirmed {
-        return Err(Error::ValidationError("请人工核对每行供应商实际填报时间后确认".into()));
+        return Err(crate::errors::messages::supplier_portal::validate_reported_times_supplier_time_invalid());
     }
     let received_at = Instant::now();
     for row in &input.skus {
@@ -544,13 +552,14 @@ pub(super) fn new_product_subject(draft: &NewProductDraft) -> Result<String> {
         .current_submission_id
         .as_ref()
         .map(|id| format!("new_product:{id}"))
-        .ok_or_else(|| Error::ConflictError("新品尚未提交".into()))
+        .ok_or_else(crate::errors::messages::supplier_portal::new_product_subject_submission_not_submitted)
 }
 fn supply_application(
     draft: &NewProductDraft,
     snapshot: OfferingApplicationSnapshot,
 ) -> Result<OfferingApplication> {
-    let submitted = draft.submissions.last().ok_or_else(|| Error::Internal("新品缺少冻结提交".into()))?;
+    let submitted =
+        draft.submissions.last().ok_or_else(crate::errors::messages::supplier_portal::submission_missing)?;
     Ok(OfferingApplication {
         base: BaseModel::new(draft.base.id.clone()),
         supplier_id: draft.supplier_id.clone(),

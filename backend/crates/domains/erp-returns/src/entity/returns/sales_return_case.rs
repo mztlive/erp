@@ -15,6 +15,7 @@ use erp_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 
 use super::common::{ensure_initial_approval, next_approval_version};
+use crate::error::messages::sales_return::SALES_RETURN_APPROVAL_STARTED;
 mod disposition;
 
 /// 退货处理号最大长度。
@@ -381,11 +382,16 @@ impl SalesReturnCase {
     ) -> Result<Self> {
         let return_no = normalize_required_text(
             data.return_no,
-            "退货处理号不能为空",
+            crate::error::messages::returns::RETURN_HANDLE_REQUIRED,
             RETURN_NO_MAX_LEN,
-            "退货处理号过长",
+            crate::error::messages::returns::RETURN_HANDLE_TOO_LONG,
         )?;
-        let reason = normalize_required_text(data.reason, "原因不能为空", REASON_MAX_LEN, "原因过长")?;
+        let reason = normalize_required_text(
+            data.reason,
+            crate::error::messages::returns::RETURNS_REASON_REQUIRED,
+            REASON_MAX_LEN,
+            crate::error::messages::returns::RETURNS_REASON_TOO_LONG,
+        )?;
         validate_evidence_attachments(&data.evidence_attachment_ids)?;
 
         Ok(Self {
@@ -502,10 +508,12 @@ impl SalesReturnCase {
     /// 校验乐观锁版本一致且非终态。
     pub fn ensure_mutable_version(&self, expected_version: u64) -> Result<()> {
         if self.stable.status().is_terminal() {
-            return Err(Error::from("已完成或作废的处理单不可继续操作"));
+            return Err(Error::from(
+                crate::error::messages::returns::ENSURE_MUTABLE_VERSION_VOID_HANDLE_INVALID,
+            ));
         }
         if self.base.version != expected_version {
-            return Err(Error::from("处理单版本已变化，请刷新后重试"));
+            return Err(Error::from(crate::error::messages::returns::HANDLE_REVISION_CHANGED));
         }
         Ok(())
     }
@@ -515,17 +523,19 @@ impl SalesReturnCase {
         ensure_initial_approval(
             self.stable.status() == SalesReturnCaseStatus::Draft,
             self.approval_subject_version,
-            "销售退货处理单已经提交或启动过审批",
+            SALES_RETURN_APPROVAL_STARTED,
         )
     }
 
     /// 校验处于可编辑的草稿或已驳回状态且乐观锁版本一致。
     pub fn ensure_editable_draft(&self, expected_version: u64) -> Result<()> {
         if !matches!(self.stable.status(), SalesReturnCaseStatus::Draft | SalesReturnCaseStatus::Rejected) {
-            return Err(Error::from("只有草稿或已驳回状态的销售退货处理单可以编辑"));
+            return Err(Error::from(
+                crate::error::messages::returns::RETURNS_ENSURE_EDITABLE_DRAFT_REQUIRES_DRAFT,
+            ));
         }
         if self.base.version != expected_version {
-            return Err(Error::from("处理单版本已变化，请刷新后重试"));
+            return Err(Error::from(crate::error::messages::returns::HANDLE_REVISION_CHANGED));
         }
         Ok(())
     }
@@ -533,7 +543,7 @@ impl SalesReturnCase {
     /// 校验当前处于审批中（终审通过前守卫）。
     pub fn ensure_in_approval_for_finalize(&self) -> Result<()> {
         if self.stable.status() != SalesReturnCaseStatus::InApproval {
-            return Err(Error::from("只有审批中的销售退货处理单可以在审批通过后生效"));
+            return Err(Error::from(crate::error::messages::returns::RETURNS_ENSURE_IN_APPROVAL_FOR_FINALIZE_REQUIRES_PENDING_APPROVAL));
         }
         Ok(())
     }
@@ -541,7 +551,9 @@ impl SalesReturnCase {
     /// 提交并启动审批：递增 `approval_subject_version` 并进入 `InApproval`。
     pub fn start_approval(&mut self) -> Result<u32> {
         if !matches!(self.stable.status(), SalesReturnCaseStatus::Draft | SalesReturnCaseStatus::Rejected) {
-            return Err(Error::from("只有草稿或已驳回状态的销售退货处理单可以提交审批"));
+            return Err(Error::from(
+                crate::error::messages::returns::SALES_RETURN_CASE_SUBMISSION_REQUIRES_DRAFT_OR_REJECTED,
+            ));
         }
         let next = next_approval_version(self.approval_subject_version)?;
         self.approval_subject_version = next;
@@ -552,7 +564,9 @@ impl SalesReturnCase {
     /// 撤回审批：回到草稿，`approval_subject_version` 不回退。
     pub fn cancel_approval(&mut self) -> Result<()> {
         if self.stable.status() != SalesReturnCaseStatus::InApproval {
-            return Err(Error::from("只有审批中的销售退货处理单可以撤回审批"));
+            return Err(Error::from(
+                crate::error::messages::returns::SALES_RETURN_CASE_CANCEL_APPROVAL_REQUIRES_PENDING_APPROVAL,
+            ));
         }
         self.stable.status = SalesReturnCaseStatus::Draft;
         Ok(())
@@ -561,10 +575,12 @@ impl SalesReturnCase {
     /// 结束本次审批并标记为已驳回；保持当前内容与版本。
     pub fn reject_approval(&mut self, expected_subject_version: u32) -> Result<()> {
         if self.approval_subject_version != expected_subject_version {
-            return Err(Error::from("审批提交版本已变化，请刷新后重试"));
+            return Err(Error::from(crate::error::messages::returns::APPROVAL_SUBMISSION_REVISION_CHANGED));
         }
         if self.stable.status() != SalesReturnCaseStatus::InApproval {
-            return Err(Error::from("只有审批中的销售退货处理单可以驳回"));
+            return Err(Error::from(
+                crate::error::messages::returns::SALES_RETURN_CASE_REJECT_APPROVAL_REQUIRES_PENDING_APPROVAL,
+            ));
         }
         self.stable.status = SalesReturnCaseStatus::Rejected;
         Ok(())
@@ -584,7 +600,7 @@ impl SalesReturnCase {
         if let Some(amount) = credit_amount
             && amount.to_decimal().is_sign_negative()
         {
-            return Err(Error::from("红字冲减金额不能为负数"));
+            return Err(Error::from(crate::error::messages::returns::SET_CREDIT_PLAN_AMOUNT_DISALLOWED));
         }
         let reason =
             normalize_optional_text(amount_adjustment_reason, "金额调整说明", ADJUSTMENT_REASON_MAX_LEN)?;
@@ -597,7 +613,7 @@ impl SalesReturnCase {
     pub fn record_inspection_note(&mut self, note: Option<&str>) -> Result<()> {
         if let Some(trimmed) = note.map(str::trim).filter(|s| !s.is_empty()) {
             if trimmed.len() > REASON_MAX_LEN {
-                return Err(Error::from("验收备注过长"));
+                return Err(Error::from(crate::error::messages::returns::ACCEPTANCE_NOTE_TOO_LONG));
             }
             self.inspection_note = Some(trimmed.to_string());
         }
@@ -616,11 +632,13 @@ impl SalesReturnCase {
         note: Option<&str>,
     ) -> Result<()> {
         if self.stable.status().is_terminal() {
-            return Err(Error::from("已完成或作废的处理单不可重复结案"));
+            return Err(Error::from(crate::error::messages::returns::VOID_HANDLE_DUPLICATE));
         }
         if let Some(trimmed) = note.map(str::trim).filter(|s| !s.is_empty()) {
             if trimmed.len() > REASON_MAX_LEN {
-                return Err(Error::from("结案备注过长"));
+                return Err(Error::from(
+                    crate::error::messages::returns::MARK_COMPLETED_WITH_NOTE_NOTE_TOO_LONG,
+                ));
             }
             self.completion_note = Some(trimmed.to_string());
         }
@@ -641,14 +659,14 @@ impl SalesReturnCase {
         reason: Option<&str>,
     ) -> Result<()> {
         if self.stable.status().is_terminal() {
-            return Err(Error::from("已完成或作废的处理单不可作废"));
+            return Err(Error::from(crate::error::messages::returns::VOID_HANDLE_INVALID));
         }
         if self.stable.status() == SalesReturnCaseStatus::InApproval {
-            return Err(Error::from("审批中的销售退货处理单请先撤回审批后再作废"));
+            return Err(Error::from(crate::error::messages::returns::APPROVAL_SALES_RETURN_INVALID));
         }
         if let Some(trimmed) = reason.map(str::trim).filter(|s| !s.is_empty()) {
             if trimmed.len() > REASON_MAX_LEN {
-                return Err(Error::from("作废原因过长"));
+                return Err(Error::from(crate::error::messages::returns::VOID_REASON_TOO_LONG));
             }
             self.void_reason = Some(trimmed.to_string());
         }
@@ -660,7 +678,7 @@ impl SalesReturnCase {
     /// 更新退货/拒收处理单。
     pub fn update(&mut self, update: SalesReturnCaseUpdate, updated_by: impl Into<String>) -> Result<()> {
         if self.stable.status().is_terminal() {
-            return Err(Error::from("已完成或作废的处理单不可编辑"));
+            return Err(Error::from(crate::error::messages::returns::UPDATE_VOID_HANDLE_INVALID));
         }
 
         if let Some(case_type) = update.case_type {
@@ -670,7 +688,12 @@ impl SalesReturnCase {
             self.resolution_mode = resolution_mode;
         }
         if let Some(reason) = update.reason {
-            self.reason = normalize_required_text(reason, "原因不能为空", REASON_MAX_LEN, "原因过长")?;
+            self.reason = normalize_required_text(
+                reason,
+                crate::error::messages::returns::RETURNS_REASON_REQUIRED,
+                REASON_MAX_LEN,
+                crate::error::messages::returns::RETURNS_REASON_TOO_LONG,
+            )?;
         }
         if let Some(discovered_at) = update.discovered_at {
             self.discovered_at = discovered_at;
@@ -686,7 +709,7 @@ impl SalesReturnCase {
             if let Some(amount) = credit_amount
                 && amount.to_decimal().is_sign_negative()
             {
-                return Err(Error::from("红字冲减金额不能为负数"));
+                return Err(Error::from(crate::error::messages::returns::SET_CREDIT_PLAN_AMOUNT_DISALLOWED));
             }
             self.credit_amount = credit_amount;
         }
@@ -710,10 +733,10 @@ impl SalesReturnCase {
 
 fn validate_evidence_attachments(ids: &[FileAssetId]) -> Result<()> {
     if ids.len() > MAX_EVIDENCE_ATTACHMENTS {
-        return Err(Error::from("异常凭证附件不能超过 10 份"));
+        return Err(Error::from(crate::error::messages::returns::ATTACHMENT_FAILED));
     }
     if ids.iter().any(|id| id.as_ref().trim().is_empty()) {
-        return Err(Error::from("异常凭证附件标识不能为空"));
+        return Err(Error::from(crate::error::messages::returns::ATTACHMENT_FAILED_REQUIRED));
     }
     Ok(())
 }

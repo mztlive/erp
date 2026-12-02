@@ -7,6 +7,7 @@ use erp_workflow::service::approval::read;
 use mongodb::Database;
 use persistence_core::Executor;
 
+use crate::errors::messages::reverse_flow::approval_definition_missing;
 use crate::{Error, Result, ReverseFlowPorts};
 
 /// 加载绑定定义并解析新申请负责人；收据回放恢复原实例指派。
@@ -36,7 +37,7 @@ pub async fn load_bound_definition_graph_with_executor(
     binding: &ApprovalDefinitionBinding,
     executor: &mut dyn Executor,
 ) -> Result<DefinitionGraph> {
-    let missing_message = format!("{}绑定的审批定义不存在", document_type.label());
+    let missing_message = approval_definition_missing(document_type.label());
     read::bound_definition_graph(db, binding, &missing_message, executor).await.map_err(Error::from)
 }
 

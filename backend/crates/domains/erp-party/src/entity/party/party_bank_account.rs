@@ -202,19 +202,31 @@ impl PartyBankAccount {
     ) -> Result<Self> {
         let bank_account_no = normalize_required_text(
             data.bank_account_no,
-            "账户编号不能为空",
+            crate::error::messages::party::ACCOUNT_NUMBER_REQUIRED,
             BANK_ACCOUNT_NO_MAX_LEN,
-            "账户编号过长",
+            crate::error::messages::party::ACCOUNT_NUMBER_TOO_LONG,
         )?;
-        let account_name =
-            normalize_required_text(data.account_name, "户名不能为空", ACCOUNT_NAME_MAX_LEN, "户名过长")?;
-        let bank_name =
-            normalize_required_text(data.bank_name, "银行名称不能为空", BANK_NAME_MAX_LEN, "银行名称过长")?;
+        let account_name = normalize_required_text(
+            data.account_name,
+            crate::error::messages::party::NEW_NORMALIZE_REQUIRED_TEXT,
+            ACCOUNT_NAME_MAX_LEN,
+            crate::error::messages::party::PARTY_BANK_ACCOUNT_NORMALIZE_REQUIRED_TEXT,
+        )?;
+        let bank_name = normalize_required_text(
+            data.bank_name,
+            crate::error::messages::party::PARTY_NAME_REQUIRED,
+            BANK_NAME_MAX_LEN,
+            crate::error::messages::party::PARTY_NAME_TOO_LONG,
+        )?;
         let bank_branch_name =
             normalize_optional_text(data.bank_branch_name, "支行名称", BANK_BRANCH_NAME_MAX_LEN)?;
 
-        let account_number =
-            normalize_required_text(data.account_number, "账号不能为空", ACCOUNT_NUMBER_MAX_LEN, "账号过长")?;
+        let account_number = normalize_required_text(
+            data.account_number,
+            crate::error::messages::party::PARTY_NORMALIZE_REQUIRED_TEXT,
+            ACCOUNT_NUMBER_MAX_LEN,
+            crate::error::messages::party::ACCOUNT_NAME_TOO_LONG,
+        )?;
         let normalized_account_number = normalize_account_number(&account_number);
         let account_number_last4 =
             normalized_account_number.chars().rev().take(4).collect::<String>().chars().rev().collect();
@@ -326,7 +338,7 @@ impl PartyBankAccount {
         let mut defaults = accounts.iter().filter(|account| account.is_default);
         let found = defaults.next();
         if defaults.next().is_some() {
-            return Err(Error::from("主体存在多个当前默认收款账户，请先修复主数据"));
+            return Err(Error::from(crate::error::messages::party::COLLECTION_ACCOUNT_INVALID));
         }
         Ok(found)
     }
@@ -355,7 +367,10 @@ fn normalize_routing_number(value: Option<String>) -> Result<Option<String>> {
         .as_ref()
         .is_some_and(|value| value.len() != 12 || !value.bytes().all(|byte| byte.is_ascii_digit()))
     {
-        return Err(Error::validation("bank_routing_number", "联行号必须为 12 位数字"));
+        return Err(Error::validation(
+            "bank_routing_number",
+            crate::error::messages::party::LINE_NO_REQUIRED,
+        ));
     }
     Ok(value)
 }

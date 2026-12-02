@@ -50,13 +50,15 @@ impl PayableEntryOffset {
     /// - `id`：实体主键（`erp_core::ids::PayableEntryOffsetId`）
     pub fn new(id: PayableEntryOffsetId, data: PayableEntryOffsetData) -> Result<Self> {
         if data.offset_amount.to_decimal().is_sign_negative() || data.offset_amount.to_decimal().is_zero() {
-            return Err(Error::from("冲减金额必须为正数"));
+            return Err(Error::from(crate::error::messages::shared::AMOUNT_MUST_BE_POSITIVE));
         }
         if data.offset_sequence == 0 {
-            return Err(Error::from("抵销序号必须从 1 开始"));
+            return Err(Error::from(crate::error::messages::shared::SHARED_START_REQUIRED));
         }
         if data.decrease_entry_id == data.increase_entry_id {
-            return Err(Error::from("减少分录不能冲减自身"));
+            return Err(Error::from(
+                crate::error::messages::shared::DATA_DECREASE_ENTRY_ID_INCREASE_ENTRY_ID_INVALID,
+            ));
         }
 
         Ok(Self {
@@ -71,7 +73,7 @@ impl PayableEntryOffset {
     /// 拒绝更新已过账的应付分录抵销；已过账抵销也不可直接删除。
     pub fn update(&mut self, update: PayableEntryOffsetData, updated_by: impl Into<String>) -> Result<()> {
         let _ = (update, updated_by);
-        Err(Error::from("正式事实过账后不可更新或删除"))
+        Err(Error::from(crate::error::messages::shared::UPDATE_DELETE_INVALID))
     }
 }
 

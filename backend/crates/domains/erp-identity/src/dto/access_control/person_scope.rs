@@ -3,11 +3,11 @@ use std::ops::Deref;
 
 use serde::{Deserialize, Serialize};
 
+use crate::Result;
 use crate::access_control::{DataScopeType, ScopeDimension};
 use crate::entity::access_control::person_scope::{PersonDataScope, PersonScopeExpression, PersonScopeTerm};
 use crate::entity::access_control::scope_spec;
 use crate::entity::access_control::scope_target::ScopeTarget;
-use crate::{Error, Result};
 
 /// 替换同一业务所选动作的人员附加授权；拒绝未知请求字段。
 #[derive(Debug, Deserialize)]
@@ -91,7 +91,7 @@ impl PersonBusinessOption {
     /// 动作列表为空或包含未登记动作时返回校验错误。
     pub fn from_granted(resource: &str, actions: Vec<String>) -> Result<Self> {
         if actions.is_empty() {
-            return Err(Error::ValidationError("缺少操作权限".into()));
+            return Err(crate::error::messages::access_control::permission_missing());
         }
 
         let policy_description = scope_spec::policy_description(resource, &actions)?;
@@ -188,7 +188,7 @@ pub(crate) fn normalize_grants(
     actions.sort();
     actions.dedup();
     if actions.is_empty() || actions.len() > 32 || grants.len() > 32 {
-        return Err(Error::ValidationError("请选择操作，附加授权最多32项".into()));
+        return Err(crate::error::messages::access_control::selection_invalid());
     }
     for action in actions.iter() {
         scope_spec::configurable_action(resource, action)?;
@@ -224,7 +224,7 @@ impl PersonScopeGrant {
             || self.terms.is_empty()
             || self.terms.len() > 16
         {
-            return Err(Error::ValidationError("附加授权必须选择本次保存的操作和完整范围".into()));
+            return Err(crate::error::messages::access_control::selection_save_required());
         }
 
         let mut keyed = Vec::new();
@@ -233,7 +233,7 @@ impl PersonScopeGrant {
             if matches!(term.scope_type, DataScopeType::SelfOwned | DataScopeType::Collaborative)
                 && term.target_dimension != ScopeDimension::InternalOrg
             {
-                return Err(Error::ValidationError("本人及协作范围只适用于业务负责人维度".into()));
+                return Err(crate::error::messages::access_control::scope_owner_invalid());
             }
             term.scope_targets.sort();
             term.scope_targets.dedup();
@@ -273,9 +273,7 @@ impl PersonScopeGrant {
                     .any(|dimension| !self.terms.iter().any(|term| term.target_dimension == *dimension))
             {
                 tracing::debug!(resource, action, "附加授权缺少必需维度");
-                return Err(Error::ValidationError(
-                    "附加授权的范围设置不完整，请补齐所选操作要求的范围".into(),
-                ));
+                return Err(crate::error::messages::access_control::scope_invalid());
             }
         }
         Ok(())
@@ -285,6 +283,7 @@ impl PersonScopeGrant {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Error;
 
     // 构造销售单保存请求：重复选择 `detail`，本人附加授权仅适用于 `detail`。
     fn request() -> SavePersonScopeRequest {

@@ -50,10 +50,7 @@ impl InquiryTemplateProduct {
         if !issues.is_empty() {
             let count = issues.len();
             let details = issues.into_iter().take(5).collect::<Vec<_>>().join("；");
-            return Err(Error::ValidationError(format!(
-                "有 {count} 个商品无法生成询价模板，本次未下载：{details}{}",
-                if count > 5 { "；仅显示前 5 项，请处理后重试" } else { "" }
-            )));
+            return Err(Error::inquiry_template_products_unavailable(count, &details));
         }
         Ok(products)
     }

@@ -58,7 +58,7 @@ pub(in crate::returns_center) async fn source_purchase_order_id(
     executor: &mut dyn Executor,
 ) -> Result<Option<PurchaseOrderId>> {
     if case_id.trim().is_empty() {
-        return Err(Error::ValidationError("缺少售后单 ID，无法解析原采购负责人".into()));
+        return Err(Error::return_case_id_missing());
     }
     let collection = db.sales_return_cases().collection().clone_with_type::<CaseProcurementSource>();
     let rows = mongo_ops::find_many(
@@ -72,14 +72,12 @@ pub(in crate::returns_center) async fn source_purchase_order_id(
 }
 
 fn case_purchase_order_id(row: Option<CaseProcurementSource>) -> Result<Option<PurchaseOrderId>> {
-    let row = row.ok_or_else(|| Error::NotFound("找不到售后单，无法解析原采购负责人".into()))?;
+    let row = row.ok_or_else(Error::return_case_for_original_buyer_not_found)?;
     match row.source_purchase_order_id {
         Bson::Null => Ok(None),
-        Bson::Undefined => {
-            Err(Error::ConflictError("售后单尚未确认原采购来源，请完成采购溯源后再提交".into()))
-        },
+        Bson::Undefined => Err(Error::return_procurement_source_unconfirmed()),
         Bson::String(id) if !id.is_empty() && id.trim() == id => Ok(Some(PurchaseOrderId::new(id))),
-        _ => Err(Error::ValidationError("售后单关联的原采购单 ID 无效，请核对采购来源".into())),
+        _ => Err(Error::return_source_purchase_id_invalid()),
     }
 }
 
@@ -407,9 +405,8 @@ fn page_pipeline(mut prefix: Vec<Document>, filter: &SalesReturnCaseFilter) -> R
         .as_deref()
         .filter(|field| ["discovered_at", "return_no", "created_at"].contains(field))
         .unwrap_or("created_at");
-    let skip = i64::try_from(filter.skip()).map_err(|_| Error::ValidationError("页码超出上限".into()))?;
-    let limit =
-        i64::try_from(filter.limit()).map_err(|_| Error::ValidationError("分页大小超出上限".into()))?;
+    let skip = i64::try_from(filter.skip()).map_err(|_| Error::return_page_number_limit())?;
+    let limit = i64::try_from(filter.limit()).map_err(|_| Error::return_page_size_limit())?;
     prefix.extend([
         doc! { "$sort": { field: direction, "id": direction } },
         doc! { "$skip": skip },

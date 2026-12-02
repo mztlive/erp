@@ -10,7 +10,9 @@ use erp_supplier::{CapabilityCode, SupplierExt};
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::{Error, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 
 /// 固定供应关系解析出的内部跟进人及其主属组织。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,7 +35,7 @@ pub async fn resolve_follow_up(
         .supplier_accounts()
         .find_by_id(supplier_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("供应商不存在".into()))?;
+        .ok_or_else(crate::errors::messages::supply_execution::supplier_not_found)?;
     let capability = db
         .supplier_capabilities()
         .find_by_supplier_and_code(supplier_id, CapabilityCode::Api, executor)
@@ -59,28 +61,24 @@ pub fn pick_follow_up_user(capability_owner: Option<&str>, maintainer: Option<&s
     match (capability, maintainer) {
         (Some(owner), _) => Ok(owner.to_string()),
         (None, Some(owner)) => Ok(owner.to_string()),
-        (None, None) => {
-            Err(Error::ValidationError("该固定供应关系没有可用的内部跟进人，请先维护跟进人设置".into()))
-        },
+        (None, None) => Err(crate::errors::messages::supply_execution::pick_follow_up_user_invalid()),
     }
 }
 
 /// 登记供应商订单跟进责任或创建 W26 前，要求责任人属于具体内部组织；组织为空或等于 `company`（不区分大小写）返回 `ValidationError`。
 pub fn reject_company_org(org: &str) -> Result<()> {
     if org.trim().is_empty() || org.eq_ignore_ascii_case("company") {
-        return Err(Error::ValidationError(
-            "所选跟进人不属于有效的内部组织，请调整人员所属组织后再办理".into(),
-        ));
+        return Err(crate::errors::messages::supply_execution::organization_invalid());
     }
     Ok(())
 }
 
 async fn ensure_internal_person(db: &Database, user_id: &str, executor: &mut dyn Executor) -> Result<()> {
     let Some(account) = db.accounts().find_by_id(user_id, executor).await? else {
-        return Err(Error::ValidationError("跟进人不是合格内部人员".into()));
+        return Err(crate::errors::messages::supply_execution::staff_invalid());
     };
     if !account.is_active_backoffice() {
-        return Err(Error::ValidationError("禁止用系统账号、停用账号或供应商联系人作为跟进人".into()));
+        return Err(crate::errors::messages::supply_execution::system_supplier_invalid());
     }
     Ok(())
 }
@@ -90,7 +88,7 @@ async fn own_org(db: &Database, user_id: &str, executor: &mut dyn Executor) -> R
     let org = state
         .own_org(user_id, Instant::now())?
         .map(str::to_string)
-        .ok_or_else(|| Error::ValidationError("跟进人缺少有效主属组织".into()))?;
+        .ok_or_else(crate::errors::messages::supply_execution::primary_organization_missing)?;
     reject_company_org(&org)?;
     Ok(org)
 }

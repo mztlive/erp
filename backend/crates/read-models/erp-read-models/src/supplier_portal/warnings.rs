@@ -70,7 +70,7 @@ impl PurchaseSupplyWarningReader {
         self.for_purchases(std::slice::from_ref(order_id), executor)
             .await?
             .remove(&order_id.to_string())
-            .ok_or_else(|| Error::NotFound("采购单不存在或无权查看".into()))
+            .ok_or_else(Error::purchase_order_not_visible)
     }
 
     /// 处理采购及履约供给风险时，批量读取当前页面已经授权的采购选源、正式关系状态及独立可供提示。
@@ -98,7 +98,7 @@ impl PurchaseSupplyWarningReader {
             .into_values()
             .collect::<Vec<_>>();
         if ids.len() > 10_000 {
-            return Err(Error::ValidationError("采购选源超过提示读取上限".into()));
+            return Err(Error::purchase_source_hint_limit());
         }
 
         let availability = self

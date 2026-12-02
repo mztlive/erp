@@ -68,7 +68,7 @@ where
         let headers = parts.headers.clone();
         let Query(query) = Query::<InstanceListQuery>::from_request_parts(parts, state)
             .await
-            .map_err(|_| ApprovalHttpError::unprocessable("查询参数不符合要求", &headers))?;
+            .map_err(|_| ApprovalHttpError::invalid_query(&headers))?;
         Self::prepare(query, &headers)
     }
 }
@@ -81,21 +81,21 @@ impl PreparedInstanceListQuery {
             query.decode_cursor().map_err(|message| ApprovalHttpError::unprocessable(message, headers))?;
         let page = query.page;
         if page == Some(0) {
-            return Err(ApprovalHttpError::unprocessable("页码必须大于0", headers));
+            return Err(ApprovalHttpError::invalid_page(headers));
         }
         if let (Some(limit), Some(page_size)) = (query.limit, query.page_size)
             && limit != page_size
         {
-            return Err(ApprovalHttpError::unprocessable("limit 与 page_size 不能同时指定不同的值", headers));
+            return Err(ApprovalHttpError::conflicting_page_sizes(headers));
         }
         let effective_limit = query.limit.or(query.page_size);
         let filters = WorkspaceFilters::parse(query.filters.as_deref())
-            .map_err(|_| ApprovalHttpError::unprocessable("工作台筛选条件不正确", headers))?;
+            .map_err(|_| ApprovalHttpError::invalid_workbench_filter(headers))?;
         if page.is_none() && query.filters.is_some() {
-            return Err(ApprovalHttpError::unprocessable("结构化筛选必须同时提供page", headers));
+            return Err(ApprovalHttpError::structured_filter_requires_page(headers));
         }
         if page.is_some() && query.cursor.is_some() {
-            return Err(ApprovalHttpError::unprocessable("页码查询不能同时提供cursor", headers));
+            return Err(ApprovalHttpError::page_conflicts_with_cursor(headers));
         }
         let view = query.view;
         let query = RuntimeInstanceListQuery::prepare(
@@ -142,12 +142,13 @@ impl InstanceListCursor {
         let sort_time = parts.next().unwrap_or_default();
         let id = parts.next().unwrap_or_default();
         if sort_time.is_empty() || id.is_empty() {
-            return Err("cursor 必须包含当前 view 的两个排序字段".to_string());
+            return Err(super::error::CURSOR_SORT_FIELDS_MISSING.to_string());
         }
         if view != expected {
-            return Err("cursor 不得跨 view 使用".to_string());
+            return Err(super::error::CURSOR_VIEW_MISMATCH.to_string());
         }
-        let sort_time = sort_time.parse::<i64>().map_err(|_| "cursor 的排序时间必须是整数".to_string())?;
+        let sort_time =
+            sort_time.parse::<i64>().map_err(|_| super::error::CURSOR_SORT_TIME_INVALID.to_string())?;
         Ok(Self { view, sort_time, id: id.to_string() })
     }
 
@@ -174,11 +175,11 @@ impl InstanceListQuery {
             return Ok(None);
         };
         if raw.is_empty() {
-            return Err("cursor 不能为空".to_string());
+            return Err(super::error::CURSOR_EMPTY.to_string());
         }
         let cursor = InstanceListCursor::decode(raw, self.view)?;
         if self.view == RuntimeInstanceListView::Mine && cursor.sort_time < 0 {
-            return Err("mine cursor sort_time 不能为负数".to_string());
+            return Err(super::error::MINE_CURSOR_NEGATIVE_SORT_TIME.to_string());
         }
         Ok(Some(cursor.into_runtime()))
     }
@@ -205,7 +206,7 @@ impl InstanceHistoryQuery {
         if (1..=MAX_HISTORY_LIMIT).contains(&limit) {
             return Ok(limit);
         }
-        Err(format!("limit 必须在 1 到 {MAX_HISTORY_LIMIT} 之间"))
+        Err(crate::http::errors::requests::page_limit_out_of_range(MAX_HISTORY_LIMIT))
     }
 
     /// 将游标解析为上一页最后一条执行序号。
@@ -215,7 +216,7 @@ impl InstanceHistoryQuery {
         let Some(raw) = self.cursor.as_deref().map(str::trim).filter(|value| !value.is_empty()) else {
             return Ok(None);
         };
-        raw.parse::<u32>().map(Some).map_err(|_| "cursor 必须是执行序号".to_string())
+        raw.parse::<u32>().map(Some).map_err(|_| super::error::CURSOR_EXECUTION_NUMBER_INVALID.to_string())
     }
 }
 
@@ -330,7 +331,7 @@ fn parse_cursor_view(raw: &str) -> Result<RuntimeInstanceListView, String> {
         "started" => Ok(RuntimeInstanceListView::Started),
         "managed" => Ok(RuntimeInstanceListView::Managed),
         "blocked" => Ok(RuntimeInstanceListView::Blocked),
-        _ => Err("cursor 包含未知 view".to_string()),
+        _ => Err(super::error::CURSOR_VIEW_UNKNOWN.to_string()),
     }
 }
 

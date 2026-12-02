@@ -115,7 +115,7 @@ fn ensure_change_business_type(
     actual: BusinessType,
 ) -> Result<()> {
     if expected != actual {
-        return Err(Error::from("销售单业务性质与提交不一致"));
+        return Err(Error::from(crate::error::messages::shared::SALES_ORDER_SUBMISSION_MISMATCH));
     }
     Ok(())
 }

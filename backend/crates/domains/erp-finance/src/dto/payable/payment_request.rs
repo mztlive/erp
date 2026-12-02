@@ -112,7 +112,7 @@ impl PurchasePaymentRequestQuery {
         ] {
             *value = value.take().map(|text| text.trim().to_owned()).filter(|text| !text.is_empty());
             if value.as_ref().is_some_and(|text| text.chars().count() > 200) {
-                return Err(Error::from("查询条件不能超过 200 个字符"));
+                return Err(Error::from(crate::error::messages::payable::QUERY_DISALLOWED));
             }
         }
 
@@ -138,11 +138,11 @@ impl CreatePaymentRequestBatch {
     /// 输入约定：消费当前批量命令。
     pub fn normalize(mut self) -> Result<Self> {
         if self.requests.is_empty() || self.requests.len() > 50 {
-            return Err(Error::from("每次须创建 1 至 50 份付款申请"));
+            return Err(Error::from(crate::error::messages::payable::CREATE_PAYMENT_INVALID));
         }
         self.idempotency_key = self.idempotency_key.trim().to_owned();
         if self.idempotency_key.is_empty() || self.idempotency_key.len() > 160 {
-            return Err(Error::from("请提供有效批量操作号"));
+            return Err(Error::from(crate::error::messages::payable::IDEMPOTENCY_KEY_LEN_INVALID));
         }
 
         let mut sources = HashSet::new();
@@ -154,7 +154,7 @@ impl CreatePaymentRequestBatch {
         for request in &self.requests {
             for line in &request.lines {
                 if !sources.insert(&line.payable_account_id) {
-                    return Err(Error::from("同一采购应付不能在本批次重复申请"));
+                    return Err(Error::from(crate::error::messages::payable::PROCUREMENT_PAYABLE_DISALLOWED));
                 }
             }
         }

@@ -5,11 +5,11 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use super::SupplierFulfillmentService;
+use crate::Result;
 use crate::dto::supplier_fulfillment::*;
 use crate::entity::supplier_fulfillment::*;
 use crate::repository::SupplierFulfillmentExt;
 use crate::repository::prelude::*;
-use crate::{Error, Result};
 impl SupplierFulfillmentService {
     /// 构建取消/退款动作头。
     /// 返回动作实体。
@@ -83,7 +83,7 @@ impl SupplierFulfillmentService {
 
         for line in &req.lines {
             if !item_ids.contains(line.supplier_fulfillment_item_id.as_ref()) {
-                return Err(Error::BusinessLogicError("动作行不属于该供应商子订单".to_string()));
+                return Err(crate::error::messages::supplier_fulfillment::supplier_blocked());
             }
         }
         Ok(())

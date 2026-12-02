@@ -48,7 +48,7 @@ impl FundsAccess {
 // 核对客户回款凭证边界时，凭证不能按核销份额裁剪。
 fn ensure_whole_receipt(limited: bool) -> Result<()> {
     if limited {
-        return Err(Error::Forbidden("当前仅可查看部分核销份额，不能下载整笔回款凭证".into()));
+        return Err(Error::whole_receipt_download_forbidden());
     }
     Ok(())
 }

@@ -71,7 +71,7 @@ impl<'a> PortalApplicationRepository<'a> {
         pipeline.push(doc! {"$limit":10_001});
         let ids = aggregate::<ApplicationId>(self.application_collection(), pipeline, executor).await?;
         if ids.len() > 10_000 {
-            return Err(Error::ValidationError("申请数量超出审核列表范围，请收窄状态或搜索".into()));
+            return Err(Error::supplier_application_query_limit());
         }
         Ok(ids.into_iter().map(|row| row.id).collect())
     }
@@ -101,7 +101,7 @@ impl<'a> PortalApplicationRepository<'a> {
         if let Some(app) = CooperationRepository::new(self.db).get(id, supplier_id, executor).await? {
             return Ok(Application::Cooperation(Box::new(app)));
         }
-        Err(hidden_target())
+        Err(Error::supplier_application_not_visible())
     }
 
     // 处理门户供应商申请时，内部授权通过后才读取完整申请。
@@ -126,7 +126,7 @@ impl<'a> PortalApplicationRepository<'a> {
         if let Some(app) = CooperationRepository::new(self.db).find_any(id, executor).await? {
             return Ok(Application::Cooperation(Box::new(app)));
         }
-        Err(hidden_target())
+        Err(Error::supplier_application_not_visible())
     }
 
     // 处理门户供应商申请时，同一阶段过滤集合再分页，授权后页总数保持一致。
@@ -177,7 +177,7 @@ impl Application {
             "offering" => deserialize_from_document(row.record).map(Self::Offering),
             "new_product" => deserialize_from_document(row.record).map(Self::NewProduct),
             "cooperation" => deserialize_from_document(row.record).map(Self::Cooperation),
-            _ => return Err(Error::Internal("门户申请类型非法".into())),
+            _ => return Err(Error::portal_application_type_invalid()),
         }
         .map_err(|error| Error::Internal(error.to_string()))
     }
@@ -208,7 +208,7 @@ impl Application {
         };
 
         let external = self.external()?;
-        let object = result.as_object_mut().ok_or_else(|| Error::Internal("申请记录不是对象".into()))?;
+        let object = result.as_object_mut().ok_or_else(Error::application_record_not_object)?;
         object.insert("kind".into(), Value::String(external.kind));
         object.insert("status".into(), Value::String(external.status));
         object.insert("input".into(), external.input);
@@ -257,9 +257,4 @@ fn domain_pipeline(supplier_id: &str, domain: &str) -> Vec<Document> {
         doc! {"$match":{"supplier_id":supplier_id,"deleted_at":NOT_DELETED_TIMESTAMP_BSON}},
         doc! {"$project":{"_id":0,"domain":{"$literal":domain},"record":"$$ROOT","sort_at":"$created_at","sort_id":"$id","status":{"$cond":[{"$eq":[{"$toUpper":"$status"},"PENDING"]},"SUBMITTED",{"$toUpper":"$status"}]}}},
     ]
-}
-
-// 处理门户供应商申请时，未知、已删除与范围外目标共用错误，不暴露对象存在性差别。
-fn hidden_target() -> Error {
-    Error::NotFound("申请不存在或无权查看".into())
 }

@@ -4,12 +4,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use entity_core::BaseModel;
 use entity_macros::Entity;
+use erp_core::Result;
 use erp_core::common::state::{DocumentState, ensure_transition};
 use erp_core::common::time::Instant;
 use erp_core::ids::{LegacyImportBatchId, WorkItemId};
 use erp_core::validation::{normalize_optional_text, normalize_required_text};
-use erp_core::{Error, Result};
 use serde::{Deserialize, Serialize};
+
+use crate::error::legacy_import as import_errors;
 
 /// 确认范围（销售、采购、运营、仓储、财务等）最大长度。
 const SCOPE_MAX_LEN: usize = 64;
@@ -157,7 +159,7 @@ impl ConfirmationScope {
             "OPERATIONS" => Ok(Self::Operations),
             "WAREHOUSE" => Ok(Self::Warehouse),
             "FINANCE" => Ok(Self::Finance),
-            _ => Err(Error::from("不支持该确认范围，请重新选择业务范围")),
+            _ => Err(import_errors::unsupported_confirmation_scope()),
         }
     }
 
@@ -192,12 +194,12 @@ impl ConfirmationScope {
                 continue;
             }
             let scope = lookup_confirmation_scope(&object)
-                .ok_or_else(|| Error::from("该导入对象类型尚未配置确认岗位，请联系管理员核对"))?;
+                .ok_or_else(import_errors::confirmation_role_unconfigured)?;
             scopes.insert(scope);
         }
 
         if scopes.is_empty() {
-            return Err(Error::from("无法确定这批导入资料需要哪些岗位确认，请核对批次中的业务对象"));
+            return Err(import_errors::required_confirmation_roles_unresolved());
         }
         Ok(scopes)
     }
@@ -282,17 +284,21 @@ impl LegacyImportConfirmation {
     ) -> Result<Self> {
         let confirmation_scope = normalize_required_text(
             data.confirmation_scope,
-            "确认范围不能为空",
+            import_errors::CONFIRMATION_SCOPE_REQUIRED,
             SCOPE_MAX_LEN,
-            "确认范围过长",
+            import_errors::CONFIRMATION_SCOPE_TOO_LONG,
         )?;
-        let owner_role =
-            normalize_required_text(data.owner_role, "责任角色不能为空", ROLE_MAX_LEN, "责任角色过长")?;
+        let owner_role = normalize_required_text(
+            data.owner_role,
+            import_errors::OWNER_ROLE_REQUIRED,
+            ROLE_MAX_LEN,
+            import_errors::OWNER_ROLE_TOO_LONG,
+        )?;
         let import_rule_version = normalize_required_text(
             data.import_rule_version,
-            "导入规则版本不能为空",
+            import_errors::IMPORT_RULE_VERSION_REQUIRED,
             RULE_VERSION_MAX_LEN,
-            "导入规则版本过长",
+            import_errors::IMPORT_RULE_VERSION_TOO_LONG,
         )?;
 
         Ok(Self {
@@ -367,7 +373,7 @@ impl LegacyImportConfirmation {
         rule_version: &str,
     ) -> Result<()> {
         if batch_version == u32::MAX && trial_version == u32::MAX {
-            return Err(Error::from("批次与试算版本不能同时到达上限"));
+            return Err(import_errors::batch_and_trial_version_at_limit());
         }
         if confirmations
             .iter()
@@ -375,18 +381,18 @@ impl LegacyImportConfirmation {
             .max()
             .is_some_and(|current| current > trial_version)
         {
-            return Err(Error::from("新试算版本不得低于已有确认版本"));
+            return Err(import_errors::trial_version_regressed());
         }
 
         let mut rejected = false;
         for item in confirmations.iter().filter(|item| item.trial_version == trial_version) {
             if item.batch_version != batch_version || item.import_rule_version != rule_version {
-                return Err(Error::from("试算所用的导入批次或规则版本已变化，请重新试算"));
+                return Err(import_errors::trial_basis_changed());
             }
             rejected |= item.status == ConfirmationStatus::Rejected;
         }
         if rejected {
-            return Err(Error::from("当前试算已被退回，必须修复并生成新试算版本"));
+            return Err(import_errors::trial_already_returned());
         }
         Ok(())
     }
@@ -482,7 +488,7 @@ impl LegacyImportConfirmation {
         comment: Option<String>,
     ) -> Result<()> {
         if self.status != ConfirmationStatus::Pending {
-            return Err(Error::from(format!("仅待确认事实可决策，当前状态：{}", self.status.label())));
+            return Err(import_errors::confirmation_not_pending(self.status.label()));
         }
 
         let status = match decision {
@@ -490,9 +496,9 @@ impl LegacyImportConfirmation {
             ConfirmationDecision::ReturnForFix => {
                 let reason_code = normalize_required_text(
                     reason_code.unwrap_or_default(),
-                    "退回原因代码不能为空",
+                    import_errors::RETURN_REASON_CODE_REQUIRED,
                     REASON_CODE_MAX_LEN,
-                    "退回原因代码过长",
+                    import_errors::RETURN_REASON_CODE_TOO_LONG,
                 )?;
                 self.reason_code = Some(reason_code);
                 ConfirmationStatus::Rejected
@@ -503,9 +509,9 @@ impl LegacyImportConfirmation {
         self.comment = normalize_optional_text(comment, "意见", COMMENT_MAX_LEN)?;
         self.decided_by = Some(normalize_required_text(
             decided_by.into(),
-            "确认人不能为空",
+            import_errors::DECIDER_REQUIRED,
             DECIDER_MAX_LEN,
-            "确认人过长",
+            import_errors::DECIDER_TOO_LONG,
         )?);
         self.decided_at = Some(decided_at);
         self.status = status;
@@ -529,6 +535,7 @@ impl LegacyImportConfirmation {
 
 #[cfg(test)]
 mod tests {
+    use erp_core::Error;
     use erp_core::common::state::ensure_transition;
     use erp_core::ids::{LegacyImportConfirmationId, WorkItemId};
 

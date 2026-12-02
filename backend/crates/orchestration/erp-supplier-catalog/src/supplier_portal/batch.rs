@@ -508,16 +508,14 @@ fn parse_row(
     row: &PortalBatchRow,
 ) -> Result<PreparedInput> {
     let mut input = row.input.clone();
-    let map = input
-        .as_object_mut()
-        .ok_or_else(|| Error::ValidationError("这行申请资料无法读取，请按表格列重新填写".into()))?;
+    let map = input.as_object_mut().ok_or_else(crate::errors::messages::supplier_portal::read_unreadable)?;
     map.insert("idempotency_key".into(), Value::String(row.idempotency_key.clone()));
     match mode {
         PortalBatchMode::Availability => {
             let id = map
                 .remove("offering_id")
                 .and_then(|v| v.as_str().map(str::to_string))
-                .ok_or_else(|| Error::ValidationError("可供行缺少供给标识".into()))?;
+                .ok_or_else(crate::errors::messages::supplier_portal::parse_row_invalid)?;
             Ok(PreparedInput::Availability(id, deserialize(input)?))
         },
         PortalBatchMode::Quote | PortalBatchMode::Terms => {
@@ -528,7 +526,7 @@ fn parse_row(
                     | (PortalBatchMode::Terms, ApplicationKind::TermsChange)
             );
             if !valid {
-                return Err(Error::ValidationError("批量模式与申请类型不符".into()));
+                return Err(crate::errors::messages::supplier_portal::valid_invalid());
             }
             Ok(PreparedInput::Application(quote))
         },
@@ -539,19 +537,19 @@ fn parse_row(
                     .remove("id")
                     .and_then(|value| value.as_str().map(str::to_string))
                     .filter(|id| !id.trim().is_empty())
-                    .ok_or_else(|| Error::ValidationError("新品批量提交必须指定原草稿标识".into()))?;
+                    .ok_or_else(crate::errors::messages::supplier_portal::submission_draft_required)?;
                 Ok(PreparedInput::NewProductSubmit(id, deserialize(input)?))
             },
-            None => Err(Error::ValidationError("新品批量必须明确准备或最终提交阶段".into())),
+            None => Err(crate::errors::messages::supplier_portal::parse_row_submission_required()),
         },
     }
 }
 fn validate_rows(input: &PortalBatchInput) -> Result<()> {
     if (input.mode == PortalBatchMode::NewProduct) != input.phase.is_some() {
-        return Err(Error::ValidationError("仅新品批量必须明确准备或最终提交阶段".into()));
+        return Err(crate::errors::messages::supplier_portal::submission_required());
     }
     if input.rows.is_empty() || input.rows.len() > 100 {
-        return Err(Error::ValidationError("每批必须包含1至100条SKU或供给数据".into()));
+        return Err(crate::errors::messages::supplier_portal::sku_data_required());
     }
 
     let mut rows = HashSet::new();
@@ -563,7 +561,7 @@ fn validate_rows(input: &PortalBatchInput) -> Result<()> {
             || !rows.insert(row.row_id.trim())
             || !keys.insert(row.idempotency_key.trim())
         {
-            return Err(Error::ValidationError("行号及操作号必须非空且不可重复".into()));
+            return Err(crate::errors::messages::supplier_portal::line_no_required());
         }
         count +=
             if input.mode == PortalBatchMode::NewProduct && input.phase == Some(PortalBatchPhase::Prepare) {
@@ -573,7 +571,7 @@ fn validate_rows(input: &PortalBatchInput) -> Result<()> {
             };
     }
     if count == 0 || count > 100 {
-        return Err(Error::ValidationError("每批最多100条SKU或供给行".into()));
+        return Err(crate::errors::messages::supplier_portal::count_invalid());
     }
     Ok(())
 }
@@ -652,8 +650,7 @@ fn validate_prepared_rows(prepared: &[PreparedRow], results: &mut [PortalBatchRo
     }
 }
 fn deserialize<T: for<'de> Deserialize<'de>>(value: Value) -> Result<T> {
-    serde_json::from_value(value)
-        .map_err(|_| Error::ValidationError("这行申请资料不完整或填写有误，请按表格列核对后重新提交".into()))
+    serde_json::from_value(value).map_err(|_| crate::errors::messages::supplier_portal::deserialize_invalid())
 }
 fn serialize<T: Serialize>(result: T) -> Result<Value> {
     serde_json::to_value(result).map_err(|e| Error::Internal(e.to_string()))
@@ -705,7 +702,7 @@ fn batch_rows_valid(rows: &[PortalBatchRowResult]) -> bool {
 fn qualification_error(error: Error) -> Error {
     match error {
         Error::ValidationError(_) | Error::BusinessLogicError(_) | Error::ConflictError(_) => {
-            Error::Rbac(format!("申请处理资格无法确认：{error}"))
+            Error::Rbac(crate::errors::formatting::supplier_portal!(handle_unavailable, error = error))
         },
         error => error,
     }

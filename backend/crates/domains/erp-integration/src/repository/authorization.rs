@@ -32,7 +32,11 @@ pub fn mapping(resource: &str) -> IdentityResult<Arc<dyn AccessMapping>> {
     let collection = match resource {
         "integration_error_task" => Database::INTEGRATION_ERROR_TASKS,
         "reconciliation_difference" => Database::RECONCILIATION_DIFFERENCES,
-        _ => return Err(IdentityError::ValidationError("未知集成资源".into())),
+        _ => {
+            return Err(IdentityError::ValidationError(
+                crate::error::messages::authorization::RESOURCE_INVALID.into(),
+            ));
+        },
     };
     Ok(Arc::new(IntegrationMapping::new(resource, collection)))
 }
@@ -75,7 +79,11 @@ impl AccessFactsPort for IntegrationFacts {
                         object
                     })
                 },
-                _ => return Err(IdentityError::ValidationError("集成事实资源未登记".into())),
+                _ => {
+                    return Err(IdentityError::ValidationError(
+                        crate::error::messages::authorization::LOAD_RESOURCE_INVALID.into(),
+                    ));
+                },
             };
             if let Some(object) = object {
                 objects.push(object);
@@ -141,11 +149,13 @@ impl AccessMapping for IntegrationMapping {
             AccessFact::OrganizationIn(ids) => Ok(QueryFragment::Match(
                 doc! {"owner_org_unit_id": {"$in": ids.iter().cloned().collect::<Vec<_>>()}},
             )),
-            _ => Err(IdentityError::ValidationError("集成模型不支持该事实维度".into())),
+            _ => Err(IdentityError::ValidationError(
+                crate::error::messages::authorization::PREDICATE_INVALID.into(),
+            )),
         }
     }
     fn relation(&self, _: &RelationKey, _: &AccessContext) -> IdentityResult<RelationMapping> {
-        Err(IdentityError::ValidationError("集成模型没有来源授权关系".into()))
+        Err(IdentityError::ValidationError(crate::error::messages::authorization::SOURCE_INVALID.into()))
     }
 }
 

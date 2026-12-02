@@ -2,7 +2,9 @@
 
 use serde::Serialize;
 
-use crate::error::{Error, Result};
+#[cfg(test)]
+use crate::error::Error;
+use crate::error::Result;
 
 /// 与实例推进一起写入的提醒；同一实例始终只有一个未读标记。
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -35,10 +37,10 @@ impl ViewedApprovalProgress {
     /// `version` 为客户端展示版本；其余参数为数据库中的当前版本、发起人和登录账号。
     pub fn new(version: u64, current_version: u64, started_by: &str, actor_id: &str) -> Result<Self> {
         if started_by != actor_id {
-            return Err(Error::NotFound("审批实例不存在".into()));
+            return Err(crate::error::messages::approval_progress::approval_instance_not_found());
         }
         if version == 0 || version > current_version || i64::try_from(version).is_err() {
-            return Err(Error::ValidationError("查看版本无效，请刷新审批进度后重试".into()));
+            return Err(crate::error::messages::approval_progress::revision_invalid());
         }
         Ok(Self(version))
     }

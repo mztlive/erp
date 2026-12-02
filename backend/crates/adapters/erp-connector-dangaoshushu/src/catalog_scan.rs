@@ -76,10 +76,10 @@ impl DangaoshushuConnector {
 
     fn detail_observation(&self, offer: Offer, root: &Value) -> ConnectorResult<Snapshot<OfferChange>> {
         let spec = spec_value(root, &offer.sku)?
-            .ok_or_else(|| context(mapping(), "供应商商品详情中缺少列表对应的规格"))?;
+            .ok_or_else(|| context(mapping(), crate::errors::catalog::SPEC_MISSING_FROM_DETAIL))?;
         let offer = self.transform(DangaoshushuOffer::Detail { root, spec })?;
-        let updated_at =
-            source_time(&spec["updated_at"]).map_err(|e| context(e, "供应商提供的规格更新时间无法读取"))?;
+        let updated_at = source_time(&spec["updated_at"])
+            .map_err(|e| context(e, crate::errors::catalog::SPEC_UPDATE_TIME_UNREADABLE))?;
         Ok(snapshot(OfferChange::Upsert(Box::new(offer)), updated_at))
     }
 }

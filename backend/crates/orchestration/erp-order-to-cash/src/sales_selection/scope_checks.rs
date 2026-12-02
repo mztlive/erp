@@ -17,8 +17,8 @@ use storage::S3Storage;
 
 use super::adapters::{CatalogAdapter, ImageAdapter};
 use super::read;
+use crate::Result;
 use crate::services::SalesServices;
-use crate::{Error, Result};
 
 // 校验认证创建人及其主属组织在创建动作范围内。
 //
@@ -34,7 +34,7 @@ pub(crate) async fn check_create_scope(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     if owner.trim().is_empty() || org.trim().is_empty() {
-        return Err(Error::ValidationError("销售负责人与业务组织必填".into()));
+        return Err(crate::errors::messages::sales_selection::owner_organization_required());
     }
     access.require_new(actor, customer_id, owner, org, executor).await?;
     Ok(())
@@ -110,7 +110,7 @@ pub(crate) async fn copy_link_checked(
                             let book = SalesSelectionDomainRepository::new(&owned)
                                 .find_authorized_booklet(&id, scope, executor)
                                 .await?
-                                .ok_or_else(|| Error::NotFound("选品册不存在或无权查看".into()))?;
+                                .ok_or_else(crate::errors::messages::sales_selection::selection_booklet_not_found_or_inaccessible)?;
 
                             let service = SalesSelectionService::new(owned, authorization);
                             let token = service.copy_link(&id, &crypto, executor).await?;
@@ -156,7 +156,7 @@ pub(crate) async fn session_checked(
                             let book = SalesSelectionDomainRepository::new(&owned)
                                 .find_authorized_booklet(&id, scope, executor)
                                 .await?
-                                .ok_or_else(|| Error::NotFound("选品册不存在或无权查看".into()))?;
+                                .ok_or_else(crate::errors::messages::sales_selection::selection_booklet_not_found_or_inaccessible)?;
 
                             Ok(SalesSelectionService::new(owned, authorization)
                                 .session_of(&book.base.id, executor)
@@ -200,7 +200,7 @@ pub(crate) async fn image_key_checked(
                             let book = SalesSelectionDomainRepository::new(&owned)
                                 .find_authorized_booklet(&id, scope, executor)
                                 .await?
-                                .ok_or_else(|| Error::NotFound("选品册不存在或无权查看".into()))?;
+                                .ok_or_else(crate::errors::messages::sales_selection::selection_booklet_not_found_or_inaccessible)?;
 
                             Ok(SalesSelectionService::new(owned, authorization)
                                 .image_key_of(&book.base.id, &asset_id, executor)

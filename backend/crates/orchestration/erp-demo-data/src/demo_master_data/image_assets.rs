@@ -34,13 +34,21 @@ pub(super) fn for_product(product_no: &str) -> Result<&'static [u8]> {
         "DEMO-MD-P-26" => include_bytes!("images/26.jpg"),
         "DEMO-MD-P-27" => include_bytes!("images/27.jpg"),
         "DEMO-MD-P-28" => include_bytes!("images/28.jpg"),
-        _ => return Err(Error::ValidationError(format!("演示商品未配置图片：{product_no}"))),
+        _ => {
+            return Err(Error::ValidationError(crate::errors::formatting::demo_master_data!(
+                product_configuration_not_configured,
+                product_no = product_no
+            )));
+        },
     };
     if bytes.is_empty()
         || bytes.len() > 5 * 1024 * 1024
         || image::guess_format(bytes).ok() != Some(ImageFormat::Jpeg)
     {
-        return Err(Error::ValidationError(format!("演示商品图片无效：{product_no}")));
+        return Err(Error::ValidationError(crate::errors::formatting::demo_master_data!(
+            product_image_invalid,
+            product_no = product_no
+        )));
     }
     Ok(bytes)
 }

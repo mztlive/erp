@@ -74,7 +74,12 @@ pub(super) fn stock_adjustment_start_digest(
         req.occurred_at.to_string(),
         actor_id,
     ))
-    .map_err(|error| Error::Internal(format!("库存调整提交摘要失败: {error}")))?;
+    .map_err(|error| {
+        Error::Internal(crate::errors::formatting::inventory_adjustment!(
+            inventory_submission_failed,
+            error = error
+        ))
+    })?;
     Ok(format!("v1:{}", legacy_payload_digest(&canonical)))
 }
 

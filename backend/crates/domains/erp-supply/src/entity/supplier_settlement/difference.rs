@@ -172,17 +172,17 @@ impl SettlementDifferenceConclusion {
     ) -> Result<Self> {
         let reason_code = normalize_reason_code(reason_code.into())?;
         if !kind.allowed_reason_codes().contains(&reason_code.as_str()) {
-            return Err(Error::from("差异结论与原因代码组合不受支持"));
+            return Err(Error::from(crate::error::messages::supplier_settlement::REASON_BUNDLE_INVALID));
         }
 
         let evidence_reference_ids = normalize_evidence_references(evidence_reference_ids)?;
         if kind.requires_evidence() && evidence_reference_ids.is_empty() {
-            return Err(Error::from("已补偿或无需调整关闭必须提供正式证据引用"));
+            return Err(Error::from(crate::error::messages::supplier_settlement::CLOSE_REQUIRED));
         }
 
         let encoded = format!("reason={reason_code};evidence={}", evidence_reference_ids.join(","));
         if encoded.len() > RESOLUTION_MAX_LEN {
-            return Err(Error::from("差异结论的原因与证据引用合计不能超过512字节"));
+            return Err(Error::from(crate::error::messages::supplier_settlement::REASON_DISALLOWED));
         }
         Ok(Self { kind, reason_code, evidence_reference_ids, encoded })
     }
@@ -302,7 +302,9 @@ impl SupplierSettlementDifference {
     /// 版本不一致时返回领域错误。
     pub fn ensure_version(&self, expected: u64) -> Result<()> {
         if self.base.version != expected {
-            return Err(Error::from("结算差异版本不一致"));
+            return Err(Error::from(
+                crate::error::messages::supplier_settlement::SETTLEMENT_REVISION_MISMATCH,
+            ));
         }
         Ok(())
     }
@@ -325,7 +327,7 @@ impl SupplierSettlementDifference {
         resolved_at: Instant,
     ) -> Result<()> {
         if self.status != SettlementDifferenceStatus::Pending {
-            return Err(Error::from("结算差异已有正式结论"));
+            return Err(Error::from(crate::error::messages::supplier_settlement::SETTLEMENT_INVALID));
         }
         self.update(SupplierSettlementDifferenceUpdate {
             status: Some(conclusion.status()),
@@ -341,12 +343,22 @@ impl SupplierSettlementDifference {
     pub fn update(&mut self, update: SupplierSettlementDifferenceUpdate) -> Result<()> {
         let status = update.status.unwrap_or(self.status);
         let resolution = if let Some(resolution) = update.resolution {
-            Some(normalize_required_text(resolution, "处理结果不能为空", RESOLUTION_MAX_LEN, "处理结果过长")?)
+            Some(normalize_required_text(
+                resolution,
+                crate::error::messages::supplier_settlement::UPDATE_HANDLE_RESULT_REQUIRED,
+                RESOLUTION_MAX_LEN,
+                crate::error::messages::supplier_settlement::HANDLE_RESULT_TOO_LONG,
+            )?)
         } else {
             self.resolution.clone()
         };
         let resolved_by = if let Some(resolved_by) = update.resolved_by {
-            Some(normalize_required_text(resolved_by, "处理人不能为空", ACTOR_MAX_LEN, "处理人过长")?)
+            Some(normalize_required_text(
+                resolved_by,
+                crate::error::messages::supplier_settlement::ASSIGNEE_REQUIRED,
+                ACTOR_MAX_LEN,
+                crate::error::messages::supplier_settlement::ASSIGNEE_TOO_LONG,
+            )?)
         } else {
             self.resolved_by.clone()
         };
@@ -365,13 +377,13 @@ impl SupplierSettlementDifference {
 fn normalize_reason_code(value: String) -> Result<String> {
     let value = value.trim().to_ascii_uppercase();
     if value.is_empty() || value.len() > 64 {
-        return Err(Error::from("原因代码必须为1-64个字符"));
+        return Err(Error::from(crate::error::messages::supplier_settlement::REASON_REQUIRED));
     }
     if !value
         .bytes()
         .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit() || matches!(byte, b'_' | b'-' | b'.'))
     {
-        return Err(Error::from("原因代码只能包含大写字母、数字、下划线、连字符或点"));
+        return Err(Error::from(crate::error::messages::supplier_settlement::REASON_RESTRICTED));
     }
     Ok(value)
 }
@@ -379,7 +391,7 @@ fn normalize_reason_code(value: String) -> Result<String> {
 // 规范化正式证据引用。
 fn normalize_evidence_references(mut values: Vec<String>) -> Result<Vec<String>> {
     if values.len() > 20 {
-        return Err(Error::from("证据引用最多20项"));
+        return Err(Error::from(crate::error::messages::supplier_settlement::VALUES_LEN_INVALID));
     }
     for value in &mut values {
         *value = value.trim().to_string();
@@ -387,7 +399,7 @@ fn normalize_evidence_references(mut values: Vec<String>) -> Result<Vec<String>>
             || value.len() > 128
             || value.chars().any(|character| matches!(character, '|' | ';' | ','))
         {
-            return Err(Error::from("证据引用必须非空、长度不超过128且不得包含分隔符"));
+            return Err(Error::from(crate::error::messages::supplier_settlement::VALUE_LEN_CHARS_INVALID));
         }
     }
     values.sort();
@@ -406,13 +418,15 @@ fn validate_resolution_state(
     let trio_present = resolution.is_some() || resolved_by.is_some() || resolved_at.is_some();
     let trio_complete = resolution.is_some() && resolved_by.is_some() && resolved_at.is_some();
     if trio_present && !trio_complete {
-        return Err(Error::from("处理结果、处理人与处理时间必须同时提供或同时省略"));
+        return Err(Error::from(crate::error::messages::supplier_settlement::HANDLE_RESULT_REQUIRED));
     }
 
     match status {
-        SettlementDifferenceStatus::Pending if trio_present => Err(Error::from("待处理差异不得填写处理结果")),
+        SettlementDifferenceStatus::Pending if trio_present => {
+            Err(Error::from(crate::error::messages::supplier_settlement::HANDLE_RESULT_DISALLOWED))
+        },
         SettlementDifferenceStatus::Compensated | SettlementDifferenceStatus::Closed if !trio_complete => {
-            Err(Error::from("已补偿或已关闭差异必须填写处理结果"))
+            Err(Error::from(crate::error::messages::supplier_settlement::CLOSE_HANDLE_ALREADY_CLOSED))
         },
         _ => Ok(()),
     }

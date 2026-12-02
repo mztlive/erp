@@ -82,7 +82,7 @@ impl ReturnsReadService {
             .payment_reversals()
             .find_by_id(&id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("付款冲正单不存在".to_string()))?;
+            .ok_or_else(Error::payment_reversal_not_found)?;
         let binding = super::approval::optional_approval_binding(&self.db, &id, executor).await?;
 
         Ok(PaymentReversalView {

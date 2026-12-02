@@ -74,7 +74,7 @@ impl SupplierDepositUsage {
             || allocation_ids.is_empty()
             || allocation_ids.iter().any(|id| id.trim().is_empty())
         {
-            return Err(Error::from("预存款正式核销超过真实扣款或缺少分配记录"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::WRITE_OFF_RECORD_EXCEEDED));
         }
 
         self.settled_amount = settled;
@@ -98,7 +98,9 @@ impl SupplierDepositUsage {
             || reversed_settlement > amount
             || reversed > self.settled_amount
         {
-            return Err(Error::from("预存款返款或冲回超过原使用及核销"));
+            return Err(Error::from(
+                crate::error::messages::supplier_deposit::RECORD_RETURN_WRITE_OFF_EXCEEDED,
+            ));
         }
 
         self.returned_amount = returned;

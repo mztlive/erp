@@ -120,7 +120,10 @@ fn merge_opt<T: PartialEq + Clone>(target: &mut Option<T>, incoming: &Option<T>,
     };
     if let Some(existing) = target.as_ref() {
         if existing != value {
-            return Err(Error::ConflictError(format!("API 退款动作已绑定其他{label}，不能覆盖")));
+            return Err(Error::ConflictError(crate::errors::formatting::supplier_after_sales!(
+                api_refund_disallowed,
+                label = label
+            )));
         }
         return Ok(());
     }
@@ -239,8 +242,9 @@ pub(super) async fn save_linkage(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     let collection = db.collection::<ApiAfterSalesLinkage>(API_AFTER_SALES_LINKAGES_COLLECTION);
-    let doc_value =
-        serialize_to_document(linkage).map_err(|e| Error::Internal(format!("序列化售后关联失败: {e}")))?;
+    let doc_value = serialize_to_document(linkage).map_err(|e| {
+        Error::Internal(crate::errors::formatting::supplier_after_sales!(serialization_failed, e = e))
+    })?;
     mongo_ops::update_one(
         &collection,
         doc! { "id": &linkage.id },
@@ -387,12 +391,12 @@ async fn resolve_purchase_return_order(
             .purchase_return_orders()
             .find_by_id(pro_id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::NotFound("关联采购退货单不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_after_sales::purchase_return_not_found)?;
         if pro.purchase_order_id.as_ref() != execution.purchase_order_id {
-            return Err(Error::ConflictError("关联采购退货单不属于原 API 采购单".into()));
+            return Err(crate::errors::messages::supplier_after_sales::api_purchase_return_conflict());
         }
         if pro.stable.status() == PurchaseReturnStatus::Voided {
-            return Err(Error::ConflictError("关联采购退货单已作废，不能绑定 API 退款".into()));
+            return Err(crate::errors::messages::supplier_after_sales::api_purchase_return_already_voided());
         }
         if let Some(case_id) = &pro.sales_return_case_id {
             merge_opt(&mut linkage.sales_return_case_id, &Some(case_id.clone()), "销售退货处理单")?;
@@ -453,9 +457,9 @@ async fn validate_sales_return_case(
         .sales_return_cases()
         .find_by_id(case_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("关联销售退货处理单不存在".into()))?;
+        .ok_or_else(crate::errors::messages::supplier_after_sales::sales_return_handle_not_found)?;
     if case.stable.status() == erp_returns::entity::returns::SalesReturnCaseStatus::Voided {
-        return Err(Error::ConflictError("关联销售退货处理单已作废，不能绑定 API 退款".into()));
+        return Err(crate::errors::messages::supplier_after_sales::api_sales_return_already_voided());
     }
     Ok(())
 }
@@ -472,9 +476,9 @@ async fn resolve_supplier_refund(
             .supplier_refunds()
             .find_by_id(refund_id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::NotFound("关联供应商退款单不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_after_sales::supplier_refund_not_found)?;
         if refund.supplier_id != fact.supplier_id {
-            return Err(Error::ConflictError("关联供应商退款单与 API 退款供应商不一致".into()));
+            return Err(crate::errors::messages::supplier_after_sales::api_supplier_mismatch());
         }
         return Ok(());
     }

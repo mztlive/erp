@@ -10,6 +10,7 @@ use validator::Validate;
 use super::evidence::ensure_difference_version;
 use super::shared::*;
 use super::{SettlementAction, SupplierSettlementService};
+use crate::Result;
 use crate::dto::supplier_fulfillment::SortDir;
 use crate::dto::supplier_settlement as dto;
 use crate::dto::supplier_settlement::*;
@@ -17,7 +18,6 @@ use crate::entity::supplier_settlement::*;
 use crate::repository::SupplierSettlementExt;
 use crate::repository::prelude::*;
 use crate::repository::supplier_settlement::SupplierSettlementDifferenceFilter;
-use crate::{Error, Result};
 impl SupplierSettlementService {
     /// 分页查询供应商结算差异列表。
     /// 功能资格、分页和计数共用同一快照；提交成功后返回分页视图。
@@ -110,9 +110,9 @@ impl SupplierSettlementService {
         let mut statement = self.load_statement(&req.statement_id, executor).await?;
         statement
             .ensure_version(req.expected_lock_version)
-            .map_err(|_| Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()))?;
+            .map_err(|_| crate::error::messages::shared::update_revision_conflict())?;
         if !statement.is_editable() {
-            return Err(Error::BusinessLogicError("当前结算状态禁止处理差异".to_string()));
+            return Err(crate::error::messages::supplier_settlement::settlement_status_blocked());
         }
 
         self.ensure_conclusion_evidence(&difference, conclusion, executor).await?;
@@ -124,7 +124,7 @@ impl SupplierSettlementService {
         let stored = differences
             .iter_mut()
             .find(|stored| stored.base.id == difference.base.id)
-            .ok_or_else(|| Error::ConflictError("结算差异已不属于当前结算单".to_string()))?;
+            .ok_or_else(crate::error::messages::supplier_settlement::settlement_settlement_order_conflict)?;
         *stored = difference.clone();
         statement.update(SupplierSettlementStatementUpdate {
             status: Some(SettlementStatus::HasDifference),
@@ -146,7 +146,7 @@ impl SupplierSettlementService {
             .supplier_settlement_differences()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("结算差异不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::supplier_settlement::settlement_not_found)?;
         ensure_difference_version(difference.base.version, req.expected_difference_version)?;
 
         let item = self
@@ -154,10 +154,10 @@ impl SupplierSettlementService {
             .supplier_settlement_items()
             .find_by_id(&difference.statement_item_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("结算差异所属明细不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::supplier_settlement::settlement_line_not_found)?;
         let statement_id = SupplierSettlementStatementId::new(&req.statement_id);
         if !item.belongs_to_statement(&statement_id) {
-            return Err(Error::ConflictError("结算差异已不属于当前结算单".to_string()));
+            return Err(crate::error::messages::supplier_settlement::settlement_settlement_order_conflict());
         }
         Ok(difference)
     }
@@ -184,9 +184,7 @@ impl SupplierSettlementService {
                 .iter()
                 .any(|reference| !stored_references.contains(reference.as_str()))
             {
-                return Err(Error::BusinessLogicError(
-                    "差异决定引用了尚未通过补证命令登记的证据".to_string(),
-                ));
+                return Err(crate::error::messages::supplier_settlement::command_blocked());
             }
         }
         Ok(())
@@ -271,6 +269,7 @@ mod authorization_tests {
     use persistence_core::testing::SnapshotExecutor;
 
     use super::*;
+    use crate::Error;
     use crate::service::supplier_settlement::SettlementAccess;
 
     #[tokio::test]

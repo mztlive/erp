@@ -203,7 +203,12 @@ fn normalize_content(
     dropship: DeliveryRuleSet,
     bulk: DeliveryRuleSet,
 ) -> Result<(String, DeliveryPolicy)> {
-    let name = normalize_required_text(name, "请填写模板名称", TEMPLATE_NAME_MAX_LEN, "模板名称过长")?;
+    let name = normalize_required_text(
+        name,
+        crate::error::messages::supplier_offering::TEMPLATE_NAME_NORMALIZE_REQUIRED_TEXT,
+        TEMPLATE_NAME_MAX_LEN,
+        crate::error::messages::supplier_offering::TEMPLATE_NAME_TOO_LONG,
+    )?;
     Ok((name, DeliveryPolicy::new(dropship, bulk)?))
 }
 

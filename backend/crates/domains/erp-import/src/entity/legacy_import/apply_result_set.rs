@@ -9,6 +9,13 @@ use erp_core::validation::{normalize_optional_text, normalize_required_text};
 use erp_core::{Error, Result};
 
 use super::first_duplicate_key;
+use crate::error::legacy_import as import_errors;
+use crate::error::legacy_import::{
+    FAILED_ROW_ERROR_CODE_REQUIRED, FAILED_ROW_TARGET_FORBIDDEN, FAILED_ROW_TARGET_REFERENCE_FORBIDDEN,
+    IMPORTED_ROW_ERROR_CODE_FORBIDDEN, IMPORTED_ROW_ERROR_DETAIL_FORBIDDEN, IMPORTED_ROW_TARGET_REQUIRED,
+    SKIPPED_ROW_ERROR_CODE_REQUIRED, SKIPPED_ROW_TARGET_FORBIDDEN, SKIPPED_ROW_TARGET_REFERENCE_FORBIDDEN,
+    TARGET_DOCUMENT_ID_TOO_LONG,
+};
 
 /// 单次应用请求允许的最大行结果数（与 HTTP 契约 1–1000 对齐）。
 const APPLY_RESULT_MAX_LEN: usize = 1000;
@@ -117,7 +124,7 @@ impl ApplyResultSet {
     /// 将行级草稿按请求顺序收敛为可应用的结果集。先拒绝空集、超量或重复行 ID（包括同 ID 不同结果），再校验 `imported`、`failed`、`skipped` 各自字段；缺必填项、传入禁用字段或文本超长均返回 [`Error::LogicError`]。这里只做确定性校验，不访问数据库或核对行归属。
     pub fn try_from_drafts(drafts: Vec<ApplyResultDraft>) -> Result<Self> {
         if drafts.is_empty() || drafts.len() > APPLY_RESULT_MAX_LEN {
-            return Err(Error::from("行结果数量必须在1-1000之间"));
+            return Err(import_errors::row_result_count_out_of_range());
         }
         ensure_unique_row_ids(&drafts)?;
 
@@ -154,16 +161,16 @@ impl ApplyResultItem {
 
         match outcome {
             ApplyResultOutcome::Imported => {
-                ensure_absent(error_code.as_deref(), "导入成功结果不得携带失败错误码")?;
-                ensure_absent(error_detail.as_deref(), "导入成功结果不得携带失败明细")?;
+                ensure_absent(error_code.as_deref(), IMPORTED_ROW_ERROR_CODE_FORBIDDEN)?;
+                ensure_absent(error_detail.as_deref(), IMPORTED_ROW_ERROR_DETAIL_FORBIDDEN)?;
                 Ok(Self::Imported {
                     row_id,
                     external_identity_map_id,
                     target_document_id: normalize_required_text(
                         target_document_id.unwrap_or_default(),
-                        "导入成功结果必须关联目标单据",
+                        IMPORTED_ROW_TARGET_REQUIRED,
                         TARGET_MAX_LEN,
-                        "目标单据编号过长",
+                        TARGET_DOCUMENT_ID_TOO_LONG,
                     )?,
                     target_object_reference: normalize_optional_text(
                         target_object_reference,
@@ -173,22 +180,22 @@ impl ApplyResultItem {
                 })
             },
             ApplyResultOutcome::Failed => {
-                ensure_absent(target_document_id.as_deref(), "导入失败结果不能关联目标单据")?;
-                ensure_absent(target_object_reference.as_deref(), "失败结果不得携带目标对象引用")?;
+                ensure_absent(target_document_id.as_deref(), FAILED_ROW_TARGET_FORBIDDEN)?;
+                ensure_absent(target_object_reference.as_deref(), FAILED_ROW_TARGET_REFERENCE_FORBIDDEN)?;
                 Ok(Self::Failed {
                     row_id,
                     external_identity_map_id,
-                    error_code: required_error_code(error_code, "失败结果必须提供错误码")?,
+                    error_code: required_error_code(error_code, FAILED_ROW_ERROR_CODE_REQUIRED)?,
                     error_detail: optional_error_detail(error_detail)?,
                 })
             },
             ApplyResultOutcome::Skipped => {
-                ensure_absent(target_document_id.as_deref(), "已跳过的导入行不能关联目标单据")?;
-                ensure_absent(target_object_reference.as_deref(), "跳过结果不得携带目标对象引用")?;
+                ensure_absent(target_document_id.as_deref(), SKIPPED_ROW_TARGET_FORBIDDEN)?;
+                ensure_absent(target_object_reference.as_deref(), SKIPPED_ROW_TARGET_REFERENCE_FORBIDDEN)?;
                 Ok(Self::Skipped {
                     row_id,
                     external_identity_map_id,
-                    error_code: required_error_code(error_code, "跳过结果必须提供原因错误码")?,
+                    error_code: required_error_code(error_code, SKIPPED_ROW_ERROR_CODE_REQUIRED)?,
                     error_detail: optional_error_detail(error_detail)?,
                 })
             },
@@ -199,7 +206,7 @@ impl ApplyResultItem {
 // 按原值检查行 ID；同一行出现两次即失败，不能通过去重掩盖重复或矛盾结果。
 fn ensure_unique_row_ids(drafts: &[ApplyResultDraft]) -> Result<()> {
     if let Some(duplicate) = first_duplicate_key(drafts, |draft| draft.row_id.as_ref()) {
-        return Err(Error::from(format!("导入行结果存在重复记录（{duplicate}），请检查后重试")));
+        return Err(import_errors::duplicate_row_result(duplicate));
     }
     Ok(())
 }
@@ -214,7 +221,12 @@ fn ensure_absent(value: Option<&str>, message: &str) -> Result<()> {
 
 // 清理失败或跳过的原因代码，保证诊断可分类；缺失或超长时返回错误。
 fn required_error_code(value: Option<String>, empty_message: &str) -> Result<String> {
-    normalize_required_text(value.unwrap_or_default(), empty_message, ERROR_CODE_MAX_LEN, "错误码过长")
+    normalize_required_text(
+        value.unwrap_or_default(),
+        empty_message,
+        ERROR_CODE_MAX_LEN,
+        import_errors::ERROR_CODE_TOO_LONG,
+    )
 }
 
 // 清理可选的行级诊断文本，空白视为无明细，超长则拒绝。

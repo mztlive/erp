@@ -7,7 +7,7 @@ use crate::entity::catalog::product_brand::ProductBrand;
 use crate::entity::catalog::product_category::ProductCategory;
 use crate::entity::catalog::unit_of_measure::UnitOfMeasure;
 use crate::entity::catalog::{ProductBrandId, UnitOfMeasureId};
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::repository::CatalogExt;
 
 impl CatalogService {
@@ -43,7 +43,7 @@ impl CatalogService {
             .product_categories()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("商品分类不存在".to_string()))
+            .ok_or_else(crate::error::messages::catalog::ensure_product_dictionaries_product_not_found)
     }
 
     // 按 ID 加载未删除品牌。品牌不存在时返回 `NotFound`。
@@ -54,7 +54,7 @@ impl CatalogService {
             .product_brands()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("商品品牌不存在".to_string()))
+            .ok_or_else(crate::error::messages::catalog::catalog_product_not_found)
     }
 
     // 按 ID 加载未删除计量单位。单位不存在时返回 `NotFound`。
@@ -65,7 +65,7 @@ impl CatalogService {
             .unit_of_measures()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("计量单位不存在".to_string()))
+            .ok_or_else(crate::error::messages::catalog::unit_not_found)
     }
 
     // 按 ID 加载未删除商品。商品不存在时返回 `NotFound`。
@@ -76,7 +76,7 @@ impl CatalogService {
             .products()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("商品不存在".to_string()))
+            .ok_or_else(crate::error::messages::catalog::product_sku_revisions_product_not_found)
     }
 
     // 校验品牌存在、每个基础单位存在且启用（不要求分类已落库，供卡券类目原子创建复用——此时分类可能是本次事务内才新建的草稿）。
@@ -92,7 +92,7 @@ impl CatalogService {
         for unit_id in base_unit_ids {
             let unit = self.load_unit(unit_id.as_ref(), executor).await?;
             if !unit.is_active() {
-                return Err(Error::BusinessLogicError("基础单位已停用".to_string()));
+                return Err(crate::error::messages::catalog::unit_blocked());
             }
         }
         Ok(())
@@ -104,7 +104,7 @@ impl CatalogService {
 // 一致时返回 `Ok(())`。不一致时返回 `ConflictError`（HTTP 409）。
 pub(super) fn ensure_version(current: u64, expected: u64) -> Result<()> {
     if current != expected {
-        return Err(Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()));
+        return Err(crate::error::messages::catalog::update_revision_conflict());
     }
     Ok(())
 }

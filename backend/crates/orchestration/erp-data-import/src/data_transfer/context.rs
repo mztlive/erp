@@ -64,9 +64,9 @@ impl DataTransferProcess {
             .background_jobs()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("任务不存在".into()))?;
+            .ok_or_else(crate::errors::messages::shared::task_not_found)?;
         if job.domain_job_type.as_deref() != Some(DOMAIN) {
-            return Err(Error::Forbidden("该任务不是文件处理任务".into()));
+            return Err(crate::errors::messages::data_transfer::task_file_forbidden());
         }
         Ok(job)
     }
@@ -84,7 +84,7 @@ impl DataTransferProcess {
         }
         Ok(Some(
             serde_json::from_slice(&result.bytes()?)
-                .map_err(|_| Error::Internal("任务结果格式无效".into()))?,
+                .map_err(|_| crate::errors::messages::data_transfer::task_result_invalid())?,
         ))
     }
 }
@@ -163,7 +163,7 @@ impl BusinessTransfers {
         let inquiry = required(input, "inquiry_id")?;
         let task = required(input, "task_id")?;
         let detail = serde_json::to_value(service.procurement_detail(actor, inquiry, task).await?)
-            .map_err(|_| Error::Internal("询价资料无法编码".into()))?;
+            .map_err(|_| crate::errors::messages::data_transfer::inquiry_code_unavailable())?;
         view.context["inquiry_no"] = detail["inquiry_no"].clone();
         let Some(result) = result else {
             view.state(TransferResumeState::Unavailable, "尚无可继续处理的报价预览");
@@ -171,7 +171,7 @@ impl BusinessTransfers {
         };
 
         let prior = serde_json::to_value(service.internal_quotes(actor, inquiry, task).await?)
-            .map_err(|_| Error::Internal("报价资料无法编码".into()))?;
+            .map_err(|_| crate::errors::messages::data_transfer::code_unavailable())?;
         if quotes_confirmed(result, &prior) {
             view.state(TransferResumeState::Confirmed, "该预览中的报价已登记，可查看询价报价");
             return Ok(());

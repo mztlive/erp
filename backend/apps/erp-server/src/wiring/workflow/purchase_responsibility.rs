@@ -11,7 +11,7 @@ use mongodb::Database;
 use persistence_core::Executor;
 
 use super::map_service;
-use crate::wiring::errors::Error;
+use crate::wiring::errors::{Error, workflow as workflow_errors};
 
 #[async_trait]
 trait PurchaseResponsibilityPort: Sync {
@@ -94,20 +94,18 @@ async fn scope(
     let order = port
         .load_order(purchase_order_id, executor)
         .await?
-        .ok_or_else(|| WorkflowError::BusinessLogicError("履约任务引用的采购单不存在".to_string()))?;
+        .ok_or_else(workflow_errors::fulfillment_purchase_order_missing)?;
     if matches!(order.stable.status, PurchaseOrderStatus::Completed | PurchaseOrderStatus::Voided) {
-        return Err(WorkflowError::BusinessLogicError("已完成或已作废采购单不能变更责任人".to_string()));
+        return Err(workflow_errors::purchase_responsibility_ineligible());
     }
     let original_owner =
         order.current_owner_user_id().map_err(|error| map_service(Error::from(error)))?.to_string();
     if selected.owner_user_id.as_deref() != Some(original_owner.as_str()) {
-        return Err(WorkflowError::ConflictError(
-            "采购单责任人与当前履约任务责任不一致，请刷新责任事实后重试".to_string(),
-        ));
+        return Err(workflow_errors::purchase_responsibility_mismatch());
     }
     let tasks = port.open_tasks(&responsibility_key, executor).await?;
     if !tasks.iter().any(|task| task.base.id == selected.base.id) {
-        return Err(WorkflowError::ConflictError("采购单开放履约任务已变化，请刷新后重试".to_string()));
+        return Err(workflow_errors::open_purchase_fulfillment_tasks_changed());
     }
     Ok((original_owner, tasks))
 }
@@ -121,7 +119,7 @@ async fn reassign(
     let mut order = port
         .load_order(purchase_order_id, executor)
         .await?
-        .ok_or_else(|| WorkflowError::BusinessLogicError("履约任务引用的采购单不存在".to_string()))?;
+        .ok_or_else(workflow_errors::fulfillment_purchase_order_missing)?;
     order
         .reassign_owner(target_user_id.to_string(), actor_id.to_string())
         .map_err(|error| map_service(Error::from(error)))?;

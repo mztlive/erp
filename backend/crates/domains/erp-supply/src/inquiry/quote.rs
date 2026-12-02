@@ -6,7 +6,7 @@ use erp_core::validation::normalize_required_text;
 use serde::{Deserialize, Serialize};
 
 use super::{InquiryQuoteUse, QuoteTerms};
-use crate::{Error, Result};
+use crate::Result;
 
 /// 内部报价适用的精确询价需求版本；需求变化必须建立新版本报价。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -52,7 +52,7 @@ impl InquiryQuote {
             || data.feedback_round == 0
             || data.scope.requirement_version == 0
         {
-            return Err(Error::ValidationError("询价报价身份或版本缺失".into()));
+            return Err(crate::error::messages::inquiry::inquiry_revision_missing());
         }
         for value in [
             &data.quote_id,
@@ -63,17 +63,21 @@ impl InquiryQuote {
             data.sku_id.as_ref(),
         ] {
             if value.trim().is_empty() || value.len() > 128 {
-                return Err(Error::ValidationError("询价报价作用域或供应身份非法".into()));
+                return Err(crate::error::messages::inquiry::inquiry_invalid());
             }
         }
 
-        data.recorded_by =
-            normalize_required_text(data.recorded_by, "报价登记人不能为空", 128, "报价登记人过长")?;
+        data.recorded_by = normalize_required_text(
+            data.recorded_by,
+            crate::error::messages::inquiry::NEW_NORMALIZE_REQUIRED_TEXT,
+            128,
+            crate::error::messages::inquiry::QUOTE_NORMALIZE_REQUIRED_TEXT,
+        )?;
         if data.terms.unavailable && data.internal_note.trim().is_empty() {
-            return Err(Error::ValidationError("无法供货须填写原因".into()));
+            return Err(crate::error::messages::inquiry::reason_unavailable());
         }
         if data.internal_note.chars().count() > 4000 {
-            return Err(Error::ValidationError("询价报价备注过长".into()));
+            return Err(crate::error::messages::inquiry::inquiry_note_too_long());
         }
 
         data.terms = data.terms.validated()?;
@@ -110,7 +114,7 @@ impl InquiryQuote {
                     || value.data.sku_id != self.data.sku_id
             })
         {
-            return Err(Error::ConflictError("报价版本须连续且稳定报价身份不得换需求或供应来源".into()));
+            return Err(crate::error::messages::inquiry::revision_source_disallowed());
         }
         Ok(())
     }
@@ -126,7 +130,7 @@ impl InquiryQuote {
             || self.data.sku_id != usage.sku_id
             || self.data.supplier_id != usage.supplier_id
         {
-            return Err(Error::BusinessLogicError("专项报价不属于本次询价需求及供应身份".into()));
+            return Err(crate::error::messages::inquiry::inquiry_blocked());
         }
         self.data.terms.ensure_applicable(usage)
     }

@@ -104,7 +104,7 @@ pub fn payment_reversal_subject_ref(business_object_id: &str) -> Result<SubjectR
 pub fn require_payment_reversal_binding(
     binding: Option<&ApprovalDefinitionBinding>,
 ) -> Result<&ApprovalDefinitionBinding> {
-    binding.ok_or_else(|| Error::ConflictError("无有效审批绑定的付款冲正单不得提交".to_string()))
+    binding.ok_or_else(crate::errors::messages::reverse_flow::approval_binding_disallowed)
 }
 
 /// 执行签署的付款冲正单领域动作。
@@ -123,7 +123,7 @@ pub fn execute_payment_reversal_domain_action(
         ApprovalDomainAction::PaymentReversalCancelApproval => {
             cancel_payment_reversal_to_draft(reversal).map_err(Error::from)
         },
-        _ => Err(Error::ValidationError("该付款冲正单不支持此审批操作，请从对应审批待办办理".into())),
+        _ => Err(crate::errors::messages::reverse_flow::payment_approval_unsupported()),
     }
 }
 
@@ -141,7 +141,7 @@ pub fn payment_reversal_object_readable(organization_id: &str, assignee_user_id:
 /// `organization_id` 为原付款供应商往来主体。返回非空责任组织。往来主体为空时返回校验错误。
 pub fn payment_reversal_responsible_org_id(organization_id: &str) -> Result<String> {
     if organization_id.trim().is_empty() {
-        return Err(Error::ValidationError("付款冲正单缺少往来主体，请补充后再提交".to_string()));
+        return Err(crate::errors::messages::reverse_flow::payment_missing());
     }
     Ok(organization_id.to_string())
 }

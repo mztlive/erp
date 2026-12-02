@@ -21,6 +21,9 @@ use serde::de::{SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::entity::ensure_paired;
+use crate::error::messages::source_registry::{
+    CONFIRMATION_TIME_AND_ACTOR_MISMATCH, MAPPING_TIME_AND_ACTOR_MISMATCH,
+};
 
 /// 来源系统代码最大长度。
 const CODE_MAX_LEN: usize = 64;
@@ -339,10 +342,18 @@ impl SourceSystem {
     /// `id` 为实体主键（`erp_core::ids::SourceSystemId`）；`created_by` 为创建人（账号或系统身份）。
     /// 当 code/name 为空、超长或含未规范化空白时返回错误。
     pub fn new(id: SourceSystemId, data: SourceSystemData, created_by: impl Into<String>) -> Result<Self> {
-        let code =
-            normalize_required_text(data.code, "来源系统代码不能为空", CODE_MAX_LEN, "来源系统代码过长")?;
-        let name =
-            normalize_required_text(data.name, "来源系统名称不能为空", NAME_MAX_LEN, "来源系统名称过长")?;
+        let code = normalize_required_text(
+            data.code,
+            crate::error::messages::source_registry::SOURCE_SYSTEM_REQUIRED,
+            CODE_MAX_LEN,
+            crate::error::messages::source_registry::SOURCE_SYSTEM_TOO_LONG,
+        )?;
+        let name = normalize_required_text(
+            data.name,
+            crate::error::messages::source_registry::SOURCE_SYSTEM_NAME_REQUIRED,
+            NAME_MAX_LEN,
+            crate::error::messages::source_registry::SOURCE_SYSTEM_NAME_TOO_LONG,
+        )?;
 
         Ok(Self {
             base: BaseModel::new(id.to_string()),
@@ -359,8 +370,12 @@ impl SourceSystem {
     /// 当更新字段校验失败时返回错误。
     pub fn update(&mut self, update: SourceSystemUpdate, updated_by: impl Into<String>) -> Result<()> {
         if let Some(name) = update.name {
-            self.name =
-                normalize_required_text(name, "来源系统名称不能为空", NAME_MAX_LEN, "来源系统名称过长")?;
+            self.name = normalize_required_text(
+                name,
+                crate::error::messages::source_registry::SOURCE_SYSTEM_NAME_REQUIRED,
+                NAME_MAX_LEN,
+                crate::error::messages::source_registry::SOURCE_SYSTEM_NAME_TOO_LONG,
+            )?;
         }
         if let Some(status) = update.status {
             self.stable.status = status;
@@ -424,14 +439,14 @@ impl ExternalIdentityMap {
     /// `id` 为实体主键（`erp_core::ids::ExternalIdentityMapId`）。
     /// 当 external_id 为空/超长，或 `mapped_at` 与 `mapped_by` 不同时出现时返回错误。
     pub fn new(id: ExternalIdentityMapId, data: ExternalIdentityMapData) -> Result<Self> {
-        let external_id =
-            normalize_required_text(data.external_id, "外部ID不能为空", EXTERNAL_ID_MAX_LEN, "外部ID过长")?;
-        let mapped_by = normalize_optional_text(data.mapped_by, "映射责任人", ACTOR_MAX_LEN)?;
-        ensure_paired(
-            data.mapped_at.is_some(),
-            mapped_by.is_some(),
-            "映射时间与映射责任人必须同时提供或同时省略",
+        let external_id = normalize_required_text(
+            data.external_id,
+            crate::error::messages::source_registry::NEW_NORMALIZE_REQUIRED_TEXT,
+            EXTERNAL_ID_MAX_LEN,
+            crate::error::messages::source_registry::SOURCE_REGISTRY_NORMALIZE_REQUIRED_TEXT,
         )?;
+        let mapped_by = normalize_optional_text(data.mapped_by, "映射责任人", ACTOR_MAX_LEN)?;
+        ensure_paired(data.mapped_at.is_some(), mapped_by.is_some(), MAPPING_TIME_AND_ACTOR_MISMATCH)?;
         let external_id_key = Self::external_id_key(&external_id);
 
         Ok(Self {
@@ -460,8 +475,12 @@ impl ExternalIdentityMap {
     /// `mapped_at` 为确认时间（秒级时间戳）；`mapped_by` 为映射责任人。
     /// `mapped_by` 为空或超过长度上限时返回领域校验错误。
     pub fn confirm_mapping(&mut self, mapped_at: u64, mapped_by: String) -> Result<()> {
-        let mapped_by =
-            normalize_required_text(mapped_by, "映射责任人不能为空", ACTOR_MAX_LEN, "映射责任人过长")?;
+        let mapped_by = normalize_required_text(
+            mapped_by,
+            crate::error::messages::source_registry::MAPPING_REQUIRED,
+            ACTOR_MAX_LEN,
+            crate::error::messages::source_registry::MAPPING_TOO_LONG,
+        )?;
         self.mapping_status = MappingStatus::Mapped;
         self.mapped_at = Some(mapped_at);
         self.mapped_by = Some(mapped_by);
@@ -530,20 +549,20 @@ impl ExternalIdentityTarget {
     pub fn new(id: ExternalIdentityTargetId, data: ExternalIdentityTargetData) -> Result<Self> {
         let internal_object_id = normalize_required_text(
             data.internal_object_id,
-            "内部对象ID不能为空",
+            crate::error::messages::source_registry::OBJECT_REQUIRED,
             INTERNAL_OBJECT_ID_MAX_LEN,
-            "内部对象ID过长",
+            crate::error::messages::source_registry::OBJECT_TOO_LONG,
         )?;
         let approved_by = normalize_optional_text(data.approved_by, "确认人", ACTOR_MAX_LEN)?;
         if let Some(valid_to) = data.valid_to
             && valid_to <= data.valid_from
         {
-            return Err(Error::from("映射失效时间必须晚于生效时间"));
+            return Err(Error::from(crate::error::messages::source_registry::MAPPING_TIME_REQUIRED));
         }
         ensure_paired(
             data.approved_at.is_some(),
             approved_by.is_some(),
-            "确认时间与确认人必须同时提供或同时省略",
+            CONFIRMATION_TIME_AND_ACTOR_MISMATCH,
         )?;
 
         Ok(Self {
@@ -566,10 +585,10 @@ impl ExternalIdentityTarget {
     /// 仅有效目标可关闭，且失效时间必须晚于生效时间。
     pub fn expire(&mut self, valid_to: u64) -> Result<()> {
         if self.status != TargetStatus::Active {
-            return Err(Error::from("只有有效映射目标可以失效"));
+            return Err(Error::from(crate::error::messages::source_registry::EXPIRE_REQUIRES_ELIGIBLE_STATE));
         }
         if valid_to <= self.valid_from {
-            return Err(Error::from("映射失效时间必须晚于生效时间"));
+            return Err(Error::from(crate::error::messages::source_registry::MAPPING_TIME_REQUIRED));
         }
         self.valid_to = Some(valid_to);
         self.status = TargetStatus::Expired;

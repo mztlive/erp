@@ -35,16 +35,16 @@ impl BankReceiptEvidencePolicy {
         destroyed: bool,
     ) -> Result<()> {
         if !matches!(content_type, "image/jpeg" | "image/png" | "image/webp") {
-            return Err(Error::from("银行回单仅支持 JPG、PNG 或 WebP 图片"));
+            return Err(Error::from(crate::error::messages::file_asset::IMAGE_UNSUPPORTED));
         }
         if sensitivity == SensitivityClass::General {
-            return Err(Error::from("银行回单必须按敏感文件保存"));
+            return Err(Error::from(crate::error::messages::file_asset::FILE_SAVE_REQUIRED));
         }
         if retention != RetentionClass::LongTerm {
-            return Err(Error::from("银行回单必须长期保留"));
+            return Err(Error::from(crate::error::messages::file_asset::RETENTION_INVALID));
         }
         if destroyed {
-            return Err(Error::from("银行回单已销毁"));
+            return Err(Error::from(crate::error::messages::file_asset::DESTROYED_INVALID));
         }
         Ok(())
     }

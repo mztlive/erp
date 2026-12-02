@@ -4,8 +4,10 @@ use entity_core::BaseModel;
 use entity_macros::Entity;
 use serde::{Deserialize, Serialize};
 
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 use crate::dto::authorization_bundle::PolicyApplyResult;
-use crate::{Error, Result};
 
 /// 与授权变更一起持久化的命令回执，用于幂等重放原提交结果。
 #[derive(Debug, Clone, Serialize, Deserialize, Entity)]
@@ -37,7 +39,7 @@ impl PolicyReceipt {
             || self.base.id != command.id()
             || self.result.command_id != command.id()
         {
-            return Err(Error::ConflictError("本次提交编号已被其他授权配置使用，请刷新后重新提交".into()));
+            return Err(crate::error::messages::authorization_bundle::submission_number_conflict());
         }
 
         let mut result = self.result.clone();

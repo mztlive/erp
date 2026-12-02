@@ -40,7 +40,9 @@ impl PurchaseInquiryAddress {
                     Self::fingerprint(&row.recipient, &row.phone, row.region_code.as_str(), &row.address);
                 let mut matches = limits.iter().filter(|limit| limit.address_fingerprint == fingerprint);
                 let (Some(limit), None) = (matches.next(), matches.next()) else {
-                    return Err(Error::from("采购收件地址不属于专项报价范围或身份不唯一"));
+                    return Err(Error::from(
+                        crate::error::messages::purchase_order::PROCUREMENT_ADDRESS_SCOPE_INVALID,
+                    ));
                 };
                 Ok(Self {
                     allocation_id: limit.allocation_id.clone(),
@@ -87,7 +89,7 @@ impl PurchaseInquiryQuoteSource {
             || self.input_tax_rate.to_decimal() > Decimal::ONE
             || self.available_quantity.to_decimal() <= Decimal::ZERO
         {
-            return Err(Error::from("采购专项报价身份或商业条件非法"));
+            return Err(Error::from(crate::error::messages::purchase_order::PROCUREMENT_INVALID));
         }
 
         validate_addresses(&self.address_limits, self.available_quantity)
@@ -115,12 +117,12 @@ impl PurchaseInquiryQuoteSource {
             let used = address_quantity(held, &binding.allocation_id)
                 .checked_sub(address_quantity(own, &binding.allocation_id))
                 .filter(|value| *value >= Decimal::ZERO)
-                .ok_or("专项报价地址采用余额损坏")?;
+                .ok_or(crate::error::messages::purchase_order::ADDRESS_CORRUPT)?;
             let available = limit
                 .quantity
                 .to_decimal()
                 .checked_sub(used)
-                .ok_or("专项报价地址采用超出范围")?
+                .ok_or(crate::error::messages::purchase_order::ADDRESS_SCOPE_OUT_OF_RANGE)?
                 .max(Decimal::ZERO)
                 .min(binding.quantity.to_decimal())
                 .min(remaining);
@@ -131,7 +133,9 @@ impl PurchaseInquiryQuoteSource {
                     address_fingerprint: binding.address_fingerprint.clone(),
                     quantity: Quantity::try_from(available)?,
                 });
-                remaining = remaining.checked_sub(available).ok_or("专项报价地址数量超出范围")?;
+                remaining = remaining
+                    .checked_sub(available)
+                    .ok_or(crate::error::messages::purchase_order::ADDRESS_QUANTITY_SCOPE_OUT_OF_RANGE)?;
             }
             if remaining.is_zero() {
                 break;
@@ -139,7 +143,7 @@ impl PurchaseInquiryQuoteSource {
         }
 
         if !remaining.is_zero() {
-            return Err(Error::from("专项报价剩余配送范围不足本次入仓采购需求"));
+            return Err(Error::from(crate::error::messages::purchase_order::SCOPE_PROCUREMENT_INVALID));
         }
         Ok(rows)
     }
@@ -155,7 +159,9 @@ fn validate_addresses(addresses: &[PurchaseInquiryAddress], quantity: Quantity) 
     let mut seen = BTreeSet::new();
     let mut total = Decimal::ZERO;
     if addresses.len() > 100 {
-        return Err(Error::from("采购专项报价每行最多100地址"));
+        return Err(Error::from(
+            crate::error::messages::purchase_order::VALIDATE_ADDRESSES_PROCUREMENT_ADDRESS_INVALID,
+        ));
     }
     for row in addresses {
         if row.allocation_id.trim().is_empty()
@@ -164,13 +170,17 @@ fn validate_addresses(addresses: &[PurchaseInquiryAddress], quantity: Quantity) 
             || row.quantity.to_decimal() <= Decimal::ZERO
             || !seen.insert(&row.allocation_id)
         {
-            return Err(Error::from("采购专项报价配送身份或数量非法"));
+            return Err(Error::from(
+                crate::error::messages::purchase_order::VALIDATE_ADDRESSES_PROCUREMENT_QUANTITY_INVALID,
+            ));
         }
-        total = total.checked_add(row.quantity.to_decimal()).ok_or("专项采购地址数量超出范围")?;
+        total = total
+            .checked_add(row.quantity.to_decimal())
+            .ok_or(crate::error::messages::purchase_order::PROCUREMENT_ADDRESS_OUT_OF_RANGE)?;
     }
 
     if !addresses.is_empty() && total < quantity.to_decimal() {
-        return Err(Error::from("采购专项报价配送范围数量不足"));
+        return Err(Error::from(crate::error::messages::purchase_order::PROCUREMENT_SCOPE_INVALID));
     }
     Ok(())
 }

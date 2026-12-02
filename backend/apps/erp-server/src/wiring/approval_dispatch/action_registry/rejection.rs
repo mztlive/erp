@@ -25,7 +25,7 @@ pub(super) async fn dispatch(
     let version = context
         .subject_version()
         .parse::<u32>()
-        .map_err(|_| ServiceError::ConflictError("审批提交版本无效".into()))?;
+        .map_err(|_| ServiceError::invalid_approval_submission_version())?;
     match action {
         ApprovalDomainAction::SalesOrderReject
         | ApprovalDomainAction::VoucherSalesOrderReject
@@ -121,7 +121,7 @@ async fn reject_sales(
     let version = context
         .subject_version()
         .parse::<u32>()
-        .map_err(|_| ServiceError::ConflictError("销售审批提交版本无效".into()))?;
+        .map_err(|_| ServiceError::invalid_sales_approval_submission_version())?;
     let result = if action == ApprovalDomainAction::SalesChangeOrderReject {
         sales_review::reject_change(&registry.db, context.business_object_id(), version, actor.id(), executor)
             .await

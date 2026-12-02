@@ -126,16 +126,16 @@ impl ProcurementInquiryDetail {
                 .requirements
                 .iter()
                 .find(|row| task.subject_version == inquiry_subject_version(row.version))
-                .ok_or_else(scope_changed)?;
+                .ok_or_else(Error::inquiry_scope_changed)?;
             InquiryProcurementView::from_completed_task(
                 inquiry,
                 requirement.version,
                 Instant::try_from_unix_secs(
-                    i64::try_from(task.base.created_at).map_err(|_| scope_changed())?,
+                    i64::try_from(task.base.created_at).map_err(|_| Error::inquiry_scope_changed())?,
                 )?,
-                task.completed_at.ok_or_else(scope_changed)?,
+                task.completed_at.ok_or_else(Error::inquiry_scope_changed)?,
             )
-            .ok_or_else(|| Error::NotFound("已处理询价的需求或反馈记录缺失，请联系管理员核对".into()))?
+            .ok_or_else(Error::completed_inquiry_records_missing)?
         };
         Ok(Self { inquiry: view, work_items: vec![InquiryTaskView::from(task)] })
     }
@@ -150,7 +150,7 @@ fn ensure_task_snapshot(inquiry: &SalesInquiry, task: &WorkItem) -> Result<()> {
             .requirements
             .iter()
             .find(|row| task.subject_version == inquiry_subject_version(row.version))
-            .ok_or_else(scope_changed)?
+            .ok_or_else(Error::inquiry_scope_changed)?
     };
     let lines = requirement.data.lines.iter().map(|line| line.line_id.clone()).collect::<Vec<_>>();
     let current = match task.status {
@@ -162,7 +162,7 @@ fn ensure_task_snapshot(inquiry: &SalesInquiry, task: &WorkItem) -> Result<()> {
         },
         _ => false,
     };
-    if current { Ok(()) } else { Err(scope_changed()) }
+    if current { Ok(()) } else { Err(Error::inquiry_scope_changed()) }
 }
 
 /// 仅传入公司 SKU 稳定身份，不接受商品快照或价格。
@@ -336,7 +336,7 @@ impl InquiryReadService {
                 .iter()
                 .filter(|task| task.business_object_id == inquiry.base.id)
                 .max_by_key(|task| (task.status == WorkItemStatus::Open, task.base.created_at, &task.base.id))
-                .ok_or_else(scope_changed)?;
+                .ok_or_else(Error::inquiry_scope_changed)?;
             items.push(ProcurementInquiryDetail::from_task(&inquiry, task)?);
         }
 
@@ -488,7 +488,7 @@ impl InquiryReadService {
             .await?;
 
         if params.feedback_round == 0 || params.feedback_round > inquiry.feedback_round.saturating_add(1) {
-            return Err(Error::ValidationError("费用反馈轮次无效".into()));
+            return Err(Error::fee_feedback_round_invalid());
         }
 
         let view = InquiryProcurementView::from_inquiry_at(&inquiry, Instant::now());
@@ -559,7 +559,7 @@ impl InquiryReadService {
         let basis = bases
             .iter()
             .find(|basis| basis.base.id == basis_id)
-            .ok_or_else(|| Error::NotFound("询价费用附件不存在或无权读取".into()))?;
+            .ok_or_else(Error::inquiry_fee_attachment_not_readable)?;
 
         let links = self
             .db
@@ -569,7 +569,7 @@ impl InquiryReadService {
         if !basis.data.attachment_ids.iter().any(|id| id == asset_id)
             || !links.iter().any(|link| link.file_asset_id.as_ref() == asset_id)
         {
-            return Err(Error::NotFound("询价费用附件不存在或无权读取".into()));
+            return Err(Error::inquiry_fee_attachment_not_readable());
         }
         Ok(())
     }
@@ -641,7 +641,7 @@ fn validate_template_ids(ids: &[String]) -> Result<()> {
         || ids.iter().any(|id| id.trim().is_empty())
         || ids.iter().collect::<BTreeSet<_>>().len() != ids.len()
     {
-        return Err(Error::ValidationError("请选择 1 至 1000 个不重复的商品".into()));
+        return Err(Error::inquiry_template_product_selection_invalid());
     }
     Ok(())
 }
@@ -649,12 +649,12 @@ fn validate_template_ids(ids: &[String]) -> Result<()> {
 fn validate_page(params: &InquiryListParams, version: &str) -> Result<()> {
     let page = params.page.unwrap_or(1);
     if page == 0 || page > 500 || params.q.as_ref().is_some_and(|q| q.chars().count() > 100) {
-        return Err(Error::ValidationError("询价页码须为 1 至 500，搜索内容不能超过 100 字".into()));
+        return Err(Error::inquiry_pagination_invalid());
     }
     if (page > 1 && params.scope_version.is_none())
         || params.scope_version.as_ref().is_some_and(|expected| expected != version)
     {
-        return Err(scope_changed());
+        return Err(Error::inquiry_scope_changed());
     }
     Ok(())
 }
@@ -686,10 +686,6 @@ fn list_view<T>(
         no_scope,
         as_of: Instant::now().unix_secs(),
     }
-}
-
-fn scope_changed() -> Error {
-    Error::ConflictError("DATA_SCOPE_CHANGED：询价访问范围已变化，请从第一页刷新".into())
 }
 
 #[cfg(test)]

@@ -58,11 +58,11 @@ impl SupplierApiOrderProcess {
             let state = available
                 .iter()
                 .find(|fact| fact.value.sku == line.sku)
-                .ok_or_else(|| Error::BusinessLogicError("供应商未返回完整可供核验结果".into()))?;
+                .ok_or_else(crate::errors::messages::supplier_api_orders::supplier_result_blocked)?;
             if state.value.state != AvailabilityState::Available
                 || matches!(state.value.quantity,AvailableQuantity::Exact(quantity) if quantity<line.quantity)
             {
-                return Err(Error::BusinessLogicError("供应商当前不可供或数量不足，尚未发单".into()));
+                return Err(crate::errors::messages::supplier_api_orders::supplier_quantity_blocked());
             }
             self.verify_offer(execution, connector, line).await?;
         }
@@ -83,7 +83,7 @@ impl SupplierApiOrderProcess {
             .await
             .map_err(|failure| Error::BusinessLogicError(failure.summary))?
         else {
-            return Err(Error::BusinessLogicError("供应商当前未返回原订货规格，尚未发单".into()));
+            return Err(crate::errors::messages::supplier_api_orders::supplier_specification_blocked());
         };
 
         if let Some(terms) = &offer.value.details.source_purchase_terms {
@@ -94,11 +94,11 @@ impl SupplierApiOrderProcess {
             .value
             .quote
             .and_then(|quote| quote.dropship)
-            .ok_or_else(|| Error::BusinessLogicError("供应商当前采购报价未核实，尚未发单".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_api_orders::supplier_procurement_blocked)?;
         if quote.unit_price != line.approved_unit_price
             || quote.minimum_quantity.is_some_and(|minimum| line.quantity < minimum)
         {
-            return Err(Error::BusinessLogicError("供应商当前报价或起订量与批准条件不符，尚未发单".into()));
+            return Err(crate::errors::messages::supplier_api_orders::supplier_blocked());
         }
         self.ensure_frozen_unit(execution, &line.line_id, offer.value.unit.as_deref()).await
     }
@@ -113,37 +113,37 @@ impl SupplierApiOrderProcess {
             .source_lines
             .iter()
             .find(|source| source.fulfillment_item_id == item)
-            .ok_or_else(|| Error::BusinessLogicError("发单行缺少正式采购来源".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_api_orders::procurement_source_missing)?;
         let line = self
             .db
             .purchase_order_revision_lines()
             .find_by_id(&source.purchase_order_revision_line_id, &mut NoTransaction)
             .await?
-            .ok_or_else(|| Error::NotFound("冻结采购行不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_api_orders::procurement_not_found)?;
         let unit = self.current_unit(&line).await?;
         if line.base_unit_code.as_deref() != Some(unit.unit_code.as_str())
             || source_unit.is_some_and(|source| {
                 ![unit.name.as_str(), unit.unit_code.as_str(), unit.symbol.as_str()].contains(&source.trim())
             })
         {
-            return Err(Error::BusinessLogicError("供应商规格单位与采购已确认映射不一致，尚未发单".into()));
+            return Err(crate::errors::messages::supplier_api_orders::supplier_specification_mismatch());
         }
 
         let frozen = line
             .supplier_offering_source
             .as_ref()
-            .ok_or_else(|| Error::BusinessLogicError("冻结采购选源缺失".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_api_orders::procurement_missing)?;
         let offering = self
             .db
             .supplier_offerings()
             .find_by_id(frozen.supplier_offering_id.as_ref(), &mut NoTransaction)
             .await?
             .filter(|offering| offering.stable.status == OfferingStatus::Active)
-            .ok_or_else(|| Error::BusinessLogicError("原采购供给已停用，尚未发单".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_api_orders::procurement_blocked)?;
         if offering.source_connection_id.as_ref().map(ToString::to_string).as_deref()
             != Some(execution.connection_id.as_str())
         {
-            return Err(Error::BusinessLogicError("原采购供给连接已变化，尚未发单".into()));
+            return Err(crate::errors::messages::supplier_api_orders::procurement_connection_changed());
         }
         Ok(())
     }
@@ -154,20 +154,20 @@ impl SupplierApiOrderProcess {
             .find_by_id(
                 line.sku_id
                     .as_ref()
-                    .ok_or_else(|| Error::BusinessLogicError("冻结采购SKU缺失".into()))?
+                    .ok_or_else(crate::errors::messages::supplier_api_orders::sku_procurement_missing)?
                     .as_ref(),
                 &mut NoTransaction,
             )
             .await?
             .filter(|sku| sku.is_active())
-            .ok_or_else(|| Error::BusinessLogicError("公司采购SKU已停用，尚未发单".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_api_orders::sku_procurement_blocked)?;
         let unit = self
             .db
             .unit_of_measures()
             .find_by_id(sku.base_unit_id.as_ref(), &mut NoTransaction)
             .await?
             .filter(|unit| unit.is_active())
-            .ok_or_else(|| Error::BusinessLogicError("采购基础单位无效，尚未发单".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_api_orders::procurement_unit_invalid)?;
         Ok(unit)
     }
 }
@@ -175,14 +175,15 @@ impl SupplierApiOrderProcess {
 fn ensure_total(request: &CreateOrder) -> Result<()> {
     let total = request.lines.iter().try_fold(request.delivery.shipping_fee.to_decimal(), |sum, line| {
         sum.checked_add(round_to_cent(
-            line.quantity.to_decimal().checked_mul(line.approved_unit_price.to_decimal()).ok_or_else(
-                || Error::ValidationError("自动下单金额超出支持范围，请核对采购数量和单价".into()),
-            )?,
+            line.quantity
+                .to_decimal()
+                .checked_mul(line.approved_unit_price.to_decimal())
+                .ok_or_else(crate::errors::messages::supplier_api_orders::amount_scope_out_of_range)?,
         ))
-        .ok_or_else(|| Error::ValidationError("自动下单金额超出支持范围，请核对采购数量和单价".into()))
+        .ok_or_else(crate::errors::messages::supplier_api_orders::amount_scope_out_of_range)
     })?;
     if total > request.approved_total.to_decimal() {
-        return Err(Error::BusinessLogicError("商品及配送费用合计超出采购已批准金额，尚未发单".into()));
+        return Err(crate::errors::messages::supplier_api_orders::product_fee_out_of_range());
     }
     Ok(())
 }

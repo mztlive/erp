@@ -20,9 +20,9 @@ use mongodb::Database;
 use persistence_core::Executor;
 use storage::S3Storage;
 
+use crate::Result;
 use crate::background::import_source::ImportSourceCache;
 use crate::repository::import_job_access::ImportJobAccess;
-use crate::{Error, Result};
 
 /// 持久化的品牌导入任务类型。
 pub const BRAND_IMPORT_DOMAIN: &str = "BRAND_IMPORT";
@@ -84,7 +84,7 @@ async fn authorize(
         .require(actor, &catalog_permissions::PRODUCT_BRAND_CREATE, AccessTarget::Operation, executor)
         .await
         .map_err(|error| match error {
-            IdentityError::Forbidden(_) => Error::Forbidden("当前账号无权导入品牌".into()),
+            IdentityError::Forbidden(_) => crate::errors::messages::brand_import::import_forbidden(),
             error => error.into(),
         })
 }

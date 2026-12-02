@@ -148,15 +148,16 @@ pub struct ProductImportItemView {
 pub fn ensure_product_import_headers(headers: &[String]) -> Result<()> {
     if headers.len() < PRODUCT_IMPORT_HEADERS.len() {
         return Err(crate::error::Error::ValidationError(
-            "未找到产品报价表「对内」模板，请保留第 1 行原表头".into(),
+            crate::error::messages::catalog::TEMPLATE_NOT_FOUND.into(),
         ));
     }
     for (index, expected) in PRODUCT_IMPORT_HEADERS.iter().enumerate() {
         let actual = headers.get(index).map(|value| value.trim()).unwrap_or("");
         if actual != *expected {
-            return Err(crate::error::Error::ValidationError(format!(
-                "第 {} 列应为「{expected}」，请使用原产品报价表模板",
-                index + 1
+            return Err(crate::error::Error::ValidationError(crate::error::formatting::catalog!(
+                actual_expected_invalid,
+                index + 1,
+                expected = expected
             )));
         }
     }

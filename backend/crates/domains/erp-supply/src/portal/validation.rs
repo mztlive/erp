@@ -2,17 +2,17 @@
 use erp_core::common::time::Instant;
 use rust_decimal::Decimal;
 
+use crate::Result;
 use crate::dto::supplier_offering::SupplierOfferingTermsWrite;
 use crate::entity::supplier_offering::write_data::{
     parse_minimum_order_quantity, parse_optional_quantity, parse_unit_price,
 };
-use crate::{Error, Result};
 /// 校验原始可供填报时间，不设置未经配置的过期阈值。
 /// 历史或当前时间成功。
 /// 负值或未来时间拒绝。
 pub fn validate_portal_reported_at(reported_at: Instant, received_at: Instant) -> Result<()> {
     if reported_at.unix_secs() < 0 || reported_at > received_at {
-        return Err(Error::ValidationError("可供实际填报时间无效或位于未来".into()));
+        return Err(crate::error::messages::portal::time_invalid());
     }
     Ok(())
 }
@@ -22,7 +22,7 @@ pub fn validate_portal_reported_at(reported_at: Instant, received_at: Instant) -
 pub fn validate_portal_packaging_price(raw: &str) -> Result<()> {
     let price = parse_unit_price(raw, "原始包装单位价")?;
     if price.to_decimal().is_sign_negative() {
-        return Err(Error::ValidationError("原始包装单位价不能为负".into()));
+        return Err(crate::error::messages::portal::unit_disallowed());
     }
     Ok(())
 }
@@ -39,13 +39,13 @@ pub fn validate_portal_quantities(
         terms
             .bulk_minimum_order_quantity
             .as_deref()
-            .ok_or_else(|| Error::ValidationError("集采起订量不能为空".into()))?,
+            .ok_or_else(crate::error::messages::portal::validate_portal_quantities_invalid)?,
     )?;
     if quantity_scale > 6
         || minimum.to_decimal() <= Decimal::ZERO
         || minimum.to_decimal().normalize().scale() > u32::from(quantity_scale)
     {
-        return Err(Error::ValidationError("集采起订量与基础单位数量精度不一致".into()));
+        return Err(crate::error::messages::portal::unit_quantity_precision_mismatch());
     }
 
     validate_portal_available_quantity(available_quantity, quantity_scale)
@@ -55,13 +55,13 @@ pub fn validate_portal_quantities(
 /// 非法数量、负值、无效精度或超出单位精度时拒绝。
 pub fn validate_portal_available_quantity(quantity: Option<&str>, quantity_scale: u8) -> Result<()> {
     if quantity_scale > 6 {
-        return Err(Error::ValidationError("基础单位数量精度无效".into()));
+        return Err(crate::error::messages::portal::unit_quantity_precision());
     }
     if let Some(quantity) = parse_optional_quantity(quantity)?
         && (quantity.to_decimal().is_sign_negative()
             || quantity.to_decimal().normalize().scale() > u32::from(quantity_scale))
     {
-        return Err(Error::ValidationError("可供数量与基础单位数量精度不一致".into()));
+        return Err(crate::error::messages::portal::quantity_unit_precision());
     }
     Ok(())
 }

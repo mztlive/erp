@@ -222,9 +222,12 @@ impl ProcurementCoverageFacts {
             if let Some(expected) = edit.expected_delivery_date {
                 let due = business_date_of(goods.fulfillment_due_at)?;
                 if expected > due {
-                    return Err(Error::from(format!(
-                        "第 {} 行 {} 预计交付日 {expected} 晚于销售履约期限 {due}，请调整预计交付日",
-                        line.line_no, line.item_name_snapshot
+                    return Err(Error::from(crate::error::formatting::purchase_order!(
+                        fulfillment_invalid,
+                        line.line_no,
+                        line.item_name_snapshot,
+                        expected = expected,
+                        due = due
                     )));
                 }
             }

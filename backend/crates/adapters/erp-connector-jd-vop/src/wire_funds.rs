@@ -15,7 +15,6 @@ use serde::Deserialize;
 use serde_json::value::RawValue;
 
 use super::funds::{JdVopFundsProfile, JdVopFundsSign, JdVopFundsTimeFormat};
-use super::mapping;
 use super::wire::{WireId, WireText};
 
 #[derive(Deserialize)]
@@ -34,20 +33,22 @@ impl BalanceChanges {
         let page = count(&self.page_index)?;
         let total = count(&self.page_item_total)?;
         if size != u64::from(limit.get()) || page != u64::from(requested_page) || page == 0 {
-            return Err(mapping("京东资金分页与冻结请求不一致"));
+            return Err(crate::errors::funds::funds_pagination_mismatch());
         }
 
-        let pages = total.checked_add(size - 1).ok_or_else(|| mapping("资金总页数超限"))? / size;
+        let pages =
+            total.checked_add(size - 1).ok_or_else(crate::errors::funds::funds_page_count_overflow)? / size;
         if self.page_total.as_ref().is_some_and(|value| count(value).ok() != Some(pages))
             || (total > 0 && page > pages)
         {
-            return Err(mapping("京东资金分页总数不一致"));
+            return Err(crate::errors::funds::funds_funds_pagination_mismatch());
         }
 
-        let offset = (page - 1).checked_mul(size).ok_or_else(|| mapping("资金分页位置超限"))?;
+        let offset =
+            (page - 1).checked_mul(size).ok_or_else(crate::errors::funds::funds_pagination_overflow)?;
         let expected = total.saturating_sub(offset).min(size);
         if u64::try_from(self.items.len()).ok() != Some(expected) {
-            return Err(mapping("京东资金分页存在缺项，保留原检查点继续核实"));
+            return Err(crate::errors::funds::funds_pagination_invalid());
         }
         Ok(page < pages)
     }
@@ -55,9 +56,9 @@ impl BalanceChanges {
 
 fn count(value: &WireText) -> ConnectorResult<u64> {
     if !value.0.bytes().all(|byte| byte.is_ascii_digit()) {
-        return Err(mapping("资金分页数量无效"));
+        return Err(crate::errors::funds::funds_pagination_quantity_invalid());
     }
-    value.0.parse().map_err(|_| mapping("资金分页数量超限"))
+    value.0.parse().map_err(|_| crate::errors::funds::funds_pagination_quantity_overflow())
 }
 
 pub(super) fn balance_amount(raw: &RawValue) -> ConnectorResult<Amount> {
@@ -71,12 +72,13 @@ pub(super) fn balance_amount(raw: &RawValue) -> ConnectorResult<Amount> {
     struct BalanceInfo {
         remain_limit: Option<WireText>,
     }
-    let balance: Balance = serde_json::from_str(raw.get()).map_err(|_| mapping("京东资金余额字段无效"))?;
+    let balance: Balance =
+        serde_json::from_str(raw.get()).map_err(|_| crate::errors::funds::funds_balance_invalid())?;
     let amount = balance
         .balance_info
         .and_then(|balance| balance.remain_limit)
-        .ok_or_else(|| mapping("京东未提供预存款余额，不能以账期或金采额度替代"))?;
-    amount.0.parse().map_err(|_| mapping("京东预存款余额精度或金额无效"))
+        .ok_or_else(crate::errors::funds::deposit_balance_missing)?;
+    amount.0.parse().map_err(|_| crate::errors::funds::deposit_balance_precision())
 }
 
 struct Candidate {
@@ -140,24 +142,26 @@ fn transaction(
     if candidate.pin.as_deref() != Some(profile.expected_pin.as_str())
         || candidate.account_type.as_deref() != Some(profile.account_type.as_str())
     {
-        return Err("JD_VOP_FUNDS_ACCOUNT_UNVERIFIED");
+        return Err(crate::errors::funds::FUNDS_ACCOUNT_UNVERIFIED_CODE);
     }
 
-    let id = candidate.transaction_id.clone().ok_or("JD_VOP_FUNDS_STABLE_ID_MISSING")?;
-    let order_id = candidate.order_id.clone().ok_or("JD_VOP_FUNDS_ORDER_ID_MISSING")?;
+    let id = candidate.transaction_id.clone().ok_or(crate::errors::funds::FUNDS_STABLE_ID_MISSING_CODE)?;
+    let order_id = candidate.order_id.clone().ok_or(crate::errors::funds::FUNDS_ORDER_ID_MISSING_CODE)?;
 
-    let code = candidate.business_code.as_ref().ok_or("JD_VOP_FUNDS_BUSINESS_CODE_MISSING")?;
-    let rule = profile.trade_types.get(code).ok_or("JD_VOP_FUNDS_BUSINESS_CODE_UNKNOWN")?;
-    let signed = candidate.signed_amount.ok_or("JD_VOP_FUNDS_AMOUNT_INVALID")?;
+    let code =
+        candidate.business_code.as_ref().ok_or(crate::errors::funds::FUNDS_BUSINESS_CODE_MISSING_CODE)?;
+    let rule = profile.trade_types.get(code).ok_or(crate::errors::funds::FUNDS_BUSINESS_CODE_UNKNOWN_CODE)?;
+    let signed = candidate.signed_amount.ok_or(crate::errors::funds::FUNDS_AMOUNT_INVALID_CODE)?;
     let amount = signed.to_decimal();
     if amount.is_zero() || ((rule.sign == JdVopFundsSign::Negative) != amount.is_sign_negative()) {
-        return Err("JD_VOP_FUNDS_AMOUNT_SIGN_UNVERIFIED");
+        return Err(crate::errors::funds::FUNDS_AMOUNT_SIGN_UNVERIFIED_CODE);
     }
-    let amount = Amount::try_from(amount.abs()).map_err(|_| "JD_VOP_FUNDS_AMOUNT_INVALID")?;
+    let amount =
+        Amount::try_from(amount.abs()).map_err(|_| crate::errors::funds::FUNDS_AMOUNT_INVALID_CODE)?;
 
-    let occurred_at = candidate.occurred_at.ok_or("JD_VOP_FUNDS_TIME_UNVERIFIED")?;
+    let occurred_at = candidate.occurred_at.ok_or(crate::errors::funds::FUNDS_TIME_UNVERIFIED_CODE)?;
     if occurred_at < query.since || occurred_at > query.through {
-        return Err("JD_VOP_FUNDS_TIME_OUTSIDE_WINDOW");
+        return Err(crate::errors::funds::FUNDS_TIME_OUTSIDE_WINDOW_CODE);
     }
     Ok(SupplierFundsTransaction {
         stable_transaction_id: id,

@@ -105,7 +105,7 @@ pub(super) fn add_progress_counts(base: u64, success: u64, skipped: u64, failed:
     base.checked_add(success)
         .and_then(|value| value.checked_add(skipped))
         .and_then(|value| value.checked_add(failed))
-        .ok_or_else(|| Error::from("处理计数溢出"))
+        .ok_or_else(|| Error::from(crate::error::messages::bulk_job::HANDLE_OVERFLOW))
 }
 
 /// 后台任务创建数据。
@@ -218,15 +218,23 @@ impl BackgroundJob {
     /// `id` 为实体主键（`erp_core::ids::BackgroundJobId`）。
     /// 当编号/发起人/请求身份为空或超长时返回错误。
     pub fn new(id: BackgroundJobId, data: BackgroundJobData) -> Result<Self> {
-        let job_no =
-            normalize_required_text(data.job_no, "任务编号不能为空", JOB_NO_MAX_LEN, "任务编号过长")?;
-        let requested_by =
-            normalize_required_text(data.requested_by, "发起人不能为空", REQUESTED_BY_MAX_LEN, "发起人过长")?;
+        let job_no = normalize_required_text(
+            data.job_no,
+            crate::error::messages::bulk_job::TASK_NUMBER_REQUIRED,
+            JOB_NO_MAX_LEN,
+            crate::error::messages::bulk_job::TASK_NUMBER_TOO_LONG,
+        )?;
+        let requested_by = normalize_required_text(
+            data.requested_by,
+            crate::error::messages::bulk_job::NEW_NORMALIZE_REQUIRED_TEXT,
+            REQUESTED_BY_MAX_LEN,
+            crate::error::messages::bulk_job::BACKGROUND_JOB_NORMALIZE_REQUIRED_TEXT,
+        )?;
         let request_id = normalize_required_text(
             data.request_id,
-            "缺少本次操作的提交编号，请重新发起操作",
+            crate::error::messages::bulk_job::SUBMISSION_NUMBER_MISSING,
             REQUEST_ID_MAX_LEN,
-            "本次操作的提交编号过长，请重新发起操作",
+            crate::error::messages::bulk_job::SUBMISSION_NUMBER_TOO_LONG,
         )?;
         let domain_job_type =
             normalize_optional_text(data.domain_job_type, "关联任务类型", DOMAIN_JOB_TYPE_MAX_LEN)?;
@@ -268,7 +276,7 @@ impl BackgroundJob {
             || self.status != JobStatus::Pending
             || self.processed_count != 0
         {
-            return Err(Error::from("任务创建信息不可重复绑定，请刷新任务列表后重试"));
+            return Err(Error::from(crate::error::messages::bulk_job::TASK_CREATE_DUPLICATE));
         }
         self.request_fingerprint = Some(fingerprint);
         Ok(())
@@ -293,11 +301,14 @@ impl BackgroundJob {
     /// 当任务状态不允许记录进度，或累计已处理数超过目标总数时返回错误。
     pub fn record_progress(&mut self, success: u64, skipped: u64, failed: u64, at: Instant) -> Result<()> {
         if !self.can_record_progress() {
-            return Err(Error::from(format!("状态 {:?} 不允许记录进度", self.status)));
+            return Err(Error::from(crate::error::formatting::bulk_job!(
+                record_progress_status_record_disallowed,
+                self.status
+            )));
         }
         let processed = add_progress_counts(self.processed_count, success, skipped, failed)?;
         if processed > self.total_count {
-            return Err(Error::from("已处理数不能超过目标总数"));
+            return Err(Error::from(crate::error::messages::bulk_job::HANDLE_DISALLOWED_EXCEEDED));
         }
 
         self.processed_count = processed;
@@ -323,10 +334,13 @@ impl BackgroundJob {
     /// 当任务状态不允许完成，或仍有目标未处理时返回错误。
     pub fn mark_succeeded(&mut self, at: Instant) -> Result<()> {
         if !self.can_record_progress() {
-            return Err(Error::from(format!("任务当前为「{}」，不能标记为完成", self.status.label())));
+            return Err(Error::from(crate::error::formatting::bulk_job!(
+                mark_succeeded_task_disallowed,
+                self.status.label()
+            )));
         }
         if self.processed_count != self.total_count {
-            return Err(Error::from("仍有目标未处理，不能标记成功"));
+            return Err(Error::from(crate::error::messages::bulk_job::HANDLE_DISALLOWED));
         }
 
         self.status = JobStatus::Succeeded;
@@ -340,7 +354,10 @@ impl BackgroundJob {
     /// 当任务状态不允许失败时返回错误。
     pub fn mark_failed(&mut self, error_summary: Option<String>, at: Instant) -> Result<()> {
         if !self.can_record_progress() {
-            return Err(Error::from(format!("任务当前为「{}」，不能标记为失败", self.status.label())));
+            return Err(Error::from(crate::error::formatting::bulk_job!(
+                task_disallowed,
+                self.status.label()
+            )));
         }
         self.status = JobStatus::Failed;
         self.finished_at = Some(at);
@@ -371,16 +388,16 @@ impl BackgroundJob {
         let retryable = matches!(self.status, JobStatus::PartiallySucceeded | JobStatus::Failed)
             || (self.status == JobStatus::Succeeded && self.failed_count > 0);
         if !retryable {
-            return Err(Error::from("当前任务状态不允许重试失败项"));
+            return Err(Error::from(crate::error::messages::bulk_job::TASK_STATUS_RETRY_DISALLOWED_FAILED));
         }
         if failed_item_count == 0 || self.failed_count != failed_item_count {
-            return Err(Error::from("领域失败项与后台任务计数不一致"));
+            return Err(Error::from(crate::error::messages::bulk_job::TASK_FAILED));
         }
 
         self.processed_count = self
             .processed_count
             .checked_sub(failed_item_count)
-            .ok_or_else(|| Error::from("失败项数超过已处理数"))?;
+            .ok_or_else(|| Error::from(crate::error::messages::bulk_job::HANDLE_FAILED))?;
         self.failed_count = 0;
 
         self.status = JobStatus::Pending;

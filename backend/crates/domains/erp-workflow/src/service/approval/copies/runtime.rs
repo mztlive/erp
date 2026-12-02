@@ -13,7 +13,7 @@ use persistence_core::Executor;
 
 use crate::entity::approval_copy::{ApprovalCopyConfig, ApprovalCopyReceipt, CopyTrigger};
 use crate::entity::approval_integration::ApprovalSubjectSnapshot;
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::repository::approval_copy::ApprovalCopyExt;
 use crate::repository::{ApprovalIntegrationExt, ApprovalSubjectSnapshotRepositoryExt, BpmExt};
 
@@ -29,11 +29,11 @@ pub async fn persist_started_copy(
     snapshot: &ApprovalSubjectSnapshot,
     ex: &mut dyn Executor,
 ) -> Result<()> {
-    let instance = db
-        .bpm_workflow()
-        .find_instance_by_id(&snapshot.approval_process_instance_id, ex)
-        .await?
-        .ok_or_else(|| Error::Internal("抄送缺少审批实例".into()))?;
+    let instance =
+        db.bpm_workflow()
+            .find_instance_by_id(&snapshot.approval_process_instance_id, ex)
+            .await?
+            .ok_or_else(crate::error::messages::approval::persist_started_copy_approval_instance_missing)?;
     let event = BpmEvent::new(
         BpmEventKind::InstanceStarted,
         snapshot.approval_process_instance_id.clone(),
@@ -72,7 +72,7 @@ pub async fn persist_copies(
         .approval_subject_snapshots()
         .find_by_process_instance_id(&instance.base.id, ex)
         .await?
-        .ok_or_else(|| Error::Internal("抄送缺少提交快照".into()))?;
+        .ok_or_else(crate::error::messages::approval::submission_missing)?;
     persist_events(identity_service, db, instance, events, &snapshot, ex).await
 }
 
@@ -102,11 +102,11 @@ async fn persist_events(
         .bpm_workflow()
         .load_definition_graph(&instance.process_definition_id, ex)
         .await?
-        .ok_or_else(|| Error::Internal("抄送定义不存在".into()))?;
+        .ok_or_else(crate::error::messages::approval::persist_events_failed)?;
     if graph.definition.definition_version != instance.definition_version
         || snapshot.approval_process_instance_id.as_ref() != instance.base.id
     {
-        return Err(Error::Internal("抄送版本不匹配".into()));
+        return Err(crate::error::messages::approval::revision_mismatch());
     }
 
     for event in events {

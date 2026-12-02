@@ -85,13 +85,13 @@ pub(super) fn approval_task_ending(
         .map(|(_, reason)| reason.as_str())
         .collect::<Vec<_>>();
     if completes && !close_reasons.is_empty() {
-        return Err(Error::ConflictError("同一审批执行同时计划完成和关闭".to_string()));
+        return Err(crate::error::messages::approval::approval_close_conflict());
     }
     let Some(first_reason) = close_reasons.first() else {
         return Ok(completes.then_some(ApprovalRuntimeTaskEnding::Complete));
     };
     if close_reasons.iter().any(|reason| reason != first_reason) {
-        return Err(Error::ConflictError("同一审批执行存在不同任务关闭原因".to_string()));
+        return Err(crate::error::messages::approval::approval_task_close_conflict());
     }
     Ok(Some(ApprovalRuntimeTaskEnding::Close { reason: (*first_reason).to_string() }))
 }
@@ -122,7 +122,7 @@ pub(super) async fn create_open_tasks(
         .approval_subject_snapshots()
         .find_by_process_instance_id(&input.writes.instance.base.id, executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("缺少该任务对应的提交资料，请联系审批管理员核对".into()))?;
+        .ok_or_else(crate::error::messages::approval::task_submission_missing)?;
     let due_at = due::inherited_due_at(db, input.writes, executor).await?;
 
     for (index, intent) in input.writes.create_tasks.iter().enumerate() {

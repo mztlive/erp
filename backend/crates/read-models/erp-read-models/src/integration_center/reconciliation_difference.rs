@@ -136,9 +136,7 @@ impl IntegrationCenterReadService {
         let items =
             self.db.work_items().find_unique_for_reconciliation_difference(difference_id, executor).await?;
         if items.len() > 1 {
-            return Err(Error::ConflictError(
-                "这条对账差异关联了多个处理待办，请联系管理员核对负责的待办".to_string(),
-            ));
+            return Err(Error::reconciliation_difference_tasks_ambiguous());
         }
         Ok(!items.is_empty())
     }

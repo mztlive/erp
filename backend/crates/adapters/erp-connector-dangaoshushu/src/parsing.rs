@@ -3,33 +3,14 @@ use std::str::FromStr;
 use chrono::{FixedOffset, NaiveDateTime, TimeZone};
 use erp_core::common::time::{BUSINESS_TZ_OFFSET_SECS, Instant};
 use erp_core::money::Amount;
-use erp_supply::entity::failure::SupplierFailureClass;
-use erp_supply::ports::connector::common::{
-    ConnectorError, ConnectorResult, Snapshot, SourceRevision, SourceStamp,
-};
+use erp_supply::ports::connector::common::{ConnectorResult, Snapshot, SourceRevision, SourceStamp};
 use erp_supply::ports::connector::order::OrderLine;
 use serde_json::Value;
 
-use super::error;
+pub(super) use crate::errors::shared::{
+    context, dgss_delivery_expired as delivery_expired, dgss_mapping as mapping,
+};
 
-pub(super) fn delivery_expired() -> ConnectorError {
-    error(SupplierFailureClass::BusinessRejected, "DGSS_DELIVERY_EXPIRED", "配送选项已过期，须重新查询后提交")
-}
-
-pub(super) fn mapping() -> ConnectorError {
-    error(
-        SupplierFailureClass::MappingError,
-        "DGSS_MAPPING",
-        "蛋糕叔叔提供的业务资料不完整或无法核实，请联系管理员核对供应商资料",
-    )
-}
-// 目录字段解析失败时补上固定的字段说明，便于定位供应商资料问题；不回显原值，也不改写非映射错误。
-pub(super) fn context(mut failure: ConnectorError, message: &str) -> ConnectorError {
-    if failure.class == SupplierFailureClass::MappingError {
-        failure.summary = format!("{message}，请核对蛋糕叔叔的商品资料");
-    }
-    failure
-}
 pub(super) fn text(value: &Value) -> ConnectorResult<String> {
     match value {
         Value::String(value) if !value.trim().is_empty() && value.trim() == value => Ok(value.clone()),

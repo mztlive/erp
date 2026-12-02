@@ -11,7 +11,7 @@ use serde_json::Value;
 use super::access::ReaderJob;
 use super::types::Envelope;
 use super::{DataTransferProcess, TransferContext, TransferKind};
-use crate::{Error, Result};
+use crate::Result;
 
 pub(super) const CONTEXT_FORMAT: &str = "data_transfer_context_v1";
 
@@ -37,7 +37,8 @@ impl ContextInput {
     }
 
     pub(super) fn record(&self) -> Result<BackgroundJobInput> {
-        let bytes = serde_json::to_vec(self).map_err(|_| Error::Internal("任务上下文无法编码".into()))?;
+        let bytes = serde_json::to_vec(self)
+            .map_err(|_| crate::errors::messages::data_transfer::task_context_unavailable())?;
         Ok(BackgroundJobInput::new(CONTEXT_FORMAT, bytes)?)
     }
 }
@@ -60,9 +61,13 @@ impl DataTransferProcess {
         }
 
         let job = &reader.job;
-        let id = job.input_file_asset_id.as_ref().ok_or_else(|| Error::NotFound("任务输入缺失".into()))?;
+        let id = job
+            .input_file_asset_id
+            .as_ref()
+            .ok_or_else(crate::errors::messages::data_transfer::reader_context_task_input_missing)?;
         let (source, asset): (Envelope, _) = self.reader_private(job, id.as_ref(), actor).await?;
-        let expires = asset.expires_at.ok_or_else(|| Error::NotFound("任务输入不存在或不可读取".into()))?;
+        let expires =
+            asset.expires_at.ok_or_else(crate::errors::messages::data_transfer::task_input_not_found)?;
 
         let context = ContextInput::new(&source, expires);
         self.qualify_context(job, &context, actor).await?;
@@ -90,22 +95,25 @@ impl DataTransferProcess {
     }
 
     pub(super) async fn source_expiry(&self, job: &BackgroundJob) -> Result<Instant> {
-        let id = job.input_file_asset_id.as_ref().ok_or_else(|| Error::NotFound("任务输入缺失".into()))?;
+        let id = job
+            .input_file_asset_id
+            .as_ref()
+            .ok_or_else(crate::errors::messages::data_transfer::reader_context_task_input_missing)?;
         self.db
             .file_assets()
             .find_by_id(id.as_ref(), &mut ReadExecutor::default())
             .await?
             .filter(|asset| asset.created_by == job.requested_by && asset.destroyed_at.is_none())
             .and_then(|asset| asset.expires_at)
-            .ok_or_else(|| Error::NotFound("任务输入不存在或不可读取".into()))
+            .ok_or_else(crate::errors::messages::data_transfer::task_input_not_found)
     }
 }
 
 fn decode_context(bytes: &[u8]) -> Result<ContextInput> {
-    let input: ContextInput =
-        serde_json::from_slice(bytes).map_err(|_| Error::Internal("任务私有上下文内容损坏".into()))?;
+    let input: ContextInput = serde_json::from_slice(bytes)
+        .map_err(|_| crate::errors::messages::data_transfer::task_context_corrupt())?;
     if !input.input.is_object() || input.expires_at <= 0 {
-        return Err(Error::Internal("任务私有上下文内容损坏".into()));
+        return Err(crate::errors::messages::data_transfer::task_context_corrupt());
     }
     Ok(input)
 }

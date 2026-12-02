@@ -15,7 +15,7 @@ use persistence_core::{Executor, Transactional};
 use validator::Validate;
 
 use super::SupplierSettlementProcess;
-use crate::{Error, Result};
+use crate::Result;
 impl<A: WorkflowAuthorizationPort> SupplierSettlementProcess<A> {
     /// 为指定差异追加不可变证据引用和业务意见，供后续财务判断，不直接改变差异结论。
     /// 请求 ID 全局唯一；同 ID 同载荷返回原结果，摘要不符时拒绝。
@@ -29,7 +29,7 @@ impl<A: WorkflowAuthorizationPort> SupplierSettlementProcess<A> {
     ) -> Result<SettlementDifferenceEvidenceResult> {
         req.validate()?;
         if difference_id != req.difference_id {
-            return Err(Error::ValidationError("本次补证与当前打开的差异不符，请重新选择差异记录".into()));
+            return Err(crate::errors::messages::supply_settlement::difference_id_req_invalid());
         }
 
         let process = self.clone();

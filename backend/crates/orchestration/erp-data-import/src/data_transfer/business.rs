@@ -18,6 +18,7 @@ use storage::S3Storage;
 use super::csv::render as render_csv;
 use super::master::rows as master_rows;
 use super::{TransferContext, TransferHandler, TransferKind, TransferResult};
+use crate::errors::messages::data_transfer as messages;
 use crate::sales_inquiry_import::SalesInquiryImportProcess;
 use crate::{Error, Result};
 
@@ -142,7 +143,7 @@ impl BusinessTransfers {
         executor: &mut dyn Executor,
     ) -> Result<()> {
         if actor.kind() == AccountKind::Supplier && kind != TransferKind::PortalBatch {
-            return Err(Error::Forbidden("此任务仅供管理端使用".into()));
+            return Err(messages::task_forbidden());
         }
         if kind == TransferKind::PortalBatch {
             return self.portal_actor_with(input, actor, executor).await?.require_write().map_err(Into::into);
@@ -175,20 +176,21 @@ impl BusinessTransfers {
             query["page_size"] = json!(100);
             let response = self.export_page(kind, &query, actor).await?;
             if response["empty_reason"] == "no_scope" {
-                return Err(Error::Forbidden("当前无可导出范围".into()));
+                return Err(messages::export_scope_forbidden());
             }
 
-            let total =
-                response["total"].as_u64().ok_or_else(|| Error::Internal("导出列表缺少总数".into()))?;
+            let total = response["total"].as_u64().ok_or_else(messages::export_missing)?;
             if total > 100_000 || expected.is_some_and(|value| value != total) {
-                return Err(Error::ConflictError("结果已变化或超过十万行，请缩小范围".into()));
+                return Err(messages::result_changed());
             }
             if total > limit {
-                return Err(Error::ValidationError(format!("导出超过 {limit} 条记录，请缩小范围")));
+                return Err(Error::ValidationError(crate::errors::formatting::data_transfer!(
+                    export_record_exceeded,
+                    limit = limit
+                )));
             }
             expected = Some(total);
-            let items =
-                response["items"].as_array().ok_or_else(|| Error::Internal("导出列表格式错误".into()))?;
+            let items = response["items"].as_array().ok_or_else(messages::export_table_failed)?;
             bind_scope(&mut query, &response)?;
 
             for row in items {
@@ -196,9 +198,9 @@ impl BusinessTransfers {
                     .get("id")
                     .or_else(|| row.get("sku_id"))
                     .and_then(Value::as_str)
-                    .ok_or_else(|| Error::Internal("导出行缺少身份".into()))?;
+                    .ok_or_else(messages::collect_export_export_missing)?;
                 if !identities.insert(id.to_string()) {
-                    return Err(Error::ConflictError("导出结果重复，请重新查询".into()));
+                    return Err(messages::export_result_duplicate());
                 }
                 rows.push(row.clone());
             }
@@ -213,10 +215,10 @@ impl BusinessTransfers {
                 ));
             }
             if items.is_empty() {
-                return Err(Error::ConflictError("导出结果不完整".into()));
+                return Err(messages::export_result_conflict());
             }
         }
-        Err(Error::ValidationError("导出超过十万行，请缩小范围".into()))
+        Err(messages::export_exceeded())
     }
 
     pub(super) async fn collect_workbench_tasks(
@@ -236,9 +238,7 @@ impl BusinessTransfers {
         let filtered: Vec<Value> =
             rows.into_iter().filter(|row| row["id"].as_str().is_some_and(|id| wanted.contains(id))).collect();
         if filtered.len() != wanted.len() {
-            return Err(Error::ConflictError(
-                "所选任务中有部分已变化或不在当前可导出范围内，请刷新列表后重新选择".into(),
-            ));
+            return Err(messages::task_export_changed());
         }
         Ok((filtered, scope, queue_total))
     }
@@ -295,15 +295,15 @@ impl BusinessTransfers {
                 (version_required || actual.is_some()) && expected != actual
             })
         {
-            return Err(Error::ConflictError("导出范围已变化，请重新查询".into()));
+            return Err(messages::export_scope_changed());
         }
         Ok(())
     }
     async fn csv(&self, kind: TransferKind, input: &Value, actor: &AuditActor) -> Result<TransferResult> {
         let (name, content, metadata) = if is_report(kind) {
             let report = self.reader.report(kind, input, actor).await?;
-            let name = report["fileName"].as_str().ok_or_else(|| Error::Internal("报表文件名缺失".into()))?;
-            let csv = report["csvContent"].as_str().ok_or_else(|| Error::Internal("报表内容缺失".into()))?;
+            let name = report["fileName"].as_str().ok_or_else(messages::file_missing)?;
+            let csv = report["csvContent"].as_str().ok_or_else(messages::is_report_kind_failed)?;
             (name.to_string(), csv.to_string(), report.clone())
         } else {
             let rows = self.collect(kind, input, actor).await?;
@@ -345,7 +345,7 @@ fn bind_scope(query: &mut Value, response: &Value) -> Result<()> {
     for key in ["scope_version", "queue_context_id"] {
         if let Some(version) = response.get(key).filter(|value| !value.is_null()) {
             if query.get(key).is_some_and(|old| !old.is_null() && old != version) {
-                return Err(Error::ConflictError("导出范围已变化，请重新查询".into()));
+                return Err(messages::export_scope_changed());
             }
             query[key] = version.clone();
         }
@@ -359,12 +359,15 @@ pub(super) fn parse_work_item_ids(input: &Value) -> Result<Option<Vec<String>>> 
     let Some(raw) = input.get("work_item_ids").filter(|value| !value.is_null()) else {
         return Ok(None);
     };
-    let items = raw.as_array().ok_or_else(|| Error::ValidationError("所选任务清单格式无效".into()))?;
+    let items = raw.as_array().ok_or_else(messages::parse_work_item_ids_task_invalid)?;
     if items.is_empty() {
-        return Err(Error::ValidationError("请至少勾选一条待导出任务".into()));
+        return Err(messages::export_task_invalid());
     }
     if items.len() > MAX_SELECTED_WORK_ITEMS {
-        return Err(Error::ValidationError(format!("单次勾选导出不得超过 {MAX_SELECTED_WORK_ITEMS} 条任务")));
+        return Err(Error::ValidationError(crate::errors::formatting::data_transfer!(
+            export_task_disallowed,
+            MAX_SELECTED_WORK_ITEMS = MAX_SELECTED_WORK_ITEMS
+        )));
     }
     let mut seen = HashSet::with_capacity(items.len());
     let mut normalized = Vec::with_capacity(items.len());
@@ -373,7 +376,7 @@ pub(super) fn parse_work_item_ids(input: &Value) -> Result<Option<Vec<String>>> 
             .as_str()
             .map(str::trim)
             .filter(|id| !id.is_empty() && id.len() <= 128 && !id.chars().any(char::is_control))
-            .ok_or_else(|| Error::ValidationError("所选任务编号无效".into()))?;
+            .ok_or_else(messages::task_number_invalid)?;
         if seen.insert(id.to_owned()) {
             normalized.push(id.to_owned());
         }
@@ -386,7 +389,7 @@ fn normalize_workbench_input(kind: TransferKind, input: &mut Value) -> Result<()
     if kind == TransferKind::WorkbenchPaymentExecutionExcel
         && input.get("scope").and_then(Value::as_str) != Some("mine")
     {
-        return Err(Error::ValidationError("请在待我处理的采购付款任务队列导出".into()));
+        return Err(messages::handle_procurement_invalid());
     }
     if let Some(ids) = parse_work_item_ids(input)? {
         input["work_item_ids"] = json!(ids);
@@ -398,7 +401,7 @@ fn normalize_workbench_input(kind: TransferKind, input: &mut Value) -> Result<()
 
 fn reset_workbench_page(input: &mut Value) -> Result<()> {
     // 原页面版本可能包含其他任务类型；导出从独立的队列快照开始。
-    let query = input.as_object_mut().ok_or_else(|| Error::ValidationError("任务查询条件格式无效".into()))?;
+    let query = input.as_object_mut().ok_or_else(messages::task_query_invalid)?;
     for key in ["queue_context_id", "scope_version", "current_work_item_id", "cursor"] {
         query.remove(key);
     }
@@ -440,7 +443,7 @@ impl TransferHandler for BusinessTransfers {
         match kind {
             TransferKind::SupplyBatch => self.supply_batch(input, actor, true).await,
             TransferKind::PortalBatch => self.portal_recover(input, actor).await,
-            _ => Err(Error::ValidationError("该任务不支持批量结果核对".into())),
+            _ => Err(messages::task_result_unsupported()),
         }
     }
 
@@ -463,10 +466,10 @@ impl TransferHandler for BusinessTransfers {
             input["page_size"] = json!(100);
             let first = self.export_page(kind, &input, actor).await?;
             if first["empty_reason"] == "no_scope" {
-                return Err(Error::Forbidden("当前无可导出范围".into()));
+                return Err(messages::export_scope_forbidden());
             }
             if kind == TransferKind::WorkbenchPaymentExecutionExcel && first["total"].as_u64() == Some(0) {
-                return Err(Error::ValidationError("当前筛选没有可导出的待付款任务".into()));
+                return Err(messages::export_payment_invalid());
             }
             bind_scope(&mut input, &first)?;
         }
@@ -511,7 +514,7 @@ impl TransferHandler for BusinessTransfers {
             _ => self.csv(kind, input, actor).await?.authorization,
         };
         if fresh != *authorization {
-            return Err(Error::ConflictError("数据或授权范围已变化，请重新导出".into()));
+            return Err(messages::data_scope_changed());
         }
         Ok(())
     }
@@ -525,7 +528,7 @@ async fn function_access(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     if actor.kind() != AccountKind::Admin {
-        return Err(Error::Forbidden("此任务仅供管理端使用".into()));
+        return Err(messages::task_forbidden());
     }
     if kind == TransferKind::WorkbenchInvoiceExecutionExcel {
         let access = authorization.query(actor, &work_item::LIST, executor).await?;
@@ -540,7 +543,7 @@ async fn function_access(
             .await?;
         for permission in [&work_item::DETAIL, &purchase_payment_request::PAYMENTS_PAY] {
             if !authorization.has_permission(actor, permission, executor).await? {
-                return Err(Error::Forbidden("当前账号无权批量导出待执行采购付款".into()));
+                return Err(messages::export_procurement_forbidden());
             }
         }
         return Ok(());
@@ -560,7 +563,7 @@ async fn authorized_page(
     executor: &mut dyn Executor,
 ) -> Result<Value> {
     if !snapshot_page(kind, query) {
-        return Err(Error::Internal("此任务不使用附加资格边界读取".into()));
+        return Err(messages::authorized_page_task_read_failed());
     }
     function_access(authorization, kind, query, actor, executor).await?;
     reader.page_with(kind, query, actor, executor).await
@@ -604,10 +607,10 @@ fn transfer_permission(kind: TransferKind, input: &Value) -> Result<Permission> 
         SupplierPayables => payable_entry(input),
         InvoiceRequests | InvoiceRequestsExcel => internal::DATA_TRANSFER_INVOICE_REQUESTS,
         WorkbenchInvoiceExecutionExcel => {
-            return Err(Error::ValidationError("工作台导出使用待办列表权限".into()));
+            return Err(messages::export_work_item_invalid());
         },
         WorkbenchPaymentExecutionExcel => {
-            return Err(Error::ValidationError("工作台付款导出使用付款任务权限".into()));
+            return Err(messages::payment_export_invalid());
         },
         ProfitLoss => internal::DATA_TRANSFER_PROFIT_LOSS,
         CustomerQualityCurrent | CustomerQualityHistory => internal::DATA_TRANSFER_CUSTOMER_QUALITY,
@@ -615,7 +618,7 @@ fn transfer_permission(kind: TransferKind, input: &Value) -> Result<Permission> 
         InquiryPreview => internal::DATA_TRANSFER_INQUIRY_PREVIEW,
         InquiryCreationPreview => internal::DATA_TRANSFER_INQUIRY_CREATION,
         SupplyBatch => supply_batch_entry(input)?,
-        PortalBatch => return Err(Error::ValidationError("门户任务使用会话写入资格".into())),
+        PortalBatch => return Err(messages::task_write_invalid()),
     })
 }
 
@@ -640,7 +643,7 @@ fn master_entry(input: &Value) -> Result<Permission> {
         Some("product") => Ok(internal::DATA_TRANSFER_PRODUCTS),
         Some("supplier") => Ok(internal::DATA_TRANSFER_SUPPLIERS),
         Some("sellable") => Ok(internal::DATA_TRANSFER_PRODUCT_POOL),
-        _ => Err(Error::ValidationError("该目录不支持后台导出".into())),
+        _ => Err(messages::catalog_export_unsupported()),
     }
 }
 
@@ -648,7 +651,7 @@ fn supply_batch_entry(input: &Value) -> Result<Permission> {
     match input["mode"].as_str() {
         Some("revise") => Ok(internal::DATA_TRANSFER_OFFERING_REVISE),
         Some("availability") => Ok(internal::DATA_TRANSFER_OFFERING_AVAILABILITY),
-        _ => Err(Error::ValidationError("仅支持批量调价或更新可供情况，批量建档请使用商品导入".into())),
+        _ => Err(messages::update_product_unsupported()),
     }
 }
 

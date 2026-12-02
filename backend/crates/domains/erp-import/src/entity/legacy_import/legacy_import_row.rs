@@ -2,11 +2,13 @@
 
 use entity_core::BaseModel;
 use entity_macros::Entity;
+use erp_core::Result;
 use erp_core::common::state::{DocumentState, ensure_transition};
 use erp_core::ids::{ExternalIdentityMapId, LegacyImportBatchId};
 use erp_core::validation::{normalize_optional_text, normalize_required_text};
-use erp_core::{Error, Result};
 use serde::{Deserialize, Serialize};
+
+use crate::error::legacy_import as import_errors;
 
 /// 来源对象类型最大长度（客户、供应商、SPU、SKU、卡券销售等）。
 const OBJECT_TYPE_MAX_LEN: usize = 64;
@@ -210,21 +212,21 @@ impl LegacyImportRow {
     pub fn new(id: erp_core::ids::LegacyImportRowId, data: LegacyImportRowData) -> Result<Self> {
         let source_object_type = normalize_required_text(
             data.source_object_type,
-            "来源对象类型不能为空",
+            import_errors::SOURCE_OBJECT_TYPE_REQUIRED,
             OBJECT_TYPE_MAX_LEN,
-            "来源对象类型过长",
+            import_errors::SOURCE_OBJECT_TYPE_TOO_LONG,
         )?;
         let source_row_key = normalize_required_text(
             data.source_row_key,
-            "导入行标识不能为空，请检查导入文件",
+            import_errors::ROW_KEY_REQUIRED,
             ROW_KEY_MAX_LEN,
-            "导入行标识过长",
+            import_errors::ROW_KEY_TOO_LONG,
         )?;
         let normalized_payload_reference = normalize_required_text(
             data.normalized_payload_reference,
-            "缺少整理后的导入行内容，请核对导入文件后重新解析",
+            import_errors::NORMALIZED_ROW_REQUIRED,
             PAYLOAD_MAX_LEN,
-            "规范化载荷过长",
+            import_errors::NORMALIZED_ROW_TOO_LONG,
         )?;
 
         Ok(Self {
@@ -308,9 +310,9 @@ impl LegacyImportRow {
         self.import_status = ImportStatus::Imported;
         self.target_document_id = Some(normalize_required_text(
             target_document_id,
-            "目标单据编号不能为空",
+            import_errors::TARGET_DOCUMENT_ID_REQUIRED,
             TARGET_MAX_LEN,
-            "目标单据编号过长",
+            import_errors::TARGET_DOCUMENT_ID_TOO_LONG,
         )?);
         self.target_object_reference =
             normalize_optional_text(target_object_reference, "目标对象引用", TARGET_MAX_LEN)?;
@@ -369,8 +371,7 @@ impl LegacyImportRow {
         Self::ensure_parseable(self)?;
 
         if self.mapping_status == MappingStatus::PendingMapping {
-            let identity = external_identity_map_id
-                .ok_or_else(|| Error::from("待匹配的导入行缺少来源记录标识，请补齐后再处理"))?;
+            let identity = external_identity_map_id.ok_or_else(import_errors::source_identity_required)?;
             self.mark_mapped(identity)?;
         }
         Self::ensure_mapped(self)
@@ -389,7 +390,7 @@ impl LegacyImportRow {
     // 在登记映射或应用结果前要求行解析有效，避免无效数据推进；其它解析状态返回错误。
     fn ensure_parseable(row: &Self) -> Result<()> {
         if row.parse_status != ParseStatus::Valid {
-            return Err(Error::from("无效行不能进入映射或导入"));
+            return Err(import_errors::invalid_row_not_importable());
         }
         Ok(())
     }
@@ -397,7 +398,7 @@ impl LegacyImportRow {
     // 在登记应用结果前要求行已完成来源映射，防止未定位正式身份便更新结果。
     fn ensure_mapped(row: &Self) -> Result<()> {
         if row.mapping_status != MappingStatus::Mapped {
-            return Err(Error::from("未完成映射的行不能导入"));
+            return Err(import_errors::row_mapping_incomplete());
         }
         Ok(())
     }
@@ -412,8 +413,12 @@ impl LegacyImportRow {
         error_detail: Option<String>,
     ) -> Result<()> {
         ensure_transition(*status, next)?;
-        let error_code =
-            normalize_required_text(error_code, "错误码不能为空", ERROR_CODE_MAX_LEN, "错误码过长")?;
+        let error_code = normalize_required_text(
+            error_code,
+            import_errors::ERROR_CODE_REQUIRED,
+            ERROR_CODE_MAX_LEN,
+            import_errors::ERROR_CODE_TOO_LONG,
+        )?;
         let error_detail = normalize_optional_text(error_detail, "错误明细", ERROR_DETAIL_MAX_LEN)?;
 
         *status = next;

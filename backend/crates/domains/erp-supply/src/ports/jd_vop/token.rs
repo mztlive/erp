@@ -81,7 +81,7 @@ pub fn token_error() -> ConnectorError {
     ConnectorError {
         class: SupplierFailureClass::AuthSignature,
         code: "JD_VOP_TOKEN_UNAVAILABLE".into(),
-        summary: "京东授权令牌无效、已过期或无法读取，请核对账号授权".into(),
+        summary: crate::error::messages::supplier_api::JD_AUTHORIZATION_TOKEN_UNAVAILABLE.into(),
         retry_after: None,
     }
 }

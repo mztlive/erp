@@ -22,9 +22,12 @@ impl PurchaseOrderService {
         expected_lock_version: u64,
         executor: &mut dyn Executor,
     ) -> Result<(PurchaseOrder, PurchaseOrderRevision)> {
-        order
-            .ensure_expected_version(expected_lock_version)
-            .map_err(|_| Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()))?;
+        order.ensure_expected_version(expected_lock_version).map_err(|_| {
+            Error::ConflictError(
+                crate::error::messages::purchase_order::LOAD_CHANGEABLE_ORDER_UPDATE_REVISION_CONFLICT
+                    .to_string(),
+            )
+        })?;
 
         let base_revision_id =
             order.revision_id_for_change().map_err(|error| Error::BusinessLogicError(error.to_string()))?;
@@ -33,7 +36,9 @@ impl PurchaseOrderService {
             .purchase_order_revisions()
             .find_by_id(&base_revision_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("基准版本不存在".to_string()))?;
+            .ok_or_else(|| {
+                Error::NotFound(crate::error::messages::purchase_order::BASE_REVISION_NOT_FOUND.to_string())
+            })?;
         Ok((order, base_revision))
     }
 
@@ -55,7 +60,9 @@ impl PurchaseOrderService {
             .has_in_progress_change(&purchase_order_id.to_string().into(), executor)
             .await?;
         if has_in_progress {
-            return Err(Error::ConflictError("存在进行中的采购变更，不能重复发起".to_string()));
+            return Err(Error::ConflictError(
+                crate::error::messages::purchase_order::PROCUREMENT_CHANGED.to_string(),
+            ));
         }
         Ok(())
     }
@@ -66,11 +73,9 @@ impl PurchaseOrderService {
     ///
     /// 不存在时返回 NotFound。
     pub async fn load_change(&self, id: &str, executor: &mut dyn Executor) -> Result<PurchaseChangeOrder> {
-        self.db
-            .purchase_change_orders()
-            .find_by_id(id, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("采购变更单不存在".into()))
+        self.db.purchase_change_orders().find_by_id(id, executor).await?.ok_or_else(|| {
+            Error::NotFound(crate::error::messages::purchase_order::PROCUREMENT_CHANGE_ORDER_CHANGED.into())
+        })
     }
 }
 
@@ -85,12 +90,18 @@ pub fn lock_draft_change(
     change: PurchaseChangeOrder,
     expected_lock_version: u64,
 ) -> Result<PurchaseChangeOrder> {
-    change
-        .ensure_expected_version(expected_lock_version)
-        .map_err(|_| Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()))?;
-    change
-        .ensure_draft_for_submission()
-        .map_err(|_| Error::ConflictError("变更单已提交，请勿重复提交".to_string()))?;
+    change.ensure_expected_version(expected_lock_version).map_err(|_| {
+        Error::ConflictError(
+            crate::error::messages::purchase_order::LOAD_CHANGEABLE_ORDER_UPDATE_REVISION_CONFLICT
+                .to_string(),
+        )
+    })?;
+    change.ensure_draft_for_submission().map_err(|_| {
+        Error::ConflictError(
+            crate::error::messages::purchase_order::CHANGE_ORDER_SUBMISSION_CHANGED_ALREADY_SUBMITTED
+                .to_string(),
+        )
+    })?;
     Ok(change)
 }
 

@@ -14,11 +14,13 @@ use super::shared::{
     reject_if_reversed, return_command_no,
 };
 use super::version_conflict::conflict_if_stale_version;
+use crate::Result;
 use crate::dto::{CommitReceiptReversalRequest, CreateReceiptReversalRequest};
 use crate::entity::returns::{ReceiptReversal, ReceiptReversalData, ReceiptReversalStatus};
+use crate::error::messages::receipt_reversal::{RECEIPT_REVERSAL_NOT_FOUND, TOTAL_REVERSAL_EXCEEDS_RECEIPT};
+use crate::error::messages::shared::DOCUMENT_ALREADY_REVERSED;
 use crate::repository::ReturnsExt;
 use crate::repository::prelude::*;
-use crate::{Error, Result};
 
 /// 在请求校验后按原时点分配 ID，并由实体规范化创建数据。
 /// 返回初始草稿回款冲正单。
@@ -86,7 +88,7 @@ pub fn prepare_receipt_reversal_submit(reversal: &mut ReceiptReversal, expected_
 impl ReturnsService {
     /// 客户端请求直接过账回款冲正时恒返回 `ConflictError`；最终过账由审批运行时触发。
     pub fn reject_receipt_reversal_client_post() -> Result<std::convert::Infallible> {
-        Err(Error::ConflictError("回款冲正过账须在审批最终通过后自动执行，不可直接操作".to_string()))
+        Err(crate::error::messages::receipt_reversal::approval_conflict())
     }
 
     /// 按主键在调用方原执行器中读取回款冲正单。
@@ -98,7 +100,7 @@ impl ReturnsService {
         id: &str,
         executor: &mut dyn Executor,
     ) -> Result<ReceiptReversal> {
-        or_not_found(self.db.receipt_reversals().find_by_id(id, executor).await?, "回款冲正单不存在")
+        or_not_found(self.db.receipt_reversals().find_by_id(id, executor).await?, RECEIPT_REVERSAL_NOT_FOUND)
     }
 
     /// 审批最终通过、尚未写反向财务事实时，沿调用方事务加载回款冲正单，先拒绝已冲正，再要求仍在审批中。
@@ -110,9 +112,9 @@ impl ReturnsService {
     ) -> Result<ReceiptReversal> {
         let reversal = or_not_found(
             db.receipt_reversals().find_by_id(reversal_id, executor).await?,
-            "回款冲正单不存在",
+            RECEIPT_REVERSAL_NOT_FOUND,
         )?;
-        reject_if_reversed(reversal.status == ReceiptReversalStatus::Reversed, "已冲正单据不能再过账")?;
+        reject_if_reversed(reversal.status == ReceiptReversalStatus::Reversed, DOCUMENT_ALREADY_REVERSED)?;
         ensure_receipt_reversal_final_approve_posting(&reversal)?;
         Ok(reversal)
     }
@@ -137,7 +139,7 @@ impl ReturnsService {
             receipt_amount,
             reversed_before,
             reversal.amount,
-            "累计冲正金额不得超过原回款金额",
+            TOTAL_REVERSAL_EXCEEDS_RECEIPT,
         )
     }
 
@@ -182,6 +184,7 @@ mod tests {
     use std::str::FromStr;
 
     use super::*;
+    use crate::Error;
 
     fn commit_request() -> CommitReceiptReversalRequest {
         CommitReceiptReversalRequest {

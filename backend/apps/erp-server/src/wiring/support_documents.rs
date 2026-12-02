@@ -40,7 +40,7 @@ impl BusinessDocumentPort for MongoBusinessDocument {
             .find_by_id(document_id, executor)
             .await
             .map_err(erp_support::Error::from)?
-            .ok_or_else(|| erp_support::Error::NotFound("业务单据未注册".to_string()))?;
+            .ok_or_else(crate::wiring::errors::adapters::support_document_unregistered)?;
         Ok(())
     }
 

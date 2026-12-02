@@ -16,6 +16,7 @@ use crate::entity::supplier::{
     CapabilityCode, InvoiceType, QualificationType, ReconciliationCycle, SettlementMode, SupplierPaymentTerm,
     SupplierRating,
 };
+use crate::error::messages::supplier::SUPPLIER_MAINTENANCE_REQUIRED;
 use crate::{Error, Result, SaveSupplierProfileRequest};
 
 const BANK_ROUTING_NUMBER_COLUMN: usize = 23;
@@ -104,22 +105,22 @@ impl SupplierImportRow {
         if !(BANK_ROUTING_NUMBER_COLUMN..=SUPPLIER_IMPORT_COLUMN_COUNT).contains(&self.cells.len())
             || self.row_number < 2
         {
-            return invalid("模板应包含 23 或 24 列，并保留数据行号");
+            return invalid(crate::error::messages::import::TEMPLATE_DATA_INVALID);
         }
         if !self.parse_errors.is_empty() {
-            return invalid("工作簿包含无法安全读取的单元格，请检查预览错误");
+            return invalid(crate::error::messages::import::READ_UNAVAILABLE);
         }
         if self.cells.iter().any(|s| s.len() > 4096) {
-            return invalid("单元格内容过长");
+            return invalid(crate::error::messages::import::CELLS_ITER_ANY_INVALID);
         }
 
         for (index, label) in [(1, "供应商全称"), (9, "结算方式"), (18, "发票类型")] {
             if self.cell(index).is_empty() {
-                return invalid(&format!("缺少{label}"));
+                return invalid(&crate::error::formatting::import!(cell_index_invalid, label = label));
             }
         }
         if self.company_names().0.is_empty() {
-            return invalid("公司签约主体和付款主体均缺失");
+            return invalid(crate::error::messages::import::PAYMENT_MISSING);
         }
 
         for (a, b, message) in
@@ -131,17 +132,17 @@ impl SupplierImportRow {
         }
 
         if !self.cell(BANK_ROUTING_NUMBER_COLUMN).is_empty() && self.cell(4).is_empty() {
-            return invalid("填写联行号时须同时填写银行账号与开户行");
+            return invalid(crate::error::messages::import::LINE_NO_INVALID);
         }
 
         if [13, 14, 16, 17].iter().any(|i| !self.cell(*i).is_empty()) {
-            return invalid("附件列含文件引用，请在供应商资料中通过文件上传登记，不能仅导入文件名称");
+            return invalid(crate::error::messages::import::ATTACHMENT_FILE_INVALID);
         }
         if self.cell(11).is_empty() && BusinessDate::from_str(self.cell(12)).is_ok() {
-            return invalid("合同有效期已填写但缺少合同编号");
+            return invalid(crate::error::messages::import::CONTRACT_NUMBER_MISSING);
         }
         if !self.cell(15).is_empty() {
-            return invalid("授权书有效期需随授权书资料登记，请先补齐该项资料");
+            return invalid(crate::error::messages::import::CELL_INVALID);
         }
         Ok(())
     }
@@ -157,7 +158,7 @@ impl SupplierImportRow {
         maintainer_user_id: &str,
     ) -> Result<SaveSupplierProfileRequest> {
         self.validate()?;
-        let maintainer_user_id = non_empty_trimmed(maintainer_user_id, "供应商维护人不能为空")
+        let maintainer_user_id = non_empty_trimmed(maintainer_user_id, SUPPLIER_MAINTENANCE_REQUIRED)
             .map_err(|error| Error::ValidationError(error.to_string()))?;
 
         let (settlement_mode, reconciliation_cycle, payment_term_snapshot) = import_settlement(self.cell(9))?;
@@ -248,10 +249,10 @@ impl SupplierImportRow {
             "B" => SupplierRating::B,
             "C" => SupplierRating::C,
             "D" => SupplierRating::D,
-            _ => return invalid("评估资料缺少有效评级（A–D）"),
+            _ => return invalid(crate::error::messages::import::IMPORT_INVALID),
         };
         let current_score =
-            score(self.cell(22))?.ok_or_else(|| Error::ValidationError("评估资料缺少合作中评分".into()))?;
+            score(self.cell(22))?.ok_or_else(crate::error::messages::import::rating_invalid)?;
         Ok(Some(SupplierProfileRatingInput {
             initial_score: score(self.cell(20))?,
             rating,
@@ -272,9 +273,9 @@ fn score(raw: &str) -> Result<Option<u8>> {
     if raw.is_empty() {
         return Ok(None);
     }
-    let score = raw.parse::<u8>().map_err(|_| Error::ValidationError("评分必须是 0–100 的整数".into()))?;
+    let score = raw.parse::<u8>().map_err(|_| crate::error::messages::import::score_invalid())?;
     if score > 100 {
-        return invalid("评分必须是 0–100 的整数");
+        return invalid(crate::error::messages::import::INVALID_SCORE);
     }
     Ok(Some(score))
 }
@@ -291,13 +292,13 @@ pub fn import_tax_rates(raw: &str) -> Result<Vec<Rate>> {
     for part in raw.split(['、', ',', '，', ';', '；']).map(str::trim).filter(|s| !s.is_empty()) {
         let number = part.trim_end_matches(['%', '％']).trim();
         let percent = rust_decimal::Decimal::from_str(number)
-            .map_err(|_| Error::ValidationError("发票税点格式无效".into()))?;
+            .map_err(|_| crate::error::messages::import::invoice_invalid())?;
         let rate = Rate::try_from(percent / rust_decimal::Decimal::from(100))
             .map_err(|e| Error::ValidationError(e.to_string()))?;
         rates.push(rate);
     }
     if rates.is_empty() {
-        return invalid("发票税点格式无效");
+        return invalid(crate::error::messages::import::IMPORT_TAX_RATES_INVOICE_INVALID);
     }
 
     crate::entity::supplier::supplier_commercial_profile_revision::normalize_invoice_tax_rates(
@@ -321,7 +322,7 @@ pub fn import_settlement(raw: &str) -> Result<(SettlementMode, ReconciliationCyc
         "年结" => (SettlementMode::Yearly, ReconciliationCycle::Yearly, "PERIOD_YEAR_15"),
         "现结" => (SettlementMode::CashSettlement, ReconciliationCycle::None, "CASH_ON_APPROVAL"),
         "预付款" => (SettlementMode::Prepayment, ReconciliationCycle::None, "PREPAY_100"),
-        _ => return invalid("结算方式无法识别，请使用预付款、现结、周结、月结、季结、半年结或年结"),
+        _ => return invalid(crate::error::messages::import::SETTLEMENT_UNAVAILABLE),
     };
     let term = SupplierPaymentTerm::parse(code).map_err(|e| Error::ValidationError(e.to_string()))?;
     Ok((mode, cycle, term.code()))
@@ -333,7 +334,7 @@ fn import_invoice_type(raw: &str) -> Result<InvoiceType> {
         "专票" | "增值税专用发票" => Ok(InvoiceType::VatSpecial),
         "普票" | "增值税普通发票" => Ok(InvoiceType::VatNormal),
         "电子发票" => Ok(InvoiceType::Electronic),
-        _ => invalid("发票类型无法识别"),
+        _ => invalid(crate::error::messages::import::INVOICE_UNAVAILABLE),
     }
 }
 

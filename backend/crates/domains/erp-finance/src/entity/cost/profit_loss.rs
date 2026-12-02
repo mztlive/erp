@@ -26,7 +26,7 @@ impl ProfitLossAmounts {
     /// - `net`：已分配不含税金额
     pub fn add(&mut self, stage: CostStage, cost_type: CostType, net: Decimal) -> Result<()> {
         if net.is_sign_negative() {
-            return Err(Error::from("成本分配金额不能为负"));
+            return Err(Error::from(crate::error::messages::cost::ADD_AMOUNT_DISALLOWED));
         }
         let procurement = cost_type == CostType::Product;
         let target = match (stage, procurement) {
@@ -38,7 +38,9 @@ impl ProfitLossAmounts {
             (CostStage::Confirmed, true) => &mut self.confirmed_procurement,
             (CostStage::Confirmed, false) => &mut self.confirmed_fulfillment,
         };
-        *target = target.checked_add(net).ok_or_else(|| Error::from("盈亏金额超出范围"))?;
+        *target = target
+            .checked_add(net)
+            .ok_or_else(|| Error::from(crate::error::messages::cost::AMOUNT_SCOPE_OUT_OF_RANGE))?;
         Ok(())
     }
     /// 收入减实际成本再加冲减；不完整的成本由调用方禁止输出利润。
@@ -52,7 +54,7 @@ impl ProfitLossAmounts {
             .checked_sub(self.procurement)
             .and_then(|n| n.checked_sub(self.fulfillment))
             .and_then(|n| n.checked_add(self.reductions))
-            .ok_or_else(|| Error::from("盈亏金额超出范围"))
+            .ok_or_else(|| Error::from(crate::error::messages::cost::AMOUNT_SCOPE_OUT_OF_RANGE))
     }
 }
 /// 供货成本覆盖证据由销售读取适配，财务领域执行统一可信性规则。
@@ -75,12 +77,14 @@ impl ProfitLossAmounts {
     /// - `evidence`：履约是否完成，以及当前销售行和已分配供货行
     pub fn coverage_gaps(&self, evidence: CoverageEvidence<'_>) -> Result<Vec<CoverageGap>> {
         let mut gaps = evidence.gaps();
-        let actual =
-            self.procurement.checked_add(self.fulfillment).ok_or_else(|| Error::from("实际成本超出范围"))?;
+        let actual = self
+            .procurement
+            .checked_add(self.fulfillment)
+            .ok_or_else(|| Error::from(crate::error::messages::cost::SCOPE_OUT_OF_RANGE))?;
         let confirmed = self
             .confirmed_procurement
             .checked_add(self.confirmed_fulfillment)
-            .ok_or_else(|| Error::from("确认成本超出范围"))?;
+            .ok_or_else(|| Error::from(crate::error::messages::cost::COVERAGE_GAPS_SCOPE_OUT_OF_RANGE))?;
         // 历史未落库实际供货成本的存量订单若存在确认成本，按确认成本作为冲减核查基线，避免误报超额冲减；
         // 缺少实际成本仍由 SUPPLY_COST_MISSING 阻断利润输出。
         let reduction_baseline = if actual.is_zero() && !confirmed.is_zero() { confirmed } else { actual };
@@ -99,7 +103,7 @@ impl ProfitLossAmounts {
         self.procurement
             .checked_add(self.fulfillment)
             .and_then(|n| n.checked_sub(self.reductions))
-            .ok_or_else(|| Error::from("实际成本超出范围"))
+            .ok_or_else(|| Error::from(crate::error::messages::cost::SCOPE_OUT_OF_RANGE))
     }
 }
 impl CoverageEvidence<'_> {

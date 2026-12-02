@@ -22,7 +22,7 @@ impl SalesOrder {
         if self.allows_first_submission_working_copy() {
             Ok(())
         } else {
-            Err(Error::from("当前销售单不是草稿，不能保存工作副本"))
+            Err(Error::from(crate::error::messages::sales_order::SALES_ORDER_DRAFT_DISALLOWED))
         }
     }
 }

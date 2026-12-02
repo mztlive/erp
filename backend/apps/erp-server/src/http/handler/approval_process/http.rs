@@ -69,7 +69,7 @@ impl EligibleAssigneesQuery {
         if (1..=MAX_ASSIGNEE_LIMIT).contains(&limit) {
             return Ok(limit);
         }
-        Err(format!("limit 必须在 1 到 {MAX_ASSIGNEE_LIMIT} 之间"))
+        Err(crate::http::errors::requests::page_limit_out_of_range(MAX_ASSIGNEE_LIMIT))
     }
 }
 

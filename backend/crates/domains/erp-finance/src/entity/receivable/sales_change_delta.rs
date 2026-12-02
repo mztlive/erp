@@ -42,8 +42,9 @@ impl ReceivableDelta {
         let direction =
             if delta.is_sign_positive() { EntryDirection::Increase } else { EntryDirection::Decrease };
         let absolute = delta.abs();
-        let absolute_amount = Amount::try_from(absolute)
-            .map_err(|_| Error::from(format!("差额绝对金额超出合法范围：{absolute}")))?;
+        let absolute_amount = Amount::try_from(absolute).map_err(|_| {
+            Error::from(crate::error::formatting::receivable!(amount_scope_out_of_range, absolute = absolute))
+        })?;
         Ok(Some(Self { direction, absolute_amount }))
     }
 

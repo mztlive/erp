@@ -52,7 +52,11 @@ fn audit_context(actor: &AuditActor, identity: &IntegrationCommandIdentity) -> R
         TASK_ACTION_AUDIT => ("work_item", "处理集成异常任务"),
         TASK_COMPLETION_AUDIT => ("work_item", "完成集成异常任务"),
         DIRECT_DECISION_AUDIT => ("reconciliation_difference", "决定对账差异"),
-        _ => return Err(Error::ValidationError("W29 审计动作未登记".to_string())),
+        _ => {
+            return Err(Error::ValidationError(
+                crate::errors::messages::integration_resolution::AUDIT_CONTEXT_INVALID.to_string(),
+            ));
+        },
     };
     Ok(BusinessEventContext::new(
         actor.clone(),
@@ -115,7 +119,9 @@ impl<P: CommandReceiptSink> AuditedCommand for ReceiptWrite<'_, P> {
         let label = OUTCOMES
             .iter()
             .find(|value| value.code == outcome.as_str())
-            .ok_or_else(|| Error::Internal("W29 业务结果未登记".to_string()))?
+            .ok_or_else(|| {
+                Error::Internal(crate::errors::messages::integration_resolution::RESULT_FAILED.to_string())
+            })?
             .label;
         Ok(AuditedWrite::Fresh {
             result: (),

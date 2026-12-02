@@ -97,16 +97,20 @@ impl SupplierMessageProcess<'_> {
     /// 归属、存储或账号围栏失败时立即停止；远端读取失败不按空队列返回。
     pub async fn run(&self, limit: NonZeroU32) -> Result<SupplierMessageRun> {
         if limit.get() > 50 || self.source.account_scope() != self.store.binding().0 {
-            return Err(Error::ValidationError("供应商消息账号归属或批次数量无效".into()));
+            return Err(crate::errors::messages::supplier_messages::supplier_batch_owner_mismatch());
         }
         self.store.check_lease().await?;
         let mut result = self.resume_pending().await?;
 
         let pulled = self.source.pull(limit).await.map_err(|error| {
-            Error::BusinessLogicError(format!("供应商消息读取失败：{} ({})", error.summary, error.code))
+            Error::BusinessLogicError(crate::errors::formatting::supplier_messages!(
+                supplier_read_failed,
+                error.summary,
+                error.code
+            ))
         })?;
         if pulled.len() > usize::try_from(limit.get()).expect("u32批次不超过50") {
-            return Err(Error::BusinessLogicError("供应商消息响应超过批次上限".into()));
+            return Err(crate::errors::messages::supplier_messages::supplier_batch_exceeded());
         }
 
         for incoming in pulled {
@@ -130,7 +134,7 @@ impl SupplierMessageProcess<'_> {
     /// 账号绑定、租期或持久化失败时停止。
     pub async fn resume_pending(&self) -> Result<SupplierMessageRun> {
         if self.source.account_scope() != self.store.binding().0 {
-            return Err(Error::Forbidden("供应商消息账号归属不一致".into()));
+            return Err(crate::errors::messages::supplier_messages::supplier_owner_mismatch());
         }
         self.store.check_lease().await?;
         let mut result = SupplierMessageRun::default();
@@ -215,7 +219,7 @@ impl SupplierMessageProcess<'_> {
     fn verify_binding(&self, message: &SupplierPulledMessage) -> Result<()> {
         let (account, connection) = self.store.binding();
         if message.account_scope != account || &message.connection_id != connection {
-            return Err(Error::Forbidden("供应商消息不属于当前消费连接".into()));
+            return Err(crate::errors::messages::supplier_messages::supplier_connection_forbidden());
         }
         Ok(())
     }

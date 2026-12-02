@@ -6,7 +6,7 @@ use application_core::{AuditActor, AuditContext};
 use async_trait::async_trait;
 use persistence_core::Executor;
 
-use crate::error::{Error, Result};
+use crate::error::Result;
 
 /// Read-side audit fact consumed by workflow without depending on the audit domain.
 #[cfg(test)]
@@ -123,7 +123,7 @@ impl PreparedWorkflowAudit {
             WorkflowAuditOperation::ApprovalReworkAbandoned => ("work_item.abandon_rework", "work_item"),
         };
         if self.action != action || self.resource_type != resource || command_id.trim().is_empty() {
-            return Err(Error::ValidationError("工作流审计动作或命令身份无效".to_string()));
+            return Err(crate::error::messages::ports::command_invalid());
         }
 
         self.operation = Some(operation);
@@ -171,7 +171,7 @@ impl PreparedWorkflowAudit {
         message: Option<String>,
     ) -> Result<Self> {
         if resource_id.trim().is_empty() {
-            return Err(Error::ValidationError("业务对象编号不能为空，请检查后重试".to_string()));
+            return Err(crate::error::messages::ports::object_number_required());
         }
 
         let context = AuditContext::from(actor);
@@ -213,7 +213,7 @@ pub trait WorkflowAuditPort: Send + Sync {
         _audit: &PreparedWorkflowAudit,
         _result: WorkflowAuditAttemptResult,
     ) -> Result<()> {
-        Err(Error::Internal("工作流尝试审计端口未接线".into()))
+        Err(crate::error::messages::ports::persist_attempt_failed())
     }
 
     /// 用调用方执行器保存已准备的成功审计。
@@ -232,6 +232,6 @@ pub struct FailClosedAuditPort;
 #[async_trait]
 impl WorkflowAuditPort for FailClosedAuditPort {
     async fn persist(&self, _audit: &PreparedWorkflowAudit, _executor: &mut dyn Executor) -> Result<()> {
-        Err(Error::Internal("审计端口未接线".to_string()))
+        Err(crate::error::messages::ports::persist_failed())
     }
 }

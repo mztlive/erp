@@ -101,8 +101,8 @@ impl PartyService {
                 || account.valid_from > today
                 || account.valid_to.is_some_and(|end| end <= today)
             {
-                return Err(Error::ConflictError(format!(
-                    "内建公司 {} 的银行账户已删除、停用或不在有效期",
+                return Err(Error::ConflictError(crate::error::formatting::party!(
+                    account_delete_conflict,
                     seed.legal_name
                 )));
             }

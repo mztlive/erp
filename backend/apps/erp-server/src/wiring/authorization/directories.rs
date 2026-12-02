@@ -13,13 +13,14 @@ use erp_identity::entity::person_directory::{PersonDirectoryCategory, PersonQuer
 use erp_identity::ports::{AccessFactsPort, AccessMapping, QueryFragment, RelationMapping};
 use erp_identity::repository::organization::{ORG_UNITS, primary_membership_query};
 use erp_identity::repository::{OrganizationRepository, PersonQueryQualificationRepositoryExt};
-use erp_identity::{AccessControlExt, Error, ResourceTargets, Result};
+use erp_identity::{AccessControlExt, ResourceTargets, Result};
 use erp_permissions::{access_control as access, organization};
 use mongodb::Database;
 use mongodb::bson::{Bson, Document, doc};
 use persistence_core::{Executor, Repository};
 
 use super::{FactsBindings, MappingBindings};
+use crate::wiring::errors::authorization as authorization_errors;
 
 // 构造组织、查询资格及三个人员目录的完整实现绑定。
 // db 为身份数据库；所有读取继续使用调用方执行器。
@@ -145,7 +146,7 @@ fn category(resource: &str) -> Result<Option<PersonDirectoryCategory>> {
         "business_person" | "person_query_qualification" => Ok(None),
         "sales_person" => Ok(Some(PersonDirectoryCategory::Sales)),
         "procurement_person" => Ok(Some(PersonDirectoryCategory::Procurement)),
-        _ => Err(Error::ValidationError("未知身份目录资源".into())),
+        _ => Err(authorization_errors::unknown_identity_directory()),
     }
 }
 
@@ -191,7 +192,7 @@ impl AccessMapping for DirectoryMapping {
         let QueryFragment::Exists { collection, bindings, pipeline: memberships } =
             primary_membership_query("$id".into(), None, context.as_of)
         else {
-            return Err(Error::ValidationError("主属关系映射必须提供存在性校验".into()));
+            return Err(authorization_errors::owner_mapping_existence_check_missing());
         };
         pipeline.extend([
             doc! { "$lookup": { "from": collection, "let": bindings, "pipeline": memberships, "as": "primary_membership" } },
@@ -222,11 +223,11 @@ impl AccessMapping for DirectoryMapping {
             AccessFact::OrganizationIn(ids) => {
                 Ok(primary_membership_query("$id".into(), Some(ids), context.as_of))
             },
-            _ => Err(Error::ValidationError("身份目录不支持此事实维度".into())),
+            _ => Err(authorization_errors::unsupported_directory_fact()),
         }
     }
     fn relation(&self, _: &RelationKey, _: &AccessContext) -> Result<RelationMapping> {
-        Err(Error::ValidationError("身份目录没有来源关系".into()))
+        Err(authorization_errors::directory_relation_missing())
     }
 }
 

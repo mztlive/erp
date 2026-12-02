@@ -90,7 +90,9 @@ fn account_pipeline(
     account_model(access.model())?;
     access.ensure_current(executor)?;
     if size == 0 || size > 100 {
-        return Err(Error::ValidationError("账户分页上限为一百条".into()));
+        return Err(Error::ValidationError(
+            crate::error::messages::supplier_deposit_query::ACCOUNT_PAGINATION_INVALID.into(),
+        ));
     }
 
     let mut filter = doc! {"deleted_at": 0_i64};
@@ -120,7 +122,7 @@ fn account_pipeline(
     pipeline.extend([
         doc! {"$match": filter},
         doc! {"$sort": {"created_at": -1, "id": -1}},
-        doc! {"$skip": i64::try_from(skip).map_err(|_| Error::ValidationError("分页范围过大".into()))?},
+        doc! {"$skip": i64::try_from(skip).map_err(|_| Error::ValidationError(crate::error::messages::supplier_deposit_query::PAGINATION_SCOPE_INVALID.into()))?},
         doc! {"$limit": i64::from(size) + 1},
     ]);
     Ok(pipeline)
@@ -133,7 +135,9 @@ fn account_model(model: &QueryModel) -> Result<()> {
         || model.id_field != "id"
         || model.output != QueryOutput::Object
     {
-        return Err(Error::ValidationError("预存款查询授权模型不匹配".into()));
+        return Err(Error::ValidationError(
+            crate::error::messages::supplier_deposit_query::QUERY_MISMATCH.into(),
+        ));
     }
     Ok(())
 }
@@ -158,7 +162,9 @@ pub async fn allocatable_batches(
     )
     .await?;
     if values.len() > 10000 {
-        return Err(Error::BusinessLogicError("待分配充值批次数量过多，请先整理资金来源".into()));
+        return Err(Error::BusinessLogicError(
+            crate::error::messages::supplier_deposit_query::BATCH_QUANTITY_BLOCKED.into(),
+        ));
     }
     Ok(values)
 }
@@ -211,7 +217,9 @@ pub async fn eligible_accounts(
 ) -> Result<Vec<SupplierDepositAccount>> {
     let values: Vec<SupplierDepositAccount> = mongo_ops::find_many(&db.supplier_deposit_accounts().collection(), doc! {"identity.payer_party_id": payer, "identity.supplier_id": supplier, "identity.currency": "CNY", "enabled": true, "deleted_at": 0_i64}, FindOptions::builder().sort(doc! {"created_at": 1, "id": 1}).limit(101).build(), executor).await?;
     if values.len() > 100 {
-        return Err(Error::BusinessLogicError("可选预存款账户超过上限，请先核查账号配置".into()));
+        return Err(Error::BusinessLogicError(
+            crate::error::messages::supplier_deposit_query::ACCOUNT_LIMIT_LIMIT_EXCEEDED.into(),
+        ));
     }
     Ok(values)
 }
@@ -250,7 +258,9 @@ pub async fn reservations_for_manual_command(
     executor: &mut dyn Executor,
 ) -> Result<Vec<SupplierDepositReservation>> {
     if prefix.is_empty() || prefix.len() > 256 {
-        return Err(Error::ValidationError("余额执行命令前缀无效".into()));
+        return Err(Error::ValidationError(
+            crate::error::messages::supplier_deposit_query::COMMAND_INVALID.into(),
+        ));
     }
 
     let mut expression = String::from("^");
@@ -265,7 +275,9 @@ pub async fn reservations_for_manual_command(
         "account_id":account, "basis.payment_request_id":request, "operation_key":{"$regex":expression}, "deleted_at":0_i64,
     }, FindOptions::builder().sort(doc! {"id":1}).limit(1001).build(), executor).await?;
     if values.len() > 1000 {
-        return Err(Error::BusinessLogicError("原余额执行组超过上限，请核查原命令".into()));
+        return Err(Error::BusinessLogicError(
+            crate::error::messages::supplier_deposit_query::LIMIT_LIMIT_EXCEEDED.into(),
+        ));
     }
     Ok(values)
 }
@@ -287,7 +299,9 @@ pub async fn automatic_authorizations(
         "$or":[{"mode.type":"automatic"},{"mode":{"$exists":false}}], "deleted_at":0_i64,
     }, FindOptions::builder().sort(doc! {"valid_until":1,"id":1}).limit(1001).build(), executor).await?;
     if values.len() > 1000 {
-        return Err(Error::BusinessLogicError("账户自动授权过多，请先核查授权配置".into()));
+        return Err(Error::BusinessLogicError(
+            crate::error::messages::supplier_deposit_query::ACCOUNT_BLOCKED.into(),
+        ));
     }
     Ok(values)
 }
@@ -326,7 +340,11 @@ pub async fn ledger_balance_at(
                 balance.to_decimal().checked_sub(row.amount.to_decimal())
             },
         }
-        .ok_or_else(|| Error::BusinessLogicError("资金流水余额重建溢出".into()))?;
+        .ok_or_else(|| {
+            Error::BusinessLogicError(
+                crate::error::messages::supplier_deposit_query::LEDGER_BALANCE_AT_BLOCKED.into(),
+            )
+        })?;
         Amount::try_from(decimal).map_err(Into::into)
     })
 }

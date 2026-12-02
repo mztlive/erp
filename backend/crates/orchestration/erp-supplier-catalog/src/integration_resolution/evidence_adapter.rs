@@ -45,7 +45,7 @@ impl IntegrationEvidenceAuthority for MongoIntegrationEvidenceAuthority {
                     .inbox_messages()
                     .find_by_id(message_id, executor)
                     .await?
-                    .ok_or_else(|| Error::NotFound("关联入站消息不存在".to_string()))?;
+                    .ok_or_else(|| Error::NotFound(crate::errors::messages::integration_resolution::MESSAGE_ID_SUBJECT_AS_DEREF_NOT_FOUND.to_string()))?;
                 if message.status == InboxMessageStatus::Processed && message.processed_at.is_some() {
                     return Ok(OriginalResultFact::Terminal(
                         canonical_verified(
@@ -81,7 +81,7 @@ impl IntegrationEvidenceAuthority for MongoIntegrationEvidenceAuthority {
         Box::pin(async move {
             let message_id = subject.message_id.as_deref().ok_or_else(|| {
                 Error::BusinessLogicError(
-                    "未找到可重新处理的原供应商消息，请核对差异记录和原消息".to_string(),
+                    crate::errors::messages::integration_resolution::HANDLE_SUPPLIER_NOT_FOUND.to_string(),
                 )
             })?;
             let mut message = self
@@ -89,14 +89,14 @@ impl IntegrationEvidenceAuthority for MongoIntegrationEvidenceAuthority {
                 .inbox_messages()
                 .find_by_id(message_id, executor)
                 .await?
-                .ok_or_else(|| Error::NotFound("关联入站消息不存在".to_string()))?;
+                .ok_or_else(|| Error::NotFound(crate::errors::messages::integration_resolution::MESSAGE_ID_SUBJECT_AS_DEREF_NOT_FOUND.to_string()))?;
             if !replay_adapter_registered(message.message_type, message.payload_reference.as_deref())
                 || !matches!(message.status, InboxMessageStatus::Failed | InboxMessageStatus::ToManual)
                 || message.processed_at.is_some()
                 || known_result_exists(&self.db, message_id, executor).await?
             {
                 return Err(Error::BusinessLogicError(
-                    "尚不能确认原操作未完成，请先核对原业务结果，不要重复提交".to_string(),
+                    crate::errors::messages::integration_resolution::REPLAY_ADAPTER_REGISTERED_MESSAGE_MESSAGE_TYPE_BLOCKED.to_string(),
                 ));
             }
 
@@ -123,7 +123,7 @@ impl IntegrationEvidenceAuthority for MongoIntegrationEvidenceAuthority {
         Box::pin(async move {
             // 商城事实已移除，当前无已注册的重新归集事实。
             Err(Error::BusinessLogicError(
-                "此类业务暂不支持重新采集资料，请联系管理员核对可用的处理方式".to_string(),
+                crate::errors::messages::integration_resolution::VERIFY_REATTRIBUTION_BLOCKED.to_string(),
             ))
         })
     }
@@ -229,7 +229,7 @@ impl MongoIntegrationEvidenceAuthority {
                 self.verify_difference_resolution(subject, record.id(), kind, actor_id, executor).await
             },
             _ => Err(Error::BusinessLogicError(
-                "无法核验此类处理凭证，请重新选择与本次异常对应的核验记录".into(),
+                crate::errors::messages::integration_resolution::HANDLE_UNAVAILABLE.into(),
             )),
         }
     }
@@ -245,15 +245,14 @@ impl MongoIntegrationEvidenceAuthority {
             return kind_mismatch();
         }
 
-        let message = self
-            .db
-            .inbox_messages()
-            .find_by_id(record_id, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("证据引用的入站消息不存在".to_string()))?;
+        let message = self.db.inbox_messages().find_by_id(record_id, executor).await?.ok_or_else(|| {
+            Error::NotFound(
+                crate::errors::messages::integration_resolution::VERIFY_INBOX_MESSAGE_NOT_FOUND.to_string(),
+            )
+        })?;
         if message.status != InboxMessageStatus::Processed || message.processed_at.is_none() {
             return Err(Error::BusinessLogicError(
-                "所选凭证对应的供应商消息尚未处理完毕，请待处理完成后再核验".to_string(),
+                crate::errors::messages::integration_resolution::SUPPLIER_HANDLE_BLOCKED.to_string(),
             ));
         }
 
@@ -278,17 +277,20 @@ impl MongoIntegrationEvidenceAuthority {
             return kind_mismatch();
         }
 
-        let refund = self
-            .db
-            .customer_refunds()
-            .find_by_id(record_id, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("证据引用的客户退款不存在".to_string()))?;
+        let refund = self.db.customer_refunds().find_by_id(record_id, executor).await?.ok_or_else(|| {
+            Error::NotFound(
+                crate::errors::messages::integration_resolution::CUSTOMER_REFUND_NOT_FOUND.to_string(),
+            )
+        })?;
         if refund.status != CustomerRefundStatus::Posted {
-            return Err(Error::BusinessLogicError("客户退款尚未过账".to_string()));
+            return Err(Error::BusinessLogicError(
+                crate::errors::messages::integration_resolution::CUSTOMER_REFUND_BLOCKED.to_string(),
+            ));
         }
         if kind == ControlledEvidenceKind::DistinctReview && refund.reviewed_by == actor_id {
-            return Err(Error::BusinessLogicError("独立复核人不得是当前处理人".to_string()));
+            return Err(Error::BusinessLogicError(
+                crate::errors::messages::integration_resolution::ASSIGNEE_DISALLOWED.to_string(),
+            ));
         }
 
         ensure_association(
@@ -320,17 +322,20 @@ impl MongoIntegrationEvidenceAuthority {
             return kind_mismatch();
         }
 
-        let refund = self
-            .db
-            .supplier_refunds()
-            .find_by_id(record_id, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("证据引用的供应商退款不存在".to_string()))?;
+        let refund = self.db.supplier_refunds().find_by_id(record_id, executor).await?.ok_or_else(|| {
+            Error::NotFound(
+                crate::errors::messages::integration_resolution::SUPPLIER_REFUND_NOT_FOUND.to_string(),
+            )
+        })?;
         if refund.status != SupplierRefundStatus::Posted {
-            return Err(Error::BusinessLogicError("供应商退款尚未过账".to_string()));
+            return Err(Error::BusinessLogicError(
+                crate::errors::messages::integration_resolution::SUPPLIER_REFUND_BLOCKED.to_string(),
+            ));
         }
         if kind == ControlledEvidenceKind::DistinctReview && refund.reviewed_by == actor_id {
-            return Err(Error::BusinessLogicError("独立复核人不得是当前处理人".to_string()));
+            return Err(Error::BusinessLogicError(
+                crate::errors::messages::integration_resolution::ASSIGNEE_DISALLOWED.to_string(),
+            ));
         }
 
         ensure_association(
@@ -358,7 +363,7 @@ impl MongoIntegrationEvidenceAuthority {
             .supplier_refund_facts()
             .find_by_id(record_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("证据引用的供应商退款事实不存在".to_string()))?;
+            .ok_or_else(|| Error::NotFound(crate::errors::messages::integration_resolution::VERIFY_SUPPLIER_REFUND_FACT_SUPPLIER_REFUND_NOT_FOUND.to_string()))?;
 
         ensure_association(
             subject,
@@ -389,14 +394,16 @@ impl MongoIntegrationEvidenceAuthority {
             .reconciliation_difference_resolutions()
             .find_by_id(record_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("证据引用的差异复核记录不存在".to_string()))?;
+            .ok_or_else(|| {
+            Error::NotFound(crate::errors::messages::integration_resolution::RECORD_NOT_FOUND.to_string())
+        })?;
         if record.reconciliation_difference_id.to_string() != subject.item_id
             || record.resolution_action != ResolutionAction::AddEvidence
             || record.evidence_reference.is_none()
             || record.handled_by == actor_id
         {
             return Err(Error::BusinessLogicError(
-                "差异复核记录不满足同一差异、已补证且岗位分离要求".to_string(),
+                crate::errors::messages::integration_resolution::RECORD_POSITION_BLOCKED.to_string(),
             ));
         }
 
@@ -499,7 +506,7 @@ fn ensure_association(subject: &EvidenceSubject, ids: &[String]) -> Result<()> {
     if bindings.associates_any(ids.iter().map(String::as_str)) {
         return Ok(());
     }
-    Err(Error::ConflictError("证据记录与当前业务项没有可验证的正式关联".to_string()))
+    Err(Error::ConflictError(crate::errors::messages::integration_resolution::RECORD_CONFLICT.to_string()))
 }
 
 // 由权威仓储事实构造 canonical 证据引用。
@@ -534,7 +541,7 @@ fn ensure_compensation_kind(kind: ControlledEvidenceKind) -> Result<()> {
 }
 
 pub(super) fn kind_mismatch<T>() -> Result<T> {
-    Err(Error::ValidationError("证据类型与引用对象类型不匹配".to_string()))
+    Err(Error::ValidationError(crate::errors::messages::integration_resolution::OBJECT_MISMATCH.to_string()))
 }
 
 fn refund_association_ids(

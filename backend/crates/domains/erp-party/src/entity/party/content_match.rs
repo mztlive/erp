@@ -266,7 +266,7 @@ impl PartyBankAccount {
         if self.matches_content(candidate) {
             return Ok(());
         }
-        Err(Error::from("既有银行账户内容不可原地修改，请结束旧账户后新增账户"))
+        Err(Error::from(crate::error::messages::party::ACCOUNT_INVALID))
     }
 }
 

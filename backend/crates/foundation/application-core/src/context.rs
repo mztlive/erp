@@ -3,7 +3,7 @@
 use std::num::NonZeroU32;
 
 use erp_core::validation::normalize_optional_text;
-use erp_core::{AccountKind, Error as CoreError, Result as CoreResult};
+use erp_core::{AccountKind, Result as CoreResult};
 
 use crate::AuditContext;
 
@@ -31,7 +31,7 @@ impl AuditActor {
     pub fn with_actor_name_snapshot(mut self, name: Option<String>) -> CoreResult<Self> {
         let name = normalize_optional_text(name, "操作人姓名", 128)?;
         if name.as_ref().is_some_and(|value| value.chars().any(char::is_control)) {
-            return Err(CoreError::from("操作人姓名包含不支持的特殊字符，请修改后重试"));
+            return Err(crate::error::invalid_actor_name());
         }
         self.actor_name_snapshot = name;
         Ok(self)
@@ -47,7 +47,7 @@ impl AuditActor {
     pub fn with_request_id(mut self, request_id: Option<String>) -> CoreResult<Self> {
         let request_id = normalize_optional_text(request_id, "请求编号", 128)?;
         if request_id.as_ref().is_some_and(|value| value.chars().any(char::is_control)) {
-            return Err(CoreError::from("操作流水号包含不支持的特殊字符，请刷新后重试"));
+            return Err(crate::error::invalid_request_id());
         }
         self.request_id = request_id;
         Ok(self)

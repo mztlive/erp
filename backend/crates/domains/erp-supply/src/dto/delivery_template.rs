@@ -104,10 +104,15 @@ impl AssignDeliveryTemplateRequest {
             }
         }
         if ids.is_empty() {
-            return Err(Error::ValidationError("请选择供给".into()));
+            return Err(Error::ValidationError(
+                crate::error::messages::delivery_template::SELECTION_INVALID.into(),
+            ));
         }
         if ids.len() > MAX_ASSIGN_OFFERINGS {
-            return Err(Error::ValidationError(format!("一次最多为 {MAX_ASSIGN_OFFERINGS} 条供给指定模板")));
+            return Err(Error::ValidationError(crate::error::formatting::delivery_template!(
+                template_invalid,
+                MAX_ASSIGN_OFFERINGS = MAX_ASSIGN_OFFERINGS
+            )));
         }
         Ok(ids)
     }

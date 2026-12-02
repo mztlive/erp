@@ -108,9 +108,7 @@ async fn load_list_filter_and_search(
 
     let versions = db.contract().query_versions(&filter, executor).await?;
     if versions.len() > 10_000 {
-        return Err(Error::ValidationError(
-            "合同基础范围超过上限，请收窄客户、组织、合同号或状态条件".into(),
-        ));
+        return Err(crate::error::messages::contract::contract_scope_limit_exceeded());
     }
 
     let ids = db.contract().list_customer_ids(&filter, executor).await?;
@@ -203,7 +201,7 @@ pub(super) fn to_list_view(snapshot: ContractSnapshot) -> ContractListView {
 // `detail` 为面向用户的中文恢复说明。
 // 稳定码必须出现在错误载荷中，供 HTTP 映射为独立 `code`，不得只依赖展示文案。
 pub(super) fn data_scope_changed(detail: &str) -> Error {
-    Error::ConflictError(format!("DATA_SCOPE_CHANGED：{detail}"))
+    Error::ConflictError(crate::error::formatting::contract!(data_scope_changed_detail, detail = detail))
 }
 
 // 后续页必须携带当前范围版本，禁止拼接不同授权快照。
@@ -269,7 +267,7 @@ async fn requested_contract_owners(
         return Ok(None);
     };
     if query.include_descendants == Some(true) && org_ids.as_slice().is_empty() {
-        return Err(Error::ValidationError("勾选包含下级组织时，请先选择一个组织".into()));
+        return Err(crate::error::messages::contract::organization_invalid());
     }
 
     let organization = data_scope.organization();
@@ -278,7 +276,7 @@ async fn requested_contract_owners(
         .await?;
     let members = organization.org_member_ids(&expanded, context.as_of(), executor).await?;
     if members.len() > 10_000 {
-        return Err(Error::ValidationError("组织成员超过查询上限，请收窄组织筛选".into()));
+        return Err(crate::error::messages::contract::organization_query_exceeded());
     }
     Ok(Some(members))
 }

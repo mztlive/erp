@@ -28,7 +28,7 @@ impl BpmWorkflowRepository<'_> {
             || model.id_field != "id"
             || model.output != QueryOutput::Object
         {
-            return Err(crate::Error::ValidationError("审批进展授权模型不匹配".into()));
+            return Err(crate::error::messages::bpm::approval_mismatch());
         }
         access.ensure_current(executor)?;
 

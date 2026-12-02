@@ -13,7 +13,7 @@ use crate::entity::organization::OrgTree;
 use crate::entity::organization_change::OrganizationState;
 use crate::repository::OrganizationRepository;
 use crate::repository::access_control::person_scope::PersonDataScopeRepositoryExt;
-use crate::{AccessControlExt, Error, Permission, Result};
+use crate::{AccessControlExt, Permission, Result};
 
 impl AccessControlService {
     /// 管理员保存人员范围时，完整替换所选业务动作的附加授权，不改变角色授予的操作权限。
@@ -71,7 +71,7 @@ impl AccessControlService {
                 }
                 for id in ids {
                     if !tree.as_ref().expect("首次显式组织目标已加载组织树").is_active(id)? {
-                        return Err(Error::ValidationError("目标部门已停用".into()));
+                        return Err(crate::error::messages::access_control::tree_as_ref_expect_invalid());
                     }
                 }
             } else {
@@ -114,14 +114,14 @@ impl AccessControlService {
 // `granted` 只包含同一业务的公共动作，保留无业务资格与部分动作缺失的错误区别。
 fn ensure_granted_actions(granted: &[Permission], actions: &[String]) -> Result<()> {
     if granted.is_empty() {
-        return Err(Error::ValidationError("此人没有该业务操作权限".into()));
+        return Err(crate::error::messages::access_control::permission_invalid());
     }
     if actions.iter().any(|action| {
         !granted.iter().any(|permission| {
             permission.action() == action && scope_spec::is_configurable(permission.resource(), action)
         })
     }) {
-        return Err(Error::ValidationError("请选择此人当前具备的操作".into()));
+        return Err(crate::error::messages::access_control::ensure_granted_actions_selection_invalid());
     }
     Ok(())
 }
@@ -131,6 +131,7 @@ mod tests {
     use erp_permissions::{customer, purchase_order};
 
     use super::*;
+    use crate::Error;
 
     #[test]
     fn save_checks_granted_configurable_actions() {

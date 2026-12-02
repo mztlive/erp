@@ -10,6 +10,7 @@ use persistence_core::{Error as PersistenceError, Executor, NoTransaction, Trans
 
 use super::SupplierCatalogAdoptionProcess;
 use super::batch::new_batch_item;
+use crate::errors::messages::supplier_catalog_adoption::BATCH_PREPARATION_INTERRUPTED;
 use crate::{Error, Result};
 
 impl SupplierCatalogAdoptionProcess {
@@ -51,7 +52,7 @@ impl SupplierCatalogAdoptionProcess {
                     && batch.connection_id == connection
                     && batch.supplier_id == source.supplier_id.as_ref()
             })
-            .ok_or_else(|| Error::NotFound("入库批次不存在或不在当前数据范围".into()))
+            .ok_or_else(crate::errors::messages::supplier_catalog_adoption::batch_data_scope_not_found)
     }
 
     /// 返回商品库选择条所需轻量成员，避免下载全部配置资料。
@@ -103,7 +104,7 @@ impl SupplierCatalogAdoptionProcess {
                     batch
                         .preparation
                         .as_mut()
-                        .ok_or_else(|| Error::ConflictError("本批次没有准备任务".into()))?
+                        .ok_or_else(crate::errors::messages::supplier_catalog_adoption::batch_task_conflict)?
                         .apply(action)?;
                     process.db.catalog_adoption_batches().update(&mut batch, executor).await?;
                     Ok(batch)
@@ -168,20 +169,21 @@ impl SupplierCatalogAdoptionProcess {
         let source = self.batch_access(&batch.connection_id, &actor, executor).await?;
         self.ensure_source(&source)?;
         if batch.supplier_id != source.supplier_id.as_ref() {
-            return Err(Error::Forbidden("原批次所属供应商已变更，请取消后重新选择".into()));
+            return Err(crate::errors::messages::supplier_catalog_adoption::batch_supplier_changed());
         }
 
-        let state = batch.preparation.as_ref().ok_or_else(|| Error::Internal("准备状态缺失".into()))?;
+        let state = batch
+            .preparation
+            .as_ref()
+            .ok_or_else(crate::errors::messages::supplier_catalog_adoption::status_missing)?;
         let page = selection_page(&self.db, &batch.base.id, state.next_page, executor)
             .await?
-            .ok_or_else(|| Error::Internal("冻结的成员分块缺失，请联系管理员".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_catalog_adoption::prepare_chunk_failed)?;
         let items =
             supplier_catalog::selection_sources(&self.db, &batch.connection_id, &page.item_ids, executor)
                 .await?;
         if items.len() != page.item_ids.len() {
-            return Err(Error::ValidationError(
-                "部分已选商品已删除或不可访问，请恢复来源后重试，或取消本批重新选择".into(),
-            ));
+            return Err(crate::errors::messages::supplier_catalog_adoption::product_delete_invalid());
         }
         for item in &items {
             source.ensure_offering_source(&item.supplier_id)?;
@@ -199,12 +201,15 @@ impl SupplierCatalogAdoptionProcess {
 
     // 只给仍处于原版本的任务记失败，不覆盖并发进度或取消。
     async fn fail_preparation(&self, mut original: CatalogAdoptionBatch, error: &Error) -> Result<()> {
-        let state = original.preparation.as_mut().ok_or_else(|| Error::Internal("准备状态缺失".into()))?;
+        let state = original
+            .preparation
+            .as_mut()
+            .ok_or_else(crate::errors::messages::supplier_catalog_adoption::status_missing)?;
         state.fail(match error {
             Error::ValidationError(message)
             | Error::Forbidden(message)
             | Error::BusinessLogicError(message) => message.clone(),
-            _ => "准备中断，已完成部分已保存，请重试；持续失败请联系管理员".into(),
+            _ => BATCH_PREPARATION_INTERRUPTED.into(),
         })?;
         match self.db.catalog_adoption_batches().update(&mut original, &mut NoTransaction).await {
             Ok(()) | Err(PersistenceError::OptimisticLockingError) => Ok(()),

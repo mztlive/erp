@@ -131,9 +131,9 @@ impl CustomerAcceptance {
     pub fn new(id: CustomerAcceptanceId, data: CustomerAcceptanceData) -> Result<Self> {
         let acceptance_no = normalize_required_text(
             data.acceptance_no,
-            "客户验收单号不能为空",
+            crate::error::messages::fulfillment::CUSTOMER_ACCEPTANCE_REQUIRED,
             ACCEPTANCE_NO_MAX_LEN,
-            "客户验收单号过长",
+            crate::error::messages::fulfillment::CUSTOMER_ACCEPTANCE_TOO_LONG,
         )?;
         Ok(Self {
             base: BaseModel::new(id.to_string()),
@@ -153,7 +153,7 @@ impl CustomerAcceptance {
         self.ensure_editable()?;
         if let Some(id) = update.evidence_attachment_id {
             if id.as_ref().trim().is_empty() {
-                return Err(Error::from("请上传签收单凭证（图片或 PDF）"));
+                return Err(Error::from(crate::error::messages::fulfillment::PDF_RECEIPT_INVALID));
             }
             self.evidence_attachment_id = Some(id);
         }
@@ -170,7 +170,7 @@ impl CustomerAcceptance {
         self.evidence_attachment_id
             .as_ref()
             .filter(|id| !id.as_ref().trim().is_empty())
-            .ok_or_else(|| Error::from("请上传签收单凭证（图片或 PDF）"))
+            .ok_or_else(|| Error::from(crate::error::messages::fulfillment::PDF_RECEIPT_INVALID))
     }
 
     /// 判断既有验收单是否属于同一业务身份。
@@ -197,10 +197,12 @@ impl CustomerAcceptance {
     /// 状态或版本不满足时返回错误。
     pub fn ensure_draft_version(&self, expected_version: u64) -> Result<()> {
         if self.status != CustomerAcceptanceState::Draft {
-            return Err(Error::from("只有草稿状态的客户验收单可以登记"));
+            return Err(Error::from(
+                crate::error::messages::fulfillment::ENSURE_DRAFT_VERSION_REQUIRES_DRAFT,
+            ));
         }
         if self.base.version != expected_version {
-            return Err(Error::from("客户验收草稿已变化，请刷新后重试"));
+            return Err(Error::from(crate::error::messages::fulfillment::CUSTOMER_ACCEPTANCE_CHANGED));
         }
         Ok(())
     }
@@ -210,7 +212,7 @@ impl CustomerAcceptance {
     /// 非草稿状态返回错误。
     pub fn ensure_draft(&self) -> Result<()> {
         if self.status != CustomerAcceptanceState::Draft {
-            return Err(Error::from("只有草稿状态的客户验收单可以过账"));
+            return Err(Error::from(crate::error::messages::fulfillment::ENSURE_DRAFT_REQUIRES_DRAFT));
         }
         Ok(())
     }
@@ -221,10 +223,10 @@ impl CustomerAcceptance {
     /// 空行或行表头关联不一致时返回错误。
     pub fn ensure_posting_lines(&self, lines: &[CustomerAcceptanceLine]) -> Result<()> {
         if lines.is_empty() {
-            return Err(Error::from("客户验收单没有行，无法过账"));
+            return Err(Error::from(crate::error::messages::fulfillment::CUSTOMER_ACCEPTANCE_UNAVAILABLE));
         }
         if lines.iter().any(|line| line.customer_acceptance_id.as_ref() != self.base.id) {
-            return Err(Error::from("客户验收行与验收单关联不一致"));
+            return Err(Error::from(crate::error::messages::fulfillment::CUSTOMER_ACCEPTANCE_MISMATCH));
         }
         Ok(())
     }
@@ -235,10 +237,12 @@ impl CustomerAcceptance {
     /// 状态或版本不满足时返回错误。
     pub fn ensure_reversible(&self, expected_version: u64) -> Result<()> {
         if self.base.version != expected_version {
-            return Err(Error::from("当前资料已有更新版本，请刷新核对后再试"));
+            return Err(Error::from(crate::error::messages::fulfillment::UPDATE_REVISION_INVALID));
         }
         if self.status != CustomerAcceptanceState::Posted {
-            return Err(Error::from("只有已过账的客户验收单可以冲正"));
+            return Err(Error::from(
+                crate::error::messages::fulfillment::ENSURE_REVERSIBLE_REQUIRES_ELIGIBLE_STATE,
+            ));
         }
         Ok(())
     }
@@ -260,7 +264,7 @@ impl CustomerAcceptance {
     pub fn reverse(&mut self, reversal_of_acceptance_id: CustomerAcceptanceId) -> Result<()> {
         ensure_transition(self.status, CustomerAcceptanceState::Reversed)?;
         if reversal_of_acceptance_id.as_ref() == self.base.id {
-            return Err(Error::from("反向验收不能引用自身"));
+            return Err(Error::from(crate::error::messages::fulfillment::ACCEPTANCE_DISALLOWED));
         }
 
         self.reversal_of_acceptance_id = Some(reversal_of_acceptance_id);
@@ -277,7 +281,9 @@ impl CustomerAcceptance {
     // 已过账/已冲正的验收单不可编辑时返回错误。
     fn ensure_editable(&self) -> Result<()> {
         if !self.is_editable() {
-            return Err(Error::from("已过账或已冲正的客户验收单不可编辑"));
+            return Err(Error::from(
+                crate::error::messages::fulfillment::ENSURE_EDITABLE_CUSTOMER_ACCEPTANCE_INVALID,
+            ));
         }
         Ok(())
     }
@@ -331,10 +337,12 @@ impl CustomerAcceptanceLine {
     pub fn new(id: CustomerAcceptanceLineId, data: CustomerAcceptanceLineData) -> Result<Self> {
         let reason = normalize_optional_text(data.reason, "依据说明", REASON_MAX_LEN)?;
         if data.line_no < 1 {
-            return Err(Error::from("行号必须从 1 开始"));
+            return Err(Error::from(crate::error::messages::fulfillment::LINE_NO_START_REQUIRED));
         }
         if data.accepted_quantity.to_decimal() <= rust_decimal::Decimal::ZERO {
-            return Err(Error::from("验收通过数量必须大于 0"));
+            return Err(Error::from(
+                crate::error::messages::fulfillment::ACCEPTANCE_QUANTITY_MUST_BE_POSITIVE,
+            ));
         }
 
         Ok(Self {
@@ -363,7 +371,7 @@ impl CustomerAcceptanceLine {
                     .map_err(|error| Error::from(error.to_string()))
             })?;
         if total != self.accepted_quantity.to_decimal() {
-            return Err(Error::from("验收行分配合计必须等于通过数量"));
+            return Err(Error::from(crate::error::messages::fulfillment::ACCEPTANCE_QUANTITY_REQUIRED));
         }
         Ok(())
     }
@@ -375,19 +383,21 @@ impl CustomerAcceptanceLine {
     /// 行数不一致、某行缺失或任一行分配为空时返回错误。
     pub fn ensure_post_inputs_match(lines: &[Self], inputs: &[(SalesOrderLineId, usize)]) -> Result<()> {
         if lines.len() != inputs.len() {
-            return Err(Error::from("过账分配与验收行数量不一致"));
+            return Err(Error::from(crate::error::messages::fulfillment::ACCEPTANCE_QUANTITY_MISMATCH));
         }
         for line in lines {
             if line.accepted_quantity.to_decimal() <= rust_decimal::Decimal::ZERO {
-                return Err(Error::from("验收通过数量必须大于 0"));
+                return Err(Error::from(
+                    crate::error::messages::fulfillment::ACCEPTANCE_QUANTITY_MUST_BE_POSITIVE,
+                ));
             }
             let count = inputs
                 .iter()
                 .find(|(sales_order_line_id, _)| *sales_order_line_id == line.sales_order_line_id)
                 .map(|(_, count)| *count)
-                .ok_or_else(|| Error::from("过账分配缺少验收行"))?;
+                .ok_or_else(|| Error::from(crate::error::messages::fulfillment::ACCEPTANCE_MISSING))?;
             if count == 0 {
-                return Err(Error::from("验收行缺少履约分配"));
+                return Err(Error::from(crate::error::messages::fulfillment::ACCEPTANCE_FULFILLMENT_MISSING));
             }
         }
         Ok(())

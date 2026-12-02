@@ -34,7 +34,7 @@ use crate::{Error, Result};
 // 在写入主数据前解析并校验供给模板的条款、重复身份、种子引用及 SKU 覆盖，避免商品生成后才发现不能配置供给。
 pub(super) fn load(steps: &[DemoStep]) -> Result<Vec<CreateSupplierOfferingRequest>> {
     let rows: Vec<CreateSupplierOfferingRequest> = serde_json::from_str(include_str!("offerings.json"))
-        .map_err(|_| Error::ValidationError("演示供给配置格式有误，请联系支持人员核对".into()))?;
+        .map_err(|_| crate::errors::messages::demo_master_data::configuration_invalid())?;
     validate(&rows, steps)?;
     Ok(rows)
 }
@@ -63,26 +63,27 @@ fn validate(rows: &[CreateSupplierOfferingRequest], steps: &[DemoStep]) -> Resul
     for row in rows {
         let revision = validate_request(row)?;
         let kind = skus.get(row.sku_id.as_str()).ok_or_else(|| {
-            Error::ValidationError(format!(
-                "演示供给找不到对应商品规格：{}，请联系支持人员核对清单",
+            Error::ValidationError(crate::errors::formatting::demo_master_data!(
+                product_specification_not_found,
                 row.sku_id
             ))
         })?;
         let supplier = suppliers.get(row.supplier_id.as_str()).ok_or_else(|| {
-            Error::ValidationError(format!(
-                "演示供给找不到对应供应商：{}，请联系支持人员核对清单",
+            Error::ValidationError(crate::errors::formatting::demo_master_data!(
+                supplier_not_found,
                 row.supplier_id
             ))
         })?;
 
         if !relationships.insert((row.sku_id.as_str(), row.supplier_id.as_str())) {
-            return Err(Error::ValidationError(format!(
-                "演示供给关系重复：{} / {}",
-                row.sku_id, row.supplier_id
+            return Err(Error::ValidationError(crate::errors::formatting::demo_master_data!(
+                relationships_insert_row_invalid,
+                row.sku_id,
+                row.supplier_id
             )));
         }
         if !keys.insert(row.idempotency_key.as_str()) {
-            return Err(Error::ValidationError("演示供给清单中有重复的登记项，请联系支持人员核对".into()));
+            return Err(crate::errors::messages::demo_master_data::keys_insert_row_invalid());
         }
 
         validate_qualification(*kind, supplier, revision.valid_from)?;
@@ -90,7 +91,7 @@ fn validate(rows: &[CreateSupplierOfferingRequest], steps: &[DemoStep]) -> Resul
     }
 
     if covered.len() != skus.len() {
-        return Err(Error::ValidationError("每个演示 SKU 必须配置至少一条初始供给".into()));
+        return Err(crate::errors::messages::demo_master_data::sku_configuration_required());
     }
     Ok(())
 }
@@ -98,7 +99,7 @@ fn validate(rows: &[CreateSupplierOfferingRequest], steps: &[DemoStep]) -> Resul
 // 用正式的供给、条款和可供实体规则验证模板，让反序列化通过但违反业务约束的数据在写入前失败。
 fn validate_request(row: &CreateSupplierOfferingRequest) -> Result<SupplierOfferingRevision> {
     row.validate()
-        .map_err(|_| Error::ValidationError("演示供给配置内容校验未通过，请联系支持人员核对".into()))?;
+        .map_err(|_| crate::errors::messages::demo_master_data::configuration_validation_invalid())?;
 
     let offering_id = SupplierOfferingId::new("validation");
     SupplierOffering::new(
@@ -134,8 +135,8 @@ fn validate_qualification(
     };
     let capability = required_offering_capability(kind);
     if !supplier.capability_codes.contains(&capability) {
-        return Err(Error::ValidationError(format!(
-            "演示供应商 {} 缺少商品所需供给能力：{}",
+        return Err(Error::ValidationError(crate::errors::formatting::demo_master_data!(
+            supplier_product_missing,
             supplier.legal_name,
             capability.as_str()
         )));
@@ -186,7 +187,10 @@ fn sku_offerings<'a>(
 ) -> Result<Vec<&'a CreateSupplierOfferingRequest>> {
     let matches = rows.iter().filter(|row| row.sku_id == sku_no).collect::<Vec<_>>();
     if matches.is_empty() {
-        return Err(Error::ValidationError(format!("演示 SKU {sku_no} 缺少供给")));
+        return Err(Error::ValidationError(crate::errors::formatting::demo_master_data!(
+            sku_missing,
+            sku_no = sku_no
+        )));
     }
     Ok(matches)
 }
@@ -201,25 +205,26 @@ impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
     ) -> Result<()> {
         let product_id = registered_id(records, &step.key, DemoKind::Product)?;
         let login = &spec::foundation_spec().product_maintainer_account;
-        let actor = self
-            .role_actor(login)
-            .await?
-            .ok_or_else(|| Error::NotFound(format!("采购账号 {login} 不可用")))?;
+        let actor = self.role_actor(login).await?.ok_or_else(|| {
+            Error::NotFound(crate::errors::formatting::demo_master_data!(
+                procurement_unavailable,
+                login = login
+            ))
+        })?;
         let skus = self
             .db
             .skus()
             .find_by_product_ids(&[ProductId::new(product_id.clone())], &mut ReadExecutor::default())
             .await?;
         let SeedRequest::Product(product) = &step.request else {
-            return Err(Error::ValidationError("可售准备只接受商品".into()));
+            return Err(crate::errors::messages::demo_master_data::product_invalid());
         };
 
         let mut expected = Vec::new();
         for template in &product.skus {
-            let sku = skus
-                .iter()
-                .find(|sku| sku.sku_no == template.sku_no)
-                .ok_or_else(|| Error::NotFound(format!("演示 SKU {} 不存在", template.sku_no)))?;
+            let sku = skus.iter().find(|sku| sku.sku_no == template.sku_no).ok_or_else(|| {
+                Error::NotFound(crate::errors::formatting::demo_master_data!(sku_not_found, template.sku_no))
+            })?;
             for row in sku_offerings(rows, &template.sku_no)? {
                 self.ensure_offering(row, &sku.base.id, records, &actor).await?;
             }
@@ -247,7 +252,7 @@ impl<A: WorkflowAuthorizationPort> DemoMasterDataProcess<A> {
             .await?;
         let found = rows.iter().map(|row| row.sku_id.as_str()).collect::<HashSet<_>>();
         if ids.iter().any(|id| !found.contains(id.as_str())) {
-            return Err(Error::ValidationError("演示商品未通过当前销售资格，请检查商品启停、价格、供给有效期和可供状态后重试；已有人工供给配置未覆盖".into()));
+            return Err(crate::errors::messages::demo_master_data::verify_sellable_product_invalid());
         }
         Ok(())
     }
@@ -273,7 +278,9 @@ fn registered_id(records: &HashMap<String, DemoMasterRecord>, key: &str, kind: D
         .get(key)
         .filter(|row| !row.removed && row.kind() == Some(kind))
         .map(|row| row.entity_id.clone())
-        .ok_or_else(|| Error::ValidationError(format!("请先完成演示主数据：{key}")))
+        .ok_or_else(|| {
+            Error::ValidationError(crate::errors::formatting::demo_master_data!(data_invalid, key = key))
+        })
 }
 
 // 把供给模板中的引用换成真实主键并构造命令身份，保留模板中的价格、可供及商务条款。

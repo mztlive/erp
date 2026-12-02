@@ -12,7 +12,7 @@ use crate::entity::authorization::{
     AccessContext, AccessFact, AccessRule, AccessTarget, ObjectFacts, RelationKey, RelationMatch,
 };
 use crate::repository::authorization::AccessProof;
-use crate::{Error, Permission, QualifiedPermissions, Result};
+use crate::{Permission, QualifiedPermissions, Result};
 
 enum DetailPartition {
     Other,
@@ -178,10 +178,10 @@ impl AuthorizationService {
     ) -> Result<AccessProof> {
         let source = exact_source(object, "portal_source", "supplier_portal_material")?;
         let request = portal_request(source.subject_type.get()?)
-            .ok_or_else(|| Error::ValidationError("任务材料真实申请类型未登记".into()))?;
+            .ok_or_else(crate::error::messages::authorization::task_invalid)?;
         let permission = request.read.clone();
         if !rules::qualified(&permission, qualified) {
-            return Err(Error::Forbidden("当前账号不具备任务材料读取资格".into()));
+            return Err(crate::error::messages::authorization::task_read_forbidden());
         }
 
         let context = AccessContext {
@@ -204,7 +204,7 @@ impl AuthorizationService {
         executor: &mut dyn Executor,
     ) -> Result<SourceEvidence> {
         if !qualified.permissions().covers_one(&approval_instance::COPIES_HISTORY) {
-            return Err(Error::Forbidden("当前账号不具备审批任务读取资格".into()));
+            return Err(crate::error::messages::authorization::approval_task_read_forbidden());
         }
         if task.owner_id.get()?.as_deref() == Some(proof.context.actor.id())
             && (*task.completed.get()? || decision_qualified(qualified))

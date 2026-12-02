@@ -16,7 +16,7 @@ use crate::entity::person_directory::{DirectoryListRequest, PersonDirectoryCateg
 use crate::repository::OrganizationRepository;
 use crate::repository::fingerprint::BsonFingerprint;
 use crate::repository::person_directory_query::{DirectoryRead, DirectoryResult, directory_page};
-use crate::{AuthorizationService, CompiledAccess, Error, Result};
+use crate::{AuthorizationService, CompiledAccess, Result};
 
 // 目录授权快照中用于补充组织标签与响应元信息的数据。
 struct DirectoryDisplay {
@@ -82,7 +82,7 @@ pub async fn selected_page(
     executor: &mut dyn Executor,
 ) -> Result<PersonDirectoryPage> {
     if ids.is_empty() || ids.len() > 100 {
-        return Err(Error::ValidationError("已选人员须为 1 到 100 项".into()));
+        return Err(crate::error::messages::person_directory::staff_invalid());
     }
     let page_size = ids.len() as u32;
 
@@ -155,7 +155,7 @@ async fn display_version(
         .map(|row| {
             row.get_str("id")
                 .map(str::to_owned)
-                .map_err(|_| Error::Internal("人员目录版本索引缺少身份".into()))
+                .map_err(|_| crate::error::messages::person_directory::staff_catalog_missing())
         })
         .collect::<Result<Vec<_>>>()?;
     display.organizations.memberships = OrganizationRepository::new(db)
@@ -195,7 +195,7 @@ fn expand_org_filter(
     for org_unit_id in org_unit_ids {
         let expanded = tree.expand(org_unit_id, include_descendants)?;
         if expanded.is_empty() {
-            return Err(Error::ValidationError("组织筛选目标不存在或已停用".into()));
+            return Err(crate::error::messages::person_directory::organization_not_found());
         }
         filter.extend(expanded);
     }
@@ -215,7 +215,7 @@ fn org_label(state: &OrganizationState, primary_org: Option<&str>) -> Option<Str
 // 翻页时比较客户端携带的版本与本次目录版本；发现变化时拒绝合并不同快照的页面。
 fn ensure_current_version(requested: &Option<String>, current: &str) -> Result<()> {
     if requested.as_ref().is_some_and(|version| version != current) {
-        return Err(Error::ConflictError("DATA_SCOPE_CHANGED：数据范围已变化，请从第一页刷新".into()));
+        return Err(crate::error::messages::person_directory::data_scope_changed());
     }
     Ok(())
 }
@@ -252,6 +252,7 @@ mod tests {
     use erp_core::common::time::Instant;
 
     use super::*;
+    use crate::Error;
     use crate::dto::PersonDirectoryItem;
     use crate::entity::account_core::AccountStatus;
     use crate::entity::organization::{OrgMembership, OrgUnit, OrgUnitKind, OrgValidity};

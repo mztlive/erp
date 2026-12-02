@@ -65,7 +65,7 @@ impl CustomerProfileReadService {
             .parties()
             .find_party(&account.party_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("客户关联主体不存在".to_string()))?;
+            .ok_or_else(Error::customer_party_not_found)?;
         let revisions = self.db.party_revisions().list_revision_history(&account.party_id, executor).await?;
         let current_revision =
             party.current_revision(&revisions).map_err(|error| Error::Internal(error.to_string()))?.clone();
@@ -119,7 +119,7 @@ impl CustomerProfileReadService {
             self.authorization
                 .permissions(actor, display::PERMISSIONS, executor)
                 .await?
-                .ok_or_else(|| Error::Forbidden("账号已失效".into()))?
+                .ok_or_else(Error::account_inactive)?
                 .permissions(),
         );
         let contacts = display.filter(&party_permissions::CONTACT_DETAIL, contacts);

@@ -109,7 +109,9 @@ impl PurchaseOrderProcess {
             actor.id(),
             &req.idempotency_key,
         )?;
-        command_cell.set(command.clone()).map_err(|_| Error::Internal("撤回命令身份只能冻结一次".into()))?;
+        command_cell.set(command.clone()).map_err(|_| {
+            Error::Internal(crate::errors::messages::procure_to_pay::WITHDRAW_COMMAND_RESTRICTED.into())
+        })?;
         if replay_committed_document_cancel(&self.db, &command, executor).await?.is_some() {
             return Ok(());
         }
@@ -245,12 +247,20 @@ pub(super) async fn load_cancel_runtime(
         .bpm_workflow()
         .cancellation_instance_by_subject(subject, subject_version, executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("没有可撤回的审批实例".to_string()))?;
+        .ok_or_else(|| {
+            Error::ConflictError(
+                crate::errors::messages::procure_to_pay::WITHDRAW_APPROVAL_INSTANCE_CONFLICT.to_string(),
+            )
+        })?;
     let current = db
         .bpm_workflow()
         .find_current_execution(&ApprovalProcessInstanceId::new(instance.base.id.clone()), executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("审批实例缺少当前执行".to_string()))?;
+        .ok_or_else(|| {
+            Error::ConflictError(
+                crate::errors::messages::procure_to_pay::APPROVAL_INSTANCE_MISSING.to_string(),
+            )
+        })?;
     let open_tasks = db
         .work_items()
         .open_approval_tasks_for_execution(&ApprovalNodeExecutionId::new(current.base.id.clone()), executor)
@@ -289,8 +299,9 @@ pub fn build_purchase_order_cancel_input(
     now: Instant,
 ) -> Result<CancelExecutionInput> {
     let reason = normalize_document_cancel_reason(reason)?;
-    let actor = ParticipantId::new(actor_id)
-        .map_err(|_| Error::ValidationError("无法确认撤回人账号，请重新登录后再办理".to_string()))?;
+    let actor = ParticipantId::new(actor_id).map_err(|_| {
+        Error::ValidationError(crate::errors::messages::procure_to_pay::WITHDRAW_UNAVAILABLE.to_string())
+    })?;
     let eligibility = converge_eligibility(
         runtime.current.assignee_participant_id.as_str(),
         &runtime.current.assignee_name_snapshot,

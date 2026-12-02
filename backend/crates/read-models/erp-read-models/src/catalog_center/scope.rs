@@ -36,7 +36,7 @@ impl CatalogCenterReadService {
         crate::support::ensure_deep_page(params.page.unwrap_or(1), params.scope_version.as_deref())?;
         let snapshot = self.list_snapshot(params, actor).await?;
         if params.scope_version.as_deref().is_some_and(|value| value != snapshot.scope_version) {
-            return Err(crate::support::data_scope_changed("数据范围已变化，请从第一页刷新"));
+            return Err(Error::data_scope_requires_refresh());
         }
         Ok(ProductListView {
             data: OwnershipPage { ownership_basis: "product_maintainer", page: snapshot.page },
@@ -85,10 +85,7 @@ impl CatalogCenterReadService {
                     let view = product_page_view(page, &filter)?;
 
                     context.validate(executor).await?;
-                    view.items
-                        .into_iter()
-                        .next()
-                        .ok_or_else(|| Error::NotFound("商品不存在或无权查看".into()))
+                    view.items.into_iter().next().ok_or_else(Error::product_not_visible)
                 })
             })
             .await
@@ -182,12 +179,12 @@ async fn apply_org_filter(
 ) -> Result<()> {
     let Some(org_ids) = &params.org_unit_ids else {
         if params.include_descendants == Some(true) {
-            return Err(Error::ValidationError("包含下级时必须提供组织筛选".into()));
+            return Err(Error::organization_required_for_descendants());
         }
         return Ok(());
     };
     if params.include_descendants == Some(true) && org_ids.as_slice().is_empty() {
-        return Err(Error::ValidationError("包含下级时必须提供组织筛选".into()));
+        return Err(Error::organization_required_for_descendants());
     }
 
     let expanded = access

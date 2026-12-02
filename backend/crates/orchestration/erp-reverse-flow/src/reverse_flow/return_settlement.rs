@@ -27,7 +27,7 @@ use erp_returns::service::supplier_refund::original_payment_id;
 use mongodb::Database;
 use persistence_core::Executor;
 
-use crate::{Error, Result};
+use crate::Result;
 
 struct ReturnSettlement {
     account: PayableAccount,
@@ -116,9 +116,7 @@ async fn ensure_payment_in_approval_capacity(
     let available_on_payment =
         payment_remaining_capacity(payment.amount, posted_on_payment, &reversals, in_approval_all);
     if refund.amount > available_on_payment {
-        return Err(Error::ConflictError(
-            "累计退款（含审批中与已冲正）金额超过原付款金额，请核对原付款剩余可退余额".into(),
-        ));
+        return Err(crate::errors::messages::reverse_flow::refund_approval_exceeded());
     }
     if let Some(settlement) = settlement {
         let required_on_account = in_approval_for_purchase.checked_add(refund.amount);
@@ -130,9 +128,7 @@ async fn ensure_payment_in_approval_capacity(
             executor,
         )
         .await
-        .map_err(|_| {
-            Error::ConflictError("本笔原付款在该采购单上的剩余可退金额不足（含审批中占用）".into())
-        })?;
+        .map_err(|_| crate::errors::messages::reverse_flow::payment_purchase_order_conflict())?;
     }
     Ok(())
 }
@@ -168,7 +164,7 @@ pub(super) async fn validate_settlement(
         && (refund.purchase_return_order_id.as_ref() != Some(&return_id)
             || refund.settlement_confirmation.as_deref() != Some(settlement.supplier_confirmation.as_str()))
     {
-        return Err(Error::ConflictError("采购退货确认依据与审批时不一致，请重新提交".into()));
+        return Err(crate::errors::messages::reverse_flow::purchase_return_approval_mismatch());
     }
     Ok(Some(settlement.account))
 }
@@ -184,20 +180,20 @@ async fn check_settlement(
                 .purchase_return_orders()
                 .find_by_id(id.as_ref(), executor)
                 .await?
-                .ok_or_else(|| Error::NotFound("采购退货单不存在".into()))?;
+                .ok_or_else(crate::errors::messages::reverse_flow::persist_purchase_return_order_purchase_return_not_found)?;
             if refund
                 .source_purchase_order_id
                 .as_deref()
                 .is_some_and(|id| id != source.purchase_order_id.as_ref())
             {
-                return Err(Error::ConflictError("采购退货单与来源采购不一致".into()));
+                return Err(crate::errors::messages::reverse_flow::purchase_return_source_mismatch());
             }
             source.purchase_order_id
         },
         None => match refund.source_purchase_order_id.as_deref() {
             Some(id) => PurchaseOrderId::new(id),
             None if refund.settlement_method == SupplierSettlementMethod::SupplierCredit => {
-                return Err(Error::ValidationError("留抵必须关联采购单或采购退货单".into()));
+                return Err(crate::errors::messages::reverse_flow::purchase_order_purchase_return_required());
             },
             None => return Ok(None),
         },
@@ -207,14 +203,14 @@ async fn check_settlement(
         .purchase_orders()
         .find_by_id(purchase_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("来源采购不存在".into()))?;
+        .ok_or_else(crate::errors::messages::reverse_flow::source_procurement_not_found)?;
     let account = db
         .payable_accounts()
         .find_by_purchase_order(&purchase_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("采购应付不存在".into()))?;
+        .ok_or_else(crate::errors::messages::reverse_flow::procurement_payable_not_found)?;
     if order.supplier_id != refund.supplier_id || account.supplier_id != refund.supplier_id {
-        return Err(Error::BusinessLogicError("退款供应商与来源采购应付不一致".into()));
+        return Err(crate::errors::messages::reverse_flow::refund_supplier_mismatch());
     }
 
     let settlement = if let Some(decision) =
@@ -274,7 +270,7 @@ fn posted_return_confirmation<'a>(
                 .map(|confirmation| (row, confirmation))
         })
         .max_by_key(|(row, _)| (row.debit_posted_at, row.base.id.as_str()))
-        .ok_or_else(|| Error::ConflictError("请关联已审批并过账且有供应商确认凭据的采购退货单".into()))
+        .ok_or_else(crate::errors::messages::reverse_flow::approval_supplier_conflict)
 }
 
 async fn open_legacy_decision(
@@ -304,7 +300,7 @@ async fn validate_legacy_settlement(
         || plan.target_gross != decision.target_gross
         || plan.lines.iter().any(|line| !line.required_return.to_decimal().is_zero())
     {
-        return Err(Error::ConflictError("来源或退货结果已变化，请重新核对采购方案".into()));
+        return Err(crate::errors::messages::reverse_flow::source_return_changed());
     }
 
     let limit = if refund.settlement_method == SupplierSettlementMethod::SupplierCredit {
@@ -333,9 +329,9 @@ pub(super) async fn create_credit(
         .payer_party_id
         .as_ref()
         .filter(|id| !id.is_empty())
-        .ok_or_else(|| Error::ConflictError("原付款缺少我方付款主体，不能转留抵".into()))?;
+        .ok_or_else(crate::errors::messages::reverse_flow::payment_missing_disallowed)?;
     if account.settlement_party_id.as_ref() != Some(payer) {
-        return Err(Error::ConflictError("原付款与采购的付款主体不一致".into()));
+        return Err(crate::errors::messages::reverse_flow::payment_procurement_mismatch());
     }
 
     let record = SupplierCredit {

@@ -105,7 +105,7 @@ impl SupplierFulfillmentProcess {
                     .own_org(actor.id(), Instant::now())?
                     .filter(|org| !org.eq_ignore_ascii_case("company"))
                     .map(str::to_string)
-                    .ok_or_else(|| Error::ValidationError("处理人缺少有效内部组织".into()))?;
+                    .ok_or_else(crate::errors::messages::supply_execution::assignee_organization_missing)?;
                 self.build_error_task(message, order, super::failure::integration_class(class), actor, org)?
             },
         };

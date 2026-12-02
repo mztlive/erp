@@ -58,7 +58,7 @@ pub async fn resolve_current_payment_recipient(
         .supplier_accounts()
         .find_by_id(supplier_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("供应商不存在".to_string()))?;
+        .ok_or_else(Error::supplier_not_found)?;
     resolve_current_party_payment_recipient(db, &supplier.party_id, executor).await
 }
 
@@ -78,11 +78,9 @@ pub async fn resolve_current_party_payment_recipient(
     party_id: &PartyId,
     executor: &mut dyn Executor,
 ) -> Result<PartyBankAccount> {
-    resolve_optional_party_payment_recipient(db, party_id, executor).await?.ok_or_else(|| {
-        Error::BusinessLogicError(
-            "供应商尚未设置默认收款账户，请联系供应商资料维护人员补齐后再付款".to_string(),
-        )
-    })
+    resolve_optional_party_payment_recipient(db, party_id, executor)
+        .await?
+        .ok_or_else(Error::supplier_default_payee_missing)
 }
 
 /// 为只读任务/详情投影确定供应商当前默认收款账户。
@@ -123,11 +121,9 @@ async fn resolve_optional_party_payment_recipient(
 ) -> Result<Option<PartyBankAccount>> {
     let accounts =
         db.party_bank_accounts().list_current_on(party_id, BusinessDate::today(), executor).await?;
-    PartyBankAccount::resolve_current_default(&accounts).map(|account| account.cloned()).map_err(|_| {
-        Error::BusinessLogicError(
-            "供应商有多个默认收款账户，无法确定收款账户，请先在供应商资料中保留一个默认账户".to_string(),
-        )
-    })
+    PartyBankAccount::resolve_current_default(&accounts)
+        .map(|account| account.cloned())
+        .map_err(|_| Error::supplier_default_payee_ambiguous())
 }
 
 /// 装配应付视图与金额视图时，生成不含敏感明文的收款账户摘要。

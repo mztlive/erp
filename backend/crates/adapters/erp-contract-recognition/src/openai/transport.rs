@@ -14,35 +14,7 @@ use super::rejection::Rejection;
 
 pub(super) const MAX_RESPONSE: usize = 1_048_576;
 
-#[derive(Debug, Clone, Copy, thiserror::Error)]
-pub(super) enum Failure {
-    #[error("AI request timed out")]
-    Timeout(TimeoutSource),
-    #[error("AI transport unavailable")]
-    Unavailable,
-    #[error("AI response too large")]
-    ResponseSize,
-    #[error("AI transport operation unsupported")]
-    Unsupported,
-}
-
-#[derive(Debug, Clone, Copy)]
-pub(super) enum TimeoutSource {
-    Connect,
-    ResponseHeaders,
-    ResponseBody,
-}
-
-impl TimeoutSource {
-    // 把底层 HTTP 超时阶段映射到任务日志的稳定字段值：connect、response_headers 或 response_body。
-    pub(super) fn as_str(self) -> &'static str {
-        match self {
-            Self::Connect => "connect",
-            Self::ResponseHeaders => "response_headers",
-            Self::ResponseBody => "response_body",
-        }
-    }
-}
+pub(super) use crate::errors::openai::{Failure, TimeoutSource};
 
 pub(super) struct BoundedHttp {
     client: Client,

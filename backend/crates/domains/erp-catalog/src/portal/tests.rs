@@ -3,6 +3,7 @@ use std::str::FromStr;
 use serde_json::json;
 
 use super::*;
+use crate::Error;
 
 fn dictionary(raw_name: &str) -> DictionaryInput {
     DictionaryInput { raw_name: raw_name.into(), selected_id: None, expected_version: None }

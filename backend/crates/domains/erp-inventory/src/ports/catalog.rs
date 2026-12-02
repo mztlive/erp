@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use async_trait::async_trait;
 use persistence_core::Executor;
 
-use crate::error::{Error, Result};
+use crate::error::Result;
 
 /// Minimal SKU identity used to hydrate inventory list/detail views.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,7 +41,7 @@ pub trait CatalogFactsPort: Send + Sync {
         _q: &str,
         _executor: &mut dyn Executor,
     ) -> Result<Vec<erp_core::ids::SkuId>> {
-        Err(Error::Internal("商品搜索端口未接线".to_string()))
+        Err(crate::error::messages::ports::matching_sku_ids_product_failed())
     }
 
     /// 按标识返回 SKU 事实。
@@ -76,7 +76,7 @@ impl CatalogFactsPort for FailClosedCatalogFacts {
         _ids: &[String],
         _executor: &mut dyn Executor,
     ) -> Result<HashMap<String, SkuFact>> {
-        Err(Error::Internal("商品事实端口未接线".to_string()))
+        Err(crate::error::messages::ports::product_failed())
     }
 
     async fn sku_revisions_by_ids(
@@ -84,6 +84,6 @@ impl CatalogFactsPort for FailClosedCatalogFacts {
         _ids: &[String],
         _executor: &mut dyn Executor,
     ) -> Result<HashMap<String, SkuRevisionFact>> {
-        Err(Error::Internal("商品事实端口未接线".to_string()))
+        Err(crate::error::messages::ports::product_failed())
     }
 }

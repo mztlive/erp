@@ -41,7 +41,7 @@ impl Template {
             "supplier-inquiry-quote-v2" => Ok(Self::V2),
             "supplier-inquiry-quote-v3" => Ok(Self::V3),
             "supplier-inquiry-quote-v4" => Ok(Self::V4),
-            _ => Err(invalid("报价表版本不支持，请重新生成")),
+            _ => Err(invalid(crate::errors::messages::data_transfer::REVISION_UNSUPPORTED)),
         }
     }
 
@@ -75,7 +75,7 @@ impl Template {
 impl Layout {
     pub(super) fn check_headers(self, rows: &[Row]) -> Result<()> {
         if rows.iter().any(|row| row.number > 204) {
-            return Err(invalid("报价表超过 200 条商品"));
+            return Err(invalid(crate::errors::messages::data_transfer::PRODUCT_EXCEEDED));
         }
         let mut headers = HEADERS.to_vec();
         if let DeliverySource::ReplyColumn(index) = self.delivery {
@@ -85,9 +85,12 @@ impl Layout {
             headers.insert(index, "报价失效日");
         }
 
-        let row = rows.iter().find(|row| row.number == 4).ok_or_else(|| invalid("报价表缺少表头"))?;
+        let row = rows
+            .iter()
+            .find(|row| row.number == 4)
+            .ok_or_else(|| invalid(crate::errors::messages::data_transfer::CHECK_HEADERS_INVALID))?;
         if headers.iter().enumerate().any(|(index, header)| cell(row, index) != *header) {
-            return Err(invalid("报价表列已变化，请保留原模板"));
+            return Err(invalid(crate::errors::messages::data_transfer::HEADERS_ITER_ENUMERATE_INVALID));
         }
         Ok(())
     }
@@ -98,17 +101,19 @@ impl Layout {
 }
 
 pub(super) fn metadata(sheets: &HashMap<String, Vec<Row>>, inquiry: &Value) -> Result<Metadata> {
-    let rows = sheets.get("回导信息").ok_or_else(|| invalid("缺少回导信息，请重新生成报价表"))?;
+    let rows = sheets
+        .get("回导信息")
+        .ok_or_else(|| invalid(crate::errors::messages::data_transfer::METADATA_INVALID))?;
     let at = |number| rows.iter().find(|row| row.number == number).map_or("", |row| cell(row, 0));
     let template = Template::parse(at(1))?;
     if at(2) != text(inquiry, "id")
         || at(3).parse::<u64>().ok() != inquiry["requirement_version"].as_u64()
         || at(4) != (inquiry["feedback_round"].as_u64().unwrap_or_default() + 1).to_string()
     {
-        return Err(invalid("报价表不属于当前询价、需求版本或反馈轮次"));
+        return Err(invalid(crate::errors::messages::data_transfer::INQUIRY_REVISION_INVALID));
     }
     if at(5).is_empty() {
-        return Err(invalid("缺少供应商标识"));
+        return Err(invalid(crate::errors::messages::data_transfer::SUPPLIER_MISSING));
     }
     Ok(Metadata { supplier: at(5).into(), layout: template.layout() })
 }

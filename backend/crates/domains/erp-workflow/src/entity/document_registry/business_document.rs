@@ -166,10 +166,9 @@ impl DocumentType {
     ///
     /// `code`：待解析的单据类型稳定代码。
     pub fn try_from_code(code: &str) -> Result<Self> {
-        Self::ALL
-            .into_iter()
-            .find(|document_type| document_type.as_str() == code)
-            .ok_or_else(|| Error::from(format!("未登记单据类型: {code}")))
+        Self::ALL.into_iter().find(|document_type| document_type.as_str() == code).ok_or_else(|| {
+            Error::from(crate::error::formatting::document_registry!(try_from_code_invalid, code = code))
+        })
     }
 }
 
@@ -199,7 +198,9 @@ impl ApprovalDefinitionBinding {
         approval_definition_bound_at: Instant,
     ) -> Result<Self> {
         if approval_definition_version == 0 {
-            return Err(Error::from("审批定义版本必须从 1 开始"));
+            return Err(Error::from(
+                crate::error::messages::document_registry::APPROVAL_DEFINITION_REVISION_REQUIRED,
+            ));
         }
         Ok(Self {
             approval_process_definition_id,
@@ -223,18 +224,19 @@ impl ApprovalDefinitionBinding {
         at: Instant,
     ) -> Result<Self> {
         if self.approval_binding_version != expected_binding_version {
-            return Err(Error::from("审批绑定期望版本不匹配"));
+            return Err(Error::from(crate::error::messages::document_registry::APPROVAL_BINDING_MISMATCH));
         }
         if approval_definition_version == 0 {
-            return Err(Error::from("审批定义版本必须从 1 开始"));
+            return Err(Error::from(
+                crate::error::messages::document_registry::APPROVAL_DEFINITION_REVISION_REQUIRED,
+            ));
         }
         Ok(Self {
             approval_process_definition_id,
             approval_definition_version,
-            approval_binding_version: self
-                .approval_binding_version
-                .checked_add(1)
-                .ok_or_else(|| Error::from("审批绑定版本溢出"))?,
+            approval_binding_version: self.approval_binding_version.checked_add(1).ok_or_else(|| {
+                Error::from(crate::error::messages::document_registry::APPROVAL_BINDING_OVERFLOW)
+            })?,
             approval_definition_bound_at: at,
         })
     }
@@ -331,9 +333,9 @@ impl BusinessDocument {
         let document_no_assigned_at = if document_no.is_empty() {
             None
         } else {
-            Some(Instant::from_unix_secs(
-                i64::try_from(base.created_at).map_err(|_| Error::from("创建时间无法表示为编号分配时间"))?,
-            ))
+            Some(Instant::from_unix_secs(i64::try_from(base.created_at).map_err(|_| {
+                Error::from(crate::error::messages::document_registry::CREATE_TIME_UNAVAILABLE)
+            })?))
         };
 
         Ok(Self {
@@ -358,13 +360,13 @@ impl BusinessDocument {
     /// `document_no`：正式编号。
     pub fn assign_document_no(&mut self, document_no: impl Into<String>, at: Instant) -> Result<()> {
         if !self.document_no.is_empty() || self.document_no_assigned_at.is_some() {
-            return Err(Error::from("单据编号只能分配一次"));
+            return Err(Error::from(crate::error::messages::document_registry::NUMBER_RESTRICTED));
         }
         let document_no = normalize_required_text(
             document_no.into(),
-            "单据编号不能为空",
+            crate::error::messages::shared::NUMBER_REQUIRED,
             DOCUMENT_NO_MAX_LEN,
-            "单据编号过长",
+            crate::error::messages::shared::NUMBER_TOO_LONG,
         )?;
 
         self.document_no = document_no;
@@ -378,7 +380,7 @@ impl BusinessDocument {
     /// 已经存在绑定时返回错误。
     pub fn bind_approval_definition(&mut self, binding: ApprovalDefinitionBinding) -> Result<()> {
         if self.approval_binding.is_some() {
-            return Err(Error::from("审批绑定已存在"));
+            return Err(Error::from(crate::error::messages::document_registry::APPROVAL_BINDING_DUPLICATE));
         }
         self.approval_binding = Some(binding);
         Ok(())
@@ -396,13 +398,13 @@ impl BusinessDocument {
         returned_binding: Option<&ApprovalDefinitionBinding>,
     ) -> Result<()> {
         if self.document_type != expected_document_type {
-            return Err(Error::from("无审批单据注册类型与业务实体不一致"));
+            return Err(Error::from(crate::error::messages::document_registry::APPROVAL_MISMATCH));
         }
         if self.approval_binding.is_some() {
-            return Err(Error::from("无审批单据注册行不得预置审批绑定"));
+            return Err(Error::from(crate::error::messages::document_registry::ENSURE_NO_APPROVAL_REGISTRATION_APPROVAL_BINDING_DISALLOWED));
         }
         if returned_binding.is_some() {
-            return Err(Error::from("无审批单据不得写入审批绑定"));
+            return Err(Error::from(crate::error::messages::document_registry::APPROVAL_WRITE_DISALLOWED));
         }
         Ok(())
     }
@@ -421,7 +423,9 @@ impl BusinessDocument {
         at: Instant,
     ) -> Result<()> {
         let Some(current) = self.approval_binding.as_ref() else {
-            return Err(Error::from("尚未绑定审批定义"));
+            return Err(Error::from(
+                crate::error::messages::document_registry::BINDING_APPROVAL_DEFINITION_NOT_BOUND,
+            ));
         };
         self.approval_binding = Some(current.upgrade(
             approval_process_definition_id,
@@ -498,7 +502,7 @@ impl BusinessDocument {
     /// 缺少审批绑定时返回错误。
     pub fn mark_approval_started(&mut self, at: Instant) -> Result<()> {
         if self.approval_binding.is_none() {
-            return Err(Error::from("未绑定审批定义的单据不能启动审批"));
+            return Err(Error::from(crate::error::messages::document_registry::BINDING_APPROVAL_DEFINITION_APPROVAL_NOT_BOUND_DISALLOWED));
         }
         if self.approval_started_at.is_none() {
             self.approval_started_at = Some(at);

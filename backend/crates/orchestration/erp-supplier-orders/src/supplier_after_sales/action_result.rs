@@ -14,7 +14,9 @@ use erp_supply::service::supplier_fulfillment::mapping::action_line_view;
 use mongodb::Database;
 use persistence_core::{Executor, Transactional};
 
-use crate::{Error, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 
 /// 仅由原命令构造的结果定位，不改变该动作的完整资格和范围。
 pub(crate) enum ActionResult {
@@ -107,7 +109,9 @@ impl ActionResultRead for MongoActionResultRead {
             .supplier_fulfillment_orders()
             .find_authorized(order_id, scope, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("原订单不存在或无权读取动作结果".into()))?;
+            .ok_or_else(
+            crate::errors::messages::supplier_after_sales::read_result_not_found_or_inaccessible,
+        )?;
 
         let action_id = self.action_id(order_id, target, executor).await?;
         let action = self
@@ -116,7 +120,7 @@ impl ActionResultRead for MongoActionResultRead {
             .find_by_id(&action_id, executor)
             .await?
             .filter(|action| action.supplier_fulfillment_order_id.as_ref() == order_id)
-            .ok_or_else(|| Error::NotFound("原动作不存在或不属于当前订单".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_after_sales::view_not_found)?;
         let lines = match target {
             ActionResult::Refund(_) => {
                 self.db
@@ -155,7 +159,7 @@ impl MongoActionResultRead {
                 .find_by_id(order_id, executor)
                 .await?
                 .and_then(|execution| execution.cancellation_action_id)
-                .ok_or_else(|| Error::NotFound("原取消动作不存在".into())),
+                .ok_or_else(crate::errors::messages::supplier_after_sales::action_id_not_found),
         }
     }
 }

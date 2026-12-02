@@ -41,5 +41,5 @@ impl AccessMapping for UnavailableMapping {
 
 // 构造可与身份设施故障区分的测试错误，便于判断实际失败阶段。
 fn mapping_unavailable() -> Error {
-    Error::Internal("测试查询映射不可执行".into())
+    crate::error::messages::authorization::query_mapping_failed()
 }

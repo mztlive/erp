@@ -86,9 +86,9 @@ impl ReturnsReadService {
             .purchase_return_orders()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("采购退货单不存在".into()))?;
+            .ok_or_else(Error::purchase_return_not_found)?;
         if order.purchase_order_id.as_ref() != source_id {
-            return Err(Error::ValidationError("采购退货命令结果与原采购来源不一致".into()));
+            return Err(Error::purchase_return_result_source_mismatch());
         }
         purchase_return_order_with_lines(&self.db, order, executor).await
     }
@@ -124,12 +124,12 @@ impl ReturnsReadService {
 
         let snapshot = self.purchase_return_list_snapshot(params, actor).await?;
         if expected.is_some_and(|value| value != snapshot.scope_version) {
-            return Err(crate::support::data_scope_changed("数据范围已变化，请从第一页刷新"));
+            return Err(Error::data_scope_requires_refresh());
         }
 
         let current = self.purchase_return_scope_fingerprint(params, actor).await?;
         if current != snapshot.scope_version {
-            return Err(crate::support::data_scope_changed("数据范围或业务单据已变化，请刷新"));
+            return Err(Error::data_scope_or_document_changed());
         }
         Ok(snapshot)
     }
@@ -158,7 +158,7 @@ impl ReturnsReadService {
         let first = self.load_authorized_purchase_return(id, actor).await?;
         let current = self.load_authorized_purchase_return(id, actor).await?;
         if first.1 != current.1 {
-            return Err(crate::support::data_scope_changed("数据范围或采购退货单已变化，请刷新"));
+            return Err(Error::purchase_return_scope_or_document_changed());
         }
         Ok(first.0)
     }
@@ -309,12 +309,12 @@ async fn purchase_return_detail(
     let (context, scope) = access.resolve(actor, &purchase_order_permissions::DETAIL, executor).await?;
     let (identity, source_id) = authorized_returns::identity(db, id, &scope, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("采购退货单不存在或无权查看".into()))?;
+        .ok_or_else(Error::purchase_return_not_visible)?;
     let source = db
         .purchase_orders()
         .find_authorized(&source_id, &scope, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("采购退货单不存在或无权查看".into()))?;
+        .ok_or_else(Error::purchase_return_not_visible)?;
 
     let view = purchase_return_order_view(db, identity, executor).await?;
     let version = format!("{}:{}:{}", context.scope_version, source.base.id, source.base.version);
@@ -364,7 +364,7 @@ async fn list_query(
 // 超过 10000 行时返回原有查询上限错误。
 fn list_scope_version(scope_version: &str, versions: &[PurchaseReturnVersion]) -> Result<String> {
     if versions.len() > 10_000 {
-        return Err(Error::ValidationError("采购退货查询超过上限，请收窄原采购单条件".into()));
+        return Err(Error::purchase_return_query_limit());
     }
     let mut fingerprint = DefaultHasher::new();
     versions.hash(&mut fingerprint);
@@ -453,7 +453,7 @@ async fn purchase_return_order_view(
         .purchase_return_orders()
         .find_by_id(&id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("采购退货单不存在".to_string()))?;
+        .ok_or_else(Error::purchase_return_not_found)?;
     purchase_return_order_with_lines(db, order, executor).await
 }
 

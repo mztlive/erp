@@ -197,8 +197,12 @@ impl FinanceResponsibilityRule {
         data: FinanceResponsibilityRuleData,
         created_by: impl Into<String>,
     ) -> Result<Self> {
-        let id =
-            normalize_required_text(id.into(), "财务责任规则ID不能为空", ID_MAX_LEN, "财务责任规则ID过长")?;
+        let id = normalize_required_text(
+            id.into(),
+            crate::error::messages::work_item::NEW_NORMALIZE_REQUIRED_TEXT,
+            ID_MAX_LEN,
+            crate::error::messages::work_item::FINANCE_RESPONSIBILITY_NORMALIZE_REQUIRED_TEXT,
+        )?;
         let created_by = normalize_actor(created_by.into())?;
         let normalized = NormalizedRuleData::try_from(data)?;
         Ok(Self {
@@ -279,9 +283,9 @@ impl<'a> FinanceResponsibilityRuleSet<'a> {
     ) -> Result<&'a FinanceResponsibilityRule> {
         let counterparty_id = normalize_required_text_ref(
             counterparty_id,
-            "财务责任往来方不能为空",
+            crate::error::messages::work_item::RESOLVE_NORMALIZE_REQUIRED_TEXT_REF,
             COUNTERPARTY_ID_MAX_LEN,
-            "财务责任往来方过长",
+            crate::error::messages::work_item::FINANCE_RESPONSIBILITY_NORMALIZE_REQUIRED_TEXT_REF,
         )?;
 
         if let Some(rule) =
@@ -293,8 +297,8 @@ impl<'a> FinanceResponsibilityRuleSet<'a> {
         }
 
         self.unique_match(operation, FinanceResponsibilityScope::Default, |_| true)?.ok_or_else(|| {
-            Error::from(format!(
-                "{}未配置{}责任人，也未配置默认负责人",
+            Error::from(crate::error::formatting::work_item!(
+                configuration_owner_not_configured,
                 operation.counterparty_label(),
                 operation.label()
             ))
@@ -312,7 +316,10 @@ impl<'a> FinanceResponsibilityRuleSet<'a> {
         });
         let first = matched.next();
         if matched.next().is_some() {
-            return Err(Error::from(format!("{}存在重复启用责任规则，请先停用冲突规则", operation.label())));
+            return Err(Error::from(crate::error::formatting::work_item!(
+                matched_next_invalid,
+                operation.label()
+            )));
         }
         Ok(first)
     }
@@ -342,14 +349,14 @@ impl TryFrom<FinanceResponsibilityRuleData> for NormalizedRuleData {
             normalize_optional_text(data.counterparty_id, "财务责任往来方", COUNTERPARTY_ID_MAX_LEN)?;
         match (data.scope, counterparty_id.as_ref()) {
             (FinanceResponsibilityScope::Counterparty, None) => {
-                return Err(Error::from(format!(
-                    "精确{}责任规则必须选择{}",
+                return Err(Error::from(crate::error::formatting::work_item!(
+                    selection_required,
                     data.operation.label(),
                     data.operation.counterparty_label()
                 )));
             },
             (FinanceResponsibilityScope::Default, Some(_)) => {
-                return Err(Error::from("默认财务责任规则不得指定往来方"));
+                return Err(Error::from(crate::error::messages::work_item::TRY_FROM_INVALID));
             },
             _ => {},
         }
@@ -388,7 +395,12 @@ fn selector_key(
 }
 
 fn normalize_actor(value: String) -> Result<String> {
-    normalize_required_text(value, "财务责任规则操作人不能为空", ACTOR_ID_MAX_LEN, "财务责任规则操作人过长")
+    normalize_required_text(
+        value,
+        crate::error::messages::work_item::ACTOR_REQUIRED,
+        ACTOR_ID_MAX_LEN,
+        crate::error::messages::work_item::ACTOR_TOO_LONG,
+    )
 }
 
 #[cfg(test)]

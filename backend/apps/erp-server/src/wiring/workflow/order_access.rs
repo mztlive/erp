@@ -6,14 +6,14 @@ use application_core::AuditActor;
 use erp_identity::{AccessTarget, AuthorizationService, Error as IdentityError};
 use erp_permissions::{purchase_order, sales_order};
 use erp_read_models::workbench::authority::WorkItemFactsReader;
+use erp_workflow::Result as WorkflowResult;
 use erp_workflow::entity::document_registry::DocumentType;
 use erp_workflow::ports::OrderTaskSource;
-use erp_workflow::{Error as WorkflowError, Result as WorkflowResult};
 use mongodb::Database;
 use persistence_core::Executor;
 
 use super::map_service;
-use crate::wiring::errors::Error;
+use crate::wiring::errors::{Error, workflow as workflow_errors};
 
 // 审批沿强实体外键取得当前订单，展示根节点不提供读取权。
 // `authorization` 为启动时完整绑定的共享授权服务，`executor` 为调用方执行器。
@@ -28,7 +28,7 @@ pub(super) async fn approval_readable(
     executor: &mut dyn Executor,
 ) -> WorkflowResult<bool> {
     let kind = OrderTaskSource::approval_kind(document_type)
-        .ok_or_else(|| WorkflowError::ValidationError("不是已接入的订单审批类型".into()))?;
+        .ok_or_else(workflow_errors::unsupported_order_approval_type)?;
     let key = (kind, document_id.to_string());
     let facts = WorkItemFactsReader::new(db.clone())
         .load(&HashSet::from([key.clone()]), executor)
@@ -41,7 +41,7 @@ pub(super) async fn approval_readable(
         .order_scope_source
         .as_ref()
         .filter(|source| source.matches_kind(kind))
-        .ok_or_else(|| WorkflowError::Internal("订单审批缺少权威来源".into()))?;
+        .ok_or_else(workflow_errors::order_approval_source_missing)?;
     let (permission, id) = match source {
         OrderTaskSource::Sales(id) => (&sales_order::DETAIL, id),
         OrderTaskSource::Purchase(id) => (&purchase_order::DETAIL, id),

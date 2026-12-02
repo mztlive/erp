@@ -9,6 +9,13 @@ use erp_core::validation::{normalize_optional_text, normalize_required_text};
 use erp_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 
+use crate::error::messages::access_control::{
+    self as errors, ACCESS_CONTROL_NORMALIZE_REQUIRED_TEXT as AUDIT_ACTOR_REQUIRED, ACTOR_ID_TOO_LONG,
+    AUDIT_EVENT_NORMALIZE_REQUIRED_TEXT as AUDIT_ACTION_TOO_LONG, NAME_REQUIRED, NAME_TOO_LONG,
+    NEW_NORMALIZE_REQUIRED_TEXT as AUDIT_ACTION_REQUIRED, OBJECT_REQUIRED, OBJECT_TOO_LONG, ROLE_REQUIRED,
+    ROLE_TOO_LONG,
+};
+
 /// 操作者 ID 最大长度。
 const ACTOR_ID_MAX_LEN: usize = 128;
 /// 操作者名称快照最大长度。
@@ -148,25 +155,25 @@ impl AuditEvent {
     /// 必填文本为空、任一文本超长、变更字段名为空或原始字段名列表超过 64 项时返回错误；
     /// 可选空白文本视为缺省，变更字段名去重并保留首次出现的顺序。
     pub fn new(id: AuditEventId, data: AuditEventData) -> Result<Self> {
-        let actor_id =
-            normalize_required_text(data.actor_id, "操作者ID不能为空", ACTOR_ID_MAX_LEN, "操作者ID过长")?;
-        let actor_label = normalize_required_text(
-            data.actor_label,
-            "操作者名称不能为空",
-            ACTOR_LABEL_MAX_LEN,
-            "操作者名称过长",
+        let actor_id = normalize_required_text(
+            data.actor_id,
+            AUDIT_ACTOR_REQUIRED,
+            ACTOR_ID_MAX_LEN,
+            ACTOR_ID_TOO_LONG,
         )?;
+        let actor_label =
+            normalize_required_text(data.actor_label, NAME_REQUIRED, ACTOR_LABEL_MAX_LEN, NAME_TOO_LONG)?;
         let actor_role =
-            normalize_required_text(data.actor_role, "责任角色不能为空", ACTOR_ROLE_MAX_LEN, "责任角色过长")?;
+            normalize_required_text(data.actor_role, ROLE_REQUIRED, ACTOR_ROLE_MAX_LEN, ROLE_TOO_LONG)?;
 
-        let action_type =
-            normalize_required_text(data.action_type, "动作不能为空", ACTION_TYPE_MAX_LEN, "动作过长")?;
-        let object_type = normalize_required_text(
-            data.object_type,
-            "对象类型不能为空",
-            OBJECT_TYPE_MAX_LEN,
-            "对象类型过长",
+        let action_type = normalize_required_text(
+            data.action_type,
+            AUDIT_ACTION_REQUIRED,
+            ACTION_TYPE_MAX_LEN,
+            AUDIT_ACTION_TOO_LONG,
         )?;
+        let object_type =
+            normalize_required_text(data.object_type, OBJECT_REQUIRED, OBJECT_TYPE_MAX_LEN, OBJECT_TOO_LONG)?;
         let object_id = normalize_optional_text(data.object_id, "对象ID", OBJECT_ID_MAX_LEN)?;
         let object_label = normalize_optional_text(data.object_label, "对象标题", OBJECT_LABEL_MAX_LEN)?;
 
@@ -202,13 +209,21 @@ impl AuditEvent {
 // 再按首次出现的顺序保留不同字段，控制审计体积。
 fn normalize_field_names(field_names: Vec<String>) -> Result<Vec<String>> {
     if field_names.len() > MAX_CHANGED_FIELDS {
-        return Err(Error::from(format!("变更字段名数量不能超过 {MAX_CHANGED_FIELDS}")));
+        return Err(Error::from(crate::error::formatting::access_control!(
+            field_quantity_changed,
+            MAX_CHANGED_FIELDS = MAX_CHANGED_FIELDS
+        )));
     }
 
     let mut seen = HashSet::new();
     let mut normalized = Vec::with_capacity(field_names.len());
     for name in field_names {
-        let name = normalize_required_text(name, "变更字段名不能为空", FIELD_NAME_MAX_LEN, "变更字段名过长")?;
+        let name = normalize_required_text(
+            name,
+            errors::FIELD_CHANGED,
+            FIELD_NAME_MAX_LEN,
+            errors::FIELD_CHANGED_TOO_LONG,
+        )?;
         if seen.insert(name.clone()) {
             normalized.push(name);
         }

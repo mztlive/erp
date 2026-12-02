@@ -44,7 +44,7 @@ impl DeliveryPacking {
                 let line = original
                     .iter()
                     .find(|line| line.base.id == item.delivery_line_id)
-                    .ok_or_else(|| Error::from("发货行已变更"))?;
+                    .ok_or_else(|| Error::from(crate::error::messages::fulfillment::SHIPMENT_CHANGED))?;
                 let (quantity, left) = partition_quantities(&packing, &current.key, item)?;
 
                 if quantity > Decimal::ZERO {
@@ -93,8 +93,9 @@ fn partition_quantities(
         .and_then(|row| row.items.iter().find(|entry| entry.delivery_line_id == item.delivery_line_id))
         .map(|entry| entry.quantity.to_decimal())
         .unwrap_or(Decimal::ZERO);
-    let left =
-        item.quantity.to_decimal().checked_sub(quantity).ok_or_else(|| Error::from("发货数量超出范围"))?;
+    let left = item.quantity.to_decimal().checked_sub(quantity).ok_or_else(|| {
+        Error::from(crate::error::messages::fulfillment::SHIPMENT_QUANTITY_SCOPE_OUT_OF_RANGE)
+    })?;
     Ok((quantity, left))
 }
 
@@ -133,8 +134,10 @@ fn new_line(
         DeliveryLineData {
             delivery_id: DeliveryId::new(&target.base.id),
             line_no: offset
-                .checked_add(u32::try_from(index + 1).map_err(|_| Error::from("发货行数超限"))?)
-                .ok_or("发货行数超限")?,
+                .checked_add(u32::try_from(index + 1).map_err(|_| {
+                    Error::from(crate::error::messages::fulfillment::NEW_LINE_SHIPMENT_INVALID)
+                })?)
+                .ok_or(crate::error::messages::fulfillment::SHIPMENT_OK_OR)?,
             sales_order_line_id: source.sales_order_line_id.clone(),
             quantity,
             stock_reservation_id: source.stock_reservation_id.clone(),

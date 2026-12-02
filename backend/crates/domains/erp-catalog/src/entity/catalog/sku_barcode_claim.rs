@@ -7,7 +7,10 @@ use entity_macros::Entity;
 use erp_core::validation::non_empty_trimmed;
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
+use crate::error::messages::catalog::{BARCODE_REQUIRED, LINKED_SKU_REQUIRED};
 
 /// 同一条码只能由一个稳定 SKU 身份占用，多次修订保留同一占用事实。
 #[derive(Debug, Clone, Serialize, Deserialize, Entity)]
@@ -25,10 +28,10 @@ impl SkuBarcodeClaim {
     ///
     /// `barcode` 为实际条码原文，`sku_id` 为稳定公司 SKU 身份。
     pub fn new(barcode: &str, sku_id: &str) -> Result<Self> {
-        let barcode = non_empty_trimmed(barcode, "条码不能为空")?;
-        let sku_id = non_empty_trimmed(sku_id, "关联的公司 SKU 不能为空，请重新选择")?;
+        let barcode = non_empty_trimmed(barcode, BARCODE_REQUIRED)?;
+        let sku_id = non_empty_trimmed(sku_id, LINKED_SKU_REQUIRED)?;
         if barcode.chars().count() > 128 || sku_id.chars().count() > 128 {
-            return Err(Error::ValidationError("条码或所选 SKU 编号过长，请修改后重试".into()));
+            return Err(crate::error::messages::catalog::catalog_sku_number_too_long());
         }
         Ok(Self { base: BaseModel::new(barcode.clone()), barcode, sku_id })
     }
@@ -40,7 +43,7 @@ impl SkuBarcodeClaim {
     /// `sku_id` 为本次归属，`revision_owners` 为同事务内读取的条码修订归属。
     pub fn ensure_owner(&self, sku_id: &str, revision_owners: &HashSet<String>) -> Result<()> {
         if self.sku_id != sku_id || revision_owners.iter().any(|owner| owner != sku_id) {
-            return Err(Error::ConflictError("条码已被其他 SKU 占用或存在歧义，请明确匹配后重新核对".into()));
+            return Err(crate::error::messages::catalog::sku_reservation_conflict());
         }
         Ok(())
     }

@@ -66,7 +66,7 @@ impl AssignCustomerAssignment {
         change_reason: String,
     ) -> Result<Self> {
         if assignment_role == AssignmentRole::Collaborator {
-            return Err(erp_core::Error::from("不再支持指定协作销售"));
+            return Err(erp_core::Error::from(crate::error::messages::customer::ASSIGNMENT_ROLE_INVALID));
         }
         let user_id = normalize_user_id(user_id)?;
         let change_reason = normalize_change_reason(change_reason)?;
@@ -162,7 +162,7 @@ impl EndCustomerAssignment {
         change_reason: String,
     ) -> Result<Self> {
         if version < 1 {
-            return Err(erp_core::Error::from("资料版本无效，请刷新页面后重试"));
+            return Err(erp_core::Error::from(crate::error::messages::customer::REVISION_INVALID));
         }
         let assignment_id = normalize_assignment_id(assignment_id)?;
         let change_reason = normalize_change_reason(change_reason)?;

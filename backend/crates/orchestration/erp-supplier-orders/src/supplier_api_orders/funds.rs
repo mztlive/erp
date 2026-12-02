@@ -23,10 +23,11 @@ pub fn execution_budget(
     execution: &ApiOrderExecution,
     codec: &SensitiveDataCodec,
 ) -> Result<ApprovedExecutionBudget> {
-    let encrypted = execution
-        .request_encrypted
-        .as_ref()
-        .ok_or_else(|| Error::BusinessLogicError("执行组尚未冻结批准预算".into()))?;
+    let encrypted = execution.request_encrypted.as_ref().ok_or_else(|| {
+        Error::BusinessLogicError(
+            crate::errors::messages::supplier_api_orders::EXECUTION_BUDGET_BLOCKED.into(),
+        )
+    })?;
     Ok(read_budget(execution, &codec.decrypt(encrypted)?)?)
 }
 

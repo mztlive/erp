@@ -67,8 +67,9 @@ impl PurchaseChangePayableWrite {
 
     // 用本次事务已读取的原应付子账和冻结采购差额准备后续写入，保持子账金额与差额来源一致。
     fn build_posting(&self, existing: Option<PayableAccount>) -> Result<(PayableAccount, PayableEntry)> {
-        let mut account = existing
-            .ok_or_else(|| Error::BusinessLogicError("采购单缺少正式应付子账，不能生效采购变更".into()))?;
+        let mut account = existing.ok_or_else(
+            crate::error::messages::payable::purchase_order_payable_procurement_missing_disallowed,
+        )?;
         account
             .apply_purchase_change(
                 &self.input.purchase_order_id,
@@ -135,7 +136,7 @@ pub async fn sync_purchase_subject(
         .payable_accounts()
         .find_by_purchase_order(order_id, executor)
         .await?
-        .ok_or_else(|| Error::BusinessLogicError("采购单缺少正式应付子账".into()))?;
+        .ok_or_else(crate::error::messages::payable::purchase_order_payable_missing)?;
     account.purchase_revision_id = Some(revision_id.to_string());
     account.settlement_party_id = Some(party_id.to_owned());
     account.settlement_party_name = Some(party_name.to_owned());

@@ -8,7 +8,7 @@ use erp_core::ids::SupplierApiConnectionId;
 use erp_core::validation::normalize_required_text;
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, Result};
+use crate::Result;
 
 mod catalog;
 pub use catalog::CatalogCallbackProgress;
@@ -64,8 +64,12 @@ impl SupplierCallbackReceipt {
         body_encrypted: String,
         refresh_hints: Vec<SupplierRefreshHint>,
     ) -> Result<Self> {
-        let body_encrypted =
-            normalize_required_text(body_encrypted, "推送证据密文不能为空", 1024 * 1024, "推送证据超限")?;
+        let body_encrypted = normalize_required_text(
+            body_encrypted,
+            crate::error::messages::supplier_callback::RECEIVED_NORMALIZE_REQUIRED_TEXT,
+            1024 * 1024,
+            crate::error::messages::supplier_callback::SUPPLIER_CALLBACK_NORMALIZE_REQUIRED_TEXT,
+        )?;
         if connection_id.is_empty()
             || refresh_hints.is_empty()
             || refresh_hints.len() > 1000
@@ -87,7 +91,7 @@ impl SupplierCallbackReceipt {
                     )
             })
         {
-            return Err(Error::ValidationError("供应商推送接收意图无效".into()));
+            return Err(crate::error::messages::supplier_callback::supplier_invalid());
         }
 
         Ok(Self {
@@ -124,13 +128,13 @@ impl SupplierCallbackReceipt {
     /// `at` 为 ERP 结束处理的时间。
     pub fn mark_orders_resolved(&mut self, retired_intents: usize, at: Instant) -> Result<()> {
         if self.refresh_hints.is_empty() || retired_intents > self.refresh_hints.len() {
-            return Err(Error::ValidationError("订单同步结果数量无效，请核对后重试".into()));
+            return Err(crate::error::messages::supplier_callback::result_quantity_invalid());
         }
         if self.refresh_hints.iter().any(|hint| {
             !matches!(hint.topic.as_str(), "order" | "refund")
                 || !matches!(hint.target_kind.as_str(), "merchant_order" | "external_order")
         }) {
-            return Err(Error::ValidationError("推送仍包含未应用的非订单变化".into()));
+            return Err(crate::error::messages::supplier_callback::refresh_hints_iter_any_invalid());
         }
 
         self.status = if retired_intents == self.refresh_hints.len() {

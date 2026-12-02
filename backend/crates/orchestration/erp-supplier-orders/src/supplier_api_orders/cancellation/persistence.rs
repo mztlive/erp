@@ -36,13 +36,15 @@ impl SupplierApiOrderProcess {
                     let action_id = saved
                         .cancellation_action_id
                         .as_ref()
-                        .ok_or_else(|| Error::NotFound("原取消动作身份缺失".into()))?;
+                        .ok_or_else(crate::errors::messages::supplier_api_orders::persistence_not_found)?;
                     let mut action = db
                         .supplier_order_actions()
                         .find_by_id(action_id, executor)
                         .await?
                         .filter(|action| action.supplier_fulfillment_order_id.as_ref() == saved.base.id)
-                        .ok_or_else(|| Error::NotFound("原取消动作不属于当前执行".into()))?;
+                        .ok_or_else(
+                            crate::errors::messages::supplier_api_orders::persist_cancellation_not_found,
+                        )?;
                     project_cancellation_action(&saved, &mut action)?;
                     db.supplier_api_order_executions().update(&mut saved, executor).await?;
                     db.supplier_order_actions().update(&mut action, executor).await?;
@@ -69,16 +71,14 @@ impl SupplierApiOrderProcess {
             .load_connection(&execution.connection_id, executor)
             .await?;
         if connection.supplier_id.as_ref() != execution.supplier_id {
-            return Err(Error::ConflictError("原取消连接归属已变化".into()));
+            return Err(crate::errors::messages::supplier_api_orders::connection_owner_mismatch());
         }
         let connector = self
             .runtime
             .fulfillment_connector(&connection)
             .map_err(|error| Error::BusinessLogicError(error.summary))?;
         if connector.cancellations().is_none() {
-            return Err(Error::BusinessLogicError(
-                "当前供应商对接方式不支持自动取消原订单，请联系供应商处理".into(),
-            ));
+            return Err(crate::errors::messages::supplier_api_orders::supplier_unsupported());
         }
 
         let order = self
@@ -86,7 +86,7 @@ impl SupplierApiOrderProcess {
             .supplier_fulfillment_orders()
             .find_by_id(&execution.base.id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("原供应商订单不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_api_orders::supplier_not_found)?;
         Ok(execution.ensure_cancellation_order(&order)?)
     }
 }

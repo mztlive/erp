@@ -8,6 +8,9 @@ use erp_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::entity::ensure_paired;
+use crate::error::messages::bulk_job::{
+    OBJECT_TYPE_AND_ID_MISMATCH, RESULT_TYPE_AND_ID_MISMATCH, VERSION_AND_DIGEST_MISMATCH,
+};
 
 /// 对象类型代码最大长度。
 const OBJECT_TYPE_MAX_LEN: usize = 64;
@@ -138,7 +141,7 @@ impl BackgroundJobItem {
     /// 只有失败且标记为结果待确认的项可被确认。
     pub fn confirm_unknown_success(&mut self) -> Result<()> {
         if self.status != Some(ItemStatus::Failed) || self.result_code.as_deref() != Some("outcome_unknown") {
-            return Err(Error::from("仅处于待确认状态的明细项可确认成功，请刷新查看最新状态"));
+            return Err(Error::from(crate::error::messages::bulk_job::STATUS_LINE_INVALID));
         }
         self.status = Some(ItemStatus::Success);
         self.result_code = None;
@@ -151,7 +154,7 @@ impl BackgroundJobItem {
     /// 原项目不是结果待确认时拒绝覆盖已有结果。
     pub fn confirm_unknown_failure(&mut self) -> Result<()> {
         if self.status != Some(ItemStatus::Failed) || self.result_code.as_deref() != Some("outcome_unknown") {
-            return Err(Error::from("仅处于待确认状态的明细项可确认失败，请刷新查看最新状态"));
+            return Err(Error::from(crate::error::messages::bulk_job::STATUS_LINE_FAILED));
         }
         self.result_code = Some("row_failed".into());
         self.result_summary = Some("已核对原操作结果，执行失败".into());
@@ -165,20 +168,16 @@ impl BackgroundJobItem {
     /// 当 `item_no` 为 0、对象类型/ID 不成对，或字段超长时返回错误。
     pub fn new(id: BackgroundJobItemId, data: BackgroundJobItemData) -> Result<Self> {
         if data.item_no == 0 {
-            return Err(Error::from("逐项序号必须从 1 开始"));
+            return Err(Error::from(crate::error::messages::bulk_job::START_REQUIRED));
         }
 
         let object_type = normalize_optional_text(data.object_type, "对象类型", OBJECT_TYPE_MAX_LEN)?;
         let object_id = normalize_optional_text(data.object_id, "对象ID", OBJECT_ID_MAX_LEN)?;
-        ensure_paired(object_type.is_some(), object_id.is_some(), "对象类型与对象ID必须同时提供或同时省略")?;
+        ensure_paired(object_type.is_some(), object_id.is_some(), OBJECT_TYPE_AND_ID_MISMATCH)?;
 
         let expected_version = normalize_optional_text(data.expected_version, "预期版本", VERSION_MAX_LEN)?;
         let expected_hash = normalize_optional_text(data.expected_hash, "内容摘要", HASH_MAX_LEN)?;
-        ensure_paired(
-            expected_version.is_some(),
-            expected_hash.is_some(),
-            "预期版本与内容摘要必须同时提供或同时省略",
-        )?;
+        ensure_paired(expected_version.is_some(), expected_hash.is_some(), VERSION_AND_DIGEST_MISMATCH)?;
 
         let worksheet_name =
             normalize_optional_text(data.worksheet_name, "工作表名", WORKSHEET_NAME_MAX_LEN)?;
@@ -219,22 +218,18 @@ impl BackgroundJobItem {
         result_object_id: Option<String>,
     ) -> Result<()> {
         if self.status.is_some() {
-            return Err(Error::from("逐项结果只能记录一次"));
+            return Err(Error::from(crate::error::messages::bulk_job::RESULT_RECORD_RESTRICTED));
         }
 
         let result_code = normalize_optional_text(result_code, "结果代码", RESULT_CODE_MAX_LEN)?;
         if status == ItemStatus::Failed && result_code.is_none() {
-            return Err(Error::from("失败项必须记录脱敏原因代码"));
+            return Err(Error::from(crate::error::messages::bulk_job::RECORD_REASON_FAILED_REQUIRED));
         }
         let result_summary = normalize_optional_text(result_summary, "结果摘要", RESULT_SUMMARY_MAX_LEN)?;
         let result_object_type =
             normalize_optional_text(result_object_type, "结果对象类型", OBJECT_TYPE_MAX_LEN)?;
         let result_object_id = normalize_optional_text(result_object_id, "结果对象ID", OBJECT_ID_MAX_LEN)?;
-        ensure_paired(
-            result_object_type.is_some(),
-            result_object_id.is_some(),
-            "结果对象类型与结果对象ID必须同时提供或同时省略",
-        )?;
+        ensure_paired(result_object_type.is_some(), result_object_id.is_some(), RESULT_TYPE_AND_ID_MISMATCH)?;
 
         self.status = Some(status);
         self.result_code = result_code;

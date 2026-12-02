@@ -18,8 +18,8 @@ use dto::{PeriodBasisConfig, PeriodBasisOption, ProfitLossExport, ProfitLossQuer
 use mongodb::Database;
 use persistence_core::Transactional;
 
-use crate::Result;
 use crate::sales_center::access::SalesReadContext;
+use crate::{Error, Result};
 
 /// 入口复核的成本详情动作资格；销售单数据范围仍由读取事务独立解析。
 pub struct ProfitLossAccess {
@@ -200,7 +200,7 @@ fn period_basis_config() -> PeriodBasisConfig {
 fn ensure_version(expected: Option<&str>, current: &str) -> Result<()> {
     ScopeVersion::new(expected, EmptyScopeVersion::Provided)
         .verify(current)
-        .map_err(|error| crate::support::data_scope_changed(error.detail()))
+        .map_err(|error| Error::data_scope_changed(error.detail()))
 }
 
 #[cfg(test)]

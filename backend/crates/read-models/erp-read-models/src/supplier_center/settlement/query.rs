@@ -79,7 +79,7 @@ impl SupplierSettlementReadService {
             .supplier_settlement()
             .statement_detail_snapshot(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("供应商结算单不存在".into()))
+            .ok_or_else(Error::supplier_settlement_not_found)
     }
 
     async fn detail(
@@ -89,7 +89,7 @@ impl SupplierSettlementReadService {
         executor: &mut dyn Executor,
     ) -> Result<SettlementStatementDisplayDetail> {
         if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-            return Err(Error::ValidationError("暂时无法查看供应商结算详情，请从结算列表重新打开".into()));
+            return Err(Error::supplier_settlement_detail_unavailable());
         }
 
         let prepared = self.authorized_snapshot(id, actor, executor).await?;
@@ -159,14 +159,14 @@ impl SupplierSettlementReadService {
             .supplier_settlement_statements()
             .find_authorized(id, &scope, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("供应商结算单不存在或无权查看".into()))?;
+            .ok_or_else(Error::supplier_settlement_not_visible)?;
 
         let snapshot = self
             .db
             .supplier_settlement()
             .statement_detail_snapshot(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("供应商结算单不存在或无权查看".into()))?;
+            .ok_or_else(Error::supplier_settlement_not_visible)?;
         let stats = settlement_detail_stats(&snapshot);
         let detail = SupplierSettlementStatementDetailView {
             statement: snapshot.statement.into(),
@@ -215,7 +215,7 @@ impl SupplierSettlementReadService {
                 "未找到与当前结算主题唯一匹配的正式复核任务，已禁止决定",
             ));
         }
-        let item = items.pop().ok_or_else(|| Error::Internal("正式结算复核任务读取失败".to_string()))?;
+        let item = items.pop().ok_or_else(Error::settlement_review_task_read_failed)?;
         if item.business_object_type != "supplier_settlement_statement"
             || item.business_object_id != statement.base.id
             || item.subject_version != statement.subject_hash

@@ -3,13 +3,13 @@
 use entity_core::BaseModel;
 use erp_core::common::time::Instant;
 
+use crate::Result;
 use crate::access_control::ScopedObject;
 use crate::entity::organization::OrgTree;
 use crate::entity::organization_change::{
     OrganizationChangeReceipt, OrganizationChangeRequest, OrganizationOperation, OrganizationState,
 };
 use crate::service::access_control::resolve::AuthorizedDataScope;
-use crate::{Error, Result};
 
 // 用组织 ID 检查配置授权是否覆盖目标。空目标用于创建根节点，须具备公司范围；缺少范围时拒绝。
 fn covers(access: &AuthorizedDataScope, id: Option<&str>) -> bool {
@@ -34,10 +34,10 @@ pub(crate) fn ensure_targets(change: &OrganizationOperation, access: &Authorized
     match change {
         UpdatePersonProfile { profile } => {
             if !covers(access, state.own_org(&profile.user_id, access.as_of)?) {
-                return Err(Error::Forbidden("人员超出组织配置管理边界".into()));
+                return Err(crate::error::messages::organization::staff_organization_out_of_range());
             }
             if profile.org_unit_id.as_deref().is_some_and(|id| !covers(access, Some(id))) {
-                return Err(Error::Forbidden("目标超出组织配置管理边界".into()));
+                return Err(crate::error::messages::organization::organization_configuration_out_of_range());
             }
         },
         CreateUnit { parent_id, .. } => targets.push(parent_id.as_deref()),
@@ -62,7 +62,7 @@ pub(crate) fn ensure_targets(change: &OrganizationOperation, access: &Authorized
     }
 
     if targets.into_iter().any(|id| !covers(access, id)) {
-        return Err(Error::Forbidden("目标超出组织配置管理边界".into()));
+        return Err(crate::error::messages::organization::organization_configuration_out_of_range());
     }
     Ok(())
 }
@@ -86,7 +86,7 @@ pub(crate) fn replay(
     access: &AuthorizedDataScope,
 ) -> Result<OrganizationChangeReceipt> {
     if receipt.request != *request {
-        return Err(Error::ConflictError("本次提交编号已用于其他组织变更，请刷新后重新发起".into()));
+        return Err(crate::error::messages::organization::submission_number_changed());
     }
     ensure_targets(&request.change, access)?;
     Ok(visible_receipt(receipt, access))
@@ -146,6 +146,7 @@ pub(crate) fn prepare_organization_change(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Error;
     use crate::access_control::{ResolvedScope, ScopeClause};
     use crate::entity::organization::{OrgMembership, OrgUnit, OrgUnitKind, OrgValidity};
 

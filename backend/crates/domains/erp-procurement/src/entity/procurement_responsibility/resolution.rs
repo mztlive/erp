@@ -32,9 +32,9 @@ impl ProcurementResponsibilityResolutionLine {
         Ok(Self {
             line_key: normalize_required_text(
                 line_key,
-                "采购责任解析行键不能为空",
+                crate::error::messages::procurement_responsibility::PROCUREMENT_PARSE_KEY_REQUIRED,
                 LINE_KEY_MAX_LEN,
-                "采购责任解析行键过长",
+                crate::error::messages::procurement_responsibility::PROCUREMENT_PARSE_TOO_LONG,
             )?,
             sku_id,
         })
@@ -55,22 +55,26 @@ impl<'a> ProcurementResponsibilityResolutionBatch<'a> {
     /// `lines` 为待解析的稳定业务行。
     pub fn new(lines: &'a [ProcurementResponsibilityResolutionLine]) -> Result<Self> {
         if lines.is_empty() || lines.len() > RESOLUTION_BATCH_MAX_LINES {
-            return Err(Error::from("采购责任解析行数必须在1-200之间"));
+            return Err(Error::from(
+                crate::error::messages::procurement_responsibility::PROCUREMENT_PARSE_REQUIRED,
+            ));
         }
 
         let mut keys = HashSet::with_capacity(lines.len());
         for line in lines {
             let normalized = normalize_required_text_ref(
                 &line.line_key,
-                "采购责任解析行键不能为空",
+                crate::error::messages::procurement_responsibility::PROCUREMENT_RESPONSIBILITY_PROCUREMENT_PARSE_REQUIRED,
                 LINE_KEY_MAX_LEN,
-                "采购责任解析行键过长",
+                crate::error::messages::procurement_responsibility::PROCUREMENT_PARSE_KEY_TOO_LONG,
             )?;
             if normalized != line.line_key {
-                return Err(Error::from("采购责任解析行键必须使用规范化稳定值"));
+                return Err(Error::from(crate::error::messages::procurement_responsibility::RESOLUTION_LINE_KEY_REQUIRES_CANONICAL_VALUE));
             }
             if !keys.insert(line.line_key.as_str()) {
-                return Err(Error::from("采购责任解析行键不能重复"));
+                return Err(Error::from(
+                    crate::error::messages::procurement_responsibility::PROCUREMENT_PARSE_DISALLOWED,
+                ));
             }
         }
         Ok(Self { lines })
@@ -97,7 +101,9 @@ impl EligibleProcurementOwner {
     /// `account` 为当前账号主数据。
     pub fn from_account(account: &AccountSummary) -> Result<Self> {
         if !account.is_active_backoffice() {
-            return Err(Error::from("采购负责人必须为可登录后台账号"));
+            return Err(Error::from(
+                crate::error::messages::procurement_responsibility::PROCUREMENT_OWNER_LOGIN_REQUIRED,
+            ));
         }
         Ok(Self { user_id: account.id.clone(), name: account.display_name.clone() })
     }
@@ -141,17 +147,17 @@ impl ProcurementResponsibilityResolutionIdentity {
         Ok(Self {
             line_key: normalize_required_text(
                 line_key,
-                "采购责任解析行键不能为空",
+                crate::error::messages::procurement_responsibility::PROCUREMENT_PARSE_KEY_REQUIRED,
                 LINE_KEY_MAX_LEN,
-                "采购责任解析行键过长",
+                crate::error::messages::procurement_responsibility::PROCUREMENT_PARSE_TOO_LONG,
             )?,
             owner_user_id: normalize_required_text(
                 owner_user_id,
-                "采购负责人不能为空",
+                crate::error::messages::procurement_responsibility::PROCUREMENT_RESPONSIBILITY_PROCUREMENT_OWNER_REQUIRED,
                 128,
-                "采购负责人过长",
+                crate::error::messages::procurement_responsibility::PROCUREMENT_OWNER_TOO_LONG,
             )?,
-            rule_id: normalize_required_text(rule_id, "采购责任规则不能为空", 128, "采购责任规则过长")?,
+            rule_id: normalize_required_text(rule_id, crate::error::messages::procurement_responsibility::PROCUREMENT_REQUIRED, 128, crate::error::messages::procurement_responsibility::PROCUREMENT_TOO_LONG)?,
             rule_type,
         })
     }
@@ -220,8 +226,9 @@ impl<'a> ProcurementResponsibilityRuleSet<'a> {
             return Ok(rule);
         }
 
-        self.unique_match(ProcurementResponsibilityRuleType::DefaultDispatcher, |_| true)?
-            .ok_or_else(|| Error::from("采购责任解析失败：未配置具体默认调度人"))
+        self.unique_match(ProcurementResponsibilityRuleType::DefaultDispatcher, |_| true)?.ok_or_else(|| {
+            Error::from(crate::error::messages::procurement_responsibility::PROCUREMENT_PARSE_FAILED)
+        })
     }
 
     /// 询价整单优先选择询价池；未配置时沿用商品规则与通用兜底。
@@ -281,8 +288,9 @@ impl<'a> ProcurementResponsibilityRuleSet<'a> {
                 ProcurementResponsibilityRuleType::ProductKind => "商品类型",
                 ProcurementResponsibilityRuleType::DefaultDispatcher => "默认分配",
             };
-            return Err(Error::from(format!(
-                "匹配采购负责人失败：同一层级存在多条启用的{rule_label}规则，请联系管理员调整"
+            return Err(Error::from(crate::error::formatting::procurement_responsibility!(
+                procurement_owner_failed,
+                rule_label = rule_label
             )));
         }
         Ok(first)
@@ -296,11 +304,15 @@ impl<'a> ProcurementResponsibilityRuleSet<'a> {
 // `category_chain` 为当前分类到根分类的有序链。
 fn ensure_category_chain(category_chain: &[ProductCategoryId]) -> Result<()> {
     if category_chain.is_empty() {
-        return Err(Error::from("采购责任解析缺少商品分类"));
+        return Err(Error::from(
+            crate::error::messages::procurement_responsibility::PROCUREMENT_PARSE_MISSING,
+        ));
     }
     let mut seen = HashSet::new();
     if category_chain.iter().any(|category| !seen.insert(category.as_ref())) {
-        return Err(Error::from("采购责任解析发现分类父级环"));
+        return Err(Error::from(
+            crate::error::messages::procurement_responsibility::PROCUREMENT_PARSE_INVALID,
+        ));
     }
     Ok(())
 }

@@ -22,8 +22,8 @@ use serde_json::json;
 
 use super::command::scoped_command;
 use super::{PortalDecision, PortalReview, PortalTransition, SupplierPortalProcess};
+use crate::Result;
 use crate::supply_governance::offering::MongoOfferingQualification;
-use crate::{Error, Result};
 
 impl SupplierPortalProcess {
     /// 即时更新本供应商可供事实，不改变商务和内部管控。
@@ -114,9 +114,9 @@ impl SupplierPortalProcess {
                             app.ensure_owned(
                                 &actor.supplier_id,
                                 &actor.audit_actor(),
-                                input
-                                    .expected_version
-                                    .ok_or_else(|| Error::ValidationError("修改草稿必须提供版本".into()))?,
+                                input.expected_version.ok_or_else(
+                                    crate::errors::messages::supplier_portal::draft_revision_required,
+                                )?,
                             )?;
                             app.edit(snapshot, &input.reason)?;
                             app
@@ -213,7 +213,7 @@ impl SupplierPortalProcess {
                     app.ensure_owned(&actor.supplier_id, &actor.audit_actor(), input.expected_version)?;
 
                     let task =
-                        app.submissions.last().ok_or_else(|| Error::ConflictError("申请尚未提交".into()))?;
+                        app.submissions.last().ok_or_else(crate::errors::messages::supplier_portal::new_product_withdraw_submission_not_submitted)?;
                     let subject = offering_subject(&app)?;
                     this.withdraw_task(&id, &subject, &task.work_item_id, &actor.account_id, executor)
                         .await?;
@@ -309,7 +309,12 @@ impl SupplierPortalProcess {
         self.validate_snapshot_units(&app.snapshot, executor).await?;
         self.submission_actor(
             &app.supplier_id,
-            &app.submissions.last().ok_or_else(|| Error::Internal("缺少冻结提交".into()))?.submitted_by,
+            &app.submissions
+                .last()
+                .ok_or_else(
+                    crate::errors::messages::supplier_portal::prepare_new_product_review_submission_missing,
+                )?
+                .submitted_by,
             executor,
         )
         .await?;
@@ -355,7 +360,7 @@ impl SupplierPortalProcess {
             .maintainer_user_id
             .as_deref()
             .filter(|s| !s.trim().is_empty())
-            .ok_or_else(|| Error::ValidationError("首次供给必须明确内部维护人".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_portal::maintenance_required)?;
         self.offering_maintainer(owner, actor, executor).await
     }
 
@@ -434,12 +439,10 @@ impl SupplierPortalProcess {
                 self.validate_supply_quantity(sku_id, terms, available_quantity.as_deref(), executor).await?
             },
             OfferingApplicationSnapshot::TermsChange { offering_id, terms, .. } => {
-                let offering = self
-                    .db
-                    .supplier_offerings()
-                    .find_by_id(offering_id, executor)
-                    .await?
-                    .ok_or_else(|| Error::NotFound("供给不存在".into()))?;
+                let offering =
+                    self.db.supplier_offerings().find_by_id(offering_id, executor).await?.ok_or_else(
+                        crate::errors::messages::supplier_portal::validate_snapshot_units_not_found,
+                    )?;
                 self.validate_supply_quantity(offering.sku_id.as_ref(), terms, None, executor).await?;
             },
             OfferingApplicationSnapshot::StopSupply { .. } => {},
@@ -469,15 +472,15 @@ impl SupplierPortalProcess {
             .skus()
             .find_by_id(sku_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("公司SKU不存在".into()))?;
+            .ok_or_else(crate::errors::messages::shared::sku_not_found)?;
         let unit = self
             .db
             .unit_of_measures()
             .find_by_id(sku.base_unit_id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::BusinessLogicError("SKU基础单位不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_portal::sku_unit_not_found)?;
         if !unit.is_active() {
-            return Err(Error::BusinessLogicError("SKU基础单位已停用".into()));
+            return Err(crate::errors::messages::supplier_portal::sku_unit_blocked());
         }
 
         validate_portal_quantities(terms, quantity, unit.quantity_scale)?;
@@ -506,15 +509,15 @@ impl SupplierPortalProcess {
             .skus()
             .find_by_id(offering.sku_id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::NotFound("公司SKU不存在".into()))?;
+            .ok_or_else(crate::errors::messages::shared::sku_not_found)?;
         let unit = self
             .db
             .unit_of_measures()
             .find_by_id(sku.base_unit_id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::BusinessLogicError("SKU基础单位不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_portal::sku_unit_not_found)?;
         if !unit.is_active() {
-            return Err(Error::BusinessLogicError("SKU基础单位已停用".into()));
+            return Err(crate::errors::messages::supplier_portal::sku_unit_blocked());
         }
 
         validate_portal_available_quantity(input.available_quantity.as_deref(), unit.quantity_scale)?;
@@ -556,7 +559,7 @@ pub(super) fn offering_subject(app: &OfferingApplication) -> Result<String> {
     app.submissions
         .last()
         .map(|s| format!("offering:{}", s.submission_no))
-        .ok_or_else(|| Error::ConflictError("申请尚未提交".into()))
+        .ok_or_else(crate::errors::messages::supplier_portal::new_product_withdraw_submission_not_submitted)
 }
 fn review_action(decision: &PortalDecision) -> &'static str {
     match decision {
@@ -567,7 +570,7 @@ fn review_action(decision: &PortalDecision) -> &'static str {
 fn validate_quote_reported_time(snapshot: &OfferingApplicationSnapshot, confirmed: bool) -> Result<()> {
     if let OfferingApplicationSnapshot::ExistingQuote { availability_reported_at, .. } = snapshot {
         if !confirmed {
-            return Err(Error::ValidationError("请人工核对供应商实际填报时间后确认首次报价".into()));
+            return Err(crate::errors::messages::supplier_portal::supplier_time_invalid());
         }
         validate_portal_reported_at(*availability_reported_at, Instant::now())?;
     }
@@ -584,6 +587,6 @@ pub(super) fn review_comment(input: &PortalReview) -> Result<&str> {
     match input.comment.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
         Some(value) => Ok(value),
         None if matches!(input.decision, PortalDecision::Approve) => Ok("采购确认通过"),
-        None => Err(Error::ValidationError("退回必须填写原因".into())),
+        None => Err(crate::errors::messages::supplier_portal::reason_required()),
     }
 }

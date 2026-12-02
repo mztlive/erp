@@ -36,6 +36,9 @@ use super::{
     SubmitSettlementReviewRequest, SubmitSettlementReviewResult, SupplierSettlementProcess, command_audit_id,
     digest_parts, dto, ensure_same_id, reviewers,
 };
+use crate::errors::messages::supply_settlement::{
+    REVIEW_DECISION_COMMAND_CONFLICT, REVIEW_SUBMISSION_COMMAND_CONFLICT,
+};
 use crate::{Error, Result};
 
 struct PreparedSubmission {
@@ -183,7 +186,7 @@ impl<A: WorkflowAuthorizationPort> SupplierSettlementProcess<A> {
         if current.base.version != prepared.statement.base.version
             || current.subject_hash != prepared.statement.subject_hash
         {
-            return Err(Error::ConflictError("结算单版本或主题已变化，请刷新后重试".to_string()));
+            return Err(crate::errors::messages::supply_settlement::settlement_order_revision_changed());
         }
         ensure_review_submission_ready(&self.db, &current, executor).await?;
         reviewers::ensure_reviewer(
@@ -348,14 +351,14 @@ impl<A: WorkflowAuthorizationPort> SupplierSettlementProcess<A> {
         let statement = self.domain().load_statement(id, executor).await?;
         statement
             .ensure_version(req.decision.expected_lock_version)
-            .map_err(|_| Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()))?;
+            .map_err(|_| crate::errors::messages::supply_settlement::update_revision_conflict())?;
 
         let work_item = self
             .db
             .work_items()
             .find_by_id(&req.work_item_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("供应商结算复核待办不存在".to_string()))?;
+            .ok_or_else(crate::errors::messages::supply_settlement::supplier_settlement_not_found)?;
         validate_settlement_review_work_item(
             &work_item,
             &statement,
@@ -386,13 +389,9 @@ impl<A: WorkflowAuthorizationPort> SupplierSettlementProcess<A> {
             statement_id,
             &stable_digest(identity.1.trim()),
         )?;
-        stored.verify(
-            expected_fingerprint,
-            Some(statement_id),
-            "本次操作编号已用于其他结算复核提交，请核对原提交记录",
-        )?;
+        stored.verify(expected_fingerprint, Some(statement_id), REVIEW_SUBMISSION_COMMAND_CONFLICT)?;
         let SupplyCommandResult::ReviewSubmission(receipt) = stored.result else {
-            return Err(Error::Internal("提交复核回执类型非法".to_string()));
+            return Err(crate::errors::messages::supply_settlement::submission_receipt_invalid());
         };
 
         let statement = self.domain().load_statement(statement_id, executor).await?;
@@ -402,7 +401,7 @@ impl<A: WorkflowAuthorizationPort> SupplierSettlementProcess<A> {
             .work_items()
             .find_by_id(&receipt.work_item_id, executor)
             .await?
-            .ok_or_else(|| Error::Internal("提交复核收据引用的任务不存在".to_string()))?;
+            .ok_or_else(crate::errors::messages::supply_settlement::submission_task_not_found)?;
         ensure_submission_task(&statement, &work_item, &receipt)?;
 
         Ok(Some(SubmitSettlementReviewResult {
@@ -436,13 +435,12 @@ impl<A: WorkflowAuthorizationPort> SupplierSettlementProcess<A> {
             statement_id,
             &stable_digest(request.0.trim()),
         )?;
-        stored.verify(
-            expected_fingerprint,
-            Some(statement_id),
-            "本次操作编号已用于其他结算复核，请核对原复核结果",
-        )?;
+        stored.verify(expected_fingerprint, Some(statement_id), REVIEW_DECISION_COMMAND_CONFLICT)?;
         let SupplyCommandResult::ReviewDecision(receipt) = stored.result else {
-            return Err(Error::Internal("结算复核决定回执类型非法".to_string()));
+            return Err(
+                crate::errors::messages::supply_settlement::replay_review_decision_settlement_receipt_invalid(
+                ),
+            );
         };
 
         let statement = self.domain().load_statement(statement_id, executor).await?;
@@ -451,10 +449,10 @@ impl<A: WorkflowAuthorizationPort> SupplierSettlementProcess<A> {
             .work_items()
             .find_by_id(work_item_id, executor)
             .await?
-            .ok_or_else(|| Error::Internal("复核决定收据引用的任务不存在".to_string()))?;
+            .ok_or_else(crate::errors::messages::supply_settlement::task_not_found)?;
 
         if statement.is_prepared_by(actor.id()) {
-            return Err(Error::Forbidden("所选人员不能复核本单，请重新选择".into()));
+            return Err(crate::errors::messages::supply_settlement::staff_disallowed());
         }
         require_reviewer(&self.db, &self.authorization, actor, &work_item, executor).await?;
         ensure_decision_replay(&statement, &work_item, &receipt)?;
@@ -574,24 +572,24 @@ pub fn validate_settlement_review_work_item(
     expected_subject_version: &str,
 ) -> Result<()> {
     if item.base.version != expected_task_version {
-        return Err(Error::ConflictError("复核任务责任或版本已变化，请刷新后重试".to_string()));
+        return Err(crate::errors::messages::supply_settlement::task_revision_changed());
     }
     if expected_subject_version != statement.subject_hash || item.subject_version != statement.subject_hash {
-        return Err(Error::ConflictError("结算复核主题已变化，请刷新后重试".to_string()));
+        return Err(crate::errors::messages::supply_settlement::settlement_changed());
     }
 
     if !statement.is_pending_review() || !review_work_item_binds_statement(item, statement) {
-        return Err(Error::BusinessLogicError("待办与当前供应商结算复核不匹配".to_string()));
+        return Err(crate::errors::messages::supply_settlement::work_item_supplier_mismatch());
     }
     if item.status != WorkItemStatus::Open {
-        return Err(Error::ConflictError("复核任务已结束，请刷新后重试".into()));
+        return Err(crate::errors::messages::supply_settlement::task_end_already_ended());
     }
     Ok(())
 }
 
 // 将客户端任务版本解析为正整数，拒绝零或非法值，以便后续版本校验不接受占位值。
 fn parse_expected_task_version(value: &str) -> Result<u64> {
-    let invalid = || Error::ValidationError("复核待办版本无效，请刷新后重新打开待办".into());
+    let invalid = || crate::errors::messages::supply_settlement::work_item_revision_invalid();
     let version = value.trim().parse::<u64>().map_err(|_| invalid())?;
     if version == 0 {
         return Err(invalid());
@@ -667,7 +665,7 @@ fn ensure_submission_statement(
     receipt: &ReviewSubmissionReceipt,
 ) -> Result<()> {
     if statement.base.version < receipt.statement_version {
-        return Err(Error::ConflictError("原复核提交记录与当前结算资料不符，请核对结算单详情".to_string()));
+        return Err(crate::errors::messages::supply_settlement::submission_record_settlement_conflict());
     }
     Ok(())
 }
@@ -680,7 +678,7 @@ fn ensure_submission_task(
     if work_item.base.version < receipt.task_version
         || !review_work_item_binds_statement(work_item, statement)
     {
-        return Err(Error::ConflictError("原复核提交记录与当前复核待办不符，请刷新后核对待办".to_string()));
+        return Err(crate::errors::messages::supply_settlement::submission_record_conflict());
     }
     Ok(())
 }
@@ -713,7 +711,7 @@ fn ensure_decision_replay(
         || work_item.subject_version != statement.subject_hash
         || !business_result_matches
     {
-        return Err(Error::ConflictError("原复核结果与当前结算资料不符，请核对结算单详情".to_string()));
+        return Err(crate::errors::messages::supply_settlement::result_settlement_conflict());
     }
     Ok(())
 }
@@ -775,7 +773,7 @@ fn validate_submission_command(
 ) -> Result<()> {
     statement
         .ensure_version(req.expected_lock_version)
-        .map_err(|_| Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()))?;
+        .map_err(|_| crate::errors::messages::supply_settlement::update_revision_conflict())?;
     validate_review_submission_snapshot(statement, req)?;
     Ok(())
 }

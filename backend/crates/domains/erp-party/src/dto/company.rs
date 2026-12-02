@@ -65,7 +65,8 @@ impl TryFrom<Party> for CompanyView {
     //
     // 失败条件：`company_profile` 为 `None` 时返回 `NotFound`。
     fn try_from(party: Party) -> Result<Self> {
-        let company = party.company_profile.ok_or_else(|| crate::Error::NotFound("公司主体不存在".into()))?;
+        let company =
+            party.company_profile.ok_or_else(crate::error::messages::company::try_from_not_found)?;
         Ok(Self {
             bank_name: company.bank_name,
             id: party.base.id,

@@ -216,7 +216,7 @@ impl InventoryAdjustmentProcess {
         .await?;
         let PreparedExecution::Apply(writes) = start_approval::prepare_stock_adjustment_start(input, req)?
         else {
-            return Err(Error::Internal("新库存调整提交不得进入回放分支".to_string()));
+            return Err(crate::errors::messages::inventory_adjustment::inventory_submission_disallowed());
         };
         Ok(*writes)
     }
@@ -262,7 +262,8 @@ impl InventoryAdjustmentProcess {
             })
             .await?;
 
-        let result_ref = result_ref.ok_or_else(|| Error::NotFound("库存调整提交结果不存在".to_string()))?;
+        let result_ref = result_ref
+            .ok_or_else(crate::errors::messages::inventory_adjustment::inventory_submission_not_found)?;
         self.read_model()
             .stock_adjustment_detail_for_instance(
                 &detail_id,
@@ -289,16 +290,16 @@ async fn load_adjustment_submission_draft(
         .inventory()
         .stock_adjustment(id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("库存调整单不存在".into()))?;
+        .ok_or_else(crate::errors::messages::inventory_adjustment::reconcile_stock_adjustment_start_receipt_inventory_not_found)?;
     if !adjustment.matches_version(req.expected_version) {
-        return Err(Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".into()));
+        return Err(crate::errors::messages::inventory_adjustment::update_revision_conflict());
     }
     let target_subject_version = adjustment
         .approval_subject_version
         .checked_add(1)
-        .ok_or_else(|| Error::ConflictError("库存调整审批主题版本已达上限".into()))?;
+        .ok_or_else(crate::errors::messages::inventory_adjustment::inventory_approval_conflict)?;
     if req.expected_subject_version != target_subject_version {
-        return Err(Error::ConflictError("库存调整审批主题版本已变化，请刷新后重试".into()));
+        return Err(crate::errors::messages::inventory_adjustment::load_adjustment_submission_draft_inventory_approval_changed());
     }
 
     adjustment.update(StockAdjustmentUpdate {

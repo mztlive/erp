@@ -40,7 +40,7 @@ impl SupplierApiService {
         match action {
             SupplierConnectionAction::Enable => connection.enable(actor_id),
             SupplierConnectionAction::Disable => connection.disable(actor_id),
-            _ => return Err(Error::Internal("状态命令分派错误".to_string())),
+            _ => return Err(crate::error::messages::supplier_api::status_command_failed()),
         }
         self.persist_connection(connection, executor).await
     }

@@ -22,6 +22,7 @@ use validator::Validate;
 
 use super::dto::{SettlementDifferenceDecisionRequest, SettlementDifferenceDecisionResult};
 use super::{SupplierSettlementProcess, command_audit_id, dto, ensure_same_id};
+use crate::errors::messages::supply_settlement::DIFFERENCE_DECISION_COMMAND_CONFLICT;
 use crate::{Error, Result};
 
 impl<A: WorkflowAuthorizationPort> SupplierSettlementProcess<A> {
@@ -179,13 +180,9 @@ impl<A: WorkflowAuthorizationPort> SupplierSettlementProcess<A> {
             difference_id,
             &stable_digest(key.trim()),
         )?;
-        stored.verify(
-            expected_fingerprint,
-            Some(difference_id),
-            "本次操作编号已用于其他结算差异处理，请核对原处理记录",
-        )?;
+        stored.verify(expected_fingerprint, Some(difference_id), DIFFERENCE_DECISION_COMMAND_CONFLICT)?;
         let SupplyCommandResult::DifferenceDecision(receipt) = stored.result else {
-            return Err(Error::Internal("结算差异决定回执类型非法".to_string()));
+            return Err(crate::errors::messages::supply_settlement::replay_difference_decision_settlement_receipt_invalid());
         };
         ensure_difference_statement(&receipt, statement_id)?;
 
@@ -215,13 +212,13 @@ impl<A: WorkflowAuthorizationPort> SupplierSettlementProcess<A> {
             .supplier_settlement_differences()
             .find_by_id(difference_id, executor)
             .await?
-            .ok_or_else(|| Error::Internal("差异决定收据引用的差异不存在".to_string()))?;
+            .ok_or_else(crate::errors::messages::supply_settlement::load_replayed_difference_failed)?;
         let item = self
             .db
             .supplier_settlement_items()
             .find_by_id(&difference.statement_item_id, executor)
             .await?
-            .ok_or_else(|| Error::Internal("差异决定收据引用的结算明细不存在".to_string()))?;
+            .ok_or_else(crate::errors::messages::supply_settlement::settlement_line_not_found)?;
 
         ensure_difference_replay(
             receipt,
@@ -236,7 +233,7 @@ impl<A: WorkflowAuthorizationPort> SupplierSettlementProcess<A> {
 // 核对回执所属结算单与本次已授权的结算单相同，防止通过回执读取他单差异。
 fn ensure_difference_statement(receipt: &DifferenceDecisionReceipt, statement_id: &str) -> Result<()> {
     if receipt.statement_id != statement_id {
-        return Err(Error::ConflictError("原差异处理记录不属于这张结算单，请核对结算单详情".into()));
+        return Err(crate::errors::messages::supply_settlement::handle_record_conflict());
     }
     Ok(())
 }
@@ -249,7 +246,7 @@ fn ensure_difference_replay(
     pending: bool,
 ) -> Result<()> {
     if receipt.statement_id != statement_id || difference_version != receipt.difference_version || pending {
-        return Err(Error::ConflictError("原差异处理结果与当前结算资料不符，请核对差异处理记录".to_string()));
+        return Err(crate::errors::messages::supply_settlement::handle_result_conflict());
     }
     Ok(())
 }
@@ -259,7 +256,7 @@ fn ensure_difference_statement_version(
     current_version: u64,
 ) -> Result<()> {
     if current_version < receipt.statement_version {
-        return Err(Error::ConflictError("原差异处理记录中的结算单版本无效，请联系管理员核对".to_string()));
+        return Err(crate::errors::messages::supply_settlement::handle_record_invalid());
     }
     Ok(())
 }

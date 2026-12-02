@@ -3,8 +3,8 @@
 use mongodb::Database;
 use persistence_core::Executor;
 
+use crate::Result;
 use crate::repository::SalesReviewExt;
-use crate::{Error, Result};
 
 /// 在审批事务内驳回销售变更及其精确冻结提交。
 /// 结果：变更与提交标记已驳回，原销售生效事实保持不变。
@@ -27,15 +27,15 @@ pub async fn reject_change(
         .sales_change_orders()
         .find_by_id(id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("销售变更单不存在".into()))?;
+        .ok_or_else(crate::error::messages::sales_review::sales_change_changed)?;
     let submission_id = change.required_current_submission_id()?.clone();
     let mut submission = db
         .sales_change_submissions()
         .find_by_id(&submission_id, executor)
         .await?
-        .ok_or_else(|| Error::ConflictError("销售变更单缺少当前审批提交".into()))?;
+        .ok_or_else(crate::error::messages::sales_review::sales_change_approval_submission_changed)?;
     if submission.submission_no != subject_version || submission.sales_change_order_id.as_ref() != id {
-        return Err(Error::ConflictError("销售变更审批提交版本已变化".into()));
+        return Err(crate::error::messages::sales_review::approval_submission_revision_changed());
     }
 
     change.reject_approval(actor_id)?;

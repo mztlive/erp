@@ -25,6 +25,7 @@ use super::row_manifest::{
     row_entries_by_number, row_media_from_entry,
 };
 use crate::background::import_budget::import_budget;
+use crate::errors::messages::product_import as feedback;
 use crate::{Error, Result};
 
 mod rows;
@@ -110,7 +111,7 @@ impl ProductImportProcess {
             .background_jobs()
             .find_by_id(job_id, &mut ReadExecutor::default())
             .await?
-            .ok_or_else(|| Error::NotFound("导入任务不存在".into()))?;
+            .ok_or_else(crate::errors::messages::shared::import_task_not_found)?;
         if job.domain_job_type.as_deref() != Some(PRODUCT_IMPORT_DOMAIN_JOB_TYPE) {
             return Ok(None);
         }
@@ -183,7 +184,9 @@ impl ProductImportProcess {
             (Some(map), _) => self.import_manifest_row(row_number, map, actor, cache).await,
             (_, Some((bytes, parsed))) => {
                 let Some(row) = workbook_rows.as_ref().and_then(|rows| rows.get(&row_number).copied()) else {
-                    return record_row_outcome(Err(Error::ValidationError("产品名称不能为空".into())));
+                    return record_row_outcome(Err(
+                        crate::errors::messages::product_import::import_single_row_name_required(),
+                    ));
                 };
                 let media = RowMediaSource::Workbook { xlsx: bytes, sheet: parsed, row };
                 record_row_outcome(self.import_row(row_number, &row.cells, &media, actor, cache).await)
@@ -244,8 +247,8 @@ impl ProductImportProcess {
         let Some(entry) = entries.get(&row_number) else {
             return RecordedOutcome {
                 status: ItemStatus::Failed,
-                code: Some("manifest_missing".to_string()),
-                summary: Some("行数据缺失，请重新提交导入".to_string()),
+                code: Some(feedback::MANIFEST_ROW_MISSING_CODE.into()),
+                summary: Some(feedback::MANIFEST_ROW_MISSING.into()),
                 object_type: None,
                 object_id: None,
             };
@@ -253,8 +256,8 @@ impl ProductImportProcess {
         if entry.media_error.is_some() {
             return RecordedOutcome {
                 status: ItemStatus::Failed,
-                code: Some("media_unavailable".to_string()),
-                summary: Some(super::row_manifest::media_failure_message(row_number)),
+                code: Some(feedback::ROW_MEDIA_UNAVAILABLE_CODE.into()),
+                summary: Some(feedback::row_media_failure(row_number)),
                 object_type: None,
                 object_id: None,
             };
@@ -273,25 +276,23 @@ impl ProductImportProcess {
         let file_id = job
             .input_file_asset_id
             .as_ref()
-            .ok_or_else(|| Error::BusinessLogicError("导入任务缺少源文件".into()))?;
+            .ok_or_else(crate::errors::messages::product_import::import_task_missing)?;
         let asset = self
             .db
             .file_assets()
             .find_by_id(file_id.as_ref(), &mut ReadExecutor::default())
             .await?
-            .ok_or_else(|| Error::NotFound("导入源文件不存在".into()))?;
+            .ok_or_else(crate::errors::messages::product_import::import_file_not_found)?;
 
-        let bytes = self
-            .storage
-            .read(&asset.storage_object_key)
-            .await
-            .map_err(|error| Error::Internal(format!("读取导入文件失败: {error}")))?;
+        let bytes = self.storage.read(&asset.storage_object_key).await.map_err(|error| {
+            Error::Internal(crate::errors::formatting::product_import!(read_import_failed, error = error))
+        })?;
 
         let bytes = Arc::new(bytes);
         let parse_bytes = bytes.clone();
         let parsed = tokio::task::spawn_blocking(move || parse_product_quote_xlsx(&parse_bytes))
             .await
-            .map_err(|_| Error::Internal("解析导入文件失败".into()))??;
+            .map_err(|_| crate::errors::messages::product_import::parse_import_file_failed())??;
         Ok((bytes, parsed))
     }
 
@@ -346,7 +347,7 @@ impl JobRowSource {
         match self {
             Self::Manifest(manifest) => serde_json::to_vec(manifest)
                 .map(|bytes| bytes.len())
-                .map_err(|_| Error::Internal("行清单序列化失败".into())),
+                .map_err(|_| crate::errors::messages::product_import::input_bytes_serialization_failed()),
             Self::Legacy { bytes, parsed } => Ok(bytes.len()
                 + parsed.rows.iter().flat_map(|row| &row.cells).map(String::len).sum::<usize>()
                 + parsed.image_targets.iter().map(|(key, value)| key.len() + value.len()).sum::<usize>()),
@@ -383,17 +384,15 @@ fn record_row_outcome(outcome: Result<super::row::RowImportOutcome>) -> Recorded
                 | Error::ConflictError(message)
                 | Error::BusinessLogicError(message)
                 | Error::NotFound(message) => message,
-                Error::Forbidden(_) | Error::Unauthenticated(_) => {
-                    "当前账号不能导入这行商品，请由有权限的同事核对".into()
-                },
+                Error::Forbidden(_) | Error::Unauthenticated(_) => feedback::ROW_IMPORT_FORBIDDEN.into(),
                 Error::InvalidInput(issues) => summarize_field_issues(&issues),
                 Error::Logic(erp_core::Error::Validation { message, .. }) => message,
                 Error::OutcomeUnknown(_) | Error::CommittedResultUnavailable(_) => {
-                    "这行商品的处理结果暂时无法读取，请先核对商品列表，不要重复导入".into()
+                    feedback::ROW_IMPORT_OUTCOME_UNAVAILABLE.into()
                 },
-                _ => "这行商品未能完成处理，请先核对商品列表；如仍无法确认，请联系管理员".into(),
+                _ => feedback::ROW_IMPORT_FAILED.into(),
             };
-            recorded(ItemStatus::Failed, Some("import_failed"), message, None)
+            recorded(ItemStatus::Failed, Some(feedback::IMPORT_FAILED_CODE), message, None)
         },
     }
 }
@@ -413,11 +412,7 @@ fn summarize_field_issues(issues: &ValidationIssues) -> String {
             count = next_count;
         }
     }
-    if summary.is_empty() {
-        "这行商品未能完成字段校验，请联系管理员核对".into()
-    } else {
-        summary
-    }
+    if summary.is_empty() { feedback::ROW_VALIDATION_FAILED.into() } else { summary }
 }
 
 // 组装明细结果记录。
@@ -503,7 +498,7 @@ impl ImportRowExecution for ProductImportRows<'_> {
             .background_jobs()
             .find_by_id(&job.base.id, &mut ReadExecutor::default())
             .await?
-            .ok_or_else(|| Error::NotFound("导入任务不存在".into()))?;
+            .ok_or_else(crate::errors::messages::shared::import_task_not_found)?;
         Ok(current.base.version == job.base.version && current.finished_at.is_none())
     }
 

@@ -55,7 +55,7 @@ pub(crate) fn rows(xml: &str, shared: &[String], limits: SheetLimits) -> Result<
     let doc = document(xml)?;
     let root = doc.root_element();
     if root.tag_name().name() != "worksheet" && root.tag_name().name() != "sheetData" {
-        return Err(invalid("工作表无法读取，请用原模板重新另存为 .xlsx 后上传"));
+        return Err(invalid(crate::errors::messages::xlsx::ROWS_READ_UNREADABLE));
     }
 
     let namespace = root.tag_name().namespace();
@@ -69,12 +69,11 @@ pub(crate) fn rows(xml: &str, shared: &[String], limits: SheetLimits) -> Result<
                     && parent.tag_name().namespace() == namespace
             })
     }) {
-        let address = node
-            .attribute("r")
-            .ok_or_else(|| invalid("工作表包含无法定位的单元格，请将数据复制到新的导入模板"))?;
+        let address =
+            node.attribute("r").ok_or_else(|| invalid(crate::errors::messages::xlsx::ROWS_INVALID))?;
         let (column, row) = coordinate(address, limits)?;
         if rows.entry(row).or_default().insert(column, read_cell(node, shared)?).is_some() {
-            return Err(invalid("工作表中同一位置包含多份数据，请将数据复制到新的导入模板"));
+            return Err(invalid(crate::errors::messages::xlsx::DATA_INVALID));
         }
     }
 
@@ -110,11 +109,11 @@ fn read_cell(node: Node<'_, '_>, shared: &[String]) -> Result<Cell> {
                 .as_deref()
                 .unwrap_or_default()
                 .parse::<usize>()
-                .map_err(|_| invalid("工作表中的文字无法读取，请用原模板重新另存后上传"))?;
+                .map_err(|_| invalid(crate::errors::messages::xlsx::READ_CELL_READ_UNREADABLE))?;
             shared
                 .get(index)
                 .cloned()
-                .ok_or_else(|| invalid("工作表中的文字无法读取，请用原模板重新另存后上传"))?
+                .ok_or_else(|| invalid(crate::errors::messages::xlsx::READ_CELL_READ_UNREADABLE))?
         },
         _ => raw.unwrap_or_default(),
     };
@@ -126,7 +125,7 @@ fn read_cell(node: Node<'_, '_>, shared: &[String]) -> Result<Cell> {
 fn coordinate(address: &str, limits: SheetLimits) -> Result<(usize, u32)> {
     let split = address
         .find(|ch: char| ch.is_ascii_digit())
-        .ok_or_else(|| invalid("工作表包含无法定位的单元格，请将数据复制到新的导入模板"))?;
+        .ok_or_else(|| invalid(crate::errors::messages::xlsx::ROWS_INVALID))?;
     let column = address[..split]
         .bytes()
         .try_fold(0_usize, |value, byte| {
@@ -134,26 +133,25 @@ fn coordinate(address: &str, limits: SheetLimits) -> Result<(usize, u32)> {
             value.checked_mul(26)?.checked_add(usize::from(byte - b'A' + 1))
         })
         .and_then(|column| column.checked_sub(1))
-        .ok_or_else(|| invalid("工作表包含无法定位的列，请将数据复制到新的导入模板"))?;
-    let row = address[split..]
-        .parse::<u32>()
-        .map_err(|_| invalid("工作表包含无法定位的行，请将数据复制到新的导入模板"))?;
+        .ok_or_else(|| invalid(crate::errors::messages::xlsx::COORDINATE_INVALID))?;
+    let row =
+        address[split..].parse::<u32>().map_err(|_| invalid(crate::errors::messages::xlsx::CELLS_INVALID))?;
     if row == 0 || row > limits.rows || column >= limits.columns {
-        return Err(invalid("工作表行列范围超过模板限制"));
+        return Err(invalid(crate::errors::messages::xlsx::SCOPE_TEMPLATE_EXCEEDED));
     }
     Ok((column, row))
 }
 
 fn merge_range(node: Node<'_, '_>, limits: SheetLimits) -> Result<MergeRange> {
     let reference =
-        node.attribute("ref").ok_or_else(|| invalid("工作表中的合并单元格无法识别，请取消合并后重新上传"))?;
+        node.attribute("ref").ok_or_else(|| invalid(crate::errors::messages::xlsx::MERGE_RANGE_INVALID))?;
     let (start, end) = reference
         .split_once(':')
-        .ok_or_else(|| invalid("工作表中的合并单元格无法识别，请取消合并后重新上传"))?;
+        .ok_or_else(|| invalid(crate::errors::messages::xlsx::MERGE_RANGE_INVALID))?;
     let (start_column, start_row) = coordinate(start, limits)?;
     let (end_column, end_row) = coordinate(end, limits)?;
     if start_column > end_column || start_row > end_row {
-        return Err(invalid("工作表中的合并单元格无法识别，请取消合并后重新上传"));
+        return Err(invalid(crate::errors::messages::xlsx::MERGE_RANGE_INVALID));
     }
     Ok(MergeRange { start_column, start_row, end_column, end_row })
 }

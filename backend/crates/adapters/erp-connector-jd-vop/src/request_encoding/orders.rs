@@ -11,7 +11,7 @@ pub(super) fn read(
     match request {
         R::Order { merchant_order_no, external_order_no } => {
             if merchant_order_no.is_none() && external_order_no.is_none() {
-                return Err(mapping("京东原订单查询身份缺失"));
+                return Err(crate::errors::protocol::original_order_query_missing());
             }
             let mut fields = json!({"queryExt":"qcjbylx,qyfwsp,kmjhyy,medicine"});
             if let Some(id) = merchant_order_no {
@@ -43,7 +43,7 @@ pub(super) fn read(
         ),
         R::Freight { lines, area: address, payment_type } => {
             if *payment_type != 4 {
-                return Err(mapping("京东首期仅支持预存款运费预检"));
+                return Err(crate::errors::protocol::deposit_freight_unsupported());
             }
             envelope(
                 "freightQueryOpenReq",
@@ -57,13 +57,13 @@ pub(super) fn read(
 
 fn lines_value(lines: &[(String, u32)], quantity_name: &str) -> ConnectorResult<Vec<Value>> {
     if lines.is_empty() || lines.len() > 100 {
-        return Err(mapping("京东请求商品数量须为1至100项"));
+        return Err(crate::errors::protocol::request_product_invalid());
     }
     lines
         .iter()
         .map(|(sku, quantity)| {
             if *quantity == 0 || *quantity > u32::try_from(i32::MAX).expect("正int可表示为u32") {
-                return Err(mapping("京东商品数量须为正整数"));
+                return Err(crate::errors::protocol::product_quantity_invalid());
             }
             let mut item = json!({"skuId":identifier(sku)?});
             item[quantity_name] = json!(quantity);
@@ -89,7 +89,7 @@ fn funds_messages(
                 || *page_index > u32::try_from(i32::MAX).expect("int正上限可表示")
                 || page_size.get() > u32::try_from(i32::MAX).expect("int正上限可表示")
             {
-                return Err(mapping("京东资金查询分页超出接口范围"));
+                return Err(crate::errors::protocol::funds_query_out_of_range());
             }
             flat(
                 json!({"startDate":start_date,"endDate":end_date,"pageSize":page_size.get(),"pageIndex":page_index}),
@@ -99,14 +99,14 @@ fn funds_messages(
         R::Messages { types, read_type, source_type } => {
             context.source(*source_type)?;
             if types.is_empty() || types.len() > 100 || *read_type != 2 {
-                return Err(mapping("京东消息类型批次或读取模式超出首期范围"));
+                return Err(crate::errors::protocol::batch_read_out_of_range());
             }
             flat(
                 json!({"type":types.iter().map(u32::to_string).collect::<Vec<_>>().join(","),"readType":read_type}),
                 context,
             )
         },
-        _ => Err(mapping("京东订单读取方法不匹配")),
+        _ => Err(crate::errors::protocol::read_method_mismatch()),
     }
 }
 
@@ -136,7 +136,7 @@ pub(super) fn write(
             context.source(*source_type)?;
             merchant(merchant_order_no)?;
             if reason.chars().count() > 200 {
-                return Err(mapping("京东取消原因超过200字"));
+                return Err(crate::errors::protocol::cancellation_reason_exceeded());
             }
             flat(
                 json!({"thirdOrderId":merchant_order_no,"jdOrderId":identifier(external_order_no)?,"cancelReason":reason}),
@@ -158,6 +158,7 @@ fn csv_ids(values: &[String], maximum: usize) -> ConnectorResult<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mapping;
 
     #[test]
     fn confirmation_payloads_keep_exact_bytes_and_validation_order() {

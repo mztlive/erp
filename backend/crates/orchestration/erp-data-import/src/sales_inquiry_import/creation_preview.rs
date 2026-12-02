@@ -18,7 +18,7 @@ use super::facts::sku_facts;
 use super::parse::{self, Workbook};
 use super::preview::{delivery_rows, locate_issue, product_rows};
 use super::{InquiryImportPreviewView, SalesInquiryImportProcess};
-use crate::{Error, Result};
+use crate::Result;
 
 impl SalesInquiryImportProcess {
     /// 上传客户文件并生成新建预览，不创建询价草稿。
@@ -39,13 +39,13 @@ impl SalesInquiryImportProcess {
             || bytes.len() > INQUIRY_IMPORT_MAX_BYTES
             || !file_name.to_ascii_lowercase().ends_with(".xlsx")
         {
-            return Err(Error::ValidationError("请选择非空且不超过 5 MiB 的 XLSX 文件".into()));
+            return Err(crate::errors::messages::sales_inquiry_import::xlsx_selection_exceeded());
         }
 
         let fingerprint = hex::encode(Sha256::digest(&bytes));
         let workbook = tokio::task::spawn_blocking(move || parse::parse(&bytes))
             .await
-            .map_err(|_| Error::Internal("工作簿解析任务失败".into()))??;
+            .map_err(|_| crate::errors::messages::sales_inquiry_import::parse_task_failed())??;
 
         let this = self.clone();
         let actor = actor.clone();

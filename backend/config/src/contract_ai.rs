@@ -37,11 +37,7 @@ impl fmt::Debug for ContractAiConfig {
 
 impl ContractAiConfig {
     pub(crate) fn validate(&self) -> Result<()> {
-        let invalid = || {
-            Error::Invalid(
-                "contract_ai requires a valid provider ID, base URL, API key, model and limits".into(),
-            )
-        };
+        let invalid = || Error::invalid_contract_ai_settings();
         let url = Url::parse(&self.base_url).map_err(|_| invalid())?;
         let local = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
         if (url.scheme() != "https" && !(url.scheme() == "http" && local))

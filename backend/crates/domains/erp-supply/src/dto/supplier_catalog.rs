@@ -4,9 +4,9 @@ use std::collections::BTreeSet;
 use erp_core::money::UnitPrice;
 use serde::{Deserialize, Deserializer, Serialize, de};
 
+use crate::Result;
 use crate::entity::supplier_catalog::SupplierCatalogItem;
 use crate::ports::connector::offer::CatalogAvailability;
-use crate::{Error, Result};
 
 /// 目录选品状态依据正式供给关联，不把旧人工 SKU 匹配当作已选品。
 #[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -63,25 +63,25 @@ impl CatalogFilter {
             .chain(self.brand_ids.iter())
         {
             if value.len() > 200 {
-                return Err(Error::ValidationError("目录筛选文本过长".into()));
+                return Err(crate::error::messages::supplier_catalog::catalog_too_long());
             }
         }
         if self.category_ids.len() > 500 || self.brand_ids.len() > 500 {
-            return Err(Error::ValidationError("来源分类或品牌最多选择 500 项".into()));
+            return Err(crate::error::messages::supplier_catalog::source_selection_invalid());
         }
 
         if self.include_descendants {
-            return Err(Error::ValidationError("来源未提供可靠分类层级，不能包含子分类".into()));
+            return Err(crate::error::messages::supplier_catalog::source_disallowed());
         }
         if self.only_unadopted && self.selection_status == Some(CatalogSelectionStatus::Selected) {
-            return Err(Error::ValidationError("仅处理未入库项不能同时筛选已入库项".into()));
+            return Err(crate::error::messages::supplier_catalog::handle_disallowed());
         }
 
         if self.price_min.is_some_and(|value| value.to_decimal().is_sign_negative())
             || self.price_max.is_some_and(|value| value.to_decimal().is_sign_negative())
             || matches!((self.price_min, self.price_max), (Some(min), Some(max)) if min > max)
         {
-            return Err(Error::ValidationError("采购报价区间无效".into()));
+            return Err(crate::error::messages::supplier_catalog::procurement_invalid());
         }
         Ok(())
     }
@@ -108,7 +108,7 @@ impl CatalogFilter {
     /// `can_read_cost` 为当前服务端成本权限判定。
     pub fn ensure_cost_access(&self, can_read_cost: bool) -> Result<()> {
         if !can_read_cost && (self.price_min.is_some() || self.price_max.is_some()) {
-            return Err(Error::Forbidden("当前账号不能按采购报价筛选供应商商品".into()));
+            return Err(crate::error::messages::supplier_catalog::procurement_supplier_disallowed());
         }
         Ok(())
     }
@@ -181,10 +181,10 @@ impl CatalogIdentityReviewView {
         if self.sku_revision_id != request.expected_sku_revision_id
             || self.offering_version != request.expected_offering_version
         {
-            return Err(Error::ConflictError("公司商品或供给已变化，请重新核对".into()));
+            return Err(crate::error::messages::supplier_catalog::product_changed());
         }
         if self.company_unit_id != request.confirmed_base_unit_id {
-            return Err(Error::ValidationError("核对操作不得更换公司SKU单位".into()));
+            return Err(crate::error::messages::supplier_catalog::sku_unit_disallowed());
         }
         Ok(())
     }

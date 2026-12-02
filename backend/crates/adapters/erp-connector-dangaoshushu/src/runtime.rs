@@ -24,9 +24,11 @@ use erp_supply::ports::supplier_reference_registry::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+#[cfg(test)]
+use super::error;
 use super::parsing::mapping;
 use super::transport::{HttpTransport, Transport};
-use super::{DangaoshushuConnector, DangaoshushuReadQuery, error, proof};
+use super::{DangaoshushuConnector, DangaoshushuReadQuery, proof};
 
 /// 技术配置注册表；每次按后台连接绑定客户端，共享 HTTP 连接池与渠道限流。
 pub struct DangaoshushuRuntime {
@@ -73,19 +75,11 @@ impl DangaoshushuRuntime {
     /// 自动下单停用、健康检查不适用于当前配置、连接已删除或技术引用不符时拒绝。
     pub fn connector(&self, connection: &SupplierApiConnection) -> ConnectorResult<DangaoshushuConnector> {
         if connection.stable.status != SupplierApiConnectionStatus::Active {
-            return Err(error(
-                SupplierFailureClass::BusinessRejected,
-                "DGSS_CONNECTION_DISABLED",
-                "请先开启该供应商的自动下单",
-            ));
+            return Err(crate::errors::runtime::dgss_connection_disabled());
         }
         let connector = self.tracking_connector(connection)?;
         if !connection.current_technical_config_is_healthy() {
-            return Err(error(
-                SupplierFailureClass::BusinessRejected,
-                "DGSS_HEALTH_REQUIRED",
-                "接口配置尚未通过连接测试，不能用于业务调用",
-            ));
+            return Err(crate::errors::runtime::dgss_health_required());
         }
         Ok(connector)
     }
@@ -173,11 +167,7 @@ impl DangaoshushuRuntime {
 
     fn validate_target(&self, target: &SupplierReferenceTarget) -> ConnectorResult<()> {
         if target.connector_type != Some(SupplierConnectorType::Dangaoshushu) {
-            return Err(error(
-                SupplierFailureClass::CapabilityGap,
-                "DGSS_CONNECTOR_TYPE_MISMATCH",
-                "连接未选择蛋糕叔叔 API",
-            ));
+            return Err(crate::errors::runtime::dgss_connector_type_mismatch());
         }
         if target.connection_id.as_ref().is_empty() || target.supplier_id.as_ref().is_empty() {
             return Err(binding_error());
@@ -240,11 +230,7 @@ impl DangaoshushuRuntime {
             || ticket.expires_at < now.unix_secs()
             || ticket.expires_at > now.unix_secs().saturating_add(300)
         {
-            return Err(error(
-                SupplierFailureClass::AuthSignature,
-                "DGSS_REFERENCE_TICKET_INVALID",
-                "本次选择的供应商资料已经失效，请刷新后重新选择",
-            ));
+            return Err(crate::errors::runtime::dgss_reference_ticket_invalid());
         }
 
         self.validate_target(target)?;
@@ -285,39 +271,21 @@ fn internal_reference(kind: &str, fingerprint: &str) -> String {
 }
 
 fn validate_settings(settings: &DangaoshushuConfig) -> ConnectorResult<()> {
-    settings.validate().map_err(|_| {
-        error(
-            SupplierFailureClass::MappingError,
-            "DGSS_CONFIG_INVALID",
-            "蛋糕叔叔接入配置不完整，请联系管理员核对",
-        )
-    })?;
+    settings.validate().map_err(|_| crate::errors::runtime::dgss_config_invalid())?;
     if !settings.enabled {
-        return Err(error(
-            SupplierFailureClass::CapabilityGap,
-            "DGSS_DISABLED",
-            "尚未登记蛋糕叔叔接入配置，请联系管理员完成配置",
-        ));
+        return Err(crate::errors::runtime::dgss_disabled());
     }
     Ok(())
 }
 
-fn binding_error() -> ConnectorError {
-    error(
-        SupplierFailureClass::AuthSignature,
-        "DGSS_CONNECTION_BINDING",
-        "供应商连接与已绑定的技术配置不一致，请在后台重新选择配置",
-    )
-}
+use crate::errors::runtime::dgss_connection_binding as binding_error;
 fn reference_kind(kind: SupplierReferenceKind) -> ConnectorResult<&'static str> {
     match kind {
         SupplierReferenceKind::Endpoint => Ok("endpoint"),
         SupplierReferenceKind::Credential => Ok("credential"),
-        SupplierReferenceKind::BusinessProfile => Err(error(
-            SupplierFailureClass::CapabilityGap,
-            "DGSS_BUSINESS_PROFILE_REGISTRY_UNAVAILABLE",
-            "业务资料须由采购资料注册表核验",
-        )),
+        SupplierReferenceKind::BusinessProfile => {
+            Err(crate::errors::runtime::dgss_business_profile_registry_unavailable())
+        },
     }
 }
 
@@ -371,7 +339,7 @@ impl SupplierRuntime for DangaoshushuRuntime {
                 return Err(ClassifiedError {
                     class: SupplierFailureClass::CapabilityGap,
                     code: "DGSS_CAPABILITY_METADATA_UNSUPPORTED".into(),
-                    summary: "品牌读取不能形成能力元数据验证证据".into(),
+                    summary: crate::errors::runtime::BRAND_METADATA_UNVERIFIED.into(),
                 });
             }
             connector.brands().await.map_err(classified)?;

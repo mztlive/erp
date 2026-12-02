@@ -7,6 +7,7 @@ use erp_core::money::Quantity;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
+use crate::Result;
 use crate::entity::supplier_fulfillment::{
     CancelStatus, FulfillmentStatus, RefundStatus, SupplierFulfillmentOrder,
 };
@@ -15,7 +16,6 @@ use crate::ports::connector::order::{
     EncryptedOrderEvidence, OrderSnapshot, PaymentState, Shipment, ShipmentEvent, ShipmentLine,
 };
 use crate::ports::connector::order_tree::OrderTree;
-use crate::{Error, Result};
 
 /// 外部订货行与已批准采购、销售行的冻结关联。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -86,18 +86,16 @@ impl OrderTracking {
             || observation.connection_id != self.connection_id
             || self.latest_observation_id.as_deref() != Some(observation.base.id.as_str())
         {
-            return Err(Error::ConflictError("订单跟踪观察已变化，请重新查询".into()));
+            return Err(crate::error::messages::order_tracking::observation_order_id_base_conflict());
         }
 
         if observation.cancellation == Some(CancelStatus::Canceled) && !self.applied_shipments.is_empty() {
-            return Err(Error::BusinessLogicError("订单已经存在真实分批发货，请沿原履约流程处理取消".into()));
+            return Err(crate::error::messages::order_tracking::ensure_current_observation_shipment_blocked());
         }
         if observation.cancellation != Some(CancelStatus::Canceled)
             && observation.refund.is_some_and(|status| status != RefundStatus::None)
         {
-            return Err(Error::BusinessLogicError(
-                "供应商退款进度需关联单笔退款记录，不会自动生成退款或成本冲减".into(),
-            ));
+            return Err(crate::error::messages::order_tracking::supplier_refund_blocked());
         }
         Ok(())
     }
@@ -149,7 +147,7 @@ impl OrderTracking {
             .map(|line| {
                 line.delivery_id
                     .clone()
-                    .ok_or_else(|| Error::BusinessLogicError("供应商平台直发缺少关联的发货单，请核对".into()))
+                    .ok_or_else(crate::error::messages::order_tracking::supplier_shipment_missing)
             })
             .collect::<Result<BTreeSet<_>>>()
             .map(|ids| ids.into_iter().collect())
@@ -177,7 +175,7 @@ impl OrderTracking {
                     || line.delivery_id.as_ref().is_some_and(|id| id.trim().is_empty())
             })
         {
-            return Err(Error::ValidationError("供应商订单跟踪来源无效".into()));
+            return Err(crate::error::messages::order_tracking::supplier_source_invalid());
         }
         Ok(Self {
             base: BaseModel::new(order_id),
@@ -254,9 +252,7 @@ impl OrderObservation {
             || self.shipments.as_ref().is_some_and(|shipments| !shipments.is_empty())
             || !refund_resolved
         {
-            return Err(Error::BusinessLogicError(
-                "供应商取消尚未核实或存在已发货、未决退款，请核对原单后处理".into(),
-            ));
+            return Err(crate::error::messages::order_tracking::supplier_shipment_blocked());
         }
         Ok(())
     }
@@ -271,12 +267,12 @@ impl OrderObservation {
     ) -> Result<Self> {
         let value = snapshot.value;
         if value.reference.merchant_order_no.is_empty() || value.reference.external_order_no.is_empty() {
-            return Err(Error::ValidationError("供应商查询缺少订单身份".into()));
+            return Err(crate::error::messages::order_tracking::supplier_query_missing());
         }
         if let Some(topology) = &value.topology
             && topology.root_order_no != value.reference.external_order_no
         {
-            return Err(Error::ConflictError("来源订单树不属于原始根单".into()));
+            return Err(crate::error::messages::order_tracking::source_conflict());
         }
 
         let shipments = value
@@ -360,7 +356,7 @@ fn validate_shipments(shipments: Option<&[OrderShipment]>, lines: &[TrackingSour
                     .is_some_and(|value| value.is_empty() || value.chars().count() > 128)
         })
     {
-        return Err(Error::ValidationError("供应商包裹明细不属于原订单或超出限制".into()));
+        return Err(crate::error::messages::order_tracking::supplier_line_out_of_range());
     }
     Ok(())
 }

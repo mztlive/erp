@@ -188,9 +188,13 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
         actor: AuditActor,
     ) -> Result<ReassignCommand> {
         req.validate()?;
-        let key = required_text(&req.idempotency_key, "缺少本次操作的提交编号，请重新发起操作")?;
-        let target_user_id = required_text(&req.target_user_id, "目标用户不能为空")?;
-        let reason = required_text(&req.reason, "转交原因不能为空")?;
+        let key = required_text(
+            &req.idempotency_key,
+            crate::error::messages::work_item::CLOSE_COMMAND_SUBMISSION_NUMBER_MISSING,
+        )?;
+        let target_user_id =
+            required_text(&req.target_user_id, crate::error::messages::work_item::USER_REQUIRED)?;
+        let reason = required_text(&req.reason, crate::error::messages::work_item::REASON_REQUIRED)?;
         let expected_version = expected_task_version(&req.expected_task_version)?;
 
         let receipt = CommandReceipt::from_resource_parts(
@@ -252,7 +256,7 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
             .directory()
             .account(assignee_id, executor)
             .await?
-            .ok_or_else(|| Error::Forbidden("目标账号不存在或已失效".into()))?;
+            .ok_or_else(crate::error::messages::work_item::assignment_kind_forbidden)?;
         self.ensure_assignment_candidate(
             assignee_id,
             assignee.kind,
@@ -312,13 +316,13 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
             WorkItemAssignmentSeparationPolicy::DomainActors => {
                 let excluded = self.domain_assignment_actors(item, executor).await?;
                 if excluded.iter().any(|actor_id| actor_id == user_id) {
-                    return Err(Error::Forbidden("目标账号违反业务岗位分离约束".to_string()));
+                    return Err(crate::error::messages::work_item::position_forbidden());
                 }
                 Ok(())
             },
             WorkItemAssignmentSeparationPolicy::RoleAndParticipation => Ok(()),
             WorkItemAssignmentSeparationPolicy::FailClosed => {
-                Err(Error::Forbidden("任务类型未注册可证明的岗位分离策略".to_string()))
+                Err(crate::error::messages::work_item::task_position_not_registered())
             },
         }
     }
@@ -332,7 +336,7 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
         executor: &mut dyn Executor,
     ) -> Result<()> {
         let _ = (user_id, item, allow_current_owner, executor);
-        Err(Error::Forbidden("单据审批任务不得通过通用责任入口改派".to_string()))
+        Err(crate::error::messages::work_item::approval_task_disallowed())
     }
 
     // 为非审批正式决定任务读取权威提交人、经办人和历史决定记录，供判断岗位分离。
@@ -361,11 +365,11 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
         let policy = item
             .work_item_type
             .brief_relation(&item.business_object_type)
-            .ok_or_else(|| Error::Forbidden("任务类型未注册责任策略".to_string()))?;
+            .ok_or_else(crate::error::messages::work_item::task_not_registered)?;
         let keys = HashSet::from([(policy.object_kind, item.business_object_id.clone())]);
         let facts = self.facts.load_object_facts(&keys, executor).await?;
         if !candidate_facts_current(item, &facts) {
-            return Err(Error::Forbidden("业务对象不可访问".to_string()));
+            return Err(crate::error::messages::work_item::object_forbidden());
         }
         Ok(())
     }
@@ -376,11 +380,9 @@ impl<A: WorkflowAuthorizationPort> WorkItemService<A> {
 //
 // 对象类型、责任角色、原因码或责任键不符合固定履约合同时返回错误。
 pub(super) fn purchase_order_fulfillment_responsibility_id(item: &WorkItem) -> Result<Option<String>> {
-    let key = item.fulfillment_responsibility_key().map_err(|_| {
-        Error::BusinessLogicError(
-            "履约任务的对象、责任角色、原因码或责任键不一致，请联系管理员修复后重试".to_string(),
-        )
-    })?;
+    let key = item
+        .fulfillment_responsibility_key()
+        .map_err(|_| crate::error::messages::work_item::fulfillment_task_object_role_mismatch())?;
     Ok(match key {
         Some(FulfillmentResponsibilityKey::PurchaseOrder(id)) => Some(id),
         Some(
@@ -504,7 +506,7 @@ pub(super) fn non_empty_assignment_actors(actors: Vec<String>) -> Result<HashSet
         .filter(|actor| !actor.is_empty() && actor != SYSTEM_OBJECT_OWNER)
         .collect::<HashSet<_>>();
     if actors.is_empty() {
-        return Err(Error::Forbidden("任务岗位分离所需的权威责任人事实缺失".to_string()));
+        return Err(crate::error::messages::work_item::task_position_missing());
     }
     Ok(actors)
 }

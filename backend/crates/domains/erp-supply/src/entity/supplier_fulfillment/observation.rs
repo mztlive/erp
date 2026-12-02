@@ -3,7 +3,7 @@
 use erp_core::common::time::Instant;
 
 use super::{CancelStatus, FulfillmentStatus, SupplierFulfillmentOrder};
-use crate::{Error, Result};
+use crate::Result;
 
 impl SupplierFulfillmentOrder {
     /// 应用已核对身份的供应商最新履约观察，不伪造中间状态或业务时间。
@@ -21,7 +21,7 @@ impl SupplierFulfillmentOrder {
                 FulfillmentStatus::Fulfilling | FulfillmentStatus::Shipped | FulfillmentStatus::Completed
             )
         {
-            return Err(Error::BusinessLogicError("供应商取消与后续履约结果冲突，请核对原订单".into()));
+            return Err(crate::error::messages::supplier_fulfillment::supplier_fulfillment_conflict());
         }
 
         let current = self.fulfillment_status;
@@ -32,10 +32,9 @@ impl SupplierFulfillmentOrder {
             return self.apply_observed_rejection(observed);
         }
 
-        let old =
-            stage(current).ok_or_else(|| Error::BusinessLogicError("供应商订单异常须人工核对".into()))?;
-        let new =
-            stage(observed).ok_or_else(|| Error::BusinessLogicError("来源履约状态不能自动应用".into()))?;
+        let old = stage(current).ok_or_else(crate::error::messages::supplier_fulfillment::supplier_failed)?;
+        let new = stage(observed)
+            .ok_or_else(crate::error::messages::supplier_fulfillment::source_fulfillment_disallowed)?;
         if new <= old {
             return Ok(false);
         }
@@ -63,7 +62,7 @@ impl SupplierFulfillmentOrder {
         if self.fulfillment_status == FulfillmentStatus::Completed
             || !matches!(self.cancel_status, CancelStatus::None | CancelStatus::CancelPending)
         {
-            return Err(Error::BusinessLogicError("供应商取消结果与当前订单事实冲突".into()));
+            return Err(crate::error::messages::supplier_fulfillment::supplier_result_conflict());
         }
 
         self.cancel_status = observed;
@@ -82,7 +81,7 @@ impl SupplierFulfillmentOrder {
             self.fulfillment_status = observed;
             return Ok(true);
         }
-        Err(Error::BusinessLogicError("供应商拒单结果与已有履约事实冲突".into()))
+        Err(crate::error::messages::supplier_fulfillment::supplier_result_fulfillment_conflict())
     }
 }
 

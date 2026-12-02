@@ -32,7 +32,7 @@ pub fn cancel(
     ensure_cancellable(&instance, &current)?;
     let reason = command.reason.trim();
     if reason.is_empty() {
-        return Err(EngineError::InvalidCommand("取消原因不能为空"));
+        return Err(EngineError::MISSING_CANCELLATION_REASON);
     }
 
     let blocker = instance.blocker_code.or(current.blocker_code);
@@ -68,18 +68,18 @@ fn ensure_cancellable(
         ApprovalProcessInstanceStatus::Approved
         | ApprovalProcessInstanceStatus::Rejected
         | ApprovalProcessInstanceStatus::Cancelled => {
-            return Err(EngineError::InvalidCommand("终态实例不得取消"));
+            return Err(EngineError::TERMINAL_INSTANCE_CANCELLATION);
         },
     }
     if !matches!(current.status, ApprovalNodeExecutionStatus::Active | ApprovalNodeExecutionStatus::Blocked) {
-        return Err(EngineError::Uncommittable("当前执行状态无法形成合法取消计划"));
+        return Err(EngineError::INVALID_CANCELLATION_EXECUTION_STATE);
     }
 
     let Some(current_id) = instance.current_node_execution_id.as_ref() else {
-        return Err(EngineError::Uncommittable("实例缺少当前执行，无法形成合法取消计划"));
+        return Err(EngineError::MISSING_CANCELLATION_EXECUTION);
     };
     if current_id.as_ref() != current.base.id.as_str() {
-        return Err(EngineError::InvalidCommand("执行不是实例当前令牌"));
+        return Err(EngineError::EXECUTION_NOT_CURRENT_TOKEN);
     }
     Ok(())
 }

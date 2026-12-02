@@ -61,7 +61,7 @@ impl RbacService {
         }
 
         if self.current_policy_revision().await? != policy_version {
-            return Err(Error::ConflictError("权限配置已变化，请重新加载岗位模板".into()));
+            return Err(crate::error::messages::iam::permission_configuration_changed());
         }
         Ok(BuiltinRoleCatalog { policy_version, templates })
     }
@@ -81,7 +81,9 @@ impl RbacService {
         required.extend(selected.iter().flat_map(|template| template.permissions.iter().cloned()));
         let authorized = self.authorize_permissions(&actor, required).await?;
         if authorized.policy_revision != request.expected_policy_version {
-            return Err(Error::ConflictError("权限配置已变化，请重新加载岗位模板后生成".into()));
+            return Err(
+                crate::error::messages::iam::generate_builtin_roles_permission_configuration_changed(),
+            );
         }
 
         let service = Arc::clone(self);

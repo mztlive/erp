@@ -22,7 +22,7 @@ impl<T> FactValue<T> {
     pub fn get(&self) -> Result<&T> {
         match self {
             Self::Known(value) => Ok(value),
-            Self::Missing => Err(Error::ValidationError("缺少必要授权事实".into())),
+            Self::Missing => Err(crate::error::messages::authorization::get_invalid()),
         }
     }
 
@@ -36,7 +36,7 @@ impl FactValue<Option<String>> {
     // 检查单值或多值事实的装载状态；均未读取返回 `false`，同时提供两种表示返回错误。
     fn loaded_with(&self, values: &FactValue<BTreeSet<String>>) -> Result<bool> {
         if self.loaded() && values.loaded() {
-            return Err(Error::ValidationError("单值和多值授权事实不能同时提供".into()));
+            return Err(crate::error::messages::authorization::loaded_values_invalid());
         }
         Ok(self.loaded() || values.loaded())
     }
@@ -48,7 +48,7 @@ impl FactValue<Option<String>> {
         matches: impl Fn(&str) -> bool,
     ) -> Result<bool> {
         if !self.loaded_with(values)? {
-            return Err(Error::ValidationError("缺少必要授权事实".into()));
+            return Err(crate::error::messages::authorization::get_invalid());
         }
         match self {
             Self::Known(value) => Ok(value.as_deref().is_some_and(matches)),
@@ -116,8 +116,9 @@ impl ObjectFacts {
                     FactKind::Participants => "参与人",
                     FactKind::Completed => "完成状态",
                 };
-                return Err(Error::ValidationError(format!(
-                    "缺少判断访问权限所需的{fact}信息，请联系管理员核对该记录"
+                return Err(Error::ValidationError(crate::error::formatting::authorization!(
+                    require_facts_permission_missing,
+                    fact = fact
                 )));
             }
         }

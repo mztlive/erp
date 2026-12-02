@@ -12,11 +12,13 @@ use super::shared::{
     DEFAULT_FINANCE_REVIEWER, SUPPLIER_REFUND_COMMAND_PREFIX, ensure_cumulative_within, or_not_found,
     reject_if_reversed, return_command_no,
 };
+use crate::Result;
 use crate::dto::{CommitSupplierRefundRequest, CreateSupplierRefundRequest};
 use crate::entity::returns::{SupplierRefund, SupplierRefundData, SupplierRefundStatus};
+use crate::error::messages::shared::REFUND_ALREADY_REVERSED;
+use crate::error::messages::supplier_refund::{SUPPLIER_REFUND_NOT_FOUND, TOTAL_REFUND_EXCEEDS_PAYMENT};
 use crate::repository::ReturnsExt;
 use crate::repository::prelude::*;
-use crate::{Error, Result};
 
 /// 退款/冲正消费的最小原付款事实，不携带完整财务聚合。
 pub struct SupplierRefundSourceFact {
@@ -98,7 +100,7 @@ impl ReturnsService {
         id: &str,
         executor: &mut dyn Executor,
     ) -> Result<SupplierRefund> {
-        or_not_found(self.db.supplier_refunds().find_by_id(id, executor).await?, "供应商退款单不存在")
+        or_not_found(self.db.supplier_refunds().find_by_id(id, executor).await?, SUPPLIER_REFUND_NOT_FOUND)
     }
 
     /// 在调用方创建根内插入本域单据。
@@ -133,7 +135,7 @@ impl ReturnsService {
         executor: &mut dyn Executor,
     ) -> Result<SupplierRefund> {
         let record = self.load_supplier_refund(id, executor).await?;
-        reject_if_reversed(record.status == SupplierRefundStatus::Reversed, "已冲正退款不能再过账")?;
+        reject_if_reversed(record.status == SupplierRefundStatus::Reversed, REFUND_ALREADY_REVERSED)?;
         ensure_supplier_refund_final_approve_posting(&record)?;
         Ok(record)
     }
@@ -152,7 +154,7 @@ impl ReturnsService {
             .supplier_refunds()
             .posted_refund_total_by_payment(&original_id, &record.base.id, executor)
             .await?;
-        ensure_cumulative_within(original_amount, before, record.amount, "累计退款金额不得超过原付款金额")
+        ensure_cumulative_within(original_amount, before, record.amount, TOTAL_REFUND_EXCEEDS_PAYMENT)
     }
 
     /// 正式财务写入成功后，在原事务把审批中的供应商退款单标记过账并以原版本 CAS 写回。
@@ -169,7 +171,7 @@ impl ReturnsService {
 
     /// 客户端请求直接过账供应商退款时恒返回 `ConflictError`；最终过账由审批运行时触发。
     pub fn reject_supplier_refund_client_post() -> Result<std::convert::Infallible> {
-        Err(Error::ConflictError("供应商退款过账须在审批最终通过后自动执行，不可直接操作".to_string()))
+        Err(crate::error::messages::supplier_refund::supplier_refund_conflict())
     }
 }
 
@@ -181,5 +183,5 @@ pub fn original_payment_id(refund: &SupplierRefund) -> Result<SupplierPaymentId>
     refund
         .original_payment_id
         .clone()
-        .ok_or_else(|| Error::BusinessLogicError("按原应付分录退款由冲减分录完成".to_string()))
+        .ok_or_else(crate::error::messages::supplier_refund::payable_refund_blocked)
 }

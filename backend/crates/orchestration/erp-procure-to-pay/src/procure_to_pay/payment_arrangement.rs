@@ -78,7 +78,7 @@ fn arrangement_task(facts: &PaymentArrangementFacts, summary: String) -> Result<
         .owner_user_id
         .as_deref()
         .filter(|id| !id.is_empty())
-        .ok_or_else(|| Error::ConflictError("采购负责人缺失，无法安排付款跟进".into()))?;
+        .ok_or_else(crate::errors::messages::procure_to_pay::procurement_owner_missing)?;
     WorkItem::new_with_responsibility_key(
         WorkItemId::new(next_id()),
         WorkItemData {
@@ -89,7 +89,7 @@ fn arrangement_task(facts: &PaymentArrangementFacts, summary: String) -> Result<
                 .stable
                 .current_revision_id
                 .clone()
-                .ok_or_else(|| Error::ConflictError("采购生效版本缺失".into()))?,
+                .ok_or_else(crate::errors::messages::procure_to_pay::arrangement_task_procurement_effective_revision_missing)?,
             owner_role: "role-procurement".into(),
             owner_organization_id: order.business_org_unit_id.clone(),
             owner_user_id: owner.into(),

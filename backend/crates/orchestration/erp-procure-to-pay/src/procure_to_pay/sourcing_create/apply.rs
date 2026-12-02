@@ -246,7 +246,9 @@ impl SourcingWriteContext<'_, '_> {
             .work_items()
             .find_by_id(&input.req.work_item_id, executor)
             .await?
-            .ok_or_else(|| Error::ConflictError("供给分配任务在同步后不存在".to_string()))?
+            .ok_or_else(|| {
+                Error::ConflictError(crate::errors::messages::procure_to_pay::TASK_NOT_FOUND.to_string())
+            })?
             .status;
         let frozen_status = sourcing_work_item_status(status)?;
         let response_status = frozen_status.as_str().to_string();

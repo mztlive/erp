@@ -45,7 +45,7 @@ impl<A: crate::ports::WorkflowAuthorizationPort> ApprovalRuntimeService<A> {
     ) -> Result<UpgradeBindingResultView> {
         let reason = command.reason.trim().to_string();
         if reason.is_empty() {
-            return Err(Error::ValidationError("升级原因不能为空".to_string()));
+            return Err(crate::error::messages::approval::normalized_upgrade_reason_reason_required());
         }
         let idempotency_key = normalize_idempotency_key(&command.idempotency_key)?;
         let identity = upgrade_binding_identity(

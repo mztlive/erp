@@ -25,7 +25,7 @@ impl WorkItem {
     pub fn complete_when_requirement_satisfied(&mut self, at: Instant) -> Result<()> {
         self.ensure_generic_mutation()?;
         if self.work_item_type != WorkItemType::ProcurementOrderCreation {
-            return Err(Error::from("只有供给分配任务可以按需求归零自动完成"));
+            return Err(Error::from(crate::error::messages::work_item::COMPLETE_WHEN_REQUIREMENT_SATISFIED_REQUIRES_ELIGIBLE_STATE));
         }
         self.complete_open_by_system(at)
     }
@@ -39,7 +39,9 @@ impl WorkItem {
     pub fn complete_when_source_updated(&mut self, at: Instant) -> Result<()> {
         self.ensure_generic_mutation()?;
         if self.work_item_type != WorkItemType::PurchaseSourceUpdate {
-            return Err(Error::from("只有采购依据更新任务可以按采购处理完成自动完成"));
+            return Err(Error::from(
+                crate::error::messages::work_item::COMPLETE_WHEN_SOURCE_UPDATED_REQUIRES_ELIGIBLE_STATE,
+            ));
         }
         self.complete_open_by_system(at)
     }
@@ -57,7 +59,9 @@ impl WorkItem {
                 | WorkItemType::SalesReturnCustomerRefund
                 | WorkItemType::SalesReturnRedInvoice
         ) {
-            return Err(Error::from("只有退货财务任务可以按款票差额归零自动完成"));
+            return Err(Error::from(
+                crate::error::messages::work_item::COMPLETE_WHEN_RETURN_SETTLED_REQUIRES_ELIGIBLE_STATE,
+            ));
         }
         self.complete_open_by_system(at)
     }
@@ -71,7 +75,9 @@ impl WorkItem {
     pub fn complete_when_payable_settled(&mut self, at: Instant) -> Result<()> {
         self.ensure_generic_mutation()?;
         if self.work_item_type != WorkItemType::SupplierPaymentExecution {
-            return Err(Error::from("只有付款执行任务可以按应付结清自动完成"));
+            return Err(Error::from(
+                crate::error::messages::work_item::COMPLETE_WHEN_PAYABLE_SETTLED_REQUIRES_ELIGIBLE_STATE,
+            ));
         }
         self.complete_open_by_system(at)
     }
@@ -82,7 +88,9 @@ impl WorkItem {
     /// 非申请付款任务、非开放任务或带审批执行引用时返回错误。
     pub fn complete_when_payment_request_paid(&mut self, at: Instant) -> Result<()> {
         if self.business_object_type != "purchase_payment_request" {
-            return Err(Error::from("只有付款申请任务可以按申请付清完成"));
+            return Err(Error::from(
+                crate::error::messages::work_item::COMPLETE_WHEN_PAYMENT_REQUEST_PAID_REQUIRES_ELIGIBLE_STATE,
+            ));
         }
         self.complete_when_payable_settled(at)
     }
@@ -96,7 +104,9 @@ impl WorkItem {
     pub fn complete_when_fully_invoiced(&mut self, at: Instant) -> Result<()> {
         self.ensure_generic_mutation()?;
         if self.work_item_type != WorkItemType::SalesInvoiceExecution {
-            return Err(Error::from("只有销项开票执行任务可以按可开票额度归零自动完成"));
+            return Err(Error::from(
+                crate::error::messages::work_item::COMPLETE_WHEN_FULLY_INVOICED_REQUIRES_ELIGIBLE_STATE,
+            ));
         }
         self.complete_open_by_system(at)
     }
@@ -145,7 +155,7 @@ impl WorkItem {
     pub fn complete_by_domain_command(&mut self, completed_by: impl Into<String>, at: Instant) -> Result<()> {
         self.ensure_generic_mutation()?;
         if self.work_item_type == WorkItemType::SupplierPortalReview {
-            return Err(Error::from("供应商申请确认任务必须使用专用决定入口"));
+            return Err(Error::from(crate::error::messages::work_item::SUPPLIER_TASK_REQUIRED));
         }
         self.complete_open(completed_by, at)
     }
@@ -167,7 +177,7 @@ impl WorkItem {
     ) -> Result<()> {
         self.ensure_generic_mutation()?;
         if self.work_item_type == WorkItemType::SupplierPortalReview {
-            return Err(Error::from("供应商申请确认任务只能随申请撤回关闭"));
+            return Err(Error::from(crate::error::messages::work_item::SUPPLIER_TASK_RESTRICTED));
         }
         self.close_open(closed_by, data, at)
     }
@@ -187,15 +197,15 @@ impl WorkItem {
         self.ensure_open()?;
         let closed_by = normalize_required_text(
             closed_by.into(),
-            "关闭操作人不能为空",
+            crate::error::messages::work_item::CLOSE_ACTOR_REQUIRED,
             USER_ID_MAX_LEN,
-            "关闭操作人过长",
+            crate::error::messages::work_item::CLOSE_ACTOR_TOO_LONG,
         )?;
         let close_reason = normalize_required_text(
             data.close_reason,
-            "关闭原因不能为空",
+            crate::error::messages::work_item::CLOSE_REASON_REQUIRED,
             CLOSE_REASON_MAX_LEN,
-            "关闭原因过长",
+            crate::error::messages::work_item::CLOSE_REASON_TOO_LONG,
         )?;
 
         self.status = WorkItemStatus::Closed;
@@ -227,7 +237,9 @@ impl WorkItem {
         if self.approval_node_execution_id.is_some()
             || matches!(self.work_item_type, WorkItemType::DocumentApproval | WorkItemType::ApprovalRework)
         {
-            return Err(Error::from("APPROVAL_GENERIC_WORK_ITEM_MUTATION_FORBIDDEN"));
+            return Err(Error::from(
+                crate::error::messages::work_item::APPROVAL_GENERIC_WORK_ITEM_MUTATION_FORBIDDEN,
+            ));
         }
         Ok(())
     }
@@ -239,9 +251,9 @@ impl WorkItem {
     pub(super) fn complete_open(&mut self, completed_by: impl Into<String>, at: Instant) -> Result<()> {
         let completed_by = normalize_required_text(
             completed_by.into(),
-            "完成执行人不能为空",
+            crate::error::messages::work_item::COMPLETE_OPEN_NORMALIZE_REQUIRED_TEXT,
             USER_ID_MAX_LEN,
-            "完成执行人过长",
+            crate::error::messages::work_item::STATUS_NORMALIZE_REQUIRED_TEXT,
         )?;
         self.ensure_open()?;
 
@@ -279,7 +291,7 @@ impl WorkItem {
         if self.status == WorkItemStatus::Open {
             return Ok(());
         }
-        Err(Error::from("只有待办中的任务才能调整处理人或状态，请刷新后重试"))
+        Err(Error::from(crate::error::messages::work_item::ENSURE_OPEN_REQUIRES_ELIGIBLE_STATE))
     }
 
     pub(super) fn ensure_current_owner(&self, actor_id: &str) -> Result<()> {
@@ -287,7 +299,7 @@ impl WorkItem {
         if self.owner_user_id.as_deref() == Some(actor_id) {
             return Ok(());
         }
-        Err(Error::from("只有当前责任人可以处理任务"))
+        Err(Error::from(crate::error::messages::work_item::ENSURE_CURRENT_OWNER_REQUIRES_ELIGIBLE_STATE))
     }
 
     fn assign_to(
@@ -299,9 +311,9 @@ impl WorkItem {
         self.ensure_open()?;
         let target_user_id = normalize_required_text(
             target_user_id.into(),
-            "目标责任人不能为空",
+            crate::error::messages::work_item::ASSIGN_TO_NORMALIZE_REQUIRED_TEXT,
             USER_ID_MAX_LEN,
-            "目标责任人过长",
+            crate::error::messages::work_item::TARGET_ASSIGNEE_TOO_LONG,
         )?;
 
         self.assigned_at.get_or_insert(at);

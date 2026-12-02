@@ -91,7 +91,7 @@ impl SupplierDepositAccount {
     pub fn reserve(&mut self, amount: Amount) -> Result<()> {
         positive(amount)?;
         if !self.enabled || self.reconciliation_required || amount > self.available()? {
-            return Err(Error::from("预存款账户停用、待对账或可用余额不足"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::RESERVE_ACCOUNT_INVALID));
         }
         self.reserved_amount = add(self.reserved_amount, amount)?;
         Ok(())
@@ -119,7 +119,9 @@ impl SupplierDepositAccount {
     pub fn debit(&mut self, amount: Amount, covered: Amount) -> Result<()> {
         positive(amount)?;
         if covered < Amount::zero() || covered > amount || covered > self.reserved_amount {
-            return Err(Error::from("扣款归属占用金额无效"));
+            return Err(Error::from(
+                crate::error::messages::supplier_deposit::RESERVATION_AMOUNT_OWNER_MISMATCH,
+            ));
         }
 
         let balance = subtract(self.book_balance, amount)?;
@@ -142,7 +144,7 @@ impl SupplierDepositAccount {
     pub fn release(&mut self, amount: Amount) -> Result<()> {
         positive(amount)?;
         if amount > self.reserved_amount {
-            return Err(Error::from("释放金额超过原预存款占用"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::AMOUNT_RESERVATION_EXCEEDED));
         }
         self.reserved_amount = subtract(self.reserved_amount, amount)?;
         Ok(())

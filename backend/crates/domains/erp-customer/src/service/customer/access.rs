@@ -66,9 +66,8 @@ impl CustomerAccess {
         valid_until: Option<Instant>,
         executor: &mut dyn Executor,
     ) -> Result<()> {
-        let organization = organization.ok_or_else(|| {
-            Error::ValidationError("所选负责人没有有效的主属组织，请先在组织与人员中补充".into())
-        })?;
+        let organization =
+            organization.ok_or_else(crate::error::messages::customer::owner_primary_organization_invalid)?;
         let candidate = ObjectFacts {
             resource: "customer".into(),
             id: id.into(),
@@ -142,9 +141,9 @@ impl CustomerAccess {
         let mut valid_until: Option<Instant> = None;
         for owner in owners {
             let (org, boundary) = self.organization().own_org_with_validity(owner, at, executor).await?;
-            organizations.insert(org.ok_or_else(|| {
-                Error::ValidationError("所选负责人没有有效的主属组织，请先在组织与人员中补充".into())
-            })?);
+            organizations.insert(
+                org.ok_or_else(crate::error::messages::customer::owner_primary_organization_invalid)?,
+            );
             if let Some(boundary) = boundary {
                 valid_until = Some(valid_until.map_or(boundary, |current| current.min(boundary)));
             }
@@ -190,7 +189,7 @@ impl CustomerAccess {
         executor: &mut dyn Executor,
     ) -> Result<CustomerResolvedScope> {
         if permission.resource() != "customer" {
-            return Err(Error::ValidationError("客户访问器不能使用其他资源权限".into()));
+            return Err(crate::error::messages::customer::customer_resource_disallowed());
         }
         let compiled = self.service.query(actor, permission, executor).await?;
         Ok(CustomerResolvedScope {
@@ -245,7 +244,7 @@ impl CustomerAccess {
         executor: &mut dyn Executor,
     ) -> Result<()> {
         if permission.resource() != "customer" {
-            return Err(Error::ValidationError("客户访问器不能使用其他资源权限".into()));
+            return Err(crate::error::messages::customer::customer_resource_disallowed());
         }
         self.service.require(&actor, permission, AccessTarget::record(customer_id)?, executor).await.map_err(
             |error| match error {
@@ -319,9 +318,9 @@ pub(crate) fn business_date(at: Instant) -> Result<BusinessDate> {
 // 不可读详情不得暴露客户是否存在。
 pub(super) fn deny_object(permission: &Permission) -> Error {
     if permission == &customer::LIST || permission == &customer::DETAIL {
-        Error::NotFound("客户不存在或无权查看".into())
+        crate::error::messages::customer::customer_not_found_or_inaccessible()
     } else {
-        Error::Forbidden("当前用户不在该客户的授权范围内".into())
+        crate::error::messages::customer::user_customer_forbidden()
     }
 }
 
@@ -340,7 +339,7 @@ pub(super) fn deny_object(permission: &Permission) -> Error {
 // 不得静默截断授权或筛选身份集合。
 pub(super) fn ensure_limit(count: usize, message: &str) -> Result<()> {
     if count > QUERY_LIMIT {
-        return Err(Error::ValidationError(format!("{message}，请收窄授权范围")));
+        return Err(Error::ValidationError(crate::error::formatting::customer!(message, message = message)));
     }
     Ok(())
 }

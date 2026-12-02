@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::parse_specification_signature;
-use crate::{Error, Result};
+use crate::Result;
 
 /// 规范化全角 ASCII 和连续空白；不删除型号、口味、数字或标点。保留大小写和词间分隔的规范文本。
 pub fn match_text(value: &str) -> String {
@@ -60,7 +60,7 @@ pub fn unique_match(ids: &[String]) -> Result<Option<String>> {
     match ids {
         [] => Ok(None),
         [id] => Ok(Some(id.clone())),
-        _ => Err(Error::ConflictError("公司商品中存在多个重复的 SKU，请先整理重复商品后重试".into())),
+        _ => Err(crate::error::messages::catalog::sku_product_duplicate()),
     }
 }
 
@@ -89,13 +89,11 @@ impl MatchIdentity<'_> {
                 .filter(|b| !b.trim().is_empty())
                 .is_some_and(|b| company.brand.is_none_or(|c| match_text(b) != match_text(c)))
         {
-            return Err(Error::ConflictError(
-                "匹配商品已停用，或品牌、规格、单位、商品类型不一致，请先核对商品档案".into(),
-            ));
+            return Err(crate::error::messages::catalog::product_specification_mismatch());
         }
 
         if self.barcode.zip(company.barcode).is_some_and(|(a, b)| a != b) {
-            return Err(Error::ConflictError("来源条码与公司 SKU 当前条码不一致，请先核对条码归属".into()));
+            return Err(crate::error::messages::catalog::sku_source_mismatch());
         }
         Ok(())
     }

@@ -167,21 +167,21 @@ impl SupplierAccount {
     ) -> Result<Self> {
         let supplier_no = normalize_required_text(
             data.supplier_no,
-            "供应商编号不能为空",
+            crate::error::messages::supplier::SUPPLIER_NUMBER_REQUIRED,
             SUPPLIER_NO_MAX_LEN,
-            "供应商编号过长",
+            crate::error::messages::supplier::SUPPLIER_NUMBER_TOO_LONG,
         )?;
         let maintainer_user_id = normalize_required_text(
             data.maintainer_user_id,
-            "供应商维护人不能为空",
+            crate::error::messages::supplier::SUPPLIER_MAINTENANCE_REQUIRED,
             RESPONSIBILITY_ID_MAX_LEN,
-            "供应商维护人标识过长",
+            crate::error::messages::supplier::SUPPLIER_MAINTENANCE_TOO_LONG,
         )?;
         let business_org_unit_id = normalize_required_text(
             data.business_org_unit_id,
-            "供应商业务组织不能为空",
+            crate::error::messages::supplier::SUPPLIER_ORGANIZATION_REQUIRED,
             RESPONSIBILITY_ID_MAX_LEN,
-            "供应商业务组织标识过长",
+            crate::error::messages::supplier::SUPPLIER_ORGANIZATION_TOO_LONG,
         )?;
         let default_payment_term_id = normalize_payment_term_id(data.default_payment_term_id)?;
 
@@ -228,7 +228,7 @@ impl SupplierAccount {
         if self.has_responsibility() {
             return Ok(());
         }
-        Err(erp_core::Error::from("供应商缺少维护人或业务组织，请先交接或补录"))
+        Err(erp_core::Error::from(crate::error::messages::supplier::SUPPLIER_MAINTENANCE_MISSING))
     }
 
     /// 显式交接整体维护人与可选业务组织。
@@ -244,25 +244,25 @@ impl SupplierAccount {
     ) -> Result<bool> {
         let target = normalize_required_text(
             target_user_id,
-            "目标维护人不能为空",
+            crate::error::messages::supplier::MAINTENANCE_REQUIRED,
             RESPONSIBILITY_ID_MAX_LEN,
-            "目标维护人标识过长",
+            crate::error::messages::supplier::MAINTENANCE_TOO_LONG,
         )?;
         let next_org = match target_org_unit_id {
             Some(org) => normalize_required_text(
                 org,
-                "目标业务组织不能为空",
+                crate::error::messages::supplier::HANDOVER_ORGANIZATION_REQUIRED,
                 RESPONSIBILITY_ID_MAX_LEN,
-                "目标业务组织标识过长",
+                crate::error::messages::supplier::ORGANIZATION_TOO_LONG,
             )?,
             None if self.business_org_unit_id.trim().is_empty() => {
-                return Err(erp_core::Error::from("目标业务组织不能为空"));
+                return Err(erp_core::Error::from(crate::error::messages::supplier::ORGANIZATION_REQUIRED));
             },
             None => self.business_org_unit_id.clone(),
         };
 
         if target == self.maintainer_user_id && next_org == self.business_org_unit_id {
-            return Err(erp_core::Error::from("目标已是当前维护人，无需交接"));
+            return Err(erp_core::Error::from(crate::error::messages::supplier::MAINTENANCE_INVALID));
         }
 
         self.maintainer_user_id = target;
@@ -326,7 +326,7 @@ fn normalize_payment_term_id(value: Option<String>) -> Result<Option<String>> {
         return Ok(None);
     }
     if value.chars().count() > PAYMENT_TERM_ID_MAX_LEN {
-        return Err(erp_core::Error::from("结算条件标识过长，请重新选择结算条件"));
+        return Err(erp_core::Error::from(crate::error::messages::supplier::SETTLEMENT_TOO_LONG));
     }
     Ok(Some(value))
 }

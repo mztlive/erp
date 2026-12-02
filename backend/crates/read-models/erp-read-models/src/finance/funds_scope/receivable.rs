@@ -132,13 +132,13 @@ impl FundsAccess {
             .find_by_id(id, executor)
             .await
             .map_err(Error::from)?
-            .ok_or_else(|| Error::NotFound("应收往来子账不存在".into()))?;
+            .ok_or_else(Error::receivable_account_not_found)?;
 
         let order = authorization
             .sales_scope()?
             .sales_fact(&self.db, account.sales_order_id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::NotFound("应收账户来源销售单不存在或无权访问".into()))?;
+            .ok_or_else(Error::receivable_sales_order_not_accessible)?;
         let facts = FundsLinkedFacts {
             owner_user_id: Some(order.owner_user_id.clone()),
             business_org_unit_id: Some(order.business_org_unit_id.clone()),

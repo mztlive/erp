@@ -9,6 +9,7 @@ use crate::entity::purchase_order::{
     PurchaseExpenseDetail, PurchaseLineType, PurchaseOrderRevisionLine, PurchaseOrderSubmissionLine,
     PurchaseOrderSubmissionLineData, zero_amount,
 };
+use crate::error::formatting::purchase_order as expense_error;
 use crate::{Error, Result};
 
 /// 已构造的费用草稿行及表头汇总。
@@ -27,7 +28,7 @@ pub fn build_expense_draft_lines(
     requested: &[CreateExpenseLineRequest],
 ) -> Result<ExpenseDraftLines> {
     if requested.is_empty() || requested.len() > EXPENSE_LINE_LIMIT {
-        return Err(Error::ValidationError("费用行须为 1–50 行".into()));
+        return Err(crate::error::messages::purchase_order::fee_invalid());
     }
 
     let (mut gross_total, mut net_total, mut tax_total) = (zero_amount(), zero_amount(), zero_amount());
@@ -48,11 +49,11 @@ fn expense_line(
     line: &CreateExpenseLineRequest,
 ) -> Result<PurchaseOrderSubmissionLine> {
     if line.gross_amount.to_decimal() <= rust_decimal::Decimal::ZERO {
-        return Err(Error::ValidationError(format!("第 {} 行费用金额必须大于 0", index + 1)));
+        return Err(Error::ValidationError(expense_error!(fee_amount_must_be_positive, index + 1)));
     }
     let rate = line.input_tax_rate.to_decimal();
     if rate.is_sign_negative() || rate >= rust_decimal::Decimal::ONE {
-        return Err(Error::ValidationError(format!("第 {} 行税率必须在 0 到 1 之间", index + 1)));
+        return Err(Error::ValidationError(expense_error!(tax_rate_required, index + 1)));
     }
 
     let mut expense = PurchaseExpenseDetail::new(
@@ -61,12 +62,15 @@ fn expense_line(
         line.description.clone(),
         line.sales_order_line_id.clone(),
     )
-    .map_err(|error| Error::ValidationError(format!("第 {} 行{error}", index + 1)))?;
+    .map_err(|error| {
+        Error::ValidationError(expense_error!(expense_line_invalid, index + 1, error = error))
+    })?;
     expense.inquiry_source = line.inquiry_source.clone();
     let expense = expense.normalized()?;
 
     let (gross, net, tax) = fee_amounts(line.gross_amount, line.input_tax_rate);
-    let line_no = u32::try_from(index + 1).map_err(|_| Error::ValidationError("费用行数溢出".into()))?;
+    let line_no =
+        u32::try_from(index + 1).map_err(|_| crate::error::messages::purchase_order::fee_overflow())?;
     PurchaseOrderSubmissionLine::new(
         PurchaseOrderSubmissionLineId::new(next_id()),
         PurchaseOrderSubmissionLineData {
@@ -111,7 +115,7 @@ pub fn find_expense_line<'a>(
     lines
         .iter()
         .find(|line| line.expense.as_ref().is_some_and(|expense| expense.expense_line_id == expense_line_id))
-        .ok_or_else(|| Error::NotFound("费用行不存在或已不在当前生效版本".into()))
+        .ok_or_else(crate::error::messages::purchase_order::fee_effective_revision_not_found)
 }
 
 #[cfg(test)]

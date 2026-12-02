@@ -91,7 +91,7 @@ fn binding_error() -> ClassifiedError {
     ClassifiedError {
         class: SupplierFailureClass::AuthSignature,
         code: "SUPPLIER_CONNECTOR_BINDING_MISMATCH".into(),
-        summary: "供应商平台连接与当前账号配置不一致".into(),
+        summary: crate::error::messages::supplier_api::CONNECTOR_ACCOUNT_CONFIGURATION_MISMATCH.into(),
     }
 }
 
@@ -103,7 +103,7 @@ fn missing_catalog() -> ClassifiedError {
     ClassifiedError {
         class: SupplierFailureClass::CapabilityGap,
         code: "CATALOG_SYNC_ADAPTER_UNAVAILABLE".into(),
-        summary: "当前供应商平台暂不支持商品同步".into(),
+        summary: crate::error::messages::supplier_api::CATALOG_SYNC_UNSUPPORTED.into(),
     }
 }
 

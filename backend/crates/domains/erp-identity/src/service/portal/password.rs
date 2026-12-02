@@ -7,7 +7,7 @@ use super::{PortalIdentityService, PreparedPortalPassword, invalid_session};
 use crate::dto::PortalPasswordUpdate;
 use crate::entity::portal::PortalActor;
 use crate::service::auth::password;
-use crate::{AccessControlExt, Error, LoginAccount, Result};
+use crate::{AccessControlExt, LoginAccount, Result};
 
 impl PortalIdentityService {
     /// 门户自助改密前，在事务外重验会话和原密码，按登录密码策略生成新凭证。
@@ -35,7 +35,7 @@ impl PortalIdentityService {
             .await?
             .ok_or_else(invalid_session)?;
         if !password::verify_password(Some(account.secret), input.old_password.clone()).await? {
-            return Err(Error::Unauthenticated("原密码错误".into()));
+            return Err(crate::error::messages::portal::password_verify_password_account_unauthenticated());
         }
 
         let secret =

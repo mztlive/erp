@@ -82,7 +82,7 @@ pub async fn cancel_approval(
         .sales_orders()
         .find_by_id(id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("销售单不存在".into()))?;
+        .ok_or_else(crate::errors::messages::shared::sales_order_not_found)?;
 
     adapter::execute_sales_order_domain_action(&mut order, action, actor.id())?;
     SalesOrderService::new(db.clone()).persist_order(&mut order, executor).await?;

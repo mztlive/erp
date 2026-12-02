@@ -252,7 +252,7 @@ impl CatalogService {
             .boundary()
             .is_some_and(|boundary| boundary.is_snapshot() && boundary.is_current(executor))
         {
-            return Err(Error::ValidationError("商品写入必须使用原快照事务".into()));
+            return Err(crate::error::messages::catalog::product_write_required());
         }
         self.access().ensure_writable(actor, &catalog::PRODUCT_PRODUCT_CREATE, executor).await?;
 

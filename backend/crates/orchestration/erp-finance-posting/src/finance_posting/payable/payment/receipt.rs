@@ -18,7 +18,9 @@ pub(super) fn resolve_payment_receipt(
     let mut used = HashSet::new();
     let resolved = pending_assets.resolve_id(&mut req.payment.bank_receipt_asset_id, &mut used)?;
     if !resolved || !pending_assets.contains_id(&req.payment.bank_receipt_asset_id) {
-        return Err(Error::ValidationError("请随本次付款登记上传银行回单，不得引用既有附件".into()));
+        return Err(Error::ValidationError(
+            crate::errors::messages::finance_posting::PAYMENT_ATTACHMENT_DISALLOWED.into(),
+        ));
     }
     pending_assets.ensure_all_used(&used)?;
     Ok(())
@@ -32,13 +34,13 @@ pub(super) async fn ensure_bank_receipt_asset(
     executor: &mut dyn Executor,
 ) -> Result<()> {
     if !pending_assets.contains_id(asset_id) {
-        return Err(Error::ValidationError("所选银行回单并非本次上传，请重新上传".into()));
+        return Err(Error::ValidationError(
+            crate::errors::messages::finance_posting::PENDING_ASSETS_CONTAINS_ID_ASSET_ID_INVALID.into(),
+        ));
     }
-    let asset = db
-        .file_assets()
-        .find_by_id(asset_id.as_ref(), executor)
-        .await?
-        .ok_or_else(|| Error::NotFound("本次银行回单尚未登记，请核对付款附件".into()))?;
+    let asset = db.file_assets().find_by_id(asset_id.as_ref(), executor).await?.ok_or_else(|| {
+        Error::NotFound(crate::errors::messages::finance_posting::ENSURE_BANK_RECEIPT_ASSET_NOT_FOUND.into())
+    })?;
     BankReceiptEvidencePolicy::validate(
         &asset.content_type,
         asset.sensitivity_class,

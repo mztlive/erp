@@ -36,6 +36,7 @@ use persistence_core::Executor;
 
 use super::adapter::sales_change_order_object_readable;
 use super::submission_receipt::receipt_write_error;
+use crate::errors::messages::sales_change::CHANGE_APPROVAL_DEFINITION_MISSING;
 use crate::{Error, Result};
 
 // 加载绑定定义图。缺失时失败关闭，不得用空图启动。
@@ -46,7 +47,7 @@ pub(super) async fn load_bound_definition_graph(
     binding: &ApprovalDefinitionBinding,
     executor: &mut dyn Executor,
 ) -> Result<DefinitionGraph> {
-    read::bound_definition_graph(db, binding, "销售变更单绑定的审批定义不存在", executor)
+    read::bound_definition_graph(db, binding, CHANGE_APPROVAL_DEFINITION_MISSING, executor)
         .await
         .map_err(Error::from)
 }
@@ -135,12 +136,12 @@ pub(super) fn build_sales_change_start_input(
         now,
     } = input;
     if graph.definition.definition_version != binding.approval_definition_version {
-        return Err(Error::ConflictError("销售变更单的审批流程版本不一致，请联系管理员核对".to_string()));
+        return Err(crate::errors::messages::sales_change::sales_change_approval_workflow_changed());
     }
 
     let idempotency_key = normalize_idempotency_key(idempotency_key)?;
     let actor = ParticipantId::new(actor_id)
-        .map_err(|_| Error::ValidationError("无法确认提交人账号，请重新登录后再提交".to_string()))?;
+        .map_err(|_| crate::errors::messages::shared::submission_unavailable())?;
     let timestamp = Timestamp::from_utc(now.as_utc());
     let bindings = start_bindings_from_graph(&graph, organization_id)?;
     Ok(assemble_start_input(
@@ -221,9 +222,7 @@ impl SalesChangeStartPersistInput {
     // 在入口事务中重验来源授权，并依原顺序写收据、业务事实、运行态和审计。
     pub(super) async fn persist(mut self, db: &Database, executor: &mut dyn Executor) -> Result<()> {
         let PreparedExecution::Apply(writes) = self.prepared else {
-            return Err(Error::ConflictError(
-                "原销售变更的审批提交记录不完整，请先查看审批状态，不要重复提交".into(),
-            ));
+            return Err(crate::errors::messages::sales_change::approval_submission_record_changed());
         };
 
         let receipt = SalesChangeSubmissionReceipt::new(
@@ -253,9 +252,7 @@ impl SalesChangeStartPersistInput {
             )
             .await?;
         if guarded.is_none() {
-            return Err(Error::ConflictError(
-                "销售变更单的审批状态已变化，未能提交审批，请刷新后核对".to_string(),
-            ));
+            return Err(crate::errors::messages::sales_change::sales_change_approval_status_changed());
         }
 
         self.sales_write.persist(db, executor).await?;

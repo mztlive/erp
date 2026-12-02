@@ -75,13 +75,13 @@ impl SupplierProfileProcess {
             .party()
             .party(party_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("签约或付款主体不存在".to_string()))?;
+            .ok_or_else(crate::errors::messages::supplier_profile::payment_not_found)?;
 
         if party.company_profile.is_none() {
-            return Err(Error::ValidationError("签约和付款主体必须是已维护的公司主体".into()));
+            return Err(crate::errors::messages::supplier_profile::payment_maintenance_required());
         }
         if !party.is_active() {
-            return Err(Error::BusinessLogicError("签约或付款主体已停用".to_string()));
+            return Err(crate::errors::messages::supplier_profile::payment_blocked());
         }
         Ok(())
     }
@@ -111,7 +111,7 @@ impl SupplierProfileProcess {
                         .file_assets()
                         .find_by_id(attachment_id.as_ref(), executor)
                         .await?
-                        .ok_or_else(|| Error::NotFound("资质附件不存在，请先上传文件".to_string()))?
+                        .ok_or_else(crate::errors::messages::supplier_profile::attachment_not_found)?
                         .sensitivity_class
                 },
             };
@@ -121,7 +121,7 @@ impl SupplierProfileProcess {
                 SensitivityClass::HighlySensitive => QualificationAttachmentSensitivity::HighlySensitive,
             };
             if !qualification.qualification_type.accepts_attachment_sensitivity(sensitivity) {
-                return Err(Error::ValidationError("资质附件敏感级别不足，请按敏感资料重新上传".to_string()));
+                return Err(crate::errors::messages::supplier_profile::attachment_invalid());
             }
         }
         Ok(())
@@ -178,9 +178,7 @@ pub(super) fn resolve_supplier_file_references(
 // 主体不一致时返回校验错误。
 pub(super) fn ensure_sensitive_party(actual: &PartyId, expected: &PartyId) -> Result<()> {
     if actual != expected {
-        return Err(Error::ValidationError(
-            "当前填写的敏感资料不属于这家供应商，请重新打开资料后编辑".to_string(),
-        ));
+        return Err(crate::errors::messages::supplier_profile::supplier_invalid());
     }
     Ok(())
 }

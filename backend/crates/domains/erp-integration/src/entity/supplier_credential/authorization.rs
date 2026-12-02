@@ -14,11 +14,14 @@ impl SupplierCredential {
         binding.validate()?;
         let lease_until = request.deadline()?;
         if request.expected_version.is_some() || request.new_authorization {
-            return Err(Error::ConflictError("首次授权不能携带原版本或冒充原授权恢复".into()));
+            return Err(Error::ConflictError(
+                crate::error::messages::supplier_credential::REVISION_RESTORE_DISALLOWED.into(),
+            ));
         }
 
-        let timestamp = u64::try_from(request.claim.now.unix_secs())
-            .map_err(|_| Error::ValidationError("技术凭据时间无效".into()))?;
+        let timestamp = u64::try_from(request.claim.now.unix_secs()).map_err(|_| {
+            Error::ValidationError(crate::error::messages::supplier_credential::TIME_INVALID.into())
+        })?;
         let mut base = BaseModel::new(id);
         base.created_at = timestamp;
         base.updated_at = timestamp;
@@ -61,17 +64,21 @@ impl SupplierCredential {
             return Ok(false);
         }
 
-        let expected = request
-            .expected_version
-            .ok_or_else(|| Error::ConflictError("原凭据授权必须指定所见版本".into()))?;
+        let expected = request.expected_version.ok_or_else(|| {
+            Error::ConflictError(crate::error::messages::supplier_credential::REVISION_REQUIRED.into())
+        })?;
         self.require_version(expected)?;
         if self.configuration_history.iter().any(|event| event.operation_id == request.claim.operation_id) {
-            return Err(Error::ConflictError("授权操作编号已被令牌配置使用".into()));
+            return Err(Error::ConflictError(
+                crate::error::messages::supplier_credential::NUMBER_TOKEN_CONFLICT.into(),
+            ));
         }
         self.require_authorization_identity(&request.account_identity_fingerprint)?;
         let previous_operation = self.authorization_source(request)?;
         if self.authorization_history.len() >= 256 {
-            return Err(Error::BusinessLogicError("授权操作历史已达上限，需受控处理".into()));
+            return Err(Error::BusinessLogicError(
+                crate::error::messages::supplier_credential::LIMIT_HANDLE_BLOCKED.into(),
+            ));
         }
 
         let base = self.next_base(request.claim.now)?;
@@ -94,10 +101,14 @@ impl SupplierCredential {
         let SupplierCredentialRefreshState::AuthorizationClaimed { owner_id, operation_id, lease_until } =
             &self.refresh
         else {
-            return Err(Error::ConflictError("授权没有有效的原领取".into()));
+            return Err(Error::ConflictError(
+                crate::error::messages::supplier_credential::MARK_AUTHORIZATION_SENT_CONFLICT.into(),
+            ));
         };
         if *lease_until <= now {
-            return Err(Error::ConflictError("授权领取已到期，禁止发送".into()));
+            return Err(Error::ConflictError(
+                crate::error::messages::supplier_credential::SUPPLIER_CREDENTIAL_CONFLICT.into(),
+            ));
         }
         let index = self.authorization_event_index(owner_id, operation_id)?;
 
@@ -126,10 +137,14 @@ impl SupplierCredential {
             ..
         } = &self.refresh
         else {
-            return Err(Error::ConflictError("授权兑换没有有效的原发送身份".into()));
+            return Err(Error::ConflictError(
+                crate::error::messages::supplier_credential::MARK_AUTHORIZATION_EXCHANGE_SENT_CONFLICT.into(),
+            ));
         };
         if *lease_until <= now {
-            return Err(Error::ConflictError("授权发送期限已到，禁止兑换".into()));
+            return Err(Error::ConflictError(
+                crate::error::messages::supplier_credential::AUTHORIZATION_CONFLICT.into(),
+            ));
         }
         let index = self.authorization_event_index(owner_id, operation_id)?;
 
@@ -137,7 +152,9 @@ impl SupplierCredential {
         let SupplierCredentialRefreshState::AuthorizationSentUnknown { exchange_sent_at, .. } =
             &mut self.refresh
         else {
-            return Err(Error::ConflictError("原授权状态已变化".into()));
+            return Err(Error::ConflictError(
+                crate::error::messages::supplier_credential::STATUS_CHANGED.into(),
+            ));
         };
         *exchange_sent_at = Some(now);
         self.authorization_history[index].exchange_sent_at = Some(now);
@@ -156,7 +173,9 @@ impl SupplierCredential {
             ..
         } = &self.refresh
         else {
-            return Err(Error::ConflictError("授权未得到可安全释放候选身份的明确拒绝".into()));
+            return Err(Error::ConflictError(
+                crate::error::messages::supplier_credential::REJECT_AUTHORIZATION_CONFLICT.into(),
+            ));
         };
         let index = self.authorization_event_index(owner_id, operation_id)?;
         let operation_id = operation_id.clone();
@@ -188,15 +207,18 @@ impl SupplierCredential {
             ..
         } = &self.refresh
         else {
-            return Err(Error::ConflictError("原授权未登记令牌兑换发送，不能保存结果".into()));
+            return Err(Error::ConflictError(
+                crate::error::messages::supplier_credential::TOKEN_SAVE_DISALLOWED.into(),
+            ));
         };
         payload.validate(now)?;
         let index = self.authorization_event_index(owner_id, operation_id)?;
         let operation_id = operation_id.clone();
-        let candidate = self
-            .authorization_candidate_identity_fingerprint
-            .clone()
-            .ok_or_else(|| Error::ConflictError("原授权候选身份缺失".into()))?;
+        let candidate = self.authorization_candidate_identity_fingerprint.clone().ok_or_else(|| {
+            Error::ConflictError(
+                crate::error::messages::supplier_credential::COMPLETE_AUTHORIZATION_CONFLICT.into(),
+            )
+        })?;
         self.require_authorization_identity(&candidate)?;
         self.require_authorization_uid(uid.as_deref())?;
 
@@ -228,19 +250,23 @@ impl SupplierCredential {
         if locked.is_some_and(|original| original != candidate)
             || (locked.is_none() && !self.encrypted_payload.is_empty())
         {
-            return Err(Error::ConflictError("原凭据账号身份未核实或与候选账号不一致".into()));
+            return Err(Error::ConflictError(
+                crate::error::messages::supplier_credential::LOCKED_IS_SOME_AND_ORIGINAL_CONFLICT.into(),
+            ));
         }
         Ok(())
     }
 
     fn require_authorization_uid(&self, uid: Option<&str>) -> Result<()> {
         if self.authorized_uid_fingerprint.is_some() && uid.is_none() {
-            return Err(Error::ConflictError("京东响应缺少原授权已确认的账号身份，需继续核实".into()));
+            return Err(Error::ConflictError(
+                crate::error::messages::supplier_credential::AUTHORIZED_UID_FINGERPRINT_UID_CONFLICT.into(),
+            ));
         }
         if let Some(uid) = uid {
             fingerprint(uid)?;
             if self.authorized_uid_fingerprint.as_deref().is_some_and(|original| original != uid) {
-                return Err(Error::ConflictError("京东返回账号身份与原授权不一致".into()));
+                return Err(Error::ConflictError(crate::error::messages::supplier_credential::AUTHORIZED_UID_FINGERPRINT_AS_DEREF_IS_SOME_AND_CONFLICT.into()));
             }
         }
         Ok(())
@@ -255,7 +281,9 @@ impl SupplierCredential {
                 && self.account_identity_fingerprint.is_none()
                 && self.encrypted_payload.is_empty();
         if !request.new_authorization && !initial_rejected {
-            return Err(Error::ConflictError("恢复授权时请补充新授权信息与核验凭证".into()));
+            return Err(Error::ConflictError(
+                crate::error::messages::supplier_credential::RESTORE_CONFLICT.into(),
+            ));
         }
 
         match &self.refresh {
@@ -270,7 +298,9 @@ impl SupplierCredential {
             | SupplierCredentialRefreshState::AuthorizationSentUnknown {
                 operation_id, lease_until, ..
             } if *lease_until <= request.claim.now => Ok(Some(operation_id.clone())),
-            _ => Err(Error::ConflictError("原刷新或授权仍在发送期限内，禁止并发授权".into())),
+            _ => Err(Error::ConflictError(
+                crate::error::messages::supplier_credential::AUTHORIZATION_SOURCE_CONFLICT.into(),
+            )),
         }
     }
 
@@ -283,7 +313,11 @@ impl SupplierCredential {
                     && event.completed_at.is_none()
                     && event.rejected_at.is_none()
             })
-            .ok_or_else(|| Error::ConflictError("原授权操作历史或所有者不匹配".into()))
+            .ok_or_else(|| {
+                Error::ConflictError(
+                    crate::error::messages::supplier_credential::AUTHORIZATION_EVENT_INDEX_CONFLICT.into(),
+                )
+            })
     }
 }
 

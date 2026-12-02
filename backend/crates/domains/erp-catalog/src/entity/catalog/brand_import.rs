@@ -17,7 +17,7 @@ impl BrandImportKey {
                 if [8, 13, 18, 23].contains(&index) { byte == b'-' } else { byte.is_ascii_hexdigit() }
             });
         if !valid {
-            return Err(Error::ValidationError("导入标识无效，请重新选择文件".into()));
+            return Err(crate::error::messages::catalog::import_invalid());
         }
         Ok(Self(value.to_ascii_lowercase()))
     }
@@ -51,12 +51,12 @@ impl PreparedBrandImport {
     // 判断已存在记录能否作为跳过结果；停用记录保持停用。
     pub(crate) fn ensure_matches(&self, existing: &ProductBrand) -> Result<()> {
         if existing.base.is_deleted() {
-            return Err(Error::ConflictError("原品牌已删除，请核对品牌资料后使用新的文件重新导入".into()));
+            return Err(crate::error::messages::catalog::delete_conflict());
         }
         if existing.name != self.brand.name
             || (!self.automatic_code && existing.brand_code != self.brand.brand_code)
         {
-            return Err(Error::ConflictError("品牌名称或代码与已有记录不一致，请核对后重试".into()));
+            return Err(crate::error::messages::catalog::name_record_mismatch());
         }
         Ok(())
     }

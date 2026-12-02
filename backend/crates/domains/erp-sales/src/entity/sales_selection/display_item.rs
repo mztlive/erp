@@ -116,7 +116,7 @@ impl SalesSelectionDisplayItem {
     /// 已经删除时拒绝。
     pub fn remove(&mut self) -> Result<()> {
         if self.removed {
-            return Err(Error::from("陈列项已删除"));
+            return Err(Error::from(crate::error::messages::sales_selection::DELETE_INVALID));
         }
         self.removed = true;
         Ok(())
@@ -172,7 +172,7 @@ fn normalize_package_members(members: Vec<SkuSnapshot>) -> Result<Vec<SkuSnapsho
     for member in members {
         let member = member.normalize()?;
         if !seen.insert(member.sku_id_str().to_string()) {
-            return Err(Error::from("同一套餐内 SKU 不得重复"));
+            return Err(Error::from(crate::error::messages::sales_selection::SKU_DUPLICATE));
         }
         normalized.push(member);
     }
@@ -197,7 +197,9 @@ pub fn ensure_publishable_display<'a>(
     let publishable: Vec<&SalesSelectionDisplayItem> =
         items.iter().filter(|item| item.is_publishable()).collect();
     if publishable.is_empty() {
-        return Err(Error::from("没有可发布的陈列项"));
+        return Err(Error::from(
+            crate::error::messages::sales_selection::ENSURE_PUBLISHABLE_DISPLAY_PUBLISH_INVALID,
+        ));
     }
     if !form_is_package {
         return Ok(publishable);
@@ -212,7 +214,7 @@ pub fn ensure_publishable_display<'a>(
             })
             .count();
         if count == 0 {
-            return Err(Error::from("每个档位至少保留 1 个套餐才可发布"));
+            return Err(Error::from(crate::error::messages::sales_selection::PUBLISH_INVALID));
         }
     }
     Ok(publishable)

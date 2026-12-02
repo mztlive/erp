@@ -1,13 +1,16 @@
 //! 京东官方方法封装与标量解析；金额和长编号不经过浮点数。
 use std::collections::BTreeMap;
 
+#[cfg(test)]
 use erp_supply::entity::failure::SupplierFailureClass;
 use erp_supply::ports::connector::common::{ConnectorError, ConnectorResult};
 use serde::de::{DeserializeOwned, Error as DeError};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::value::RawValue;
 
-use super::{error, mapping};
+#[cfg(test)]
+use super::mapping;
+use crate::errors::protocol::classify_supplier_code;
 
 /// 保留来源十进制文本，JSON 数字也从原词法值读取。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -23,7 +26,7 @@ impl<'de> Deserialize<'de> for WireText {
             text.to_owned()
         };
         if value.is_empty() || value.len() > 128 || !value.bytes().all(|byte| byte.is_ascii_graphic()) {
-            return Err(D::Error::custom("invalid supplier scalar"));
+            return Err(D::Error::custom(crate::errors::protocol::INVALID_SUPPLIER_SCALAR));
         }
         Ok(Self(value))
     }
@@ -37,7 +40,7 @@ impl<'de> Deserialize<'de> for WireId {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let value = WireText::deserialize(deserializer)?.0;
         if value.len() > 30 || !value.bytes().all(|byte| byte.is_ascii_digit()) {
-            return Err(D::Error::custom("invalid supplier identifier"));
+            return Err(D::Error::custom(crate::errors::protocol::INVALID_SUPPLIER_IDENTIFIER));
         }
         Ok(Self(value))
     }
@@ -55,10 +58,10 @@ struct RpcResult {
 // 收到 HTTP 正文后，按请求的官方方法键及 RPC 封装键取出业务结果，分别处理网关失败和业务失败，不以 HTTP 成功代替它们。
 pub(super) fn decode<T: DeserializeOwned>(body: &[u8], method: &str, rpc: &str) -> ConnectorResult<T> {
     if body.len() > 8 * 1024 * 1024 {
-        return Err(mapping("京东返回的资料过多，无法读取，请缩小查询范围或联系管理员核对"));
+        return Err(crate::errors::protocol::data_read_unreadable());
     }
-    let mut root: BTreeMap<String, Box<RawValue>> = serde_json::from_slice(body)
-        .map_err(|_| mapping("京东返回的资料无法读取，请联系管理员核对京东连接"))?;
+    let mut root: BTreeMap<String, Box<RawValue>> =
+        serde_json::from_slice(body).map_err(|_| crate::errors::protocol::decode_data_read_unreadable())?;
     if let Some(failure) = root.remove("error_response") {
         return Err(gateway_error(failure.get())?);
     }
@@ -68,25 +71,23 @@ pub(super) fn decode<T: DeserializeOwned>(body: &[u8], method: &str, rpc: &str) 
     let wrapped = root
         .remove(&format!("{key}_responce"))
         .or_else(|| root.remove(&format!("{key}_response")))
-        .ok_or_else(|| mapping("京东未返回所查询的业务资料，请联系管理员核对京东连接"))?;
-    let mut method_result: BTreeMap<String, Box<RawValue>> = serde_json::from_str(wrapped.get())
-        .map_err(|_| mapping("京东返回的查询资料无法读取，请联系管理员核对京东连接"))?;
+        .ok_or_else(crate::errors::protocol::query_business_data_missing)?;
+    let mut method_result: BTreeMap<String, Box<RawValue>> =
+        serde_json::from_str(wrapped.get()).map_err(|_| crate::errors::protocol::query_data_unreadable())?;
     validate_gateway_code(&method_result)?;
 
-    let result = method_result
-        .remove(rpc)
-        .ok_or_else(|| mapping("京东未返回所需的业务结果，请联系管理员核对京东连接"))?;
-    let envelope: RpcResult = serde_json::from_str(result.get())
-        .map_err(|_| mapping("京东返回的业务结果无法读取，请联系管理员核对京东连接"))?;
+    let result = method_result.remove(rpc).ok_or_else(crate::errors::protocol::result_missing)?;
+    let envelope: RpcResult =
+        serde_json::from_str(result.get()).map_err(|_| crate::errors::protocol::result_read_unreadable())?;
     decode_result(envelope, method)
 }
 
 fn validate_gateway_code(fields: &BTreeMap<String, Box<RawValue>>) -> ConnectorResult<()> {
     if let Some(code) = fields.get("code") {
         let code: WireText = serde_json::from_str(code.get())
-            .map_err(|_| mapping("京东未提供可识别的失败原因，请联系管理员核对京东连接"))?;
+            .map_err(|_| crate::errors::protocol::recognition_reason_missing())?;
         if code.0 != "0" {
-            return Err(classify_code(&code.0));
+            return Err(classify_supplier_code(&code.0));
         }
     }
     Ok(())
@@ -97,16 +98,15 @@ fn decode_result<T: DeserializeOwned>(envelope: RpcResult, method: &str) -> Conn
     let success_code = envelope.code.0 == "0000"
         || (method == "jingdong.vop.message.queryTransByVopNormal" && envelope.code.0 == "success");
     if envelope.success.0 != "true" || !success_code {
-        return Err(classify_code(&envelope.code.0));
+        return Err(classify_supplier_code(&envelope.code.0));
     }
 
     let result = match envelope.result.as_deref() {
         Some(result) => result.get(),
         None if method == "jingdong.vop.message.queryTransByVopNormal" => "[]",
-        None => return Err(mapping("京东未返回必要的业务结果，请联系管理员核对查询范围")),
+        None => return Err(crate::errors::protocol::decode_result_result_missing()),
     };
-    serde_json::from_str(result)
-        .map_err(|_| mapping("京东返回的业务资料不符合要求，请联系管理员核对京东资料"))
+    serde_json::from_str(result).map_err(|_| crate::errors::protocol::business_data_invalid())
 }
 
 fn gateway_error(body: &str) -> ConnectorResult<ConnectorError> {
@@ -114,32 +114,9 @@ fn gateway_error(body: &str) -> ConnectorResult<ConnectorError> {
     struct GatewayError {
         code: WireText,
     }
-    let response: GatewayError = serde_json::from_str(body)
-        .map_err(|_| mapping("京东未提供可识别的失败原因，请联系管理员核对京东连接"))?;
-    Ok(classify_code(&response.code.0))
-}
-
-fn classify_code(code: &str) -> ConnectorError {
-    let class = match code {
-        "2001" | "2002" | "2003" => SupplierFailureClass::AuthSignature,
-        "2010" | "2011" => SupplierFailureClass::RateLimited,
-        "1001" | "1002" | "1003" | "1004" | "1005" => SupplierFailureClass::BusinessRejected,
-        _ => SupplierFailureClass::CapabilityGap,
-    };
-    let code = if code.len() <= 32 && code.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_') {
-        format!("JD_VOP_{code}")
-    } else {
-        "JD_VOP_UNKNOWN_BUSINESS_CODE".into()
-    };
-    let summary = match class {
-        SupplierFailureClass::AuthSignature => "京东未授权当前账号处理此业务，请联系管理员核对京东授权",
-        SupplierFailureClass::RateLimited => "京东当前处理的请求较多，请稍后再试",
-        SupplierFailureClass::BusinessRejected => {
-            "京东未接受本次业务操作，请核对商品、订单或配送资料后再处理"
-        },
-        _ => "京东未确认支持本次业务，请联系管理员核对账号已开通的功能",
-    };
-    error(class, &code, summary)
+    let response: GatewayError =
+        serde_json::from_str(body).map_err(|_| crate::errors::protocol::recognition_reason_missing())?;
+    Ok(classify_supplier_code(&response.code.0))
 }
 
 #[derive(Debug, Deserialize)]
@@ -208,13 +185,15 @@ impl<'de> Deserialize<'de> for SkuExtensions {
             .transpose()
             .map_err(D::Error::custom)?;
         let pair = if key.as_deref() == Some("sfbsgm") {
-            let raw = fields.remove("value").ok_or_else(|| D::Error::custom("missing supplier multiple"))?;
+            let raw = fields
+                .remove("value")
+                .ok_or_else(|| D::Error::custom(crate::errors::protocol::MISSING_SUPPLIER_MULTIPLE))?;
             Some(serde_json::from_str(raw.get()).map_err(D::Error::custom)?)
         } else {
             None
         };
         if direct.is_some() && pair.is_some() && direct != pair {
-            return Err(D::Error::custom("conflicting supplier multiples"));
+            return Err(D::Error::custom(crate::errors::protocol::CONFLICTING_SUPPLIER_MULTIPLES));
         }
         Ok(Self { quantity_multiple: direct.or(pair) })
     }
@@ -342,10 +321,10 @@ mod tests {
         }
 
         for (code, expected) in [
-            (json!(2002), classify_code("2002")),
-            (json!("2010"), classify_code("2010")),
-            (json!("FUTURE_99"), classify_code("FUTURE_99")),
-            (Value::Null, classify_code("null")),
+            (json!(2002), classify_supplier_code("2002")),
+            (json!("2010"), classify_supplier_code("2010")),
+            (json!("FUTURE_99"), classify_supplier_code("FUTURE_99")),
+            (Value::Null, classify_supplier_code("null")),
             (json!(" "), mapping("京东未提供可识别的失败原因，请联系管理员核对京东连接")),
         ] {
             let outer = json!({"code":code});
@@ -361,8 +340,8 @@ mod tests {
         }
 
         for (body, expected) in [
-            (json!({"error_response":{"code":"2002"},"code":"2010"}), classify_code("2002")),
-            (json!({"code":"2010",key:{"code":"2002"}}), classify_code("2010")),
+            (json!({"error_response":{"code":"2002"},"code":"2010"}), classify_supplier_code("2002")),
+            (json!({"code":"2010",key:{"code":"2002"}}), classify_supplier_code("2010")),
         ] {
             assert_eq!(
                 decode::<Pools>(&to_vec(&body).unwrap(), method, "openRpcResult").unwrap_err(),

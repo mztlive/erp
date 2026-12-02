@@ -159,7 +159,7 @@ async fn word_response(
     let bytes = state.application().storage().read(&source.object_key).await.map_err(storage_error)?;
     let output = ContractTemplateService::render(bytes, source.contract_no.clone()).await?;
     let disposition = HeaderValue::from_str(&format!("attachment; filename=\"{}.docx\"", source.contract_no))
-        .map_err(|_| Error::Internal("合同编号无法下载".into()))?;
+        .map_err(|_| Error::contract_number_invalid_for_download())?;
     let mut response = Response::new(Body::from(output));
     response.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static(DOCX_MIME));
     response.headers_mut().insert(CONTENT_DISPOSITION, disposition);
@@ -170,5 +170,5 @@ async fn word_response(
 
 fn storage_error(error: storage::Error) -> Error {
     error!(error = %error, "Contract template storage operation failed");
-    Error::Internal("合同模板文件读取或保存失败，请重试".into())
+    Error::contract_template_storage_failed()
 }

@@ -38,11 +38,10 @@ impl DepositAutomaticReservationData {
                 continue;
             }
             if selected.replace(request).is_some() {
-                return Err(Error::from("本执行组存在多个合格余额付款申请，请指定出纳明确选择"));
+                return Err(Error::from(crate::error::messages::supplier_deposit::PAYMENT_INVALID));
             }
         }
-        selected
-            .ok_or_else(|| Error::from("本执行组缺少全额已批准余额付款申请，请先完成付款审批或指定出纳处理"))
+        selected.ok_or_else(|| Error::from(crate::error::messages::supplier_deposit::PAYMENT_MISSING))
     }
 
     /// 选择当前有限额且适用本采购的自动授权，人工授权不进入候选。
@@ -70,7 +69,7 @@ impl DepositAutomaticReservationData {
                 return Ok(grant);
             }
         }
-        Err(Error::from("自动余额授权缺失或额度不足，请指定出纳执行余额方式"))
+        Err(Error::from(crate::error::messages::supplier_deposit::AUTHORIZATION_INVALID))
     }
 
     /// 根据服务器已核验的逐单申请和自动条款构造专属资金占用依据。
@@ -86,7 +85,7 @@ impl DepositAutomaticReservationData {
     ) -> Result<DepositReservationBasis> {
         let line = self.request_line(request)?;
         if grant.account_id != self.account_id || grant.mode != DepositAuthorizationMode::Automatic {
-            return Err(Error::from("自动余额占用不能借用其他账号或人工执行授权"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::RESERVATION_DISALLOWED));
         }
         Ok(DepositReservationBasis {
             payment_request_id: request.base.id.clone(),
@@ -111,7 +110,7 @@ impl DepositAutomaticReservationData {
             request.status,
             PurchasePaymentRequestStatus::Approved | PurchasePaymentRequestStatus::PartiallyPaid
         ) {
-            return Err(Error::from("原余额付款申请尚未批准或已结束"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::PAYMENT_END_ALREADY_ENDED));
         }
         request
             .lines
@@ -120,12 +119,12 @@ impl DepositAutomaticReservationData {
                 line.purchase_order_id == self.purchase_order_id
                     && line.purchase_revision_id == self.purchase_revision_id
             })
-            .ok_or_else(|| Error::from("原余额付款申请不包含本采购生效修订"))
+            .ok_or_else(|| Error::from(crate::error::messages::supplier_deposit::PAYMENT_PROCUREMENT_INVALID))
     }
 
     fn total(&self) -> Result<Amount> {
         if self.approved_goods_amount < Amount::zero() || self.approved_freight < Amount::zero() {
-            return Err(Error::from("执行组批准商品及运费不得为负数"));
+            return Err(Error::from(crate::error::messages::supplier_deposit::PRODUCT_FREIGHT_DISALLOWED));
         }
         let total = add(self.approved_goods_amount, self.approved_freight)?;
         positive(total)?;

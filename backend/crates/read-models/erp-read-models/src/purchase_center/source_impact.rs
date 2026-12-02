@@ -76,9 +76,8 @@ async fn source_state(
     legacy_settlement: bool,
     executor: &mut dyn Executor,
 ) -> Result<PurchaseSourceState> {
-    let revision_id = order
-        .current_revision_id()
-        .ok_or_else(|| Error::BusinessLogicError("销售单缺少当前版本，无法计算采购剩余量".into()))?;
+    let revision_id =
+        order.current_revision_id().ok_or_else(Error::purchase_remaining_sales_revision_missing)?;
     let mut facts = load_procurement_coverage_facts(
         db,
         &SalesOrderRevisionId::new(revision_id),
@@ -138,9 +137,8 @@ pub async fn predict_change_impacts(
     submission_id: &str,
     executor: &mut dyn Executor,
 ) -> Result<(Vec<PurchaseOrder>, Vec<PurchaseSourceImpact>)> {
-    let revision_id = order
-        .current_revision_id()
-        .ok_or_else(|| Error::BusinessLogicError("销售单缺少当前版本，无法预判采购影响".into()))?;
+    let revision_id =
+        order.current_revision_id().ok_or_else(Error::purchase_impact_sales_revision_missing)?;
     let facts = load_procurement_coverage_facts(
         db,
         &SalesOrderRevisionId::new(revision_id),

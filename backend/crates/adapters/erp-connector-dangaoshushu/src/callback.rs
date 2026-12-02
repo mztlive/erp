@@ -1,3 +1,4 @@
+#[cfg(test)]
 use erp_supply::entity::failure::SupplierFailureClass;
 use erp_supply::ports::connector::callback::{
     CallbackIntegrity, CallbackReply, CallbackRequest, Callbacks, ChangeNotice, ChangeTopic, RefreshTarget,
@@ -8,7 +9,7 @@ use erp_supply::ports::connector::order::OrderKey;
 use serde_json::{Value, from_slice};
 
 use super::parsing::{field, id, mapping};
-use super::{DangaoshushuConnector, error, proof, signing};
+use super::{DangaoshushuConnector, proof, signing};
 
 impl Callbacks for DangaoshushuConnector {
     fn reception_id(&self, request: &CallbackRequest<'_>) -> Option<String> {
@@ -32,11 +33,7 @@ impl Callbacks for DangaoshushuConnector {
                 .is_some_and(|signature| signing::signature_matches(&expected, signature))
             || request.received_at.unix_secs().abs_diff(seconds) > self.settings.callback_max_skew_seconds
         {
-            return Err(error(
-                SupplierFailureClass::AuthSignature,
-                "DGSS_CALLBACK_AUTH",
-                "供应商推送渠道、签名或时间窗口无效",
-            ));
+            return Err(crate::errors::messaging::dgss_callback_auth());
         }
 
         let path = request.path_and_query.split_once('?').map_or(request.path_and_query, |(path, _)| path);

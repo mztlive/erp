@@ -247,28 +247,28 @@ impl InboxMessage {
     pub fn new(id: InboxMessageId, data: InboxMessageData) -> Result<Self> {
         let source_event_id = normalize_required_text(
             data.source_event_id,
-            "来源事件编号不能为空",
+            crate::error::messages::integration_ops::SOURCE_NUMBER_REQUIRED,
             SOURCE_EVENT_ID_MAX_LEN,
-            "来源事件编号过长",
+            crate::error::messages::integration_ops::SOURCE_NUMBER_TOO_LONG,
         )?;
         let business_fact_key = normalize_required_text(
             data.business_fact_key,
-            "业务事实键不能为空",
+            crate::error::messages::integration_ops::INTEGRATION_OPS_KEY_REQUIRED,
             BUSINESS_FACT_KEY_MAX_LEN,
-            "业务事实键过长",
+            crate::error::messages::integration_ops::KEY_TOO_LONG,
         )?;
 
         let payload_schema_version = normalize_required_text(
             data.payload_schema_version,
-            "来源契约版本不能为空",
+            crate::error::messages::integration_ops::SOURCE_REVISION_REQUIRED,
             SCHEMA_VERSION_MAX_LEN,
-            "来源契约版本过长",
+            crate::error::messages::integration_ops::SOURCE_REVISION_TOO_LONG,
         )?;
         let payload_reference =
             normalize_optional_text(data.payload_reference, "规范化内容引用", PAYLOAD_REFERENCE_MAX_LEN)?;
 
         if data.status == InboxMessageStatus::Processed && data.processed_at.is_none() {
-            return Err(Error::from("消息状态为已处理时必须提供处理完成时间"));
+            return Err(Error::from(crate::error::messages::integration_ops::STATUS_HANDLE_REQUIRED));
         }
 
         Ok(Self {
@@ -294,10 +294,10 @@ impl InboxMessage {
     /// 当已处理状态与处理完成时间不配套时返回错误。
     pub fn update(&mut self, update: InboxMessageUpdate) -> Result<()> {
         if update.status == Some(InboxMessageStatus::Processed) && update.processed_at.is_none() {
-            return Err(Error::from("标记已处理时必须同时提供处理完成时间"));
+            return Err(Error::from(crate::error::messages::integration_ops::HANDLE_TIME_REQUIRED));
         }
         if update.processed_at.is_some() && update.status != Some(InboxMessageStatus::Processed) {
-            return Err(Error::from("设置处理完成时间必须同时把状态置为已处理"));
+            return Err(Error::from(crate::error::messages::integration_ops::HANDLE_TIME_STATUS_REQUIRED));
         }
 
         if let Some(status) = update.status {

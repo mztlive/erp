@@ -12,10 +12,10 @@ pub(crate) use revision::{advance, revision};
 pub(crate) use rows::sync_rows;
 use serde::de::DeserializeOwned;
 
+use crate::Result;
 use crate::dto::GrantSourcePage;
 use crate::entity::resource_access::event::GrantEvent;
 use crate::entity::resource_access::{GrantSource, ResourceGrant, ResourceKind};
-use crate::{Error, Result};
 pub(crate) const GRANTS: &str = "resource_grants";
 pub(crate) const SOURCES: &str = "resource_grant_sources";
 pub(crate) const EVENTS: &str = "resource_grant_events";
@@ -101,7 +101,7 @@ pub(crate) async fn audit_source(
     let event = doc! { "id": format!("{}:{}", source.base.id, source.base.version), "source_id": &source.base.id,
     "snapshot": persisted_document(source)? };
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(Error::Internal("来源审计必须使用快照事务".into()));
+        return Err(crate::error::messages::resource_grants::source_transaction_required());
     }
     mongo_ops::insert_one(&db.collection("resource_grant_audits"), &event, executor).await?;
     Ok(())

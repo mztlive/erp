@@ -9,7 +9,7 @@ use serde_json::json;
 
 use super::command::scoped_command;
 use super::{PortalGrantInput, SupplierPortalProcess};
-use crate::{Error, Result};
+use crate::Result;
 
 impl SupplierPortalProcess {
     /// 在供应商对象范围内读取定向报价记录。
@@ -86,7 +86,7 @@ impl SupplierPortalProcess {
                 Box::pin(async move {
                     let (sku, product) = this.quote_product_access(&input, &actor, executor).await?;
                     if input.active && (!sku.is_active() || !product.is_active()) {
-                        return Err(Error::BusinessLogicError("停用商品或SKU不能开放报价".into()));
+                        return Err(crate::errors::messages::supplier_portal::sku_product_disallowed());
                     }
 
                     Ok(PortalOfferingService::new(this.db.clone())
@@ -117,7 +117,7 @@ impl SupplierPortalProcess {
             .skus()
             .find_by_id(&input.sku_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("公司SKU不存在".into()))?;
+            .ok_or_else(crate::errors::messages::shared::sku_not_found)?;
         let product = self
             .services
             .catalog_access

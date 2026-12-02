@@ -159,10 +159,12 @@ impl BulkJobService {
                 expected_hash: item.expected_hash,
             })
             .collect();
-        let cutoff = i64::try_from(req.data_cutoff_at)
-            .map_err(|_| Error::ValidationError("数据截止时间超出支持范围".into()))?;
-        let expires = i64::try_from(req.expires_at)
-            .map_err(|_| Error::ValidationError("批量选择的有效期超出允许范围，请重新设置".into()))?;
+        let cutoff = i64::try_from(req.data_cutoff_at).map_err(|_| {
+            Error::ValidationError(crate::error::messages::bulk_job::DATA_TIME_OUT_OF_RANGE.into())
+        })?;
+        let expires = i64::try_from(req.expires_at).map_err(|_| {
+            Error::ValidationError(crate::error::messages::bulk_job::SELECTION_SCOPE_OUT_OF_RANGE.into())
+        })?;
         let aggregate = BulkSelectionSnapshotAggregate::new(
             snapshot_id,
             BulkSelectionSnapshotAggregateData {
@@ -327,7 +329,7 @@ impl BulkJobService {
             .require(actor, &bulk_job::BULK_SELECTION_ITEM_LIST, AccessTarget::Operation, executor)
             .await?;
         if page == 0 {
-            return Err(Error::ValidationError("页码必须大于0".to_string()));
+            return Err(Error::ValidationError(crate::error::messages::bulk_job::PAGE_INVALID.to_string()));
         }
 
         let snapshot_id = BulkSelectionSnapshotId::new(snapshot_id);
@@ -436,7 +438,7 @@ impl BulkJobService {
             .background_jobs()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("后台任务不存在".into()))
+            .ok_or_else(|| Error::NotFound(crate::error::messages::bulk_job::TASK_NOT_FOUND.into()))
     }
 
     /// 创建后台任务并登记逐项结果表（跨集合事务写入，按 `request_id` 幂等）。
@@ -534,12 +536,11 @@ impl BulkJobService {
         match self.db.bulk_job().registration_by_request_id(job, executor).await? {
             Some(BackgroundJobRegistration::ReplaySame(existing)) => Ok(existing.into()),
             Some(BackgroundJobRegistration::ConflictDifferentPayload(_)) => Err(Error::ConflictError(
-                "本次提交编号已被其他后台任务使用，或原任务无法核对提交内容；请先查看已有任务，再发起新任务"
-                    .to_string(),
+                crate::error::messages::bulk_job::SUBMISSION_NUMBER_UNAVAILABLE.to_string(),
             )),
-            Some(BackgroundJobRegistration::Created) | None => {
-                Err(Error::ConflictError("其他操作刚刚提交了后台任务，请刷新任务列表后重试".to_string()))
-            },
+            Some(BackgroundJobRegistration::Created) | None => Err(Error::ConflictError(
+                crate::error::messages::bulk_job::SUBMISSION_TASK_CONFLICT.to_string(),
+            )),
         }
     }
 
@@ -586,7 +587,7 @@ impl BulkJobService {
         actor: &AuditActor,
     ) -> Result<PageView<BackgroundJobItemView>> {
         if page == 0 {
-            return Err(Error::ValidationError("页码必须大于0".into()));
+            return Err(Error::ValidationError(crate::error::messages::bulk_job::PAGE_INVALID.into()));
         }
 
         let db = self.db.clone();
@@ -601,7 +602,9 @@ impl BulkJobService {
                         .require(&bulk_job::BACKGROUND_JOB_ITEM_LIST, &job_id, &actor, executor)
                         .await
                         .map_err(|error| match error {
-                            Error::NotFound(_) => Error::NotFound("后台任务不存在".into()),
+                            Error::NotFound(_) => {
+                                Error::NotFound(crate::error::messages::bulk_job::TASK_NOT_FOUND.into())
+                            },
                             error => error,
                         })?;
 
@@ -644,7 +647,9 @@ impl BulkJobService {
         let registered_ids =
             documents.find_registered_ids(&document_ids, executor).await?.into_iter().collect::<HashSet<_>>();
         if document_ids.iter().any(|id| !registered_ids.contains(id)) {
-            return Err(Error::NotFound("找不到该业务单据类型，请联系管理员核对".to_string()));
+            return Err(Error::NotFound(
+                crate::error::messages::bulk_job::DOCUMENT_IDS_ITER_ANY_NOT_FOUND.to_string(),
+            ));
         }
         Ok(())
     }
@@ -660,17 +665,19 @@ impl BulkJobService {
     ) -> Result<BulkSelectionSnapshotView> {
         self.authorization.service.require(actor, &permission, AccessTarget::Operation, executor).await?;
 
-        let mut snapshot = self
-            .db
-            .bulk_selection_snapshots()
-            .find_by_id(id, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("找不到此前保存的批量选择结果，请重新选择".into()))?;
+        let mut snapshot =
+            self.db.bulk_selection_snapshots().find_by_id(id, executor).await?.ok_or_else(|| {
+                Error::NotFound(crate::error::messages::bulk_job::SAVE_SELECTION_NOT_FOUND.into())
+            })?;
         check_expected_version(snapshot.base.version, version)?;
         match permission.action() {
             "confirm" => snapshot.confirm()?,
             "expire" => snapshot.expire()?,
-            _ => return Err(Error::ValidationError("不支持该批量选择操作，请刷新页面后重试".into())),
+            _ => {
+                return Err(Error::ValidationError(
+                    crate::error::messages::bulk_job::SELECTION_UNSUPPORTED.into(),
+                ));
+            },
         }
 
         let audit = self.audit.resource_log(

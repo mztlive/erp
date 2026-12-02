@@ -27,7 +27,11 @@ use erp_workflow::{BpmExt, Error as WorkflowError, Result as WorkflowResult};
 use mongodb::Database;
 use persistence_core::Executor;
 
+use crate::errors::formatting::approver_directory as error_message;
 use crate::errors::map_workflow_error as map_service;
+use crate::errors::messages::approver_directory::{
+    self as messages, CONFIGURATION_PROCUREMENT_NOT_CONFIGURED as PROCUREMENT_POLICY_MISSING,
+};
 use crate::{Error, Result};
 
 const PROCUREMENT_SKIPPED_REASON: &str = "该售后单为自有库存履约，无关联原采购单，系统自动跳过采购审批";
@@ -52,7 +56,9 @@ impl ApproverDirectory for RuntimeApprovers<'_> {
             AssigneeSource::ApplicantDepartmentLeader => OrgUnitKind::Department,
             AssigneeSource::DocumentProcurementOwner => {
                 if !source.is_supported_for(context.document_type) {
-                    return Err(WorkflowError::ValidationError("此单据类型不支持原采购负责人审批".into()));
+                    return Err(WorkflowError::ValidationError(
+                        messages::PROCUREMENT_OWNER_UNSUPPORTED.into(),
+                    ));
                 }
                 let procurement = resolve_sales_return_procurement_source(self.db, context.subject_id, ex)
                     .await
@@ -63,29 +69,23 @@ impl ApproverDirectory for RuntimeApprovers<'_> {
                 .await;
             },
             AssigneeSource::Specified => {
-                return Err(WorkflowError::ValidationError(
-                    "该审批步骤已指定人员，不能改由组织负责人审批".into(),
-                ));
+                return Err(WorkflowError::ValidationError(messages::APPROVAL_STEP_DISALLOWED.into()));
             },
         };
 
         let unit = applicant_leader(self.db, context.applicant, kind, at, ex)
             .await
             .map_err(|error| map_service(Error::from(error)))?;
-        let leader = unit.leader.ok_or_else(|| {
-            WorkflowError::ValidationError("该组织尚未指定负责人，请联系管理员设置审批负责人".into())
-        })?;
+        let leader = unit
+            .leader
+            .ok_or_else(|| WorkflowError::ValidationError(messages::ORGANIZATION_OWNER_INVALID.into()))?;
         let account = match self.approver_account(leader.user_id, ex).await? {
             ApproverEligibility::Eligible(account) => account,
             ApproverEligibility::Inactive => {
-                return Err(WorkflowError::ValidationError(
-                    "审批负责人账号不存在或已停用，请调整负责人".into(),
-                ));
+                return Err(WorkflowError::ValidationError(messages::APPROVAL_OWNER_NOT_FOUND.into()));
             },
             ApproverEligibility::MissingPermissions => {
-                return Err(WorkflowError::ValidationError(
-                    "审批负责人缺少审批读取或决定权限，请联系管理员配置角色".into(),
-                ));
+                return Err(WorkflowError::ValidationError(messages::APPROVAL_OWNER_MISSING.into()));
             },
         };
         resolved_approver(
@@ -141,8 +141,8 @@ where
     let (user_id, source_id, source_name, assignment_id, ineligible) = match source? {
         Some(source) => {
             let user_id = source.owner_user_id.filter(|id| !id.trim().is_empty()).ok_or_else(|| {
-                WorkflowError::ValidationError(format!(
-                    "关联原采购单 {} 未指定采购负责人，请先维护采购单负责人后再提交",
+                WorkflowError::ValidationError(error_message!(
+                    purchase_order_procurement_invalid,
                     source.purchase_order_no
                 ))
             })?;
@@ -161,7 +161,7 @@ where
             Some(MissingAssigneePolicy::FallbackUser) => {
                 let user_id =
                     context.fallback_user_id.filter(|id| !id.trim().is_empty()).ok_or_else(|| {
-                        WorkflowError::ValidationError("未配置兜底审批人，请检查审批流程配置".into())
+                        WorkflowError::ValidationError(messages::CONFIGURATION_APPROVER_NOT_CONFIGURED.into())
                     })?;
                 (
                     user_id.into(),
@@ -171,7 +171,7 @@ where
                     PROCUREMENT_FALLBACK_INELIGIBLE,
                 )
             },
-            None => return Err(WorkflowError::ValidationError("未配置原采购负责人缺失策略".into())),
+            None => return Err(WorkflowError::ValidationError(PROCUREMENT_POLICY_MISSING.into())),
         },
     };
     let ApproverEligibility::Eligible(account) = account(user_id).await? else {
@@ -204,7 +204,7 @@ fn resolved_approver(
         AssigneeResolution {
             rule: source
                 .rule()
-                .ok_or_else(|| WorkflowError::ValidationError("此审批人来源不支持动态解析".into()))?
+                .ok_or_else(|| WorkflowError::ValidationError(messages::APPROVER_SOURCE_UNSUPPORTED.into()))?
                 .into(),
             subject_id: subject_id.into(),
             source_id,
@@ -258,7 +258,7 @@ pub async fn revalidate_approvers(
         .bpm_workflow()
         .load_definition_graph(&writes.instance.process_definition_id, ex)
         .await?
-        .ok_or_else(|| Error::ConflictError("原审批路线缺失，请联系管理员".into()))?;
+        .ok_or_else(messages::approval_missing)?;
     Ok(revalidate_assignments(
         &RuntimeApprovers { db, identity },
         &writes.instance,
@@ -301,19 +301,16 @@ pub async fn resolve_start_approvers_for_subject(
         .bpm_workflow()
         .find_instance_by_id(&ApprovalProcessInstanceId::new(&receipt.result_ref), ex)
         .await?
-        .ok_or_else(|| Error::ConflictError("找不到原审批提交结果，请先刷新单据确认审批状态".into()))?;
+        .ok_or_else(messages::approval_submission_result_not_found)?;
     if instance.started_by.as_str() != applicant
         || (!subject_id.is_empty() && instance.subject.subject_id() != subject_id)
         || instance.process_definition_id.as_ref() != graph.definition.base.id
         || instance.definition_version != graph.definition.definition_version
     {
-        return Err(Error::ConflictError("原审批结果与本次提交不符，请核对单据的审批记录".into()));
+        return Err(messages::approval_result_conflict());
     }
 
-    db.bpm_workflow()
-        .load_instance_graph(&instance, ex)
-        .await?
-        .ok_or_else(|| Error::ConflictError("原审批路线缺失，请联系管理员".into()))
+    db.bpm_workflow().load_instance_graph(&instance, ex).await?.ok_or_else(messages::approval_missing)
 }
 
 #[cfg(test)]

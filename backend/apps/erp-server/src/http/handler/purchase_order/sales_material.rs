@@ -30,7 +30,7 @@ pub async fn purchase_sales_material_download(
     ensure_frozen_asset(&original.file, &view)?;
     let current = service.require_sales_material(&actor, &order_id, &asset_id).await?;
     if current != original {
-        return Err(Error::Conflict("采购关联销售资料已变化，请刷新后重试".into()));
+        return Err(Error::purchase_sales_material_changed());
     }
     revalidate_asset(&state, &view).await?;
     asset_download_response(&view, bytes)
@@ -47,7 +47,7 @@ fn ensure_frozen_asset(frozen: &ApprovalMaterialFile, view: &FileAssetView) -> R
         content_hmac: view.content_hmac.clone(),
     };
     if !frozen.matches_current(&current) {
-        return Err(Error::Conflict("采购关联销售文件已变化，请联系经办人核对".into()));
+        return Err(Error::frozen_purchase_sales_file_changed());
     }
     Ok(())
 }

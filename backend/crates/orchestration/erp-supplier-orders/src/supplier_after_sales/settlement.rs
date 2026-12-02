@@ -47,9 +47,9 @@ pub(super) async fn collect(
     let page = source
         .entries(&scan.query)
         .await
-        .map_err(|_| Error::BusinessLogicError("结算来源查询失败，原窗口与游标保留".into()))?;
+        .map_err(|_| crate::errors::messages::supplier_after_sales::settlement_source_failed())?;
     if page.items.len() > 50 {
-        return Err(Error::BusinessLogicError("结算来源超过50条分页上限".into()));
+        return Err(crate::errors::messages::supplier_after_sales::settlement_source_exceeded());
     }
     store.save_page(scan, page).await
 }
@@ -156,8 +156,9 @@ impl SupplierAfterSalesProcess {
             match self.db.api_settlement_scans().find_by_id(&connection.base.id, &mut NoTransaction).await? {
                 Some(scan) => scan,
                 None => {
-                    let created = i64::try_from(connection.base.created_at)
-                        .map_err(|_| Error::ValidationError("连接时间无效".into()))?;
+                    let created = i64::try_from(connection.base.created_at).map_err(|_| {
+                        crate::errors::messages::supplier_after_sales::connection_time_invalid()
+                    })?;
                     let scan = SettlementScan::new(
                         connection.base.id.clone(),
                         connection.supplier_id.to_string(),
@@ -169,7 +170,7 @@ impl SupplierAfterSalesProcess {
                 },
             };
         if scan.supplier_id != connection.supplier_id.as_ref() {
-            return Err(Error::ConflictError("结算检查点供应商归属变化".into()));
+            return Err(crate::errors::messages::supplier_after_sales::settlement_supplier_owner_mismatch());
         }
         if scan.next_run_at > Instant::now() {
             return Ok(0);

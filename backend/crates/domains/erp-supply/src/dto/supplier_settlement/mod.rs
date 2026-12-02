@@ -48,7 +48,7 @@ fn safe_command_id(value: &str) -> std::result::Result<(), validator::Validation
     if value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b':')) {
         return Ok(());
     }
-    Err(validator::ValidationError::new("操作标识包含不支持的字符"))
+    Err(validator::ValidationError::new(crate::error::messages::supplier_settlement::SAFE_COMMAND_ID_ERROR))
 }
 
 #[cfg(test)]

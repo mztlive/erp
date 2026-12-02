@@ -154,12 +154,12 @@ async fn expand_requested_orgs(
 ) -> Result<Option<BTreeSet<String>>> {
     let Some(org_ids) = &query.org_unit_ids else {
         if query.include_descendants == Some(true) {
-            return Err(crate::Error::ValidationError("包含下级时必须提供组织筛选".into()));
+            return Err(crate::Error::organization_required_for_descendants());
         }
         return Ok(None);
     };
     if query.include_descendants == Some(true) && org_ids.as_slice().is_empty() {
-        return Err(crate::Error::ValidationError("包含下级时必须提供组织筛选".into()));
+        return Err(crate::Error::organization_required_for_descendants());
     }
     let expanded = port
         .organization()

@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use super::assignee_source::{AssigneeSource, MissingAssigneePolicy};
 use crate::entity::approval_copy::ApprovalCopyRule;
 use crate::entity::document_registry::DocumentType;
+use crate::error::messages::approval as errors;
 
 /// 草稿创建来源。
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -112,17 +113,17 @@ impl DefinitionNodeRequest {
                 MissingAssigneePolicy::AutoSkip => None,
                 MissingAssigneePolicy::FallbackUser => {
                     let id = self.fallback_assignee_user_id.as_deref().unwrap_or_default().trim();
-                    ParticipantId::new(id).map_err(|_| ModelError::InvalidField("兜底审批人账号无效"))?;
+                    ParticipantId::new(id).map_err(|_| ModelError::InvalidField(errors::APPROVER_INVALID))?;
                     Some(id.to_owned())
                 },
             };
         } else if self.missing_assignee_policy.is_some() || self.fallback_assignee_user_id.is_some() {
-            return Err(ModelError::InvalidField("仅原采购负责人节点可配置缺失策略或兜底审批人"));
+            return Err(ModelError::InvalidField(errors::PROCUREMENT_OWNER_MISSING));
         }
 
         if self.assignee_source != AssigneeSource::Specified {
             if !self.assignee_user_id.trim().is_empty() || !self.additional_assignee_user_ids.is_empty() {
-                return Err(ModelError::InvalidField("负责人审批节点不得同时指定人员"));
+                return Err(ModelError::InvalidField(errors::OWNER_APPROVAL_DISALLOWED));
             }
             self.assignee_user_id.clear();
             return Ok(self);
@@ -131,19 +132,20 @@ impl DefinitionNodeRequest {
         let assignee = self.assignee_user_id.trim().to_string();
         ParticipantId::new(assignee.clone()).map_err(|error| match error {
             BpmError::InvalidParticipantId(message) => ModelError::InvalidField(message),
-            _ => ModelError::InvalidField("处理人引用不能为空"),
+            _ => ModelError::InvalidField(errors::ASSIGNEE_REQUIRED),
         })?;
         self.assignee_user_id = assignee;
 
         let mut seen = HashSet::from([self.assignee_user_id.clone()]);
         if self.additional_assignee_user_ids.len() > 49 {
-            return Err(ModelError::InvalidField("每个节点最多配置 50 名审批人"));
+            return Err(ModelError::InvalidField(errors::NODE_CONFIGURATION_INVALID_FIELD));
         }
         for id in &mut self.additional_assignee_user_ids {
             *id = id.trim().to_string();
-            ParticipantId::new(id.clone()).map_err(|_| ModelError::InvalidField("审批人引用无效"))?;
+            ParticipantId::new(id.clone())
+                .map_err(|_| ModelError::InvalidField(errors::PREPARE_APPROVER_INVALID))?;
             if !seen.insert(id.clone()) {
-                return Err(ModelError::InvalidField("同一节点审批人不能重复"));
+                return Err(ModelError::InvalidField(errors::NODE_APPROVER_DISALLOWED));
             }
         }
         Ok(self)

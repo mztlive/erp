@@ -51,7 +51,7 @@ impl PurchaseDeliveryAllocation {
             return Ok(());
         }
         if kind != PurchaseLineType::ItemService || rows.len() > 100 {
-            return Err(Error::from("交付安排仅适用于商品/服务行，最多100个地址"));
+            return Err(Error::from(crate::error::messages::purchase_order::PRODUCT_SERVICE_INVALID));
         }
 
         for row in rows.iter_mut() {
@@ -69,16 +69,20 @@ impl PurchaseDeliveryAllocation {
                 || row.address.chars().count() > 512
                 || row.quantity.to_decimal() <= Decimal::ZERO
             {
-                return Err(Error::from("交付安排须填写有效收货人、电话、地址和正数数量"));
+                return Err(Error::from(crate::error::messages::purchase_order::RECEIVING_ADDRESS_INVALID));
             }
             if seen.insert(row.key(), ()).is_some() {
-                return Err(Error::from("同一收货地址请合并填写数量"));
+                return Err(Error::from(
+                    crate::error::messages::purchase_order::SHIPPING_ADDRESS_QUANTITY_INVALID,
+                ));
             }
-            total = total.checked_add(row.quantity.to_decimal()).ok_or("交付数量合计超出范围")?;
+            total = total
+                .checked_add(row.quantity.to_decimal())
+                .ok_or(crate::error::messages::purchase_order::QUANTITY_SCOPE_OUT_OF_RANGE)?;
         }
 
         if quantity.map(|value| value.to_decimal()) != Some(total) {
-            return Err(Error::from("各地址交付数量合计必须等于本次采购数量"));
+            return Err(Error::from(crate::error::messages::purchase_order::ADDRESS_QUANTITY_REQUIRED));
         }
         Ok(())
     }
@@ -101,18 +105,18 @@ impl PurchaseDeliveryAllocation {
             return if rows.is_empty() {
                 Ok(())
             } else {
-                Err(Error::from("仓库履约采购只登记入库目标仓，不得携带客户地址"))
+                Err(Error::from(crate::error::messages::purchase_order::WAREHOUSE_FULFILLMENT_DISALLOWED))
             };
         }
         if source.is_empty() {
             return if rows.is_empty() {
                 Ok(())
             } else {
-                Err(Error::from("销售单未指定交付地址，请先补齐销售交付要求"))
+                Err(Error::from(crate::error::messages::purchase_order::SALES_ORDER_ADDRESS_INVALID))
             };
         }
         if rows.is_empty() {
-            return Err(Error::from("请确认本次采购承担的地址及交付数量"));
+            return Err(Error::from(crate::error::messages::purchase_order::PROCUREMENT_ADDRESS_INVALID));
         }
         Self::validate(&mut rows.to_vec(), PurchaseLineType::ItemService, Some(quantity))?;
 
@@ -129,10 +133,11 @@ impl PurchaseDeliveryAllocation {
         for row in rows {
             ensure_sourcing_quantity(row.quantity, scale, unit)
                 .map_err(|error| Error::from(error.to_string()))?;
-            let cap = caps.get_mut(&row.key()).ok_or("交付地址与销售要求不一致，请刷新后重新分配")?;
+            let cap =
+                caps.get_mut(&row.key()).ok_or(crate::error::messages::purchase_order::ADDRESS_MISMATCH)?;
             *cap -= row.quantity.to_decimal();
             if *cap < Decimal::ZERO {
-                return Err(Error::from("该地址交付数量超过剩余需求，请调整分配数量"));
+                return Err(Error::from(crate::error::messages::purchase_order::ADDRESS_QUANTITY_EXCEEDED));
             }
         }
         Ok(())

@@ -317,7 +317,7 @@ pub async fn public_image_path(
 
 /// 公开选品页只支持整套选择；旧自组或换品请求返回 422，不修改当前选品。
 pub async fn public_customize() -> Result<PublicSelectionPageView> {
-    Err(Error::Unprocessable("换品与自组为后续能力，当前仅支持整套选择".into()))
+    Err(Error::only_full_selection_supported())
 }
 
 /// 公开图片查询。

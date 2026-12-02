@@ -190,12 +190,12 @@ pub async fn supplier_payment_bank_receipt(
     let snapshot = payable.supplier_payment_bank_receipt(&id, &actor).await?;
     let view = &snapshot.asset;
     if !matches!(view.content_type.as_str(), "image/jpeg" | "image/png" | "image/webp") {
-        return Err(Error::Unprocessable("当前银行回单类型不支持在线预览".to_string()));
+        return Err(Error::unsupported_bank_receipt_preview());
     }
     if view.destroyed_at.is_some()
         || matches!(view.security_scan_status, SecurityScanStatus::Rejected | SecurityScanStatus::Quarantined)
     {
-        return Err(Error::Unprocessable("银行回单不可预览，请联系管理员".to_string()));
+        return Err(Error::bank_receipt_not_previewable());
     }
     let content = state
         .application()
@@ -208,7 +208,7 @@ pub async fn supplier_payment_bank_receipt(
                 supplier_payment_id = %id,
                 "Failed to read supplier payment bank receipt"
             );
-            Error::Internal("Object storage operation failed".to_string())
+            Error::object_storage_operation_failed()
         })?;
     payable.revalidate_supplier_payment_bank_receipt(&id, &actor, &snapshot).await?;
     let content_type = HeaderValue::from_str(&view.content_type)
@@ -230,13 +230,13 @@ pub(crate) fn validate_bank_receipt_upload(
     let file = match (reference.starts_with("pending-file:"), files) {
         (false, []) => return Ok(()),
         (true, [file]) => file,
-        _ => return Err(Error::BadRequest("银行回单图片与付款命令不匹配".to_string())),
+        _ => return Err(Error::bank_receipt_command_mismatch()),
     };
     if file.reference != reference {
-        return Err(Error::BadRequest("银行回单图片临时引用无效".to_string()));
+        return Err(Error::invalid_bank_receipt_reference());
     }
     if !matches!(file.file.content_type.as_str(), "image/jpeg" | "image/png" | "image/webp") {
-        return Err(Error::BadRequest("银行回单仅支持 JPG、PNG 或 WebP 图片".to_string()));
+        return Err(Error::unsupported_bank_receipt_type());
     }
     Ok(())
 }

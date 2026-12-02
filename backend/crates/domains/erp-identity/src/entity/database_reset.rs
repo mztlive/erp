@@ -4,7 +4,7 @@ use application_core::AuditActor;
 use erp_core::AccountKind;
 
 use super::{AccountCore, ROOT_ROLE_ID, Role};
-use crate::{Error, Result};
+use crate::Result;
 
 /// 全库重置前核对操作人是后台身份，且其 ID 与启用的 `admin` 后台账号一致。
 /// 同时要求传入的角色为未删除、未停用的内建 `ROOT_ROLE_ID`；任一条件不符返回 `Error::Forbidden`。
@@ -18,7 +18,7 @@ pub(crate) fn ensure_reset_admin(actor: &AuditActor, account: &AccountCore, role
         || role.disabled
         || role.base.is_deleted()
     {
-        return Err(Error::Forbidden("仅启用的 admin 超级管理员可以清空演示数据库".into()));
+        return Err(crate::error::messages::database_reset::data_forbidden());
     }
     Ok(())
 }

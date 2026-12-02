@@ -31,7 +31,7 @@ impl HttpSourceImages {
             .connect_timeout(Duration::from_secs(5))
             .timeout(REQUEST_TIMEOUT)
             .build()
-            .map_err(|_| Error::Internal("来源图片读取器初始化失败".into()))?;
+            .map_err(|_| crate::errors::messages::source_media::source_image_failed())?;
         Ok(Self { client })
     }
 
@@ -45,7 +45,7 @@ impl SourceImageTransport for HttpSourceImages {
     async fn download(&self, url: &str) -> Result<DownloadedSourceImage> {
         timeout(REQUEST_TIMEOUT, self.fetch(url))
             .await
-            .map_err(|_| Error::BusinessLogicError("供应商图片读取超时，请重试".into()))?
+            .map_err(|_| crate::errors::messages::source_media::supplier_image_read_blocked())?
     }
 }
 
@@ -55,9 +55,9 @@ async fn read_response(client: &Client, url: Url) -> Result<DownloadedSourceImag
         .header(reqwest::header::CACHE_CONTROL, "no-cache")
         .send()
         .await
-        .map_err(|_| Error::BusinessLogicError("供应商图片读取失败，请重试".into()))?;
+        .map_err(|_| crate::errors::messages::source_media::supplier_image_failed())?;
     if !response.status().is_success() {
-        return Err(Error::BusinessLogicError("供应商图片不可读取，请核对图片来源".into()));
+        return Err(crate::errors::messages::source_media::supplier_image_blocked());
     }
     if response.content_length().is_some_and(|length| length > u64::from(10_u32 * 1024 * 1024)) {
         return Err(image_size_error());
@@ -82,15 +82,15 @@ fn source_url(value: &str) -> Result<Url> {
     Url::parse(value)
         .ok()
         .filter(|url| matches!(url.scheme(), "http" | "https") && url.host_str().is_some())
-        .ok_or_else(|| Error::ValidationError("供应商图片地址无效，请核对来源".into()))
+        .ok_or_else(crate::errors::messages::source_media::supplier_image_invalid)
 }
 
 fn image_size_error() -> Error {
-    Error::ValidationError("供应商商品图片超过 10 MiB，请核对来源".into())
+    crate::errors::messages::source_media::supplier_product_exceeded()
 }
 
 fn read_error() -> Error {
-    Error::BusinessLogicError("供应商图片读取失败，请重试".into())
+    crate::errors::messages::source_media::supplier_image_failed()
 }
 
 #[cfg(test)]

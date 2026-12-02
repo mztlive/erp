@@ -9,6 +9,7 @@ use erp_core::validation::normalize_optional_text;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::Result;
 use crate::dto::supplier_catalog::{
     CatalogIdentityReviewView, CatalogSyncMode, ReviewCatalogIdentityRequest,
 };
@@ -16,7 +17,6 @@ use crate::entity::source_purchase::SourcePurchaseTerms;
 use crate::ports::connector::common::{Snapshot, SourceRevision};
 pub use crate::ports::connector::offer::{CatalogAvailability, CatalogImage};
 use crate::ports::connector::offer::{Offer, OfferDetails};
-use crate::{Error, Result};
 
 mod regions;
 pub use regions::SourceServiceRegions;
@@ -103,7 +103,7 @@ impl SupplierCatalogItem {
             || self.product_id != previous.product_id
             || self.spec_id != previous.spec_id
         {
-            return Err(Error::ConflictError("供应商商品身份不一致".into()));
+            return Err(crate::error::messages::supplier_catalog::supplier_product_mismatch());
         }
 
         self.base = previous.base;
@@ -151,10 +151,10 @@ impl SupplierCatalogItem {
             return Ok(false);
         }
         if self.offering_id.is_some() {
-            return Err(Error::ConflictError("已选品商品须通过专门操作重新关联，不允许直接更换SKU".into()));
+            return Err(crate::error::messages::supplier_catalog::sku_selection_disallowed());
         }
         if self.base.version != expected_version {
-            return Err(Error::ConflictError("商品目录已变化，请刷新后重新匹配".into()));
+            return Err(crate::error::messages::supplier_catalog::product_catalog_changed());
         }
 
         self.sku_id = Some(sku_id);
@@ -171,9 +171,9 @@ impl SupplierCatalogItem {
         let product = sku
             .product_id
             .filter(|id| !id.trim().is_empty())
-            .ok_or_else(|| Error::ValidationError("供应商商品编号缺失".into()))?;
+            .ok_or_else(crate::error::messages::supplier_catalog::supplier_product_missing)?;
         if sku.spec_id.trim().is_empty() || name.trim().is_empty() {
-            return Err(Error::ValidationError("供应商规格编号或商品名称缺失".into()));
+            return Err(crate::error::messages::supplier_catalog::supplier_specification_missing());
         }
 
         let mut item = Self {
@@ -232,16 +232,16 @@ impl SupplierCatalogItem {
     ) -> Result<()> {
         if [sku_id.as_str(), product_id.as_str(), offering_id.as_str()].iter().any(|id| id.trim().is_empty())
         {
-            return Err(Error::ValidationError("选品关联身份不能为空".into()));
+            return Err(crate::error::messages::supplier_catalog::selection_required());
         }
         if let Some(existing) = &self.offering_id {
             if existing == &offering_id && self.sku_id.as_ref() == Some(&sku_id) {
                 return Ok(());
             }
-            return Err(Error::ConflictError("供应商商品已关联其他正式供给".into()));
+            return Err(crate::error::messages::supplier_catalog::supplier_product_conflict());
         }
         if self.base.version != expected_version {
-            return Err(Error::ConflictError("商品目录已变化，请重新预览选品".into()));
+            return Err(crate::error::messages::supplier_catalog::record_adoption_product_catalog_changed());
         }
 
         self.sku_id = Some(sku_id);
@@ -265,9 +265,7 @@ impl SupplierCatalogItem {
         if let Some(source) = &self.unit
             && !aliases.iter().any(|alias| alias.trim().eq_ignore_ascii_case(source.trim()))
         {
-            return Err(Error::BusinessLogicError(
-                "来源单位与公司基础单位不同，须重新建立正确SKU和供给".into(),
-            ));
+            return Err(crate::error::messages::supplier_catalog::sku_source_blocked());
         }
         Ok(())
     }
@@ -280,7 +278,7 @@ impl SupplierCatalogItem {
             || self.specification != request.source_specification
             || self.unit != request.source_unit
         {
-            return Err(Error::ConflictError("来源规格或单位已变化，请重新核对".into()));
+            return Err(crate::error::messages::supplier_catalog::source_specification_changed());
         }
         if !request.confirm_same_identity
             || request.reason.trim().is_empty()
@@ -288,14 +286,14 @@ impl SupplierCatalogItem {
             || request.idempotency_key.trim().is_empty()
             || request.idempotency_key.len() > 200
         {
-            return Err(Error::ValidationError("须确认同一实际销售项并填写核对原因".into()));
+            return Err(crate::error::messages::supplier_catalog::reason_invalid());
         }
 
         if !self.requires_identity_review {
-            return Err(Error::BusinessLogicError("当前来源没有待核对的身份变化".into()));
+            return Err(crate::error::messages::supplier_catalog::source_blocked());
         }
         if self.offering_id.is_none() || self.availability == CatalogAvailability::Withdrawn {
-            return Err(Error::BusinessLogicError("当前来源未建立供给或已撤回，不能恢复使用".into()));
+            return Err(crate::error::messages::supplier_catalog::source_withdraw_already_withdrawn());
         }
 
         self.requires_identity_review = false;
@@ -312,7 +310,7 @@ impl SupplierCatalogItem {
             || self.product_id != previous.product_id
             || self.spec_id != previous.spec_id
         {
-            return Err(Error::ConflictError("供应商商品身份不一致".into()));
+            return Err(crate::error::messages::supplier_catalog::supplier_product_mismatch());
         }
 
         let order = self.source_revision.compare(&previous.source_revision);
@@ -326,7 +324,7 @@ impl SupplierCatalogItem {
             return Ok(false);
         }
         if order == Some(Ordering::Equal) {
-            return Err(Error::ConflictError("供应商同一来源版本包含不同商品资料".into()));
+            return Err(crate::error::messages::supplier_catalog::supplier_source_conflict());
         }
         Ok(true)
     }
@@ -339,7 +337,7 @@ impl SupplierCatalogItem {
             Some(Ordering::Less) => return Ok(false),
             Some(Ordering::Equal) if self.availability == CatalogAvailability::Withdrawn => return Ok(false),
             Some(Ordering::Equal) => {
-                return Err(Error::ConflictError("供应商同一来源版本包含不同撤回事实".into()));
+                return Err(crate::error::messages::supplier_catalog::supplier_source_revision_conflict());
             },
             _ => {},
         }
@@ -383,7 +381,7 @@ impl SupplierCatalogItem {
         };
         let bytes =
             serde_json::to_vec(&(&self.name, &self.specification, &self.unit, &self.purchase_price, details))
-                .map_err(|_| Error::ValidationError("供应商商品资料校验失败，请刷新后重试".into()))?;
+                .map_err(|_| crate::error::messages::supplier_catalog::supplier_product_failed())?;
         self.source_fingerprint = hex::encode(Sha256::digest(bytes));
         Ok(())
     }
@@ -483,12 +481,12 @@ impl SupplierCatalogRun {
     /// 更新异常总数和有界样本。
     /// 数量转换或累计溢出时拒绝。
     pub fn record_skipped(&mut self, skipped: Vec<String>) -> Result<()> {
-        let count =
-            u64::try_from(skipped.len()).map_err(|_| Error::ValidationError("异常数量超限".into()))?;
+        let count = u64::try_from(skipped.len())
+            .map_err(|_| crate::error::messages::supplier_catalog::quantity_failed())?;
         self.skipped_count = self
             .skipped_count
             .checked_add(count)
-            .ok_or_else(|| Error::ValidationError("异常数量超限".into()))?;
+            .ok_or_else(crate::error::messages::supplier_catalog::quantity_failed)?;
 
         self.skipped_samples.extend(skipped);
         let excess = self.skipped_samples.len().saturating_sub(100);
@@ -503,13 +501,13 @@ impl SupplierCatalogRun {
             || self.pages >= 10000
             || next.as_ref().is_some_and(|v| Some(v) == self.cursor.as_ref())
         {
-            return Err(Error::BusinessLogicError("商品分页未前进或已超出同步上限，请联系管理员".into()));
+            return Err(crate::error::messages::supplier_catalog::product_pagination_out_of_range());
         }
 
         self.observed_count = self
             .observed_count
             .checked_add(count)
-            .ok_or_else(|| Error::BusinessLogicError("商品数量超出上限".into()))?;
+            .ok_or_else(crate::error::messages::supplier_catalog::product_quantity_limit_exceeded)?;
         self.pages += 1;
         self.finished = next.is_none();
         self.cursor = next;

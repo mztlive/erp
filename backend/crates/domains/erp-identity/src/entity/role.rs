@@ -98,7 +98,12 @@ impl Role {
 
     /// 创建、更新及文件规范化共用的角色名称校验，裁剪空白并拒绝空名或超长名称。
     pub(crate) fn normalize_name(name: &str) -> Result<String> {
-        normalize_required_text_ref(name, "角色名称不能为空", NAME_MAX_LEN, "角色名称过长")
+        normalize_required_text_ref(
+            name,
+            crate::error::messages::role::ROLE_NAME_REQUIRED,
+            NAME_MAX_LEN,
+            crate::error::messages::role::ROLE_NAME_TOO_LONG,
+        )
     }
 
     /// 按已提供字段更新展示信息、工作台及停用状态；文本不合规时返回错误。
@@ -122,7 +127,7 @@ impl Role {
     /// 普通删除前拒绝系统角色和保留的超级管理员角色 ID。
     pub fn ensure_deletable(&self) -> Result<()> {
         if self.system || self.base.id == ROOT_ROLE_ID {
-            return Err(Error::from("系统角色不能删除"));
+            return Err(Error::from(crate::error::messages::role::SYSTEM_ROLE_DELETE_DISALLOWED));
         }
         Ok(())
     }
@@ -130,7 +135,7 @@ impl Role {
     /// 普通修改前拒绝系统角色和保留的超级管理员角色 ID。
     pub fn ensure_mutable(&self) -> Result<()> {
         if self.system || self.base.id == ROOT_ROLE_ID {
-            return Err(Error::from("系统角色不能修改"));
+            return Err(Error::from(crate::error::messages::role::SYSTEM_ROLE_DISALLOWED));
         }
         Ok(())
     }
@@ -138,10 +143,10 @@ impl Role {
     /// 普通分配前拒绝系统角色、保留的超级管理员角色 ID 和已停用角色。
     pub fn ensure_assignable(&self) -> Result<()> {
         if self.system || self.base.id == ROOT_ROLE_ID {
-            return Err(Error::from("系统内置角色不支持在当前页面直接分配，请联系管理员"));
+            return Err(Error::from(crate::error::messages::role::SYSTEM_ROLE_UNSUPPORTED));
         }
         if self.disabled {
-            return Err(Error::from("已停用角色不能分配"));
+            return Err(Error::from(crate::error::messages::role::ROLE_DISALLOWED));
         }
         Ok(())
     }
@@ -155,7 +160,7 @@ impl Role {
         desired: &PermissionSet,
     ) -> Result<Option<PermissionSet>> {
         if self.base.id == ROOT_ROLE_ID || self.base.is_deleted() || self.name != name {
-            return Err(Error::from("种子角色身份不符或已删除，不能自动修改"));
+            return Err(Error::from(crate::error::messages::role::ROLE_DELETE_DISALLOWED));
         }
         self.ensure_assignable()?;
         Ok(current.with_missing(desired))

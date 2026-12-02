@@ -49,9 +49,10 @@ impl BulkSelectionSnapshotAggregate {
         data: BulkSelectionSnapshotAggregateData,
         drafts: Vec<BulkSelectionItemDraft>,
     ) -> Result<Self> {
-        let item_count = u32::try_from(drafts.len()).map_err(|_| Error::from("冻结目标数超出范围"))?;
+        let item_count = u32::try_from(drafts.len())
+            .map_err(|_| Error::from(crate::error::messages::bulk_job::SCOPE_OUT_OF_RANGE))?;
         if item_count == 0 {
-            return Err(Error::from("冻结目标不能为空"));
+            return Err(Error::from(crate::error::messages::bulk_job::ITEM_COUNT_INVALID));
         }
 
         let items = drafts
@@ -137,18 +138,20 @@ impl BackgroundJobAggregate {
         drafts: Vec<BackgroundJobItemDraft>,
     ) -> Result<Self> {
         if drafts.is_empty() {
-            return Err(Error::from("逐项结果不能为空"));
+            return Err(Error::from(crate::error::messages::bulk_job::RESULT_REQUIRED));
         }
-        let total_count = u64::try_from(drafts.len()).map_err(|_| Error::from("目标总数超出范围"))?;
+        let total_count = u64::try_from(drafts.len())
+            .map_err(|_| Error::from(crate::error::messages::bulk_job::BULK_JOB_SCOPE_OUT_OF_RANGE))?;
         if data.declared_total_count != total_count {
-            return Err(Error::from("目标总数必须与逐项结果数量一致"));
+            return Err(Error::from(crate::error::messages::bulk_job::RESULT_QUANTITY_REQUIRED));
         }
 
         let items = drafts
             .into_iter()
             .enumerate()
             .map(|(index, draft)| {
-                let item_no = u32::try_from(index + 1).map_err(|_| Error::from("逐项序号超出范围"))?;
+                let item_no = u32::try_from(index + 1)
+                    .map_err(|_| Error::from(crate::error::messages::bulk_job::ITEM_SEQUENCE_OUT_OF_RANGE))?;
                 BackgroundJobItem::new(
                     draft.id,
                     BackgroundJobItemData {

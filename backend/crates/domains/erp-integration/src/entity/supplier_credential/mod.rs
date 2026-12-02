@@ -177,7 +177,7 @@ impl SupplierCredentialPayload {
     pub fn validate(&self, now: Instant) -> Result<()> {
         self.validate_shape()?;
         if self.expires_at <= now {
-            return Err(Error::ValidationError("技术凭据密文或授权有效期无效".into()));
+            return Err(crate::error::messages::supplier_credential::expires_at_now_invalid());
         }
         Ok(())
     }
@@ -188,7 +188,7 @@ impl SupplierCredentialPayload {
             || self.payload_fingerprint.len() != 64
             || !self.payload_fingerprint.bytes().all(|byte| byte.is_ascii_hexdigit())
         {
-            return Err(Error::ValidationError("技术凭据密文或授权有效期无效".into()));
+            return Err(crate::error::messages::supplier_credential::expires_at_now_invalid());
         }
         Ok(())
     }
@@ -210,8 +210,8 @@ impl SupplierCredential {
         binding.validate()?;
         payload.validate(now)?;
 
-        let timestamp =
-            u64::try_from(now.unix_secs()).map_err(|_| Error::ValidationError("技术凭据时间无效".into()))?;
+        let timestamp = u64::try_from(now.unix_secs())
+            .map_err(|_| crate::error::messages::supplier_credential::supplier_credential_time_invalid())?;
         let mut base = BaseModel::new(id);
         base.created_at = timestamp;
         base.updated_at = timestamp;
@@ -255,7 +255,7 @@ impl SupplierCredential {
             || self.account_scope != binding.account_scope
             || self.app_key != binding.app_key
         {
-            return Err(Error::ConflictError("技术凭据与原账号或应用绑定不一致".into()));
+            return Err(crate::error::messages::supplier_credential::binding_mismatch());
         }
         Ok(())
     }
@@ -272,9 +272,7 @@ impl SupplierCredential {
         if !matches!(self.refresh, SupplierCredentialRefreshState::Ready)
             && !matches!(self.refresh, SupplierCredentialRefreshState::Claimed { lease_until, .. } if lease_until <= now)
         {
-            return Err(Error::ConflictError(
-                "原技术凭据正在刷新或需要明确重新授权，不能普通导入覆盖".into(),
-            ));
+            return Err(crate::error::messages::supplier_credential::import_disallowed());
         }
 
         let base = self.next_base(now)?;
@@ -288,14 +286,14 @@ impl SupplierCredential {
 
     pub(super) fn require_version(&self, expected: u64) -> Result<()> {
         if expected == 0 || self.base.version != expected || self.base.is_deleted() {
-            return Err(Error::ConflictError("技术凭据版本已变化，请查询原结果后处理".into()));
+            return Err(crate::error::messages::supplier_credential::revision_changed());
         }
         Ok(())
     }
 
     pub(super) fn next_base(&self, now: Instant) -> Result<BaseModel> {
         if self.base.is_deleted() || self.base.version == 0 {
-            return Err(Error::ConflictError("原技术凭据元数据无效或已停用".into()));
+            return Err(crate::error::messages::supplier_credential::data_invalid());
         }
 
         let mut base = self.base.clone();
@@ -303,11 +301,11 @@ impl SupplierCredential {
             .version
             .checked_add(1)
             .filter(|value| i64::try_from(*value).is_ok())
-            .ok_or_else(|| Error::ConflictError("技术凭据版本已达到存储边界".into()))?;
-        base.updated_at =
-            u64::try_from(now.unix_secs()).map_err(|_| Error::ValidationError("技术凭据时间无效".into()))?;
+            .ok_or_else(crate::error::messages::supplier_credential::revision_conflict)?;
+        base.updated_at = u64::try_from(now.unix_secs())
+            .map_err(|_| crate::error::messages::supplier_credential::supplier_credential_time_invalid())?;
         if base.updated_at < self.base.updated_at {
-            return Err(Error::ConflictError("服务器时间早于原技术凭据操作，请先核实时间".into()));
+            return Err(crate::error::messages::supplier_credential::service_time_conflict());
         }
         Ok(base)
     }
@@ -317,9 +315,7 @@ impl SupplierCredential {
             || self.authorization_candidate_identity_fingerprint.is_some()
             || !self.authorization_history.is_empty()
         {
-            return Err(Error::ConflictError(
-                "页面授权凭据必须由原账号重新核验授权，不能直接导入覆盖".into(),
-            ));
+            return Err(crate::error::messages::supplier_credential::import_required());
         }
         Ok(())
     }
@@ -331,7 +327,7 @@ pub(crate) fn identity(value: &str, maximum: usize) -> Result<()> {
         || value.len() > maximum
         || value.chars().any(char::is_control)
     {
-        return Err(Error::ValidationError("凭据标识或操作信息无效，请核对后重试".into()));
+        return Err(crate::error::messages::supplier_credential::value_trim_len_invalid());
     }
     Ok(())
 }

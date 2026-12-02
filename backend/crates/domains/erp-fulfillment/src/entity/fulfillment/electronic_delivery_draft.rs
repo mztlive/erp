@@ -13,6 +13,9 @@ use serde::{Deserialize, Serialize};
 
 use super::electronic_delivery::{ElectronicDelivery, ElectronicDeliveryData, FulfillmentResult};
 use super::fingerprint::normalize_precomputed_fingerprint;
+use crate::error::messages::electronic_delivery::{
+    DELIVERY_FINGERPRINT_REQUIRED, DELIVERY_FINGERPRINT_TOO_LONG,
+};
 
 /// 预计算的交付对象快照指纹（不含密钥与明文）。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -26,8 +29,8 @@ impl ElectronicRecipientFingerprint {
     /// 不接收密钥与明文，不计算 HMAC。
     pub fn from_precomputed(hex: impl Into<String>) -> Result<Self> {
         Ok(Self(normalize_precomputed_fingerprint(
-            "缺少交付对象校验信息，请刷新后重试",
-            "交付对象校验信息过长，请刷新后重试",
+            DELIVERY_FINGERPRINT_REQUIRED,
+            DELIVERY_FINGERPRINT_TOO_LONG,
             hex.into(),
         )?))
     }

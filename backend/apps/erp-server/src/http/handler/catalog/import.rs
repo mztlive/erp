@@ -208,19 +208,10 @@ async fn extract_import_form(multipart: &mut Multipart) -> std::result::Result<E
     let mut file_name = None;
     let mut bytes = None;
     let mut request_id = None;
-    while let Some(mut field) = multipart
-        .next_field()
-        .await
-        .map_err(|_| Error::BadRequest("上传内容格式无效，请重新选择文件上传".into()))?
-    {
+    while let Some(mut field) = multipart.next_field().await.map_err(|_| Error::invalid_multipart())? {
         let name = field.name().unwrap_or_default().to_string();
         if name == "request_id" {
-            request_id = Some(
-                field
-                    .text()
-                    .await
-                    .map_err(|_| Error::BadRequest("导入操作序号读取失败，请刷新页面后重试".into()))?,
-            );
+            request_id = Some(field.text().await.map_err(|_| Error::import_operation_number_read_failed())?);
             continue;
         }
         if field.file_name().is_none() {
@@ -230,22 +221,20 @@ async fn extract_import_form(multipart: &mut Multipart) -> std::result::Result<E
             .file_name()
             .map(str::trim)
             .filter(|value| !value.is_empty())
-            .ok_or_else(|| Error::BadRequest("请选择产品报价表文件".into()))?
+            .ok_or_else(Error::product_workbook_missing)?
             .to_string();
         let mut content = Vec::new();
-        while let Some(chunk) =
-            field.chunk().await.map_err(|_| Error::BadRequest("上传文件读取失败".into()))?
-        {
+        while let Some(chunk) = field.chunk().await.map_err(|_| Error::uploaded_file_read_failed())? {
             if content.len().saturating_add(chunk.len()) > upload::MAX_PRODUCT_IMPORT_XLSX_BYTES {
-                return Err(Error::BadRequest("导入文件不能超过 700 MB".into()));
+                return Err(Error::product_workbook_too_large());
             }
             content.extend_from_slice(&chunk);
         }
         file_name = Some(uploaded_name);
         bytes = Some(content);
     }
-    let file_name = file_name.ok_or_else(|| Error::BadRequest("请选择产品报价表文件".into()))?;
-    let bytes = bytes.ok_or_else(|| Error::BadRequest("请选择产品报价表文件".into()))?;
+    let file_name = file_name.ok_or_else(Error::product_workbook_missing)?;
+    let bytes = bytes.ok_or_else(Error::product_workbook_missing)?;
     validate_xlsx(&file_name, &bytes)?;
     let content_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet".to_string();
     let request_id = request_id
@@ -263,10 +252,10 @@ async fn extract_import_form(multipart: &mut Multipart) -> std::result::Result<E
 fn validate_xlsx(file_name: &str, bytes: &[u8]) -> std::result::Result<(), Error> {
     let extension = upload::normalized_extension(file_name).unwrap_or_default();
     if extension != "xlsx" {
-        return Err(Error::BadRequest("请上传 .xlsx 产品报价表".into()));
+        return Err(Error::product_workbook_requires_xlsx());
     }
     if bytes.len() < 4 || &bytes[..2] != b"PK" {
-        return Err(Error::BadRequest("文件不是有效的 Excel 工作簿".into()));
+        return Err(Error::invalid_excel_workbook());
     }
     Ok(())
 }

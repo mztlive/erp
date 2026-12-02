@@ -10,13 +10,13 @@ use persistence_core::Executor;
 
 use super::SalesReviewService;
 use super::state::start_sales_change_approval;
+use crate::Result;
 use crate::entity::sales_order::SalesContentHash;
 use crate::entity::sales_review::{
     SalesChangeOrder, SalesChangeSubmission, SalesChangeSubmissionData, SalesChangeSubmissionLine,
 };
 use crate::repository::prelude::*;
 use crate::repository::{SalesOrderExt, SalesReviewExt};
-use crate::{Error, Result};
 
 /// 单次冻结提交的纯销售写入计划。
 pub struct SalesChangeSubmissionWrite {
@@ -147,7 +147,7 @@ async fn load_change_working_copy(
             executor,
         )
         .await?
-        .ok_or_else(|| Error::NotFound("变更工作副本不存在".to_string()))?;
+        .ok_or_else(crate::error::messages::sales_review::working_copy_changed)?;
     let copy_id = SalesOrderWorkingCopyId::new(working_copy.base.id.clone());
     let copy_lines =
         db.sales_order_working_copy_lines().list_lines_by_working_copy(&copy_id, executor).await?;

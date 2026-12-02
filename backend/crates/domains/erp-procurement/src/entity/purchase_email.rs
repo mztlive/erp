@@ -29,7 +29,7 @@ impl SendPurchaseEmail {
         has_revision: bool,
     ) -> Result<()> {
         if version != self.expected_version {
-            return Err(Error::from("采购单已变化，请刷新后重新确认"));
+            return Err(Error::from(crate::error::messages::purchase_email::PURCHASE_ORDER_CHANGED));
         }
         if !has_revision
             || !matches!(
@@ -39,7 +39,7 @@ impl SendPurchaseEmail {
                     | PurchaseOrderStatus::Completed
             )
         {
-            return Err(Error::from("采购单审批生效后才能发送给供应商"));
+            return Err(Error::from(crate::error::messages::purchase_email::PURCHASE_ORDER_APPROVAL_INVALID));
         }
         Ok(())
     }
@@ -57,7 +57,7 @@ impl SendPurchaseEmail {
             || self.idempotency_key.trim().is_empty()
             || self.idempotency_key.len() > 128
         {
-            return Err(Error::from("请填写有效的单个供应商邮箱，并重新发起发送"));
+            return Err(Error::from(crate::error::messages::purchase_email::SUPPLIER_INVALID));
         }
         Ok(email.into())
     }
@@ -91,7 +91,9 @@ impl PurchaseEmail {
     /// 一致时允许读取原发送状态。同键异载荷返回冲突，禁止再次发送。
     pub fn validate_replay(&self, fingerprint: &str) -> ProcurementResult<()> {
         if self.fingerprint != fingerprint {
-            return Err(ProcurementError::ConflictError("本次发送内容已变化，请重新发起发送".into()));
+            return Err(ProcurementError::ConflictError(
+                crate::error::messages::purchase_email::FINGERPRINT_CONFLICT.into(),
+            ));
         }
         Ok(())
     }

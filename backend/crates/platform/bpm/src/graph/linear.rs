@@ -4,6 +4,7 @@
 
 use std::collections::HashSet;
 
+use crate::error::RequiredText;
 use crate::ids::{ApprovalProcessDefinitionId, ApprovalTransitionDefinitionId};
 use crate::model::types::{
     ApprovalTerminalResult, ApprovalTransitionEvent, ModelError, ModelResult, NODE_KEY_MAX_LEN, trim_required,
@@ -61,7 +62,7 @@ pub fn build_linear_transitions(
     let keys = super::ordered_nodes(nodes)?.into_iter().map(|node| node.node_key.clone()).collect::<Vec<_>>();
     let drafts = generate_linear_transitions(&keys)?;
     if drafts.len() != transition_ids.len() {
-        return Err(ModelError::InvalidField("线性连线身份数量不匹配"));
+        return Err(ModelError::LINEAR_TRANSITION_ID_COUNT_MISMATCH);
     }
 
     drafts
@@ -100,15 +101,15 @@ pub fn build_linear_transitions(
 // 生成连线前借用裁剪后的键，按 UTF-8 字节长度校验，并将规范化后相同的键视为重复；空集合或非法键返回 `ModelError::InvalidField`。
 fn normalize_keys(node_keys: &[String]) -> ModelResult<Vec<&str>> {
     if node_keys.is_empty() {
-        return Err(ModelError::InvalidField("线性流程至少需要一个节点"));
+        return Err(ModelError::EMPTY_LINEAR_GRAPH);
     }
 
     let mut seen = HashSet::with_capacity(node_keys.len());
     let mut keys = Vec::with_capacity(node_keys.len());
     for key in node_keys {
-        let normalized = trim_required(key, "节点键不能为空", NODE_KEY_MAX_LEN, "节点键过长")?;
+        let normalized = trim_required(key, RequiredText::NODE_KEY, NODE_KEY_MAX_LEN)?;
         if !seen.insert(normalized) {
-            return Err(ModelError::InvalidField("节点键不能重复"));
+            return Err(ModelError::DUPLICATE_NODE_KEY);
         }
         keys.push(normalized);
     }

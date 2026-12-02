@@ -15,7 +15,7 @@ use super::{
     AuthorizeDepositExecution, DepositExpectedVersion, DepositManagementContext, ReconcileDepositAccount,
     SupplierDepositManagementProcess,
 };
-use crate::{Error, Result};
+use crate::Result;
 
 impl SupplierDepositManagementProcess {
     /// 授予指定账户有期限和累计限额的自动余额执行权。
@@ -95,10 +95,10 @@ impl SupplierDepositManagementProcess {
 
 pub(super) fn operation_id(account: &str, action: &str, operation: &str) -> Result<String> {
     if operation.trim().is_empty() || operation.len() > 128 {
-        return Err(Error::ValidationError("操作身份无效".into()));
+        return Err(crate::errors::messages::supplier_deposits::operation_trim_len_invalid());
     }
     let payload = serde_json::to_vec(&(account, action, operation))
-        .map_err(|_| Error::Internal("操作身份编码失败".into()))?;
+        .map_err(|_| crate::errors::messages::supplier_deposits::code_failed())?;
     Ok(hex::encode(Sha256::digest(payload)))
 }
 

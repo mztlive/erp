@@ -62,15 +62,14 @@ impl CostService {
         executor: &mut dyn Executor,
     ) -> Result<CostEntryView> {
         if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-            return Err(Error::ValidationError("当前无法读取一致的成本处理结果，请刷新后重试".into()));
+            return Err(Error::ValidationError(crate::error::messages::cost::READ_HANDLE_UNREADABLE.into()));
         }
 
-        let entry = self
-            .db
-            .cost_entries()
-            .find_by_id(id, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("成本事实不存在".to_string()))?;
+        let entry = self.db.cost_entries().find_by_id(id, executor).await?.ok_or_else(|| {
+            Error::NotFound(
+                crate::error::messages::cost::COST_ENTRY_DETAIL_WITH_EXECUTOR_NOT_FOUND.to_string(),
+            )
+        })?;
         let allocations = self
             .db
             .cost_allocations()
@@ -222,7 +221,7 @@ pub fn validate_create_cost_entry(req: &CreateCostEntryRequest) -> Result<()> {
     req.validate()?;
     // 商城已移除：拒绝商城消费范围的新增写入口；历史数据仅可读。
     if req.cost_scope == CostScope::MallConsumption {
-        return Err(Error::BusinessLogicError("商城消费成本范围已停用".to_string()));
+        return Err(Error::BusinessLogicError(crate::error::messages::cost::SCOPE_BLOCKED.to_string()));
     }
     Ok(())
 }

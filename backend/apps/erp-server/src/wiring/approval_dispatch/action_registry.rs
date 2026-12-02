@@ -357,7 +357,7 @@ async fn dispatch_reverse(
     let expected_subject_version = context
         .subject_version()
         .parse::<u32>()
-        .map_err(|_| ServiceError::ConflictError("审批提交版本无效".into()))?;
+        .map_err(|_| ServiceError::invalid_approval_submission_version())?;
     match action {
         ApprovalDomainAction::CustomerRefundPost
         | ApprovalDomainAction::SupplierRefundPost
@@ -479,16 +479,13 @@ async fn dispatch_payment_request(
 }
 
 fn rejected_action(action: ApprovalDomainAction) -> ServiceResult<()> {
-    Err(ServiceError::BusinessLogicError(format!(
-        "动作 {} 必须由业务域提交入口执行，审批运行时不得反向调用",
-        action.as_str()
-    )))
+    Err(ServiceError::action_requires_business_submission(action))
 }
 
 // 借用原始会话会清除边界；领域动作继续复用调用方的受管事务。
 fn require_transaction(executor: &dyn Executor) -> ServiceResult<()> {
     if !executor.boundary().is_some_and(|boundary| boundary.is_snapshot()) {
-        return Err(ServiceError::Internal("审批领域动作缺少事务执行器".to_string()));
+        return Err(ServiceError::dispatch_transaction_missing());
     }
     Ok(())
 }
@@ -501,10 +498,10 @@ fn validate_context(
 ) -> ServiceResult<()> {
     let expected = action.document_type();
     if context.business_object_type() != expected.as_str() {
-        return Err(ServiceError::ConflictError("审批领域动作与冻结单据类型不一致".to_string()));
+        return Err(ServiceError::dispatch_document_type_mismatch());
     }
     if context.actor_id() != actor.id() {
-        return Err(ServiceError::Forbidden("审批领域动作操作人与认证身份不一致".to_string()));
+        return Err(ServiceError::dispatch_actor_mismatch());
     }
     Ok(())
 }

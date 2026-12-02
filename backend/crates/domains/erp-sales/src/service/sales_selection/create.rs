@@ -53,7 +53,7 @@ impl SalesSelectionService {
 
         let customer = customer_port.customer_fact(&req.customer_id).await?;
         if !customer.active {
-            return Err(Error::ValidationError("客户已停用，不能创建选品册".into()));
+            return Err(crate::error::messages::sales_selection::customer_create_disallowed());
         }
 
         let booklet_id = SalesSelectionBookletId::new(id_generator::next_id());
@@ -127,8 +127,9 @@ impl SalesSelectionService {
             .map_err(|e| Error::Internal(e.to_string()));
         }
 
-        let value = serde_json::from_str(&record.result_json)
-            .map_err(|error| Error::Internal(format!("幂等结果无法读取: {error}")))?;
+        let value = serde_json::from_str(&record.result_json).map_err(|error| {
+            Error::Internal(crate::error::formatting::sales_selection!(result_read_unreadable, error = error))
+        })?;
         Ok(Some(value))
     }
 
@@ -157,8 +158,12 @@ impl SalesSelectionService {
     pub(super) fn idempotency_record<T: serde::Serialize>(
         input: IdempotencyStoreInput<'_, T>,
     ) -> Result<SalesSelectionIdempotency> {
-        let result_json = serde_json::to_string(input.result)
-            .map_err(|error| Error::Internal(format!("幂等结果无法保存: {error}")))?;
+        let result_json = serde_json::to_string(input.result).map_err(|error| {
+            Error::Internal(crate::error::formatting::sales_selection!(
+                result_save_unavailable,
+                error = error
+            ))
+        })?;
         Ok(SalesSelectionIdempotency::new(
             SalesSelectionIdempotencyId::new(id_generator::next_id()),
             SalesSelectionIdempotencyData {
@@ -188,7 +193,7 @@ impl SalesSelectionService {
             .sales_selection_booklets()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("选品册不存在".into()))
+            .ok_or_else(crate::error::messages::sales_selection::selection_booklet_not_found)
     }
 }
 

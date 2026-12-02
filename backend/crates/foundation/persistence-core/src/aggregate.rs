@@ -39,7 +39,7 @@ pub async fn find<T: DeserializeOwned + Send + Sync>(
         prefix.push(doc! { "$sort": sort });
     }
     if let Some(skip) = options.skip.filter(|v| *v > 0) {
-        let skip = i64::try_from(skip).map_err(|_| crate::Error::EntityMetadataOutOfRange("分页偏移超限"))?;
+        let skip = i64::try_from(skip).map_err(|_| crate::Error::pagination_offset_overflow())?;
         prefix.push(doc! { "$skip": skip });
     }
     if let Some(limit) = options.limit.filter(|v| *v > 0) {

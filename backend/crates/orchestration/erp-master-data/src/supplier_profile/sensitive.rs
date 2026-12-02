@@ -16,7 +16,9 @@ use validator::Validate;
 
 use super::SupplierProfileProcess;
 use super::validation::ensure_sensitive_party;
-use crate::{Error, Result};
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 
 impl SupplierProfileProcess {
     /// 验证短时令牌、字段资格与供应商详情范围后解密单个敏感字段并记录审计。
@@ -55,7 +57,7 @@ impl SupplierProfileProcess {
             .await?;
 
         let now = u64::try_from(Instant::now().unix_secs())
-            .map_err(|_| Error::Internal("系统时间非法".to_string()))?;
+            .map_err(|_| crate::errors::messages::shared::system_time_invalid())?;
         let scope = self.sensitive_data.verify_reveal_token(&req.reveal_token, now)?;
 
         let supplier = self.reveal_supplier(&scope.supplier_id, actor, executor).await?;
@@ -80,7 +82,7 @@ impl SupplierProfileProcess {
             .supplier()
             .account(&SupplierAccountId::new(supplier_id), executor)
             .await?
-            .ok_or_else(|| Error::NotFound("供应商不存在".to_string()))
+            .ok_or_else(crate::errors::messages::shared::supplier_not_found)
     }
 
     // 读取与已授权供应商主体一致的单个敏感事实密文。
@@ -97,7 +99,7 @@ impl SupplierProfileProcess {
                     .party()
                     .contact(&scope.record_id, executor)
                     .await?
-                    .ok_or_else(|| Error::NotFound("联系人不存在".to_string()))?;
+                    .ok_or_else(crate::errors::messages::shared::contact_not_found)?;
                 ensure_sensitive_party(&record.party_id, party_id)?;
                 record.mobile_ciphertext
             },
@@ -107,7 +109,7 @@ impl SupplierProfileProcess {
                     .party()
                     .address(&scope.record_id, executor)
                     .await?
-                    .ok_or_else(|| Error::NotFound("地址不存在".to_string()))?;
+                    .ok_or_else(crate::errors::messages::shared::address_not_found)?;
                 ensure_sensitive_party(&record.party_id, party_id)?;
                 record.address_ciphertext
             },
@@ -117,7 +119,7 @@ impl SupplierProfileProcess {
                     .party()
                     .bank_account(&scope.record_id, executor)
                     .await?
-                    .ok_or_else(|| Error::NotFound("银行账户不存在".to_string()))?;
+                    .ok_or_else(crate::errors::messages::shared::account_not_found)?;
                 ensure_sensitive_party(&record.party_id, party_id)?;
                 record.account_number_ciphertext
             },

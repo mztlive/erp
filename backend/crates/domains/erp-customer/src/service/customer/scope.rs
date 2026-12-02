@@ -14,6 +14,7 @@ use serde::Serialize;
 use super::CustomerService;
 use super::access::ensure_limit;
 use crate::dto::customer::{CustomerListQuery, CustomerScope, CustomerView, SortDir};
+use crate::error::messages::scope::{CUSTOMER_QUERY_LIMIT, ORGANIZATION_MEMBER_LIMIT};
 use crate::error::{Error, Result};
 use crate::ports::PartyFactPort;
 use crate::repository::scope::{CustomerReadScope, CustomerVersion, authorized_page, authorized_versions};
@@ -146,7 +147,7 @@ async fn run_list_snapshot(
     let filter = build_account_filter(&deps, authorized, executor).await?;
 
     let versions = authorized_versions(&deps.db, &filter, &context, &deps.access, executor).await?;
-    ensure_limit(versions.len(), "客户查询超过上限，请收窄组织或负责人条件")?;
+    ensure_limit(versions.len(), CUSTOMER_QUERY_LIMIT)?;
     apply_version_fingerprint(&mut context, &versions);
 
     if !hydrate {
@@ -312,7 +313,7 @@ const FNV_PRIME: u64 = 0x100000001b3;
 //
 // 稳定码必须出现在错误载荷中，供 HTTP 映射为独立 `code`，不得只依赖展示文案。
 pub(super) fn data_scope_changed(detail: &str) -> Error {
-    Error::ConflictError(format!("DATA_SCOPE_CHANGED：{detail}"))
+    Error::ConflictError(crate::error::formatting::customer!(data_scope_changed_detail, detail = detail))
 }
 
 // 要求从第二页起带上前页交付的范围版本，以便发现分页期间客户数据或授权范围变化。
@@ -420,12 +421,12 @@ async fn apply_org_unit_filter(
 ) -> Result<Option<Vec<String>>> {
     let Some(org_ids) = &query.org_unit_ids else {
         if query.include_descendants == Some(true) {
-            return Err(Error::ValidationError("请选择一个组织后再勾选包含下级组织".into()));
+            return Err(crate::error::messages::customer::selection_organization_invalid());
         }
         return Ok(ids);
     };
     if query.include_descendants == Some(true) && org_ids.as_slice().is_empty() {
-        return Err(Error::ValidationError("请选择一个组织后再勾选包含下级组织".into()));
+        return Err(crate::error::messages::customer::selection_organization_invalid());
     }
 
     let expanded = data_scope
@@ -433,7 +434,7 @@ async fn apply_org_unit_filter(
         .expand_org_units(org_ids.as_slice(), query.include_descendants.unwrap_or(false), executor)
         .await?;
     let members = data_scope.organization().org_member_ids(&expanded, context.as_of, executor).await?;
-    ensure_limit(members.len(), "组织成员超过查询上限，请收窄组织筛选")?;
+    ensure_limit(members.len(), ORGANIZATION_MEMBER_LIMIT)?;
 
     Ok(Some(current_owner_customer_ids(db, ids.as_deref(), &members, as_of, executor).await?))
 }

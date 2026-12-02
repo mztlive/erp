@@ -8,6 +8,7 @@ use persistence_core::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::Result as SupplyResult;
 use crate::entity::supplier_api::{
     BusinessCapabilityConfirmation, HealthCheckResult, SupplierApiCapability, SupplierApiCapabilityCode,
     SupplierApiCapabilityStatus, SupplierApiConnectionId, SupplierApiConnectionStatus,
@@ -19,7 +20,6 @@ use crate::repository::owned::{
     SupplierApiConnectionRepository, SupplierConnectionCommandReceiptRepository,
     SupplierHealthCheckRunRepository,
 };
-use crate::{Error, Result as SupplyResult};
 
 /// 连接列表投影行（列表接口只取必要字段，禁止返回整文档；密钥引用
 /// `credential_reference` 属于敏感字段，不进入任何列表投影）。
@@ -164,7 +164,8 @@ impl SupplierApiConnectionRepositoryExt for SupplierApiConnectionRepository<'_> 
 
         let items = aggregate::find(&collection, filter.to_doc(), options, Vec::new(), executor).await?;
         let total = aggregate::count(&collection, filter.to_doc(), Vec::new(), executor).await?;
-        let total = i64::try_from(total).map_err(|_| Error::ValidationError("连接总数超限".into()))?;
+        let total =
+            i64::try_from(total).map_err(|_| crate::error::messages::supplier_api::connection_invalid())?;
         Ok(PageResult { items, total })
     }
 }

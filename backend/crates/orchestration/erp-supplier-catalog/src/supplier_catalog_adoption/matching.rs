@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 
 use super::SupplierCatalogAdoptionProcess;
 use super::product::product_binding_id;
-use crate::{Error, Result};
+use crate::Result;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -130,16 +130,20 @@ impl SupplierCatalogAdoptionProcess {
             .find_by_id(preview_id, executor)
             .await?
             .filter(|p| p.connection_id == connection)
-            .ok_or_else(|| Error::NotFound("选品预览不存在".into()))?;
+            .ok_or_else(
+                crate::errors::messages::supplier_catalog_adoption::confirmation_preview_selection_not_found,
+            )?;
         if preview.expires_at <= Instant::now() {
-            return Err(Error::ConflictError("选品预览已过期，请重新预览".into()));
+            return Err(
+                crate::errors::messages::supplier_catalog_adoption::resolve_in_snapshot_selection_expired(),
+            );
         }
 
         let item = preview
             .items
             .iter()
             .find(|i| i.base.id == request.item_id)
-            .ok_or_else(|| Error::ValidationError("商品不属于本次选品范围".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_catalog_adoption::product_selection_invalid)?;
         self.resolve_item(item, &request.mapping, actor, executor).await
     }
 
@@ -153,14 +157,14 @@ impl SupplierCatalogAdoptionProcess {
         executor: &mut dyn Executor,
     ) -> Result<AdoptionRow> {
         let AdoptionTarget::Auto { mapping, expected_match } = &row.target else {
-            return Err(Error::ValidationError("选品已改为自动匹配，请刷新页面后重新预览".into()));
+            return Err(crate::errors::messages::supplier_catalog_adoption::automatic_row_with_anchor_selection_invalid());
         };
         let resolution =
             self.resolve_batch_item(item, mapping, anchor, Some(command), actor, executor).await?;
         if resolution.expected_match != *expected_match
             && !self.created_in_batch(item, row, &resolution, command, actor, executor).await?
         {
-            return Err(Error::ConflictError("商品匹配结果已变化，请刷新自动匹配结果后重新确认".into()));
+            return Err(crate::errors::messages::supplier_catalog_adoption::product_result_changed());
         }
 
         let mut resolved = row.clone();
@@ -185,8 +189,9 @@ impl SupplierCatalogAdoptionProcess {
             return Ok(false);
         }
 
-        let kind = serde_json::from_value(serde_json::Value::String(mapping.product_kind.clone()))
-            .map_err(|_| Error::ValidationError("商品类型无效".into()))?;
+        let kind = serde_json::from_value(serde_json::Value::String(mapping.product_kind.clone())).map_err(
+            |_| crate::errors::messages::supplier_catalog_adoption::created_in_batch_product_invalid(),
+        )?;
         let mapping = self.resolve_unit_mapping(item, mapping, actor, executor).await?;
         let original = self.create_resolution(item, &mapping, None, kind, actor, executor).await?;
         Ok(resolution_digest(item, &mapping, &original)? == *expected)
@@ -215,15 +220,14 @@ impl SupplierCatalogAdoptionProcess {
         connection.ensure_offering_source(&item.supplier_id)?;
 
         let kind: ProductKind =
-            serde_json::from_value(serde_json::Value::String(mapping.product_kind.clone()))
-                .map_err(|_| Error::ValidationError("商品类型无效".into()))?;
+            serde_json::from_value(serde_json::Value::String(mapping.product_kind.clone())).map_err(
+                |_| crate::errors::messages::supplier_catalog_adoption::created_in_batch_product_invalid(),
+            )?;
         if kind == ProductKind::Voucher
             || item.specification.trim().is_empty()
             || item.requires_identity_review
         {
-            return Err(Error::ValidationError(
-                "来源规格缺失、发生变化或商品类型不支持，请先核对来源商品".into(),
-            ));
+            return Err(crate::errors::messages::supplier_catalog_adoption::source_specification_missing());
         }
 
         let mapping = self.resolve_unit_mapping(item, mapping, actor, executor).await?;
@@ -233,16 +237,14 @@ impl SupplierCatalogAdoptionProcess {
             self.db.catalog_adoption_products().find_by_id(&product_binding_id(item), executor).await?;
         let bound_id = binding.as_ref().map(|b| b.product_id.as_str());
         if matches!((bound_id, parent), (Some(existing), Some(expected)) if existing != expected) {
-            return Err(Error::ConflictError("同一来源商品的公司商品归属已变化，请重新核对".into()));
+            return Err(crate::errors::messages::supplier_catalog_adoption::source_product_owner_mismatch());
         }
         let bound_id = bound_id.or(parent);
 
         let (sku, reason) = self.find_match(item, mapping, bound_id, kind, executor).await?;
         let mut resolution = if let Some(sku) = sku {
             if bound_id.is_some_and(|id| id != sku.product_id.as_ref()) {
-                return Err(Error::ConflictError(
-                    "匹配 SKU 与既有来源商品归属不一致，请先核对商品档案".into(),
-                ));
+                return Err(crate::errors::messages::supplier_catalog_adoption::sku_source_owner_mismatch());
             }
             self.existing_resolution(item, mapping, sku, kind, actor, executor).await?
         } else {
@@ -264,7 +266,7 @@ impl SupplierCatalogAdoptionProcess {
         let unit = if mapping.unit_id.is_empty() {
             let name = item
                 .suggested_unit()
-                .ok_or_else(|| Error::ValidationError("无法确定商品单位，请选择公司计量单位".into()))?;
+                .ok_or_else(crate::errors::messages::supplier_catalog_adoption::resolve_unit_mapping_product_unit_unavailable)?;
             self.services.catalog.source_unit(&name, actor, executor).await?
         } else {
             self.db
@@ -272,7 +274,7 @@ impl SupplierCatalogAdoptionProcess {
                 .find_by_id(&mapping.unit_id, executor)
                 .await?
                 .filter(|u| u.is_active() && !u.base.is_deleted())
-                .ok_or_else(|| Error::ValidationError("请选择启用的公司计量单位".into()))?
+                .ok_or_else(crate::errors::messages::supplier_catalog_adoption::resolve_unit_mapping_selection_unit_invalid)?
         };
 
         if let Some(source) = item.unit.as_deref().filter(|u| !u.trim().is_empty())
@@ -280,9 +282,7 @@ impl SupplierCatalogAdoptionProcess {
                 .iter()
                 .any(|v| match_text(v) == match_text(source))
         {
-            return Err(Error::ValidationError(
-                "来源单位与公司单位不一致，不支持自动换算，请核对单位字典".into(),
-            ));
+            return Err(crate::errors::messages::supplier_catalog_adoption::source_unit_mismatch());
         }
         let mut mapping = mapping.clone();
         mapping.unit_id = unit.base.id;
@@ -308,20 +308,17 @@ impl SupplierCatalogAdoptionProcess {
             }
         }
 
-        let products = if let Some(id) = bound_id {
-            vec![
-                self.db
-                    .products()
-                    .find_by_id(id, executor)
-                    .await?
-                    .ok_or_else(|| Error::ConflictError("来源绑定的公司商品不存在".into()))?,
-            ]
-        } else if item.brand_name.as_deref().is_some_and(|b| !b.trim().is_empty() && b.trim() != "无品牌")
-        {
-            self.db.catalog().match_products(&item.name, executor).await?
-        } else {
-            vec![]
-        };
+        let products =
+            if let Some(id) = bound_id {
+                vec![self.db.products().find_by_id(id, executor).await?.ok_or_else(
+                    crate::errors::messages::supplier_catalog_adoption::source_binding_not_found,
+                )?]
+            } else if item.brand_name.as_deref().is_some_and(|b| !b.trim().is_empty() && b.trim() != "无品牌")
+            {
+                self.db.catalog().match_products(&item.name, executor).await?
+            } else {
+                vec![]
+            };
         let mut candidates = Vec::new();
         for product in products {
             if product.product_kind != kind || !self.same_brand(item, &product, executor).await? {
@@ -352,9 +349,11 @@ impl SupplierCatalogAdoptionProcess {
     }
 
     async fn match_sku(&self, id: &str, executor: &mut dyn Executor) -> Result<Sku> {
-        self.db.skus().find_by_id(id, executor).await?.ok_or_else(|| {
-            Error::ConflictError("已绑定或已占用条码的公司 SKU 不存在，请先核对商品档案".into())
-        })
+        self.db
+            .skus()
+            .find_by_id(id, executor)
+            .await?
+            .ok_or_else(crate::errors::messages::supplier_catalog_adoption::sku_binding_not_found)
     }
 
     async fn same_brand(
@@ -368,13 +367,13 @@ impl SupplierCatalogAdoptionProcess {
             .catalog()
             .current_product_revision(product, executor)
             .await?
-            .ok_or_else(|| Error::ConflictError("公司商品缺少当前资料".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_catalog_adoption::product_missing)?;
         let brand = self
             .db
             .product_brands()
             .find_by_id(revision.brand_id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::ConflictError("公司品牌不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_catalog_adoption::same_brand_conflict)?;
         Ok(item
             .brand_name
             .as_deref()
@@ -407,19 +406,19 @@ impl SupplierCatalogAdoptionProcess {
             .catalog()
             .current_sku_revision(&sku, executor)
             .await?
-            .ok_or_else(|| Error::ConflictError("公司 SKU 缺少当前资料".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_catalog_adoption::sku_missing)?;
         let product_revision = self
             .db
             .catalog()
             .current_product_revision(&product, executor)
             .await?
-            .ok_or_else(|| Error::ConflictError("公司商品缺少当前资料".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_catalog_adoption::product_missing)?;
         let brand = self
             .db
             .product_brands()
             .find_by_id(product_revision.brand_id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::ConflictError("公司品牌不存在".into()))?;
+            .ok_or_else(crate::errors::messages::supplier_catalog_adoption::same_brand_conflict)?;
 
         let source_identity = MatchIdentity {
             kind,
@@ -461,14 +460,14 @@ impl SupplierCatalogAdoptionProcess {
                 || product.product_kind != kind
                 || !self.same_brand(item, &product, executor).await?
             {
-                return Err(Error::ConflictError("来源绑定的公司商品已停用或类型、品牌不一致".into()));
+                return Err(crate::errors::messages::supplier_catalog_adoption::source_binding_mismatch());
             }
             let revision = self
                 .db
                 .catalog()
                 .current_product_revision(&product, executor)
                 .await?
-                .ok_or_else(|| Error::ConflictError("公司商品缺少当前资料".into()))?;
+                .ok_or_else(crate::errors::messages::supplier_catalog_adoption::product_missing)?;
             category_id = revision.category_id.to_string();
             brand_id = revision.brand_id.to_string();
         }
@@ -478,9 +477,7 @@ impl SupplierCatalogAdoptionProcess {
             .find_by_id(&category_id, executor)
             .await?
             .filter(|category| category.is_active() && category.product_kind == kind)
-            .ok_or_else(|| {
-                Error::ValidationError("没有匹配的 SKU，请选择适用于当前商品类型的启用公司分类".into())
-            })?;
+            .ok_or_else(crate::errors::messages::supplier_catalog_adoption::create_resolution_invalid)?;
         Ok(AdoptionResolution::created(item, mapping, category_id, brand_id, bound_id))
     }
 }
@@ -509,7 +506,7 @@ pub(super) fn resolution_digest(
         Some(anchor) => serde_json::to_vec(&(identity, anchor)),
         None => serde_json::to_vec(&identity),
     }
-    .map_err(|_| Error::Internal("匹配结果无法编码".into()))?;
+    .map_err(|_| crate::errors::messages::supplier_catalog_adoption::result_code_unavailable())?;
     Ok(hex::encode(Sha256::digest(encoded)))
 }
 

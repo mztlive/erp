@@ -12,9 +12,11 @@ use mongodb::Database;
 use serde::{Deserialize, Serialize};
 use storage::S3Storage;
 
+#[cfg(test)]
+use crate::Error;
+use crate::Result;
 use crate::background::import_source::ImportSourceCache;
 use crate::repository::import_job_access::ImportJobAccess;
-use crate::{Error, Result};
 
 const DOMAIN: &str = "CUSTOMER_IMPORT";
 const MAX_SOURCE_BYTES: usize = 5 * 1024 * 1024;
@@ -53,18 +55,18 @@ impl CustomerImportRequest {
             || self.request_id.len() > 64
             || !self.request_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
         {
-            return Err(Error::ValidationError("导入提交编号无效，请重新选择文件".into()));
+            return Err(crate::errors::messages::customer_import::import_submission_invalid());
         }
         if self.file_name.trim().is_empty() || self.file_name.chars().count() > 255 {
-            return Err(Error::ValidationError("文件名称无效，请调整后重试".into()));
+            return Err(crate::errors::messages::customer_import::file_name_invalid());
         }
         if self.rows.is_empty() || self.rows.len() > 1000 {
-            return Err(Error::ValidationError("每个文件需包含 1–1000 行客户资料".into()));
+            return Err(crate::errors::messages::customer_import::file_customer_invalid());
         }
         let mut previous = 1;
         for row in &self.rows {
             if row.row_number <= previous || row.row_number > 1_048_576 {
-                return Err(Error::ValidationError("Excel 行号无效或重复，请重新选择文件".into()));
+                return Err(crate::errors::messages::customer_import::line_no_invalid());
             }
             previous = row.row_number;
         }

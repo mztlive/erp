@@ -158,10 +158,11 @@ fn plan_qualification_updates(
                 .capability_codes
                 .iter()
                 .map(|code| {
-                    capability_ids
-                        .get(code.as_str())
-                        .map(ToString::to_string)
-                        .ok_or_else(|| erp_core::Error::from("资质适用能力不存在"))
+                    capability_ids.get(code.as_str()).map(ToString::to_string).ok_or_else(|| {
+                        erp_core::Error::from(
+                            crate::error::messages::supplier::INPUT_REQUESTED_MAP_GET_INVALID,
+                        )
+                    })
                 })
                 .collect::<erp_core::Result<_>>()?;
             let links_match = linked_capabilities

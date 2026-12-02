@@ -10,6 +10,7 @@ use id_generator::next_id;
 use persistence_core::Executor;
 
 use super::{SupplierDepositService, fingerprint, identity, replay, require_transaction};
+use crate::Result;
 use crate::entity::payable::{
     AllocationAction, PayableAccount, PayableEntry, PayableEntryOffset, PaymentAllocation,
     PaymentAllocationData, PaymentAllocationLedger, PaymentRequestAllocation, PendingPaymentAllocation,
@@ -22,7 +23,6 @@ use crate::entity::supplier_deposit::{
 };
 use crate::repository::prelude::*;
 use crate::repository::{PayableExt, PurchasePaymentRequestExt, SupplierDepositExt};
-use crate::{Error, Result};
 
 struct SettlementContext {
     reservation: SupplierDepositReservation,
@@ -148,7 +148,7 @@ impl SupplierDepositService {
 
         let debit = self.usage_debit(&usage, executor).await?;
         if debit.evidence.external_order_id != evidence.external_order_id {
-            return Err(Error::BusinessLogicError("返款未关联原扣款供应商订单".into()));
+            return Err(crate::error::messages::supplier_deposit::supplier_blocked());
         }
 
         let batches = usage.return_batches(amount)?;
@@ -191,7 +191,7 @@ impl SupplierDepositService {
             .supplier_deposit_usages()
             .find_by_id(id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("原预存款使用不存在".into()))
+            .ok_or_else(crate::error::messages::supplier_deposit::usage_not_found)
     }
 
     async fn usage_debit(
@@ -204,13 +204,13 @@ impl SupplierDepositService {
             .supplier_deposit_ledger()
             .find_by_id(&usage.ledger_entry_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("原预存款扣款流水不存在".into()))?;
+            .ok_or_else(crate::error::messages::supplier_deposit::usage_debit_not_found)?;
         if debit.kind != DepositLedgerKind::Debit
             || debit.account_id != usage.account_id
             || debit.amount != usage.amount
             || debit.reservation_id.as_deref() != Some(usage.reservation_id.as_str())
         {
-            return Err(Error::ConflictError("原预存款扣款、账户和使用不一致".into()));
+            return Err(crate::error::messages::supplier_deposit::account_mismatch());
         }
         Ok(debit)
     }
@@ -232,7 +232,7 @@ impl SupplierDepositService {
             .payable_accounts()
             .find_by_id(&reservation.basis.payable_account_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("原采购应付账户不存在".into()))?;
+            .ok_or_else(crate::error::messages::supplier_deposit::procurement_payable_not_found)?;
 
         let entries = self.db.payable_entries().find_entries_by_ids(entry_ids, executor).await?;
         let allocations = self
@@ -263,10 +263,10 @@ impl SupplierDepositService {
         entries: &[PayableEntry],
     ) -> Result<()> {
         for line in pending {
-            let entry = entries
-                .iter()
-                .find(|entry| entry.base.id == line.payable_entry_id.as_ref())
-                .ok_or_else(|| Error::NotFound("原核销应付分录不存在".into()))?;
+            let entry =
+                entries.iter().find(|entry| entry.base.id == line.payable_entry_id.as_ref()).ok_or_else(
+                    crate::error::messages::supplier_deposit::fill_usage_ledger_write_off_payable_not_found,
+                )?;
             ledger.apply(line, entry, PaymentAllocationId::new(next_id()), Instant::now())?;
         }
         Ok(())
@@ -288,7 +288,7 @@ impl SupplierDepositService {
                 .apply_settlement(&context.payable.base.id, &receipt.amount, &receipt.actor_id, executor)
                 .await?
         {
-            return Err(Error::ConflictError("原付款申请占用或采购应付余额不足".into()));
+            return Err(crate::error::messages::supplier_deposit::payment_reservation_conflict());
         }
 
         self.db.purchase_payment_requests().update(&mut context.request, executor).await?;
@@ -393,14 +393,14 @@ impl SupplierDepositService {
     ) -> Result<()> {
         let accounts = self.db.payable_accounts();
         if !accounts.revert_settlement(&plan.payable_account_id, &plan.amount, actor, executor).await? {
-            return Err(Error::ConflictError("返款冲回超过原采购净已付".into()));
+            return Err(crate::error::messages::supplier_deposit::procurement_exceeded());
         }
         if plan.restore_request
             && !accounts
                 .restore_payment_request(&plan.payable_account_id, &plan.amount, actor, executor)
                 .await?
         {
-            return Err(Error::ConflictError("无法恢复原付款申请批准额度".into()));
+            return Err(crate::error::messages::supplier_deposit::restore_payment_unavailable());
         }
 
         self.db.purchase_payment_requests().update(&mut plan.request, executor).await?;
@@ -420,9 +420,9 @@ impl SupplierDepositService {
                 .supplier_deposit_batches()
                 .find_by_id(&allocation.batch_id, executor)
                 .await?
-                .ok_or_else(|| Error::NotFound("原扣款充值批次不存在".into()))?;
+                .ok_or_else(crate::error::messages::supplier_deposit::batch_not_found)?;
             if batch.account_id != account_id {
-                return Err(Error::ConflictError("返款批次与原资金账户不一致".into()));
+                return Err(crate::error::messages::supplier_deposit::batch_account_mismatch());
             }
             batch.record_return(allocation.amount)?;
             self.db.supplier_deposit_batches().update(&mut batch, executor).await?;

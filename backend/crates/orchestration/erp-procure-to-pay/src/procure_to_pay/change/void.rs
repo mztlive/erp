@@ -15,7 +15,7 @@ use validator::Validate;
 
 use super::super::PurchaseOrderProcess;
 use super::super::inquiry_supply::restore_current_quotes;
-use crate::{Error, Result};
+use crate::Result;
 
 impl PurchaseOrderProcess {
     /// 作废采购改单草稿；原采购单当前版本保持不变，之后可重新发起改单。
@@ -56,12 +56,9 @@ impl PurchaseOrderProcess {
         actor: &AuditActor,
         executor: &mut dyn Executor,
     ) -> Result<()> {
-        let mut change = self
-            .db
-            .purchase_change_orders()
-            .find_by_id(id, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("采购变更单不存在".to_string()))?;
+        let mut change = self.db.purchase_change_orders().find_by_id(id, executor).await?.ok_or_else(
+            crate::errors::messages::procure_to_pay::procurement_change_order_changed_not_found,
+        )?;
         self.ports
             .access(self.db.clone())
             .require_entry(
@@ -74,7 +71,7 @@ impl PurchaseOrderProcess {
 
         change
             .ensure_expected_version(req.expected_lock_version)
-            .map_err(|_| Error::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string()))?;
+            .map_err(|_| crate::errors::messages::procure_to_pay::update_revision_conflict())?;
         void_purchase_change(&mut change, actor.id())?;
 
         let audit = actor.clone().resource_log(

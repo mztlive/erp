@@ -21,7 +21,8 @@ use persistence_core::{Executor, Transactional};
 
 use super::FulfillmentProcess;
 use super::purchase_context::guard_fulfillment_sales_order;
-use crate::{Error, Result};
+use crate::Result;
+use crate::errors::messages::fulfillment_execution as messages;
 
 impl FulfillmentProcess {
     /// 在已有发货详情权限下读取地址和包裹，正式记录只使用冻结快照。
@@ -51,12 +52,8 @@ impl FulfillmentProcess {
             .await?;
 
         let mut view = self.domain().load_delivery_view(id, executor).await?;
-        let delivery = self
-            .db
-            .deliveries()
-            .find_by_id(id, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("发货单不存在".into()))?;
+        let delivery =
+            self.db.deliveries().find_by_id(id, executor).await?.ok_or_else(messages::shipment_not_found)?;
         let lines =
             self.db.fulfillment().delivery_lines_by_delivery_ids(&[DeliveryId::new(id)], executor).await?;
 
@@ -85,7 +82,7 @@ pub(super) fn frozen_addresses(
         .as_ref()
         .map(|cipher| {
             let plain = codec.decrypt(cipher)?;
-            serde_json::from_str(&plain).map_err(|_| Error::Internal("发货地址快照无法读取".into()))
+            serde_json::from_str(&plain).map_err(|_| messages::shipment_address_unreadable())
         })
         .transpose()
 }
@@ -95,8 +92,7 @@ pub(super) fn freeze_addresses(
     delivery: &mut Delivery,
     snapshot: &DeliveryAddressSnapshot,
 ) -> Result<()> {
-    let plain =
-        serde_json::to_string(snapshot).map_err(|_| Error::Internal("发货地址快照无法保存".into()))?;
+    let plain = serde_json::to_string(snapshot).map_err(|_| messages::shipment_address_unavailable())?;
     delivery.packing_addresses_encrypted = Some(codec.encrypt(&plain)?);
     Ok(())
 }
@@ -112,7 +108,7 @@ pub(super) async fn address_source(
     let (revision, version) = source_context(db, delivery, executor).await?;
     if let Some(frozen) = frozen_addresses(codec, delivery)? {
         if frozen.source_version != version {
-            return Err(Error::ConflictError("来源交付安排已变化，请核对原发货草稿后重新分配".into()));
+            return Err(messages::source_changed());
         }
         return Ok(Some(frozen));
     }
@@ -136,15 +132,15 @@ pub(super) async fn source_context(
         .sales_orders()
         .find_by_id(delivery.sales_order_id.as_ref(), executor)
         .await?
-        .ok_or_else(|| Error::NotFound("来源销售单不存在".into()))?;
+        .ok_or_else(messages::source_sales_order_not_found)?;
     let revision =
-        sales.stable.current_revision_id.ok_or_else(|| Error::ConflictError("销售单缺少生效版本".into()))?;
+        sales.stable.current_revision_id.ok_or_else(messages::sales_order_effective_revision_missing)?;
     let purchase = if let Some(id) = &delivery.purchase_order_id {
         Some(
             db.purchase_orders()
                 .find_by_id(id.as_ref(), executor)
                 .await?
-                .ok_or_else(|| Error::NotFound("来源采购单不存在".into()))?,
+                .ok_or_else(messages::source_context_source_purchase_order_not_found)?,
         )
     } else {
         None
@@ -201,11 +197,11 @@ async fn collect_destinations(
             let source = sales_lines
                 .iter()
                 .find(|source| source.sales_order_line_id == line.sales_order_line_id)
-                .ok_or_else(|| Error::ConflictError("销售商品已变更，请核对发货明细".into()))?;
+                .ok_or_else(messages::collect_destinations_product_changed)?;
             let goods = goods
                 .iter()
                 .find(|goods| goods.revision_line_id.as_ref() == source.base.id)
-                .ok_or_else(|| Error::ConflictError("销售交付安排缺失".into()))?;
+                .ok_or_else(messages::allocation_id_line_purchase_line_sales_allocation_id_conflict)?;
             let rows = goods
                 .delivery_allocations
                 .iter()
@@ -231,11 +227,11 @@ fn purchase_rows<'a>(
     let allocation = allocations
         .iter()
         .find(|row| row.base.id == allocation_id)
-        .ok_or_else(|| Error::ConflictError("采购销售分配不存在".into()))?;
+        .ok_or_else(messages::original_procurement_not_found)?;
     let source = purchase_lines
         .iter()
         .find(|row| row.base.id == allocation.purchase_order_revision_line_id.as_ref())
-        .ok_or_else(|| Error::ConflictError("采购商品明细不存在".into()))?;
+        .ok_or_else(messages::procurement_product_not_found)?;
     Ok(source
         .delivery_allocations
         .iter()
@@ -275,7 +271,7 @@ fn append_destinations(
 
     for (recipient, phone, address, quantity) in rows {
         let identity = serde_json::to_string(&(recipient, phone, &address))
-            .map_err(|_| Error::Internal("收件资料无法规范化".into()))?;
+            .map_err(|_| messages::append_destinations_failed())?;
         let id = Delivery::address_snapshot_fingerprint(&identity, key);
         let destination = destinations.entry(id.clone()).or_insert_with(|| DeliveryDestination {
             pending_address: false,
@@ -317,7 +313,7 @@ pub(super) async fn guard_sources(
             .purchase_orders()
             .find_by_id(id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::NotFound("来源采购单不存在".into()))?;
+            .ok_or_else(messages::source_context_source_purchase_order_not_found)?;
         db.purchase_orders().update(&mut purchase, executor).await?;
     }
     Ok(())

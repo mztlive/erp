@@ -318,9 +318,7 @@ impl CatalogService {
             VoucherCategorySelection::Existing(category_id) => {
                 let category = self.load_category(category_id.as_ref(), executor).await?;
                 if category.product_kind != ProductKind::Voucher {
-                    return Err(Error::BusinessLogicError(
-                        "所选分类不支持卡券商品，请重新选择分类".to_string(),
-                    ));
+                    return Err(crate::error::messages::catalog::product_unsupported());
                 }
                 Ok((category_id, None))
             },
@@ -511,15 +509,15 @@ impl CatalogService {
         actor: &AuditActor,
         executor: &mut dyn Executor,
     ) -> Result<VoucherCategoryUpdateDraft> {
-        let mut sku = self
-            .db
-            .catalog()
-            .sku(sku_id, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("卡券类目 SKU 不存在".to_string()))?;
+        let mut sku =
+            self.db.catalog().sku(sku_id, executor).await?.ok_or_else(
+                crate::error::messages::catalog::build_voucher_category_update_draft_sku_not_found,
+            )?;
         let mut product = self.load_product(sku.product_id.as_ref(), executor).await?;
         if product.product_kind != ProductKind::Voucher {
-            return Err(Error::BusinessLogicError("目标 SKU 不属于卡券类目商品".to_string()));
+            return Err(
+                crate::error::messages::catalog::build_voucher_category_update_draft_sku_product_blocked(),
+            );
         }
         ensure_version(product.base.version, req.version)?;
 
@@ -555,24 +553,22 @@ impl CatalogService {
         sku_id: &SkuId,
         executor: &mut dyn Executor,
     ) -> Result<VoucherUpdateCurrents> {
-        let product_revision = self
-            .db
-            .catalog()
-            .current_product_revision(product, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("商品修订不存在".to_string()))?;
+        let product_revision =
+            self.db.catalog().current_product_revision(product, executor).await?.ok_or_else(
+                crate::error::messages::catalog::load_voucher_update_currents_product_not_found,
+            )?;
         let sku_revision = self
             .db
             .catalog()
             .current_sku_revision(sku, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("找不到所选商品规格的版本，请刷新后重新选择".to_string()))?;
+            .ok_or_else(crate::error::messages::catalog::product_specification_revision_not_found)?;
         let voucher_revision = self
             .db
             .catalog()
             .current_voucher_profile_revision(sku_id, executor)
             .await?
-            .ok_or_else(|| Error::NotFound("卡券类目扩展修订不存在".to_string()))?;
+            .ok_or_else(crate::error::messages::catalog::load_voucher_update_currents_not_found)?;
 
         Ok(VoucherUpdateCurrents { product: product_revision, sku: sku_revision, voucher: voucher_revision })
     }

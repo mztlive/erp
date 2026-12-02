@@ -24,7 +24,7 @@ use validator::Validate;
 use super::IntegrationResolutionProcess;
 use super::creation_writes::{CreatedFact, persist_created};
 use super::producer::error_work_item;
-use crate::{Error, Result};
+use crate::Result;
 
 impl IntegrationResolutionProcess {
     /// 登记入站消息（消息层与业务事实层幂等由唯一索引保证）。
@@ -68,7 +68,7 @@ impl IntegrationResolutionProcess {
             .source_systems()
             .find_by_id(req.source_system_id.as_ref(), executor)
             .await?
-            .ok_or_else(|| Error::NotFound("来源系统不存在".to_string()))?;
+            .ok_or_else(crate::errors::messages::integration_resolution::source_system_not_found)?;
 
         let received_at = Instant::from_unix_secs(req.received_at.unwrap_or_else(now_secs));
         let message = prepare_registered_inbox_message(req, received_at)?;
@@ -121,12 +121,9 @@ impl IntegrationResolutionProcess {
             .await?;
 
         let outcome = PreparedWriteBackOutcome::prepare(&req, Instant::now())?;
-        let message = self
-            .db
-            .inbox_messages()
-            .find_by_id(id, executor)
-            .await?
-            .ok_or_else(|| Error::NotFound("消息不存在".to_string()))?;
+        let message = self.db.inbox_messages().find_by_id(id, executor).await?.ok_or_else(
+            crate::errors::messages::integration_resolution::write_back_inbox_result_stage_not_found,
+        )?;
         ensure_version(message.base.version, req.version)?;
 
         let write = match outcome {

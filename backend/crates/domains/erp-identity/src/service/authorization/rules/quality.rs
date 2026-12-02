@@ -6,7 +6,7 @@ use erp_permissions::{customer, internal};
 use super::ScopeLookup;
 use crate::entity::access_control::ResolvedScope;
 use crate::entity::authorization::{AccessRule, FactKind, RelationKey, RelationMatch};
-use crate::{Error, Permission, QualifiedPermissions, Result};
+use crate::{Permission, QualifiedPermissions, Result};
 
 /// 为客户质量当前态独立取证客户列表权限，不要求与销售列表出自同一启用角色。
 pub(crate) fn qualifications(permission: &Permission) -> Vec<Permission> {
@@ -29,10 +29,10 @@ pub(super) fn condition(
         return Ok(base);
     }
     if qualified.is_some_and(|qualified| !qualified.same_role(&[customer::LIST])) {
-        return Err(Error::Forbidden("客户质量查询缺少客户列表资格".into()));
+        return Err(crate::error::messages::authorization::customer_query_missing());
     }
     let scope = scopes.get(&customer::LIST, &customer::LIST, || {
-        Error::ValidationError("客户质量查询缺少独立客户范围".into())
+        crate::error::messages::authorization::customer_query_scope_missing()
     })?;
     Ok(AccessRule::all(vec![base, customer_condition(&scope)?]))
 }
@@ -61,6 +61,7 @@ mod tests {
     use erp_permissions::sales_order;
 
     use super::*;
+    use crate::Error;
     use crate::entity::access_control::ScopeClause;
     use crate::entity::authorization::{FactValue, ObjectFacts, RelatedObjects};
 

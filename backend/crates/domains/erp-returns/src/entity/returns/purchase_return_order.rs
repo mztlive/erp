@@ -14,6 +14,7 @@ use erp_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 
 use super::common::{ensure_initial_approval, next_approval_version};
+use crate::error::messages::purchase_return::PURCHASE_RETURN_APPROVAL_STARTED;
 
 /// 采购退货单号最大长度。
 const RETURN_NO_MAX_LEN: usize = 64;
@@ -218,9 +219,9 @@ impl PurchaseReturnOrder {
     ) -> Result<Self> {
         let purchase_return_no = normalize_required_text(
             data.purchase_return_no,
-            "采购退货单号不能为空",
+            crate::error::messages::returns::PURCHASE_RETURN_ORDER_NO_REQUIRED,
             RETURN_NO_MAX_LEN,
-            "采购退货单号过长",
+            crate::error::messages::returns::PURCHASE_RETURN_ORDER_NO_TOO_LONG,
         )?;
 
         Ok(Self {
@@ -246,7 +247,7 @@ impl PurchaseReturnOrder {
     /// 更新采购退货单。
     pub fn update(&mut self, update: PurchaseReturnOrderUpdate, updated_by: impl Into<String>) -> Result<()> {
         if self.stable.status().is_terminal() {
-            return Err(Error::from("已完成或作废的退货单不可编辑"));
+            return Err(Error::from(crate::error::messages::returns::VOID_RETURN_ORDER_INVALID));
         }
 
         if let Some(return_mode) = update.return_mode {
@@ -256,7 +257,7 @@ impl PurchaseReturnOrder {
             if let Some(amount) = debit_amount
                 && amount.to_decimal().is_sign_negative()
             {
-                return Err(Error::from("红字应付冲减金额不能为负数"));
+                return Err(Error::from(crate::error::messages::returns::PAYABLE_AMOUNT_DISALLOWED));
             }
             self.debit_amount = debit_amount;
         }
@@ -280,17 +281,17 @@ impl PurchaseReturnOrder {
         ensure_initial_approval(
             self.stable.status() == PurchaseReturnStatus::Draft,
             self.approval_subject_version,
-            "采购退货单已经提交或启动过审批",
+            PURCHASE_RETURN_APPROVAL_STARTED,
         )
     }
 
     /// 校验处于可编辑的草稿或已驳回状态且乐观锁版本一致。
     pub fn ensure_editable_draft(&self, expected_version: u64) -> Result<()> {
         if !matches!(self.stable.status(), PurchaseReturnStatus::Draft | PurchaseReturnStatus::Rejected) {
-            return Err(Error::from("只有草稿或已驳回状态的采购退货单可以编辑"));
+            return Err(Error::from(crate::error::messages::returns::ENSURE_EDITABLE_DRAFT_REQUIRES_DRAFT));
         }
         if self.base.version != expected_version {
-            return Err(Error::from("采购退货单版本已变化，请刷新后重试"));
+            return Err(Error::from(crate::error::messages::returns::PURCHASE_RETURN_REVISION_CHANGED));
         }
         Ok(())
     }
@@ -298,7 +299,9 @@ impl PurchaseReturnOrder {
     /// 校验当前处于审批中（终审通过前守卫）。
     pub fn ensure_in_approval_for_finalize(&self) -> Result<()> {
         if self.stable.status() != PurchaseReturnStatus::InApproval {
-            return Err(Error::from("只有审批中的采购退货单可以在审批通过后生效"));
+            return Err(Error::from(
+                crate::error::messages::returns::ENSURE_IN_APPROVAL_FOR_FINALIZE_REQUIRES_PENDING_APPROVAL,
+            ));
         }
         Ok(())
     }
@@ -306,7 +309,9 @@ impl PurchaseReturnOrder {
     /// 提交并启动审批：递增 `approval_subject_version` 并进入 `InApproval`。
     pub fn start_approval(&mut self) -> Result<u32> {
         if !matches!(self.stable.status(), PurchaseReturnStatus::Draft | PurchaseReturnStatus::Rejected) {
-            return Err(Error::from("只有草稿或已驳回状态的采购退货单可以提交审批"));
+            return Err(Error::from(
+                crate::error::messages::returns::PURCHASE_RETURN_SUBMISSION_REQUIRES_DRAFT_OR_REJECTED,
+            ));
         }
         let next = next_approval_version(self.approval_subject_version)?;
         self.approval_subject_version = next;
@@ -317,7 +322,9 @@ impl PurchaseReturnOrder {
     /// 撤回审批：回到草稿，`approval_subject_version` 不回退。
     pub fn cancel_approval(&mut self) -> Result<()> {
         if self.stable.status() != PurchaseReturnStatus::InApproval {
-            return Err(Error::from("只有审批中的采购退货单可以撤回审批"));
+            return Err(Error::from(
+                crate::error::messages::returns::PURCHASE_RETURN_CANCEL_APPROVAL_REQUIRES_PENDING_APPROVAL,
+            ));
         }
         self.stable.status = PurchaseReturnStatus::Draft;
         Ok(())
@@ -326,10 +333,12 @@ impl PurchaseReturnOrder {
     /// 结束本次审批并标记为已驳回；保持当前内容与版本。
     pub fn reject_approval(&mut self, expected_subject_version: u32) -> Result<()> {
         if self.approval_subject_version != expected_subject_version {
-            return Err(Error::from("审批提交版本已变化，请刷新后重试"));
+            return Err(Error::from(crate::error::messages::returns::APPROVAL_SUBMISSION_REVISION_CHANGED));
         }
         if self.stable.status() != PurchaseReturnStatus::InApproval {
-            return Err(Error::from("只有审批中的采购退货单可以驳回"));
+            return Err(Error::from(
+                crate::error::messages::returns::PURCHASE_RETURN_REJECT_APPROVAL_REQUIRES_PENDING_APPROVAL,
+            ));
         }
         self.stable.status = PurchaseReturnStatus::Rejected;
         Ok(())
@@ -350,7 +359,7 @@ impl PurchaseReturnOrder {
         if let Some(amount) = debit_amount
             && amount.to_decimal().is_sign_negative()
         {
-            return Err(Error::from("红字应付冲减金额不能为负数"));
+            return Err(Error::from(crate::error::messages::returns::PAYABLE_AMOUNT_DISALLOWED));
         }
         self.debit_amount = debit_amount;
         self.amount_adjustment_reason =
@@ -378,10 +387,10 @@ impl PurchaseReturnOrder {
             || self.debit_posted_at.is_some()
             || self.debit_posted_amount.is_some()
         {
-            return Err(Error::from("当前采购退货单不能记录红字过账"));
+            return Err(Error::from(crate::error::messages::returns::PURCHASE_RETURN_RECORD_DISALLOWED));
         }
         if amount < Amount::zero() || self.debit_amount != Some(amount) {
-            return Err(Error::from("采购退货红字金额必须等于已审批金额且不能为负数"));
+            return Err(Error::from(crate::error::messages::returns::PURCHASE_RETURN_AMOUNT_REQUIRED));
         }
         self.debit_posted_amount = Some(amount);
         self.debit_posted_at = Some(posted_at);
@@ -396,13 +405,15 @@ impl PurchaseReturnOrder {
     /// 校验采购退货单可执行公司仓退货出库（必须审批通过进入待执行）。
     pub fn ensure_outbound_executable(&self, expected_version: u64) -> Result<()> {
         if self.return_mode != ReturnMode::CompanyWarehouseToSupplier {
-            return Err(Error::from("只有公司仓退供应商的采购退货单需要执行仓库出库"));
+            return Err(Error::from(crate::error::messages::returns::SUPPLIER_PURCHASE_RETURN_INVALID));
         }
         if self.stable.status() != PurchaseReturnStatus::PendingExecution {
-            return Err(Error::from("当前采购退货单状态不允许执行出库"));
+            return Err(Error::from(
+                crate::error::messages::returns::ENSURE_OUTBOUND_EXECUTABLE_PURCHASE_RETURN_STATUS_DISALLOWED,
+            ));
         }
         if self.base.version != expected_version {
-            return Err(Error::from("采购退货单版本已变化，请刷新后重试"));
+            return Err(Error::from(crate::error::messages::returns::PURCHASE_RETURN_REVISION_CHANGED));
         }
         Ok(())
     }
@@ -410,7 +421,9 @@ impl PurchaseReturnOrder {
     /// 标记采购退货单待仓库执行出库（草稿或审批通过后）。
     pub fn mark_pending_execution(&mut self, updated_by: impl Into<String>) -> Result<()> {
         if !matches!(self.stable.status(), PurchaseReturnStatus::Draft | PurchaseReturnStatus::InApproval) {
-            return Err(Error::from("只有草稿或审批中的采购退货单可进入待执行"));
+            return Err(Error::from(
+                crate::error::messages::returns::MARK_PENDING_EXECUTION_REQUIRES_PENDING_APPROVAL,
+            ));
         }
         self.stable.status = PurchaseReturnStatus::PendingExecution;
         self.stable.touch(updated_by);
@@ -434,11 +447,13 @@ impl PurchaseReturnOrder {
                 | PurchaseReturnStatus::InApproval
                 | PurchaseReturnStatus::PendingExecution
         ) {
-            return Err(Error::from("当前采购退货单状态不允许标记已退货"));
+            return Err(Error::from(
+                crate::error::messages::returns::PURCHASE_RETURN_STATUS_RETURN_DISALLOWED,
+            ));
         }
         if let Some(trimmed) = note.map(str::trim).filter(|s| !s.is_empty()) {
             if trimmed.len() > 512 {
-                return Err(Error::from("出库备注过长"));
+                return Err(Error::from(crate::error::messages::returns::NOTE_TOO_LONG));
             }
             self.outbound_note = Some(trimmed.to_string());
         }
@@ -450,16 +465,16 @@ impl PurchaseReturnOrder {
     /// 校验采购退货单可手动确认结案（已出库/已退货且乐观锁版本一致）。
     pub fn ensure_completable(&self, expected_version: u64) -> Result<()> {
         if self.return_mode == ReturnMode::DirectToSupplier {
-            return Err(Error::from("客户直退供应商单按红字和款票进度结案，历史单据请先核对原结案记录"));
+            return Err(Error::from(crate::error::messages::returns::CUSTOMER_SUPPLIER_INVALID));
         }
         if self.stable.status().is_terminal() {
-            return Err(Error::from("已完成或作废的采购退货单不可重复结案"));
+            return Err(Error::from(crate::error::messages::returns::VOID_PURCHASE_RETURN_DUPLICATE));
         }
         if self.stable.status() != PurchaseReturnStatus::Returned {
-            return Err(Error::from("采购退货单尚未完成退货出库或供应商收货确认，不能结案"));
+            return Err(Error::from(crate::error::messages::returns::PURCHASE_RETURN_RETURN_INCOMPLETE));
         }
         if self.base.version != expected_version {
-            return Err(Error::from("采购退货单版本已变化，请刷新后重试"));
+            return Err(Error::from(crate::error::messages::returns::PURCHASE_RETURN_REVISION_CHANGED));
         }
         Ok(())
     }
@@ -467,15 +482,15 @@ impl PurchaseReturnOrder {
     /// 校验采购退货单可作废（草稿、已驳回，或公司仓待执行且尚未出库）。
     pub fn ensure_voidable(&self, expected_version: u64) -> Result<()> {
         if self.stable.status().is_terminal() {
-            return Err(Error::from("已完成或作废的采购退货单不可作废"));
+            return Err(Error::from(crate::error::messages::returns::VOID_PURCHASE_RETURN_INVALID));
         }
         if self.stable.status() == PurchaseReturnStatus::InApproval {
-            return Err(Error::from("审批中的采购退货单请先撤回审批后再作废"));
+            return Err(Error::from(crate::error::messages::returns::APPROVAL_PURCHASE_RETURN_INVALID));
         }
         if self.return_mode == ReturnMode::DirectToSupplier
             && !matches!(self.stable.status(), PurchaseReturnStatus::Draft | PurchaseReturnStatus::Rejected)
         {
-            return Err(Error::from("已确认生效的客户直退供应商单不能手动作废"));
+            return Err(Error::from(crate::error::messages::returns::CUSTOMER_SUPPLIER_DISALLOWED));
         }
         if !matches!(
             self.stable.status(),
@@ -483,10 +498,10 @@ impl PurchaseReturnOrder {
                 | PurchaseReturnStatus::Rejected
                 | PurchaseReturnStatus::PendingExecution
         ) {
-            return Err(Error::from("已退货出库的采购退货单不能作废"));
+            return Err(Error::from(crate::error::messages::returns::RETURN_PURCHASE_RETURN_DISALLOWED));
         }
         if self.base.version != expected_version {
-            return Err(Error::from("采购退货单版本已变化，请刷新后重试"));
+            return Err(Error::from(crate::error::messages::returns::PURCHASE_RETURN_REVISION_CHANGED));
         }
         Ok(())
     }
@@ -503,11 +518,15 @@ impl PurchaseReturnOrder {
         note: Option<&str>,
     ) -> Result<()> {
         if self.stable.status() != PurchaseReturnStatus::Returned {
-            return Err(Error::from("只有已退货状态的采购退货单可标记完成"));
+            return Err(Error::from(
+                crate::error::messages::returns::MARK_COMPLETED_WITH_NOTE_REQUIRES_ELIGIBLE_STATE,
+            ));
         }
         if let Some(trimmed) = note.map(str::trim).filter(|s| !s.is_empty()) {
             if trimmed.len() > 512 {
-                return Err(Error::from("结案备注过长"));
+                return Err(Error::from(
+                    crate::error::messages::returns::MARK_COMPLETED_WITH_NOTE_NOTE_TOO_LONG,
+                ));
             }
             self.completion_note = Some(trimmed.to_string());
         }
@@ -535,11 +554,11 @@ impl PurchaseReturnOrder {
         ) || (self.direct_return.is_some()
             && !matches!(self.stable.status(), PurchaseReturnStatus::Draft | PurchaseReturnStatus::Rejected))
         {
-            return Err(Error::from("当前采购退货单状态不允许作废"));
+            return Err(Error::from(crate::error::messages::returns::PURCHASE_RETURN_STATUS_DISALLOWED));
         }
         if let Some(trimmed) = reason.map(str::trim).filter(|s| !s.is_empty()) {
             if trimmed.len() > 512 {
-                return Err(Error::from("作废原因过长"));
+                return Err(Error::from(crate::error::messages::returns::VOID_REASON_TOO_LONG));
             }
             self.void_reason = Some(trimmed.to_string());
         }

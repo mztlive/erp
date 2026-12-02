@@ -30,7 +30,7 @@ pub async fn load(
         .sales_orders()
         .find_by_id(&account.sales_order_id, executor)
         .await?
-        .ok_or_else(|| Error::NotFound("来源销售单不存在".into()))?;
+        .ok_or_else(Error::source_sales_order_not_found)?;
 
     let (invoice_title, tax_number) = party_identity(db, &account.counterparty_party_id, executor).await?;
     let (seller_name, seller_tax_number) = match order.current_revision_id() {
@@ -40,7 +40,7 @@ pub async fn load(
                 .find_by_id(id.as_ref(), executor)
                 .await?
                 .filter(|revision| revision.sales_order_id == account.sales_order_id)
-                .ok_or_else(|| Error::ConflictError("来源销售单生效版本不匹配".into()))?;
+                .ok_or_else(Error::source_sales_effective_revision_mismatch)?;
             party_identity(db, &revision.settlement_party_id, executor).await?
         },
         _ => (String::new(), String::new()),

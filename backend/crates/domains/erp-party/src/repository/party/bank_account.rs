@@ -245,7 +245,7 @@ impl PartyBankAccountRepositoryExt for Repository<'_, PartyBankAccount> {
         executor: &mut dyn Executor,
     ) -> Result<bool> {
         let filter = doc! { "id": id, "version": i64::try_from(version)
-        .map_err(|_| persistence_core::Error::EntityMetadataOutOfRange("账户版本"))?,
+        .map_err(|_| persistence_core::Error::EntityMetadataOutOfRange(crate::error::messages::party::BANK_ACCOUNT_VERSION))?,
         "deleted_at": NOT_DELETED_TIMESTAMP_BSON };
         let update = doc! { "$inc": { "payment_request_lock": 1_i64 } };
         let result = mongo_ops::update_one(&self.collection(), filter, update, false, executor).await?;

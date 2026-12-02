@@ -88,7 +88,12 @@ impl ProductRevision {
     ///
     /// `id` 为实体主键（`erp_core::ids::ProductRevisionId`）。
     pub fn new(id: ProductRevisionId, data: ProductRevisionData) -> Result<Self> {
-        let name = normalize_required_text(data.name, "商品名称不能为空", NAME_MAX_LEN, "商品名称过长")?;
+        let name = normalize_required_text(
+            data.name,
+            crate::error::messages::catalog::PRODUCT_NAME_REQUIRED,
+            NAME_MAX_LEN,
+            crate::error::messages::catalog::PRODUCT_NAME_TOO_LONG,
+        )?;
         let description = normalize_optional_text(data.description, "商品描述", DESCRIPTION_MAX_LEN)?;
         let specification = normalize_optional_text(data.specification, "商品规格", SPECIFICATION_MAX_LEN)?;
         ensure_revision_no(data.revision_no)?;

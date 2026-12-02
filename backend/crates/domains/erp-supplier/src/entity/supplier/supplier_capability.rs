@@ -227,9 +227,9 @@ impl SupplierCapability {
             normalize_optional_text(data.service_region, "服务区域", SERVICE_REGION_MAX_LEN)?;
         let owner_user_id = normalize_required_text(
             data.owner_user_id,
-            "负责人不能为空",
+            crate::error::messages::supplier::SUPPLIER_OWNER_REQUIRED,
             OWNER_USER_ID_MAX_LEN,
-            "负责人标识过长",
+            crate::error::messages::supplier::SUPPLIER_OWNER_TOO_LONG,
         )?;
         let fulfillment_note =
             normalize_optional_text(data.fulfillment_note, "履约说明", FULFILLMENT_NOTE_MAX_LEN)?;
@@ -274,12 +274,12 @@ impl SupplierCapability {
     pub fn handover(&mut self, target_user_id: String, updated_by: impl Into<String>) -> Result<()> {
         let target = normalize_required_text(
             target_user_id,
-            "目标能力负责人不能为空",
+            crate::error::messages::supplier::OWNER_REQUIRED,
             OWNER_USER_ID_MAX_LEN,
-            "目标能力负责人标识过长",
+            crate::error::messages::supplier::OWNER_TOO_LONG,
         )?;
         if target == self.owner_user_id {
-            return Err(Error::from("目标已是当前能力负责人，无需交接"));
+            return Err(Error::from(crate::error::messages::supplier::OWNER_INVALID));
         }
 
         self.owner_user_id = target;
@@ -329,8 +329,12 @@ impl SupplierCapability {
     // `owner`：可选负责人。
     fn apply_owner(&mut self, owner: Option<String>) -> Result<()> {
         if let Some(owner) = owner {
-            self.owner_user_id =
-                normalize_required_text(owner, "负责人不能为空", OWNER_USER_ID_MAX_LEN, "负责人标识过长")?;
+            self.owner_user_id = normalize_required_text(
+                owner,
+                crate::error::messages::supplier::SUPPLIER_OWNER_REQUIRED,
+                OWNER_USER_ID_MAX_LEN,
+                crate::error::messages::supplier::SUPPLIER_OWNER_TOO_LONG,
+            )?;
         }
         Ok(())
     }
