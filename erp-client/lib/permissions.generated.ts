@@ -2219,6 +2219,16 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
             },
             {
                 module: "admin",
+                method: "GET",
+                path: "/admin/customer-options",
+                description: "查询可选客户",
+                permission: {
+                    resource: "customer",
+                    action: "detail",
+                },
+            },
+            {
+                module: "admin",
                 method: "POST",
                 path: "/admin/customers",
                 description: "创建客户",

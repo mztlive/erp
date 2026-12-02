@@ -52,6 +52,9 @@ impl AccessMapping for Mapping {
     fn predicate(&self, fact: &AccessFact, context: &AccessContext) -> Result<QueryFragment> {
         Ok(QueryFragment::Match(match fact {
             AccessFact::Owned => doc! {"owner":context.actor.id()},
+            AccessFact::OrganizationIn(ids) => {
+                doc! {"organization":{"$in":ids.iter().cloned().collect::<Vec<_>>() }}
+            },
             AccessFact::HistoryParticipant => doc! {"history":context.actor.id()},
             AccessFact::AssignedTo => doc! {"assignee":context.actor.id()},
             AccessFact::Participant => doc! {"participant":context.actor.id()},

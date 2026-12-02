@@ -51,6 +51,7 @@ const PERMISSIONS: &[Permission] = &[
     organization::LIST,
     customer::LIST,
     customer::DETAIL,
+    internal::CUSTOMER_SELECT,
     contract::LIST,
     contract::DETAIL,
     sales_order::LIST,

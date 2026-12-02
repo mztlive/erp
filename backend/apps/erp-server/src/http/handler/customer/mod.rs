@@ -137,6 +137,16 @@ pub async fn customer_all_authorized_list(
     Ok(ApiResponse::ok_with_data(page))
 }
 
+/// 查询可用于开展新业务的启用客户，由客户域执行当前范围授权。
+pub async fn customer_options(
+    State(state): State<HttpState>,
+    Extension(actor): Extension<AuditActor>,
+    Query(params): Query<CustomerListParams>,
+) -> Result<CustomerListView> {
+    let page = state.application().customer_service().customer_options(params, &actor).await?;
+    Ok(ApiResponse::ok_with_data(page))
+}
+
 /// 创建客户（同事务建立客户角色 + 首条 OWNER 归属）。
 /// 返回新建客户角色的响应视图。
 pub async fn customer_create(

@@ -12,7 +12,8 @@ export type EntitySearch = Readonly<{
 
 export type CustomerSearch = EntitySearch &
     Readonly<{
-        scope: "mine" | "collaborating" | "assigned" | "all_authorized"
+        /** 指定客户目录范围。缺省查询当前可选客户。 */
+        scope?: "mine" | "collaborating" | "assigned" | "all_authorized"
     }>
 
 export type ContractCustomerScope = "assigned"

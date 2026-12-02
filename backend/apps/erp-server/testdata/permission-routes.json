@@ -1884,6 +1884,18 @@
     ]
   },
   {
+    "method": "GET",
+    "path": "/customer-options",
+    "handler": "customer::customer_options",
+    "code": "customer:detail",
+    "group": "客户",
+    "group_desc": "客户角色与归属管理",
+    "description": "查询可选客户",
+    "guards": [
+      "customer:detail"
+    ]
+  },
+  {
     "method": "POST",
     "path": "/customers",
     "handler": "customer::customer_create",

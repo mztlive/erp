@@ -76,6 +76,10 @@ fn customer_routes() -> Router<HttpState> {
             ),
         )
         .route(
+            "/customer-options",
+            permission_route(get(customer::customer_options), &permissions::customer::DETAIL),
+        )
+        .route(
             "/customers",
             permission_route(post(customer::customer_create), &permissions::customer::CREATE),
         )

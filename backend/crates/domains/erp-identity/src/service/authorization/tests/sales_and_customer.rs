@@ -250,6 +250,46 @@ async fn contract_import_and_sales_sharing_preserve_qualifications_and_boundarie
 // ── 客户、销售创建提交、额外成本、履约创建及文件/预览归属 ─────────────────────
 
 #[tokio::test]
+async fn customer_options_match_binding_permission_and_current_organization_scope() {
+    let mut shared = object("customer", "shared", "other");
+    shared.org_unit_id = FactValue::Known(Some("sales-org".into()));
+    let mut historical = object("customer", "historical", "other");
+    historical.org_unit_id = FactValue::Known(Some("other-org".into()));
+    historical.history_participants = FactValue::Known(["user".into()].into());
+    let h = AuthHarness::with_facts("customer", vec![shared, historical]);
+    let permission = &internal::CUSTOMER_SELECT;
+    h.set_role_scope(
+        "sales",
+        &customer::DETAIL,
+        ScopeClause { org_unit_ids: ["sales-org".into()].into(), ..Default::default() },
+    );
+    h.grants(&[("sales", &[customer::LIST, customer::ALL_AUTHORIZED_LIST])]);
+    let mut executor = SnapshotExecutor::default();
+    assert!(matches!(h.query(permission, &mut executor).await, Err(Error::Forbidden(_))));
+
+    h.grants(&[("sales", &[customer::DETAIL])]);
+    let access = h.query(permission, &mut executor).await.unwrap();
+    let visible = execute(
+        vec![
+            doc! {"id":"shared", "owner":"other", "organization":"sales-org", "deleted_at":0},
+            doc! {"id":"historical", "owner":"other", "organization":"other-org", "history":["user"], "deleted_at":0},
+            doc! {"id":"outside", "owner":"user", "organization":"other-org", "deleted_at":0},
+        ],
+        access.stages(),
+        &BTreeMap::new(),
+        &doc! {},
+    );
+    assert_eq!(visible.iter().map(|row| row.get_str("id").unwrap()).collect::<Vec<_>>(), ["shared"]);
+    h.validate(&access, &mut executor).await.unwrap();
+
+    h.require_snap(permission, AccessTarget::record("shared").unwrap()).await.unwrap();
+    assert!(matches!(
+        h.require_snap(permission, AccessTarget::record("historical").unwrap()).await,
+        Err(Error::Forbidden(_))
+    ));
+}
+
+#[tokio::test]
 async fn customer_selection_creation_receipt_and_owner_change_keep_current_scope_rules() {
     // 客户历史读取 vs 当前选用
     let mut cust = object("customer", "one", "other");

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use application_core::{AuditActor, EmptyScopeVersion, PageView, ScopeVersion};
 use erp_core::common::time::BusinessDate;
 use erp_identity::AccountDirectoryService;
-use erp_permissions::customer as customer_permissions;
+use erp_permissions::Permission;
 use mongodb::Database;
 use persistence_core::Executor;
 use serde::Serialize;
@@ -63,6 +63,7 @@ struct ListTxDeps {
     party: Arc<dyn PartyFactPort>,
     accounts: AccountDirectoryService,
     actor: AuditActor,
+    permission: Permission,
     query: CustomerListQuery,
 }
 
@@ -82,9 +83,10 @@ impl CustomerService {
         &self,
         query: CustomerListQuery,
         actor: &AuditActor,
+        permission: &Permission,
         executor: &mut dyn Executor,
     ) -> Result<CustomerSnapshot> {
-        run_list_snapshot(self.list_deps(query, actor), true, executor).await
+        run_list_snapshot(self.list_deps(query, actor, permission), true, executor).await
     }
 
     // 目录交付前重新计算范围版本，供调用方比对读取期间是否发生变化。
@@ -104,9 +106,10 @@ impl CustomerService {
         &self,
         query: CustomerListQuery,
         actor: &AuditActor,
+        permission: &Permission,
         executor: &mut dyn Executor,
     ) -> Result<CustomerSnapshot> {
-        run_list_snapshot(self.list_deps(query, actor), false, executor).await
+        run_list_snapshot(self.list_deps(query, actor, permission), false, executor).await
     }
 
     // 整理客户列表读取所需的查询、操作人和依赖，供完整查询与轻量版本复核共用。
@@ -115,13 +118,14 @@ impl CustomerService {
     // * `query` - 已归一化查询
     //
     // 返回事务内复用的只读依赖。
-    fn list_deps(&self, query: CustomerListQuery, actor: &AuditActor) -> ListTxDeps {
+    fn list_deps(&self, query: CustomerListQuery, actor: &AuditActor, permission: &Permission) -> ListTxDeps {
         ListTxDeps {
             db: self.db.clone(),
             access: self.access.clone(),
             party: self.party.clone(),
             accounts: self.accounts.clone(),
             actor: actor.clone(),
+            permission: permission.clone(),
             query,
         }
     }
@@ -189,9 +193,14 @@ async fn resolve_list_authorized(
     deps: &ListTxDeps,
     executor: &mut dyn Executor,
 ) -> Result<(CustomerResolvedScope, Option<Vec<String>>, BusinessDate)> {
-    let (context, scope) = deps.access.query(&deps.actor, &customer_permissions::LIST, executor).await?;
-    let authorized =
-        apply_list_filters(&deps.db, &deps.access, &context, &scope, &deps.query, executor).await?;
+    let (context, ids) = if deps.query.scope == CustomerScope::AllAuthorized {
+        let context = deps.access.query_context(&deps.actor, &deps.permission, executor).await?;
+        (context, None)
+    } else {
+        let (context, scope) = deps.access.query(&deps.actor, &deps.permission, executor).await?;
+        (context, assignment_filter(&scope, deps.query.scope))
+    };
+    let authorized = apply_list_filters(&deps.db, &deps.access, &context, ids, &deps.query, executor).await?;
     let as_of = super::access::business_date(context.as_of)?;
     Ok((context, authorized, as_of))
 }
@@ -372,10 +381,10 @@ pub(super) fn ensure_stable_snapshot(first: &str, second: &str) -> Result<()> {
 // # 参数
 // * `data_scope` - 组织目录访问器
 // * `context` - 已解析的客户范围事实
-// * `scope` - 已映射的客户范围
+// * `ids` - 已按请求口径收窄的归属客户
 // * `query` - 归一化查询
 //
-// `None` 表示公司范围且无额外身份筛选；`Some` 为明确客户 ID。
+// `None` 表示不叠加客户 ID 筛选；`Some` 为明确客户 ID。
 //
 // 组织展开失败、成员超限或归属查询失败时拒绝。
 //
@@ -384,12 +393,11 @@ async fn apply_list_filters(
     db: &mongodb::Database,
     data_scope: &CustomerAccess,
     context: &CustomerResolvedScope,
-    scope: &CustomerReadScope,
+    mut ids: Option<Vec<String>>,
     query: &CustomerListQuery,
     executor: &mut dyn persistence_core::Executor,
 ) -> Result<Option<Vec<String>>> {
     let as_of = super::access::business_date(context.as_of)?;
-    let mut ids = assignment_filter(scope, query.scope);
     if let Some(owners) = &query.owner_user_ids {
         ids = Some(current_owner_customer_ids(db, ids.as_deref(), owners.as_slice(), as_of, executor).await?);
     }
@@ -470,7 +478,7 @@ async fn current_owner_customer_ids(
 // 根据目录的范围标签应用对应的归属筛选，所得条件与完整授权范围一起使用。
 //
 // # 参数
-// * `scope` - 已证明的客户范围，用于取出当前账号主责与协作客户
+// * `scope` - 用于取出当前账号主责客户的归属事实
 // * `requested` - 页面请求的目录范围
 //
 // AllAuthorized 不额外收窄；其余范围返回对应客户 ID。

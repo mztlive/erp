@@ -53,6 +53,7 @@ pub(super) fn bindings(db: Database) -> Result<MasterBindings> {
     let mut mappings = vec![
         (customer::LIST, customer_mapping.clone()),
         (customer::DETAIL, customer_mapping.clone()),
+        (internal::CUSTOMER_SELECT, customer_mapping.clone()),
         (catalog::PRODUCT_PRODUCT_LIST, product_mapping.clone()),
         (catalog::PRODUCT_PRODUCT_DETAIL, product_mapping),
         (contract_permissions::LIST, contract_mapping.clone()),

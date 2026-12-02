@@ -43,6 +43,7 @@
 | HTTP 入口 | 业务入口与实际链路 |
 | --- | --- |
 | `GET /customers`、`GET /customers/all-authorized` | 都进入 `CustomerService::customer_list`，使用 `customer:list` 编译查询。普通入口拒绝 `all_authorized`；专用入口固定该口径，只取消本人归属这一额外筛选，不扩大授权范围。专用路由标注 `customer_scope:detail`，当前实现不另行执行该资格检查。 |
+| `GET /customer-options` | 新建业务表单使用此入口查询客户候选。须具备 `customer:detail` 功能资格，候选必须处于该权限的当前数据范围内且已启用。查询与绑定客户共用 `CUSTOMER_SELECT`，历史参与不授予选用资格。分页须携带前一页返回的 `scope_version`。 |
 | `GET /customers/{id}` | `CustomerService::customer_detail` 在同一快照中按 `customer:detail` 对目标 ID 应用完整授权条件，读取账户、主体身份及当前负责人和姓名，交付前复验凭证。不可读客户不返回账户数据。`load_customer_detail` 只负责取数和组装，调用方必须已证明读取资格。 |
 | `POST /customers` | `CustomerService::create_customer` 为已有主体建账户：在写事务里验证创建候选范围、创建人主属组织及登录资格，并通过主体 Port 验证主体存在。首条 `OWNER` 固定为认证操作人，不采信请求的 `owner_user_id`。账户、首条归属和成功审计同事务提交。 |
 | `PUT /customers/{id}` | `CustomerService::update_customer` 在写事务内用 `customer:update` 检查目标范围，核对请求版本，按乐观锁更新默认付款条件与启停状态并写审计。完整主体资料不走此入口。 |

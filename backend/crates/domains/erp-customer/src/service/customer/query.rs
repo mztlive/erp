@@ -4,7 +4,7 @@ use std::slice;
 
 use application_core::{AuditActor, PageView};
 use erp_core::common::time::{BusinessDate, Instant};
-use erp_permissions::customer as customer_permissions;
+use erp_permissions::{Permission, customer as customer_permissions, internal};
 use persistence_core::{Executor, Transactional};
 use validator::Validate;
 
@@ -13,9 +13,9 @@ use super::scope::{
     CustomerListView, CustomerSnapshot, ensure_page, ensure_scope_version, ensure_stable_snapshot,
 };
 use crate::dto::customer::{
-    CustomerDetailView, CustomerListParams, CustomerListQuery, CustomerOwnerView, CustomerView,
+    CustomerDetailView, CustomerListParams, CustomerListQuery, CustomerOwnerView, CustomerScope, CustomerView,
 };
-use crate::entity::customer::{CustomerAccount, CustomerAssignment};
+use crate::entity::customer::{CustomerAccount, CustomerAccountStatus, CustomerAssignment};
 use crate::error::{Error, Result};
 use crate::repository::CustomerExt;
 use crate::repository::prelude::*;
@@ -46,6 +46,27 @@ impl CustomerService {
         params: &CustomerListParams,
         actor: &AuditActor,
     ) -> Result<CustomerListView> {
+        self.list_with_permission(params, actor, customer_permissions::LIST).await
+    }
+
+    /// 查询当前业务授权范围内的启用客户，使用与新建单据绑定客户相同的权限。
+    /// 复用客户分页和版本校验，候选范围与状态由服务端固定。
+    pub async fn customer_options(
+        &self,
+        mut params: CustomerListParams,
+        actor: &AuditActor,
+    ) -> Result<CustomerListView> {
+        params.scope = CustomerScope::AllAuthorized;
+        params.status = Some(CustomerAccountStatus::Active);
+        self.list_with_permission(&params, actor, internal::CUSTOMER_SELECT).await
+    }
+
+    async fn list_with_permission(
+        &self,
+        params: &CustomerListParams,
+        actor: &AuditActor,
+        permission: Permission,
+    ) -> Result<CustomerListView> {
         params.validate()?;
         let query = params.normalized()?;
         ensure_page(query.paging.page, params.scope_version.as_deref())?;
@@ -57,7 +78,9 @@ impl CustomerService {
             .client()
             .with_transaction(move |executor| {
                 Box::pin(async move {
-                    service.list_stage(query, &actor, expected_version.as_deref(), executor).await
+                    service
+                        .list_stage(query, &actor, &permission, expected_version.as_deref(), executor)
+                        .await
                 })
             })
             .await
@@ -68,6 +91,7 @@ impl CustomerService {
         &self,
         query: CustomerListQuery,
         actor: &AuditActor,
+        permission: &Permission,
         expected_version: Option<&str>,
         executor: &mut dyn Executor,
     ) -> Result<CustomerListView> {
@@ -77,10 +101,10 @@ impl CustomerService {
             ));
         }
 
-        let snapshot = self.list_snapshot(query.clone(), actor, executor).await?;
+        let snapshot = self.list_snapshot(query.clone(), actor, permission, executor).await?;
         ensure_scope_version(expected_version, &snapshot.context.scope_version)?;
 
-        let current = self.list_version_snapshot(query, actor, executor).await?;
+        let current = self.list_version_snapshot(query, actor, permission, executor).await?;
         ensure_stable_snapshot(&snapshot.context.scope_version, &current.context.scope_version)?;
         Ok(to_list_view(snapshot))
     }
@@ -242,13 +266,14 @@ mod tests {
     use application_core::AuditActor;
     use erp_core::AccountKind;
     use erp_identity::testing::unbound_authorization;
+    use erp_permissions::{customer, internal};
     use persistence_core::ReadExecutor;
     use persistence_core::testing::SnapshotExecutor;
 
     use super::super::scope::{ensure_page, ensure_scope_version, ensure_stable_snapshot};
     use super::CustomerService;
     use crate::CustomerAccess;
-    use crate::dto::customer::CustomerListParams;
+    use crate::dto::customer::{CustomerListParams, CustomerScope};
     use crate::error::Error;
     use crate::ports::{FailClosedAuditPort, FailClosedPartyFactPort};
 
@@ -269,20 +294,26 @@ mod tests {
     async fn list_rejects_non_snapshot_and_missing_binding_before_business_reads() {
         let service = service().await;
         let actor = AuditActor::new("actor".into(), "actor".into(), AccountKind::Admin);
-        let params = serde_json::from_value::<CustomerListParams>(serde_json::json!({})).unwrap();
-        let query = params.normalized().unwrap();
+        for (permission, scope) in
+            [(customer::LIST, CustomerScope::Mine), (internal::CUSTOMER_SELECT, CustomerScope::AllAuthorized)]
+        {
+            let query = CustomerListParams { scope, ..Default::default() }.normalized().unwrap();
 
-        let result = service.list_stage(query.clone(), &actor, None, &mut ReadExecutor::default()).await;
-        assert!(matches!(
-            result,
-            Err(Error::ValidationError(message)) if message == "客户列表必须使用快照事务"
-        ));
+            let result = service
+                .list_stage(query.clone(), &actor, &permission, None, &mut ReadExecutor::default())
+                .await;
+            assert!(matches!(
+                result,
+                Err(Error::ValidationError(message)) if message == "客户列表必须使用快照事务"
+            ));
 
-        let result = service.list_stage(query, &actor, None, &mut SnapshotExecutor::default()).await;
-        assert!(matches!(
-            result,
-            Err(Error::ValidationError(message)) if message == "缺少查询 Mapping 绑定"
-        ));
+            let result =
+                service.list_stage(query, &actor, &permission, None, &mut SnapshotExecutor::default()).await;
+            assert!(matches!(
+                result,
+                Err(Error::ValidationError(message)) if message == "缺少查询 Mapping 绑定"
+            ));
+        }
     }
 
     #[tokio::test]

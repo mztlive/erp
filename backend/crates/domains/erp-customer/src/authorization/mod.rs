@@ -138,7 +138,7 @@ fn next_day(at: Instant) -> Instant {
 mod tests {
     use application_core::AuditActor;
     use erp_core::AccountKind;
-    use erp_permissions::customer;
+    use erp_permissions::{customer, internal};
 
     use super::*;
 
@@ -148,6 +148,7 @@ mod tests {
             permission: match action {
                 "create" => customer::CREATE,
                 "update" => customer::UPDATE,
+                "select_current" => internal::CUSTOMER_SELECT,
                 _ => customer::DETAIL,
             },
             resource: "customer".into(),
@@ -170,6 +171,7 @@ mod tests {
         for (action, fact, active) in [
             ("detail", AccessFact::Owned, true),
             ("update", AccessFact::Owned, true),
+            ("select_current", AccessFact::Owned, true),
             ("create", AccessFact::Owned, false),
             ("detail", AccessFact::HistoryParticipant, false),
         ] {

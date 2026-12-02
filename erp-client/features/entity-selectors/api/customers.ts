@@ -35,7 +35,9 @@ export async function searchCustomers(
     const path =
         input.scope === "all_authorized"
             ? "/admin/customers/all-authorized"
-            : "/admin/customers"
+            : input.scope
+              ? "/admin/customers"
+              : "/admin/customer-options"
     const page = await fetchSelectorList<CustomerDto>(path, {
         scope: input.scope,
         keyword: input.query.trim() || undefined,

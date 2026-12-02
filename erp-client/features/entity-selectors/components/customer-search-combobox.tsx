@@ -7,6 +7,7 @@ import {
     type CustomerComboboxItem,
     type CustomerComboboxProps,
 } from "@/components/business/entity-comboboxes"
+import type { CustomerSearch } from "@/features/entity-selectors/api/types"
 import type { SmartProps } from "@/features/entity-selectors/components/types"
 import { useCustomerSelectorQuery } from "@/features/entity-selectors/hooks/queries"
 import { useRemoteSearchCombobox } from "@/features/entity-selectors/hooks/use-remote-search-combobox"
@@ -18,7 +19,7 @@ export type CustomerSearchComboboxProps = SmartProps<
     CustomerComboboxProps,
     CustomerComboboxItem
 > & {
-    scope?: "mine" | "collaborating" | "assigned" | "all_authorized"
+    scope?: CustomerSearch["scope"]
 }
 
 export function CustomerSearchCombobox({
@@ -37,18 +38,20 @@ export function CustomerSearchCombobox({
         profile.data?.permissions,
         "customer_scope:detail",
     )
+    const filterScope = canReadAll ? "all_authorized" : "assigned"
+    const directoryScope =
+        scope ?? (purpose === "filter" ? filterScope : undefined)
+    const canUseSelector =
+        directoryScope !== undefined ||
+        hasPermission(profile.data?.permissions, "customer:detail")
     const query = useCustomerSelectorQuery(
         {
             query: search.input,
             purpose,
-            scope:
-                scope ??
-                (purpose === "filter" && canReadAll
-                    ? "all_authorized"
-                    : "assigned"),
+            scope: directoryScope,
         },
         value,
-        { enabled: profile.isSuccess && !profile.isFetching },
+        { enabled: canUseSelector && profile.isSuccess && !profile.isFetching },
     )
     const {
         rows,
@@ -67,7 +70,7 @@ export function CustomerSearchCombobox({
         extraLoading: profile.isFetching,
         blocked: !profile.isSuccess,
     })
-    if (denied) return null
+    if (denied || (profile.isSuccess && !canUseSelector)) return null
 
     return (
         <div className="min-w-0">
