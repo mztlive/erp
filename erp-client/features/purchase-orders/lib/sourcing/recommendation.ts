@@ -1,6 +1,12 @@
 import { compareDecimal, formatScaled } from "@/lib/fixed-decimal"
-import { directDeliveryCapacity } from "./delivery"
+import { sourcingQuantityStep } from "../sourcing-quantity"
 import {
+    defaultDeliveryCoversQuantity,
+    remainingDeliveryAllocations,
+} from "./delivery"
+import {
+    addressDeliverable,
+    addressDeliveryTerm,
     directOptionHasFreightExtra,
     directOptionUndeliverable,
 } from "./delivery-terms"
@@ -13,7 +19,7 @@ import type {
 } from "./types"
 
 /**
- * 为当前销售单生成默认供给分配：先消化现有库存，采购缺口优先供应商直发。
+ * 为当前销售单生成默认供给分配：现有库存 > 询价报价 > 通用供给，不足时自动多源拆分补足。
  *
  * @param order 当前选源销售单。
  * @returns 可写入表单的选源行。
@@ -27,12 +33,13 @@ export function buildDefaultSourcingLines(
     for (const line of order.lines) {
         const stock = allocateExistingStock(line, stockCapacity)
         for (const allocation of stock.lines) result.push(allocation)
-        const purchase = allocatePurchaseResidual(
+        const purchases = allocatePurchaseResidualLines(
             line,
             stock.remaining,
             stock.lines.length,
+            stock.lines.length,
         )
-        if (purchase) result.push(purchase)
+        for (const purchase of purchases) result.push(purchase)
         if (
             !result.some(
                 (input) => input.salesOrderLineId === line.salesOrderLineId,
@@ -90,58 +97,210 @@ function allocateExistingStock(
     return { lines, remaining }
 }
 
-/** 只对库存分配后的剩余缺口推荐采购，保留未覆盖数量。 */
-function allocatePurchaseResidual(
+/**
+ * 对库存分配后的剩余缺口按「询价报价 > 通用供给」优先推荐采购；
+ * 单个方案不足以覆盖缺口时自动拆给次优方案继续补足，并防止同报价/同供给跨履约方式重复占用。
+ */
+export function allocatePurchaseResidualLines(
     line: SourcingProductLine,
     remaining: bigint,
-    allocationIndex: number,
-): SourcingLineInput | undefined {
-    if (remaining <= BigInt(0)) return undefined
-    const candidates = line.options
-        .filter((option) => option.sourceType === "PURCHASE")
-        .map((option) => ({
-            option,
-            capacity: purchaseCapacity(line, option, remaining),
-        }))
-        // 集采直发须与供应商确认集采订单，不自动推荐，由采购按需改选。
-        .filter(
-            ({ option, capacity }) =>
-                capacity > BigInt(0) &&
-                !directOptionUndeliverable(option, line) &&
-                !(
-                    option.priceBasis === "BULK" &&
-                    option.fulfillmentResponsibility === "SUPPLIER_DIRECT"
-                ),
+    startIndex: number,
+    stockCount = startIndex,
+): SourcingLineInput[] {
+    const stepStr = sourcingQuantityStep(line.quantityScale)
+    const stepUnits = stepStr ? quantityUnits(stepStr) : BigInt(1)
+    if (remaining < stepUnits) return []
+
+    const remainingAddressRows =
+        line.deliveryAllocations.length > 0
+            ? remainingDeliveryAllocations(line)
+            : []
+    const addressRemainingUnits = remainingAddressRows.map((row) =>
+        quantityUnits(row.quantity),
+    )
+
+    const usedBasisIds = new Set<string>()
+    const poolRemaining = new Map<string, bigint>()
+    const result: SourcingLineInput[] = []
+
+    while (remaining >= stepUnits) {
+        const candidates = line.options
+            .filter(
+                (option) =>
+                    option.sourceType === "PURCHASE" &&
+                    !usedBasisIds.has(option.basisId) &&
+                    // 集采直发须与供应商确认集采订单，不自动推荐，由采购按需改选。
+                    !(
+                        option.priceBasis === "BULK" &&
+                        option.fulfillmentResponsibility === "SUPPLIER_DIRECT"
+                    ) &&
+                    !directOptionUndeliverable(option, line),
+            )
+            .map((option) => {
+                const poolKey = optionPoolKey(option)
+                const poolCap =
+                    poolRemaining.get(poolKey) ??
+                    quantityUnits(option.maxCreateQuantity)
+                const capacity = purchaseStepCapacity(
+                    remaining,
+                    poolCap,
+                    stepUnits,
+                    option,
+                    remainingAddressRows,
+                    addressRemainingUnits,
+                )
+                return { option, poolKey, poolCap, capacity }
+            })
+            .filter(({ capacity }) => capacity > BigInt(0))
+
+        if (candidates.length === 0) break
+
+        const purchase = pickBestSourcingOption(
+            candidates.map(({ option }) => option),
+            formatScaled(remaining, 6),
+            line,
         )
-    const purchase = pickBestSourcingOption(
-        candidates.map(({ option }) => option),
-        formatScaled(remaining, 6),
-        line,
-    )
-    if (!purchase) return undefined
-    const allocated =
-        candidates.find(({ option }) => option.basisId === purchase.basisId)
-            ?.capacity ?? BigInt(0)
-    return sourcingInput(
-        line.salesOrderLineId,
-        allocationIndex,
-        purchase,
-        allocated,
-    )
+        if (!purchase) break
+
+        const chosen = candidates.find(
+            ({ option }) => option.basisId === purchase.basisId,
+        )
+        if (!chosen) break
+
+        let allocated = chosen.capacity
+        let assignedRows: typeof remainingAddressRows | undefined
+
+        if (
+            purchase.fulfillmentResponsibility === "SUPPLIER_DIRECT" &&
+            remainingAddressRows.length > 0
+        ) {
+            const allocation = allocateDirectAddresses(
+                purchase,
+                allocated,
+                stepUnits,
+                remainingAddressRows,
+                addressRemainingUnits,
+            )
+            allocated = allocation.allocated
+            assignedRows = allocation.rows
+            if (allocated <= BigInt(0)) break
+        }
+
+        result.push(
+            sourcingInput(
+                line.salesOrderLineId,
+                startIndex + result.length,
+                purchase,
+                allocated,
+                assignedRows,
+            ),
+        )
+        usedBasisIds.add(purchase.basisId)
+        poolRemaining.set(chosen.poolKey, chosen.poolCap - allocated)
+        remaining -= allocated
+    }
+
+    if (
+        stockCount === 0 &&
+        result.length === 1 &&
+        result[0]?.deliveryAllocations &&
+        defaultDeliveryCoversQuantity(line, {
+            ...result[0],
+            deliveryAllocations: undefined,
+        })
+    ) {
+        result[0] = { ...result[0], deliveryAllocations: undefined }
+    }
+
+    return result
 }
 
-/** 推荐数量上限：剩余缺口、供应商可供量与直发可配送地址的剩余需求取最小。 */
-function purchaseCapacity(
-    line: SourcingProductLine,
-    option: SourcingSupplierOption,
+function optionPoolKey(option: SourcingSupplierOption): string {
+    if (option.inquirySource) {
+        return `inquiry:${option.inquirySource.quote_revision_id}`
+    }
+    return `offering:${option.delivery?.supplierOfferingId || option.supplierId}`
+}
+
+function purchaseStepCapacity(
     remaining: bigint,
+    poolCap: bigint,
+    stepUnits: bigint,
+    option: SourcingSupplierOption,
+    remainingAddressRows: ReturnType<typeof remainingDeliveryAllocations>,
+    addressRemainingUnits: readonly bigint[],
 ): bigint {
-    const capacity = directDeliveryCapacity(line, option)
-    return minimumUnits(
-        remaining,
-        quantityUnits(option.maxCreateQuantity),
-        ...(capacity === undefined ? [] : [quantityUnits(capacity)]),
-    )
+    if (
+        option.fulfillmentResponsibility === "SUPPLIER_DIRECT" &&
+        remainingAddressRows.length > 0
+    ) {
+        let deliverableUnits = BigInt(0)
+        for (let i = 0; i < remainingAddressRows.length; i += 1) {
+            if (
+                !addressDeliverable(
+                    option,
+                    remainingAddressRows[i]!.region_code,
+                )
+            )
+                continue
+            deliverableUnits +=
+                (addressRemainingUnits[i]! / stepUnits) * stepUnits
+        }
+        const raw = minimumUnits(remaining, poolCap, deliverableUnits)
+        return (raw / stepUnits) * stepUnits
+    }
+    const raw = minimumUnits(remaining, poolCap)
+    return (raw / stepUnits) * stepUnits
+}
+
+function allocateDirectAddresses(
+    option: SourcingSupplierOption,
+    targetAllocated: bigint,
+    stepUnits: bigint,
+    remainingAddressRows: ReturnType<typeof remainingDeliveryAllocations>,
+    addressRemainingUnits: bigint[],
+): {
+    allocated: bigint
+    rows: ReturnType<typeof remainingDeliveryAllocations>
+} {
+    const orderedIndexes = remainingAddressRows
+        .map((row, index) => ({
+            index,
+            deliverable: addressDeliverable(option, row.region_code),
+            freightExtra:
+                addressDeliveryTerm(option, row.region_code) ===
+                "FREIGHT_EXTRA",
+        }))
+        .filter(
+            (item) =>
+                item.deliverable &&
+                addressRemainingUnits[item.index]! >= stepUnits,
+        )
+        .sort((a, b) =>
+            a.freightExtra === b.freightExtra ? 0 : a.freightExtra ? 1 : -1,
+        )
+
+    const takenByIndex = new Map<number, bigint>()
+    let need = targetAllocated
+    let totalTaken = BigInt(0)
+
+    for (const item of orderedIndexes) {
+        if (need < stepUnits) break
+        const avail = addressRemainingUnits[item.index]!
+        const rawTake = minimumUnits(avail, need)
+        const take = (rawTake / stepUnits) * stepUnits
+        if (take <= BigInt(0)) continue
+        addressRemainingUnits[item.index] = avail - take
+        takenByIndex.set(item.index, take)
+        totalTaken += take
+        need -= take
+    }
+
+    const rows = remainingAddressRows.map((row, index) => ({
+        ...row,
+        quantity: formatQuantityUnits(takenByIndex.get(index) ?? BigInt(0)),
+    }))
+    return { allocated: totalTaken, rows }
 }
 
 /** 把推荐供给与定点数量投影为表单行。 */
@@ -150,6 +309,7 @@ const sourcingInput = (
     index: number,
     option: SourcingSupplierOption,
     quantity: bigint,
+    deliveryAllocations?: SourcingLineInput["deliveryAllocations"],
 ): SourcingLineInput => ({
     rowKey: `${salesOrderLineId}:${index}`,
     salesOrderLineId,
@@ -159,6 +319,7 @@ const sourcingInput = (
     targetWarehouseId: "",
     targetWarehouseName: "",
     expectedDeliveryDate: option.expectedDeliveryDate,
+    ...(deliveryAllocations ? { deliveryAllocations } : {}),
 })
 
 /** 现有库存推荐按可覆盖量降序，再按仓库名称稳定排序。 */
@@ -181,8 +342,8 @@ const compareStockOptions = (
 /**
  * 为一条销售明细选出最优供给。
  *
- * 排序：现有库存优先；采购方案中供应商直发优先，再比较剩余数量覆盖能力、
- * 是否全部地址包邮、含税成本、交期、可创建量与供给方名称。
+ * 排序：现有库存优先；采购方案中询价报价优先于通用供给，再按供应商直发、
+ * 代发优先于集采直发、剩余数量覆盖能力、全部地址包邮、含税成本、交期、可创建量与供给方名称。
  *
  * @param options 该明细的可用供给。
  * @param remainingQuantity 销售剩余待分配数量；缺省时不比较覆盖能力。
@@ -200,11 +361,19 @@ export function pickBestSourcingOption(
             return left.sourceType === "EXISTING_STOCK" ? -1 : 1
         }
         if (left.sourceType === "PURCHASE") {
+            const leftInquiry = Boolean(left.inquirySource)
+            const rightInquiry = Boolean(right.inquirySource)
+            if (leftInquiry !== rightInquiry) return leftInquiry ? -1 : 1
             const leftDirect =
                 left.fulfillmentResponsibility === "SUPPLIER_DIRECT"
             const rightDirect =
                 right.fulfillmentResponsibility === "SUPPLIER_DIRECT"
             if (leftDirect !== rightDirect) return leftDirect ? -1 : 1
+            if (leftDirect && rightDirect) {
+                const leftBulk = left.priceBasis === "BULK"
+                const rightBulk = right.priceBasis === "BULK"
+                if (leftBulk !== rightBulk) return leftBulk ? 1 : -1
+            }
         }
         const leftCovers = optionCoversRemaining(left, remainingQuantity)
         const rightCovers = optionCoversRemaining(right, remainingQuantity)
@@ -234,7 +403,12 @@ export function pickBestSourcingOption(
             6,
         )
         if (quantity !== 0) return quantity
-        return left.supplierName.localeCompare(right.supplierName, "zh-CN")
+        const nameCmp = left.supplierName.localeCompare(
+            right.supplierName,
+            "zh-CN",
+        )
+        if (nameCmp !== 0) return nameCmp
+        return left.basisId.localeCompare(right.basisId, "en")
     })[0]
 }
 

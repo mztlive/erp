@@ -1,4 +1,18 @@
-import type { Cell, Worksheet } from "exceljs"
+import type { Worksheet } from "exceljs"
+import {
+    addressHeaders,
+    createDeliveryIssueWorkbook,
+    deliveryWorkbookMaxMb,
+    findAddressColumns,
+    maxDeliveryWorkbookBytes,
+    maxDeliveryWorkbookRows,
+    mixedProductsMessage,
+    productHeaders,
+    readAddressCells,
+    readWorkbookCell,
+    setStyledSheetColumns,
+    validateAddressHeader,
+} from "@/features/delivery-arrangements/lib/delivery-sheet-codec"
 import {
     regionPath,
     type RegionIndex,
@@ -8,7 +22,6 @@ import { compactFixed } from "@/lib/fixed-decimal"
 import { createWorkbook, loadWorkbookFromFile, workbookBlob } from "@/lib/xlsx"
 import type { SalesOrderDraftLineInput } from "../types"
 import {
-    addressColumns,
     allocationBaseline,
     isWorkbookProduct,
     productIdentity,
@@ -24,7 +37,6 @@ const sheetName = "收货安排"
 const metadataName = "收货安排记录"
 const legacyVersion = "sales-delivery-arrangements-v1"
 const version = "sales-delivery-arrangements-v2"
-const addressHeaders = addressColumns.map(([name]) => name)
 const headers = [
     "明细编号",
     "商品名称",
@@ -36,36 +48,9 @@ const headers = [
 ]
 const productDisplayColumnCount = 3
 const legacyHeaders = [...headers.slice(0, 3), "类型", ...headers.slice(3)]
-const maxRows = 20_000
-export const salesDeliveryWorkbookMaxMb = 50
-const maxFileBytes = salesDeliveryWorkbookMaxMb * 1024 * 1024
-const productHeaders = [
-    "商品明细",
-    "商品名称",
-    "商品",
-    "SKU",
-    "SKU编码",
-    "商品编码",
-]
-const mixedProductsMessage =
-    "名单包含多种商品。请按商品分别导入，或使用本单导出的表格"
-
-function setColumns(
-    sheet: Worksheet,
-    headers: readonly string[],
-    widths: number[],
-) {
-    sheet.addRow([...headers])
-    sheet.columns.forEach((column, index) => {
-        column.width = widths[index]
-        column.numFmt = "@"
-        column.font = { name: "Microsoft YaHei", size: 11 }
-    })
-    sheet.getRow(1).height = 24
-    sheet.getRow(1).font = { name: "Microsoft YaHei", size: 11, bold: true }
-    sheet.getRow(1).alignment = { vertical: "middle" }
-    sheet.views = [{ state: "frozen", ySplit: 1, showGridLines: false }]
-}
+const maxRows = maxDeliveryWorkbookRows
+export const salesDeliveryWorkbookMaxMb = deliveryWorkbookMaxMb
+const maxFileBytes = maxDeliveryWorkbookBytes
 
 function productCells(
     line: SalesOrderDraftLineInput,
@@ -86,7 +71,7 @@ export async function createSalesDeliveryWorkbook(
 ) {
     const workbook = await createWorkbook()
     const sheet = workbook.addWorksheet(sheetName)
-    setColumns(
+    setStyledSheetColumns(
         sheet,
         headers,
         [12, 30, 23, 10, 14, 16, 20, 16, 17, 17, 46, 14, 14],
@@ -173,35 +158,6 @@ export async function createSalesDeliveryWorkbook(
     return workbookBlob(workbook)
 }
 
-function readCell(cell: Cell, allowNumber = false): string {
-    const value = cell.value
-    if (value == null) return ""
-    if (typeof value === "string") return value.trim()
-    if (allowNumber && typeof value === "number" && Number.isFinite(value))
-        return String(value)
-    if (typeof value === "object" && "richText" in value)
-        return value.richText
-            .map((part) => part.text)
-            .join("")
-            .trim()
-    if (typeof value === "object" && "hyperlink" in value)
-        return value.text.trim()
-    throw new Error("请填写文本或数值，公式请先粘贴为值")
-}
-
-function readAddressCells(getCell: (index: number) => string) {
-    const errors: string[] = []
-    const cells = addressHeaders.map((header, index) => {
-        try {
-            return getCell(index)
-        } catch (error) {
-            errors.push(`${header}：${(error as Error).message}`)
-            return ""
-        }
-    })
-    return { cells, errors }
-}
-
 function readProductIdentity(identity: string, legacy: boolean) {
     if (!legacy) return identity
     const parts: unknown = JSON.parse(identity)
@@ -226,7 +182,7 @@ function readExportedRows(
     if (
         expectedHeaders.some(
             (header, index) =>
-                readCell(sheet.getRow(1).getCell(index + 1)) !== header,
+                readWorkbookCell(sheet.getRow(1).getCell(index + 1)) !== header,
         )
     )
         throw new Error("表头与本单导出文件不一致，请保留原列并重新导入")
@@ -239,7 +195,7 @@ function readExportedRows(
         if (index === 1) return
         const [id, lineKey, identity, baseline, ...display] = Array.from(
             { length: 4 + displayCount },
-            (_, column) => readCell(row.getCell(column + 1)),
+            (_, column) => readWorkbookCell(row.getCell(column + 1)),
         )
         if (
             !id ||
@@ -262,7 +218,7 @@ function readExportedRows(
     sheet.eachRow((row, index) => {
         if (index === 1) return
         const { cells, errors } = readAddressCells((column) =>
-            readCell(
+            readWorkbookCell(
                 row.getCell(column + displayCount + 3),
                 column === 1 || column === 6,
             ),
@@ -272,10 +228,12 @@ function readExportedRows(
         let label = ""
         let addressId = ""
         try {
-            const id = readCell(row.getCell(1), true)
+            const id = readWorkbookCell(row.getCell(1), true)
             const product = products.get(id)
             const line = product && current.get(product.lineKey)
-            label = [id, readCell(row.getCell(2))].filter(Boolean).join(" · ")
+            label = [id, readWorkbookCell(row.getCell(2))]
+                .filter(Boolean)
+                .join(" · ")
             if (
                 !product ||
                 !line ||
@@ -288,7 +246,7 @@ function readExportedRows(
             if (
                 product.display.some(
                     (value, position) =>
-                        readCell(row.getCell(position + 2)) !== value,
+                        readWorkbookCell(row.getCell(position + 2)) !== value,
                 )
             )
                 throw new Error(
@@ -298,30 +256,13 @@ function readExportedRows(
             label = [id, ...product.display.slice(0, 2)]
                 .filter(Boolean)
                 .join(" · ")
-            addressId = readCell(row.getCell(expectedHeaders.length))
+            addressId = readWorkbookCell(row.getCell(expectedHeaders.length))
         } catch (error) {
             errors.push((error as Error).message)
         }
         rows.push({ row: index, lineKey, label, cells, addressId, errors })
     })
     return { rows, baselines }
-}
-
-function findAddressColumns(header: string[]) {
-    const normalized = header.map((name) => name.replace(/\s+/g, ""))
-    return addressColumns.map((aliases) =>
-        normalized.findIndex((name) => aliases.some((alias) => alias === name)),
-    )
-}
-
-function validateHeader(columns: number[]) {
-    const missing = addressHeaders
-        .slice(0, -1)
-        .filter((_, index) => columns[index] < 0)
-    if (missing.length)
-        throw new Error(
-            `表头缺少${missing.join("、")}。请补齐收货地址各列后重新导入`,
-        )
 }
 
 function requireProduct(context: DeliveryWorkbookContext, lineKey: string) {
@@ -340,10 +281,10 @@ function readCustomerSheet(
     const label = requireProduct(context, lineKey)
     const header = sheet.getRow(1)
     const names = Array.from({ length: header.cellCount }, (_, index) =>
-        readCell(header.getCell(index + 1)),
+        readWorkbookCell(header.getCell(index + 1)),
     )
     const columns = findAddressColumns(names)
-    validateHeader(columns)
+    validateAddressHeader(columns)
     const rows: DeliveryImportRow[] = []
     const productColumn = names.findIndex((name) =>
         productHeaders.includes(name),
@@ -354,14 +295,17 @@ function readCustomerSheet(
         const { cells, errors } = readAddressCells((column) =>
             columns[column] < 0
                 ? ""
-                : readCell(
+                : readWorkbookCell(
                       row.getCell(columns[column] + 1),
                       column === 1 || column === 6,
                   ),
         )
         if (!errors.length && !cells.some(Boolean)) return
         if (productColumn >= 0) {
-            const productName = readCell(row.getCell(productColumn + 1), true)
+            const productName = readWorkbookCell(
+                row.getCell(productColumn + 1),
+                true,
+            )
             if (productName) productNames.add(productName)
         }
         rows.push({ row: index, lineKey, label, cells, errors })
@@ -394,10 +338,11 @@ export async function readSalesDeliveryWorkbook(
     )
         throw new Error("工作表最多支持 20,000 行地址、100 列，请清理多余行列")
     if (metadata) {
-        const format = readCell(metadata.getCell("A1"))
+        const format = readWorkbookCell(metadata.getCell("A1"))
         if (
             (format !== version && format !== legacyVersion) ||
-            readCell(metadata.getCell("B1")) !== (await workbookScope(context))
+            readWorkbookCell(metadata.getCell("B1")) !==
+                (await workbookScope(context))
         )
             throw new Error("此文件不属于当前销售单或客户，请重新导出收货安排")
         return readExportedRows(
@@ -408,9 +353,9 @@ export async function readSalesDeliveryWorkbook(
         )
     }
     if (
-        readCell(sheet.getCell("A1")) === headers[0] ||
-        readCell(sheet.getCell(1, headers.length)) === headers.at(-1) ||
-        readCell(sheet.getCell(1, legacyHeaders.length)) ===
+        readWorkbookCell(sheet.getCell("A1")) === headers[0] ||
+        readWorkbookCell(sheet.getCell(1, headers.length)) === headers.at(-1) ||
+        readWorkbookCell(sheet.getCell(1, legacyHeaders.length)) ===
             legacyHeaders.at(-1)
     )
         throw new Error("导出文件缺少商品明细记录，请从当前销售单重新导出")
@@ -430,7 +375,7 @@ export function readPastedDeliveryRows(
     const names = rows[0].cells.map((value) => value.trim())
     const columns = findAddressColumns(names)
     const hasHeader = columns.some((index) => index >= 0)
-    if (hasHeader) validateHeader(columns)
+    if (hasHeader) validateAddressHeader(columns)
     if (rows.length > maxRows + (hasHeader ? 1 : 0))
         throw new Error("一次最多解析 20,000 行地址")
     const productColumn = hasHeader
@@ -465,14 +410,5 @@ export function readPastedDeliveryRows(
 export async function createSalesDeliveryIssueWorkbook(
     issues: DeliveryImportIssue[],
 ) {
-    const workbook = await createWorkbook()
-    const sheet = workbook.addWorksheet("问题行")
-    setColumns(
-        sheet,
-        ["原表行号", "商品明细", ...addressHeaders, "问题"],
-        [13, 27, 16, 20, 15, 15, 15, 42, 14, 60],
-    )
-    for (const issue of issues)
-        sheet.addRow([issue.row, issue.label, ...issue.cells, issue.message])
-    return workbookBlob(workbook)
+    return createDeliveryIssueWorkbook(issues)
 }

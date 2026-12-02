@@ -146,17 +146,19 @@ impl SourcingPlan {
                     requested.quantity,
                     basis.coverage.summary.remaining_quantity.to_decimal(),
                 );
-                add_requested_total(
-                    &mut supply_totals,
-                    &basis.supply.offering.base.id,
-                    requested.quantity,
-                    basis
-                        .supply
-                        .availability
-                        .available_quantity
-                        .map(Quantity::to_decimal)
-                        .unwrap_or(Decimal::MAX),
-                );
+                if basis.inquiry_quote.is_none() {
+                    add_requested_total(
+                        &mut supply_totals,
+                        &basis.supply.offering.base.id,
+                        requested.quantity,
+                        basis
+                            .supply
+                            .availability
+                            .available_quantity
+                            .map(Quantity::to_decimal)
+                            .unwrap_or(Decimal::MAX),
+                    );
+                }
             }
         }
 

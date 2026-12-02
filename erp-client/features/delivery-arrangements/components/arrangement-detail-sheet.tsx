@@ -65,7 +65,10 @@ export function ArrangementDetailSheet({
     initialView?: ArrangementDetailViewMode
     initialLineId?: string | null
     canEdit?: boolean
-    onRequestEdit?: () => void
+    onRequestEdit?: (target?: {
+        view: ArrangementDetailViewMode
+        lineId: string | null
+    }) => void
 }) {
     const orderSeg = toAutomationIdSegment(salesOrderId)
     const idPrefix = `sales-arrangement-detail-${orderSeg}`
@@ -302,7 +305,13 @@ export function ArrangementDetailSheet({
                             size="sm"
                             onClick={() => {
                                 onOpenChange(false)
-                                onRequestEdit()
+                                onRequestEdit({
+                                    view: viewMode,
+                                    lineId:
+                                        selectedLineId === "all"
+                                            ? null
+                                            : selectedLineId,
+                                })
                             }}
                         >
                             <MapPinIcon

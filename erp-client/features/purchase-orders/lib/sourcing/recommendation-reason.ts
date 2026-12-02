@@ -47,8 +47,66 @@ export function sourcingRecommendationReason(
         quantityUnits(product.remainingQuantity) - stockQuantity,
     )
     const purchases = product.options.filter(
-        (entry) => entry.sourceType === "PURCHASE",
+        (entry) =>
+            entry.sourceType === "PURCHASE" &&
+            !(
+                entry.priceBasis === "BULK" &&
+                entry.fulfillmentResponsibility === "SUPPLIER_DIRECT"
+            ),
     )
+    const firstPurchaseBasisId = recommended.find(
+        (entry) =>
+            findSourcingOption(product, entry.basisId)?.sourceType ===
+            "PURCHASE",
+    )?.basisId
+
+    if (option.inquirySource) {
+        const inquiryPeers = purchases.filter((entry) =>
+            Boolean(entry.inquirySource),
+        )
+        if (inquiryPeers.length <= 1) {
+            return {
+                title: "优先沿用询价报价",
+                detail: "销售单源自询价，当前仅此 1 项询价专项报价可用，系统自动优先带入。",
+            }
+        }
+        if (option.basisId !== firstPurchaseBasisId) {
+            return {
+                title: "询价报价组合补缺",
+                detail: "单一询价报价不足以覆盖全部需求，系统优先组合其余询价报价补足缺口。",
+            }
+        }
+        try {
+            const costs = inquiryPeers.map((entry) =>
+                compareDecimal(entry.unitCostGross, option.unitCostGross, 4),
+            )
+            if (costs.every((cost) => cost >= 0)) {
+                const tied = costs.filter((cost) => cost === 0).length > 1
+                return {
+                    title: tied ? "询价报价并列最低" : "询价报价最低",
+                    detail: `销售单源自询价，系统优先在 ${inquiryPeers.length} 项询价报价中选择含税成本${tied ? "并列" : ""}最低的可用方案。`,
+                }
+            }
+        } catch {
+            // ignore and return generic inquiry reason
+        }
+        return {
+            title: "优先沿用询价报价",
+            detail: "销售单源自询价，系统按直发、覆盖与配送条件优先带入该询价专项报价。",
+        }
+    }
+
+    if (
+        recommended.some((entry) =>
+            Boolean(findSourcingOption(product, entry.basisId)?.inquirySource),
+        )
+    ) {
+        return {
+            title: "询价余量由通用供给补缺",
+            detail: "询价报价可供量已全部分配，剩余缺口由当前最优通用供给自动补足。",
+        }
+    }
+
     if (purchases.length === 1) {
         return {
             title: "当前唯一可用采购方案",

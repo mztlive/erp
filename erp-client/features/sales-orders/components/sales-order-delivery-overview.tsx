@@ -23,6 +23,8 @@ import {
     TableRow,
 } from "@/components/ui/table"
 import { ArrangementDialog } from "@/features/delivery-arrangements/components/arrangement-button"
+import type { ArrangementWorkspaceView } from "@/features/delivery-arrangements/components/arrangement-workspace-sheet"
+import type { ArrangementLineMeta } from "@/features/delivery-arrangements/lib/arrangement-model"
 import {
     ArrangementDeliveryBanner,
     ArrangementDeliveryHeaderActions,
@@ -94,7 +96,11 @@ export function SalesOrderDeliveryOverview({
         view: ArrangementDetailViewMode
         lineId: string | null
     }>({ open: false, view: "product", lineId: null })
-    const [editOpen, setEditOpen] = useState(false)
+    const [editState, setEditState] = useState<{
+        open: boolean
+        view: ArrangementWorkspaceView
+        lineId: string | null
+    }>({ open: false, view: "product", lineId: null })
 
     const effective = order.currentRevisionNo != null
     const orderProgress =
@@ -122,6 +128,26 @@ export function SalesOrderDeliveryOverview({
     ) => {
         setSheetState({ open: true, view, lineId })
     }
+    const openArrangementEditor = (
+        view: ArrangementWorkspaceView = "product",
+        lineId: string | null = null,
+    ) => {
+        setEditState({ open: true, view, lineId })
+    }
+    const arrangementLineMeta: Readonly<Record<string, ArrangementLineMeta>> =
+        Object.fromEntries(
+            order.lineItems.map((line) => [
+                line.id,
+                {
+                    unit: line.unit || undefined,
+                    unitName: line.unitName,
+                    sku:
+                        line.sku && line.sku !== "无规格"
+                            ? line.sku
+                            : undefined,
+                },
+            ]),
+        )
     const hasHeaderActions = Boolean(
         actions || (canAccept && onStartAcceptance) || arrangement?.enabled,
     )
@@ -154,7 +180,9 @@ export function SalesOrderDeliveryOverview({
                                     salesOrderId={order.id}
                                     arrangement={arrangement}
                                     canEdit={canEditArrangement}
-                                    onRequestEdit={() => setEditOpen(true)}
+                                    onRequestEdit={() =>
+                                        openArrangementEditor("product", null)
+                                    }
                                     onOpenAllAddresses={(view) =>
                                         openArrangementSheet(view, null)
                                     }
@@ -195,7 +223,9 @@ export function SalesOrderDeliveryOverview({
                         salesOrderId={order.id}
                         arrangement={arrangement}
                         canEdit={canEditArrangement}
-                        onRequestEdit={() => setEditOpen(true)}
+                        onRequestEdit={() =>
+                            openArrangementEditor("product", null)
+                        }
                     />
                 ) : null}
                 <DetailInlineTable frame="scroll">
@@ -303,8 +333,13 @@ export function SalesOrderDeliveryOverview({
                                                                 lineId,
                                                             )
                                                         }
-                                                        onRequestEdit={() =>
-                                                            setEditOpen(true)
+                                                        onRequestEdit={(
+                                                            lineId,
+                                                        ) =>
+                                                            openArrangementEditor(
+                                                                "product",
+                                                                lineId,
+                                                            )
                                                         }
                                                     />
                                                 ) : (
@@ -488,7 +523,12 @@ export function SalesOrderDeliveryOverview({
                     initialView={sheetState.view}
                     initialLineId={sheetState.lineId}
                     canEdit={canEditArrangement}
-                    onRequestEdit={() => setEditOpen(true)}
+                    onRequestEdit={(target) =>
+                        openArrangementEditor(
+                            target?.view ?? "product",
+                            target?.lineId ?? null,
+                        )
+                    }
                 />
             ) : null}
 
@@ -496,10 +536,15 @@ export function SalesOrderDeliveryOverview({
                 <ArrangementDialog
                     scope="sales-orders"
                     objectId={order.id}
-                    open={editOpen}
-                    onOpenChange={setEditOpen}
+                    open={editState.open}
+                    onOpenChange={(open) =>
+                        setEditState((current) => ({ ...current, open }))
+                    }
                     idPrefix={`sales-arrangement-inline-${orderSeg}`}
                     unitLabels={arrangement.unitLabels}
+                    lineMeta={arrangementLineMeta}
+                    initialView={editState.view}
+                    initialLineId={editState.lineId}
                 />
             ) : null}
         </>

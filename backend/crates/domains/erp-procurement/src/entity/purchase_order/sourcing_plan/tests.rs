@@ -1100,3 +1100,70 @@ fn split_suppliers_cannot_double_allocate_an_address() {
         result.purchase_plans().iter().all(|plan| plan.requested_lines[0].delivery_allocations.len() == 1)
     );
 }
+
+#[test]
+fn validate_against_latest_sourcing_exempts_inquiry_quote_from_general_availability() {
+    use crate::entity::purchase_order::PurchaseInquiryQuoteSource;
+    let order = sales_order("so-iq");
+    let mut group = basis_group(
+        "supplier-1",
+        "NET-30",
+        FulfillmentResponsibility::SupplierDirect,
+        "0",
+        &[("sol-1", "10", "0")],
+    );
+    group.lines[0].supply.availability.availability_status = AvailabilityStatus::Unavailable;
+    group.lines[0].max_create_quantity = Quantity::from_str("8").unwrap();
+    group.lines[0].inquiry_quote = Some(PurchaseInquiryQuoteSource {
+        inquiry_id: "iq-1".into(),
+        requirement_version: 1,
+        feedback_round: 1,
+        inquiry_line_id: "demand-1".into(),
+        quote_id: "q-1".into(),
+        quote_revision_id: "qr-1".into(),
+        quote_revision_no: 1,
+        quote_version: 1,
+        unit_cost_gross: UnitPrice::from_str("5").unwrap(),
+        input_tax_rate: Rate::from_str("0.13").unwrap(),
+        available_quantity: Quantity::from_str("8").unwrap(),
+        address_limits: vec![],
+        expected_delivery_date: erp_core::common::time::BusinessDate::from_str("2026-09-01").unwrap(),
+        valid_to: None,
+    });
+    group.scope.inquiry_quote_revision_id = Some("qr-1".into());
+    let basis_id = basis_id_for(&order, &group, "wi-1", None);
+    let assignments = SourcingAssignmentSet::normalize(&[assignment(
+        "sol-1",
+        &basis_id,
+        SupplySourceType::Purchase,
+        None,
+        "8",
+    )])
+    .unwrap();
+    let plan = SourcingPlan::plan(&order, std::slice::from_ref(&group), &[], "wi-1", &assignments).unwrap();
+    plan.validate_against_latest_sourcing(&[group]).unwrap();
+
+    let general = basis_group(
+        "supplier-1",
+        "NET-30",
+        FulfillmentResponsibility::SupplierDirect,
+        "0",
+        &[("sol-1", "10", "0")],
+    );
+    let general_id = basis_id_for(&order, &general, "wi-1", None);
+    let general_assignments = SourcingAssignmentSet::normalize(&[assignment(
+        "sol-1",
+        &general_id,
+        SupplySourceType::Purchase,
+        None,
+        "5",
+    )])
+    .unwrap();
+    let general_plan =
+        SourcingPlan::plan(&order, std::slice::from_ref(&general), &[], "wi-1", &general_assignments)
+            .unwrap();
+    assert_eq!(
+        general_plan.validate_against_latest_sourcing(&[general]).unwrap_err(),
+        SourcingPlanError::StaleFacts
+    );
+}

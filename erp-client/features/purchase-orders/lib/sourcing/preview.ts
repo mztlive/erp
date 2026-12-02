@@ -50,6 +50,7 @@ export function buildPurchaseOrderPreviews(
             option.paymentTermCode,
             option.fulfillmentResponsibility,
             option.priceBasis ?? "",
+            option.inquirySource?.quote_revision_id ?? "",
             input.targetWarehouseId,
         ].join("|")
         const existing = groups.get(key)

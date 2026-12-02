@@ -614,7 +614,7 @@ export function ArrangementLineInlineSummary({
     unifiedDestination?: DerivedAddressGroup
     editable: boolean
     onInspectLine: (lineId: string) => void
-    onRequestEdit: () => void
+    onRequestEdit: (lineId: string) => void
 }) {
     const prefix = `sales-arrangement-${toAutomationIdSegment(salesOrderId)}-line-${toAutomationIdSegment(line.lineId)}`
 
@@ -676,7 +676,7 @@ export function ArrangementLineInlineSummary({
                         variant="link"
                         size="xs"
                         className="h-auto px-0 py-0 text-xs font-medium text-primary"
-                        onClick={onRequestEdit}
+                        onClick={() => onRequestEdit(line.lineId)}
                     >
                         补充地址
                     </Button>
@@ -774,7 +774,7 @@ export function ArrangementLineInlineSummary({
                             variant="link"
                             size="xs"
                             className="h-auto px-0 py-0 text-xs font-medium text-primary"
-                            onClick={onRequestEdit}
+                            onClick={() => onRequestEdit(line.lineId)}
                         >
                             补充地址
                         </Button>

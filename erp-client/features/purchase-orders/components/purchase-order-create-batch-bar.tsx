@@ -128,7 +128,8 @@ export function PurchaseOrderCreateUtilityActions({
                     重新自动分配
                 </TooltipTrigger>
                 <TooltipContent>
-                    将本次下单商品重置为系统推荐方案（优先现有库存与供应商直发）。
+                    将本次下单商品重置为系统推荐方案（现有库存 → 询价报价 →
+                    通用供给）。
                 </TooltipContent>
             </Tooltip>
         </div>

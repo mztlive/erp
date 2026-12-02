@@ -93,6 +93,12 @@ fn delivery_view(
     scope: &BasisScope,
     warehouses: &[WarehouseRegionFact],
 ) -> CreationBasisDeliveryView {
+    if line.inquiry_quote.is_some() {
+        return CreationBasisDeliveryView {
+            supplier_offering_id: Some(line.supply.offering.base.id.clone()),
+            ..CreationBasisDeliveryView::default()
+        };
+    }
     let delivery = &line.supply.delivery;
     let mode = scope.price_basis.delivery_mode();
     let mut view = CreationBasisDeliveryView {
@@ -242,4 +248,184 @@ fn stock_basis_line_view(line: &StockBasisLine) -> Result<CreationBasisLineView>
     .with_product_name(Some(line.coverage.revision_line.item_name_snapshot.clone()))
     .with_specification(line.coverage.revision_line.spec_snapshot.clone())
     .with_unit(line.coverage.revision_line.unit_snapshot.clone()))
+}
+
+#[cfg(test)]
+mod tests {
+    use erp_core::common::time::Instant;
+    use erp_core::delivery_policy::{DeliveryPolicy, DeliveryRegionRule, DeliveryRuleSet, DeliveryTerm};
+    use erp_core::ids::{
+        SalesOrderLineId, SalesOrderRevisionLineId, SkuId, SkuRevisionId, SupplierAccountId,
+        SupplierOfferingId,
+    };
+    use erp_core::region::RegionCode;
+    use erp_procurement::entity::facts::{
+        AvailabilityFact, AvailabilityStatus, CurrentRevisionFact, FactIdentity, OfferingFact,
+        OfferingRevisionFact, ProductKind, SalesCustomerSnapshotFact, SalesGoodsLineFact, SalesLineType,
+        SalesOrderBasisFact, SalesRevisionFact, SalesRevisionLineFact, VersionedFactIdentity,
+    };
+    use erp_procurement::entity::purchase_order::{
+        LineSupply, OfferingDeliveryFact, ProcurementCoverageSummary, PurchaseDeliveryAllocation,
+        PurchaseInquiryQuoteSource, PurchaseType, SalesProcurementCoverageLine,
+    };
+
+    use super::*;
+
+    #[test]
+    fn inquiry_delivery_view_omits_general_delivery_template_and_bulk_moq() {
+        let policy = DeliveryPolicy::new(
+            DeliveryRuleSet {
+                default_term: DeliveryTerm::FreightIncluded,
+                rules: vec![DeliveryRegionRule {
+                    region_code: RegionCode::parse("650000").unwrap(),
+                    term: DeliveryTerm::NotDeliverable,
+                }],
+            },
+            DeliveryRuleSet {
+                default_term: DeliveryTerm::FreightExtra,
+                rules: vec![],
+            },
+        )
+        .unwrap();
+        let region = RegionCode::parse("650102").unwrap();
+        let coverage = SalesProcurementCoverageLine {
+            quantity_scale: Some(0),
+            revision_line: SalesRevisionLineFact {
+                base: FactIdentity { id: "rev-line-1".into() },
+                sales_order_line_id: SalesOrderLineId::new("sol-1"),
+                line_no: 1,
+                line_type: SalesLineType::GoodsService,
+                item_name_snapshot: "商品".into(),
+                spec_snapshot: None,
+                unit_snapshot: Some("件".into()),
+            },
+            goods_line: SalesGoodsLineFact {
+                revision_line_id: SalesOrderRevisionLineId::new("rev-line-1"),
+                sku_id: SkuId::new("sku-1"),
+                sku_revision_id: SkuRevisionId::new("skur-1"),
+                fulfillment_due_at: Instant::from_unix_secs(4_102_444_800),
+                quantity: "5".parse().unwrap(),
+                base_unit_code: "件".into(),
+                delivery_allocations: vec![PurchaseDeliveryAllocation {
+                    recipient: "张三".into(),
+                    phone: "13800000000".into(),
+                    region_code: region.clone(),
+                    region_name: "乌鲁木齐".into(),
+                    address: "测试路".into(),
+                    quantity: "5".parse().unwrap(),
+                }],
+                assigned_delivery_allocations: vec![],
+            },
+            product_kind: ProductKind::Physical,
+            summary: ProcurementCoverageSummary::new("5".parse().unwrap(), "0".parse().unwrap()).unwrap(),
+        };
+        let supply = LineSupply {
+            offering: OfferingFact {
+                base: FactIdentity { id: "off-1".into() },
+                version: 1,
+                stable: CurrentRevisionFact { current_revision_id: Some("offrev-1".into()) },
+                sku_id: SkuId::new("sku-1"),
+                supplier_id: SupplierAccountId::new("sup-1"),
+            },
+            revision: OfferingRevisionFact {
+                base: FactIdentity { id: "offrev-1".into() },
+                version: 1,
+                supplier_offering_id: SupplierOfferingId::new("off-1"),
+                valid_from: "2026-01-01".parse().unwrap(),
+                valid_to: None,
+                bulk_supply_price_gross: Some("10".parse().unwrap()),
+                dropship_supply_price_gross: "12".parse().unwrap(),
+                input_tax_rate: "0.13".parse().unwrap(),
+                bulk_minimum_order_quantity: Some("20".parse().unwrap()),
+            },
+            availability: AvailabilityFact {
+                base: VersionedFactIdentity { id: "avail-1".into(), version: 1 },
+                supplier_offering_id: SupplierOfferingId::new("off-1"),
+                availability_status: AvailabilityStatus::Available,
+                available_quantity: Some("10".parse().unwrap()),
+                source_revision_token: None,
+            },
+            delivery: OfferingDeliveryFact {
+                template_name: Some("西北不配送".into()),
+                template_revision_no: Some(1),
+                policy,
+            },
+        };
+        let quote = PurchaseInquiryQuoteSource {
+            inquiry_id: "iq-1".into(),
+            requirement_version: 1,
+            feedback_round: 1,
+            inquiry_line_id: "demand-1".into(),
+            quote_id: "q-1".into(),
+            quote_revision_id: "qr-1".into(),
+            quote_revision_no: 1,
+            quote_version: 1,
+            unit_cost_gross: "9".parse().unwrap(),
+            input_tax_rate: "0.06".parse().unwrap(),
+            available_quantity: "5".parse().unwrap(),
+            address_limits: vec![],
+            expected_delivery_date: "2026-09-01".parse().unwrap(),
+            valid_to: None,
+        };
+        let order = SalesOrderBasisFact {
+            is_effective: true,
+            base: FactIdentity { id: "so-1".into() },
+            order_no: "XS001".into(),
+            procurement_guard_version: 1,
+        };
+        let revision = SalesRevisionFact {
+            base: FactIdentity { id: "rev-1".into() },
+            customer_snapshot: SalesCustomerSnapshotFact { customer_name: "客户".into() },
+            contract_snapshot: None,
+        };
+        let scope = BasisScope {
+            inquiry_quote_revision_id: Some("qr-1".into()),
+            supplier_id: SupplierAccountId::new("sup-1"),
+            purchase_type: PurchaseType::Physical,
+            payment_term_code: "NET-30".into(),
+            fulfillment_responsibility: FulfillmentResponsibility::SupplierDirect,
+            price_basis: SupplyPriceBasis::Dropship,
+        };
+        let facts = CreationBasisFacts::default();
+        let warehouses = vec![WarehouseRegionFact {
+            warehouse_id: "wh-1".into(),
+            region_code: region,
+        }];
+
+        let inquiry_group = BasisGroup {
+            revision: revision.clone(),
+            scope: scope.clone(),
+            business_category: None,
+            lines: vec![BasisLine {
+                inquiry_quote: Some(quote),
+                coverage: coverage.clone(),
+                supply: supply.clone(),
+                max_create_quantity: "5".parse().unwrap(),
+            }],
+        };
+        let inquiry_view =
+            build_basis_view(&order, &inquiry_group, &facts, None, "wi-1", &warehouses).unwrap();
+        assert_eq!(inquiry_view.lines[0].delivery.delivery_template_name, None);
+        assert!(inquiry_view.lines[0].delivery.delivery_terms.is_empty());
+        assert!(inquiry_view.lines[0].delivery.warehouse_delivery_terms.is_empty());
+        assert_eq!(inquiry_view.lines[0].delivery.bulk_minimum_order_quantity, None);
+        assert_eq!(inquiry_view.lines[0].delivery.supplier_offering_id.as_deref(), Some("off-1"));
+
+        let general_group = BasisGroup {
+            revision,
+            scope: BasisScope { inquiry_quote_revision_id: None, ..scope },
+            business_category: None,
+            lines: vec![BasisLine {
+                inquiry_quote: None,
+                coverage,
+                supply,
+                max_create_quantity: "5".parse().unwrap(),
+            }],
+        };
+        let general_view =
+            build_basis_view(&order, &general_group, &facts, None, "wi-1", &warehouses).unwrap();
+        assert_eq!(general_view.lines[0].delivery.delivery_template_name.as_deref(), Some("西北不配送"));
+        assert_eq!(general_view.lines[0].delivery.delivery_terms.len(), 1);
+        assert_eq!(general_view.lines[0].delivery.delivery_terms[0].term, DeliveryTerm::NotDeliverable);
+    }
 }

@@ -15,6 +15,7 @@ export {
     summarizeSourcingOrder,
 } from "./sourcing/workspace"
 export {
+    allocatePurchaseResidualLines,
     assignBestSourcingOptions,
     buildDefaultSourcingLines,
     pickBestSourcingOption,

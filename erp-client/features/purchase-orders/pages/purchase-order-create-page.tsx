@@ -44,6 +44,7 @@ import type {
     PurchaseOrderCreateFormValues,
 } from "@/features/purchase-orders/lib/purchase-order-create-form-types"
 import {
+    allocatePurchaseResidualLines,
     assignBestSourcingOptions,
     buildDefaultSourcingLines,
     buildPurchaseOrderPreviews,
@@ -55,6 +56,7 @@ import {
     sumPreviewTotals,
     type SourcingLineInput,
 } from "@/features/purchase-orders/lib/purchase-order-create-model"
+import { quantityUnits } from "../lib/sourcing/quantity"
 import {
     collectSourcingErrorMessages,
     sourcingFormValidationError,
@@ -751,7 +753,7 @@ function PurchaseOrderCreateSurface({
             title: filled > 0 ? "已重新分配供给" : "没有可匹配的供给方案",
             description:
                 filled > 0
-                    ? "已为本次分配的商品优先分配现有库存，采购缺口优先推荐供应商直发；暂不分配的商品保持原方案。"
+                    ? "已按「现有库存 → 询价报价 → 通用供给」重新分配参与商品；暂不分配的商品保持原方案。"
                     : "当前明细没有可用库存或合格采购供给。",
             type: filled > 0 ? "success" : "warning",
             timeout: 4000,
@@ -761,66 +763,69 @@ function PurchaseOrderCreateSurface({
     const applyInquirySourcing = React.useCallback(() => {
         if (!selectedOrder) return
         let matched = 0
-        const next = lines.map((line) => {
-            if (!line.selected) return line
-            const product = selectedOrder.lines.find(
-                (item) => item.salesOrderLineId === line.salesOrderLineId,
+        const next = selectedOrder.lines.flatMap((product) => {
+            const current = lines.filter(
+                (line) => line.salesOrderLineId === product.salesOrderLineId,
+            )
+            if (!current.some((line) => line.selected)) return current
+            const hasEligibleInquiry = product.options.some(
+                (option) =>
+                    option.sourceType === "PURCHASE" &&
+                    Boolean(option.inquirySource) &&
+                    !(
+                        option.priceBasis === "BULK" &&
+                        option.fulfillmentResponsibility === "SUPPLIER_DIRECT"
+                    ),
+            )
+            if (!hasEligibleInquiry) return current
+
+            const stockLines = current.filter(
+                (line) =>
+                    line.selected &&
+                    findSourcingOption(product, line.basisId)?.sourceType ===
+                        "EXISTING_STOCK",
+            )
+            let stockUnits = BigInt(0)
+            for (const stockLine of stockLines) {
+                try {
+                    const qty = quantityUnits(stockLine.quantity.trim() || "0")
+                    if (qty > BigInt(0)) stockUnits += qty
+                } catch {
+                    // ignore invalid draft stock quantity
+                }
+            }
+            const demandUnits = quantityUnits(product.remainingQuantity)
+            const residualUnits =
+                demandUnits > stockUnits ? demandUnits - stockUnits : BigInt(0)
+            if (residualUnits <= BigInt(0)) return current
+
+            const purchaseLines = allocatePurchaseResidualLines(
+                product,
+                residualUnits,
+                stockLines.length,
+                stockLines.length,
             )
             if (
-                !product ||
-                findSourcingOption(product, line.basisId)?.sourceType ===
-                    "EXISTING_STOCK"
-            )
-                return line
-            const candidates = product.options.filter((option) => {
-                if (
-                    !option.inquirySource ||
-                    (option.priceBasis === "BULK" &&
-                        option.fulfillmentResponsibility === "SUPPLIER_DIRECT")
+                !purchaseLines.some((entry) =>
+                    Boolean(
+                        findSourcingOption(product, entry.basisId)
+                            ?.inquirySource,
+                    ),
                 )
-                    return false
-                try {
-                    return (
-                        compareDecimal(
-                            option.maxCreateQuantity,
-                            line.quantity,
-                            6,
-                        ) >= 0
-                    )
-                } catch {
-                    return false
-                }
-            })
-            const option = pickBestSourcingOption(
-                candidates,
-                line.quantity,
-                product,
-            )
-            if (!option) return line
-            matched += 1
-            return {
-                ...line,
-                basisId: option.basisId,
-                expectedDeliveryDate: option.expectedDeliveryDate,
-                deliveryAllocations: undefined,
-                targetWarehouseId:
-                    option.fulfillmentResponsibility === "WAREHOUSE"
-                        ? line.targetWarehouseId
-                        : "",
-                targetWarehouseName:
-                    option.fulfillmentResponsibility === "WAREHOUSE"
-                        ? line.targetWarehouseName
-                        : "",
+            ) {
+                return current
             }
+            matched += 1
+            return [...stockLines, ...purchaseLines]
         })
         if (matched > 0) recordUndoAndWrite(next)
         toast.add({
             title: matched
-                ? `已带入 ${matched} 条询价报价候选`
+                ? `已为 ${matched} 个商品带入询价报价`
                 : "当前没有可沿用的询价报价",
             description: matched
-                ? "现有库存分配已保留。请继续核对供应商、数量、配送范围、交期及付款条件；集采直发在明细中明确选择。"
-                : "报价可能已失效、数量不满足条件或需明确选择集采直发。请在明细中核对其他供给。",
+                ? "现有库存分配已保留；不足部分已按询价报价优先并自动补缺。请核对目标仓、交期及配送安排。"
+                : "报价可能已失效、交期超出销售期限或仅支持集采直发。请在明细中核对其他供给。",
             type: matched ? "success" : "warning",
         })
     }, [selectedOrder, lines, recordUndoAndWrite])
@@ -1409,7 +1414,7 @@ function PurchaseOrderCreateSurface({
           ? selectedOrder.lines.some((line) =>
                 line.options.some((option) => option.hasSourceInquiry),
             )
-              ? "销售单已关联询价，但当前没有可沿用的有效采购报价。请核对来源反馈轮次的内部报价、数量、有效期和供给状态。"
+              ? "销售单已关联询价，但当前没有可沿用的有效采购报价。请核对来源反馈轮次的内部报价、数量、交期和供给状态。"
               : "当前可选供给没有关联询价报价，请核对销售单是否从询价单带入；已有库存分配可继续保留。"
           : !lines.some((line) => line.selected)
             ? "请先勾选需要分配的商品，再沿用询价结果。"

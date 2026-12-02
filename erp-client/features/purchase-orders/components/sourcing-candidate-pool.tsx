@@ -164,6 +164,12 @@ export function SourcingCandidatePool({
                 const lRec = left.option.basisId === recommendedBasisId ? 0 : 1
                 const rRec = right.option.basisId === recommendedBasisId ? 0 : 1
                 if (lRec !== rRec) return lRec - rRec
+                if (left.option.sourceType !== right.option.sourceType) {
+                    return left.option.sourceType === "EXISTING_STOCK" ? -1 : 1
+                }
+                const lInq = Boolean(left.option.inquirySource)
+                const rInq = Boolean(right.option.inquirySource)
+                if (lInq !== rInq) return lInq ? -1 : 1
             }
 
             if (sort === "delivery") {

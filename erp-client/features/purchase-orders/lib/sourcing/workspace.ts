@@ -146,11 +146,17 @@ function productFromBasisLine(
     }
 }
 
-/** 工作区方案按供应商名称、履约责任和精确依据稳定排序。 */
+/** 工作区方案按库存优先、询价报价优先、供应商名称、履约责任和精确依据稳定排序。 */
 function compareWorkspaceOptions(
     left: SourcingSupplierOption,
     right: SourcingSupplierOption,
 ): number {
+    if (left.sourceType !== right.sourceType) {
+        return left.sourceType === "EXISTING_STOCK" ? -1 : 1
+    }
+    const leftInquiry = Boolean(left.inquirySource)
+    const rightInquiry = Boolean(right.inquirySource)
+    if (leftInquiry !== rightInquiry) return leftInquiry ? -1 : 1
     const supplier = left.supplierName.localeCompare(
         right.supplierName,
         "zh-CN",

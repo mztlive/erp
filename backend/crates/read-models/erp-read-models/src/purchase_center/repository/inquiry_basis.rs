@@ -233,4 +233,23 @@ mod tests {
         assert_eq!(groups.len(), 1);
         assert_eq!(facts.source_inquiry_id.as_deref(), Some("inquiry"), "当前轮次无内部报价仍保留询价关联");
     }
+
+    #[test]
+    fn inquiry_candidates_survive_unavailable_and_dropship_only_general_supply() {
+        let mut facts = facts();
+        facts.availabilities.get_mut("offering").unwrap().availability_status =
+            AvailabilityStatus::Unavailable;
+        facts.availabilities.get_mut("offering").unwrap().available_quantity = Some("0".parse().unwrap());
+        let revision = facts.revisions.get_mut("offering-revision").unwrap();
+        revision.bulk_supply_price_gross = None;
+        revision.bulk_minimum_order_quantity = None;
+
+        let groups = inquiry().groups(&order(), &coverage(), &["sales-line".into()], &mut facts).unwrap();
+        assert_eq!(groups.len(), 1);
+        let special = &groups[0];
+        assert_eq!(special.scope.inquiry_quote_revision_id.as_deref(), Some("quote-revision"));
+        assert_eq!(special.lines[0].max_create_quantity, "7".parse().unwrap());
+        assert_eq!(special.lines[0].unit_cost(SupplyPriceBasis::Dropship).unwrap(), "45".parse().unwrap());
+        assert_eq!(facts.source_inquiry_id.as_deref(), Some("inquiry"));
+    }
 }
