@@ -106,16 +106,11 @@ from_domain!(erp_warehouse);
 from_domain!(erp_contract);
 from_domain!(erp_supply);
 impl From<persistence_core::Error> for Error {
-    // 保留持久化分类和原错误；仅归档索引交 HTTP 的兼容分支最终形成文案。
+    // 保留持久化分类和原错误，重复键冲突按索引所属领域生成提示。
     fn from(error: persistence_core::Error) -> Self {
         match error {
             error @ persistence_core::Error::DuplicateKey(_) => {
-                if historical_http_index(error.duplicate_index_name()) {
-                    // 这三个索引无活动生产者。保留 typed DuplicateKey，不能伪装成回执重复。
-                    Self::RepositoryError(error)
-                } else {
-                    Self::ConflictError(duplicate_key_conflict_message(&error))
-                }
+                Self::ConflictError(duplicate_key_conflict_message(&error))
             },
             persistence_core::Error::OptimisticLockingError => {
                 Self::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string())
@@ -127,16 +122,6 @@ impl From<persistence_core::Error> for Error {
             other => Self::RepositoryError(other),
         }
     }
-}
-
-// 仅识别 HTTP 持有的三个历史索引；不拥有其提示文案，也不增加命令恢复范围。
-fn historical_http_index(index_name: Option<&str>) -> bool {
-    matches!(
-        index_name,
-        Some("uk_procurement_confirmation_lines_confirmation_line")
-            | Some("uk_procurement_confirmation_lines_active_confirmation_line")
-            | Some("uk_product_publication_revisions_publication_revision")
-    )
 }
 
 fn duplicate_key_conflict_message(error: &persistence_core::Error) -> String {

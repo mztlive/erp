@@ -180,12 +180,17 @@ impl ReturnsService {
             .into_iter()
             .filter(|rev| rev.status == crate::entity::returns::ReceiptReversalStatus::Posted)
             .try_fold(Amount::zero(), |acc, rev| {
-                Amount::try_from(acc.to_decimal() + rev.amount.to_decimal())
-                    .map_err(|_| crate::error::messages::customer_refund::amount_out_of_range())
+                checked_add_amount(
+                    acc,
+                    rev.amount,
+                    crate::error::messages::customer_refund::amount_out_of_range,
+                )
             })?;
-        let consumed_before =
-            Amount::try_from(refunded_before.to_decimal() + reversed_before.to_decimal())
-                .map_err(|_| crate::error::messages::customer_refund::refund_amount_out_of_range())?;
+        let consumed_before = checked_add_amount(
+            refunded_before,
+            reversed_before,
+            crate::error::messages::customer_refund::refund_amount_out_of_range,
+        )?;
         ensure_cumulative_within(
             receipt_amount,
             consumed_before,
@@ -203,10 +208,14 @@ impl ReturnsService {
         refund.mark_posted()?;
         self.persist_customer_refund(refund, executor).await
     }
-    /// 客户端请求直接过账客户退款时恒返回 `ConflictError`；最终过账由审批运行时触发。
-    pub fn reject_client_post() -> Result<std::convert::Infallible> {
-        Err(crate::error::messages::customer_refund::customer_refund_conflict())
+}
+
+// `Amount::checked_add` 在溢出时会 panic，这里先预检十进制和范围，再收口到定点加法。
+fn checked_add_amount(lhs: Amount, rhs: Amount, on_overflow: fn() -> crate::Error) -> Result<Amount> {
+    if lhs.to_decimal().checked_add(rhs.to_decimal()).is_none() {
+        return Err(on_overflow());
     }
+    Ok(lhs.checked_add(rhs))
 }
 /// 创建退款的原事务重读回款后，先与准备阶段版本比对，再检查已过账与经营客户关联。
 /// 版本变化返回 `ConflictError`；未过账或无经营客户返回 `BusinessLogicError`。

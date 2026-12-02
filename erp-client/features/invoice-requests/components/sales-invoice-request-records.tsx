@@ -178,12 +178,10 @@ export function SalesInvoiceRequestRecords({
                                             </p>
                                         ) : null}
                                         {request.status === "closed" &&
-                                        (request.close_reason?.trim() ||
-                                            request.closeReason?.trim()) ? (
+                                        request.close_reason?.trim() ? (
                                             <p className="mt-1 text-xs text-muted-foreground wrap-anywhere">
                                                 关闭原因：
-                                                {request.close_reason?.trim() ||
-                                                    request.closeReason?.trim()}
+                                                {request.close_reason.trim()}
                                             </p>
                                         ) : null}
                                     </div>
@@ -219,7 +217,6 @@ export function SalesInvoiceRequestRecords({
                                                     <MoneyValue
                                                         value={
                                                             request.closed_amount ??
-                                                            request.closedAmount ??
                                                             "0.00"
                                                         }
                                                     />

@@ -7,9 +7,8 @@ use erp_read_models::returns_center::ReturnsReadService;
 use erp_read_models::returns_center::dto::ReceiptReversalView;
 use erp_returns::dto::{
     CancelReceiptReversalApprovalRequest, CommitReceiptReversalRequest, CreateReceiptReversalRequest,
-    PostReceiptReversalRequest, SubmitReceiptReversalRequest,
+    SubmitReceiptReversalRequest,
 };
-use erp_returns::service::ReturnsService;
 use erp_reverse_flow::reverse_flow::ReturnsProcess;
 
 use crate::http::errors::Result;
@@ -101,17 +100,4 @@ pub async fn receipt_reversal_cancel_approval(
     .await?;
 
     Ok(ApiResponse::ok_with_data(view))
-}
-
-/// 旧回款冲正直接过账入口始终返回冲突；审批运行时仅在最终通过时生成冲正资金事实。
-pub async fn receipt_reversal_post(
-    State(_state): State<HttpState>,
-    Extension(_actor): Extension<AuditActor>,
-    Path(_id): Path<String>,
-    Json(_req): Json<PostReceiptReversalRequest>,
-) -> Result<ReceiptReversalView> {
-    match ReturnsService::reject_receipt_reversal_client_post() {
-        Err(error) => Err(error.into()),
-        Ok(never) => match never {},
-    }
 }

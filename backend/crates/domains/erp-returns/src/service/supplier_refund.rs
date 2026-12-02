@@ -168,11 +168,6 @@ impl ReturnsService {
         self.db.supplier_refunds().update(refund, executor).await?;
         Ok(())
     }
-
-    /// 客户端请求直接过账供应商退款时恒返回 `ConflictError`；最终过账由审批运行时触发。
-    pub fn reject_supplier_refund_client_post() -> Result<std::convert::Infallible> {
-        Err(crate::error::messages::supplier_refund::supplier_refund_conflict())
-    }
 }
 
 /// 最终退款必须引用原付款，分录来源保持原拒绝信息。

@@ -195,19 +195,14 @@ function requestFacts(
     const data = request.data
     const amount = data?.amount || request.amount || "0.00"
     const invoiced = request.invoiced_amount || "0.00"
-    const rawClosedAmount =
-        request.closed_amount ?? request.closedAmount ?? "0.00"
+    const rawClosedAmount = request.closed_amount ?? "0.00"
     const rawRemaining = safeRemaining(amount, invoiced)
     const closedAmount =
         request.status === "closed" &&
         compareDecimal(rawClosedAmount, "0", 2) <= 0
             ? clampZeroFixed(rawRemaining, { maxScale: 2, outputScale: 2 })
             : rawClosedAmount
-    const closeReason = (
-        request.close_reason ??
-        request.closeReason ??
-        ""
-    ).trim()
+    const closeReason = (request.close_reason ?? "").trim()
     const approvalSource = request.approval
     let approval: DocumentApprovalView | undefined
     if (
@@ -590,7 +585,7 @@ function InvoiceRequestDetailBody({
     const canCloseRequest = Boolean(
         request.status === "approved" &&
         request.version > 0 &&
-        (request.can_close ?? request.canClose) === true,
+        request.can_close === true,
     )
     const canEditRequest = Boolean(
         request.created_by === permissions.userId &&

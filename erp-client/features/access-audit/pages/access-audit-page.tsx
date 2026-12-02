@@ -12,7 +12,6 @@ import {
 } from "@/components/business/list-workspace"
 import { Button } from "@/components/ui/button"
 import { AccessPreviewSheets } from "@/features/access-audit/components/access-preview-sheets"
-import { PolicyBanner } from "@/features/access-audit/components/policy-banner"
 import type { AccessFilterKey } from "@/features/access-audit/pages/hooks/use-access-list-filters"
 import { useAccessAuditPage } from "@/features/access-audit/pages/hooks/use-access-audit-page"
 import { AccessChangeDialog } from "@/features/access-audit/pages/components/access-change-dialog"
@@ -131,14 +130,6 @@ export function AccessAuditPage() {
                     onClick: createRole,
                 },
             ]}
-            alerts={
-                data ? (
-                    <PolicyBanner
-                        policies={data.governancePolicies}
-                        view={page.view}
-                    />
-                ) : null
-            }
             surface={{
                 ariaLabel: "角色权限列表",
                 tableClassName:

@@ -256,9 +256,6 @@ pub(crate) mod purchase_order {
     pub(crate) const PROCUREMENT_ADDRESS_INVALID: &str = "请确认本次采购承担的地址及交付数量";
     pub(crate) const PROCUREMENT_ADDRESS_OUT_OF_RANGE: &str = "专项采购地址数量超出范围";
     pub(crate) const PROCUREMENT_ADDRESS_SCOPE_INVALID: &str = "采购收件地址不属于专项报价范围或身份不唯一";
-    pub(crate) fn procurement_approval_changed() -> Error {
-        Error::ConflictError("采购变更生效须在审批最终通过后自动执行，不可直接操作".into())
-    }
 
     pub(crate) const PROCUREMENT_APPROVAL_DISALLOWED: &str = "采购财务审核不得作为审批动作";
     pub(crate) const PROCUREMENT_APPROVAL_SUBMISSION_CHANGED: &str = "采购变更审批提交身份不匹配";

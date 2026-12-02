@@ -19,54 +19,20 @@ use crate::wiring::errors as wiring_errors;
 mod diagnostics;
 
 const TECHNICAL_MESSAGE_TERMS: &[&str] = &[
-    "work_item",
-    "idempotency",
-    "lockVersion",
     "multipart",
     "json",
     "http",
     "url",
     "token",
-    "幂等",
-    "投影",
-    "水位",
-    "快照",
-    "内容指纹",
-    "锁版本",
-    "乐观锁",
-    "租约",
-    "工作项",
-    "服务端",
-    "客户端",
-    "前端",
-    "数据库",
-    "Mongo",
-    "SQL",
-    "状态机接口",
-    "状态机",
-    "接口未交付",
-    "接口",
-    "事务",
-    "指纹",
-    "后端",
-    "反序列化",
-    "控制字符",
-    "结构化",
-    "命令回执",
-    "唯一索引",
-    "主键",
-    "其他请求",
-    "聚合",
+    "mongo",
+    "sql",
+    "database",
+    "password",
+    "secret",
     "validation error",
-    "payload",
-    "canonical",
-    "handler",
-    "blocker",
-    "view",
-    "status",
-    "dto",
-    "enum",
-    "rbac",
+    "数据库",
+    "水位",
+    "乐观锁",
 ];
 
 pub(in crate::http) const INTERNAL_FAILURE_MESSAGE: &str =
@@ -369,32 +335,11 @@ impl From<erp_import::Error> for Error {
     }
 }
 
-// HTTP 在兼容旧客户端时查找已归档索引的提示；现行索引文案仍只由拥有业务的领域提供。
-fn historical_index_message(index: &str) -> Option<&'static str> {
-    match index {
-        "uk_procurement_confirmation_lines_confirmation_line"
-        | "uk_procurement_confirmation_lines_active_confirmation_line" => {
-            Some("该采购确认已有相同明细行序号，请刷新后重试")
-        },
-        "uk_product_publication_revisions_publication_revision" => {
-            Some("该发布版本序号已被占用，请刷新后重试")
-        },
-        _ => None,
-    }
-}
-
-// 仅将类型化错误中精确命中已归档三项索引的重复键投影为兼容响应，不按任意数据库文案推断冲突。
-fn historical_http_duplicate(error: &persistence_core::Error) -> bool {
-    matches!(error, persistence_core::Error::DuplicateKey(_))
-        && error.duplicate_index_name().and_then(historical_index_message).is_some()
-}
-
 // 重复键冲突优先向索引拥有者取用户提示；没有可识别索引时沿用通用冲突文案。
 fn duplicate_index_conflict_message(index: Option<&str>) -> String {
     index
         .and_then(|name| {
-            historical_index_message(name)
-                .or_else(|| erp_party::known_duplicate_index_message(name))
+            erp_party::known_duplicate_index_message(name)
                 .or_else(|| erp_supplier::known_duplicate_index_message(name))
                 .or_else(|| erp_supply::known_duplicate_index_message(name))
                 .or_else(|| erp_contract::known_duplicate_index_message(name))
@@ -689,7 +634,7 @@ mod tests {
     use axum::response::IntoResponse;
     use serde_json::Value;
 
-    use super::{CONCURRENT_OPERATION_MESSAGE, Error, duplicate_index_conflict_message, wiring_errors};
+    use super::{CONCURRENT_OPERATION_MESSAGE, Error, wiring_errors};
 
     #[test]
     fn nested_permission_diagnostic_requires_explicit_valid_permission() {
@@ -1012,14 +957,6 @@ mod tests {
         assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
         assert!(response.headers().get(RETRY_AFTER).is_none());
     }
-    #[test]
-    fn publication_revision_duplicate_maps_to_refresh_message() {
-        let message =
-            duplicate_index_conflict_message(Some("uk_product_publication_revisions_publication_revision"));
-
-        assert_eq!(message, "该发布版本序号已被占用，请刷新后重试");
-    }
-
     #[tokio::test]
     async fn extended_technical_terms_use_safe_fallback_while_ordinary_terms_stay_readable() {
         for raw in [
@@ -1036,10 +973,22 @@ mod tests {
             assert_eq!(body["errorMessage"], "提交内容不符合要求，请检查后重试", "{raw}");
         }
 
-        let response = Error::Unprocessable("实体商品已下架".into()).into_response();
-        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-        let body: Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(body["errorMessage"], "实体商品已下架，请核对相关业务条件后再操作");
+        for business in [
+            "实体商品已下架",
+            "订单快照已过期，请刷新后重试",
+            "外部接口未开通，请联系管理员",
+            "当前事务状态不可撤回",
+        ] {
+            let response = Error::Unprocessable(business.into()).into_response();
+            let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            let body: Value = serde_json::from_slice(&body).unwrap();
+            let expected = if business.contains('请') {
+                business.to_string()
+            } else {
+                format!("{business}，请核对相关业务条件后再操作")
+            };
+            assert_eq!(body["errorMessage"], expected, "{business}");
+        }
     }
 }
 

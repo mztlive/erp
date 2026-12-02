@@ -173,13 +173,6 @@ fn purchase_change_routes() -> Router<HttpState> {
                 &permissions::purchase_order::PURCHASE_CHANGE_CANCEL_APPROVAL,
             ),
         )
-        .route(
-            "/purchase-change-orders/{id}/effect",
-            permission_route(
-                post(purchase_order::purchase_change_effect),
-                &permissions::purchase_order::PURCHASE_CHANGE_EFFECT,
-            ),
-        )
 }
 
 // 为父路由挂载采购改单草稿读取（复用提交权限）与作废入口。

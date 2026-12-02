@@ -19,7 +19,6 @@ use erp_finance::dto::payable::{
     RegisterPurchaseInvoiceRequest, RevealPaymentRecipientRequest, SupplierPaymentListParams,
     SupplierPaymentView,
 };
-use erp_finance::dto::payment_merge::{PaymentMergeCandidatesParams, PaymentMergeCandidatesView};
 use erp_finance_posting::finance_posting::payable::PayableProcess;
 use erp_read_models::finance::funds_scope::{
     FundsScopedPage, FundsScopedResult, ScopedPayableAccountRow, ScopedPurchaseInvoiceAllocationRow,
@@ -139,26 +138,6 @@ pub async fn supplier_payment_detail(
         .supplier_payment_detail_scoped(&id, &actor)
         .await?;
 
-    Ok(ApiResponse::ok_with_data(view))
-}
-
-/// 查询当前付款任务可合并的同供应商开放任务。
-/// 返回当前任务及同一供应商下可勾选的其它开放付款任务。
-pub async fn supplier_payment_merge_candidates(
-    State(state): State<HttpState>,
-    Extension(actor): Extension<AuditActor>,
-    Query(params): Query<PaymentMergeCandidatesParams>,
-) -> Result<PaymentMergeCandidatesView> {
-    let view = PayableProcess::new(
-        state.application().db(),
-        finance_posting_ports(
-            state.application().db(),
-            state.application().rbac(),
-            state.application().authorization(),
-        ),
-    )
-    .payment_merge_candidates(params, &actor)
-    .await?;
     Ok(ApiResponse::ok_with_data(view))
 }
 

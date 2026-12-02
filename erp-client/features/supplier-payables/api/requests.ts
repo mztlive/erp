@@ -14,7 +14,6 @@ export {
 } from "@/features/supplier-payables/api/supplier-accounts"
 
 export {
-    fetchPaymentMergeCandidates,
     fetchSupplierPaymentBankReceiptBlob,
     submitPayment,
 } from "@/features/supplier-payables/api/payments"

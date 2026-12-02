@@ -15,11 +15,9 @@ import {
     type ListWorkspaceViewsConfig,
 } from "@/components/business/list-workspace"
 import { Button } from "@/components/ui/button"
-import { PolicyBanner } from "@/features/access-audit/components/policy-banner"
 import { AccessListToolbar } from "@/features/access-audit/components/access-list-toolbar"
 import { AccessPreviewSheets } from "@/features/access-audit/components/access-preview-sheets"
 import { useAccessAuditPage } from "@/features/access-audit/pages/hooks/use-access-audit-page"
-import { formatDateTime } from "@/lib/datetime"
 import { hasPermission } from "@/lib/permissions"
 import { useAccountProfileQuery } from "@/features/auth/queries"
 import { BusinessAuditPage } from "@/features/audit/pages/business-audit-page"
@@ -170,45 +168,29 @@ function IdentityAuditPage({
                 },
             ]}
             alerts={
-                <>
-                    {data ? (
-                        <PolicyBanner
-                            policies={data.governancePolicies}
-                            view="audit"
-                        />
-                    ) : null}
-                    {page.lastResult ? (
-                        <FormalActionResult
-                            status={
-                                page.lastResult.status === "failed"
-                                    ? "blocked"
-                                    : page.lastResult.status
-                            }
-                            title={page.lastResult.title}
-                            description={page.lastResult.description}
-                            reference={page.lastResult.reference}
-                            facts={page.lastResult.facts}
-                            actions={
-                                <Button
-                                    id="operations-audit-result-close"
-                                    type="button"
-                                    size="sm"
-                                    variant="ghost"
-                                    onClick={() => page.setLastResult(null)}
-                                >
-                                    关闭
-                                </Button>
-                            }
-                        />
-                    ) : null}
-                </>
-            }
-            notices={
-                data?.auditCoverageFrom && data.auditCoverageTo ? (
-                    <p className="num text-xs text-muted-foreground">
-                        覆盖 {formatDateTime(data.auditCoverageFrom, "full")} ~{" "}
-                        {formatDateTime(data.auditCoverageTo, "full")}。
-                    </p>
+                page.lastResult ? (
+                    <FormalActionResult
+                        status={
+                            page.lastResult.status === "failed"
+                                ? "blocked"
+                                : page.lastResult.status
+                        }
+                        title={page.lastResult.title}
+                        description={page.lastResult.description}
+                        reference={page.lastResult.reference}
+                        facts={page.lastResult.facts}
+                        actions={
+                            <Button
+                                id="operations-audit-result-close"
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => page.setLastResult(null)}
+                            >
+                                关闭
+                            </Button>
+                        }
+                    />
                 ) : null
             }
             surface={{

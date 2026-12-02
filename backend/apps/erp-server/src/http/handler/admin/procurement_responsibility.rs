@@ -10,10 +10,9 @@ use erp_read_models::purchase_center::procurement_responsibility::dto::{
     ProcurementResponsibilityRuleListParams, ProcurementResponsibilityRulePageView,
     ProcurementResponsibilityRuleView,
 };
-use validator::Validate;
 
 use crate::http::errors::Result;
-use crate::http::extractor::{Json, Query};
+use crate::http::extractor::{ValidatedJson, ValidatedQuery};
 use crate::http::response::ApiResponse;
 use crate::http::state::HttpState;
 
@@ -21,9 +20,8 @@ use crate::http::state::HttpState;
 pub async fn list_rules(
     State(state): State<HttpState>,
     Extension(actor): Extension<AuditActor>,
-    Query(params): Query<ProcurementResponsibilityRuleListParams>,
+    ValidatedQuery(params): ValidatedQuery<ProcurementResponsibilityRuleListParams>,
 ) -> Result<ProcurementResponsibilityRulePageView> {
-    params.validate()?;
     let view = ProcurementResponsibilityReadService::new(
         state.application().db(),
         state.application().authorization(),
@@ -37,9 +35,8 @@ pub async fn list_rules(
 pub async fn create_rule(
     State(state): State<HttpState>,
     Extension(actor): Extension<AuditActor>,
-    Json(request): Json<CreateProcurementResponsibilityRuleRequest>,
+    ValidatedJson(request): ValidatedJson<CreateProcurementResponsibilityRuleRequest>,
 ) -> Result<ProcurementResponsibilityRuleView> {
-    request.validate()?;
     let view =
         ProcurementResponsibilityProcess::new(state.application().db(), state.application().authorization())
             .create_rule(request, &actor)
@@ -52,9 +49,8 @@ pub async fn update_rule(
     State(state): State<HttpState>,
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
-    Json(request): Json<UpdateProcurementResponsibilityRuleRequest>,
+    ValidatedJson(request): ValidatedJson<UpdateProcurementResponsibilityRuleRequest>,
 ) -> Result<ProcurementResponsibilityRuleView> {
-    request.validate()?;
     let view =
         ProcurementResponsibilityProcess::new(state.application().db(), state.application().authorization())
             .update_rule(&id, request, &actor)
@@ -66,9 +62,8 @@ pub async fn update_rule(
 pub async fn resolve(
     State(state): State<HttpState>,
     Extension(actor): Extension<AuditActor>,
-    Json(request): Json<ProcurementResponsibilityResolveRequest>,
+    ValidatedJson(request): ValidatedJson<ProcurementResponsibilityResolveRequest>,
 ) -> Result<ProcurementResponsibilityResolveView> {
-    request.validate()?;
     let view =
         ProcurementResponsibilityProcess::new(state.application().db(), state.application().authorization())
             .resolve_preview(request, &actor)

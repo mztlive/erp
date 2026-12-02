@@ -198,7 +198,6 @@ pub(crate) const DESCRIPTIONS: &[(&str, &str, &str)] = &[
     ("GET", "/customer-receipts/{id}/draft", "读取原回款编辑字段"),
     ("POST", "/customer-receipts/drafts/with-files", "保存回款草稿及凭证附件"),
     ("PUT", "/sales-invoice-requests/{id}", "保存可编辑开票申请"),
-    ("GET", "/supplier-payments/merge-candidates", "查询可合并的同供应商付款任务"),
     ("GET", "/supplier-payments/{id}/bank-receipt", "预览供应商付款银行回单"),
     ("POST", "/purchase-invoice-allocations/with-files", "上传发票文件并登记过账分配"),
     ("GET", "/actual-profit-loss/history-directory", "查询历史归属候选"),

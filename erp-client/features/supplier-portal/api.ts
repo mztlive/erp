@@ -95,11 +95,7 @@ export function mapPortalApplication(
     const latest = submissions.at(-1)
     const decisions = Array.isArray(dto.decisions)
         ? (dto.decisions as Record<string, unknown>[])
-        : submissions.flatMap((row) =>
-              row.decision && typeof row.decision === "object"
-                  ? [row.decision as Record<string, unknown>]
-                  : [],
-          )
+        : []
     const kindMap: Record<string, PortalApplication["kind"]> = {
         EXISTING_QUOTE: "quote",
         TERMS_CHANGE: "terms",
@@ -120,27 +116,18 @@ export function mapPortalApplication(
         reason:
             dto.reason ??
             (dto.input as Record<string, unknown> | undefined)?.reason ??
-            (dto.proposal as Record<string, unknown> | undefined)?.reason ??
             "",
         kind: kindMap[String(dto.kind)] ?? dto.kind,
         status: statusMap[String(dto.status)] ?? dto.status,
-        input: dto.input ?? dto.snapshot ?? dto.draft ?? dto.proposal ?? {},
-        submitted_snapshot:
-            dto.frozen_input ??
-            latest?.snapshot ??
-            latest?.input ??
-            latest?.proposal,
-        work_item_id:
-            dto.work_item_id ??
-            dto.task_id ??
-            latest?.work_item_id ??
-            latest?.task_id,
-        work_item_version: dto.work_item_version ?? latest?.work_item_version,
+        input: dto.input ?? {},
+        submitted_snapshot: dto.frozen_input ?? latest?.snapshot,
+        work_item_id: dto.work_item_id,
+        work_item_version: dto.work_item_version,
         decisions: decisions.map((d) => ({
             decision:
                 statusMap[String(d.status).toUpperCase()] ??
-                String(d.decision ?? d.status ?? ""),
-            comment: String(d.reason ?? d.comment ?? ""),
+                String(d.status ?? ""),
+            comment: String(d.reason ?? ""),
             at: d.decided_at as number | string | undefined,
         })),
     } as PortalApplication
@@ -203,15 +190,15 @@ export const portalApplicationAction = async (
     )
 export const portalCooperation = async () => {
     const value = await apiGet<
-        PortalCooperation & {
+        Omit<PortalCooperation, "profile_id" | "contact_name"> & {
             current_profile_id?: string
             procurement_contact_name?: string
         }
     >("/supplier-portal/cooperation", undefined, options)
     return {
         ...value,
-        profile_id: value.current_profile_id ?? value.profile_id,
-        contact_name: value.procurement_contact_name ?? value.contact_name,
+        profile_id: value.current_profile_id,
+        contact_name: value.procurement_contact_name,
     }
 }
 export const portalCooperationApplication = async (

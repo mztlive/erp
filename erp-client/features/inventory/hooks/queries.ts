@@ -16,7 +16,6 @@ import {
     startInventoryExport,
     submitAdjustment,
 } from "@/features/inventory/api/inventory"
-import { pageFromCursor } from "@/features/inventory/api/pagination"
 import type {
     InventoryListView,
     InventoryQuery,
@@ -70,13 +69,13 @@ export function useInventoryListQuery(query: InventoryQuery, enabled = true) {
     const client = useQueryClient()
     const firstPage = {
         ...query,
-        cursor: undefined,
+        page: 1,
         scopeVersion: undefined,
     }
     const baseline = client.getQueryData<InventoryListView>(
         inventoryKeys.list(firstPage),
     )
-    const page = pageFromCursor(query.cursor, query.view, query.pageSize)
+    const page = Math.max(1, Math.trunc(query.page ?? 1))
     const scopeVersion =
         query.scopeVersion ?? (page > 1 ? baseline?.scopeVersion : undefined)
     const scoped = { ...query, scopeVersion }

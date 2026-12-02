@@ -28,14 +28,6 @@ mod tests {
 
     use super::{execute_purchase_change_domain_action, start_purchase_change_approval};
 
-    // 验证采购变更不给客户端直接生效的旁路。
-    #[test]
-    fn client_effect_fails_closed() {
-        let error = erp_procurement::service::purchase_order::PurchaseOrderService::reject_client_effect()
-            .unwrap_err();
-        assert!(error.to_string().contains("采购变更生效须在审批最终通过后自动执行，不可直接操作"));
-    }
-
     // 销售 guard 乐观锁与事务冲突必须映射为稳定 HTTP 409 服务错误。任一并发错误未映射为稳定冲突类型时测试失败。
     //
     // 采购变更生效不得把数据库 CAS 或 MongoDB 瞬态事务冲突泄露为 500。

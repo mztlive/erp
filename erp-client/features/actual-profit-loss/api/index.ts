@@ -58,16 +58,9 @@ type CostEntryDto = {
     }>
 }
 
-type PeriodBasisDto = ProfitLossPeriodBasisConfig & {
-    configured_period_basis?: string
-    configuration_version?: string
-    allowed_period_bases?: ProfitLossPeriodBasisConfig["allowedPeriodBases"]
-}
+type PeriodBasisDto = ProfitLossPeriodBasisConfig
 
-type ProfitLossViewDto = ProfitLossView & {
-    as_of?: string
-    projected_at?: string
-}
+type ProfitLossViewDto = ProfitLossView
 
 const COST_STAGE_LABEL: Record<string, string> = {
     EXPECTED: "预计",
@@ -144,17 +137,14 @@ function queryToParams(query: ProfitLossQuery): Record<string, unknown> {
 
 function adaptPeriodBasis(dto: PeriodBasisDto): ProfitLossPeriodBasisConfig {
     return {
-        configuredPeriodBasis:
-            dto.configuredPeriodBasis ?? dto.configured_period_basis,
-        allowedPeriodBases:
-            dto.allowedPeriodBases ?? dto.allowed_period_bases ?? [],
-        configurationVersion:
-            dto.configurationVersion ?? dto.configuration_version ?? "",
+        configuredPeriodBasis: dto.configuredPeriodBasis,
+        allowedPeriodBases: dto.allowedPeriodBases ?? [],
+        configurationVersion: dto.configurationVersion ?? "",
     }
 }
 
 function adaptProfitLossView(dto: ProfitLossViewDto): ProfitLossView {
-    const asOf = dto.as_of ?? dto.projected_at
+    const asOf = dto.asOf
     if (asOf && dto.freshness) {
         return {
             ...dto,

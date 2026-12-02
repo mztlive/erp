@@ -35,7 +35,6 @@ export async function createConnection(input: {
             connector_type: input.connectorType,
             rate_limit_policy: null,
             status: "disabled",
-            capabilities: [],
         },
     )
     return {

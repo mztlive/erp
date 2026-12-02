@@ -59,29 +59,6 @@ export type PaymentRecipient = Readonly<{
     accountNumberMasked: string
 }>
 
-/** 同一供应商下可纳入一次打款的付款执行任务。 */
-export type PaymentMergeCandidate = Readonly<{
-    workItemId: string
-    taskVersion: string
-    payableAccountId: string
-    subjectVersion: string
-    sourceDocumentId: string
-    sourceDocumentNo?: string
-    openTotal: string
-    dueDate?: string
-    isAnchor: boolean
-}>
-
-/** 当前付款任务的合并候选。 */
-export type PaymentMergeCandidatesView = Readonly<{
-    anchorWorkItemId: string
-    supplierId: string
-    supplierName?: string
-    paymentRecipient?: PaymentRecipient
-    openTotal: string
-    items: readonly PaymentMergeCandidate[]
-}>
-
 /** 采购生效条款与当前付款余额派生的建议。 */
 export type PaymentGuidance = Readonly<{
     termLabel: string

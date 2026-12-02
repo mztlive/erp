@@ -365,8 +365,6 @@ pub(crate) mod finance_posting {
         Error::ValidationError("采购执行组过多，请分组核查后执行余额".into())
     }
 
-    pub(crate) const PROCUREMENT_PAYABLE_CONFLICT: &str =
-        "旧采购应付合并直付入口已停止，请从已批准付款申请登记付款";
     pub(crate) fn procurement_payable_disallowed() -> Error {
         Error::ValidationError("销项红票不能指定采购应付".into())
     }

@@ -42,7 +42,7 @@ export const fetchBooks = async (
         {
             q: query.q || undefined,
             customer_id: query.customer_id || undefined,
-            selection_form:
+            form:
                 query.selection_form && query.selection_form !== "ALL"
                     ? query.selection_form
                     : undefined,

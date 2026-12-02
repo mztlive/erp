@@ -1,10 +1,9 @@
 use application_core::AuditActor;
 use axum::extract::{Extension, Path, State};
 use erp_identity::{CreateRoleParams, RoleItem, UpdateRoleParams};
-use validator::Validate;
 
 use crate::http::errors::Result;
-use crate::http::extractor::Json;
+use crate::http::extractor::ValidatedJson;
 use crate::http::response::ApiResponse;
 use crate::http::state::HttpState;
 
@@ -14,9 +13,8 @@ use crate::http::state::HttpState;
 pub async fn create_role(
     State(state): State<HttpState>,
     Extension(actor): Extension<AuditActor>,
-    Json(req): Json<CreateRoleParams>,
+    ValidatedJson(req): ValidatedJson<CreateRoleParams>,
 ) -> Result<String> {
-    req.validate()?;
     let role =
         state.application().rbac().create_role(req, actor, state.application().authorization()).await?;
 
@@ -47,9 +45,8 @@ pub async fn update_role(
     State(state): State<HttpState>,
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
-    Json(req): Json<UpdateRoleParams>,
+    ValidatedJson(req): ValidatedJson<UpdateRoleParams>,
 ) -> Result<()> {
-    req.validate()?;
     state.application().rbac().update_role(&id, req, actor, state.application().authorization()).await?;
 
     Ok(ApiResponse::<()>::ok())

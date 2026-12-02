@@ -18,7 +18,6 @@ import type {
     BackendRole,
 } from "./backend-types"
 import {
-    governancePolicies,
     SCOPE_TYPE_LABEL,
     instantToIso,
     matchText,
@@ -32,7 +31,6 @@ export async function fetchAccessList(
     query: AccessListQuery,
     includeAccounts: boolean,
 ): Promise<AccessListView> {
-    const gp = governancePolicies()
     const permissionVersion = `pv-live`
 
     // 权限审计读取保存的事件快照，不依赖人员或角色管理权限。
@@ -212,21 +210,12 @@ export async function fetchAccessList(
             fieldPolicyCount: 0,
             auditEventCount: auditPage.total,
         },
-        governancePolicies: gp,
         emptyReason,
         roles: roleRows,
         users: userRows,
         scopes: scopeRows,
         fieldPolicies,
         auditEvents,
-        auditCoverageFrom:
-            gp.auditAccessPolicy.state === "MISSING"
-                ? gp.auditAccessPolicy.fallbackFrom
-                : undefined,
-        auditCoverageTo:
-            gp.auditAccessPolicy.state === "MISSING"
-                ? gp.auditAccessPolicy.fallbackTo
-                : undefined,
         allowedActions: ["VIEW_EFFECTIVE_ACCESS"],
         actionBlockers,
         workItemSupport: "DISABLED",

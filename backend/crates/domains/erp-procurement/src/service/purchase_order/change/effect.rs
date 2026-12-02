@@ -2,7 +2,6 @@
 use mongodb::Database;
 use persistence_core::{Executor, NoTransaction};
 
-use crate::dto::purchase_order::PurchaseChangeEffectResult;
 use crate::entity::purchase_order::{
     PurchaseChangeOrder, PurchaseChangeSubmission, PurchaseOrder, PurchaseOrderRevision,
     PurchaseOrderRevisionLine,
@@ -67,10 +66,6 @@ impl PurchaseOrderService {
             .list_change_submission_lines(&submission.base.id.clone().into(), &mut NoTransaction)
             .await?;
         Ok((submission, lines))
-    }
-    /// 拒绝客户端绕过审批直接生效采购变更，固定返回 `ConflictError`；正式生效只允许由审批运行时发起。
-    pub fn reject_client_effect() -> Result<PurchaseChangeEffectResult> {
-        Err(crate::error::messages::purchase_order::procurement_approval_changed())
     }
 }
 

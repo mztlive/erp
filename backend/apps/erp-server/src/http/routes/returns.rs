@@ -261,13 +261,6 @@ fn customer_refund_command_routes() -> Router<HttpState> {
                 &permissions::returns::CUSTOMER_REFUND_CUSTOMER_REFUND_CANCEL_APPROVAL,
             ),
         )
-        .route(
-            "/customer-refunds/{id}/post",
-            permission_route(
-                post(returns::customer_refund::customer_refund_post),
-                &permissions::returns::CUSTOMER_REFUND_CUSTOMER_REFUND_POST,
-            ),
-        )
 }
 
 // 为父路由挂载供应商退款读取与办理路由。
@@ -306,13 +299,6 @@ fn supplier_refund_routes() -> Router<HttpState> {
             permission_route(
                 post(returns::supplier_refund::supplier_refund_cancel_approval),
                 &permissions::returns::SUPPLIER_REFUND_SUPPLIER_REFUND_CANCEL_APPROVAL,
-            ),
-        )
-        .route(
-            "/supplier-refunds/{id}/post",
-            permission_route(
-                post(returns::supplier_refund::supplier_refund_post),
-                &permissions::returns::SUPPLIER_REFUND_SUPPLIER_REFUND_POST,
             ),
         )
 }
@@ -355,13 +341,6 @@ fn receipt_reversal_routes() -> Router<HttpState> {
                 &permissions::returns::RECEIPT_REVERSAL_RECEIPT_REVERSAL_CANCEL_APPROVAL,
             ),
         )
-        .route(
-            "/receipt-reversals/{id}/post",
-            permission_route(
-                post(returns::receipt_reversal::receipt_reversal_post),
-                &permissions::returns::RECEIPT_REVERSAL_RECEIPT_REVERSAL_POST,
-            ),
-        )
 }
 
 // 为父路由挂载付款冲销读取与办理路由。
@@ -400,13 +379,6 @@ fn payment_reversal_routes() -> Router<HttpState> {
             permission_route(
                 post(returns::payment_reversal::payment_reversal_cancel_approval),
                 &permissions::returns::PAYMENT_REVERSAL_PAYMENT_REVERSAL_CANCEL_APPROVAL,
-            ),
-        )
-        .route(
-            "/payment-reversals/{id}/post",
-            permission_route(
-                post(returns::payment_reversal::payment_reversal_post),
-                &permissions::returns::PAYMENT_REVERSAL_PAYMENT_REVERSAL_POST,
             ),
         )
 }

@@ -22,13 +22,11 @@ use erp_procurement::PurchaseDataScope;
 use erp_procurement::dto::purchase_order::{
     CancelPurchaseChangeApprovalRequest, CancelPurchaseOrderApprovalRequest,
     CreatePurchaseOrderFromBasisRequest, CreatePurchaseOrderResult, CreatePurchaseOrdersFromSourcingRequest,
-    CreatePurchaseOrdersFromSourcingResult, EffectPurchaseChangeRequest, MaintainPurchaseSourceRequest,
-    PurchaseChangeEffectResult, PurchaseChangeOrderListParams, PurchaseOrderListParams,
-    SavePurchaseOrderDraftRequest, SavePurchaseOrderDraftResult, StartPurchaseChangeRequest,
-    StartPurchaseChangeResult, SubmitPurchaseChangeRequest, SubmitPurchaseOrderRequest,
-    SubmitPurchaseOrderResult, VoidPurchaseOrderRequest, VoidPurchaseOrderResult,
+    CreatePurchaseOrdersFromSourcingResult, MaintainPurchaseSourceRequest, PurchaseChangeOrderListParams,
+    PurchaseOrderListParams, SavePurchaseOrderDraftRequest, SavePurchaseOrderDraftResult,
+    StartPurchaseChangeRequest, StartPurchaseChangeResult, SubmitPurchaseChangeRequest,
+    SubmitPurchaseOrderRequest, SubmitPurchaseOrderResult, VoidPurchaseOrderRequest, VoidPurchaseOrderResult,
 };
-use erp_procurement::service::purchase_order::PurchaseOrderService;
 use erp_read_models::purchase_center::dto::{
     CreationBasisListParams, CreationBasisView, PurchaseChangeOrderView, PurchaseOrderCenterView,
 };
@@ -285,19 +283,6 @@ pub async fn purchase_change_submit(
     .await?;
 
     Ok(ApiResponse::ok_with_data(view))
-}
-
-/// 保留旧采购变更直接生效入口，但恒返回冲突，不改写采购单。只有审批运行时的 `on_final_approve` 可以触发最终动作。
-pub async fn purchase_change_effect(
-    State(_state): State<HttpState>,
-    Extension(_actor): Extension<AuditActor>,
-    Path(_id): Path<String>,
-    Json(_req): Json<EffectPurchaseChangeRequest>,
-) -> Result<PurchaseChangeEffectResult> {
-    match PurchaseOrderService::reject_client_effect() {
-        Err(error) => Err(error.into()),
-        Ok(result) => Ok(ApiResponse::ok_with_data(result)),
-    }
 }
 
 /// 撤回尚未最终通过的采购变更审批。

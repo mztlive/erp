@@ -89,16 +89,11 @@ macro_rules! from_domain {
 from_domain!(erp_support);
 from_domain!(erp_audit);
 impl From<persistence_core::Error> for Error {
-    // 转换持久化错误时区分版本冲突、瞬态事务和未知提交；三个历史索引保留原重复键错误，交给 HTTP 兼容分支处理，不触发回执恢复。
+    // 转换持久化错误时区分版本冲突、瞬态事务和未知提交；重复键冲突映射为冲突错误。
     fn from(error: persistence_core::Error) -> Self {
         match error {
-            error @ persistence_core::Error::DuplicateKey(_) => {
-                if historical_http_index(error.duplicate_index_name()) {
-                    // 这三个索引无活动生产者。保留 typed DuplicateKey，不能伪装成回执重复。
-                    Self::RepositoryError(error)
-                } else {
-                    Self::ConflictError("数据已存在，请勿重复提交".to_string())
-                }
+            persistence_core::Error::DuplicateKey(_) => {
+                Self::ConflictError("数据已存在，请勿重复提交".to_string())
             },
             persistence_core::Error::OptimisticLockingError => {
                 Self::ConflictError("当前资料已有更新版本，请刷新核对后再试".to_string())
@@ -110,16 +105,6 @@ impl From<persistence_core::Error> for Error {
             other => Self::RepositoryError(other),
         }
     }
-}
-
-// 识别仅由 HTTP 兼容层处理的三个已归档唯一索引，避免把这些重复键归入业务命令的回执恢复范围。
-fn historical_http_index(index_name: Option<&str>) -> bool {
-    matches!(
-        index_name,
-        Some("uk_procurement_confirmation_lines_confirmation_line")
-            | Some("uk_procurement_confirmation_lines_active_confirmation_line")
-            | Some("uk_product_publication_revisions_publication_revision")
-    )
 }
 
 impl From<validator::ValidationErrors> for Error {
@@ -217,25 +202,13 @@ mod tests {
     }
 
     #[test]
-    fn historical_indexes_keep_typed_duplicate_for_http() {
+    fn unknown_and_retired_duplicates_remain_ordinary_conflict() {
         for index in [
+            "unknown_index",
             "uk_procurement_confirmation_lines_confirmation_line",
             "uk_procurement_confirmation_lines_active_confirmation_line",
             "uk_product_publication_revisions_publication_revision",
         ] {
-            let error = Error::from(named_duplicate(index));
-            assert!(!matches!(&error, Error::ReceiptDuplicate(_)));
-            let Error::RepositoryError(source) = error else {
-                panic!("historical duplicate must remain typed until HTTP");
-            };
-            assert!(matches!(&source, persistence_core::Error::DuplicateKey(_)));
-            assert_eq!(source.duplicate_index_name(), Some(index));
-        }
-    }
-
-    #[test]
-    fn unknown_duplicate_and_similar_historical_name_remain_ordinary_conflict() {
-        for index in ["unknown_index", "uk_product_publication_revisions_publication_revision_extra"] {
             let error = Error::from(named_duplicate(index));
             assert!(matches!(&error, Error::ConflictError(message) if message == "数据已存在，请勿重复提交"));
         }

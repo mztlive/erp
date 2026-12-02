@@ -4062,16 +4062,6 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
             {
                 module: "admin",
                 method: "POST",
-                path: "/admin/purchase-change-orders/{id}/effect",
-                description: "采购变更生效",
-                permission: {
-                    resource: "purchase_change_order",
-                    action: "post",
-                },
-            },
-            {
-                module: "admin",
-                method: "POST",
                 path: "/admin/purchase-change-orders/{id}/draft",
                 description: "保存原采购变更草稿",
                 permission: {
@@ -5358,16 +5348,6 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
             {
                 module: "admin",
                 method: "GET",
-                path: "/admin/supplier-payments/merge-candidates",
-                description: "查询可合并的同供应商付款任务",
-                permission: {
-                    resource: "payable_account",
-                    action: "detail",
-                },
-            },
-            {
-                module: "admin",
-                method: "GET",
                 path: "/admin/supplier-payments/{id}",
                 description: "查询供应商付款单详情",
                 permission: {
@@ -5850,16 +5830,6 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
             {
                 module: "admin",
                 method: "POST",
-                path: "/admin/customer-refunds/{id}/post",
-                description: "客户退款过账",
-                permission: {
-                    resource: "customer_refund",
-                    action: "post",
-                },
-            },
-            {
-                module: "admin",
-                method: "POST",
                 path: "/admin/supplier-refunds",
                 description: "登记供应商退款草稿",
                 permission: {
@@ -5905,16 +5875,6 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
                 permission: {
                     resource: "supplier_refund",
                     action: "cancel_approval",
-                },
-            },
-            {
-                module: "admin",
-                method: "POST",
-                path: "/admin/supplier-refunds/{id}/post",
-                description: "供应商退款过账",
-                permission: {
-                    resource: "supplier_refund",
-                    action: "post",
                 },
             },
             {
@@ -5970,16 +5930,6 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
             {
                 module: "admin",
                 method: "POST",
-                path: "/admin/receipt-reversals/{id}/post",
-                description: "回款冲正过账",
-                permission: {
-                    resource: "receipt_reversal",
-                    action: "post",
-                },
-            },
-            {
-                module: "admin",
-                method: "POST",
                 path: "/admin/payment-reversals",
                 description: "登记付款冲正草稿",
                 permission: {
@@ -6025,16 +5975,6 @@ export const PERMISSION_GROUPS: PermissionGroup[] = [
                 permission: {
                     resource: "payment_reversal",
                     action: "cancel_approval",
-                },
-            },
-            {
-                module: "admin",
-                method: "POST",
-                path: "/admin/payment-reversals/{id}/post",
-                description: "付款冲正过账",
-                permission: {
-                    resource: "payment_reversal",
-                    action: "post",
                 },
             },
             {

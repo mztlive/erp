@@ -6,7 +6,9 @@ use axum::http::request::Parts;
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use validator::Validate;
 
+use crate::http::errors::Error;
 use crate::http::errors::request_rejection::RequestError;
 
 /// JSON 请求提取器，成功行为与 Axum Json 相同。
@@ -63,6 +65,60 @@ impl<T: DeserializeOwned> Query<T> {
     }
 }
 
+/// 统一解码并执行 `validator::Validate` 校验的请求拒绝。
+#[derive(Debug)]
+pub enum ValidatedRejection {
+    Request(RequestError),
+    Validation(Error),
+}
+
+impl IntoResponse for ValidatedRejection {
+    fn into_response(self) -> Response {
+        match self {
+            Self::Request(err) => err.into_response(),
+            Self::Validation(err) => err.into_response(),
+        }
+    }
+}
+
+/// 解码后自动执行 `validator::Validate` 的 JSON 请求提取器。
+#[derive(Debug)]
+pub struct ValidatedJson<T>(pub T);
+
+impl<S, T> FromRequest<S> for ValidatedJson<T>
+where
+    S: Send + Sync,
+    T: DeserializeOwned + Validate,
+{
+    type Rejection = ValidatedRejection;
+
+    async fn from_request(request: Request, state: &S) -> Result<Self, Self::Rejection> {
+        let Json(value) =
+            Json::<T>::from_request(request, state).await.map_err(ValidatedRejection::Request)?;
+        value.validate().map_err(|errors| ValidatedRejection::Validation(Error::from(errors)))?;
+        Ok(Self(value))
+    }
+}
+
+/// 解码后自动执行 `validator::Validate` 校验的查询参数提取器。
+#[derive(Debug)]
+pub struct ValidatedQuery<T>(pub T);
+
+impl<S, T> FromRequestParts<S> for ValidatedQuery<T>
+where
+    S: Send + Sync,
+    T: DeserializeOwned + Validate,
+{
+    type Rejection = ValidatedRejection;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        let Query(value) =
+            Query::<T>::from_request_parts(parts, state).await.map_err(ValidatedRejection::Request)?;
+        value.validate().map_err(|errors| ValidatedRejection::Validation(Error::from(errors)))?;
+        Ok(Self(value))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use axum::body::{Body, to_bytes};
@@ -70,11 +126,18 @@ mod tests {
     use erp_supplier_catalog::supplier_catalog_adoption::SaveBatchRequest;
     use serde::Deserialize;
     use serde_json::json;
+    use validator::Validate;
 
     use super::*;
 
     #[derive(Debug, Deserialize)]
     struct Input {
+        count: u32,
+    }
+
+    #[derive(Debug, Deserialize, Validate)]
+    struct ValidatedInput {
+        #[validate(range(min = 1, max = 10, message = "数量必须在1-10之间"))]
         count: u32,
     }
 
@@ -136,5 +199,50 @@ mod tests {
             Query::<Input>::try_from_uri(&"/?count=bad".parse().unwrap()).unwrap_err().into_response();
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
         assert_eq!(response.headers()["content-type"], "application/json");
+    }
+
+    #[tokio::test]
+    async fn validated_json_and_query_preserve_request_and_validation_contracts() {
+        let json_req = |body: &str| {
+            Request::builder()
+                .header("content-type", "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap()
+        };
+        assert_eq!(
+            ValidatedJson::<ValidatedInput>::from_request(json_req(r#"{"count":3}"#), &())
+                .await
+                .unwrap()
+                .0
+                .count,
+            3
+        );
+        let decode_err = ValidatedJson::<ValidatedInput>::from_request(json_req("{}"), &())
+            .await
+            .unwrap_err()
+            .into_response();
+        assert_eq!(decode_err.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+        let validate_err = ValidatedJson::<ValidatedInput>::from_request(json_req(r#"{"count":0}"#), &())
+            .await
+            .unwrap_err()
+            .into_response();
+        assert_eq!(validate_err.status(), StatusCode::BAD_REQUEST);
+        let body: serde_json::Value =
+            serde_json::from_slice(&to_bytes(validate_err.into_body(), usize::MAX).await.unwrap()).unwrap();
+        assert_eq!(body["code"], "INVALID_REQUEST");
+        assert_eq!(body["errorMessage"], "请修改标记的字段后重新提交");
+        assert_eq!(body["fieldErrors"]["count"], "数量必须在1-10之间");
+
+        let (mut parts, _) = Request::builder().uri("/?count=0").body(Body::empty()).unwrap().into_parts();
+        let query_err = ValidatedQuery::<ValidatedInput>::from_request_parts(&mut parts, &())
+            .await
+            .unwrap_err()
+            .into_response();
+        assert_eq!(query_err.status(), StatusCode::BAD_REQUEST);
+        let qbody: serde_json::Value =
+            serde_json::from_slice(&to_bytes(query_err.into_body(), usize::MAX).await.unwrap()).unwrap();
+        assert_eq!(qbody["code"], "INVALID_REQUEST");
+        assert_eq!(qbody["fieldErrors"]["count"], "数量必须在1-10之间");
     }
 }

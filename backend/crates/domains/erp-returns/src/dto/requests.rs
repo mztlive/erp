@@ -561,10 +561,6 @@ pub struct CreateCustomerRefundRequest {
     pub occurred_at: Instant,
 }
 
-/// 客户退款过账请求（仅由最终通过动作内部消费；HTTP 旁路已关闭）。
-#[derive(Debug, Clone, Serialize, Deserialize, Validate, Default)]
-pub struct PostCustomerRefundRequest {}
-
 /// 客户退款提交审批请求。客户端不得选择定义或审批人。
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
 #[serde(deny_unknown_fields)]
@@ -629,10 +625,6 @@ pub struct CreateSupplierRefundRequest {
     pub occurred_at: Instant,
 }
 
-/// 供应商退款过账请求（仅由最终通过动作内部消费；HTTP 旁路已关闭）。
-#[derive(Debug, Clone, Serialize, Deserialize, Validate, Default)]
-pub struct PostSupplierRefundRequest {}
-
 /// 供应商退款提交审批请求。客户端不得选择定义或审批人。
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
 #[serde(deny_unknown_fields)]
@@ -691,10 +683,6 @@ pub struct CreateReceiptReversalRequest {
     pub occurred_at: Instant,
 }
 
-/// 回款冲正过账请求（仅由最终通过动作内部消费；HTTP 旁路已关闭）。
-#[derive(Debug, Clone, Serialize, Deserialize, Validate, Default)]
-pub struct PostReceiptReversalRequest {}
-
 /// 回款冲正提交审批请求。客户端不得选择定义或审批人。
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
 #[serde(deny_unknown_fields)]
@@ -750,10 +738,6 @@ pub struct CreatePaymentReversalRequest {
     /// 冲正实际发生时间（秒级时间戳）。
     pub occurred_at: Instant,
 }
-
-/// 付款冲正过账请求（仅由最终通过动作内部消费；HTTP 旁路已关闭）。
-#[derive(Debug, Clone, Serialize, Deserialize, Validate, Default)]
-pub struct PostPaymentReversalRequest {}
 
 /// 付款冲正提交审批请求。客户端不得选择定义或审批人。
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
@@ -831,12 +815,10 @@ mod tests {
         };
         assert!(valid.validate().is_ok());
 
-        let bad_version =
-            ProcurementReturnSalesReturnCaseRequest { expected_version: 0, ..valid.clone() };
+        let bad_version = ProcurementReturnSalesReturnCaseRequest { expected_version: 0, ..valid.clone() };
         assert!(bad_version.validate().is_err());
 
-        let blank_reason =
-            ProcurementReturnSalesReturnCaseRequest { reason: "  ".into(), ..valid.clone() };
+        let blank_reason = ProcurementReturnSalesReturnCaseRequest { reason: "  ".into(), ..valid.clone() };
         assert!(blank_reason.validate().is_err());
 
         let long_reason =
@@ -847,8 +829,7 @@ mod tests {
             ProcurementReturnSalesReturnCaseRequest { idempotency_key: "\t".into(), ..valid.clone() };
         assert!(blank_key.validate().is_err());
 
-        let long_key =
-            ProcurementReturnSalesReturnCaseRequest { idempotency_key: "k".repeat(129), ..valid };
+        let long_key = ProcurementReturnSalesReturnCaseRequest { idempotency_key: "k".repeat(129), ..valid };
         assert!(long_key.validate().is_err());
 
         let unknown = serde_json::from_str::<ProcurementReturnSalesReturnCaseRequest>(

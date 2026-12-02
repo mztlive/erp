@@ -106,8 +106,6 @@ pub struct CreateCustomerRequest {
     pub customer_no: String,
     /// 默认客户付款条件引用（受控码表字典）。
     pub default_payment_term_id: Option<String>,
-    /// 兼容旧客户端的负责销售字段；服务端忽略该值，首条 OWNER 固定为创建人。
-    pub owner_user_id: Option<String>,
     /// 归属生效开始日期。
     pub valid_from: BusinessDate,
     /// 归属生效结束日期；`None` 表示长期有效。
@@ -386,26 +384,12 @@ mod tests {
         let request: super::CreateCustomerRequest = serde_json::from_value(json!({
             "party_id": "party-1",
             "customer_no": "C-2026-001",
-            "owner_user_id": "admin-1",
             "valid_from": "2026-01-01",
             "change_reason": "首次建档",
         }))
         .unwrap();
         assert_eq!(request.customer_no, "C-2026-001");
-        assert_eq!(request.owner_user_id.as_deref(), Some("admin-1"));
         assert!(request.status.is_none(), "status 缺省由 Service 按启用处理");
-    }
-
-    #[test]
-    fn create_customer_request_accepts_missing_owner() {
-        let request: super::CreateCustomerRequest = serde_json::from_value(json!({
-            "party_id": "party-1",
-            "customer_no": "C-2026-002",
-            "valid_from": "2026-01-01",
-            "change_reason": "首次建档",
-        }))
-        .unwrap();
-        assert!(request.owner_user_id.is_none());
     }
 
     #[test]

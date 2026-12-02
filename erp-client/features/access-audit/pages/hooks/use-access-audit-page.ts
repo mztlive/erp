@@ -203,7 +203,6 @@ function useAccessAuditPage(surface: "access" | "audit" = "access") {
     )
 
     const data = pageQuery.data
-    const policies = data?.governancePolicies
 
     const changeFlow = useAccessChangeFlow({
         setActionError,
@@ -223,7 +222,6 @@ function useAccessAuditPage(surface: "access" | "audit" = "access") {
     // ── columns ──
     const { auditColumns, roleColumns, userColumns } = useAccessColumns({
         data,
-        policies,
         canEditRole: hasPermission(permissions, "role:update"),
         canDeleteRole: hasPermission(permissions, "role:delete"),
         router,

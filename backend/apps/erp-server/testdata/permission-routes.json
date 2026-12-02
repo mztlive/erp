@@ -4778,18 +4778,6 @@
   },
   {
     "method": "POST",
-    "path": "/purchase-change-orders/{id}/effect",
-    "handler": "purchase_order::purchase_change_effect",
-    "code": "purchase_change_order:post",
-    "group": "采购单",
-    "group_desc": "采购单、采购提交与采购变更管理",
-    "description": "采购变更生效",
-    "guards": [
-      "purchase_change_order:post"
-    ]
-  },
-  {
-    "method": "POST",
     "path": "/purchase-change-orders/{id}/draft",
     "handler": "purchase_order::change_draft::purchase_change_save_draft",
     "code": "purchase_change_order:submit",
@@ -6110,18 +6098,6 @@
   },
   {
     "method": "GET",
-    "path": "/supplier-payments/merge-candidates",
-    "handler": "payable::supplier_payment_merge_candidates",
-    "code": "payable_account:detail",
-    "group": "供应商往来",
-    "group_desc": "应付台账、付款单与进项发票登记管理",
-    "description": "查询可合并的同供应商付款任务",
-    "guards": [
-      "payable_account:detail"
-    ]
-  },
-  {
-    "method": "GET",
     "path": "/supplier-payments/{id}",
     "handler": "payable::supplier_payment_detail",
     "code": "supplier_payment:detail",
@@ -6698,18 +6674,6 @@
   },
   {
     "method": "POST",
-    "path": "/customer-refunds/{id}/post",
-    "handler": "returns::customer_refund::customer_refund_post",
-    "code": "customer_refund:post",
-    "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
-    "description": "客户退款过账",
-    "guards": [
-      "customer_refund:post"
-    ]
-  },
-  {
-    "method": "POST",
     "path": "/supplier-refunds",
     "handler": "returns::supplier_refund::supplier_refund_create",
     "code": "supplier_refund:create",
@@ -6766,18 +6730,6 @@
     "description": "撤回供应商退款审批",
     "guards": [
       "supplier_refund:cancel_approval"
-    ]
-  },
-  {
-    "method": "POST",
-    "path": "/supplier-refunds/{id}/post",
-    "handler": "returns::supplier_refund::supplier_refund_post",
-    "code": "supplier_refund:post",
-    "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
-    "description": "供应商退款过账",
-    "guards": [
-      "supplier_refund:post"
     ]
   },
   {
@@ -6842,18 +6794,6 @@
   },
   {
     "method": "POST",
-    "path": "/receipt-reversals/{id}/post",
-    "handler": "returns::receipt_reversal::receipt_reversal_post",
-    "code": "receipt_reversal:post",
-    "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
-    "description": "回款冲正过账",
-    "guards": [
-      "receipt_reversal:post"
-    ]
-  },
-  {
-    "method": "POST",
     "path": "/payment-reversals",
     "handler": "returns::payment_reversal::payment_reversal_create",
     "code": "payment_reversal:create",
@@ -6910,18 +6850,6 @@
     "description": "撤回付款冲正审批",
     "guards": [
       "payment_reversal:cancel_approval"
-    ]
-  },
-  {
-    "method": "POST",
-    "path": "/payment-reversals/{id}/post",
-    "handler": "returns::payment_reversal::payment_reversal_post",
-    "code": "payment_reversal:post",
-    "group": "退货退款",
-    "group_desc": "销售退货/拒收、采购退货与退款冲正管理",
-    "description": "付款冲正过账",
-    "guards": [
-      "payment_reversal:post"
     ]
   },
   {

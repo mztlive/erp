@@ -7,9 +7,8 @@ use erp_read_models::returns_center::ReturnsReadService;
 use erp_read_models::returns_center::dto::PaymentReversalView;
 use erp_returns::dto::{
     CancelPaymentReversalApprovalRequest, CommitPaymentReversalRequest, CreatePaymentReversalRequest,
-    PostPaymentReversalRequest, SubmitPaymentReversalRequest,
+    SubmitPaymentReversalRequest,
 };
-use erp_returns::service::ReturnsService;
 use erp_reverse_flow::reverse_flow::ReturnsProcess;
 
 use crate::http::errors::Result;
@@ -101,17 +100,4 @@ pub async fn payment_reversal_cancel_approval(
     .await?;
 
     Ok(ApiResponse::ok_with_data(view))
-}
-
-/// 旧付款冲正直接过账入口始终返回冲突，不据其请求形成资金事实；只能由审批最终通过动作触发过账。
-pub async fn payment_reversal_post(
-    State(_state): State<HttpState>,
-    Extension(_actor): Extension<AuditActor>,
-    Path(_id): Path<String>,
-    Json(_req): Json<PostPaymentReversalRequest>,
-) -> Result<PaymentReversalView> {
-    match ReturnsService::reject_payment_reversal_client_post() {
-        Err(error) => Err(error.into()),
-        Ok(never) => match never {},
-    }
 }

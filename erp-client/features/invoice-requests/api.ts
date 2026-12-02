@@ -59,9 +59,6 @@ export type InvoiceRequest = {
     closed_amount?: string
     close_reason?: string | null
     can_close?: boolean
-    closedAmount?: string
-    closeReason?: string | null
-    canClose?: boolean
     work_item_id?: string | null
     approval?: DocumentApprovalViewDto | null
 }
@@ -178,19 +175,10 @@ export function normalizeInvoiceRequest(row: unknown): InvoiceRequest {
     const wire = asRecord(row)
     const nested = asRecord(wire.data)
     const knownStatus = knownRequestStatus(wire.status)
-    const closedAmount = decimalText(
-        wire.closed_amount ?? wire.closedAmount,
-        "0.00",
-    )
-    const closeReason = optionalText(
-        wire.close_reason !== undefined ? wire.close_reason : wire.closeReason,
-    )
+    const closedAmount = decimalText(wire.closed_amount, "0.00")
+    const closeReason = optionalText(wire.close_reason)
     const canClose =
-        typeof wire.can_close === "boolean"
-            ? wire.can_close
-            : typeof wire.canClose === "boolean"
-              ? wire.canClose
-              : undefined
+        typeof wire.can_close === "boolean" ? wire.can_close : undefined
     const normalized: InvoiceRequest = {
         id: textOf(wire.id),
         version: versionOf(wire.version),
@@ -242,9 +230,6 @@ export function normalizeInvoiceRequest(row: unknown): InvoiceRequest {
         closed_amount: closedAmount,
         close_reason: closeReason,
         can_close: canClose,
-        closedAmount,
-        closeReason,
-        canClose,
         work_item_id: textOf(wire.work_item_id) || null,
         approval: readableApproval(wire.approval),
     }

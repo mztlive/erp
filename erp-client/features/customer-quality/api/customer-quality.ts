@@ -20,35 +20,14 @@ export type PeriodPolicyInput = {
     scenario?: CustomerQualityScenario
 }
 
-/** 后端投影响应（E3 契约目标形状；字段 snake_case 与 api-contract 一致）。 */
+/** 后端投影响应（camelCase，与 ReadModel 契约一致）。 */
 type CustomerQualityViewDto = CustomerQualityView & {
-    as_of?: string
-    projected_at?: string
+    asOf?: string
 }
 
-type PeriodPolicyDto = CustomerQualityPeriodPolicy & {
-    has_default?: boolean
-    period_basis?: string
-    customer_quality_period_policy_id?: string
-    customer_quality_period_policy_version?: number
-    selection_source?: string
-}
+type PeriodPolicyDto = CustomerQualityPeriodPolicy
 
-type ExportJobDto = {
-    job_id?: string
-    jobId?: string
-    id?: string
-    status?: CustomerQualityExportJob["status"]
-    total?: number
-    completed?: number
-    filter_summary?: string
-    period?: { from: string; to: string }
-    permission_version?: string
-    projection_watermark?: string
-    amount_basis_note?: string
-    download_label?: string
-    expires_at?: string
-}
+type ExportJobDto = Partial<CustomerQualityExportJob>
 
 function queryToParams(query: CustomerQualityQuery): Record<string, unknown> {
     return {
@@ -77,29 +56,25 @@ function queryToParams(query: CustomerQualityQuery): Record<string, unknown> {
 
 function adaptPeriodPolicy(dto: PeriodPolicyDto): CustomerQualityPeriodPolicy {
     return {
-        hasDefault: dto.hasDefault ?? dto.has_default ?? false,
+        hasDefault: dto.hasDefault ?? false,
         from: dto.from,
         to: dto.to,
-        periodBasis: dto.periodBasis ?? dto.period_basis,
+        periodBasis: dto.periodBasis,
         timezone: dto.timezone ?? "Asia/Shanghai",
-        customerQualityPeriodPolicyId:
-            dto.customerQualityPeriodPolicyId ??
-            dto.customer_quality_period_policy_id,
+        customerQualityPeriodPolicyId: dto.customerQualityPeriodPolicyId,
         customerQualityPeriodPolicyVersion:
-            dto.customerQualityPeriodPolicyVersion ??
-            dto.customer_quality_period_policy_version,
-        selectionSource: (dto.selectionSource ??
-            dto.selection_source) as CustomerQualityPeriodPolicy["selectionSource"],
+            dto.customerQualityPeriodPolicyVersion,
+        selectionSource: dto.selectionSource,
         presets: dto.presets,
     }
 }
 
 /**
- * 适配 E3 投影视图：若后端用 as_of 表示新鲜度，写入 freshness.projectedAt。
+ * 适配 E3 投影视图：若后端仅提供 asOf，写入 freshness.projectedAt。
  * 禁止用客户端时间填充。
  */
 function adaptView(dto: CustomerQualityViewDto): CustomerQualityView {
-    const asOf = dto.as_of ?? dto.projected_at
+    const asOf = dto.asOf
     if (asOf && dto.freshness) {
         return {
             ...dto,
@@ -153,19 +128,19 @@ export async function startCustomerQualityExport(input: {
     })
 
     return {
-        jobId: dto.jobId ?? dto.job_id ?? dto.id ?? "",
+        jobId: dto.jobId ?? "",
         status: dto.status ?? "queued",
         total: dto.total ?? input.rowCount,
         completed: dto.completed ?? 0,
-        filterSummary: dto.filter_summary ?? input.filterSummary,
+        filterSummary: dto.filterSummary ?? input.filterSummary,
         period: dto.period ?? { from: input.query.from, to: input.query.to },
-        permissionVersion: dto.permission_version ?? input.permissionVersion,
+        permissionVersion: dto.permissionVersion ?? input.permissionVersion,
         projectionWatermark:
-            dto.projection_watermark ?? input.projectionWatermark,
+            dto.projectionWatermark ?? input.projectionWatermark,
         amountBasisNote:
-            dto.amount_basis_note ??
+            dto.amountBasisNote ??
             "成交金额为含税，实际盈亏为不含税；卡券收入不进入实际盈亏列；缺失成本不写作 0。",
-        downloadLabel: dto.download_label,
-        expiresAt: dto.expires_at,
+        downloadLabel: dto.downloadLabel,
+        expiresAt: dto.expiresAt,
     }
 }

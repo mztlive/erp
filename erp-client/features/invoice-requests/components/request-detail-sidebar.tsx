@@ -126,12 +126,8 @@ export function InvoiceRequestDetailSidebar({
     const isApproved = request.status === "approved"
     const isCompleted = request.status === "completed"
     const isClosed = request.status === "closed"
-    const closedAmount = request.closed_amount ?? request.closedAmount ?? "0.00"
-    const closeReason = (
-        request.close_reason ??
-        request.closeReason ??
-        ""
-    ).trim()
+    const closedAmount = request.closed_amount ?? "0.00"
+    const closeReason = (request.close_reason ?? "").trim()
 
     const step1State: StepState = isDraft ? "active" : "done"
     const step2State: StepState =

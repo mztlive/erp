@@ -66,8 +66,7 @@ export function InventoryLedgerPage() {
         occurredTo,
         sortValue,
         pageSize,
-        cursorParam,
-        cursorOffset,
+        pageParam,
         operatorUserIds,
         applicantUserIds,
         handlerUserIds,
@@ -90,9 +89,8 @@ export function InventoryLedgerPage() {
     })
     const { pagination, resetPagination, handlePaginationChange } =
         useInventoryLedgerPagination({
-            view,
             pageSize,
-            cursorOffset,
+            page: pageParam,
             patchUrl,
         })
     const filters = useLedgerFilters({
@@ -162,7 +160,7 @@ export function InventoryLedgerPage() {
                 movementType,
                 occurredFrom,
                 occurredTo,
-                cursorParam,
+                page: pageParam,
                 pageSize: pagination.pageSize,
                 sortValue,
                 balanceIdParam,
@@ -182,7 +180,7 @@ export function InventoryLedgerPage() {
             movementType,
             occurredFrom,
             occurredTo,
-            cursorParam,
+            pageParam,
             pagination.pageSize,
             sortValue,
             balanceIdParam,

@@ -343,9 +343,8 @@ function InvoiceExecutionWorkbench({
                 variant="info"
             >
                 {taskRequest.status === "closed"
-                    ? taskRequest.close_reason?.trim() ||
-                      taskRequest.closeReason?.trim()
-                        ? `关闭原因：${taskRequest.close_reason?.trim() || taskRequest.closeReason?.trim()}`
+                    ? taskRequest.close_reason?.trim()
+                        ? `关闭原因：${taskRequest.close_reason.trim()}`
                         : "剩余未开票额度已释放。"
                     : item.status === "OPEN"
                       ? item.actionBlockers[0]?.message

@@ -6,7 +6,6 @@ import { hasPermission } from "@/lib/permissions"
 import { usePathname, useRouter, useSearchParams } from "@/lib/navigation"
 
 import { patchUrl as patchSearchParams } from "@/lib/patch-search-params"
-import { decodeInventoryCursor } from "@/features/inventory/lib/cursor"
 import {
     defaultSortValue,
     parseAvailability,
@@ -39,8 +38,7 @@ export interface InventoryLedgerUrlState {
     occurredTo: string | undefined
     sortValue: string
     pageSize: number
-    cursorParam: string | undefined
-    cursorOffset: number
+    pageParam: number
     operatorUserIds: string | undefined
     applicantUserIds: string | undefined
     handlerUserIds: string | undefined
@@ -100,10 +98,12 @@ export function useInventoryLedgerUrlState(): InventoryLedgerUrlState {
         Number.isSafeInteger(pageSizeParam) && pageSizeParam > 0
             ? Math.min(pageSizeParam, 100)
             : 20
-    const cursorParam = unauthorizedKeys.length
-        ? undefined
-        : (searchParams.get("cursor") ?? undefined)
-    const cursorOffset = decodeInventoryCursor(cursorParam, view)
+    const rawPage = Number(searchParams.get("page") ?? "1")
+    const pageParam = unauthorizedKeys.length
+        ? 1
+        : Number.isSafeInteger(rawPage) && rawPage >= 1
+          ? rawPage
+          : 1
     const operatorUserIds = canFilterPeople
         ? (searchParams.get("operatorUserIds") ?? undefined)
         : undefined
@@ -117,9 +117,13 @@ export function useInventoryLedgerUrlState(): InventoryLedgerUrlState {
     const patchUrl = React.useCallback<LedgerPatchUrl>(
         (patch, options) =>
             patchSearchParams(
-                { router, pathname, searchParams, view, clearCursor: true },
+                { router, pathname, searchParams, view },
                 {
                     ...patch,
+                    ...(!("page" in patch) && !("pageSize" in patch)
+                        ? { page: null }
+                        : {}),
+                    ...(searchParams.has("cursor") ? { cursor: null } : {}),
                     ...(!canFilterWarehouse ? { warehouseId: null } : {}),
                     ...(!canFilterPeople
                         ? {
@@ -128,7 +132,7 @@ export function useInventoryLedgerUrlState(): InventoryLedgerUrlState {
                               handlerUserIds: null,
                           }
                         : {}),
-                    ...(unauthorizedKeys.length ? { cursor: null } : {}),
+                    ...(unauthorizedKeys.length ? { page: null } : {}),
                 },
                 options,
             ),
@@ -183,8 +187,7 @@ export function useInventoryLedgerUrlState(): InventoryLedgerUrlState {
         occurredTo,
         sortValue,
         pageSize,
-        cursorParam,
-        cursorOffset,
+        pageParam,
         operatorUserIds,
         applicantUserIds,
         handlerUserIds,

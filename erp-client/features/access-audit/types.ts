@@ -31,59 +31,6 @@ type ActionBlocker = Readonly<{
     message: string
 }>
 
-type UserRoleTimePolicy =
-    | {
-          state: "MISSING"
-          allowedActions: readonly string[]
-          blockerCode: "USER_ROLE_TIME_POLICY_MISSING"
-      }
-    | {
-          state: "CONFIGURED"
-          policyVersion: string
-          schedulingAllowed: boolean
-          expirationAllowed: boolean
-      }
-
-type FieldPolicyGranularity =
-    | {
-          state: "MISSING"
-          editable: false
-          blockerCode: "FIELD_POLICY_GRANULARITY_MISSING"
-      }
-    | {
-          state: "CONFIGURED"
-          policyVersion: string
-          editableTargets: readonly {
-              policyTargetId: string
-              label: string
-          }[]
-      }
-
-type AuditAccessPolicy =
-    | {
-          state: "MISSING"
-          fallbackFrom: string
-          fallbackTo: string
-          configurationExportAllowed: false
-          auditExportAllowed: false
-          blockerCode: "AUDIT_ACCESS_POLICY_MISSING"
-      }
-    | {
-          state: "CONFIGURED"
-          policyVersion: string
-          defaultFrom: string
-          defaultTo: string
-          maxOnlineWindowSeconds: number
-          configurationExportThreshold: { maxRows?: number }
-          auditExportThreshold: { maxWindowSeconds?: number; maxRows?: number }
-      }
-
-export type AccessGovernancePolicyView = Readonly<{
-    userRoleTimePolicy: UserRoleTimePolicy
-    fieldPolicyGranularity: FieldPolicyGranularity
-    auditAccessPolicy: AuditAccessPolicy
-}>
-
 /** 权限覆盖按模块归并的一项。 */
 export type PermissionGroupCountView = Readonly<{
     name: string
@@ -227,7 +174,6 @@ export type EffectiveAccessView = Readonly<{
     deniedOrBlocked: readonly AccessExplanationView[]
     permissionVersion: string
     calculatedAt: string
-    governancePolicies: AccessGovernancePolicyView
     allowedActions: readonly string[]
     actionBlockers: readonly ActionBlocker[]
 }>
@@ -294,7 +240,6 @@ export type AccessListView = Readonly<{
     watermark: string
     calculatedAt: string
     metrics: AccessListMetrics
-    governancePolicies: AccessGovernancePolicyView
     emptyReason?: AccessEmptyReason
     /** 字段掩码：列保留、值显示掩码文案 */
     fieldMaskNote?: string
@@ -303,8 +248,6 @@ export type AccessListView = Readonly<{
     scopes: readonly ScopeRow[]
     fieldPolicies: readonly FieldPolicyRow[]
     auditEvents: readonly AuditEventRow[]
-    auditCoverageFrom?: string
-    auditCoverageTo?: string
     allowedActions: readonly string[]
     actionBlockers: readonly ActionBlocker[]
     /** 本工作面只提交权限对象命令，不承载任务处理。 */

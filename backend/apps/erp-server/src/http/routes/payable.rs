@@ -53,13 +53,6 @@ fn payment_routes() -> Router<HttpState> {
             ),
         )
         .route(
-            "/supplier-payments/merge-candidates",
-            permission_route(
-                get(payable::supplier_payment_merge_candidates),
-                &permissions::payable::ACCOUNT_DETAIL,
-            ),
-        )
-        .route(
             "/supplier-payments/{id}",
             permission_route(
                 get(payable::supplier_payment_detail),

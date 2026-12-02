@@ -14,7 +14,7 @@ export interface BuildListQueryInput {
     movementType: string[]
     occurredFrom: string | undefined
     occurredTo: string | undefined
-    cursorParam: string | undefined
+    page: number
     pageSize: number
     sortValue: string
     balanceIdParam: string | undefined
@@ -36,7 +36,7 @@ export function buildListQuery(input: BuildListQueryInput): InventoryQuery {
         movementType: input.movementType,
         occurredFrom: input.occurredFrom,
         occurredTo: input.occurredTo,
-        cursor: input.cursorParam,
+        page: input.page,
         pageSize: input.pageSize,
         sort: input.sortValue.split(",").filter(Boolean),
         balanceId: input.balanceIdParam,

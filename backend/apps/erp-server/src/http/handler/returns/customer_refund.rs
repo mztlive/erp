@@ -7,9 +7,8 @@ use erp_read_models::returns_center::ReturnsReadService;
 use erp_read_models::returns_center::dto::{CustomerRefundListParams, CustomerRefundView, PageView};
 use erp_returns::dto::{
     CancelCustomerRefundApprovalRequest, CommitCustomerRefundRequest, CreateCustomerRefundRequest,
-    PostCustomerRefundRequest, SubmitCustomerRefundRequest,
+    SubmitCustomerRefundRequest,
 };
-use erp_returns::service::ReturnsService;
 use erp_reverse_flow::reverse_flow::ReturnsProcess;
 
 use crate::http::errors::Result;
@@ -114,18 +113,4 @@ pub async fn customer_refund_cancel_approval(
     .await?;
 
     Ok(ApiResponse::ok_with_data(view))
-}
-
-/// 兼容旧的客户退款直接过账入口，始终返回冲突，不接受客户端据此改写业务事实。
-/// 实际过账只在审批最终通过动作中执行。
-pub async fn customer_refund_post(
-    State(_state): State<HttpState>,
-    Extension(_actor): Extension<AuditActor>,
-    Path(_id): Path<String>,
-    Json(_req): Json<PostCustomerRefundRequest>,
-) -> Result<CustomerRefundView> {
-    match ReturnsService::reject_client_post() {
-        Err(error) => Err(error.into()),
-        Ok(never) => match never {},
-    }
 }

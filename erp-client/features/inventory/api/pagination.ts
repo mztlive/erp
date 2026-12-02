@@ -1,13 +1,9 @@
 /**
  * W10 库存台账 · 服务端分页/排序适配（纯函数）。
- * 前端排序 token、日期区间与游标页码互转，不发起请求。
+ * 前端排序 token 与日期区间转换，不发起请求。
  */
 
 import type { InventoryQuery } from "@/features/inventory/types"
-import {
-    decodeInventoryCursor,
-    encodeInventoryCursor,
-} from "@/features/inventory/lib/cursor"
 
 export function dateToUnixStart(date: string | undefined): number | undefined {
     if (!date) return undefined
@@ -52,34 +48,4 @@ export function sortTokenToBackend(
         adjustmentNo: "adjustment_no",
     }
     return { sort_by: map[field] ?? field, sort_dir }
-}
-
-export function pageFromCursor(
-    cursor: string | undefined,
-    view: InventoryQuery["view"],
-    pageSize: number,
-): number {
-    const offset = decodeInventoryCursor(cursor, view)
-    return Math.floor(offset / pageSize) + 1
-}
-
-export function cursorsFromPage(
-    view: InventoryQuery["view"],
-    page: number,
-    pageSize: number,
-    total: number,
-): { cursor: string; nextCursor?: string; previousCursor?: string } {
-    const offset = (page - 1) * pageSize
-    const cursor = offset === 0 ? "" : encodeInventoryCursor(view, offset)
-    const nextOffset = offset + pageSize
-    const nextCursor =
-        nextOffset < total ? encodeInventoryCursor(view, nextOffset) : undefined
-    const previousOffset = Math.max(0, offset - pageSize)
-    const previousCursor =
-        offset > 0
-            ? previousOffset === 0
-                ? ""
-                : encodeInventoryCursor(view, previousOffset)
-            : undefined
-    return { cursor, nextCursor, previousCursor }
 }

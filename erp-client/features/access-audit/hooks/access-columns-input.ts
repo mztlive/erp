@@ -5,7 +5,6 @@ import * as React from "react"
 import type { RoleAssignmentTarget } from "@/features/access-audit/components/role-assignment-dialog"
 import type {
     AccessChangeCommand,
-    AccessGovernancePolicyView,
     AccessListView,
 } from "@/features/access-audit/types"
 
@@ -16,7 +15,6 @@ export type DeletingRoleState = {
 
 export type AccessColumnsInput = {
     data?: AccessListView
-    policies?: AccessGovernancePolicyView
     canEditRole: boolean
     canDeleteRole: boolean
     router: { push: (href: string) => void }

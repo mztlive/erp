@@ -1,18 +1,16 @@
 //! 财务责任规则 HTTP 适配层。
 
+use crate::http::errors::Result;
+use crate::http::extractor::ValidatedJson;
+use crate::http::response::ApiResponse;
+use crate::http::state::HttpState;
+use crate::wiring::workflow::work_item_service;
 use application_core::AuditActor;
 use axum::extract::{Extension, Path, State};
 use erp_workflow::service::work_item::{
     CreateFinanceResponsibilityRuleRequest, FinanceResponsibilityOwnerOptionView,
     FinanceResponsibilityRuleView, UpdateFinanceResponsibilityRuleRequest,
 };
-use validator::Validate;
-
-use crate::http::errors::Result;
-use crate::http::extractor::Json;
-use crate::http::response::ApiResponse;
-use crate::http::state::HttpState;
-use crate::wiring::workflow::work_item_service;
 
 /// 为财务责任分配配置读取现有规则，使用当前认证人及请求筛选条件。
 pub async fn finance_responsibility_rule_list(
@@ -35,9 +33,8 @@ pub async fn finance_responsibility_rule_list(
 pub async fn finance_responsibility_rule_create(
     State(state): State<HttpState>,
     Extension(actor): Extension<AuditActor>,
-    Json(request): Json<CreateFinanceResponsibilityRuleRequest>,
+    ValidatedJson(request): ValidatedJson<CreateFinanceResponsibilityRuleRequest>,
 ) -> Result<FinanceResponsibilityRuleView> {
-    request.validate()?;
     let view = work_item_service(
         state.application().db(),
         state.application().rbac(),
@@ -55,9 +52,8 @@ pub async fn finance_responsibility_rule_update(
     State(state): State<HttpState>,
     Extension(actor): Extension<AuditActor>,
     Path(id): Path<String>,
-    Json(request): Json<UpdateFinanceResponsibilityRuleRequest>,
+    ValidatedJson(request): ValidatedJson<UpdateFinanceResponsibilityRuleRequest>,
 ) -> Result<FinanceResponsibilityRuleView> {
-    request.validate()?;
     let view = work_item_service(
         state.application().db(),
         state.application().rbac(),
@@ -86,6 +82,7 @@ pub async fn finance_responsibility_owner_options(
 #[cfg(test)]
 mod tests {
     use serde_json::json;
+    use validator::Validate;
 
     use super::*;
 

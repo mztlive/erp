@@ -28,10 +28,8 @@ import {
     mapReservation,
 } from "@/features/inventory/api/mappers"
 import {
-    cursorsFromPage,
     dateToUnixEnd,
     dateToUnixStart,
-    pageFromCursor,
     sortTokenToBackend,
 } from "@/features/inventory/api/pagination"
 
@@ -125,7 +123,7 @@ export async function fetchInventoryList(
     query: InventoryQuery,
 ): Promise<InventoryListView> {
     const pageSize = Math.min(100, Math.max(1, Math.trunc(query.pageSize)))
-    const page = pageFromCursor(query.cursor, query.view, pageSize)
+    const page = Math.max(1, Math.trunc(query.page ?? 1))
     const sort = query.sort.length > 0 ? query.sort : []
     const { sort_by, sort_dir } = sortTokenToBackend(sort, query.view)
     const optionalMetrics = fetchOptionalMetrics(query)
@@ -145,7 +143,7 @@ export async function fetchInventoryList(
         reservations: [],
         adjustments: [],
         total: 0,
-        cursor: "",
+        page,
         pageSize,
         sort: query.sort,
         filterSummary: extras.filterSummary ?? "",
@@ -286,13 +284,6 @@ export async function fetchInventoryList(
     const reservedDimensionCount = 0
     const zeroAvailableDimensionCount = 0
 
-    const { cursor, nextCursor, previousCursor } = cursorsFromPage(
-        query.view,
-        page,
-        pageSize,
-        total,
-    )
-
     let emptyReason: InventoryListView["emptyReason"]
     if (scopeEmptyReason === "no_scope") {
         emptyReason = "NO_DATA_SCOPE"
@@ -331,9 +322,7 @@ export async function fetchInventoryList(
         reservations,
         adjustments,
         total,
-        cursor,
-        nextCursor,
-        previousCursor,
+        page,
         pageSize,
         sort: query.sort,
         filterSummary: filterSummary(query, total),

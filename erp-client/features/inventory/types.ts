@@ -20,7 +20,7 @@ export type InventoryQuery = {
     movementType?: string[]
     occurredFrom?: string
     occurredTo?: string
-    cursor?: string
+    page?: number
     pageSize: number
     sort: string[]
     adjustmentId?: string
@@ -169,10 +169,7 @@ export type InventoryListView = Readonly<{
     reservations: readonly StockReservationRow[]
     adjustments: readonly StockAdjustmentRow[]
     total: number
-    /** 当前服务端快照中的游标；空字符串表示第一页。 */
-    cursor: string
-    nextCursor?: string
-    previousCursor?: string
+    page: number
     pageSize: number
     sort: readonly string[]
     filterSummary: string

@@ -15,7 +15,7 @@ use erp_core::ids::{
     ProcurementConfirmationLineId, PurchaseChangeSubmissionId, PurchaseOrderSubmissionId, SalesOrderLineId,
     SalesOrderRevisionLineId, SalesOrderSubmissionLineId, SkuId, SkuRevisionId,
 };
-use erp_core::money::{Amount, Quantity, Rate, UnitPrice, line_amounts, round_to_cent};
+use erp_core::money::{Amount, Quantity, Rate, UnitPrice, fee_amounts, line_amounts};
 use erp_core::{Error, Result};
 
 use super::change_order::PurchaseChangeSubmissionLineData;
@@ -109,11 +109,7 @@ impl PurchaseLineInput {
             },
             PurchaseLineType::LogisticsFee => {
                 let gross = self.gross_amount.ok_or(LineAmountViolation::MissingGrossAmount)?;
-                let tax = Amount::try_from(round_to_cent(gross.to_decimal() * tax_rate.to_decimal()))
-                    .expect("舍入后小数位不超过 2 位");
-                let net = Amount::try_from(gross.to_decimal() - tax.to_decimal())
-                    .expect("物流行净额小数位不超过 2 位");
-                Ok((gross, net, tax))
+                Ok(fee_amounts(gross, tax_rate))
             },
         }
     }

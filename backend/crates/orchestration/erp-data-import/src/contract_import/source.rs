@@ -67,7 +67,6 @@ impl ContractImportProcess {
         digest: (String, u32),
         actor: &AuditActor,
     ) -> Result<(ImportView, bool)> {
-        command.validate()?;
         asset_request.validate()?;
         let asset = FileAsset::new(FileAssetId::new(next_id()), asset_request.into_data(actor.id())?)?;
         run_audited_event(

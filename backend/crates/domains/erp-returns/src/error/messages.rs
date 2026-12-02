@@ -23,10 +23,6 @@ pub(crate) mod customer_refund {
         Error::BusinessLogicError("累计冲正金额超出精度".into())
     }
 
-    pub(crate) fn customer_refund_conflict() -> Error {
-        Error::ConflictError("客户退款过账须在审批最终通过后自动执行，不可直接操作".into())
-    }
-
     pub(crate) fn customer_refund_disallowed() -> Error {
         Error::BusinessLogicError("原回款未关联经营客户，不能退款".into())
     }
@@ -59,12 +55,6 @@ pub(crate) mod customer_refund {
 }
 
 pub(crate) mod payment_reversal {
-    use crate::Error;
-
-    pub(crate) fn payment_approval_conflict() -> Error {
-        Error::ConflictError("付款冲正过账须在审批最终通过后自动执行，不可直接操作".into())
-    }
-
     pub(crate) const PAYMENT_REVERSAL_NOT_FOUND: &str = "付款冲正单不存在";
 
     pub(crate) const PAYMENT_REVERSAL_APPROVAL_STARTED: &str = "付款冲正单已经提交或启动过审批";
@@ -95,12 +85,6 @@ pub(crate) mod purchase_return {
 }
 
 pub(crate) mod receipt_reversal {
-    use crate::Error;
-
-    pub(crate) fn approval_conflict() -> Error {
-        Error::ConflictError("回款冲正过账须在审批最终通过后自动执行，不可直接操作".into())
-    }
-
     pub(crate) const RECEIPT_REVERSAL_NOT_FOUND: &str = "回款冲正单不存在";
 
     pub(crate) const RECEIPT_REVERSAL_APPROVAL_STARTED: &str = "回款冲正单已经提交或启动过审批";
@@ -327,10 +311,6 @@ pub(crate) mod supplier_refund {
 
     pub(crate) fn payable_refund_blocked() -> Error {
         Error::BusinessLogicError("按原应付分录退款由冲减分录完成".into())
-    }
-
-    pub(crate) fn supplier_refund_conflict() -> Error {
-        Error::ConflictError("供应商退款过账须在审批最终通过后自动执行，不可直接操作".into())
     }
 
     pub(crate) const SUPPLIER_REFUND_NOT_FOUND: &str = "供应商退款单不存在";

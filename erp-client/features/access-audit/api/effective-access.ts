@@ -10,7 +10,7 @@ import type {
     BackendRole,
 } from "./backend-types"
 import { permissionLabel } from "@/lib/permission-catalog"
-import { governancePolicies, instantToIso, SCOPE_TYPE_LABEL } from "./mappers"
+import { instantToIso, SCOPE_TYPE_LABEL } from "./mappers"
 
 function toDataScopeGrant(
     scope: BackendDataScope,
@@ -40,7 +40,6 @@ export async function fetchEffectiveAccess(
     subjectType: "ROLE" | "USER",
     subjectId: string,
 ): Promise<EffectiveAccessView | null> {
-    const gp = governancePolicies()
     const permissionVersion = "pv-live"
 
     if (subjectType === "ROLE") {
@@ -68,7 +67,6 @@ export async function fetchEffectiveAccess(
             deniedOrBlocked: [],
             permissionVersion,
             calculatedAt: asOf,
-            governancePolicies: gp,
             allowedActions: ["VIEW_EFFECTIVE_ACCESS"],
             actionBlockers: [],
         }
@@ -138,7 +136,6 @@ export async function fetchEffectiveAccess(
         deniedOrBlocked: [],
         permissionVersion,
         calculatedAt: asOf,
-        governancePolicies: gp,
         allowedActions: ["VIEW_EFFECTIVE_ACCESS"],
         actionBlockers: [],
     }

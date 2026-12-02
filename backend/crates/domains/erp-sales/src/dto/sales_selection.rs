@@ -38,10 +38,10 @@ pub struct CreateSalesSelectionBookletRequest {
     #[validate(length(min = 8, max = 64))]
     pub access_password: String,
     /// 商品池来源类型。
-    #[serde(alias = "source_kind", alias = "pool_source_kind")]
+    #[serde(alias = "source_kind")]
     pub pool_source_kind: PoolSourceKind,
     /// 筛选条件；筛选来源必填。
-    #[serde(alias = "filter", alias = "pool_filter")]
+    #[serde(alias = "filter")]
     pub pool_filter: Option<PoolFilterSnapshot>,
     /// 勾选 SKU；勾选来源必填。
     pub sku_ids: Option<Vec<String>>,
@@ -93,7 +93,6 @@ pub struct PrepareSalesSelectionRequest {
     #[serde(default)]
     pub seed: u64,
     /// 整册重新准备时的筛选；缺省沿用原规则。
-    #[serde(alias = "filter", alias = "pool_filter")]
     pub pool_filter: Option<PoolFilterSnapshot>,
     /// 整册重新准备时的勾选。
     pub sku_ids: Option<Vec<String>>,
@@ -175,7 +174,6 @@ pub struct SalesSelectionBookletListParams {
     /// 客户。
     pub customer_id: Option<String>,
     /// 形态。
-    #[serde(alias = "selection_form")]
     pub form: Option<SelectionForm>,
     /// 状态。
     pub status: Option<BookletStatus>,
@@ -206,7 +204,6 @@ pub struct SalesSelectionProposalListParams {
     /// 客户。
     pub customer_id: Option<String>,
     /// 选品册；指定时只返回该册唯一方案。
-    #[serde(alias = "book_id")]
     pub booklet_id: Option<String>,
     /// 页码。
     #[validate(range(min = 1))]
@@ -222,10 +219,8 @@ pub struct SaveSelectionSessionRequest {
     /// 幂等键。
     pub idempotency_key: String,
     /// 预期会话版本。
-    #[serde(alias = "expected_version", alias = "expected_session_version")]
     pub expected_session_version: u64,
     /// 完整选择。
-    #[serde(alias = "selections", alias = "choices")]
     pub choices: Vec<PublicChoiceRequest>,
 }
 
@@ -242,7 +237,6 @@ pub struct SubmitSelectionSessionRequest {
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
 pub struct PublicChoiceRequest {
     /// 陈列项公开身份。
-    #[serde(alias = "display_id", alias = "item_id")]
     pub item_id: String,
     /// 份数。
     pub quantity: Option<u32>,

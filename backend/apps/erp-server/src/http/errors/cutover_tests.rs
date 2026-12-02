@@ -355,7 +355,7 @@ async fn all_workflow_codes_keep_http_contract_across_three_boundaries() {
     }
 }
 
-const ORIGINAL_INDEXES: [(&str, &str); 17] = [
+const ACTIVE_INDEXES: [(&str, &str); 14] = [
     ("uk_parties_party_no", "主体编号已存在，请核对当前资料后再操作"),
     ("uk_parties_credit_code", "统一社会信用代码已存在，请核对当前资料后再操作"),
     ("uk_party_bank_accounts_bank_account_no", "银行账户编号已存在，请核对当前资料后再操作"),
@@ -367,34 +367,30 @@ const ORIGINAL_INDEXES: [(&str, &str); 17] = [
     ("uk_purchase_orders_creation_basis", "该采购来源已生成采购单，请核对当前资料后再操作"),
     ("uk_customer_accounts_party", "该主体已绑定客户角色，请核对当前资料后再操作"),
     ("uk_customer_accounts_customer_no", "客户编号已存在，请核对当前资料后再操作"),
-    ("uk_procurement_confirmation_lines_confirmation_line", "该采购确认已有相同明细行序号，请刷新后重试"),
-    (
-        "uk_procurement_confirmation_lines_active_confirmation_line",
-        "该采购确认已有相同明细行序号，请刷新后重试",
-    ),
     (
         "uk_procurement_responsibility_active_selector",
         "同一匹配条件只能启用一个负责人池，请编辑现有规则添加人员",
     ),
     ("uk_work_items_open_fulfillment_object", "该履约对象已存在待办任务，请刷新后重试"),
     ("uk_work_items_open_customer_acceptance_object", "该销售单已存在待办客户验收任务，请刷新后重试"),
-    ("uk_product_publication_revisions_publication_revision", "该发布版本序号已被占用，请刷新后重试"),
 ];
 
-const HISTORICAL_INDEXES: [(&str, &str); 3] =
-    [ORIGINAL_INDEXES[11], ORIGINAL_INDEXES[12], ORIGINAL_INDEXES[16]];
+const RETIRED_INDEXES: [&str; 3] = [
+    "uk_procurement_confirmation_lines_confirmation_line",
+    "uk_procurement_confirmation_lines_active_confirmation_line",
+    "uk_product_publication_revisions_publication_revision",
+];
 
 #[tokio::test]
-async fn duplicate_indexes_keep_seventeen_messages_and_exact_name_fallbacks() {
+async fn duplicate_indexes_keep_active_messages_and_exact_name_fallbacks() {
     let mut cases: Vec<(Option<String>, &str)> =
-        ORIGINAL_INDEXES.iter().map(|(index, message)| (Some((*index).to_string()), *message)).collect();
+        ACTIVE_INDEXES.iter().map(|(index, message)| (Some((*index).to_string()), *message)).collect();
     cases.push((None, DUPLICATE_MESSAGE));
     cases.push((Some("uk_unregistered_business_key".to_string()), DUPLICATE_MESSAGE));
-    for (index, _) in HISTORICAL_INDEXES {
-        cases.push((Some(format!("prefix_{index}")), DUPLICATE_MESSAGE));
-        cases.push((Some(format!("{index}_suffix")), DUPLICATE_MESSAGE));
+    for retired in RETIRED_INDEXES {
+        cases.push((Some(retired.to_string()), DUPLICATE_MESSAGE));
     }
-    assert_eq!(cases.len(), 25);
+    assert_eq!(cases.len(), 19);
     for (index, message) in cases {
         let index = index.as_deref();
         for (boundary, error) in [
@@ -403,49 +399,6 @@ async fn duplicate_indexes_keep_seventeen_messages_and_exact_name_fallbacks() {
             ("read_model_from_persistence", Error::from(erp_read_models::Error::from(duplicate(index)))),
         ] {
             assert_response(&format!("{boundary}:{index:?}"), error, Expected::conflict(message)).await;
-        }
-    }
-}
-
-macro_rules! domain_historical_wrapper {
-    ($provider:ident, $index:expr) => {
-        (stringify!($provider), Error::from($provider::Error::RepositoryError(duplicate(Some($index)))))
-    };
-}
-
-#[tokio::test]
-async fn historical_repository_wrappers_are_special_only_at_application_boundaries() {
-    for (index, message) in HISTORICAL_INDEXES {
-        for (boundary, error) in [
-            ("process", Error::from(wiring_errors::Error::RepositoryError(duplicate(Some(index))))),
-            ("read_model", Error::from(erp_read_models::Error::RepositoryError(duplicate(Some(index))))),
-        ] {
-            assert_response(&format!("{boundary}:{index}"), error, Expected::conflict(message)).await;
-        }
-        let domain_wrappers = [
-            domain_historical_wrapper!(erp_identity, index),
-            domain_historical_wrapper!(erp_audit, index),
-            domain_historical_wrapper!(erp_workflow, index),
-            domain_historical_wrapper!(erp_support, index),
-            domain_historical_wrapper!(erp_party, index),
-            domain_historical_wrapper!(erp_customer, index),
-            domain_historical_wrapper!(erp_supplier, index),
-            domain_historical_wrapper!(erp_catalog, index),
-            domain_historical_wrapper!(erp_warehouse, index),
-            domain_historical_wrapper!(erp_contract, index),
-            domain_historical_wrapper!(erp_inventory, index),
-            domain_historical_wrapper!(erp_finance, index),
-            domain_historical_wrapper!(erp_sales, index),
-            domain_historical_wrapper!(erp_procurement, index),
-            domain_historical_wrapper!(erp_fulfillment, index),
-            domain_historical_wrapper!(erp_returns, index),
-            domain_historical_wrapper!(erp_integration, index),
-            domain_historical_wrapper!(erp_supply, index),
-            domain_historical_wrapper!(erp_import, index),
-        ];
-        for (boundary, error) in domain_wrappers {
-            assert_response(&format!("{boundary}::RepositoryError({index})"), error, Expected::internal())
-                .await;
         }
     }
 }
@@ -485,22 +438,13 @@ async fn other_application_repository_wrappers_remain_internal() {
                 .await;
         }
     }
-    for (historical, _) in HISTORICAL_INDEXES {
-        for similar in [format!("prefix_{historical}"), format!("{historical}_suffix")] {
-            for (boundary, error) in [
-                ("process", Error::from(wiring_errors::Error::RepositoryError(duplicate(Some(&similar))))),
-                (
-                    "read_model",
-                    Error::from(erp_read_models::Error::RepositoryError(duplicate(Some(&similar)))),
-                ),
-            ] {
-                assert_response(
-                    &format!("{boundary}::RepositoryError({similar})"),
-                    error,
-                    Expected::internal(),
-                )
+    for retired in RETIRED_INDEXES {
+        for (boundary, error) in [
+            ("process", Error::from(wiring_errors::Error::RepositoryError(duplicate(Some(retired))))),
+            ("read_model", Error::from(erp_read_models::Error::RepositoryError(duplicate(Some(retired))))),
+        ] {
+            assert_response(&format!("{boundary}::RepositoryError({retired})"), error, Expected::internal())
                 .await;
-            }
         }
     }
 }

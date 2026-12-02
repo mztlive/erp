@@ -155,9 +155,4 @@ impl ReturnsService {
         self.db.payment_reversals().update(reversal, executor).await?;
         Ok(())
     }
-
-    /// 客户端请求直接过账付款冲正时恒返回 `ConflictError`；最终过账由审批运行时触发。
-    pub fn reject_payment_reversal_client_post() -> Result<std::convert::Infallible> {
-        Err(crate::error::messages::payment_reversal::payment_approval_conflict())
-    }
 }

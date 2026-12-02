@@ -6,7 +6,6 @@ import {
     auditObjectTypeLabel,
 } from "@/features/access-audit/lib/audit-labels"
 import type {
-    AccessGovernancePolicyView,
     AuditEventRow,
     RoleRow,
     ScopeRow,
@@ -27,31 +26,6 @@ function instantToIso(secs: number | null | undefined): string | undefined {
 function matchText(hay: string, q?: string) {
     if (!q?.trim()) return true
     return hay.toLowerCase().includes(q.trim().toLowerCase())
-}
-
-function governancePolicies(): AccessGovernancePolicyView {
-    // 后端无 governance policy 资源：fail-closed 默认（诚实缺口，不伪造 CONFIGURED）
-    return {
-        userRoleTimePolicy: {
-            state: "MISSING",
-            allowedActions: [],
-            blockerCode: "USER_ROLE_TIME_POLICY_MISSING",
-        },
-        fieldPolicyGranularity: {
-            state: "MISSING",
-            editable: false,
-            blockerCode: "FIELD_POLICY_GRANULARITY_MISSING",
-        },
-        auditAccessPolicy: {
-            state: "MISSING",
-            fallbackFrom:
-                instantToIso(Math.floor(Date.now() / 1000) - 7200) ?? "",
-            fallbackTo: instantToIso(Math.floor(Date.now() / 1000)) ?? "",
-            configurationExportAllowed: false,
-            auditExportAllowed: false,
-            blockerCode: "AUDIT_ACCESS_POLICY_MISSING",
-        },
-    }
 }
 
 const SCOPE_TYPE_LABEL: Record<BackendDataScope["scope_type"], string> = {
@@ -227,7 +201,6 @@ function toAuditRow(e: BackendAuditEvent): AuditEventRow {
 }
 
 export {
-    governancePolicies,
     instantToIso,
     matchText,
     SCOPE_TYPE_LABEL,

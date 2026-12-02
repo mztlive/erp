@@ -57,8 +57,8 @@ pub(crate) fn zero_amount() -> Amount {
 // - `right`：加数
 // - `message`：溢出时的错误文案（调用方领域语义，保持原对外文案不变）
 pub(crate) fn checked_add_with_message(left: Amount, right: Amount, message: &str) -> Result<Amount> {
-    let sum = left.to_decimal().checked_add(right.to_decimal()).ok_or_else(|| Error::from(message))?;
-    Amount::try_from(sum).map_err(|_| Error::from(message))
+    left.to_decimal().checked_add(right.to_decimal()).ok_or_else(|| Error::from(message))?;
+    Ok(left.checked_add(right))
 }
 
 // 精确相加两个金额。
@@ -80,11 +80,10 @@ pub(crate) fn checked_add_amount(left: Amount, right: Amount) -> Result<Amount> 
 // - `left`：被减数
 // - `right`：减数
 pub(crate) fn checked_sub_amount(left: Amount, right: Amount) -> Result<Amount> {
-    let diff = left
-        .to_decimal()
+    left.to_decimal()
         .checked_sub(right.to_decimal())
         .ok_or_else(|| Error::from(crate::error::messages::receivable::AMOUNT_OVERFLOW))?;
-    Amount::try_from(diff).map_err(|_| Error::from(crate::error::messages::receivable::AMOUNT_OVERFLOW))
+    Ok(left.checked_sub(right))
 }
 
 #[cfg(test)]

@@ -8,7 +8,6 @@ use erp_audit::execution::persist_log;
 use erp_audit::{AuditAction, AuditActorLogs, AuditField, AuditFieldKind, BusinessEventContext};
 use erp_core::ids::{PartyBankAccountId, SupplierPaymentId, WorkItemId};
 use erp_finance::dto::payable::{CommitSupplierPaymentRequest, SupplierPaymentView};
-use erp_finance::dto::payment_merge::{PaymentMergeCandidatesParams, PaymentMergeCandidatesView};
 use erp_finance::entity::payable::{PendingPaymentAllocation, SupplierPayment, SupplierPaymentData};
 use erp_finance::repository::PayableExt;
 use erp_finance::repository::prelude::*;
@@ -52,17 +51,6 @@ impl PayableProcess {
         Err(Error::ConflictError(
             crate::errors::messages::finance_posting::REJECT_CLIENT_PAYMENT_PROCUREMENT_PAYABLE_CONFLICT
                 .into(),
-        ))
-    }
-
-    /// 旧应付合并直付查询固定返回冲突，不读取筛选条件或候选任务；请从已批准的采购付款申请办理。
-    pub async fn payment_merge_candidates(
-        &self,
-        _params: PaymentMergeCandidatesParams,
-        _actor: &AuditActor,
-    ) -> Result<PaymentMergeCandidatesView> {
-        Err(Error::ConflictError(
-            crate::errors::messages::finance_posting::PROCUREMENT_PAYABLE_CONFLICT.into(),
         ))
     }
 

@@ -8,7 +8,6 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PortalTransition {
-    #[serde(alias = "version")]
     pub expected_version: u64,
     pub idempotency_key: String,
 }
@@ -25,7 +24,6 @@ pub enum PortalDecision {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PortalReview {
-    #[serde(alias = "version")]
     pub expected_version: u64,
     pub work_item_id: String,
     pub work_item_version: u64,
@@ -56,7 +54,6 @@ pub struct ReviewedOfferingRef {
 #[serde(deny_unknown_fields)]
 pub struct NewProductSave {
     pub input: NewProductInput,
-    #[serde(alias = "version")]
     pub expected_version: Option<u64>,
     pub idempotency_key: String,
 }
@@ -66,7 +63,6 @@ pub struct NewProductSave {
 #[serde(deny_unknown_fields)]
 pub struct CooperationSave {
     pub input: CooperationRequest,
-    #[serde(alias = "version")]
     pub expected_version: Option<u64>,
     pub idempotency_key: String,
 }

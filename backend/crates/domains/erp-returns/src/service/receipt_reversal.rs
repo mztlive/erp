@@ -86,11 +86,6 @@ pub fn prepare_receipt_reversal_submit(reversal: &mut ReceiptReversal, expected_
 }
 
 impl ReturnsService {
-    /// 客户端请求直接过账回款冲正时恒返回 `ConflictError`；最终过账由审批运行时触发。
-    pub fn reject_receipt_reversal_client_post() -> Result<std::convert::Infallible> {
-        Err(crate::error::messages::receipt_reversal::approval_conflict())
-    }
-
     /// 按主键在调用方原执行器中读取回款冲正单。
     /// 返回读到的冲正单。
     /// `executor` 为原用例授权事务或读取阶段的执行器；`id` 为冲正单主键。
@@ -259,9 +254,5 @@ mod tests {
         assert_eq!(reversal.status, ReceiptReversalStatus::InApproval);
         assert_eq!(reversal.approval_subject_version, 1);
         assert_eq!(reversal.base.version, version);
-
-        assert!(
-            matches!(ReturnsService::reject_receipt_reversal_client_post(), Err(Error::ConflictError(message)) if message == "回款冲正过账须在审批最终通过后自动执行，不可直接操作")
-        );
     }
 }
